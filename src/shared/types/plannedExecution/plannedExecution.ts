@@ -1,6 +1,8 @@
 import type { AppProblem } from '@/shared/types/execution/errors';
 import type { UsageTotals } from '@/shared/types/execution/events';
 import type { WorkerRecoveryStatus } from './workerRecovery';
+import type { ChatRun, ChatSetup } from '@/shared/types/chatPage';
+import { isAtMostDaily } from '@/utils/shared/cron';
 
 /**
  * Planned Executions (#10): flows that run headlessly on triggers.
@@ -285,6 +287,46 @@ export function withStartRestrictions<T extends Partial<PlannedExecution>>(input
   };
 }
 
+/** A run as the page shows it. */
+export interface ShownRun extends RunRecord {
+  /** Its chat is still there. */
+  hasChat?: true;
+}
+
+export const AUTOMATION_TELLS = ['always', 'problems', 'never'] as const;
+export type AutomationTell = typeof AUTOMATION_TELLS[number];
+
+/** An automation of an older version goes on as the person had it: its runs were chats, or it told nothing. */
+export const tellOf = ({ tell, saveConversations }: Pick<PlannedExecution, 'tell' | 'saveConversations'>): AutomationTell =>
+  tell ?? (saveConversations ? 'always' : 'never');
+
+const DAY_MS = 24 * 60 * 60_000;
+
+/** When an automation asks, in the levels of a chat. */
+export const POLICY_OF_LEVEL = { never: 'auto', matters: 'matters', ask: 'pause' } as const satisfies Record<ChatSetup['level'], PlannedExecution['approvalPolicy']>;
+
+/** A run from its beginning until its record is there. */
+export interface RunNow {
+  runId: string;
+  /** ISO time it began. */
+  since: string;
+  conversationId?: string;
+  /** Its chat can be opened. */
+  hasChat?: true;
+  /** What its chat says that it waits for. */
+  waits?: Pick<ChatRun, 'retryAt' | 'waitsFor' | 'app' | 'automation'>;
+}
+
+/** One start of the day or the week is worth making up for. Of many a day the next one comes soon anyway. */
+export const catchesUp = ({ catchUp, cron }: Pick<ScheduleTriggerConfig, 'catchUp' | 'cron'>): boolean => catchUp ?? isAtMostDaily(cron);
+
+/** More than once a day: by its times, or by its last two runs when something else starts it. */
+export function startsOften(trigger: TriggerConfig, runs: readonly Pick<RunRecord, 'firedAt'>[]): boolean {
+  if (trigger.type === 'schedule') return !isAtMostDaily(trigger.cron);
+  const [before, last] = runs.slice(-2);
+  return last !== undefined && Date.parse(last.firedAt) - Date.parse(before.firedAt) < DAY_MS;
+}
+
 export interface PlannedExecution {
   id: string;
   /**
@@ -308,8 +350,14 @@ export interface PlannedExecution {
   /** Starred by the user, so it stands at the top of the list. */
   favorite?: boolean;
   enabled: boolean;
-  /** The flow to run when the trigger fires. */
+  /** The flow to run when the trigger fires. Empty when an AI does the work. */
   flowId: string;
+  /** The AI that does the work when no agent does. Another one stands in for it when it is gone, as in a chat. */
+  modelId?: string;
+  /** What the chat it was made in gives whoever answers there. */
+  given?: Partial<Pick<ChatSetup, 'instructions' | 'apps' | 'options'>>;
+  /** The folder it works in, `null` for none. Missing on older ones: the folder chosen for new chats. */
+  workFolder?: string | null;
   /**
    * Optional trusted Persona target. When present the scheduler admits work to
    * this Persona's durable mailbox and the claimed Behavior revision, not the
@@ -332,9 +380,11 @@ export interface PlannedExecution {
    * context block, so the prompt should describe what to DO with that context.
    */
   prompt: string;
+  /** When its answers show up in the chat list and on the phone. Missing on automations of older versions: see `tellOf`. */
+  tell?: AutomationTell;
   /**
-   * When true, runs persist as normal conversations (visible in the chat
-   * sidebar, deep-linkable). Default false = ephemeral + run history only.
+   * What `tell` was before. When true, FLUJO keeps the chat of every run, also of
+   * one that starts often and that nobody looked at.
    */
   saveConversations?: boolean;
   /**
@@ -431,6 +481,8 @@ export interface RunCause {
   found?: 'change' | 'new-entries' | 'condition';
   /** How the other agent ended. A signal has no end. */
   ended?: 'completed' | 'error';
+  /** When a start that comes late was due. */
+  due?: string;
 }
 
 /** Why a run did not happen or an automation cannot start. Anything else stands only in the English text beside it. */
@@ -450,7 +502,10 @@ export type AutomationReason =
   /** An app of the agent does not run, and the person of the automation may not start it. */
   | { kind: 'host-only' }
   | { kind: 'agent-gone' }
+  | { kind: 'folder-gone'; folder: string }
   | { kind: 'had-to-ask' }
+  /** A person stopped it. */
+  | { kind: 'stopped' }
   | { kind: 'ai-signed-out'; modelId?: string }
   | { kind: 'ai-limit'; modelId?: string }
   | AppProblem
@@ -489,7 +544,7 @@ export interface RunRecord {
   runId: string;
   /** Planned-execution generation that owns this durable Persona run. */
   executionGenerationId?: string;
-  /** Conversation id of the run (ephemeral unless saveConversations). */
+  /** Conversation id of the run. An automation that never tells keeps no chat. */
   conversationId: string;
   firedAt: string;
   finishedAt?: string;

@@ -10,13 +10,13 @@ import { currentVersion } from './memoryKernel';
 import { contradictions, earlierTexts, noteGroups, type NoteFacts } from './noteGroups';
 import { getPersona, listMemoryItems } from './store';
 
-/** How many notes wait for a look, and the ones learned last. */
+/** How many notes wait for a look, without those that cannot be read, and the ones learned last. */
 export async function readLatestNotes(personaId: string, count: number): Promise<{ toLookAt: number; latest: MemoryItem[] }> {
-  const { entries } = await getMemoryIndex(personaId);
-  return {
-    toLookAt: entries.filter(({ status }) => status === 'candidate').length,
-    latest: await listMemoryItems(personaId, { statuses: ['active', 'candidate'], limit: count }),
-  };
+  const [toLookAt, latest] = await Promise.all([
+    listMemoryItems(personaId, { statuses: ['candidate'] }),
+    listMemoryItems(personaId, { statuses: ['active', 'candidate'], limit: count }),
+  ]);
+  return { toLookAt: toLookAt.length, latest };
 }
 
 /** The notes of one Persona that were needed so far, each read once. */

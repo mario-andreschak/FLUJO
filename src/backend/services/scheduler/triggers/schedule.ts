@@ -1,5 +1,5 @@
 import { Cron } from 'croner';
-import { ScheduleTriggerConfig, type TriggerConfig } from '@/shared/types/plannedExecution';
+import { ScheduleTriggerConfig, type TriggerConfig, type TriggerFirePayload } from '@/shared/types/plannedExecution';
 import { intervalMsToCron } from '@/utils/shared/cron';
 import { ArmedTrigger } from './types';
 
@@ -71,6 +71,21 @@ export function catchUpOccurrence(
   } finally {
     job.stop();
   }
+}
+
+const IN_TIME_MS = 60_000;
+
+/** What a timetable starts. After a night in which the computer slept it says when it was due. */
+export function timedStart(due: Date, now = Date.now()): Pick<TriggerFirePayload, 'kind' | 'summary' | 'cause' | 'context'> {
+  const at = due.toISOString();
+  const isLate = now - due.getTime() > IN_TIME_MS;
+  const kind = isLate ? 'schedule-catchup' : 'schedule';
+  return {
+    kind,
+    summary: isLate ? 'Schedule (late, because FLUJO was not running)' : 'Schedule',
+    cause: { kind, ...(isLate ? { due: at } : {}) },
+    context: { scheduledOccurrence: at },
+  };
 }
 
 /** Arm the cron job. Throws on an invalid pattern/timezone. */

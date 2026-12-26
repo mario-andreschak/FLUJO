@@ -82,6 +82,34 @@ describe('what waits for the person', () => {
     expect(within(screen.getByRole('region', { name: question })).getByText(by)).toBeTruthy();
   });
 
+  const mondays = { name: 'Open invoices', cron: '0 9 * * 1', prompt: 'Which invoices are open?' };
+  it.each([
+    [{ tool: 'create_planned_execution', arguments: JSON.stringify(mondays) }],
+    [{ tool: 'call_mcp_tool', arguments: JSON.stringify({ server: 'flujo', tool: 'create_planned_execution', args: mondays }) }],
+  ])('asks before FLUJO changes itself what a person can answer, with the exact request under the details', async (call) => {
+    const asks = { tool: 'create_planned_execution', app: 'flujo', reason: 'flujo', about: 'Open invoices', own: 'create_planned_execution' } as const;
+    const { given } = await withMatter({ ...mayRun, text: call.tool, options: { ...call, app: 'flujo', asks } });
+    const card = screen.getByRole('region', { name: 'Every Monday at 9:00 AM: should FLUJO take care of “Open invoices” by itself from now on?' });
+    expect(within(card).getByText('Which invoices are open?')).toBeTruthy();
+    expect(card.textContent).not.toMatch(/planned_execution|\* \*|\{|flujo ·/);
+    await click('Show details');
+    expect(within(card).getByText(`flujo · ${call.tool}`)).toBeTruthy();
+    expect(card.querySelector('pre')?.textContent).toContain('0 9 * * 1');
+    await click('Yes');
+    expect(given()).toEqual({ action: 'approve' });
+  });
+
+  it.each([
+    ['update_planned_execution', { execution: 'x', enabled: false }, 'Should FLUJO switch off the automation “News”? It does not start by itself then.'],
+    ['update_planned_execution', { execution: 'x', cron: '0 8 * * *', enabled: true }, 'Should FLUJO change the automation “News”?'],
+    ['set_mcp_server_enabled', { server: 'x', enabled: false }, 'Should FLUJO switch off the app “News”? Agents and automations cannot use it then.'],
+    ['fleet_copy', { machine: 'x', items: [{ kind: 'agent', name: 'Writer' }, { kind: 'app', name: 'Mail' }] }, 'Should FLUJO copy Writer and Mail to the machine “News”?'],
+    ['fleet_remove', { machine: 'x', kind: 'agent', name: 'Writer' }, 'Should FLUJO delete Writer on the machine “News”? It can be brought back there.'],
+  ] as const)('says what changes: %s %j', async (own, args, title) => {
+    await withMatter({ ...mayRun, options: { tool: own, app: 'flujo', arguments: JSON.stringify(args), asks: { tool: own, app: 'flujo', reason: 'flujo', about: 'News', own } } });
+    expect(screen.getByRole('region', { name: title })).toBeTruthy();
+  });
+
   it('asks in the words of the person what an agent may do, and one click answers it', async () => {
     const { given } = await withMatter({
       text: 'This agent wants to use a browser on this computer.',
@@ -264,6 +292,15 @@ describe('what waits for the person', () => {
     expect(within(card).getAllByRole('button').map(button => button.textContent)).toEqual(['Details', 'Try again']);
     expect(within(card).queryByRole('link')).toBeNull();
     expect(within(card).queryByText(/Try again\./)).toBeNull();
+  });
+
+  it.each([
+    ['authorization', /^Check your plan with the provider/, true],
+    ['context_limit', /^Use an AI that can read more/, true],
+    ['network', /^Check the internet connection, then try again/, false],
+  ] as const)('says what helps against "%s" where one cannot try again, unless the help is to try again', async (errorClass, help, isSaid) => {
+    await withMatter({ kind: 'decision', text: 'Failed', actions: ['put-away'], options: { error: { message: 'raw words', errorClass } } });
+    expect(screen.queryByText(help) !== null).toBe(isSaid);
   });
 
   it('asks for a helper by its name, not by the name of a tool', async () => {

@@ -37,7 +37,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/browse` | GET | [source](../../src/app/api/browse/route.ts) | |
 | `/api/bugs/enhance` | POST | [source](../../src/app/api/bugs/enhance/route.ts) | |
 | `/api/chat-imports` | GET, POST | [source](../../src/app/api/chat-imports/route.ts) | |
-| `/api/chat-imports/here` | GET, POST | [source](../../src/app/api/chat-imports/here/route.ts) | |
+| `/api/chat-imports/here` | DELETE, GET, POST | [source](../../src/app/api/chat-imports/here/route.ts) | |
 | `/api/chat-imports/{importId}` | DELETE | [source](../../src/app/api/chat-imports/[importId]/route.ts) | |
 | `/api/chat/attachments` | GET, POST | [source](../../src/app/api/chat/attachments/route.ts) | |
 | `/api/chat/attachments/{id}` | GET, PUT | [source](../../src/app/api/chat/attachments/[id]/route.ts) | |
@@ -257,6 +257,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/snapshots` | GET, PATCH | [source](../../src/app/api/snapshots/route.ts) | |
 | `/api/snapshots/cleanup` | POST | [source](../../src/app/api/snapshots/cleanup/route.ts) | |
 | `/api/snapshots/open-folder` | POST | [source](../../src/app/api/snapshots/open-folder/route.ts) | |
+| `/api/start-with-computer` | GET, PUT | [source](../../src/app/api/start-with-computer/route.ts) | |
 | `/api/statistics` | GET | [source](../../src/app/api/statistics/route.ts) | |
 | `/api/storage` | DELETE, GET, POST | [source](../../src/app/api/storage/route.ts) | |
 | `/api/storage-status` | GET | [source](../../src/app/api/storage-status/route.ts) | |

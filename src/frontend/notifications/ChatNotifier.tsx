@@ -79,11 +79,12 @@ function Tell({ keepsWatch }: { keepsWatch: boolean }) {
       const { id } = what.row;
       if (inFront.has(always ? onScreen(id) : IN_FRONT)) continue;
       const trouble = troubleOf(what.row);
-      const looks = { body: whyOf(what, i18n) || t(TEXTS[what.state]), tag: trouble ?? id, renotify: !trouble, icon: '/favicon.ico', silent: !sound };
+      const looks = { body: whyOf(what, i18n) || what.row.automation?.answer || t(TEXTS[what.state]), tag: trouble ?? what.key, renotify: !trouble, icon: '/favicon.ico', silent: !sound };
       const note = new Notification(nameOfRow(what.row, t), looks);
       note.onclick = () => {
         window.focus();
-        router.push(chatAddress(id));
+        const { automation } = store.getState().rows.get(id) ?? what.row;
+        router.push(chatAddress(automation?.newest ?? id));
         note.close();
       };
     }

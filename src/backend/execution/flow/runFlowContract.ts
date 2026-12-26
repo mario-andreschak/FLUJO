@@ -37,6 +37,8 @@ export interface FlowRunInput extends FlowReplayInputs {
    *  context is the narrow exception: a draft's first Activity or a successor
    *  Activity installs its newly pinned immutable Behavior snapshot. */
   flowDefinition?: Flow;
+  /** What a new conversation keeps about how its agent was set up, beside `flowDefinition`. */
+  chosen?: import('./chatSetup/types').ChosenForChat;
 
   /** Full message list (advanced; the OpenAI route passes its request messages). */
   messages?: FlowRunMessageInput[];

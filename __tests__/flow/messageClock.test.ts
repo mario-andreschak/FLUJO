@@ -23,6 +23,15 @@ describe('the clock line', () => {
       + `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')} (${zone})`);
   });
 
+  it('is on the clock of who wrote the message, in summer and winter', () => {
+    expect(clockLine(at('2026-12-13T23:30:00Z'), 'Europe/Berlin')).toBe('[FLUJO] Sent Mon 2026-12-14 00:30 (UTC+01:00)');
+    expect(clockLine(at('2026-07-13T12:30:00Z'), 'America/St_Johns')).toBe('[FLUJO] Sent Mon 2026-07-13 10:00 (UTC-02:30)');
+    expect(clockLine(at('2026-07-13T12:30:00Z'), 'UTC')).toBe('[FLUJO] Sent Mon 2026-07-13 12:30 (UTC+00:00)');
+    const incoming = [{ ...user('u1', 'Every Monday at nine'), timeZone: 'Europe/Berlin' }];
+    stampTurnClock(incoming, [], at('2026-12-13T23:30:00Z'));
+    expect(incoming[0].clock).toContain('(UTC+01:00)');
+  });
+
   it('goes on the newest user message a turn brings, and saved lines come back for history sent without them', () => {
     const first = clockLine(at('2026-12-11T10:00:00Z'));
     const previous = [user('u1', 'Hello', first), { id: 'a1', role: 'assistant', content: 'Hi', timestamp: 1 } as FlujoChatMessage];

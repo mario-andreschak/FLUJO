@@ -33,7 +33,8 @@ import { fleetSavesSettled, installState } from '@/backend/services/fleet/store'
 import { followMatters } from '@/backend/services/pendingInputs/matterNews';
 import type { Matter, MattersAnswer } from '@/shared/types/chatPage';
 import type { FleetEvent, FleetLinkRecord } from '@/shared/types/fleet';
-import type { StorageKey } from '@/shared/types/storage';
+import { StorageKey } from '@/shared/types/storage';
+import { saveItem } from '@/utils/storage/backend';
 import { waitUntil } from '../helpers/waitFor';
 
 let dataDir: string;
@@ -435,7 +436,8 @@ it('knows what the person has seen of a chat that could not finish there, on thi
   await setLinks([link(1)]);
   const chat = `${machineId(1)}~chat-9`;
   const ended = (seenAt: number): Matter => ({ ...matter('ended', 50), kind: 'decision', actions: ['retry', 'put-away'], seenAt });
-  mockFleetJson.mockResolvedValue(says(matter('q'), ended(7)));
+  let seenThere = 7;
+  mockFleetJson.mockImplementation(async () => says(matter('q'), ended(seenThere)));
   const seen = async () => (await list()).matters.map(({ id, seenAt }) => [id.split('~').at(-1), seenAt]);
   await list();
   await waitUntil(async () => (await ids()).length === 2, { waitingFor: 'the first answer' });
@@ -445,12 +447,84 @@ it('knows what the person has seen of a chat that could not finish there, on thi
   const news = await followMatters({ personas: true, machines: true });
   const told: Matter[] = [];
   ends.push(news.watch(({ opened }) => { told.push(...opened); }));
+  mockFleetFetch.mockImplementation(async (_machine, _address, { body }) => {
+    seenThere = JSON.parse(body).updates[0].marks.seenAt ?? 0;
+    return Response.json({ at: {} });
+  });
   const mark = (seenAt: number | null) => PATCH(request('/v1/chat/conversations/marks', {
     method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ updates: [{ id: chat, marks: { seenAt } }] }),
   }) as never);
   const { at } = await (await mark(since + 50)).json();
-  expect(at.matters).toBe(news.version);
-  expect(told).toMatchObject([{ chat, seenAt: since + 50 }]);
+  expect(at.matters).toBeLessThanOrEqual(news.version);
+  expect(told.at(-1)).toMatchObject({ chat, seenAt: since + 50 });
   await mark(null);
-  expect(await seen()).toEqual([['q', undefined], ['ended', 7]]);
+  expect(await seen()).toEqual([['q', undefined], ['ended', 0]]);
+});
+
+it('tells a machine what was seen here of its chats, also when it was away and after a restart', async () => {
+  await setLinks([link(1)]);
+  const ended = (chat: string): Matter => ({ ...matter('ended', 50), id: `${chat}~ended`, chat, kind: 'decision', actions: ['retry', 'put-away'], seenAt: 7 });
+  mockFleetJson.mockImplementation(async () => says(ended('chat-9'), { ...ended('chat-8'), workspace: 'shop' }));
+  await list();
+  await waitUntil(async () => (await ids()).length === 2, { waitingFor: 'the first answer' });
+  const mark = (chat: string, seenAt: number) => PATCH(request('/v1/chat/conversations/marks', {
+    method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ updates: [{ id: `${machineId(1)}~${chat}`, marks: { seenAt } }] }),
+  }) as never);
+  mockFleetFetch.mockRejectedValue(away());
+  await mark('chat-9', 50);
+  await waitUntil(() => mockFleetFetch.mock.calls.length > 0, { waitingFor: 'the machine to be told' });
+  await mark('@shop~chat-8', 51);
+  await listsAreSaved();
+
+  forgetWhatIsInMemory();
+  mockFleetFetch.mockReset().mockImplementation(async () => Response.json({ at: {} }));
+  await list();
+  await waitUntil(() => mockFleetFetch.mock.calls.length === 2, { waitingFor: 'the machine to be told again' });
+  expect(mockFleetFetch.mock.calls.map(([machine, address, { method, body, background }]) => [machine, address, method, JSON.parse(body), background]).toSorted()).toEqual([
+    [machineId(1), '/v1/chat/conversations/marks', 'PATCH', { updates: [{ id: 'chat-9', marks: { seenAt: 50 } }], olderFailures: true }, true],
+    [machineId(1), '/v1/chat/conversations/marks?workspace=shop', 'PATCH', { updates: [{ id: 'chat-8', marks: { seenAt: 51 } }], olderFailures: true }, true],
+  ].toSorted());
+  const asked = mockFleetJson.mock.calls.length;
+  forgetWhatIsInMemory();
+  await listsAreSaved();
+  await list();
+  await waitUntil(() => mockFleetJson.mock.calls.length > asked, { waitingFor: 'the next question' });
+  expect(mockFleetFetch).toHaveBeenCalledTimes(2);
+});
+
+it('says to a linked machine which automations could not finish, once for each, until they run again', async () => {
+  const run = (id: string, plannedExecutionId: string, updatedAt: number, more: Partial<SharedState> = {}) => persistConversationState(`conversations/${id}` as StorageKey, {
+    conversationId: id, flowId: 'flow', title: plannedExecutionId, messages: [], source: 'schedule', unattended: true, plannedExecutionId, createdAt: updatedAt, updatedAt,
+    status: 'error', lastError: { message: `No answer in ${id}`, occurredAt: updatedAt }, trackingInfo: { executionId: id, startTime: 0, nodeExecutionTracker: [] }, ...more,
+  } as unknown as SharedState);
+  await saveItem(StorageKey.PLANNED_EXECUTIONS, { version: 1, paused: false, executions: [{ id: 'News' }, { id: 'Shop' }, { id: 'Quiet', tell: 'never' }].map(one => ({ tell: 'always', ...one, trigger: { type: 'schedule', cron: '0 9 * * 1' } })) });
+  await loadConversationMarks();
+  const at = Date.now() + 1_000;
+  await run('news-1', 'News', at);
+  await run('news-2', 'News', at + 1);
+  await run('shop-1', 'Shop', at);
+  await run('quiet-1', 'Quiet', at);
+  await run('shop-2', 'Shop', at + 1, { status: 'completed', lastError: undefined });
+  const failed = async () => (await list('?machines=none&workspaces=all')).matters.map(({ id }) => id).toSorted();
+  expect(await failed()).toEqual(['news-2~ended', 'shop-1~ended']);
+  expect(await ids()).toEqual([]);
+  const { matters } = await list('?machines=none&workspaces=all');
+  expect(matters.find(({ chat }) => chat === 'news-2')).toMatchObject({
+    kind: 'decision', source: 'automation', title: 'News', text: 'No answer in news-2', actions: ['retry', 'put-away'], options: { error: { message: 'No answer in news-2' } },
+  });
+
+  const seen = async (id: string, seenAt: number | null = Date.now() + 60_000) => PATCH(request('/v1/chat/conversations/marks', {
+    method: 'PATCH', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ updates: [{ id, marks: { seenAt } }], olderFailures: true }),
+  }) as never);
+  await seen('news-2');
+  await seen('shop-1');
+  expect(Object.keys((await loadConversationMarks()).marks).toSorted()).toEqual(['news-1', 'news-2', 'shop-1']);
+  expect(await failed()).toEqual(['news-2~ended']);
+  await seen('news-2', null);
+  const { marks } = await loadConversationMarks();
+  expect([marks['news-1']?.seenAt, marks['news-2']?.seenAt]).toEqual([0, 0]);
+  await seen('news-2');
+  await run('news-3', 'News', Date.now() + 120_000, { status: 'completed', lastError: undefined });
+  expect(await failed()).toEqual([]);
 });

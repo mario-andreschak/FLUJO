@@ -259,7 +259,7 @@ const stopping = stopServerWithLauncher(child, {
 });
 if (desktop) {
   void tellDesktop({ type: 'flujo:starting', url });
-  child.on('message', (message) => { if (message?.type === 'flujo:notSaved') void tellDesktop(message); });
+  child.on('message', (message) => { if (['flujo:notSaved', 'flujo:startWithComputer'].includes(message?.type)) void tellDesktop(message); });
 }
 
 child.on('error', (error) => {

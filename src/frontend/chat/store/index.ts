@@ -2,7 +2,7 @@ import castArray from 'lodash/castArray';
 import { createChatPageApi, type ChatPageApi, type MessagePageQuery } from '@/frontend/chat/api';
 import { holdLock } from '@/frontend/utils/windowLock';
 import { workspaceLocalStorageKey } from '@/frontend/utils/workspaceSelection';
-import type { ChatHelper, ChatPageWord, ConversationListItem, Positions } from '@/shared/types/chatPage';
+import { isAutomationRow, type ChatHelper, type ChatPageWord, type ConversationListItem, type Positions } from '@/shared/types/chatPage';
 import { createActions } from './actions';
 import { createAsking, detailOf } from './asking';
 import { createChanges } from './changes';
@@ -269,11 +269,16 @@ export function createChatStore(
     /** The chat with helpers that was used last. */
     async findConnected(): Promise<ConversationListItem | undefined> {
       const { groups, rows } = await api.list({ only: 'with-helpers', limit: 1 });
-      return [...groups.needsYou, ...groups.working, ...rows].sort((a, b) => b.updatedAt - a.updatedAt).at(0);
+      return [...groups.needsYou, ...groups.working, ...groups.automations, ...rows].sort((a, b) => b.updatedAt - a.updatedAt).at(0);
+    },
+    /** The chat with the newest answer of an automation. */
+    async findAnswerOf(automation: string): Promise<ConversationListItem | undefined> {
+      const { groups } = await api.list({ limit: 1 });
+      return Object.values(groups).flat().find(row => row.plannedExecutionId === automation && isAutomationRow(row));
     },
     async findChats(q: string): Promise<ConversationListItem[]> {
       const { groups, rows } = await api.list({ q });
-      return [...groups.needsYou, ...groups.working, ...rows];
+      return [...groups.needsYou, ...groups.working, ...groups.automations, ...rows];
     },
     /** The newest messages of a chat and its run, for a part that shows more of them than the talk keeps. */
     readContent: async (chatId: string, limit: number) => contentOf(await api.openChat(chatId, { limit }), undefined),

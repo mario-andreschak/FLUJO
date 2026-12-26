@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:net';
 import process from 'node:process';
 import { endProgramsOf } from './end-programs.mjs';
 import { endWindowsListings, groupOf, OWN_MARK, ProcessTree } from './process-tree.mjs';
@@ -20,6 +21,25 @@ const SIGNALS = /** @type {const} */ (['SIGINT', 'SIGTERM', 'SIGHUP']);
  */
 export const withLauncher = () => ({ FLUJO_LAUNCHER: String(process.pid), [OWN_MARK]: randomUUID() });
 
+/** @typedef {import('node:net').Socket} Socket */
+
+/**
+ * Windows has no signal with which another program asks one to end. Its setup asks here (Stop-FlujoOnceSaved in
+ * scripts/installer-functions.ps1), at an address with the number of the launcher, and stays until FLUJO is gone. Every
+ * account of the computer may listen there, but only the one that started FLUJO may write, so what counts is a written line.
+ * @param {(asker: Socket) => void} onAsked
+ */
+function whenSetupAsks(onAsked) {
+  const door = createServer((asker) => {
+    asker.on('error', () => {});
+    asker.once('data', () => onAsked(asker));
+  });
+  door.on('error', () => {});
+  door.listen(`\\\\.\\pipe\\flujo-stop-${process.pid}`);
+  door.unref();
+  return door;
+}
+
 /** What cannot be ended now is tried again at the next start (src/backend/ownPrograms.ts). @param {string | undefined} run @param {string} [dataRoot] */
 async function endLeft(run, dataRoot) {
   if (!run) return;
@@ -30,7 +50,8 @@ async function endLeft(run, dataRoot) {
 /**
  * Passes every way to end a launcher on to the server it started. A server that needs longer than `graceMs` is ended
  * with everything it started. While something is not saved yet, the first Ctrl+C only says so: FLUJO closes once it is saved, and at
- * once with the next Ctrl+C. Every other way to end it, such as the computer shutting down, does not wait.
+ * once with the next Ctrl+C. The Windows setup waits in the same way, and is told what for. Every other way to end it, such as
+ * the computer shutting down, does not wait.
  * A server that was not asked or does not end with 0 could not end its programs, so they are ended here. That is also one
  * whose window was closed, before or after Ctrl+C: Windows gives it no time for that.
  *
@@ -57,6 +78,10 @@ export function stopServerWithLauncher(child, { startedAt, run, dataRoot, hearsM
   child.once('exit', (code) => {
     tree?.rootHasEnded();
     clearTimeout(patience);
+    if (code === START_AGAIN) {
+      door?.close();
+      askers.forEach((asker) => asker.destroy());
+    }
     if (code !== START_AGAIN && (code !== 0 || !wasAsked)) ending = Promise.resolve(ending).then(() => endLeft(run, dataRoot));
   });
 
@@ -78,22 +103,37 @@ export function stopServerWithLauncher(child, { startedAt, run, dataRoot, hearsM
   let notSaved;
   /** @type {number | undefined} */
   let toldAt;
+  /** @type {Set<Socket>} */
+  const askers = new Set();
+  const tell = (/** @type {Socket} */ asker) => asker.write(`${notSaved?.[languageOfComputer()] ?? ''}\n`);
   child.on('message', (/** @type {{ type?: unknown, texts?: string[] } | null} */ message) => {
     if (message?.type !== 'flujo:notSaved') return;
     notSaved = message.texts;
+    askers.forEach(tell);
     if (!notSaved && toldAt !== undefined) stop();
   });
 
-  /** @param {NodeJS.Signals} signal */
-  function signalled(signal) {
-    askedBy ??= signal;
-    if (signal !== 'SIGINT' || !notSaved || (toldAt !== undefined && performance.now() - toldAt > ONE_PRESS_MS)) {
-      stop();
-    } else if (toldAt === undefined) {
+  function stopOnceSaved() {
+    if (!notSaved) stop();
+    else if (toldAt === undefined) {
       toldAt = performance.now();
       console.error(`${notSaved[languageOfComputer()]} ${terminalText('closesOnceSaved')}`);
     }
   }
+
+  /** @param {NodeJS.Signals} signal */
+  function signalled(signal) {
+    askedBy ??= signal;
+    if (signal !== 'SIGINT' || (toldAt !== undefined && performance.now() - toldAt > ONE_PRESS_MS)) stop();
+    else stopOnceSaved();
+  }
+
+  const door = parent.platform === 'win32' ? whenSetupAsks((asker) => {
+    askers.add(asker);
+    asker.on('close', () => askers.delete(asker));
+    tell(asker);
+    stopOnceSaved();
+  }) : undefined;
 
   for (const signal of SIGNALS) parent.on(signal, () => signalled(signal));
   if (hearsMessages) {
@@ -102,7 +142,7 @@ export function stopServerWithLauncher(child, { startedAt, run, dataRoot, hearsM
         if (message.signal) signalled(message.signal);
         else stop();
       }
-      if (message?.type === 'flujo:saveNow' && child.connected) child.send(message, () => {});
+      if ((message?.type === 'flujo:saveNow' || message?.type === 'flujo:startsWithComputer') && child.connected) child.send(message, () => {});
     });
     parent.once('disconnect', stop);
   }

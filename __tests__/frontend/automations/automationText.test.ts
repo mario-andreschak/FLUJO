@@ -87,4 +87,5 @@ it('says what started a run, and keeps the saved text of runs from before', () =
   expect(cause({ triggerSummary: 'cron fired' })).toBe('cron fired');
   expect(cause({ triggerSummary: '', cause: { kind: 'mcp-poll', from: 'gmail', found: 'new-entries', count: 3 } })).toMatch(/3 .*Gmail/);
   expect(cause({ triggerSummary: '', cause: { kind: 'flow-event', from: 'Writer', ended: 'error' } })).toMatch(/Writer/);
+  expect(cause({ triggerSummary: '', cause: { kind: 'schedule-catchup', due: '2026-12-21T12:00:00.000Z' } })).toMatch(/^Late: FLUJO was not running on Monday, 21 December|^Late: FLUJO was not running on Monday, December 21/);
 });
