@@ -22,16 +22,17 @@ import {
   getWorkspaceLayoutStatus,
   setWorkspaceLayoutPreparation,
 } from '@/backend/services/workspace/layoutReadiness';
-import { discoverWorkspaces, type DiscoveryOutcome } from '@/frontend/utils/workspaceDiscovery';
+import { discoverWorkspaces, type DiscoveryOptions, type DiscoveryOutcome } from '@/frontend/utils/workspaceDiscovery';
 
 let attemptMs = 5_000;
 let heals = false;
+let reason: Error;
 const restart = jest.fn((): Promise<unknown> => {
   const willHeal = heals;
   const attempt = new Promise((resolve, reject) => {
     setTimeout(() => {
       if (willHeal) resolve('ready');
-      else reject(new Error('Another FLUJO process is moving the workspace folders.'));
+      else reject(reason);
     }, attemptMs);
   });
   setWorkspaceLayoutPreparation(attempt, restart);
@@ -50,8 +51,9 @@ async function failForTenMinutes(): Promise<void> {
   await advanceUntil(() => getWorkspaceLayoutStatus() === 'failed', 120_000);
 }
 
-function discover(codes: unknown[]): Promise<DiscoveryOutcome> {
+function discover(codes: unknown[], options: DiscoveryOptions = {}): Promise<DiscoveryOutcome> {
   return discoverWorkspaces({
+    ...options,
     request: async () => {
       const response = await GET(new Request('http://localhost/api/workspaces'));
       codes.push(((await response.clone().json()) as { code?: unknown }).code ?? response.status);
@@ -72,6 +74,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   attemptMs = 5_000;
   heals = false;
+  reason = new Error('Another FLUJO process is moving the workspace folders.');
   restart.mockClear();
 });
 afterEach(() => {
@@ -99,6 +102,24 @@ it('opens the workspace once a retried preparation succeeds', async () => {
   expect(outcome).toMatchObject({ kind: 'ready' });
   expect(codes).not.toContain('WORKSPACE_LAYOUT_PREPARING');
   expect(getWorkspaceLayoutStatus()).toBe('ready');
+});
+
+it('says at once that the disk is full, for as long as it is, and opens the workspace once there is room', async () => {
+  reason = new Error('The folders could not be prepared.', { cause: Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }) });
+  attemptMs = 10;
+  void restart();
+  await jest.advanceTimersByTimeAsync(10);
+  const codes: unknown[] = [];
+  const onDiskFull = jest.fn();
+  const outcome = discover(codes, { onDiskFull });
+
+  await jest.advanceTimersByTimeAsync(0);
+  expect(onDiskFull).toHaveBeenCalledTimes(1);
+  await jest.advanceTimersByTimeAsync(10 * 60_000);
+  expect(new Set(codes)).toEqual(new Set(['DISK_FULL']));
+
+  heals = true;
+  await expect(settle(outcome, 70_000)).resolves.toMatchObject({ kind: 'ready' });
 });
 
 it('keeps showing progress when one quick failure is followed by a long, healthy move', async () => {

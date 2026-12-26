@@ -17,6 +17,7 @@ import {
   getWorkspaceLayoutStatus,
   hasWorkspaceLayoutFailedRepeatedly,
   isWorkspaceLayoutRetrying,
+  isWorkspaceLayoutWithoutRoom,
   waitForWorkspaceLayoutReady,
   waitForWorkspaceLayoutRetry,
   type WorkspaceLayoutStatus,
@@ -45,6 +46,9 @@ const log = createLogger('app/api/workspaces');
  */
 function layoutUnavailableResponse(layoutStatus: WorkspaceLayoutStatus): NextResponse | null {
   if (layoutStatus !== 'ready') {
+    if (isWorkspaceLayoutWithoutRoom()) {
+      return NextResponse.json({ error: 'The disk of this computer is full.', code: 'DISK_FULL' }, { status: 503, headers: { 'Retry-After': '5' } });
+    }
     const preparing = layoutStatus === 'preparing' && !hasWorkspaceLayoutFailedRepeatedly();
     return NextResponse.json(
       {
@@ -63,7 +67,7 @@ async function waitForLayout(request: Request): Promise<NextResponse | null> {
   let layoutStatus = getWorkspaceLayoutStatus();
   if (layoutStatus === 'failed' || (layoutStatus === 'preparing' && isWorkspaceLayoutRetrying())) {
     // A failed preparation is tried again (#1452): wait for that attempt.
-    await waitForWorkspaceLayoutRetry(startupWaitFor(request));
+    await waitForWorkspaceLayoutRetry(isWorkspaceLayoutWithoutRoom() ? { deadline: Date.now() } : startupWaitFor(request));
     layoutStatus = getWorkspaceLayoutStatus();
   }
   const unavailable = layoutUnavailableResponse(layoutStatus);

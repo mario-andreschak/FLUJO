@@ -32,6 +32,8 @@ export interface DiscoveryOptions {
   isCancelled?: () => boolean;
   /** The server is migrating the workspace layout; it tells us when to ask again. */
   onMigrating?: () => void;
+  /** The disk of the server is full; it goes on by itself once there is room. */
+  onDiskFull?: () => void;
   /** An answer failed; discovery keeps trying until `patienceMs` has passed without success. */
   onSlow?: () => void;
 }
@@ -74,6 +76,7 @@ export async function discoverWorkspaces({
   patienceMs = DISCOVERY_PATIENCE_MS,
   isCancelled = () => false,
   onMigrating,
+  onDiskFull,
   onSlow,
 }: DiscoveryOptions = {}): Promise<DiscoveryOutcome> {
   let failures = 0;
@@ -93,10 +96,10 @@ export async function discoverWorkspaces({
           ...(typeof payload.error === 'string' && payload.error ? { message: payload.error } : {}),
         };
       }
-      if (response.status === 503 && payload?.code === 'WORKSPACE_LAYOUT_PREPARING') {
+      if (response.status === 503 && (payload?.code === 'WORKSPACE_LAYOUT_PREPARING' || payload?.code === 'DISK_FULL')) {
         failures = 0;
         failingSince = undefined;
-        onMigrating?.();
+        (payload.code === 'DISK_FULL' ? onDiskFull : onMigrating)?.();
         await wait(retryAfterMs(response));
         continue;
       }

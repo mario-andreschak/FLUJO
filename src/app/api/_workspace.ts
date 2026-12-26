@@ -5,6 +5,7 @@ import {
   runWithWorkspace,
   workspaceExists,
 } from '@/utils/workspace';
+import { isDiskFull } from '@/utils/transientFileRetry';
 import { createLogger } from '@/utils/logger';
 import { waitForWorkspaceLayoutReady } from '@/backend/services/workspace/layoutReadiness';
 import { waitForWorkerRequestReady, isWorkerMode } from '@/backend/services/workspace/workerMode';
@@ -115,7 +116,9 @@ export async function resolveWorkspace(request: Request): Promise<string> {
   } catch (error) {
     log.error('Workspace layout is not ready; refusing workspace request', error);
     throw new WorkspaceRequestError(
-      'Workspace storage is temporarily unavailable while its layout is being prepared.',
+      isDiskFull(error)
+        ? 'The disk of this computer is full. Make some room; FLUJO goes on by itself.'
+        : 'Workspace storage is temporarily unavailable while its layout is being prepared.',
       503,
     );
   }

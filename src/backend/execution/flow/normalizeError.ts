@@ -1,5 +1,6 @@
 import { classifyStatisticsError } from '@/backend/services/statistics';
 import type { FleetErrorText } from '@/shared/fleetModels';
+import { isDiskFull } from '@/utils/transientFileRetry';
 import type { NormalizedChatError } from '@/shared/types/execution/errors';
 import type { EmitFn } from '@/shared/types/execution/events';
 import type { SharedState } from './types';
@@ -130,9 +131,10 @@ export function normalizeChatError(
 
   const retryAfter = readString(details?.retryAfter);
 
+  const diskFull: FleetErrorText | undefined = isDiskFull(err) ? { code: 'fleet-problem', problem: 'DISK_FULL', said: message } : undefined;
   const fleet = details?.fleet && typeof details.fleet === 'object'
     ? redactValue(details.fleet, 0) as FleetErrorText
-    : undefined;
+    : diskFull;
 
   const redactedDetails = details?.providerError !== undefined
     ? redactErrorDetails(details.providerError)

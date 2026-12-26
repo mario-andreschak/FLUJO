@@ -11,6 +11,7 @@
  * tried again after a short pause that grows with each failure, both in the
  * background and by the next request that arrives once the pause is over.
  */
+import { isDiskFull } from '@/utils/transientFileRetry';
 import { startupChanged, waitForStartup, type StartupWait } from './startupWait';
 
 /** Pause before the first retry of a failed preparation; doubles per failure. */
@@ -75,10 +76,10 @@ export function setWorkspaceLayoutPreparation<T>(
 ): void {
   global.__flujo_workspace_migration_promise = promise;
   global.__flujo_workspace_layout_status = promise ? 'preparing' : 'not-started';
-  global.__flujo_workspace_layout_error = undefined;
   const state = retryState();
   cancelRetryTimer(state);
   if (!promise) {
+    global.__flujo_workspace_layout_error = undefined;
     global.__flujo_workspace_layout_retry = { failures: 0, dueAt: 0 };
     return;
   }
@@ -92,6 +93,7 @@ export function setWorkspaceLayoutPreparation<T>(
     () => {
       if (global.__flujo_workspace_migration_promise !== promise) return;
       global.__flujo_workspace_layout_status = 'ready';
+      global.__flujo_workspace_layout_error = undefined;
       const settled = retryState();
       settled.failures = 0;
       settled.dueAt = 0;
@@ -161,6 +163,9 @@ export function isWorkspaceLayoutRetrying(): boolean {
 export function hasWorkspaceLayoutFailedRepeatedly(): boolean {
   return retryState().failures >= 2;
 }
+
+/** The last preparation failed because the disk is full, and none has succeeded since. */
+export const isWorkspaceLayoutWithoutRoom = (): boolean => isDiskFull(global.__flujo_workspace_layout_error);
 
 /**
  * Wait until the next attempt of a failed preparation has succeeded or failed

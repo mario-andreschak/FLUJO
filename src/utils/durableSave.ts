@@ -1,7 +1,7 @@
 import { EventEmitter, once } from 'node:events';
 import type { SaveProblem, WaitingSave, WaitingSaveKind } from '@/shared/types/waitingSave';
 import { createLogger } from '@/utils/logger';
-import { diskErrorCode, retryTransientFileOperation, TRANSIENT_FILE_ERROR_CODES } from '@/utils/transientFileRetry';
+import { diskErrorCode, isDiskFull, retryTransientFileOperation, TRANSIENT_FILE_ERROR_CODES } from '@/utils/transientFileRetry';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { tellChange } from '@/utils/workspaceChanges';
 
@@ -14,8 +14,8 @@ export function isStorageError(error: unknown): boolean {
 }
 
 function saveProblem(error: unknown): SaveProblem {
+  if (isDiskFull(error)) return 'full';
   const code = diskErrorCode(error) ?? '';
-  if (code === 'ENOSPC' || code === 'EDQUOT') return 'full';
   if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') return 'permission';
   return TRANSIENT_FILE_ERROR_CODES.has(code) ? 'busy' : 'unavailable';
 }

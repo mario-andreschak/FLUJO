@@ -44,6 +44,11 @@ export function diskErrorCode(error: unknown): string | undefined {
   return code === undefined || !/^(?:E[A-Z0-9]+|UNKNOWN)$/.test(code) ? error instanceof Error && error.cause ? diskErrorCode(error.cause) : undefined : code;
 }
 
+export const isDiskFull = (error: unknown): boolean => ['ENOSPC', 'EDQUOT'].includes(diskErrorCode(error) ?? '');
+
+/** The same, when only the words are left of an error: of a program, a board or another machine. */
+export const saysDiskFull = (words: string): boolean => /\b(?:ENOSPC|EDQUOT)\b|database or disk is full/i.test(words);
+
 /** No such file or folder: also when a plain file lies where a folder is expected. */
 export function isNotThere(error: unknown): boolean {
   return ['ENOENT', 'ENOTDIR'].includes(fileErrorCode(error) ?? '');

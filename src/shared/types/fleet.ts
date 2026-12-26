@@ -64,6 +64,7 @@ export type FleetErrorCode =
   | 'INVITE_EXPIRED'
   | 'INVITE_USED'
   | 'CLOCK_SKEW'
+  | 'DISK_FULL'
   | 'REPLAYED'
   | 'VERSION_MISMATCH'
   | 'SELF_LINK'
@@ -1154,6 +1155,8 @@ export interface FleetLocalDescription extends SignedFleetMachineCard, FleetLoca
   swarms: FleetSwarmSummary[];
   /** When a linked machine last used this one (status reads excluded). */
   lastFleetCallAt?: string;
+  /** FLUJO there could not save something for lack of room, and there is still none. */
+  diskFull?: true;
   /** Parts that could not be read; everything else is still filled in. */
   problems?: FleetProblem[];
   /** Parts that take long to read: they show their last known value until the read ends. */

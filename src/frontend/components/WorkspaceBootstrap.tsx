@@ -57,7 +57,7 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
   const { t } = useI18n();
   const pageRequestOnMount = useRef(readWorkspacePageRequest());
   const [status, setStatus] = useState<
-    'loading' | 'slow' | 'migrating' | 'ready' | 'error' | 'owner-auth' | 'account-sign-in' | 'no-workspace' | 'link-not-found'
+    'loading' | 'slow' | 'migrating' | 'disk-full' | 'ready' | 'error' | 'owner-auth' | 'account-sign-in' | 'no-workspace' | 'link-not-found'
   >('loading');
   const [linkNotFound, setLinkNotFound] = useState<LinkNotFound | null>(null);
   const [error, setError] = useState<BootstrapError>({ key: 'shell.bootstrap.noAnswer' });
@@ -69,6 +69,7 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
       const outcome = await discoverWorkspaces({
         isCancelled: () => cancelled,
         onMigrating: () => { if (!cancelled) setStatus('migrating'); },
+        onDiskFull: () => { if (!cancelled) setStatus('disk-full'); },
         onSlow: () => { if (!cancelled) setStatus('slow'); },
       });
       if (cancelled || outcome.kind === 'cancelled') return;
@@ -132,6 +133,9 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
   }
   if (status === 'migrating') {
     return <AppLoading message="shell.bootstrap.migrating" urgent />;
+  }
+  if (status === 'disk-full') {
+    return <AppLoading message="shell.bootstrap.diskFull" urgent />;
   }
   if (status === 'owner-auth' || status === 'account-sign-in') {
     const returnTo = window.location.pathname + window.location.search + window.location.hash;

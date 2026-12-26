@@ -58,6 +58,15 @@ describe('the list', () => {
     expect(within(part).queryByText(/Which place/)).not.toBeInTheDocument();
   });
 
+  it('says that a disk is full, of this computer and of another one, also while a chat works there', async () => {
+    const problem = { code: 'DISK_FULL' as const, message: 'The disk of this computer is full.', at: new Date().toISOString() };
+    showPage({ prepare: ({ overview }) => { for (const machine of [overview.thisMachine, overview.machines.find(({ name }) => name === 'Travel laptop')!]) Object.assign(machine, { state: 'online', problem, resources: { ...machine.resources, runningChats: 1 } }); } });
+    expect(await row('This computer')).toHaveTextContent(t('fleet.problemCode.DISK_FULL'));
+    expect(await row('Travel laptop')).toHaveTextContent(t('fleet.problemCode.DISK_FULL'));
+    openRow('This computer');
+    expect(await details('This computer')).toHaveTextContent(t('fleet.problemCode.DISK_FULL.action'));
+  });
+
   it('names only the day for a machine that has been away for longer', async () => {
     showPage({ prepare: ({ overview }) => { Object.assign(overview.machines[1], { state: 'offline', lastSeenAt: '2026-05-13T00:00:00.000Z', problem: undefined }); } });
     expect(await row('Home server')).toHaveTextContent(/since May 1[23], 2026$/);

@@ -15,7 +15,7 @@ import {
   RunResourceSettings,
   DEFAULT_RUN_RESOURCE_SETTINGS,
 } from '@/shared/types/runResources';
-import { fileErrorCode, isNotThere, retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { fileErrorCode, isDiskFull, isNotThere, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import type { MCPReadResourceResult } from '@/shared/types/mcp';
 import type { VisualArchiveResourceMetadata } from '@/shared/types/visualArchive';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
@@ -349,8 +349,6 @@ async function writeNewFile(filename: string, payload: Buffer): Promise<void> {
     throw error;
   }
 }
-
-const isDiskFull = (error: unknown) => ['ENOSPC', 'EDQUOT'].includes(fileErrorCode(error) ?? '');
 
 /** The same overwrite transaction serves ordinary writes and streamed copies. */
 async function storePreparedRunResource(

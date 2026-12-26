@@ -8,7 +8,7 @@ import { tidyUpWhenDiskIsShort } from '@/backend/services/storageCare';
 import { sweepUnsavedRunStores } from '@/backend/execution/flow/stepToolResults';
 import { packStatistics } from '@/backend/services/statistics';
 import { sweepAbandonedUploads } from '@/backend/services/uploads';
-import { sweepUnfinishedFolders } from '@/backend/services/workspace/unfinishedFolders';
+import { sweepUnfinished } from '@/backend/services/workspace/unfinishedFolders';
 import { startConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { learnRunOwner } from '@/backend/execution/flow/runOwner';
 import { closeConversationSearch, startConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
@@ -379,7 +379,7 @@ function armRetentionSweep(): void {
     global.__flujo_retention_cron = new Cron('0 * * * *', { unref: true }, () => {
       void sweepRecoveries();
       void makeRoomAndAddUpUsage();
-      void sweepUnfinishedFolders();
+      void sweepUnfinished();
       void sweepWhereSaved('unsaved-run tool result', () => sweepUnsavedRunStores());
       void sweepWhereSaved('abandoned upload', () => sweepAbandonedUploads());
     });
@@ -543,7 +543,7 @@ export function ensureWorkspaceInitialized(workspace: string): Promise<void> {
  */
 export async function ensureAllWorkspacesInitialized(): Promise<void> {
   await migrateWorkspaceLayout();
-  void sweepUnfinishedFolders();
+  void sweepUnfinished();
   if (isWorkerMode()) {
     const { restoreConfiguredWorkerSnapshot } = await import('@/backend/services/workspace/snapshotRestore');
     const snapshot = await restoreConfiguredWorkerSnapshot();

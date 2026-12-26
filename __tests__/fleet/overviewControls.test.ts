@@ -72,6 +72,16 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+it('says that the disk of another machine is full for as long as that machine says so', async () => {
+  mockManagedState = 'online';
+  const link = runpodLink('volume', []);
+  mockFleetJson.mockResolvedValue({ card: link.card, counts: {}, swarms: [], diskFull: true } as unknown as FleetLocalDescription);
+  const full = await machine.run(() => machineView(link, 'me'));
+  expect(full).toMatchObject({ state: 'online', problem: { code: 'DISK_FULL' } });
+  mockFleetJson.mockResolvedValue({ card: link.card, counts: {}, swarms: [] } as unknown as FleetLocalDescription);
+  expect((await machine.run(() => machineView(link, 'me', { force: true }))).problem).toBeUndefined();
+});
+
 it('names why each control is off with a code, also that a RunPod machine on its own disk cannot change size', async () => {
   const view = await machine.run(() => machineView(runpodLink('machine-disk', ['read']), 'my-key'));
   expect(view.state).toBe('sleeping');

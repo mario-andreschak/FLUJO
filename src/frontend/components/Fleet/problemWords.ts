@@ -18,6 +18,7 @@ export const PROBLEM_KEYS: Record<FleetErrorCode, { message: TranslationKey; act
   INVITE_USED: { message: 'fleet.problemCode.INVITE_USED', action: 'fleet.problemCode.INVITE_USED.action' },
   CLOCK_SKEW: { message: 'fleet.problemCode.CLOCK_SKEW', action: 'fleet.problemCode.CLOCK_SKEW.action' },
   REPLAYED: { message: 'fleet.problemCode.REPLAYED', action: 'fleet.problemCode.REPLAYED.action' },
+  DISK_FULL: { message: 'fleet.problemCode.DISK_FULL', action: 'fleet.problemCode.DISK_FULL.action' },
   VERSION_MISMATCH: { message: 'fleet.problemCode.VERSION_MISMATCH', action: 'fleet.problemCode.VERSION_MISMATCH.action' },
   SELF_LINK: { message: 'fleet.problemCode.SELF_LINK', action: 'fleet.problemCode.SELF_LINK.action' },
   ACCOUNT_NOT_LINKED: { message: 'fleet.problemCode.ACCOUNT_NOT_LINKED', action: 'fleet.problemCode.ACCOUNT_NOT_LINKED.action' },

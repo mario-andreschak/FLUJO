@@ -160,6 +160,14 @@ describe('normalized top-level credential masking', () => {
     expect(JSON.stringify(derived)).not.toContain('legacy-token-12345678');
   });
 
+  it('has words of its own for a full disk, also when the save says it in its own', () => {
+    const full = Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+    const said = { code: 'fleet-problem', problem: 'DISK_FULL' };
+    expect(normalizeChatError(full).fleet).toMatchObject(said);
+    expect(normalizeChatError(new Error('The chat could not be saved.', { cause: full })).fleet).toMatchObject(said);
+    expect(normalizeChatError(new Error('The model is down.')).fleet).toBeUndefined();
+  });
+
   it('persists and emits a masked error once while preserving error metadata', () => {
     const sharedState = makeSharedState();
     const emit = jest.fn();

@@ -170,6 +170,8 @@ attempts in a row have failed, discovery answers `WORKSPACE_LAYOUT_UNAVAILABLE`
 until one succeeds, so a preparation that does not heal ends on the page's
 screen saying FLUJO cannot open its workspace folders yet, instead of a
 migration message that never ends. Retry opens the page once an attempt succeeds.
+When the disk is full, discovery answers `DISK_FULL` at once and the page says so
+until there is room again; it then opens by itself.
 
 Migration progress is always visible in the server console in runtime builds.
 A color-capable interactive terminal at least 56 columns by 18 rows opens the
