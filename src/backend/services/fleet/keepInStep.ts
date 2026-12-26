@@ -5,7 +5,7 @@ import { followServerRenames } from '@/backend/services/mcp/serverRename';
 import { createLogger } from '@/utils/logger';
 import { isLocked } from '@/utils/encryption/lockGate';
 import { onStoredChange } from '@/utils/storage/storedChanges';
-import { listWorkspaces, runWithWorkspace } from '@/utils/workspace';
+import { listWorkspaces, runWithWorkspace, workspaceDeletedAt } from '@/utils/workspace';
 import { onFleetActivity } from './activity';
 import { linkForCopy } from './copy';
 import { COPYABLE_SETTINGS } from './copyRules';
@@ -208,7 +208,7 @@ async function compareEverything(): Promise<void> {
   const workspaces = new Set((await listWorkspaces()).map(({ name }) => name));
   for (const { workspace, machineId } of kept) {
     if (workspaces.has(workspace)) passIn(workspace, machineId, AFTER_SAVE_MS);
-    else await forgetWorkspace(workspace);
+    else if (await workspaceDeletedAt(workspace) === undefined) await forgetWorkspace(workspace);
   }
 }
 

@@ -117,7 +117,11 @@ const CURATED_GROUPS: ApiGroup[] = [
       { method: 'GET', path: '/api/workspaces', summary: 'List available workspaces and the default workspace.', response: '{ workspaces, defaultWorkspace }', notes: ['Returns 503 while the workspace layout is unavailable.'] },
       { method: 'POST', path: '/api/workspaces', summary: 'Create an empty workspace.', paramsLabel: 'Body', params: [{ name: 'name', type: 'string', required: true, description: 'Any text. FLUJO makes the folder name from it, adds a number when that is taken, and returns it as workspace.name; the text itself stays as workspace.title.' }], response: '201 { workspace, workspaces }' },
       { method: 'PATCH', path: '/api/workspaces', summary: 'Change the name people see for a workspace, or its configured filesystem roots.', notes: ['Every workspace can be renamed, also the default one. Its technical name (the folder) stays, and requests keep using it.', 'Names do not have to be different.'] },
-      { method: 'DELETE', path: '/api/workspaces', summary: 'Delete a non-default workspace and its stored data.', notes: ['Body contains name. Back up needed data first; this is an administrative operation.'] },
+      { method: 'DELETE', path: '/api/workspaces', summary: 'Delete a non-default workspace. It can be brought back for 30 days.', notes: ['Body contains name. What works in it stops, and goes on when it comes back.'] },
+      { method: 'GET', path: '/api/workspaces/deleted', summary: 'List the deleted workspaces that can still be brought back.', response: 'TrashEntry[]' },
+      { method: 'GET', path: '/api/workspaces/deleted/{name}', summary: 'One deleted workspace, by its technical name.', response: '{ name, keptUntil, trashId? } · 404' },
+      { method: 'POST', path: '/api/workspaces/deleted/{name}', summary: 'Bring a deleted workspace back as it was.', response: '{ ok } · 404' },
+      { method: 'DELETE', path: '/api/workspaces/deleted/{name}', summary: 'Remove a deleted workspace for good.', response: '{ ok } · 404' },
     ],
   },
   {

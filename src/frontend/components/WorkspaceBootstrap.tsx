@@ -13,6 +13,7 @@ import {
 } from '@/frontend/utils/workspaceSelection';
 import { migrateLegacyBrowserWorkspaceContent } from '@/frontend/utils/workspaceContentKeys';
 import { fallbackWorkspace } from '@/frontend/utils/workspaceDiscovery';
+import { deletedWorkspace } from '@/frontend/access/goneWorkspace';
 import { startAccessWatch } from '@/frontend/access/accessWatch';
 import { useWayIn } from '@/frontend/access/useWayIn';
 import { lazyEssential } from '@/frontend/lazy';
@@ -51,13 +52,15 @@ export default function WorkspaceBootstrap({ children, fallback = null, isHeldBa
   migrateLegacyBrowserWorkspaceContent();
   const pageRequestOnMount = useRef(readWorkspacePageRequest());
   const [isOpen, setIsOpen] = useState(false);
-  const { notInYet, lookAgain } = useWayIn(({ names, person }) => {
+  const { notInYet, lookAgain } = useWayIn(async ({ names, person }) => {
     const pageRequest = pageRequestOnMount.current;
     const requested = pageRequest.kind === 'valid' ? pageRequest.workspace : getSelectedWorkspace();
     if (pageRequest.kind === 'invalid' || !names.has(requested)) {
       const lastUsed = getStoredWorkspacePreference();
       // In multi-user mode a person may lack the default workspace, or have none.
       const nextWorkspace = lastUsed && names.has(lastUsed) ? lastUsed : fallbackWorkspace(names);
+      const gone = pageRequest.kind === 'invalid' ? undefined : await deletedWorkspace(requested);
+      if (gone) return { kind: 'workspace-deleted', gone, open: nextWorkspace };
       if (!nextWorkspace) return { kind: 'no-workspace' };
       if (pageRequest.kind !== 'none') return { kind: 'link-not-found', name: linkWorkspaceName(pageRequest), open: nextWorkspace };
       setSelectedWorkspace(nextWorkspace);

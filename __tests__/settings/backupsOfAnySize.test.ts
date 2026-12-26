@@ -17,7 +17,7 @@ import { writeBackup } from '@/backend/services/backups/writeBackup';
 import { captureRuntimeChildIdentity } from '@/backend/services/enduringAgents/runtimeLock';
 import { deleteRunResources, getRunResourceLocalPath, runResourceFiles, writeRunResource } from '@/backend/services/runResources';
 import { receiveUpload, uploadPath } from '@/backend/services/uploads';
-import { deleteWorkspace } from '@/backend/services/workspace/workspaceDeletion';
+import { deleteWorkspace, deleteWorkspaceForGood } from '@/backend/services/workspace/workspaceDeletion';
 import type { BackupJob } from '@/shared/types/backup';
 import { getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
 import { addAndSave, keepLogsNextToChats, newChat, restartFlujo, saveChat, says } from '../helpers/chatOnDisk';
@@ -534,6 +534,7 @@ describe('backups of any size', () => {
       await reached(id, 'running');
     });
     await deleteWorkspace(workspace);
+    await deleteWorkspaceForGood(workspace);
     expect(atWork().size).toBe(0);
     await expect(fs.access(getWorkspaceDataDir(workspace))).rejects.toMatchObject({ code: 'ENOENT' });
   });

@@ -305,6 +305,8 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/worker/status': 'protocol', // worker bearer
   '/api/workflow-commands': 'workspace', // workflows saved as chat commands (#1706)
   '/api/workspaces': 'account', // the own workspace list; rename and delete check the named workspace
+  '/api/workspaces/deleted': 'account', // lists only what the person may bring back
+  '/api/workspaces/deleted/[name]': 'account', // bringing back and deleting for good check the named workspace
   '/mcp-flows': 'workspace',
   '/mcp-proxy/[server]': 'workspace',
   '/v1/a2a': 'workspace', // A2A JSON-RPC 2.0 endpoint
@@ -471,6 +473,7 @@ export const WORKSPACE_ADMIN_STEPS: ReadonlyArray<{ readonly route: RoutePattern
   { route: '/api/env', step: 'GET with includeSecrets=true (shows stored secrets in plain text)' },
   { route: '/api/storage', step: 'POST and DELETE of the settings when that changes folder access, model access or network access (settingsReach.ts); every other setting stays open to editors' },
   { route: '/api/workspaces', step: 'PATCH and DELETE (rename or delete the named workspace)' },
+  { route: '/api/workspaces/deleted/[name]', step: 'POST and DELETE (bring the named workspace back, or remove it for good)' },
 ]);
 
 export interface RouteCapability {

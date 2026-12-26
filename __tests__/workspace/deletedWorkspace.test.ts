@@ -1,0 +1,173 @@
+/**
+ * A workspace is deleted at once and comes back with everything in it, also with the answer that was being written. In
+ * FLUJO with its real routes, runs and files.
+ */
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import type { StorageKey } from '@/shared/types/storage';
+import type { GoneWorkspace } from '@/shared/types/gone';
+import type { TrashEntry } from '@/shared/types/trash';
+import { RealChatServer, realSetup } from '../helpers/realChatServer';
+import { waitUntil } from '../helpers/waitFor';
+
+jest.setTimeout(120_000);
+
+const NAME = 'Garden & house';
+const DAY_MS = 86_400_000;
+const words = 'Dear Ada, we meet on Mon';
+let flujo: RealChatServer;
+let side = '';
+let realFetch: typeof fetch;
+
+const workspaces = () => flujo.part<typeof import('@/utils/workspace')>('utils/workspace');
+const deletion = () => flujo.part<typeof import('@/backend/services/workspace/workspaceDeletion')>('backend/services/workspace/workspaceDeletion');
+const folder = (...parts: string[]) => path.join(process.env.FLUJO_DATA_DIR!, 'workspaces', side, ...parts);
+
+async function ask<Answer>(method: string, address: string, body?: object): Promise<{ status: number; body: Answer }> {
+  const answer = await realFetch(address, { method, headers: { 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  return { status: answer.status, body: await answer.json() as Answer };
+}
+const names = async () => (await ask<{ workspaces: { name: string }[] }>('GET', '/api/workspaces')).body.workspaces.map(({ name }) => name);
+const remove = () => ask('DELETE', '/api/workspaces', { name: side });
+const bringBack = () => ask('POST', `/api/workspaces/deleted/${side}`);
+const removeForGood = () => ask('DELETE', `/api/workspaces/deleted/${side}`);
+const listed = async () => (await ask<TrashEntry[]>('GET', '/api/workspaces/deleted')).body;
+
+const open = (chat: string) => flujo.api().openChat(chat, {});
+const talk = async (chat: string) => (await open(chat)).messages.map(({ flujoNotice, content }) => flujoNotice ?? content);
+
+/** A new workspace with an agent, and every request of the chat page goes there. */
+async function newWorkspace(): Promise<void> {
+  const made = await ask<{ workspace: { name: string } }>('POST', '/api/workspaces', { name: NAME });
+  expect(made.status).toBe(201);
+  side = made.body.workspace.name;
+  const { loadItem, saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+  const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+  const [models, agent] = await Promise.all([loadItem('models' as StorageKey, []), flowService.getFlow('agent')]);
+  await workspaces().runWithWorkspace(side, async () => {
+    await saveItem('models' as StorageKey, models);
+    await flowService.saveFlow(agent!);
+  });
+}
+
+beforeAll(async () => {
+  flujo = await RealChatServer.start();
+  realFetch = globalThis.fetch;
+  globalThis.fetch = ((address: string, init?: RequestInit) =>
+    realFetch(`${address}${address.includes('?') ? '&' : '?'}workspace=${side}`, init)) as typeof fetch;
+});
+beforeEach(newWorkspace);
+afterEach(async () => {
+  flujo.ai.finishAll();
+  await flujo.rest();
+  await remove();
+  await removeForGood();
+});
+afterAll(async () => {
+  globalThis.fetch = realFetch;
+  await flujo.close();
+});
+
+const begin = async (chat: string) => {
+  flujo.ai.thinks = true;
+  await flujo.api().sendMessage(chat, { clientId: `first-${chat}`, text: `letter ${chat}`, when: 'after', setup: realSetup });
+  await flujo.ai.begin(`letter ${chat}`, words);
+  await waitUntil(async () => JSON.stringify(await open(chat)).includes(words), { waitingFor: 'the first words in the chat' });
+};
+const isLeftAlone = (chat: string) => waitUntil(() => !flujo.ai.isThinkingAbout(`letter ${chat}`), { waitingFor: 'the AI to be left alone' });
+const goesOn = () => waitUntil(() => flujo.ai.isThinkingAbout(words), { waitingFor: 'the AI to go on from its words' });
+
+it.each(['at once', 'after a restart', 'twice'])('comes back with the answer that was being written, which goes on (%s)', async when => {
+  const chat = `letter-${when.replaceAll(' ', '-')}`;
+  await begin(chat);
+  expect(await remove()).toMatchObject({ status: 200 });
+  expect(await names()).not.toContain(side);
+  expect((await fetch('/v1/models')).status).toBe(404);
+  await isLeftAlone(chat);
+  if (when === 'after a restart') await flujo.restart();
+
+  expect(await bringBack()).toEqual({ status: 200, body: { ok: true } });
+  expect(await names()).toContain(side);
+  await goesOn();
+  if (when === 'twice') {
+    await remove();
+    await isLeftAlone(chat);
+    await bringBack();
+    await goesOn();
+  }
+  expect(await talk(chat)).toEqual([`letter ${chat}`, words, 'brought_back']);
+  await flujo.ai.goOn(words, 'day at ten.');
+  await flujo.rest();
+  expect((await talk(chat)).at(-1)).toBe('day at ten.');
+});
+
+it('is listed under its name for 30 days, and says to a window that is open in it what happened', async () => {
+  await remove();
+  const [entry, ...others] = await listed();
+  expect(others).toEqual([]);
+  expect(entry).toMatchObject({ id: `workspace~${side}`, kind: 'workspace', itemId: side, label: NAME });
+  expect(entry.expiresAt - entry.deletedAt).toBe(30 * DAY_MS);
+  expect(await ask<GoneWorkspace>('GET', `/api/workspaces/deleted/${side}`))
+    .toEqual({ status: 200, body: { name: NAME, keptUntil: entry.expiresAt, trashId: entry.id } });
+  expect((await ask('GET', '/api/workspaces/deleted/never-there')).status).toBe(404);
+  expect((await ask('POST', '/api/workspaces/deleted/never-there')).status).toBe(404);
+});
+
+it('can be deleted for good, and a new one of the same name begins empty', async () => {
+  await fs.writeFile(folder('userdata', 'note.txt'), 'old');
+  await remove();
+  const before = side;
+  expect(await removeForGood()).toEqual({ status: 200, body: { ok: true } });
+  expect(await listed()).toEqual([]);
+  await expect(fs.access(folder())).rejects.toMatchObject({ code: 'ENOENT' });
+  expect((await bringBack()).status).toBe(404);
+  await newWorkspace();
+  expect(side).not.toBe(before);
+  await expect(fs.access(folder('userdata', 'note.txt'))).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it('goes by itself once its time is over, and not before', async () => {
+  await remove();
+  const [{ expiresAt }] = await listed();
+  await deletion().clearExpiredWorkspaces(expiresAt - 1);
+  await expect(fs.access(folder())).resolves.toBeUndefined();
+  await deletion().clearExpiredWorkspaces(expiresAt);
+  await expect(fs.access(folder())).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it('is deleted although an app does not close, and although a program holds a file of it', async () => {
+  const { mcpService } = flujo.part<typeof import('@/backend/services/mcp')>('backend/services/mcp');
+  const closing = jest.spyOn(mcpService, 'disconnectAll').mockRejectedValue(new Error('It does not answer.'));
+  expect((await remove()).status).toBe(200);
+  await waitUntil(() => closing.mock.calls.length > 0, { waitingFor: 'the apps to be closed' });
+  closing.mockRestore();
+
+  const { rm } = fs;
+  const held = folder('userdata');
+  jest.spyOn(fs, 'rm').mockImplementation(async (target, options) => {
+    if (String(target) === held) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+    return rm(target, options);
+  });
+  expect((await removeForGood()).status).toBe(200);
+  expect(await listed()).toEqual([]);
+  expect(await names()).not.toContain(side);
+  jest.mocked(fs.rm).mockRestore();
+  await deletion().clearExpiredWorkspaces();
+  await expect(fs.access(folder())).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it('starts none of its automations until it is back', async () => {
+  const inSide = <T>(task: () => T) => workspaces().runWithWorkspace(side, task);
+  const { getSchedulerService } = flujo.part<typeof import('@/backend/services/scheduler')>('backend/services/scheduler');
+  const scheduler = inSide(getSchedulerService);
+  await inSide(() => scheduler.start());
+  const { execution } = await inSide(() => scheduler.create({
+    name: 'Every hour', enabled: true, flowId: 'agent', prompt: 'Look around', trigger: { type: 'schedule', cron: '0 * * * *' },
+  } as Parameters<typeof scheduler.create>[0]));
+  const nextRun = async () => (await inSide(() => scheduler.list())).find(one => one.execution.id === execution!.id)!.status.nextRun;
+  expect(await nextRun()).toBeTruthy();
+  await remove();
+  await waitUntil(async () => !(await nextRun()), { waitingFor: 'the automation to rest' });
+  await bringBack();
+  expect(await nextRun()).toBeTruthy();
+});
