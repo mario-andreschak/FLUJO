@@ -200,8 +200,19 @@ async function settle(storageKey: StorageKey, state: SharedState): Promise<void>
   log.info('Took over a run that was cut off', { conversationId: state.conversationId, asks: state.pendingInputs?.length ?? 0 });
 }
 
-a}
 
+async function settleWaiting(storageKey: StorageKey, state: SharedState): Promise<void> {
+  await recoverMessagesFromLog(state);
+  await bringHelpersAlong(state);
+  markOwnRun(state.recovery!);
+  await commitRecoveryTransition(storageKey, state, isWaitingForPerson(state) ? 'paused' : 'running');
+}
+
+/** What the AI was writing when the chat was deleted stands in the chat again. */
+function bringWordsBack(state: SharedState): void {
+  const words = state.cutOffMessage;
+  state.cutOffMessage = undefined;
+  if (words && !state.messages.some(({ id }) => id === words.id)) state.messages.push(words);
 }
 
 /** The run had come to its end, and only the last save of the chat is missing. */
