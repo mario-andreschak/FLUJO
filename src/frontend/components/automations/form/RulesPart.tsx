@@ -42,7 +42,7 @@ export default function RulesPart({ draft, onChange, flows }: RulesPartProps) {
       <Fold title={t('automations.form.fold.condition')} defaultOpen={condition !== null}>
         <Condition condition={condition} onChange={next => onChange({ condition: next })} flows={flows} />
       </Fold>
-      <Fold title={t('automations.tell.title')} defaultOpen={tell !== 'always'}>
+      <Fold title={t('automations.form.choice', { what: t('automations.tell.title'), chosen: t(`automations.tell.${tell}`) })} defaultOpen={tell !== 'always'}>
         <RadioGroup
           aria-label={t('automations.tell.title')}
           value={tell}

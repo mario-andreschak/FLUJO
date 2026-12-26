@@ -57,6 +57,7 @@ import type { PlannedExecution, TriggerConfig } from '@/shared/types/plannedExec
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { callsGoInACircle, CIRCLE_MESSAGE } from '@/backend/execution/flow/flowCallChain';
 import { randomUUID } from 'node:crypto';
+import omit from 'lodash/omit';
 import { runMayWaitForPerson } from '@/backend/services/approvals/permissions';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { handOverWaitingRun } from './flowToolContinuations';

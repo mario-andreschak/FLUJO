@@ -19,7 +19,7 @@ import {
   type TriggerConfig,
   type TriggerType,
 } from '@/shared/types/plannedExecution';
-import { readLastSetup } from '@/frontend/chat/setup/lastSetup';
+import { readLastSetup, USUAL_LEVEL } from '@/frontend/chat/setup/lastSetup';
 import { ownTimeZone } from '@/utils/shared/timeZone';
 
 /** What a person fills in, before it is an automation. */
@@ -87,10 +87,10 @@ export function draftOf(execution?: PlannedExecution): AutomationDraft {
   };
 }
 
-/** A new one begins with the folder of the last new chat, and asks when that one did. */
+/** A new one begins with the folder of the last new chat, and asks when that one did, or else when it matters, as a new chat does. */
 export function newDraft(): AutomationDraft {
-  const { folder, level } = readLastSetup();
-  return { ...draftOf(), workFolder: folder?.path ?? null, ...(level ? { approvalPolicy: POLICY_OF_LEVEL[level] } : {}) };
+  const { folder, level = USUAL_LEVEL } = readLastSetup();
+  return { ...draftOf(), workFolder: folder?.path ?? null, approvalPolicy: POLICY_OF_LEVEL[level] };
 }
 
 /** The same work under its own name, with its own address and secrets. */

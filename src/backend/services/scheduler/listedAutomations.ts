@@ -18,7 +18,8 @@ export interface ListedAutomation {
 
 interface Listed {
   automations: Map<string, ListedAutomation>;
-  saved: Map<string, PlannedExecution>;
+  /** Missing until they are read. */
+  saved?: Map<string, PlannedExecution>;
   runs: Map<string, RunRecord[]>;
   loading?: Promise<void>;
 }
@@ -44,7 +45,7 @@ function listed(execution: PlannedExecution, runs: readonly RunRecord[]): Listed
 const newest = (runs: readonly RunRecord[]) => runs.filter(({ conversationId }) => conversationId).slice(-2);
 
 function update({ automations, saved, runs }: Listed, id: string): void {
-  const execution = saved.get(id);
+  const execution = saved?.get(id);
   const before = automations.get(id);
   const now = execution && listed(execution, runs.get(id) ?? []);
   if (isEqual(before, now)) return;
@@ -54,7 +55,7 @@ function update({ automations, saved, runs }: Listed, id: string): void {
 }
 
 function keep(known: Listed, executions: readonly PlannedExecution[]): void {
-  const ids = new Set([...known.saved.keys(), ...executions.map(({ id }) => id)]);
+  const ids = new Set([...known.saved?.keys() ?? [], ...executions.map(({ id }) => id)]);
   known.saved = new Map(executions.map(execution => [execution.id, execution]));
   ids.forEach(id => update(known, id));
 }
@@ -83,19 +84,23 @@ async function readAll(known: Listed): Promise<void> {
     const runs = await loadRunRecords(id);
     if (!known.runs.has(id)) known.runs.set(id, newest(runs));
   }));
-  if (!known.saved.size) keep(known, executions);
+  keep(known, known.saved ? [...known.saved.values()] : executions);
 }
 
 /** From here on what the list says of the automations is known without asking the disk again. */
 export async function openListedAutomations(): Promise<void> {
   const workspace = getCurrentWorkspace();
   let known = everyWorkspace.get(workspace);
-  if (!known) everyWorkspace.set(workspace, known = { automations: new Map(), saved: new Map(), runs: new Map() });
+  if (!known) everyWorkspace.set(workspace, known = { automations: new Map(), runs: new Map() });
   await (known.loading ??= readAll(known).catch(error => {
     everyWorkspace.delete(workspace);
     throw error;
   }));
 }
 
+const knownHere = () => everyWorkspace.get(getCurrentWorkspace());
+
 /** What `openListedAutomations` knows now. Missing for one that was deleted. */
-export const listedAutomation = (id: string): ListedAutomation | undefined => everyWorkspace.get(getCurrentWorkspace())?.automations.get(id);
+export const listedAutomation = (id: string): ListedAutomation | undefined => knownHere()?.automations.get(id);
+
+export const isAutomationGone = (id: string): boolean => knownHere()?.saved?.has(id) === false;

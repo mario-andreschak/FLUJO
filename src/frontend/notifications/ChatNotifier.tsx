@@ -8,7 +8,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useOpenedChatId } from '@/frontend/hooks/useOpenedChatId';
 import type { TranslationKey } from '@/frontend/i18n';
 import { endedWords, nameOfRow, waitingWords } from '@/frontend/utils/waitingWords';
-import { troubleOf } from '@/shared/types/chatPage';
+import { isAutomationRow, troubleOf } from '@/shared/types/chatPage';
 import { holdLock } from '@/frontend/utils/windowLock';
 import type { ChatNews } from '@/shared/chat/chatNews';
 import { createChatNews } from './chatNews';
@@ -84,7 +84,7 @@ function Tell({ keepsWatch }: { keepsWatch: boolean }) {
       note.onclick = () => {
         window.focus();
         const { automation } = store.getState().rows.get(id) ?? what.row;
-        router.push(chatAddress(automation?.newest ?? id));
+        router.push(chatAddress(isAutomationRow(what.row) ? automation?.newest ?? id : id));
         note.close();
       };
     }
