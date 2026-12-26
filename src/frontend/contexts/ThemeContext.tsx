@@ -78,16 +78,6 @@ function normalizeLandscape(value: LandscapeMode | boolean): LandscapeMode {
   return value === 'off' || value === 'everywhere' ? value : 'start';
 }
 
-const DEFAULT_THEME_CONTEXT: ThemeContextProps = {
-  mode: 'system',
-  resolvedMode: 'light',
-  isDarkMode: false,
-  landscapeMode: 'start',
-  themeHydrated: false,
-  setMode: () => undefined,
-  setLandscapeMode: () => undefined,
-};
-
 export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const initialMode = cachedMode();
   const [mode, setModeState] = useState<ThemeMode>(initialMode);
@@ -188,10 +178,6 @@ export function SavedColours({ children }: { children: ReactNode }) {
   const [theme] = useState(() => createAppTheme(resolveMode(cachedMode())));
   return <MuiThemeProvider theme={theme}><CssBaseline />{children}</MuiThemeProvider>;
 }
-
-export const useOptionalTheme = (): ThemeContextProps => (
-  useContext(ThemeContext) ?? DEFAULT_THEME_CONTEXT
-);
 
 export const useTheme = (): ThemeContextProps => {
   const context = useContext(ThemeContext);

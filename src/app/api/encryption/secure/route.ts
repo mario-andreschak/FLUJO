@@ -17,6 +17,7 @@ import {
   CredentialMigrationRequiredError
 } from '@/utils/encryption/secure';
 import { onUnlocked } from '@/backend/init';
+import { replaceDefaultPassword } from '@/backend/services/workspace/credentialMigration';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
 import { workspaceAdminStepRefused } from '@/backend/services/accounts/workspaceAdminStep';
@@ -71,13 +72,18 @@ async function POST_handler(req: NextRequest) {
           return NextResponse.json({ error: 'Password is required' }, { status: 400 });
         }
         
-        const initialized = await initializeEncryption(password);
+        const initialized = await initializeEncryption(password).catch(async (error: unknown) => {
+          if (!(error instanceof CredentialMigrationRequiredError)) throw error;
+          await replaceDefaultPassword(password);
+          return await authenticate(password) !== null;
+        });
         if (!initialized) {
           log.error(`Failed to initialize encryption`, { requestId });
           return NextResponse.json({ error: 'Failed to initialize encryption' }, { status: 500 });
         }
         
         log.info(`Encryption initialized successfully`, { requestId });
+        onUnlocked().catch(error => log.error(`Post-unlock service startup failed`, { requestId, error }));
         return NextResponse.json({ success: true });
         
       case 'initialize_default':

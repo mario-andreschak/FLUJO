@@ -1,4 +1,5 @@
 import type { MCPToolResponse } from '@/shared/types/mcp';
+import { isToolVisibleTo, type ToolAudience } from '@/shared/utils/toolAudience';
 
 /** Stable MCP Apps extension identifier (spec revision 2026-01-26). */
 export const MCP_APPS_EXTENSION_ID = 'io.modelcontextprotocol/ui';
@@ -6,7 +7,6 @@ export const MCP_APPS_EXTENSION_ID = 'io.modelcontextprotocol/ui';
 /** HTML resource type FLUJO can render for an opted-in MCP Apps server. */
 export const MCP_APP_RESOURCE_MIME_TYPE = 'text/html;profile=mcp-app';
 
-export type ToolAudience = 'model' | 'app';
 export type ToolListAudience = ToolAudience | 'all';
 /**
  * Origin of a tool invocation. Host/manual automation is not an MCP visibility audience, and neither
@@ -22,52 +22,7 @@ export function fillsGlobalVariables(source: ToolCallSource): boolean {
   return source === 'host' || source === 'model';
 }
 
-const DEFAULT_TOOL_VISIBILITY: readonly ToolAudience[] = ['model', 'app'];
-
 type ToolWithMeta = Pick<MCPToolResponse, 'name' | '_meta'>;
-
-/**
- * Read `_meta.ui.visibility` using the stable MCP Apps rules.
- *
- * Omission defaults to both audiences. An explicitly malformed declaration is
- * fail-closed instead of being treated as omitted: a server must not gain model
- * or app access by supplying an invalid value that the core MCP Tool schema does
- * not understand.
- */
-export function getToolVisibility(tool: Pick<ToolWithMeta, '_meta'>): readonly ToolAudience[] {
-  const meta = tool._meta;
-  if (meta === undefined) return DEFAULT_TOOL_VISIBILITY;
-  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return [];
-
-  const metaRecord = meta as Record<string, unknown>;
-  if (!Object.prototype.hasOwnProperty.call(metaRecord, 'ui')) {
-    return DEFAULT_TOOL_VISIBILITY;
-  }
-  const ui = metaRecord.ui;
-  if (!ui || typeof ui !== 'object' || Array.isArray(ui)) return [];
-
-  const uiRecord = ui as Record<string, unknown>;
-  if (!Object.prototype.hasOwnProperty.call(uiRecord, 'visibility')) {
-    return DEFAULT_TOOL_VISIBILITY;
-  }
-
-  const declared = uiRecord.visibility;
-  if (
-    !Array.isArray(declared) ||
-    !declared.every((scope): scope is ToolAudience => scope === 'model' || scope === 'app')
-  ) {
-    return [];
-  }
-
-  return Array.from(new Set(declared));
-}
-
-export function isToolVisibleTo(
-  tool: Pick<ToolWithMeta, '_meta'>,
-  audience: ToolAudience
-): boolean {
-  return getToolVisibility(tool).includes(audience);
-}
 
 /** Preserve raw definitions for `all`; otherwise enforce the requested audience. */
 export function filterToolsForAudience<T extends Pick<ToolWithMeta, '_meta'>>(

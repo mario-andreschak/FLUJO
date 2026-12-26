@@ -93,6 +93,7 @@ it('asks somebody again who was taken out and put back while they were thinking'
   await page.changeSetup(chat, { ...setup, meeting: meetingOf(['Ada'], 2) });
   await page.changeSetup(chat, { ...setup, meeting: meetingOf(['Ada', 'Ben'], 2) });
   await flujo.ai.goOn('You are Ada', 'Still short ones.');
+  await isSaid('Ada: Still short ones.');
   flujo.ai.finishAll();
   await ends();
   expect(await said()).toEqual(['Ada: Short ones.', 'Ada: Still short ones.', 'Ben: Done.']);
