@@ -5,8 +5,8 @@ import { saveIndexedCollectionItems } from '@/backend/services/enduringAgents/in
 import type { PersonaFlowDispatchRecord } from '@/backend/services/enduringAgents/personaDispatcher';
 import { savePersonaWorkItem } from '@/backend/services/enduringAgents';
 import type { PersonaActivity, PersonaMailboxItem, PersonaWorkItem } from '@/shared/types/enduringAgent';
+import { inParallel } from '@/utils/inParallel';
 import { saveCollectionItem } from '@/utils/storage/backend';
-import { inParallel } from '@/utils/storage/folderIndex';
 
 export interface FinishedWork {
   at: number;
@@ -46,9 +46,9 @@ function recordsOf(personaId: string, workspaceId: string, { at, asked, answer, 
   return { activity, mail, dispatch, task: isTask ? [task] : [] };
 }
 
-/** Saves work an agent with memory has finished, the way it lies on the disk afterwards. */
-export async function saveFinishedWork(workspaceId: string, personaId: string, works: readonly FinishedWork[]): Promise<void> {
-  const records = works.map((work, index) => recordsOf(personaId, workspaceId, work, index));
+/** Saves work an agent with memory has finished, the way it lies on the disk afterwards. `before` counts what it was asked before that. */
+export async function saveFinishedWork(workspaceId: string, personaId: string, works: readonly FinishedWork[], before = 0): Promise<void> {
+  const records = works.map((work, index) => recordsOf(personaId, workspaceId, work, before + index));
   await saveIndexedCollectionItems(ENDURING_AGENT_COLLECTIONS.activities, personaId, records.map(({ activity }) => activity));
   await saveIndexedCollectionItems(ENDURING_AGENT_COLLECTIONS.mailboxItems, personaId, records.map(({ mail }) => mail));
   await inParallel(records, ({ dispatch }) => saveCollectionItem(ENDURING_AGENT_COLLECTIONS.flowDispatches, dispatch.id, dispatch));

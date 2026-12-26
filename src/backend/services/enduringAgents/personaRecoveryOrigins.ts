@@ -9,6 +9,7 @@ import { assertValidWorkspaceName, getCurrentWorkspace, getWorkspaceDataDir, wor
 import { UnchangedAnswers } from '@/utils/unchangedAnswer';
 import { PersonaRecoveryFileReader } from './personaRecoveryFiles';
 import { canonicalJson } from './behaviorRevisions';
+import { lockOfPersona } from './filesOfPersona';
 import { personaDeletionTombstoneId } from './ids';
 
 export const PERSONA_RECOVERY_ORIGIN_PATH = 'evidence/recovery-origin.json';
@@ -61,9 +62,12 @@ export async function forgetRecoveredPersonaDeletion(personaId: string): Promise
 
 const recoveredTombstones = new UnchangedAnswers<PersonaDeletionTombstone | null>();
 
-/** Only examine origin evidence physically installed in the selected workspace. */
+/**
+ * Only examine origin evidence physically installed in the selected workspace. A recovery waits until nobody writes there,
+ * so whoever holds the lock of the Persona looks once.
+ */
 export const getRecoveredPersonaDeletionTombstone = (personaId: string): Promise<PersonaDeletionTombstone | null> =>
-  recoveredTombstones.ask(workspaceCacheKey('recovered-persona-deletion', personaId), () => readRecoveredTombstone(personaId));
+  recoveredTombstones.ask(workspaceCacheKey('recovered-persona-deletion', personaId), () => readRecoveredTombstone(personaId), lockOfPersona(personaId));
 
 async function readRecoveredTombstone(personaId: string): Promise<PersonaDeletionTombstone | null> {
   const reader = new PersonaRecoveryFileReader(getWorkspaceDataDir());
