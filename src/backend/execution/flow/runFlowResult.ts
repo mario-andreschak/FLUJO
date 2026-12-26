@@ -80,7 +80,7 @@ export function runSuccessOutput(
   if (typeof sharedState.lastResponse === 'object' && sharedState.lastResponse !== null && '_flujo_xml_tools' in sharedState.lastResponse) {
     externalToolsXml = sharedState.lastResponse._flujo_xml_tools as string;
     if (lastMessage?.role === 'assistant' && typeof lastMessage.content === 'string') {
-      responseContent = withoutHelperNotes(lastMessage.content);
+      responseContent = lastMessage.content;
     } else {
       responseContent = '';
     }
@@ -90,7 +90,7 @@ export function runSuccessOutput(
   } else if (typeof sharedState.lastResponse === 'string') {
     responseContent = sharedState.lastResponse;
   } else if (lastMessage?.role === 'assistant' && typeof lastMessage.content === 'string') {
-    responseContent = withoutHelperNotes(lastMessage.content);
+    responseContent = lastMessage.content;
   } else {
     responseContent = (currentAction === TOOL_CALL_ACTION && !flujo) ? '' : 'Processing complete.';
   }
@@ -105,5 +105,5 @@ export function runSuccessOutput(
   // to promote them into the parent run. Preserve the most recent assistant
   // artifact set instead; this also naturally prefers a later replacement over
   // an earlier draft without returning every historical attachment.
-  return { responseContent, toolCalls, outputMedia: latestAssistantMedia(sharedState.messages) };
+  return { responseContent: withoutHelperNotes(responseContent), toolCalls, outputMedia: latestAssistantMedia(sharedState.messages) };
 }
