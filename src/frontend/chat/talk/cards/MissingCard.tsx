@@ -27,8 +27,8 @@ export function MissingCard({ matter }: { matter: Matter }) {
       problem={problem}
       buttons={(
         <>
-          {canChoose && !isChoosing && <MainButton onClick={() => setChoosing(true)}>{t('chat.missing.chooseOther')}</MainButton>}
-          {offers('bring-back') && <BringBack onClick={() => answer({ action: 'bring-back' })}>{t('chat.missing.bringBack')}</BringBack>}
+          {canChoose && !isChoosing && <MainButton onClick={() => setChoosing(true)}>{t('gone.chooseOther')}</MainButton>}
+          {offers('bring-back') && <BringBack onClick={() => answer({ action: 'bring-back' })}>{t('gone.bringBack')}</BringBack>}
           {offers('let-rest') && <QuietButton onClick={() => answer({ action: 'let-rest' })}>{t('chat.missing.leaveIt')}</QuietButton>}
         </>
       )}

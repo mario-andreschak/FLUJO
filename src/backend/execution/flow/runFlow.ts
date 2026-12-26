@@ -1587,7 +1587,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   // Existing status values remain unchanged for backward compatibility.
   try {
     if (sharedState.isCancelled) {
-      dropPendingInputs(sharedState);
+      if (sharedState.pendingInputs?.length) dropPendingInputs(sharedState);
       await commitRecoveryTransition(storageKey, sharedState, 'cancelled', {
         failure: whyCancelled(input.abortSignal, abortGuard.wasCancelledByAncestor()),
         cancellationRequestedAt: sharedState.recovery?.cancellationRequestedAt ?? Date.now(),

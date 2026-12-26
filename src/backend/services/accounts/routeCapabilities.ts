@@ -85,6 +85,8 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/fleet/invites': 'admin', // an invite links another machine with the whole installation (#1883)
   '/api/fleet/links': 'admin', // linked machines (#1883)
   '/api/fleet/links/[machineId]': 'admin', // rename, narrow or remove a link (#1883)
+  '/api/fleet/links/deleted': 'admin', // machines that were disconnected here
+  '/api/fleet/links/deleted/[machineId]': 'admin', // connects one again, or lets go of it
   '/api/fleet/links/preview': 'admin', // reads the card an invite leads to before linking (#1894)
   '/api/fleet/local/describe': 'admin', // what this machine tells linked machines; they act as an admin here (#1883)
   '/api/fleet/logins/codex': 'protocol', // a linked machine sends a refreshed Codex login; the fleet principal is checked (#1887)
@@ -201,6 +203,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/mcp/test-connection': 'workspace',
   '/api/mcp/test-connection/stream': 'workspace',
   '/api/mcp/usage': 'workspace',
+  '/api/missing': 'workspace', // what was deleted although something still names it
   '/api/model': 'workspace',
   '/api/model/[id]': 'workspace',
   '/api/model/allowance': 'workspace',

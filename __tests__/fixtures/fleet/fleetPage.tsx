@@ -12,6 +12,7 @@ import type { FleetEvent } from '@/shared/types/fleet';
 import { encodeNdjsonLine } from '@/shared/utils/ndjson';
 import { FIXTURE_INVITE_LINK, fleetFixture, type FleetFixture } from './fleetFixture';
 import { createFleetMock, type FleetMock, type FleetMockAnswer, type FleetMockOptions } from './fleetRoutes';
+import { withMissing } from '../../helpers/missingThings';
 
 jest.mock('next/navigation', () => jest.requireActual('../../frontend/navigationOfTheWindow').navigationOfTheWindow());
 /** Nothing has a size in jsdom, and the small map never ends with that. */
@@ -86,7 +87,7 @@ const withoutWorkspace = (url: string) => url.replace(/[?&]workspace=[^&]*/, '')
 export function installFetch(options: FleetMockOptions = {}) {
   fixture = fleetFixture();
   mock = createFleetMock(fixture, options);
-  global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+  global.fetch = withMissing(jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
     const headers = (init?.headers ?? {}) as Record<string, string>;
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
@@ -98,7 +99,7 @@ export function installFetch(options: FleetMockOptions = {}) {
     const text = JSON.stringify(answer.body);
     if (answer.lines) return { ok: true, status: answer.status, body: answer.lines } as Response;
     return { ok: answer.status >= 200 && answer.status < 300, status: answer.status, text: async () => text, json: async () => answer.body } as Response;
-  }) as typeof fetch;
+  }) as typeof fetch);
 }
 
 /** Opens the page at an address such as `?machine=<id>`. `prepare` changes the recorded answers before it is read. */

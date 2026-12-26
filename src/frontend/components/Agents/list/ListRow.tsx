@@ -6,6 +6,7 @@ import PersonOutlineRounded from '@mui/icons-material/PersonOutlineRounded';
 import StarRounded from '@mui/icons-material/StarRounded';
 import MachineChangeMark from '@/frontend/components/MachineChanges/MachineChangeMark';
 import { relativeTime } from '@/frontend/components/Fleet/fleetText';
+import { useGoneWords } from '@/frontend/components/trash/Gone';
 import { CutText, ItemRow, QuietButton, SIDE_BY_SIDE, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { AgentItem } from './agentItems';
@@ -43,6 +44,12 @@ function Now({ item, at }: { item: AgentItem; at: number }) {
   const used = item.usedAt ? t('agents.used', { when: relativeTime(new Date(item.usedAt).toISOString(), languageTag, t, at) })
     : item.kind === 'agent' ? t('agents.neverUsed') : '';
   return used && <Typography component="span" variant="body2" color="textSecondary">{used}</Typography>;
+}
+
+function MissingApps({ missingApps: [first, ...others] }: AgentItem) {
+  const { t } = useI18n();
+  const wordsOf = useGoneWords();
+  return first && <CutText variant="body2" color="warning.main">{others.length ? t('agents.appsDeleted', { count: others.length + 1 }) : wordsOf(first)}</CutText>;
 }
 
 /** One agent: its name, what it does, who answers and what it does now. */
@@ -85,6 +92,7 @@ export default function ListRow({ item, at, href, isOpen, isChosen, onSelect, on
           <Box sx={{ minWidth: 0 }}>
             <div><Ais {...item} /></div>
             <div><Now item={item} at={at} /></div>
+            <MissingApps {...item} />
           </Box>
         )}
         trailing={isUnfinished && !isChoosing ? <QuietButton changes size="small" onClick={onGoOn}>{t('agents.goOn')}</QuietButton> : undefined}

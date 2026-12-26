@@ -3,7 +3,7 @@
 import { LinearProgress, Typography } from '@mui/material';
 import { useStateText, type ModelState } from './modelState';
 
-const IS_WRONG: ReadonlySet<ModelState['kind']> = new Set(['signedOut', 'noKey', 'fails']);
+const IS_WRONG: ReadonlySet<ModelState['kind']> = new Set(['signedOut', 'noKey', 'noMachine', 'fails']);
 
 /** What is left of the plan, or what is wrong. */
 export default function ModelStateText({ state }: { state: ModelState }) {

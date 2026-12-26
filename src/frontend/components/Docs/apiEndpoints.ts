@@ -123,11 +123,12 @@ const CURATED_GROUPS: ApiGroup[] = [
   {
     id: 'trash',
     name: 'Recently deleted',
-    description: 'Deleted automations and tickets. They can be brought back for 30 days.',
+    description: 'What was deleted. It can be brought back for 30 days.',
     endpoints: [
       { method: 'GET', path: '/api/trash', summary: 'List what was deleted and can still be restored, newest first.', response: 'TrashEntry[] with id, kind, itemId, label, deletedAt and expiresAt.' },
       { method: 'DELETE', path: '/api/trash/{id}', summary: 'Delete one entry for good, with everything that was kept for it.', response: '{ deleted: true } or 404.' },
       { method: 'POST', path: '/api/trash/{id}/restore', summary: 'Bring one entry back.', response: '{ restored: true, item } or 404.' },
+      { method: 'GET', path: '/api/missing', summary: 'Which of these things are not here, how they were called last and what brings them back.', paramsLabel: 'Query', params: [{ name: 'kind', type: 'string', required: true, description: "'ai', 'agent', 'memory', 'app', 'automation' or 'machine'." }, { name: 'id', type: 'string', required: true, description: 'The id, or the name of an app. Repeat it for several.' }], response: '{ gone: [{ kind, id, name, trashId?, deletedAt?, keptUntil?, restingAutomations? }] }. Whatever is here is left out.' },
     ],
   },
   {

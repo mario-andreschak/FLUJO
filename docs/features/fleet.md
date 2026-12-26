@@ -2332,7 +2332,9 @@ on any machine); the page calls the team and FACTORY routes above directly.
   needs it; "Copy logins" is needed on top to send keys and logins.
 - Nothing asks "are you sure" where it can be undone: disconnecting a machine and
   stopping a team wait for the ten seconds of "Undo" (`page/useUnlessUndone.ts`;
-  a team pauses meanwhile), and leaving the page does what was asked at once. Only
+  a team pauses meanwhile), and leaving the page does what was asked at once. A
+  disconnected machine stays under "Recently deleted" for 30 days and connects again
+  without an invitation, unless the other side has cut the connection itself. Only
   deleting a rented machine asks, because nothing brings it back. A cloud account
   can be removed while machines use it; connecting it again gives them back.
 - The cloud form (`sheets/CloudPart.tsx`) asks a RunPod machine where its data

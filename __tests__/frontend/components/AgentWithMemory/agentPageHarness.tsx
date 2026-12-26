@@ -13,6 +13,7 @@ import {
 } from '@/shared/types/enduringAgent';
 import { wordSearch } from '@/utils/shared/wordSearch';
 import type { TrashEntry } from '@/shared/types/trash';
+import { withMissing } from '../../../helpers/missingThings';
 
 /** On a busy machine a long list needs more than the second the library waits. The time of the test itself still ends it. */
 configure({ asyncUtilTimeout: 30_000 });
@@ -182,6 +183,7 @@ export function serve(parts: AgentParts = {}): FakeServer {
   jest.spyOn(personasService, 'improvements').mockResolvedValue([]);
   jest.spyOn(personasService, 'confirmsByItself').mockResolvedValue(false);
   jest.spyOn(trashService, 'list').mockResolvedValue([]);
+  global.fetch = withMissing(jest.fn(async () => ({ ok: false, status: 404, json: async () => ({}) })) as unknown as typeof fetch);
   return server;
 }
 

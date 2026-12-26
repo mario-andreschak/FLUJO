@@ -6,6 +6,7 @@ import { followChatList } from './chatListWindow';
 import type { FollowedEvent } from './chatNews';
 import { serverLife } from './conversationIndex';
 import { currentSequence, warmConversationSequence } from './conversationLog';
+import { watchSetup } from './chatSetup/tellSetup';
 import { displayedMessage } from './shownMessages';
 import { snapshotEventPayload } from './engine/eventPayload';
 import { executionEventBus } from './engine/ExecutionEventBus';
@@ -86,6 +87,7 @@ async function followChat(chat: string, asked: number | undefined, session: Exec
   await warmConversationSequence(chat);
   const now = currentSequence(chat);
   const missed = missedIn(chat, asked, now);
+  session.onCleanup(watchSetup(chat));
   return partOf(session, {
     position: missed ? asked! : now,
     missed: missed ?? [],

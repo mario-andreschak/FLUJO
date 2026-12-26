@@ -11,6 +11,8 @@ export const PAIR_PATH = '/api/fleet/protocol/pair';
 export const CARD_PATH = '/api/fleet/protocol/card';
 export const REACH_CARD_PATH = '/api/fleet/reach/card';
 export const UNLINK_PATH = '/api/fleet/protocol/unlink';
+/** Only inside an rpc, so it takes every route a call can take. */
+export const RELINK_PATH = '/api/fleet/protocol/relink';
 
 const PROTOCOL_PATHS = [RPC_PATH, INBOX_PATH, REPLY_PATH, PAIR_PATH, CARD_PATH, UNLINK_PATH] as const;
 
@@ -95,6 +97,15 @@ export function parseRpcRequest(text: string): FleetRpcRequest {
     throw FleetError.of('INVALID_REQUEST', 'The fleet call is not complete.');
   }
   return value as FleetRpcRequest;
+}
+
+/** Whether a call, not checked yet, asks to be connected again (`RELINK_PATH`). */
+export function asksToConnectAgain(text: string): boolean {
+  try {
+    return (JSON.parse(text) as { path?: unknown } | null)?.path === RELINK_PATH;
+  } catch {
+    return false;
+  }
 }
 
 const HOP_BY_HOP = new Set([

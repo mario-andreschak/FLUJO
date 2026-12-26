@@ -45,10 +45,10 @@ const mockListPersonaActivities = jest.fn(
   async (..._args: unknown[]): Promise<unknown[]> => [],
 );
 const mockListDispatches = jest.fn(async (): Promise<unknown[]> => []);
-const mockCancelDispatch = jest.fn(async (..._args: unknown[]) => undefined);
+const mockPutAside = jest.fn(async (..._args: unknown[]) => undefined);
 jest.mock('@/backend/services/enduringAgents', () => ({
   listPersonaFlowDispatches: () => mockListDispatches(),
-  cancelPersonaFlowDispatchById: (...args: unknown[]) => mockCancelDispatch(...args),
+  putPersonaFlowDispatchAside: (...args: unknown[]) => mockPutAside(...args),
   getPersona: (personaId: string) => mockGetPersona(personaId),
   getPersonaDeletionTombstone: (personaId: string) =>
     mockGetPersonaDeletionTombstone(personaId),
@@ -110,6 +110,7 @@ jest.mock('@/backend/execution/flow/conversationIndex', () => ({
 }));
 jest.mock('@/backend/execution/flow/conversationTrash', () => ({
   moveConversationToTrash: jest.fn(async (id: string) => { delete stored[`conversations/${id}`]; }),
+  undoFailedDeletion: jest.fn(async () => undefined),
 }));
 
 import {
@@ -687,12 +688,11 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
       { id: 'finished', state: 'completed', outcome: { conversationId: id } },
       { id: 'elsewhere', state: 'running', outcome: { conversationId: 'another-chat' } },
     ]);
-    mockCancelDispatch.mockImplementation(async () => { expect(stored[`conversations/${id}`]).toBeDefined(); });
+    mockPutAside.mockImplementation(async () => { expect(stored[`conversations/${id}`]).toBeDefined(); });
 
     const response = await DELETE(makeLocalRequest(), { params: Promise.resolve({ conversationId: id }) });
     expect(response.status).toBe(204);
-    expect(mockCancelDispatch.mock.calls.map(([work, options]) => [(work as { dispatchId: string }).dispatchId, options]))
-      .toEqual([['running', { waitForCompletion: true }], ['queued', { waitForCompletion: true }]]);
+    expect(mockPutAside.mock.calls.map(([work]) => (work as { dispatchId: string }).dispatchId)).toEqual(['running', 'queued']);
     expect(stored[`conversations/${id}`]).toBeUndefined();
   });
 

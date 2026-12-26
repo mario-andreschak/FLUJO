@@ -1,3 +1,4 @@
+import type { GoneThing } from '@/shared/types/gone';
 import {
   PeopleOfAutomation,
   PlannedExecution,
@@ -36,7 +37,7 @@ export interface PlannedExecutionListEntry extends PeopleOfAutomation {
   status: PlannedExecutionStatus;
   lastRun: RunRecord | null;
   /** Its agent or its app was deleted, so it needs another one. */
-  missing?: 'agent' | 'app';
+  missing?: GoneThing;
   /** Its agent, or a helper of it, has an app that is gone or switched off. */
   appProblem?: AppProblem;
 }

@@ -1,6 +1,7 @@
 import type { PersonaSummary } from '@/frontend/services/personas/summary';
 import type { AgentRow } from '@/shared/types/agents';
 import type { PersonaCreationDraft } from '@/shared/types/enduringAgent';
+import type { GoneThing } from '@/shared/types/gone';
 import { groupItems } from '@/utils/shared/cardGrouping';
 
 /** One line of the list: an agent, one with memory, or one somebody began to make. */
@@ -15,6 +16,7 @@ export interface AgentItem {
   /** The names of its AI models. */
   ais: string[];
   needsAi: boolean;
+  missingApps: GoneThing[];
   usedAt?: number;
   createdAt?: number;
   state?: 'working' | 'needs-you' | 'paused';
@@ -47,6 +49,7 @@ function withMemory(agent: PersonaSummary, own: readonly AgentRow[], nameOfAi: (
     pictureUrl: agent.presentation?.avatarUrl,
     ais: unique(own.flatMap(({ models }) => models)).map(nameOfAi),
     needsAi: own.some(({ needsAi }) => needsAi),
+    missingApps: [...new Map(own.flatMap(({ missingApps }) => missingApps.map(app => [app.id, app]))).values()],
     usedAt: latest(own.map(({ usedAt }) => usedAt)),
     createdAt: made.length ? Math.min(...made) : agent.updatedAt,
     state: STATES[agent.status],
@@ -72,13 +75,14 @@ export function agentItems({ agents, withMemory: enduring, unfinished, nameOfAi 
       isStarred: row.favorite === true,
       ais: row.models.map(nameOfAi),
       needsAi: row.needsAi,
+      missingApps: row.missingApps,
       usedAt: row.usedAt,
       createdAt: row.createdAt,
       state: row.state,
     })),
     ...enduring.map(agent => withMemory(agent, owned.get(agent.id) ?? [], nameOfAi)),
     ...unfinished.map(({ id, createdAt, payload }): AgentItem => ({
-      id, kind: 'unfinished', name: payload.name, about: payload.mission, folder: '', isStarred: false, ais: [], needsAi: false, createdAt,
+      id, kind: 'unfinished', name: payload.name, about: payload.mission, folder: '', isStarred: false, ais: [], needsAi: false, missingApps: [], createdAt,
     })),
   ];
 }

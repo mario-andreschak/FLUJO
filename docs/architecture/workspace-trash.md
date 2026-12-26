@@ -43,6 +43,16 @@ The answer to a delete says this in numbers: `DeletedSummary` in `src/shared/typ
 
 When the id or name was given to something new in the meantime, the restored thing gets another one.
 
+## What says that something is gone
+
+One function decides what is missing and what brings it back: `goneIfNotHere` in `src/backend/services/missing/goneThings.ts`. It answers with the newest name, the trash record and the day it goes for good (`GoneThing` in `src/shared/types/gone.ts`). The setup of a chat, the list of automations and the list of agents carry its answer, and every page can ask with `GET /api/missing` (`useGone`).
+
+One line shows it: `src/frontend/components/trash/Gone.tsx`. It names the thing and offers "Bring it back" and, where another one can do the job, "Choose another". When FLUJO goes on with something else, the line says with what. It goes by itself once the thing is here again, in every window, because the answer is read again when a thing of that kind changes. An address that leads to a deleted thing shows the same words in place of the thing (`GoneHere`), never something else.
+
+## Machines
+
+A disconnected machine belongs to the installation and not to a workspace, so its record stays with the links (`linkStore.ts`, `ended`). For 30 days `POST /api/fleet/links/deleted/{machineId}` connects it again without an invitation: both sides still know each other's key. When the other side has cut the connection itself, it refuses, and then only an invitation helps. The page shows these machines in the same "Recently deleted".
+
 ## Deleting with a plan
 
 `DELETE /api/flow/{id}`, `DELETE /api/mcp/servers/{name}` and `POST /api/packages/uninstall` still take a `plan` that says what each place uses instead. Those choices are carried out first; then the thing goes to the trash like any other.

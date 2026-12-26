@@ -28,6 +28,8 @@ export interface DeletedSummary {
   needsReplacement: number;
   /** The names of the first few of them. */
   needsReplacementNames: string[];
+  /** Agents that go on without it. The first few by name. */
+  goOnWithout?: { names: string[]; more: number };
   /** Automations that rest until it is back. */
   restingAutomations?: number;
   /** The AI that answers instead of the deleted one from now on, in this many agents. */

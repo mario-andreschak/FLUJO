@@ -13,6 +13,7 @@ import type { NormalizedChatError } from './execution/errors';
 import type { ExecutionEvent, QuestionPrompt, RecoveryRecord, TodoEventItem } from './execution/events';
 import type { StepSentence } from '../utils/stepLineOf';
 import type { MeetingPlan } from './meeting';
+import type { MissingInChat } from './gone';
 import type { AutomationTell } from './plannedExecution';
 
 export type ChatState = 'needs-you' | 'working' | 'paused' | 'done' | 'failed';
@@ -391,13 +392,8 @@ export interface ChatSetup {
   /** Several take part in this chat: who they are, and how they talk. */
   meeting?: MeetingPlan;
   newerVersion?: boolean;
-  /** Who should answer next is gone. Until somebody else is chosen, another AI stands in for an AI, and nobody for an agent. */
-  missing?: {
-    kind: 'ai' | 'agent' | 'memory';
-    name: string;
-    /** Whom the page offers in its place. */
-    instead?: ChatSetup['answerer'];
-  };
+  /** Something the next answer needs was deleted. Nobody sends it; the server says it. */
+  missing?: MissingInChat;
 }
 
 /** Who and what gave an answer. It is written once, when the answer starts, and never changes. */

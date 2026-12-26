@@ -68,7 +68,7 @@ it.each(['?server=search', '?app=search&appUri=ui%3A%2F%2Fsearch'])('opens the a
 
 it('says so when the app an address names is gone', async () => {
   renderPage(three(), { address: '/mcp?server=gone' });
-  expect(await screen.findByRole('alert')).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'This app does not exist any more.' })).toBeInTheDocument();
   expect(rowNames()).toHaveLength(3);
 });
 

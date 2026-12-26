@@ -211,13 +211,13 @@ describe('the address', () => {
     await choose(await details('Travel laptop'), 'Travel laptop', t('fleet.control.unlink'));
     expect(openedAt()).toBe('?view=map');
     expect(await map()).toBeVisible();
-    expect(screen.queryByText(t('magicLink.notFound'))).toBeNull();
+    expect(screen.queryByText(t('gone.noName.machine'))).toBeNull();
   });
 
-  it('says when what a link leads to is gone, and shows the list', async () => {
+  it('says when what a link leads to is gone, beside the list', async () => {
     showPage({ at: '?machine=fm-long-gone' });
-    expect(await screen.findByText(t('magicLink.notFound'))).toBeInTheDocument();
-    expect(await row('Home server')).toBeVisible();
+    expect(await screen.findByRole('heading', { name: t('gone.noName.machine') })).toBeVisible();
+    expect(await row('Home server')).toBeInTheDocument();
   });
 });
 

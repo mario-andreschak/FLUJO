@@ -79,11 +79,11 @@ const headerOf = (headers: HeaderSource, name: string): string | null =>
 /**
  * Checks a signed request: the caller is linked and not revoked, the signature is the caller's, the time is within
  * five minutes and the nonce is new. `relay` lets a request meant for another machine through (this machine passes
- * it on, and the final target checks it again).
+ * it on, and the final target checks it again). `takesUp` lets a machine through that ended the link itself and wants it back.
  */
 export async function verifyFleetRequest(request: {
   method: string; path: string; headers: HeaderSource; body?: string | Uint8Array;
-}, options: { relay?: boolean; now?: number } = {}): Promise<VerifiedFleetRequest> {
+}, options: { relay?: boolean; takesUp?: boolean; now?: number } = {}): Promise<VerifiedFleetRequest> {
   const from = headerOf(request.headers, FLEET_HEADERS.from);
   const to = headerOf(request.headers, FLEET_HEADERS.to);
   const time = headerOf(request.headers, FLEET_HEADERS.time);
@@ -103,7 +103,7 @@ export async function verifyFleetRequest(request: {
       action: 'Connect the two machines again on the page Machines.',
     });
   }
-  if (link.revokedAt) {
+  if (link.revokedAt && !(options.takesUp && link.ended?.by === 'there')) {
     throw FleetError.of('LINK_REVOKED', 'The link between these machines was removed.', {
       detail: `Removed on ${link.revokedAt}.`,
       action: 'Connect the two machines again on the page Machines if they should work together.',

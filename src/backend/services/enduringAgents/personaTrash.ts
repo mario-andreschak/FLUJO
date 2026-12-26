@@ -47,7 +47,7 @@ export async function movePersonaToTrash(personaId: string): Promise<TrashEntry>
       kind: 'persona',
       itemId: personaId,
       label: persona.name,
-      counts: { automations, stoppedChats },
+      counts: { automations, ...(stoppedChats ? { stoppedChats } : {}) },
       payload: keptOff ? persona : { ...persona, lifecycleState: 'idle' },
     });
     await deleteCollectionItem(ENDURING_AGENT_COLLECTIONS.personas, personaId);

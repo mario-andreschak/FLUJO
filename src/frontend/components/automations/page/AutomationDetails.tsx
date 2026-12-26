@@ -11,6 +11,7 @@ import { sentence, whenText, type Fix } from '@/frontend/utils/automationText';
 import { folderName } from '@/frontend/chat/setup/projects';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { automationAiGate, type PlannedExecution } from '@/shared/types/plannedExecution';
+import { BringItBack } from '@/frontend/components/trash/Gone';
 import RunsWhileOpen from '../RunsWhileOpen';
 import { automationState } from './automationState';
 import LastRuns from './LastRuns';
@@ -52,7 +53,7 @@ export interface AutomationDetailsProps {
   /** Saves it unchanged, so from now on it acts for the person who presses this. */
   onTakeOver: () => void;
   onClearStarts: () => void;
-  /** A run was asked for. */
+  /** A run was asked for, or what it needs is back. */
   onRan: () => void;
 }
 
@@ -63,7 +64,7 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
   const isLookOnly = useIsLookOnly();
   const rulesOf = useRules(names);
   const [notStarted, setNotStarted] = useState<{ text: string; technical?: string }>();
-  const { execution, status: { waitingStarts }, lastRun, needsStarter, mayNotRun, runsFor } = entry;
+  const { execution, status: { waitingStarts }, lastRun, missing, needsStarter, mayNotRun, runsFor } = entry;
   const shown = automationState(entry, at, i18n, names);
   const agent = names.runs(execution);
 
@@ -96,10 +97,11 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
       <Box aria-live="polite">
         <StateText shown={shown} />
         {!!waitingStarts && <QuietButton changes size="small" onClick={onClearStarts}>{tp('automations.page.clearStarts', waitingStarts)}</QuietButton>}
+        {missing && <BringItBack gone={missing} onBack={onRan} />}
         {shown.fix && <Solve fix={shown.fix} onEdit={onEdit} />}
         {shown.technical && <TechnicalText>{shown.technical}</TechnicalText>}
       </Box>
-      {notStarted && (
+      {notStarted && !missing && (
         <Alert severity="error" onClose={() => setNotStarted(undefined)}>
           {notStarted.text}
           {notStarted.technical && <TechnicalText>{notStarted.technical}</TechnicalText>}

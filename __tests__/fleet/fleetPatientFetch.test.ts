@@ -125,7 +125,7 @@ describe('fleet calls use it', () => {
     const me = (await machine.run(getThisMachine)).card;
     const caller: FleetLinkRecord = { machineId: PEER, card: { ...me, machineId: PEER }, scopesGranted: ['models'], scopesHeld: [], pairedAt: new Date().toISOString() };
     await machine.run(() => runFleetRpc({ id: 'patient-1', method: 'GET', path: '/v1/models', headers: {} }, caller, new AbortController().signal, {
-      onUnlinkNotice: async () => undefined,
+      onUnlinkNotice: async () => undefined, onRelink: async () => [],
     })).catch(() => undefined);
     expect(jest.mocked(patientFetch).mock.calls.map(([input]) => String(input))).toContain(`${LOOPBACK}/api/fleet/protocol/card`);
   });
@@ -144,7 +144,7 @@ describe('the call a machine makes to itself to answer one', () => {
       return init?.method === 'GET' ? new Response('{}') : new Promise<Response>(resolve => { answer = resolve; reached(); });
     }) as typeof fetch;
     const call = (method: string, path: string) => machine.run(() => runFleetRpc({ id: `task-${method}`, method, path, headers: {} }, caller, new AbortController().signal, {
-      onUnlinkNotice: async () => undefined, fetcher,
+      onUnlinkNotice: async () => undefined, onRelink: async () => [], fetcher,
     }));
     const lastTask = (now: number) => machine.run(async () => lastTaskOfMachineAt(now));
     const inTwoHours = Date.now() + 2 * 60 * 60_000;
@@ -175,7 +175,7 @@ describe('the call a machine makes to itself to answer one', () => {
     jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate', 'Date'] });
     try {
       const outcome = machine.run(() => runFleetRpc({ id: 'never-starts', method: 'GET', path: '/v1/models', headers: {}, timeoutMs: 1000 }, caller, new AbortController().signal, {
-        onUnlinkNotice: async () => undefined, fetcher,
+        onUnlinkNotice: async () => undefined, onRelink: async () => [], fetcher,
       })).catch((caught: unknown) => caught);
       await started;
       await jest.advanceTimersByTimeAsync(answerStartsWithinMs({ timeoutMs: 1000 }));
