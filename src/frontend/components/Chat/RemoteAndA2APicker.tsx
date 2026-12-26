@@ -21,7 +21,8 @@ import { FLEET_API, fleetRequest } from '@/frontend/components/Fleet/api';
 import FleetProblemAlert from '@/frontend/components/Fleet/FleetProblemAlert';
 import { kindName, STATE_KEYS } from '@/frontend/components/Fleet/fleetText';
 import MachineIcon from '@/frontend/components/Fleet/page/MachineIcon';
-import { offerSections, type Offer } from '@/frontend/components/Fleet/offers';
+import { connectionLine } from '@/frontend/components/models/page/modelFacts';
+import { offerSections } from '@/frontend/components/Fleet/offers';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { a2aService } from '@/frontend/services/a2a';
@@ -135,7 +136,6 @@ function MachineCard({ machine, models, onPick, onRetry, disabled, ...picking }:
   const { t } = useI18n();
   const allowed = machine.scopesHeld.includes('models');
   const saved = savedModelsOf(models, machine.machineId);
-  const callAsOf = (offer: Offer) => (offer.kind === 'agent' ? machine.offers?.agents : machine.offers?.models)?.find((entry) => entry.id === offer.id)?.callAs;
   const sections = offerSections(machine.offers).filter((section) => section.kind !== 'tools' && section.offers.length > 0);
 
   const explanation = (() => {
@@ -171,16 +171,17 @@ function MachineCard({ machine, models, onPick, onRetry, disabled, ...picking }:
             <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>{t(section.title)}</Typography>
             <List dense disablePadding>
               {section.offers.map((offer) => {
-                const callAs = callAsOf(offer);
-                if (!callAs) return null;
-                const pick = fleetPick(machine, { name: offer.name, callAs, kind: offer.kind === 'agent' ? 'agent' : 'model' }, models);
+                const pick = fleetPick(machine, { name: offer.name, callAs: offer.callAs, kind: offer.kind === 'agent' ? 'agent' : 'model' }, models);
                 return (
                   <PickRow
                     key={offer.id}
                     {...picking}
                     pick={pick}
                     title={offer.name}
-                    note={pick.input.modelId ? t('chat.remote.savedHere', { name: pick.name }) : undefined}
+                    note={[
+                      offer.payment && connectionLine({ kind: 'machine', name: machine.name, payment: offer.payment }, { t }),
+                      pick.input.modelId && t('chat.remote.savedHere', { name: pick.name }),
+                    ].filter(Boolean).join(' · ') || undefined}
                     badge={offer.isDefault ? t('fleet.use.default') : undefined}
                     disabled={disabled || !allowed}
                     onPick={() => onPick(pick)}

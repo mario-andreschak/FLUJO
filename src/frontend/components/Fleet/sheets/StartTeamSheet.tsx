@@ -8,7 +8,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useIsShown } from '@/frontend/hooks/useIsShown';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import type { FleetMachineView, FleetProblem, FleetTeamStartResult } from '@/shared/types/fleet';
-import type { UltrateamModelChoice } from '@/shared/types/ultrateam';
+import type { UltrateamChoices } from '@/shared/types/ultrateam';
 import { FLEET_API, fleetRequest, made } from '../api';
 import FleetProblemAlert from '../FleetProblemAlert';
 import { roleName } from '../fleetText';
@@ -20,15 +20,15 @@ import { MAX_TEAM_MEMBERS, TEAM_ROLES, defaultTeam, teamFormProblems, teamStartR
 const TEAM_TIMEOUT_MS = 3 * 60_000;
 const MODELS_TIMEOUT_MS = 40_000;
 
-function useTeamModels(machineId: string) {
+function useChoicesThere(machineId: string) {
   const { t } = useI18n();
   const translate = useLatest(t);
   const [round, setRound] = useState(0);
-  const [read, setRead] = useState<{ models: UltrateamModelChoice[]; problem?: FleetProblem }>({ models: [] });
+  const [read, setRead] = useState<Partial<UltrateamChoices> & { problem?: FleetProblem }>({});
   useEffect(() => {
     let isCurrent = true;
-    void fleetRequest<{ models?: UltrateamModelChoice[] }>(FLEET_API.teamModels(machineId), { timeoutMs: MODELS_TIMEOUT_MS }, translate.current).then((result) => {
-      if (isCurrent) setRead(result.ok ? { models: result.data?.models ?? [] } : { models: [], problem: result.problem });
+    void fleetRequest<UltrateamChoices>(FLEET_API.teamModels(machineId), { timeoutMs: MODELS_TIMEOUT_MS }, translate.current).then((result) => {
+      if (isCurrent) setRead(result.ok ? result.data : { problem: result.problem });
     });
     return () => { isCurrent = false; };
   }, [machineId, round, translate]);
@@ -42,7 +42,9 @@ function TeamForm({ machine, page, onClose }: { machine: FleetMachineView; page:
   const [goal, setGoal] = useState('');
   const [members, setMembers] = useState<TeamMemberDraft[]>(defaultTeam);
   const [problem, setProblem] = useState<FleetProblem | null>(null);
-  const { models, problem: modelsProblem, again } = useTeamModels(machineId);
+  const [folder, setFolder] = useState('');
+  const { models, folders, problem: modelsProblem, again } = useChoicesThere(machineId);
+  const isTooOldForFolders = models !== undefined && !folders;
   const key = `${machineId}:team`;
   const isStarting = page.actions.isPending(key);
   const rules = teamFormProblems(members);
@@ -55,7 +57,7 @@ function TeamForm({ machine, page, onClose }: { machine: FleetMachineView; page:
   const start = async () => {
     setProblem(null);
     const result = await page.actions.run<FleetTeamStartResult>(key, FLEET_API.machineTeams(machineId), {
-      method: 'POST', body: teamStartRequest(goal, members), timeoutMs: TEAM_TIMEOUT_MS,
+      method: 'POST', body: teamStartRequest(goal, members, folder), timeoutMs: TEAM_TIMEOUT_MS,
     });
     if (!result.ok || !result.data?.teamId) {
       const failure = result.ok ? made('INTERNAL', t('fleet.problem.unreadable'), { action: t('fleet.problem.tryAgainAction') }) : result.problem;
@@ -76,6 +78,22 @@ function TeamForm({ machine, page, onClose }: { machine: FleetMachineView; page:
     <Stack component="form" spacing={2} onSubmit={(event) => { event.preventDefault(); void start(); }}>
       <Typography color="textSecondary">{t('fleet.team.intro', { name })}</Typography>
       <Field autoFocus multiline minRows={2} label={t('fleet.team.goal')} placeholder={t('fleet.team.goalExample')} value={goal} onChange={(event) => setGoal(event.target.value)} />
+      {isTooOldForFolders ? <Typography color="textSecondary">{t('fleet.team.folderTooOld', { name })}</Typography> : (
+        <Field
+          select
+          label={t('fleet.team.folder', { name })}
+          value={folder}
+          disabled={!folders}
+          help={t('fleet.team.folderHelp')}
+          onChange={(event) => setFolder(event.target.value)}
+          slotProps={{ select: { displayEmpty: true } }}
+        >
+          <MenuItem value="">{t('chat.box.noFolder')}</MenuItem>
+          {folders?.map(({ path, name: called }) => (
+            <MenuItem key={path} value={path}>{called}{folders.some((other) => other.path !== path && other.name === called) && ` · ${path}`}</MenuItem>
+          ))}
+        </Field>
+      )}
       {modelsProblem && <FleetProblemAlert dense severity="warning" problem={modelsProblem} heading={t('fleet.team.modelsUnreadable')} onRetry={again} />}
       <div>
         <Typography component="h3" variant="h3">{t('fleet.team.members')}</Typography>
@@ -102,7 +120,7 @@ function TeamForm({ machine, page, onClose }: { machine: FleetMachineView; page:
             <Box sx={{ gridColumn: '1 / -1' }}>
               <Field select size="small" label={t('fleet.team.model')} value={member.model} onChange={(event) => change(member.key, { model: event.target.value })} slotProps={{ select: { displayEmpty: true } }}>
                 <MenuItem value="">{t('fleet.team.usualModel')}</MenuItem>
-                {models.map((model) => <MenuItem key={model.id} value={model.id}>{model.name}</MenuItem>)}
+                {models?.map((model) => <MenuItem key={model.id} value={model.id}>{model.name}</MenuItem>)}
               </Field>
             </Box>
           </Box>

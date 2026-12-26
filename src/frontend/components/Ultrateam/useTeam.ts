@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { isAway } from '@/frontend/components/Fleet/problemWords';
 import { useInterval } from '@/frontend/hooks/timing';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
+import { serverNow } from '@/frontend/services/serverClock';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
-import type { FleetMachineView } from '@/shared/types/fleet';
+import type { FleetErrorCode, FleetMachineView } from '@/shared/types/fleet';
 import type { UltrateamAction, UltrateamView } from '@/shared/types/ultrateam';
 import { actOnTeam, readEventsPage, readLinkedMachines, readTeam, type TeamMachine, type TeamPlace, type TeamRead } from './api';
 import { messagesOf, type MessageEvent } from './replay';
-import { reasonOf } from '@/frontend/utils/request';
+import { reasonOf, reasonText, RequestError } from '@/frontend/utils/request';
 
 const WORKING_REFRESH_MS = 3_000;
 const RESTING_REFRESH_MS = 30_000;
@@ -104,12 +106,14 @@ function useLinkedMachines() {
   return linked;
 }
 
+const isMachineAway = (error: unknown) => error instanceof RequestError && isAway(error.code as FleetErrorCode);
+
 /** One AI team (#1870) as it is now, its messages, and what a person can change about it. */
 export function useTeam({ teamId, workspace, machineId, onChanged }: { teamId: string; workspace?: string; machineId?: string; onChanged?: (team: UltrateamView) => void }) {
   const { t } = useI18n();
   const place = useMemo<TeamPlace>(() => ({ workspace, machineId }), [workspace, machineId]);
-  const [read, setRead] = useState<{ of: string; answer: TeamRead } | null>(null);
-  const [readProblem, setReadProblem] = useState<string | null>(null);
+  const [read, setRead] = useState<{ of: string; answer: TeamRead; at: number } | null>(null);
+  const [readProblem, setReadProblem] = useState<{ text: string; isAway: boolean } | null>(null);
   const [actionProblem, setActionProblem] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const linked = useLinkedMachines();
@@ -117,8 +121,8 @@ export function useTeam({ teamId, workspace, machineId, onChanged }: { teamId: s
   const team = answer?.team ?? null;
 
   const load = useCallback(() => Promise.resolve().then(() => readTeam(teamId, place)).then(
-    (next) => { setRead({ of: teamId, answer: next }); setReadProblem(null); return true; },
-    (error) => { setReadProblem(reasonOf(error)); return false; },
+    (next) => { setRead({ of: teamId, answer: next, at: serverNow() }); setReadProblem(null); return true; },
+    (error) => { setReadProblem({ text: reasonOf(error), isAway: isMachineAway(error) }); return false; },
   ), [teamId, place]);
   useTeamChanges(teamId, place, team?.status, load);
   const { messages, problem: historyProblem } = useTeamMessages(teamId, place, team?.status);
@@ -129,25 +133,27 @@ export function useTeam({ teamId, workspace, machineId, onChanged }: { teamId: s
     setActionProblem(null);
     try {
       const { team: changed, task } = await actOnTeam(teamId, action, place);
-      setRead((now) => ({ of: teamId, answer: { ...(now?.of === teamId ? now.answer : {}), team: changed } }));
+      setRead((now) => ({ of: teamId, at: serverNow(), answer: { ...(now?.of === teamId ? now.answer : {}), team: changed } }));
       onChanged?.(changed);
       if (action.action === 'resume' && changed.status === 'stopped') {
-        setActionProblem(t('ultrateam.action.staysStopped'));
+        setActionProblem(reasonText(t('ultrateam.action.staysStopped')));
         return false;
       }
       return { task };
     } catch (error) {
-      setActionProblem(reasonOf(error));
+      setActionProblem(isMachineAway(error) ? reasonText(t('fleet.away', { machine: machines.teamMachineName })) : reasonOf(error));
       return false;
     } finally { setIsBusy(false); }
-  }, [teamId, place, onChanged]);
+  }, [teamId, place, onChanged, machines.teamMachineName, t]);
 
   return {
     team,
     messages,
     machines,
     machinesProblem: linked.problem ?? (machineId ? answer?.machinesProblem ?? null : null),
-    readProblem,
+    /** The team's machine does not answer: when it was read last, if ever, and what exactly went wrong. */
+    away: readProblem?.isAway ? { since: read?.of === teamId ? read.at : undefined, details: readProblem.text.trim() } : undefined,
+    readProblem: readProblem?.text,
     historyProblem,
     actionProblem,
     forgetActionProblem: () => setActionProblem(null),

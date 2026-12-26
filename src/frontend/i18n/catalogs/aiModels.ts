@@ -60,6 +60,11 @@ export const aiModelsMessageRows = {
     'Tourne sur cet ordinateur, ne coûte rien', 'Gira su questo computer, non costa nulla', 'Roda neste computador, não custa nada', '在这台电脑上运行，不花钱',
   ],
   'aiModels.line.machine': ['Runs on “{name}”', 'Funciona en «{name}»', 'Läuft auf „{name}“', 'Tourne sur « {name} »', 'Gira su «{name}»', 'Roda em “{name}”', '在“{name}”上运行'],
+  'aiModels.line.there.claude': ['With your Claude plan on “{name}”', 'Con tu plan de Claude en «{name}»', 'Mit deinem Claude-Tarif auf „{name}“', 'Avec votre abonnement Claude sur « {name} »', 'Con il tuo piano Claude su «{name}»', 'Com seu plano Claude em “{name}”', '使用“{name}”上的 Claude 套餐'],
+  'aiModels.line.there.chatgpt': ['With your ChatGPT plan on “{name}”', 'Con tu plan de ChatGPT en «{name}»', 'Mit deinem ChatGPT-Tarif auf „{name}“', 'Avec votre abonnement ChatGPT sur « {name} »', 'Con il tuo piano ChatGPT su «{name}»', 'Com seu plano ChatGPT em “{name}”', '使用“{name}”上的 ChatGPT 套餐'],
+  'aiModels.line.there.google': ['With your Google sign-in on “{name}”', 'Con tu sesión de Google en «{name}»', 'Mit deiner Google-Anmeldung auf „{name}“', 'Avec votre connexion Google sur « {name} »', 'Con il tuo accesso Google su «{name}»', 'Com seu login do Google em “{name}”', '使用“{name}”上的 Google 登录'],
+  'aiModels.line.there.perUse': ['Costs per use, paid by “{name}”', 'Cuesta por uso, lo paga «{name}»', 'Kostet je Nutzung, bezahlt von „{name}“', 'Coûte à l’usage, payé par « {name} »', 'Si paga a consumo, lo paga «{name}»', 'Custa por uso, pago por “{name}”', '按用量收费，由“{name}”支付'],
+  'aiModels.line.there.nothing': ['Runs on “{name}”, costs nothing', 'Funciona en «{name}», no cuesta nada', 'Läuft auf „{name}“, kostet nichts', 'Tourne sur « {name} », ne coûte rien', 'Gira su «{name}», non costa nulla', 'Roda em “{name}”, não custa nada', '在“{name}”上运行，不收费'],
   'aiModels.line.otherMachine': [
     'Runs on another machine', 'Funciona en otra máquina', 'Läuft auf einem anderen Rechner', 'Tourne sur une autre machine', 'Gira su un’altra macchina',
     'Roda em outra máquina', '在另一台机器上运行',

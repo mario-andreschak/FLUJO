@@ -14,10 +14,6 @@ export class FleetModelError extends Error {
   }
 }
 
-export const noLongerLinked = (): FleetModelError => new FleetModelError(
-  'This FLUJO is no longer linked with the machine this model runs on. Link it again on the page Machines, then use the model again.',
-  { code: 'not-linked' }, 403, 'NOT_LINKED');
-
 const UNFINISHED = {
   'cut-off': (machine: string) => `The connection to ${machine} broke in the middle of the answer, and the older FLUJO there cannot tell what became of it. Look on ${machine} what was done, then ask again.`,
   'run-gone': (machine: string) => `${machine} no longer knows this run, for example because its chat was deleted there. Look on ${machine} what was done, then ask again.`,
@@ -26,6 +22,6 @@ const UNFINISHED = {
 };
 
 /** Half an answer. Only the person can say how it goes on. */
-export function unfinishedRun(code: keyof typeof UNFINISHED, machineName: string): FleetModelError {
-  return new FleetModelError(UNFINISHED[code](machineName), { code, machineName }, 409, `fleet_${code.replace('-', '_')}`);
+export function unfinishedRun(code: keyof typeof UNFINISHED, machine: { id: string; name: string }): FleetModelError {
+  return new FleetModelError(UNFINISHED[code](machine.name), { code, machineId: machine.id, machineName: machine.name }, 409, `fleet_${code.replace('-', '_')}`);
 }

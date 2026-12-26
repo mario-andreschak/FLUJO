@@ -23,6 +23,7 @@ import { FolderNote } from './setup/FolderNote';
 import { CountingNotice } from './setup/Notices';
 import { VersionNote } from './setup/VersionNote';
 import { SetupSheetOfChat } from './setup/lazily';
+import { useFolderThere } from './setup/useFolderThere';
 import type { SetupPlace } from './setup/SetupSheet';
 import { useSetupOfChat, useUsualAnswerer } from './setup/useSetup';
 import { NEW_CHAT, problemId, stateOfChat, type ChatPageState } from './store';
@@ -120,6 +121,7 @@ function Page({ place: { chatId, messageId, details: wish }, setupAt, onSetup: s
   const whoInChat = useWhoAnswers({ chatId, inHand: inHandOfChat, isShown: !isStart && inHandOfChat !== undefined, box });
   useUsualAnswerer(chatId, whoInChat.isNobody ? inHandOfChat : undefined);
   const isLoaded = inHandOfChat !== undefined;
+  const folderThere = useFolderThere(inHand?.setup);
   const writeOn = useCallback(() => box.current?.focus(), []);
   const state = useChatStore(all => chatId === undefined ? undefined : stateOfChat(all, chatId));
   useSeen(chatId);
@@ -167,6 +169,7 @@ function Page({ place: { chatId, messageId, details: wish }, setupAt, onSetup: s
         ref={box}
         chatId={chatId}
         setup={inHand?.setup}
+        isFolderOutOfReach={folderThere === 'not-reached'}
         onChange={change => void inHand?.change(change)}
         renderChoices={(choice, onDone) => inHand && (
           <ChoicesOfBox

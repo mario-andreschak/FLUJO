@@ -1,4 +1,5 @@
-import { clockWords, PROBLEM_KEYS } from '@/frontend/components/Fleet/problemWords';
+import type { MachineAway } from '@/frontend/components/Fleet/ShowMachine';
+import { clockWords, machineProblem, PROBLEM_KEYS } from '@/frontend/components/Fleet/problemWords';
 import type { Translator } from '@/frontend/i18n/core';
 import type { SupportedLocale } from '@/frontend/i18n/locales';
 import type { TranslationKey } from '@/frontend/i18n/messages';
@@ -36,12 +37,18 @@ export interface FleetErrorWords {
   details?: string;
 }
 
+/** The machine a failure is about, when a page can lead to it. */
+export function machineOfError(text: FleetErrorText | undefined): MachineAway | undefined {
+  if (!text?.machineId) return undefined;
+  return { machineId: text.machineId, machine: 'machineName' in text ? text.machineName : undefined, code: text.code === 'fleet-problem' ? text.problem : undefined };
+}
+
 /** A Fleet model's failure in the person's language, or undefined for one this version has no words for. */
 export function fleetErrorWords(text: FleetErrorText | undefined, t: Translator, locale: SupportedLocale): FleetErrorWords | undefined {
   if (!text) return undefined;
   if (text.code === 'fleet-problem') {
     const keys = PROBLEM_KEYS[text.problem];
-    return keys && { message: t(keys.message), said: [clockWords(text.clockAheadMs, text.machineName, t, locale), t(keys.action)].filter(Boolean).join(' '), details: text.said };
+    return keys && { message: text.machineName ? machineProblem(text.problem, text.machineName, t) : t(keys.message), said: [clockWords(text.clockAheadMs, text.machineName, t, locale), t(keys.action)].filter(Boolean).join(' '), details: text.said };
   }
   const key = ERROR_KEYS[text.code];
   if (!key) return undefined;

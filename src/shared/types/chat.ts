@@ -167,6 +167,8 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
   mcpToolCalls?: Record<string, {
     serverName: string;
     toolName: string;
+    /** The name the app was listed by then, when that is another one than its key. */
+    shownAs?: string;
     /** The linked machine a Fleet model ran this tool on (#1954): its tool server is not one of this FLUJO's. */
     machine?: string;
   }>;
@@ -271,6 +273,9 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
    * Sent as a line after the content, like `clock`.
    */
   workingFolder?: string;
+
+  /** The line that says where the chat works for an AI on another machine than the chat. Sent like `clock`. */
+  folderThere?: string;
 
   /**
    * The reply before this message stopped at its output limit. The model is told

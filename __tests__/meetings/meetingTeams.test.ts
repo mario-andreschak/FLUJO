@@ -37,9 +37,11 @@ import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import { meetingEventBus } from '@/backend/services/meetings/MeetingEventBus';
 import { deleteMeeting, getMeeting, listMeetings, saveMeeting } from '@/backend/services/meetings/store';
 import { modelService } from '@/backend/services/model';
+import { placeInFolder, setFolderOfChat } from '@/backend/services/projects/chatFolder';
+import { addProject, folderOfWork } from '@/backend/services/projects/projectStore';
 import { sweepUltrateams } from '@/backend/services/ultrateam/teamRunner';
 import { listMeetingUltrateams, loadUltrateam, mutateUltrateam } from '@/backend/services/ultrateam/teamStore';
-import { resumeUltrateam, startUltrateam, stopUltrateam } from '@/backend/services/ultrateam';
+import { resumeUltrateam, startUltrateam, startUltrateamTeam, stopUltrateam } from '@/backend/services/ultrateam';
 import { executeUltrateamTool } from '@/backend/services/ultrateam/teamTools';
 import { saveCollectionItem } from '@/utils/storage/backend';
 
@@ -158,6 +160,33 @@ describe('a team the meeting voted for', () => {
     expect(recovered).toMatchObject({ teamIds: [team.teamId], motions: [{ teamId: team.teamId }] });
     expect(board.created).toHaveLength(1);
     expect(await eventsOf(done.id, 'breakout:started')).toHaveLength(1);
+  });
+
+  it('works in the folder of the meeting, or in the one that was asked for', async () => {
+    const [ofMeeting, asked] = ['website', 'docs'].map((name) => path.join(dataDir, name));
+    for (const folder of [ofMeeting, asked]) {
+      await fs.mkdir(folder);
+      await addProject(folder);
+    }
+    const { id } = await meeting(1, { ultracode: 'on' });
+    const { conversationId } = await startUltrateamTeam({ ...TEAM, meetingId: id });
+    expect(await folderOfWork(conversationId)).toBeUndefined();
+    await setFolderOfChat(id, await placeInFolder(ofMeeting));
+    await startUltrateamTeam({ ...TEAM, meetingId: id });
+    expect(await folderOfWork(conversationId)).toBe(ofMeeting);
+    await startUltrateamTeam({ ...TEAM, meetingId: id, folder: asked });
+    expect(await folderOfWork(conversationId)).toBe(asked);
+  });
+
+  it('works for a question of a chat in the folder of that chat', async () => {
+    const folder = path.join(dataDir, 'website');
+    await fs.mkdir(folder);
+    await addProject(folder);
+    await setFolderOfChat(CHAT, await placeInFolder(folder));
+    const { id } = await consult();
+    await meetingEngine.commissionTeam(id, TEAM);
+    const [team] = await listMeetingUltrateams(id);
+    expect(await folderOfWork(team.conversationId)).toBe(folder);
   });
 
   it('starts after a restart when FLUJO ended before it could', async () => {

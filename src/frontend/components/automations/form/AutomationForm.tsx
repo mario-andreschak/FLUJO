@@ -38,14 +38,12 @@ export interface AutomationFormProps {
   onCancel: () => void;
   /** The time zone of FLUJO's computer. */
   timezone?: string;
-  /** Where an automation works that says nothing about it. */
-  standardFolder?: string;
   save: (send: () => Promise<SaveAnswer>) => Promise<SaveAnswer>;
 }
 
 const NO_FLOWS: readonly never[] = [];
 
-export default function AutomationForm({ work, agents, onWork, onSaved, onCancel, timezone, standardFolder, save }: AutomationFormProps) {
+export default function AutomationForm({ work, agents, onWork, onSaved, onCancel, timezone, save }: AutomationFormProps) {
   const { t } = useI18n();
   const [opened] = useState(work);
   const [filledIn, setFilledIn] = useState(work.draft);
@@ -103,7 +101,7 @@ export default function AutomationForm({ work, agents, onWork, onSaved, onCancel
         <WhatPart draft={draft} onChange={change} choices={choices} agents={agents} memoryAgent={memoryAgent} isMissing={isAsked && missing === 'agent'} />
       </div>
       {!draft.personaId && <GivenPart draft={draft} onChange={change} />}
-      <WherePart draft={draft} onChange={change} standardFolder={standardFolder} />
+      <WherePart draft={draft} worker={agent} onChange={change} />
       <RulesPart draft={draft} onChange={change} flows={known} />
       <Field label={t('automations.form.name')} placeholder={name} help={t('automations.form.nameHelp')} value={draft.name} onChange={({ target }) => change({ name: target.value })} />
       {isAsked && missing && missing !== 'agent' && <Alert severity="error">{t(`automations.form.missing.${missing}`)}</Alert>}

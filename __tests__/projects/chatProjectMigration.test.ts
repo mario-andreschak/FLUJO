@@ -13,7 +13,7 @@ import {
   _settleChatProjectMigrationForTests,
   migrateLegacyChatProjects,
 } from '@/backend/services/projects/chatProjectBindings';
-import { getChatProject, resolveConversationProjectDir } from '@/backend/services/projects/projectStore';
+import { getChatProject, folderOfWork } from '@/backend/services/projects/projectStore';
 
 const mockedWrite = writeFileAtomic as jest.MockedFunction<typeof writeFileAtomic>;
 
@@ -137,9 +137,9 @@ describe('moving chat folders out of the shared workspace file', () => {
   it('never pins a chat that still waits in the old map to the active project', async () => {
     await seedLegacy({ 'chat-a': { project: one, path: one, at: 1 } }, ['chat-a']);
     // The sidebar selects `two`, but the chat keeps `one` from the old map.
-    await expect(inWorkspace(() => resolveConversationProjectDir('chat-a'))).resolves.toBe(one);
+    await expect(inWorkspace(() => folderOfWork('chat-a'))).resolves.toBe(one);
     await inWorkspace(_settleChatProjectMigrationForTests);
-    await expect(inWorkspace(() => resolveConversationProjectDir('chat-a'))).resolves.toBe(one);
+    await expect(inWorkspace(() => folderOfWork('chat-a'))).resolves.toBe(one);
     expect(await readWorkspaceMetadata('side')).not.toHaveProperty('chatProjects');
   });
 

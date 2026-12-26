@@ -4,7 +4,7 @@
  */
 import { stricterLevel, type ApprovalLevel, type AskedCall, type DemandedLevel } from '@/shared/types/approval';
 import type { AttachmentNote } from '@/shared/chatAttachments/limits';
-import { isMachineId } from '@/shared/fleetModels';
+import { isMachineId, type FleetErrorText } from '@/shared/fleetModels';
 import { holdsWords, searchWords } from '@/shared/utils/searchWords';
 import type { HumanTaskCallArguments } from '@/utils/shared/humanStep';
 import type { BroughtIn } from './broughtChats';
@@ -527,6 +527,7 @@ export interface StepLine {
   toolName: string;
   /** The app of the tool, when the run knows it. */
   app?: string;
+  appShownAs?: string;
   arguments?: string;
   startedAt: number;
   endedAt?: number;
@@ -561,6 +562,8 @@ export interface ChatRun {
   retryAt?: number;
   /** What came back instead of the answer, word for word. */
   aiSaid?: string;
+  /** Why the AI of another machine does not answer. */
+  there?: FleetErrorText;
   /** What keeps the AI from going on with its answer. */
   waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent' | 'machine' | 'machine-soon' | 'app' | 'place' | 'memory' | 'automation' | 'test';
   held?: HeldWork;

@@ -136,6 +136,7 @@ export function standInServices({ isNew }: { isNew: boolean }): Omit<SetupServic
       : [{ id: 'step-1', name: 'Read the mail' }, { id: 'step-2', name: 'Draft the answers' }],
     optionsOf: async () => options,
     listedOptionsOf: async () => options,
+    sharedByMachines: async () => [],
     apps: async () => [
       { server: 'files', name: 'Files', needsAttention: false },
       { server: 'mail', name: 'Mail', needsAttention: true },

@@ -43,7 +43,7 @@ export default function AutomationsPage() {
   const i18n = useI18n();
   const { t, tp } = i18n;
   const address = useAutomationAddress();
-  const { entries, paused, at, timezone, folder, failed, load, save, change, refused, forgetRefusal, setPaused, pauseInDoubt } = useAutomations();
+  const { entries, paused, at, timezone, failed, load, save, change, refused, forgetRefusal, setPaused, pauseInDoubt } = useAutomations();
   const isNotRead = useIsReached() && failed !== undefined;
   const { agents, names } = useAutomationNames(entries, timezone);
   const [isTrashOpen, setIsTrashOpen] = useState(false);
@@ -197,7 +197,6 @@ export default function AutomationsPage() {
         work={work}
         agents={agents}
         timezone={timezone}
-        standardFolder={folder}
         save={save}
         onLeft={leave}
         onSaved={saved}

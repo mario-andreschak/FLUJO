@@ -2,6 +2,7 @@
 
 import { useId, useRef, useState } from 'react';
 import { Box, Button, Stack } from '@mui/material';
+import Spinner from '@/frontend/components/shared/Spinner';
 import { DetailsHead, Fold, MoreMenu } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import MachineChangesList from '@/frontend/components/MachineChanges/MachineChangesList';
@@ -69,17 +70,21 @@ export default function ThisComputer({ page, showsReach, onInvite, onShowOnMap }
         </DetailsHead>
       )}
       {problem && <FleetProblemAlert dense problem={problem} />}
-      <NeedsYou chats={page.waitingOn(thisMachine.machineId)} />
-      <WorkingThere machine={thisMachine} page={page} actions={actions} there={there} />
-      <OthersMayUse page={page} />
-      <MachineChangesList onNotice={page.say} />
-      <WhatHappened page={page} />
-      <Box key={String(showsReach)} ref={reach}>
-        <Fold title={t('fleet.reach.title')} defaultOpen={showsReach}>
-          <ReachSettings onShown={showsReach ? () => reach.current?.scrollIntoView({ block: 'start' }) : undefined} />
-        </Fold>
-        {page.machines.length > 0 && <IntroductionSetting />}
-      </Box>
+      {page.isWaitingKnown ? (
+        <>
+          <NeedsYou chats={page.waitingOn(thisMachine.machineId)} />
+          <WorkingThere machine={thisMachine} page={page} actions={actions} there={there} />
+          <OthersMayUse page={page} />
+          <MachineChangesList onNotice={page.say} />
+          <WhatHappened page={page} />
+          <Box key={String(showsReach)} ref={reach}>
+            <Fold title={t('fleet.reach.title')} defaultOpen={showsReach}>
+              <ReachSettings onShown={showsReach ? () => reach.current?.scrollIntoView({ block: 'start' }) : undefined} />
+            </Fold>
+            {page.machines.length > 0 && <IntroductionSetting />}
+          </Box>
+        </>
+      ) : <Spinner className="after-a-second" />}
     </Stack>
   );
 }

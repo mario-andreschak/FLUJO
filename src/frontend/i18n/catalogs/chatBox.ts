@@ -69,6 +69,7 @@ export const chatBoxMessageRows = {
   'chat.box.chats': ['Chats', 'Chats', 'Chats', 'Chats', 'Chat', 'Chats', '聊天'],
   'chat.box.skills': ['Skills', 'Habilidades', 'Fähigkeiten', 'Compétences', 'Capacità', 'Habilidades', '技能'],
   'chat.box.folder': ['Folder', 'Carpeta', 'Ordner', 'Dossier', 'Cartella', 'Pasta', '文件夹'],
+  'chat.box.folderNotReached': ['{folder}: not reachable for this AI', '{folder}: esta IA no llega', '{folder}: für diese KI nicht erreichbar', '{folder} : hors de portée de cette IA', '{folder}: questa IA non ci arriva', '{folder}: esta IA não alcança', '{folder}：此 AI 无法访问'],
   'chat.box.noFolder': ['No folder', 'Sin carpeta', 'Kein Ordner', 'Aucun dossier', 'Nessuna cartella', 'Sem pasta', '无文件夹'],
   'chat.box.folderForFiles': ['Choose a folder first', 'Elige primero una carpeta', 'Wähle zuerst einen Ordner', 'Choisissez d’abord un dossier', 'Scegli prima una cartella', 'Escolha primeiro uma pasta', '请先选择文件夹'],
   'chat.box.level': ['When it asks you', 'Cuándo te pregunta', 'Wann gefragt wird', 'Quand il vous demande', 'Quando ti chiede', 'Quando pergunta a você', '何时询问你'],

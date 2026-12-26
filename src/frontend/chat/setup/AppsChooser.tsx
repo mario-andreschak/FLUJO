@@ -3,8 +3,10 @@
 import { useState } from 'react';
 import { Checkbox, FormControlLabel, Typography } from '@mui/material';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
+import { useAwayText } from '@/frontend/components/Fleet/useAwayText';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { machineOfFleetModelId } from '@/shared/fleetModels';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import { useSetupServices } from './services';
 import { Loaded } from '@/frontend/components/shared/Loaded';
@@ -12,6 +14,13 @@ import { useReading } from '@/frontend/hooks/useReading';
 import styles from './Setup.module.css';
 
 type Apps = ChatSetup['apps'];
+
+/** What stands where no app was chosen, and what choosing one does. */
+export function appsWords(isAgent: boolean, answererId: string | undefined) {
+  if (isAgent) return { none: 'chat.setup.appsOfAgent', help: 'chat.setup.appsHelpOfAgent' } as const;
+  if (machineOfFleetModelId(answererId) !== null) return { none: 'chat.setup.appsOfItsMachine', help: 'chat.setup.appsHelpOfItsMachine' } as const;
+  return { none: 'chat.setup.appsWhenNeeded', help: 'chat.setup.appsHelp' } as const;
+}
 
 /** The apps of a chat in a line. Nothing when none was chosen. */
 export function useAppsText(apps: Apps): string | undefined {
@@ -58,6 +67,7 @@ export function AppsChooser({ apps, help, onChange, onTools }: {
   const services = useSetupServices();
   const loaded = useReading('apps', services.apps);
   const [before] = useState(apps);
+  const awayText = useAwayText((loaded.value ?? []).map(({ machineId }) => machineId));
 
   return (
     <div className={styles.chooser}>
@@ -69,7 +79,7 @@ export function AppsChooser({ apps, help, onChange, onTools }: {
           return (
             <>
               {[
-                ...connected.map(app => ({ ...app, remark: app.needsAttention ? t('chat.setup.appNeedsYou') : undefined })),
+                ...connected.map(app => ({ ...app, remark: awayText(app.machineId) ?? (app.needsAttention ? t('chat.setup.appNeedsYou') : undefined) })),
                 ...[...gone].map(server => ({ server, name: server, remark: t('chat.setup.appGone') })),
               ].map(({ server, name, remark }) => {
                 const chosen = apps.find(app => app.server === server);

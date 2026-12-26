@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { localOrigin } from '@/backend/services/fleet/localOrigin';
-import { readChatFolder } from '@/backend/services/projects/projectStore';
+import { folderOfWork } from '@/backend/services/projects/projectStore';
 import { getDataDir } from '@/utils/paths';
 import { canonicalRealpath } from '@/utils/realpath';
 import { fileErrorCode } from '@/utils/transientFileRetry';
@@ -73,7 +73,7 @@ function ownPort(): string | undefined {
 
 /** The folder a chat, or a helper of it, works in, as the disk spells it. */
 export async function realFolderOf(conversationId: string, rootConversationId?: string): Promise<string | undefined> {
-  const { folder } = await readChatFolder(conversationId, rootConversationId);
+  const folder = await folderOfWork(conversationId, rootConversationId);
   return folder && canonicalRealpath(folder).catch(() => undefined);
 }
 

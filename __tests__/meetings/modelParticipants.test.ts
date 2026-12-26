@@ -34,6 +34,8 @@ import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import { getMeeting } from '@/backend/services/meetings/store';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
+import { folderOfChat } from '@/backend/services/projects/chatFolder';
+import { addProject, bindChatProject } from '@/backend/services/projects/projectStore';
 
 const QUESTION = 'How do we deploy?';
 
@@ -132,6 +134,26 @@ it.each<[string, number, (id: string) => Promise<void>]>([
   expect((await meetingEngine.runToCompletion(id)).status).toBe('completed');
   expect((await readMeetingEvents(id)).filter((event) => event.type === 'participant:spoke')).toHaveLength(2);
   expect(sent.map((messages) => messages.split(QUESTION).length - 1)).toEqual([1, 1]);
+});
+
+it('guests work in the folder of the chat the meeting began in, and in none when nobody chose one', async () => {
+  const [chosen, last] = ['chosen', 'last'].map((name) => path.join(dataDir, name));
+  for (const folder of [chosen, last]) {
+    await fs.mkdir(folder);
+    await addProject(folder);
+  }
+  await bindChatProject('asking-chat', chosen);
+  const ask = async (origin?: { conversationId: string }) => {
+    sent = [];
+    const { id } = await meetingEngine.create({ title: 'Deploy', openingPrompt: QUESTION, policy: { maxRounds: 1 }, origin,
+      participants: [{ name: 'One', modelId: 'model-1' }, { name: 'Two', modelId: 'model-1' }] });
+    await meetingEngine.runToCompletion(id);
+    return { id, told: sent.map((messages) => /Working folder: ([^"\\]*)/.exec(messages)?.[1]) };
+  };
+  expect((await ask()).told).toEqual([undefined, undefined]);
+  const { id, told } = await ask({ conversationId: 'asking-chat' });
+  expect(told).toEqual([chosen, chosen]);
+  expect(await folderOfChat(id)).toMatchObject({ path: chosen });
 });
 
 describe('a guest that hands off to Finish', () => {
