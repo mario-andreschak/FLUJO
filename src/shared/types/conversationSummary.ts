@@ -16,6 +16,24 @@ export type ConversationStatus = ChatRunStatus;
 /** Where a meeting began: the id of the chat or the meeting, or the name of the machine. */
 export type MeetingOrigin = { chat: string } | { machine: string };
 
+/** Where a chat began that a person made out of another one: that chat with its name then, and its last message that was taken along. */
+export interface BranchOf {
+  chat: string;
+  title: string;
+  upTo: string;
+}
+
+/**
+ * The chat goes on where a message of `chat` was corrected. All chats with the same `first` are versions of that one
+ * chat. `message`: what stands here in place of the message `replaces`.
+ */
+export interface VersionOf {
+  first: string;
+  chat: string;
+  replaces: string;
+  message?: string;
+}
+
 export interface ConversationSummary {
   id: string;
   title: string;
@@ -59,4 +77,6 @@ export interface ConversationSummary {
   meetingFrom?: MeetingOrigin;
   lastError?: ConversationListItem['lastError'];
   broughtIn?: BroughtIn;
+  branchOf?: BranchOf;
+  versionOf?: VersionOf;
 }

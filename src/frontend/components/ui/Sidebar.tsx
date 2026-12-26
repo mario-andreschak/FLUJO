@@ -36,7 +36,7 @@ function keepScrollPlace(scroller: HTMLElement, scrolled: React.RefObject<number
 }
 
 /** For the click on a link in the column: a column over the page goes away. */
-export function useGoing() {
+function useGoing() {
   const frame = useFrame();
   return (event: React.MouseEvent) => { if (isPlainClick(event)) frame?.done(); };
 }

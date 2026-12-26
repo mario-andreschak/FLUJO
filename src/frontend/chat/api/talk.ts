@@ -67,7 +67,11 @@ export interface TalkApi {
   /** Tries only `files` again after one of the two. */
   putFilesBack(chatId: string, operationId: string, files: readonly string[]): Promise<readonly string[]>;
   /** A new chat with everything up to this message, and the message. Asked again with the same id it is one chat. */
-  branchChat(chatId: string, messageId: string, title: string, branchId: string): Promise<string>;
+  branchChat(chatId: string, messageId: string, branchId: string): Promise<string>;
+  /** Another version of this chat with everything before this message: what the person sends there stands in its place. */
+  correctMessage(chatId: string, messageId: string, versionId: string): Promise<string>;
+  /** Deletes one version of a chat. The others stay. */
+  dropVersion(versionId: string): Promise<void>;
   leaveOut(chatId: string, messageId: string, disabled: boolean): Promise<ChangeAnswer>;
   /** Stops what one tool does. The agent hears it and goes on. */
   stopStep(chatId: string, stepId: string): Promise<void>;
@@ -99,9 +103,13 @@ export function createTalkApi(ask: Ask, chat: (chatId: string) => string): TalkA
       (await chatService.revertToMessage(chatId, messageId, previewId, mode, operationId)).filesLeft,
     undoGoBack: async (chatId, operationId) => (await chatService.undoRevert(chatId, operationId)).filesLeft,
     putFilesBack: async (chatId, operationId, files) => (await chatService.putFilesBackAgain(chatId, operationId, files)).filesLeft,
-    branchChat: async (chatId, messageId, title, id) => (await ask<{ conversationId: string }>(
-      `${chat(chatId)}/fork`, 'POST', { messageId, half: 'head', title, id },
+    branchChat: async (chatId, messageId, id) => (await ask<{ conversationId: string }>(
+      `${chat(chatId)}/fork`, 'POST', { messageId, half: 'head', id },
     )).conversationId,
+    correctMessage: async (chatId, messageId, id) => (await ask<{ conversationId: string }>(
+      `${chat(chatId)}/fork`, 'POST', { messageId, corrects: true, id },
+    )).conversationId,
+    dropVersion: versionId => ask(chat(versionId), 'DELETE'),
     leaveOut: async (chatId, messageId, disabled) => ({
       at: {},
       ...await ask<Partial<ChangeAnswer>>(`${chat(chatId)}/disabled-messages`, 'PATCH', { messageIds: [messageId], disabled }),

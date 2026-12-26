@@ -1,8 +1,11 @@
 import compact from 'lodash/compact';
+import groupBy from 'lodash/groupBy';
 import isEqual from 'lodash/isEqual';
 import mapValues from 'lodash/mapValues';
 import minBy from 'lodash/minBy';
+import orderBy from 'lodash/orderBy';
 import pick from 'lodash/pick';
+import sortBy from 'lodash/sortBy';
 import { exposeExecutionConversationInList } from '@/backend/execution/extensions';
 import { listAllPendingQuestions } from '@/backend/services/questionRegistry';
 import { isAutomationGone, listedAutomation, openListedAutomations, type ListedAutomation } from '@/backend/services/scheduler/listedAutomations';
@@ -13,6 +16,7 @@ import {
   chatTimeOf,
   compareChats,
   groupChats,
+  countNews,
   isInChatList,
   type ChatFilterChoices,
   type ChatGroup,
@@ -20,6 +24,7 @@ import {
   type ChatListAnswer,
   type ChatListQuery,
   type ConversationListItem,
+  type ChatVersion,
   type RunInList,
 } from '@/shared/types/chatPage';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
@@ -27,7 +32,7 @@ import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { chatRunOf } from './chatWork';
 import { isBeginningAgain, isHeldBeforeItBegan, waitsForItsTurn } from '@/shared/chatRun';
 import { conversationActivity, openConversationIndex, type RunsOfAutomation } from './conversationIndex';
-import { loadConversationMarks, markOfAutomation, newestMarks, type PersonMarks } from './conversationMarks';
+import { loadConversationMarks, markOf, markOfAutomation, newestMarks, type PersonMarks } from './conversationMarks';
 import { getConversationStates } from './conversationStateRegistry';
 import { deletedConversations, type DeletedConversation } from './conversationTrash';
 import { executionEventBus } from './engine/ExecutionEventBus';
@@ -54,6 +59,8 @@ export interface Chats {
   /** The chat is there, but not for this caller. */
   isHidden(id: string): boolean;
   helpersOf(id: string): Iterable<string>;
+  /** The versions of a chat this caller may see, the oldest first. Most chats have only one. */
+  versionsOf(id: string): readonly string[];
   runsOf(automation: string): RunsOfAutomation | undefined;
   ids(): Iterable<string>;
   /** Asks again whether chats that are new may be shown. */
@@ -107,7 +114,7 @@ export function conversationNow(summary: ConversationSummary): ConversationSumma
 }
 
 function chatsOf(
-  source: Pick<Chats, 'version' | 'get' | 'helpersOf' | 'runsOf' | 'ids'>,
+  source: Pick<Chats, 'version' | 'get' | 'helpersOf' | 'versionsOf' | 'runsOf' | 'ids'>,
   personas: boolean,
 ): Chats {
   const refused = new Set<string>();
@@ -124,6 +131,7 @@ function chatsOf(
       return summary !== undefined && Boolean(hidden(summary));
     },
     helpersOf: source.helpersOf,
+    versionsOf(id) { return source.versionsOf(id).filter(version => this.get(version)); },
     runsOf: source.runsOf,
     *ids() { for (const id of source.ids()) if (this.get(id)) yield id; },
     async learn(ids) {
@@ -159,6 +167,7 @@ export async function openChat(id: string, personas: boolean): Promise<Conversat
 async function openDeletedChats(personas: boolean): Promise<{ chats: Chats; deleted: ReadonlyMap<string, DeletedConversation> }> {
   const deleted = await deletedConversations();
   const helpers = new Map<string, string[]>();
+  const versions = groupBy([...deleted.values()].map(({ summary }) => summary), summary => summary.versionOf?.first ?? summary.id);
   for (const [id, { summary, deletedAt }] of deleted) {
     const parent = summary.parentConversationId;
     if (parent && deleted.get(parent)?.deletedAt === deletedAt) helpers.set(parent, [...helpers.get(parent) ?? [], id]);
@@ -166,18 +175,40 @@ async function openDeletedChats(personas: boolean): Promise<{ chats: Chats; dele
   return {
     deleted,
     chats: chatsOf({
-      version: 0, get: id => deleted.get(id)?.summary, helpersOf: id => helpers.get(id) ?? [], runsOf: () => undefined, ids: () => deleted.keys(),
+      version: 0, get: id => deleted.get(id)?.summary, helpersOf: id => helpers.get(id) ?? [],
+      versionsOf: id => sortBy(versions[deleted.get(id)?.summary.versionOf?.first ?? id], 'createdAt').map(summary => summary.id),
+      runsOf: () => undefined, ids: () => deleted.keys(),
     }, personas),
   };
 }
 
-/** The chat this one is shown under. A helper whose chat is gone stands on its own. */
+/**
+ * Of the versions of a chat the list has one: the one that asks the person something, else one at work, else where they wrote
+ * last. One without the corrected message is only what stood before it, so any other comes first.
+ */
+function shownVersion(chats: Chats, id: string): string {
+  const versions = chats.versionsOf(id);
+  if (versions.length < 2) return id;
+  const places = versions.map(version => {
+    const { status, versionOf, lastUserMessageAt, updatedAt } = conversationNow(chats.get(version)!);
+    return {
+      version,
+      asks: status === 'awaiting_tool_approval',
+      works: status === 'running' || waitsForItsTurn(chatRunOf(version)),
+      isWritten: !versionOf || versionOf.message !== undefined,
+      writtenAt: lastUserMessageAt ?? updatedAt,
+    };
+  });
+  return orderBy(places, ['asks', 'works', 'isWritten', 'writtenAt'], ['desc', 'desc', 'desc', 'desc'])[0].version;
+}
+
+/** The chat this one is shown under: the version of it that stands in the list. A helper whose chat is gone stands on its own. */
 export function rootOf(chats: Chats, id: string): string | undefined {
   if (!chats.get(id)) return undefined;
   const way = [id];
   for (;;) {
     const parent = chats.get(way[way.length - 1])?.parentConversationId;
-    if (!parent || !chats.get(parent)) return way[way.length - 1];
+    if (!parent || !chats.get(parent)) return shownVersion(chats, way[way.length - 1]);
     const loop = way.indexOf(parent);
     if (loop >= 0) return way.slice(loop).sort()[0];
     way.push(parent);
@@ -191,6 +222,10 @@ export function helpersBelow(chats: Pick<Chats, 'get' | 'helpersOf'>, ids: Itera
   for (const id of found) for (const helper of chats.helpersOf(id)) if (chats.get(helper)) found.add(helper);
   return [...found].slice(own);
 }
+
+/** A chat is deleted with all its versions. */
+export const withVersions = (chats: Pick<Chats, 'versionsOf'>, ids: readonly string[]): string[] =>
+  [...new Set(ids.flatMap(id => [id, ...chats.versionsOf(id)]))];
 
 /** What is asked right now, from the places that hold the open questions. The one that waits longest stands in the list. */
 function openQuestions(): Map<string, ChatWait> {
@@ -269,6 +304,19 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
   };
   const beganIn = ({ meetingFrom: from }: ConversationSummary) =>
     from && ('chat' in from ? chats.get(from.chat)?.title : from.machine);
+  const isVersion = (id: string) => chats.versionsOf(id).length > 1;
+  const versionsIn = (id: string): ChatVersion[] => chats.versionsOf(id).map(version => {
+    const { chat, replaces, message } = chats.get(version)!.versionOf ?? {};
+    return {
+      chat: version,
+      ...(chat && replaces && message ? { corrected: { message, replaces: { message: replaces, ...(chats.get(chat) ? { chat } : {}) } } } : {}),
+    };
+  });
+  const branchedFrom = ({ branchOf }: ConversationSummary) => {
+    if (!branchOf) return undefined;
+    const source = chats.get(branchOf.chat);
+    return source ? { chat: branchOf.chat, title: source.title } : { title: branchOf.title };
+  };
   const runOf = (id: string): RunOf | undefined => {
     const summary = chats.get(id)!;
     if (!isRunOfAutomation(summary)) return undefined;
@@ -277,7 +325,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
     return {
       automation: listedAutomation(automation), newest, isGone: isAutomationGone(automation),
       atWork: newest === id ? [...atWork].findLast(run => run !== id) : undefined,
-      isPinned: Boolean((newest === id && marks.marks[markOfAutomation(automation)]?.pinned) || marks.marks[id]?.pinned),
+      isPinned: Boolean((newest === id && marks.marks[markOfAutomation(automation)]?.pinned) || markOf(marks, id)?.pinned),
     };
   };
   const now = (id: string) => {
@@ -299,9 +347,11 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
     const parent = chat.parentConversationId && chats.get(chat.parentConversationId) ? chat.parentConversationId : undefined;
     const atWork = [now(id), ...helpers].find(one => !one.waiting && one.chat.status === 'running');
     const activity = atWork && conversationActivity(atWork.chat.id);
-    const mark = marks.marks[id];
+    const mark = markOf(marks, id);
     const run = chatRunOf(id);
     const from = beganIn(chat);
+    const root = rootOf(chats, id);
+    const branchOf = branchedFrom(chat);
     const team = teamOfChat(id);
     const automation = runOf(id);
     return {
@@ -314,6 +364,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       ...(chat.status ? { status: stopped ? 'completed' : chat.status } : {}),
       ...(run ? { run: run.id } : {}),
       ...(run?.automation ? { waitsForAutomation: run.automation } : {}),
+      ...(run?.retryAt ? { retryAt: run.retryAt } : {}),
       ...(chat.recovery ? {
         recovery: underWay || !['running', 'paused'].includes(chat.recovery.classification)
           ? chat.recovery : { ...chat.recovery, classification: chat.lastError ? 'retryable_failure' as const : 'interrupted' as const },
@@ -321,7 +372,9 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       source: shownSource(chat.source),
       plannedExecutionId: chat.plannedExecutionId,
       ...(automation ? { automation: runInList(id, chat, automation) } : {}),
-      ...(parent && rootOf(chats, id) !== id ? { parentConversationId: parent } : {}),
+      ...(root === id ? {} : parent ? { parentConversationId: parent } : { shownAs: root }),
+      ...(isVersion(id) ? { versions: versionsIn(id) } : {}),
+      ...(branchOf ? { branchOf } : {}),
       ...(chat.sessionKey ? { sessionKey: chat.sessionKey } : {}),
       ...(chat.isMemoryUpkeep ? { isMemoryUpkeep: true } : {}),
       ...(chat.isTry ? { isTry: true } : {}),
@@ -349,12 +402,13 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       seenAt: mark?.seenAt ?? marks.since,
     };
   };
-  const isAtRest = (id: string, { status, parentConversationId }: ConversationSummary) => !parentConversationId && status !== 'running'
+  const isAtRest = (id: string, { status, parentConversationId, branchOf }: ConversationSummary) => !parentConversationId && status !== 'running'
+    && !branchOf && !isVersion(id)
     && !questions.has(id) && !notes.has(id) && !chatRunOf(id) && !getConversationStates().has(id) && !teamOfChat(id) && helpersBelow(chats, [id]).length === 0;
   return id => {
     const summary = chats.get(id)!;
     if (!isAtRest(id, summary)) return rowOf(id);
-    const mark = marks.marks[id];
+    const mark = markOf(marks, id);
     const from = beganIn(summary);
     const run = runOf(id);
     let known = restingRows.get(summary);
@@ -436,6 +490,7 @@ export async function readChatList(
     ...(place || !archivedThatWait.length ? {} : { archivedThatWait }),
     ...(shown.length < others.length ? { nextCursor: cursorBehind(shown[shown.length - 1]) } : {}),
     total: rows.length,
+    ...(query.newsFrom === undefined ? {} : { news: countNews(rows) }),
     version,
   };
 }
@@ -475,7 +530,7 @@ const CHOICES = {
   only: ['with-helpers'],
 } as const;
 const TEXTS = ['agent', 'triesOf', 'ai', 'folder', 'machine', 'automation', 'q'];
-const TIMES = ['from', 'to'];
+const TIMES = ['from', 'to', 'newsFrom', 'newsTo'];
 
 /** One reading of a filter for the list and for deleting: what is not understood is refused, never left out. */
 export function chatListQueryOf(input: unknown): ChatListQuery {

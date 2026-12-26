@@ -120,6 +120,9 @@ export const chatAboveOf = (state: Pick<SharedState, 'parentConversationId' | 'm
   isRunOfAutomation(state) ? undefined
     : state.parentConversationId ?? state.meetingParticipant?.belongsTo ?? state.meetingParticipant?.meetingId;
 
+/** A run of an automation, a helper and a part of a meeting have their own place in the list. No other chat can stand there for them. */
+export const hasPlaceOfItsOwn = (state: Parameters<typeof chatAboveOf>[0]): boolean => isRunOfAutomation(state) || chatAboveOf(state) !== undefined;
+
 export function summarizeConversation(state: SharedState, fallbackId: string): ConversationSummary {
   const agentName = state.flowSnapshot?.name ?? state.statisticsFlowName;
   const machine = machineOf(state);
@@ -166,6 +169,7 @@ export function summarizeConversation(state: SharedState, fallbackId: string): C
     ...(agentName && !isQuickChatFlowId(state.flowId) ? { agentName } : {}),
     ...(machine ? { machine } : {}),
     ...(state.broughtIn ? { broughtIn: pick(state.broughtIn, 'app', 'at', 'goneFolder', 'mark') } : {}),
+    ...pick(state, 'branchOf', 'versionOf'),
     ...(error ? { lastError: pick(error, END_REASON) } : {}),
   };
 }

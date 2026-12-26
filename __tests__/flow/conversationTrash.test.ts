@@ -20,6 +20,7 @@ const all = () => true;
 const aMomentLater = () => { const now = Date.now(); return waitUntil(() => Date.now() > now); };
 const remove = (...ids: string[]) => server.deletion.deleteConversations(ids, 'with-owner-rules', 'helpers-too');
 const restore = (...ids: string[]) => server.trash.restoreConversations(ids, all);
+const versionOf = (first: string) => ({ versionOf: { first, chat: first, replaces: 'm', message: 'n' } });
 const live = async () => [...(await server.index.openConversationIndex()).ids()].sort();
 const deleted = async () => [...(await server.trash.deletedConversations()).keys()].sort();
 
@@ -256,6 +257,19 @@ describe('Personas', () => {
   });
 });
 
+it('keeps the marks of a chat until its last version is gone for good', async () => {
+  await saveChat(server, 'chat');
+  await saveChat(server, 'corrected', versionOf('chat'));
+  await server.marks.changeConversationMarks([{ id: 'chat', marks: { archivedAt: 5 } }]);
+  const marks = async () => (await server.marks.loadConversationMarks()).marks;
+  await server.deletion.deleteConversations(['chat'], 'with-owner-rules', 'only-these');
+  await server.trash.emptyConversationTrash(all);
+  expect(await marks()).toEqual({ chat: { archivedAt: 5 } });
+  await remove('corrected');
+  await server.trash.emptyConversationTrash(all);
+  expect(await marks()).toEqual({});
+});
+
 it('unmarks only the chats that are really still there', async () => {
   await saveChat(server, 'stuck');
   await saveChat(server, 'fine');
@@ -392,9 +406,11 @@ it('puts a try of an agent away once nobody used it for as long as deleted thing
   await saveChat(server, 'old-try', { isTry: true, updatedAt: long });
   await saveChat(server, 'new-try', { isTry: true, updatedAt: Date.now() });
   await saveChat(server, 'old-work', { updatedAt: long });
+  await saveChat(server, 'first-words', { isTry: true, updatedAt: long });
+  await saveChat(server, 'better-words', { isTry: true, updatedAt: Date.now(), versionOf: { first: 'first-words', chat: 'first-words', replaces: 'm1' } });
   server.trash.startConversationTrash();
   await waitUntil(async () => (await deleted()).includes('old-try'), { waitingFor: 'the old try to be deleted' });
-  expect(await live()).toEqual(expect.arrayContaining(['new-try', 'old-work']));
+  expect(await live()).toEqual(expect.arrayContaining(['new-try', 'old-work', 'first-words', 'better-words']));
   expect(await live()).not.toContain('old-try');
 });
 

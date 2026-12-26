@@ -186,6 +186,21 @@ describe('how a chat is shown', () => {
     expect((await row('chat')).activity).toMatchObject({ key: 'chat.step.ran', values: { command: 'echo hello' } });
   });
 
+  it('says when its AI is asked again while that does not answer, and tells it to who watches the list', async () => {
+    await saveChat(server, 'chat', { status: 'running' });
+    works('chat');
+    await rows();
+    const heard = jest.fn();
+    const leave = server.index.watchConversationIndex(heard);
+    server.bus.emit('chat', { type: 'recovery:retry', attempt: 2, retryAt: 60_000, failure: { message: 'Away' } } as never);
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect((await row('chat')).retryAt).toBe(60_000);
+    server.bus.emit('chat', { type: 'model:start' } as never);
+    expect(heard).toHaveBeenCalledTimes(2);
+    expect(await row('chat')).not.toHaveProperty('retryAt');
+    leave();
+  });
+
   it('is done, without news, when the person stopped it', async () => {
     await saveChat(server, 'chat', { status: 'error', recovery: { classification: 'cancelled' } as never, updatedAt: Date.now() + 1_000 });
     const stopped = await row('chat');

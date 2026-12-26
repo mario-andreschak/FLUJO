@@ -67,7 +67,7 @@ export function AskCard({ title, tone = 'needs-you', from, why, problem, buttons
     <>
       {children && <div className={styles.inside}>{children}</div>}
       {problem && <div className={styles.problem}><Trouble problem={problem} /></div>}
-      {buttons && <ButtonRow className={styles.buttons} onClickCapture={ignoreSecondClick}>{buttons}</ButtonRow>}
+      {buttons && <ButtonRow data-buttons className={styles.buttons} onClickCapture={ignoreSecondClick}>{buttons}</ButtonRow>}
     </>
   );
   return (

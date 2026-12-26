@@ -33,6 +33,7 @@ export const chatListMessageRows = {
   'chat.list.source.subflow': ['Helpers', 'Ayudantes', 'Helfer', 'Assistants', 'Aiutanti', 'Ajudantes', '助手'],
 
   'chat.list.asks': ['Asks: {text}', 'Pregunta: {text}', 'Fragt: {text}', 'Demande : {text}', 'Chiede: {text}', 'Pergunta: {text}', '询问：{text}'],
+  'chat.list.noAnswer': ['AI does not answer · next: {time}', 'La IA no responde · intento {time}', 'KI antwortet nicht · Versuch {time}', 'L’IA ne répond pas · essai {time}', 'L’IA non risponde · riprova {time}', 'A IA não responde · tenta {time}', 'AI 没有回应 · 下次重试 {time}'],
   'chat.list.waitsForAutomation': ['Waits until “{name}” is done', 'Espera a que termine “{name}”', 'Wartet, bis „{name}“ fertig ist', 'Attend la fin de « {name} »', 'Aspetta che finisca “{name}”', 'Espera “{name}” terminar', '等待“{name}”完成'],
   'chat.list.asksYou': ['Asks you something', 'Te pregunta algo', 'Fragt dich etwas', 'Vous demande quelque chose', 'Ti chiede qualcosa', 'Pergunta algo a você', '有问题问你'],
   'chat.list.wants': ['Wants to use {tool}', 'Quiere usar {tool}', 'Möchte {tool} benutzen', 'Veut utiliser {tool}', 'Vuole usare {tool}', 'Quer usar {tool}', '想使用 {tool}'],
@@ -92,7 +93,6 @@ export const chatListMessageRows = {
   'chat.list.unarchive': ['Take out of the archive', 'Sacar del archivo', 'Aus dem Archiv holen', 'Sortir des archives', 'Togli dall’archivio', 'Tirar do arquivo', '移出归档'],
   'chat.list.stop': ['Stop', 'Detener', 'Stoppen', 'Arrêter', 'Ferma', 'Parar', '停止'],
   'chat.list.duplicate': ['Duplicate', 'Duplicar', 'Duplizieren', 'Dupliquer', 'Duplica', 'Duplicar', '复制聊天'],
-  'chat.list.nameOfCopy': ['{name} (copy)', '{name} (copia)', '{name} (Kopie)', '{name} (copie)', '{name} (copia)', '{name} (cópia)', '{name}（副本）'],
   'chat.list.copyLink': ['Copy link', 'Copiar enlace', 'Link kopieren', 'Copier le lien', 'Copia link', 'Copiar link', '复制链接'],
   'chat.list.linkCopied': ['Link copied', 'Enlace copiado', 'Link kopiert', 'Lien copié', 'Link copiato', 'Link copiado', '链接已复制'],
   'chat.list.delete': ['Delete', 'Eliminar', 'Löschen', 'Supprimer', 'Elimina', 'Excluir', '删除'],

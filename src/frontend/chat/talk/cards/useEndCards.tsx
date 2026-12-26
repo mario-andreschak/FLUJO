@@ -27,8 +27,8 @@ export function useEndCards(chatId: string, onShow: (target: TalkTarget) => void
   return (
     <div className={styles.end}>
       <SecondOpinions chatId={chatId} opinions={opinions} onShow={onShow} />
-      {isHeld && <HeldCard chatId={chatId} />}
       {resumesAt && <PausedCard chatId={chatId} resumesAt={resumesAt} />}
+      {isHeld && <HeldCard chatId={chatId} onShow={onShow} />}
       {otherNotTaken}
       {otherAi && <div>{otherAi}</div>}
       {agentRests}

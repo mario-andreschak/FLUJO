@@ -29,7 +29,7 @@ const mockChats = new Map<string, { title: string }>();
 jest.mock('@/backend/execution/flow/conversationIndex', () => ({ openConversationIndex: async () => mockChats }));
 
 import { runForAutomationStarter } from '@/backend/services/accounts/context';
-import { askedAbout, type AskingRun } from '@/backend/services/approvals/askedCall';
+import { askedAbout, mayReachOthers, type AskingRun } from '@/backend/services/approvals/askedCall';
 import { allowForGood, forgetPermissionsOf, permissionsView, setAtLeast, takePermissionBack } from '@/backend/services/approvals/permissions';
 import { withHarnessExecution, type HarnessExecutionScope } from '@/backend/services/harness/executionScope';
 import { createShippedServerConfig, SHIPPED_MCP_SERVERS } from '@/backend/services/mcp/shippedServers';
@@ -332,4 +332,20 @@ it.each(['question', 'todo', 'read_resource', 'search_tools', 'wait_tool_call', 
 it('asks nobody during a test of an agent', async () => {
   const scope = { tools: [], realTools: [], trace: [], signal: new AbortController().signal } as unknown as HarnessExecutionScope;
   expect(await withHarnessExecution(scope, () => shell('git push'))).toBeUndefined();
+});
+
+it.each<[string, string, Record<string, unknown>, boolean]>([
+  ['a tool of an app', 'mcp_shop_tidy_up', {}, true],
+  ['the same through the tool that finds others', 'call_tool', { name: 'mcp_shop_refund', arguments: {} }, true],
+  ['a file through it', 'call_tool', { name: 'mcp_files_write_file', arguments: { path: 'a.txt' } }, false],
+  ['a script, which nobody can judge', 'run_tool_script', { code: '1' }, true],
+  ['a command that stays here', 'mcp_bash_run', { command: 'npm test', shell: 'bash' }, false],
+  ['a command that sends', 'mcp_bash_run', { command: 'git push', shell: 'bash' }, true],
+])('knows whether a call that was cut off may reach somebody else: %s', async (_, name, args, reaches) => {
+  expect(await mayReachOthers({ name, arguments: JSON.stringify(args) }, { ...run, toolNameMap: tools })).toBe(reaches);
+});
+
+it('believes an app that says its tool stays on this computer', async () => {
+  const known = { ...tools, mcp_shop_tidy_up: { ...tools.mcp_shop_tidy_up, annotations: { openWorldHint: false } } };
+  expect(await mayReachOthers({ name: 'mcp_shop_tidy_up', arguments: '{}' }, { ...run, toolNameMap: known })).toBe(false);
 });

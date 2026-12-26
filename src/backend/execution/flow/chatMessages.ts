@@ -22,6 +22,7 @@ import { openConversationIndex, touchConversationsInIndex } from './conversation
 import { currentSequence, warmConversationSequence } from './conversationLog';
 import { deletedConversations } from './conversationTrash';
 import { loadConversationState } from './loadConversationState';
+import { heldRunOf } from './pausedWork';
 import { shownMessage } from './shownMessages';
 import { stopChat } from './stopChat';
 import { teamOfChat } from './teamsOfChats';
@@ -242,7 +243,8 @@ export async function stopWork(chat: string, { run, messages }: StopChat): Promi
   const working = chatRunOf(chat);
   const isMeant = (run !== undefined && isWorkOf(chat, run))
     || messages.some(id => isWorkingOn(chat, id) || isStartingWith(chat, id))
-    || (working === undefined && run === undefined && (isWaitingChat(state) || await worksBeside(chat)));
+    || (working === undefined && isWaitingChat(state) && (run === undefined || run === heldRunOf(state)?.id))
+    || (working === undefined && run === undefined && await worksBeside(chat));
   if (isMeant) {
     const { status, body } = await stopChat(chat, `chat-stop-${Date.now()}`);
     if (status >= 400) throw new ChatRequestError(status, body.error ?? 'The work could not be stopped.');

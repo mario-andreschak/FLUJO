@@ -5,6 +5,7 @@ import { isPlainClick, QuietButton, Sidebar, useFrame } from '@/frontend/compone
 import { ComingInLine } from '@/frontend/components/BringIn/ComingInLine';
 import WorkspaceMenu from '@/frontend/components/WorkspaceMenu';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { TranslationKey } from '@/frontend/i18n';
 import { useChatStore } from '../store/react';
 import { ChatRows } from './ChatRows';
 import { ChoosingBar } from './ChoosingBar';
@@ -22,6 +23,12 @@ import styles from './ChatList.module.css';
 
 export interface ChatColumnProps extends ListPlace {
   view: ListView;
+}
+
+function whyEmpty({ isWhole, query }: ListView): TranslationKey {
+  if (isWhole) return 'chat.list.empty';
+  if (isEqual(query, { source: 'meeting' })) return 'chat.meeting.none';
+  return isEqual(query, { only: 'with-helpers' }) ? 'chat.page.noneConnected' : 'chat.list.nothingFound';
 }
 
 /** The left column of the app: the chats with everything that is done with them, among the other pages of FLUJO. */
@@ -112,7 +119,7 @@ export function ChatColumn({ view, ...place }: ChatColumnProps) {
               <QuietButton className={styles.toOpened} onClick={() => setOpenedWanted(true)}>{t('chat.list.showOpened')}</QuietButton>
             )}
             {!shown.entries.length && (list.loaded && !isLooking
-              ? <p className={styles.note}>{t(view.isWhole ? 'chat.list.empty' : isEqual(view.query, { source: 'meeting' }) ? 'chat.meeting.none' : 'chat.list.nothingFound')}</p>
+              ? <p className={styles.note}>{t(whyEmpty(view))}</p>
               : view.isWhole && <p className={`${styles.note} ${styles.soon}`} role="status">{t('chat.list.reading')}</p>)}
             <ChatRows
               shown={shown}

@@ -271,7 +271,7 @@ The order below doubles as the sweep order for a broad "did we break the app" pa
 - [Agents with memory](personas.md): agents that stay, remember and work on their own tasks.
 - [Templates for agents](roles.md): written descriptions an agent starts from.
 - [Packages](packages.md): install agents other people made, and share your own.
-- [Connected chats](chain-chat.md): the map of a chat and all chats of its helpers.
+- [Connected chats](chain-chat.md): which chats have helpers, and the map of a chat with all chats of its helpers.
 - [Usage](statistics.md): what is left of each plan, what was spent, and what each AI, agent and app did.
 - [World](world.md): a full-screen, playful front door with an animated companion.
 - [Improve agents](improve-agents.md): test better instructions on examples, use them, go back.

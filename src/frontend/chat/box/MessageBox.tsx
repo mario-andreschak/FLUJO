@@ -4,6 +4,7 @@ import { useId, useImperativeHandle, type KeyboardEvent, type ReactNode, type Re
 import omit from 'lodash/omit';
 import FolderOpenRounded from '@mui/icons-material/FolderOpenRounded';
 import ForumOutlined from '@mui/icons-material/ForumOutlined';
+import RemoveModeratorOutlined from '@mui/icons-material/RemoveModeratorOutlined';
 import ShieldOutlined from '@mui/icons-material/ShieldOutlined';
 import { visuallyHidden } from '@mui/utils';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
@@ -37,6 +38,7 @@ import { useSkills } from './useSkills';
 import { useSuggestions } from './useSuggestions';
 import { Voice } from './Voice';
 import { WaitingMessages } from './WaitingMessages';
+import { WhoIsNext } from './WhoIsNext';
 import { searchAt } from './writing';
 import above from './Above.module.css';
 import styles from './MessageBox.module.css';
@@ -254,6 +256,7 @@ export function MessageBox({
           }}
         />
         {chatId !== undefined && <Alongside chatId={chatId} onOpen={onOpenDetails} />}
+        {chatId !== undefined && <WhoIsNext chatId={chatId} />}
         {chatId !== undefined && <WaitingMessages chatId={chatId} onEdit={edit} onTakeBack={takeBack} onGone={comeBack} />}
       </div>
       {isLookOnly ? text.trim() && <div className={styles.box}><BoxText {...boxText.fieldProps} id={MESSAGE_FIELD} aria-label={t('chat.box.message')} readOnly /></div> : (
@@ -285,8 +288,6 @@ export function MessageBox({
                 comeBack();
               }}
               onBegin={picks.begin}
-              onFolder={() => setChooser('folder')}
-              onLevel={() => setChooser('level')}
               isMeeting={isMeeting}
               onMeeting={isMeeting ? undefined : onMeeting}
               onClosed={comeBack}
@@ -314,7 +315,7 @@ export function MessageBox({
                 )}
                 <Chooser
                   {...choice('folder')}
-                  className={styles.onlyWide}
+                  className={styles.isSign}
                   label={t('chat.box.folder')}
                   value={setup.folder
                     ? isFolderOutOfReach ? t('chat.box.folderNotReached', { folder: setup.folder.name }) : setup.folder.name
@@ -324,10 +325,10 @@ export function MessageBox({
                 {!isMeeting && (
                   <Chooser
                     {...choice('level')}
-                    className={styles.onlyWide}
+                    className={styles.isSign}
                     label={t('chat.box.level')}
                     value={t(`chat.box.level.${setup.level}`)}
-                    icon={<ShieldOutlined />}
+                    icon={setup.level === 'never' ? <RemoveModeratorOutlined className={styles.unasked} /> : <ShieldOutlined />}
                   />
                 )}
               </>

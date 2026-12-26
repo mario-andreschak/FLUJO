@@ -60,13 +60,26 @@ const LIST_OF = 'list';
 const MEETINGS = 'meetings';
 const NEEDS_YOU = 'needs-you';
 const FAILED = 'failed';
+const CONNECTED = 'connected';
 const listOf = (part: string) => `${START}?${new URLSearchParams({ [LIST_OF]: part })}`;
 export const ALL_MEETINGS = listOf(MEETINGS);
 export const CHATS_THAT_NEED_YOU = listOf(NEEDS_YOU);
 /** They stand in the same group, behind the questions. */
 export const CHATS_THAT_FAILED = listOf(FAILED);
+/** Chats with helpers: each stands for all chats that belong together. */
+export const ALL_CONNECTED = listOf(CONNECTED);
 export const listOfLink = (params: URLSearchParams) =>
-  ([MEETINGS, NEEDS_YOU, FAILED] as const).find(part => part === params.get(LIST_OF));
+  ([MEETINGS, NEEDS_YOU, FAILED, CONNECTED] as const).find(part => part === params.get(LIST_OF));
+
+const NEWS_FROM = 'newsFrom';
+const NEWS_TO = 'newsTo';
+/** The chats that ended or began to wait in this time. */
+export const chatsWithNews = ({ from, to }: { from: number; to: number }): string =>
+  `${START}?${new URLSearchParams({ [NEWS_FROM]: String(from), [NEWS_TO]: String(to) })}`;
+export function newsOfLink(params: URLSearchParams): { newsFrom: number; newsTo: number } | undefined {
+  const [newsFrom, newsTo] = [NEWS_FROM, NEWS_TO].map(name => Number(params.get(name)));
+  return newsFrom && newsTo ? { newsFrom, newsTo } : undefined;
+}
 
 const WITH_MEETING = 'meeting';
 /** Where a meeting is set up. An agent with memory takes part in it already. */

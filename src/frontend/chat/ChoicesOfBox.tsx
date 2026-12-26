@@ -6,7 +6,6 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { BoxChoice } from './box/MessageBox';
 import { AnswererChooser } from './setup/AnswererChooser';
 import { FolderChooser } from './setup/FolderChooser';
-import { isSamePath } from './setup/folders';
 import { LevelChooser } from './setup/LevelChooser';
 import { MeetingRow } from './setup/meeting/MeetingRow';
 import type { SetupPlace } from './setup/SetupSheet';
@@ -57,11 +56,7 @@ export function ChoicesOfBox({ choice, inHand: { setup, change }, onDone, onOpen
           <FolderChooser
             folder={setup.folder}
             works={{ answerer: setup.answerer, apps: setup.apps, onApps: () => open('apps') }}
-            onChange={folder => {
-              const mayChooseBranch = folder?.branch !== undefined && !(setup.folder && isSamePath(folder.path, setup.folder.path));
-              if (mayChooseBranch) void change({ folder });
-              else take({ folder });
-            }}
+            onChange={folder => take({ folder })}
           />
         )}
         {choice === 'level' && (

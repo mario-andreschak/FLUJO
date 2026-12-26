@@ -75,8 +75,8 @@ function routes(api: ChatPageApi, arrived: Map<string, number>, others: Installa
         : api.goBack(id, back.messageId, back.previewId, back.mode, back.operationId);
     }),
     on('POST', `${chat}/fork`, async ({ ids: [id], body }) => {
-      const branch = await body<{ messageId: string; title: string; id: string }>();
-      return { conversationId: await api.branchChat(id, branch.messageId, branch.title, branch.id) };
+      const branch = await body<{ messageId: string; corrects?: true; id: string }>();
+      return { conversationId: await (branch.corrects ? api.correctMessage : api.branchChat)(id, branch.messageId, branch.id) };
     }),
     on('PATCH', `${chat}/disabled-messages`, async ({ ids: [id], body }) => {
       const { messageIds, disabled } = await body<{ messageIds: string[]; disabled: boolean }>();
