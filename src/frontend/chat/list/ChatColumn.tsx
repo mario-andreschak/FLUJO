@@ -27,6 +27,7 @@ export interface ChatColumnProps extends ListPlace {
 
 function whyEmpty({ isWhole, query }: ListView): TranslationKey {
   if (isWhole) return 'chat.list.empty';
+  if (isEqual(query, { view: 'deleted' })) return 'chat.list.nothingDeleted';
   if (isEqual(query, { source: 'meeting' })) return 'chat.meeting.none';
   return isEqual(query, { only: 'with-helpers' }) ? 'chat.page.noneConnected' : 'chat.list.nothingFound';
 }

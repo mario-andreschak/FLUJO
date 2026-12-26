@@ -5,6 +5,7 @@ import { MoreMenu } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { chatGroupOf, hasNoChatHere, isNewFailure, isUnread } from '@/shared/types/chatPage';
+import { areChatsKnown } from '../goesOn';
 import { useChatActions, useChatStore } from '../store/react';
 import { ChatRow } from './ChatRow';
 import { CutNameHint } from './CutNameHint';
@@ -93,6 +94,7 @@ export function ChatRows(props: ChatRowsProps) {
   const { entries, startOfToday, worthSaying } = shown;
   const { t, formatDate, formatNumber } = useI18n();
   const { showMore, getState } = useChatActions();
+  const isCounted = useChatStore(areChatsKnown);
   const { helpers, toggle } = useOpenHelpers(shown.held);
   const heights = useMediaQuery('(pointer: coarse)', { noSsr: true }) ? forFingers : forMouse;
   const [openRuns, setOpenRuns] = useState<ReadonlySet<string>>(new Set());
@@ -209,7 +211,7 @@ export function ChatRows(props: ChatRowsProps) {
             <div className={`${styles.heading} ${stays ? styles.stays : ''}`}>
               <h3 id={headingId} className={needsYou ? styles.needsYou : undefined}>
                 <span>{groupNameOf(group, startOfToday, { t, formatDate })}</span>
-                {(needsYou || group.key === 'working') && <span className={styles.count}>· {formatNumber(placed.chats)}</span>}
+                {isCounted && (needsYou || group.key === 'working') && <span className={styles.count}>· {formatNumber(placed.chats)}</span>}
                 {group.key === 'automations' && <NewAnswers />}
               </h3>
               {less && (
@@ -237,7 +239,7 @@ export function ChatRows(props: ChatRowsProps) {
                 if (all !== undefined) return (
                   <li key={id} className={styles.row} style={{ top: common.top, height: row.height }} data-chat={id}>
                     <button type="button" className={styles.showAll} tabIndex={common.reachable ? 0 : -1} data-part="all" data-row>
-                      {t('ui.showAll', { count: formatNumber(all) })}
+                      {isCounted ? t('ui.showAll', { count: formatNumber(all) }) : t('chat.start.showAll')}
                     </button>
                   </li>
                 );

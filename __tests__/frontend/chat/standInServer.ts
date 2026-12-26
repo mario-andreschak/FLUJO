@@ -26,6 +26,7 @@ import {
   type ChatHelper,
   type ChatListQuery,
   type ChatPageWord,
+  type ChatsOfOthers,
   type ChatSearchAnswer,
   type FoundChat,
   type ChatRun,
@@ -111,6 +112,8 @@ export class StandInServer {
   /** Streams stay open but nothing comes any more, as behind a sleeping network card. */
   silent = false;
   readonly undeletable = new Set<string>();
+  /** What it says when it is asked whose chats these are. */
+  ofOthers: ChatsOfOthers = { count: 0, people: [], onlyForOwners: 0 };
   /** Chats that were deleted before the message that would have made them arrived. */
   private readonly deletedBefore = new Set<string>();
   readonly gotTexts = new Set<string>();
@@ -1119,6 +1122,7 @@ export class StandInNetwork {
       list: query => ask('list', () => server.list(query)),
       searchChats: query => ask('searchChats', () => server.searchChats(query)),
       chatIds: query => ask('chatIds', () => server.idsOfList(query)),
+      chatsOfOthers: () => ask('chatsOfOthers', () => server.ofOthers),
       filterChoices: () => ask('filterChoices', () => server.filterChoices()),
       helpers: id => ask('helpers', () => server.helpers(id)),
       openChat: (id, query) => ask('openChat', () => server.openChat(id, query)),

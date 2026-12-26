@@ -93,6 +93,24 @@ describe('deleting and bringing back', () => {
     expect(await listed()).toEqual(['chat-a', 'chat-b', 'chat-c']);
   });
 
+  it('has what was deleted last on top, whatever a chat waits for or was pinned', async () => {
+    const asks = { status: 'awaiting_tool_approval', pendingToolCalls: [{ id: 'call', type: 'function', function: { name: 'tool', arguments: '{}' } }] } as Partial<SharedState>;
+    await saveChat(server, 'chat-a', { ...asks, lastUserMessageAt: 9_000 });
+    await saveChat(server, 'chat-b', { lastUserMessageAt: 8_000 });
+    await saveChat(server, 'chat-c', { lastUserMessageAt: 1_000 });
+    await call('conversations/marks', 'PATCH', { updates: [{ id: 'chat-b', marks: { pinned: true } }] });
+    const at = jest.spyOn(Date, 'now');
+    for (const [index, id] of ['chat-a', 'chat-b', 'chat-c'].entries()) {
+      at.mockReturnValue(1_900_000_000_000 + index * 1_000);
+      await remove({ ids: [id] });
+    }
+    at.mockRestore();
+    const first = (await call('conversations/list', 'GET', undefined, '?view=deleted&limit=2')).json;
+    expect([first.groups.needsYou, first.rows.map(({ id }: ConversationListItem) => id)]).toEqual([[], ['chat-c', 'chat-b']]);
+    const next = (await call('conversations/list', 'GET', undefined, `?view=deleted&limit=2&cursor=${first.nextCursor}`)).json;
+    expect(next.rows.map(({ id }: ConversationListItem) => id)).toEqual(['chat-a']);
+  });
+
   it('can be undone while the deletion is still going on', async () => {
     await saveChat(server, 'chat-a');
     let goOn!: () => void;

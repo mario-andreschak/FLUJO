@@ -12,6 +12,7 @@ import type {
   ChangeAnswer,
   ChatHelper,
   ChatFilterChoices,
+  ChatsOfOthers,
   ChatListAnswer,
   ChatListQuery,
   ChatMarks,
@@ -79,6 +80,8 @@ export interface ChatPageApi extends TalkApi, MeetingsApi {
   searchChats(query: ListPageQuery & { q: string }): Promise<ChatSearchAnswer>;
   /** All chats of a list, also those that were not read yet. Of a search also those in which somebody said the words. */
   chatIds(query: ChatListQuery): Promise<readonly string[]>;
+  /** How many of these chats, or of the chats of a list, other people began. */
+  chatsOfOthers(asked: { ids: readonly string[] } | { filter: ChatListQuery }): Promise<ChatsOfOthers>;
   filterChoices(): Promise<ChatFilterChoices>;
   helpers(chatId: string): Promise<ChatHelper[]>;
   openChat(chatId: string, query: Pick<MessagePageQuery, 'around' | 'limit'>): Promise<ChatSnapshot>;
@@ -199,6 +202,7 @@ export function createChatPageApi(): ChatPageApi {
     list: query => ask(withQuery(`${chats}/list`, query)),
     searchChats: query => ask(withQuery(`${chats}/search`, { ...query, without: 'title' })),
     chatIds: async query => (await ask<{ ids: string[] }>(withQuery(`${chats}/ids`, query))).ids,
+    chatsOfOthers: asked => ask(`${chats}/people`, 'POST', asked),
     filterChoices: () => ask(`${chats}/filters`),
     helpers: async chatId => (await ask<{ children: ChatHelper[] }>(`${chat(chatId)}/helpers`)).children,
     openChat: (chatId, query) => ask(withQuery(`${chat(chatId)}/open`, query)),

@@ -110,11 +110,8 @@ export const conversationLogFiles = () => path.join(databaseDirectory(), LOG_FOL
 export const conversationSummaryFiles = () => path.join(databaseDirectory(), SUMMARY_FOLDER);
 /** What the search reads, and the copy it searches in. */
 export const conversationSearchFiles = () => ({
-  folders: {
-    states: conversationStateFiles(),
-    logs: conversationLogFiles(),
-    messages: path.join(databaseDirectory(), MESSAGE_FOLDER),
-  },
+  home: databaseDirectory(),
+  folders: CONVERSATION_FILE_FOLDERS,
   database: path.join(databaseDirectory(), 'search', 'chats.sqlite'),
 });
 export const portableConversationStateFiles = () => path.posix.join('db', COLLECTION);

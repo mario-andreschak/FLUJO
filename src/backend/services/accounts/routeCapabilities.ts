@@ -324,6 +324,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/chat/conversations/ids': 'workspace',
   '/v1/chat/conversations/list': 'workspace',
   '/v1/chat/conversations/marks': 'workspace',
+  '/v1/chat/conversations/people': 'workspace',
   '/v1/chat/conversations/restore': 'workspace',
   '/v1/chat/conversations/search': 'workspace', // searches only the chats of the selected workspace
   '/v1/chat/conversations/[conversationId]': 'workspace',

@@ -17,7 +17,7 @@ While chats are still missing in the index, an answer of the first two has `inde
 - One or two letters are only looked for in names. In Chinese, Japanese and Korean one sign is enough.
 - Texts, what the AI asked its tools to do and what they answered are searched. Of a tool text above 64 KB the first and the last 32 KB count. Steps of helpers are found in the chats of the helpers.
 - Chats of Personas are only found by the owner at this machine, by the same rule as in the chat list. Which chats may be found is decided for every question and not kept in the index.
-- Deleted chats are not found. A chat that comes back from the trash is.
+- A deleted chat is only found in the list of deleted chats, by its name and by what was said in it, until it is deleted for good.
 
 ## The index
 
@@ -28,7 +28,8 @@ The index has two tables of words: every three letters in a row, and every one a
 - **After a save** only the message files that are new are read (`docs/architecture/chat-persistence.md`), and what the log knows beyond them. Of the log the index remembers how far it was read, so of a long answer that is not saved yet only the new lines are read. A long chat is therefore up to date as fast as a short one.
 - **At the start** each chat is compared with the size and time of its files. Only chats that differ are read, those that change first, then the newest.
 - **While it is built** the thread adds a little at a time and answers questions in between.
-- **After chats were deleted** the thread gives their room in the file back to the disk, a little at a time, until less than a tenth of the file is unused. The text of a deleted message is overwritten at once.
+- **A deleted chat** stays in the index. Its files move into a folder of the trash as they are, so nothing is read again, and the thread is told that folder.
+- **After chats were deleted for good** the thread gives their room in the file back to the disk, a little at a time, until less than a tenth of the file is unused. The text of a deleted message is overwritten at once.
 - **On a disk that is nearly full** (the same rule as in Settings, Storage) the whole index goes, because new messages need the room more. It comes back by itself when there is twice as much room as it had.
 
 Two FLUJOs that use the same folder use the same index. Each step reads what the file says at that moment. A chat is read by one of them at a time: the one that began last goes on, and the other one waits until the chat is in the index, then goes on with the next. If both added the same chat at once, one could take a message away that the other one had just moved.

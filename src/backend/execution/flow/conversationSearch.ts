@@ -54,7 +54,7 @@ export function chatSearchOfUrl(params: URLSearchParams): ChatSearch {
   return {
     filter, words, limit,
     inTitle: places.includes('title'),
-    inText: places.includes('text') && filter.view !== 'deleted' && areLookedForInText(words),
+    inText: places.includes('text') && areLookedForInText(words),
     withoutTitles: without === 'title',
     eachHelper: helpers === 'own',
     ...(cursor === undefined ? {} : { after: cursorOf(cursor) }),

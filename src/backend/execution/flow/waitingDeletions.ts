@@ -15,6 +15,8 @@ const log = createLogger('backend/execution/flow/waitingDeletions');
 interface WaitingDeletion {
   /** The chats whose files still stand where they were. */
   waiting: Set<string>;
+  /** Who deleted them, in a FLUJO with several people. */
+  by?: string;
   /** The chats the file names. */
   saved: ReadonlySet<string>;
 }
@@ -38,9 +40,11 @@ async function readDeletions(): Promise<WaitingDeletions> {
     if (!time) continue;
     const deletedAt = Number(time);
     try {
-      const ids = JSON.parse(await retryTransientFileOperation(() => fs.readFile(fileOf(deletedAt), 'utf8'), { label: 'chat-deletion' })) as string[];
+      const { ids, by } = JSON.parse(
+        await retryTransientFileOperation(() => fs.readFile(fileOf(deletedAt), 'utf8'), { label: 'chat-deletion' }),
+      ) as { ids: string[]; by?: string };
       ids.forEach(markConversationDeleted);
-      deletions.set(deletedAt, { waiting: new Set(ids), saved: new Set(ids) });
+      deletions.set(deletedAt, { waiting: new Set(ids), by, saved: new Set(ids) });
     } catch (error) {
       log.warn(`Could not read which chats were deleted at ${deletedAt}; those that did not move yet are back.`, error);
     }
@@ -71,13 +75,13 @@ async function save(deletedAt: number, deletion: WaitingDeletion): Promise<void>
   await runInWriteChain(`conversation-trash/${deletedAt}`, async () => {
     if (!ids.length) return retryTransientFileOperation(() => fs.rm(file, { force: true }), { label: 'chat-deletion-done' });
     await fs.mkdir(conversationTrashDir(), { recursive: true });
-    await writeFileAtomic(file, JSON.stringify(ids));
+    await writeFileAtomic(file, JSON.stringify({ ids, by: deletion.by }));
   }).catch(error => log.warn('Could not save which chats were deleted.', error));
 }
 
-export async function addWaitingDeletion(ids: readonly string[], deletedAt: number): Promise<void> {
+export async function addWaitingDeletion(ids: readonly string[], deletedAt: number, by?: string): Promise<void> {
   const deletions = await openWaitingDeletions();
-  const deletion = deletions.get(deletedAt) ?? { waiting: new Set(), saved: new Set() };
+  const deletion = deletions.get(deletedAt) ?? { waiting: new Set(), by, saved: new Set() };
   deletions.set(deletedAt, deletion);
   for (const id of ids) deletion.waiting.add(id);
   await save(deletedAt, deletion);

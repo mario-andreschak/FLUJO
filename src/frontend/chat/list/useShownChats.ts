@@ -1,6 +1,7 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { waitsForPerson } from '@/shared/chat/chatNews';
 import { hasNoChatHere } from '@/shared/types/chatPage';
+import { areChatsKnown } from '../goesOn';
 import { chatsWhereSaid } from '../store';
 import { useChatStore } from '../store/react';
 import { useStartOfToday } from '../store/timeWords';
@@ -60,8 +61,11 @@ export function useShownChats(view: ListView, held: boolean, openedChat?: string
 
 export type ShownChats = ReturnType<typeof useShownChats>;
 
-/** How many chats wait for the person, whatever the list shows now. */
+/** How many chats wait for the person, whatever the list shows now. None until the server has said it the first time. */
 export function useChatsThatNeedYou(): number {
   const rows = useChatStore(state => state.rows);
-  return useMemo(() => [...rows.values()].filter(waitsForPerson).length, [rows]);
+  const areKnown = useChatStore(areChatsKnown);
+  const [wereKnown, setWereKnown] = useState(areKnown);
+  if (areKnown && !wereKnown) setWereKnown(true);
+  return useMemo(() => wereKnown ? [...rows.values()].filter(waitsForPerson).length : 0, [rows, wereKnown]);
 }

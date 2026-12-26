@@ -13,6 +13,7 @@ import {
 } from '@/backend/execution/flow/conversationList';
 import { idsOfList } from '@/backend/execution/flow/conversationSearch';
 import { changeConversationMarks } from '@/backend/execution/flow/conversationMarks';
+import { peopleOfChats } from '@/backend/execution/flow/peopleOfChats';
 import { emptyConversationTrash } from '@/backend/execution/flow/conversationTrash';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { positionsAfter } from '@/backend/execution/flow/positionsAfter';
@@ -20,12 +21,15 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
-/** Deletes chats that are in the trash already, with their helpers. */
+/** Deletes chats that are in the trash already, with their helpers. Those of other people stay, unless an owner of the workspace asks. */
 async function deleteForGood(chats: Chats, asked: readonly string[]) {
-  const ids = withVersions(chats, asked);
+  const { mayDeleteForGood } = await peopleOfChats();
+  const [ids, ofOthers] = partition(withVersions(chats, asked), id => mayDeleteForGood(chats.get(id)!));
+  const kept = ofOthers.map(id => ({ id, reason: 'Only an owner of this workspace can delete chats of other people for good.' }));
+  if (!ids.length && kept.length) return NextResponse.json({ error: kept[0].reason, kept }, { status: 409 });
   const gone = new Set([...ids, ...helpersBelow(chats, ids)]);
   await emptyConversationTrash(summary => gone.has(summary.id));
-  return NextResponse.json({ deleted: [...gone], kept: [], at: await positionsAfter([...gone]) });
+  return NextResponse.json({ deleted: [...gone], kept, at: await positionsAfter([...gone]) });
 }
 
 /** The automations whose row these chats are. */

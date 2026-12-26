@@ -343,6 +343,8 @@ export function createChatStore(
     restoreChats: actions.restoreChats,
     emptyTrash: actions.emptyTrash,
     deleteForGood: actions.deleteForGood,
+    /** Nothing when it cannot be found out now. */
+    chatsOfOthers: (asked: Parameters<ChatPageApi['chatsOfOthers']>[0]) => api.chatsOfOthers(asked).catch(() => undefined),
     copyChat: actions.copyChat,
     stopChat: actions.stopChat,
     answerMatter: actions.answerMatter,
