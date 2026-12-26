@@ -6,6 +6,7 @@ import { FlujoChatMessage } from '@/shared/types/chat';
 import { Result } from '../errors';
 import { decodeToolName } from './toolNamespace';
 import OpenAI from 'openai';
+import { shownAppNames } from '@/backend/services/fleet/shownServerName';
 import { mapOpenAiUsage } from '@/backend/services/model/adapters/openaiUsage';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
 import { extractAssistantMedia } from '@/backend/services/model/adapters/messageUtils';
@@ -68,15 +69,18 @@ export async function materializeModelTurn(
     ...(modelResponse.discardedUsage ? { discardedUsage: modelResponse.discardedUsage } : {}),
   };
 
+  const shownNames = await shownAppNames();
   const projectMcpToolCalls = (toolCalls: unknown): FlujoChatMessage['mcpToolCalls'] => {
     if (!Array.isArray(toolCalls)) return undefined;
-    const projected: Record<string, { serverName: string; toolName: string }> = {};
+    const projected: Record<string, NonNullable<FlujoChatMessage['mcpToolCalls']>[string]> = {};
     for (const toolCall of toolCalls) {
       if (!toolCall || typeof toolCall !== 'object') continue;
       const call = toolCall as OpenAI.ChatCompletionMessageFunctionToolCall;
       if (call.type !== 'function' || typeof call.id !== 'string') continue;
       const decoded = decodeToolName(call.function?.name, toolNameMap);
-      if (decoded) projected[call.id] = { serverName: decoded.server, toolName: decoded.tool };
+      if (!decoded) continue;
+      const shownAs = shownNames.get(decoded.server) ?? decoded.server;
+      projected[call.id] = { serverName: decoded.server, toolName: decoded.tool, ...(shownAs !== decoded.server ? { shownAs } : {}) };
     }
     return Object.keys(projected).length > 0 ? projected : undefined;
   };

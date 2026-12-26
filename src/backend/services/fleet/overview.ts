@@ -355,11 +355,15 @@ async function refreshCard(link: FleetLinkRecord, signed: SignedFleetMachineCard
   await updateLink(link.machineId, current => ({ ...current, card })).catch(error => log.warn(`Could not keep the card of ${link.machineId}`, error));
 }
 
-/** The peer's description, at most every 30 seconds; never wakes a machine (status read). */
+/**
+ * The peer's description, at most every 30 seconds; never wakes a machine (status read). When something was changed
+ * there from here, or a person asks, that machine reads it anew too: it keeps what it says of itself for some seconds.
+ */
 async function describePeer(link: FleetLinkRecord, force = false): Promise<CachedDescription> {
   const state = shared();
   const cached = state.peers.get(link.machineId);
-  if (!force && cached && Date.now() - cached.at < DESCRIBE_CACHE_MS && isDescriptionCurrent(cached.tick, link.machineId)) return cached;
+  const isOutOfDate = cached !== undefined && !isDescriptionCurrent(cached.tick, link.machineId);
+  if (!force && cached && Date.now() - cached.at < DESCRIBE_CACHE_MS && !isOutOfDate) return cached;
   const running = state.inflight.get(link.machineId);
   if (running && isDescriptionCurrent(running.tick, link.machineId)) return running.work;
   const tick = startDescribeRead();
@@ -368,7 +372,7 @@ async function describePeer(link: FleetLinkRecord, force = false): Promise<Cache
     const askCard = () => (card ??= machineAnswers(link));
     const timer = cached?.value ? setTimeout(askCard, ASK_CARD_AFTER_MS) : undefined;
     try {
-      const value = await fleetJson<FleetLocalDescription>(link.machineId, DESCRIBE_PATH, {
+      const value = await fleetJson<FleetLocalDescription>(link.machineId, force || isOutOfDate ? `${DESCRIBE_PATH}?refresh=1` : DESCRIBE_PATH, {
         background: true, timeoutMs: DESCRIBE_TIMEOUT_MS, signal: AbortSignal.timeout(DESCRIBE_TIMEOUT_MS + 2_000),
       });
       await refreshCard(link, value);

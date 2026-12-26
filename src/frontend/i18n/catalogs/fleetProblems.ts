@@ -47,7 +47,7 @@ export const fleetProblemMessageRows = {
     "请先在“机器”的“添加机器”中连接它们。",
   ],
   'fleet.problemCode.NOT_USED_HERE': ['This is no longer used here.', 'Esto ya no se usa aquí.', 'Das wird hier nicht mehr benutzt.', 'Ceci n’est plus utilisé ici.', 'Questo non viene più usato qui.', 'Isto não é mais usado aqui.', '这里已不再使用它。'],
-  'fleet.problemCode.NOT_USED_HERE.action': ['Open the machine under Machines and choose “Use here” again.', 'Abre la máquina en Máquinas y vuelve a elegir «Usar aquí».', 'Öffne den Rechner unter „Rechner“ und wähle noch einmal „Hier benutzen“.', 'Ouvrez la machine dans Machines et choisissez à nouveau « Utiliser ici ».', 'Apri la macchina in Macchine e scegli di nuovo “Usa qui”.', 'Abra a máquina em Máquinas e escolha “Usar aqui” de novo.', '在“机器”中打开这台机器，再次选择“在这里使用”。'],
+  'fleet.problemCode.NOT_USED_HERE.action': ['Open the machine under Machines and choose “Use here” again.', 'Abre la máquina en Máquinas y vuelve a elegir «Usar aquí».', 'Öffne den Rechner unter „Rechner“ und wähle noch einmal „Hier nutzen“.', 'Ouvrez la machine dans Machines et choisissez à nouveau « Utiliser ici ».', 'Apri la macchina in Macchine e scegli di nuovo “Usa qui”.', 'Abra a máquina em Máquinas e escolha “Usar aqui” de novo.', '在“机器”中打开这台机器，再次选择“在这里使用”。'],
   'fleet.problemCode.LINK_REVOKED': [
     "The other machine has disconnected.",
     "La otra máquina se ha desconectado.",

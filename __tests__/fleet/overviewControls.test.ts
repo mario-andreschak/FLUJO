@@ -28,7 +28,8 @@ jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: as
 jest.mock('@/backend/services/enduringAgents/store', () => ({ listPersonas: async () => [] }));
 jest.mock('@/backend/execution/flow/conversationIndex', () => ({ openConversationIndex: async () => ({ version: 1, get: () => undefined, helpersOf: () => [], ids: () => [] }) }));
 
-import type { FleetLinkRecord, FleetLocalDescription, FleetScope } from '@/shared/types/fleet';
+import type { FleetLinkRecord, FleetLocalDescription, FleetScope, FleetSwarmSummary } from '@/shared/types/fleet';
+import { noteDescriptionChanged } from '@/backend/services/fleet/describeFreshness';
 import { FleetError } from '@/backend/services/fleet/errors';
 import { forgetFleetDescriptions, machineView } from '@/backend/services/fleet/overview';
 import { noteAddressFailed } from '@/backend/services/fleet/routes';
@@ -109,6 +110,19 @@ it('offers "Copy to it" only with "Change settings", because every copy needs it
   expect(manage.controls?.copy).toEqual({ available: true });
 });
 
+it('has a machine read itself anew once something was changed there from here, and asks it cheaply otherwise', async () => {
+  const laptop: FleetLinkRecord = { ...runpodLink('network-volume', ['read']), managed: undefined };
+  const askedAt = async () => {
+    mockFleetJson.mockClear().mockRejectedValue(FleetError.of('PEER_TIMEOUT', 'The other machine did not answer in time.'));
+    await machine.run(() => machineView(laptop, 'my-key'));
+    return mockFleetJson.mock.calls.map(([, address]) => address);
+  };
+  expect(await askedAt()).toEqual(['/api/fleet/local/describe']);
+  expect(await askedAt()).toEqual([]);
+  machine.run(() => noteDescriptionChanged(laptop.machineId));
+  expect(await askedAt()).toEqual(['/api/fleet/local/describe?refresh=1']);
+});
+
 it('lists the addresses this FLUJO knows for the machine, none tried yet', async () => {
   const view = await machine.run(() => machineView(runpodLink('network-volume', ['read']), 'my-key'));
   expect(view.routes).toEqual([{ address: ADDRESS, kind: 'public', state: 'unchecked' }]);
@@ -124,7 +138,7 @@ describe('a machine whose description runs out of time', () => {
       card: link.card, signature: 'not-needed-for-this-view', busy: false,
       counts: { models: 1, agents: 0, tools: 0, chats: 0, runningChats: 0, personas: 0, swarms: 0 },
       resources: { models: [{ id: 'gpt', name: 'GPT' }], agents: [], tools: [], chats: [], personas: [] },
-      swarms: [], goesOnAfterRestart: false,
+      swarms: [{ swarmId: 't1', title: 'Shop', status: 'running' } as FleetSwarmSummary], goesOnAfterRestart: false,
     };
     mockFleetJson.mockResolvedValueOnce(description);
     const wasManaged = mockManagedState;
@@ -140,6 +154,7 @@ describe('a machine whose description runs out of time', () => {
   it('stays online and quiet with what it said before while the machine itself answers', async () => {
     const view = await viewAfterTimeout(laptopLink());
     expect(view).toMatchObject({ state: 'online', slowDescriptionAt: new Date(started).toISOString(), resources: { models: 1 }, goesOnAfterRestart: false });
+    expect(view.swarms?.[0].asOf).toBeUndefined();
     expect(view.problem).toBeUndefined();
   });
 
@@ -154,6 +169,7 @@ describe('a machine whose description runs out of time', () => {
     mockCardAnswers.mockResolvedValue(false);
     const view = await viewAfterTimeout(laptopLink());
     expect(view).toMatchObject({ state: 'offline', problem: { code: 'PEER_TIMEOUT' }, controls: { open: { available: false } } });
+    expect(view.swarms).toEqual([expect.objectContaining({ swarmId: 't1', asOf: new Date(started).toISOString() })]);
     expect(view.slowDescriptionAt).toBeUndefined();
   });
 

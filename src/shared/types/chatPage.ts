@@ -445,6 +445,7 @@ export interface StepLine {
   toolName: string;
   /** The app of the tool, when the run knows it. */
   app?: string;
+  appShownAs?: string;
   arguments?: string;
   startedAt: number;
   endedAt?: number;
