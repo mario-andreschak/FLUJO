@@ -27,6 +27,13 @@ export function keepMessage(message: FlujoChatMessage): FlujoChatMessage {
   return Object.isFrozen(message) ? message : freezeFinishedMessage(structuredClone(message));
 }
 
+/** How many messages at the start of both are the very same. What a new message changes in a long chat comes after them. */
+export function sameAtStart(messages: readonly FlujoChatMessage[], others: readonly FlujoChatMessage[]): number {
+  let same = 0;
+  while (same < messages.length && messages[same] === others[same]) same++;
+  return same;
+}
+
 export function ensureMessageId(messages: FlujoChatMessage[], index: number): FlujoChatMessage {
   const message = messages[index];
   if (message.id) return message;

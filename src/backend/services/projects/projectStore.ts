@@ -89,8 +89,8 @@ export async function setActiveProject(project: unknown): Promise<void> {
   }));
 }
 
-/** Add a folder as a project (if it is not one already) and make it active. */
-export async function addProject(folder: unknown): Promise<string> {
+/** Add a folder as a project (if it is not one already). New chats start in it from then on, unless `becomesActive` is false. */
+export async function addProject(folder: unknown, becomesActive = true): Promise<string> {
   if (typeof folder !== 'string' || !path.isAbsolute(folder.trim()) || !(await isDirectory(folder.trim()))) {
     throw new WorkspaceMutationError('WORKSPACE_INVALID_ROOTS', 'Choose an existing folder.');
   }
@@ -103,7 +103,7 @@ export async function addProject(folder: unknown): Promise<string> {
     return {
       ...current,
       roots: assertWorkspaceRoots(existing ? roots : [...roots, resolved]),
-      activeProject: added,
+      ...(becomesActive ? { activeProject: added } : {}),
     };
   });
   return added;

@@ -7,6 +7,7 @@ import type { AttachmentNote } from '@/shared/chatAttachments/limits';
 import { isMachineId } from '@/shared/fleetModels';
 import { holdsWords, searchWords } from '@/shared/utils/searchWords';
 import type { HumanTaskCallArguments } from '@/utils/shared/humanStep';
+import type { BroughtIn } from './broughtChats';
 import type { FlujoChatMessage, McpAppModelContextMap } from './chat';
 import type { NormalizedChatError } from './execution/errors';
 import type { ExecutionEvent, QuestionPrompt, RecoveryRecord, TodoEventItem } from './execution/events';
@@ -68,6 +69,8 @@ export interface ConversationListItem {
   from?: string;
   /** The chat is on a linked machine. Only what waits there is known here. `isAnswered`: all of it, but the machine does not have the answers yet. */
   elsewhere?: MatterMachine & { isAnswered?: true };
+  /** It is a copy of a chat of another app. */
+  broughtIn?: BroughtIn;
   resumesAt?: number;
   pinned?: boolean;
   archivedAt?: number;

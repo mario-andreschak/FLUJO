@@ -86,6 +86,7 @@ declare global {
   var __flujo_chat_goal_cron: Cron | undefined;
   var __flujo_go_on_cron: Cron | undefined;
   var __flujo_backup_cron: Cron | undefined;
+  var __flujo_chat_import_cron: Cron | undefined;
   var __flujo_app_installation_cron: Cron | undefined;
   var __flujo_workflow_cron: Cron | undefined;
   var __flujo_ultrateam_cron: Cron | undefined;
@@ -303,6 +304,16 @@ function armRetentionSweep(): void {
     void sweepGoals();
     log.info('Armed chat goal sweep (every minute)');
   }
+  if (!global.__flujo_chat_import_cron) {
+    const sweepChatImports = () => sweepEveryWorkspace('chat-import', async () => {
+      const { resumeBringingIn } = await import('@/backend/services/otherChats');
+      return resumeBringingIn();
+    });
+    global.__flujo_chat_import_cron = new Cron('* * * * *', { unref: true }, () => { void sweepChatImports(); });
+    void sweepChatImports();
+    log.info('Armed chat import sweep (every minute)');
+  }
+
   // Chats that FLUJO worked on when it ended go on by themselves. Once now, then every
   // minute, because another FLUJO that uses the same data can end at any time.
   if (!global.__flujo_go_on_cron) {

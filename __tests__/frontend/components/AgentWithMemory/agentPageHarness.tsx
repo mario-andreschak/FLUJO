@@ -6,7 +6,12 @@ import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { personasService, type PersonaDetail } from '@/frontend/services/personas';
 import { trashService } from '@/frontend/services/trash';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
-import type { MemoryItem, Persona, PersonaTaskSummary, PersonaWorkItem } from '@/shared/types/enduringAgent';
+import { contradictions, earlierTexts, noteGroups } from '@/backend/services/enduringAgents/noteGroups';
+import {
+  PERSONA_NOTE_GROUPS, type MemoryItem, type Persona, type PersonaConversationSummary, type PersonaHistory, type PersonaHistoryEntry,
+  type PersonaNotes, type PersonaTaskSummary, type PersonaWorkItem,
+} from '@/shared/types/enduringAgent';
+import { wordSearch } from '@/utils/shared/wordSearch';
 import type { TrashEntry } from '@/shared/types/trash';
 
 /** jsdom has no scrolling. */
@@ -84,6 +89,9 @@ export interface AgentParts {
   tasks?: PersonaTaskSummary[];
   presentation?: Partial<PersonaDetail['presentation']>;
   detail?: Partial<Omit<PersonaDetail, 'persona' | 'presentation'>>;
+  memoryItems?: MemoryItem[];
+  conversations?: PersonaConversationSummary[];
+  history?: PersonaHistoryEntry[];
 }
 
 export function agentDetail({ persona, tasks = [], presentation, detail }: AgentParts = {}): PersonaDetail {
@@ -96,10 +104,8 @@ export function agentDetail({ persona, tasks = [], presentation, detail }: Agent
     behaviorBindings: [],
     behaviorRevisions: [],
     appGrants: [],
-    memoryItems: [],
+    memory: { toLookAt: 0, latest: [] },
     workItems: tasks.map(({ id, title }) => workItem({ id, title })),
-    activities: [],
-    mailboxItems: [],
     lease: null,
     runtime: {
       projection: {
@@ -110,21 +116,62 @@ export function agentDetail({ persona, tasks = [], presentation, detail }: Agent
       },
       detectedStuckIndicators: [],
       reconciliation: { attempted: false, changed: false, remainingStuck: false },
-      recentEvents: [],
     },
-    presentation: { conversations: [], tasks, history: [], current: null, queuedInputCount: 0, ...presentation },
+    presentation: { tasks, current: null, queuedInputCount: 0, ...presentation },
     ...detail,
   } as PersonaDetail;
 }
 
 /** The server of the test: what the page reads, changed by what the page does. */
-export interface FakeServer {
+export interface FakeServer extends Required<Pick<AgentParts, 'memoryItems' | 'conversations' | 'history'>> {
   detail: PersonaDetail;
 }
 
+function pageOf({ detail, memoryItems }: FakeServer): PersonaDetail {
+  const { look, important, remembered } = noteGroups(memoryItems);
+  const latest = [...look, ...important, ...remembered].sort((left, right) => right.updatedAt - left.updatedAt).slice(0, 3);
+  return { ...detail, memory: { toLookAt: look.length, latest } };
+}
+
+function notesOf({ detail, memoryItems }: FakeServer, query: URLSearchParams): PersonaNotes {
+  const byId = new Map(memoryItems.map((item) => [item.id, item]));
+  const matches = wordSearch(query.get('q') ?? '');
+  const groups = noteGroups(memoryItems.filter(({ content }) => matches(content)), detail.persona.coreMemoryItemIds);
+  const newest = (id: string | null): MemoryItem | undefined => {
+    const next = memoryItems.find(({ supersedes }) => id !== null && supersedes?.includes(id));
+    return next ? newest(next.id) : byId.get(id ?? '');
+  };
+  const opened = newest(query.get('note'));
+  return {
+    total: memoryItems.length,
+    groups: Object.fromEntries(PERSONA_NOTE_GROUPS.map((group) => [group, {
+      count: groups[group].length,
+      notes: groups[group].slice(0, Number(query.get(group) ?? 50)).map((item) => ({ note: item, contradicts: contradictions(item, byId) })),
+    }])) as PersonaNotes['groups'],
+    ...(opened ? { opened: { note: opened, earlier: earlierTexts(opened, byId) } } : {}),
+  };
+}
+
+function historyOf({ conversations, history }: FakeServer, query: URLSearchParams): PersonaHistory {
+  const found = history.filter(({ kind, outcome, occurredAt }) => (
+    (query.get('kind') ?? kind) === kind && (query.get('outcome') ?? outcome) === outcome && occurredAt >= Number(query.get('since') ?? 0)
+  ));
+  return {
+    chats: { count: conversations.length, shown: conversations.slice(0, Number(query.get('chats') ?? 50)) },
+    total: history.length,
+    kinds: [...new Set(history.map(({ kind }) => kind))],
+    outcomes: [...new Set(history.map(({ outcome }) => outcome))],
+    count: found.length,
+    entries: found.slice(0, Number(query.get('entries') ?? 50)),
+  };
+}
+
 export function serve(parts: AgentParts = {}): FakeServer {
-  const server: FakeServer = { detail: agentDetail(parts) };
-  jest.spyOn(personasService, 'get').mockImplementation(async () => server.detail);
+  const { memoryItems = [], conversations = [], history = [] } = parts;
+  const server: FakeServer = { detail: agentDetail(parts), memoryItems, conversations, history };
+  jest.spyOn(personasService, 'page').mockImplementation(async () => pageOf(server));
+  jest.spyOn(personasService, 'notes').mockImplementation(async (_agent, query) => notesOf(server, new URLSearchParams(query)));
+  jest.spyOn(personasService, 'history').mockImplementation(async (_agent, query) => historyOf(server, new URLSearchParams(query)));
   jest.spyOn(personasService, 'executionPreview').mockResolvedValue({
     nativeAbilities: ['recall', 'remember'], apps: [], behaviors: [],
   } as never);
@@ -136,10 +183,7 @@ export function serve(parts: AgentParts = {}): FakeServer {
 
 /** Notes that change on the server of the test the way the real one changes them. */
 export function setNote(server: FakeServer, id: string, part: Partial<MemoryItem>) {
-  server.detail = {
-    ...server.detail,
-    memoryItems: server.detail.memoryItems.map((item) => (item.id === id ? { ...item, ...part } : item)),
-  };
+  server.memoryItems = server.memoryItems.map((item) => (item.id === id ? { ...item, ...part } : item));
 }
 
 export async function openAgent(address = '') {

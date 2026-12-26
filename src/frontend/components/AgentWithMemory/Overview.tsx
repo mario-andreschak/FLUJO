@@ -7,7 +7,7 @@ import { CutText, ItemRow, LongList, QuietButton, Section, StatusLabel } from '@
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { PersonaHistoryEntry } from '@/shared/types/enduringAgent';
 import { useAgentPage } from './AgentContext';
-import { isGoalOpen, notesToLookAt, OUTCOME_STATUS, taskStatus, tasksThatNeedYou } from './agentStatus';
+import { isGoalOpen, OUTCOME_STATUS, taskStatus, tasksThatNeedYou } from './agentStatus';
 import CanDo from './CanDo';
 import RecordLinks from './RecordLinks';
 import StuckNote from './StuckNote';
@@ -29,7 +29,7 @@ function NeedsYou() {
   const { detail, hrefTo } = useAgentPage();
   const { control, openHref } = useTaskActions();
   const tasks = tasksThatNeedYou(detail);
-  const notes = notesToLookAt(detail);
+  const notes = detail.memory.toLookAt;
   const { current } = detail.presentation;
   const asks = current?.outcome === 'waiting' ? current : null;
   if (!asks && tasks.length === 0 && notes === 0) return null;
@@ -153,10 +153,7 @@ function Lately() {
   const { detail, hrefTo } = useAgentPage();
   const { openHref } = useTaskActions();
   const done = detail.presentation.tasks.filter((task) => task.state === 'completed').slice(0, LATEST);
-  const learned = detail.memoryItems
-    .filter((note) => note.status === 'active' || note.status === 'candidate')
-    .sort((left, right) => right.updatedAt - left.updatedAt)
-    .slice(0, LATEST);
+  const learned = detail.memory.latest;
   return (
     <>
       {done.length > 0 ? (

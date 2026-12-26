@@ -1177,6 +1177,8 @@ export interface SharedState extends DebuggerStateView {
     modelOverrides?: ConversationModelOverrides;
     /** What a person chose for this chat and the fields above and `requireApproval` cannot say. */
     chosen?: ChosenForChat;
+    /** It is a copy of a chat of another app. */
+    broughtIn?: import('@/backend/services/otherChats/types').BroughtInAs;
     /** The setup of the next answer. Kept apart while an answer goes on with the one it started with. */
     nextSetup?: NextSetup;
     answer?: AnswerBeingWritten;

@@ -20,7 +20,7 @@ export interface Problem {
   undo?: UndoOffer;
 }
 
-interface AgentPageValue extends Pick<LoadedAgent, 'change' | 'reload'> {
+interface AgentPageValue extends Pick<LoadedAgent, 'change' | 'reload' | 'alsoRead' | 'showEndedTasks'> {
   id: string;
   detail: PersonaDetail;
   /** For a button: does it at once, offers Undo, and a failure is said at the top of the page with "Try again". */
@@ -75,14 +75,14 @@ export function useAgentFeedback(change: LoadedAgent['change']): AgentFeedback {
   return { problem, forgetProblem: () => setProblem(null), undoItems, dismissUndo, act, offerUndo };
 }
 
-export function AgentProvider({ detail, change, reload, act, offerUndo, children }: Pick<
-  AgentPageValue, 'detail' | 'change' | 'reload' | 'act' | 'offerUndo'
+export function AgentProvider({ detail, change, reload, alsoRead, showEndedTasks, act, offerUndo, children }: Pick<
+  AgentPageValue, 'detail' | 'change' | 'reload' | 'alsoRead' | 'showEndedTasks' | 'act' | 'offerUndo'
 > & { children: React.ReactNode }) {
   const id = detail.persona.id;
   const value = useMemo(() => ({
-    id, detail, change, reload, act, offerUndo,
+    id, detail, change, reload, alsoRead, showEndedTasks, act, offerUndo,
     bringBack: (entry: TrashEntry) => trashService.restore(entry.id),
     hrefTo: (place: AgentPlace) => agentHref(id, place),
-  }), [act, change, detail, id, offerUndo, reload]);
+  }), [act, alsoRead, change, detail, id, offerUndo, reload, showEndedTasks]);
   return <AgentContext.Provider value={value}>{children}</AgentContext.Provider>;
 }

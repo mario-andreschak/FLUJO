@@ -264,8 +264,9 @@ function selectPersonaIndexEntries<T extends QueryableIndexEntry>(
     || (!(limit === Number.POSITIVE_INFINITY) && (!Number.isSafeInteger(limit) || limit < 0))) {
     throw new Error('Persona record offset and limit must be non-negative integers.');
   }
+  const ids = options.ids && new Set(options.ids);
   const selected = entries.filter((entry) => entry.personaId === personaId
-    && (!options.ids || options.ids.includes(entry.id))
+    && (!ids || ids.has(entry.id))
     && (!options.statuses || (entry.status !== undefined && options.statuses.includes(entry.status)))
     && (!options.kinds || (entry.kind !== undefined && options.kinds.includes(entry.kind)))
     && (!options.scopes || (entry.scope !== undefined && options.scopes.includes(entry.scope)))
@@ -2056,7 +2057,7 @@ export type PersonaSetup = Pick<PersonaBundle, 'persona' | 'roleVersion' | 'beha
 
 export type PersonaLeaseInspection = Omit<PersonaLease, 'id' | 'holderId'>;
 
-function inspectPersonaLease(lease: PersonaLease | null): PersonaLeaseInspection | null {
+export function inspectPersonaLease(lease: PersonaLease | null): PersonaLeaseInspection | null {
   if (!lease) return null;
   const { id: _id, holderId: _holderId, ...inspection } = lease;
   return inspection;

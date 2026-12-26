@@ -6,6 +6,7 @@ import { PersonasApiError, personasService, type PersonaDetail } from '@/fronten
 import { warnBeforeLeaving } from '@/frontend/services/personas/unsavedValues';
 import { trashService } from '@/frontend/services/trash';
 import type { TrashEntry } from '@/shared/types/trash';
+import { queryOf } from './usePart';
 
 const READS_APART_MS = 3_000;
 
@@ -24,6 +25,10 @@ export interface LoadedAgent {
   reload: () => Promise<boolean>;
   /** Makes a change and shows the new state. Rejects when it fails. */
   change: <T>(action: () => Promise<T>) => Promise<T>;
+  /** A part of the page that is read with it. Returns how to stop that. */
+  alsoRead: (read: () => Promise<void>) => () => void;
+  /** Reads the results of so many ended tasks. */
+  showEndedTasks: (count: number) => void;
   saveState: SaveState;
 }
 
@@ -33,14 +38,20 @@ async function whereItWent(agentId: string): Promise<AgentLoad> {
   return entry ? { kind: 'deleted', entry } : { kind: 'missing' };
 }
 
-export function useAgent(agentId: string): LoadedAgent {
+export function useAgent(agentId: string, openedTask?: string): LoadedAgent {
   const [load, setLoad] = useState<AgentLoad>({ kind: 'loading' });
   const [saves, setSaves] = useState({ open: 0, done: false });
+  const [endedTasks, setEndedTasks] = useState<number>();
   const newest = useRef(0);
+  const parts = useRef(new Set<() => Promise<void>>());
+  const alsoRead = useCallback((read: () => Promise<void>) => {
+    parts.current.add(read);
+    return () => { parts.current.delete(read); };
+  }, []);
 
-  const reload = useCallback(async () => {
+  const readPage = useCallback(async () => {
     const request = ++newest.current;
-    const next = await personasService.get(agentId).then(
+    const next = await personasService.page(agentId, queryOf({ endedTasks, task: openedTask })).then(
       (detail): AgentLoad => ({ kind: 'ready', detail }),
       (cause): AgentLoad | Promise<AgentLoad> => (
         cause instanceof PersonasApiError && cause.status === 404
@@ -51,9 +62,13 @@ export function useAgent(agentId: string): LoadedAgent {
     if (request !== newest.current) return true;
     setLoad((current) => (next.kind === 'failed' && current.kind === 'ready' ? current : next));
     return next.kind !== 'failed';
-  }, [agentId]);
+  }, [agentId, endedTasks, openedTask]);
+  const reload = useCallback(async () => {
+    const [isRead] = await Promise.all([readPage(), ...[...parts.current].map((read) => read())]);
+    return isRead;
+  }, [readPage]);
 
-  useUpToDate(['personas'], reload, { of: agentId, apartMs: READS_APART_MS });
+  useUpToDate(['personas'], reload, { of: readPage, apartMs: READS_APART_MS });
 
   const change = useCallback(async <T,>(action: () => Promise<T>): Promise<T> => {
     setSaves((current) => ({ ...current, open: current.open + 1 }));
@@ -71,5 +86,5 @@ export function useAgent(agentId: string): LoadedAgent {
   }, [reload]);
 
   const saveState = saves.open > 0 ? 'saving' : saves.done ? 'saved' : 'none';
-  return { load, reload, change, saveState };
+  return { load, reload, change, alsoRead, showEndedTasks: setEndedTasks, saveState };
 }

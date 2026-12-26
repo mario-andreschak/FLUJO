@@ -1,28 +1,30 @@
 "use client";
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Box, MenuItem, Stack, Typography } from '@mui/material';
 import { Field, Fold, ItemRow, LongList, QuietButton, Section, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
-import type { PersonaHistoryEntry } from '@/shared/types/enduringAgent';
+import { personasService } from '@/frontend/services/personas';
+import type { PersonaHistory, PersonaHistoryEntry } from '@/shared/types/enduringAgent';
 import { useAgentPage } from './AgentContext';
 import { OUTCOME_STATUS } from './agentStatus';
 import HistoryDetails from './HistoryDetails';
+import PartWaits from './PartWaits';
 import RecordLinks from './RecordLinks';
+import { usePart } from './usePart';
 import { useShownSection } from './useShownSection';
 
 const FIRST_CHATS = 10;
 const NO_FILTER = { kind: '', outcome: '', since: '' };
 
-function Chats() {
+function Chats({ chats: { count, shown }, onMore }: Pick<PersonaHistory, 'chats'> & { onMore: (wanted: number) => void }) {
   const { t, tp, formatDate } = useI18n();
-  const { conversations } = useAgentPage().detail.presentation;
   return (
     <Section title={t('agentPage.chats')} anchor="chats">
-      {conversations.length === 0 ? <Typography color="textSecondary">{t('agentPage.noChats')}</Typography> : (
-        <LongList items={conversations} itemKey={(chat) => chat.conversationId} step={FIRST_CHATS}>
+      {count === 0 ? <Typography color="textSecondary">{t('agentPage.noChats')}</Typography> : (
+        <LongList items={shown} total={count} onMore={onMore} itemKey={(chat) => chat.conversationId} step={FIRST_CHATS}>
           {(chat) => {
             const { state, key } = OUTCOME_STATUS[chat.active && chat.outcome === 'completed' ? 'working' : chat.outcome];
             return (
@@ -101,26 +103,24 @@ function Entry({ entry }: { entry: PersonaHistoryEntry }) {
 
 export default function History({ section }: { section?: string }) {
   const { t } = useI18n();
-  const { history } = useAgentPage().detail.presentation;
+  const { id } = useAgentPage();
   const [filter, setFilter] = useState(NO_FILTER);
-  useShownSection(section);
-  const kinds = [...new Set(history.map(({ kind }) => kind))];
-  const outcomes = [...new Set(history.map(({ outcome }) => outcome))];
+  const [chats, setChats] = useState(FIRST_CHATS);
+  const [wanted, setWanted] = useState<number>();
+  const read = useCallback((query: string) => personasService.history(id, query), [id]);
+  const part = usePart({
+    chats, entries: wanted, ...filter, since: filter.since ? new Date(`${filter.since}T00:00:00`).getTime() : undefined,
+  }, read);
+  useShownSection(section, Boolean(part.value));
   const filtered = Boolean(filter.kind || filter.outcome || filter.since);
-  const entries = useMemo(() => {
-    const since = filter.since ? new Date(`${filter.since}T00:00:00`).getTime() : 0;
-    return history.filter((entry) => (
-      (!filter.kind || entry.kind === filter.kind)
-      && (!filter.outcome || entry.outcome === filter.outcome)
-      && entry.occurredAt >= since
-    ));
-  }, [filter, history]);
+  if (!part.value) return <PartWaits part={part} />;
+  const { total, kinds, outcomes, count, entries } = part.value;
 
   return (
     <Stack spacing={3}>
-      <Chats />
+      <Chats chats={part.value.chats} onMore={setChats} />
       <Section title={t('agentPage.history.title')}>
-        {history.length === 0 ? <Typography color="textSecondary">{t('agentPage.history.none')}</Typography> : (
+        {total === 0 ? <Typography color="textSecondary">{t('agentPage.history.none')}</Typography> : (
           <>
             <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: 2, mb: 1.5 }}>
               <Field
@@ -151,9 +151,13 @@ export default function History({ section }: { section?: string }) {
               />
             </Box>
             {filtered ? <QuietButton onClick={() => setFilter(NO_FILTER)}>{t('agentPage.history.showAll')}</QuietButton> : null}
-            {entries.length === 0
+            {count === 0
               ? <Typography color="textSecondary">{t('agentPage.history.noMatch')}</Typography>
-              : <LongList items={entries} itemKey={(entry) => entry.key}>{(entry) => <Entry entry={entry} />}</LongList>}
+              : (
+                <LongList items={entries} total={count} onMore={setWanted} itemKey={(entry) => entry.key}>
+                  {(entry) => <Entry entry={entry} />}
+                </LongList>
+              )}
           </>
         )}
       </Section>

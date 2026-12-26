@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { v4 as uuidv4 } from 'uuid';
 import { discardUpload, UploadDiskFullError, uploadInParts } from '@/frontend/utils/uploadInParts';
-import { getSelectedWorkspace, onWorkspaceChanged, withWorkspaceUrl, workspaceStorageKey } from '@/frontend/utils/workspaceSelection';
+import { uploadIdOf } from '@/frontend/utils/uploadIdOf';
+import { getSelectedWorkspace, onWorkspaceChanged, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { isAtWork, isOfAgents, type BackupJob } from '@/shared/types/backup';
 
 const LOOK_EVERY_MS = 1_000;
@@ -39,22 +39,6 @@ function subscribe(listener: () => void): () => void {
   return () => { listeners.delete(listener); };
 }
 
-/** The same file picked again, also after the page was closed, goes on where its upload stopped. */
-function uploadIdOf(file: File): { id: string; forget: () => void } {
-  const key = workspaceStorageKey('flujo.restore-upload');
-  const name = JSON.stringify([file.name, file.size, file.lastModified]);
-  const forget = () => { try { localStorage.removeItem(key); } catch { return; } };
-  try {
-    const [knownName, knownId] = JSON.parse(localStorage.getItem(key) ?? '[]') as string[];
-    if (knownName === name && knownId) return { id: knownId, forget };
-    const id = uuidv4();
-    localStorage.setItem(key, JSON.stringify([name, id]));
-    return { id, forget };
-  } catch {
-    return { id: uuidv4(), forget };
-  }
-}
-
 /** FLUJO did not start the backup or restore. */
 export class BackupNotStarted extends Error {
   constructor(readonly status: number) {
@@ -76,7 +60,7 @@ export async function restoreFile(file: File, selections: string[], destination?
   if (sending && !sending.problem) return;
   const workspace = getSelectedWorkspace();
   const stopped = new AbortController();
-  const { id, forget } = uploadIdOf(file);
+  const { id, forget } = uploadIdOf(file, 'flujo.restore-upload');
   let current: SendingFile = { file, selections, destination, workspace, sent: 0, stop: () => { stopped.abort(); discardUpload(id); forget(); show(null); } };
   const change = (next: Partial<SendingFile>) => { if (!stopped.signal.aborted) show(current = { ...current, ...next }); };
   change({});

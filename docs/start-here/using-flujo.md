@@ -26,6 +26,12 @@ The **Map** shows the steps as boxes for branching, loops and handoffs, and an a
 
 [Build flows](../features/flows/README.md) · [Run and debug](../features/flows/running-flows.md)
 
+## Go on with chats from other apps
+
+You worked with Claude Code, Codex, ChatGPT or Claude before? Open **More for the chat list → Bring in chats** and go on with those chats in FLUJO. FLUJO makes a copy and leaves the other app as it is.
+
+[Bring in your chats](../features/bring-in-your-chats.md)
+
 ## Let several talk it over
 
 Choose **New chat**, press the name of the AI in the message box, then **Meeting**. Two AIs take part already: write what it is about and press **Start the meeting**. **Add somebody** brings in agents, agents with memory, other AIs and those of your other machines; **More** says who leads and how they decide.

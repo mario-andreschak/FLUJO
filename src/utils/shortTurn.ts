@@ -20,6 +20,14 @@ export function shortTurn(): Promise<void> | undefined {
   return waiting;
 }
 
+/** Goes through a long list in short turns. */
+export async function inShortTurns<T>(items: readonly T[], step: (item: T, index: number) => void): Promise<void> {
+  for (let index = 0; index < items.length; index++) {
+    if (index % 500 === 0) await shortTurn();
+    step(items[index], index);
+  }
+}
+
 let line: Promise<void> = Promise.resolve();
 
 /** For many calls that nobody waits for: each starts in a turn of its own, so what somebody waits for goes on in between. */

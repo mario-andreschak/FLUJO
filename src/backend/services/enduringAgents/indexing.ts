@@ -2,12 +2,14 @@ import { promises as fs } from 'fs';
 import path from 'path';
 import groupBy from 'lodash/groupBy';
 
-import type {
-  MemoryItem,
-  PersonaActivity,
-  PersonaLease,
-  PersonaMailboxItem,
-  PersonaWorkItem,
+import {
+  ENDURING_AGENT_SCHEMA_VERSION,
+  type MemoryItem,
+  type PersonaActivity,
+  type PersonaActivityOutcome,
+  type PersonaLease,
+  type PersonaMailboxItem,
+  type PersonaWorkItem,
 } from '@/shared/types/enduringAgent';
 import { createLogger } from '@/utils/logger';
 import {
@@ -16,12 +18,13 @@ import {
   deleteShardedCollectionItem,
   findPersonaOfItem,
   listShardedCollectionItems,
+  loadShardedCollectionItem,
   runInWriteChain,
   saveShardedCollectionItem,
   writeFileAtomic,
 } from '@/utils/storage/backend';
 import { shortTurn } from '@/utils/shortTurn';
-import { markOf } from '@/utils/storage/folderIndex';
+import { FILES_AT_ONCE_WHEN_SOMEBODY_WAITS, inParallel, markOf } from '@/utils/storage/folderIndex';
 import { deletePersonaCopies } from '@/utils/storage/personaCopies';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { getWorkspaceDbDir, workspaceCacheKey } from '@/utils/workspace';
@@ -29,7 +32,7 @@ import { registerWorkspaceCache } from '@/utils/workspaceCaches';
 
 import { ENDURING_AGENT_COLLECTIONS } from './collections';
 import { advancePersonaRecordCache, invalidatePersonaRecordCache } from './personaRecordCache';
-import { PERSONA_RECORD_INDEX_SCHEMA_VERSION } from './recordMigrations';
+import { legacyActivityOutcome, PERSONA_RECORD_INDEX_SCHEMA_VERSION } from './recordMigrations';
 
 const log = createLogger('backend/services/enduringAgents/indexing');
 
@@ -50,12 +53,19 @@ export interface MemoryItemIndexEntry extends BasePersonaIndexEntry {
   validUntil?: number | null;
   importance?: number;
   confidence?: number;
+  backfillMergedInto?: string;
 }
 export interface PersonaMailboxItemIndexEntry extends BasePersonaIndexEntry {
   priority?: string;
   notBefore?: number | null;
 }
-export type PersonaActivityIndexEntry = BasePersonaIndexEntry;
+/** What a page shows of an Activity, so nobody opens all of them to list a few. */
+export type PersonaActivityIndexEntry = Pick<
+  PersonaActivity, 'id' | 'personaId' | 'kind' | 'status' | 'conversationId' | 'meetingId' | 'createdAt' | 'updatedAt' | 'startedAt' | 'completedAt'
+> & {
+  source: Pick<PersonaActivity['source'], 'kind' | 'sourceId'>;
+  outcome?: Pick<PersonaActivityOutcome, 'resolution' | 'blockerKind'>;
+};
 export type PersonaLeaseIndexEntry = BasePersonaIndexEntry;
 export interface PersonaWorkItemIndexEntry extends BasePersonaIndexEntry {
   priority?: string;
@@ -93,7 +103,10 @@ export type IndexedRecord = MemoryItem | PersonaMailboxItem | PersonaActivity | 
   | PersonaLease;
 type Config<T extends IndexEntry = IndexEntry> = {
   collection: IndexedCollection;
+  /** Of a record, and of an entry that was saved before. */
   buildEntry: (value: unknown) => T | null;
+  /** Whether an entry of a version up to 3.51 says too little, so its record is read. */
+  saysTooLittle?: (entry: IndexEntry) => boolean;
   validStatuses?: ReadonlySet<string>;
 };
 
@@ -152,6 +165,7 @@ function memoryEntry(value: unknown): MemoryItemIndexEntry | null {
     ...(typeof item.validUntil === 'number' || item.validUntil === null ? { validUntil: item.validUntil } : {}),
     ...(typeof item.importance === 'number' ? { importance: item.importance } : {}),
     ...(typeof item.confidence === 'number' ? { confidence: item.confidence } : {}),
+    ...(typeof item.backfillMergedInto === 'string' ? { backfillMergedInto: item.backfillMergedInto } : {}),
   };
 }
 function mailboxEntry(value: unknown): PersonaMailboxItemIndexEntry | null {
@@ -163,7 +177,18 @@ function mailboxEntry(value: unknown): PersonaMailboxItemIndexEntry | null {
     ...(typeof item.notBefore === 'number' || item.notBefore === null ? { notBefore: item.notBefore } : {}),
   };
 }
-function activityEntry(value: unknown): PersonaActivityIndexEntry | null { return common(value); }
+function activityEntry(value: unknown): PersonaActivityIndexEntry | null {
+  const base = common(value);
+  const activity = value as PersonaActivity;
+  if (!base?.kind || !base.status || typeof activity.createdAt !== 'number' || typeof activity.source?.kind !== 'string') return null;
+  const { id, personaId, kind, status, source, conversationId, meetingId, createdAt, updatedAt, startedAt, completedAt } = activity;
+  const outcome = activity.outcome ?? (activity.schemaVersion === ENDURING_AGENT_SCHEMA_VERSION ? legacyActivityOutcome(activity) : undefined);
+  return {
+    id, personaId, kind, status, conversationId, meetingId, createdAt, updatedAt, startedAt, completedAt,
+    source: { kind: source.kind, sourceId: source.sourceId },
+    ...(outcome ? { outcome: { resolution: outcome.resolution, blockerKind: outcome.blockerKind } } : {}),
+  };
+}
 function leaseEntry(value: unknown): PersonaLeaseIndexEntry | null {
   const item = objectEntry(value);
   const updatedAt = typeof item?.renewedAt === 'number'
@@ -194,6 +219,7 @@ const CONFIGS: Record<IndexedCollection, Config> = {
   [ENDURING_AGENT_COLLECTIONS.memoryItems]: {
     collection: ENDURING_AGENT_COLLECTIONS.memoryItems,
     buildEntry: memoryEntry,
+    saysTooLittle: ({ status }) => status === 'forgotten',
     validStatuses: MEMORY_STATUSES,
   },
   [ENDURING_AGENT_COLLECTIONS.mailboxItems]: {
@@ -409,7 +435,11 @@ async function commitIndex<T extends IndexEntry>(
 async function takeSharedIndexApart(config: Config, files: readonly string[]): Promise<void> {
   const [index, generation] = await Promise.all(files.map(async file => JSON.parse(await fs.readFile(file, 'utf8')))) as
     [PersonaRecordIndex, CollectionGeneration];
-  const entries = index.entries.map(config.buildEntry).filter(entry => entry !== null);
+  const values: unknown[] = [...index.entries];
+  await inParallel([...index.entries.entries()], async ([at, entry]) => {
+    if (config.saysTooLittle?.(entry)) values[at] = await loadShardedCollectionItem<unknown>(config.collection, entry.personaId, entry.id, null);
+  }, FILES_AT_ONCE_WHEN_SOMEBODY_WAITS);
+  const entries = values.map(config.buildEntry).filter(entry => entry !== null);
   if (generation.dirty || index.revision !== generation.revision || entries.length !== generation.sourceCount) return;
   for (const [personaId, own] of Object.entries(groupBy(entries, 'personaId'))) {
     await commitIndex(config, personaId, indexOf(config, index.revision, own));
@@ -417,9 +447,10 @@ async function takeSharedIndexApart(config: Config, files: readonly string[]): P
 }
 
 /**
- * Up to 3.51 one index held the records of all Personas. The first start of a newer version takes it apart, so no record
- * has to be read again. When there are indexes here as well, somebody went back to such a version in between. They do not
- * know what it changed, so they go and are made again from the records.
+ * Up to 3.51 one index held the records of all Personas. The first start of a newer version takes it apart and
+ * reads only the records of entries that say too little. The entries of Activities all do: their indexes are made again from the
+ * records, once. When there are indexes here as well, somebody went back to such a version in between. They do not know what it
+ * changed, so they go and are made again from the records.
  */
 async function splitSharedIndex(config: Config): Promise<void> {
   const files = ['index', 'generation'].map(part => path.join(getWorkspaceDbDir(), `${config.collection}.${part}.json`));

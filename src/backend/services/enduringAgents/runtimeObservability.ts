@@ -70,16 +70,25 @@ export interface InspectPersonaRuntimeOptions {
   recentEventLimit?: number;
 }
 
-function mailboxForActivity(
-  bundle: PersonaBundle,
-  activity: PersonaActivity,
-): PersonaMailboxItem | undefined {
-  return bundle.mailboxItems.find((item) =>
-    item.claimedActivityId === activity.id
-      || item.idempotencyKey === activity.source.idempotencyKey);
+/** The work of a Persona, whole records or what the indexes say of them. */
+interface RuntimeWork extends Pick<PersonaBundle, 'persona' | 'lease'> {
+  activities: ReadonlyArray<Pick<PersonaActivity, 'id' | 'kind' | 'status'> & { source: Partial<PersonaActivity['source']> }>;
+  mailboxItems: ReadonlyArray<Partial<Pick<PersonaMailboxItem, 'claimedActivityId' | 'idempotencyKey'>> & {
+    status?: string;
+    notBefore?: number | null;
+  }>;
 }
 
-function deriveStuckObservations(bundle: PersonaBundle, now: number): StuckObservation[] {
+function mailboxForActivity(
+  bundle: RuntimeWork,
+  activity: RuntimeWork['activities'][number],
+): RuntimeWork['mailboxItems'][number] | undefined {
+  return bundle.mailboxItems.find((item) =>
+    item.claimedActivityId === activity.id
+      || (item.idempotencyKey !== undefined && item.idempotencyKey === activity.source.idempotencyKey));
+}
+
+function deriveStuckObservations(bundle: RuntimeWork, now: number): StuckObservation[] {
   const observations: StuckObservation[] = [];
   const lease = bundle.lease;
   const activeActivity = lease
@@ -164,7 +173,7 @@ function deriveStuckObservations(bundle: PersonaBundle, now: number): StuckObser
 }
 
 function projectBundle(
-  bundle: PersonaBundle,
+  bundle: RuntimeWork,
   now: number,
 ): SanitizedPersonaRuntimeProjection {
   const stuck = deriveStuckObservations(bundle, now);
@@ -278,6 +287,17 @@ function sanitizeEvent(event: PersonaRuntimeEvent): SanitizedPersonaRuntimeEvent
   return sanitized;
 }
 
+/** What the runtime of a Persona does right now, without looking after it. */
+export function observeRuntime(work: RuntimeWork): Omit<PersonaRuntimeObservation, 'recentEvents'> {
+  const now = Date.now();
+  const projection = projectBundle(work, now);
+  return {
+    projection,
+    detectedStuckIndicators: [...new Set(deriveStuckObservations(work, now).map(({ indicator }) => indicator))].sort(),
+    reconciliation: { attempted: false, changed: false, remainingStuck: projection.stuck },
+  };
+}
+
 export interface PersonaRuntimeSnapshot {
   bundle: PersonaBundle;
   runtime: PersonaRuntimeObservation;
@@ -294,7 +314,6 @@ export async function readPersonaRuntimeSnapshot(
   const bundle = await listPersonaBundle(personaId);
   if (!bundle) return null;
 
-  const projection = projectBundle(bundle, Date.now());
   const requestedLimit = options.recentEventLimit ?? 50;
   const recentLimit = Number.isSafeInteger(requestedLimit)
     ? Math.max(0, Math.min(200, requestedLimit))
@@ -302,23 +321,7 @@ export async function readPersonaRuntimeSnapshot(
   const recentEvents = recentLimit === 0
     ? []
     : await readPersonaRuntimeEvents(personaId, { tail: recentLimit });
-  const detectedStuckIndicators = [
-    ...new Set(deriveStuckObservations(bundle, Date.now()).map(({ indicator }) => indicator)),
-  ].sort();
-
-  return {
-    bundle,
-    runtime: {
-      projection,
-      detectedStuckIndicators,
-      reconciliation: {
-        attempted: false,
-        changed: false,
-        remainingStuck: projection.stuck,
-      },
-      recentEvents: recentEvents.map(sanitizeEvent),
-    },
-  };
+  return { bundle, runtime: { ...observeRuntime(bundle), recentEvents: recentEvents.map(sanitizeEvent) } };
 }
 
 /**
