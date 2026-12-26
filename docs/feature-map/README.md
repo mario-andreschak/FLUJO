@@ -37,9 +37,13 @@ Only the sign-in page has none.
 - Pages that no other page leads to yet stand under their place while it is
   open: "With memory", "Roles", "Improve agents" and "Packages" under Agents.
 - Narrow, the column shows only its icons, with their names on hover and focus.
+- On a phone the column lies behind the menu button and goes when something is
+  chosen. It stays when the open chat is deleted, and with "Undo".
 - The first Tab shows "Skip to content", on the pages with chats also "To the
   message box". After something was deleted, Ctrl+Z (on a Mac Command+Z) brings
-  it back; the message with "Undo" stays until the person goes on working.
+  it back; the message with "Undo" stays until the person goes on working. It
+  looks the same everywhere: the name of the one thing, and below it what was
+  done ("Deleted.").
   Its width is pulled at its edge or set with the arrow keys. Both are
   remembered on this device, and the World remembers its own.
 - Below 1000 px wide the column is away. The menu button at the top left ("Open
