@@ -40,12 +40,16 @@ export function fixtureRuntimeEnvironment({ dataDir, baseURL, fixtureUrl, sandbo
     FLUJO_TELEMETRY_URL: `${fixtureUrl}/disabled-telemetry`, NEXT_TELEMETRY_DISABLED: '1', NODE_ENV: 'production' };
 }
 
-async function freePort() {
-  const reservation = createServer();
-  await new Promise((resolve, reject) => { reservation.once('error', reject); reservation.listen(0, '127.0.0.1', resolve); });
-  const port = reservation.address().port;
-  await new Promise(resolve => reservation.close(resolve));
-  return port;
+/** All are taken at the same time, so no two are the same. */
+async function freePorts(count) {
+  const reservations = Array.from({ length: count }, () => createServer());
+  await Promise.all(reservations.map(reservation => new Promise((resolve, reject) => {
+    reservation.once('error', reject);
+    reservation.listen(0, '127.0.0.1', resolve);
+  })));
+  const ports = reservations.map(reservation => reservation.address().port);
+  await Promise.all(reservations.map(reservation => new Promise(resolve => reservation.close(resolve))));
+  return ports;
 }
 
 /** Observe exit and drained pipes before finishing the retained log. */
@@ -200,9 +204,9 @@ export async function createFeatureBrowserEnvironment({ applicationRoot = '', po
   try {
     await seed?.(dataDir);
     fixture = await startHttpFixture();
-    const selectedPort = port || await freePort();
-    sandboxPort = await freePort();
-    if (sandboxPort === selectedPort) throw new Error('Could not allocate distinct candidate and sandbox ports.');
+    const [free, other] = (await freePorts(3)).filter(candidate => candidate !== port);
+    const selectedPort = port || free;
+    sandboxPort = other;
     baseURL = `http://127.0.0.1:${selectedPort}`;
     appLog = createWriteStream(path.join(dataDir, 'application.log'));
     child = fork(launcher, [String(selectedPort)], { cwd: candidate.applicationRoot,

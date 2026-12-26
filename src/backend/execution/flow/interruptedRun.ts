@@ -1,7 +1,5 @@
 // A run whose FLUJO was closed, crashed or lost its power, or whose chat was deleted and is back. It goes on by itself
-// from what it had saved.
-// Where nobody knows whether something it began has happened, it asks the person first
-// (docs/architecture/goes-on-by-itself.md).
+// from what it had saved (docs/architecture/goes-on-by-itself.md).
 import type OpenAI from 'openai';
 import { askOfConversation, isAskersTool, type KeptAsk } from '@/app/v1/responses/waitingResponses';
 import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
@@ -209,7 +207,6 @@ async function settle(storageKey: StorageKey, state: SharedState): Promise<void>
   await commitRecoveryTransition(storageKey, state, isWaitingForPerson(state) ? 'paused' : 'running');
   log.info('Took over a run that was cut off', { conversationId: state.conversationId, asks: state.pendingInputs?.length ?? 0 });
 }
-
 
 async function settleWaiting(storageKey: StorageKey, state: SharedState): Promise<void> {
   await recoverMessagesFromLog(state);

@@ -302,13 +302,6 @@ export async function restoreConversations(
   return ids.filter(id => { const chat = chats.get(id); return chat && mayRestore(chat); });
 }
 
-/** The chats that were deleted from one moment on, until another. */
-export async function restoreConversationsDeletedSince(from: number, until = Infinity): Promise<void> {
-  await listConversationSummaries();
-  const deleted = await deletedConversations();
-  await restoreConversations([...deleted].filter(([, { deletedAt }]) => deletedAt >= from && deletedAt <= until).map(([id]) => id), () => true);
-}
-
 /** The marks of a chat stand under its first version. Nobody needs them once no version is left, in the list or in the trash. */
 async function forgetMarksOf(gone: ReadonlySet<string>): Promise<void> {
   const [trash, chats] = await Promise.all([openTrash(), openConversationIndex()]);
@@ -320,6 +313,13 @@ async function forgetMarksOf(gone: ReadonlySet<string>): Promise<void> {
   }
   const isLeft = (id: string) => left.has(id) || chats.versionsOf(id).some(version => chats.get(version));
   await forgetConversationMarks(new Set([...over].filter(id => !isLeft(id))));
+}
+
+/** The chats that were deleted from one moment on, until another. */
+export async function restoreConversationsDeletedSince(from: number, until = Infinity): Promise<void> {
+  await listConversationSummaries();
+  const deleted = await deletedConversations();
+  await restoreConversations([...deleted].filter(([, { deletedAt }]) => deletedAt >= from && deletedAt <= until).map(([id]) => id), () => true);
 }
 
 /**
