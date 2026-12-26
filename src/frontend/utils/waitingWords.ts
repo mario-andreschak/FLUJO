@@ -1,5 +1,6 @@
 import type { Translator } from '@/frontend/i18n/core';
-import type { ConversationListItem } from '@/shared/types/chatPage';
+import type { ConversationListItem, Matter, MatterOptions } from '@/shared/types/chatPage';
+import { lineOf } from '@/shared/utils/lineOf';
 import { HOST_ACCESS_REQUIRED } from '@/shared/types/accounts';
 
 type Ended = Pick<ConversationListItem, 'lastError' | 'recovery'>;

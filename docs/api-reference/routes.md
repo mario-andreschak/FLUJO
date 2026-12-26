@@ -213,6 +213,11 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/packages/uninstall` | POST | [source](../../src/app/api/packages/uninstall/route.ts) | |
 | `/api/permissions` | DELETE, GET, PUT | [source](../../src/app/api/permissions/route.ts) | |
 | `/api/persona-recovery` | POST | [source](../../src/app/api/persona-recovery/route.ts) | |
+| `/api/phones` | GET, PUT | [source](../../src/app/api/phones/route.ts) | |
+| `/api/phones/here` | POST | [source](../../src/app/api/phones/here/route.ts) | |
+| `/api/phones/way-in` | GET | [source](../../src/app/api/phones/way-in/route.ts) | |
+| `/api/phones/{id}` | DELETE | [source](../../src/app/api/phones/[id]/route.ts) | |
+| `/api/phones/{id}/try` | POST | [source](../../src/app/api/phones/[id]/try/route.ts) | |
 | `/api/planned-executions` | GET, PATCH, POST | [source](../../src/app/api/planned-executions/route.ts) | |
 | `/api/planned-executions/preview-schedule` | POST | [source](../../src/app/api/planned-executions/preview-schedule/route.ts) | |
 | `/api/planned-executions/reconcile` | POST | [source](../../src/app/api/planned-executions/reconcile/route.ts) | |
