@@ -7,19 +7,23 @@ import CloseRounded from '@mui/icons-material/CloseRounded';
 import SearchRounded from '@mui/icons-material/SearchRounded';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useReading } from '@/frontend/hooks/useReading';
+import { problemOf, readStatuses } from '@/frontend/components/automations/start/apps';
+import type { Pickable } from '@/frontend/components/ui';
 import { mcpService } from '@/frontend/services/mcp';
+import { appReason } from '@/frontend/utils/automationText';
 import type { Flow, FlowNode } from '@/shared/types/flow';
+import { compareNames } from '@/utils/shared/compareNames';
 import { appLabel, useAgentEditor } from '../editor';
 import { addApp, addHelper, appsOf, detach, filesOf, helpersOf, withToolsOfApp, type AppForStep } from '../stepEdits';
+import { helpersToPick } from '../helpersToPick';
 import { stepName } from '../stepWords';
 
 /** From this many on, the menu can be searched. */
 const LONG_MENU = 8;
 
-export interface Addable { id: string; name: string; about?: string }
-
 /** What a step has as buttons that open it, and a menu to add more. */
-export function Attached({ label, help, items, onOpen, onRemove, addLabel, addable, onAdd, emptyMenu }: {
+export function Attached({ label, help, items, onOpen, onRemove, addLabel, addable, onLookedInto, onAdd, emptyMenu }: {
   label: string;
   help?: string;
   items: readonly { id: string; name: string; problem?: string; app?: string }[];
@@ -27,7 +31,8 @@ export function Attached({ label, help, items, onOpen, onRemove, addLabel, addab
   onRemove: (id: string) => void;
   addLabel: string;
   /** Missing until it is known. */
-  addable: readonly Addable[] | undefined;
+  addable: readonly Pickable[] | undefined;
+  onLookedInto?: () => void;
   onAdd: (id: string) => void;
   emptyMenu: string;
 }) {
@@ -60,7 +65,7 @@ export function Attached({ label, help, items, onOpen, onRemove, addLabel, addab
             color="inherit"
             startIcon={<AddRounded />}
             aria-haspopup="menu"
-            onClick={event => { setSearch(''); setAnchor(event.currentTarget); }}
+            onClick={event => { setSearch(''); setAnchor(event.currentTarget); onLookedInto?.(); }}
             sx={{ border: '1px dashed', borderColor: 'divider', color: 'text.secondary', fontWeight: 'fontWeightRegular' }}
           >
             {addLabel}
@@ -83,10 +88,11 @@ export function Attached({ label, help, items, onOpen, onRemove, addLabel, addab
             />
           </Box>
         )}
-        {found?.map(({ id, name, about }) => (
+        {found?.map(({ id, name, about, problem }) => (
           <MenuItem key={id} data-tutorial-app-to-add={id} onClick={() => { setAnchor(null); onAdd(id); }} sx={{ display: 'block', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
             <Typography component="div">{name}</Typography>
             {about && <Typography component="div" variant="body2" color="textSecondary">{about}</Typography>}
+            {problem && <Typography component="div" variant="body2" color="warning.main">{problem}</Typography>}
           </MenuItem>
         ))}
         {!found?.length && <MenuItem disabled sx={{ whiteSpace: 'normal' }}>{addable ? wanted ? t('agentEdit.nothingFound') : emptyMenu : t('common.loading')}</MenuItem>}
@@ -117,6 +123,8 @@ export function StepApps({ step }: { step: FlowNode }) {
   const { t } = useI18n();
   const { agent, changeWithUndo, apps, open } = useAgentEditor();
   const bring = useBringApp();
+  const [isLookedInto, setIsLookedInto] = useState(false);
+  const statuses = useReading(isLookedInto ? 'statuses' : null, readStatuses, ['servers']);
   const used = appsOf(agent, step.id);
   const serverOf = (node: FlowNode) => apps?.find(({ name }) => name === node.data.properties?.boundServer);
   const nameOf = (node: FlowNode) => stepName(node, t, apps);
@@ -139,7 +147,11 @@ export function StepApps({ step }: { step: FlowNode }) {
         onRemove={id => changeWithUndo(current => detach(current, step.id, id), nameOf(used.find(node => node.id === id)!), t('agentEdit.removed'))}
         addLabel={t('agentEdit.apps.add')}
         addable={apps?.filter(({ name }) => !used.some(node => node.data.properties?.boundServer === name))
-          .map(app => ({ id: app.name, name: appLabel(app) })).toSorted((left, right) => left.name.localeCompare(right.name))}
+          .map(app => {
+            const problem = problemOf(app, statuses.value);
+            return { id: app.name, name: appLabel(app), problem: problem && appReason(problem, app.name, appLabel(app), t).text };
+          }).toSorted((left, right) => compareNames(left.name, right.name))}
+        onLookedInto={() => setIsLookedInto(true)}
         onAdd={server => bring(server, (current, app) => addApp(current, step.id, app))}
         emptyMenu={t('agentEdit.apps.none')}
       />
@@ -177,8 +189,7 @@ export function StepHelpers({ step }: { step: FlowNode }) {
       onOpen={open}
       onRemove={id => changeWithUndo(current => detach(current, step.id, id), nameOf(used.find(node => node.id === id)!), t('agentEdit.removed'))}
       addLabel={t('agentEdit.helpers.add')}
-      addable={agents?.filter(({ id }) => id !== agent.id && !used.some(node => node.data.properties?.subflowId === id))
-        .map(({ id, name, description }) => ({ id, name, about: description }))}
+      addable={helpersToPick(agents, agent.id, t)?.filter(({ id }) => !used.some(node => node.data.properties?.subflowId === id))}
       onAdd={id => {
         const helper = agents?.find(item => item.id === id);
         if (helper) change(current => addHelper(current, step.id, helper));

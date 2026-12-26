@@ -95,7 +95,16 @@ const versionMessageRows = {
   'agentBuild.versions.wayAfter': ['from “{from}” to “{to}” ({answer})', 'de «{from}» a «{to}» ({answer})', 'von „{from}“ zu „{to}“ ({answer})', 'de « {from} » à « {to} » ({answer})', 'da “{from}” a “{to}” ({answer})', 'de “{from}” para “{to}” ({answer})', '从“{from}”到“{to}”（{answer}）'],
 } satisfies Record<string, MessageRow>;
 
+const aiMessageRows = {
+  'agentBuild.cannot.waits': ['If it cannot answer, the run waits and tries again.', 'Si no puede responder, la ejecución espera y lo intenta de nuevo.', 'Wenn sie nicht antworten kann, wartet der Lauf und versucht es noch einmal.', 'Si elle ne peut pas répondre, l’exécution attend et réessaie.', 'Se non può rispondere, l’esecuzione aspetta e riprova.', 'Se não puder responder, a execução espera e tenta de novo.', '如果它无法回答，运行会等待并重试。'],
+  'agentBuild.cannot.one': ['If it cannot answer, {name} takes over.', 'Si no puede responder, la sustituye {name}.', 'Wenn sie nicht antworten kann, übernimmt {name}.', 'Si elle ne peut pas répondre, {name} prend le relais.', 'Se non può rispondere, subentra {name}.', 'Se não puder responder, {name} assume.', '如果它无法回答，由 {name} 接手。'],
+  'agentBuild.cannot.several': ['If it cannot answer, these take over one after the other: {names}.', 'Si no puede responder, la sustituyen una tras otra: {names}.', 'Wenn sie nicht antworten kann, übernehmen der Reihe nach: {names}.', 'Si elle ne peut pas répondre, celles-ci prennent le relais l’une après l’autre : {names}.', 'Se non può rispondere, subentrano una dopo l’altra: {names}.', 'Se não puder responder, estas assumem uma após a outra: {names}.', '如果它无法回答，由以下依次接手：{names}。'],
+  'agentBuild.cannot.change': ['Change this', 'Cambiarlo', 'Ändern', 'Changer cela', 'Cambia', 'Mudar isso', '更改'],
+  'agentBuild.cannot.circle': ['{names} replace each other in a circle. When none of them can answer, the run waits.', '{names} se sustituyen en círculo. Si ninguna puede responder, la ejecución espera.', '{names} ersetzen sich im Kreis. Wenn keine davon antworten kann, wartet der Lauf.', '{names} se remplacent en rond. Si aucune ne peut répondre, l’exécution attend.', '{names} si sostituiscono in cerchio. Se nessuna può rispondere, l’esecuzione aspetta.', '{names} se substituem em círculo. Quando nenhuma puder responder, a execução espera.', '{names} 相互循环接替。如果都无法回答，运行会等待。'],
+} satisfies Record<string, MessageRow>;
+
 export const agentBuildMessageRows = {
+  ...aiMessageRows,
   ...versionMessageRows,
   ...builtMessageRows,
   ...refsMessageRows,

@@ -1,13 +1,14 @@
 'use client';
 
 import { useState } from 'react';
-import { MenuItem, Stack, Typography } from '@mui/material';
-import { nameOfModel } from '@/frontend/components/models/page/modelOrder';
+import { Stack, Typography } from '@mui/material';
+import { Failed } from '@/frontend/chat/setup/Failed';
 import { Field, MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useIsShown } from '@/frontend/hooks/useIsShown';
 import { flowService } from '@/frontend/services/flow';
 import { mergeFlows } from '@/shared/utils/mergeFlows';
+import AiField from '../AiField';
 import { Toggle } from '../steps/forms/parts';
 import { useAgentEditor } from '../steps/editor';
 
@@ -49,11 +50,9 @@ export default function ChangeWithAi({ isOpen, onClose }: { isOpen: boolean; onC
       ) : (
         <Stack component="form" spacing={2.5} onSubmit={event => { event.preventDefault(); void changeIt(); }}>
           <Field autoFocus multiline minRows={4} label={t('agentEdit.changeWithAi.what')} placeholder={t('agentEdit.changeWithAi.example')} value={wish} disabled={state === 'working'} onChange={event => setWish(event.target.value)} />
-          <Field select label={t('agentEdit.changeWithAi.by')} value={model?.id ?? ''} disabled={state === 'working'} onChange={event => setAi(event.target.value)}>
-            {models.map(item => <MenuItem key={item.id} value={item.id}>{nameOfModel(item)}</MenuItem>)}
-          </Field>
+          <AiField label={t('agentEdit.changeWithAi.by')} models={models} value={model?.id} disabled={state === 'working'} onPick={({ id }) => setAi(id)} />
           <Toggle label={t('agentEdit.mayInstall')} help={t('agentEdit.mayInstall.help')} checked={mayInstall} onChange={setMayInstall} />
-          {typeof state === 'object' && <Typography role="alert" color="error" sx={{ overflowWrap: 'anywhere' }}>{t('agentEdit.changeWithAi.failed', { reason: state.failed })}</Typography>}
+          <Failed reason={typeof state === 'object' ? state.failed : undefined}>{t('agentEdit.changeWithAi.failed')}</Failed>
           <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
             <MainButton type="submit" loading={state === 'working'} disabled={!wish.trim()}>{t('agentEdit.changeWithAi.do')}</MainButton>
             <QuietButton onClick={onClose}>{t(state === 'working' ? 'ui.close' : 'common.cancel')}</QuietButton>

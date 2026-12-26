@@ -10,6 +10,8 @@ export { default as StatusLabel } from './StatusLabel';
 export type { StatusLabelProps, StatusState } from './StatusLabel';
 export { default as Field } from './Field';
 export type { FieldProps } from './Field';
+export { default as PickField } from './PickField';
+export type { Pickable } from './PickField';
 export { default as NumberField } from './NumberField';
 export { default as SettingRow } from './SettingRow';
 export type { SettingRowIds, SettingRowProps } from './SettingRow';

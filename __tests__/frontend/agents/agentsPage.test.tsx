@@ -586,6 +586,50 @@ describe('the page of an agent', () => {
   });
 });
 
+describe('choosing for a step', () => {
+  const page = '/flows?flow=report&mode=edit';
+
+  it('finds an AI by typing, in the order of the numbers, and marks one without a key', async () => {
+    const noKey = { ...ai('AI 26'), ApiKey: '' };
+    const { flujo } = renderAgents({ agents: [report()], models: [ai('Claude'), noKey, ai('AI 5')], address: page });
+    const field = await screen.findByRole('combobox', { name: 'AI model' });
+    fireEvent.mouseDown(field);
+    expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['AI 5', 'AI 26The key is missing', 'Claude', 'Connect another AI…']);
+    fireEvent.focus(field);
+    type(field, '5');
+    expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['AI 5', 'Connect another AI…']);
+    click(screen.getByRole('option', { name: 'AI 5' }));
+    await waitFor(() => expect(valuesOf(flujo.agents[0], 'write')).toMatchObject({ boundModel: 'AI 5' }), { timeout: 5_000 });
+  });
+
+  it.each([
+    [undefined, 'If it cannot answer, the run waits and tries again.'],
+    ['GPT', 'If it cannot answer, GPT takes over.'],
+  ])('says who takes over when its AI cannot answer: %s', async (standInId, words) => {
+    renderAgents({ agents: [report()], models: [{ ...ai('Claude'), standInId }, ai('GPT')], address: page });
+    const said = await screen.findByText(new RegExp(`^${words.replace(/\./g, '\\.')}`));
+    expect(within(said).getByRole('link', { name: 'Change this' })).toHaveAttribute('href', '/models?edit=Claude');
+  });
+
+  it('lists apps in the order of their numbers and says which one does not work', async () => {
+    jest.spyOn(mcpService, 'loadStatuses').mockResolvedValue({ 'calendar-5': { status: 'error' } } as unknown as Awaited<ReturnType<typeof mcpService.loadStatuses>>);
+    renderAgents({ agents: [report()], apps: [app('calendar-26'), app('calendar-5'), { ...app('mail'), disabled: true }], address: page });
+    click(await screen.findByRole('button', { name: 'Add an app' }));
+    await waitFor(() => expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual([expect.stringMatching(/^calendar-5./), 'calendar-26', expect.stringMatching(/^mail./)]));
+  });
+
+  it('says plainly that an AI could not make a change, with the words of the program behind Details', async () => {
+    jest.spyOn(flowService, 'improveFlow').mockResolvedValue({ success: false, error: 'No usable specification.' });
+    renderAgents({ agents: [report()], address: page });
+    click(await screen.findByRole('button', { name: 'More for Weekly report' }));
+    click(await screen.findByRole('menuitem', { name: 'Change it with AI' }));
+    type(await screen.findByLabelText('What should be different?'), 'Ask me first.');
+    click(button('Change it'));
+    expect(await screen.findByText(/^The AI could not make this change\. Say it differently or choose another AI\./)).toBeInTheDocument();
+    expect(screen.getByText('No usable specification.').closest('details')).not.toHaveAttribute('open');
+  });
+});
+
 describe('a step that starts the agent by itself', () => {
   it('says when in the words of the page Automations and leads to that automation', async () => {
     const execution = { id: 'morning', name: 'Morning news', enabled: true, flowId: 'report', prompt: '', trigger: { type: 'schedule', cron: '0 9 * * *' } };
