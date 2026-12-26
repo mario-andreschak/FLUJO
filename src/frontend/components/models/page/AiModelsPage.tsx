@@ -5,6 +5,7 @@ import { Alert, Box, Typography } from '@mui/material';
 import { v4 as uuid } from 'uuid';
 import { newChatWithAi } from '@/frontend/utils/chatAddresses';
 import { Failed } from '@/frontend/chat/setup/Failed';
+import { reasonOf } from '@/frontend/utils/request';
 import { useSetupServices } from '@/frontend/chat/setup/services';
 import { useReading } from '@/frontend/hooks/useReading';
 import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
@@ -152,7 +153,7 @@ export default function AiModelsPage() {
   const move = async (model: Model, changes: ModelChanges) => {
     change(model.id, changes);
     if (changes.before === models[0].id && canAnswerChats(model, models)) {
-      await forgetLastAnswerer().catch((error: Error) => setFailed(error.message));
+      await forgetLastAnswerer().catch(error => setFailed(reasonOf(error)));
     }
     await save();
     void flows.readAgain();
