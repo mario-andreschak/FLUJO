@@ -60,7 +60,8 @@ renew itself.
 
 Everything FLUJO keeps lies in the volume `flujo-data`, so it is still there afterwards, and after `docker compose down`.
 The `docker-compose.yml` of the repository has three more volumes. They are older than `flujo-data`, and the chats, agents
-and apps of an install from before stay in them.
+and apps of an install from before stay in them. So keep that file, and do not replace it with the short one from the top of
+this page: FLUJO would look empty. Nothing is gone when that happened. With the file of the repository everything is there again.
 
 ## Keep what is in an older container
 
@@ -76,16 +77,19 @@ docker compose run --rm --entrypoint sh flujo -c "tar -C /app/data -xf /app/data
 docker compose up --build --detach
 ```
 
-If you start FLUJO with `docker run` and without a volume, Docker keeps nothing at all. Copy everything out of the old
-container (`flujo` stands for its name), stop it, and make the `docker-compose.yml` from the top of this page in the same
-folder. Then:
+If you start FLUJO with `docker run` and without a volume, Docker keeps nothing at all. Make the `docker-compose.yml` from
+the top of this page in an empty folder. Then, in that folder, stop the old container (`flujo` stands for its name), copy
+everything out of it and start the new one:
 
 ```bash
-docker cp flujo:/app/data ./old-data
 docker stop flujo
+docker cp flujo:/app/data ./old-data
 docker compose run --rm --user root --volume ./old-data:/old --entrypoint sh flujo -c "cp -a /old/. /app/data && chown -R node:node /app/data"
 docker compose up --detach
 ```
+
+Docker deletes a container that was started with `--rm` as soon as it stops. Copy first in that case, while no AI is
+answering, and stop it afterwards.
 
 FLUJO says on its page and in its log when something would be lost.
 

@@ -1,3 +1,5 @@
+import os from 'node:os';
+
 const mockEnsureWorkspaceLayoutReady = jest.fn(async () => undefined);
 const mockWaitForWorkspaceLayoutRetry = jest.fn(async () => undefined);
 const mockRetrying = jest.fn(() => false);
@@ -134,6 +136,7 @@ describe('installation-wide workspace discovery route', () => {
     mockGetWorkspaceLayoutStatus.mockReturnValue('failed');
     const { FLUJO_CONTAINER: before } = process.env;
     process.env.FLUJO_CONTAINER = '1';
+    const hostname = jest.spyOn(os, 'hostname');
     try {
       for (const [code, kind] of [['ENOSPC', 'full'], ['EROFS', 'permission']]) {
         mockLayoutError.mockReturnValueOnce(Object.assign(new Error(code), { code }));
@@ -141,11 +144,15 @@ describe('installation-wide workspace discovery route', () => {
         expect(problem).toMatchObject({ kind });
         expect(problem).not.toHaveProperty('command');
       }
-      mockLayoutError.mockReturnValueOnce(new Error('no lock', { cause: Object.assign(new Error('denied'), { code: 'EACCES' }) }));
-      expect((await (await GET()).json()).problem).toMatchObject({
-        kind: 'permission', folder: getDataDir(), command: `docker compose exec --user root flujo chown -R node:node ${getDataDir()}`,
-      });
+      for (const [nameOfContainer, command] of [['flujo', 'docker compose exec --user root flujo'], ['4f1c0a9be27d', 'docker exec --user root 4f1c0a9be27d']]) {
+        hostname.mockReturnValue(nameOfContainer);
+        mockLayoutError.mockReturnValueOnce(new Error('no lock', { cause: Object.assign(new Error('denied'), { code: 'EACCES' }) }));
+        expect((await (await GET()).json()).problem).toMatchObject({
+          kind: 'permission', folder: getDataDir(), command: `${command} chown -R node:node ${getDataDir()}`,
+        });
+      }
     } finally {
+      hostname.mockRestore();
       if (before === undefined) delete process.env.FLUJO_CONTAINER; else process.env.FLUJO_CONTAINER = before;
     }
   });
