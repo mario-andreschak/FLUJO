@@ -1,6 +1,15 @@
 import type { MessageRow } from '../schema';
 
 export const sharedMessageRows = {
+  'reach.lost': [
+    'FLUJO cannot be reached right now. What you typed stays here, and this page goes on by itself as soon as FLUJO answers.',
+    'No se puede llegar a FLUJO en este momento. Lo que has escrito se queda aquí y esta página sigue sola en cuanto FLUJO responda.',
+    'FLUJO ist gerade nicht zu erreichen. Was du geschrieben hast, bleibt hier, und diese Seite geht von selbst weiter, sobald FLUJO antwortet.',
+    'FLUJO est injoignable pour le moment. Ce que vous avez écrit reste ici, et cette page continue d’elle-même dès que FLUJO répond.',
+    'FLUJO non è raggiungibile in questo momento. Quello che hai scritto resta qui e questa pagina va avanti da sola appena FLUJO risponde.',
+    'Não é possível chegar ao FLUJO neste momento. O que você escreveu fica aqui, e esta página continua sozinha assim que o FLUJO responder.',
+    '现在无法连接到 FLUJO。你写的内容会留在这里，FLUJO 一有回应，此页面就会自动继续。',
+  ],
   'common.deleteConfirm.title': ['Delete “{name}”?', '¿Eliminar «{name}»?', '„{name}“ löschen?', 'Supprimer « {name} » ?', 'Eliminare “{name}”?', 'Excluir “{name}”?', '删除“{name}”？'],
   'common.deleteConfirm.body': ['This can’t be undone.', 'No se puede deshacer.', 'Das lässt sich nicht rückgängig machen.', 'Cette action est irréversible.', 'Questa azione non può essere annullata.', 'Isso não pode ser desfeito.', '此操作无法撤销。'],
   'common.whoChangedWhat': ['Who changed what', 'Quién cambió qué', 'Wer hat was geändert', 'Qui a modifié quoi', 'Chi ha modificato cosa', 'Quem alterou o quê', '谁改了什么'],

@@ -13,9 +13,10 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Box, IconButton, Tooltip, useMediaQuery, useTheme } from '@mui/material';
+import { Box, IconButton, Tooltip } from '@mui/material';
 import { usePathname } from 'next/navigation';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
+import KeyboardArrowUpRounded from '@mui/icons-material/KeyboardArrowUpRounded';
 
 import DevCanvasDock, {
   type CanvasDockLayout,
@@ -32,6 +33,7 @@ import {
 } from '@/frontend/components/Chat/canvasState';
 import { CutText, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useIsSmallWindow } from '@/frontend/hooks/useIsSmallWindow';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import {
   subscribeLaunchGlobalMcpApp,
@@ -63,7 +65,7 @@ export default function GlobalMcpAppsHost() {
   const canvasStateRef = useRef(canvasState);
   const [inlineLaunches, setInlineLaunches] = useState<Record<string, InlineLaunch>>({});
   const inlineLaunchesRef = useRef(inlineLaunches);
-  const isPhone = useMediaQuery(useTheme().breakpoints.down('sm'));
+  const isPhone = useIsSmallWindow();
   /** The app that has the window of a phone to itself. */
   const [pageKey, setPageKey] = useState<string>();
   const foldPage = useCallback(() => setPageKey(undefined), []);
@@ -240,7 +242,7 @@ export default function GlobalMcpAppsHost() {
                 }}
               >
                 {isPhone
-                  ? <QuietButton onClick={() => setPageKey(entry.key)} sx={{ flex: 1, minWidth: 0, justifyContent: 'flex-start' }}><CutText>{entry.name ?? entry.serverName}</CutText></QuietButton>
+                  ? <QuietButton startIcon={<KeyboardArrowUpRounded />} onClick={() => setPageKey(entry.key)} sx={{ flex: 1, minWidth: 0, justifyContent: 'flex-start' }}><CutText>{entry.name ?? entry.serverName}</CutText></QuietButton>
                   : <CutText variant="caption" sx={{ flex: 1 }}>{entry.name ?? entry.serverName}</CutText>}
                 <Tooltip title={t('common.close')}>
                   <IconButton

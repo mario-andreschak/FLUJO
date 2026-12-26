@@ -121,6 +121,20 @@ test('a person who leaves the page while it signs in is not taken along', async 
   expect(mockReplace).not.toHaveBeenCalled();
 });
 
+test.each([
+  ['an owner', OWNER_NEEDED, /^Owner credential/, () => OWNER_NEEDED],
+  ['a person', PERSON_NEEDED, /^Password/, () => answer(200, { mode: 'on', user: null })],
+])('says to %s that the browser did not keep the sign-in, and lets them try again', async (_who, before, field, whoIsIt) => {
+  global.fetch = jest.fn(async (address: RequestInfo | URL, init?: RequestInit) => (
+    init?.method === 'POST' ? answer(200) : String(address).endsWith('/session') ? whoIsIt() : before));
+  render(<OwnerLoginPage />);
+  await type(field, 'a long enough test password');
+  fireEvent.submit(screen.getByLabelText(field).closest('form')!);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Allow cookies for this address');
+  expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+  expect(mockReplace).not.toHaveBeenCalled();
+});
+
 describe('people with accounts of their own (#574)', () => {
   test('sign in with name and password and get the page they came from', async () => {
     window.history.replaceState({}, '', `/owner/login?returnTo=${encodeURIComponent('/flows?workspace=ada-private')}`);

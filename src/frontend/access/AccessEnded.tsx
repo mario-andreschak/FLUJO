@@ -18,6 +18,12 @@ import { rememberTyping } from './typedTexts';
 
 const CHECK_MS = 10_000;
 
+/** A look that is under way may have asked before the person signed in. */
+async function lookAfterSignIn(): Promise<void> {
+  await accessWatch.check();
+  if (accessWatch.get()) await accessWatch.check();
+}
+
 function Closed({ others }: { others: ReadonlySet<string> }) {
   const { t } = useI18n();
   const inOtherTabs = getStoredWorkspacePreference();
@@ -51,7 +57,7 @@ function Ended({ end, workspace }: { end: AccessEnd; workspace: string }) {
         <Typography id="access-ended" component="h1" variant="h2">
           {end.why === 'sign-in' ? t('people.ended.signIn') : t('people.ended.workspace', { name: workspace })}
         </Typography>
-        {end.why === 'sign-in' ? <AccountSignIn onSignedIn={accessWatch.check}><CopyTypedText /></AccountSignIn> : <Closed others={end.others} />}
+        {end.why === 'sign-in' ? <AccountSignIn onSignedIn={lookAfterSignIn}><CopyTypedText /></AccountSignIn> : <Closed others={end.others} />}
       </Stack>
     </Dialog>
   );

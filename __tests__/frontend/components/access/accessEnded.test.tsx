@@ -68,6 +68,23 @@ it('keeps a save that came after the sign-in ended and sends it again once the p
   expect(screen.getByLabelText('Task')).toHaveValue('Write the weekly notes');
 });
 
+it('looks once more after the sign-in when a look from before it is under way', async () => {
+  lists = saves = SIGN_IN;
+  const saving = save();
+  await screen.findByRole('heading', { name: 'Your sign-in has ended.' });
+  let answerOld!: () => void;
+  const old = new Promise<Response>((resolve) => { answerOld = () => resolve(SIGN_IN); });
+  firstLook = () => old as unknown as Response;
+  void accessWatch.check();
+  fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: 'anna' } });
+  fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: 'a long password' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  await waitFor(() => expect(sent).toContain('/api/accounts/session'));
+  await act(async () => answerOld());
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect((await saving).status).toBe(200);
+});
+
 it.each([
   ['FLUJO stumbles', () => answer(500, { error: 'Something went wrong.' })],
   ['the accounts cannot be read', () => answer(503, { code: 'ACCOUNTS_DAMAGED' })],

@@ -4,6 +4,7 @@ import {
   type FleetProviderMachineRef, type FleetRemoteResources, type FleetResourceCounts, type FleetRouteView, type FleetSwarmSummary,
   type SignedFleetMachineCard,
 } from '@/shared/types/fleet';
+import { isWorkingChat } from '@/shared/chat/chatNews';
 import { compareVersions } from '../../../../bin/versions.mjs';
 import { machineFacts } from '@/backend/execution/flow/agentCapacityNow';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
@@ -50,8 +51,6 @@ const ASK_CARD_AFTER_MS = 2_000;
 const MAX_CHATS = 200;
 const MAX_MEETINGS = 200;
 const ACTIVE_CHAT = new Set(['running', 'awaiting_tool_approval', 'paused_debug']);
-/** A chat that stands still until a person answers does not work. */
-const WORKING_CHAT = new Set(['running', 'paused_debug']);
 export const ASLEEP: ReadonlySet<FleetMachineState> = new Set(['sleeping', 'stopping', 'deleting', 'creating', 'failed', 'offline']);
 
 interface CachedDescription {
@@ -166,24 +165,19 @@ async function readTools(): Promise<{ tools: FleetRemoteResources['tools']; prob
 }
 
 async function readChats(): Promise<{ chats: FleetRemoteResources['chats']; total: number; running: number }> {
-  const [{ knownConversationSummaries }, { getConversationStates }] = await Promise.all([
-    import('@/backend/execution/flow/conversationIndex'),
-    import('@/backend/execution/flow/conversationStateRegistry'),
-  ]);
-  const live = getConversationStates();
-  const known = (await knownConversationSummaries()).filter(summary => !summary.executionExtensionOwned);
-  const summaries = known.filter(summary => !summary.personaOwned);
-  const isRunning = ({ id, status, waitingFor }: (typeof summaries)[number]) =>
-    !waitingFor && WORKING_CHAT.has(status ?? '') && WORKING_CHAT.has(live.get(id)?.status ?? '');
+  const { chatsInList } = await import('@/backend/execution/flow/conversationList');
+  const { rows, chats } = await chatsInList({}, true);
+  const working = new Set(rows.filter(isWorkingChat).map(({ id }) => id));
+  const summaries = [...chats.ids()].flatMap(id => chats.get(id) ?? []).filter(summary => !summary.personaOwned);
   const sorted = [...summaries].sort((a, b) => b.updatedAt - a.updatedAt);
   return {
     total: summaries.length,
-    running: known.filter(summary => !summary.parentConversationId && isRunning(summary)).length,
+    running: working.size,
     chats: sorted.slice(0, MAX_CHATS).map(summary => ({
       id: summary.id,
       title: summary.title,
       updatedAt: new Date(summary.updatedAt).toISOString(),
-      ...(isRunning(summary) ? { running: true } : {}),
+      ...(working.has(summary.id) ? { running: true } : {}),
     })),
   };
 }

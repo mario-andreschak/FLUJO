@@ -85,10 +85,27 @@ describe('on a phone', () => {
     const { container } = render(<McpAppFrame serverName="127-0-0-1" name="Shopping list" uri="ui://shopping/list" defaultExpanded />);
     fireEvent.click(screen.getByRole('button', { name: 'chat.app.fullscreen' }));
     expect(container.firstChild).toHaveStyle({ position: 'fixed', width: '100vw' });
-    expect(screen.getAllByRole('button')).toHaveLength(1);
+    expect(screen.getAllByRole('button').map(({ ariaLabel }) => ariaLabel)).toEqual(['chat.app.reload', 'common.close']);
     expect(screen.getByRole('heading', { name: 'Shopping list' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'common.close' }));
     expect(container.firstChild).not.toHaveStyle({ position: 'fixed' });
+  });
+
+  it('keeps the keyboard and the screen reader while it covers the page, and gives them back', async () => {
+    const page = (isOpen: boolean) => (
+      <><button>Open it</button><div><McpAppFrame serverName="shop" name="Shopping list" uri="ui://shopping/list" defaultExpanded page={{ isOpen, onFold() {} }} /></div></>
+    );
+    const { rerender } = render(page(false));
+    const behind = screen.getByRole('button', { name: 'Open it' });
+    behind.focus();
+    rerender(page(true));
+    const view = screen.getByRole('dialog', { name: 'Shopping list' });
+    expect(view).toHaveFocus();
+    expect(behind).toHaveAttribute('inert');
+    expect(view.closest('[inert]')).toBeNull();
+    rerender(page(false));
+    await waitFor(() => expect(behind).toHaveFocus());
+    expect(document.querySelector('[inert]')).toBeNull();
   });
 
   it('goes with Escape', () => {
