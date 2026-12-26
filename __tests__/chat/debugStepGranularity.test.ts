@@ -205,33 +205,24 @@ describe('debug step granularity (#7b): model call and tool execution are separa
     });
   });
 
-  it('stops before and after every call in a multi-tool model turn', async () => {
+  it('runs one tool of several with each step', async () => {
     const seeded = seedPausedAtProcess();
     (seeded as any).__debugTestTwoTools = true;
 
     await step(); // model -> before the batch
     expect(conversationStates.get(CONV_ID)?.debugPendingToolCalls).toHaveLength(2);
 
-    await step(); // execute call 1 -> after call 1
+    await step(); // execute call 1 -> before call 2
     let state = conversationStates.get(CONV_ID)!;
     expect(processToolCalls).toHaveBeenCalledTimes(1);
     expect(processToolCalls.mock.calls[0][0].toolCalls).toMatchObject([{ id: 'tc1' }]);
     expect(state.debugPendingToolCalls).toMatchObject([{ id: 'tc2' }]);
     expect(state.debugBoundary).toMatchObject({
       operation: 'tool',
-      phase: 'after',
-      toolCalls: [{ id: 'tc1' }],
-    });
-    expect(state.debugBoundary?.nextOperation).toBeUndefined();
-
-    await step(); // expose call 2 -> before call 2
-    state = conversationStates.get(CONV_ID)!;
-    expect(processToolCalls).toHaveBeenCalledTimes(1);
-    expect(state.debugBoundary).toMatchObject({
-      operation: 'tool',
       phase: 'before',
       toolCalls: [{ id: 'tc2' }],
     });
+    expect(state.debugBoundary?.nextOperation).toBeUndefined();
 
     await step(); // execute call 2 -> after call 2
     state = conversationStates.get(CONV_ID)!;

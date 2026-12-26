@@ -30,7 +30,7 @@ import { useOpenedChat, type MeetingOfLink, type OpenedPlace } from './useOpened
 import { useStart } from './useStart';
 import styles from './ChatPage.module.css';
 
-const parts = ['progress', 'files', 'steps', 'ai', 'test'] satisfies DetailsPart[];
+const parts = ['progress', 'files', 'steps', 'ai'] satisfies DetailsPart[];
 const partOf = (name: string | undefined): DetailsPart | undefined => parts.find(part => part === name);
 
 const sectionOf = { goal: 'goal', team: 'team', workflow: 'workflows' } as const;

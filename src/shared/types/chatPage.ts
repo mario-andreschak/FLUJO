@@ -399,6 +399,14 @@ export interface StepLine {
   retryAt?: number;
 }
 
+/** What comes next in work that is held before each step. */
+export interface HeldWork {
+  does: 'starts' | 'begins' | 'uses' | 'goesOn' | 'answered' | 'ends';
+  /** The name of the step it is about. */
+  step?: string;
+  call?: { tool: string; app?: string; arguments: string };
+}
+
 export interface ChatRun {
   /** `run-` and the number of its `run:start`. Before that, `begins-` or `held-`. */
   id: string;
@@ -412,6 +420,7 @@ export interface ChatRun {
   aiSaid?: string;
   /** What keeps the AI from going on with its answer. */
   waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent' | 'app' | 'machine' | 'place' | 'memory' | 'automation' | 'test';
+  held?: HeldWork;
   /** The app that is updated, or the computer that has to be reachable, before the work can go on. */
   app?: string;
   /** The automation that works alone, so that everything else waits. */

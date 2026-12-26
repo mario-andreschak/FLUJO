@@ -15,17 +15,6 @@ jest.mock('@/frontend/components/Chat/ModelTurnJsonPreview', () => ({ __esModule
 jest.mock('@/frontend/components/Chat/McpAppFrame', () => ({
   __esModule: true, default: ({ toolResultContent }: { toolResultContent: string }) => <p>{`App shows ${toolResultContent}`}</p>,
 }));
-jest.mock('@/frontend/components/Chat/DebuggerCanvas', () => ({
-  __esModule: true,
-  default: ({ onStep, onCancel, isLoading, breakpoints, executionEvents }: {
-    onStep: () => void; onCancel: () => void; isLoading: boolean; breakpoints: string[]; executionEvents: readonly { type: string }[];
-  }) => (
-    <>
-      <button onClick={onStep} disabled={isLoading}>{`Debugger ${breakpoints.join()} ${executionEvents.map(({ type }) => type).join()}`}</button>
-      <button onClick={onCancel}>Stop the held work</button>
-    </>
-  ),
-}));
 jest.mock('@/frontend/components/Chat/ExecutedFlowPanel', () => ({
   __esModule: true,
   default: ({ flowId, executedNodeIds, workingNodeId }: { flowId: string; executedNodeIds: string[]; workingNodeId?: string }) => (
@@ -617,58 +606,38 @@ describe('AI', () => {
   });
 });
 
-describe('Test', () => {
-  it('asks for a pause, says that it comes, and shows the debugger when the work stands', async () => {
+describe('Step by step', () => {
+  const request = (id: string, nodeName: string, timestamp: number) => ({
+    id, conversationId: 'a', node: { nodeId: nodeName, nodeName }, modelId: 'm', modelName: 'An AI', timestamp,
+    outcome: 'completed', attempt: 1, canonicalMessageCount: 1, wireMessageCount: 1, mediaCount: 0, archiveVersion: 2,
+  });
+
+  it('asks for a pause, says that it comes, and shows what comes next, what the AI gets and what the steps before got', async () => {
     let state: object = { status: 'completed', breakpoints: [], debugState: {} };
-    const chat = await openedAt('test', ({ reads }) => {
+    const chat = await openedAt('steps', ({ server, reads }) => {
+      server.addMessage('a', { id: 'asks', role: 'user', content: 'Write them', timestamp: 5_000 });
       reads.give('debug/state', () => state);
       reads.give('POST debug/attach', () => { state = { ...state, debugState: { debugPauseRequested: true } }; return { paused: false }; });
-      reads.give('POST debug/step', () => { state = { status: 'completed', breakpoints: [], debugState: {} }; chat.server.finishRun('a'); return {}; });
+      reads.give('model-turns', { conversationId: 'a', turns: [request('old', 'Long ago', 1), request('one', 'Write the notes', 9e15)] });
     });
-    await click(await screen.findByRole('button', { name: 'Pause at my next message' }));
+    await press('Pause at my next message');
     expect(await screen.findByText('When you send your next message, the work stops before its first step.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Do not pause' })).toBeEnabled();
-    state = { status: 'paused_debug', breakpoints: ['work'], debugState: {} };
+    state = { status: 'paused_debug', breakpoints: [], debugState: { debugBoundary: {
+      operation: 'node', phase: 'before', nodeId: 'check',
+      modelInput: { systemMessage: { content: 'Check the notes.' }, wireMessages: [{ id: 'm', role: 'user', content: 'These are the notes' }] },
+    } } };
     await doing(() => chat.server.startRun('a'));
-    await says(chat, { type: 'subflow:start', subflowId: 'helper', depth: 1 });
-    await says(chat, { type: 'breakpoint:hit', node: { nodeId: 'work' } });
-    await click(await screen.findByRole('button', { name: 'Debugger work run:start,subflow:start,breakpoint:hit' }));
+    await says(chat, { type: 'run:paused', reason: 'debug', held: { does: 'begins', step: 'Check them' } });
+    expect(await screen.findByText('Next: “Claude”')).toBeVisible();
+    const steps = section('Step by step');
+    await click(steps.getByText('What the AI gets next · 2 messages'));
+    expect(steps.getByText('These are the notes')).toBeVisible();
+    expect(steps.getByRole('button', { name: /Write the notes.*What the AI got and what it answered/ })).toBeVisible();
+    expect(steps.queryByText(/Long ago/)).toBeNull();
+    chat.server.finishRun('a');
+    state = { status: 'completed', breakpoints: [], debugState: {} };
     expect(await screen.findByRole('button', { name: 'Pause at my next message' })).toBeVisible();
-  });
-});
-
-describe('the next step', () => {
-  it('waits until it is known where the work stands now, and Stop does not', async () => {
-    const held = { status: 'paused_debug', breakpoints: ['work'], debugState: {} };
-    let state: object = held;
-    let finishStep: (value: object) => void = () => undefined;
-    const chat = await openedAt('test', ({ server, reads }) => {
-      server.startRun('a');
-      reads.give('debug/state', () => state);
-      reads.give('POST debug/step', () => new Promise<object>(resolve => { finishStep = resolve; }));
-    });
-    const next = await screen.findByRole('button', { name: /^Debugger work/ });
-    await click(next);
-    state = { ...held, status: 'running' };
-    await says(chat, { type: 'breakpoint:hit', node: { nodeId: 'work' } });
-    expect(next).toBeInTheDocument();
-    expect(next).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Stop the held work' })).toBeEnabled();
-    state = { ...held, breakpoints: ['check'] };
-    await doing(() => finishStep({}));
-    expect(await screen.findByRole('button', { name: /^Debugger check/ })).toBeEnabled();
-  });
-});
-
-describe('stopping the held work', () => {
-  it('says so when it did not work', async () => {
-    const chat = await openedAt('test', ({ server, reads }) => {
-      server.startRun('a');
-      reads.give('debug/state', { status: 'paused_debug', breakpoints: [], debugState: {} });
-    });
-    chat.network.refuseNext('stopChat', 500, 'It broke');
-    await press('Stop the held work');
-    expect((await screen.findByRole('alert')).textContent).toContain('The chat could not be stopped. Try again.');
   });
 });
 

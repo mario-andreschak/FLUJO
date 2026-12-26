@@ -3,6 +3,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react';
 import { PERMISSION_ANSWERS } from '@/shared/agentPermissions';
 import { UNATTENDED_QUESTION_REPLY } from '@/shared/questionTool';
 import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
+import { chatService } from '@/frontend/services/chat';
 import type { SecondOpinion } from '@/frontend/chat/api';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ConversationListItem, Matter } from '@/shared/types/chatPage';
@@ -805,6 +806,39 @@ it('still says which app it worked without when the work is folded into one line
   ] as FlujoChatMessage[]);
   expect(screen.getByText('Works without Notes: it is switched off.')).toBeTruthy();
   expect(screen.getByText(/1 step/)).toBeTruthy();
+});
+
+describe('work that goes on step by step', () => {
+  it('says in the chat what comes next, and goes on from there', async () => {
+    let answerStep = () => {};
+    const step = jest.spyOn(chatService, 'debugStep').mockRejectedValueOnce(new Error('It broke'))
+      .mockImplementationOnce(() => new Promise(resolve => { answerStep = () => resolve(undefined as never); }));
+    const { server } = await openTalk([asks('1')]);
+    act(() => {
+      server.startRun('chat');
+      server.event('chat', {
+        type: 'run:paused', reason: 'debug',
+        held: { does: 'uses', step: 'Check them', call: { tool: 'run', app: 'bash', arguments: '{"command":"npm test"}' } },
+      });
+    });
+    await wait();
+    const card = screen.getByRole('region', { name: 'Next, “Claude” uses bash · run' });
+    expect(card.querySelector('pre')?.textContent).toBe('npm test');
+    expect(within(card).getByRole('button', { name: 'Go on' })).toBeTruthy();
+    await click('Next step');
+    expect(step).toHaveBeenCalledWith('chat');
+    expect(within(card).getByRole('alert').textContent).toContain('It broke');
+    await click('Next step');
+    act(() => { server.event('chat', { type: 'run:paused', reason: 'debug', held: { does: 'answered', step: 'Check them' } }); });
+    await wait();
+    const next = screen.getByRole<HTMLButtonElement>('button', { name: 'Next step' });
+    expect(next.disabled).toBe(true);
+    await act(async () => answerStep());
+    expect(next.disabled).toBe(false);
+    act(() => { server.event('chat', { type: 'run:start', flowId: 'flow-1' }); });
+    await wait();
+    expect(screen.queryByRole('button', { name: 'Next step' })).toBeNull();
+  });
 });
 
 describe('a team of this chat', () => {

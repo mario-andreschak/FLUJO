@@ -7,6 +7,8 @@ import OpenAI from 'openai';
 import { SharedState, type DebugBoundary } from '@/backend/execution/flow/types';
 import cloneDeep from 'lodash/cloneDeep';
 import { StorageKey } from '@/shared/types/storage';
+import type { HeldWork } from '@/shared/types/chatPage';
+import { agentOfChat } from './chatSetup/agentOfChat';
 import { decodeToolName } from '@/backend/execution/flow/handlers/toolNamespace';
 import { ATTACH_BREAKPOINT, matchToolBreakpoint } from '@/utils/shared/debugBreakpoints';
 
@@ -133,7 +135,26 @@ export const inferredBoundary = (sharedState: SharedState,
   return { operation: 'handoff', phase: phase === 'before-handoff' ? 'before' : 'after', nodeId };
 };
 
-export const pauseForDebug = (sharedState: SharedState, emit: EmitFn, options: {
+/** What the person reads who lets the work go on step by step. */
+async function whatComesNext(sharedState: SharedState, { operation, phase, nodeId, targetNodeId, toolCalls }: BoundaryDetails): Promise<HeldWork> {
+  const agent = await agentOfChat(sharedState).catch(() => null);
+  const node = agent?.nodes.find(({ id }) => id === (operation === 'handoff' ? targetNodeId : nodeId));
+  const step = node?.data.label ? { step: node.data.label } : {};
+  if (operation === 'handoff' || (operation === 'node' && phase === 'before')) {
+    if (node?.type === 'start') return { does: 'starts' };
+    return node?.type === 'finish' ? { does: 'ends' } : { does: 'begins', ...step };
+  }
+  if (operation !== 'tool') return { does: phase === 'after' ? 'answered' : 'goesOn', ...step };
+  const call = phase === 'before' ? toolCalls?.[0]?.function : undefined;
+  if (!call) return { does: 'goesOn', ...step };
+  const tool = decodeToolName(call.name, sharedState.toolNameMap);
+  return {
+    does: 'uses', ...step,
+    call: { tool: tool?.tool ?? call.name, ...(tool ? { app: tool.server } : {}), arguments: call.arguments },
+  };
+}
+
+export const pauseForDebug = async (sharedState: SharedState, emit: EmitFn, options: {
   reason?: 'debug' | 'breakpoint';
   phase?: DebugPausePhase;
   nodeId?: string;
@@ -153,6 +174,7 @@ export const pauseForDebug = (sharedState: SharedState, emit: EmitFn, options: {
       stateSnapshot: captureBoundaryState(sharedState),
     };
   }
+  const held = boundary && await whatComesNext(sharedState, boundary);
   sharedState.status = 'paused_debug';
   sharedState.debugMode = true;
   if (options.kind && nodeId) {
@@ -169,6 +191,7 @@ export const pauseForDebug = (sharedState: SharedState, emit: EmitFn, options: {
     ...(nodeId ? { node: { nodeId } } : {}),
     ...(options.phase ? { phase: options.phase } : {}),
     ...(options.toolName ? { toolName: options.toolName } : {}),
+    ...(held ? { held } : {}),
   });
 };
 
@@ -177,7 +200,7 @@ export const pauseForAttachAtSafePoint = async (sharedState: SharedState, emit: 
   boundary?: BoundaryDetails,
 ): Promise<boolean> => {
   if (!consumeAttachRequest(sharedState)) return false;
-  pauseForDebug(sharedState, emit, { reason: 'breakpoint', phase, kind: 'attach', boundary });
+  await pauseForDebug(sharedState, emit, { reason: 'breakpoint', phase, kind: 'attach', boundary });
   FlowExecutor.conversationStates.set(effectiveConvId, sharedState);
   try {
     sharedState.updatedAt = Date.now();
