@@ -41,7 +41,7 @@ export default function AppRow({ app, line, state, href, isOpen, isChosen, onSel
         primary={(
           <Stack component="span" direction="row" spacing={0.75} sx={{ alignItems: 'center', fontWeight: 600 }}>
             <Typography component="span" sx={{ fontWeight: 'inherit', overflowWrap: 'anywhere', minWidth: 0 }}>{name}</Typography>
-            {app.favorite && <StarRounded role="img" aria-label={t('ui.list.starred')} fontSize="inherit" sx={{ color: 'text.secondary' }} />}
+            {app.favorite && <StarRounded titleAccess={t('ui.list.starred')} fontSize="inherit" sx={{ color: 'text.secondary' }} />}
           </Stack>
         )}
         secondary={(
