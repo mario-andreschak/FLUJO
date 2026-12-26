@@ -8,6 +8,7 @@ import { ERROR_ACTION, type SharedState } from '@/backend/execution/flow/types';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { flowService } from '@/backend/services/flow/index';
 import { readTrashItems } from '@/backend/services/trash';
+import { agentWasDeleted } from './chatSetup/types';
 import { Flow } from '@/shared/types/flow';
 import { StorageKey } from '@/shared/types/storage';
 import type { FlowRunInput, FlowRunMessageInput, FlowRunResult } from './runFlowContract';
@@ -136,7 +137,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
           messages: sharedState.messages,
           flowNotFound: { name: deleted.label },
           error: {
-            message: `The agent "${deleted.label}" was deleted. Choose another agent, or restore it under "Recently deleted" on the Agents page.`,
+            message: agentWasDeleted(deleted.label),
             statusCode: 400,
           },
           finalAction: ERROR_ACTION,
