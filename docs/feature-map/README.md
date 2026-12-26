@@ -106,7 +106,9 @@ fails when an entry has no bullet the sweep can run.
   runs the steps in that file, which check their own results; the words after
   `→` then only describe them. Each file in `docs/feature-map/steps/` is named
   by exactly one bullet, and `npm run check:feature-map` fails on a file no
-  bullet names or whose steps are not valid.
+  bullet names or whose steps are not valid. It also fails on a step that looks
+  for words FLUJO does not say any more; words of the data a step works with are
+  marked with `"isNotOneText": true`.
 - `click switch "X"` and `click checkbox "X"` mean "make sure it is on", so
   walking several entries in a row never turns it off again.
 - After `→`, a leading `heading "X"`, `dialog "X"` or `"quoted text"` is
