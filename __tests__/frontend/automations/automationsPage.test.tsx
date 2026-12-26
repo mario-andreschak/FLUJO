@@ -732,7 +732,7 @@ describe('the other tabs', () => {
     const working = { ...map, executions: [planned('mail', 'Morning mail', { status: { armed: true, running: true, runningSince: since } })] } as unknown as AutomationMapResponse;
     const runs = [run('1', { firedAt: minutesAgo(90), finishedAt: minutesAgo(89) }), run('2', { firedAt: minutesAgo(30), finishedAt: minutesAgo(29) })];
     renderPage([mail()], { address: '/automation/triggers?view=day', map: working, runs });
-    await screen.findByRole('button', { name: /Morning mail.*Done/ });
+    await screen.findAllByRole('button', { name: /Morning mail.*Done/ });
     const rows = screen.getAllByRole('button', { name: /\d:\d\d.*Morning mail/ }).map(({ textContent }) => /Working/.test(textContent!));
     expect(rows.slice(0, 3)).toEqual([false, true, false]);
   });
