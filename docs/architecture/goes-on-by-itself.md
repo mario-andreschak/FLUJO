@@ -65,7 +65,8 @@ later, leaves that chat alone and goes on with the others.
 3. A call that had begun and has no result is made again when it only reads or may be
    repeated: the AI is told that the call has no result and calls again if it still needs
    it. Of every other one nobody knows whether it finished (`cutOffCalls.ts`). The AI hears
-   exactly that as the result of the call: look first, do only what is missing, and never
+   exactly that as the result of the call: look first, also whether what it started still runs (a command
+   whose app was killed with FLUJO does), do only what is missing, and never
    repeat what you cannot check and what would reach somebody else. The person is asked only
    where a second time could hurt somebody outside: the call sends, pays, publishes, clicks on
    a page or uses a tool of an app that does not say it only reads or stays on this computer

@@ -32,7 +32,7 @@ export const chatListMessageRows = {
   'chat.list.source.subflow': ['Helpers', 'Ayudantes', 'Helfer', 'Assistants', 'Aiutanti', 'Ajudantes', '助手'],
 
   'chat.list.asks': ['Asks: {text}', 'Pregunta: {text}', 'Fragt: {text}', 'Demande : {text}', 'Chiede: {text}', 'Pergunta: {text}', '询问：{text}'],
-  'chat.list.noAnswer': ['The AI does not answer · next try {time}', 'La IA no responde · próximo intento {time}', 'Die KI antwortet nicht · nächster Versuch {time}', 'L’IA ne répond pas · prochain essai {time}', 'L’IA non risponde · prossimo tentativo {time}', 'A IA não responde · próxima tentativa {time}', 'AI 没有回应 · 下次重试 {time}'],
+  'chat.list.noAnswer': ['AI does not answer · next: {time}', 'La IA no responde · intento {time}', 'KI antwortet nicht · Versuch {time}', 'L’IA ne répond pas · essai {time}', 'L’IA non risponde · riprova {time}', 'A IA não responde · tenta {time}', 'AI 没有回应 · 下次重试 {time}'],
   'chat.list.waitsForAutomation': ['Waits until “{name}” is done', 'Espera a que termine “{name}”', 'Wartet, bis „{name}“ fertig ist', 'Attend la fin de « {name} »', 'Aspetta che finisca “{name}”', 'Espera “{name}” terminar', '等待“{name}”完成'],
   'chat.list.asksYou': ['Asks you something', 'Te pregunta algo', 'Fragt dich etwas', 'Vous demande quelque chose', 'Ti chiede qualcosa', 'Pergunta algo a você', '有问题问你'],
   'chat.list.wants': ['Wants to use {tool}', 'Quiere usar {tool}', 'Möchte {tool} benutzen', 'Veut utiliser {tool}', 'Vuole usare {tool}', 'Quer usar {tool}', '想使用 {tool}'],

@@ -1535,6 +1535,7 @@ describe('tools that FLUJO was closed over', () => {
     expect(done.messages.at(-1)).toMatchObject({ content: 'I looked: it is sent.' });
     expect(done.messages.filter(({ role }) => role === 'tool')).toEqual([expect.objectContaining({ content: expect.stringContaining(LOOK_FIRST), toolFailed: true })]);
     expect(JSON.stringify(requests.at(-1)!.messages)).toContain(LOOK_FIRST);
+    expect(JSON.stringify(requests.at(-1)!.messages)).toContain('whether what it started still runs');
     expect(toolCalls('send_it')).toHaveLength(1);
     expect(await openMatters()).toEqual([]);
   });

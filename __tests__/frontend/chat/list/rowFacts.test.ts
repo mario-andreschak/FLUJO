@@ -76,7 +76,7 @@ describe('what a row says', () => {
 
   it('says that the AI does not answer and when it is asked again, instead of the step before', () => {
     const activity = { key: 'chat.step.read', values: { target: 'page.tsx' } } as const;
-    expect(say({ status: 'running', activity, retryAt: now })).toMatch(/^The AI does not answer · next try 3:00\sPM$/);
+    expect(say({ status: 'running', activity, retryAt: now })).toMatch(/^AI does not answer · next: 3:00\sPM$/);
   });
 
   it('is said in the language of the person, also for a chat that works', () => {

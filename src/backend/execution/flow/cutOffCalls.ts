@@ -36,7 +36,7 @@ async function changesSince(folders: Record<string, string> = {}): Promise<Pick<
 function lookFirst({ output, files = [], fileCount = files.length }: CutOffCall): string {
   return [
     'FLUJO was closed while this call ran, so nobody knows whether it finished. If it only reads, make it again. Otherwise look '
-      + 'first what it has done, and do only what is missing. If you cannot find that out and a second time would reach somebody '
+      + 'first what it has done and whether what it started still runs, and do only what is missing. If you cannot find that out and a second time would reach somebody '
       + 'else, such as a message or a payment, do not do it again and say so in your answer.',
     ...(output ? [`The last it said:\n${output}`] : []),
     ...(files.length > 0 ? [`Files that changed since your step began:\n${[...files, ...(fileCount > files.length ? [`and ${fileCount - files.length} more`] : [])].join('\n')}`] : []),

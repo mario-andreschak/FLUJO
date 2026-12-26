@@ -113,8 +113,8 @@ describe('where a chat goes on', () => {
   });
 });
 
-it('asks about a step that had begun, also when FLUJO was closed again while it took the run over', async () => {
-  const chat: SharedState = { ...newChat('closed-twice'), status: 'running' };
+it('asks about a step that had begun in a chat that asks, also when FLUJO was closed again while it took the run over', async () => {
+  const chat: SharedState = { ...newChat('closed-twice'), status: 'running', requireApproval: true };
   Object.assign(initializeRecovery(chat, 'run'), { ownerId: 'a FLUJO that is gone', owner: goneProcess(1) });
   const call = { id: 'call', type: 'function' as const, function: { name: 'send_it', arguments: '{}' } };
   await addAndSave(chat, [says('question'), { id: 'answer', role: 'assistant', content: null, tool_calls: [call], timestamp: 1 }]);

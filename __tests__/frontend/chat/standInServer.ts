@@ -393,9 +393,10 @@ export class StandInServer {
     }
   }
 
-  startRun(chatId: string, answeredBy?: AnsweredBy): void {
+  startRun(chatId: string, who?: ChatSetup['answerer']): void {
     const chat = this.chat(chatId);
     if (chat.run && !isBeginningAgain(chat.run)) return;
+    const answeredBy: AnsweredBy | undefined = who && { ...who, ais: [], apps: [], level: chat.setup.level };
     chat.run = { id: `run-${chat.seq + 1}`, startedAt: this.clock + 1, steps: [], ...(answeredBy ? { answeredBy } : {}) };
     this.event(chatId, { type: 'run:start', flowId: 'flow-1', ...(answeredBy ? { answeredBy } : {}) });
     this.changeRow(chatId, { status: 'running', run: chat.run.id });
