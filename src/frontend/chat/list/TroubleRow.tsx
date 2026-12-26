@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useId } from 'react';
 import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
 import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -31,6 +31,7 @@ export interface TroubleRowProps {
 /** Several chats that could not finish, all of one automation or one agent. Like every row, the list knows it by `data-chat`. */
 export const TroubleRow = memo(function TroubleRow({ placed, top, startOfToday, reachable, ...props }: TroubleRowProps) {
   const { id, runs, height } = placed;
+  const words = useId();
   const i18n = useI18n();
   const { t, formatNumber } = i18n;
   const rows = useChatStore(state => runs.flatMap(run => state.rows.get(run) ?? []));
@@ -55,7 +56,7 @@ export const TroubleRow = memo(function TroubleRow({ placed, top, startOfToday, 
         tabIndex={tabIndex}
         aria-expanded={props.open}
         aria-label={t('chat.list.showRuns', { name })}
-        aria-describedby={`${id}-end ${id}-second ${id}-times`}
+        aria-describedby={`${words}-second ${words}-times ${words}-end`}
         data-part="runs"
         data-row
       />
@@ -72,10 +73,10 @@ export const TroubleRow = memo(function TroubleRow({ placed, top, startOfToday, 
       )}
       <span className={styles.title} data-part="title">{name}</span>
       <span className={styles.below}>
-        <span id={`${id}-second`} className={styles.second} data-part="second" data-whole={sayWhyFailed(newest, i18n, true)}>
+        <span id={`${words}-second`} className={styles.second} data-part="second" data-whole={sayWhyFailed(newest, i18n, true)}>
           {sayWhyFailed(newest, i18n)}
         </span>
-        <span id={`${id}-times`} className={styles.times} data-open={props.open || undefined}>
+        <span id={`${words}-times`} className={styles.times} data-open={props.open || undefined}>
           {times}
           <ExpandMoreRounded aria-hidden />
         </span>
@@ -91,7 +92,7 @@ export const TroubleRow = memo(function TroubleRow({ placed, top, startOfToday, 
       >
         <MoreHorizRounded aria-hidden />
       </button>
-      <span id={`${id}-end`} className={styles.end}>
+      <span id={`${words}-end`} className={styles.end}>
         {t('chat.list.since', { time: timeWords(Math.min(...rows.map(chatNewsAt)), startOfToday, i18n) })}
         <span className={`${styles.mark} ${styles.markFailed}`} aria-hidden>!</span>
         <span className="sr-only">{t('chat.list.state.failed')}</span>

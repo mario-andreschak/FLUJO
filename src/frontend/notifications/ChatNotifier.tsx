@@ -7,10 +7,15 @@ import { useChatActions, useChatStore } from '@/frontend/chat/store/react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useOpenedChatId } from '@/frontend/hooks/useOpenedChatId';
 import type { TranslationKey } from '@/frontend/i18n';
-import { waitingWords } from '@/frontend/utils/waitingWords';
+import type { Translator } from '@/frontend/i18n/core';
+import { endedWords, waitingWords } from '@/frontend/utils/waitingWords';
+import { troubleOf } from '@/shared/types/chatPage';
 import { holdLock } from '@/frontend/utils/windowLock';
 import { createChatNews, type ChatNews } from './chatNews';
 import { useNotificationPreferences } from './preferences';
+
+const whyOf = ({ state, row }: ChatNews, t: Translator): string | undefined =>
+  state === 'needs-you' ? waitingWords(row, t) : state === 'failed' ? endedWords(row, t)?.title : undefined;
 
 const IN_FRONT = 'flujo-in-front';
 const onScreen = (chat: string) => `${IN_FRONT}:${chat}`;
@@ -69,13 +74,15 @@ function Tell({ keepsWatch }: { keepsWatch: boolean }) {
   const tell = useEffectEvent(async (news: ChatNews[]) => {
     if (news.length === 0) return;
     const inFront = await whatIsInFront();
-    for (const { chat, title, state, asks } of news) {
-      if (inFront.has(always ? onScreen(chat) : IN_FRONT)) continue;
-      const looks = { body: (asks && waitingWords(asks, t)) || t(TEXTS[state]), tag: chat, renotify: true, icon: '/favicon.ico', silent: !sound };
+    for (const what of news) {
+      const { id, title } = what.row;
+      if (inFront.has(always ? onScreen(id) : IN_FRONT)) continue;
+      const trouble = troubleOf(what.row);
+      const looks = { body: whyOf(what, t) || t(TEXTS[what.state]), tag: trouble ?? id, renotify: !trouble, icon: '/favicon.ico', silent: !sound };
       const note = new Notification(title, looks);
       note.onclick = () => {
         window.focus();
-        router.push(chatAddress(chat));
+        router.push(chatAddress(id));
         note.close();
       };
     }

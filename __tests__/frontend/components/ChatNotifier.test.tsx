@@ -22,18 +22,21 @@ jest.mock('@/frontend/notifications/preferences', () => ({
 
 const said: string[] = [];
 const notes: Array<{ onclick?: () => void }> = [];
+const looks: NotificationOptions[] = [];
 beforeEach(() => {
   jest.useFakeTimers();
   standInLocks();
   said.length = 0;
+  looks.length = 0;
   goTo('/models');
   mockAlways = false;
   Object.defineProperty(window, 'Notification', {
     configurable: true,
     value: class {
       onclick?: () => void;
-      constructor(title: string) {
+      constructor(title: string, options: NotificationOptions) {
         said.push(title);
+        looks.push(options);
         notes.push(this);
       }
       close = jest.fn();
@@ -121,4 +124,23 @@ it('opens the chat it tells about on a page that can show it, also one of anothe
   await ask(server, elsewhere);
   notes.at(-1)?.onclick?.();
   expect(mockPush).toHaveBeenLastCalledWith(chatAddress(elsewhere));
+});
+
+it('says why a chat could not finish, and has one note for an automation however often it fails', async () => {
+  const server = new StandInServer();
+  await openWindow(server);
+  const fails = (id: string, more: object) => act(async () => {
+    await settle(1_000);
+    server.addChat({ id, title: id, status: 'error', finishedAt: server.now(), lastError: { message: 'x', app: 'mail' }, ...more });
+    await settle();
+  });
+  await fails('Run 1', { source: 'schedule', plannedExecutionId: 'hourly' });
+  await fails('Run 2', { source: 'schedule', plannedExecutionId: 'hourly' });
+  await fails('Trip', { source: 'chat' });
+  expect(said).toEqual(['Run 1', 'Run 2', 'Trip']);
+  expect(looks.map(({ body }) => body)).toEqual(Array(3).fill('App mail does not answer'));
+  const [first, second, trip] = looks.map(({ tag }) => tag);
+  expect(second).toBe(first);
+  expect(trip).not.toBe(first);
+  expect(looks.map(look => (look as { renotify?: boolean }).renotify)).toEqual([false, false, true]);
 });
