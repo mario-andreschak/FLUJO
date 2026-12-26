@@ -14,7 +14,7 @@ import { runWithWorkspace } from '@/utils/workspace';
 import { tellChangeEverywhere } from '@/utils/workspaceChanges';
 import { fetchBeside, folderFor, removeVersions, removeVersionsExcept } from './fetchBeside';
 import {
-  installationKind, installedBuild, isKeptByLauncher, mayLook, placeOf, RENEW_BY_HAND, runningBuild, runningVersion,
+  installationKind, installedBuild, isKeptByLauncher, mayLook, placeOf, renewByHand, runningBuild, runningVersion,
 } from './installation';
 import { findNewest } from './newest';
 import { allowPrograms, endPrograms, RenewalFailure, untilEnded } from './programs';
@@ -104,7 +104,7 @@ export async function versionNews(): Promise<VersionNews> {
     newest,
     isLater: Boolean(newest) && isLater(saved, newest!.version),
     canRenew: Boolean(newest) && canRenewItself(saved),
-    command: RENEW_BY_HAND[kind],
+    command: renewByHand(kind),
     renewal: runtime.renewal,
     ...await chatsAtWork(),
     asksPassword: await isUserEncryptionEnabled(),
@@ -124,7 +124,7 @@ function tellTerminal(saved: Saved): void {
   const { newest, saysNew } = saved;
   if (!newest || saysNew === false || isLater(saved, newest.version)) return;
   const what = newest.changes ? `FLUJO has ${newest.changes} newer changes.` : `FLUJO ${newest.version} is there, this is ${runningVersion().version}.`;
-  announce.info(`${what} ${canRenewItself(saved) ? 'Renew it on the start page, or' : 'Renew it'} with: ${RENEW_BY_HAND[installationKind()]}`);
+  announce.info(`${what} ${canRenewItself(saved) ? 'Renew it on the start page, or' : 'Renew it'} with: ${renewByHand()}`);
 }
 
 /** Looks now. Without a network nothing changes, and the next look comes within the hour. */
