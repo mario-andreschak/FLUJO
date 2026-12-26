@@ -1,5 +1,7 @@
+import pick from 'lodash/pick';
 import { flowService } from '@/backend/services/flow';
 import { deleteFlowAndMoveUses } from '@/backend/services/flow/flowDeletion';
+import { agentAsNow, currentAppNames } from '@/backend/services/mcp/appNames';
 import { deleteMcpServerAndMoveUses } from '@/backend/services/mcp/serverDeletion';
 import { putServerConfigs } from '@/backend/services/mcp/serverConfigRestore';
 import { modelService } from '@/backend/services/model';
@@ -22,6 +24,8 @@ interface Kind {
   inBackup(stored: unknown, key: StorageKey): string[];
   read(): Promise<Records>;
   put(records: Records): Promise<unknown>;
+  /** Records from that time with the names their apps have now. */
+  asNow?(records: Records, at: number): Promise<Records>;
   /** Takes away what was not here before. It goes the same way as when a person deletes it. */
   remove(name: string): Promise<unknown>;
 }
@@ -54,12 +58,20 @@ export const RECORDS: Readonly<Record<string, Kind>> = {
     inBackup: namesIn,
     read: () => loadItemForBackup<Records>(StorageKey.MCP_SERVERS, {}),
     put: records => putServerConfigs(records as Record<string, MCPServerConfig>),
+    async asNow(records, at) {
+      const [names, saved] = await Promise.all([currentAppNames(Object.keys(records), at), this.read()]);
+      return Object.fromEntries(Object.entries(records).map(([nameThen, app]) => {
+        const name = names.get(nameThen) ?? nameThen;
+        return [name, { ...app as MCPServerConfig, ...pick(saved[name], ['name', 'givenName', 'formerNames', 'nameSince']) }];
+      }));
+    },
     remove: name => deleteMcpServerAndMoveUses(name, null, null).then(isGone),
   },
   flows: {
     inBackup: idsIn,
     read: async () => byId(await flowService.loadFlowsForBackup()),
     put: records => flowService.restoreFlows(Object.values(records) as Flow[]),
+    asNow: async (records, at) => byId(await Promise.all((Object.values(records) as Flow[]).map(flow => agentAsNow(flow, at)))),
     remove: id => deleteFlowAndMoveUses(id, null, null).then(isGone),
   },
   automations: {

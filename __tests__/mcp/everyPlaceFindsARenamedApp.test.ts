@@ -22,7 +22,7 @@ const PLACES: Readonly<Record<string, readonly string[]>> = {
   ],
   'asks for the name of today when it is read (services/mcp/appNames.ts)': [
     'execution/flow/conversationFiles.ts', 'services/enduringAgents/personaDispatcher.ts', 'services/enduringAgents/personaDrafts.ts',
-    'services/enduringAgents/roleAdmin.ts', 'services/flow/flowVersions.ts', 'services/mcp/remoteTaskStore.ts', 'services/packages/installPackage.ts',
+    'services/backups/undo.ts', 'services/enduringAgents/roleAdmin.ts', 'services/flow/flowVersions.ts', 'services/mcp/remoteTaskStore.ts', 'services/packages/installPackage.ts',
   ],
   'saves the apps themselves': [
     'services/mcp/config.ts', 'services/mcp/headerAuthScopes.ts', 'services/mcp/index.ts', 'services/mcp/oauth.ts', 'services/mcp/runtimeHomeIsolation.ts',
@@ -30,7 +30,7 @@ const PLACES: Readonly<Record<string, readonly string[]>> = {
     'services/mcp/shippedWorkspacePackages.ts', 'services/workspace/migration.ts',
   ],
   'brings apps here from another place, each with everything that names it': [
-    'services/backups/readBackup.ts', 'services/fleet/machineChangeActions.ts', 'services/fleet/receive.ts', 'services/mcp/serverConfigRestore.ts',
+    'services/backups/readBackup.ts', 'services/backups/records.ts', 'services/fleet/machineChangeActions.ts', 'services/fleet/receive.ts', 'services/mcp/serverConfigRestore.ts',
     'services/workspace/snapshotRestore.ts',
   ],
   'was given to exactly this name by a person, who is asked again for another': ['services/security/bundledMcpConsent.ts'],

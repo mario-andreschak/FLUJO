@@ -5,6 +5,7 @@ import pickBy from 'lodash/pickBy';
 import { listConversationIds, loadConversationFileMetadata } from '@/backend/execution/flow/conversationFiles';
 import { conversationsSetAside, putConversationBack } from '@/backend/execution/flow/conversationTrash';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
+import { appNamesAsNow } from '@/backend/services/mcp/appNames';
 import type { ZipInput } from '@/backend/utils/zip/zipReader';
 import { isNotThere } from '@/utils/transientFileRetry';
 import { chatIdsIn } from './leftToRestore';
@@ -116,9 +117,13 @@ export async function undoRestore({ folder, selections, since, asideAt, signal }
   }
   for (const selection of selections.filter(one => one in RECORDS).toReversed()) {
     signal?.throwIfAborted();
-    const now = await RECORDS[selection].read();
-    await RECORDS[selection].put(pickBy(touched.changed[selection], (_record, name) => name in now));
-    for (const name of touched.added[selection] ?? []) if (name in now) await RECORDS[selection].remove(name);
+    const kind = RECORDS[selection];
+    const now = await kind.read();
+    const changed = touched.changed[selection] ?? {};
+    await kind.put(pickBy(await kind.asNow?.(changed, since) ?? changed, (_record, name) => name in now));
+    const added = touched.added[selection] ?? [];
+    const names = selection === 'mcpServers' ? await appNamesAsNow(added, since) : added;
+    for (const name of names) if (name in now) await kind.remove(name);
   }
   return goneOnWith.size;
 }

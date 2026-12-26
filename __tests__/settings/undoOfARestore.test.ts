@@ -8,6 +8,7 @@ import { listConversationIds, loadConversationFile } from '@/backend/execution/f
 import { _setConversationLogDirForTests } from '@/backend/execution/flow/conversationLog';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { flowService } from '@/backend/services/flow';
+import { mcpService } from '@/backend/services/mcp';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { listTrash } from '@/backend/services/trash';
 import { receiveUpload } from '@/backend/services/uploads';
@@ -123,4 +124,29 @@ it('says what is in the file and where it comes from, changes nothing until some
   await change(MINE, id, { undo: true });
   await change(MINE, id, {});
   expect((await runWithWorkspace(MINE, here)).chats).toEqual(['elsewhere', 'goes-on', 'private', 'shared']);
+});
+
+it('finds an app that got another name after the restore, and so do its agents', async () => {
+  const save = async (folder: string) => {
+    await saveItem(StorageKey.MCP_SERVERS, { mail: { transport: 'streamable', serverUrl: 'https://mail.example.com/mcp', disabled: true, folder } });
+    await flowService.restoreFlows([{ ...agent('helper', folder), nodes: [{ id: 'app', type: 'mcp', position: { x: 0, y: 0 }, data: { label: folder, type: 'mcp', properties: { boundServer: 'mail' } } }] } as unknown as Flow]);
+  };
+  await runWithWorkspace(OFFICE, () => save('Office'));
+  await runWithWorkspace(MINE, () => save('Mine'));
+  const uploadId = await backupOfOffice();
+  const { id } = await start(MINE, { selections: ['mcpServers', 'flows'], from: { uploadId, fileName: 'office.zip' } });
+  await reached(MINE, id, ({ state }) => state === 'finished');
+
+  await runWithWorkspace(MINE, () => mcpService.updateServerConfig('mail', { name: 'post' }));
+  await change(MINE, id, { undo: true });
+  await reached(MINE, id, ({ state, undone }) => state === 'finished' && undone !== undefined);
+
+  await runWithWorkspace(MINE, async () => {
+    const apps = await loadItem<Record<string, { folder?: string }>>(StorageKey.MCP_SERVERS, {});
+    expect(apps.mail).toBeUndefined();
+    expect(apps.post.folder).toBe('Mine');
+    const helper = (await flowService.loadFlows()).find(flow => flow.id === 'helper')!;
+    expect(helper.name).toBe('Mine');
+    expect(helper.nodes[0].data.properties?.boundServer).toBe('post');
+  });
 });
