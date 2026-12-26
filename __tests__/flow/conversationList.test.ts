@@ -136,6 +136,8 @@ describe('how a chat is shown', () => {
       happens({ type: 'tool:progress', toolCallId: 'u', name: 'run_command', message });
       expect((await row('chat')).activity).toEqual(testing);
     }
+    happens({ type: 'tool:result', toolCallId: 't', name: 'read_file', result: 'late', isError: false });
+    expect((await row('chat')).activity).toEqual(testing);
     happens({ type: 'tool:progress', toolCallId: 'turn:0', name: 'subflow', message: 'I think' });
     expect((await row('chat')).activity).toBe('I think');
     happens({ type: 'run:done', status: 'completed' });
