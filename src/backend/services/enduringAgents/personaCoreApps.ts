@@ -1,5 +1,6 @@
 import type { Flow } from '@/shared/types/flow';
 import type { MCPNodeReference } from '@/backend/execution/flow/types';
+import { bringBackDeletedApps } from '@/backend/services/mcp/deletedApps';
 import { mcpService } from '@/backend/services/mcp';
 import { loadServerConfigs } from '@/backend/services/mcp/config';
 import { serverConfigInUse } from '@/backend/services/mcp/retiringServers';
@@ -161,8 +162,10 @@ export async function projectPersonaCoreAppsIntoFlow(
   personaId: string,
   frozenAppRefs: readonly string[],
   source: Flow,
+  begunAt?: number,
 ): Promise<Flow> {
   if (frozenAppRefs.length === 0) return structuredClone(source);
+  await bringBackDeletedApps(frozenAppRefs, begunAt);
 
   const grantsByServer = new Map(
     (await listPersonaAppGrants(personaId)).map((grant) => [grant.mcpServerName, grant]),

@@ -11,6 +11,8 @@ export interface ToolCallOfRun {
   conversationId?: string;
   runId?: string;
   node?: NodeRef;
+  /** The time limit of the call this one is made for stands still until the returned function is called. */
+  pauseLimit?(): () => void;
 }
 
 interface ToolCallInFlight extends ToolCallOfRun {
@@ -107,9 +109,11 @@ export async function withToolCallInFlight(
   if (!call) return dispatch(timeout, signal);
   const ended = new AbortController();
   const limit = timeout !== undefined && timeout > 0 ? pausableLimit(timeout, () => ended.abort()) : undefined;
-  const entry: ToolCallInFlight = {
-    ...call, toolName, signal, pauseLimit: limit?.pause ?? (() => () => undefined), restartLimit: limit?.restart ?? (() => undefined),
+  const pauseLimit = () => {
+    const goOn = [call.pauseLimit?.(), limit?.pause()];
+    return () => goOn.forEach((next) => next?.());
   };
+  const entry: ToolCallInFlight = { ...call, toolName, signal, pauseLimit, restartLimit: limit?.restart ?? (() => undefined) };
   const key = workspaceCacheKey(serverName);
   const calls = inFlight.get(key) ?? new Set();
   inFlight.set(key, calls.add(entry));

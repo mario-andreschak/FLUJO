@@ -4,6 +4,7 @@ import {
   McpGetSkillResultSchema,
   McpListSkillsResultSchema,
 } from './skills.js';
+import { patientFetch } from './patientFetch.js';
 
 // This is a distinct child-process capability, never an owner credential.
 const workloadCredential = (() => {
@@ -186,13 +187,15 @@ class FlujoHttpError extends Error {
 
 async function requestJson<T>(
   path: string,
-  init: RequestInit = {},
-  // Fresh package and private-authority fences run throughout authenticated requests.
-  timeoutMs = workloadCredential ? 120_000 : 30_000,
+  init: { method?: string; body?: string } = {},
+  /** Ends the wait for work that takes as long as it needs. Everything else has to answer soon. */
+  untilDone?: { signal?: AbortSignal },
 ): Promise<T> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
-  timeout.unref?.();
+  // Fresh package and private-authority fences run throughout authenticated requests.
+  const timeoutMs = workloadCredential ? 120_000 : 30_000;
+  const timeout = untilDone ? undefined : setTimeout(() => controller.abort(), timeoutMs);
+  timeout?.unref?.();
   try {
     const baseUrl = flujoBaseUrl();
     if (workloadCredential) {
@@ -209,20 +212,22 @@ async function requestJson<T>(
       ...(process.env.FLUJO_WORKER_MODE === '1' && process.env.FLUJO_SNAPSHOT_CONTROL_TOKEN
         ? { authorization: `Bearer ${process.env.FLUJO_SNAPSHOT_CONTROL_TOKEN}` } : {}),
       ...(init.body ? { 'content-type': 'application/json' } : {}),
-      ...Object.fromEntries(new Headers(init.headers).entries()),
       ...fleetCallerHeaders(),
     };
     if (workloadCredential) {
       headers.authorization = `Bearer ${workloadCredential.token}`;
       headers['x-flujo-workspace'] = workloadCredential.workspace;
     }
-    const response = await fetch(`${baseUrl}${path}`, {
-      ...init,
-      cache: 'no-store',
-      signal: controller.signal,
-      ...(workloadCredential ? { redirect: 'error' as const } : {}),
-      headers,
-    } as RequestInit);
+    const url = `${baseUrl}${path}`;
+    const response = untilDone
+      ? await patientFetch(url, { method: init.method ?? 'GET', body: init.body, headers, signal: untilDone.signal ?? controller.signal })
+      : await fetch(url, {
+        ...init,
+        cache: 'no-store',
+        signal: controller.signal,
+        ...(workloadCredential ? { redirect: 'error' as const } : {}),
+        headers,
+      } as RequestInit);
     const text = await response.text();
     let body: unknown = {};
     if (text) {
@@ -254,6 +259,7 @@ async function requestJson<T>(
 export async function flujoRequest<T>(
   operation: FlujoOperation,
   payload: FlujoPayload = {},
+  signal?: AbortSignal,
 ): Promise<T> {
   if (operation === 'listTools') {
     return requestJson<T>('/api/mcp/flujo/tools');
@@ -306,12 +312,8 @@ export async function flujoRequest<T>(
 
   const name = payload.name?.trim() ?? '';
   if (!name) throw new Error('A FLUJO tool name is required.');
-  const requestedTimeout = Number(payload.args?.timeout);
-  const timeoutMs = Number.isFinite(requestedTimeout) && requestedTimeout > 0
-    ? Math.max(workloadCredential ? 120_000 : 30_000, Math.ceil(requestedTimeout * 1000) + 5_000)
-    : workloadCredential ? 120_000 : 30_000;
   return requestJson<T>(toolRoute(name), {
     method: 'POST',
     body: JSON.stringify({ name, args: payload.args ?? {}, run: askingRun() }),
-  }, timeoutMs);
+  }, { signal });
 }

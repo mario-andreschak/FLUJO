@@ -5,17 +5,8 @@ const RESERVED_FLOW_NAMES = new Set([
   ...Array.from({ length: 9 }, (_, index) => `lpt${index + 1}`),
 ]);
 
-export type FlowNameValidationError = 'empty' | 'characters' | 'reserved' | 'length';
-
-/** Shared human-facing Flow name policy. Flow IDs remain the only storage keys. */
-export function validateFlowDisplayName(value: string): FlowNameValidationError | null {
-  const normalized = value.normalize('NFC').trim();
-  if (!normalized) return 'empty';
-  if (normalized.length > MAX_FLOW_NAME_LENGTH) return 'length';
-  if (RESERVED_FLOW_NAMES.has(normalized.toLocaleLowerCase('en-US'))) return 'reserved';
-  if (!/^[\p{L}\p{N}_ -]+$/u.test(normalized)) return 'characters';
-  return null;
-}
+/** The name of an agent as the person gave it, on one line. Its id is what files and links use, so any name will do. */
+export const flowDisplayName = (value: string): string => value.normalize('NFC').replace(/\p{Cc}+/gu, ' ').trim();
 
 /**
  * Convert generated labels into safe display names without using the result as
@@ -48,5 +39,3 @@ export function generatedFlowName(
   const budget = MAX_FLOW_NAME_LENGTH - suffix.length - 1;
   return `${normalized.slice(0, budget).trim()}-${suffix}`;
 }
-
-export { MAX_FLOW_NAME_LENGTH };

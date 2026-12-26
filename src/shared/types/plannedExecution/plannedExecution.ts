@@ -1,3 +1,4 @@
+import type { AppProblem } from '@/shared/types/execution/errors';
 import type { UsageTotals } from '@/shared/types/execution/events';
 import type { WorkerRecoveryStatus } from './workerRecovery';
 
@@ -446,8 +447,7 @@ export type AutomationReason =
   | { kind: 'had-to-ask' }
   | { kind: 'ai-signed-out'; modelId?: string }
   | { kind: 'ai-limit'; modelId?: string }
-  | { kind: 'app-off'; app: string }
-  | { kind: 'app-signed-out'; app: string }
+  | AppProblem
   /** The app is there, but the tool answered with an error. */
   | { kind: 'app-refused'; app: string }
   | { kind: 'events-lost' }

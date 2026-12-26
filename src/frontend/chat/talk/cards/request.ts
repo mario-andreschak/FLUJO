@@ -18,6 +18,8 @@ const questions: Partial<Record<StepSentence['key'], TranslationKey>> = {
   'chat.step.openedPage': 'chat.card.mayOpen',
   'chat.step.ranWorkflow': 'chat.card.mayRunWorkflow',
   'chat.step.startedTeam': 'chat.card.mayStartTeam',
+  'chat.step.askedHelper': 'chat.card.mayAskHelper',
+  'chat.step.askedNamedHelper': 'chat.card.mayAskNamedHelper',
 };
 
 /** Stands first and without its name: what the tool is about. */
@@ -102,10 +104,10 @@ export function toolRequestOf(call: ToolCall): ToolRequest {
   const { tool: toolName, arguments: args } = call;
   const given = givenIn(args);
   const whole = wholeOf(given);
-  const { key } = stepLineOf({ toolName, app: call.app, arguments: args });
+  const { key, values } = stepLineOf({ toolName, app: call.app, arguments: args, helperName: call.asks?.helper });
   const question = questions[key];
   const [tool, app = call.app] = partsOf(toolName).reverse();
-  if (question) return { key: question, plan: planOf(key, given), whole, by: app && toolWithApp(call) };
+  if (question) return { key: question, values, plan: planOf(key, given), whole, by: app && toolWithApp(call) };
   return app
     ? { key: 'chat.card.mayUseInApp', values: { tool, app }, whole }
     : { key: 'chat.card.mayUse', values: { tool }, whole };

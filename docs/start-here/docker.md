@@ -35,8 +35,10 @@ Then open http://localhost:4200.
 - **Private/corporate CA** for HTTPS MCP servers: mount your CA file and set
   `FLUJO_EXTRA_CA_CERTS` to its path (see the commented `environment:` block in
   `docker-compose.yml`).
-- **Claude Subscription** in-container: generate a token on your host with
-  `claude setup-token` and pass it as `CLAUDE_CODE_OAUTH_TOKEN`.
+- **ChatGPT** in-container: **Sign in with ChatGPT** shows a code. Open the page it names in your own
+  browser, sign in there and enter the code.
+- **Claude plan** in-container: run `claude setup-token` on your own computer and paste the token under
+  **Claude**, or pass it as `CLAUDE_CODE_OAUTH_TOKEN`.
 - **fileWatch triggers**: bind-mount the host folder you want to watch into the
   container (see the commented volume example in `docker-compose.yml`).
 - **MCP Apps**: Compose also publishes the shared sandbox listener on port

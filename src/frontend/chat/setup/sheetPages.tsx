@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
 import { Typography } from '@mui/material';
 import { QuietButton, Sheet } from '@/frontend/components/ui';
@@ -62,6 +62,9 @@ export function useSheetPages<Page>(first: readonly Page[]) {
   return { pages, page: pages[depth - 1], open, back, frame };
 }
 
+/** False for a page that waits under another one. */
+export const IsPageOnTop = createContext(true);
+
 export function SheetPages<Page>({ of: { pages, back, frame }, titleOf, above, children }: {
   of: ReturnType<typeof useSheetPages<Page>>;
   titleOf: (page: Page) => string;
@@ -81,7 +84,7 @@ export function SheetPages<Page>({ of: { pages, back, frame }, titleOf, above, c
               <Typography component="h3" className={styles.label}>{titleOf(page)}</Typography>
             </div>
           )}
-          {children(page)}
+          <IsPageOnTop value={depth === pages.length - 1}>{children(page)}</IsPageOnTop>
         </div>
       ))}
     </div>

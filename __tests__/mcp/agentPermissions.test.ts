@@ -18,7 +18,7 @@ jest.mock('@/backend/services/mcp/systemScreenshot', () => ({
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { runForCallerOf } from '@/backend/services/accounts/outsideCaller';
-import { offerBrowser, setAgentPermission, takePermissionAnswer } from '@/backend/services/agentPermissions';
+import { asksForBrowser, offerBrowser, setAgentPermission, takePermissionAnswer } from '@/backend/services/agentPermissions';
 import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { withHarnessExecution, type HarnessExecutionScope } from '@/backend/services/harness/executionScope';
 import { answerWithoutServer } from '@/backend/services/mcp/callWithoutServer';
@@ -211,6 +211,20 @@ describe('the browser', () => {
     const call = openPage('chat-a'); await reply('chat-a', 'agent');
     expect(await call).toBeNull();
     expect(stored.get('agent_permissions')).toMatchObject({ browser: { everyone: false, agents: ['agent-b', 'agent-a'] } });
+  });
+
+  it('knows which agents have to ask first, so their runs are saved and can wait', async () => {
+    mockServerConfigs.push(config('flujo'), config('browser'));
+    const agent = (id: string, boundServer: string, enabledTools?: string[]) =>
+      ({ id, nodes: [{ type: 'mcp', data: { properties: { boundServer, enabledTools } } }] });
+    const who = async () => [
+      agent('a', 'browser'), agent('b', 'flujo'), agent('c', 'flujo', ['call_mcp_tool']), agent('d', 'flujo', ['list_flows']), agent('e', 'bash'),
+    ].filter(await asksForBrowser()).map(({ id }) => id);
+    expect(await who()).toEqual([]);
+    stored.set('agent_permissions', { browser: { everyone: false, agents: ['b'] } });
+    expect(await who()).toEqual(['a', 'c']);
+    process.env.FLUJO_BROWSER_ENABLED = '1';
+    expect(await who()).toEqual([]);
   });
 
   it('lets the administrator win in both directions', async () => {

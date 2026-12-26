@@ -63,6 +63,12 @@ describe('provider-aware model configuration capabilities (#329)', () => {
     }
   });
 
+  it('knows that Gemini Helium is a Gemini 4 without a number: no Creativity, and it can think least of all', () => {
+    expect(getModelConfigurationCapabilities('gemini', 'gemini', 'gemini-helium')).toEqual({
+      thinkingLevels: ['minimal', 'low', 'medium', 'high'], maxOutputTokens: true,
+    });
+  });
+
   it('replaces creativity with effort on known reasoning/adaptive models', () => {
     const openAI = getModelConfigurationCapabilities('openai', 'openai-responses', 'gpt-5');
     expect(openAI.creativity).toBeUndefined();

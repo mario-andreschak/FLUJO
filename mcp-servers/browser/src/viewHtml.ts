@@ -408,9 +408,7 @@ body.audio-blocked #sound{color:var(--accent)}
     tabLabel.textContent = data.title || hostOf(url) || "New tab";
     document.title = data.title || "Browser";
     setStatus("");
-    if (url.indexOf("https://") === 0) security.className = "secure";
-    else if (url.indexOf("http://") === 0) security.className = "insecure";
-    else security.className = "";
+    security.setAttribute("class", url.indexOf("https://") === 0 ? "secure" : url.indexOf("http://") === 0 ? "insecure" : "");
     // Deliberately no third-party favicon service: an isolated browser must not
     // leak every hostname the session visits to an outside provider.
     favicon.style.visibility = url ? "visible" : "hidden";

@@ -29,6 +29,7 @@ import {
   type FlowSpecNode,
   type FlowSpecServerRef,
 } from './flowSpecCompiler';
+import { toolMeant } from './toolMeant';
 
 export const SIMPLE_FLOW_SPEC_VERSION = 1 as const;
 
@@ -50,7 +51,7 @@ export interface SimpleFlowStep {
   label?: string;
   /** Optional per-step model override. Defaults to the top-level model. */
   model?: string;
-  /** MCP capabilities in `server/tool` form. `server` enables all known tools. */
+  /** Tools as `app/tool`; `app` alone enables all its tools. Other spellings an AI knows are understood too, see `toolMeant`. */
   tools?: string[];
   /** Existing flow id/name. When present this is a subflow step, not a model step. */
   flow?: string;
@@ -208,14 +209,14 @@ function titleFromId(id: string): string {
   return text ? text.replace(/\b\w/g, (char) => char.toUpperCase()) : 'Step';
 }
 
-function serversFromTools(tools: string[] | undefined, nodeKey: string, issues: CompileIssue[]): FlowSpecServerRef[] {
+function serversFromTools(tools: string[] | undefined, nodeKey: string, issues: CompileIssue[], context: CompileContext): FlowSpecServerRef[] {
+  const servers = (context.servers ?? []).map(({ name }) => name);
   const grouped = new Map<string, Set<string>>();
   for (const raw of tools ?? []) {
     const ref = typeof raw === 'string' ? raw.trim() : '';
     if (!ref) continue;
-    const slash = ref.indexOf('/');
-    const server = (slash >= 0 ? ref.slice(0, slash) : ref).trim();
-    const tool = slash >= 0 ? ref.slice(slash + 1).trim() : '';
+    const [first, ...rest] = ref.split('/');
+    const { server, tool } = toolMeant(ref, servers, context.serverTools) ?? { server: first.trim(), tool: rest.join('/').trim() };
     if (!server) {
       issues.push({
         severity: 'warning',
@@ -239,7 +240,7 @@ function serversFromTools(tools: string[] | undefined, nodeKey: string, issues: 
  * Invalid references are reported and skipped; the normal compiler then
  * performs model/server/flow resolution and structural validation.
  */
-export function lowerSimpleFlowSpec(simple: SimpleFlowSpec): LowerSimpleFlowResult {
+export function lowerSimpleFlowSpec(simple: SimpleFlowSpec, context: CompileContext = {}): LowerSimpleFlowResult {
   const issues: CompileIssue[] = [];
   const inputSteps = Array.isArray(simple?.steps) ? simple.steps : [];
   const seen = new Set<string>();
@@ -347,7 +348,7 @@ export function lowerSimpleFlowSpec(simple: SimpleFlowSpec): LowerSimpleFlowResu
       description: task,
       prompt: task,
       ...(model ? { model } : {}),
-      servers: serversFromTools(step.tools, step.id, issues),
+      servers: serversFromTools(step.tools, step.id, issues, context),
       inputMode: 'full-history',
       outputMode: 'latest-message',
     });
@@ -403,7 +404,7 @@ export function compileSimpleFlowSpec(
   context: CompileContext = {},
   options: CompileOptions = {},
 ): CompileSimpleFlowResult {
-  const lowered = lowerSimpleFlowSpec(simple);
+  const lowered = lowerSimpleFlowSpec(simple, context);
   // A SimpleFlowSpec always describes a newly authored flow. Preserve an
   // explicit caller override, but otherwise use the current Subflow defaults.
   const compiled = compileFlowSpec(lowered.spec, context, {

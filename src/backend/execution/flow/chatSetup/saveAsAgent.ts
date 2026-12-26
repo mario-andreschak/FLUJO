@@ -3,7 +3,7 @@ import { flowService } from '@/backend/services/flow';
 import type { SavedAgentAnswer } from '@/shared/types/chatPage';
 import type { Flow } from '@/shared/types/flow';
 import { computeAutoLayout } from '@/shared/utils/flowLayout/autoLayout';
-import { controlEdge, sanitizeFlowName } from '@/utils/shared/flowSpecCompiler';
+import { controlEdge } from '@/utils/shared/flowSpecCompiler';
 import type { SharedState } from '../types';
 import { withOwnAdditions } from './agentCopy';
 import { agentOfChat } from './agentOfChat';
@@ -27,13 +27,12 @@ export async function saveSetupAsAgent(chat: Readonly<SharedState>, name: string
   if (memoryAgentOf(next)) throw new ChatSetupError('An agent with memory is an agent already.', 409);
   const agent = await agentOfChat(next);
   if (!agent) throw new ChatSetupError('Nobody is chosen who answers in this chat.', 409, 'answerer_missing');
-  const names = (await flowService.loadFlows()).map(flow => flow.name);
   const own = startingAt(withOwnAdditions(structuredClone(agent)), next.chosen?.startAt);
   const { nodes, ...rest } = withOptions(own, next.modelOverrides);
   const flow: Flow = {
     ...rest,
     id,
-    name: sanitizeFlowName(name, names),
+    name,
     nodes: computeAutoLayout(nodes, rest.edges, { direction: 'TB' }),
     personaOwnership: undefined,
   };

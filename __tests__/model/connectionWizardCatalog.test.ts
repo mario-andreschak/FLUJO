@@ -1,8 +1,9 @@
-import { buildGuidedModels } from '@/frontend/components/models/connectionWizardCatalog';
+import { buildGuidedModels, type GuidedConnectionKind } from '@/frontend/components/models/connectionWizardCatalog';
 import {
   GEMINI_NATIVE_FALLBACK_MODELS,
-  GEMINI_NATIVE_GUIDED_MODELS,
   ANTIGRAVITY_CLI_GUIDED_MODELS,
+  getProviderProfile,
+  getProviderProfileById,
 } from '@/shared/types/model/provider';
 
 describe('guided model bundles', () => {
@@ -22,7 +23,7 @@ describe('guided model bundles', () => {
   it('creates the full Claude subscription bundle with one setup token', () => {
     const models = buildGuidedModels({ kind: 'claude-subscription', apiKey: 'oauth-token' });
 
-    expect(models.map((model) => model.name)).toEqual(['haiku', 'sonnet', 'opus', 'fable']);
+    expect(models.map((model) => model.name)).toEqual(['sonnet', 'opus', 'fable', 'haiku']);
     expect(models.every((model) => model.adapter === 'claude-cli')).toBe(true);
     expect(models.every((model) => model.ApiKey === 'oauth-token')).toBe(true);
   });
@@ -34,17 +35,54 @@ describe('guided model bundles', () => {
     expect(models.every((model) => model.provider === 'codex' && model.ApiKey === '')).toBe(true);
   });
 
-  it('derives the native Gemini bundle from the shared current catalogue', () => {
+  it('brings Gemini models from the shared current catalogue', () => {
     const models = buildGuidedModels({ kind: 'gemini-native', apiKey: 'gemini-key' });
 
-    expect(models.map(model => model.name)).toEqual([...GEMINI_NATIVE_GUIDED_MODELS]);
     expect(models.every(model => GEMINI_NATIVE_FALLBACK_MODELS.includes(model.name))).toBe(true);
     expect(models.every(model =>
       model.provider === 'gemini' &&
       model.adapter === 'gemini' &&
       model.ApiKey === 'gemini-key'
     )).toBe(true);
-    expect(models.map(model => model.name)).toContain('gemini-3.8-flash');
+    expect(models[0].name).toBe('gemini-helium');
+  });
+
+  const withKey: GuidedConnectionKind[] = [
+    'anthropic', 'openai', 'gemini-native', 'openrouter-paid', 'openrouter-free', 'requesty-paid', 'requesty-free', 'claude-subscription',
+  ];
+
+  it.each(withKey)('names only AIs FLUJO knows itself (%s)', kind => {
+    const unknown = buildGuidedModels({ kind }).filter(({ name, provider, adapter }) =>
+      !getProviderProfile(provider, adapter).defaultModels?.includes(name));
+    if (unknown.length) {
+      throw new Error(`${unknown.map(({ name }) => name).join(', ')}: not in FLUJO's list for "${kind}". Change TEMPLATES in `
+        + 'src/frontend/components/models/connectionWizardCatalog.ts, or the defaultModels of this service in src/shared/types/model/provider.ts.');
+    }
+  });
+
+  it('names the same Claude and GPT behind a gateway as at their maker', () => {
+    const makers: Record<string, string> = { anthropic: 'anthropic-native', openai: 'openai-responses' };
+    const plain = (name: string) => name.replaceAll('.', '-');
+    for (const { name } of withKey.flatMap(kind => buildGuidedModels({ kind }))) {
+      const [maker, model] = name.split('/');
+      const profile = model && makers[maker] ? getProviderProfileById(makers[maker]) : undefined;
+      if (profile && !profile.defaultModels?.map(plain).includes(plain(model))) {
+        throw new Error(`${name} is not in the defaultModels of "${profile.id}" in src/shared/types/model/provider.ts any more. `
+          + 'Change TEMPLATES in src/frontend/components/models/connectionWizardCatalog.ts.');
+      }
+    }
+  });
+
+  it('takes the newest version of each AI a service offers, and no other AI with a similar name', () => {
+    const offered = ['gpt-6.2-sol', 'gpt-7-sol-2027-02-01', 'gpt-7-sol', 'gpt-7-sol-pro', 'gpt-6.1-terra', 'gpt-7-image'];
+    const models = buildGuidedModels({ kind: 'openai', apiKey: 'key', offered });
+    expect(models.map(({ name, displayName }) => [name, displayName])).toEqual([['gpt-7-sol', 'GPT-7 Sol'], ['gpt-6.1-terra', 'GPT-6.1 Terra']]);
+  });
+
+  it('keeps what it knows when a service lists nothing it recognises', () => {
+    const known = buildGuidedModels({ kind: 'requesty-free' }).map(({ name }) => name);
+    expect(buildGuidedModels({ kind: 'requesty-free', offered: ['something/else'] }).map(({ name }) => name)).toEqual(known);
+    expect(buildGuidedModels({ kind: 'requesty-free', offered: [known[1]] }).map(({ name }) => name)).toEqual([known[1]]);
   });
 
   it('creates a practical account-mode Antigravity bundle without native generation controls', () => {

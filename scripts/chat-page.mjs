@@ -59,7 +59,8 @@ export async function showEverything(page, name) {
 export async function connectByAddress(page) {
   const who = page.getByRole('region', { name: 'Who should answer?' });
   if (!await who.isVisible()) await visible(page.getByRole('button', { name: /^Who answers: / })).click({ timeout: WAIT });
-  await who.getByRole('listitem').filter({ hasText: 'Another AI' }).getByRole('button', { name: 'Connect', exact: true }).click({ timeout: WAIT });
+  const another = who.getByRole('listitem').filter({ hasText: 'Another AI' }).getByRole('button', { name: 'Connect', exact: true });
+  await another.or(who.getByRole('button', { name: 'All ways', exact: true })).click({ timeout: WAIT });
   await visible(page.getByRole('link', { name: 'Another provider or address' })).click({ timeout: WAIT });
   await visible(page.getByRole('dialog', { name: 'Add an AI' })).waitFor({ timeout: WAIT });
 }

@@ -244,6 +244,29 @@ describe('what waits for the person', () => {
     expect(given()).toEqual({ action: 'retry' });
   });
 
+  it('asks for a helper by its name, not by the name of a tool', async () => {
+    const asks = { tool: 'call_subflow_k_che', reason: 'every' as const, helper: 'Köche' };
+    await withMatter({
+      ...mayRun, options: { tool: asks.tool, arguments: '{"task":"Say one word."}', asks: { ...asks, always: { ...asks, place: { chat: 'chat' } } } },
+    });
+    const card = screen.getByRole('region', { name: 'Ask helper Köche?' });
+    expect(within(card).getByText(/Say one word\./)).toBeTruthy();
+    expect(card.textContent).not.toContain('call_subflow');
+  });
+
+  it.each([
+    ['app-missing', 'The app files is missing', 'Choose another app', '/flows?flow=letters'],
+    ['app-off', 'files is switched off', 'Open files', '/mcp?server=files'],
+    ['app-signed-out', 'files is signed out', 'Open files', '/mcp?server=files'],
+  ])('says which app an agent lacks and leads to where it is solved: %s', async (kind, title, link, href) => {
+    await withMatter({
+      kind: 'decision', text: 'Failed', actions: ['retry'],
+      options: { error: { message: 'The app "files" is missing.', code: kind, httpStatus: 409, app: { kind, app: 'files', agentId: 'letters' } } },
+    });
+    const card = screen.getByRole('region', { name: title });
+    expect(within(card).getByRole('link', { name: link }).getAttribute('href')).toBe(href);
+  });
+
   it('shows what is known of a call FLUJO was closed in, before the person says whether it happened', async () => {
     const { given } = await withMatter({
       kind: 'decision', text: 'run', actions: ['happened', 'again', 'stop'],
@@ -718,4 +741,10 @@ describe('a plan that is used up', () => {
     await openTalk(undefined, on => on.changeRow('chat', { resumesAt: Date.now() - 3600_000 }));
     expect(screen.getByText('The chat goes on by itself as soon as it can.')).toBeTruthy();
   });
+});
+
+it('names the apps that are gone, in the words of the person instead of those for the AI', async () => {
+  await openTalk([asks('1'), asks('2', 'These apps were deleted.', { flujoNotice: 'missing_app', missingApps: ['Notes', 'Mail'] })]);
+  expect(screen.getByText('An app is missing here, so this chat goes on without it: Notes and Mail.')).toBeTruthy();
+  expect(screen.queryByText('These apps were deleted.')).toBeNull();
 });

@@ -1498,10 +1498,21 @@ function stripQuotedSegments(command: string, includeSingleQuotes = true): strin
   return parts.join('');
 }
 
-function commandSegmentHeads(stripped: string): string[] {
+/** The program PowerShell runs for `& program` and `. program`, which may be quoted. */
+const CALLED_PROGRAM = /^\s*(?:&\s*|\.\s+)\{?\s*(?:"([^"]*)"|'([^']*)'|([^\s;|}]*))/;
+
+/** `stripped` is `command` with its quoted parts blanked, so both have the same length. */
+function commandSegmentHeads(command: string, stripped: string, shell: EffectiveShell): string[] {
+  let end = 0;
   return stripped
-    .split(/&&|\|\||[|;\n]/)
-    .map((segment) => segment.trim().split(/\s+/)[0] ?? '')
+    .split(/(&&|\|\||[|;\n])/)
+    .map((segment) => {
+      const start = end;
+      end += segment.length;
+      const called = shell === 'pwsh' || shell === 'powershell' ? CALLED_PROGRAM.exec(command.slice(start, end)) : null;
+      return called ? called[1] ?? called[2] ?? called[3] : segment.trim().split(/\s+/)[0] ?? '';
+    })
+    .filter((_head, index) => index % 2 === 0)
     .map((head) => head.replace(/^[('"`]+/, ''))
     .filter(Boolean);
 }
@@ -1518,7 +1529,7 @@ export function detectDialectMismatch(
 ): string[] {
   const warnings: string[] = [];
   const stripped = stripQuotedSegments(command);
-  const heads = commandSegmentHeads(stripped);
+  const heads = commandSegmentHeads(command, stripped, shell);
   const posixShell = shell === 'bash' || shell === 'sh';
 
   if (!posixShell) {

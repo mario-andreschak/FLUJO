@@ -115,7 +115,10 @@ export function ApprovalCard({ matter }: { matter: Matter }) {
   const call = (matter.options ?? { tool: matter.text }) as MatterOptions['approval'];
   if (call.tool === SEND_KEYS) return <SendKeysCard matter={matter} {...JSON.parse(call.arguments!) as SendKeysQuestion} />;
   const request = toolRequestOf(call);
-  const { asks, app } = call;
+  const { app } = call;
+  const helper = call.asks?.helper;
+  const asks = call.asks && helper
+    ? { ...call.asks, tool: helper, always: call.asks.always && { ...call.asks.always, tool: helper } } : call.asks;
   return (
     <Decide
       matter={matter}

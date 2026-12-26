@@ -12,10 +12,10 @@ import { clock } from './machineWords';
  * How the keys other machines are reached with are protected, when that is weaker than a key store or does not
  * answer just now. Everything goes on working, so this never stands in the way.
  */
-function KeysNotice({ secrets, onRetry }: { secrets?: FleetSecretsView; onRetry: () => void }) {
+function KeysNotice({ secrets, isLinked, onRetry }: { secrets?: FleetSecretsView; isLinked: boolean; onRetry: () => void }) {
   const { t } = useI18n();
   if (secrets?.problem) return <FleetProblemAlert dense severity="warning" problem={secrets.problem} heading={t('fleet.secrets.problemTitle')} onRetry={onRetry} />;
-  if (secrets?.protection !== 'basic') return null;
+  if (secrets?.protection !== 'basic' || !isLinked) return null;
   return (
     <Alert severity="info" data-testid="fleet-secrets-basic">
       <Typography variant="body2" sx={{ fontWeight: 570 }}>{t('fleet.secrets.basicTitle')}</Typography>
@@ -37,7 +37,7 @@ export default function Notices({ fleet, building, outsideProblem }: { fleet: Fl
       )}
       {building.problem && <FleetProblemAlert dense severity="warning" problem={building.problem} heading={t('fleet.page.buildingUnreadable')} onRetry={building.reload} />}
       {outsideProblem && <Alert severity="warning">{t('machines.outside.notRead')} {outsideProblem}</Alert>}
-      <KeysNotice secrets={overview.secrets} onRetry={again} />
+      <KeysNotice secrets={overview.secrets} isLinked={overview.machines.length > 0} onRetry={again} />
     </Stack>
   );
 }

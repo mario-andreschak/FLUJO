@@ -1,49 +1,28 @@
 'use client';
 
 import { useState } from 'react';
-import { FormControlLabel, Link, Switch, Typography } from '@mui/material';
+import { Typography } from '@mui/material';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
-import type { GuidedConnectionKind } from '@/frontend/components/models/connectionWizardCatalog';
 import ServerAddressField from '@/frontend/components/Settings/ServerAddressField';
-import { Field, ItemRow, MainButton, QuietButton } from '@/frontend/components/ui';
+import { ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { answererOfAi, type Answerer } from './answerers';
+import { ChatGptSignIn } from './ChatGptSignIn';
+import { ClaudeSignIn } from './ClaudeSignIn';
 import { FromMachine } from './FromMachine';
+import { KeyForm, services, type KeyServiceName } from './KeyForm';
 import { useSetupServices } from './services';
-import { ChatGptSignIn, ClaudeSignIn, ConnectFailed, GoogleSignIn } from './SignInPages';
+import { ConnectFailed, GoogleSignIn, type SignInProps } from './SignInPages';
 import { useDoing } from './useDoing';
 import { Loaded } from '@/frontend/components/shared/Loaded';
 import { useReading } from '@/frontend/hooks/useReading';
 import styles from './Setup.module.css';
 
-interface KeyConnection {
-  kind: GuidedConnectionKind;
-  /** Where this service also has AIs that cost nothing. */
-  free?: GuidedConnectionKind;
-  keys: string;
-  label: TranslationKey;
-}
-
-const signIns = { claude: 'Claude', chatgpt: 'ChatGPT', antigravity: 'Google Antigravity' } as const;
-const services = { openrouter: 'OpenRouter', requesty: 'Requesty', gemini: 'Google Gemini', azure: 'Azure OpenAI' } as const;
-
-const keyConnections: Record<keyof typeof services, KeyConnection> = {
-  openrouter: {
-    kind: 'openrouter-paid', free: 'openrouter-free',
-    keys: 'https://openrouter.ai/settings/keys', label: 'models.wizard.openrouterKey',
-  },
-  requesty: {
-    kind: 'requesty-paid', free: 'requesty-free',
-    keys: 'https://app.requesty.ai/api-keys', label: 'models.wizard.requestyKey',
-  },
-  gemini: { kind: 'gemini-native', keys: 'https://aistudio.google.com/app/apikey', label: 'models.wizard.gemini.key' },
-  azure: { kind: 'azure', keys: 'https://ai.azure.com/', label: 'models.wizard.azure.key' },
-};
+const signIns = { chatgpt: 'ChatGPT', claude: 'Claude', antigravity: 'Google Antigravity' } as const;
 
 type SignIn = keyof typeof signIns;
-type KeyService = keyof typeof services;
-export type Connection = SignIn | KeyService | 'local' | 'machine';
+export type Connection = SignIn | KeyServiceName | 'local' | 'machine';
 
 const keysOf = <Key extends string>(names: Record<Key, string>) => Object.keys(names) as Key[];
 
@@ -53,6 +32,68 @@ export function useConnectionTitle(): (connection: Connection) => string {
   return connection => names[connection];
 }
 
+const keysAbout: Record<KeyServiceName, TranslationKey> = {
+  anthropic: 'chat.connect.anthropicAbout',
+  openai: 'chat.connect.openaiAbout',
+  openrouter: 'chat.connect.manyAis',
+  requesty: 'chat.connect.manyAis',
+  gemini: 'chat.connect.geminiAbout',
+  azure: 'chat.connect.azureAbout',
+};
+
+const signInAbout: Record<SignIn, TranslationKey> = {
+  chatgpt: 'chat.connect.chatgptAbout',
+  claude: 'chat.connect.claudeAbout',
+  antigravity: 'chat.connect.antigravityAbout',
+};
+
+/** The sign-ins this person can use on the computer FLUJO runs on. Nothing until that is known. */
+export function useSignIns(): readonly SignIn[] | undefined {
+  const { value: computer, failure } = useReading('computer', useSetupServices().computer);
+  const all = keysOf(signIns);
+  if (!computer) return failure ? all : undefined;
+  if (computer.maySignIn) return all;
+  return all.filter(signIn => signIn === 'claude' && computer.mayUsePrograms);
+}
+
+function Group({ title, isTitleShown = true, connections, onOpen }: {
+  title: string;
+  isTitleShown?: boolean;
+  connections: ReadonlyArray<readonly [Connection, TranslationKey]>;
+  onOpen: (connection: Connection) => void;
+}) {
+  const { t } = useI18n();
+  const titleOf = useConnectionTitle();
+  if (!connections.length) return null;
+  return (
+    <section aria-label={title} className={styles.group}>
+      {isTitleShown && <Typography component="h3" variant="body2" color="textSecondary" className={styles.groupTitle}>{title}</Typography>}
+      {connections.map(([connection, about]) => (
+        <ItemRow
+          key={connection}
+          primary={titleOf(connection)}
+          secondary={t(about)}
+          trailing={<ChevronRightRounded fontSize="small" />}
+          onSelect={() => onOpen(connection)}
+        />
+      ))}
+    </section>
+  );
+}
+
+/** The services one gets a key from. */
+export function KeysMenu({ isTitleShown, onOpen }: { isTitleShown?: boolean; onOpen: (connection: Connection) => void }) {
+  const { t } = useI18n();
+  return (
+    <Group
+      title={t('chat.connect.withKey')}
+      isTitleShown={isTitleShown}
+      connections={keysOf(services).map(service => [service, keysAbout[service]] as const)}
+      onOpen={onOpen}
+    />
+  );
+}
+
 /** Every way to connect an AI: with a sign-in, with a key, one that runs on this computer, or one of another machine. */
 export function ConnectMenu({ onOpen, onOtherWay }: {
   onOpen: (connection: Connection) => void;
@@ -60,116 +101,15 @@ export function ConnectMenu({ onOpen, onOtherWay }: {
   onOtherWay?: () => void;
 }) {
   const { t } = useI18n();
-  const titleOf = useConnectionTitle();
-  const group = (title: string, connections: readonly Connection[], about: (connection: Connection) => string) => (
-    <section aria-label={title} className={styles.group}>
-      <Typography component="h3" variant="body2" color="textSecondary" className={styles.groupTitle}>{title}</Typography>
-      {connections.map(connection => (
-        <ItemRow
-          key={connection}
-          primary={titleOf(connection)}
-          secondary={about(connection)}
-          trailing={<ChevronRightRounded fontSize="small" />}
-          onSelect={() => onOpen(connection)}
-        />
-      ))}
-    </section>
-  );
-  const signInAbout: Record<SignIn, string> = {
-    claude: t('chat.connect.claudeAbout'),
-    chatgpt: t('chat.connect.chatgptAbout'),
-    antigravity: t('chat.connect.antigravityAbout'),
-  };
-  const keyAbout: Record<KeyService, string> = {
-    openrouter: t('chat.connect.manyAis'),
-    requesty: t('chat.connect.manyAis'),
-    gemini: t('chat.connect.geminiAbout'),
-    azure: t('chat.connect.azureAbout'),
-  };
+  const mine = useSignIns() ?? keysOf(signIns);
   return (
     <div className={styles.chooser}>
-      {group(t('chat.connect.withSignIn'), keysOf(signIns), connection => signInAbout[connection as SignIn])}
-      {group(t('chat.connect.withKey'), keysOf(services), connection => keyAbout[connection as KeyService])}
-      {group(t('chat.connect.runsHere'), ['local'], () => t('chat.connect.localAbout'))}
-      {group(t('chat.a2a.fleetSection'), ['machine'], () => t('chat.connect.machineAbout'))}
+      <Group title={t('chat.connect.withSignIn')} connections={mine.map(signIn => [signIn, signInAbout[signIn]] as const)} onOpen={onOpen} />
+      <KeysMenu onOpen={onOpen} />
+      <Group title={t('chat.connect.runsHere')} connections={[['local', 'chat.connect.localAbout']]} onOpen={onOpen} />
+      <Group title={t('chat.a2a.fleetSection')} connections={[['machine', 'chat.connect.machineAbout']]} onOpen={onOpen} />
       <QuietButton {...(onOtherWay ? { onClick: onOtherWay } : { href: '/models?add=manual' })}>{t('chat.connect.otherWays')}</QuietButton>
     </div>
-  );
-}
-
-const isHttps = (address: string) => URL.canParse(address) && new URL(address).protocol === 'https:';
-
-function KeyForm({ service, onConnected }: { service: KeyService; onConnected: (answerer: Answerer) => void }) {
-  const { t } = useI18n();
-  const { connectWithKey } = useSetupServices();
-  const { kind, free, keys, label } = keyConnections[service];
-  const [apiKey, setApiKey] = useState('');
-  const [onlyFree, setOnlyFree] = useState(false);
-  const [azureEndpoint, setAzureEndpoint] = useState('');
-  const [azureDeployment, setAzureDeployment] = useState('');
-  const [isAsked, setIsAsked] = useState(false);
-  const connecting = useDoing();
-  const isAzure = service === 'azure';
-  const missing = {
-    key: !apiKey.trim(),
-    endpoint: isAzure && !isHttps(azureEndpoint.trim()),
-    deployment: isAzure && !azureDeployment.trim(),
-  };
-
-  return (
-    <form
-      noValidate
-      className={styles.sheet}
-      onSubmit={event => {
-        event.preventDefault();
-        setIsAsked(true);
-        if (Object.values(missing).some(Boolean)) return;
-        const values = { apiKey: apiKey.trim(), ...(isAzure ? { azureEndpoint, azureDeployment } : {}) };
-        void connecting.run(
-          () => connectWithKey(onlyFree && free ? free : kind, values),
-          ai => onConnected(answererOfAi(ai)),
-        );
-      }}
-    >
-      <Link href={keys} target="_blank" rel="noreferrer">{t('chat.connect.getKey', { name: new URL(keys).hostname })}</Link>
-      {isAzure && (
-        <>
-          <Field
-            label={t('models.wizard.azure.endpoint')}
-            help={t('models.wizard.azure.endpointHelp')}
-            error={isAsked && missing.endpoint ? t('models.wizard.azure.endpointInvalid') : undefined}
-            value={azureEndpoint}
-            onChange={event => setAzureEndpoint(event.target.value)}
-          />
-          <Field
-            label={t('models.wizard.azure.deployment')}
-            help={t('models.wizard.azure.deploymentHelp')}
-            error={isAsked && missing.deployment ? t('chat.connect.missing') : undefined}
-            value={azureDeployment}
-            onChange={event => setAzureDeployment(event.target.value)}
-          />
-        </>
-      )}
-      <Field
-        type="password"
-        autoComplete="off"
-        label={t(label)}
-        help={t('chat.connect.keyStays')}
-        error={isAsked && missing.key ? t('chat.connect.missing') : undefined}
-        value={apiKey}
-        onChange={event => setApiKey(event.target.value)}
-      />
-      {free && (
-        <FormControlLabel
-          control={<Switch checked={onlyFree} onChange={(_, isOn) => setOnlyFree(isOn)} />}
-          label={t('chat.connect.onlyFree')}
-        />
-      )}
-      <ConnectFailed reason={connecting.failed} />
-      <div className={styles.actions}>
-        <MainButton type="submit" loading={connecting.isBusy}>{t('chat.connect.connect')}</MainButton>
-      </div>
-    </form>
   );
 }
 
@@ -225,13 +165,14 @@ function LocalAis({ onConnected }: { onConnected: (answerer: Answerer) => void }
   );
 }
 
-export function ConnectPage({ connection, onConnected }: {
+export function ConnectPage({ connection, isAgain, onOpen, onConnected }: SignInProps & {
   connection: Connection;
-  onConnected: (answerer: Answerer) => void;
+  /** Opens another way over this one, where the sheet has pages. */
+  onOpen?: (connection: Connection) => void;
 }) {
   switch (connection) {
-    case 'claude': return <ClaudeSignIn onConnected={onConnected} />;
-    case 'chatgpt': return <ChatGptSignIn onConnected={onConnected} />;
+    case 'claude': return <ClaudeSignIn isAgain={isAgain} onWithKey={onOpen && (() => onOpen('anthropic'))} onConnected={onConnected} />;
+    case 'chatgpt': return <ChatGptSignIn isAgain={isAgain} onConnected={onConnected} />;
     case 'antigravity': return <GoogleSignIn onConnected={onConnected} />;
     case 'local': return <LocalAis onConnected={onConnected} />;
     case 'machine': return <FromMachine onConnected={onConnected} />;

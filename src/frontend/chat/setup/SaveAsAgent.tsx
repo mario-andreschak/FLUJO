@@ -39,7 +39,6 @@ export function SaveAsAgent({ save }: { save: SetupInHand['saveAsAgent'] }) {
         error={isAsked && !name.trim() ? t('chat.connect.missing') : undefined}
         value={name}
         onChange={event => setName(event.target.value)}
-        slotProps={{ htmlInput: { maxLength: 160 } }}
       />
       <Failed reason={saving.failed}>{t('chat.setup.agentNotSaved')}</Failed>
       {saved && (
