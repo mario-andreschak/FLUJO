@@ -240,7 +240,7 @@ class Life {
       for (const part of [program, ...program.stdio]) part?.removeAllListeners();
       program.kill('SIGKILL');
     }
-    for (const line of this.lines) line.removeAllListeners().on('error', () => undefined).destroy();
+    for (const line of this.lines) line.on('error', () => undefined).destroy();
     await waitUntil(() => this.diskWork === 0, { waitingFor: 'the disk to finish what it was told' });
     await Promise.all([...this.files].map(file => file.close()));
     for (let turn = 0; turn < 20; turn += 1) await nextTurn();
@@ -396,7 +396,6 @@ export class RealChatServer {
   private readonly killed: Server[] = [];
   private life = new Life();
   private readonly stopWatching = [Life.watchDisk(), Life.watchTimers(), Life.watchProgramsAndLines(), Life.watchContexts(), Life.watchUptime()];
-  private busy = 0;
   readonly way = new Way(() => this.port);
   address = '';
   private folder = '';
@@ -447,13 +446,12 @@ export class RealChatServer {
 
   /** FLUJO is killed and started again: it knows what is on disk, and nothing else. */
   async restart(meanwhile: () => Promise<void> = async () => undefined): Promise<void> {
-    await waitUntil(() => { this.way.breakAll(); return this.busy === 0; }, { waitingFor: 'the requests under way to end' });
-    for (let turn = 0; turn < 20; turn += 1) await nextTurn();
     this.killed.push(this.server);
     this.server.close();
+    const ended = this.life.end();
     this.way.breakAll();
     this.ai.forgetOpen();
-    await this.life.end();
+    await ended;
     await this.removeLocks();
     await meanwhile();
     await this.boot();
@@ -520,11 +518,10 @@ export class RealChatServer {
       .setWorkspaceLayoutPreparation(Promise.resolve());
     await prepare();
     this.server = createServer((incoming, outgoing) => {
-      this.busy += 1;
       void life.serve(() => answerRequest(incoming, outgoing)).catch(error => {
         if (outgoing.headersSent) outgoing.destroy();
         else outgoing.writeHead(500, { Connection: 'close' }).end(JSON.stringify({ error: String(error) }));
-      }).finally(() => { this.busy -= 1; });
+      });
     });
     this.port = await listen(this.server);
     if (this.passphrase) {
