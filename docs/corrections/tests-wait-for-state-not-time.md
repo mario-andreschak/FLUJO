@@ -23,6 +23,9 @@ beside the talk is not back yet (both seen on December 25, 2026). Measure and
 compare together in `expect(async () => { ... }).toPass()`, or wait until the
 movement has ended.
 
+A page test that uses `findBy…` or `waitFor` without a time waits up to 10 seconds, not the usual one second
+(`jest.setup.ts`): on a busy machine a sheet needed longer than that to close (December 26, 2026).
+
 The lint rule covers every file under `__tests__`, new folders included
 (#1627). The few real pauses left (a model's token pace, an endurance run, a
 retry of an OS check) each carry an `eslint-disable-next-line` with the reason.

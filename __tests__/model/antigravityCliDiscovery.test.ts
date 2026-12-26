@@ -45,8 +45,7 @@ test('the list comes from agy\'s ACP model list, grouped by effort, and is cache
   expect(identity).toEqual({ baseUrl: '', provider: 'antigravity-cli', adapter: 'antigravity-cli',
     profileId: expect.stringMatching(/^antigravity-acp:1\.5\.22:key-[a-f0-9]{24}:0$/), credentialFingerprint: expect.stringMatching(/^fingerprint:key-/) });
   expect(JSON.stringify(identity)).not.toContain('api-key');
-  // The person loads the list: a missing Google sign-in is tried again.
-  expect(listAntigravityModels).toHaveBeenCalledWith(expect.objectContaining({ id: expect.stringMatching(/^key-/) }), 'api-key', { retrySignIn: true });
+  expect(listAntigravityModels).toHaveBeenCalledWith(expect.objectContaining({ id: expect.stringMatching(/^key-/) }), 'api-key', { retrySignIn: false });
   expect(assertHostAccess).toHaveBeenCalledWith('command-line-model');
 });
 
@@ -64,6 +63,12 @@ test('a cached list is used only for the same checked runtime', async () => {
   expect(listAntigravityModels).not.toHaveBeenCalled();
   jest.mocked(resolveAgyRuntime).mockRejectedValueOnce(antigravityProblem('agy_outdated', { version: '1.4.8' }));
   await expect(fetchAntigravityCliModels('api-key')).rejects.toThrow('Antigravity CLI 1.4.8 is too old for FLUJO. Run "agy update"');
+});
+
+test('only what the person asks for tries a missing Google sign-in again', async () => {
+  await fetchAntigravityCliModels('');
+  await fetchAntigravityCliModels('', { retrySignIn: true });
+  expect(jest.mocked(listAntigravityModels).mock.calls.map(([, , options]) => options?.retrySignIn)).toEqual([false, true]);
 });
 
 test('a missing Google sign-in is told as sign_in_required, which the setup screens turn into "Sign in with Google"', async () => {

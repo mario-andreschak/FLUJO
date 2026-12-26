@@ -122,14 +122,21 @@ describe('how a chat is shown', () => {
     const happens = (event: object) => server.bus.emit('chat', event as never);
     happens({ type: 'tool:call', toolCallId: 't', name: 'read_file', args: JSON.stringify({ path: 'src/page.tsx' }) });
     const reading = { key: 'chat.step.read', values: { target: 'src/page.tsx' } };
-    expect((await row('chat')).activity).toEqual(reading);
+    expect((await row('chat')).activity).toEqual({ ...reading, startedAt: expect.any(Number) });
+    happens({ type: 'tool:result', toolCallId: 'earlier', name: 'read_file', result: 'ok', isError: false });
+    expect((await row('chat')).activity).toHaveProperty('startedAt');
     happens({ type: 'tool:result', toolCallId: 't', name: 'read_file', result: 'ok', isError: false });
     happens({ type: 'node:enter', node: { nodeId: 'n', nodeName: 'Agent', nodeType: 'process' } });
     expect((await row('chat')).activity).toEqual(reading);
     happens({ type: 'tool:call', toolCallId: 'u', name: 'run_command', args: JSON.stringify({ command: 'npm test' }) });
-    expect((await row('chat')).activity).toEqual({ key: 'chat.step.ran', values: { command: 'npm test' } });
-    happens({ type: 'tool:progress', toolCallId: 'u', name: 'run_command', message: '3 of 8 tests' });
-    expect((await row('chat')).activity).toBe('3 of 8 tests');
+    const testing = { key: 'chat.step.ran', values: { command: 'npm test' }, startedAt: expect.any(Number) };
+    expect((await row('chat')).activity).toEqual(testing);
+    for (const message of ['npm warn deprecated glob@7', '[command still running: 10s]']) {
+      happens({ type: 'tool:progress', toolCallId: 'u', name: 'run_command', message });
+      expect((await row('chat')).activity).toEqual(testing);
+    }
+    happens({ type: 'tool:progress', toolCallId: 'turn:0', name: 'subflow', message: 'I think' });
+    expect((await row('chat')).activity).toBe('I think');
     happens({ type: 'run:done', status: 'completed' });
     expect((await row('chat')).activity).toBeUndefined();
   });
@@ -145,7 +152,7 @@ describe('how a chat is shown', () => {
     await saveChat(server, 'chat', { status: 'running' });
     works('chat');
     server.bus.emit('chat', { type: 'tool:call', toolCallId: 't', ...tool, args: JSON.stringify({ command: 'echo hello' }) } as never);
-    expect((await row('chat')).activity).toEqual({ key: 'chat.step.ran', values: { command: 'echo hello' } });
+    expect((await row('chat')).activity).toMatchObject({ key: 'chat.step.ran', values: { command: 'echo hello' } });
   });
 
   it('is done, without news, when the person stopped it', async () => {

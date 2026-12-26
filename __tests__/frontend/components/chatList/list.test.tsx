@@ -53,6 +53,17 @@ describe('the chats in the left column', () => {
     expect(linkOf('Asks')).toHaveAccessibleName('Asks Needs you Asks: Which one?');
   });
 
+  it('say what is done at this moment and for how long, until that step is over', async () => {
+    const activity = { key: 'chat.step.ran' as const, values: { command: 'npm test' }, startedAt: Date.now() - 10_000 };
+    const server = serverWith({ id: 'Works', status: 'running', activity });
+    await openPage(server);
+    expect(rowOf('Works')).toHaveTextContent(/Running npm test1\d sec/);
+    server.changeRow('Works', { activity: { key: activity.key, values: activity.values } });
+    await pass();
+    expect(rowOf('Works')).toHaveTextContent('Running npm test');
+    expect(rowOf('Works')).not.toHaveTextContent('sec');
+  });
+
   it('stand there in the first picture, as they were at the last visit, before the server says anything', async () => {
     const server = threeChats();
     const first = await openPage(server);

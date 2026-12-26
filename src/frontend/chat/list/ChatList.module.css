@@ -22,6 +22,15 @@
   color: var(--text-3);
   font-size: 12px;
   line-height: 18px;
+  white-space: nowrap;
+}
+
+/* A long group can be closed again from everywhere in it. */
+.stays {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  background: var(--side);
 }
 
 .heading h3 {
@@ -38,7 +47,6 @@
 .heading h3 > :first-child {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .heading .needsYou {
@@ -57,7 +65,7 @@
 
 .fewer {
   flex: none;
-  margin: -3px 0;
+  margin: -3px -6px -3px -4px;
   padding: 3px 4px;
 }
 
@@ -207,6 +215,13 @@
   line-height: 19px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.took {
+  flex: none;
+  color: var(--text-2);
+  font-size: var(--font-small);
+  line-height: 19px;
 }
 
 .times {
