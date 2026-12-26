@@ -2,6 +2,7 @@
 import type { ComponentProps } from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { ChatPage } from '@/frontend/chat/ChatPage';
+import { AppFrame } from '@/frontend/components/ui';
 import type { SetupComputer } from '@/frontend/chat/setup/connecting';
 import type { SetupServices } from '@/frontend/chat/setup/services';
 import { readLastSetup } from '@/frontend/chat/setup/lastSetup';
@@ -867,6 +868,23 @@ test.each([[false, 'search'], [true, 'body']])('who chooses who answers can type
   const sheet = await sheetOf('Who answers');
   const search = sheet.getByRole('searchbox');
   await waitFor(() => expect(document.activeElement === search).toBe(focused === 'search'));
+  giveBack();
+});
+
+test.each([true, false])('says how far chats of other apps are where the list of chats is out of sight (phone: %s)', async isPhone => {
+  const giveBack = stubMatchMedia(query => !isPhone && query.includes('min-width'));
+  const usualFetch = global.fetch;
+  const imports = [{ id: 'j', createdAt: 1, state: 'running', progress: 0.42, came: [], alreadyHere: 0, damaged: 0, notRead: [] }];
+  const looks = jest.fn(() => ({ imports }));
+  global.fetch = jest.fn(async (address: unknown) => (
+    { ok: true, status: 200, json: async () => String(address).split('?')[0] === '/api/chat-imports' ? looks() : {} } as Response
+  ));
+  window.history.replaceState(null, '', '/');
+  await showPart(<AppFrame column={null} waiting={0} isWorld={false}><ChatPage /></AppFrame>);
+  await screen.findByRole('button', { name: 'Who answers: Claude Sonnet' });
+  if (isPhone) await screen.findByRole('button', { name: 'Bringing in chats, 42%' });
+  expect(looks.mock.calls.length > 0).toBe(isPhone);
+  global.fetch = usualFetch;
   giveBack();
 });
 
