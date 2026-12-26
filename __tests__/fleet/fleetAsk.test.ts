@@ -11,6 +11,7 @@ import { FLEET_ASK_NOT_KNOWN, type FleetAgentMark } from '@/shared/fleetModels';
 import type { FleetOffers } from '@/shared/types/fleet';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
+import { stopLinkedRun } from '@/backend/execution/flow/linkedAsk';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { fleetFetch, fleetJson } from '@/backend/services/fleet/client';
 import { FleetError } from '@/backend/services/fleet/errors';
@@ -145,7 +146,7 @@ describe('an agent of a machine that tells later what became of a question', () 
     ['awaiting_tool_approval', /waits for an answer there/],
   ])('never gives half an answer as a whole one: %s', async (status, words) => {
     machineAnswers(newNumber(), tells(delta('Half'), ended(status), '[DONE]'));
-    expect(await problemOf(askAgent())).toMatchObject({ code: 'PEER_REFUSED', message: expect.stringMatching(words) });
+    expect(await problemOf(askAgent())).toMatchObject({ code: 'PEER_REFUSED', message: expect.stringMatching(words), action: expect.stringContaining('"c-1"') });
   });
 
   it('stops there when the call stops, also while the machine is away', async () => {
@@ -158,9 +159,28 @@ describe('an agent of a machine that tells later what became of a question', () 
     expect(cancelled).toHaveBeenCalledWith(`/v1/responses/${numberIn(sent[1])}/cancel`);
   });
 
-  it('gives up after the timeout with a plain message', async () => {
-    machineAnswers(newNumber(), (_request, signal) => new Promise((_resolve, reject) => { signal!.addEventListener('abort', () => reject(new Error('aborted'))); }), new Response('{}'));
-    expect(await problemOf(askAgent({ timeoutSeconds: 0.05 }))).toMatchObject({ code: 'PEER_TIMEOUT', message: 'GPU Box did not answer within 0 seconds.' });
+  it('is not stopped when the time of the call is up, and the message says how to go on there', async () => {
+    machineAnswers(newNumber(), halfOf('Half'), (_request, signal) => new Promise((_resolve, reject) => { signal!.addEventListener('abort', () => reject(new Error('aborted'))); }));
+    expect(await problemOf(askAgent({ timeoutSeconds: 0.2 }))).toMatchObject({
+      code: 'PEER_TIMEOUT', message: 'GPU Box did not answer within 0 seconds. It goes on working.', action: expect.stringContaining('conversationId "c-1"'),
+    });
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(sent.map(({ path }) => path)).toEqual(['/v1/responses', '/v1/responses', '/v1/responses']);
+  });
+
+  it('is waited for while its person has it locked, and hears of a Stop once it is unlocked', async () => {
+    chatThatAsks();
+    const { said, stop } = whatTheChatSays();
+    const locked = refusal.bind(undefined, 423, 'encryption_locked');
+    machineAnswers(newNumber(), halfOf('Half'), locked(), locked(), whole('Half and the rest.'));
+    expect(await askAgent()).toMatchObject({ answer: 'Half and the rest.' });
+    stop();
+    expect(said).toEqual(['GPU Box waiting', 'GPU Box back']);
+
+    const cancelled = jest.fn();
+    machineAnswers(locked(), () => { cancelled(); return new Response('{}'); });
+    await stopLinkedRun(MACHINE, 'resp_locked');
+    expect(cancelled).toHaveBeenCalled();
   });
 
   it('passes its own words on', async () => {

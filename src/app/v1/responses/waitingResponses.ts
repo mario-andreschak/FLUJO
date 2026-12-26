@@ -12,7 +12,7 @@ import { isToolCallItem, type ResponseObject } from '@/shared/openaiResponses/wi
 import { createNdjsonParser, encodeNdjsonLine } from '@/shared/utils/ndjson';
 import { isStorageError, saveUntilStored } from '@/utils/durableSave';
 import { createLogger } from '@/utils/logger';
-import { replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { isNotThere, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import type { ExternalChatRequest, ExternalChatTurn } from '../chat/completions/externalChatContinuity';
 
@@ -35,10 +35,8 @@ const log = createLogger('app/v1/responses/waitingResponses');
 /** What finds the run of a numbered request again, and what the run did for it. */
 export interface KeptAsk {
   askedAt: number;
-  /** The last message of the conversation before the request. */
+  /** What the run does for the request stands after this message: the last one it brought, or the last one before it goes on with a run. */
   after?: string;
-  /** How many messages of a person the request brought. */
-  persons: number;
   /** Where the run's events stood: what it had written before went out with the answer before. */
   fromSeq?: number;
   /** How much of the kept conversation and of its answer the request came with. */
@@ -95,12 +93,13 @@ interface UnsavedResponse {
 
 const FILE_END = '.jsonl.gz';
 // The routes that share this module may be separate bundles; they must share one state.
-const host = globalThis as typeof globalThis & { __flujoWaitingResponses?: { unsaved: Map<string, UnsavedResponse>; claimed: Set<string> } };
+const host = globalThis as typeof globalThis & { __flujoWaitingResponses?: { unsaved: Map<string, UnsavedResponse>; claimed: Set<string>; stopped: Set<string> } };
 /**
  * `unsaved`: answers whose file is not written yet, by the path it will get. `claimed`: answers a request is
- * continuing or cancelling right now, by workspace folder and id.
+ * continuing or cancelling right now, by workspace folder and id. `stopped`: the numbers of requests that the machine
+ * that asked has stopped, by the same key. The Stop can come before its request, or while the run is made ready.
  */
-const { unsaved, claimed } = host.__flujoWaitingResponses ??= { unsaved: new Map(), claimed: new Set() };
+const { unsaved, claimed, stopped } = host.__flujoWaitingResponses ??= { unsaved: new Map(), claimed: new Set(), stopped: new Set() };
 
 const directory = () => path.join(getWorkspaceDataDir(), 'waiting-responses');
 const digest = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 32);
@@ -115,8 +114,8 @@ async function fileNames(): Promise<string[]> {
   try {
     return await retryTransientFileOperation(() => fs.readdir(directory()), { label: 'waiting-response-list' });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') log.warn('Could not look for kept responses', { error });
-    return [];
+    if (isNotThere(error)) return [];
+    throw error;
   }
 }
 
@@ -130,27 +129,34 @@ function* linesOf({ input, turn, ...head }: WaitingResponse): Generator<string> 
 async function writeResponse(file: string, entry: WaitingResponse): Promise<void> {
   await fs.mkdir(path.dirname(file), { recursive: true });
   const temporary = `${file}.tmp`;
-  await pipeline(Readable.from(linesOf(entry)), createGzip(), createWriteStream(temporary));
+  await pipeline(Readable.from(linesOf(entry)), createGzip(), createWriteStream(temporary, { flush: true }));
   await replaceFileWithRetry(temporary, file, { label: 'waiting-response-replace' });
 }
 
-async function readResponse(file: string): Promise<WaitingResponse | undefined> {
+async function unpack(file: string): Promise<WaitingResponse | undefined> {
   const parser = createNdjsonParser<WaitingResponse & { input?: unknown; message?: ExternalChatRequest['messages'][number] }>();
   let entry: WaitingResponse | undefined;
-  try {
-    await pipeline(createReadStream(file), createGunzip(), async (chunks: AsyncIterable<Buffer>) => {
-      const decoder = new TextDecoder();
-      for await (const chunk of chunks) {
-        for (const line of parser.push(decoder.decode(chunk, { stream: true }))) {
-          if (!entry) entry = { ...line, input: [] };
-          else if ('message' in line) entry.turn?.messages.push(line.message!);
-          else entry.input.push(line.input);
-        }
+  await pipeline(createReadStream(file), createGunzip(), async (chunks: AsyncIterable<Buffer>) => {
+    const decoder = new TextDecoder();
+    for await (const chunk of chunks) {
+      for (const line of parser.push(decoder.decode(chunk, { stream: true }))) {
+        if (!entry) entry = { ...line, input: [] };
+        else if ('message' in line) entry.turn?.messages.push(line.message!);
+        else entry.input.push(line.input);
       }
-    });
-    return entry;
+    }
+  });
+  return entry;
+}
+
+/** Undefined when it is gone or damaged for good. Throws while the disk does not give it: then nobody may say that it is gone. */
+async function readResponse(file: string): Promise<WaitingResponse | undefined> {
+  try {
+    return await retryTransientFileOperation(() => unpack(file), { label: 'waiting-response-read' });
   } catch (error) {
-    log.warn('Could not read a kept response; its caller sends the whole conversation again', { error });
+    if (isNotThere(error)) return undefined;
+    if (isStorageError(error)) throw error;
+    log.warn('A kept response is damaged; its caller sends the whole conversation again', { error });
     return undefined;
   }
 }
@@ -162,7 +168,11 @@ async function forget(matches: (name: string) => boolean): Promise<void> {
     stop.abort();
     await saved;
   }));
-  await Promise.all((await fileNames()).filter(matches).map(async (name) => {
+  const names = await fileNames().catch((error): string[] => {
+    log.warn('Could not look for kept responses to remove', { error });
+    return [];
+  });
+  await Promise.all(names.filter(matches).map(async (name) => {
     try {
       await retryTransientFileOperation(() => fs.rm(path.join(directory(), name), { force: true }), { label: 'waiting-response-delete' });
     } catch (error) {
@@ -284,6 +294,13 @@ export async function askOfConversation(conversationId: string): Promise<KeptAsk
   const asks = (await keptEntries(isOfConversation(conversationId))).filter(isAsk).map(({ ask }) => ask);
   return asks.sort((a, b) => b.askedAt - a.askedAt)[0];
 }
+
+/** The machine that gave this number wants nothing of it any more: no run begins with it, and one that begins just now ends. */
+export function stopNumber(id: string): void {
+  stopped.add(claimKey(id));
+}
+
+export const isStoppedNumber = (id: string): boolean => stopped.has(claimKey(id));
 
 /** Nobody asks after the earlier requests of a conversation once this one has its answer. */
 export function forgetEarlierAsks(conversationId: string, id: string): Promise<void> {

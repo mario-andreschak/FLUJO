@@ -37,7 +37,7 @@ export default function MemoryDetails({ id, onDelete }: { id: string; onDelete: 
   const { load, ...agent } = useAgent(id);
   const { problem, forgetProblem, undoItems, dismissUndo, act, offerUndo } = useAgentFeedback(agent.change);
   if (load.kind === 'loading') return <Spinner />;
-  if (load.kind !== 'ready') return <AgentGone load={load} reload={agent.reload} listHref={listHref()} />;
+  if (load.kind !== 'ready') return <AgentGone agentId={id} load={load} reload={agent.reload} listHref={listHref()} />;
   return (
     <AgentProvider detail={load.detail} {...agent} act={act} offerUndo={offerUndo}>
       <Stack component="section" aria-label={load.detail.persona.name} spacing={3} sx={{ minWidth: 0, pb: 4 }}>

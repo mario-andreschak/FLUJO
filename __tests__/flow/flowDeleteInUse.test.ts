@@ -139,7 +139,7 @@ describe('deleting a flow that is still used', () => {
     if (outcome.status !== 'deleted') throw new Error('expected deleted');
     expect(outcome.deleted).toMatchObject({ needsReplacement: 2, needsReplacementNames: expect.arrayContaining(['Daily digest', 'Parent']) });
     expect(executions).toEqual([daily]);
-    expect((await missingTargets(executions)).get('daily')).toBe('agent');
+    expect((await missingTargets(executions)).get('daily')).toMatchObject({ kind: 'agent', name: 'Target', trashId: outcome.deleted.trashId });
     await saveShared(template, 'target', 'A new one with the same id');
     expect(await flowService.moveToTrash('target')).not.toBeNull();
 

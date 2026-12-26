@@ -4,10 +4,12 @@ import { flowService } from '@/backend/services/flow/index';
 import { getPersona } from '@/backend/services/enduringAgents/store';
 import { demandOfComputer } from '@/backend/services/approvals/permissions';
 import { modelService } from '@/backend/services/model';
+import { answeringModel } from '@/backend/services/model/catalogAdmission';
 import { folderOfChat } from '@/backend/services/projects/chatFolder';
-import { readTrashItems } from '@/backend/services/trash';
+import { goneIfNotHere, goneThing } from '@/backend/services/missing/goneThings';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Flow } from '@/shared/types/flow';
+import type { MissingInChat } from '@/shared/types/gone';
 import type { Model } from '@/shared/types/model';
 import { canAnswer, standInModel } from '@/utils/shared/flowModelReplacement';
 import { getQuickChatModelId, isQuickChatFlowId, quickChatFlowId, QUICK_CHAT_DISCOVERY_TOOLS } from '@/utils/shared/quickChat';
@@ -21,10 +23,12 @@ import { partToTry } from './partToTry';
 import { setupOfRoom } from './setupOfRoom';
 import { SETUP_FIELDS, type SetupFields } from './types';
 
-type Missing = NonNullable<ChatSetup['missing']>;
 /** Who answers in a chat can be read without its messages. */
 export type SavedChat = Readonly<Omit<SharedState, 'messages'>>;
 
+/** What the next answer needs besides whoever gives it. */
+interface Needs { ais: string[]; apps: string[]; allowedAis?: readonly string[] }
+const NOTHING: Needs = { ais: [], apps: [] };
 export const MAIN_ROLE = 'primary';
 
 export const memoryAgentOf = (chat: SavedChat): string | undefined =>
@@ -61,11 +65,6 @@ export function setupFieldsOf(chat: SavedChat): SetupFields {
 export const nameOf = ({ id, name }: Answerer, { answer }: SavedChat): string =>
   name || (answer?.by.id === id ? answer.by.name : '');
 
-async function nameInTrash(kind: 'model' | 'flow', id: string): Promise<string> {
-  const [latest] = await readTrashItems({ kind, itemId: id });
-  return latest?.label ?? '';
-}
-
 /** The chat has no version of its agent for itself: every answer takes the newest one. */
 export const followsSavedAgent = (chat: Readonly<SharedState>): boolean => Boolean(chat.flowId) && !isQuickChatFlowId(chat.flowId)
   && memoryAgentOf(chat) === undefined && (!chat.flowSnapshot || chat.chosen?.newest === 'always');
@@ -78,8 +77,8 @@ export function asNextAnswerFinds<Chat extends SavedChat>(chat: Chat): Chat {
   return next;
 }
 
-/** Who answers where nobody was chosen, or whoever was is gone. */
-export async function standardAnswerer(kind: Missing['kind'], models: Model[]): Promise<Answerer | undefined> {
+/** Who answers where nobody was chosen. */
+export async function standardAnswerer(kind: 'ai' | 'agent', models: Model[]): Promise<Answerer | undefined> {
   const agent = await flowService.getFlow(DEFAULT_FLUJO_AGENT_ID).catch(withoutUnreadable);
   const canWork = agent?.nodes.some(({ data }) => models.some(({ id }) => id === data.properties?.boundModel));
   const ai = standInModel(models);
@@ -115,7 +114,8 @@ function setupWithAi(chat: SavedChat, models: Model[]) {
   const start = chat.flowSnapshot?.nodes.find(({ type }) => type === 'start')?.data.properties?.promptTemplate;
   return {
     answerer: { kind: model?.fallbackPolicy ? 'choice' : 'ai', id, name: model ? nameOfAi(model) : '' } as Answerer,
-    gone: isGone(id, models) ? { kind: 'ai' as const } : undefined,
+    gone: isGone(id, models) ? { kind: 'ai' as const, id } : undefined,
+    needs: { ais: [id], apps: [] } as Needs,
     instructions: typeof start === 'string' && start ? start : undefined,
     apps: chat.chosen?.apps ?? (chat.flowSnapshot ? appsOfAgent(chat.flowSnapshot).filter(({ tools }) => !isOnlyDiscovery(tools)) : []),
     options: optionsOf(chat.modelOverrides),
@@ -123,8 +123,8 @@ function setupWithAi(chat: SavedChat, models: Model[]) {
 }
 
 async function setupWithAgent(chat: SavedChat, models: Model[]) {
-  const { flowId, flowSnapshot, chosen, answer } = chat;
-  if (hasNobody(chat)) return { answerer: await usualAnswerer() ?? NOBODY, gone: undefined, instructions: chosen?.instructions, apps: chosen?.apps ?? [], options: undefined };
+  const { flowId, flowSnapshot, chosen } = chat;
+  if (hasNobody(chat)) return { answerer: await usualAnswerer() ?? NOBODY, gone: undefined, needs: NOTHING, instructions: chosen?.instructions, apps: chosen?.apps ?? [], options: undefined };
   const instead = await savedAgentInstead(chat);
   let isUnread = false;
   const agent = instead ?? await agentOfChat(chat).catch((error) => {
@@ -137,8 +137,12 @@ async function setupWithAgent(chat: SavedChat, models: Model[]) {
     answerer: {
       kind: 'agent', id: flowId ?? '', name: agent?.name ?? '', ...(version ? { version } : {}),
     } as Answerer,
-    gone: isUnread ? undefined : !agent ? { kind: 'agent' as const }
-      : goneAi ? { kind: 'ai' as const, name: answer?.by.ais.find(({ id }) => id === goneAi)?.name ?? await nameInTrash('model', goneAi) } : undefined,
+    gone: isUnread ? undefined : !agent ? { kind: 'agent' as const, id: flowId ?? '' }
+      : goneAi ? { kind: 'ai' as const, id: goneAi } : undefined,
+    needs: agent ? {
+      ais: agent.nodes.flatMap(({ data }) => typeof data.properties?.boundModel === 'string' ? [data.properties.boundModel] : []),
+      apps: appsOfAgent(agent).map(({ server }) => server), allowedAis: agent.allowedModels,
+    } : NOTHING,
     instructions: chosen?.instructions,
     apps: chosen?.apps ?? [],
     options: optionsOf(undefined, chosen),
@@ -160,7 +164,8 @@ async function setupWithMemory(chat: SavedChat) {
   const startAt = chat.personaBehaviorSlotKey === MAIN_ROLE ? undefined : chat.personaBehaviorSlotKey;
   return {
     answerer: { kind: 'memory', id, name: persona?.name ?? '' } as Answerer,
-    gone: persona ? undefined : { kind: 'memory' as const },
+    gone: persona ? undefined : { kind: 'memory' as const, id },
+    needs: NOTHING,
     instructions: chat.chosen?.instructions,
     apps: [] as ChatSetup['apps'],
     options: optionsOf(undefined, { startAt }),
@@ -172,20 +177,39 @@ export function setupParts(chat: SavedChat, models: Model[]) {
   return isQuickChatFlowId(chat.flowId) ? setupWithAi(chat, models) : setupWithAgent(chat, models);
 }
 
+/** What of all this was deleted, the most important first, and with what the chat goes on until it is back or replaced. */
+async function missingIn(chat: SavedChat, { answerer, gone, needs, apps }: Awaited<ReturnType<typeof setupParts>>, models: Model[]): Promise<MissingInChat | undefined> {
+  if (gone) {
+    const instead = gone.kind === 'ai' ? await answeringModel(gone.id, models, { startedAt: Date.now(), allowedModels: needs.allowedAis }) : undefined;
+    const thing = await goneThing(gone.kind, gone.id);
+    const name = thing.name || chat.answer?.by.ais.find(({ id }) => id === gone.id)?.name || nameOf(answerer, chat);
+    return { ...thing, name, ...(instead ? { goesOnWith: { kind: 'ai' as const, name: nameOfAi(instead) } } : {}) };
+  }
+  const machine = models.find(({ id, fleet }) => fleet && needs.ais.includes(id))?.fleet?.machineId;
+  const machineGone = machine && await goneIfNotHere('machine', machine);
+  if (machineGone) return machineGone;
+  const copied = answerer.kind === 'agent' && chat.flowSnapshot && await goneIfNotHere('agent', answerer.id);
+  if (copied) return { ...copied, goesOnWith: { kind: 'copy' } };
+  for (const app of new Set([...needs.apps, ...apps.map(({ server }) => server)])) {
+    const appGone = await goneIfNotHere('app', app);
+    if (appGone?.trashId) return { ...appGone, goesOnWith: { kind: 'without' } };
+  }
+  return undefined;
+}
+
 /** Who and what gives the next answer of a chat. */
 export async function setupOfChat(conversationId: string, chat: SavedChat): Promise<ChatSetup> {
   if (chat.meetingRoom) return setupOfRoom(conversationId, chat);
   const next = asNextAnswerFinds(chat);
   const models = await modelService.loadModels();
-  const [{ answerer, gone, instructions, apps, options }, folder] = await Promise.all([
+  const [parts, folder] = await Promise.all([
     setupParts(next, models),
     folderOfChat(conversationId, chat.nextSetup?.folder),
   ]);
-  const name = nameOf(answerer, chat)
-    || (gone && gone.kind !== 'memory' ? await nameInTrash(gone.kind === 'ai' ? 'model' : 'flow', answerer.id) : '');
-  const [instead, news, demand] = await Promise.all([gone && standardAnswerer(gone.kind, models), newsOfAgent(answerer, next), demandOfComputer()]);
+  const { answerer, instructions, apps, options } = parts;
+  const [missing, news, demand] = await Promise.all([missingIn(next, parts, models), newsOfAgent(answerer, next), demandOfComputer()]);
   return {
-    answerer: { ...answerer, name },
+    answerer: { ...answerer, name: (missing?.id === answerer.id ? missing.name : '') || nameOf(answerer, chat) },
     ...(instructions ? { instructions } : {}),
     apps,
     ...(folder ? { folder } : {}),
@@ -194,7 +218,7 @@ export async function setupOfChat(conversationId: string, chat: SavedChat): Prom
     ...(options ? { options } : {}),
     ...(chat.isTry ? { isTry: true } : {}),
     ...news,
-    ...(gone ? { missing: { name, ...gone, ...(instead ? { instead } : {}) } } : {}),
+    ...(missing ? { missing } : {}),
   };
 }
 

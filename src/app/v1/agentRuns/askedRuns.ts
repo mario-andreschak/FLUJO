@@ -24,14 +24,10 @@ export interface AskedTurn {
   isOver: boolean;
 }
 
-/** What stands in the conversation for this request, or undefined when no run has taken it up. */
-export function turnOf(messages: readonly FlujoChatMessage[], { after, persons }: Pick<KeptAsk, 'after' | 'persons'>): AskedTurn | undefined {
-  let start = messages.findIndex(({ id }) => id === after) + 1;
-  for (let brought = 0; brought < persons; brought += 1) {
-    const next = messages.findIndex((message, index) => index >= start && isRequest(message));
-    if (next < 0) return undefined;
-    start = next + 1;
-  }
+/** What stands in the conversation for this request, or undefined when no run has taken it up or its message was deleted. */
+export function turnOf(messages: readonly FlujoChatMessage[], { after }: Pick<KeptAsk, 'after'>): AskedTurn | undefined {
+  const start = messages.findIndex(({ id }) => id === after) + 1;
+  if (start === 0) return undefined;
   const end = messages.findIndex((message, index) => index >= start && isRequest(message));
   return { messages: messages.slice(start, end < 0 ? undefined : end), isOver: end >= 0 };
 }

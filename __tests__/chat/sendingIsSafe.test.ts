@@ -468,6 +468,7 @@ it('a chat that is deleted takes its waiting messages along and brings them back
   expect(await said()).toEqual(['first']);
   expect(await waiting()).toEqual(['second waiting']);
   await flujo.api().patchMessage(chat, 'second', { when: 'now' });
+  await finish('first');
   await isWorkingOn('second');
 });
 

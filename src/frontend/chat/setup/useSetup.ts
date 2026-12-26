@@ -6,6 +6,7 @@ import keys from 'lodash/keys';
 import omit from 'lodash/omit';
 import pick from 'lodash/pick';
 import type { ChatSetup } from '@/shared/types/chatPage';
+import type { MissingInChat } from '@/shared/types/gone';
 import { NEW_CHAT, problemId, type ChatProblem } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
 import { isAi, isMeeting, isSomebody, MEETING, NOBODY, type Answerer } from './answerers';
@@ -31,6 +32,8 @@ export interface SetupInHand {
   saveAsAgent(creationId: string, name: string): Promise<{ id: string; name: string }>;
   /** Somebody answers in this chat right now, so a change counts from the next message. */
   isWorking: boolean;
+  /** Something the next answer needs was deleted. */
+  missing?: MissingInChat;
   problem?: ChatProblem;
 }
 
@@ -65,9 +68,10 @@ export function useSetupOfNewChat(isWanted = true): SetupInHand & {
     () => services.newChat(chosen), WHAT_COUNTS,
   );
   const isLooking = usual === undefined;
+  const missing = meeting ? undefined : ('answerer' in chosen ? known : usual)?.missing;
   const setup = useMemo((): ChatSetup => {
     const { answerer = NOBODY, level = 'ask', ...rest } = {
-      ...usual, ...(triedAgent() === undefined ? {} : { isTry: true as const }), ...omit(own, 'answerer'), ...chosen, ...(known && pick({ folder: undefined, ...known }, keys(chosen))),
+      ...omit(usual, 'missing'), ...(triedAgent() === undefined ? {} : { isTry: true as const }), ...omit(own, 'answerer'), ...chosen, ...(known && pick({ folder: undefined, ...known }, keys(chosen))),
       ...(meeting && { ...meeting, answerer: MEETING }),
     };
     // Git may not tell the branch right now that was seen when the folder was chosen.
@@ -101,6 +105,7 @@ export function useSetupOfNewChat(isWanted = true): SetupInHand & {
     change,
     saveAsAgent: (creationId, name) => services.saveAsAgent(creationId, name, setup),
     isWorking: false,
+    ...(missing ? { missing } : {}),
     isLooking,
     beginMeeting,
     leaveMeeting: useCallback(() => setMeeting(undefined), []),
@@ -122,6 +127,7 @@ export function useSetupOfChat(chatId: string | undefined): SetupInHand | undefi
     change,
     saveAsAgent: (creationId: string, name: string) => saveAsAgent(chatId!, creationId, name),
     isWorking,
+    ...(setup.missing ? { missing: setup.missing } : {}),
     ...(problem ? { problem } : {}),
   }, [setup, change, saveAsAgent, chatId, isWorking, problem]);
 }

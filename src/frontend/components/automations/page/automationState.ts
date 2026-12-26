@@ -91,8 +91,8 @@ export function automationState(
   if (missing) return {
     state: 'failed',
     text: t('automations.state.cannotStart'),
-    detail: joined(t(missing === 'agent' ? 'automations.reason.agentDeleted' : 'automations.reason.appDeleted'), waiting),
-    fix: { label: t(missing === 'agent' ? 'automations.fix.agent' : 'automations.fix.otherApp') },
+    detail: joined(t(missing.kind === 'app' ? 'automations.reason.appDeleted' : 'automations.reason.agentDeleted'), waiting),
+    fix: { label: t(missing.kind === 'app' ? 'automations.fix.otherApp' : 'automations.fix.agent') },
   };
   const needs = appProblem && reasonOf(appProblem, words, names);
   if (!execution.enabled) return { text: t('automations.state.off'), detail: joined(needs?.text, below), fix: needs?.fix };
@@ -107,7 +107,7 @@ export function automationState(
     if (status.startProblem && GOES_ON.has(status.startProblem.kind)) return { state: 'failed', text, detail: below, fix, technical: status.lastTriggerError };
     return { state: 'failed', text: t('automations.state.cannotStart'), detail: joined(text, waiting), fix, technical: status.lastTriggerError };
   }
-  if (lastRun && !isStopped(lastRun) && (lastRun.status === 'needs_approval' || lastRun.status === 'error')) {
+  if (lastRun && !isStopped(lastRun) && lastRun.reason?.kind !== 'agent-gone' && (lastRun.status === 'needs_approval' || lastRun.status === 'error')) {
     const run = runState(lastRun, words, names);
     const shown = { ...run, detail: joined(run.detail, waiting) };
     if (waitsForAnswer(lastRun)) return shown;

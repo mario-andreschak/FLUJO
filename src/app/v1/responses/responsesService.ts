@@ -1,10 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { createLogger } from '@/utils/logger';
+import { isStorageError } from '@/utils/durableSave';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 import { bindToCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { checkChatRateLimit } from '@/utils/http/chatRateLimit';
-import { finishChatInputParsing, isChatIngressError, readChatJson, type ChatIngressPermit } from '@/utils/http/chatIngress';
+import { claimChatIngress, finishChatInputParsing, isChatIngressError, readChatJson, type ChatIngressPermit } from '@/utils/http/chatIngress';
 import { FLEET_ASK_METADATA, FLEET_ASK_NOT_KNOWN } from '@/shared/fleetModels';
 import { leftOutHeaders } from '@/shared/leftOutTools';
 import { completionToResponse, type ChatCompletionBody } from '@/shared/openaiResponses/completionToResponse';
@@ -20,7 +21,6 @@ import { askTakenUp, continuedTurn, fleetAgentCaller, fleetRunUsage, followNumbe
 import {
   answeredText,
   claimWaitingResponse,
-  forgetEarlierAsks,
   forgetWaitingResponse,
   inputItemsOf,
   releaseWaitingResponse,
@@ -115,7 +115,7 @@ function keepIfWaiting(response: ResponseObject, openSteps: OpenFleetStep[], kee
     answeredBefore: keeping.answeredBefore,
     ...(keeping.end.seq !== undefined ? { resumeSeq: keeping.end.seq } : {}),
     ...(lastMessageId ? { lastMessageId } : {}),
-    ...(fleet?.answer.ask ? { ask: fleet.answer.ask } : {}),
+    ...(fleet?.answer.asked ? { ask: fleet.answer.asked.ask } : {}),
   });
   const runEnded = response.status === 'completed' && (!fleet || response.flujo_fleet_agent?.status === 'completed');
   if (!kept && runEnded && fleet && !fleet.answer.remembersTurn && keeping.turn && fleetConversation) {
@@ -204,13 +204,18 @@ async function tellNumbered(kept: NumberedAsk, body: JsonObject, peerId: string,
   const requestInput = kept.input.slice(0, kept.ask.items);
   const translated = translateResponsesRequest({ ...body, input: requestInput, tools: undefined });
   const end: AnswerEnd = {};
-  const answer = await followNumbered(kept, { chat: translated.chat as ChatCompletionRequest, ingress, onAnswerEnd: seq => { end.seq = seq; } });
-  if (answer instanceof Response) return passedOn(answer);
-  return toResponsesReply(answer.chat, translated, {
-    requestInput, answeredBefore: kept.answered.slice(0, kept.ask.answered), ...(answer.turn ? { turn: answer.turn } : {}),
-    fleet: { peerId, openSteps: kept.fleet?.openSteps, answer, startedAt: kept.ask.askedAt },
-    end,
-  }, { id: kept.id });
+  const owner = claimChatIngress(ingress);
+  try {
+    const answer = await followNumbered(kept, { chat: translated.chat as ChatCompletionRequest, ingress, onAnswerEnd: seq => { end.seq = seq; } });
+    if (answer instanceof Response) return passedOn(answer);
+    return await toResponsesReply(answer.chat, translated, {
+      requestInput, answeredBefore: kept.answered.slice(0, kept.ask.answered), ...(answer.turn ? { turn: answer.turn } : {}),
+      fleet: { peerId, openSteps: kept.fleet?.openSteps, answer, startedAt: kept.ask.askedAt },
+      end,
+    }, { id: kept.id });
+  } finally {
+    owner.release();
+  }
 }
 
 export async function handleResponsesRequest(request: NextRequest, ingress: ChatIngressPermit): Promise<Response> {
@@ -284,13 +289,11 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
         onAnswerEnd: seq => { end.seq = seq; },
       });
       if (answer instanceof Response) return passedOn(answer);
-      const reply = started(await toResponsesReply(answer.chat, translated, {
+      return started(await toResponsesReply(answer.chat, translated, {
         requestInput, answeredBefore, ...(answer.turn ? { turn: answer.turn } : {}),
         fleet: { peerId: fleetPeer, ...(waiting?.fleet ? { openSteps: waiting.fleet.openSteps } : {}), answer, startedAt },
         end,
       }, { previousResponseId, id: number }));
-      if (answerStarted && number && answer.ask) await forgetEarlierAsks(answer.mark.conversationId!, number);
-      return reply;
     }
     if (translated.approvalResponses.length) {
       throw new ResponsesRequestError('unsupported_input_item', 'mcp_approval_response answers an approval FLUJO asked a connected machine for; this request has none to answer.', 'input');
@@ -312,6 +315,10 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
       return errorResponse(error.status, error.code, error.message, null,
         error.status === 429 ? 'rate_limit_error' : error.status === 503 ? 'api_error' : 'invalid_request_error',
         busy ? { 'Retry-After': '5' } : {});
+    }
+    if (isStorageError(error)) {
+      log.warn('A request could not be looked up on the disk; its caller asks again', { error });
+      return errorResponse(503, 'storage_unavailable', 'This FLUJO cannot read what it needs from its disk right now. Try again in a moment.', null, 'api_error', { 'Retry-After': '5' });
     }
     log.error('Error handling responses request', { errorType: error instanceof Error ? error.name : typeof error });
     return errorResponse(500, 'internal_error', error instanceof Error ? error.message : 'Failed to process the response request.', null, 'internal_error');

@@ -5,7 +5,6 @@ import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import { accessWatch } from '@/frontend/access/accessWatch';
 import { answerOf } from '@/frontend/utils/request';
 import {
-  DEFAULT_WORKSPACE,
   WorkspaceInfo,
   getSelectedWorkspace,
   isTabApartFromSharedWorkspace,
@@ -35,6 +34,7 @@ export function useWorkspaces(): {
   select: (workspace: string) => void;
   create: (workspace: string) => Promise<void>;
   edit: (workspace: string, change: { title?: string; roots?: string[] }) => Promise<void>;
+  /** Deletes at once. In a window that shows it, a page over everything else offers to bring it back. */
   remove: (workspace: string) => Promise<void>;
   /** Reads the list again. */
   refresh: () => Promise<void>;
@@ -117,10 +117,9 @@ export function useWorkspaces(): {
   }, [mutate]);
 
   const remove = useCallback(async (workspace: string) => {
-    const wasSelected = getSelectedWorkspace() === workspace;
     await mutate('DELETE', { name: workspace });
-    if (wasSelected) select(DEFAULT_WORKSPACE);
-  }, [mutate, select]);
+    if (getSelectedWorkspace() === workspace) await accessWatch.check();
+  }, [mutate]);
 
   return { workspaces, selected, select, create, edit, remove, refresh };
 }

@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { createLogger } from '@/utils/logger';
 import {
-  getWorkspaceDir, getWorkspacesDir, runWithWorkspace, withWorkspaceNamespaceMutation, WORKSPACE_SUBTREES,
+  freeWorkspaceFolder, getWorkspaceDir, getWorkspacesDir, listWorkspaces, newWorkspaceMetadata, runWithWorkspace, withWorkspaceNamespaceMutation,
+  WORKSPACE_METADATA_FILE, WORKSPACE_SUBTREES,
 } from '@/utils/workspace';
 import { atomicWriteWithoutLinks } from '@/backend/services/workspace/backupRestoreFs';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
@@ -74,14 +75,12 @@ async function requireDirectory(directory: string): Promise<Stats> {
   return stats;
 }
 
-/** The workspace a name means: one that is there under a name that differs only in capitals counts too. */
-async function existingWorkspace(name: string): Promise<string | undefined> {
-  const root = path.resolve(getWorkspacesDir());
-  await fs.mkdir(root, { recursive: true });
-  const names = (await fs.readdir(root)).filter((other) => other.toLowerCase() === name.toLowerCase());
-  const found = names.find((other) => other === name) ?? names[0];
-  if (found) await requireDirectory(path.join(root, found));
-  return found;
+/** The workspace a name means: one whose name differs only in capitals counts too, and one that people call so. */
+async function existingWorkspace(wanted: string): Promise<string | undefined> {
+  const there = await listWorkspaces();
+  return (there.find(({ name }) => name === wanted)
+    ?? there.find(({ name }) => name.toLowerCase() === wanted.toLowerCase())
+    ?? there.find(({ title }) => title === wanted))?.name;
 }
 
 /** What a restore would do, without doing it. */
@@ -112,9 +111,9 @@ export async function restorePersonaRecovery(
   const writing = { ...options, onProgress: (done: number, total: number, roomToCome?: number) => options.onProgress?.(checked + done, checked + total, roomToCome) };
   try {
     await options.onCheckpoint?.('validated');
-    const workspace = await withWorkspaceNamespaceMutation(() => existingWorkspace(destinationWorkspace))
-      ?? await publish(plan, archive, destinationWorkspace, writing);
-    if (!workspace) return { workspace: destinationWorkspace, kept: [] };
+    const there = await withWorkspaceNamespaceMutation(() => existingWorkspace(destinationWorkspace));
+    const { workspace, isNew } = there ? { workspace: there, isNew: false } : await publish(plan, archive, destinationWorkspace, writing);
+    if (isNew) return { workspace, kept: [] };
     const { kept } = await runWithWorkspace(workspace, () => addPersonaRecovery(plan, writing));
     return { workspace, kept: kept.map(({ name }) => name) };
   } finally { await plan.close(); }
@@ -127,16 +126,16 @@ export interface PersonaRecoveryRestoreOptions extends PersonaRecoveryPlanOption
   onCheckpoint?: (checkpoint: PersonaRecoveryRestoreCheckpoint, fileIndex?: number) => Promise<void>;
 }
 
-/** Makes the new workspace, or names the one that appeared under this name meanwhile. */
+/** Makes the new workspace, or names the one that appeared under this name meanwhile. While a deleted one has the folder of this name, the new one gets another. */
 async function publish(
   plan: PersonaRecoveryRestorePlan,
   archive: string,
   destinationWorkspace: string,
   options: PersonaRecoveryRestoreOptions,
-): Promise<string | undefined> {
+): Promise<{ workspace: string; isNew: boolean }> {
   const root = path.resolve(getWorkspacesDir());
+  await fs.mkdir(root, { recursive: true });
   const rootStats = await requireDirectory(root);
-  const destination = getWorkspaceDir(destinationWorkspace);
   // A leading dot fails the workspace-name grammar, so no route, worker or
   // workspace picker can select the staged files while they are incomplete.
   const staging = await newFolder(path.join(root, STAGING_PREFIX));
@@ -146,7 +145,6 @@ async function publish(
     await fs.chmod(staging, 0o700);
     await fs.writeFile(path.join(staging, STAGING_OWNER_FILE), JSON.stringify(await getRuntimeProcessIdentity()));
     for (const subtree of WORKSPACE_SUBTREES) await fs.mkdir(path.join(staging, subtree));
-    await atomicWriteWithoutLinks(staging, path.join(staging, '.workspace.json'), Buffer.from('{"roots":[]}'));
     let written = 0;
     for (let index = 0; index < plan.files.length; index++) {
       options.signal?.throwIfAborted();
@@ -171,9 +169,11 @@ async function publish(
       options.signal?.throwIfAborted();
       // Managed create/rename/delete operations hold this same namespace lock.
       const appeared = await existingWorkspace(destinationWorkspace);
-      if (appeared) return appeared;
+      if (appeared) return { workspace: appeared, isNew: false };
+      const workspace = await freeWorkspaceFolder(destinationWorkspace);
+      await atomicWriteWithoutLinks(staging, path.join(staging, WORKSPACE_METADATA_FILE), Buffer.from(newWorkspaceMetadata(workspace, destinationWorkspace)));
       await fs.rm(path.join(staging, STAGING_OWNER_FILE));
-      await fs.rename(staging, destination);
+      await fs.rename(staging, getWorkspaceDir(workspace));
       published = true;
       if (process.platform !== 'win32') {
         const parent = await fs.open(root, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0)
@@ -184,7 +184,7 @@ async function publish(
         } finally { await parent.close(); }
       }
       await options.onCheckpoint?.('published');
-      return undefined;
+      return { workspace, isNew: true };
     });
   } finally {
     if (!published) {

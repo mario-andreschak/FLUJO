@@ -366,7 +366,7 @@ describe('what waits for the person', () => {
       kind: 'decision', text: 'run', actions: ['happened', 'again', 'stop'],
       options: { tool: 'run', app: 'bash', arguments: '{"command":"npm publish"}', startedAt: 1000, output: 'sending 2 of 3', files: ['/shop/a.txt'], fileCount: 70 },
     });
-    const card = screen.getByRole('region', { name: 'FLUJO was closed while this ran. Did it happen?' });
+    const card = screen.getByRole('region', { name: 'This was cut off while it ran. Did it happen?' });
     await click('What it showed last');
     expect(within(card).getByText('sending 2 of 3')).toBeTruthy();
     await click('70 files have changed since this step began');

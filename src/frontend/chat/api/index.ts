@@ -31,6 +31,7 @@ import type {
   StopChat,
 } from '@/shared/types/chatPage';
 import { answerOf } from '@/frontend/utils/request';
+import { listen } from '@/frontend/services/oneStream';
 
 export interface ListPageQuery extends ChatListQuery {
   limit?: number;
@@ -98,20 +99,13 @@ export interface ChatPageApi extends TalkApi, MeetingsApi {
   emptyTrash(query: ChatListQuery): Promise<ChangeAnswer>;
   needsYou(): Promise<MattersAnswer>;
   answerMatter(matterId: string, answer: MatterAnswer): Promise<AnsweredMatter>;
-  /** Opens the stream and returns what closes it. The handlers are called later, never before it returns. */
-  stream(request: ChatPageStreamRequest, handlers: ChatPageStreamHandlers): () => void;
+  /**
+   * Opens the stream and returns what closes it. The handlers are called later, never before it returns. `request` is
+   * asked again when another window goes on with the connection.
+   */
+  stream(request: () => ChatPageStreamRequest, handlers: ChatPageStreamHandlers): () => void;
 }
 
-const words = Object.keys({
-  hello: 0,
-  ping: 0,
-  list: 0,
-  matters: 0,
-  chat: 0,
-  'chat-reset': 0,
-  outbox: 0,
-  setup: 0,
-} satisfies Record<ChatPageWord['type'], 0>);
 
 function withQuery(path: string, values: object): string {
   const query = new URLSearchParams();
@@ -199,26 +193,8 @@ export function createChatPageApi(): ChatPageApi {
     emptyTrash: query => ask(`${chats}/delete`, 'POST', { filter: { ...query, view: 'deleted' } }),
     needsYou: () => ask('/api/needs-you'),
     answerMatter: (matterId, answer) => ask(`/api/needs-you/${encodeURIComponent(matterId)}`, 'POST', answer),
-    stream(request, handlers) {
-      const source = new EventSource(withWorkspaceUrl(withQuery('/v1/chat/stream', request)));
-      const lost = () => {
-        source.close();
-        handlers.onLost();
-      };
-      source.onerror = lost;
-      for (const type of words) {
-        source.addEventListener(type, event => {
-          let data: unknown;
-          try {
-            data = JSON.parse((event as MessageEvent<string>).data);
-          } catch {
-            lost();
-            return;
-          }
-          handlers.onWord({ type, data } as ChatPageWord);
-        });
-      }
-      return () => source.close();
-    },
+    stream: (request, { onWord, onLost }) => listen({
+      wish: () => ({ page: request() }), hear: word => onWord(word as ChatPageWord), lost: onLost,
+    }),
   };
 }

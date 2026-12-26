@@ -42,14 +42,11 @@ const STOPPED_BY_PERSON = {
   },
 } as const;
 
-/** Nobody has to answer any more what this chat asked. Returns the helpers that asked. */
-const dropQuestions = (state: SharedState) => dropPendingInputs(state, 'The person stopped the run without an answer.');
-
 /**
  * Ends work that nobody goes on with by itself: it waits for the person, stands in the debugger, or the FLUJO it ran in
  * has ended.
  */
-async function endStandingRun(state: SharedState, askingHelpers: ReturnType<typeof dropQuestions>): Promise<void> {
+async function endStandingRun(state: SharedState, askingHelpers: ReturnType<typeof dropPendingInputs>): Promise<void> {
   state.status = 'error';
   state.pendingToolCalls = undefined;
   state.lastResponse = { success: false, error: 'Execution cancelled by user.' };
@@ -84,7 +81,7 @@ export async function endStandingPersonaRun(conversationId: string, activityId: 
     if (!chat || !isUnderWay(chat) || chat.personaAttribution?.activityId !== activityId) return;
     await changeAtRest(conversationId, chat, () => {
       setRecoveryTransition(chat, 'cancelled', { ...STOPPED_BY_PERSON, cancellationRequestedAt: Date.now() });
-      return endStandingRun(chat, dropQuestions(chat));
+      return endStandingRun(chat, dropPendingInputs(chat));
     });
   });
 }
@@ -93,7 +90,8 @@ export async function endStandingPersonaRun(conversationId: string, activityId: 
  * Stop of a conversation that no Persona owns: the chat's Stop button
  * (POST /v1/chat/conversations/:id/cancel) and an outside app that stops a run
  * waiting for it. What waits to be sent waits on then, unless it is a new
- * message that ends what the chat asked. A live run sees the flag and its live waits are taken back;
+ * message that ends what the chat asked. A deleted chat is not saved any more, so that "Undo" finds it as it stood
+ * before. A live run sees the flag and its live waits are taken back;
  * a run parked for an approval or a debug pause ends here, and its open tool
  * calls get a cancelled result so the conversation stays well-formed.
  */
@@ -101,13 +99,13 @@ export async function stopConversationRun(
   conversationId: string,
   sharedState: SharedState,
   requestId: string,
-  endedBy: 'stop' | 'new-message' = 'stop',
+  endedBy: 'stop' | 'new-message' | 'deletion' = 'stop',
 ): Promise<'stopped' | 'save_failed'> {
   const storageKey = `conversations/${conversationId}` as StorageKey;
   const held = endedBy === 'stop' ? holdMessages(conversationId) : undefined;
   // Stop also holds the chat's goal (#1225), so FLUJO starts no new goal turn.
   // The person's next message lets it go on.
-  await pauseChatGoal(conversationId, 'stopped').catch((error) =>
+  if (endedBy !== 'deletion') await pauseChatGoal(conversationId, 'stopped').catch((error) =>
     log.warn('Could not pause the chat goal on Stop', { requestId, conversationId, error }));
 
   // 3. Durably record the cancellation request BEFORE signalling the live
@@ -122,7 +120,7 @@ export async function stopConversationRun(
   if (sharedState.meetingRoom) abortConversationRuns(conversationId, new CallStopped('person'));
   if (endedBy === 'stop') void stopStart(conversationId);
   stopWaitingRuns(conversationId);
-  const askingHelpers = dropQuestions(sharedState);
+  const askingHelpers = dropPendingInputs(sharedState);
   clearPendingQuestions(conversationId);
   clearPendingElicitations(conversationId);
 

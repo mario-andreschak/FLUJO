@@ -65,6 +65,7 @@ import {
   listKnownWorkspaceNames,
   listWorkspaces,
   runWithWorkspace,
+  workspaceDeletedAt,
   workspaceExists,
 } from '@/utils/workspace';
 
@@ -304,6 +305,10 @@ const resumeAppInstallations = () => sweepEveryWorkspace('app installation', asy
   return resumeInterruptedInstallations();
 });
 
+const sweepDeletedWorkspaces = () => import('@/backend/services/workspace/workspaceDeletion')
+  .then(({ clearExpiredWorkspaces }) => clearExpiredWorkspaces())
+  .catch(error => log.warn('Workspaces that were deleted long ago are removed with the next hourly sweep:', error));
+
 const followAppRenames = () => sweepEveryWorkspace('app rename', async () => {
   const { followServerRenames } = await import('@/backend/services/mcp/serverRename');
   return followServerRenames();
@@ -428,6 +433,7 @@ function armRetentionSweep(): void {
       void makeRoomAndAddUpUsage();
       void tidyChats();
       void sweepUnfinished();
+      void sweepDeletedWorkspaces();
       void sweepWhereSaved('unsaved-run tool result', () => sweepUnsavedRunStores());
       void sweepWhereSaved('abandoned upload', () => sweepAbandonedUploads());
     });
@@ -576,6 +582,13 @@ export function ensureWorkspaceInitialized(workspace: string): Promise<void> {
   });
 }
 
+/** A deleted workspace is back: what was closed with it opens again. */
+export function startWorkspaceAgain(workspace: string): Promise<void> {
+  global.__flujo_workspace_init_promises?.delete(workspace);
+  global.__flujo_workspace_secret_promises?.delete(workspace);
+  return ensureWorkspaceInitialized(workspace);
+}
+
 /**
  * Initialize every workspace discovered at process start.
  *
@@ -592,6 +605,7 @@ export function ensureWorkspaceInitialized(workspace: string): Promise<void> {
 export async function ensureAllWorkspacesInitialized(): Promise<void> {
   await migrateWorkspaceLayout();
   void sweepUnfinished();
+  void sweepDeletedWorkspaces();
   if (isWorkerMode()) {
     const { restoreConfiguredWorkerSnapshot } = await import('@/backend/services/workspace/snapshotRestore');
     const snapshot = await restoreConfiguredWorkerSnapshot();
@@ -726,6 +740,9 @@ function startSecretDependentServices(): Promise<void> {
         await startWorkerRuntime();
         return;
       }
+
+      // It was deleted while it started.
+      if (await workspaceDeletedAt(getCurrentWorkspace()) !== undefined) return;
 
       log.info('Initializing MCP servers');
       try {

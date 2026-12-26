@@ -8,6 +8,7 @@ import { ListNotLoaded } from '@/frontend/components/shared/Loaded';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import { ChosenBar, EmptyState, ListAndDetails, ListTools, MainButton, PageHead, QuietButton } from '@/frontend/components/ui';
+import { GoneHere } from '@/frontend/components/trash/Gone';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import type { Model } from '@/shared/types/model';
@@ -134,7 +135,10 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
     { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: () => setTrashOpen(true), onlyLooks: true },
   ];
 
+  const readAgain = () => Promise.all([list.readAgain(), memory.readAgain()]);
+  const goneId = wanted ? undefined : navigation.agent;
   const details = () => {
+    if (goneId) return <GoneHere key={goneId} kind="agent" or="memory" id={goneId} onBack={readAgain} />;
     if (!open) return null;
     if (open.kind === 'memory') return <MemoryDetails key={open.id} id={open.id} onDelete={() => actions.remove([open])} />;
     if (open.kind === 'unfinished') {
@@ -178,7 +182,7 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
         ? <ListNotLoaded title={t('agents.notRead')} reason={list.failed} onAgain={list.readAgain} />
         : <Spinner />;
     }
-    if (items.length === 0) {
+    if (items.length === 0 && !goneId) {
       return (
         <Stack sx={{ alignItems: 'center' }}>
           <EmptyState title={t('agents.empty')} action={add} />
@@ -188,14 +192,14 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
     }
     return (
       <ListAndDetails
-        detailsOpen={wanted !== undefined}
+        detailsOpen={wanted !== undefined || goneId !== undefined}
         suggested={open !== undefined}
         onBack={() => navigation.close()}
         list={(
           <>
             <ListTools search={search} found={inView.length} onSearch={setSearch} view={view} views={AGENT_VIEWS.map(key => ({ key, label: t(`agents.view.${key}`) }))} onView={chooseView} more={more} />
             {sections.length === 0 && <Typography color="textSecondary" sx={{ px: 2, py: 3 }}>{t(search ? 'ui.list.nothingFound' : 'agents.noneWithMemory')}</Typography>}
-            <AgentList key={`${view}:${search}`} sections={sections} at={at} openId={open?.id} chosen={chosen} hrefOf={agent => navigation.hrefOf({ agent })} onSelect={select} onGoOn={goOn} />
+            <AgentList key={`${view}:${search}`} sections={sections} at={at} openId={goneId ? undefined : open?.id} chosen={chosen} hrefOf={agent => navigation.hrefOf({ agent })} onSelect={select} onGoOn={goOn} />
             {chosen && (
               <ChosenBar count={chosen.size} onAll={inView.every(({ id }) => chosen.has(id)) ? undefined : () => setChosen(new Set([...chosen, ...inView.map(({ id }) => id)]))} onDone={() => setChosen(undefined)}>
                 <ForChosen items={items.filter(({ id }) => chosen.has(id))} folders={folders} actions={actions} onDone={() => setChosen(undefined)} />
@@ -212,12 +216,11 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
     <>
       <PageHead title={t('agents.title')} action={items?.length !== 0 && add} />
       <Box sx={{ mt: 2, '& > .MuiAlert-root': { mb: 2 } }}>
-        {items && navigation.agent && !navigation.isPage && !wanted && <Alert severity="info" onClose={() => navigation.change({ agent: undefined })}>{t('magicLink.notFound')}</Alert>}
         {items && list.failed !== undefined && <Alert severity="warning" action={<QuietButton size="small" onClick={() => void list.readAgain()}>{t('ui.tryAgain')}</QuietButton>}>{t('agents.stale')}</Alert>}
         {items && memory.hasFailed && <Alert severity="warning" action={<QuietButton size="small" onClick={() => void memory.readAgain()}>{t('ui.tryAgain')}</QuietButton>}>{t('agents.memoryNotRead')}</Alert>}
         {content()}
       </Box>
-      <RecentlyDeletedDialog kind={KINDS_IN_TRASH} open={isTrashOpen} onClose={() => setTrashOpen(false)} onRestored={async () => { await Promise.all([list.readAgain(), memory.readAgain()]); }} />
+      <RecentlyDeletedDialog kind={KINDS_IN_TRASH} open={isTrashOpen} onClose={() => setTrashOpen(false)} onRestored={readAgain} />
     </>
   );
 }

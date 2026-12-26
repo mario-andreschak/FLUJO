@@ -197,7 +197,7 @@ it('brings back only the helpers that were deleted together with the chat', asyn
 });
 
 describe('a chat that works', () => {
-  it('is stopped first and does not work when it comes back', async () => {
+  it('is stopped before it goes', async () => {
     const state = chatState('chat', { status: 'running' });
     await saveChat(server, 'chat', { status: 'running' });
     server.states.getConversationStates().set('chat', state);
@@ -208,28 +208,18 @@ describe('a chat that works', () => {
     await remove('chat');
     await run;
     expect(await deleted()).toEqual(['chat']);
-    await restore('chat');
-    const { rows } = await server.list.readChatList({}, { limit: 10 }, true);
-    expect(rows).toMatchObject([{ id: 'chat', status: 'completed' }]);
   });
 
-  it.each<[string, Partial<SharedState>]>([
-    ['worked', { status: 'running' }],
-    ['waited for its AI', {
-      status: 'awaiting_tool_approval',
-      pendingInputs: [{ kind: 'pause', id: 'pause', askedAt: 1, askedBy: { kind: 'model' }, text: 'Your plan is used up.', resumesAt: 2 }],
-    }],
-    ['had a result for another chat', { status: 'completed', resultFor: [{ id: 'other', message: 'm' }] as never }],
-  ])('does not go on by itself when it comes back, although it %s in the FLUJO before', async (_what, state) => {
-    await saveChat(server, 'chat', state);
+  it('brings its result to nobody any more when it comes back', async () => {
+    await saveChat(server, 'chat', { status: 'completed', resultFor: [{ id: 'other', message: 'm' }] as never });
     server = startServer();
     await remove('chat');
     await restore('chat');
     const row = (await server.index.openConversationIndex()).get('chat')!;
-    expect(row).toMatchObject({ id: 'chat', status: state.status === 'completed' ? 'completed' : 'error' });
-    expect([row.resumesAt, row.owesResult]).toEqual([undefined, undefined]);
+    expect(row).toMatchObject({ id: 'chat', status: 'completed' });
+    expect(row.owesResult).toBeUndefined();
     const saved = JSON.parse(await fs.readFile(inDb('conversations', 'chat.json'), 'utf8')) as SharedState;
-    expect([saved.status, saved.pendingInputs, saved.resultFor]).toEqual([row.status, undefined, undefined]);
+    expect(saved.resultFor).toBeUndefined();
   });
 
   it('is deleted although its last log lines could not be written', async () => {

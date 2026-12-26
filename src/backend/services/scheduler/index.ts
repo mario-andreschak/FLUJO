@@ -456,6 +456,7 @@ export class SchedulerService {
   /** Pause state as of the last reconcile (for synchronous status reads). */
   private pausedCache = false;
   private started = false;
+  private isResting = false;
   /** False until the triggers were armed for the first time. */
   private hasArmed = false;
   /** What was switched on at the last look. One that is not among them starts from now on and has missed nothing. */
@@ -488,6 +489,12 @@ export class SchedulerService {
   }
 
   // --- lifecycle -----------------------------------------------------------
+
+  /** While its workspace is deleted, automations wait as if a person had paused them all. */
+  async rest(isResting: boolean): Promise<void> {
+    this.isResting = isResting;
+    if (this.started) await this.reconcile();
+  }
 
   /** Idempotent process-startup entry point (called from backend/init.ts). */
   async start(): Promise<void> {
@@ -581,7 +588,7 @@ export class SchedulerService {
   private async doReconcile(committed?: Readonly<{ id: string; configuration: string }>): Promise<void> {
     // Keep timers alive while reading storage. Disposing before this await can
     // lose a due occurrence and re-arm directly at the following cron boundary.
-    const file = await this.loadFile();
+    const file = await this.fileForStarting();
     if (committed) {
       const current = file.executions.find(execution => execution.id === committed.id);
       if (!current || runtimeConfiguration(current) !== committed.configuration) {
@@ -1183,6 +1190,11 @@ export class SchedulerService {
         ? file.executions.map(withStartRestrictions)
         : [],
     };
+  }
+
+  private async fileForStarting(): Promise<PlannedExecutionsFile> {
+    const file = await this.loadFile();
+    return this.isResting ? { ...file, paused: true } : file;
   }
 
   /**
@@ -2570,7 +2582,7 @@ export class SchedulerService {
         if (!isWorkerMode() && !this.isWrittenDown(start) && !await this.isCurrentSchedule(live.execution)) {
           return this.droppedRecord(live, 'changed');
         }
-        const file = await this.loadFile();
+        const file = await this.fileForStarting();
         const current = file.executions.find(candidate => candidate.id === start.executionId
           && this.executionGenerationId(candidate) === start.generationId);
         if (!current && !await this.isInTrash(start.executionId, start.generationId)) {

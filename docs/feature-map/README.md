@@ -30,7 +30,10 @@ Only the sign-in page has none.
   a phone ("Phone"), Settings and Help.
 - The workspace menu carries the name of the workspace. It changes to another
   one, creates one, and "Name and folders: <name>" changes its name and the
-  folders its agents may use; both are saved by themselves.
+  folders its agents may use; both are saved by themselves. "Delete: <name>"
+  works at once, with "Undo" and "Recently deleted". Every window that shows a
+  deleted workspace says so and offers "Bring it back" and the way to another
+  one, also when a link leads there.
 - Pages that no other page leads to yet stand under their place while it is
   open: "With memory", "Roles", "Improve agents" and "Packages" under Agents.
 - Narrow, the column shows only its icons, with their names on hover and focus.

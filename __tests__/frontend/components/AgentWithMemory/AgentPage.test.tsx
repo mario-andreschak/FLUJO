@@ -8,6 +8,7 @@ import type { PersonaHistoryEntry } from '@/shared/types/enduringAgent';
 import { installChangeStream } from '../../../helpers/changeStream';
 import { agentDetail, goal, note, openAgent, serve, task, trashEntry } from './agentPageHarness';
 import { RequestError } from '@/frontend/utils/request';
+import { recentlyDeleted } from '../../../helpers/missingThings';
 
 jest.mock('next/navigation', () => jest.requireActual('./addressBar').navigation);
 jest.mock('next/link', () => jest.requireActual('./addressBar').linkModule);
@@ -64,7 +65,7 @@ it('deletes the agent without a question and brings it back from the same page',
   const server = serve();
   const gone = jest.spyOn(personasService, 'delete').mockImplementation(async () => {
     jest.spyOn(personasService, 'page').mockRejectedValue(missing());
-    jest.spyOn(trashService, 'list').mockResolvedValue([{ ...trashEntry(), counts: { automations: 2 } }]);
+    recentlyDeleted.push({ kind: 'memory', id: 'ada', name: 'Ada', trashId: 'trash-1', restingAutomations: 2 });
     return trashEntry();
   });
   const restore = jest.spyOn(trashService, 'restore').mockImplementation(async () => {
@@ -73,10 +74,10 @@ it('deletes the agent without a question and brings it back from the same page',
   await openAgent();
   fireEvent.click(screen.getByRole('button', { name: 'More for Ada' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete agent' }));
-  expect(await screen.findByRole('heading', { level: 1, name: 'Ada is deleted' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { level: 1, name: '“Ada” was deleted.' })).toBeInTheDocument();
   expect(screen.getByText(/2 automations are paused until it is back\./)).toBeInTheDocument();
   expect(gone).toHaveBeenCalledWith('ada');
-  fireEvent.click(screen.getByRole('button', { name: 'Bring back' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Bring it back' }));
   expect(await screen.findByRole('heading', { level: 1, name: 'Ada' })).toBeInTheDocument();
   expect(restore).toHaveBeenCalledWith('trash-1');
 });
@@ -85,7 +86,7 @@ it('says so when there never was such an agent, and keeps trying when FLUJO does
   serve();
   jest.spyOn(personasService, 'page').mockRejectedValue(missing());
   const view = await openAgent();
-  expect(await screen.findByText('This agent does not exist any more')).toBeInTheDocument();
+  expect(await screen.findByText('This agent does not exist any more.')).toBeInTheDocument();
   view.unmount();
 
   serve();

@@ -7,6 +7,7 @@ import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { folderToShow } from '@/backend/services/projects/chatFolder';
 import { readProjectGit } from '@/backend/services/projects/projectGit';
 import { loadProjectState } from '@/backend/services/projects/projectStore';
+import { goneIfNotHere } from '@/backend/services/missing/goneThings';
 import { isQuickChatEnabled } from '@/backend/services/workspace/modelAccess';
 import type { ChatSetup, NewChat, OneAnswerer } from '@/shared/types/chatPage';
 import type { Model } from '@/shared/types/model';
@@ -38,6 +39,12 @@ async function answererNow(chosen: OneAnswerer | undefined, mayUseMemory: boolea
   return ai && { kind: ai.fallbackPolicy ? 'choice' : 'ai', id: ai.id, name: nameOfAi(ai) };
 }
 
+/** Whoever was chosen, when they were deleted. */
+async function goneOf(chosen: OneAnswerer | undefined, mayUseMemory: boolean) {
+  if (!chosen || (chosen.kind === 'memory' && !mayUseMemory)) return undefined;
+  return goneIfNotHere(chosen.kind === 'choice' ? 'ai' : chosen.kind, chosen.id);
+}
+
 /** Without a look at Git the branch of a folder that nobody has opened yet is not known. */
 async function folderNow(path: string | null | undefined): Promise<ChatSetup['folder']> {
   const folder = await folderToShow(path);
@@ -58,8 +65,10 @@ export async function setupOfNewChat(
 ): Promise<NewChat> {
   const last = await lastChoices();
   const folderBefore = async () => last.folder === undefined && last.isFromBefore ? (await loadProjectState()).activeProject : last.folder;
-  const [answerer = NOBODY, folder, demand] = await Promise.all([
-    answererNow(chosen.answerer ?? last.answerer, mayUseMemory),
+  const wanted = chosen.answerer ?? last.answerer;
+  const [answerer = NOBODY, gone, folder, demand] = await Promise.all([
+    answererNow(wanted, mayUseMemory),
+    goneOf(wanted, mayUseMemory),
     chosen.folder === undefined ? folderNow(await folderBefore()).catch(() => undefined) : folderNow(chosen.folder),
     demandOfComputer(),
   ]);
@@ -69,5 +78,6 @@ export async function setupOfNewChat(
     level: last.level ?? (last.isFromBefore ? 'never' : 'matters'),
     ...demand,
     ...(last.meeting ? { meeting: last.meeting } : {}),
+    ...(gone ? { missing: { ...gone, ...(answerer.id ? { goesOnWith: { kind: 'ai' as const, name: answerer.name } } : {}) } } : {}),
   };
 }

@@ -7,6 +7,7 @@ import Spinner from '@/frontend/components/shared/Spinner';
 import { useMachineChanges } from '@/frontend/components/MachineChanges/machineChanges';
 import { EmptyState, ListAndDetails, MainButton, MoreMenu, PageHead, Sheet, TabbedContent, UndoToast, type MoreMenuItem } from '@/frontend/components/ui';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
+import { GoneHere } from '@/frontend/components/trash/Gone';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { useIsReached } from '@/frontend/hooks/useIsReached';
@@ -44,6 +45,8 @@ const MachinesMap = lazyEssential(() => import('../map/MachinesMap'), { name: 'M
 
 const SAID_MS = 8_000;
 const VIEWS = ['list', 'map'] as const;
+
+const KINDS_IN_TRASH = ['machine', 'outside-agent'] as const;
 
 /** Every machine FLUJO works on, the teams at work there, and the agents of other programs. */
 export default function MachinesPage() {
@@ -125,6 +128,7 @@ export default function MachinesPage() {
     isWaitingKnown,
     stateOf,
     open,
+    hrefOf: address.hrefOfOpened,
     leave: address.leave,
     refresh: refreshAll,
     say: setSaid,
@@ -142,7 +146,8 @@ export default function MachinesPage() {
   const { isBeside } = address;
   const offersMap = !isPhone || isReadableOnPhone({ ...everything, openKey: opened && keyOf(opened), hrefOf: address.hrefOfOpened, stateOf }, words);
   const isMap = address.isMap && offersMap;
-  const shownEntry = openedEntry ?? (isMap ? undefined : entries[0]);
+  const goneMachine = isGone && opened.kind === 'machine' ? opened.id : undefined;
+  const shownEntry = openedEntry ?? (isMap || goneMachine ? undefined : entries[0]);
   const openKey = shownEntry && keyOf(openedOf(shownEntry, thisMachine.machineId));
   const isAlone = entries.length === 1;
 
@@ -191,10 +196,10 @@ export default function MachinesPage() {
       {unlessUndone.problem && <Box sx={{ mb: 2 }}><FleetProblemAlert dense problem={unlessUndone.problem} onClose={unlessUndone.forgetProblem} /></Box>}
       {outside.deletion.failed && <Box sx={{ mb: 2 }}><Failed reason={outside.deletion.failed.reason} onClose={outside.deletion.forgetFailure}>{outside.deletion.failed.text}</Failed></Box>}
       {several.failed && <Box sx={{ mb: 2 }}><SeveralFailed failed={several.failed} onClose={several.forgetFailed} /></Box>}
-      {isGone && <Alert severity="info" sx={{ mb: 2 }} onClose={address.close}>{t('magicLink.notFound')}</Alert>}
+      {isGone && opened.kind !== 'machine' && <Alert severity="info" sx={{ mb: 2 }} onClose={address.close}>{t('magicLink.notFound')}</Alert>}
       <ListAndDetails
         list={list}
-        details={shownEntry && (
+        details={goneMachine ? <GoneHere key={goneMachine} kind="machine" id={goneMachine} onBack={() => refreshAll({ fresh: true })} /> : shownEntry && (
           <OpenedDetails
             key={openKey}
             entry={shownEntry}
@@ -207,7 +212,7 @@ export default function MachinesPage() {
             onDeleteAgent={(agent) => { address.leave(agent.id); void outside.deletion.remove([agent]); }}
           />
         )}
-        detailsOpen={openedEntry !== undefined && !isBeside}
+        detailsOpen={(openedEntry !== undefined || goneMachine !== undefined) && !isBeside}
         suggested={shownEntry !== undefined}
         onBack={address.close}
       />
@@ -240,7 +245,7 @@ export default function MachinesPage() {
       <Sheet open={isFactoryOpen} title={t('ultrateam.fleet.connection')} onClose={() => setIsFactoryOpen(false)}>
         <FactoryConnection fleetIds={known.filter((team) => team.kind === 'factory-fleet' && team.machineId === thisId).map(({ swarmId }) => swarmId)} onSaved={() => { void refresh({ fresh: true }); }} />
       </Sheet>
-      <RecentlyDeletedDialog kind="outside-agent" open={isTrashOpen} onClose={() => setIsTrashOpen(false)} onRestored={outside.load} />
+      <RecentlyDeletedDialog kind={KINDS_IN_TRASH} open={isTrashOpen} onClose={() => setIsTrashOpen(false)} onRestored={() => Promise.all([outside.load(), refreshAll({ fresh: true })])} />
       <UndoToast endsByItself items={[...unlessUndone.toasts, ...outside.deletion.toasts]} onDismiss={(id) => { unlessUndone.dismiss(id); outside.deletion.dismiss(id); }} />
     </>
   );

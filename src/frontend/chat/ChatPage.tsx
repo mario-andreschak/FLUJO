@@ -19,6 +19,7 @@ import { EarlierAnswers } from './EarlierAnswers';
 import { ChatWithDetails } from './ChatWithDetails';
 import { ChoicesOfBox } from './ChoicesOfBox';
 import { useDetails, type DetailsPart } from './details/place';
+import { MissingInChatLine } from '@/frontend/components/trash/Gone';
 import { FolderNote } from './setup/FolderNote';
 import { CountingNotice } from './setup/Notices';
 import { VersionNote } from './setup/VersionNote';
@@ -156,6 +157,13 @@ function Page({ place: { chatId, messageId, details: wish }, setupAt, onSetup: s
       )}
       <div ref={offerToastPlace} className={styles.messages} />
       {state === 'done' && <div className={styles.notice}><CountingNotice /></div>}
+      {inHand?.missing && (
+        <MissingInChatLine
+          className={styles.problem}
+          missing={inHand.missing}
+          onChoose={() => (isStart ? start.openSetup : setSetupAt)(inHand.missing!.kind === 'app' ? 'apps' : 'who')}
+        />
+      )}
       {inHandOfChat && <VersionNote className={styles.problem} inHand={inHandOfChat} />}
       {inHand?.setup.folder && (
         <FolderNote

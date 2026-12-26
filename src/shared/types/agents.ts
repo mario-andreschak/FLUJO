@@ -1,4 +1,5 @@
 import type { ConversationListItem } from './chatPage';
+import type { GoneThing } from './gone';
 import type { FlowUse } from './flow/flowUsage';
 
 /** What the list of agents shows of one agent. */
@@ -14,6 +15,8 @@ export interface AgentRow {
   models: string[];
   /** A step that has to ask an AI has none. */
   needsAi: boolean;
+  /** Its apps that were deleted and can come back. It works without them. */
+  missingApps: GoneThing[];
   /** When somebody last wrote to it or an automation started it. */
   usedAt?: number;
   state?: 'working' | 'needs-you';

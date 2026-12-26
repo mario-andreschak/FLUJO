@@ -49,7 +49,7 @@ export default function AgentWithMemory({ agentId }: { agentId: string }) {
   if (load.kind !== 'ready') {
     return (
       <Box sx={{ maxWidth: 960, mx: 'auto', p: { xs: 2, sm: 3 } }}>
-        <AgentGone load={load} reload={reload} listHref={listHref()} />
+        <AgentGone agentId={agentId} load={load} reload={reload} listHref={listHref()} />
       </Box>
     );
   }
