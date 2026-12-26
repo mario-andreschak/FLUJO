@@ -67,6 +67,7 @@ describe('normalizeChatError', () => {
     ['the cause of a failed request', Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } }), 'network'],
     ['a cause that waited too long', Object.assign(new TypeError('fetch failed'), { cause: { code: 'ETIMEDOUT' } }), 'timeout'],
     ['the answer of the service', Object.assign(new Error('Bad Gateway'), { status: 502 }), 'provider'],
+    ['the kind of error the service names', Object.assign(new Error('Busy'), { status: 400, details: { status: 400, type: 'server_error' } }), 'provider'],
     ['a refused request', Object.assign(new Error('Unprocessable'), { status: 422 }), 'validation'],
     ['a sign-in that was refused', Object.assign(new Error('No'), { status: 401 }), 'authentication'],
   ])('knows the reason from %s', (_from, error, reason) => {

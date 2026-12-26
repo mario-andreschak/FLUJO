@@ -40,14 +40,14 @@ export function BranchSheet({ as, chatId, start, onDone, onClose }: {
         <AnswererField
           offered={offered}
           label={t(words[as].who)}
-          nobody={here ? t('chat.branch.sameAs', { name: here }) : t('chat.branch.same')}
+          nobody={as === 'again' ? t('chat.card.choose') : here ? t('chat.branch.sameAs', { name: here }) : t('chat.branch.same')}
           chosen={answerer}
           onChoose={setAnswerer}
         />
         <Trouble problem={problem} />
         <ButtonRow>
           <MainButton
-            disabled={isBusy}
+            disabled={isBusy || (as === 'again' && !answerer)}
             onClick={() => void run(waiting => start({ ...waiting, answerer }), onDone)}
           >
             {t(words[as].start)}

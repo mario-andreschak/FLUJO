@@ -221,6 +221,7 @@ describe('a place in the talk', () => {
     await click('Answer again', await actionsOf('4'));
     await answer('5');
     await click('Answer again with another AI', await actionsOf('5'));
+    expect(within(screen.getByRole('dialog')).getByRole<HTMLButtonElement>('button', { name: 'Answer again' }).disabled).toBe(true);
     choose(/Who answers now/, 'Gemini');
     await click('Answer again', within(screen.getByRole('dialog')));
     await showChat(opened());

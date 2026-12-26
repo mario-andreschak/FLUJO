@@ -56,9 +56,11 @@ video.picture,
   margin-top: 0;
 }
 
-.tile {
+.sent .tile {
   display: block;
-  width: 96px;
+  width: auto;
+  min-width: 48px;
+  max-width: 160px;
   height: 96px;
   border: 1px solid var(--line);
   border-radius: 10px;

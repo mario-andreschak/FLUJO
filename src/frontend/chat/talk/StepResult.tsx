@@ -44,10 +44,12 @@ export function StepResult({ step, chatId }: { step: TalkStep; chatId: string })
       )}
       <WhatStepDid step={step} result={answer?.content} failed={step.state === 'failed'} />
       {answer?.note && <p className={styles.helperName}>{answer.note}</p>}
-      {tester && step.state !== 'working' && (
-        <QuietButton size="small" href={tester}>{t('chat.talk.tryTool')}</QuietButton>
-      )}
-      <FoldLine isOpen={isRawOpen} onToggle={toggleRaw}>{t(isRawOpen ? 'models.test.hideDetails' : 'models.test.showDetails')}</FoldLine>
+      <div className={styles.more}>
+        <FoldLine isOpen={isRawOpen} onToggle={toggleRaw}>{t(isRawOpen ? 'models.test.hideDetails' : 'models.test.showDetails')}</FoldLine>
+        {tester && step.state !== 'working' && (
+          <QuietButton size="small" href={tester}>{t('chat.talk.tryTool')}</QuietButton>
+        )}
+      </div>
       {isRawOpen && (
         <>
           <p className={styles.helperName}>{[step.toolName, app].filter(Boolean).join(' · ')}</p>

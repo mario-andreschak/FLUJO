@@ -1,6 +1,6 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import '@testing-library/jest-dom';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { startAccessWatch } from '@/frontend/access/accessWatch';
 import { ChatPage } from '@/frontend/chat/ChatPage';
 import { FrameWithChats } from '@/frontend/chat/ChatFrame';
@@ -79,8 +79,11 @@ test.each([
 
 test('a chat that is not here says what is true for everybody, and is not asked for again', async () => {
   startAccessWatch(BEN.id);
-  const { network } = await openAt('/chat?conversation=gone', new StandInServer());
+  const server = new StandInServer();
+  server.pingEvery = 20;
+  const { network } = await openAt('/chat?conversation=gone', server);
   expect(await screen.findByText('This chat is not here. Perhaps it was deleted for good, or you may not open it.')).toBeInTheDocument();
+  await act(() => new Promise<void>(resolve => { setTimeout(resolve, 200); }));
   expect(network.count('openChat')).toBe(1);
 });
 

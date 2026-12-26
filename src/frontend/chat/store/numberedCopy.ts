@@ -19,10 +19,13 @@ export interface NumberedCopyOptions<Word, Answer> extends AskOptions {
  * - a word that was seen before is left out;
  * - a word that follows is applied;
  * - when something is missing in between, the copy is read again. Words that arrive meanwhile are kept and applied
- *   behind it.
+ *   behind it;
+ * - when the server said a final no, it is read again only once the server has something new about it.
  */
 export function createNumberedCopy<Word, Answer>(options: NumberedCopyOptions<Word, Answer>) {
   let position: number | undefined;
+  /** Set after a final no: the number the server has named since, if it did. */
+  let refused: { at?: number } | undefined;
   let resets = 0;
   let askedAfterResets = 0;
   let installedResets = 0;
@@ -47,10 +50,12 @@ export function createNumberedCopy<Word, Answer>(options: NumberedCopyOptions<Wo
         reads += 1;
         position = options.install(answer);
         installedResets = resets;
+        refused = undefined;
         break;
       } catch (error) {
         if (askedAfterResets !== resets) continue;
         loading = undefined;
+        refused = {};
         options.onFailed(error);
         return;
       }
@@ -98,6 +103,7 @@ export function createNumberedCopy<Word, Answer>(options: NumberedCopyOptions<Wo
 
   const goesOnFrom = (number: number): void => {
     if (loading) held.push(() => goesOnFrom(number));
+    else if (refused && (refused.at ??= number) === number) return;
     else hasAllUpTo(number);
   };
 

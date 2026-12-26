@@ -867,7 +867,7 @@ export class StandInServer {
       if (!dead) say(word);
     };
     const ping = () => {
-      const said = request.chat === undefined ? undefined : this.chats.get(request.chat)?.seq;
+      const said = request.chat === undefined ? undefined : this.chats.get(request.chat)?.seq ?? 0;
       deliver({ type: 'ping', data: { now: Date.now() + this.clockAhead, from: { list: this.listVersion, matters: this.mattersVersion, chat: said } } });
     };
     const pings = setInterval(ping, this.pingEvery);
