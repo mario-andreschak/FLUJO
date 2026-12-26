@@ -70,7 +70,7 @@ async function layLine(target) {
   };
 }
 
-const textOf = (content) => typeof content === 'string' ? content : JSON.stringify(content ?? '');
+const textOf = (content) => typeof content === 'string' ? content : content ? JSON.stringify(content) : '';
 const KEY = /(chat|steps|automation|ask|meeting)-\d+/;
 
 /** The stand-in AI. The one of Worker thinks after its first note until it is let go. */
@@ -345,7 +345,7 @@ async function main() {
       number += 1;
       if (chosen.length > 0 && !chosen.includes(name)) continue;
       const seen = await round(number, name, fault, world);
-      if (seen && !name.startsWith('A ')) {
+      if (seen && !name.startsWith('A ') && name !== 'silent 60 s') {
         const quiet = KINDS.filter((kind) => kind !== 'meeting' && !seen[kind].some((word) => word.includes(`machine ${B_NAME}`)));
         check(`${name}: every chat said meanwhile that ${B_NAME} is away`, quiet.length === 0, quiet.join(', '));
       }

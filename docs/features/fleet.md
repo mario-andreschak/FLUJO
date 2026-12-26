@@ -2116,6 +2116,8 @@ default one.
     (`waitsFor: 'machine'`). After a restart here the chat goes on with the
     number it saved. After one there the run goes on by itself, with the calls
     it had begun ([Work goes on by itself](../architecture/goes-on-by-itself.md)).
+    A line on which nothing arrives for a minute, not even the sign of life that
+    comes every 15 seconds, counts as broken too.
     A model that has no tools there is asked anew instead, because that changes
     nothing. `fleet_ask` does the same: its number stands with the tool call in
     the chat that asked (`linkedCalls`, `askThere.ts`). A FLUJO without these
