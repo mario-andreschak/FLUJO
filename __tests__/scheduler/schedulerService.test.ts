@@ -373,7 +373,7 @@ describe('SchedulerService', () => {
   });
 
   it('runNow runs the flow headlessly (ephemeral, no approvals) and records the outcome', async () => {
-    const { execution } = await scheduler.create(scheduleInput());
+    const { execution } = await scheduler.create(scheduleInput({ tell: 'never' }));
     const { record } = await scheduler.runNow(execution!.id);
 
     expect(runFlowMock).toHaveBeenCalledTimes(1);
@@ -395,8 +395,8 @@ describe('SchedulerService', () => {
     expect(runs[0].status).toBe('completed');
   });
 
-  it('uses conversation mode when saveConversations is on', async () => {
-    const { execution } = await scheduler.create(scheduleInput({ saveConversations: true }));
+  it.each([{}, { tell: 'problems' }, { saveConversations: true }] as const)('keeps the chat of a run the person may hear of: %j', async more => {
+    const { execution } = await scheduler.create(scheduleInput(more));
     await scheduler.runNow(execution!.id);
     expect(runFlowMock.mock.calls[0][0].mode).toBe('conversation');
   });

@@ -10,6 +10,9 @@ import { installChangeStream } from '../../helpers/changeStream';
 import { entry, minutesAgo, NOW, run } from './automations';
 import { flows, navigationOfTheWindow, renderPage, rowNames, rowOf } from './automationsPage';
 
+// These ship ESM, which Jest cannot load. The browser checks show real Markdown.
+jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
+jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 jest.mock('next/navigation', () => {
   let navigation: ReturnType<typeof navigationOfTheWindow> | undefined;
   return { useSearchParams: () => (navigation ??= jest.requireActual('./automationsPage').navigationOfTheWindow()).useSearchParams() };
@@ -290,9 +293,9 @@ describe('one automation', () => {
   });
 
   it('shows its runs, and one run with its chat, its problems and what came out', async () => {
-    renderPage([mail({ saveConversations: true })], { runs: [
+    renderPage([mail()], { runs: [
       run('old', { status: 'skipped', reason: { kind: 'still-running' }, firedAt: minutesAgo(400) }),
-      run('new', { conversationId: 'c1', outputText: 'Three urgent letters.', problemReports: [{ kind: 'tool_failure', detail: 'No access to the folder', continued: true, count: 1 }] as never }),
+      run('new', { conversationId: 'c1', hasChat: true, outputText: 'Three urgent letters.', problemReports: [{ kind: 'tool_failure', detail: 'No access to the folder', continued: true, count: 1 }] as never }),
     ] });
     const runs = await screen.findByRole('region', { name: 'Last runs' }).catch(() => screen.getByText('Last runs').closest('section')!);
     const rows = await within(runs as HTMLElement).findAllByRole('listitem');

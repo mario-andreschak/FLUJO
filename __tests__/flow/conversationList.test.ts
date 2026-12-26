@@ -206,7 +206,7 @@ describe('the pages', () => {
     await saveChat(server, 'chat-new', { updatedAt: 9_500 });
     const second = await server.list.readChatList({}, { limit: 4, cursor: first.nextCursor }, true);
     expect(second.rows.map(item => item.id)).toEqual(['chat-5', 'chat-4', 'chat-3', 'chat-2']);
-    expect(second.groups).toEqual({ needsYou: [], working: [] });
+    expect(second.groups).toEqual({ needsYou: [], working: [], automations: [] });
     const third = await server.list.readChatList({}, { limit: 4, cursor: second.nextCursor }, true);
     expect(third.rows.map(item => item.id)).toEqual(['chat-1']);
     expect(third.nextCursor).toBeUndefined();

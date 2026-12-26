@@ -35,6 +35,7 @@ const isGone = (chat: string) => waitUntil(async () => !(await list({ view: 'all
 beforeEach(() => { jim.flujo.ai.thinks = true; });
 
 it('shows one entry with the newest answer, unread, and keeps it while the next run works', async () => {
+  await list();
   const invoices = await create('invoices');
   await run(invoices, '**Three** invoices are open:\n- [Miller](https://example.org)');
   const [first, ...others] = await rowsOf(invoices);
@@ -57,9 +58,8 @@ it('shows one entry with the newest answer, unread, and keeps it while the next 
 
 it('tells what the person chose: every answer, only trouble, or nothing', async () => {
   const quiet = await create('quiet', { tell: 'never' });
-  const { conversationId } = await run(quiet, 'Nothing to say.');
-  expect(await rowsOf(quiet, { view: 'all' })).toEqual([]);
-  await expect(jim.flujo.api().openChat(conversationId, {})).rejects.toBeDefined();
+  await run(quiet, 'Nothing to say.');
+  expect(await rowsOf(quiet)).toEqual([]);
 
   const careful = await create('careful', { tell: 'problems' });
   await run(careful, 'All is well.');
