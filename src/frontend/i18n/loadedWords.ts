@@ -3,7 +3,7 @@ import { earlyAnswerOr } from '@/frontend/utils/earlyAnswers';
 import type { SupportedLocale } from './locales';
 import { WORD_FILES } from './wordFiles';
 
-type Words = Readonly<Record<string, string>>;
+export type Words = Readonly<Record<string, string>>;
 
 const loaded = new Map<SupportedLocale, Words>();
 const coming = new Map<SupportedLocale, Promise<void>>();
@@ -14,7 +14,7 @@ const asking = createAsking();
 export const wordOf = (locale: SupportedLocale, key: string): string | undefined =>
   loaded.get(locale)?.[key] ?? [...loaded.values()].find(words => key in words)?.[key];
 
-export const hasWords = (locale: SupportedLocale): boolean => loaded.has(locale);
+export const wordsOf = (locale: SupportedLocale): Words | undefined => loaded.get(locale);
 
 export function watchWords(watcher: () => void): () => void {
   watchers.add(watcher);

@@ -20,6 +20,8 @@ const PAUSE_BEFORE_NEXT_START_MS = 3_000;
  * Runs before the scripts of the page are here. It finds the language of the person and asks for everything the first
  * picture shows, so the answers come together with the scripts. `earlyAnswerOr` hands them out. When one of the scripts
  * does not arrive, it opens the page again as soon as FLUJO answers.
+ *
+ * It asks nothing while somebody develops FLUJO: the server would compile the answers first and the page after them.
  */
 export const startScript = (mayAsk: boolean) => `
 (() => {

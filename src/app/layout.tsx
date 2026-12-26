@@ -62,6 +62,7 @@ export default async function RootLayout({
   await connection();
   log.debug('Rendering RootLayout');
   const phoneHost = process.env.FLUJO_AVATAR_PHONE_HOST === '1';
+  const isCompiledOnDemand = process.env.NODE_ENV === 'development';
   return (
     <html
       lang="en"
@@ -69,7 +70,7 @@ export default async function RootLayout({
       suppressHydrationWarning
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: themeScript + columnScript + startScript(!phoneHost) }} />
+        <script dangerouslySetInnerHTML={{ __html: themeScript + columnScript + startScript(!phoneHost && !isCompiledOnDemand) }} />
         <style dangerouslySetInnerHTML={{ __html: ONLY_OWN_LANGUAGE }} />
       </head>
       <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>

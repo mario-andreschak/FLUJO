@@ -10,7 +10,7 @@ import {
   translatePlural,
   type TranslationValues,
 } from '@/frontend/i18n/core';
-import { bringWords, hasWords, watchWords } from '@/frontend/i18n/loadedWords';
+import { bringWords, watchWords, wordsOf, type Words } from '@/frontend/i18n/loadedWords';
 import type { PluralTranslationKey, TranslationKey } from '@/frontend/i18n/messages';
 import {
   DEFAULT_LOCALE,
@@ -69,10 +69,10 @@ export function I18nProvider({ children, fallback = null }: { children: React.Re
   const browserLocale = useBrowserValue<SupportedLocale | null>(initialBrowserLocale, null);
   const [newChoice, setLocaleState] = useState<SupportedLocale | null>(null);
   const chosenLocale = newChoice ?? browserLocale;
-  const isHere = useSyncExternalStore(watchWords, () => chosenLocale !== null && hasWords(chosenLocale), () => false);
-  const [lastLocale, setLastLocale] = useState<SupportedLocale | null>(null);
-  if (isHere && lastLocale !== chosenLocale) setLastLocale(chosenLocale);
-  const locale = isHere ? chosenLocale : lastLocale;
+  const words = useSyncExternalStore(watchWords, () => chosenLocale && wordsOf(chosenLocale), () => null);
+  const [shown, setShown] = useState<{ locale: SupportedLocale; words: Words } | null>(null);
+  if (chosenLocale && words && (shown?.locale !== chosenLocale || shown.words !== words)) setShown({ locale: chosenLocale, words });
+  const locale = shown?.locale;
 
   const setLocale = useCallback((nextLocale: SupportedLocale) => {
     setLocaleState(nextLocale);
@@ -84,8 +84,8 @@ export function I18nProvider({ children, fallback = null }: { children: React.Re
   }, []);
 
   useEffect(() => {
-    if (chosenLocale) bringWords(chosenLocale);
-  }, [chosenLocale]);
+    if (chosenLocale && !words) bringWords(chosenLocale);
+  }, [chosenLocale, words]);
 
   useEffect(() => {
     if (!locale) return;
@@ -104,18 +104,22 @@ export function I18nProvider({ children, fallback = null }: { children: React.Re
     return () => window.removeEventListener('storage', syncAcrossTabs);
   }, []);
 
-  const value = useMemo<I18nContextValue | null>(() => locale && chosenLocale && ({
-    locale,
-    localeInfo: getLocaleInfo(locale),
-    chosenLocale,
-    setLocale,
-    t: (key, values) => translate(locale, key, values),
-    tp: (key, count, values) => translatePlural(locale, key, count, values),
-    formatNumber: (number, options) => formatLocalizedNumber(locale, number, options),
-    formatDate: (date, options) => formatLocalizedDate(locale, date, options),
-    formatList: (values, options) => formatLocalizedList(locale, values, options),
-    formatRelative: (value, unit) => formatLocalizedRelative(locale, value, unit),
-  }), [locale, chosenLocale, setLocale]);
+  const value = useMemo<I18nContextValue | null>(() => {
+    if (!shown || !chosenLocale) return null;
+    const { locale } = shown;
+    return {
+      locale,
+      localeInfo: getLocaleInfo(locale),
+      chosenLocale,
+      setLocale,
+      t: (key, values) => translate(locale, key, values),
+      tp: (key, count, values) => translatePlural(locale, key, count, values),
+      formatNumber: (number, options) => formatLocalizedNumber(locale, number, options),
+      formatDate: (date, options) => formatLocalizedDate(locale, date, options),
+      formatList: (values, options) => formatLocalizedList(locale, values, options),
+      formatRelative: (value, unit) => formatLocalizedRelative(locale, value, unit),
+    };
+  }, [shown, chosenLocale, setLocale]);
 
   return value ? <I18nContext.Provider value={value}>{children}</I18nContext.Provider> : fallback;
 }

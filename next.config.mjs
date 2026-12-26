@@ -154,7 +154,7 @@ const nextConfig = {
     '@modelcontextprotocol/ext-tasks',
   ],
   turbopack: {
-    rules: { '*.words': { loaders: [WORDS_LOADER], as: '*.json', type: 'asset' } },
+    rules: { '*.words': { loaders: [WORDS_LOADER], type: 'asset' } },
   },
   // Increase the webpack chunk loading timeout and configure other performance settings
   webpack: (config, { dev, isServer }) => {

@@ -1,4 +1,5 @@
 export { wordOf } from '@/frontend/i18n/messages';
-export const hasWords = () => true;
+const everything = {};
+export const wordsOf = () => everything;
 export const watchWords = () => () => {};
 export const bringWords = () => {};
