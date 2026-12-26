@@ -25,7 +25,7 @@ export default function SignInBeforeNotice({ onAnswered }: { onAnswered: () => v
   return (
     <Alert severity="warning" sx={{ borderRadius: 0 }}>
       {t('signIn.before.question')}{hasFailed && ` ${t('settings.users.failed')}`}
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', ml: -1.5 }}>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', ml: -1 }}>
         <QuietButton size="small" href="/settings?section=users">{t('settings.users.turnOn.submit')}</QuietButton>
         <QuietButton size="small" loading={isBusy} onClick={() => void leaveOff()}>{t('signIn.before.leaveOff')}</QuietButton>
       </Box>
