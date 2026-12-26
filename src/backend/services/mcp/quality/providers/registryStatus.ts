@@ -10,8 +10,7 @@ export const REGISTRY_STATUS_PROVIDER_ID = 'registry-status';
 
 export const registryStatusProvider: QualitySignalProvider = {
   id: REGISTRY_STATUS_PROVIDER_ID,
-  label: 'Registry Status',
-  defaultWeight: 0.15,
+  weight: 0.15,
 
   // Always applicable — every candidate carries a status (defaulting to
   // 'unverified'), so this dimension participates for all of them.
