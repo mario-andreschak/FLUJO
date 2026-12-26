@@ -7,7 +7,8 @@ import { followWorkspaceChanges, unchangedFor } from '@/utils/workspaceChanges';
 
 /** Changes this close together reach a window as one word. */
 const GATHER_MS = 250;
-const PING_EVERY_MS = 15_000;
+/** The page says within about five seconds that FLUJO cannot be reached, so the signs of life come closer together than that. */
+const PING_EVERY_MS = 2_000;
 
 /** Tells a window on its stream which parts of its workspace changed. */
 export function followChanges(session: ExecutionStreamSession): void {
