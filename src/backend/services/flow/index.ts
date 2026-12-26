@@ -503,7 +503,7 @@ export class FlowService { // Add export keyword here
         const idx = cache.findIndex(f => f.id === flow.id);
         if (idx >= 0) cache[idx] = flow; else cache.push(flow);
         this.flowsCache = cache;
-        tellChange('agents');
+        tellChange('agents', undefined, flow.id);
       }
 
       // Invalidate the execution engine's compiled-flow cache for this flow so
@@ -662,7 +662,7 @@ export class FlowService { // Add export keyword here
       const cache = this.flowsCache;
       if (cache) {
         this.flowsCache = cache.filter(flow => flow.id !== flowId);
-        tellChange('agents');
+        tellChange('agents', undefined, flowId);
       }
 
       // Drop any compiled copy of the deleted flow from the execution engine.

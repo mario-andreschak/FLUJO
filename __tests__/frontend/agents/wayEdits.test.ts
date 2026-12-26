@@ -1,7 +1,7 @@
 import { addConnected, connectSteps } from '@/frontend/components/Agents/map/mapEdits';
 import { addStep, moveStep, removeSteps } from '@/frontend/components/Agents/steps/stepEdits';
 import { answersOf } from '@/frontend/components/Agents/steps/stepTree';
-import { addWay, afterAnswerOf, goalsFrom, moveWay, setAfterAnswer } from '@/frontend/components/Agents/steps/wayEdits';
+import { addWay, afterAnswerOf, goalsFrom, moveWay, separateLines, setAfterAnswer } from '@/frontend/components/Agents/steps/wayEdits';
 import type { Flow } from '@/shared/types/flow';
 import { agentOf, simpleAgent, step, waysOf } from './testAgent';
 
@@ -24,6 +24,16 @@ describe('What the agent does after an answer', () => {
     expect(inShort(onward)).toEqual(['accepted: send', 'rejected: send']);
     expect(afterAnswerOf(onward, askOf(onward), 'rejected')).toEqual({ does: 'goOn' });
     expect(afterAnswerOf(agent, askOf(agent), 'rejected')).toEqual({ does: 'stop' });
+  });
+
+  it('says of a line both ways what really happens after a yes, until it is repaired', () => {
+    const both = { ...agent, edges: agent.edges.map(edge => edge.id === 'draft>ask' ? { ...edge, data: { ...edge.data, bidirectional: true } } : edge) };
+    expect(inShort(both)).toEqual(['accepted: draft', 'rejected: stops']);
+    expect(afterAnswerOf(both, askOf(both), 'accepted').goesTo).toBe('draft');
+    expect(afterAnswerOf(both, askOf(both), 'rejected')).toEqual({ does: 'stop' });
+    const repaired = separateLines(both, 'ask');
+    expect(afterAnswerOf(repaired, askOf(repaired), 'accepted').goesTo).toBe('send');
+    expect(afterAnswerOf(repaired, askOf(repaired), 'rejected').goesTo).toBe('draft');
   });
 
   it('keeps the way of a no while steps are added, moved and taken out', () => {
@@ -69,6 +79,19 @@ describe('Another way out of a step', () => {
 
   it('knows which steps the agent has been at before', () => {
     expect(goalsFrom(agent, 'ask').map(({ step: { id }, isBack }) => [id, isBack])).toEqual([['draft', true], ['send', false]]);
+  });
+
+  it('calls no step "back" that comes later, however the agent goes round', () => {
+    const inShort = (current: Flow, id: string) => goalsFrom(current, id).map(({ step: to, isBack }) => `${isBack ? 'back to' : 'on with'} ${to.id}`);
+    const long = setAfterAnswer(simpleAgent(step('collect'), step('sort'), step('write'), step('ask', 'human')), 'ask', 'rejected', { step: 'collect' });
+    expect(inShort(long, 'collect')).toEqual(['on with sort', 'on with write', 'on with ask']);
+    expect(inShort(long, 'sort')).toEqual(['back to collect', 'on with write', 'on with ask']);
+    expect(inShort(long, 'ask')).toEqual(['back to collect', 'back to sort', 'back to write']);
+
+    const later = addWay(setAfterAnswer(agent, 'ask', 'rejected', { step: 'draft' }), 'send', { step: 'draft' }).agent;
+    expect(inShort(later, 'draft')).toEqual(['on with ask', 'on with send']);
+    expect(inShort(later, 'ask')).toEqual(['back to draft', 'on with send']);
+    expect(inShort(later, 'send')).toEqual(['back to draft', 'back to ask']);
   });
 
   it('puts a step drawn from a step with one way in between, so that none is lost', () => {

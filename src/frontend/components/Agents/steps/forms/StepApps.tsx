@@ -12,7 +12,8 @@ import { useReading } from '@/frontend/hooks/useReading';
 import { problemOf, readStatuses } from '@/frontend/components/automations/start/apps';
 import type { Pickable } from '@/frontend/components/ui';
 import { mcpService } from '@/frontend/services/mcp';
-import { appReason } from '@/frontend/utils/automationText';
+import type { AppTrouble } from '@/frontend/utils/automationText';
+import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { Flow, FlowNode } from '@/shared/types/flow';
 import { compareNames } from '@/utils/shared/compareNames';
 import { appLabel, useAgentEditor } from '../editor';
@@ -22,6 +23,9 @@ import { stepName } from '../stepWords';
 
 /** From this many on, the menu can be searched. */
 const LONG_MENU = 8;
+
+/** Said below the name of the app. */
+const PROBLEMS: Record<AppTrouble, TranslationKey> = { 'app-off': 'agentEdit.apps.off', 'app-signed-out': 'agentEdit.apps.signedOut', 'app-silent': 'agentEdit.apps.silent' };
 
 /** What a step has as buttons that open it, and a menu to add more. */
 export function Attached({ label, help, items, onOpen, onRemove, addLabel, addable, onLookedInto, onAdd, emptyMenu }: {
@@ -178,7 +182,7 @@ export function StepApps({ step }: { step: FlowNode }) {
           return {
             id: node.id,
             name: nameOf(node),
-            problem: isMissing ? t('agentEdit.apps.missing') : app?.disabled ? t('agentEdit.apps.off') : hasNoTool(node) ? t('agentEdit.apps.noTool') : undefined,
+            problem: isMissing ? t('agentEdit.apps.missing') : app?.disabled ? t(PROBLEMS['app-off']) : hasNoTool(node) ? t('agentEdit.apps.noTool') : undefined,
             app: app?.name,
           };
         })}
@@ -188,7 +192,7 @@ export function StepApps({ step }: { step: FlowNode }) {
         addable={apps?.filter(({ name }) => !used.some(node => node.data.properties?.boundServer === name))
           .map(app => {
             const problem = problemOf(app, statuses.value);
-            return { id: app.name, name: appLabel(app), problem: problem && appReason(problem, app.name, appLabel(app), t).text };
+            return { id: app.name, name: appLabel(app), problem: problem && t(PROBLEMS[problem]) };
           }).toSorted((left, right) => compareNames(left.name, right.name))}
         onLookedInto={() => setIsLookedInto(true)}
         onAdd={server => bring(server, (current, app) => addApp(current, step.id, app))}

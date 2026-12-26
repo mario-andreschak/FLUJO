@@ -24,7 +24,8 @@ const TOPIC_OF_COLLECTION = new Map<string, ChangeTopic>([
   ...Object.values(ENDURING_AGENT_COLLECTIONS).map((collection): [string, ChangeTopic] => [collection, 'personas']),
 ]);
 
-type Follower = (topic: ChangeTopic) => void;
+/** `id` says which one changed, when it is known. */
+type Follower = (topic: ChangeTopic, id?: string) => void;
 interface Changes {
   startedAt: number;
   /** When each topic changed last, by workspace. */
@@ -67,13 +68,13 @@ function tellStored({ workspace, collection, id, value }: StoredChange): void {
   }
   const topic = TOPIC_OF_COLLECTION.get(collection)
     ?? (/^(planned-execution|scheduler)-/.test(collection) ? 'automations' : undefined);
-  if (topic) tellChange(topic, workspace);
+  if (topic) tellChange(topic, workspace, id);
 }
 
 /** Tells everybody who follows the workspace that this part of it is different now. */
-export function tellChange(topic: ChangeTopic, workspace = getCurrentWorkspace()): void {
+export function tellChange(topic: ChangeTopic, workspace = getCurrentWorkspace(), id?: string): void {
   note(topic, workspace);
-  for (const follower of changes().followers.get(workspace) ?? []) follower(topic);
+  for (const follower of changes().followers.get(workspace) ?? []) follower(topic, id);
 }
 
 /** For what all workspaces share. */

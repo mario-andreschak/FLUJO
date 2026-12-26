@@ -154,7 +154,7 @@ function OpenedAgent({ id, isNew, work, navigation, agents, owner, ais, apps, on
     connectAi: onConnectAi,
     save: work.flush,
     tryStep: (step, alone) => startTry({ step, alone }),
-    working: trying.working,
+    atWork: trying.atWork,
   };
   const content: Record<AgentTab, () => ReactNode> = {
     build: () => <BuildTab view={navigation.view} shown={navigation.step} />,

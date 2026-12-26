@@ -25,15 +25,19 @@ describe('The buttons of "Check it"', () => {
     return repairOf(issue)!.repair(current, issue.nodeId!);
   };
 
-  it('repair a line both ways, a no that goes on like a yes, and a step nothing leads to', () => {
+  it('repair a line both ways and a no that goes on like a yes', () => {
     const both = { ...agent, edges: agent.edges.map(edge => edge.id === 'draft>ask' ? { ...edge, data: { ...edge.data, bidirectional: true } } : edge) };
     expect(problemsOf(repaired(both, 'human-line-both-ways'))).not.toEqual(expect.arrayContaining(['human-line-both-ways', 'unreachable-node']));
 
     const same = setAfterAnswer(agent, 'ask', 'rejected', 'goOn');
     const stopping = repaired(same, 'human-continue-without-route');
     expect(answersOf(stopping, stopping.nodes[2]).map(({ to }) => to?.id)).toEqual(['send', undefined]);
+  });
 
-    const lost = { ...agent, nodes: [...agent.nodes, step('lost')] };
-    expect(repaired(lost, 'unreachable-node').nodes.map(({ id }) => id)).not.toContain('lost');
+  it('never offer to remove a step because nothing leads to it yet, and the step opens instead', () => {
+    const apart = { ...agent, nodes: [...agent.nodes, step('lost')], edges: agent.edges.filter(({ target }) => target !== 'end') };
+    const found = validateFlow(apart, {}).issues.filter(({ code }) => code === 'unreachable-node');
+    expect(found.map(({ nodeId }) => nodeId)).toEqual(['end', 'lost']);
+    expect(found.map(repairOf)).toEqual([undefined, undefined]);
   });
 });

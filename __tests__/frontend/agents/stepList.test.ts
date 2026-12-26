@@ -60,7 +60,7 @@ describe('The steps of an agent as a list', () => {
   it('shows a connection that goes both ways as two ways', () => {
     const agent = simpleAgent(step('look'), step('write'));
     const both = { ...agent, edges: agent.edges.map(edge => edge.id === 'look>write' ? { ...edge, data: { bidirectional: true } } : edge) };
-    expect(inShort(stepList(both))).toEqual(['look', 'write', [[undefined, ['back to look']], [undefined, []]]]);
+    expect(inShort(stepList(both))).toEqual(['look', 'write', [[undefined, ['back to look']], [undefined, ['done']]]]);
   });
 
   it('says in words where ways cross, and shows every step once', () => {

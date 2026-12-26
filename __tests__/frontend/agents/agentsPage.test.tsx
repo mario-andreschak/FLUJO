@@ -16,6 +16,7 @@ import type { TrashEntry } from '@/shared/types/trash';
 import { installChangeStream } from '../../helpers/changeStream';
 import { startAfresh } from '../models/aiModelsPage';
 import type { navigationOfTheWindow } from '../navigationOfTheWindow';
+import type { TryNews } from '@/frontend/utils/insideOtherPage';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import { addHelper } from '@/frontend/components/Agents/steps/stepEdits';
@@ -374,6 +375,18 @@ describe('the page of an agent', () => {
     expect(screen.getByTitle(/Weekly report/)).not.toBe(chat);
   });
 
+  it('says at the step what the try does there, and that it waits for an answer', async () => {
+    renderAgents({ agents: [steps()], address: `${page}&try=1` });
+    const chat = await screen.findByTitle(/Weekly report/);
+    const tell = (waitsForPerson: boolean) =>
+      act(() => { chat.dispatchEvent(new CustomEvent<TryNews>('flujo-try', { detail: { chat: 'try', run: 'run', atWork: { step: 'check', waitsForPerson } } })); });
+    tell(false);
+    expect(button(/^Check/)).toHaveTextContent('At work now');
+    tell(true);
+    expect(button(/^Check/)).toHaveTextContent('Waits for your answer');
+    expect(screen.queryByText('At work now')).not.toBeInTheDocument();
+  });
+
   it('closes the open step with Back, and leaves the agent only with the next Back', async () => {
     renderAgents({ agents: [steps()] });
     click(await screen.findByRole('button', { name: 'Edit' }));
@@ -672,7 +685,7 @@ describe('choosing for a step', () => {
     jest.spyOn(mcpService, 'loadStatuses').mockResolvedValue({ 'calendar-5': { status: 'error' } } as unknown as Awaited<ReturnType<typeof mcpService.loadStatuses>>);
     renderAgents({ agents: [report()], apps: [app('calendar-26'), app('calendar-5'), { ...app('mail'), disabled: true }], address: page });
     click(await screen.findByRole('button', { name: 'Add an app' }));
-    await waitFor(() => expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual([expect.stringMatching(/^calendar-5./), 'calendar-26', expect.stringMatching(/^mail./)]));
+    await waitFor(() => expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['calendar-5does not answer', 'calendar-26', 'mailis switched off']));
   });
 
   it('says plainly that an AI could not make a change, with the words of the program behind Details', async () => {

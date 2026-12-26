@@ -135,6 +135,19 @@ export function writePrompt({ text, conditions }: WrittenPrompt): string {
   return `${text}${text ? '\n\n' : ''}Handoff conditions:\n${lines.join('\n')}`;
 }
 
+/** The agent without what FLUJO writes into the instructions by itself about each way, as its person knows it. */
+export function withoutAddedConditions<Graph extends HandoffGraph>(graph: Graph): Graph {
+  return { ...graph, nodes: graph.nodes.map((node) => {
+    const { promptTemplate, ...properties } = node.data?.properties ?? {};
+    if (typeof promptTemplate !== 'string') return node;
+    const ways = promptHandoffsForNode(graph, node.id);
+    const { text, conditions } = readPrompt(promptTemplate, ways);
+    const isAdded = (toolName: string, words: string) => ways.some((way) => way.toolName === toolName && !isOwnCondition(words, way));
+    const written = writePrompt({ text, conditions: new Map([...conditions].filter(([toolName, words]) => !isAdded(toolName, words))) });
+    return { ...node, data: { ...node.data, properties: { ...properties, ...(written ? { promptTemplate: written } : {}) } } };
+  }) };
+}
+
 /** Whether somebody said when the AI takes this way. What FLUJO puts there by itself says no more than the way does. */
 export function isOwnCondition(condition: string | undefined, handoff: PromptHandoff): condition is string {
   return condition !== undefined && condition !== STEP_IS_COMPLETE && !condition.startsWith(GOES_ON) && condition !== fallbackPromptHandoffCondition(handoff);

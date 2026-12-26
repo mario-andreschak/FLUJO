@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react';
+import type { AtWork } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/mapEditing';
 import type { AgentRow } from '@/shared/types/agents';
 import type { Flow, FlowNode } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp';
@@ -25,8 +26,7 @@ export interface AgentEditor {
   connectAi: () => void;
   /** Begins a chat with this agent beside its steps: from this step on, or only with this step. */
   tryStep?: (id: string, alone: boolean) => void;
-  /** The step a try works on right now. */
-  working?: string;
+  atWork?: AtWork;
   /** Saves what was changed a moment ago, for what reads the saved agent. */
   save: () => Promise<void>;
 }

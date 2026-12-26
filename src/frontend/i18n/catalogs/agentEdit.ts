@@ -207,6 +207,8 @@ const agentAiStepMessageRows = {
   'agentEdit.apps.missing': ['is missing', 'falta', 'fehlt', 'manque', 'manca', 'está faltando', '缺失'],
   'agentEdit.apps.missingOne': ['The app {name} is missing', 'Falta la app {name}', 'Die App {name} fehlt', 'L’app {name} manque', 'Manca l’app {name}', 'Falta o app {name}', '缺少应用 {name}'],
   'agentEdit.apps.off': ['is switched off', 'está apagada', 'ist ausgeschaltet', 'est désactivée', 'è spenta', 'está desligado', '已关闭'],
+  'agentEdit.apps.silent': ['does not answer', 'no responde', 'antwortet nicht', 'ne répond pas', 'non risponde', 'não responde', '没有回应'],
+  'agentEdit.apps.signedOut': ['is signed out', 'no tiene la sesión iniciada', 'ist abgemeldet', 'est déconnectée', 'è disconnessa', 'está desconectado', '已退出登录'],
   'agentEdit.apps.noTool': ['no tool is allowed', 'ninguna herramienta está permitida', 'kein Werkzeug ist erlaubt', 'aucun outil n’est permis', 'nessuno strumento è permesso', 'nenhuma ferramenta é permitida', '未允许任何工具'],
   'agentEdit.files': ['Files', 'Archivos', 'Dateien', 'Fichiers', 'File', 'Arquivos', '文件'],
   'agentEdit.helpers': ['Helpers', 'Ayudantes', 'Helfer', 'Assistants', 'Aiutanti', 'Ajudantes', '助手'],

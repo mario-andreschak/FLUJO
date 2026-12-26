@@ -4,7 +4,7 @@ import { CONDITION_SOURCE_NODE_TYPES, isEdgeCondition } from '@/utils/shared/edg
 import { HUMAN_ROUTE_HANDLES, type HumanRoute } from '@/utils/shared/humanStep';
 import { goesBothWays } from '@/utils/shared/stepWays';
 import { ROW, answerOfEdge, changeStep, connect, endStepOf, oneWay, withChoicesInInstructions, withValues } from './stepEdits';
-import { stepConnections, stepsOf, waysFrom } from './stepTree';
+import { answersOf, stepConnections, stepsBefore, stepsOf, waysFrom } from './stepTree';
 
 const COLUMN = 300;
 
@@ -54,8 +54,10 @@ export function setAfterAnswer(agent: Flow, id: string, answer: HumanRoute, afte
   return withChoicesInInstructions(agent, next);
 }
 
-/** What a person chose for an answer: the step it leads to, the end, or what the agent does without a way of its own. */
+/** Where an answer leads: to a step, to the end, or what the agent does without a way of its own. */
 export function afterAnswerOf(agent: Flow, step: FlowNode, answer: HumanRoute): { goesTo?: string; does: 'end' | 'stop' | 'goOn' } {
+  const taken = answersOf(agent, step).find(one => one.answer === answer)?.ways[0];
+  if (taken?.isBack) return { goesTo: taken.to, does: 'end' };
   const own = stepConnections(agent).find(edge => isForAnswer(edge, step.id, answer));
   const target = agent.nodes.find(({ id }) => id === own?.target);
   if (target && target.data.type !== 'finish') return { goesTo: target.id, does: 'end' };
@@ -98,13 +100,8 @@ export function moveWay(agent: Flow, edgeId: string, goal: Goal): { agent: Flow;
 
 /** The steps a way out of this one can lead to, and whether the agent has been there before. */
 export function goalsFrom(agent: Flow, id: string): { step: FlowNode; isBack: boolean }[] {
-  const next = new Map(agent.nodes.map(node => [node.id, waysFrom(agent, node.id).filter(({ isBack }) => !isBack).map(({ to }) => to)]));
-  const comesTo = (from: string) => {
-    const found = new Set([from]);
-    for (const step of found) next.get(step)?.forEach(other => found.add(other));
-    return found.has(id);
-  };
-  return stepsOf(agent).filter(step => step.id !== id).map(step => ({ step, isBack: comesTo(step.id) }));
+  const before = stepsBefore(agent, id);
+  return stepsOf(agent).filter(step => step.id !== id).map(step => ({ step, isBack: before.has(step.id) }));
 }
 
 /** Whether the agent can go different ways after this step. */

@@ -748,13 +748,16 @@ export function validateFlow(flow: VFlow, context: FlowValidationContext = {}): 
     });
   }
 
+  const goesBackFromPerson = (edge: VEdge) => !isAttachmentEdge(edge) && goesBothWays(edge)
+    && nodes.some((node) => node.id === edge.target && getNodeType(node) === 'human');
+
   // --- Human steps (#1095): a step that cannot ask its question would never let the run go on ---
   for (const node of nodes.filter((n) => getNodeType(n) === 'human')) {
     const props = (node.data?.properties ?? {}) as HumanStepProperties;
     for (const issue of humanStepIssues(props)) {
       add('error', issue.code, `Human step "${getNodeLabel(node)}": ${issue.message}`, node);
     }
-    if (edges.some((edge) => edge.target === node.id && !isAttachmentEdge(edge) && goesBothWays(edge))) {
+    if (edges.some((edge) => edge.target === node.id && goesBackFromPerson(edge))) {
       add('warning', 'human-line-both-ways', `A line into the human step "${getNodeLabel(node)}" leads both ways, so an answer may go back that should go on. Give each answer a line of its own (humanOutcome).`, node);
     }
     const goesOnAfter = [
@@ -784,7 +787,9 @@ export function validateFlow(flow: VFlow, context: FlowValidationContext = {}): 
       }
     }
 
-    const { neverReached, neverEnding } = stepsWithoutAWay(nodes, edges);
+    // What a line both ways into a human step cuts off is said once, there, where one repair solves all of it.
+    const { neverReached, neverEnding } = stepsWithoutAWay(nodes, edges.map((edge) =>
+      goesBackFromPerson(edge) ? { ...edge, data: { ...edge.data, bidirectional: false } } : edge));
     for (const node of nodes) {
       if (neverReached.has(node.id) && !NOT_IN_THE_ROW.has(getNodeType(node) ?? '')) {
         add('warning', 'unreachable-node', `No way of the flow leads to "${getNodeLabel(node)}" from the Start node, so it never runs.`, node);

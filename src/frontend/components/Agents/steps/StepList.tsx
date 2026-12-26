@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import { Box, Paper, Stack, Typography } from '@mui/material';
 import AddRounded from '@mui/icons-material/AddRounded';
-import { CutText, ItemRow, MoreMenu, QuietButton, SIDE_BY_SIDE, StatusLabel } from '@/frontend/components/ui';
+import { CutText, ItemRow, MoreMenu, QuietButton, SIDE_BY_SIDE } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlowNode } from '@/shared/types/flow';
 import AddStep from './AddStep';
@@ -11,6 +11,7 @@ import { useAgentEditor } from './editor';
 import { ownWaysOf } from './instructions';
 import type { ListItem, Way } from './stepTree';
 import { stepProblem, stepSummary } from './stepSummary';
+import StepState from './StepState';
 import { aboutStep, kindName, stepName } from './stepWords';
 import { useStepActions } from './useStepActions';
 import { answersInWords, leadsToInWords, ruleInWords } from './wayWords';
@@ -87,7 +88,6 @@ function StepCard({ step, isSelected }: { step: FlowNode; isSelected: boolean })
   const { t, formatList } = useI18n();
   const editor = useAgentEditor();
   const actionsFor = useStepActions();
-  const problem = stepProblem(step, editor, t);
   const name = stepName(step, t, editor.apps);
   return (
     <Card isSelected={isSelected}>
@@ -97,7 +97,7 @@ function StepCard({ step, isSelected }: { step: FlowNode; isSelected: boolean })
         onSelect={() => editor.open(step.id)}
         primary={<Box component="span" sx={{ fontWeight: 570 }}>{name}</Box>}
         secondary={stepSummary(step, editor, { t, formatList }) || undefined}
-        state={editor.working === step.id ? <StatusLabel state="working" label={t('agentBuild.works')} /> : problem && <StatusLabel state="needs-you" label={problem} />}
+        state={<StepState id={step.id} atWork={editor.atWork} problem={stepProblem(step, editor, t)} />}
         trailing={<MoreMenu label={t('agentEdit.moreFor', { name })} items={actionsFor(step)} />}
       />
     </Card>
@@ -152,7 +152,7 @@ function WayGroup({ way, from, selected }: { way: Way; from: FlowNode; selected?
       {way.answers
         ? <Typography variant="body2" color="textSecondary" sx={{ py: 1 }}>{title}</Typography>
         : <QuietButton aria-current={selected === way.edge.id ? 'true' : undefined} onClick={() => open(way.edge.id)} sx={{ mb: 0.5, textAlign: 'left', color: 'text.secondary', fontWeight: 'fontWeightRegular' }}>{title}</QuietButton>}
-      {way.items.length > 0 ? <Items items={way.items} selected={selected} way={way} before={from} /> : <AddStep place={{ after: from.id, way: way.edge.id }} />}
+      <Items items={way.items} selected={selected} way={way} before={from} />
     </Box>
   );
 }

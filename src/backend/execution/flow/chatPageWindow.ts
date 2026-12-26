@@ -7,6 +7,7 @@ import { followChatList } from './chatListWindow';
 import type { FollowedEvent } from './chatNews';
 import { tellSetup } from './chatSetup/tellSetup';
 import { serverLife } from './conversationIndex';
+import { openChats } from './conversationList';
 import { currentSequence, warmConversationSequence } from './conversationLog';
 import { displayedMessage } from './shownMessages';
 import { snapshotEventPayload } from './engine/eventPayload';
@@ -85,7 +86,10 @@ function missedIn(chat: string, asked: number | undefined, now: number): Followe
 }
 
 async function followChat(chat: string, asked: number | undefined, session: ExecutionStreamSession): Promise<WindowPart> {
-  session.onCleanup(followWorkspaceChanges(topic => { if (topic === 'agents') void tellSetup(chat); }));
+  const chats = await openChats(true);
+  session.onCleanup(followWorkspaceChanges((topic, agent) => {
+    if (topic === 'agents' && (agent === undefined || agent === chats.get(chat)?.flowId)) void tellSetup(chat);
+  }));
   await warmConversationSequence(chat);
   const now = currentSequence(chat);
   const missed = missedIn(chat, asked, now);

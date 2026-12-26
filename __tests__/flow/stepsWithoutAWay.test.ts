@@ -19,11 +19,12 @@ describe('Steps that cannot be reached and circles without an end', () => {
     expect(found(agent, 'unreachable-node')).toEqual(['b']);
   });
 
-  it('finds what can only be reached by a yes that goes back', () => {
+  it('says once, at the person, what a line both ways cuts off', () => {
     const agent = simpleAgent(step('draft'), step('ask', 'human', question), step('send'));
     const both = { ...agent, edges: agent.edges.map(edge => edge.id === 'draft>ask' ? { ...edge, data: { ...edge.data, bidirectional: true } } : edge) };
-    expect(found(both, 'unreachable-node')).toEqual(['send', 'end']);
+    expect(found(both, 'unreachable-node')).toEqual([]);
     expect(found(both, 'human-line-both-ways')).toEqual(['ask']);
+    expect(found({ ...both, nodes: [...both.nodes, step('lost')] }, 'unreachable-node')).toEqual(['lost']);
     expect(found(agent, 'human-line-both-ways')).toEqual([]);
   });
 
