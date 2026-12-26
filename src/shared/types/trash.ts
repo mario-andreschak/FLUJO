@@ -32,8 +32,8 @@ export interface DeletedSummary {
   goOnWithout?: { names: string[]; more: number };
   /** Automations that rest until it is back. */
   restingAutomations?: number;
-  /** The AI that answers instead of the deleted one from now on, in this many agents. */
-  standIn?: { name: string; agents: number };
+  /** The AI that answers instead of the deleted one from now on, in this many agents and in these automations. */
+  standIn?: { name: string; agents: number; automations: { names: string[]; more: number } };
   /** Only this many waiting starts of it were cleared; it is still there itself. */
   waitingStarts?: number;
 }

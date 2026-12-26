@@ -18,7 +18,10 @@ export function useDeletedNotices() {
       waitingStarts ? tp('trash.startsCleared', waitingStarts) : t('trash.deleted'),
       ...(runningChats > 0 ? [tp('trash.runningCopies', runningChats, { count: runningChats })] : []),
       ...(stoppedChats > 0 ? [tp('trash.stoppedChats', stoppedChats, { count: stoppedChats })] : []),
-      ...(standIn ? [tp('trash.standIn', standIn.agents, { name: standIn.name, count: standIn.agents })] : []),
+      ...(standIn?.agents ? [tp('trash.standIn', standIn.agents, { name: standIn.name, count: standIn.agents })] : []),
+      ...(standIn?.automations.names.length ? [tp('trash.standInAutomations', standIn.automations.names.length + standIn.automations.more, {
+        name: standIn.name, names: namesOf(standIn.automations.names, standIn.automations.more),
+      })] : []),
       ...(goOnWithout ? [tp('trash.goOnWithout', goOnWithout.names.length + goOnWithout.more, { names: namesOf(goOnWithout.names, goOnWithout.more) })] : []),
       ...(restingAutomations > 0 ? [tp('trash.restingAutomations', restingAutomations, { count: restingAutomations })] : []),
       ...(needsReplacement > 0 ? [tp('trash.needsReplacement', needsReplacement, { names: namesOf(needsReplacementNames, needsReplacement - needsReplacementNames.length) })] : []),

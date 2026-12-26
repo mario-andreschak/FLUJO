@@ -143,9 +143,10 @@ async function askModel(modelId: string, task: string): Promise<string> {
   const { modelService } = await import('@/backend/services/model');
   const { getCompletionAdapter } = await import('@/backend/services/model/adapters');
   const { normalizeMaxTokens } = await import('@/shared/types/model');
+  const { standInModel } = await import('@/utils/shared/flowModelReplacement');
   const { resolveModelAdapter, supportsLocalModelAuth } = await import('@/shared/types/model/provider');
 
-  const model = await modelService.getModel(modelId);
+  const model = await modelService.getModel(modelId) ?? standInModel(await modelService.loadModels());
   if (!model) {
     throw new Error(`config: The AI-check model no longer exists (${modelId})`);
   }

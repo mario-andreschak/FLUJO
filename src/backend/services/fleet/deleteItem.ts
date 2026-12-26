@@ -19,9 +19,12 @@ function placeNames(uses: ReadonlyArray<{ place: object }> = []): string[] {
 /** Moves an agent, app or AI model to the trash here. What uses it still names it, and works again once it is back. */
 export async function deleteItem(kind: FleetRemoveKind, id: string): Promise<ItemDeletion> {
   if (kind === 'model') {
-    const [flows, models, personas] = await Promise.all([flowService.loadFlows(), modelService.loadModels(), listPersonas()]);
+    const { getSchedulerService } = await import('@/backend/services/scheduler');
+    const [flows, models, personas, automations] = await Promise.all([
+      flowService.loadFlows(), modelService.loadModels(), listPersonas(), getSchedulerService().listConfigs(),
+    ]);
     if (!models.some(model => model.id === id)) return { deleted: true, usedBy: [] };
-    const usedBy = [...new Set((modelUsage(flows, models, personas)[id] ?? []).map(use => use.name))];
+    const usedBy = [...new Set((modelUsage(flows, models, personas, automations)[id] ?? []).map(use => use.name))];
     const result = await modelService.deleteModel(id);
     return result.success ? { deleted: true, usedBy } : { deleted: false, reason: result.error };
   }

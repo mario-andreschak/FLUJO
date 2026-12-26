@@ -1,4 +1,4 @@
-import type { GoneThing } from '@/shared/types/gone';
+import type { MissingInChat } from '@/shared/types/gone';
 import {
   PeopleOfAutomation,
   PlannedExecution,
@@ -41,8 +41,8 @@ export interface PlannedExecutionListEntry extends PeopleOfAutomation {
   lastRun: RunRecord | null;
   /** The runs that go on, the newest first. */
   now?: RunNow[];
-  /** Its agent or its app was deleted, so it needs another one. */
-  missing?: GoneThing;
+  /** Its agent, its app or its AI was deleted, so it needs another one. With another AI it goes on meanwhile. */
+  missing?: MissingInChat;
   /** Its agent, or a helper of it, has an app that is gone or switched off. */
   appProblem?: AppProblem;
 }

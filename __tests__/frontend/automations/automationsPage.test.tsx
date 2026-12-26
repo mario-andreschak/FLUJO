@@ -68,6 +68,15 @@ const mail = (more = {}, facts = {}) => entry('mail', { name: 'Morning mail', pr
 const report = () => entry('report', { name: 'Weekly report', flowId: 'write', trigger: { type: 'webhook', token: 't' } });
 
 describe('the list', () => {
+  it('names a deleted AI with who answers meanwhile, and leads to another one', async () => {
+    renderPage([mail({ modelId: 'sam', flowId: '' }, { missing: { kind: 'ai', id: 'sam', name: 'Sam', trashId: 't1', goesOnWith: { kind: 'ai', name: 'Kim' } } })], { address: '/automation/triggers?automation=mail' });
+    await waitFor(() => expect(within(rowOf('Morning mail')!).getByText('“Sam” was deleted.')).toBeInTheDocument());
+    expect(await screen.findByText('“Sam” was deleted. Until then Kim answers.')).toBeInTheDocument();
+    expect(await button('Bring it back')).toBeEnabled();
+    await press('Choose another');
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
   it('says in one sentence and one button what the page is for, and still reaches the deleted ones', async () => {
     renderPage([]);
     expect(await screen.findByText(/lets an AI or an agent work by itself/)).toBeInTheDocument();

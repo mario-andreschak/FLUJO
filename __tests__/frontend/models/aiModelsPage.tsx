@@ -6,6 +6,7 @@ import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { flowService } from '@/frontend/services/flow';
 import { personasService } from '@/frontend/services/personas';
 import { getModelService } from '@/frontend/services/model';
+import { plannedExecutionsService, type PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
 import { trashService } from '@/frontend/services/trash';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
 import { WORKSPACE_STORAGE_KEY } from '@/frontend/utils/workspaceSelection';
@@ -29,7 +30,7 @@ export function startAfresh() {
 }
 
 /** A FLUJO that keeps what the page saves. */
-export function renderPage(saved: Model[], { address = '/models', agents = [], setup = {}, readModels, answer = async () => ({ ok: false, status: 404, json: async () => ({}) }) }: { address?: string; agents?: Flow[]; setup?: Partial<SetupServices>; readModels?: () => Promise<Model[] | null>; answer?: (address: string) => Promise<Pick<Response, 'ok' | 'status' | 'json'>> } = {}) {
+export function renderPage(saved: Model[], { address = '/models', agents = [], automations = [], setup = {}, readModels, answer = async () => ({ ok: false, status: 404, json: async () => ({}) }) }: { address?: string; agents?: Flow[]; automations?: PlannedExecutionListEntry[]; setup?: Partial<SetupServices>; readModels?: () => Promise<Model[] | null>; answer?: (address: string) => Promise<Pick<Response, 'ok' | 'status' | 'json'>> } = {}) {
   const flujo = { models: saved, agents, trash: new Map<string, { model: Model; at: number }>() };
   const changeModel = jest.spyOn(getModelService(), 'changeModel').mockImplementation(async (id, changes) => {
     flujo.models = flujo.models.map(item => item.id === id ? changedModel(item, changes) : item);
@@ -53,6 +54,7 @@ export function renderPage(saved: Model[], { address = '/models', agents = [], s
     flujo.models = [...flujo.models.slice(0, kept.at), kept.model, ...flujo.models.slice(kept.at)];
   });
   jest.spyOn(personasService, 'list').mockResolvedValue([]);
+  jest.spyOn(plannedExecutionsService, 'list').mockResolvedValue({ paused: false, executions: automations });
   jest.spyOn(flowService, 'loadFlows').mockImplementation(async () => flujo.agents);
   global.fetch = withMissing(jest.fn(answer) as unknown as typeof fetch);
   window.history.replaceState(null, '', address);

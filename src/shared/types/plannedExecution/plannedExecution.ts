@@ -247,6 +247,12 @@ export function automationAiGate(execution: Pick<PlannedExecution, 'trigger' | '
     ? trigger.evaluate : null;
 }
 
+/** The AIs it asks itself, without an agent: the one that does the work and the one that checks its condition. */
+export function aisOfAutomation(execution: Pick<PlannedExecution, 'trigger' | 'aiGate' | 'modelId'>): string[] {
+  const gate = automationAiGate(execution);
+  return [...new Set([execution.modelId, gate?.mode === 'llm-gate' ? gate.modelId : undefined])].filter(id => typeof id === 'string').filter(Boolean);
+}
+
 /** The shared condition replaces the legacy watcher evaluator, never both. */
 export function withoutLegacyAiGate(trigger: TriggerConfig): TriggerConfig {
   return trigger.type === 'mcp-poll'

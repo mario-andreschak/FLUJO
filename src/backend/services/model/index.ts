@@ -61,8 +61,9 @@ import { newRecordId } from '@/shared/recordId';
 import type { Flow } from '@/shared/types/flow';
 import type { DeletedSummary } from '@/shared/types/trash';
 import { discardTrashItem, putInTrash } from '@/backend/services/trash';
-import { deletedSummary } from '@/backend/services/trash/deletedSummary';
+import { deletedSummary, firstNames } from '@/backend/services/trash/deletedSummary';
 import { stepModelIds } from '@/utils/shared/flowModelBoundary';
+import { aisOfAutomation } from '@/shared/types/plannedExecution';
 import { standInModel } from '@/utils/shared/flowModelReplacement';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { isRecord } from '@/shared/utils/records';
@@ -506,17 +507,20 @@ class ModelService {
     }
   }
 
-  /** Which agents go on with another model once `id` is gone, and which need one. */
+  /** Which agents and automations go on with another model once `id` is gone, and which need one. */
   private async agentsLeftBy(id: string, remaining: Model[]): Promise<{ deleted: Omit<DeletedSummary, 'trashId'>; standIn: DeletedSummary['standIn'] }> {
     const { flowService } = await import('@/backend/services/flow');
     const uses = (flow: Flow) => flow.nodes.some(node => (
       stepModelIds(node.data?.type ?? node.type, node.data?.properties).includes(id)));
+    const { getSchedulerService } = await import('@/backend/services/scheduler');
     const flows = (await flowService.loadFlows()).filter(uses);
+    const asking = (await getSchedulerService().listConfigs()).filter(execution => aisOfAutomation(execution).includes(id)).map(({ name }) => name);
     const standard = standInModel(remaining);
     const agents = flows.filter(flow => standard && standInModel(remaining, flow.allowedModels) === standard).length;
+    const without = flows.filter(flow => !standInModel(remaining, flow.allowedModels)).map(flow => flow.name);
     return {
-      deleted: deletedSummary(uses, flows.filter(flow => !standInModel(remaining, flow.allowedModels)).map(flow => flow.name)),
-      standIn: standard && agents > 0 ? { name: standard.displayName || standard.name, agents } : undefined,
+      deleted: deletedSummary(uses, standard ? without : [...without, ...asking]),
+      standIn: standard && agents + asking.length > 0 ? { name: standard.displayName || standard.name, agents, automations: firstNames(asking) } : undefined,
     };
   }
 
