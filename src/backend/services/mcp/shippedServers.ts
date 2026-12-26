@@ -100,14 +100,6 @@ export function resolvePlaywrightBrowsersPath(
   return home ? pathApi.join(home, '.cache', 'ms-playwright') : undefined;
 }
 
-/** Where a built-in app and its workspace are: true for this installation only. */
-export const INSTALLATION_ENV_KEYS: ReadonlySet<string> = new Set([
-  'FLUJO_PARENT_DATA_DIR', 'FLUJO_DATA_DIR', 'FLUJO_WORKSPACE',
-  'FLUJO_BASE_URL',
-  'FLUJO_BROWSER_PROFILE_DIR', 'FLUJO_BROWSER_SCREENSHOT_DIR', 'FLUJO_BROWSER_RECORD_DIR',
-  'PLAYWRIGHT_BROWSERS_PATH',
-]);
-
 /**
  * Forward only the operator controls needed by the standalone child process.
  * The result is stored on the server's record, so FLUJO's own address is not
@@ -194,6 +186,14 @@ export function shippedServerEnv(
   }
   return result;
 }
+
+/** Where FLUJO and its programs are on one computer; every launch fills in its own. */
+export const runtimeEnvironmentKeys: ReadonlySet<string> = new Set([
+  'FLUJO_PARENT_DATA_DIR', 'FLUJO_DATA_DIR', 'FLUJO_WORKSPACE',
+  'FLUJO_BASE_URL',
+  'FLUJO_BROWSER_PROFILE_DIR', 'FLUJO_BROWSER_SCREENSHOT_DIR', 'FLUJO_BROWSER_RECORD_DIR',
+  'PLAYWRIGHT_BROWSERS_PATH',
+]);
 
 /** Identify a bundled package by immutable install/source identity, not display name. */
 export function shippedDescriptorForConfig(config: MCPStdioConfig): ShippedMcpServerDescriptor | undefined {

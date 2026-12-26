@@ -1,5 +1,5 @@
 import isEqual from 'lodash/isEqual';
-import { INSTALLATION_ENV_KEYS, shippedDescriptorForConfig, shippedServerEnv } from '@/backend/services/mcp/shippedServers';
+import { runtimeEnvironmentKeys, shippedDescriptorForConfig, shippedServerEnv } from '@/backend/services/mcp/shippedServers';
 import { isGlobalReference } from '@/backend/services/sharedItems/secrets';
 import { appWithoutSecrets, Missing, scrubUrl } from '@/backend/services/sharedItems/withoutSecrets';
 import type { MCPServerConfig, MCPStdioConfig, MCPStreamableConfig } from '@/shared/types/mcp';
@@ -113,7 +113,7 @@ function appForBackup(entry: unknown): AppInBackup {
     for (const field of ['command', 'args', 'cwd', 'rootPath', 'icons']) delete clean[field];
     const own = plainMcpValues(shippedServerEnv(builtIn));
     const given = plainMcpValues(app.env);
-    clean.env = Object.fromEntries(Object.entries(clean.env ?? {}).filter(([name]) => !INSTALLATION_ENV_KEYS.has(name) && given[name] !== own[name]));
+    clean.env = Object.fromEntries(Object.entries(clean.env ?? {}).filter(([name]) => !runtimeEnvironmentKeys.has(name) && given[name] !== own[name]));
   }
   const given = { ...plainMcpValues(app.headers), ...plainMcpValues(app.env) };
   const left = { ...plainMcpValues(clean.headers), ...plainMcpValues(clean.env) };
