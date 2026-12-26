@@ -640,6 +640,9 @@ describe('Step by step', () => {
     await press('Pause at my next message');
     expect(await screen.findByText('When you send your next message, the work stops before its first step.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Do not pause' })).toBeEnabled();
+    const regions = () => screen.getAllByRole('region').map(region => region.getAttribute('aria-label') ?? document.getElementById(region.getAttribute('aria-labelledby') ?? '')?.textContent);
+    const inTheirPlaces = regions();
+    expect(inTheirPlaces.indexOf('Step by step')).toBeLessThan(inTheirPlaces.indexOf('All of the work'));
     state = { status: 'paused_debug', breakpoints: [], debugState: { debugBoundary: {
       operation: 'node', phase: 'before', nodeId: 'check',
       modelInput: { systemMessage: { content: 'Check the notes.' }, wireMessages: [{ id: 's', role: 'system', content: 'Check the notes.' }, { id: 'm', role: 'user', content: 'These are the notes' }, { id: 'c', role: 'assistant', content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'files__read_file', arguments: '{"path":"notes.md"}' } }] }] },

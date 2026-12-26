@@ -7,6 +7,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { installChangeStream } from '../../helpers/changeStream';
 import type { UltrateamEvent, UltrateamView } from '@/shared/types/ultrateam';
 
+jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
+jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 type EdgeView = React.ComponentType<Record<string, unknown>>;
 jest.mock('@xyflow/react', () => ({
   ReactFlowProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,

@@ -402,8 +402,9 @@ export interface StepLine {
 /** What comes next in work that is held before each step. */
 export interface HeldWork {
   does: 'starts' | 'begins' | 'uses' | 'goesOn' | 'answered' | 'ends';
-  /** The name of the step it is about. */
+  /** The name of the step it is about, or what kind of step it is when nobody named it. */
   step?: string;
+  kind?: string;
   call?: { tool: string; app?: string; arguments: string };
 }
 
@@ -586,7 +587,8 @@ export interface MatterOptions {
   approval: { tool: string; app?: string; arguments?: string; asks?: AskedCall };
   /** With `url` the app asks for something on that page instead of a form. */
   form: { app?: string; url?: string };
-  task: HumanTaskCallArguments;
+  /** `goesBack`: what the person writes about the work goes back to the AI that did it. `goesOnAfterNo`: a no does not end the agent. */
+  task: HumanTaskCallArguments & { goesBack?: true; goesOnAfterNo?: true };
   missing: MissingThing;
   /** `instead`: what the agent has noted until now. */
   note: { agent: string; instead?: string };

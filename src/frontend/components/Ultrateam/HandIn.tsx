@@ -4,10 +4,13 @@ import { useEffect, useState } from 'react';
 import { Stack, Typography } from '@mui/material';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { Fold } from '@/frontend/components/ui';
+import { RichText } from '@/frontend/components/ui/RichText';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { UltrateamHandIn } from '@/shared/types/ultrateam';
 import { readTask, type TeamPlace } from './api';
 import { errorText } from './teamText';
+
+const isMarkdown = (path: string) => /\.(md|markdown)$/i.test(path);
 
 function Words({ children }: { children: string }) {
   return <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{children}</Typography>;
@@ -33,10 +36,10 @@ export function HandIn({ teamId, taskId, place }: { teamId: string; taskId: stri
       {read?.problem && <Typography variant="body2" color="error">{read.problem}</Typography>}
       {read?.handIn && (
         <Stack spacing={0.5}>
-          {read.handIn.summary && <Words>{read.handIn.summary}</Words>}
+          {read.handIn.summary && <RichText text={read.handIn.summary} />}
           {read.handIn.files.map(({ path, text }) => (text === undefined
             ? <Typography key={path} variant="body2" color="textSecondary">{t('ultrateam.task.handInOnlyName', { file: path })}</Typography>
-            : <Fold key={path} title={path} defaultOpen={read.handIn!.files.length === 1}><Words>{text}</Words></Fold>))}
+            : <Fold key={path} title={path} defaultOpen={read.handIn!.files.length === 1}>{isMarkdown(path) ? <RichText text={text} /> : <Words>{text}</Words>}</Fold>))}
         </Stack>
       )}
     </div>

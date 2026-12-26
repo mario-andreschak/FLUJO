@@ -699,6 +699,19 @@ describe('a new agent', () => {
     expect(asked).toEqual([false, true].map(consentGranted => expect.objectContaining({ source: 'file', manifest: { name: 'Anna’s report' }, consentGranted })));
   });
 
+  it('shows one after the other when several files are dropped on the page', async () => {
+    const preview = { servers: [], models: [], installedModels: [], flows: [], plannedExecutions: [], secrets: [], globals: [], missingGlobals: [] };
+    renderAgents({ agents: [report()] });
+    jest.mocked(global.fetch).mockImplementation(async address => (String(address) === '/api/packages/install'
+      ? answered({ ok: true, created: [], updated: [], skipped: [], disabled: [], errors: [], servers: [], missingGlobals: [], preview }) : notFound) as Response);
+    await screen.findAllByText('Weekly report');
+    const files = ['First', 'Second'].map(name => Object.assign(new File([], 'agent.json'), { text: async () => JSON.stringify({ name }) }));
+    fireEvent.drop(window, { dataTransfer: { types: ['Files'], files } });
+    click(within(await screen.findByRole('dialog', { name: 'Install First' })).getByRole('button', { name: 'Close' }));
+    click(within(await screen.findByRole('dialog', { name: 'Install Second' })).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
   it('shows a package again after Undo', async () => {
     let isHere = true;
     const helpers = { packageName: 'Helpers', version: '1.0.0', installedAt: '2026-12-21T08:00:00.000Z', entityCounts: { flows: 1, models: 0, servers: 0, plannedExecutions: 0 } };

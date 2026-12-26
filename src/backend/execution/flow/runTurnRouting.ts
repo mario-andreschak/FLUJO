@@ -18,6 +18,8 @@ export type TurnStartRouting = {
   ephemeral: boolean;
   /** The step an edit names explicitly; routing leaves such a turn alone. */
   processNodeId?: string;
+  /** The step the message is for: the person wrote it while a step waited for them. */
+  goesOnAt: string | undefined;
   resumingAfterError: boolean;
   messagesBeforeTurn: FlujoChatMessage[];
 };
@@ -28,10 +30,9 @@ export type TurnStartRouting = {
  * turn from its entry node, and every user turn compiles the flow afresh.
  */
 export async function routeTurnStart(routing: TurnStartRouting): Promise<void> {
-  const { sharedState, effectiveConvId, userTurn, stateSource, ephemeral, processNodeId, resumingAfterError, messagesBeforeTurn } = routing;
-  if (userTurn && sharedState.humanTask?.decision) {
-    // The person has answered this step, so the run goes on right there.
-    sharedState.currentNodeId = sharedState.humanTask.nodeId;
+  const { sharedState, effectiveConvId, userTurn, stateSource, ephemeral, processNodeId, goesOnAt, resumingAfterError, messagesBeforeTurn } = routing;
+  if (goesOnAt) {
+    sharedState.currentNodeId = goesOnAt;
     if (sharedState.flowId) FlowExecutor.clearFlowCache(sharedState.flowId);
     return;
   }

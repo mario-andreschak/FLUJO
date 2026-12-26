@@ -39,6 +39,19 @@ describe('PackageInstallWizard', () => {
     expect(onShow).toHaveBeenCalledWith('writer');
   });
 
+  it('says in the words of the person what still needs them, with the way to the app', async () => {
+    install.mockResolvedValueOnce(looked()).mockResolvedValueOnce(installed({ steps: [
+      { order: 1, phase: 'server', entityType: 'server', name: 'files', id: 'files-2', status: 'disabled', note: 'app-is-off', detail: 'Switched off, as in the package' },
+      { order: 2, phase: 'server', entityType: 'server', name: 'mail', id: 'mail', status: 'needs-key', needs: ['KEY'], detail: 'Asks for KEY.' },
+    ] }));
+    show();
+    await press();
+    expect(await screen.findByText(/^This app is switched off, as it was where the agent comes from/)).toBeInTheDocument();
+    expect(screen.queryByText('Switched off, as in the package')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Show the app files' })).toHaveAttribute('href', expect.stringContaining('files-2'));
+    expect(screen.getByRole('link', { name: 'Show the app mail' })).toBeInTheDocument();
+  });
+
   it('says what stayed as the person had it, and takes the one of the package or gives it back', async () => {
     install.mockResolvedValueOnce(looked()).mockResolvedValueOnce(installed({
       package: { name: 'example', version: '2.0.0' },

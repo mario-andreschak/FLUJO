@@ -63,9 +63,12 @@ question is empty.
 A step has a deadline only if you set a wait time. When it runs out, the step counts
 as **timed out**. A time-out never counts as a yes.
 
-A no can say **what should be different**: in the field that opens with **Reject**, or
-as a message in the chat while the question is open. The AI that did the work gets
-these words, does it again, and the step asks again.
+A no can say **what should be different**, in the field that opens with **Reject**. The
+AI that did the work gets these words, does it again, and the step asks again.
+
+A **message in the chat** while the question is open goes to that AI too, but it is
+neither a yes nor a no, whatever it says. The step asks again afterwards. To agree,
+press **Approve**.
 
 Without such words, a no **stops the run** with a message, and so does a time-out. You can write your
 own message for each, or keep the default ("Not approved." and "Nobody answered in

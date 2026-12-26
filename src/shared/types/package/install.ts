@@ -210,8 +210,8 @@ export interface InstallStep {
   id?: string;
   /** The keys or settings an app waits for (`status: 'needs-key'`). */
   needs?: string[];
-  /** What an update did here: it could not install the app anew, or it turned off an automation the new version dropped. Or the address of an app leads nowhere, or an AI answers only where the package was made. */
-  note?: 'old-app-stays' | 'automation-off' | 'address-gone' | 'only-there';
+  /** What an update did here: it could not install the app anew, or it turned off an automation the new version dropped. Or the address of an app leads nowhere, an AI answers only where the package was made, or an app is off in the package. */
+  note?: 'app-is-off' | 'old-app-stays' | 'automation-off' | 'address-gone' | 'only-there';
   /** Sanitized reason — always present for skipped/disabled/failed steps. */
   detail?: string;
 }
