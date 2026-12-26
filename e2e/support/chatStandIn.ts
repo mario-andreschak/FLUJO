@@ -200,7 +200,7 @@ export async function serveChatPage(api: ChatPageApi, others = installation) {
     '/api/reference-search/files',
   ];
   const isOfChats = ({ pathname, searchParams }: URL) =>
-    !searchParams.has('changes') && chats.some(path => pathname.startsWith(path));
+    searchParams.get('changes') !== 'only' && chats.some(path => pathname.startsWith(path));
   const paths = new Set(Object.keys(others).map(address => address.split(' ')[1]));
   return {
     /** How much of each uploaded file is here. */
