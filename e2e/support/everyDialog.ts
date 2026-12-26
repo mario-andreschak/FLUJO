@@ -31,11 +31,13 @@ const settled = async (page: Page) => {
   await stillness(page);
 };
 
+/** Opens what is folded, and the folds inside. */
 async function unfold(page: Page) {
   const closed = page.locator('main button[aria-expanded="false"]:not([aria-haspopup]):not([role="combobox"])');
-  for (let count = await closed.count(), rounds = 0; count > 0 && rounds < 40; count = await closed.count(), rounds += 1) {
-    await closed.first().click({ timeout: 2_000 }).catch(() => { rounds = 40; });
-    if (page.isClosed()) return;
+  let before = 0;
+  for (let count = await closed.count(); count > 0 && count !== before; count = await closed.count()) {
+    before = count;
+    for (let at = count - 1; at >= 0; at -= 1) await closed.nth(at).click({ timeout: 1_000 }).catch(() => undefined);
   }
 }
 
@@ -103,7 +105,9 @@ export async function walkThrough(page: Page, address: string, { look, seen, wit
         await page.keyboard.press('Escape');
         await stillness(page);
       }
-      return new URL(page.url()).pathname === pathname && await layers() === layersHere;
+      if (new URL(page.url()).pathname !== pathname) return false;
+      if (await layers() === 0) for (const [at, name] of way.entries()) await press(name, at);
+      return await layers() === layersHere;
     };
 
     for (const name of names) {

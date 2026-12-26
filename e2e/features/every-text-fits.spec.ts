@@ -108,7 +108,7 @@ test('the check sees each way a text can be cut, and nothing else', async ({ pag
 
 for (const words of ['German', 'longest'] as const) {
   for (const part of Object.keys(PARTS)) {
-    test(`every text of ${part} can be read, in the ${words} words`, async ({ browser }, { project }) => {
+    test(`every text of ${part} can be read, in the ${words} words`, async ({ browser }, { project, outputPath }) => {
       test.setTimeout(40 * MINUTE);
       const widths = project.name === 'desktop' ? [1440, 1024] : [390];
       const cut: string[] = [];
@@ -136,7 +136,10 @@ for (const words of ['German', 'longest'] as const) {
             onlyLook: (isOn: boolean) => { isOnlyLooking = isOn; },
           };
           const look = async (where: string) => {
-            for (const text of await cutTexts(page, known)) cut.push(`${width} px, ${where}: ${text}`);
+            const found = await cutTexts(page, known);
+            if (found.length === 0) return;
+            cut.push(...found.map(text => `${width} px, ${where}: ${text}`));
+            await page.screenshot({ path: outputPath(`${cut.length}.png`) });
           };
           if (words === 'longest' && width !== 1440) {
             await walkThrough(page, address, { within, look, seen, ...goTo });
