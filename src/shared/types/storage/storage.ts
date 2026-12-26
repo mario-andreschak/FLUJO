@@ -197,6 +197,8 @@ export interface NetworkExposure {
   /** FLUJO opened on this computer only, because nobody could sign in when it started. */
   isHeldBack: boolean;
   isSignInSetUp: boolean;
+  /** Only one person signs in here, so without other computers nobody has to. */
+  isOnlyPerson: boolean;
   installMode: 'git' | 'container' | 'npm' | 'desktop';
   appViewPort: number;
   appViewAddressSet: boolean;

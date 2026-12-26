@@ -54,7 +54,7 @@ async function GET_handler(
   request: NextRequest,
   { params }: { params: Promise<{ conversationId: string }> } // Reverted to using params destructuring
 ) {
-  const _lock = await assertUnlocked({ openai: true });
+  const _lock = await assertUnlocked({ openai: true, toRead: true });
   if (_lock) return _lock;
   // Defense-in-depth localhost / DNS-rebinding guard (#143).
   const notLocal = assertLocalRequest(request);

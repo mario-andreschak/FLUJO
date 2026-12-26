@@ -210,6 +210,34 @@ describe('the way to the phone', () => {
     expect(screen.getByText('FLUJO starts again, as 3.52.0. This page comes back by itself.')).toBeInTheDocument();
   });
 
+  it.each([
+    ['open', { chosen: 'network', active: 'network' }, true, 'Nobody has to sign in any more.', '/api/accounts/mode', { enabled: false }],
+    ['open for several people', { chosen: 'network', active: 'network' }, false, 'Whoever opens it still signs in.', '/api/network-exposure', { chosen: 'localhost', startAgain: true }],
+    ['only opened with the next start', { chosen: 'network', active: 'localhost' }, true, 'Nobody has to sign in any more.', '/api/accounts/mode', { enabled: false }],
+  ])('closes FLUJO again in one step while it is %s', async (_state, reach, isOnlyPerson, words, address, body) => {
+    others = {
+      ...waitsForStart(true),
+      '/api/phones/way-in': { isOpen: reach.active === 'network', addresses: [home] },
+      '/api/network-exposure': { ...reach, isSignInSetUp: true, isOnlyPerson, installMode: 'npm' },
+      '/api/accounts/mode': { mode: 'on', off: 'starting' },
+    };
+    await show();
+    fireEvent.click(screen.getByRole('button', { name: 'Close FLUJO for my home network again' }));
+    expect(screen.getByText(new RegExp(words))).toBeInTheDocument();
+    const send = jest.spyOn(globalThis, 'fetch');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Close it' })); });
+    const [sentTo, { body: sent } = {} as RequestInit] = send.mock.calls.find(([, init]) => init?.method === 'POST' || init?.method === 'PATCH')!;
+    expect([String(sentTo), JSON.parse(String(sent))]).toEqual([expect.stringContaining(address), body]);
+  });
+
+  it('opens with one step where people sign in already', async () => {
+    others = { ...waitsForStart(true), '/api/network-exposure': { chosen: 'localhost', active: 'localhost', isSignInSetUp: true, installMode: 'npm' } };
+    await show();
+    const send = jest.spyOn(globalThis, 'fetch');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Open FLUJO for the home network' })); });
+    expect(send.mock.calls.map(([, init]) => init?.body).filter(Boolean)).toEqual([JSON.stringify({ chosen: 'network', startAgain: true })]);
+  });
+
   it('says how to do it where nothing starts FLUJO again', async () => {
     others = waitsForStart(false);
     await show();

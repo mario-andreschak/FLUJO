@@ -1,0 +1,41 @@
+import type { NextRequest } from 'next/server';
+import { NextResponse } from 'next/server';
+import { dataFolder, lookInto, moveTo, sayItIsKnown, stopMoving } from '@/backend/services/dataFolder';
+import { openSnapshotFolderAtRoot } from '@/backend/services/snapshot/openSnapshotFolder';
+import { refusal } from '@/shared/refusal';
+import type { HowFolder } from '@/shared/types/dataFolder';
+import { assertUnlocked } from '@/utils/encryption/lockGate';
+import { readJsonBody } from '@/utils/http/jsonBody';
+import { assertLocalRequest } from '@/utils/http/localRequest';
+
+// FLUJO_INSTALLATION_WIDE_ROUTE: the folder all workspaces lie in.
+
+const refused = async (request: NextRequest) => assertLocalRequest(request) ?? await assertUnlocked();
+const view = async () => NextResponse.json(await dataFolder(), { headers: { 'Cache-Control': 'no-store' } });
+const isHow = (how: unknown): how is HowFolder => how === 'taken' || how === 'there' || how === 'empty';
+
+/** Where the data lies. With `look` it says what is in another folder. */
+export async function GET(request: NextRequest) {
+  const no = await refused(request);
+  if (no) return no;
+  const other = request.nextUrl.searchParams.get('look');
+  return other === null ? view() : NextResponse.json(await lookInto(other), { headers: { 'Cache-Control': 'no-store' } });
+}
+
+/** `{ folder, how }` moves on to another folder; `{ action }` opens the one in use, stops the way there, or says that the news was read. */
+export async function POST(request: NextRequest) {
+  const no = await refused(request);
+  if (no) return no;
+  const body = await readJsonBody(request);
+  if (!body.ok) return body.response;
+  const { folder, how, action } = (body.value ?? {}) as Record<string, unknown>;
+  if (action === 'open') await openSnapshotFolderAtRoot((await dataFolder()).folder);
+  else if (action === 'stop') stopMoving();
+  else if (action === 'known') await sayItIsKnown();
+  else {
+    if (typeof folder !== 'string' || !isHow(how)) return NextResponse.json({ error: 'Say the folder, and how: taken, there or empty.' }, { status: 400 });
+    const problem = await moveTo(folder, how);
+    if (problem) return NextResponse.json(refusal(`folder-${problem}`, `FLUJO cannot use this folder (${problem}).`), { status: 409 });
+  }
+  return view();
+}

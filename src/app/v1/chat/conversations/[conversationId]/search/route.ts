@@ -8,7 +8,7 @@ import { refusal } from '@/shared/refusal';
 type Params = { params: Promise<{ conversationId: string }> };
 
 async function GET_handler(request: NextRequest, { params }: Params) {
-  const locked = await assertUnlocked({ openai: true });
+  const locked = await assertUnlocked({ openai: true, toRead: true });
   if (locked) return locked;
   const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;

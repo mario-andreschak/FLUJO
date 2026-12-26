@@ -114,7 +114,7 @@ fails when an entry has no bullet the sweep can run.
   `npm run check:feature-map` rejects asides that start with "only", "requires",
   "if", "when" or "unless".
 - The sweep never presses "Send", "Update now", "Delete permanently", the
-  sign-in or encryption password switches, or "Public" / "Local Network".
+  sign-in or workspace password switches, or "Public" / "Local Network".
 
 ## First-use journey
 

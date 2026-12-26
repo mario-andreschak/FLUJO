@@ -79,6 +79,11 @@ export async function initializeNodeRuntime(): Promise<void> {
       await takeOverAdvancedRegistryAddress();
     });
 
+    void untilItWorks('what this start worked with', async () => {
+      const { noteThisStart } = await import('@/backend/services/theStart');
+      await noteThisStart();
+    });
+
     void untilItWorks('new versions', async () => {
       const { startNewVersions } = await import('@/backend/services/newVersions');
       await startNewVersions();

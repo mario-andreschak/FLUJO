@@ -24,7 +24,7 @@ async function shownTexts(locale: SupportedLocale) {
 
 async function GET_handler(request: NextRequest) {
   const notLocal = assertLocalRequest(request); if (notLocal) return notLocal;
-  const lock = await assertUnlocked(); if (lock) return lock;
+  const lock = await assertUnlocked({ toRead: true }); if (lock) return lock;
   const { searchParams } = request.nextUrl;
   if (searchParams.get('presence') === '1') {
     const page = await ticketService.listTickets({ status: searchParams.get('status') === 'done' ? 'done' : 'open', limit: 1 });

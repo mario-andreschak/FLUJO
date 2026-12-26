@@ -8,6 +8,7 @@ How FLUJO comes onto a phone: the address to scan, how to put it on the home scr
 
 - `phone-open`: while only this computer opens FLUJO, "Open FLUJO for the home network" lets the devices at home in. Without a sign-in it asks for one first; afterwards "Start FLUJO again now" does what is left, or a sentence says how where nothing starts FLUJO again by itself. Who may not change that is told whom to ask.
 - `phone-scan`: once other devices are let in and have to sign in: the code with the address, the address, which one when there are several, and who gets in. A secure address (the one this page is open at, or one a phone of the person uses) stands first.
+- `phone-close`: "Close FLUJO for my home network again", here and under Settings > Privacy and access, in one question: only this computer opens FLUJO then, also without a sign-in when only one person had one, and FLUJO starts again by itself. The other devices say "closed" at once. Turning sign-in off in Settings does the same.
 - `phone-home-screen`: the steps for iPhone and iPad and for Android. They name the switch for messages only for a secure address. On a phone only its own steps show.
 - `phone-secure`: "For messages: a secure address" leads to the guide, above the steps, unless the chosen address is one.
 - `phone-from-home-screen`: opened from the home screen there are no bars of a browser; on an iPhone or iPad "Back" stands beside the menu button. While FLUJO cannot be reached a page says so and goes on by itself.
