@@ -303,7 +303,7 @@ let requests: Array<{ step: string; messages: WireMessage[] }>;
 /** `isRepeat`: the client of the provider sends a refused request again at once, before FLUJO hears of the refusal. */
 function reply(response: ServerResponse, isRepeat: boolean, body: { stream?: boolean; messages: WireMessage[] }): void {
   const text = JSON.stringify(body.messages);
-  const step = Object.keys(script).find((prompt) => text.includes(prompt))!;
+  const [step, turns] = Object.entries(script).find(([prompt]) => text.includes(prompt))!;
   if (!isRepeat) requests.push({ step, messages: body.messages });
   if (step === thinksAbout) return;
   const refusal = refusals[requests.length];
@@ -314,7 +314,7 @@ function reply(response: ServerResponse, isRepeat: boolean, body: { stream?: boo
     return;
   }
   const turn = body.messages.filter((message) => message.role === 'assistant' && message.tool_calls?.length).length;
-  const planned = script[step][turn] ?? `${step} is done`;
+  const planned = turns.at(turn) ?? `${step} is done`;
   const now = typeof planned === 'function' ? planned(text) : planned;
   const calls = Array.isArray(now) ? now.map((call, index) => ({
     id: `${step.replace(/\W/g, '')}_${turn}_${index}`, index, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args ?? {}) },
