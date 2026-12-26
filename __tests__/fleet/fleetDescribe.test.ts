@@ -37,8 +37,10 @@ jest.mock('@/backend/execution/flow/conversationIndex', () => ({
     return {
       version: 1, get: (id: string) => chats.get(id), ids: () => chats.keys(),
       helpersOf: (id: string) => [...chats.values()].filter(({ parentConversationId }) => parentConversationId === id).map((chat) => chat.id),
+      versionsOf: (id: string) => [id],
     };
   },
+  firstVersionOf: (id: string) => id,
   touchConversationsInIndex: () => 1,
   conversationActivity: () => undefined,
 }));
