@@ -41,10 +41,10 @@ const takeLocksAway = () => {
   };
 };
 
-test('three windows without locks share one connection for changes and one watch, and another one takes over when it is closed', async ({ context }) => {
+test('three windows without locks share one connection and one watch, and another one takes over when it is closed', async ({ context }) => {
   await context.addInitScript(takeLocksAway);
   const listening = new Set();
-  context.on('request', request => { if (request.url().includes('changes=only')) listening.add(request); });
+  context.on('request', request => { if (request.url().includes('/v1/chat/stream')) listening.add(request); });
   for (const end of ['requestfinished', 'requestfailed']) context.on(end, request => { listening.delete(request); });
 
   const windows = [];
