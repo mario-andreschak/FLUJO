@@ -95,7 +95,7 @@ test('Back and Delete stay on the page after a change of the tab', async ({ page
   await open(page);
   await rows(page).filter({ hasText: 'Weekly report' }).click();
   await page.getByRole('tab', { name: 'Day' }).click();
-  await page.getByRole('button', { name: /Morning news/ }).first().click();
+  await page.getByRole('main').getByRole('button', { name: /Morning news/ }).first().click();
   await expect(page).toHaveURL(/\?automation=news$/);
   await page.goBack();
   await expect(page.getByRole('tab', { name: 'Day', selected: true })).toBeVisible();
