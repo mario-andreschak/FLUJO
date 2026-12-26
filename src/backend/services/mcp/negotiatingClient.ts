@@ -156,6 +156,7 @@ export function createNegotiatingClient(
   // A tools page that points back to itself must fail discovery, not shorten the list.
   const client = rejectRepeatedToolCursors(new V2Client(clientInfo, {
       capabilities: clientCapabilities,
+      logger: { debug: log.debug, warn: console.warn },
       // The SDK opens modern listen streams, validates acknowledgment/correlation,
       // invalidates catalog caches, and closes streams with this generation.
       listChanged: {

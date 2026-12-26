@@ -201,6 +201,18 @@ describe("v2 factories", () => {
     await client.close();
   });
 
+  it("leaves the terminal alone when a server has no prompts", async () => {
+    const debug = jest.spyOn(console, "debug").mockImplementation(() => undefined);
+    const client = createNegotiatingClient(stdio());
+    const server = new Server({ name: "srv", version: "1" }, { capabilities: { tools: {} } });
+    const [clientSide, serverSide] = V2InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverSide), client.connect(clientSide as never)]);
+    expect(await client.listPrompts()).toEqual({ prompts: [] });
+    expect(debug).not.toHaveBeenCalled();
+    debug.mockRestore();
+    await client.close();
+  });
+
   it("marks v2 clients and leaves v1 clients unmarked", () => {
     expect(isNegotiatingClient(createNegotiatingClient(stdio()))).toBe(true);
     expect(isNegotiatingClient(createNewClient(stdio()) as Client)).toBe(false);
