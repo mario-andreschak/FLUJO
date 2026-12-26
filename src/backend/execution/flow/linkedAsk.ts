@@ -26,6 +26,15 @@ export interface LinkedAsk {
   handoffs?: Array<{ id: string; name: string; args: Record<string, unknown> }>;
 }
 
+/** A call of `fleet_ask` that can be made once more after a restart, and nothing is done twice. */
+export interface LinkedCall {
+  machineId: string;
+  /** The agent or AI it asks, by the name that machine calls it. */
+  callAs: string;
+  /** The number of its request. That machine keeps the run. Missing when only an AI answers there, which changes nothing. */
+  id?: string;
+}
+
 const beginsSomethingNew = ({ role, flujoNotice }: FlujoChatMessage): boolean => role === 'user' && !flujoNotice;
 
 /** What the chat has of the answer so far. */
@@ -40,10 +49,18 @@ export function openLinkedAsk(state: SharedState | undefined): LinkedAsk | undef
   return messagesSince(state, ask).some(beginsSomethingNew) ? undefined : ask;
 }
 
+const saved = (state: SharedState): Promise<void> =>
+  savedNowOrLater(state.conversationId, persistConversationState(`conversations/${state.conversationId}` as StorageKey, state));
+
 /** The number is on disk before that machine hears of it. */
-export async function keepLinkedAsk(state: SharedState, ask: LinkedAsk): Promise<void> {
+export function keepLinkedAsk(state: SharedState, ask: LinkedAsk): Promise<void> {
   state.linkedAsk = ask;
-  await savedNowOrLater(state.conversationId, persistConversationState(`conversations/${state.conversationId}` as StorageKey, state));
+  return saved(state);
+}
+
+export function keepLinkedCall(state: SharedState, toolCallId: string, call: LinkedCall): Promise<void> {
+  state.linkedCalls = { ...state.linkedCalls, [toolCallId]: call };
+  return saved(state);
 }
 
 /** Nobody here waits for this run any more. That machine stops it, also when it only hears of that once it is back. */
@@ -64,4 +81,12 @@ export function letGoOfLinkedAsk(state: SharedState): void {
   const ask = state.linkedAsk;
   state.linkedAsk = undefined;
   if (ask) void stopLinkedRun(ask.machineId, ask.id);
+}
+
+/** The same for the calls of `fleet_ask` that are open. */
+export function letGoOfLinkedWork(state: SharedState): void {
+  const calls = Object.values(state.linkedCalls ?? {});
+  state.linkedCalls = undefined;
+  for (const { machineId, id } of calls) if (id) void stopLinkedRun(machineId, id);
+  letGoOfLinkedAsk(state);
 }

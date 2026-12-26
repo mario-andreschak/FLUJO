@@ -97,6 +97,18 @@ it('goes on after a restart, with the tools of the machine that asked, and hands
   expect((await ask('resp_first', {})).status).toBe(404);
 });
 
+it('brings a request into the conversation it names, with only the new message', async () => {
+  const first = ask('resp_named', { input: 'about names' }).then(endOf);
+  await server.ai.goOn('about names', 'The first answer.');
+  const { conversationId } = (await first as ResponseObject & { flujo_fleet_agent: { conversationId: string } }).flujo_fleet_agent;
+  const metadata = { fleetAgent: 'true', [FLEET_ASK_METADATA]: 'resp_named_2', conversationId };
+  const second = ask('', { input: 'and then?', metadata }).then(endOf);
+  await server.ai.goOn('and then?', 'The second answer.');
+  expect(await second).toMatchObject({ id: 'resp_named_2', flujo_fleet_agent: { conversationId } });
+  const { messages } = await server.api().openChat(conversationId, {});
+  expect(messages.map(({ content }) => content)).toEqual(['about names', 'The first answer.', 'and then?', 'The second answer.']);
+});
+
 it('stops the run when the machine that asked says so', async () => {
   await askAndLoseTheLine('resp_stop', { input: 'about stops' }, 'about stops');
   expect((await post('/v1/responses/resp_stop/cancel', {})).status).toBe(200);

@@ -35,8 +35,8 @@ const workloadCredential = (() => {
 export const FLEET_CALLER_HEADER = 'x-flujo-fleet-caller';
 /** The header that tells FLUJO that a call belongs to the automation that works alone there. */
 export const PASS_HEADER = 'x-flujo-run-pass';
-/** The linked machine a request works for, the run in FLUJO that sent it, and the pass of the automation that works alone. */
-const askers = new AsyncLocalStorage<{ fleetCaller?: string; run?: string; runPass?: string }>();
+/** The linked machine a request works for, the call in FLUJO that sent it, and the pass of the automation that works alone. */
+const askers = new AsyncLocalStorage<{ fleetCaller?: string; call: { run?: string; toolCallId?: string }; runPass?: string }>();
 
 function flujoMeta(meta: unknown): Record<string, unknown> {
   const flujo = meta && typeof meta === 'object' ? (meta as { flujo?: unknown }).flujo : undefined;
@@ -50,17 +50,20 @@ export function fleetCallerOf(meta: unknown): string | undefined {
 
 /** Runs one request of this server as the work `_meta` names. */
 export function withFleetCaller<T>(meta: unknown, work: () => T): T {
-  const { ownerScope, runPass } = flujoMeta(meta);
+  const { ownerScope, toolCallId, runPass } = flujoMeta(meta);
   return askers.run({
     fleetCaller: fleetCallerOf(meta),
-    ...(typeof ownerScope === 'string' ? { run: ownerScope } : {}),
+    call: {
+      ...(typeof ownerScope === 'string' ? { run: ownerScope } : {}),
+      ...(typeof toolCallId === 'string' ? { toolCallId } : {}),
+    },
     ...(typeof runPass === 'string' ? { runPass } : {}),
   }, work);
 }
 
-/** The run in FLUJO this request belongs to, so FLUJO can ask the person in its chat and bring a later result there. */
-export function askingRun(): string | undefined {
-  return askers.getStore()?.run;
+/** The run in FLUJO this request belongs to, and its call, so FLUJO can ask the person in its chat and bring a later result there. */
+export function askingCall(): { run?: string; toolCallId?: string } {
+  return askers.getStore()?.call ?? {};
 }
 
 export function fleetCallerHeaders(): Record<string, string> {
@@ -321,6 +324,6 @@ export async function flujoRequest<T>(
   if (!name) throw new Error('A FLUJO tool name is required.');
   return requestJson<T>(toolRoute(name), {
     method: 'POST',
-    body: JSON.stringify({ name, args: payload.args ?? {}, run: askingRun() }),
+    body: JSON.stringify({ name, args: payload.args ?? {}, run: askingCall().run }),
   }, { signal });
 }

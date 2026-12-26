@@ -197,9 +197,10 @@ async function keepForGoingOn(state: SharedState): Promise<void> {
     state.wasClosed = undefined;
   }
   const ask = await askOf(state);
-  state.askersCalls = ask && openCalls(state).flatMap(({ id, function: { name } }) => isAskersTool(name, ask, state.toolNameMap) ? [id] : []);
+  state.callsElsewhere = openCalls(state).flatMap(({ id, function: { name } }) =>
+    state.linkedCalls?.[id] || (ask && isAskersTool(name, ask, state.toolNameMap)) ? [id] : []);
   const waits = new Set([
-    ...state.pendingInputs.map(({ toolCallId }) => toolCallId), ...Object.keys(state.helperCalls ?? {}), ...(state.askersCalls ?? []),
+    ...state.pendingInputs.map(({ toolCallId }) => toolCallId), ...Object.keys(state.helperCalls ?? {}), ...(state.callsElsewhere ?? []),
   ]);
   const began = new Map(recovery.startedTools?.map((tool) => [tool.toolCallId, tool]));
   const open = openCalls(state).filter(({ id }) => !waits.has(id));

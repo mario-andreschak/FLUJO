@@ -1405,8 +1405,10 @@ export interface SharedState extends DebuggerStateView {
     helperCalls?: Record<string, string>;
     // What the current step asked a linked machine and has no whole answer to yet.
     linkedAsk?: import('./linkedAsk').LinkedAsk;
-    // Open calls of tools of the linked machine that asked for this run. After a restart it gets them again.
-    askersCalls?: string[];
+    // Open calls of `fleet_ask` that can be made once more after a restart, by their id.
+    linkedCalls?: Record<string, import('./linkedAsk').LinkedCall>;
+    // Open calls that a linked machine works on: tools of the one that asked for this run, and `fleet_ask`. After a restart they are made again.
+    callsElsewhere?: string[];
     // The agents that hear what this chat came to when it has ended.
     resultFor?: import('./bringResult').ResultReceiver[];
     // How often the AI of the current step gave no answer in a row, and since when.

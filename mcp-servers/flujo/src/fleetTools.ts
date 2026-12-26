@@ -1,5 +1,5 @@
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
-import { askingRun, fleetCallerHeaders, flujoBaseUrl, flujoWorkspace } from './client.js';
+import { askingCall, fleetCallerHeaders, flujoBaseUrl, flujoWorkspace } from './client.js';
 import { patientFetch, type PatientFetch } from './patientFetch.js';
 
 /**
@@ -414,6 +414,7 @@ async function run(name: FleetToolName, args: Record<string, unknown>, signal?: 
             ...(optionalText(args.model, 'model') ? { model: args.model } : {}),
             ...(optionalText(args.conversationId, 'conversationId') ? { conversationId: args.conversationId } : {}),
             ...(timeoutSeconds === undefined ? {} : { timeoutSeconds }),
+            ...(askingCall().toolCallId ? { call: askingCall() } : {}),
           },
           timeoutMs: null,
           signal,
@@ -451,7 +452,7 @@ async function run(name: FleetToolName, args: Record<string, unknown>, signal?: 
       if (!Array.isArray(args.items) || args.items.length === 0) throw new FleetToolError('Say what to copy (items).');
       const items = (args.items as Array<Record<string, unknown> | null>).map(item => ({ kind: kindOf(COPY_KINDS, item?.kind), id: nameOf(item?.name) }));
       const answer = await fleetRequest<CopyAnswer>(`/api/fleet/machines/${machine.machineId}/copy`, {
-        method: 'POST', body: { items, withSecrets: args.with_keys === true, withMemories: args.with_memories !== false, agent: { run: askingRun() } }, timeoutMs: null, signal,
+        method: 'POST', body: { items, withSecrets: args.with_keys === true, withMemories: args.with_memories !== false, agent: askingCall() }, timeoutMs: null, signal,
       });
       return text({
         machine: machine.name, items: copied(answer),

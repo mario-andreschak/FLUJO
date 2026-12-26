@@ -26,6 +26,8 @@ export interface QuestionThere {
   isKept?: boolean;
   /** An agent there, which always has its tools. */
   isAgent: boolean;
+  /** Only an AI answers there, so it can be asked again and again. */
+  changesNothing?: boolean;
   signal?: AbortSignal;
   /** False: without that machine somebody else answers. */
   waits: boolean;
@@ -75,9 +77,10 @@ export async function askUntilEnded(question: QuestionThere): Promise<FleetRespo
   };
   for (let askedAnew = 0; ;) {
     const known = question.news();
+    const onlyAsksAfterIt = mayHaveArrived && !question.changesNothing;
     let isThere = false;
     try {
-      const outcome = await question.send(id, mayHaveArrived ? undefined : body, heard);
+      const outcome = await question.send(id, onlyAsksAfterIt ? undefined : body, heard);
       if (outcome.ended) return outcome;
       mayHaveArrived = true;
       if (outcome.responseId) lastHeard = outcome;
@@ -88,7 +91,7 @@ export async function askUntilEnded(question: QuestionThere): Promise<FleetRespo
     } catch (error) {
       signal?.throwIfAborted();
       const isUnknown = error instanceof FleetModelError && error.code === FLEET_ASK_NOT_KNOWN;
-      if (mayHaveArrived && error instanceof FleetModelError && (isUnknown || (error.status === 400 && error.text.code === 'refused'))) {
+      if (onlyAsksAfterIt && error instanceof FleetModelError && (isUnknown || (error.status === 400 && error.text.code === 'refused'))) {
         if (isKept) throw unfinishedRun('run-gone', machine.name);
         const hadNoTools = lastHeard !== undefined && !question.isAgent && !lastHeard.mark?.conversationId;
         if (!isUnknown && !hadNoTools) throw unfinishedRun('cut-off', machine.name);

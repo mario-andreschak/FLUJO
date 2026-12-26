@@ -46,12 +46,10 @@ import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { createLiveToolApproval } from '@/backend/execution/flow/toolApprovalGate';
 import { listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
+import { answerOfMachine, brokenAnswer, delta, ended, refusal, type RunChunk } from '../fixtures/fleet/answerOfMachine';
 import { waitUntil } from '../helpers/waitFor';
 import type { OpenFleetStep } from '@/shared/openaiResponses/fleetSteps';
-import { toResponsesSse } from '@/shared/openaiResponses/sseStream';
-import { ResponsesStreamBuilder, type ChatStreamChunk } from '@/shared/openaiResponses/streamBuilder';
-import { ToolBindings } from '@/shared/openaiResponses/toolBindings';
-import { createResponseContext } from '@/shared/openaiResponses/wire';
+import type { ChatStreamChunk } from '@/shared/openaiResponses/streamBuilder';
 
 const ONE = 'm_abcdefghijklmnopqrstuvwxyz';
 const TWO = 'm_zyxwvutsrqponmlkjihgfedcba';
@@ -69,37 +67,19 @@ function fleetModel(overrides: Partial<Model> = {}): Model {
   } as Model;
 }
 
-const echo = {
-  instructions: null, parallelToolCalls: true, toolChoice: 'auto', temperature: null, topP: null, maxOutputTokens: null,
-  metadata: {}, reasoning: { effort: null, summary: null }, text: { format: { type: 'text' } }, user: null,
-};
-
 /** The other machine's answer to one request: its run's chat chunks, as it sends them on /v1/responses. */
-interface There { chunks: Array<ChatStreamChunk | '[DONE]'>; mark?: FleetAgentMark | 'older'; continues?: boolean }
+interface There { chunks: RunChunk[]; mark?: FleetAgentMark | 'older'; continues?: boolean }
 
 let answered: string[] = [];
 let stillOpen: OpenFleetStep[] = [];
 
 function answerOf({ chunks, mark = {}, continues }: There, request?: RequestInit): Response {
   const asked = request ? (JSON.parse(String(request.body)) as { metadata: Record<string, string> }).metadata[FLEET_ASK_METADATA] : undefined;
-  const context = createResponseContext('model-Claude Haiku', echo, undefined, mark === 'older' ? undefined : asked);
-  answered.push(context.id);
-  const encoder = new TextEncoder();
-  const source = new ReadableStream<Uint8Array>({
-    start(controller) {
-      for (const chunk of chunks) controller.enqueue(encoder.encode(`data: ${typeof chunk === 'string' ? chunk : JSON.stringify(chunk)}\n\n`));
-      controller.close();
-    },
+  const { id, response } = answerOfMachine(chunks, {
+    asked, ...(mark === 'older' ? {} : { mark }), ...(continues ? { openSteps: stillOpen } : {}), onOpenSteps: open => { stillOpen = open; },
   });
-  const builder = new ResponsesStreamBuilder(context, new ToolBindings(), true, mark === 'older' ? {} : {
-    fleet: { mark, ...(continues ? { openSteps: stillOpen } : {}) },
-    onTerminal: (_response, open) => { stillOpen = open; },
-  });
-  return new Response(toResponsesSse(source, builder), { status: 200, headers: { 'content-type': 'text/event-stream' } });
-}
-
-function refusal(status: number, code: string, message = 'refused', type = 'invalid_request_error'): Response {
-  return new Response(JSON.stringify({ error: { message, type, code } }), { status, headers: { 'content-type': 'application/json' } });
+  answered.push(id);
+  return response;
 }
 
 /** The relay here: that machine surely never got the question. */
@@ -108,8 +88,6 @@ const notThere = (): Response => new Response(
 /** The relay here: the question was on its way when the line broke. */
 const brokeOnTheWay = (): Response => refusal(502, 'PEER_TIMEOUT', 'Fly.io 1 did not answer in time.', 'fleet_error');
 
-const delta = (content: string): ChatStreamChunk => ({ choices: [{ delta: { content }, finish_reason: null }] });
-const ended = (status: string): ChatStreamChunk => ({ choices: [{ delta: { content: '' }, finish_reason: 'stop' }], flujo_status: status as never });
 const callsBack = (...calls: Array<{ id: string; name: string; arguments: string }>): ChatStreamChunk[] => [
   { choices: [{ delta: { tool_calls: calls.map((call, index) => ({ index, id: call.id, function: { name: call.name, arguments: call.arguments } })) }, finish_reason: null }] },
   { choices: [{ delta: {}, finish_reason: 'tool_calls' }], flujo_status: 'awaiting_caller_tools' },
@@ -549,18 +527,10 @@ describe('what comes back', () => {
   });
 
   it('reports the tokens and context the other machine used, like any other answer', async () => {
-    jest.mocked(patientFetch).mockImplementationOnce(async () => {
-      const context = createResponseContext('model-Claude Haiku', echo);
-      const source = new ReadableStream<Uint8Array>({ start(controller) {
-        controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(delta('Hi'))}\n\ndata: ${JSON.stringify(ended('completed'))}\n\n`));
-        controller.close();
-      } });
-      const builder = new ResponsesStreamBuilder(context, new ToolBindings(), true, { fleet: { mark: { conversationId: 'b-1' }, measure: () => ({
-        usage: { prompt_tokens: 1200, completion_tokens: 30, total_tokens: 1230, prompt_tokens_details: { cached_tokens: 1000 } },
-        contextUsage: { promptTokens: 1200, contextWindow: 200_000, contextWindowSource: 'runtime' },
-      }) } });
-      return new Response(toResponsesSse(source, builder), { status: 200, headers: { 'content-type': 'text/event-stream' } });
-    });
+    machineAnswers(answerOfMachine([delta('Hi'), ended('completed')], { mark: { conversationId: 'b-1' }, measure: () => ({
+      usage: { prompt_tokens: 1200, completion_tokens: 30, total_tokens: 1230, prompt_tokens_details: { cached_tokens: 1000 } },
+      contextUsage: { promptTokens: 1200, contextWindow: 200_000, contextWindowSource: 'runtime' },
+    }) }).response);
     const { result } = await run(fleetModel());
     expect(result.completion.usage).toEqual({ prompt_tokens: 1200, completion_tokens: 30, total_tokens: 1230, prompt_tokens_details: { cached_tokens: 1000 } });
     expect(result.contextUsage).toEqual({ promptTokens: 1200, contextWindow: 200_000, contextWindowSource: 'runtime' });
@@ -568,22 +538,10 @@ describe('what comes back', () => {
 });
 
 describe('a run that did not simply finish there', () => {
-  /** Sends what the machine wrote so far, and then the line breaks. */
-  function brokenLine(...events: Array<Record<string, unknown>>): Response {
-    const pieces = events.map(event => new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`));
-    return new Response(new ReadableStream<Uint8Array>({
-      pull(controller) {
-        const piece = pieces.shift();
-        if (piece) controller.enqueue(piece);
-        else controller.error(new TypeError('terminated'));
-      },
-    }), { headers: { 'content-type': 'text/event-stream' } });
-  }
-  const begun = (request: RequestInit | undefined, mark: FleetAgentMark = { conversationId: 'b-7', kept: true }) => ({
-    type: 'response.created', response: { id: (JSON.parse(String(request!.body)) as { metadata: Record<string, string> }).metadata[FLEET_ASK_METADATA], status: 'in_progress', output: [], flujo_fleet_agent: mark },
+  const breaksAfter = (text: string, mark: FleetAgentMark = { conversationId: 'b-7', kept: true }) => jest.mocked(patientFetch).mockImplementationOnce(async (_url, request) => {
+    const { metadata } = JSON.parse(String(request!.body)) as { metadata: Record<string, string> };
+    return brokenAnswer(text, { asked: metadata[FLEET_ASK_METADATA], mark });
   });
-  const word = (text: string) => ({ type: 'response.output_text.delta', delta: text });
-  const breaksAfter = (text: string, mark?: FleetAgentMark) => jest.mocked(patientFetch).mockImplementationOnce(async (_url, request) => brokenLine(begun(request, mark), word(text)));
   const kept = { conversationId: 'b-7', kept: true } as const;
   const looked = (id: string, content: string): ChatStreamChunk[] => [
     { flujo_step: { type: 'tool_call', calls: [{ id, stepId: `mcp_${id}`, name: 'look', arguments: '{}', server: 'files', tool: 'look' }] } },

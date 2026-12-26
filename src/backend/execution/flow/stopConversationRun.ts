@@ -16,7 +16,7 @@ import { abortConversationRuns } from '@/backend/execution/flow/cancellationCoor
 import { clearSteeringInbox } from '@/backend/execution/flow/steeringInbox';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { commitRecoveryTransition, setRecoveryTransition } from '@/backend/execution/flow/recoveryCheckpoint';
-import { letGoOfLinkedAsk } from '@/backend/execution/flow/linkedAsk';
+import { letGoOfLinkedWork } from '@/backend/execution/flow/linkedAsk';
 import { savedNowOrLater } from '@/backend/execution/flow/saveChatLater';
 import { syncHumanTaskEntry, updateHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex';
 import { dropWaitingChildSteps } from '@/backend/services/humanTasks/dropHumanTask';
@@ -56,7 +56,7 @@ async function endStandingRun(state: SharedState, askingHelpers: ReturnType<type
   // A cancelled run's Human step can no longer be answered, and a saved answer
   // that was not used yet must never continue it.
   const cancelledStep = state.humanTask;
-  letGoOfLinkedAsk(state);
+  letGoOfLinkedWork(state);
   state.humanTask = undefined;
   if (cancelledStep) {
     await syncHumanTaskEntry(() => updateHumanTaskEntry(cancelledStep.requestId, {

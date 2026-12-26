@@ -1,4 +1,5 @@
 import type { FleetErrorText } from '@/shared/fleetModels';
+import type { FleetProblem } from '@/shared/types/fleet';
 
 /** A Fleet model that could not answer: `message` in English for programs, `text` for the person's language. */
 export class FleetModelError extends Error {
@@ -6,6 +7,7 @@ export class FleetModelError extends Error {
     message: string, readonly text: FleetErrorText, readonly status?: number, readonly code = 'fleet_model_failed',
     /** That machine surely never got the request. */
     readonly isUndelivered = false,
+    readonly problem?: FleetProblem,
   ) {
     super(message);
     this.name = 'FleetModelError';

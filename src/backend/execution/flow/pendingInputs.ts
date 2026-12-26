@@ -384,7 +384,7 @@ export function dropPendingInputs(state: SharedState, toolResult: string): Array
   for (const { id, kind } of open) settlePendingInput(state, id, { action: 'cancel', toolResult, ...(kind === 'question' ? {} : { toolFailed: true }) });
   state.pendingInputs = undefined;
   state.helperCalls = undefined;
-  state.askersCalls = undefined;
+  state.callsElsewhere = undefined;
   state.allowedCalls = undefined;
   return open.flatMap(({ helper }) => helper ? [{ conversationId: helper.conversationId }] : []);
 }
@@ -425,14 +425,14 @@ export function shownStatus(state: Omit<SharedState, 'messages'>): SharedState['
   return hasAllAnswers(state) || pausedUntil(state) !== undefined ? 'running' : state.status;
 }
 
-/** The run of an answered chat goes on, first with the helpers and the asking machine's tools it called and waited for. */
+/** The run of an answered chat goes on, first with the helpers and the linked machines it called and waited for. */
 export function continueAnsweredChat(state: SharedState): void {
   if (!hasAllAnswers(state)) return;
   const answered = new Set(state.messages.flatMap((message) => message.role === 'tool' ? [message.tool_call_id] : []));
   const goOn = state.messages.flatMap((message) => message.role === 'assistant' ? message.tool_calls ?? [] : [])
-    .filter(({ id }) => (state.helperCalls?.[id] || state.askersCalls?.includes(id)) && !answered.has(id)) as OpenAI.ChatCompletionMessageFunctionToolCall[];
+    .filter(({ id }) => (state.helperCalls?.[id] || state.callsElsewhere?.includes(id)) && !answered.has(id)) as OpenAI.ChatCompletionMessageFunctionToolCall[];
   state.pendingInputs = undefined;
-  state.askersCalls = undefined;
+  state.callsElsewhere = undefined;
   state.debugPendingToolCalls = goOn.length > 0 ? goOn : undefined;
   state.status = 'running';
   state.resumesPausedRun = true;

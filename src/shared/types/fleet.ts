@@ -757,9 +757,10 @@ export interface FleetMachineCopied {
   problem?: FleetProblem;
 }
 
-/** Which run an agent's fleet tool works for (`_meta.flujo.ownerScope`), so its chat can ask the person. */
+/** Which run an agent's fleet tool works for (`_meta.flujo.ownerScope`), so its chat can ask the person, and which call of it. */
 export interface FleetAgentCall {
   run?: string;
+  toolCallId?: string;
 }
 
 /** The name of the card that asks the person whether keys may go to another machine, and what it is given. */
@@ -980,6 +981,8 @@ export interface FleetAskRequest {
   message: string;
   conversationId?: string;
   timeoutSeconds?: number;
+  /** Set when a tool call of a chat asks. */
+  call?: FleetAgentCall;
 }
 
 export interface FleetAskResult {

@@ -189,6 +189,9 @@ const askNumberOf = (metadata: JsonObject): string | undefined => {
   return typeof number === 'string' && /^resp_[A-Za-z0-9_-]{1,128}$/.test(number) ? number : undefined;
 };
 
+const conversationOf = ({ conversationId }: JsonObject): string | undefined =>
+  typeof conversationId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(conversationId) ? conversationId : undefined;
+
 const startingAsks = new Map<string, Promise<unknown>>();
 
 /** The same number twice at a time: the second waits until the first has begun its run, and then finds it. */
@@ -235,6 +238,7 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
     const metadata = (typeof raw.metadata === 'object' && raw.metadata !== null ? raw.metadata : {}) as Record<string, unknown>;
     const fleetPeer = await fleetAgentCaller(request, metadata.fleetAgent === 'true');
     const number = fleetPeer ? askNumberOf(metadata) : undefined;
+    const conversationId = conversationOf(metadata);
     if (fleetPeer && number) {
       begun = await whenItsTurn(number);
       const { previous_response_id: _continued, ...body } = raw;
@@ -273,6 +277,7 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
         peerId: fleetPeer,
         ingress,
         requireApproval: metadata.requireApproval === 'true' ? (metadata.approvalLevel === 'matters' ? 'matters' : true) : metadata.requireApproval === 'false' ? false : undefined,
+        ...(conversationId ? { conversationId } : {}),
         ...(waiting ? { waiting } : {}),
         approvals: translated.approvalResponses,
         ...(number ? { numbered: { id: number, input: requestInput } } : {}),

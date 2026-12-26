@@ -35,7 +35,9 @@ import { localOrigin } from '@/backend/services/fleet/localOrigin';
 import { patientFetch } from '@/backend/services/fleet/patientFetch';
 import { HANDING_OFF, assertEveryToolCanRun, runCallerTool } from './fleetCallerTools';
 import { FleetModelError, unfinishedRun } from './fleetModelError';
-import { readFleetResponse, type FleetApprovalRequest, type FleetFunctionCall, type FleetResponseOutcome } from './fleetResponsesClient';
+import {
+  readFleetResponse, refusalOf, type FleetApprovalRequest, type FleetFunctionCall, type FleetResponseOutcome, type Refusal,
+} from './fleetResponsesClient';
 import { modelCallerOf } from './modelCaller';
 import { FleetTurn } from './fleetTurn';
 import { observeSdkRequest, type CompletionAdapter, type CompletionInput, type CompletionResult } from './types';
@@ -157,32 +159,6 @@ async function machineNameOf(machineId: string): Promise<{ name: string; flujoVe
 async function thisMachineName(): Promise<string> {
   const { getThisMachine } = await import('@/backend/services/fleet/identity');
   return (await getThisMachine().then(signed => signed.card.name).catch(() => '')) || 'this FLUJO';
-}
-
-interface Refusal {
-  /** The reason given, or empty. */
-  said: string;
-  code?: string;
-  /** The code is one of FLUJO's fleet problems. */
-  fleetProblem?: boolean;
-  isUndelivered?: boolean;
-}
-
-async function refusalOf(response: Response): Promise<Refusal> {
-  const text = await response.text().catch(() => '');
-  try {
-    const body = JSON.parse(text) as { error?: unknown; problem?: unknown };
-    const error = (body.problem ?? body.error) as { message?: unknown; code?: unknown; type?: unknown; action?: unknown; undelivered?: unknown } | string | undefined;
-    if (typeof error === 'string') return { said: error };
-    if (error && typeof error.message === 'string') {
-      return {
-        said: typeof error.action === 'string' && error.action ? `${error.message} ${error.action}` : error.message,
-        ...(typeof error.code === 'string' ? { code: error.code, fleetProblem: Boolean(body.problem) || error.type === 'fleet_error' } : {}),
-        ...(error.undelivered === true ? { isUndelivered: true } : {}),
-      };
-    }
-  } catch { /* not JSON: the text itself says what went wrong */ }
-  return { said: text.trim().slice(0, 400) };
 }
 
 /** Refusals of the other machine that have their own words here, by its code. */

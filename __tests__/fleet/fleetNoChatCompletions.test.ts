@@ -12,7 +12,7 @@ const CHAT_COMPLETIONS = /chat\\?\/completions/;
 
 /** Code that names Chat Completions for something other than a Fleet model, and why. */
 const ALLOWED: Record<string, string> = {
-  'src/backend/services/fleet/remoteWork.ts': 'fleet_ask (#1890) asks another machine\'s agent a question; it is not a Fleet model.',
+  'src/backend/services/fleet/askThere.ts': 'fleet_ask (#1890) asks an AI there, or an agent of an older FLUJO; it is not a Fleet model.',
   'src/backend/services/fleet/scopes.ts': 'A link with "models" may still call the other machine\'s Chat Completions, as any OpenAI app may.',
 };
 

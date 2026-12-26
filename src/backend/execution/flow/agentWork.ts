@@ -1,4 +1,4 @@
-import { letGoOfLinkedAsk } from './linkedAsk';
+import { letGoOfLinkedWork } from './linkedAsk';
 import type { SharedState } from './types';
 import { clearFrozenSystemPrompts } from './systemPromptFreeze';
 
@@ -29,7 +29,7 @@ export function forgetWorkOfAgent(state: SharedState): void {
   state.allowedToolNames = undefined;
   state.inheritedAllowedToolNames = undefined;
   state.allowedCalls = undefined;
-  letGoOfLinkedAsk(state);
+  letGoOfLinkedWork(state);
   state.turnBudgets = undefined;
   state.mcpAppContexts = undefined;
   state.mcpSkillSelections = undefined;

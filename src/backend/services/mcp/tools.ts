@@ -298,6 +298,7 @@ export async function callTool(
               flujo: {
                 ...(callerNodeId ? { callerNodeId } : {}),
                 ...(ownerScope ? { ownerScope } : {}),
+                ...(ownerScope && ownCall ? { toolCallId: ownCall.toolCallId } : {}),
                 // FLUJO's own tool server keeps a linked machine's work marked on the calls it makes back (#1894).
                 ...(fleetCaller ? { fleetCaller } : {}),
                 ...(folders.runPass ? { runPass: folders.runPass } : {}),

@@ -965,7 +965,7 @@ async function runParticipantTurn(
         title: `${meeting.title} · ${participant.name}`,
         mode: 'conversation',
         messages: [...previousMessages, ...turnMessages],
-        processNodeId: startNodeId,
+        processNodeId: openLinkedAsk(existing)?.nodeId ?? startNodeId,
         flujo: true,
         requireApproval: false,
         approvalConversationId: participant.conversationId,
@@ -1252,10 +1252,10 @@ async function wholeAnswer({ participants }: MeetingRecord, answer: ParticipantT
   return turn?.turnId === answer.turnId ? { ...answer, actions: turn.actions } : answer;
 }
 
-/** Whether the outside agent or the linked machine of a seat may still be working on its answer, from before FLUJO was restarted. */
-async function stillWorksElsewhere({ a2a, fleet, conversationId }: MeetingParticipant): Promise<boolean> {
-  if (fleet) return openLinkedAsk(await loadConversationState(conversationId)) !== undefined;
-  return Boolean(a2a) && isWaitingForA2AAnswer(conversationId);
+/** Whether an outside agent or a linked machine may still be working on the answer of a seat, from before FLUJO was restarted. */
+async function stillWorksElsewhere({ a2a, personaId, conversationId }: MeetingParticipant): Promise<boolean> {
+  if (a2a) return isWaitingForA2AAnswer(conversationId);
+  return !personaId && openLinkedAsk(await loadConversationState(conversationId)) !== undefined;
 }
 
 /**
@@ -1649,7 +1649,7 @@ export class MeetingEngine {
         const cutOff = !projectCommittedRound(candidate, earlier) && projectUncommittedRoundStart(candidate, earlier);
         handle.asksAgain = cutOff && isLetGoOn(earlier, cutOff);
         if (cutOff && (handle.asksAgain || await canFinishRound(candidate, earlier))) handle.unfinishedRound = candidate.activeRound;
-        const hasPersonaParticipants = (!handle.unfinishedRound || handle.asksAgain) && candidate.participants.some(
+        const hasPersonaParticipants = (!handle.unfinishedRound || handle.asksAgain || candidate.mode !== 'consult') && candidate.participants.some(
           isActivePersonaParticipant,
         );
         if (hasPersonaParticipants) {
@@ -2566,9 +2566,9 @@ export class MeetingEngine {
     }
     const { unfinishedRound } = handle;
     const finished = unfinishedRound && await this.finishRound(meeting, unfinishedRound, handle);
-    if (unfinishedRound) {
+    if (finished) {
       meeting = (await getMeeting(meeting.id)) ?? meeting;
-      if (meeting.mode !== 'consult' && !handle.asksAgain && !handle.cancelRequested) throw new Error(ROUND_CUT_OFF);
+      if (meeting.mode !== 'consult' && !handle.asksAgain && finished.errorCount > 0) throw new Error(ROUND_CUT_OFF);
     }
     const previousEvents = await readMeetingEvents(meeting.id);
     const wasClosing = unfinishedRound?.phase === 'closing';

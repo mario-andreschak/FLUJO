@@ -32,7 +32,8 @@ import { askWithNumber, forgetWaitingResponse, keepAsk, type KeptAsk, type Numbe
  * response that waits for it (its tool results, or the person's approval) with `previous_response_id`.
  *
  * A request can bring a number (`metadata.fleetAskId`). Its run then goes on when the line breaks and after a restart,
- * and the same number again tells what became of it. Only `cancel` stops it.
+ * and the same number again tells what became of it. Only `cancel` stops it. A request that names its conversation
+ * (`metadata.conversationId`, from `fleet_ask`) brings only the new messages.
  *
  * Rights are those of fleet_ask: a linked machine whose link allows `models` (or `impersonate`, which allows
  * everything) may already ask this machine's agents, which run their tools. Tool approvals follow the asking chat's
@@ -135,6 +136,8 @@ export interface FleetRequest {
   peerId: string;
   ingress: ChatIngressPermit;
   requireApproval?: RequestedApproval;
+  /** The conversation here that the messages belong to (`metadata.conversationId`). */
+  conversationId?: string;
   /** The response this request continues (`previous_response_id`). */
   waiting?: WaitingResponse;
   approvals: readonly ApprovalResponse[];
@@ -259,14 +262,17 @@ export async function runFleetAgent(input: FleetRequest): Promise<FleetAnswer | 
     return { chat: await unlessRefused(input, chat), ...kept, ...(waiting.turn ? { turn: resumeExternalChatTurn(waiting.turn) } : {}), remembersTurn: true };
   }
 
-  const turn = await beginExternalChatTurn({ model: `fleet-agent:${request.model}`, user: `fleet:${input.peerId}`, messages: request.messages });
+  const turn = input.conversationId ? undefined
+    : await beginExternalChatTurn({ model: `fleet-agent:${request.model}`, user: `fleet:${input.peerId}`, messages: request.messages });
   try {
-    const conversationId = turn.conversationId ?? randomUUID();
+    const known = input.conversationId ?? turn?.conversationId;
+    const messages = turn?.messages ?? request.messages;
+    const conversationId = known ?? randomUUID();
     let run: FleetAgentRun = { kind: 'agent' };
-    if (!turn.conversationId && isModelId(request.model)) {
+    if (!known && isModelId(request.model)) {
       const built = await setUpQuickChat(conversationId, request.model);
       if (!built.success) {
-        await turn.release();
+        await turn?.release();
         if (built.needsFlujoConnection) {
           log.info('A Fleet model answers without this machine\'s tools: the FLUJO connection is off here');
           return runPlain({ kind: 'plain', toolsOff: 'no-tools-connection' });
@@ -276,16 +282,16 @@ export async function runFleetAgent(input: FleetRequest): Promise<FleetAnswer | 
       }
       run = { kind: 'agent', flowDefinition: built.flow };
     }
-    const kept = await keepNumbered(input, conversationId, turn, turn.messages.filter(message => message.role === 'user').length);
+    const kept = await keepNumbered(input, conversationId, turn, messages.filter(message => message.role === 'user').length);
     const chat = await processChatCompletion(
-      { ...request, messages: turn.messages, ...(turn.conversationId ? { appendMessages: true } : {}) },
+      { ...request, messages, ...(known ? { appendMessages: true } : {}) },
       false, input.requireApproval, false, conversationId, false, true, undefined, input.ingress, turn, run,
       { callerTools: true, onAnswerEnd: input.onAnswerEnd, isKept: kept.mark.kept },
     );
-    if (chat.status >= 400) await turn.release();
-    return { chat: await unlessRefused(input, chat), ...kept, turn, remembersTurn: true };
+    if (chat.status >= 400) await turn?.release();
+    return { chat: await unlessRefused(input, chat), ...kept, ...(turn ? { turn } : {}), remembersTurn: true };
   } catch (error) {
-    await turn.release();
+    await turn?.release();
     throw error;
   }
 }
