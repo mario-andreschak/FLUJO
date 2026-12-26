@@ -9,6 +9,7 @@ import { Loaded } from '@/frontend/components/shared/Loaded';
 import { useReading } from '@/frontend/hooks/useReading';
 import { agentHref } from '@/frontend/components/AgentWithMemory/agentPlace';
 import PackageInstallWizard from '@/frontend/components/Packages/PackageInstallWizard';
+import { packageInFile, type PackageToInstall } from '@/frontend/components/Packages/packageToInstall';
 import RegistryAccountSettings from '@/frontend/components/Packages/RegistryAccountSettings';
 import { Fold, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -23,7 +24,7 @@ import { appLabel } from '../steps/editor';
 import { toolsOfApp } from '../steps/forms/StepApps';
 import type { AgentsNavigation, NewPage } from '../useAgentsAddress';
 import DescribeAgent from './DescribeAgent';
-import FindPackages, { type PackageToInstall } from './FindPackages';
+import FindPackages from './FindPackages';
 import InstalledPackages from './InstalledPackages';
 import MakeMemoryAgent from './MakeMemoryAgent';
 import { newAgent, type FirstStep } from './newAgent';
@@ -43,6 +44,9 @@ export interface NewAgentSheetProps {
   unfinished: readonly PersonaCreationDraft[] | undefined;
   /** Another sheet stands in its place for a moment. What was typed stays. */
   isAway: boolean;
+  /** The package that is shown before it is installed. */
+  toInstall: PackageToInstall | undefined;
+  onInstall: (item: PackageToInstall | undefined) => void;
   onConnectAi: () => void;
   /** Something new is there. */
   onChanged: () => void;
@@ -58,7 +62,7 @@ export interface NewAgentSheetProps {
 
 /** All ways to a new agent, one page at a time: describe it, start empty, from a template, or install one. */
 export default function NewAgentSheet(props: NewAgentSheetProps) {
-  const { navigation, models, apps, unfinished, isAway, onConnectAi, onChanged } = props;
+  const { navigation, models, apps, unfinished, isAway, toInstall, onInstall, onConnectAi, onChanged } = props;
   const { t } = useI18n();
   const router = useRouter();
   const { creating, template: templateId } = navigation;
@@ -67,7 +71,6 @@ export default function NewAgentSheet(props: NewAgentSheetProps) {
 
   const [wish, setWish] = useState<Partial<AgentWish>>({});
   const [search, setSearch] = useState('');
-  const [toInstall, setToInstall] = useState<PackageToInstall>();
   const [isEditing, setEditing] = useState(false);
   const comesFromSignIn = useSearchParams().has('registry_oauth');
   const [showsAccount, setShowsAccount] = useState(comesFromSignIn);
@@ -158,12 +161,12 @@ export default function NewAgentSheet(props: NewAgentSheetProps) {
   };
 
   const pages: Record<NewPage, () => ReactNode> = {
-    agent: () => <DescribeAgent wish={wish} onWish={setWish} building={building} models={models} onConnectAi={onConnectAi} onEmpty={makeEmpty} onOther={next => open(next)} />,
+    agent: () => <DescribeAgent wish={wish} onWish={setWish} building={building} models={models} onConnectAi={onConnectAi} onEmpty={makeEmpty} onFile={file => void packageInFile(file).then(onInstall)} onOther={next => open(next)} />,
     template: () => <Loaded from={all} failed={t('agents.templates.notRead')}>{templatePage}</Loaded>,
     package: () => (
       <Box sx={{ display: 'grid', gap: 4 }}>
-        <InstalledPackages onInstall={setToInstall} onRemoved={props.onPackageRemoved} onRecentlyDeleted={readAgain => props.onRecentlyDeleted({ kind: 'package', onRestored: () => { onChanged(); readAgain(); } })} />
-        <FindPackages search={search} onSearch={setSearch} onInstall={setToInstall} />
+        <InstalledPackages onInstall={onInstall} onRemoved={props.onPackageRemoved} onRecentlyDeleted={readAgain => props.onRecentlyDeleted({ kind: 'package', onRestored: () => { onChanged(); readAgain(); } })} />
+        <FindPackages search={search} onSearch={setSearch} onInstall={onInstall} />
         <Fold title={t('agents.package.account')} open={showsAccount} onToggle={setShowsAccount}><RegistryAccountSettings /></Fold>
       </Box>
     ),
@@ -198,13 +201,14 @@ export default function NewAgentSheet(props: NewAgentSheetProps) {
       </Sheet>
       {toInstall && (
         <PackageInstallWizard
+          key={JSON.stringify(toInstall)}
           update={toInstall.isUpdate}
-          packageId={toInstall.id}
+          from={toInstall.from}
           packageName={toInstall.name}
           version={toInstall.version}
-          onClose={() => setToInstall(undefined)}
+          onClose={() => onInstall(undefined)}
           onInstalled={onChanged}
-          onShow={id => { setToInstall(undefined); showAgent(id); }}
+          onShow={id => { onInstall(undefined); showAgent(id); if (!creating) navigation.open({ agent: id, isPage: true }); }}
         />
       )}
     </>

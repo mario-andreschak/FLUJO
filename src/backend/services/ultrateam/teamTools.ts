@@ -5,7 +5,7 @@ import { createLogger } from '@/utils/logger';
 import { checkUltrateamProposal, ULTRATEAM_EFFORTS } from './teamSpec';
 import { attachTeamToMeeting } from './meetingSink';
 import { hasUltrateamEnded, listChatUltrateams, type UltrateamRecord } from './teamStore';
-import { recentUltrateamEvents, startUltrateam, stopUltrateam, stopUltrateamMember, withUltrateamBoard } from './teamRunner';
+import { recentUltrateamEvents, resumeUltrateam, startUltrateam, stopUltrateam, stopUltrateamMember, withUltrateamBoard } from './teamRunner';
 import { changeUltrateamTask } from './taskChanges';
 import { addUltrateamMember, checkMemberMachine, replaceUltrateamMember, retireUltrateamMember, setUltrateamMember } from './teamMembers';
 import { enableUltrateamChat, isUltrateamChat, loadUltrateamSettings, withOutsideFolders } from './teamSettings';
@@ -125,8 +125,13 @@ export function buildUltrateamTools(): ToolDefinition[] {
     },
     {
       name: 'team_stop',
-      description: 'Stop one member (member) or the whole team. A stopped team keeps its board.',
+      description: 'Stop one member (member) or the whole team. A stopped team keeps its board, and team_go_on lets it go on.',
       inputSchema: { type: 'object', properties: { member: { type: 'string' }, teamId: teamIdSchema } },
+    },
+    {
+      name: 'team_go_on',
+      description: 'Let a paused or stopped team go on where it was, when the person asks for it.',
+      inputSchema: { type: 'object', properties: { teamId: teamIdSchema } },
     },
   ];
 }
@@ -225,6 +230,11 @@ export async function executeUltrateamTool(name: string, args: Record<string, un
     }
     await stopUltrateam(team.teamId);
     return { success: true, data: { stopped: team.teamId } };
+  }
+  if (name === 'team_go_on') {
+    const now = await resumeUltrateam(team.teamId);
+    if (now?.status !== 'working') return { success: false, error: 'This team has finished its job. Start a new one with team_start.' };
+    return { success: true, data: { goesOn: team.teamId } };
   }
   return { success: false, error: `Unknown team tool ${name}.` };
 }

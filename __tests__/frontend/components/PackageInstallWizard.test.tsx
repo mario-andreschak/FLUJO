@@ -1,12 +1,12 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import PackageInstallWizard from '@/frontend/components/Packages/PackageInstallWizard';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import type { InstallPreview, InstallSummary, PackageValueUse } from '@/shared/types/package/install';
 
-const installFromRegistry = jest.fn();
+const install = jest.fn();
 const takeChange = jest.fn();
 jest.mock('@/frontend/services/packages', () => ({
-  packageService: { installFromRegistry: (...args: unknown[]) => installFromRegistry(...args), takeChange: (...args: unknown[]) => takeChange(...args) },
+  packageService: { install: (...args: unknown[]) => install(...args), takeChange: (...args: unknown[]) => takeChange(...args) },
 }));
 
 const NOTHING = { created: [], updated: [], skipped: [], disabled: [], errors: [], servers: [], missingGlobals: [] };
@@ -17,30 +17,43 @@ const installed = (rest: Partial<InstallSummary> = {}) => ({ ...NOTHING, ok: tru
 
 const show = () => {
   const on = { onClose: jest.fn(), onInstalled: jest.fn(), onShow: jest.fn() };
-  render(<I18nProvider><PackageInstallWizard packageId="@anna/example" packageName="Example" {...on} /></I18nProvider>);
+  render(<I18nProvider><PackageInstallWizard from={{ packageId: '@anna/example' }} packageName="Example" {...on} /></I18nProvider>);
   return on;
 };
 const press = async () => fireEvent.click(await screen.findByRole('button', { name: 'Install' }));
 
 describe('PackageInstallWizard', () => {
-  beforeEach(() => { installFromRegistry.mockReset(); });
+  beforeEach(() => { install.mockReset(); });
 
   it('changes nothing here before the button is pressed, and then installs exactly what was shown', async () => {
     const reviewDigest = 'a'.repeat(64);
-    installFromRegistry.mockResolvedValueOnce(looked({}, { reviewDigest })).mockResolvedValueOnce(installed({ created: [{ type: 'flow', name: 'Writer', id: 'writer' }] }));
+    install.mockResolvedValueOnce(looked({}, { reviewDigest })).mockResolvedValueOnce(installed({ created: [{ type: 'flow', name: 'Writer', id: 'writer' }] }));
     const { onInstalled, onShow } = show();
     await screen.findByRole('button', { name: 'Install' });
-    expect(installFromRegistry.mock.calls).toEqual([[{ packageId: '@anna/example', version: undefined, consentGranted: false }]]);
+    expect(install.mock.calls).toEqual([[{ from: { packageId: '@anna/example' }, version: undefined, consentGranted: false }]]);
 
     await press();
     fireEvent.click(await screen.findByRole('button', { name: 'Show it' }));
-    expect(installFromRegistry).toHaveBeenLastCalledWith(expect.objectContaining({ version: '1.4.2', reviewDigest, consentGranted: true }));
+    expect(install).toHaveBeenLastCalledWith(expect.objectContaining({ version: '1.4.2', reviewDigest, consentGranted: true }));
     expect(onInstalled).toHaveBeenCalledTimes(1);
     expect(onShow).toHaveBeenCalledWith('writer');
   });
 
+  it('says in the words of the person what still needs them, with the way to the app', async () => {
+    install.mockResolvedValueOnce(looked()).mockResolvedValueOnce(installed({ steps: [
+      { order: 1, phase: 'server', entityType: 'server', name: 'files', id: 'files-2', status: 'disabled', note: 'app-is-off', detail: 'Switched off, as in the package' },
+      { order: 2, phase: 'server', entityType: 'server', name: 'mail', id: 'mail', status: 'needs-key', needs: ['KEY'], detail: 'Asks for KEY.' },
+    ] }));
+    show();
+    await press();
+    expect(await screen.findByText(/^This app is switched off, as it was where the agent comes from/)).toBeInTheDocument();
+    expect(screen.queryByText('Switched off, as in the package')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Show the app files' })).toHaveAttribute('href', expect.stringContaining('files-2'));
+    expect(screen.getByRole('link', { name: 'Show the app mail' })).toBeInTheDocument();
+  });
+
   it('says what stayed as the person had it, and takes the one of the package or gives it back', async () => {
-    installFromRegistry.mockResolvedValueOnce(looked()).mockResolvedValueOnce(installed({
+    install.mockResolvedValueOnce(looked()).mockResolvedValueOnce(installed({
       package: { name: 'example', version: '2.0.0' },
       kept: [
         { type: 'plannedExecution', id: 'nightly', name: 'Nightly', changed: [['trigger', 'cron'], ['prompt']], unknown: [], canTake: true },
@@ -69,9 +82,25 @@ describe('PackageInstallWizard', () => {
     expect(ai).toHaveTextContent('This is now as the package has it. It needs a key for this address.');
   });
 
+  it('says why a file cannot be opened, and what it brings that this FLUJO does not know', async () => {
+    install.mockResolvedValueOnce({ ...NOTHING, ok: false, dryRun: true, problem: 'newer' });
+    const { onClose } = show();
+    expect(await screen.findByText(/made with a newer FLUJO/)).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    cleanup();
+
+    install.mockResolvedValueOnce(looked({ installedVersion: '1.0.0', leftOut: [{ of: 'Author AI', setting: 'telepathy' }], missingApps: ['notes'], models: [{ id: 'm1', displayName: 'Author AI', onlyThere: true }], installedModels: [{ id: 'mine', displayName: 'My AI', name: 'my-ai' }] }));
+    show();
+    expect(await screen.findByText('Author AI: telepathy')).toBeInTheDocument();
+    expect(screen.getByText(/uses apps that are not here: notes/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Update' })).toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Instead of Author AI' }));
+    expect(screen.getAllByRole('option').map(({ textContent }) => textContent)).toEqual(['My AI']);
+  });
+
   it('shows the commands a package runs before it is installed', async () => {
     const app = { localName: 'notes', source: 'github:anna/notes', requiredEnvMissing: [], transport: 'stdio', sourceType: 'github', disabled: false, argTemplates: [], env: [], headers: [], installCommand: 'npm install', buildCommand: 'npm run build' } as const;
-    installFromRegistry.mockResolvedValueOnce(looked({ serverDetails: [{ ...app, requiredEnvMissing: [], argTemplates: [], env: [], headers: [] }] }));
+    install.mockResolvedValueOnce(looked({ serverDetails: [{ ...app, requiredEnvMissing: [], argTemplates: [], env: [], headers: [] }] }));
     show();
     const warning = await screen.findByRole('alert');
     expect(within(warning).getByText('npm install')).toBeVisible();
@@ -79,7 +108,7 @@ describe('PackageInstallWizard', () => {
   });
 
   it('lets an AI that is here do the work, and asks for the key of the other one only when that is chosen', async () => {
-    installFromRegistry.mockResolvedValueOnce(looked({
+    install.mockResolvedValueOnce(looked({
       models: [{ id: 'm1', displayName: 'Author AI' }],
       installedModels: [{ id: 'mine', displayName: 'My AI', name: 'my-ai' }],
       secretDetails: [{ key: 'SECRET_AUTHOR', description: 'Key of Author AI', required: true, provided: false, usedBy: [{ type: 'model', name: 'Author AI' }] }],
@@ -93,12 +122,12 @@ describe('PackageInstallWizard', () => {
     fireEvent.click(await screen.findByRole('option', { name: 'Add Author AI' }));
     fireEvent.change(await screen.findByLabelText('Key of Author AI'), { target: { value: 'k-1' } });
     await press();
-    await waitFor(() => expect(installFromRegistry).toHaveBeenLastCalledWith(expect.objectContaining({ secrets: { SECRET_AUTHOR: 'k-1' }, modelMappings: {} })));
+    await waitFor(() => expect(install).toHaveBeenLastCalledWith(expect.objectContaining({ secrets: { SECRET_AUTHOR: 'k-1' }, modelMappings: {} })));
   });
 
   it('says where each value goes, also a saved one nobody types, and nothing about an AI that was replaced', async () => {
     const uses = (...usedBy: PackageValueUse[]) => ({ required: true, isSecret: true, usedBy });
-    installFromRegistry.mockResolvedValueOnce(looked({
+    install.mockResolvedValueOnce(looked({
       models: [{ id: 'm1', displayName: 'Author AI' }, { id: 'm2', displayName: 'Critic AI' }],
       installedModels: [{ id: 'mine', displayName: 'My AI', name: 'my-ai' }],
       modelMappings: { m1: '', m2: 'mine' },
@@ -124,7 +153,7 @@ describe('PackageInstallWizard', () => {
     }) as unknown as typeof fetch;
     try {
       const value = (name: string, isSecret: boolean) => ({ name, isSecret, present: false, required: true, usedBy: [] });
-      installFromRegistry.mockResolvedValueOnce(looked({ globalDetails: [value('CITY', false), value('WEATHER_KEY', true)] }))
+      install.mockResolvedValueOnce(looked({ globalDetails: [value('CITY', false), value('WEATHER_KEY', true)] }))
         .mockImplementation(async () => { order.push('install'); return installed(); });
       show();
       fireEvent.change(await screen.findByLabelText('CITY'), { target: { value: 'Berlin' } });
@@ -140,7 +169,7 @@ describe('PackageInstallWizard', () => {
   });
 
   it('says why a package cannot be read, and goes on from there when an installation failed', async () => {
-    installFromRegistry
+    install
       .mockResolvedValueOnce(looked())
       .mockResolvedValueOnce(installed({ ok: false, errors: ['The disk is full'] }))
       .mockResolvedValueOnce({ ...NOTHING, ok: false, dryRun: true, errors: ['No such package'] });

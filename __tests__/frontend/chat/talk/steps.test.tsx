@@ -11,7 +11,7 @@ import { answers, asks, calls, results } from './talkFixtures';
 
 const opened = async (messages: Parameters<typeof openTalk>[0]) => {
   const page = await openTalk(messages);
-  await click(/1 step/);
+  await click(/1 action/);
   await click(/^Read a\.ts/);
   return page;
 };
@@ -43,6 +43,16 @@ describe('a step of the talk', () => {
     await wait(2 * server.pingEvery);
   });
 
+  it('says by its name to which step the work went on', async () => {
+    const goesOn = (id: string, tool: string, step?: string) => [
+      calls(id, `c${id}`, tool), results(`${id}r`, `c${id}`, JSON.stringify({ status: 'Handoff processed', targetNodeId: 'n', step })),
+    ];
+    await openTalk([asks('1'), ...goesOn('2', 'handoff_to_pr_fen', 'Prüfen'), ...goesOn('3', 'handoff_to_finish_node'), answers('4')]);
+    await click(/2 actions/);
+    expect(screen.getByText('Went on to Prüfen')).toBeTruthy();
+    expect(screen.getByText('Went on to the next step')).toBeTruthy();
+  });
+
   it('leads to the page where its tool is tried, with what it got', async () => {
     await opened([asks('1'), { ...calls('2', 'c'), ...from() }, results('3', 'c'), answers('4')]);
     const { searchParams, hash } = new URL(screen.getByRole('link', { name: 'Try this tool' }).getAttribute('href')!, 'http://flujo');
@@ -69,7 +79,7 @@ describe('steps of the same kind', () => {
 
   it('are one line that opens to each of them, with what was given and what came back', async () => {
     await openTalk([asks('1'), ...reads, answers('20')]);
-    await click(/5 steps/);
+    await click(/5 actions/);
     expect(screen.queryByText('Read a.ts')).toBeNull();
     await click(/^Read 5 files/);
     await click(/^Read c\.ts/);
@@ -80,15 +90,15 @@ describe('steps of the same kind', () => {
 
   it('are still open after a reload', async () => {
     const page = await openTalk([asks('1'), ...reads, answers('20')]);
-    await click(/5 steps/);
+    await click(/5 actions/);
     await click(/^Read 5 files/);
     await click(/^Read c\.ts/);
     const after = await page.reload();
     expect(screen.getByText('the words of c')).toBeTruthy();
-    await click(/5 steps/);
+    await click(/5 actions/);
     await after.reload();
     expect(screen.queryByText('the words of c')).toBeNull();
-    expect(screen.getByRole('button', { name: /5 steps/, expanded: false })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /5 actions/, expanded: false })).toBeTruthy();
   });
 
   it('come together while the AI works, and leave the one alone that the person is at', async () => {
@@ -118,7 +128,7 @@ describe('steps of the same kind', () => {
       server.addMessage('chat', results(`${2 * at + 11}`, `other${at}`));
     });
     await wait();
-    expect(screen.getByRole('button', { name: /earlier step/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /earlier action/ })).toBeTruthy();
     expect(screen.getByText('the words of a')).toBeTruthy();
   });
 
@@ -159,7 +169,7 @@ describe('helpers that count their tools from the same number', () => {
     working.unmount();
     const lanes = ['one', 'two'].map(id => ({ conversationId: id, laneTitle: id }));
     await openTalk([...asked, results('3', 'c', JSON.stringify({ lanes })), answers('4')], prepare);
-    await click(/1 step/);
+    await click(/1 action/);
     await opensOnlyTheFirst();
   });
 

@@ -85,7 +85,8 @@ async function GET_handler(request: Request, { params }: Context) {
  *
  * Answer one Human step. Body:
  *   { "action": "approve" | "submit" | "reject" | "decline",
- *     "digest": "<from GET>", "value": <answers or changed text>, "idempotencyKey": "<any>" }
+ *     "digest": "<from GET>", "value": <answers or changed text>, "idempotencyKey": "<any>",
+ *     "reason": "<what should be different, with a no>" }
  * Accepting needs the digest of what the person saw. The answer is checked and saved
  * before this replies (202 with a receipt); the run then continues in the background.
  * The same answer again returns the same receipt; a different one is refused (409).
@@ -101,7 +102,7 @@ async function POST_handler(request: Request, { params }: Context) {
   if (notLocal) return notLocal;
   const { requestId } = await params;
 
-  let body: { action?: unknown; digest?: unknown; value?: unknown; idempotencyKey?: unknown; conversationId?: unknown };
+  let body: { action?: unknown; digest?: unknown; value?: unknown; reason?: unknown; idempotencyKey?: unknown; conversationId?: unknown };
   try {
     const text = await request.text();
     if (text.length > MAX_BODY_BYTES) return Response.json({ error: 'The answer is too large.' }, { status: 413 });
@@ -117,6 +118,7 @@ async function POST_handler(request: Request, { params }: Context) {
   const answer: HumanAnswer = {
     ...(typeof body.digest === 'string' ? { digest: body.digest } : {}),
     ...(body.value !== undefined ? { value: body.value } : {}),
+    ...(typeof body.reason === 'string' ? { reason: body.reason } : {}),
     ...(typeof body.idempotencyKey === 'string' ? { idempotencyKey: body.idempotencyKey } : {}),
   };
 

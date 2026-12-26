@@ -46,12 +46,15 @@ import type {
 } from '@/shared/types/package/install';
 export type { InstallStep, InstallSummary } from '@/shared/types/package/install';
 import { createHash } from 'node:crypto';
+import sortBy from 'lodash/sortBy';
 import { v4 as uuidv4 } from 'uuid';
 import { createLogger } from '@/utils/logger';
 import { stableStringify } from '@/backend/services/scheduler/triggers/pollEvaluators';
 import { loadItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
-import { validatePackage } from '@/shared/types/package/package.serialize';
+import { answersOnlyThere } from '@/shared/types/package/package.serialize';
+import { readPackage } from '@/shared/types/package/package.read';
+import type { PackagedModelExtras } from '@/shared/types/package/fileFields';
 import { SECRET_PLACEHOLDER_REGEX } from '@/shared/types/package/constants';
 import type {
   FlujoPackage,
@@ -103,7 +106,9 @@ import { isPersonaControlledPlannedExecution } from '@/shared/types/plannedExecu
 import type { MCPServerConfig, MCPStreamableConfig, EnvVarValue, MCPHeaderValue } from '@/shared/types/mcp';
 import { remapFlowModelBindings } from '@/utils/shared/flowModelReplacement';
 import { stepUsesApp } from '@/utils/shared/whereUsed';
-import { hasConflictingFlowClaim, resolvePackageFlowIds } from './packageFlowIdentity';
+import { deterministicExecutionId, hasConflictingFlowClaim, resolvePackageFlowIds } from './packageFlowIdentity';
+import { appsNotHere, automationHere, extrasHere } from './idsHere';
+import { manifestOfFile, versionHere, withNameOfItsOwn } from './packageFromFile';
 import { propertyOf } from '@/shared/utils/records';
 import type { DeletedSummary } from '@/shared/types/trash';
 import { putInTrash } from '@/backend/services/trash';
@@ -112,9 +117,14 @@ import { deletedSummary } from '@/backend/services/trash/deletedSummary';
 const log = createLogger('backend/services/packages/installPackage');
 
 export interface InstallPackageInput {
-  source: 'registry';
-  packageId: string;
+  /** A package of the directory, or one that came as a file. */
+  source: 'registry' | 'file';
+  packageId?: string;
   version?: string;
+  /** What the file holds. */
+  manifest?: unknown;
+  /** Instead of the file: the name of a package that came from one, to install it again. */
+  packageName?: string;
   /** Secret values keyed by manifest secret name. Never logged / persisted. */
   secrets?: Record<string, string>;
   /** Package-local model id -> id of an already installed model to substitute. */
@@ -152,6 +162,8 @@ export interface PackageInstallRecord {
   packageName: string;
   /** The package in the registry, to look for newer versions. */
   packageId?: string;
+  /** What the file held that the package came from. The directory knows nothing about it. */
+  file?: FlujoPackage;
   /** Package model → the installed model the person chose instead of it. */
   modelMappings?: Record<string, string>;
   version: string;
@@ -229,6 +241,8 @@ export interface UninstallSummary {
 export interface InstalledPackageInfo {
   packageName: string;
   packageId?: string;
+  /** It came as a file, so no newer version is looked for. */
+  fromFile?: true;
   version: string;
   /** The newest version in the registry, when it is newer than the installed one. */
   newVersion?: string;
@@ -259,20 +273,6 @@ export interface UninstallPackageOptions {
 // ---------------------------------------------------------------------------
 // Deterministic ids (idempotent re-installs)
 // ---------------------------------------------------------------------------
-
-function slug(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-}
-
-/** Planned-execution ids allow /^[A-Za-z0-9._:-]{1,128}$/. */
-export function deterministicExecutionId(packageName: string, name: string): string {
-  const base = `pkg-${slug(packageName)}-${slug(name)}`;
-  const safe = base.replace(/[^A-Za-z0-9._:-]/g, '-');
-  return safe.slice(0, 128);
-}
 
 function manifestContainsPersonaTarget(value: unknown): boolean {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -486,11 +486,7 @@ export function buildInstallSteps(
       server.error ??
       (server.needsEnv && server.needsEnv.length > 0
         ? waitsFor(server.needsEnv)
-        : server.alreadyExisted && !server.replaced
-          ? 'Already installed — existing server reused'
-          : server.disabled
-            ? 'Installed disabled until its configuration is complete'
-            : undefined);
+        : status === 'disabled' ? 'Switched off, as in the package' : undefined);
     next({
       phase: 'server',
       entityType: 'server',
@@ -498,7 +494,7 @@ export function buildInstallSteps(
       status,
       ...(server.serverName ? { id: server.serverName } : {}),
       ...(status === 'needs-key' ? { needs: server.needsEnv } : {}),
-      ...(server.keptOld ? { note: 'old-app-stays' as const } : server.error && isRepositoryGone(server.error) ? { note: 'address-gone' as const } : {}),
+      ...(server.keptOld ? { note: 'old-app-stays' as const } : server.error && isRepositoryGone(server.error) ? { note: 'address-gone' as const } : status === 'disabled' ? { note: 'app-is-off' as const } : {}),
       ...(detail ? { detail } : {}),
     });
   }
@@ -527,6 +523,7 @@ export function buildInstallSteps(
       name,
       status,
       ...(ref?.id ? { id: ref.id } : {}),
+      ...(status === 'skipped' && answersOnlyThere(model) ? { note: 'only-there' as const } : {}),
       ...(ref?.note ? { detail: ref.note } : status === 'skipped' ? { detail: 'Not reported by the installer' } : {}),
     });
   }
@@ -578,16 +575,10 @@ export async function installPackage(input: InstallPackageInput): Promise<Instal
     missingGlobals: [],
   });
 
-  if (input.source !== 'registry') {
-    const s = empty();
-    s.errors.push(`Unsupported package source: ${String(input.source)}`);
-    return s;
-  }
-
   // 1. Fetch the manifest.
   let raw: unknown;
   try {
-    raw = await fetchPackageManifest(input.packageId, input.version);
+    raw = input.source === 'file' ? await manifestOfFile(input) : await fetchPackageManifest(input.packageId ?? '', input.version);
   } catch (err) {
     const s = empty();
     s.errors.push(`Failed to fetch package "${input.packageId}": ${err instanceof Error ? err.message : String(err)}`);
@@ -606,14 +597,16 @@ export async function installPackage(input: InstallPackageInput): Promise<Instal
   }
 
   // 2. Validate against the real #192 schema.
-  const parsed = validatePackage(raw);
-  if (!parsed.success || !parsed.data) {
+  const read = readPackage(raw);
+  if (!read.ok) {
     const s = empty();
-    s.errors.push('Invalid package manifest.', ...(parsed.errors ?? []));
+    s.problem = read.problem;
+    s.errors.push('Invalid package manifest.', ...read.errors);
     return s;
   }
-  const reviewDigest = packageReviewDigest(parsed.data);
-  const manifest = await withAppNamesHere(parsed.data);
+  const reviewDigest = packageReviewDigest(read.package);
+  const named = input.source === 'file' ? await withNameOfItsOwn(read.package) : read.package;
+  const manifest = await withAppNamesHere(named);
 
   const secrets = input.secrets ?? {};
   const secretProvided = (name: string): boolean =>
@@ -638,6 +631,9 @@ export async function installPackage(input: InstallPackageInput): Promise<Instal
         ...await buildPreview(manifest, providedOrSet, { flowRenames, executionRenames, renameErrors }),
         modelMappings: await suggestedModels(manifest),
         missingGlobals: await computeMissingGlobals(manifest),
+        ...await versionHere(manifest.name),
+        missingApps: await appsNotHere(manifest),
+        leftOut: read.leftOut,
       },
       reviewDigest,
       created: [],
@@ -791,9 +787,13 @@ export async function installPackage(input: InstallPackageInput): Promise<Instal
   //    remapped in step 6 — otherwise every process node bound to a packaged
   //    model comes out "unbound" after install (the model gets a fresh id).
   const modelIdMap: Record<string, { id: string; name: string }> = Object.create(null);
-  for (const model of manifest.models ?? []) {
-    const mappedModelId = input.modelMappings && Object.prototype.hasOwnProperty.call(input.modelMappings, model.id)
-      ? input.modelMappings[model.id] : undefined;
+  const chosenModels = new Map(Object.entries(input.modelMappings ?? {}));
+  const modelIds = new Map((manifest.models ?? []).filter((model) => !answersOnlyThere(model)).map((model): [string, string] =>
+    [model.id, chosenModels.get(model.id) ?? modelHere(installedModels, model, manifest.name, previous)?.id ?? uuidv4()]));
+  // A model that only names others is saved after them.
+  const inOrder = sortBy(manifest.models ?? [], (model) => manifest.modelExtras?.[model.id]?.fallbackPolicy !== undefined);
+  for (const model of inOrder) {
+    const mappedModelId = chosenModels.get(model.id);
     if (mappedModelId) {
       const mappedModel = installedModelsById.get(mappedModelId)!;
       modelIdMap[model.id] = { id: mappedModel.id, name: mappedModel.name };
@@ -805,7 +805,12 @@ export async function installPackage(input: InstallPackageInput): Promise<Instal
       });
       continue;
     }
-    const installed = await installModel(model, {
+    const id = modelIds.get(model.id);
+    if (!id) {
+      summary.skipped.push({ type: 'model', name: model.displayName || model.name });
+      continue;
+    }
+    const installed = await installModel(model, id, extrasHere(manifest.modelExtras?.[model.id], modelIds), {
       packageFolder: manifest.name,
       secrets,
       secretProvided,
@@ -822,11 +827,11 @@ export async function installPackage(input: InstallPackageInput): Promise<Instal
   }
 
   // 6. Flows — fresh deterministic ids + internal reference remapping.
-  const flowIdMap = await installFlows(manifest.name, resolvedFlows, publicFlows, flowIdentity, modelIdMap, summary, ledgerEntities, ledgerCreated, flowRenames);
+  const flowIdMap = await installFlows(manifest.name, resolvedFlows, publicFlows, flowIdentity, modelIdMap, modelIds, summary, ledgerEntities, ledgerCreated, flowRenames);
 
   // 7. Planned executions — remapped flowId, created DISABLED.
   for (const pe of manifest.plannedExecutions ?? []) {
-    await installPlannedExecution(pe, manifest.name, secrets, flowIdMap, summary, ledgerEntities, ledgerCreated, changes, executionRenames);
+    await installPlannedExecution(automationHere(pe, manifest, flowIdMap, modelIds), manifest.name, secrets, summary, ledgerEntities, ledgerCreated, changes, executionRenames);
   }
   await rememberNewServers(manifest, summary, changes);
   if (changes.told.length > 0) summary.kept = changes.told;
@@ -855,7 +860,7 @@ export async function installPackage(input: InstallPackageInput): Promise<Instal
     await changeInstallRecords((records) => {
       records[manifest.name] = {
         packageName: manifest.name,
-        packageId: input.packageId,
+        ...(input.source === 'file' ? { file: named } : { packageId: input.packageId }),
         modelMappings: input.modelMappings,
         version: oldAppStays && previous ? previous.version : manifest.version,
         installedAt: new Date().toISOString(),
@@ -885,6 +890,7 @@ export async function listInstalledPackages(): Promise<InstalledPackageInfo[]> {
   return Object.values(file).map((record) => ({
     packageName: record.packageName,
     ...(record.packageId ? { packageId: record.packageId } : {}),
+    ...(record.file ? { fromFile: true as const } : {}),
     version: record.version,
     installedAt: record.installedAt,
     apps: record.entities?.servers ?? [],
@@ -903,6 +909,7 @@ export async function listInstalledPackages(): Promise<InstalledPackageInfo[]> {
 /** The installed packages with what the registry offers now. A package the registry cannot tell about stays as it is. */
 export async function listInstalledPackagesWithUpdates(): Promise<InstalledPackageInfo[]> {
   return Promise.all((await listInstalledPackages()).map(async (pkg) => {
+    if (pkg.fromFile) return pkg;
     const latest = await findNewestVersion(pkg.packageId, pkg.packageName);
     return latest && latest.version !== pkg.version && !(compareVersions(latest.version, pkg.version) < 0)
       ? { ...pkg, packageId: latest.id, newVersion: latest.version }
@@ -1522,6 +1529,7 @@ async function buildPreview(
     models: (manifest.models ?? []).map((m) => ({
       id: m.id,
       displayName: m.displayName || m.name,
+      ...(answersOnlyThere(m) ? { onlyThere: true as const } : {}),
       ...(m.apiKeyRef.kind === 'global'
         ? { apiKeyFrom: `\${global:${m.apiKeyRef.var}}` }
         : m.apiKeyRef.kind === 'secret'
@@ -2177,6 +2185,8 @@ const ONE_AI: Together = {
 /** Returns the installed model's real id + name (for flow boundModel remapping), or undefined if the install failed. */
 async function installModel(
   model: PackagedModel,
+  id: string,
+  extras: PackagedModelExtras,
   ctx: InstallCtx,
 ): Promise<{ id: string; name: string } | undefined> {
   const {
@@ -2228,6 +2238,7 @@ async function installModel(
     ...(model.maxTokens !== undefined ? { maxTokens: model.maxTokens } : {}),
     ...(model.compactionThreshold !== undefined ? { compactionThreshold: model.compactionThreshold } : {}),
     ...(model.compactionThresholdPercent !== undefined ? { compactionThresholdPercent: model.compactionThresholdPercent } : {}),
+    ...extras,
     folder: packageFolder,
     ...(model.apiKeyRef.kind === 'global' ? { ApiKey: apiKey } : {}),
   };
@@ -2259,7 +2270,6 @@ async function installModel(
     return undefined;
   }
 
-  const id = uuidv4();
   const res = await modelService.addModel({ ApiKey: apiKey, id, ...resolveSecretPlaceholders(fields, secrets) } as Model);
   if (res.success) {
     changes.remember({ type: 'model', id, name: displayName }, fields);
@@ -2285,6 +2295,7 @@ async function installFlows(
   publicFlows: Array<{ id: string; name: string }>,
   identity: FlowInstallIdentity,
   modelIdMap: Record<string, { id: string; name: string }>,
+  modelIds: ReadonlyMap<string, string>,
   summary: InstallSummary,
   ledgerEntities: PackageInstallRecord['entities'],
   ledgerCreated: LedgerCreated,
@@ -2297,7 +2308,7 @@ async function installFlows(
     const publicFlow = publicFlows[index];
     const localId = publicFlow.id;
     const newId = idMap[localId];
-    const flow = remapFlow(packagedFlow, newId, idMap, modelIdMap);
+    const flow = remapFlow(packagedFlow, newId, idMap, modelIdMap, modelIds);
     flow.folder = packageName;
     // Display-name-only rename: the deterministic id above is derived from the
     // manifest-local id, so renaming never breaks reinstall / uninstall.
@@ -2338,6 +2349,7 @@ function remapFlow(
   newId: string,
   idMap: Record<string, string>,
   modelIdMap: Record<string, { id: string; name: string }>,
+  modelIds: ReadonlyMap<string, string>,
 ): Flow {
   let clone = JSON.parse(JSON.stringify(packagedFlow.flow)) as Flow & { nodes: Array<{ data?: { properties?: Record<string, unknown> } }> };
   clone.id = newId;
@@ -2358,7 +2370,9 @@ function remapFlow(
     }
   }
   clone = remapFlowModelBindings(clone, modelIdMap).flow;
-  return clone as Flow;
+  return clone.allowedModels
+    ? { ...clone, allowedModels: [...new Set(clone.allowedModels.flatMap((id) => modelIds.get(id) ?? []))] }
+    : clone;
 }
 
 /** An automation the new version no longer has must not go on by itself. It stays, turned off, until the package goes. */
@@ -2385,7 +2399,6 @@ async function installPlannedExecution(
   pe: PackagedPlannedExecution,
   packageName: string,
   secrets: Record<string, string>,
-  flowIdMap: Record<string, string>,
   summary: InstallSummary,
   ledgerEntities: PackageInstallRecord['entities'],
   ledgerCreated: LedgerCreated,
@@ -2399,7 +2412,6 @@ async function installPlannedExecution(
   // by uninstall. Only the display name changes.
   const id = deterministicExecutionId(packageName, pe.name);
   const displayName = effectiveName(executionRenames, pe.name, pe.name);
-  const mappedFlowId = flowIdMap[pe.flowId] ?? pe.flowId;
 
   // Re-check at the mutation boundary to close a concurrent retarget between
   // the all-or-none orchestrator preflight and this create/update.
@@ -2412,10 +2424,10 @@ async function installPlannedExecution(
     return;
   }
 
-  // Strip manifest-local id/timestamps; a new one starts off, an update keeps what the person chose; remap flowId.
+  // Strip manifest-local id/timestamps; a new one starts off, an update keeps what the person chose.
   const { id: _localId, enabled: _on, createdAt: _c, updatedAt: _u, ...rest } = pe as Record<string, unknown> & { id: string };
   const part = { type: 'plannedExecution' as const, id, name: displayName };
-  const packaged: Settings = { ...rest, flowId: mappedFlowId, folder: packageName };
+  const packaged: Settings = { ...rest, folder: packageName };
 
   const created = await scheduler.create({
     ...resolveSecretPlaceholders(packaged, secrets), id, name: displayName, enabled: false,
