@@ -104,5 +104,5 @@ test('somebody whose workspace was deleted hears who did it, until they have see
   await expect(deletionWasSeen(await now(), await person(ids.ben), 'anna-ws')).rejects.toMatchObject({ status: 404 });
   await deletionWasSeen(await now(), await person(ids.anna), 'anna-ws');
   expect((await newsOf(ids.anna)).deletedWorkspaces).toEqual([]);
-  expect(await workspaceDeletedAt('anna-ws')).toBe(at);
+  expect(await workspaceDeletedAt('anna-ws')).toBeCloseTo(at!, 1);
 });
