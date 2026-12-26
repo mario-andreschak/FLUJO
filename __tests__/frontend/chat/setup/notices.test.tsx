@@ -14,12 +14,12 @@ jest.mock('@/frontend/contexts/TourContext', () => ({ useTour: () => ({ isActive
 jest.mock('@/frontend/components/UsageSignalNotice', () => ({ __esModule: true, default: () => 'FLUJO counts once a day' }));
 jest.mock('@/frontend/components/NewVersion/NewVersionNotice', () => ({ __esModule: true, default: () => 'FLUJO 9 is there' }));
 
-type Installation = ComponentProps<typeof StorageContext.Provider>['value'];
+type InstallationValue = ComponentProps<typeof StorageContext.Provider>['value'];
 
 /** An installation that keeps its settings while the test runs. */
 function Installation({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState({} as Settings);
-  const value = { globalEnvVars: {}, settings, settingsHydrated: true, updateSettings: async change => setSettings(change) } as Installation;
+  const value = { globalEnvVars: {}, settings, settingsHydrated: true, updateSettings: async change => setSettings(change) } as InstallationValue;
   return <StorageContext.Provider value={value}>{children}</StorageContext.Provider>;
 }
 
