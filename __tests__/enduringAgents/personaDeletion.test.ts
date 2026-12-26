@@ -513,7 +513,7 @@ describe('Persona deletion policy', () => {
         idempotencyKey: 'must-not-admit',
         kind: 'assignment',
         source: { kind: 'assignment' },
-      })).rejects.toThrow(/deletion is pending/i);
+      })).rejects.toThrow(/pending deletion/i);
       await expect(claimNextPersonaActivity({ personaId: persona.id, ttlMs: 60_000 }))
         .rejects.toThrow(/pending deletion/i);
       expect(await listPersonaMailboxItems(persona.id)).toEqual([]);
@@ -599,27 +599,13 @@ describe('Persona deletion policy', () => {
       });
       const dataDir = getWorkspaceDataDir();
       const dbDir = getWorkspaceDbDir();
-      const indexPath = path.join(dbDir, 'indexes', 'persona-memories', `${persona.id}.json`);
-      const generationPath = path.join(dbDir, 'indexes', 'persona-memories', `${persona.id}.generation.json`);
+      const indexPath = path.join(dbDir, 'indexes', 'persona-records', `${persona.id}.json`);
       const shardPath = path.join(
         dbDir,
         ENDURING_AGENT_COLLECTIONS.memoryItems,
         persona.id,
       );
-      const index = JSON.parse(await fs.readFile(indexPath, 'utf8')) as {
-        entries: Array<{ personaId: string }>;
-        sourceCount: number;
-        generatedAt: number;
-      };
-      index.entries = index.entries.filter(entry => entry.personaId !== persona.id);
-      index.sourceCount = index.entries.length;
-      index.generatedAt = 0;
-      await fs.writeFile(indexPath, JSON.stringify(index, null, 2));
-      const generation = JSON.parse(await fs.readFile(generationPath, 'utf8')) as {
-        sourceCount: number;
-      };
-      generation.sourceCount = index.entries.length;
-      await fs.writeFile(generationPath, JSON.stringify(generation, null, 2));
+      await fs.writeFile(indexPath, `${JSON.stringify({ version: 1, collections: { 'persona-memories': [] } })}\n`);
 
       const preview = await previewPersonaDeletion(persona.id);
       expect(preview.counts.memoryItems).toBe(0);

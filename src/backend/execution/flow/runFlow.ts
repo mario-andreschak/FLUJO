@@ -41,7 +41,7 @@ import { variablesSince } from './recoveryRecord';
 import OpenAI from 'openai';
 import { TOOL_CALL_ACTION, FINAL_RESPONSE_ACTION, HUMAN_APPROVAL_ACTION, ERROR_ACTION, STAY_ON_NODE_ACTION, type RunRecord } from '@/backend/execution/flow/types';
 import { FlujoChatMessage } from '@/shared/types/chat';
-import { ensureMessageId, latestAnswer } from './conversationMessages';
+import { ensureMessageId } from './conversationMessages';
 import { levelForBatch } from './approvalSetting';
 import { stepToolLoadingHooks } from './toolLoading/learnedTools';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
@@ -82,7 +82,7 @@ import { publishRunFlowEvent } from './runFlowEvents';
 import { unattendedDriveForward, type UnattendedProgress } from './unattendedDriveForward';
 import { waitForRetryWindow } from './retryAfter';
 import { findStagedHandoffAssistant, isHandoffToolCall, unansweredOrdinaryCalls } from './stagedHandoff';
-import { decisionsOfThisRun, describeRunError, runSuccessOutput } from './runFlowResult';
+import { addLastWord, decisionsOfThisRun, describeRunError, runSuccessOutput } from './runFlowResult';
 import { validateFlowRunInput } from './runInputValidation';
 import { assertLoadedStateMayRun, loadRunState } from './runStateLoading';
 import { createRunStatistics, resolveRunFlowRevision } from './runStatistics';
@@ -1522,16 +1522,19 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
 
   // A broken sequence or uncertain I/O suppresses further terminal events and
   // retains its fence.
-  const publishTerminalEvent = async (event: Parameters<EmitFn>[0]) => {
+  const sayAtEnd: EmitFn = event => {
     // Opaque emitters have no receipt and are attempted exactly once.
     const terminalEmit = input.emit ?? executionEventBus.emitterFor(effectiveConvId, accepted => {
       if (accepted.type === 'error') errorEventAdmitted = true;
       if (accepted.type === 'message' && accepted.message.id) emittedMessageIds.add(accepted.message.id);
     });
     if (!sequenceFailure) terminalEmit(event);
+  };
+  const publishTerminalEvent = async (event: Parameters<EmitFn>[0]) => {
+    sayAtEnd(event);
     if (!sharedState.ephemeral) await flushConversationLog(effectiveConvId);
   };
-  const terminalRecoveryEmit = input.emit ? undefined : publishTerminalEvent;
+  const terminalRecoveryEmit = input.emit ? undefined : sayAtEnd;
   if (finalStatus === 'error' && sharedState.lastError && !errorEventAdmitted && !sharedState.isCancelled) {
     try {
       await publishTerminalEvent({ type: 'error', message: sharedState.lastError.message, error: sharedState.lastError,
@@ -1542,6 +1545,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   // Persist the precise recovery transition before the legacy terminal event.
   // Existing status values remain unchanged for backward compatibility.
   try {
+    if (await addLastWord(sharedState, finalStatus, input.lastWord)) emitNewMessages();
     if (sharedState.isCancelled) {
       await commitRecoveryTransition(storageKey, sharedState, 'cancelled', {
         failure: whyCancelled(input.abortSignal, abortGuard.wasCancelledByAncestor()),
@@ -1598,15 +1602,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
       sharedState.source !== 'meeting' &&
       (sharedState.runDepth ?? 0) === 0
     ) {
-      const lastMsg = latestAnswer(sharedState.messages);
-      const outputText =
-        lastMsg && lastMsg.role === 'assistant' && typeof lastMsg.content === 'string'
-          ? lastMsg.content
-          : undefined;
-      // A capped run is a successful terminal run for flow-event/chaining
-      // purposes (issue #253): the summary IS the output, so report it as
-      // 'completed' to the flow-run bus.
-      void publishRunFlowEvent(sharedState, finalStatus === 'capped' ? 'completed' : finalStatus, outputText);
+      void publishRunFlowEvent(sharedState, finalStatus);
     }
   }
 

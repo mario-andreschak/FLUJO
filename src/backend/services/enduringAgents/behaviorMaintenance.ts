@@ -9,18 +9,19 @@ import {
   type PersonaActivity,
 } from '@/shared/types/enduringAgent';
 import { createLogger } from '@/utils/logger';
+import { saveTogether } from '@/utils/storage/backend';
 import { getCurrentWorkspace } from '@/utils/workspace';
 
 import { suggestBehaviorInstructionImprovement } from './behaviorLearning';
 import { canonicalJson } from './behaviorRevisions';
 import { randomEnduringAgentId, stableEnduringAgentId } from './ids';
-import { withPersonaRuntimeLock } from './runtimeLock';
+import { getActivityIndex } from './indexing';
+import { withPersonaRuntimeLock, type PersonaRuntimeLock } from './runtimeLock';
 import {
   getBehaviorMaintenanceRun,
   getBehaviorRevision,
   getPersona,
-  getPersonaActivity,
-  listBehaviorMaintenanceRuns,
+  listBehaviorMaintenanceRunsIn,
   listBehaviorOutcomeMetrics,
   listPersonaActivities,
   saveBehaviorMaintenanceRun,
@@ -99,7 +100,7 @@ export function activeAutoRollbackCooldownsByRevision(
 }
 
 export function isEligibleBehaviorMaintenanceActivity(
-  activity: PersonaActivity,
+  activity: Pick<PersonaActivity, 'kind' | 'completedAt' | 'status'>,
   now: number,
 ): boolean {
   return activity.kind !== 'maintenance'
@@ -121,14 +122,18 @@ export async function collectBehaviorMaintenanceEvidenceWindow(
   evidenceTrust: BehaviorMaintenanceRun['evidenceTrust'];
   suppressedCandidates: SuppressedCandidate[];
 }> {
-  const candidates = (await listPersonaActivities(personaId))
-    .filter((activity) => isEligibleBehaviorMaintenanceActivity(activity, now));
   const cooldowns = activeAutoRollbackCooldownsByRevision(
     await listBehaviorOutcomeMetrics(personaId),
     personaId,
     now,
     DEFAULT_BEHAVIOR_AUTO_ROLLBACK_COOLDOWN_MS,
   );
+  const eligible = (await getActivityIndex(personaId)).entries
+    .filter((entry) => isEligibleBehaviorMaintenanceActivity(entry, now))
+    .sort((left, right) => right.completedAt! - left.completedAt! || right.id.localeCompare(left.id));
+  const candidates = await listPersonaActivities(personaId, {
+    ids: (cooldowns.size > 0 ? eligible : eligible.slice(0, MAX_SOURCE_ACTIVITIES)).map(({ id }) => id),
+  });
   const suppressedActivityIds = new Set<string>();
   const suppressedCandidates: SuppressedCandidate[] = candidates
     .map((activity): (SuppressedCandidate & { completedAt: number }) | null => {
@@ -238,73 +243,93 @@ export async function admitBehaviorMaintenanceRun(
   now = Date.now(),
 ): Promise<BehaviorMaintenanceRun | null> {
   if (!isEligibleBehaviorMaintenanceActivity(sourceActivity, now)) return null;
+  return withPersonaRuntimeLock(sourceActivity.personaId, (lock) => admitWithinRuntimeLock(lock, sourceActivity, now));
+}
 
-  return withPersonaRuntimeLock(sourceActivity.personaId, async (lock) => {
-    await lock.assertOwned();
-    const persona = await getPersona(sourceActivity.personaId);
-    if (!persona || persona.autonomyLevel === 'locked') return null;
+/**
+ * Admits a run for work that just ended and diagnoses it under the same lock, saved in one go. What is left of a
+ * diagnosis that takes longer comes back for the caller to go on with.
+ */
+export async function learnFromEndedWork(
+  sourceActivity: PersonaActivity, now = Date.now(),
+): Promise<(() => Promise<unknown>) | undefined> {
+  if (!isEligibleBehaviorMaintenanceActivity(sourceActivity, now)) return undefined;
+  const begun = await withPersonaRuntimeLock(sourceActivity.personaId, (lock) => saveTogether(async () => {
+    const admitted = await admitWithinRuntimeLock(lock, sourceActivity, now);
+    return admitted ? beginBehaviorMaintenanceRun(lock, admitted.id, now, true) : undefined;
+  }));
+  return begun?.claimed && (() => endBehaviorMaintenanceRun(begun.claimed, begun.diagnosis, { startedAt: now }));
+}
 
-    const maintenanceRuns = await completeLegacyShadowAdmissionRuns(
-      await listBehaviorMaintenanceRuns(sourceActivity.personaId),
-      now,
-    );
-    const existingActive = maintenanceRuns
-      .filter((run) => ACTIVE_EXECUTION_STATES.has(run.state))
-      .sort((left, right) => right.updatedAt - left.updatedAt)[0];
-    if (existingActive) return existingActive;
+async function admitWithinRuntimeLock(
+  lock: PersonaRuntimeLock,
+  sourceActivity: PersonaActivity,
+  now: number,
+): Promise<BehaviorMaintenanceRun | null> {
+  await lock.assertOwned();
+  const persona = await getPersona(sourceActivity.personaId);
+  if (!persona || persona.autonomyLevel === 'locked') return null;
 
-    const revisionId = sourceActivity.behaviorRevisionId;
-    if (!revisionId) return null;
-    const revision = await getBehaviorRevision(revisionId);
-    if (!revision || revision.personaId !== sourceActivity.personaId) return null;
+  const maintenanceRuns = await completeLegacyShadowAdmissionRuns(
+    await listBehaviorMaintenanceRunsIn(ACTIVE_EXECUTION_STATES, sourceActivity.personaId),
+    now,
+  );
+  const existingActive = maintenanceRuns
+    .filter((run) => ACTIVE_EXECUTION_STATES.has(run.state))
+    .sort((left, right) => right.updatedAt - left.updatedAt)[0];
+  if (existingActive) return existingActive;
 
-    const window = await collectBehaviorMaintenanceEvidenceWindow(sourceActivity.personaId, now);
-    if (window.suppressedCandidates.length > 0) {
-      log.info('Behavior maintenance candidates suppressed by automatic rollback cooldown.', {
-        personaId: sourceActivity.personaId,
-        suppressedCandidates: window.suppressedCandidates,
-      });
-    }
-    if (window.activities.length === 0) return null;
-    const workspaceId = getCurrentWorkspace();
-    const id = stableEnduringAgentId('maint', {
-      workspaceId,
+  const revisionId = sourceActivity.behaviorRevisionId;
+  if (!revisionId) return null;
+  const revision = await getBehaviorRevision(revisionId);
+  if (!revision || revision.personaId !== sourceActivity.personaId) return null;
+
+  const window = await collectBehaviorMaintenanceEvidenceWindow(sourceActivity.personaId, now);
+  if (window.suppressedCandidates.length > 0) {
+    log.info('Behavior maintenance candidates suppressed by automatic rollback cooldown.', {
       personaId: sourceActivity.personaId,
-      sourceWindowDigest: window.sourceWindowDigest,
-      detectorVersion: BEHAVIOR_MAINTENANCE_DETECTOR_VERSION,
+      suppressedCandidates: window.suppressedCandidates,
     });
-    const existing = await getBehaviorMaintenanceRun(id);
-    if (existing) return existing;
-
-    return saveBehaviorMaintenanceRun(BehaviorMaintenanceRunSchema.parse({
-      schemaVersion: BEHAVIOR_MAINTENANCE_RUN_SCHEMA_VERSION,
-      id,
-      workspaceId,
-      personaId: sourceActivity.personaId,
-      sourceActivityIds: window.activities.map((activity) => activity.id),
-      sourceWindowDigest: window.sourceWindowDigest,
-      ...(window.suppressedCandidates.length > 0
-        ? { suppressedCandidates: window.suppressedCandidates }
-        : {}),
-      behaviorSlotKey: revision.slotKey,
-      baseRevisionId: revision.id,
-      baseContentHash: revision.contentHash,
-      detectorVersion: BEHAVIOR_MAINTENANCE_DETECTOR_VERSION,
-      policyVersion: BEHAVIOR_MAINTENANCE_POLICY_VERSION,
-      evaluationSuiteVersion: BEHAVIOR_MAINTENANCE_EVALUATION_SUITE_VERSION,
-      state: 'queued',
-      reasonCode: 'diagnosis_pending',
-      evidenceTrust: window.evidenceTrust,
-      relatedProposalIds: [],
-      attempts: 0,
-      modelCalls: 0,
-      inputTokens: 0,
-      outputTokens: 0,
-      durationMs: 0,
-      createdAt: now,
-      updatedAt: now,
-    }) as BehaviorMaintenanceRun);
+  }
+  if (window.activities.length === 0) return null;
+  const workspaceId = getCurrentWorkspace();
+  const id = stableEnduringAgentId('maint', {
+    workspaceId,
+    personaId: sourceActivity.personaId,
+    sourceWindowDigest: window.sourceWindowDigest,
+    detectorVersion: BEHAVIOR_MAINTENANCE_DETECTOR_VERSION,
   });
+  const existing = await getBehaviorMaintenanceRun(id);
+  if (existing) return existing;
+
+  return saveBehaviorMaintenanceRun(BehaviorMaintenanceRunSchema.parse({
+    schemaVersion: BEHAVIOR_MAINTENANCE_RUN_SCHEMA_VERSION,
+    id,
+    workspaceId,
+    personaId: sourceActivity.personaId,
+    sourceActivityIds: window.activities.map((activity) => activity.id),
+    sourceWindowDigest: window.sourceWindowDigest,
+    ...(window.suppressedCandidates.length > 0
+      ? { suppressedCandidates: window.suppressedCandidates }
+      : {}),
+    behaviorSlotKey: revision.slotKey,
+    baseRevisionId: revision.id,
+    baseContentHash: revision.contentHash,
+    detectorVersion: BEHAVIOR_MAINTENANCE_DETECTOR_VERSION,
+    policyVersion: BEHAVIOR_MAINTENANCE_POLICY_VERSION,
+    evaluationSuiteVersion: BEHAVIOR_MAINTENANCE_EVALUATION_SUITE_VERSION,
+    state: 'queued',
+    reasonCode: 'diagnosis_pending',
+    evidenceTrust: window.evidenceTrust,
+    relatedProposalIds: [],
+    attempts: 0,
+    modelCalls: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    durationMs: 0,
+    createdAt: now,
+    updatedAt: now,
+  }) as BehaviorMaintenanceRun);
 }
 
 export interface BehaviorMaintenanceDiagnosis {
@@ -335,9 +360,7 @@ function reusableInstruction(activities: PersonaActivity[]): string | undefined 
 export async function diagnoseBehaviorMaintenanceRun(
   run: BehaviorMaintenanceRun,
 ): Promise<BehaviorMaintenanceDiagnosis> {
-  const activities = (await Promise.all(
-    run.sourceActivityIds.map((id) => getPersonaActivity(run.personaId, id)),
-  )).filter((activity): activity is PersonaActivity => activity !== null);
+  const activities = await listPersonaActivities(run.personaId, { ids: run.sourceActivityIds });
 
   if (activities.length !== run.sourceActivityIds.length || activities.some((item) => !item.outcome)) {
     return { action: 'needs_human_diagnosis', reasonCode: 'missing_or_corrupt_evidence' };
@@ -372,40 +395,30 @@ async function claimBehaviorMaintenanceRun(
   runId: string,
   now: number,
 ): Promise<BehaviorMaintenanceRun | null> {
-  const inspected = await getBehaviorMaintenanceRun(runId);
-  if (!inspected) return null;
-  return withPersonaRuntimeLock(inspected.personaId, async (lock) => {
-    await lock.assertOwned();
-    const run = await getBehaviorMaintenanceRun(runId);
-    if (!run || !ACTIVE_EXECUTION_STATES.has(run.state)) return null;
-    if (
-      run.state === 'diagnosing'
-      && run.diagnosisLeaseExpiresAt !== undefined
-      && run.diagnosisLeaseExpiresAt > now
-    ) return null;
+  const run = await getBehaviorMaintenanceRun(runId);
+  if (!run || !ACTIVE_EXECUTION_STATES.has(run.state)) return null;
+  if (
+    run.state === 'diagnosing'
+    && run.diagnosisLeaseExpiresAt !== undefined
+    && run.diagnosisLeaseExpiresAt > now
+  ) return null;
 
-    const claimedAt = Math.max(now, run.updatedAt);
-    return saveBehaviorMaintenanceRun(BehaviorMaintenanceRunSchema.parse({
-      ...run,
-      state: 'diagnosing',
-      diagnosisLeaseId: randomEnduringAgentId('maintlease'),
-      diagnosisLeaseExpiresAt: claimedAt + BEHAVIOR_MAINTENANCE_DIAGNOSIS_LEASE_MS,
-      reasonCode: run.state === 'diagnosing'
-        ? 'diagnosis_lease_recovered'
-        : 'diagnosis_in_progress',
-      attempts: run.attempts + 1,
-      updatedAt: claimedAt,
-      completedAt: undefined,
-    }) as BehaviorMaintenanceRun);
-  });
+  const claimedAt = Math.max(now, run.updatedAt);
+  return saveBehaviorMaintenanceRun(BehaviorMaintenanceRunSchema.parse({
+    ...run,
+    state: 'diagnosing',
+    diagnosisLeaseId: randomEnduringAgentId('maintlease'),
+    diagnosisLeaseExpiresAt: claimedAt + BEHAVIOR_MAINTENANCE_DIAGNOSIS_LEASE_MS,
+    reasonCode: run.state === 'diagnosing'
+      ? 'diagnosis_lease_recovered'
+      : 'diagnosis_in_progress',
+    attempts: run.attempts + 1,
+    updatedAt: claimedAt,
+    completedAt: undefined,
+  }) as BehaviorMaintenanceRun);
 }
 
-/**
- * Persist a closed diagnosis discriminator. The optional lease fence prevents a
- * recovered stale worker from overwriting the result of its successor.
- */
-export async function recordBehaviorMaintenanceDiagnosis(input: {
-  runId: string;
+interface BehaviorMaintenanceEnding {
   action: BehaviorMaintenanceAction;
   reasonCode: string;
   relatedProposalIds?: string[];
@@ -416,7 +429,36 @@ export async function recordBehaviorMaintenanceDiagnosis(input: {
   outputTokens?: number;
   durationMs?: number;
   now?: number;
-}): Promise<BehaviorMaintenanceRun> {
+}
+
+function saveDiagnosis(run: BehaviorMaintenanceRun, ending: BehaviorMaintenanceEnding): Promise<BehaviorMaintenanceRun> {
+  const now = Math.max(ending.now ?? Date.now(), run.updatedAt);
+  const awaitingReview = ending.action === 'instruction_behavior_candidate';
+  return saveBehaviorMaintenanceRun(BehaviorMaintenanceRunSchema.parse({
+    ...run,
+    state: awaitingReview ? 'awaiting_review' : 'completed',
+    diagnosisLeaseId: undefined,
+    diagnosisLeaseExpiresAt: undefined,
+    action: ending.action,
+    reasonCode: ending.reasonCode,
+    relatedProposalIds: ending.relatedProposalIds ?? run.relatedProposalIds,
+    attempts: ending.attempts ?? run.attempts,
+    modelCalls: ending.modelCalls ?? run.modelCalls,
+    inputTokens: ending.inputTokens ?? run.inputTokens,
+    outputTokens: ending.outputTokens ?? run.outputTokens,
+    durationMs: ending.durationMs ?? run.durationMs,
+    updatedAt: now,
+    completedAt: awaitingReview ? undefined : now,
+  }) as BehaviorMaintenanceRun);
+}
+
+/**
+ * Persist a closed diagnosis discriminator. The optional lease fence prevents a
+ * recovered stale worker from overwriting the result of its successor.
+ */
+export async function recordBehaviorMaintenanceDiagnosis(
+  input: BehaviorMaintenanceEnding & { runId: string },
+): Promise<BehaviorMaintenanceRun> {
   const inspected = await getBehaviorMaintenanceRun(input.runId);
   if (!inspected) {
     throw new Error(`BehaviorMaintenanceRun ${JSON.stringify(input.runId)} was not found.`);
@@ -435,24 +477,7 @@ export async function recordBehaviorMaintenanceDiagnosis(input: {
     ) {
       throw new Error('Behavior maintenance diagnosis lease was lost.');
     }
-    const now = Math.max(input.now ?? Date.now(), run.updatedAt);
-    const awaitingReview = input.action === 'instruction_behavior_candidate';
-    return saveBehaviorMaintenanceRun(BehaviorMaintenanceRunSchema.parse({
-      ...run,
-      state: awaitingReview ? 'awaiting_review' : 'completed',
-      diagnosisLeaseId: undefined,
-      diagnosisLeaseExpiresAt: undefined,
-      action: input.action,
-      reasonCode: input.reasonCode,
-      relatedProposalIds: input.relatedProposalIds ?? run.relatedProposalIds,
-      attempts: input.attempts ?? run.attempts,
-      modelCalls: input.modelCalls ?? run.modelCalls,
-      inputTokens: input.inputTokens ?? run.inputTokens,
-      outputTokens: input.outputTokens ?? run.outputTokens,
-      durationMs: input.durationMs ?? run.durationMs,
-      updatedAt: now,
-      completedAt: awaitingReview ? undefined : now,
-    }) as BehaviorMaintenanceRun);
+    return saveDiagnosis(run, input);
   });
 }
 
@@ -481,6 +506,20 @@ async function failBehaviorMaintenanceRun(
   });
 }
 
+/**
+ * What the outcomes say is read and saved under one lock. A run whose diagnosis takes longer, because
+ * somebody else gives it or a proposal is written for it, comes back claimed.
+ */
+async function beginBehaviorMaintenanceRun(lock: PersonaRuntimeLock, runId: string, now: number, isDiagnosedHere: boolean) {
+  await lock.assertOwned();
+  const claimed = await claimBehaviorMaintenanceRun(runId, now);
+  if (!claimed) return { ended: await getBehaviorMaintenanceRun(runId) };
+  const diagnosis = isDiagnosedHere ? await diagnoseBehaviorMaintenanceRun(claimed).catch(() => undefined) : undefined;
+  return diagnosis && diagnosis.action !== 'instruction_behavior_candidate'
+    ? { ended: await saveDiagnosis(claimed, { ...diagnosis, now }) }
+    : { claimed, diagnosis };
+}
+
 export async function executeBehaviorMaintenanceRun(
   runId: string,
   options: {
@@ -489,11 +528,20 @@ export async function executeBehaviorMaintenanceRun(
   } = {},
 ): Promise<BehaviorMaintenanceRun | null> {
   const startedAt = options.now ?? Date.now();
-  const claimed = await claimBehaviorMaintenanceRun(runId, startedAt);
-  if (!claimed) return getBehaviorMaintenanceRun(runId);
+  const inspected = await getBehaviorMaintenanceRun(runId);
+  if (!inspected) return null;
+  const { ended, claimed, diagnosis } = await withPersonaRuntimeLock(inspected.personaId, (lock) => saveTogether(() =>
+    beginBehaviorMaintenanceRun(lock, runId, startedAt, !options.diagnose)));
+  return claimed ? endBehaviorMaintenanceRun(claimed, diagnosis, { ...options, startedAt }) : ended;
+}
 
+async function endBehaviorMaintenanceRun(
+  claimed: BehaviorMaintenanceRun,
+  known: BehaviorMaintenanceDiagnosis | undefined,
+  { startedAt, ...options }: Parameters<typeof executeBehaviorMaintenanceRun>[1] & { startedAt: number },
+): Promise<BehaviorMaintenanceRun> {
   try {
-    let diagnosis = await (options.diagnose ?? diagnoseBehaviorMaintenanceRun)(claimed);
+    let diagnosis = known ?? await (options.diagnose ?? diagnoseBehaviorMaintenanceRun)(claimed);
     const relatedProposalIds = [...claimed.relatedProposalIds];
 
     if (diagnosis.action === 'instruction_behavior_candidate') {
@@ -564,10 +612,7 @@ export async function reconcileBehaviorMaintenanceRuns(
   personaId?: string,
   now = Date.now(),
 ): Promise<void> {
-  const runs = await listBehaviorMaintenanceRuns(personaId);
-
-  for (const run of runs) {
-    if (!ACTIVE_EXECUTION_STATES.has(run.state)) continue;
+  for (const run of await listBehaviorMaintenanceRunsIn(ACTIVE_EXECUTION_STATES, personaId)) {
     if (run.reasonCode === 'shadow_admission_only') {
       await completeShadowOnlyRun(run, now);
       continue;
