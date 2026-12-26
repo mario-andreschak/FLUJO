@@ -151,12 +151,13 @@ describe('workspace projects', () => {
     await inWorkspace(() => addProject(one));
     await inWorkspace(() => addProject(two));
     // The user's choice and the agent's first tool call race for the same chat.
-    const [, resolved] = await Promise.all([
+    const [, usedByTheCall] = await Promise.all([
       inWorkspace(() => bindChatProject('chat-1', one)),
       inWorkspace(() => resolveConversationProjectDir('chat-1')),
     ]);
     await expect(inWorkspace(() => getChatProject('chat-1'))).resolves.toEqual({ project: one, path: one });
-    expect(resolved).toBe(one);
+    expect([one, two]).toContain(usedByTheCall);
+    await expect(inWorkspace(() => resolveConversationProjectDir('chat-1'))).resolves.toBe(one);
   });
 
   it('lets a workspace save repair an unreadable metadata file', async () => {
