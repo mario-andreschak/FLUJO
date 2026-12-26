@@ -33,7 +33,7 @@ const moments = new AsyncLocalStorage<Moment>();
 const RealDate = Date;
 
 /**
- * Inside `atMoment` the clock stands at the wanted time and new ids come from the dice. So the app's own functions,
+ * Inside `atMoment` the clock stands at the wanted time and new ids come from dice. So the app's own functions,
  * which stamp what they save with "now" and a random id, write the same past every time.
  */
 export function takeOverClockAndIds(): void {
@@ -61,6 +61,7 @@ export function takeOverClockAndIds(): void {
   syncBuiltinESMExports();
 }
 
+/** The ids have dice of their own: FLUJO also names locks and half-written files at random, and more of them on a busy computer. */
 export function atMoment<T>(at: number, dice: Dice, make: () => T): T {
-  return moments.run({ at, dice }, make);
+  return moments.run({ at, dice: new Dice('ids', dice.roll()) }, make);
 }

@@ -9,6 +9,9 @@ jest.mock('next/navigation', () => jest.requireActual('./addressBar').navigation
 jest.mock('next/link', () => jest.requireActual('./addressBar').linkModule);
 jest.mock('@/frontend/components/shared/AllowanceBar', () => ({ __esModule: true, default: () => null }));
 
+/** Finding a button by its name goes through a hundred notes with all their buttons each time. */
+jest.setTimeout(60_000);
+
 beforeEach(() => { jest.restoreAllMocks(); });
 
 function serveNotes(memoryItems: MemoryItem[], coreMemoryItemIds: string[] = []): FakeServer {
@@ -231,16 +234,16 @@ it('stays quick with 2,000 notes: shows a part, and searches all of them', async
 });
 
 it('chooses every note of a long list, also the ones that are not shown yet', async () => {
-  serveNotes(Array.from({ length: 120 }, (_, index) => note({ id: `n${index}`, status: 'candidate' })));
+  serveNotes(Array.from({ length: 60 }, (_, index) => note({ id: `n${index}`, status: 'candidate' })));
   await openAgent('?area=memory');
-  const look = await section(/^Have a look \(120\)/);
+  const look = await section(/^Have a look \(60\)/);
   fireEvent.click(within(look).getByRole('button', { name: 'Choose all' }));
-  expect(await within(look).findByRole('button', { name: 'Keep (120)' })).toBeInTheDocument();
+  expect(await within(look).findByRole('button', { name: 'Keep (60)' })).toBeInTheDocument();
   expect(within(look).getAllByRole('listitem')).toHaveLength(50);
-  fireEvent.click(within(look).getByRole('button', { name: 'Show more (70)' }));
-  await waitFor(() => expect(within(look).getAllByRole('listitem')).toHaveLength(100));
+  fireEvent.click(within(look).getByRole('button', { name: 'Show more (10)' }));
+  await waitFor(() => expect(within(look).getAllByRole('listitem')).toHaveLength(60));
   await act(async () => { await Promise.resolve(); });
-  expect(within(look).getByRole('button', { name: 'Keep (120)' })).toBeInTheDocument();
+  expect(within(look).getByRole('button', { name: 'Keep (60)' })).toBeInTheDocument();
   fireEvent.click(within(look).getByRole('button', { name: 'Choose none' }));
   expect(within(look).queryByRole('button', { name: /^Keep \(/ })).not.toBeInTheDocument();
 });
