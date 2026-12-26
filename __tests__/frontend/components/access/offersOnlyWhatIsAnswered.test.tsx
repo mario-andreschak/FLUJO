@@ -55,10 +55,13 @@ it('asks a provider for its models only for a person who may choose one', async 
   await waitFor(() => expect(asked.mock.calls.map(([url]) => url)).toEqual(['/api/model/provider']));
 });
 
-it('warns of keys that are hardly protected whoever can lock them anew', () => {
+it.each([
+  ['legacy-default', 'Your keys are still locked with the password every FLUJO starts with'],
+  ['uninitialized', 'This computer offers no protected key store'],
+])('warns of keys that are hardly protected whoever can lock them: %s', (protection, warning) => {
   knownWorkspaces.set([{ ...here, may: ['read', 'edit', 'run'] }]);
-  render(<SystemKeySettings protection="legacy-default" locked={false} status={null} />);
+  render(<SystemKeySettings protection={protection} locked={false} status={null} />);
   expect(screen.queryByRole('alert')).toBeNull();
   act(() => knownWorkspaces.set([here]));
-  expect(screen.getByRole('alert')).toHaveTextContent('Your keys are still locked with the password every FLUJO starts with');
+  expect(screen.getByRole('alert')).toHaveTextContent(warning);
 });

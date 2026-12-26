@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Typography } from '@mui/material';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
+import { useMay } from '@/frontend/access/rights';
 import ServerAddressField from '@/frontend/components/Settings/ServerAddressField';
 import { ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -102,12 +103,14 @@ export function ConnectMenu({ onOpen, onOtherWay }: {
 }) {
   const { t } = useI18n();
   const mine = useSignIns() ?? keysOf(signIns);
+  const mayUseComputer = useMay('host');
+  const mayOpenMachines = useMay('installation');
   return (
     <div className={styles.chooser}>
       <Group title={t('chat.connect.withSignIn')} connections={mine.map(signIn => [signIn, signInAbout[signIn]] as const)} onOpen={onOpen} />
       <KeysMenu onOpen={onOpen} />
-      <Group title={t('chat.connect.runsHere')} connections={[['local', 'chat.connect.localAbout']]} onOpen={onOpen} />
-      <Group title={t('chat.a2a.fleetSection')} connections={[['machine', 'chat.connect.machineAbout']]} onOpen={onOpen} />
+      {mayUseComputer && <Group title={t('chat.connect.runsHere')} connections={[['local', 'chat.connect.localAbout']]} onOpen={onOpen} />}
+      {mayOpenMachines && <Group title={t('chat.a2a.fleetSection')} connections={[['machine', 'chat.connect.machineAbout']]} onOpen={onOpen} />}
       <QuietButton {...(onOtherWay ? { onClick: onOtherWay } : { href: '/models?add=manual' })}>{t('chat.connect.otherWays')}</QuietButton>
     </div>
   );

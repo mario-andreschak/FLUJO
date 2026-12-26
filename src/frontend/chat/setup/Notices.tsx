@@ -11,10 +11,10 @@ import { useChatStore } from '../store/react';
 import { useSetupServices } from './services';
 import { useReading } from '@/frontend/hooks/useReading';
 
-/** News is for those who can settle it, and never during a tour. */
 function useShowsNews(): boolean {
   const { isActive, isBigTutorialActive } = useTour();
-  return useMay('installation') && !isActive && !isBigTutorialActive;
+  const mayRunFlujo = useMay('installation');
+  return mayRunFlujo && !isActive && !isBigTutorialActive;
 }
 
 /** Tells once that FLUJO counts its users, as soon as it has given somebody an answer. */
@@ -25,8 +25,8 @@ export function CountingNotice() {
 /** What matters for the whole installation, for those who can settle it. Each stands here until then. */
 export function Notices() {
   const { t } = useI18n();
-  const maySetPassword = useMay('admin');
   const showsNews = useShowsNews();
+  const maySetPassword = useMay('admin');
   const hasChats = useChatStore(({ rows }) => rows.size > 0);
   const services = useSetupServices();
   const keysHaveNoPassword = useReading('password', services.keysHaveNoPassword).value;

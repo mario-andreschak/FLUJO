@@ -255,13 +255,13 @@ const DROPPED_TEXT: Record<Dropped, string> = {
 const whatStarted = ({ summary, cause, kind }: Pick<TriggerFirePayload, 'summary' | 'cause' | 'kind'>) =>
   ({ triggerSummary: summary, cause: cause ?? { kind } });
 
-/** The failures a person can solve: at an app of the agent, at the AI that was asked last, or by asking somebody who may more. */
+/** The failures a person can solve: by asking somebody who may more, at an app of the agent, or at the AI that was asked last. */
 function failureReason({ error, modelsUsed, sharedState }: FlowRunResult): AutomationReason | undefined {
   const modelId = modelsUsed?.at(-1);
-  const app = sharedState?.lastError?.app;
-  if (app) return app;
   const { code, errorClass } = normalizeChatError(error);
   if (code === HOST_ACCESS_REQUIRED) return { kind: 'host-only' };
+  const app = sharedState?.lastError?.app;
+  if (app) return app;
   switch (errorClass) {
     case 'authentication': return { kind: 'ai-signed-out', ...(modelId ? { modelId } : {}) };
     case 'rate_limit': return { kind: 'ai-limit', ...(modelId ? { modelId } : {}) };
