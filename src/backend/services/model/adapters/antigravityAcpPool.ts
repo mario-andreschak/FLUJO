@@ -1,4 +1,6 @@
+import { promises as fs } from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -205,9 +207,22 @@ function openingDone(front: Front): void {
 function signInLost(profile: AntigravityProfile): void {
   state.catalogs.delete(profile.id);
   if (profile.mode !== 'account' || state.needsSignIn) return;
-  state.needsSignIn = true;
+  noteSignIn(profile, true);
   state.generations.set(profile.id, antigravitySignInGeneration(profile.id) + 1);
 }
+
+/** Kept beside the profile, so that nothing nobody asked for tries a missing sign-in again after a restart. */
+const missingSignInNote = (profile: AntigravityProfile) => path.join(profile.root, 'sign-in-missing');
+
+function noteSignIn(profile: AntigravityProfile, isMissing: boolean): void {
+  state.needsSignIn = isMissing;
+  const note = missingSignInNote(profile);
+  void (isMissing ? fs.writeFile(note, '') : fs.rm(note, { force: true }))
+    .catch(() => log.warn('Whether the Google sign-in of Antigravity is missing could not be saved; after a restart it may be tried once more.'));
+}
+
+const isSignInKnownMissing = (profile: AntigravityProfile): Promise<boolean> => profile.mode !== 'account' ? Promise.resolve(false)
+  : fs.access(missingSignInNote(profile)).then(() => true, () => false);
 
 /** agy answered "Authentication required" after it had authenticated: the next turn starts and authenticates a new one. */
 function authenticationLost(front: Front): void {
@@ -260,6 +275,7 @@ function startFront(profile: AntigravityProfile, apiKey: string): Front {
       if (isAntigravityProblem(error) && error.code === 'sign_in_required') signInLost(profile);
       throw error;
     }
+    if (profile.mode === 'account') noteSignIn(profile, false);
     scheduleFrontIdle(front);
     return connection;
   })();
@@ -755,6 +771,7 @@ export async function leaseAntigravitySession(options: OpenAntigravitySessionOpt
 /** The models agy offers on a profile, from a one-off session with no tools. */
 export async function listAntigravityModels(profile: AntigravityProfile, apiKey: string,
   options: { retrySignIn?: boolean; signal?: AbortSignal; deadlineAt?: number } = {}): Promise<{ models: AntigravityListedModel[]; agentVersion: string; generation: number }> {
+  if (!options.retrySignIn && await isSignInKnownMissing(profile)) throw antigravityProblem('sign_in_required');
   const lease = await leaseAntigravitySession({
     profile, apiKey, tools: [], model: 'default', signal: options.signal,
     deadlineAt: options.deadlineAt ?? Date.now() + 2 * 60_000, retrySignIn: options.retrySignIn,
@@ -839,7 +856,7 @@ export async function resetAntigravityProfile(profileId: AntigravityProfile['id'
   }
   state.catalogs.delete(profile.id);
   if (!reason) return;
-  if (profile.mode === 'account') state.needsSignIn = reason === 'signed-out';
+  if (profile.mode === 'account') noteSignIn(profile, reason === 'signed-out');
   state.generations.set(profile.id, antigravitySignInGeneration(profile.id) + 1);
   reopenAntigravityProfile(profile.id);
 }
