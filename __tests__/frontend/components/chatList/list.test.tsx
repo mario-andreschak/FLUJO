@@ -394,6 +394,7 @@ describe('the trash', () => {
     expect(server.wholeList().sort()).toEqual(['One', 'Two']);
     fireEvent.click(chooseTwo('Three', 'Four').getByRole('button', { name: 'Delete for good' }));
     expect(server.wholeList({ view: 'deleted' })).toHaveLength(2);
+    await pass();
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Delete 2 chats for good?' })).getByRole('button', { name: 'Delete for good' }));
     await pass();
     expect(server.wholeList({ view: 'deleted' })).toEqual([]);
