@@ -48,8 +48,6 @@ export interface PlannedExecutionListEntry extends PeopleOfAutomation {
 export interface PlannedExecutionListResponse {
   /** The time zone of the computer where FLUJO runs. */
   timezone?: string;
-  /** Where an automation works that names no folder. */
-  folder?: string;
   paused: boolean;
   executions: PlannedExecutionListEntry[];
 }

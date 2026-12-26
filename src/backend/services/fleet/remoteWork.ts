@@ -7,6 +7,7 @@ import type { UltrateamMachineChoice } from '@/shared/types/ultrateam';
 import { normalizeWorkspaceName } from '@/utils/workspace';
 import { askThere } from './askThere';
 import { fleetJson } from './client';
+import { noteDescriptionChanged } from './describeFreshness';
 import { FleetError, problemFrom } from './errors';
 import { recordFleetEvent } from './events';
 import { getLink, linkName } from './links';
@@ -77,7 +78,7 @@ async function target(machineId: string, request: FleetAskRequest): Promise<stri
 /** `POST /api/fleet/machines/[machineId]/ask`. */
 export async function askMachine(machineId: string, request: FleetAskRequest, stopped?: AbortSignal): Promise<FleetAskResult> {
   const link = await linked(machineId);
-  const { name } = link.card;
+  const name = linkName(link);
   const waitMs = Math.min(LONGEST_CALL_MS, (request.timeoutSeconds ?? Infinity) * 1000);
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(), waitMs);
@@ -124,6 +125,7 @@ export function validateTeamStart(value: unknown): FleetTeamStartRequest {
     ...(body.checklist ? { checklist: body.checklist } : {}),
     ...(typeof body.title === 'string' && body.title ? { title: body.title } : {}),
     ...(typeof body.conversationId === 'string' && body.conversationId ? { conversationId: body.conversationId } : {}),
+    ...(typeof body.folder === 'string' && body.folder ? { folder: body.folder } : {}),
   };
 }
 
@@ -137,11 +139,12 @@ export async function startTeamOn(machineId: string, request: FleetTeamStartRequ
     timeoutMs: LONGEST_CALL_MS,
   });
   if (typeof started?.teamId !== 'string') {
-    throw FleetError.of('PEER_REFUSED', `${link.card.name} did not start the team.`, {
+    throw FleetError.of('PEER_REFUSED', `${linkName(link)} did not start the team.`, {
       action: 'Update FLUJO on that machine to the same version as this one.',
     });
   }
-  recordFleetEvent({ kind: 'swarm', toMachineId: machineId, swarmId: started.teamId, text: `Started a team on ${link.card.name}.` });
+  noteDescriptionChanged(machineId);
+  recordFleetEvent({ kind: 'swarm', toMachineId: machineId, swarmId: started.teamId, text: `Started a team on ${linkName(link)}.` });
   return { machineId, teamId: started.teamId, ...(typeof started.conversationId === 'string' ? { conversationId: started.conversationId } : {}) };
 }
 
@@ -289,6 +292,7 @@ export async function changeTeamOn(machineId: string, teamId: string, change: Fl
     body: JSON.stringify(checked),
     timeoutMs: LONGEST_CALL_MS,
   }).catch((error: unknown) => { throw unknownChangeThere(error, linkName(link)); });
+  noteDescriptionChanged(machineId);
   recordFleetEvent({ kind: 'swarm', toMachineId: machineId, swarmId: teamId, text: `${DONE[checked.action] ?? 'Changed'} a team on ${linkName(link)}.` });
   return answer;
 }

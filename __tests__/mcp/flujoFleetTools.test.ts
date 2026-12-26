@@ -233,9 +233,9 @@ describe('teams and power', () => {
   it('starts a team and points at fleet_team', async () => {
     answers[`POST /api/fleet/machines/${MACHINE}/teams`] = () => ({ status: 201, body: { machineId: MACHINE, teamId: TEAM, conversationId: 'c-9' } });
     const members = [{ name: 'boss', role: 'lead' }, { name: 'ada', role: 'builder', instructions: 'Write the tests.' }, { name: 'rita', role: 'reviewer' }];
-    const result = JSON.parse(textOf(await callFleetTool('fleet_start_team', { machine: 'GPU Box', goal: 'Ship', members, checklist: ['green'] })));
+    const result = JSON.parse(textOf(await callFleetTool('fleet_start_team', { machine: 'GPU Box', goal: 'Ship', members, checklist: ['green'], folder: '/work/site' })));
     expect(result).toMatchObject({ machine: 'GPU Box', teamId: TEAM, conversationId: 'c-9', next: expect.stringContaining('fleet_team') });
-    expect(calls[1].body).toEqual({ goal: 'Ship', members, checklist: ['green'] });
+    expect(calls[1].body).toEqual({ goal: 'Ship', members, checklist: ['green'], folder: '/work/site' });
   });
 
   it('reads a team and sends it changes', async () => {

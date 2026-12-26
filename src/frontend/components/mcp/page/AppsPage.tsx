@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Box, Typography } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
+import { useAwayText } from '@/frontend/components/Fleet/useAwayText';
 import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
 import { ListNotLoaded } from '@/frontend/components/shared/Loaded';
 import Spinner from '@/frontend/components/shared/Spinner';
@@ -25,7 +26,7 @@ import { useMay } from '@/frontend/access/rights';
 import AddFailed, { NEEDS_HOST_ACCESS } from './add/AddFailed';
 import { appsIn } from './add/AddMenu';
 import AppDetails from './AppDetails';
-import { addressOf, appNamed, folderOf, nameOfApp, runsHere, stateOf, type AppConfig } from './appFacts';
+import { addressOf, appNamed, folderOf, machineOfApp, nameOfApp, runsHere, stateOf, type AppConfig } from './appFacts';
 import AppList from './AppList';
 import AppMenu from './AppMenu';
 import { APP_VIEWS, sectionsOf, type AppView } from './appOrder';
@@ -77,7 +78,11 @@ export default function AppsPage() {
   const [isComputerOpen, setIsComputerOpen] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
 
-  const stateOfApp = useCallback((app: AppConfig) => stateOf(app, statuses[app.name], starting.has(app.name)), [statuses, starting]);
+  const awayText = useAwayText(apps.map(machineOfApp));
+  const stateOfApp = useCallback((app: AppConfig) => {
+    const state = stateOf(app, statuses[app.name], starting.has(app.name));
+    return state && { ...state, awayText: awayText(machineOfApp(app)) };
+  }, [statuses, starting, awayText]);
   const sections = useMemo(() => {
     const words = search.trim().toLowerCase();
     const textsOf = (app: AppConfig) => {

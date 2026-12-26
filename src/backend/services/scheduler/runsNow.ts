@@ -12,7 +12,7 @@ export async function runsNow(runs: readonly Pick<RunNow, 'runId' | 'since' | 'c
     return {
       ...run,
       ...(run.conversationId && chats.get(run.conversationId) ? { hasChat: true as const } : {}),
-      ...(work ? { waits: pick(work, 'retryAt', 'waitsFor', 'app', 'automation') } : {}),
+      ...(work ? { waits: pick(work, 'retryAt', 'there', 'waitsFor', 'app', 'automation') } : {}),
     };
   }).toSorted((a, b) => b.since.localeCompare(a.since));
 }

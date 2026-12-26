@@ -56,6 +56,7 @@ export function ChoicesOfBox({ choice, inHand: { setup, change }, onDone, onOpen
         {choice === 'folder' && (
           <FolderChooser
             folder={setup.folder}
+            works={{ answerer: setup.answerer, apps: setup.apps, onApps: () => open('apps') }}
             onChange={folder => {
               const mayChooseBranch = folder?.branch !== undefined && !(setup.folder && isSamePath(folder.path, setup.folder.path));
               if (mayChooseBranch) void change({ folder });

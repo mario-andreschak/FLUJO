@@ -125,7 +125,7 @@ describe('what this machine offers a linked machine', () => {
     const fleet = { id: `fleet:${PEER}:0123456789ab`, name: 'model-Qwen', displayName: 'Qwen · Box', provider: 'fleet', adapter: 'fleet',
       baseUrl: `http://127.0.0.1:4200/api/fleet/machines/${PEER}/v1` };
     jest.mocked(modelService.loadModelsFor).mockResolvedValue([own, fleet] as never);
-    expect((await localOffers(['read', 'models'])).models).toEqual([{ id: 'haiku', name: 'Claude Haiku', callAs: 'model-Claude Haiku', provider: 'anthropic' }]);
+    expect((await localOffers(['read', 'models'])).models).toEqual([{ id: 'haiku', name: 'Claude Haiku', callAs: 'model-Claude Haiku', provider: 'anthropic', payment: 'perUse' }]);
     expect(await findOfferedModel('model-Claude Haiku')).toMatchObject({ id: 'haiku' });
     expect(await findOfferedModel('model-Qwen · Box')).toBeNull();
   });
