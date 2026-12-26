@@ -1,5 +1,5 @@
 import * as fc from 'fast-check';
-import { problemId } from '@/frontend/chat/store';
+import { NEW_CHAT, problemId } from '@/frontend/chat/store';
 import { endIsLoaded } from '@/frontend/chat/store/messagePages';
 import { openWindow, settle, type ChatWindow } from '../../chat/chatWindow';
 import { StandInDevice, standInSetup, StandInServer } from '../../chat/standInServer';
@@ -77,6 +77,9 @@ type Step = typeof onServer extends fc.Arbitrary<infer One> ? One
   | (typeof byPerson extends fc.Arbitrary<infer Two> ? Two : never)
   | (typeof onTheWay extends fc.Arbitrary<infer Three> ? Three : never) : never;
 
+/** One text may be several that the person wrote: a message that was taken back into the box stands before the next one. */
+const partsOf = (text: string) => text.split('\n\n');
+
 async function play(steps: Step[]) {
   const server = new StandInServer();
   const talk = Array.from({ length: 150 }, (_, index) => ({
@@ -92,6 +95,12 @@ async function play(steps: Step[]) {
   const deleted = new Map<string, number>();
   let count = 0;
   const waiting = (page: ChatWindow, id: string) => page.content(id)?.outbox[0]?.clientId;
+  /** The person writes into the box behind what stands there. Sending takes all of it. */
+  const written = (page: ChatWindow, box: string, words: string) => {
+    const before = page.state().drafts.get(box)?.text;
+    page.store.changeDraft(box, { text: before ? `${before}\n\n${words}` : words });
+    return page.state().drafts.get(box)!.text;
+  };
 
   const take = async (step: Step): Promise<void> => {
     count += 1;
@@ -131,11 +140,13 @@ async function play(steps: Step[]) {
       case 'open': return store.openChat(step.chat);
       case 'send':
         sent.set(`Mine ${count}`, step.chat);
-        return store.send(step.chat, { text: `Mine ${count}`, when: step.when });
-      case 'startChat':
-        started.push(store.startChat({ text: `New ${count}`, setup: standInSetup }));
-        sent.set(`New ${count}`, started.at(-1)!);
+        return store.send(step.chat, { text: written(page, step.chat, `Mine ${count}`), when: step.when });
+      case 'startChat': {
+        const text = written(page, NEW_CHAT, `New ${count}`);
+        started.push(store.startChat({ text, setup: standInSetup }));
+        for (const part of partsOf(text)) sent.set(part, started.at(-1)!);
         return;
+      }
       case 'changeWaiting': {
         const id = waiting(page, step.chat);
         if (id) void store.changeMessage(step.chat, id, step.sendNow ? { when: 'now' } : { text: `Changed ${count}` });
@@ -144,7 +155,7 @@ async function play(steps: Step[]) {
       case 'takeOut': {
         const message = page.content(step.chat)?.outbox[0];
         if (!message) return;
-        sent.delete(message.text);
+        for (const part of partsOf(message.text)) sent.delete(part);
         void store.removeMessage(step.chat, message.clientId);
         return;
       }
@@ -217,10 +228,11 @@ async function play(steps: Step[]) {
 }
 
 function compare({ server, windows, device, sent, deleted }: Awaited<ReturnType<typeof play>>) {
-  const refused = [...device.unsent.values()].filter(message => message.refused).map(message => message.text);
-  const inBoxes = windows.flatMap(page => [...page.state().drafts.values()].flatMap(draft => draft.text.split('\n\n')));
+  const refused = [...device.unsent.values()].filter(message => message.refused).flatMap(message => partsOf(message.text));
+  const inBoxes = windows.flatMap(page => [...page.state().drafts.values()].flatMap(draft => partsOf(draft.text)));
   const stillHere = new Set([...refused, ...inBoxes]);
-  expect([...sent.keys()].filter(text => !server.gotText(text) && !stillHere.has(text))).toEqual([]);
+  const arrived = new Set([...server.gotTexts].flatMap(partsOf));
+  expect([...sent.keys()].filter(text => !arrived.has(text) && !stillHere.has(text))).toEqual([]);
 
   for (const [id, window] of deleted) {
     if (!windows[window].state().problems.has(`delete:${id}`)) expect(server.wholeList()).not.toContain(id);
@@ -315,6 +327,17 @@ const foundBefore: Step[][] = [
     { do: 'breakStreams' },
     { do: 'holdWords', which: 0 },
     { do: 'reload', which: 0 },
+  ],
+  [
+    { do: 'startChat', which: 0 },
+    { do: 'edit', which: 0, chat: 'new-0' },
+    { do: 'startChat', which: 0 },
+    { do: 'open', which: 0, chat: 'chat-0' },
+  ],
+  [
+    { do: 'send', which: 0, chat: 'chat-0', when: 'now' },
+    { do: 'edit', which: 0, chat: 'chat-0' },
+    { do: 'send', which: 0, chat: 'chat-0', when: 'now' },
   ],
 ];
 

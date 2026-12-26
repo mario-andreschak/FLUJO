@@ -48,6 +48,9 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/backups': 'workspace',
   '/api/backups/[backupId]': 'workspace',
   '/api/backups/[backupId]/file': 'workspace',
+  '/api/chat-imports': 'workspace',
+  '/api/chat-imports/[importId]': 'workspace',
+  '/api/chat-imports/here': 'host', // reads the chats of Claude Code and Codex on the server machine
   '/api/browse': 'host', // lists folders on the server machine
   '/api/bugs/enhance': 'workspace',
   '/api/chat/attachments': 'workspace',
