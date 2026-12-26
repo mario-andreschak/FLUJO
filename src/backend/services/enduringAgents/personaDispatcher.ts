@@ -114,6 +114,7 @@ import {
 } from '@/utils/storage/backend';
 import { createLogger } from '@/utils/logger';
 import { waitWhileProgressing, type ProgressWaitOutcome } from '@/utils/progressWait';
+import { shortTurn } from '@/utils/shortTurn';
 import {
   getCurrentWorkspace,
   runWithWorkspace,
@@ -786,9 +787,12 @@ async function listDispatchRecords(
       ENDURING_AGENT_COLLECTIONS.flowDispatches,
       await concerns(),
     );
-    return entries
-      .map(({ id, item }) => parseDispatchRecord(id, item, workspaceId))
-      .sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id));
+    const records: PersonaFlowDispatchRecord[] = [];
+    for (const { id, item } of entries) {
+      await shortTurn();
+      records.push(parseDispatchRecord(id, item, workspaceId));
+    }
+    return records.sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id));
   });
 }
 

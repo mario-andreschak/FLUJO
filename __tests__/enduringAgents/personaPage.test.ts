@@ -7,6 +7,7 @@ import {
 import { listPersonaFlowDispatches, projectPersonaPresentation, readPersonaRuntimeSnapshot, saveMemoryItems } from '@/backend/services/enduringAgents';
 import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
 import { contradictions, earlierTexts, noteGroups } from '@/backend/services/enduringAgents/noteGroups';
+import { PersonaFlowDispatchRecordSchema } from '@/backend/services/enduringAgents/personaFlowDispatchSchema';
 import { readPersonaNotes } from '@/backend/services/enduringAgents/personaNotes';
 import { readPersonaHistory, readPersonaPage } from '@/backend/services/enduringAgents/personaPage';
 import { resultsOf } from '@/backend/services/enduringAgents/personaResults';
@@ -66,6 +67,26 @@ it('shows the same tasks, history and state as the whole record of the agent', f
   expect(page!.runtime.projection).toEqual(snapshot!.runtime.projection);
   expect(history.entries).toEqual(whole.history);
   expect(history.chats).toEqual({ count: whole.conversations.length, shown: whole.conversations });
+}));
+
+it('lets others work in between while it looks through all finished work', fresh(async () => {
+  await agentWithWork();
+  let clock = performance.now();
+  let [last, longest] = [clock, 0];
+  const check = PersonaFlowDispatchRecordSchema.safeParse;
+  const spies = [
+    jest.spyOn(performance, 'now').mockImplementation(() => clock),
+    jest.spyOn(PersonaFlowDispatchRecordSchema, 'safeParse').mockImplementation((value) => { clock += 1; return check(value); }),
+  ];
+  const look = () => { longest = Math.max(longest, clock - last); last = clock; next = setImmediate(look); };
+  let next = setImmediate(look);
+  try {
+    expect(await listPersonaFlowDispatches('ada')).toHaveLength(WORKS);
+  } finally {
+    clearImmediate(next);
+    spies.forEach((spy) => spy.mockRestore());
+  }
+  expect(Math.max(longest, clock - last)).toBeLessThan(10);
 }));
 
 it('opens the results of the tasks it shows and no other finished work', fresh(async () => {
