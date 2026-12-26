@@ -49,7 +49,7 @@ export default function RunRow({ record, at, names, name, before = 0, onSelect, 
     ...(problems ? [i18n.tp('automations.run.problems', problems)] : []),
   ].filter(Boolean).join(' · ');
   return (
-    <Box component="li" sx={{ borderBottom: 1, borderColor: 'divider' }}>
+    <Box component={name ? 'div' : 'li'} sx={{ borderBottom: 1, borderColor: 'divider' }}>
       <ItemRow
         onSelect={onSelect}
         leading={name && <Typography component="span" color="textSecondary" sx={{ minWidth: 72, fontVariantNumeric: 'tabular-nums' }}>{clockText(record.firedAt, i18n)}</Typography>}

@@ -175,13 +175,15 @@ export default function DayPlan({ map, chosenDay, onDay, isShown, filter, onOpen
           ) : 'record' in line ? (
             <RunRow name={shown.get(line.id)} record={line.record} before={line.before} at={now} names={names} onSelect={() => setOpenRun(line)} />
           ) : 'since' in line ? (
-            <ItemRow
-              onSelect={() => onOpen(line.id)}
-              leading={<Typography component="span" color="textSecondary" sx={{ minWidth: 72, fontVariantNumeric: 'tabular-nums' }}>{line.since && clockText(line.since, i18n)}</Typography>}
-              primary={<Typography component="span" sx={{ fontWeight: 600 }}>{shown.get(line.id)}</Typography>}
-              secondary={whoOf(line.id)}
-              state={<StatusLabel state="working" label={t('automations.state.working')} />}
-            />
+            <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>
+              <ItemRow
+                onSelect={() => onOpen(line.id)}
+                leading={<Typography component="span" color="textSecondary" sx={{ minWidth: 72, fontVariantNumeric: 'tabular-nums' }}>{line.since && clockText(line.since, i18n)}</Typography>}
+                primary={<Typography component="span" sx={{ fontWeight: 600 }}>{shown.get(line.id)}</Typography>}
+                secondary={whoOf(line.id)}
+                state={<StatusLabel state="working" label={t('automations.state.working')} />}
+              />
+            </Box>
           ) : (
             <PlannedRow automation={line} time={clockText(line.at, i18n)} who={whoOf(line.id)} isLeftOut={line.isLeftOut} trailing={menuOf(line)} {...row} />
           )}
