@@ -617,12 +617,14 @@ reply.
   on (FLUJO may have restarted there), so the machine that keeps the line
   posts every 15 seconds which calls it is working on (`working` in the same
   POST, announced by `working=1` in the signed inbox path). A call it no
-  longer names fails after two minutes; one nobody waits for any more is
+  longer names fails after two minutes. When FLUJO was started again there, its
+  first line says so (`run=` in the same path) and the calls it does not know
+  fail at once; one nobody waits for any more is
   stopped there. An older FLUJO names none and gets 61 minutes to start its
   answer, as on a direct call.
 - **Encrypted open lines**: the keeper says in the signed inbox path whether
   it reached the other machine over an encrypted route
-  (`/api/fleet/protocol/inbox?encrypted=1&working=1` for https and this computer
+  (`/api/fleet/protocol/inbox?encrypted=1&working=1&run=…` for https and this computer
   itself; nobody can add it without the keeper's key). Calls that can carry
   keys or logins (`carriesSecrets`) only go down such a line; a line kept
   over plain http on the home network (one of the two FLUJOs is older, see

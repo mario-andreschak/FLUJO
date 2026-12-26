@@ -93,7 +93,7 @@ export default function MachineDetails({ machine, page, onShowOnMap }: { machine
         <Box aria-live="polite">
           {!isStateInTrouble && <StateWords shown={shown} />}
           {shown.detail && !failed && <Typography variant="body2" color="textSecondary">{shown.detail}</Typography>}
-          {trouble && <FleetProblemAlert dense problem={trouble} heading={failed && t('machines.didNotWork', { what: t(CONTROL_KEYS[failed]) })} onClose={actions.trouble && (() => { void actions.forgetTrouble(); })} />}
+          {trouble && <FleetProblemAlert dense problem={trouble} machine={name} heading={failed && t('machines.didNotWork', { what: t(CONTROL_KEYS[failed]) })} onClose={actions.trouble && (() => { void actions.forgetTrouble(); })} />}
         </Box>
         {!controls.open.available && <Typography variant="body2" color="textSecondary">{controlWhy(controls.open, t)}</Typography>}
         {isUpdatable && <Typography variant="body2" color="textSecondary">{t(chatsGoOnAfterUpdate(machine) ? 'machines.updateGoesOn' : 'machines.updateHelp', { version: machine.flujoVersion ?? '' })}</Typography>}

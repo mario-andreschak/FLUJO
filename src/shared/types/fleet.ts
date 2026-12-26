@@ -111,6 +111,8 @@ export interface FleetProblem {
    * carries keys or logins. The relay still passes other calls on, so the caller does not leave it out.
    */
   needsEncryptedRoute?: boolean;
+  /** CLOCK_SKEW: how far the clock of the machine that says so is ahead of the caller's; below zero, behind it. */
+  clockAheadMs?: number;
   at: string;
 }
 
@@ -1153,10 +1155,10 @@ export interface FleetLocalDescription extends SignedFleetMachineCard, FleetLoca
   counts: FleetResourceCounts;
   resources: FleetRemoteResources;
   swarms: FleetSwarmSummary[];
-  /** When a linked machine last used this one (status reads excluded). */
-  lastFleetCallAt?: string;
   /** FLUJO there could not save something for lack of room, and there is still none. */
   diskFull?: true;
+  /** When a linked machine last used this one (status reads excluded). */
+  lastFleetCallAt?: string;
   /** Parts that could not be read; everything else is still filled in. */
   problems?: FleetProblem[];
   /** Parts that take long to read: they show their last known value until the read ends. */

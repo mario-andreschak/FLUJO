@@ -50,6 +50,13 @@ describe('problems in the person\'s language', () => {
     expect(words.details).toEqual([refusal.message, refusal.action, refusal.detail]);
   });
 
+  it('says which clock is wrong by how much, and leaves the exact times to the details', () => {
+    const wrong = { code: 'CLOCK_SKEW' as const, message: 'The clocks differ.', detail: 'Both times.', at: '', clockAheadMs: 61 * 60_000 };
+    expect(problemWords(wrong, en, 'en', 'Laptop')).toEqual({ title: 'The clocks differ.', action: `Laptop is 1 hour ahead of this computer. ${en('fleet.problemCode.CLOCK_SKEW.action')}`, details: ['Both times.'] });
+    expect(problemWords({ ...wrong, clockAheadMs: -9 * 60_000 }, es, 'es').action).toMatch(/^El otro ordenador: el reloj va 9 minutos atrasado\. /);
+    expect(problemWords({ ...wrong, clockAheadMs: undefined }, en, 'en').action).toBe(en('fleet.problemCode.CLOCK_SKEW.action'));
+  });
+
   it('shows a problem this page wrote as it is: it is already translated', () => {
     const own = made('INTERNAL', es('fleet.problem.offline'), { detail: 'fetch failed' });
     expect(problemWords(own, es, 'es')).toEqual({ title: es('fleet.problem.offline'), action: undefined, details: ['fetch failed'] });

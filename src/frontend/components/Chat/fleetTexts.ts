@@ -1,5 +1,6 @@
-import { PROBLEM_KEYS } from '@/frontend/components/Fleet/problemWords';
+import { clockWords, PROBLEM_KEYS } from '@/frontend/components/Fleet/problemWords';
 import type { Translator } from '@/frontend/i18n/core';
+import type { SupportedLocale } from '@/frontend/i18n/locales';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { shortenedResultNote, type FleetErrorText, type FleetResultText } from '@/shared/fleetModels';
 
@@ -31,19 +32,24 @@ export interface FleetErrorWords {
   details?: string;
 }
 
-/** A Fleet model's failure in the person's language, or undefined for one this version has no words for. */
-export function fleetErrorWords(text: FleetErrorText | undefined, t: Translator): FleetErrorWords | undefined {
+/** A Fleet model's failure in one sentence in the person's language, or undefined for one this version has no words for. */
+export function fleetErrorTitle(text: FleetErrorText | undefined, t: Translator): string | undefined {
   if (!text) return undefined;
+  const key = text.code === 'fleet-problem' ? PROBLEM_KEYS[text.problem]?.message : ERROR_KEYS[text.code];
+  return key && t(key, { machine: 'machineName' in text ? text.machineName ?? '' : '', ...('version' in text ? { version: text.version } : {}) });
+}
+
+/** The same, with what helps. */
+export function fleetErrorWords(text: FleetErrorText | undefined, t: Translator, locale: SupportedLocale): FleetErrorWords | undefined {
+  const message = fleetErrorTitle(text, t);
+  if (!text || !message) return undefined;
   if (text.code === 'fleet-problem') {
-    const keys = PROBLEM_KEYS[text.problem];
-    return keys && { message: t(keys.message), said: t(keys.action), details: text.said };
+    return { message, said: [clockWords(text.clockAheadMs, text.machineName, t, locale), t(PROBLEM_KEYS[text.problem].action)].filter(Boolean).join(' '), details: text.said };
   }
-  const key = ERROR_KEYS[text.code];
-  if (!key) return undefined;
   const machine = 'machineName' in text ? text.machineName : '';
   const said = 'said' in text ? text.said : undefined;
   return {
-    message: t(key, { machine, ...('version' in text ? { version: text.version } : {}) }),
+    message,
     ...(said ? { said: t('chat.fleet.error.said', { machine, said }) } : {}),
   };
 }

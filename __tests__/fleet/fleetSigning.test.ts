@@ -98,6 +98,7 @@ describe('signed fleet requests', () => {
     expect(error).toBeInstanceOf(FleetError);
     expect((error as FleetError).problem.code).toBe('CLOCK_SKEW');
     expect((error as FleetError).problem.detail).toContain(new Date(signedAt).toISOString());
+    expect(Math.round((error as FleetError).problem.clockAheadMs! / 60_000)).toBe(6);
     const within = await a.run(() => signFleetRequest({ method: 'GET', path: RPC, to: cardB.card.machineId }));
     expect(await codeOf(b.run(() => verifyFleetRequest({ method: 'GET', path: RPC, headers: within }, { now: Date.now() + 4 * 60_000 })))).toBe('OK');
   });

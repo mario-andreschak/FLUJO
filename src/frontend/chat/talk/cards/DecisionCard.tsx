@@ -27,7 +27,7 @@ const actions: Record<string, TranslationKey> = {
 
 /** Work stopped, and only the person can say how it goes on. */
 export function DecisionCard({ matter }: { matter: Matter }) {
-  const { t, tp, formatDate } = useI18n();
+  const { t, tp, formatDate, locale } = useI18n();
   const { from, problem, answer, offers } = useMatter(matter);
   const answerer = useChatStore(state => {
     const chosen = state.chats.get(matter.helper ?? matter.chat)?.setup?.answerer;
@@ -41,7 +41,7 @@ export function DecisionCard({ matter }: { matter: Matter }) {
   } = (matter.options ?? {}) as MatterOptions['decision'];
   const wasClosed = recovery?.classification === 'interrupted';
   const kind = wasClosed ? undefined : error && (error.errorClass ?? 'unknown');
-  const machine = fleetErrorWords(error?.fleet, t);
+  const machine = fleetErrorWords(error?.fleet, t, locale);
   const call = tool ? { tool, app, arguments: args } : undefined;
   const request = call && toolRequestOf(call);
   const details = error && [

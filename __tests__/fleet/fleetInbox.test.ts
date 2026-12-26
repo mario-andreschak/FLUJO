@@ -168,6 +168,31 @@ describe('a call that is still worked on, or not any more', () => {
     expect(outcome()).toBeInstanceOf(FleetError);
   });
 
+  it('ends the calls of a FLUJO that was started again as soon as the new one opens its line', async () => {
+    const killed = new AbortController();
+    asking.run(() => openInboxStream(PEER, killed.signal, { encrypted: true, namesCalls: true, run: 'first' }));
+    const before = ask();
+    killed.abort();
+    const meanwhile = ask();
+    const stream = asking.run(() => openInboxStream(PEER, stop.signal, { encrypted: true, namesCalls: true, run: 'second' }));
+    await jest.advanceTimersByTimeAsync(0);
+    expect((before.outcome() as FleetError).problem).toMatchObject({ code: 'PEER_UNREACHABLE', detail: expect.stringContaining('started again') });
+    expect((await readFrames(stream.body!, 1))[0]).toContain(meanwhile.id);
+    expect(meanwhile.outcome()).toBeUndefined();
+  });
+
+  it('keeps the calls of a second FLUJO on the same folder, and of one that only opens its line again', async () => {
+    const other = new AbortController();
+    asking.run(() => openInboxStream(PEER, other.signal, { encrypted: true, namesCalls: true, run: 'first' }));
+    const { outcome } = ask();
+    asking.run(() => openInboxStream(PEER, stop.signal, { encrypted: true, namesCalls: true, run: 'second' }));
+    other.abort();
+    asking.run(() => openInboxStream(PEER, stop.signal, { encrypted: true, namesCalls: true, run: 'first' }));
+    asking.run(() => openInboxStream(PEER, stop.signal, { encrypted: true, namesCalls: true, run: 'second' }));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(outcome()).toBeUndefined();
+  });
+
   it('names every call it works on in one message, and stops the ones nobody waits for', async () => {
     const sent: unknown[] = [];
     const target = { machineId: PEER, address: 'https://holder.example.test' };
@@ -227,9 +252,9 @@ describe('keys and logins on an open line', () => {
   });
 
   it('the keeper says in its signed path whether it reached the holder over an encrypted route', () => {
-    expect(inboxPathFor('https://cloud.example.test')).toBe('/api/fleet/protocol/inbox?encrypted=1&working=1');
-    expect(inboxPathFor('http://127.0.0.1:4200')).toBe('/api/fleet/protocol/inbox?encrypted=1&working=1');
-    expect(inboxPathFor('http://192.168.1.20:4210')).toBe('/api/fleet/protocol/inbox?working=1');
+    expect(inboxPathFor('https://cloud.example.test')).toMatch(/^\/api\/fleet\/protocol\/inbox\?encrypted=1&working=1&run=/);
+    expect(inboxPathFor('http://127.0.0.1:4200')).toBe(inboxPathFor('https://cloud.example.test'));
+    expect(inboxPathFor('http://192.168.1.20:4210')).toMatch(/^\/api\/fleet\/protocol\/inbox\?working=1&run=/);
     expect(inboxRequestEncrypted(new URL('https://h.test/api/fleet/protocol/inbox?encrypted=1'))).toBe(true);
     expect(inboxRequestEncrypted(new URL('https://h.test/api/fleet/protocol/inbox'))).toBe(false);
   });
