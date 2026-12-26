@@ -324,7 +324,8 @@ test('the Windows setup and uninstaller ask a running FLUJO to end, and wait whi
   let said = '';
   setup.stdout.on('data', (data) => { said += data; });
   const wentOn = once(setup, 'close');
-  while (!said.includes('goes on as soon as')) await once(setup.stdout, 'data');
+  const wentOnAtOnce = wentOn.then(() => assert.fail(`The setup did not wait for FLUJO: ${said}`));
+  while (!said.includes('goes on as soon as')) await Promise.race([once(setup.stdout, 'data'), wentOnAtOnce]);
   assert.match(said, /Not saved yet: the storage is full\./);
   assert.equal(flujo.exitCode, null);
   assert.doesNotMatch(said, /GOES ON/);
