@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 
 /** What the server answers about the chat of createDetailsDemo besides its talk. */
 
@@ -49,7 +48,7 @@ function requestAnswer(entry) {
   }));
   const body = [
     { kind: 'chunk', data: bytes.toString('base64') },
-    { kind: 'end', bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') },
+    { kind: 'end', bytes: bytes.length },
   ].map(record => `${JSON.stringify(record)}\n`).join('');
   return { status: 200, headers: { 'X-Flujo-Model-Turn-Format': 'json-chunks-v1' }, body };
 }
