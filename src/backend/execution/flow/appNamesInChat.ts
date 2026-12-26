@@ -1,5 +1,5 @@
 // A chat keeps a copy of its agent, and that copy knows the apps by name. Apps get other names; the copy follows them.
-import { currentAppNames } from '@/backend/services/mcp/appNames';
+import { currentAppNames, namesChangedAt } from '@/backend/services/mcp/appNames';
 import { personaCoreAppNodeId } from '@/backend/services/enduringAgents/personaCoreAppIdentity';
 import type { Flow, FlowNode } from '@/shared/types/flow';
 import { isSame } from '@/shared/utils/mergeChanges';
@@ -78,16 +78,16 @@ function putAppNames(chat: ChatWithApps, names: Names): void {
   given?.splice(0, given.length, ...given.map((name) => names.get(name) ?? name));
 }
 
-/** Gives a chat the names its apps have now, as far as they changed since it had the right ones. Answers the same chat. */
+/** Gives a chat the names its apps have now, as far as they changed since it had the right ones. Answers the same chat, and the same each time until an app gets another name. */
 export async function followAppNames<Chat>(saved: Chat): Promise<Chat> {
   const chat = saved as ChatWithApps | null | undefined;
   if (!chat) return saved;
-  const now = Date.now();
   chat.appNamesAt ??= chat.updatedAt ?? 0;
   try {
+    const changedAt = await namesChangedAt();
     const names = await currentAppNames(appsNamedIn(chat), chat.appNamesAt);
     if (names.size > 0) putAppNames(chat, names);
-    chat.appNamesAt = now;
+    chat.appNamesAt = Math.max(chat.appNamesAt, changedAt + 1);
   } catch (error) {
     log.warn('The new names of apps cannot be read now; the chat gets them the next time', error);
   }
