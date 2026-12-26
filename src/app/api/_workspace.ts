@@ -31,8 +31,7 @@ import { checkFleetPrincipal, fleetAccountPrincipal } from '@/backend/services/f
 import { checkFleetRelayRequest } from '@/backend/services/fleet/relayTokens';
 import { startsAiWork } from '@/backend/services/fleet/scopes';
 import { fleetProblemResponse } from '@/backend/services/fleet/wire';
-import { PASS_HEADER, runWithPass } from '@/backend/execution/flow/runBarrier';
-import { ASKED_BEFORE_HEADER, runAskedBefore } from '@/backend/services/model/ownRequests';
+import { CALL_HEADER, runAsOwnCall } from '@/backend/services/model/ownRequests';
 import type { AccountPrincipal, BackgroundActor } from '@/shared/types/accounts';
 
 const log = createLogger('app/api/_workspace');
@@ -196,8 +195,7 @@ export function withWorkspaceRoute<A extends unknown[]>(
     // The handler receives the caller's own arguments, with only a missing
     // request filled in.
     const callHandler = async (first: unknown) =>
-      runWithPass(normalizedRequest.headers.get(PASS_HEADER), () =>
-        runAskedBefore(normalizedRequest.headers.get(ASKED_BEFORE_HEADER), () => handler(...([first, ...rest] as A))));
+      runAsOwnCall(normalizedRequest.headers.get(CALL_HEADER), () => handler(...([first, ...rest] as A)));
     // A number of route unit tests (and a few internal callers) invoke handlers
     // such as GET()/PUT() with no argument. Normalize before workspace parsing
     // so compatibility calls cannot crash at request.headers.
