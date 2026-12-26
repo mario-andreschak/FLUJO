@@ -2,7 +2,7 @@ import { startupChanged, waitForStartup, type StartupWait } from './startupWait'
 
 /** Why an MCP server is not running on the worker. Built only by `workerMcpReason.ts`. */
 export type WorkerMcpReasonCode =
-  | 'HOST_CONSENT_REQUIRED' | 'HOST_SOURCE_CHANGED' | 'HOST_POLICY_INVALID'
+  | 'HOST_CONSENT_REQUIRED' | 'HOST_SOURCE_CHANGED' | 'HOST_POLICY_INVALID' | 'HOST_PACKAGES_IN_THE_WAY'
   | 'ISOLATION_RECONSENT_REQUIRED' | 'ISOLATION_POLICY_INVALID' | 'ISOLATION_UNAVAILABLE'
   | 'RUNTIME_MISMATCH' | 'RECIPE_MISSING' | 'INSTALL_FAILED' | 'CONFIG_CHANGED'
   | 'CONNECT_FAILED' | 'PREPARE_FAILED';

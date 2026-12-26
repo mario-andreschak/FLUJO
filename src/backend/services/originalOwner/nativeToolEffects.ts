@@ -4,6 +4,7 @@ import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import type { OriginalOwnerEnrollment } from './types';
 import { refuse } from './types';
+import { endsWithFlujo } from '@/utils/process/endsWithFlujo';
 import { killProcessTreeAndWait } from '@/utils/process/killProcessTree';
 import { realpath } from '@/utils/realpath';
 
@@ -247,7 +248,7 @@ function runCommand(command: string, cwd: string, signal: AbortSignal): Promise<
     let child: ChildProcess;
     try {
       child = spawn(command, { cwd, shell: true, detached: process.platform !== 'win32',
-        windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: commandEnvironment() });
+        windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...commandEnvironment(), ...endsWithFlujo() } });
     } catch { reject(new Error('original_owner_tool_effect_failed')); return; }
     const chunks: Buffer[] = [];
     let size = 0;

@@ -12,7 +12,6 @@ import { applicationMenu, contextMenu, trayMenu } from './menus.mjs';
 import { Preferences, visibleBounds } from './preferences.mjs';
 import { FlujoServer } from './server.mjs';
 import { textFor, texts } from './text.mjs';
-import { fetchToolBrowser } from './tool-browser.mjs';
 import { RELEASES_URL, Updates } from './updates.mjs';
 
 const APP_ID = 'co.flujo.desktop';
@@ -45,7 +44,6 @@ let server = null;
 let window = null;
 let tray = null;
 let updates = null;
-let toolBrowser = null;
 /** @type {'running' | 'stopping' | 'stopped'} */
 let life = 'running';
 
@@ -65,7 +63,6 @@ async function stopEverything() {
   for (const open of BrowserWindow.getAllWindows()) open.hide();
   tray?.destroy();
   tray = null;
-  toolBrowser?.stop();
   await server?.stop();
   life = 'stopped';
 }
@@ -129,14 +126,6 @@ function updateFound({ version, ready }) {
   if (updates.replacesItself && !ready) return;
   if (Date.now() - preferences.get('toldAboutUpdateAt') < UPDATE_HINT_EVERY_MS) return;
   if (tell('FLUJO', t(ready ? 'updateReady' : 'updateAvailable', { version }), () => void actions.update())) void preferences.set('toldAboutUpdateAt', Date.now());
-}
-
-// Checked at every start: a cache that was cleared or never filled is fetched again. When it is there, this ends at once.
-async function fetchToolBrowserOnce(environment) {
-  if (toolBrowser) return;
-  toolBrowser = fetchToolBrowser({ node, flujoPackage, environment, logFile: path.join(logs, 'tool-browser.log') });
-  const fetched = await toolBrowser.done;
-  note(`Browser for the browser tool: ${fetched ? 'ready' : 'not fetched, the browser tool fetches it when it is first used'}`);
 }
 
 function refreshTray() {
@@ -277,7 +266,6 @@ async function startServer() {
     note(`FLUJO: ${JSON.stringify(state)}`);
     showState(state);
     if (state.name === 'failed') void explainFailure(state);
-    if (state.name === 'ready' && !state.shared) void fetchToolBrowserOnce(environment);
   });
   server.start();
   return true;

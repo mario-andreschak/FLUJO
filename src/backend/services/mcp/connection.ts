@@ -49,6 +49,8 @@ import {
 import { ChildProcess } from "child_process";
 import { createOAuthClientProvider } from "./oauth";
 import { isClientConnectionClosed } from "@/utils/mcp/utils";
+import { assertFolderForPrograms, nearestFolderForPrograms } from "@/utils/process/assertFolderForPrograms";
+import { endsWithFlujo } from "@/utils/process/endsWithFlujo";
 import { attachWholeServerEnd, endStdioServer } from "./stdioProcess";
 import { getDataDir } from "@/utils/paths";
 import { resolveServerCwd } from "@/utils/mcp/resolveServerCwd";
@@ -890,6 +892,7 @@ export async function resolveStdioLaunch(
   options?: Pick<TransportCreationOptions, 'isolateRuntimeHome'>,
 ): Promise<StdioLaunch> {
   const launch = await resolveProgramLaunch(config, options);
+  Object.assign(launch.env, endsWithFlujo());
   if (!config.http) return launch;
   return {
     ...launch,
@@ -1035,10 +1038,13 @@ async function resolveProgramLaunch(
     // Keep their cwd outside both the server root and every other server root.
     packageRunnerCwd: runtime?.cwd,
   }));
-  const cwd = path.isAbsolute(resolvedCwd)
+  const folder = path.isAbsolute(resolvedCwd)
     ? resolvedCwd
     : path.join(getWorkspaceDataDir(), resolvedCwd);
+  const cwd = isShipped ? nearestFolderForPrograms(folder) : folder;
+  if (cwd !== folder) args = args.map(arg => arg.startsWith('./') ? path.join(folder, arg) : arg);
   log.debug(`cwd: ${cwd}`);
+  assertFolderForPrograms(cwd);
   if (!config.rootPath && !config.cwd && !isShipped) await ensureDefaultServerFolder(cwd);
 
   // Transform the env object to extract only the value part from each key.
@@ -1131,7 +1137,7 @@ export function attachShippedWorkspaceReadiness(
 ): void {
   const descriptor = shippedDescriptorForConfig(config);
   const workspaceRoot = getWorkspaceDataDir();
-  if (!descriptor || path.resolve(cwd) !== path.resolve(workspaceRoot, 'mcp-servers', descriptor.packageDirectory)) return;
+  if (!descriptor || path.resolve(cwd) !== nearestFolderForPrograms(path.resolve(workspaceRoot, 'mcp-servers', descriptor.packageDirectory))) return;
   const start = transport.start.bind(transport);
   transport.start = async () => {
     await ensureShippedWorkspacePackages(workspaceRoot, undefined, [descriptor.packageDirectory]);

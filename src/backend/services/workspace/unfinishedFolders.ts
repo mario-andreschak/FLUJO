@@ -7,6 +7,7 @@ import { getDataDir } from '@/utils/paths';
 import { processAlive } from '@/utils/process/processAlive';
 import { getWorkspacesDir } from '@/utils/workspace';
 import { removeWithRetry } from '@/utils/transientFileRetry';
+import { newFolder } from '@/utils/newFolder';
 
 const log = createLogger('backend/services/workspace/unfinishedFolders');
 
@@ -19,7 +20,7 @@ export const RESTORE_PREFIX = '.worker-restore';
 
 /** A private folder for what counts only once it is complete. Its name says which FLUJO fills it. */
 export async function createUnfinishedFolder(parent: string, purpose: string): Promise<string> {
-  const folder = await fs.mkdtemp(path.join(parent, `${purpose}-${process.pid}-`));
+  const folder = await newFolder(path.join(parent, `${purpose}-${process.pid}-`));
   madeHere.add(folder);
   await fs.chmod(folder, 0o700);
   return folder;

@@ -77,7 +77,6 @@ describe('Node instrumentation startup retry (#1642)', () => {
     await advance(1_000);
 
     expect(mockEnsureAllWorkspacesInitialized).toHaveBeenCalledTimes(1);
-    expect(printed(infos).some(line => line.includes('Server startup: all workspaces initialized'))).toBe(true);
   });
 
   it('keeps trying with a growing wait until the workspace startup succeeds', async () => {
@@ -100,7 +99,7 @@ describe('Node instrumentation startup retry (#1642)', () => {
 
     await advance(60_000);
     expect(mockEnsureAllWorkspacesInitialized).toHaveBeenCalledTimes(3);
-    expect(printed(infos).filter(line => line.includes('Server startup: all workspaces initialized'))).toHaveLength(1);
+    expect(printed(infos)).toEqual([expect.stringMatching(/^Open it in your browser: http:\/\/localhost:\d+\nYour data is in /)]);
   });
 
   it('tries the sandbox import again without holding up the workspace startup', async () => {

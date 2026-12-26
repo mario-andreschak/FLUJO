@@ -20,7 +20,6 @@
     "scripts/install-browser.mjs"
   ],
   "scripts": {
-    "install": "node scripts/install-browser.mjs",
     "build": "node ../../node_modules/typescript7/bin/tsc -p tsconfig.json && node ../embed-runtime.mjs browser",
     "typecheck": "node ../../node_modules/typescript7/bin/tsc -p tsconfig.json --noEmit",
     "test": "node --test"

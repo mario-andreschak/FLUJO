@@ -17,12 +17,13 @@ jest.mock('@/utils/workspace', () => ({
   listWorkspaces: async () => [{ name: 'default-workspace', color: '#6656E8', isDefault: true }],
 }));
 
+import { getDataDir } from '@/utils/paths';
 import { GET } from '@/app/api/workspaces/route';
 import {
   getWorkspaceLayoutStatus,
   setWorkspaceLayoutPreparation,
 } from '@/backend/services/workspace/layoutReadiness';
-import { discoverWorkspaces, type DiscoveryOutcome } from '@/frontend/utils/workspaceDiscovery';
+import { discoverWorkspaces, type DiscoveryOptions, type DiscoveryOutcome } from '@/frontend/utils/workspaceDiscovery';
 
 let attemptMs = 5_000;
 let heals = false;
@@ -50,7 +51,7 @@ async function failForTenMinutes(): Promise<void> {
   await advanceUntil(() => getWorkspaceLayoutStatus() === 'failed', 120_000);
 }
 
-function discover(codes: unknown[]): Promise<DiscoveryOutcome> {
+function discover(codes: unknown[], onFolderProblem?: DiscoveryOptions['onFolderProblem']): Promise<DiscoveryOutcome> {
   return discoverWorkspaces({
     request: async () => {
       const response = await GET(new Request('http://localhost/api/workspaces'));
@@ -58,6 +59,7 @@ function discover(codes: unknown[]): Promise<DiscoveryOutcome> {
       return response;
     },
     now: Date.now,
+    onFolderProblem,
   });
 }
 
@@ -79,14 +81,19 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-it('ends on the unavailable screen, never on endless migrating, when the preparation never heals', async () => {
+it('says why, never that data is being migrated, while the preparation does not heal, and opens once it does', async () => {
   await failForTenMinutes();
   await jest.advanceTimersByTimeAsync(250);
   const codes: unknown[] = [];
+  const problems: unknown[] = [];
 
-  await expect(settle(discover(codes), 15 * 60_000)).resolves.toEqual({ kind: 'unavailable', storage: true });
+  const outcome = discover(codes, problem => problems.push(problem));
+  await expect(settle(outcome, 5 * 60_000)).resolves.toBe('still waiting');
+  expect(problems[0]).toEqual({ kind: 'other', folder: getDataDir(), reason: 'Another FLUJO process is moving the workspace folders.' });
   expect(codes).not.toContain('WORKSPACE_LAYOUT_PREPARING');
-  expect(codes).toContain('WORKSPACE_LAYOUT_UNAVAILABLE');
+
+  heals = true;
+  await expect(settle(outcome, 5 * 60_000)).resolves.toMatchObject({ kind: 'ready' });
 });
 
 it('opens the workspace once a retried preparation succeeds', async () => {
