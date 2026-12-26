@@ -1,4 +1,5 @@
 // What was deleted although automations or agents need it, as matters for the person.
+import isEqual from 'lodash/isEqual';
 import { listPersonas } from '@/backend/services/enduringAgents/store';
 import { flowService } from '@/backend/services/flow';
 import { findUsesOfMissingFlows, needingAnotherFlow, replaceMissingFlow } from '@/backend/services/flow/flowDeletion';
@@ -16,7 +17,10 @@ import type { PlannedExecution } from '@/shared/types/plannedExecution';
 import { StorageKey } from '@/shared/types/storage';
 import { loadItem, runInWriteChain, saveItem } from '@/utils/storage/backend';
 import { agentsToChoose } from '@/shared/utils/agentsToChoose';
+import { createLogger } from '@/utils/logger';
 import type { AnswerOutcome } from './answerPendingInput';
+
+const log = createLogger('backend/services/pendingInputs/missingThings');
 
 type Kind = MissingThing['kind'];
 
@@ -89,26 +93,35 @@ const changeAtRest = (change: (atRest: AtRest) => AtRest) => runInWriteChain(Sto
 
 const allMissing = async (): Promise<Missing[]> => (await Promise.all([missingAgents(), missingAgentsWithMemory(), missingApps()])).flat();
 
-/** One matter for each thing that is missing. `knownSince`: since when it is known of what the trash does not have. */
-export async function missingMatters(knownSince: (id: string) => number | undefined): Promise<{ matters: Matter[]; onlyHere: ReadonlySet<string> }> {
+/** Since when each thing is missing. The trash forgets that after a while, and never knew it of what was not deleted here. */
+type Since = Record<string, number>;
+
+/** One matter for each thing that is missing. */
+export async function missingMatters(): Promise<{ matters: Matter[]; onlyHere: ReadonlySet<string> }> {
   const missing = new Map((await allMissing()).map((thing) => [matterOfMissing(thing), thing]));
   const atRest = await readAtRest();
   if (Object.keys(atRest).some((id) => !missing.has(id))) {
     await changeAtRest((before) => Object.fromEntries(Object.entries(before).filter(([id]) => missing.has(id))));
   }
   const open = [...missing].filter(([id, { places }]) => !places.every((place) => atRest[id]?.includes(place)));
+  const since = await loadItem<Since>(StorageKey.MISSING_THINGS_SINCE, {});
+  const sinceNow: Since = Object.fromEntries(Object.entries(since).filter(([id]) => missing.has(id)));
   const others = new Map<Kind, ReturnType<typeof othersFor>>();
   const matters = await Promise.all(open.map(async ([id, { places: _places, onlyHere: _onlyHere, ...thing }]): Promise<Matter> => {
     const gone = await goneThing(GONE_KIND[thing.kind], thing.id);
     if (!others.has(thing.kind)) others.set(thing.kind, othersFor(thing.kind));
+    sinceNow[id] = gone.deletedAt ?? since[id] ?? Date.now();
     const options = { ...thing, others: await others.get(thing.kind)! } satisfies MatterOptions['missing'];
     return {
       id, kind: 'missing', source: 'automation', chat: id, title: gone.name || (thing.kind === 'app' ? thing.id : ''),
       text: `Needed by: ${[...thing.automations, ...thing.agents].join(', ')}`, options,
       actions: [...(options.others.length > 0 ? ['replace'] : []), ...(gone.trashId ? ['bring-back'] : []), 'let-rest'],
-      askedAt: gone.deletedAt ?? knownSince(id) ?? Date.now(),
+      askedAt: sinceNow[id],
     };
   }));
+  if (!isEqual(since, sinceNow)) {
+    await saveItem(StorageKey.MISSING_THINGS_SINCE, sinceNow).catch((error) => log.warn('Since when something is missing could not be saved. The next look tries again.', error));
+  }
   return { matters, onlyHere: new Set(open.flatMap(([id, { onlyHere }]) => onlyHere ? [id] : [])) };
 }
 

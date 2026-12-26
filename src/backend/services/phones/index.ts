@@ -4,6 +4,7 @@ import { runWithoutAccountPrincipal } from '@/backend/services/accounts/context'
 import { watchMachineMatters } from '@/backend/services/fleet/askForMatters';
 import { followMachineMatters } from '@/backend/services/fleet/machineMatters';
 import { installState } from '@/backend/services/fleet/store';
+import { followMissing } from '@/backend/services/pendingInputs/matterNews';
 import type { PhoneMessage, PhoneRegistration, PhonesView } from '@/shared/types/phones';
 import { createLogger } from '@/utils/logger';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
@@ -212,6 +213,7 @@ function follow(): void {
         lookSoon();
       }),
       followMachineMatters(lookSoon),
+      followMissing(lookSoon),
     ];
     state.stop = () => stops.forEach((stop) => stop());
   }

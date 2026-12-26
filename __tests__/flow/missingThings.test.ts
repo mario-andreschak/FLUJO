@@ -105,8 +105,9 @@ describe('an agent that three automations use is deleted', () => {
 
     await deleteFlowAndMoveUses('report', null, null);
     const [deleted] = await listTrash({ kind: 'flow' });
+    await missing();
     await deleteTrashItemForGood(deleted.id);
-    expect(await missing()).toMatchObject([{ title: '', actions: ['replace', 'let-rest'] }]);
+    expect(await missing()).toMatchObject([{ title: '', actions: ['replace', 'let-rest'], askedAt: deleted.deletedAt }]);
     expect(await answer(REPORT, { action: 'bring-back' })).toMatchObject({ outcome: 'refused' });
   }));
 
