@@ -1,5 +1,6 @@
 import path from 'path';
 import { simpleGit } from 'simple-git';
+import { LONG_PATHS } from '@/utils/git/longPaths';
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { rememberedItem } from '@/utils/storage/collectionIndex';
 import { StorageKey } from '@/shared/types/storage';
@@ -56,7 +57,7 @@ async function readGitRemote(absPath: string): Promise<string | null> {
   if (gitRemoteCache.has(absPath)) return gitRemoteCache.get(absPath)!;
   let url: string | null = null;
   try {
-    const git = simpleGit({ baseDir: absPath, timeout: { block: 5000 } });
+    const git = simpleGit({ baseDir: absPath, config: [LONG_PATHS], timeout: { block: 5000 } });
     const raw = (await git.remote(['get-url', 'origin'])) || '';
     url = raw.trim() || null;
   } catch {

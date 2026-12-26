@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { constants as fsConstants, promises as fs, type BigIntStats } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { simpleGit } from 'simple-git';
+import { LONG_PATHS } from '@/utils/git/longPaths';
 import type { MCPServerConfig, MCPStdioConfig, EnvVarValue } from '@/shared/types/mcp';
 import type { McpInstallOrigin } from '@/shared/types/package';
 import { getWorkspaceDataDir } from '@/utils/workspace';
@@ -256,7 +257,7 @@ export async function pinWorkspaceMcpTransferPlan(
       : pathApi(plan.sourceWorkspaceRoot).resolve(plan.sourceWorkspaceRoot, entry.sourceRootPath);
     if (relativeInside(plan.sourceWorkspaceRoot, sourceRoot) === undefined) fail(entry.name, 'the Git checkout is outside the source workspace.');
     try {
-      const git = simpleGit({ baseDir: sourceRoot, timeout: { block: 5_000 } });
+      const git = simpleGit({ baseDir: sourceRoot, config: [LONG_PATHS], timeout: { block: 5_000 } });
       const status = await git.raw(['--no-optional-locks', 'status', '--porcelain']);
       options.signal?.throwIfAborted();
       if (status.trim()) fail(entry.name, 'the GitHub checkout has local changes; commit or discard them before cloning.');

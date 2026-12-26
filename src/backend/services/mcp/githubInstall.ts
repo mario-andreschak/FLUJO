@@ -5,6 +5,7 @@ import fs from 'fs/promises';
 import { createHash } from 'crypto';
 import { spawn } from 'child_process';
 import { simpleGit, type SimpleGitOptions } from 'simple-git';
+import { LONG_PATHS } from '@/utils/git/longPaths';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { isSafeRepoUrl, isSafeBranchName, normalizedRemoteUrl } from '@/utils/git/validation';
 import { killProcessTree } from '@/utils/process/killProcessTree';
@@ -299,7 +300,7 @@ function applyArgumentTemplates(entry: string, templates: McpArgTemplate[] = [])
 
 /** Git says what is wrong, in English, instead of asking somebody who is not there. */
 const quietGit = (options: Partial<SimpleGitOptions> = {}) =>
-  simpleGit({ ...options, allowEnvironment: ['GIT_TERMINAL_PROMPT'] }).env({ ...createMcpInstallerEnvironment(), LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' });
+  simpleGit({ ...options, config: [LONG_PATHS], allowEnvironment: ['GIT_TERMINAL_PROMPT'] }).env({ ...createMcpInstallerEnvironment(), LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' });
 
 async function prepareRepository(
   repositoryUrl: string,

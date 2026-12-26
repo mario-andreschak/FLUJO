@@ -12,6 +12,7 @@ import { GET as STATUS } from '@/app/api/mcp/status/route';
 import { mcpService } from '@/backend/services/mcp';
 import { registryGetJson } from '@/backend/utils/registryClient';
 import { pauseInstallations } from '@/backend/services/mcp/appInstallations';
+import { peekRuntime } from '@/backend/services/mcp/lifecycleCoordinator';
 import { installPackage, listInstalledPackages } from '@/backend/services/packages/installPackage';
 import { fetchPackageManifest } from '@/backend/services/packages/packageRegistry';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
@@ -139,6 +140,17 @@ it('keeps an app whose repository is gone, and installs it when the repository i
   await works('notes');
   expect(await mcpService.loadServerConfigs()).toEqual([expect.objectContaining({ name: 'notes', command: 'node', args: ['app.js', '--as=${global:acme_user}'], folder: 'tools' })]);
   expect((await status('notes')).installation).toBeUndefined();
+});
+
+it('does not start an app that is not installed yet when its last value is saved', async () => {
+  await install(notes);
+  const connect = jest.spyOn(mcpService, 'connectServer');
+  expect(await save('acme_user', 'Mina')).toBe(200);
+  await waitUntil(() => connect.mock.results.length > 0, { waitingFor: 'the value to reach the app' });
+  expect(await connect.mock.results[0].value).toMatchObject({ success: false, errorType: 'app-not-installed' });
+  connect.mockRestore();
+  expect(peekRuntime('notes')).toMatchObject({ connectFailures: 0 });
+  expect((await status('notes')).installation).toMatchObject({ state: 'failed', needsInstall: true });
 });
 
 it('goes on with an app that is not installed yet when the package is installed again', async () => {

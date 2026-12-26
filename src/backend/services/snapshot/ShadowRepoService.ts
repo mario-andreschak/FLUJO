@@ -27,6 +27,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { promises as fs } from 'fs';
 import { simpleGit, type SimpleGit } from 'simple-git';
+import { LONG_PATHS } from '@/utils/git/longPaths';
 import { createLogger } from '@/utils/logger';
 import { _setSnapshotStoreDirForTests, LOOK_REFS, snapshotStore } from './SnapshotStore';
 import { getWorkspaceDataDir } from '@/utils/workspace';
@@ -99,7 +100,7 @@ function clientFor(root: string): SimpleGit {
 function gitArgs(root: string): string[] {
   return [
     // File names as they are: not quoted in answers, not read as patterns in requests.
-    '--literal-pathspecs', '-c', 'core.quotepath=false',
+    '--literal-pathspecs', '-c', 'core.quotepath=false', '-c', LONG_PATHS,
     `--git-dir=${gitDirFor(root)}`, `--work-tree=${path.resolve(root)}`,
   ];
 }
