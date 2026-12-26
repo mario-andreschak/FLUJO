@@ -55,7 +55,7 @@ export function fleetToolDefinitions(): Tool[] {
           model: { type: 'string', description: 'Name of a model on that machine (used when no agent is named).' },
           message: { type: 'string', description: 'What to ask or ask for. Include everything the other side needs: it cannot see this conversation.' },
           conversationId: { type: 'string', description: 'Continue this conversation on that machine (from an earlier fleet_ask).' },
-          timeoutSeconds: { type: 'number', description: 'Stop waiting after this many seconds. Leave it out to wait as long as the other machine works.' },
+          timeoutSeconds: { type: 'number', description: 'Stop waiting after this many seconds. The other machine goes on working then. Leave it out to wait as long as it works.' },
         },
         required: ['machine', 'message'],
         additionalProperties: false,

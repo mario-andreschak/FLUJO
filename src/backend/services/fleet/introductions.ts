@@ -263,6 +263,12 @@ export async function noteMachineRemoved(machineId: string, gone: boolean, now =
   if (tell.length > 0) introductionsSoon();
 }
 
+/** The person connected `machineId` again: nobody has to forget it any more, and it is introduced to the others again. */
+export async function noteMachineBack(machineId: string): Promise<void> {
+  await changeIntroductions(file => { delete file.forget[machineId]; });
+  introductionsSoon();
+}
+
 async function tellForget(file: IntroductionsFile, links: FleetLinkRecord[], now: number): Promise<void> {
   const active = new Map(links.map(link => [link.machineId, link]));
   for (const [removed, record] of Object.entries(file.forget)) {

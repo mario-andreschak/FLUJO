@@ -5,6 +5,7 @@ import { startChatDelivery } from '@/backend/execution/flow/chatDelivery';
 import { listConversationSummaries, openConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { holdLeftBehindChat, isInterruptedRun, mayGoOn } from '@/backend/execution/flow/interruptedRun';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { stopLeftLinkedRuns } from '@/backend/execution/flow/linkedAsk';
 import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
 import { isAtWorkElsewhere, isOwnerAlive, learnRunOwner } from '@/backend/execution/flow/runOwner';
 import { hasRunHere } from '@/backend/execution/flow/runsHere';
@@ -79,16 +80,30 @@ async function lookAfter(conversationId: string): Promise<void> {
   await bringResult(conversationId);
 }
 
+/** Goes on with one chat that says it works while nothing works on it here. The next look tries again when it cannot yet. */
+export async function goOnWith(conversationId: string): Promise<void> {
+  const key = workspaceCacheKey(conversationId);
+  if (lookedAfter.has(key)) return;
+  lookedAfter.add(key);
+  await lookAfter(conversationId)
+    .catch((error) => log.warn('A chat could not go on yet; the next look tries again', { conversationId, error }))
+    .finally(() => lookedAfter.delete(key));
+}
+
 /**
  * Chats that say they work while nothing works on them here, longest waiting first. Each one goes on, asks the person or
  * says that it stopped; one that is paused goes on when its time has come, and one that has ended brings its result to the
  * agent that waits for it. Then the messages go out that no agent has taken yet. A chat that takes long holds up only this
- * look; the next one passes it by. `full`: also what FLUJO began in its last moments and has not in its saved list.
+ * look; the next one passes it by. `full`: the first look after a start, also for what FLUJO began in its last moments and
+ * has not in its saved list.
  */
 export async function goOnAfterRestart({ full }: { full: boolean }): Promise<void> {
   await learnRunOwner();
   if (await isEncryptionLocked()) return;
-  if (full) await listConversationSummaries();
+  if (full) {
+    await stopLeftLinkedRuns();
+    await listConversationSummaries();
+  }
   const chats = await openConversationIndex();
   const left = [...chats.ids()].flatMap((id) => {
     const row = chats.get(id);
@@ -96,12 +111,7 @@ export async function goOnAfterRestart({ full }: { full: boolean }): Promise<voi
     return row && isDue && (row.status === 'running' || row.owesResult || isInterruptedRun(row)) && !hasRunHere(id) ? [row] : [];
   }).sort((a, b) => a.updatedAt - b.updatedAt);
   for (const { id, recovery } of left) {
-    const key = workspaceCacheKey(id);
-    if (await isAtWorkElsewhere(recovery) || lookedAfter.has(key)) continue;
-    lookedAfter.add(key);
-    await lookAfter(id)
-      .catch((error) => log.warn('A chat could not go on after the start yet; the next look tries again', { conversationId: id, error }))
-      .finally(() => lookedAfter.delete(key));
+    if (!await isAtWorkElsewhere(recovery)) await goOnWith(id);
   }
   await startChatDelivery();
 }

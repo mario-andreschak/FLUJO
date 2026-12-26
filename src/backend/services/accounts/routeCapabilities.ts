@@ -87,6 +87,8 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/fleet/linked': 'workspace', // names of linked machines, for the lists their AIs and apps stand in
   '/api/fleet/links': 'admin', // linked machines (#1883)
   '/api/fleet/links/[machineId]': 'admin', // rename, narrow or remove a link (#1883)
+  '/api/fleet/links/deleted': 'admin', // machines that were disconnected here
+  '/api/fleet/links/deleted/[machineId]': 'admin', // connects one again, or lets go of it
   '/api/fleet/links/preview': 'admin', // reads the card an invite leads to before linking (#1894)
   '/api/fleet/local/describe': 'admin', // what this machine tells linked machines; they act as an admin here (#1883)
   '/api/fleet/logins/codex': 'protocol', // a linked machine sends a refreshed Codex login; the fleet principal is checked (#1887)
@@ -204,6 +206,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/mcp/test-connection': 'workspace',
   '/api/mcp/test-connection/stream': 'workspace',
   '/api/mcp/usage': 'workspace',
+  '/api/missing': 'workspace', // what was deleted although something still names it
   '/api/model': 'workspace',
   '/api/model/[id]': 'workspace',
   '/api/model/allowance': 'workspace',
@@ -305,6 +308,8 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/worker/status': 'protocol', // worker bearer
   '/api/workflow-commands': 'workspace', // workflows saved as chat commands (#1706)
   '/api/workspaces': 'account', // the own workspace list; rename and delete check the named workspace
+  '/api/workspaces/deleted': 'account', // lists only what the person may bring back
+  '/api/workspaces/deleted/[name]': 'account', // bringing back and deleting for good check the named workspace
   '/mcp-flows': 'workspace',
   '/mcp-proxy/[server]': 'workspace',
   '/v1/a2a': 'workspace', // A2A JSON-RPC 2.0 endpoint
@@ -473,6 +478,7 @@ export const WORKSPACE_ADMIN_STEPS: ReadonlyArray<{ readonly route: RoutePattern
   { route: '/api/env', step: 'GET with includeSecrets=true (shows stored secrets in plain text)' },
   { route: '/api/storage', step: 'POST and DELETE of the settings when that changes folder access, model access or network access (settingsReach.ts); every other setting stays open to editors' },
   { route: '/api/workspaces', step: 'PATCH and DELETE (rename or delete the named workspace)' },
+  { route: '/api/workspaces/deleted/[name]', step: 'POST and DELETE (bring the named workspace back, or remove it for good)' },
 ]);
 
 export interface RouteCapability {

@@ -10,6 +10,7 @@ import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { AppStatuses } from '@/shared/types/mcp/appStatus';
 import type { WhereUsed } from '@/utils/shared/whereUsed';
 import { installChangeStream } from '../../../helpers/changeStream';
+import { withMissing } from '../../../helpers/missingThings';
 
 type Answer<Name extends keyof typeof mcpService> = (typeof mcpService)[Name] extends (...args: never[]) => infer Result ? Awaited<Result> : never;
 
@@ -51,7 +52,7 @@ export function renderPage(saved: MCPServerConfig[], { address = '/mcp', statuse
   jest.spyOn(mcpService, 'listServerPrompts').mockResolvedValue({ prompts: [] });
   jest.spyOn(mcpService, 'listServerSkills').mockResolvedValue({ resultType: 'complete', availability: 'available', serverName: 'notes', skills: [] });
   const callTool = jest.spyOn(mcpService, 'callTool').mockResolvedValue({ success: true, data: { content: [{ type: 'text', text: 'three things' }] } } as Answer<'callTool'>);
-  global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ cache: null, servers: [], metadata: {} }) })) as unknown as typeof fetch;
+  global.fetch = withMissing(jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ cache: null, servers: [], metadata: {} }) })) as unknown as typeof fetch);
   window.history.replaceState(null, '', address);
   return {
     flujo, update, create, remove, restart, install, endInstallation, callTool, stream: installChangeStream(),

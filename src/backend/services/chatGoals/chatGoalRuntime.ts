@@ -6,6 +6,7 @@ import type { ChatGoal, ChatGoalRefusal } from '@/shared/types/chatGoal';
 import { createLogger } from '@/utils/logger';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
 import { conversationFileStats } from '@/backend/execution/flow/conversationFiles';
+import { deletedConversations } from '@/backend/execution/flow/conversationTrash';
 import { getCurrentWorkspace, runWithWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { freePlace } from '@/backend/execution/flow/chatDelivery';
@@ -136,9 +137,10 @@ export function ensureChatGoalListener(): void {
   });
 }
 
+/** A chat in the trash can come back, and works toward its goal then. */
 async function conversationIsGone(conversationId: string): Promise<boolean> {
   try {
-    return (await conversationFileStats(conversationId)) === null;
+    return (await conversationFileStats(conversationId)) === null && !(await deletedConversations()).has(conversationId);
   } catch {
     return false;
   }

@@ -4,17 +4,19 @@ import { cancelClientToolTurn } from '@/backend/services/model/clientTools/clien
 import { createLogger } from '@/utils/logger';
 import { fleetAgentCaller } from './fleetAgent';
 import { responsesCorsHeaders } from './responsesService';
-import { claimWaitingResponse, forgetWaitingResponse } from './waitingResponses';
+import { claimWaitingResponse, forgetWaitingResponse, stopNumber } from './waitingResponses';
 
 const log = createLogger('app/v1/responses/cancelResponse');
 
 /**
  * `POST /v1/responses/{id}/cancel` (#1954): the caller gives up on a response that waits for it (its tool results,
  * or for a Fleet run here the person's approval). The run behind it stops here, and the conversation keeps what it
- * did. Only the caller that may continue the response may cancel it; anyone else is told it does not exist.
+ * did. Only the caller that may continue the response may cancel it; anyone else is told it does not exist. A linked
+ * machine can stop a request that is still on its way or being made ready: no run goes on with it then.
  */
 export async function cancelWaitingResponse(request: Request, responseId: string): Promise<Response> {
   const peerId = await fleetAgentCaller(request, true);
+  if (peerId) stopNumber(responseId);
   const waiting = await claimWaitingResponse(responseId, { peerId });
   if (!waiting) {
     return NextResponse.json({

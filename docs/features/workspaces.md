@@ -285,10 +285,11 @@ Use the **Workspaces** menu to create, edit or delete a workspace. The API suppo
 copies of the shipped MCP packages. Editing can also update the workspace's
 shared folder roots (`roots`; leave out `title` to change only these). FLUJO makes a free folder name from the given one, and a
 rename changes only the title, so it works for every workspace, also while
-something runs in it. The default workspace cannot be deleted;
-deleting another workspace permanently removes its files. Creating or switching
-workspaces reloads the UI, and deleting the selected workspace returns it to the
-default workspace.
+something runs in it. The default workspace cannot be deleted. Any other one is
+deleted at once and can be brought back for 30 days, with everything that worked
+in it: with "Undo", under **Recently deleted** in the same menu, or with "Bring
+it back" in every window that still shows it. "Delete for good" there removes its
+files now. Creating or switching workspaces reloads the UI.
 
 Administrators can also create a directory manually:
 

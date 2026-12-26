@@ -46,7 +46,7 @@ export interface AppDetailsProps {
   onChange: (changes: AppChanges) => void;
   /** Resolves to what went wrong, or to nothing. */
   onSave: (changes: AppChanges) => Promise<AppProblem | undefined>;
-  onRename: (name: string) => void;
+  onRename: (name: string) => Promise<AppProblem | undefined>;
   onRestart: () => void;
   /** FLUJO updates or installs the app. */
   onInstall: (kind: Installation['kind']) => void;
