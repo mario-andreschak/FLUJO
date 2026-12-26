@@ -24,6 +24,7 @@ import {
   type BrowserFailureCategory,
   type BrowserSession,
 } from './runtime.js';
+import { tooLittleMemory } from './memory.js';
 import { BROWSER_APP_URI } from './resources.js';
 import {
   captureDeterministicPng,
@@ -865,7 +866,30 @@ async function navigate(session: BrowserSession, rawUrl: string, timeout: number
   });
 }
 
-export async function browserCallTool(
+const STARTS_A_BROWSER = new Set(['browser_open', 'browser_capture_page', 'browser_capture_region', 'browser_capture_element_metrics', 'browser_record_start']);
+const MAY_BE_THE_MEMORY = new Set<BrowserErrorCode>(['BROWSER_UNAVAILABLE', 'TIMEOUT', 'UNEXPECTED']);
+
+/** With too little memory a browser fails with words about something else, or stands still. Then the answer names the memory. */
+export async function browserCallTool(name: string, rawArgs: unknown, signal: AbortSignal, ownerScope?: string): Promise<CallToolResult> {
+  const reason = tooLittleMemory();
+  if (!reason) return callTool(name, rawArgs, signal, ownerScope);
+  const givesUp = new AbortController();
+  const work = callTool(name, rawArgs, AbortSignal.any([signal, givesUp.signal]), ownerScope).then(result => {
+    const { error } = (result.structuredContent ?? {}) as { error?: { code: BrowserErrorCode; category: BrowserFailureCategory; message: string } };
+    return error && MAY_BE_THE_MEMORY.has(error.code) ? failure(error.code, `${error.message} ${reason}`, error.category) : result;
+  });
+  if (!STARTS_A_BROWSER.has(name)) return work;
+  let waiting: NodeJS.Timeout | undefined;
+  const standsStill = new Promise<CallToolResult>(resolve => {
+    waiting = setTimeout(() => {
+      resolve(failure('BROWSER_UNAVAILABLE', `The browser does not get going. ${reason}`));
+      givesUp.abort();
+    }, timeoutMs((rawArgs as { timeoutMs?: unknown } | undefined)?.timeoutMs));
+  });
+  try { return await Promise.race([work, standsStill]); } finally { clearTimeout(waiting); }
+}
+
+async function callTool(
   name: string,
   rawArgs: unknown,
   signal: AbortSignal,

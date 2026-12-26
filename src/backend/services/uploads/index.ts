@@ -18,6 +18,8 @@ export interface UploadedFile {
 
 /** The disk has no room for a file; nothing of it stays there. */
 export class DiskFullError extends Error {
+  readonly code = 'ENOSPC';
+
   constructor(readonly neededBytes: number, readonly freeBytes: number) {
     super('There is not enough free space on the disk for this file.');
   }

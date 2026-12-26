@@ -1,5 +1,4 @@
-import { DiskFullError } from '@/backend/services/uploads';
-import { fileErrorCode } from '@/utils/transientFileRetry';
+import { isDiskFull } from '@/utils/transientFileRetry';
 import { refusedSetup } from './chatSetup/refusedSetup';
 
 /** A request about a chat that cannot be carried out, with the words for the person. */
@@ -17,9 +16,6 @@ export class ChatWorksElsewhereError extends ChatRequestError {
     this.name = 'ChatWorksElsewhereError';
   }
 }
-
-export const isDiskFull = (error: unknown): boolean =>
-  error instanceof DiskFullError || ['ENOSPC', 'EDQUOT'].includes(fileErrorCode(error) ?? '');
 
 /** Carries out a request about a chat. What went wrong is told so that the page knows whether to ask again. */
 export async function answerChatRequest(work: () => Promise<Response>): Promise<Response> {

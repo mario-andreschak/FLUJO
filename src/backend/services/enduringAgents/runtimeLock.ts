@@ -20,6 +20,7 @@ import {
 } from '@/utils/workspace';
 import { testSetting } from '@/shared/testSetting';
 import { getDataDir } from '@/utils/paths';
+import { processAlive } from '@/utils/process/processAlive';
 import { canonicalRealpath } from '@/utils/realpath';
 
 const runtimeClock = getPersonaRuntimeClock();
@@ -436,18 +437,6 @@ async function cleanupAbandonmentMarker(markerPath: string): Promise<void> {
   }
 }
 
-function isProcessAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'ESRCH') return false;
-    // EPERM or an unknown platform response is uncertainty: fail closed.
-    return true;
-  }
-}
-
 async function getLinuxBootId(): Promise<string | null> {
   const lookup = global.__flujo_enduring_agent_linux_boot_id
     ??= fs.readFile('/proc/sys/kernel/random/boot_id', 'utf8')
@@ -801,7 +790,7 @@ async function isOwnerProcessAlive(
     if (!owner.processBirthMarkerV2 || !ownBirthMarker) return true;
     return !birthMarkersProveDifferent(owner.processBirthMarkerV2, ownBirthMarker);
   }
-  if (!isProcessAlive(owner.pid)) return false;
+  if (!processAlive(owner.pid)) return false;
   if (!owner.processBirthMarkerV2) {
     // Legacy owners have no comparable v2 identity, but a canonical probe can
     // still prove that their PID is an unreaped zombie. Every other result is
@@ -884,11 +873,17 @@ export async function getRuntimeProcessIdentity(): Promise<RuntimeProcessIdentit
   };
 }
 
-/** Uncertain probes and PID reuse without comparable birth metadata stay live. */
-export async function isRuntimeProcessIdentityAlive(identity: RuntimeProcessIdentity): Promise<boolean> {
-  if (identity.pid === process.pid && identity.processInstanceId === PROCESS_INSTANCE_ID) return true;
+/**
+ * Whether the process that made a mark still runs, also when its number belongs to another process by now: in a
+ * container FLUJO has the same number after every start. Uncertain probes stay live. A mark of an earlier version holds
+ * only the number, so one with ours was made by a process before this one.
+ */
+export async function isRuntimeProcessIdentityAlive(mark: Pick<RuntimeProcessIdentity, 'pid'> & Partial<RuntimeProcessIdentity>): Promise<boolean> {
+  const { processInstanceId } = mark;
+  if (mark.pid === process.pid && (!processInstanceId || processInstanceId === PROCESS_INSTANCE_ID)) return Boolean(processInstanceId);
   return isOwnerProcessAlive({
-    ...identity,
+    ...mark,
+    processInstanceId: processInstanceId ?? '',
     ownerId: 'detached-process-owner',
     workspace: getCurrentWorkspace(),
     acquiredAt: 0,

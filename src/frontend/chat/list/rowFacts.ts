@@ -70,8 +70,9 @@ export function sayAsked(asked: Asked, i18n: I18n): string {
 }
 
 /** Why a chat could not finish, in a few words. `whole`: as a sentence. */
-export function sayWhyFailed(row: ConversationListItem, { t }: Pick<I18n, 't'>, whole = false): string {
-  const ended = endedWords(row, t);
+export function sayWhyFailed(row: ConversationListItem, i18n: Pick<I18n, 't' | 'locale'>, whole = false): string {
+  const { t } = i18n;
+  const ended = endedWords(row, i18n);
   if (whole) return ended ? t('chat.list.notFinished', { text: ended.title }) : t('chat.list.stoppedEarly');
   return ended?.short ?? t('chat.list.notDone');
 }

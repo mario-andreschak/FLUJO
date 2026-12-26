@@ -64,6 +64,8 @@ export type FleetErrorCode =
   | 'INVITE_EXPIRED'
   | 'INVITE_USED'
   | 'CLOCK_SKEW'
+  | 'DISK_FULL'
+  | 'LOCKED'
   | 'REPLAYED'
   | 'VERSION_MISMATCH'
   | 'SELF_LINK'
@@ -110,6 +112,8 @@ export interface FleetProblem {
    * carries keys or logins. The relay still passes other calls on, so the caller does not leave it out.
    */
   needsEncryptedRoute?: boolean;
+  /** CLOCK_SKEW: how far the clock of the machine that says so is ahead of the caller's; below zero, behind it. */
+  clockAheadMs?: number;
   at: string;
 }
 
@@ -239,6 +243,8 @@ export interface FleetReachView {
     program?: string;
     problem?: FleetProblem;
   };
+  /** FLUJO runs in a container (Docker) whose addresses no other computer reaches, and nobody has set the one to use. */
+  isInsideContainer?: boolean;
   /** Every address this machine's card offers now. */
   addresses: FleetReachAddressView[];
   /** Linked machines that have not heard about the newest addresses yet. */
@@ -1159,6 +1165,8 @@ export interface FleetLocalDescription extends SignedFleetMachineCard, FleetLoca
   counts: FleetResourceCounts;
   resources: FleetRemoteResources;
   swarms: FleetSwarmSummary[];
+  /** FLUJO there could not save something for lack of room, and there is still none. */
+  diskFull?: true;
   /** Chats at work go on by themselves after this FLUJO restarts, as its owner chose. Older FLUJOs do not say. */
   goesOnAfterRestart?: boolean;
   /** When a linked machine last used this one (status reads excluded). */

@@ -4,9 +4,12 @@ import path from 'node:path';
 import { otherInstances } from '../../../../scripts/local-instance.mjs';
 import { createLogger } from '@/utils/logger';
 import { getDataDir } from '@/utils/paths';
+import { abandonedPrivateFiles } from '@/utils/privateFile';
 import { processAlive } from '@/utils/process/processAlive';
 import { getWorkspacesDir } from '@/utils/workspace';
 import { removeWithRetry } from '@/utils/transientFileRetry';
+import { accountsDirectory } from '@/backend/services/accounts/store';
+import { fleetDir } from '@/backend/services/fleet/store';
 import { newFolder } from '@/utils/newFolder';
 
 const log = createLogger('backend/services/workspace/unfinishedFolders');
@@ -45,8 +48,13 @@ async function sweep(parent: string, isUnfinished: (name: string) => boolean): P
   }
 }
 
-/** Removes what a FLUJO that was stopped in the middle of a snapshot, a restore or a transfer of keys left behind. */
-export async function sweepUnfinishedFolders(): Promise<void> {
+/** Removes what a FLUJO left behind that was stopped in the middle of a snapshot, a restore, a transfer of keys or a save. */
+export async function sweepUnfinished(): Promise<void> {
   await sweep(copiesFolder(), () => true);
   await sweep(getWorkspacesDir(), name => name.startsWith(`${TRANSFER_PREFIX}-`) || name.startsWith(`${RESTORE_PREFIX}-`));
+  for (const folder of [fleetDir(), accountsDirectory()]) {
+    for (const file of await abandonedPrivateFiles(folder)) {
+      await removeWithRetry(file).catch(error => log.warn('A half-written file is removed with a later look', { file, error }));
+    }
+  }
 }

@@ -111,11 +111,13 @@ function adapterRank(name: string): number {
 /**
  * `http://<address>:<port>` for every private IPv4 address of an interface that is up: real adapters first, then
  * other Hyper-V switches. Switches that reach only this computer's own virtual machines are left out when any other
- * address exists, so other machines do not spend their address checks on them.
+ * address exists, so other machines do not spend their address checks on them. An address inside a container (`inner`)
+ * is never offered.
  */
-export function networkAddresses(port: number, interfaces: ReturnType<typeof os.networkInterfaces> = os.networkInterfaces()): string[] {
+export function networkAddresses(port: number, inner: ReadonlySet<string> = new Set(), interfaces: ReturnType<typeof os.networkInterfaces> = os.networkInterfaces()): string[] {
   const found: Array<{ address: string; rank: number }> = [];
   for (const [name, entries] of Object.entries(interfaces)) {
+    if (inner.has(name)) continue;
     for (const entry of entries ?? []) {
       const family: unknown = entry.family;
       if ((family !== 'IPv4' && family !== 4) || entry.internal || !isPrivateNetworkHost(entry.address)) continue;

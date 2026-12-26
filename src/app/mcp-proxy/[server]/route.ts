@@ -51,6 +51,7 @@ import { classifyMcpHttpRequest } from '@/backend/services/mcp/mcpEraRouting';
 import { createLogger } from '@/utils/logger';
 import { MCP_APPS_EXTENSION_ID } from '@/backend/services/mcp/appsProtocol';
 import { withServersHeld } from '@/backend/services/mcp/mcpLeasePool';
+import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readFleetPrincipal } from '@/backend/services/fleet/internalAuth';
 
 // Proxy forwarding and downstream MCP services use Node APIs — never the edge runtime.
@@ -143,6 +144,8 @@ async function handle(request: Request, serverName: string): Promise<Response> {
   // machine with the fleet `tools` scope may use every enabled server except
   // FLUJO's own (#1884, #1894).
   const principal = await readFleetPrincipal(request);
+  const locked = principal && await assertUnlocked();
+  if (locked) return locked;
   if (!(await isServerExposed(serverName, principal ? { linkedMachine: principal.scopes } : {}))) {
     return jsonError(404, `MCP server '${serverName}' is not found or not exposed.`);
   }

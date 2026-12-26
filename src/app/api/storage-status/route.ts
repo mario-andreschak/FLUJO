@@ -1,14 +1,15 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { doesWorkWaitForMemory } from '@/backend/execution/flow/runAdmission';
 import { isTurnTraceNotWritten } from '@/backend/execution/flow/turnTrace';
+import { lostWithContainer } from '@/backend/services/workspace/lostWithContainer';
 import type { StorageStatus } from '@/shared/types/waitingSave';
 import { waitingSaves } from '@/utils/durableSave';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
-import { assertLocalRequest } from '@/utils/http/localRequest';
+import { assertLocalRequest, mayBeAtUnknownComputer } from '@/utils/http/localRequest';
 
 export const runtime = 'nodejs';
 
-/** What FLUJO could not store yet, and why, and whether new work waits for memory. Answered from memory. */
+/** What FLUJO could not store yet, and why, whether new work waits for memory, and what is missing in Docker. Answered from memory. */
 async function GET_handler(request: Request): Promise<Response> {
   const locked = await assertUnlocked();
   if (locked) return locked;
@@ -16,6 +17,8 @@ async function GET_handler(request: Request): Promise<Response> {
   if (notLocal) return notLocal;
   const status: StorageStatus = {
     waiting: waitingSaves(), traceNotWritten: isTurnTraceNotWritten(), workWaitsForMemory: doesWorkWaitForMemory(),
+    lostWithContainer: await lostWithContainer(),
+    isComputerUnknown: mayBeAtUnknownComputer(request) && assertLocalRequest(request, { strictLoopback: true, ownerGate: true }) !== null,
   };
   return Response.json(status, { headers: { 'Cache-Control': 'no-store' } });
 }

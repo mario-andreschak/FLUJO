@@ -49,6 +49,15 @@ export const fleetReachMessageRows = {
     "Para computadores em casa ou no escritório. O Windows pode perguntar uma vez sobre o firewall: permita o FLUJO em redes privadas. O que trafega entre suas máquinas é criptografado. Uma máquina com um FLUJO antigo ainda fala sem criptografia e assim nunca recebe chaves, logins ou telas.",
     "适用于家里或办公室的电脑。Windows 可能会询问一次防火墙：请允许 FLUJO 用于专用网络。你的机器之间传输的内容是加密的。运行旧版 FLUJO 的机器仍以未加密方式通信，因此绝不会收到密钥、登录或界面。",
   ],
+  'fleet.reach.container': [
+    "FLUJO runs in Docker here, and no other machine finds it at the address Docker gives it. Turn this on and add these lines to docker-compose.yml, with the address of this computer in your network:",
+    "Aquí FLUJO funciona en Docker, y ninguna otra máquina lo encuentra en la dirección que le da Docker. Activa esto y añade estas líneas a docker-compose.yml, con la dirección de este ordenador en tu red:",
+    "FLUJO läuft hier in Docker, und unter der Adresse, die Docker ihm gibt, findet es kein anderer Rechner. Schalte das ein und ergänze diese Zeilen in docker-compose.yml, mit der Adresse dieses Rechners in deinem Netz:",
+    "Ici, FLUJO tourne dans Docker, et aucune autre machine ne le trouve à l’adresse que Docker lui donne. Activez ceci et ajoutez ces lignes à docker-compose.yml, avec l’adresse de cet ordinateur sur votre réseau :",
+    "Qui FLUJO è in esecuzione in Docker e nessun’altra macchina lo trova all’indirizzo assegnato da Docker. Attiva questa opzione e aggiungi queste righe a docker-compose.yml, con l’indirizzo di questo computer nella tua rete:",
+    "Aqui o FLUJO roda no Docker, e nenhuma outra máquina o encontra no endereço que o Docker dá a ele. Ligue isto e adicione estas linhas ao docker-compose.yml, com o endereço deste computador na sua rede:",
+    "FLUJO 在这台电脑上运行于 Docker 中，其他机器无法通过 Docker 分配的地址找到它。请打开此项，并在 docker-compose.yml 中加入以下几行，填写这台电脑在你网络中的地址：",
+  ],
   'fleet.reach.tailscale.label': ["Over Tailscale", "Por Tailscale", "Über Tailscale", "Par Tailscale", "Tramite Tailscale", "Pelo Tailscale", "通过 Tailscale"],
   'fleet.reach.tailscale.help': [
     "Your other devices on Tailscale reach this computer at its private Tailscale address, encrypted, from anywhere.",

@@ -1,4 +1,5 @@
 import type { FleetErrorCode, FleetProblem } from '@/shared/types/fleet';
+import { isDiskFull } from '@/utils/transientFileRetry';
 
 /** HTTP status each fleet error answers with on FLUJO's own routes. */
 const STATUS: Record<FleetErrorCode, number> = {
@@ -13,6 +14,8 @@ const STATUS: Record<FleetErrorCode, number> = {
   INVITE_EXPIRED: 410,
   INVITE_USED: 409,
   CLOCK_SKEW: 401,
+  DISK_FULL: 507,
+  LOCKED: 423,
   REPLAYED: 401,
   VERSION_MISMATCH: 409,
   SELF_LINK: 400,
@@ -45,7 +48,7 @@ const STATUS: Record<FleetErrorCode, number> = {
 /** Problems that end by themselves: the machine is off, busy, waking or lost contact for a moment. */
 export const PASSING_PROBLEMS: ReadonlySet<string> = new Set<FleetErrorCode>([
   'PEER_UNREACHABLE', 'PEER_TIMEOUT', 'MACHINE_BUSY', 'MACHINE_BOOT_FAILED', 'PROVIDER_NO_CAPACITY', 'PROVIDER_UNAVAILABLE',
-  'DOCKER_NOT_RUNNING', 'CLOCK_SKEW', 'REPLAYED', 'ROUTE_MISMATCH',
+  'DOCKER_NOT_RUNNING', 'CLOCK_SKEW', 'DISK_FULL', 'REPLAYED', 'ROUTE_MISMATCH',
 ]);
 
 /** Undefined when nobody can tell from the code. */
@@ -80,14 +83,22 @@ export class FleetError extends Error {
   }
 }
 
+/** A machine whose FLUJO waits for its password refuses everything until then. */
+export const lockedThere = (): FleetError =>
+  FleetError.of('LOCKED', 'FLUJO is locked on that machine.', { action: 'Unlock FLUJO on that machine.' });
+
 export function isFleetError(value: unknown): value is FleetError {
   return value instanceof FleetError;
 }
+
+export const noRoom = (detail?: string): FleetProblem =>
+  fleetProblem('DISK_FULL', 'The disk is full.', { action: 'Make some room; FLUJO goes on by itself.', ...(detail ? { detail } : {}) });
 
 /** Turns any thrown value into a problem without losing its words. */
 export function problemFrom(error: unknown, fallback: FleetErrorCode = 'INTERNAL'): FleetProblem {
   if (isFleetError(error)) return error.problem;
   const detail = error instanceof Error ? error.message : String(error);
+  if (isDiskFull(error)) return noRoom(detail);
   return fleetProblem(fallback, 'Something went wrong.', { detail });
 }
 

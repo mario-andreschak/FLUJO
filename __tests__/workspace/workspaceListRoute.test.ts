@@ -1,7 +1,11 @@
+import os from 'node:os';
+
 const mockEnsureWorkspaceLayoutReady = jest.fn(async () => undefined);
 const mockWaitForWorkspaceLayoutRetry = jest.fn(async () => undefined);
 const mockRetrying = jest.fn(() => false);
 const mockFailedRepeatedly = jest.fn(() => false);
+const diskFull = Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+const mockLayoutError = jest.fn<unknown, []>(() => diskFull);
 const mockListWorkspaces = jest.fn(async () => [
   { name: 'default-workspace', color: '#6656E8', isDefault: true },
 ]);
@@ -29,7 +33,7 @@ jest.mock('@/backend/services/workspace/layoutReadiness', () => ({
   waitForWorkspaceLayoutRetry: () => mockWaitForWorkspaceLayoutRetry(),
   isWorkspaceLayoutRetrying: () => mockRetrying(),
   hasWorkspaceLayoutFailedRepeatedly: () => mockFailedRepeatedly(),
-  workspaceLayoutFailure: () => Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }),
+  workspaceLayoutFailure: () => mockLayoutError(),
 }));
 
 jest.mock('@/backend/services/mcp', () => ({
@@ -52,6 +56,7 @@ jest.mock('@/utils/workspace', () => ({
 import { DELETE, GET, PATCH, POST } from '@/app/api/workspaces/route';
 import { getWorkspaceLayoutStatus } from '@/backend/services/workspace/layoutReadiness';
 import { mcpService } from '@/backend/services/mcp';
+import { getDataDir } from '@/utils/paths';
 import { WorkspaceMutationError } from '@/utils/workspace';
 
 const mockGetWorkspaceLayoutStatus = getWorkspaceLayoutStatus as jest.MockedFunction<
@@ -125,6 +130,31 @@ describe('installation-wide workspace discovery route', () => {
     expect(response.status).toBe(503);
     await expect(response.json()).resolves.toMatchObject({ code: 'WORKSPACE_LAYOUT_UNAVAILABLE', problem: { kind: 'full', reason: 'ENOSPC: no space left on device' } });
     expect(mockListWorkspaces).not.toHaveBeenCalled();
+  });
+
+  it('says in a container which command gives the data folder back, and only when that helps', async () => {
+    mockGetWorkspaceLayoutStatus.mockReturnValue('failed');
+    const { FLUJO_CONTAINER: before } = process.env;
+    process.env.FLUJO_CONTAINER = '1';
+    const hostname = jest.spyOn(os, 'hostname');
+    try {
+      for (const [code, kind] of [['ENOSPC', 'full'], ['EROFS', 'permission']]) {
+        mockLayoutError.mockReturnValueOnce(Object.assign(new Error(code), { code }));
+        const { problem } = await (await GET()).json();
+        expect(problem).toMatchObject({ kind });
+        expect(problem).not.toHaveProperty('command');
+      }
+      for (const [nameOfContainer, command] of [['flujo', 'docker compose exec --user root flujo'], ['4f1c0a9be27d', 'docker exec --user root 4f1c0a9be27d']]) {
+        hostname.mockReturnValue(nameOfContainer);
+        mockLayoutError.mockReturnValueOnce(new Error('no lock', { cause: Object.assign(new Error('denied'), { code: 'EACCES' }) }));
+        expect((await (await GET()).json()).problem).toMatchObject({
+          kind: 'permission', folder: getDataDir(), command: `${command} chown -R node:node ${getDataDir()}`,
+        });
+      }
+    } finally {
+      hostname.mockRestore();
+      if (before === undefined) delete process.env.FLUJO_CONTAINER; else process.env.FLUJO_CONTAINER = before;
+    }
   });
 
   it('waits for a running retry and keeps answering migrating after a single failure', async () => {

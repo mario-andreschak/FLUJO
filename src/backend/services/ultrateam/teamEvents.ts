@@ -1,4 +1,3 @@
-import type { TeamBatch } from 'flujo-factory/team';
 import type { UltrateamEvent, UltrateamEventsPage } from '@/shared/types/ultrateam';
 import { withUltrateamBoard } from './teamRunner';
 import { UltrateamActionError } from './teamErrors';
@@ -13,8 +12,6 @@ import { UltrateamActionError } from './teamErrors';
 
 export const DEFAULT_EVENTS_PAGE = 200;
 export const MAX_EVENTS_PAGE = 1000;
-/** A board with nothing new after the cursor says so only by staying quiet; this long is enough to know. */
-const QUIET_MS = 200;
 const PREFIX = 'ue1:';
 
 interface Cursor { b: string | 0; k: number }
@@ -45,30 +42,10 @@ export function readEventsLimit(value: string | null | undefined): number {
   return limit;
 }
 
-/** The board's next batch after a cursor, or none when nothing happened since. */
-async function nextBatch(read: (options: { after: string | 0; signal: AbortSignal }) => AsyncGenerator<TeamBatch>, after: string | 0): Promise<TeamBatch | null> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), QUIET_MS);
-  const history = read({ after, signal: controller.signal });
-  try {
-    const first = await history.next();
-    return first.done ? null : first.value;
-  } finally {
-    clearTimeout(timer);
-    controller.abort();
-    await history.return(undefined);
-  }
-}
-
 export async function pageUltrateamEvents(teamId: string, options: { after?: string | null; limit?: number } = {}): Promise<UltrateamEventsPage> {
   const cursor = decodeEventsCursor(options.after);
   const limit = options.limit ?? DEFAULT_EVENTS_PAGE;
-  const batch = await withUltrateamBoard(teamId, (team) => nextBatch((input) => team.changes(input), cursor.b));
-  if (!batch || cursor.k >= batch.events.length) {
-    // Nothing new yet, or every event of this batch was given already.
-    const next = batch && cursor.k >= batch.events.length ? { b: batch.cursor, k: 0 } : cursor;
-    return { events: [], cursor: encodeEventsCursor(next), more: Boolean(batch?.more) };
-  }
+  const batch = await withUltrateamBoard(teamId, (team) => team.events({ after: cursor.b }));
   const events = batch.events.slice(cursor.k, cursor.k + limit) as UltrateamEvent[];
   const used = cursor.k + events.length;
   if (used < batch.events.length) return { events, cursor: encodeEventsCursor({ b: cursor.b, k: used }), more: true };

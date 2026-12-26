@@ -250,6 +250,17 @@ a {
   overflow-wrap: anywhere;
 }
 
+.app-loading__content button {
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--raised);
+  font: inherit;
+  cursor: pointer;
+}
+
 .app-loading__mark {
   display: grid;
   width: 44px;

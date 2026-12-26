@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { chromium, type Browser, type BrowserContext, type Page } from 'patchright';
 import { launchFailureReason, launchWithManagedChromium } from './managedChromium.js';
+import { launchToBeEndedFirst } from './memory.js';
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const MAX_TIMEOUT_MS = 60_000;
@@ -491,9 +492,9 @@ const patchrightInstall = () => import('./patchrightInstall.js');
 
 /** A configured FLUJO_BROWSER_EXECUTABLE_PATH is the person's own browser: downloading Chromium would not fix it. */
 function launchInstallingChromium<T>(launch: () => Promise<T>): Promise<T> {
-  if (process.env.FLUJO_BROWSER_EXECUTABLE_PATH) return launch();
+  if (process.env.FLUJO_BROWSER_EXECUTABLE_PATH) return launchToBeEndedFirst(launch);
   return launchWithManagedChromium(
-    launch,
+    () => launchToBeEndedFirst(launch),
     async () => (await patchrightInstall()).installChromium(),
     async () => (await patchrightInstall()).isChromiumBeingInstalled(),
   );

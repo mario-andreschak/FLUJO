@@ -74,7 +74,7 @@ export const DEFAULT_TIMEOUT_MS = 30_000;
 
 const KNOWN_CODES: Record<FleetErrorCode, true> = {
   PEER_UNREACHABLE: true, PEER_TIMEOUT: true, PEER_REFUSED: true, SIGNATURE_REJECTED: true, NOT_LINKED: true, LINK_REVOKED: true,
-  SCOPE_DENIED: true, INVITE_INVALID: true, INVITE_EXPIRED: true, INVITE_USED: true, CLOCK_SKEW: true, REPLAYED: true,
+  SCOPE_DENIED: true, INVITE_INVALID: true, INVITE_EXPIRED: true, INVITE_USED: true, CLOCK_SKEW: true, DISK_FULL: true, LOCKED: true, REPLAYED: true,
   VERSION_MISMATCH: true, SELF_LINK: true, ACCOUNT_NOT_LINKED: true, PROVIDER_AUTH_REJECTED: true,
   PROVIDER_PERMISSION: true, PROVIDER_QUOTA: true, PROVIDER_NO_CAPACITY: true, PROVIDER_BALANCE_LOW: true, PROVIDER_UNAVAILABLE: true,
   PROVIDER_REFUSED: true, DOCKER_NOT_RUNNING: true, MACHINE_NOT_FOUND: true, SWARM_NOT_FOUND: true, MACHINE_BOOT_FAILED: true,
@@ -128,6 +128,7 @@ export function problemFromAnswer(status: number, body: unknown, text: string, t
       : text.trim().slice(0, 400) || undefined;
   if (status === 404) return made('INTERNAL', t('fleet.problem.missing'), { detail: words, action: t('fleet.problem.missingAction') });
   if (isRecord(body) && body.code === 'ADMIN_REQUIRED') return made('SCOPE_DENIED', t('refused.admin'));
+  if (isRecord(body) && body.code === 'COMPUTER_UNKNOWN') return made('SCOPE_DENIED', t('refused.computerUnknown'));
   if (status === 403) return made('SCOPE_DENIED', t('fleet.problem.ownerOnly'), { detail: words, action: t('fleet.problem.ownerOnlyAction') });
   if (status === 423) return made('INTERNAL', t('fleet.problem.locked'), { detail: words, action: t('fleet.problem.lockedAction') });
   return made('INTERNAL', t('fleet.problem.http', { status }), { detail: words, action: t('fleet.problem.tryAgainAction') });

@@ -8,7 +8,7 @@ const fleetFetch = jest.fn();
 jest.mock('@/backend/services/fleet/client', () => ({ fleetFetch: (...args: unknown[]) => fleetFetch(...args) }));
 const ensureAwake = jest.fn(async () => undefined);
 jest.mock('@/backend/services/fleet/machines', () => ({ ensureAwake: (...args: unknown[]) => ensureAwake(...(args as [])) }));
-jest.mock('@/backend/services/fleet/links', () => ({ getLink: async (id: string) => ({ machineId: id, card: { name: 'Studio PC' } }) }));
+jest.mock('@/backend/services/fleet/links', () => ({ getLink: async (id: string) => ({ machineId: id, card: { name: 'Studio PC' } }), linkName: (link: { card: { name: string } }) => link.card.name }));
 const startHelper = jest.fn();
 jest.mock('@/backend/execution/flow/helperAgents/startHelper', () => ({ startHelper: (...args: unknown[]) => startHelper(...args) }));
 const createTeamChat = jest.fn(async (options: { conversationId: string }) => options.conversationId);
@@ -75,15 +75,15 @@ describe('members on other machines (#1889)', () => {
 
     it('turns a machine that is off, busy or lost into a turn that waits for the machine, with its own words (#1894)', async () => {
       fleetFetch.mockRejectedValueOnce(FleetError.of('PEER_UNREACHABLE', 'The machine laptop-2 cannot be reached.', { detail: 'last seen 5 minutes ago' }));
-      expect(await runRemoteTurn('laptop-2', request, new AbortController().signal)).toMatchObject({ unreachable: true, error: 'The machine laptop-2 cannot be reached. (last seen 5 minutes ago)' });
+      expect(await runRemoteTurn('laptop-2', request, new AbortController().signal)).toMatchObject({ unreachable: 'PEER_UNREACHABLE', error: 'The machine laptop-2 cannot be reached. (last seen 5 minutes ago)' });
       fleetFetch.mockRejectedValueOnce(new Error('socket hang up'));
-      expect(await runRemoteTurn('laptop-2', request, new AbortController().signal)).toMatchObject({ unreachable: true });
+      expect(await runRemoteTurn('laptop-2', request, new AbortController().signal)).toMatchObject({ unreachable: 'PEER_UNREACHABLE' });
       fleetFetch.mockResolvedValueOnce(Response.json({ error: 'Busy' }, { status: 503 }));
-      expect(await runRemoteTurn('laptop-2', request, new AbortController().signal)).toMatchObject({ unreachable: true, error: expect.stringMatching(/refused to run ana's turn\. \(Busy\)/) });
+      expect(await runRemoteTurn('laptop-2', request, new AbortController().signal)).toMatchObject({ unreachable: 'PEER_REFUSED', error: "Studio PC refused to run ana's turn. (Busy)" });
       fleetFetch.mockResolvedValueOnce(Response.json({ problem: { code: 'MACHINE_BUSY', message: 'The machine is busy.' } }, { status: 409 }));
-      expect(await runRemoteTurn('laptop-2', request, new AbortController().signal)).toMatchObject({ unreachable: true });
+      expect(await runRemoteTurn('laptop-2', request, new AbortController().signal)).toMatchObject({ unreachable: 'MACHINE_BUSY' });
       fleetFetch.mockResolvedValueOnce(ndjson([{ type: 'alive' }]));
-      expect(await runRemoteTurn('laptop-2', request, new AbortController().signal)).toMatchObject({ unreachable: true, error: expect.stringMatching(/ended the turn without an answer/) });
+      expect(await runRemoteTurn('laptop-2', request, new AbortController().signal)).toMatchObject({ unreachable: 'PEER_UNREACHABLE', error: 'Studio PC ended the turn without an answer.' });
     });
 
     it('counts a lasting refusal (no link, a missing scope, a request that does not fit) as a failed turn, so the team hears of it (#1894)', async () => {
@@ -127,7 +127,7 @@ describe('members on other machines (#1889)', () => {
         const turn = runRemoteTurn('laptop-2', request, new AbortController().signal);
         for (let step = 0; step < 5; step += 1) await new Promise((resolve) => setImmediate(resolve));
         jest.advanceTimersByTime(91_000);
-        expect(await turn).toMatchObject({ unreachable: true, error: expect.stringMatching(/Lost contact with the machine laptop-2: no word from it for 90 seconds/) });
+        expect(await turn).toMatchObject({ unreachable: 'PEER_UNREACHABLE', error: 'Lost contact with Studio PC: no word from it for 90 seconds while the turn ran.' });
       } finally { jest.useRealTimers(); }
     });
   });

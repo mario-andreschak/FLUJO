@@ -36,7 +36,7 @@ jest.mock('@/backend/services/ultrateam/testPrograms', () => ({
   programsOfRunner: async () => [], endLeftPrograms: async () => undefined, endRunner: async (runner: number) => { runs.ended(runner); },
 }));
 jest.mock('@/backend/services/ultrateam/testRuns', () => ({
-  runnerOf: () => undefined,
+  runnerOf: async () => undefined,
   recordFailedTest: (_database: string, candidateId: string, _gate: unknown, given: Record<string, unknown>) => {
     runs.recorded(candidateId, given);
     const task = jest.requireActual<typeof import('./fakeFactoryTeam')>('./fakeFactoryTeam').board.tasks.find((one) => (one.candidate as { id: string }).id === candidateId)!;
@@ -160,6 +160,19 @@ describe('the Ultrateam runner (#1706)', () => {
     beforeEach(() => jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] }));
     afterEach(() => jest.useRealTimers());
 
+    it.each(['ENOSPC: no space left on device, write', 'database or disk is full'])('knows a full disk in "%s", until a turn works again', async (error) => {
+      records.set('team-d', record('team-d'));
+      board.waits.set('ana', [work(), work()]);
+      board.pending.set('ana', { actions: work().actions });
+      startHelper.mockResolvedValueOnce({ status: 'failed', error, childConversationId: 'c-ana' }).mockResolvedValue({ status: 'completed', childConversationId: 'c-ana' });
+      await ensureUltrateamRunning(records.get('team-d')!);
+      await until(() => Boolean(member('team-d', 'ana').lastError));
+      expect(member('team-d', 'ana').lastProblem).toBe('DISK_FULL');
+      await until(() => !member('team-d', 'ana').lastError, 60_000);
+      expect(member('team-d', 'ana').lastProblem).toBeUndefined();
+      await stopUltrateam('team-d');
+    });
+
     it('gives the seat one fresh agent on the same AI, then stops only that member, says so in the chat, and the team goes on', async () => {
       records.set('team-f', record('team-f'));
       board.waits.set('ana', Array.from({ length: 8 }, () => work()));
@@ -206,12 +219,12 @@ describe('the Ultrateam runner (#1706)', () => {
       records.set('team-u', record('team-u', (members) => members.map((entry) => entry.name === 'ana' ? { ...entry, machineId: 'laptop-2' } : entry)));
       board.waits.set('ana', [work()]);
       board.pending.set('ana', { actions: work().actions });
-      const unreachable = { status: 'failed', unreachable: true, error: 'laptop-2 cannot be reached right now.', childConversationId: 'c-ana' };
+      const unreachable = { status: 'failed', unreachable: 'PEER_UNREACHABLE', error: 'Laptop cannot be reached right now.', childConversationId: 'c-ana' };
       for (let attempt = 0; attempt < 6; attempt += 1) runRemoteTurn.mockResolvedValueOnce(unreachable);
       runRemoteTurn.mockResolvedValue({ status: 'completed', childConversationId: 'c-ana' });
       await ensureUltrateamRunning(records.get('team-u')!);
       await until(() => Boolean(member('team-u', 'ana').lastError));
-      expect(member('team-u', 'ana').lastError).toBe('laptop-2 cannot be reached right now. FLUJO tries again by itself in 30 seconds.');
+      expect(member('team-u', 'ana')).toMatchObject({ lastError: 'Laptop cannot be reached right now. FLUJO tries again by itself in 30 seconds.', lastProblem: 'PEER_UNREACHABLE' });
       jest.advanceTimersByTime(29_000);
       await new Promise((resolve) => setImmediate(resolve));
       expect(runRemoteTurn).toHaveBeenCalledTimes(1);
@@ -230,7 +243,7 @@ describe('the Ultrateam runner (#1706)', () => {
       records.set('team-q', record('team-q', (members) => members.map((entry) => entry.name === 'ana' ? { ...entry, machineId: 'laptop-2' } : entry)));
       board.waits.set('ana', [work()]);
       board.pending.set('ana', { actions: work().actions });
-      const unreachable = { status: 'failed', unreachable: true, error: 'laptop-2 cannot be reached right now.', childConversationId: 'c-ana' };
+      const unreachable = { status: 'failed', unreachable: 'PEER_UNREACHABLE', error: 'Laptop cannot be reached right now.', childConversationId: 'c-ana' };
       for (let attempt = 0; attempt < 10; attempt += 1) runRemoteTurn.mockResolvedValueOnce(unreachable);
       runRemoteTurn.mockResolvedValue({ status: 'completed', childConversationId: 'c-ana' });
       await ensureUltrateamRunning(records.get('team-q')!);
@@ -238,7 +251,7 @@ describe('the Ultrateam runner (#1706)', () => {
       const notes = (deliverTeamMessageToChat.mock.calls as unknown as Array<[unknown, { content: string }]>)
         .filter(([, message]) => message.content.includes('has not reached its machine'));
       expect(notes).toHaveLength(1);
-      expect(notes[0][1].content).toMatch(/^ana has not reached its machine laptop-2 for 3\d minutes: laptop-2 cannot be reached right now\.[\s\S]*team_member \{teamId:"[^"]+", action:"replace", name:"ana", machineId:""\}/);
+      expect(notes[0][1].content).toMatch(/^ana has not reached its machine for 3\d minutes: Laptop cannot be reached right now\.[\s\S]*team_member \{teamId:"[^"]+", action:"replace", name:"ana", machineId:""\}/);
       expect(member('team-q', 'ana')).toMatchObject({ failures: 0, childConversationId: 'c-ana' });
       expect(member('team-q', 'ana').failed).toBeUndefined();
       await stopUltrateam('team-q');

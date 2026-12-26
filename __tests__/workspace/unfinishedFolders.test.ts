@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createSnapshotFolder } from '@/backend/services/workspace/snapshotInput';
-import { createUnfinishedFolder, RESTORE_PREFIX, sweepUnfinishedFolders, TRANSFER_PREFIX } from '@/backend/services/workspace/unfinishedFolders';
+import { createUnfinishedFolder, RESTORE_PREFIX, sweepUnfinished, TRANSFER_PREFIX } from '@/backend/services/workspace/unfinishedFolders';
 
 const NOBODY = 999_999_999;
 const saved = { data: process.env.FLUJO_DATA_DIR, instances: process.env.FLUJO_LOCAL_INSTANCE_DIR };
@@ -36,7 +36,7 @@ describe('folders a killed FLUJO left half-finished', () => {
   it('go when their FLUJO is gone, and nothing else does', async () => {
     await leftIn(path.join(root, 'snapshots-in-progress'), `flujo-snapshot-input-${NOBODY}-aB3xYz`);
     await leftIn(workspaces, `${TRANSFER_PREFIX}-${NOBODY}-aB3xYz`, `${RESTORE_PREFIX}-${NOBODY}-aB3xYz`, 'default-workspace', '.somebody-else');
-    await sweepUnfinishedFolders();
+    await sweepUnfinished();
     expect(await fs.readdir(path.join(root, 'snapshots-in-progress'))).toEqual([]);
     expect((await fs.readdir(workspaces)).sort()).toEqual(['.somebody-else', 'default-workspace']);
   });
@@ -45,7 +45,7 @@ describe('folders a killed FLUJO left half-finished', () => {
     const own = [await createUnfinishedFolder(workspaces, RESTORE_PREFIX), await createSnapshotFolder('flujo-hot-clone')];
     const ofAnother = path.join(workspaces, `${TRANSFER_PREFIX}-${process.ppid}-aB3xYz`);
     await leftIn(workspaces, path.basename(ofAnother));
-    await sweepUnfinishedFolders();
+    await sweepUnfinished();
     for (const folder of [...own, ofAnother]) expect((await fs.stat(folder)).isDirectory()).toBe(true);
   });
 
@@ -55,8 +55,24 @@ describe('folders a killed FLUJO left half-finished', () => {
     await leftIn(workspaces, ofEarlierSelf, beforeTheComputerStarted);
     const then = new Date(Date.now() - (os.uptime() + 3600) * 1000);
     await fs.utimes(path.join(workspaces, beforeTheComputerStarted), then, then);
-    await sweepUnfinishedFolders();
+    await sweepUnfinished();
     expect(await fs.readdir(workspaces)).toEqual([]);
+  });
+
+  it('and half-written files go too, but not one that may still be written, and no other file', async () => {
+    const old = new Date(Date.now() - 25 * 60 * 60_000);
+    const half = `tmp.0713e6a9-1111-4111-8111-111111111111`;
+    for (const [folder, name, when] of [
+      ['fleet', `replay-floors.json.${half}`, old], ['fleet', `links.json.${half}`, new Date()], ['fleet', 'links.json', old],
+      ['fleet', 'notes.tmp.old', old], ['accounts', `sessions.json.${half}`, old],
+    ] as const) {
+      await fs.mkdir(path.join(root, folder), { recursive: true });
+      await fs.writeFile(path.join(root, folder, name), '');
+      await fs.utimes(path.join(root, folder, name), when, when);
+    }
+    await sweepUnfinished();
+    expect((await fs.readdir(path.join(root, 'fleet'))).sort()).toEqual(['links.json', `links.json.${half}`, 'notes.tmp.old']);
+    expect(await fs.readdir(path.join(root, 'accounts'))).toEqual([]);
   });
 
   it('go when an older FLUJO made them, which wrote no number, unless another FLUJO works with this data', async () => {
@@ -68,10 +84,10 @@ describe('folders a killed FLUJO left half-finished', () => {
       format: 'flujo-local-instance', version: 1, instanceId: '11111111-1111-4111-8111-111111111111', pid: process.ppid,
       origin: 'http://127.0.0.1:4210', appRoot: root, dataRoot: root, token: 'a'.repeat(43),
     }));
-    await sweepUnfinishedFolders();
+    await sweepUnfinished();
     expect(await fs.readdir(workspaces)).toEqual([name]);
     await fs.rm(record);
-    await sweepUnfinishedFolders();
+    await sweepUnfinished();
     expect(await fs.readdir(workspaces)).toEqual([]);
   });
 });

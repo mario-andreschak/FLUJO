@@ -4,7 +4,7 @@ import path from 'node:path';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import type { ModelTurnIndexEntry } from '@/shared/types/modelTurn';
 import { createLogger } from '@/utils/logger';
-import { fileErrorCode, isNotThere, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { fileErrorCode, isDiskFull, isNotThere, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { inModelTurnQueue, modelTurnsDirectory, untilChatChanges } from './modelTurnArchive';
 import { pieceNames, TURN_FILES, type PieceTree, type SavedTurn } from './modelTurnFrames';
 import { decoded, oldHead, oldOutcome, oldOutcomeFile, oldTurnIn, openOldTurn } from './modelTurnOldFiles';
@@ -82,7 +82,7 @@ async function takeOverOldTurns(directory: string, conversationId: string, ids: 
     try {
       await inModelTurnQueue(conversationId, () => takeOver(directory, conversationId, id));
     } catch (error) {
-      if (['ENOSPC', 'EDQUOT'].includes(fileErrorCode(error) ?? '')) throw error;
+      if (isDiskFull(error)) throw error;
       const isInUse = /^E[A-Z]+$/.test(fileErrorCode(error) ?? '');
       if (!isInUse) damaged.add(file);
       log.warn(`An old archived request of the chat ${conversationId} stays as it is${isInUse ? ' for now' : ''}.`, error);

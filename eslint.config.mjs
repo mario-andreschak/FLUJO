@@ -164,6 +164,11 @@ export default defineConfig([
           name: '@/frontend/i18n',
           allowTypeImports: true,
           message: "FLUJO's texts in all languages hold the server up while they load. Load them where a text is needed, with `await import('@/frontend/i18n')`; the languages alone are in '@/frontend/i18n/locales'.",
+        }, {
+          name: 'flujo-factory/team',
+          importNames: ['FactoryTeam'],
+          allowTypeImports: true,
+          message: 'Each look at a board opens files, and on a slow disk all of FLUJO stands still for as long (#1972). BesideTeam has the same methods and works beside.',
         }],
       }],
     },
@@ -288,6 +293,13 @@ export default defineConfig([
     ignores: ['src/frontend/hooks/timing.ts'],
     rules: {
       'flujo/no-raw-timers': 'error',
+    },
+  },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/utils/process/processAlive.ts', 'src/vendor/**'],
+    rules: {
+      'flujo/process-alive-through-helper': 'error',
     },
   },
   {

@@ -32,6 +32,10 @@ export async function initializeNodeRuntime(): Promise<void> {
   // Refuse startup when a configured integration was not included in this build.
   const { executionExtensionAdapter } = await import('@/backend/execution/extensions');
   executionExtensionAdapter();
+  const { learnWhoCallsTheContainer } = await import('@/backend/services/security/containerCallers');
+  void untilItWorks('who calls the container', learnWhoCallsTheContainer);
+  const { announceLostWithContainer } = await import('@/backend/services/workspace/lostWithContainer');
+  void untilItWorks('what the container keeps', announceLostWithContainer);
   log.info('Server startup: preparing workspace layout');
 
   // Start the barrier immediately, but do not make Next's instrumentation hook

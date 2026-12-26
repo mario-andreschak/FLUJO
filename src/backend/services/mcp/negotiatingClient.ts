@@ -44,6 +44,8 @@ import { attachMcpIsolation } from './isolation';
 import { attachTrustedHost, trustedHostBrokerEnvironment } from './trustedHost';
 import { attachRunSigns } from '@/backend/services/accounts/runSign';
 import { attachLocalHostLaunch } from './localHost';
+import { fetchFromThere } from './appsThere';
+import { machineOfAppRelayUrl } from '@/shared/fleetModels';
 import { attachWholeServerEnd } from './stdioProcess';
 import { createRootsListHandler } from "./roots";
 import { samplingEnabled, createSamplingHandler } from "./sampling";
@@ -330,6 +332,8 @@ export async function createNegotiatingTransport(
       const provider = createOAuthClientProvider(streamableConfig);
       options.fetch = provider.oauthFetch;
       options.authProvider = provider as V2OAuthClientProvider;
+    } else if (machineOfAppRelayUrl(streamableConfig.serverUrl)) {
+      options.fetch = fetchFromThere;
     }
     const transport = new V2StreamableHTTPClientTransport(
       new URL(streamableConfig.serverUrl),

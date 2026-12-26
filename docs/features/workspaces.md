@@ -169,7 +169,8 @@ After one failure the page keeps showing the migration status; once two
 attempts in a row have failed, discovery answers `WORKSPACE_LAYOUT_UNAVAILABLE`
 until one succeeds, with the reason and the data folder (`problem`; not for somebody
 who has not signed in). The page and, once for each reason, the terminal say it in
-one sentence, for example that FLUJO may not write in its data folder. The page keeps
+one sentence, for example that FLUJO may not write in its data folder, with the
+command that gives it back where one helps (`command`). The page keeps
 asking and opens by itself once an attempt succeeds.
 
 When there is something to move, its progress is visible in the server console in

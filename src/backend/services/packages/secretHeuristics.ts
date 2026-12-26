@@ -219,7 +219,7 @@ function hasPlaceholder(value: string): boolean {
 }
 
 /** A crude test that a matched token "looks secret-ish" enough for the entropy rule. */
-function looksLikeToken(token: string, threshold: number): boolean {
+export function looksLikeToken(token: string, threshold = DEFAULT_ENTROPY_THRESHOLD): boolean {
   if (token.length < MIN_ENTROPY_TOKEN_LENGTH) return false;
   const hasLetter = /[A-Za-z]/.test(token);
   const hasDigit = /[0-9]/.test(token);

@@ -2,17 +2,9 @@ import { spawn, type ChildProcess } from 'child_process';
 import { promises as fs } from 'fs';
 import { signalProgram, type ProcessTree, type Program } from '../../../bin/process-tree.mjs';
 import { createLogger } from '@/utils/logger';
+import { processGroupAlive } from './processAlive';
 
 const log = createLogger('utils/process/killProcessTree');
-
-function isProcessGroupAlive(pgid: number): boolean {
-  try {
-    process.kill(-pgid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
 
 /**
  * Terminate a shell-wrapped child process AND its entire subtree, cross-platform.
@@ -71,7 +63,7 @@ export function killProcessTree(
   // Don't let the escalation backstop keep the process alive on its own.
   escalation.unref?.();
 
-  return () => { if (!isProcessGroupAlive(pid)) clearTimeout(escalation); };
+  return () => { if (!processGroupAlive(pid)) clearTimeout(escalation); };
 }
 
 /**
@@ -147,7 +139,7 @@ export async function endProcessGroup(
     }
   };
   const endedWithin = (milliseconds: number) =>
-    overWithin(milliseconds, async () => !isProcessGroupAlive(pgid!) || await onlyExitedMembersLeft(pgid!));
+    overWithin(milliseconds, async () => !processGroupAlive(pgid!) || await onlyExitedMembersLeft(pgid!));
   if (!signal('SIGTERM') || await endedWithin(graceMs)) return true;
   signal('SIGKILL');
   if (await endedWithin(finalWaitMs)) return true;

@@ -1,10 +1,10 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import { gunzip, gzip } from 'node:zlib';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { createLogger } from '@/utils/logger';
+import { writePrivateFile } from '@/utils/privateFile';
 import { isNotThere, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 
 const log = createLogger('utils/storage/packedPages');
@@ -42,17 +42,7 @@ export async function readPackedJson(file: string): Promise<unknown> {
 
 export async function writePackedJson(file: string, value: unknown): Promise<void> {
   const packed = await pack(JSON.stringify(value));
-  const temporary = `${file}.tmp.${randomUUID()}`;
-  await withWorkspaceMutation(async () => {
-    await fs.mkdir(path.dirname(file), { recursive: true });
-    try {
-      await fs.writeFile(temporary, packed, { flag: 'wx', flush: true });
-      await replaceFileWithRetry(temporary, file, { label: 'packed-json' });
-    } catch (error) {
-      await fs.rm(temporary, { force: true }).catch(() => undefined);
-      throw error;
-    }
-  });
+  await withWorkspaceMutation(() => writePrivateFile(file, packed, 'packed-json'));
 }
 
 const pageFile = (directory: string, page: number) => path.join(directory, `${String(page).padStart(8, '0')}.json.gz`);

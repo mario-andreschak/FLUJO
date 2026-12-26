@@ -5,7 +5,7 @@ import { StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { AppState } from './appFacts';
 
-const TROUBLE = { signIn: 'needs-you', needsValues: 'needs-you', notInstalled: 'needs-you', startUnknown: 'needs-you', broken: 'failed' } as const;
+const TROUBLE = { signIn: 'needs-you', needsValues: 'needs-you', notInstalled: 'needs-you', startUnknown: 'needs-you', noAddress: 'needs-you', broken: 'failed' } as const;
 
 /** Whether the app works, and what is missing when it does not. */
 export default function AppStateText({ state }: { state: AppState }) {
@@ -18,6 +18,7 @@ export default function AppStateText({ state }: { state: AppState }) {
   const label = state.kind === 'needsValues'
     ? t('apps.state.needsValues', { names: formatList(state.names) })
     : t(state.kind === 'signIn' && state.isAgain ? 'apps.state.signInAgain'
+      : state.kind === 'broken' && state.away ? 'apps.state.away'
       : state.kind === 'notInstalled' && state.isGone ? 'apps.install.gone'
       : state.kind === 'notInstalled' && state.isUpdate ? 'apps.state.newNotInstalled' : `apps.state.${state.kind}`);
   if (state.kind === 'starting') return <StatusLabel state="working" label={label} />;

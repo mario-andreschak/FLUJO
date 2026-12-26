@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import packageJson from '../../package.json';
 import type { SharedState } from '@/backend/execution/flow/types';
+import { getRuntimeProcessIdentity } from '@/backend/services/enduringAgents/runtimeLock';
 import type { StorageKey } from '@/shared/types/storage';
 import { processAlive } from '@/utils/process/processAlive';
 import { tryWaitingSavesNow, saveUntilStored } from '@/utils/durableSave';
@@ -62,7 +63,7 @@ const untilSettled = () => waitUntil(async () => mockStartAgain.mock.calls.lengt
 
 beforeEach(async () => {
   root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-new-versions-')));
-  for (const name of ['FLUJO_CONTAINER', 'FLUJO_DESKTOP', 'NO_UPDATE_NOTIFIER', 'FLUJO_GIT_COPY', 'FLUJO_PARENT_DATA_DIR']) delete process.env[name];
+  for (const name of ['FLUJO_CONTAINER', 'FLUJO_BUILD_REVISION', 'FLUJO_DESKTOP', 'NO_UPDATE_NOTIFIER', 'FLUJO_GIT_COPY', 'FLUJO_PARENT_DATA_DIR']) delete process.env[name];
   Object.assign(process.env, {
     FLUJO_DATA_DIR: root, FLUJO_NPM: '1', FLUJO_KEPT: '1', FLUJO_INSTALLED_BY: 'npx', FLUJO_INSTALLED_BUILD: 'one', MY_API_KEY: 'secret',
   });
@@ -402,6 +403,13 @@ describe('renewing', () => {
         await startAnew();
         expect((await versions()).sort()).toEqual(['3.50.0-bbbbbb', '99.1.0-aaaaaa']);
         expect((await flujo.versionNews()).problem).toBeUndefined();
+
+        await fs.writeFile(path.join(root, 'versions', 'news.json'), JSON.stringify({
+          renewal: { version: NEWEST, folder: '99.1.0-aaaaaa', process: { ...await getRuntimeProcessIdentity(), pid: other.pid }, isBack: false },
+        }));
+        await startAnew();
+        expect(await versions()).toEqual(['3.50.0-bbbbbb']);
+        expect(await flujo.versionNews()).toMatchObject({ problem: { version: NEWEST, reason: 'interrupted' } });
       } finally {
         other.kill();
         await once(other, 'exit');
@@ -416,7 +424,9 @@ describe('renewing', () => {
     delete process.env.FLUJO_KEPT;
     process.env.FLUJO_CONTAINER = '1';
     await startAnew();
-    expect(await flujo.versionNews()).toMatchObject({ kind: 'container', canRenew: false, command: expect.stringContaining('docker compose'), newest: { version: NEWEST } });
+    expect(await flujo.versionNews()).toMatchObject({ kind: 'container', canRenew: false, command: 'git pull --ff-only; docker compose up --build --detach', newest: { version: NEWEST } });
+    process.env.FLUJO_BUILD_REVISION = 'a'.repeat(40);
+    expect(await flujo.versionNews()).toMatchObject({ command: 'docker compose pull; docker compose up --detach' });
     await flujo.renew();
     expect((await flujo.versionNews()).renewal).toBeUndefined();
   });
