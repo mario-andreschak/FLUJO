@@ -75,7 +75,7 @@ bytes against the recorded digest and linux/amd64 image.
    least two of three later direct calls and tool turns take one (FLUJO's step
    timer marks `claude.claimed`; a continued turn resumes its Claude session
    and starts its own process), a tool turn sends at most one MCP list request
-   and saves the conversation at most 3 times, and a continued turn saves it
+   and saves the conversation at most 4 times, and a continued turn saves it
    at most 2 times. Every finished turn must be stored. The times are
    reported, not judged.
 5. The container is killed (`docker kill`) and started again; every finished

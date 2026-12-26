@@ -43,7 +43,7 @@ These helpers already take away what many tests paid for:
 
 Tests run with the Node arguments of the FLUJO server (`serverNodeArgs` in `scripts/run-local-jest.cjs`). Without them
 Node 22 visits every `AsyncLocalStorage` for every promise, and a test that starts FLUJO several times gets slower with
-every start.
+every start. A test that starts FLUJO's sources in a process of its own gives them on: `...process.execArgv`.
 
 Enforced by:
 - `scripts/run-local-jest.test.mjs` (the Node arguments of the server)

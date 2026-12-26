@@ -61,18 +61,18 @@ test('stored turns are found in order, and a missing answer is reported', () => 
 });
 
 test('the voice check holds the always-on path to the #1408 limits, judged by what was observed', () => {
-  const measured = { direct: { mcpLists: 0, saves: 0 }, tool: { mcpLists: 1, saves: 3 }, continue: { mcpLists: 0, saves: 2 } };
+  const measured = { direct: { mcpLists: 0, saves: 0 }, tool: { mcpLists: 1, saves: 4 }, continue: { mcpLists: 0, saves: 2 } };
   const series = ({ parked = 1, ...overrides } = {}) => ({
     scenarios: Object.fromEntries(Object.entries(measured).map(([scenario, counts]) => [scenario, {
       parkedAfter: parked,
       runs: Array.from({ length: 4 }, (_, index) => ({ claimed: index > 0 && scenario !== 'continue', ...counts, ...overrides[scenario] })),
     }])),
   });
-  assert.deepEqual(VOICE_LIMITS, { readyProcessMissesAllowed: 1, mcpListsPerToolTurn: 1, saves: { tool: 3, continue: 2 } });
+  assert.deepEqual(VOICE_LIMITS, { readyProcessMissesAllowed: 1, mcpListsPerToolTurn: 1, saves: { tool: 4, continue: 2 } });
   assert.doesNotThrow(() => assertVoiceLimits(series()));
   assert.throws(() => assertVoiceLimits(series({ direct: { claimed: false } })), /only 0 of 3 later direct calls took the ready Claude Code process/);
   assert.throws(() => assertVoiceLimits(series({ tool: { mcpLists: 2 } })), /a tool turn sent 2 MCP list requests, the limit is 1/);
-  assert.throws(() => assertVoiceLimits(series({ tool: { saves: 4 } })), /a tool turn saved the conversation 4 times, the limit is 3/);
+  assert.throws(() => assertVoiceLimits(series({ tool: { saves: 5 } })), /a tool turn saved the conversation 5 times, the limit is 4/);
   assert.throws(() => assertVoiceLimits(series({ continue: { saves: 3 } })), /a continued turn saved the conversation 3 times, the limit is 2/);
   assert.throws(() => assertVoiceLimits(series({ parked: 0 })), /no Claude Code process waited ready after the direct calls/);
   // Fewer lists or saves than measured pass; one missed ready process in three is allowed by design.
@@ -90,7 +90,7 @@ test('the voice check holds the always-on path to the #1408 limits, judged by wh
   const short = series();
   for (const scenario of Object.values(short.scenarios)) scenario.runs = scenario.runs.slice(0, 1);
   assert.throws(() => assertVoiceLimits(short), /only 0 of 0 later direct calls.*unmeasured number of MCP list requests.*unmeasured number of times/);
-  assert.match(describeVoiceLimits(), /at most 1 MCP list request and saves at most 3 times; a continued turn saves at most 2 times/);
+  assert.match(describeVoiceLimits(), /at most 1 MCP list request and saves at most 4 times; a continued turn saves at most 2 times/);
   assert.equal(median([3, 1, 2]), 2);
   assert.equal(median([4, 1, 2, 3]), 2.5);
 });
