@@ -473,6 +473,10 @@ button.step {
 }
 
 @media (pointer: coarse) {
+  .runInfo summary {
+    padding: 12px 0;
+  }
+
   .below {
     height: 44px;
     margin: 0 0 4px;

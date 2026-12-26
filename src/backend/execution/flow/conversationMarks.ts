@@ -20,6 +20,8 @@ export interface PersonMarks {
   person: string;
   since: number;
   oldPinsTaken?: true;
+  /** The line on the start page about the chats of other apps was used or closed. */
+  otherChatsLine?: 'gone';
   marks: Marks;
 }
 
@@ -141,6 +143,9 @@ export async function changeConversationMarks(
   });
   return touchConversationsInIndex(new Set([...oldPins, ...updates.map(update => update.id)].filter(id => !hasNoChatHere(id))));
 }
+
+/** The line on the start page about the chats of other apps is gone for this person. */
+export const closeOtherChatsLine = () => change(currentPerson(), marks => ({ ...marks, otherChatsLine: 'gone' }));
 
 /** The person at work here, or whose automation it is, takes part in this chat. Needed only where several people sign in. */
 export async function noteOwnChat(id: string): Promise<void> {
