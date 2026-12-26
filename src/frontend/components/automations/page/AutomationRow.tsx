@@ -57,7 +57,7 @@ export default function AutomationRow({ execution, sentence, shown, href, isOpen
         primary={(
           <Stack component="span" direction="row" spacing={0.75} sx={{ alignItems: 'center', fontWeight: 600 }}>
             <Typography component="span" sx={{ fontWeight: 'inherit', overflowWrap: 'anywhere', minWidth: 0 }}>{execution.name}</Typography>
-            {execution.favorite && <StarRounded role="img" aria-label={t('ui.list.starred')} fontSize="inherit" sx={{ color: 'text.secondary' }} />}
+            {execution.favorite && <StarRounded titleAccess={t('ui.list.starred')} fontSize="inherit" sx={{ color: 'text.secondary' }} />}
           </Stack>
         )}
         secondary={sentence}

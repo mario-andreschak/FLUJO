@@ -130,7 +130,8 @@ export function openRunState(opening: RunStateOpening): { sharedState: SharedSta
       status: 'running',
       // A caller-supplied title (spawn lanes: the brief) sticks — the
       // first-user-message auto-titling below only replaces the placeholder.
-      title: input.title?.trim() || DEFAULT_CONVERSATION_TITLE,
+      title: input.title?.trim() || input.plannedExecutionName?.trim() || DEFAULT_CONVERSATION_TITLE,
+      firstWordsTitle: input.plannedExecutionName?.trim(),
       createdAt: Date.now(),
       updatedAt: Date.now(),
       debugMode: flujodebug,

@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObjec
 import { Typography } from '@mui/material';
 import { useMay } from '@/frontend/access/rights';
 import { BringInLine } from '@/frontend/components/BringIn/BringInLine';
+import { ComingInLine } from '@/frontend/components/BringIn/ComingInLine';
+import { useFrame } from '@/frontend/components/ui';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { useKeyChange, useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -34,7 +36,12 @@ interface BoxHandle {
 /** What was typed behind words that are sent now. Words that were changed stay whole. */
 const behind = (words: string, typed: string) => typed.startsWith(words) ? typed.slice(words.length).trimStart() : typed;
 
-const examples = ['chat.start.exampleFolder', 'chat.start.exampleInbox', 'chat.start.exampleWebsite'] as const;
+/** One that works in a folder asks for it first. */
+const examples = [
+  { words: 'chat.start.exampleInvoices', needsFolder: true },
+  { words: 'chat.start.exampleReply', needsFolder: false },
+  { words: 'chat.start.exampleWebsite', needsFolder: true },
+] as const;
 
 export interface Start {
   inHand: SetupInHand;
@@ -65,12 +72,14 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
 }): Start {
   const { t } = useI18n();
   const isInside = useBrowserValue(isInsideOtherPage, false);
+  const column = useFrame()?.column;
   const services = useSetupServices();
   const needsAgent = useNeedsAgent();
   const { changeDraft, getState } = useChatActions();
   const { isLooking, rememberSetup, beginMeeting, ...inHand } = useSetupOfNewChat(isShown);
   const { setup, change } = inHand;
   const mayWrite = useMay('edit');
+  const mayUseComputer = useMay('host');
   const isFirstVisit = useChatStore(({ list, rows }) => list.loaded && rows.size === 0);
   const isBoxEmpty = useChatStore(({ drafts }) => !drafts.get(NEW_CHAT)?.text && !drafts.get(NEW_CHAT)?.files.length);
   const hasToAnswer = useChatStore(hasSomethingToAnswer);
@@ -80,11 +89,17 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
   const nobodyYet = !hasAnswerer && !isLooking;
   const found = useReading(isShown && nobodyYet ? 'subscriptions' : null, services.subscriptions);
   const [question, setQuestion] = useState<'before writing' | 'before sending'>();
+  const hasExamples = isShown && isFirstVisit && isBoxEmpty && !question && mayWrite;
+  /** Who may not add a folder can only take one that is there. */
+  const folders = useReading(hasExamples && !mayUseComputer ? 'folders' : null, services.projects);
+  const canHaveFolder = mayUseComputer || setup.folder !== undefined || Boolean(folders.value?.length);
   const [connectAt, setConnectAt] = useState<ConnectPlace>();
   const [setupAt, setSetupAt] = useState<SetupPlace>();
   /** What the person asked for as soon as somebody can answer. A message that waits for it goes out as it was sent. */
   const next = useRef<{ act: keyof BoxHandle; words?: string }>(undefined);
   const typedSince = useRef('');
+  /** An example goes out as soon as it has the folder it works in. */
+  const needsFolder = useRef(false);
   useKeyChange(isShown, () => {
     setQuestion(undefined);
     setConnectAt(undefined);
@@ -105,7 +120,26 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
     const isQuestionSettled = question !== undefined && connectAt === undefined;
     if (asked) box.current?.[asked.act]();
     else if (isQuestionSettled) box.current?.focus();
-  }, [isShown, hasAnswerer, isLooking, question, connectAt, box, getState, changeDraft]);
+  }, [isShown, hasAnswerer, isLooking, setup.folder, question, connectAt, box, getState, changeDraft]);
+
+  const tryExample = ({ words, needsFolder: asksForFolder }: (typeof examples)[number]) => {
+    changeDraft(NEW_CHAT, { text: t(words) });
+    needsFolder.current = asksForFolder && !setup.folder;
+    if (needsFolder.current) setSetupAt('folder');
+    else box.current?.focus();
+  };
+  const closeSetup = () => {
+    needsFolder.current = false;
+    setSetupAt(undefined);
+  };
+  const changeInSheet: SetupInHand['change'] = changes => {
+    if (changes.folder && needsFolder.current) {
+      closeSetup();
+      next.current = { act: 'send' };
+      if (!hasAnswerer) setQuestion('before sending');
+    }
+    return change(changes);
+  };
 
   const isSending = question === 'before sending';
   const use = (who: Answerer) => {
@@ -165,28 +199,20 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
             )}
           </Situation>
         )}
-        {isFirstVisit && isBoxEmpty && !question && mayWrite && (
+        {hasExamples && (
           <div className={styles.examples} role="group" aria-label={t('chat.start.examples')}>
-            {examples.map(example => (
-              <button
-                key={example}
-                type="button"
-                onClick={() => {
-                  changeDraft(NEW_CHAT, { text: t(example) });
-                  box.current?.focus();
-                }}
-              >
-                {t(example)}
-              </button>
+            {examples.filter(({ needsFolder: asksForFolder }) => canHaveFolder || !asksForFolder).map(example => (
+              <button key={example.words} type="button" onClick={() => tryExample(example)}>{t(example.words)}</button>
             ))}
           </div>
         )}
+        {column && column !== 'open' && <ComingInLine />}
         {!isInside && !question && <BringInLine />}
         {!isInside && <StartNews isAsking={question !== undefined} onAsk={writeAbout} onOpenChat={onOpenChat} />}
         <SetupSheet
-          inHand={inHand}
+          inHand={{ ...inHand, change: changeInSheet }}
           at={setupAt}
-          onClose={() => setSetupAt(undefined)}
+          onClose={closeSetup}
           beginning={{
             about: <AboutMeeting />,
             isWritten: !isBoxEmpty,

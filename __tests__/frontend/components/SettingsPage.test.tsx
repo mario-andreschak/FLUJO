@@ -138,11 +138,11 @@ it('finds a setting in every group by what stands in it, unfolded, and says how 
   await search('backup');
   expect(headings()).toEqual(expect.arrayContaining(['Make a backup', 'Bring back a backup']));
   expect(screen.getByText('backup unfolded')).toBeInTheDocument();
-  expect(screen.getByRole('status')).toHaveTextContent(`${headings().length} matches`);
+  expect(await screen.findByText(`${headings().length} matches`, { selector: '[role="status"]' })).toBeInTheDocument();
   expect(screen.queryByRole('link', { current: 'page', hidden: true })).not.toBeInTheDocument();
   await search('dark');
   expect(headings()).toEqual(['Appearance']);
-  expect(screen.getByRole('status')).toHaveTextContent('1 match');
+  expect(await screen.findByText('1 match', { selector: '[role="status"]' })).toBeInTheDocument();
 });
 
 const titleOf = (id: string, locale: 'en' | 'de') => translate(locale, SECTIONS.find((section) => section.id === id)!.title);

@@ -44,7 +44,14 @@ export function ChatColumn({ view, ...place }: ChatColumnProps) {
   const shown = useShownChats(view, pointer.isHere || isAtWork, place.openedChat);
   if (renaming !== undefined && !shown.known.includes(renaming)) setRenaming(undefined);
   const choosing = useChoosing(shown.ids, shown.known);
-  const { actions, question } = useListActions(place, ids => {
+  const goTo: ListPlace['onOpen'] = (chatId, message) => {
+    if (chatId === undefined) {
+      focus.letGo();
+      frame?.done();
+    }
+    place.onOpen(chatId, message);
+  };
+  const { actions, question } = useListActions({ ...place, onOpen: goTo }, ids => {
     pointer.letGo();
     if (ids.some(id => choosing.chosen.has(id))) choosing.end();
   });

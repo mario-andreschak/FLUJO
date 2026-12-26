@@ -13,6 +13,7 @@ import type { DeletedSummary } from '@/shared/types/trash';
 import type { AppInstallation } from '@/shared/types/mcp/appInstallation';
 import type { AppStatuses } from '@/shared/types/mcp/appStatus';
 import type { WhereUsed } from '@/utils/shared/whereUsed';
+import { namedInWords } from '@/frontend/utils/shippedApps';
 import { isNoAnswer } from '@/frontend/chat/store/asking';
 
 export type McpServerDeleteResult =
@@ -86,7 +87,7 @@ class MCPService {
       }
 
       // GET /api/mcp/servers returns the configs array directly.
-      return data;
+      return Array.isArray(data) ? data.map(namedInWords) : data;
     } catch (error) {
       log.warn('Failed to load server configs:', error);
       return { error: 'Failed to load server configs' };

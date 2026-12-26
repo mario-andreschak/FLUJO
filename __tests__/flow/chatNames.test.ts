@@ -363,3 +363,19 @@ it('does not start a chat on another machine only to name this one', async () =>
   expect(questionsForAName).toHaveLength(0);
   expect((await saved('elsewhere'))?.title).toBe(FIRST_WORDS);
 });
+
+it('calls the chat of an automation what the automation is called, also after the person wrote in it, until they rename it', async () => {
+  const id = 'by-an-automation';
+  opened.add(id);
+  await runFlow({
+    conversationId: id, prompt: MESSAGE, source: 'schedule', mode: 'conversation', userTurn: true,
+    plannedExecutionId: 'watering', plannedExecutionName: 'Beet gießen', flowDefinition: agent(step('process', 'answering-ai')),
+  });
+  expect(await titleInList(id)).toBe('Beet gießen');
+  await send(id, 'Und morgen?');
+  await namingIsOver();
+  expect(await titleInList(id)).toBe('Beet gießen');
+  expect(questionsForAName).toHaveLength(0);
+  expect((await rename(id, 'Mein Beet')).status).toBe(200);
+  expect(await titleInList(id)).toBe('Mein Beet');
+});

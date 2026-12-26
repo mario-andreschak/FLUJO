@@ -734,3 +734,37 @@ function Select-FlujoInstallProcesses {
     }
     return ,$selected
 }
+
+# Asks the FLUJO that this process started to end, the way Ctrl+C does, and
+# returns once it is gone. While something is not saved yet, FLUJO says what it
+# is (bin/server-stop.mjs) and this waits. A FLUJO from before that, and one
+# that says nothing for longer than it gives itself to end, is left to the caller.
+function Stop-FlujoOnceSaved {
+    param([Parameter(Mandatory)] [int]$ProcessId)
+
+    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream '.', "flujo-stop-$ProcessId", InOut, Asynchronous
+    try {
+        try { $pipe.Connect(1000) } catch { return }
+        $pipe.WriteByte(10)
+        $reader = New-Object System.IO.StreamReader $pipe, ([System.Text.Encoding]::UTF8)
+        $notSaved = ''
+        while ($true) {
+            $line = $reader.ReadLineAsync()
+            # In short steps, so that Ctrl+C ends the setup meanwhile.
+            $asked = [System.Diagnostics.Stopwatch]::StartNew()
+            while (-not $line.Wait(500)) {
+                if (-not $notSaved -and $asked.Elapsed.TotalSeconds -gt 45) { return }
+            }
+            if ($null -eq $line.Result) { return }
+            if ($line.Result -and $line.Result -ne $notSaved) {
+                Write-Host "    $($line.Result)" -ForegroundColor Yellow
+                Write-Host '    Setup goes on as soon as this is saved. To go on now and lose it, close the FLUJO window.' -ForegroundColor Yellow
+            }
+            $notSaved = $line.Result
+        }
+    } catch {
+        return
+    } finally {
+        $pipe.Dispose()
+    }
+}

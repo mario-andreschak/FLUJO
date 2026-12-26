@@ -14,7 +14,7 @@ import { checkDiagnosticReport } from './result.mjs';
 export const NAMES = Object.freeze({
   ai: 'Pilot local AI',
   agent: 'Practice note reader',
-  app: 'filesystem',
+  app: 'Files',
   readTool: 'read_file',
   goal: `Use the connected app to read ${PRACTICE_FILE} and tell me its receipt phrase. Don't guess.`,
   question: `Read the practice note (${PRACTICE_FILE}) using the connected tool. What is its receipt phrase?`,
@@ -48,7 +48,7 @@ async function navigate(page, name, log) {
 
 /** Opens the files app from its row; its details are the answer. */
 async function openApp(page) {
-  await visible(page.getByRole('main').getByRole('link', { name: NAMES.app })).click();
+  await visible(page.getByRole('main').getByRole('link', { name: new RegExp(`^${NAMES.app} `) })).click();
   const app = visible(page.getByRole('region', { name: NAMES.app, exact: true }));
   await app.waitFor({ timeout: WAIT });
   return app;
@@ -159,6 +159,7 @@ export const TASKS = Object.freeze([
       await values.getByRole('textbox', { name: 'Value', exact: true }).last().fill(practice.folder);
       await button(values, 'Save', true).click();
       await settle(page, log);
+      await button(app, /^What it can do/).click();
       await button(app, /^Show all /).or(button(app, `Try: ${NAMES.readTool}`, true)).first().waitFor({ timeout: WAIT });
       if (await isShown(button(app, /^Show all /))) await button(app, /^Show all /).click();
       await button(app, `Try: ${NAMES.readTool}`, true).click();

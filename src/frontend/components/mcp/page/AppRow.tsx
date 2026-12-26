@@ -6,11 +6,12 @@ import MachineChangeMark from '@/frontend/components/MachineChanges/MachineChang
 import ServerLogo from '@/frontend/components/mcp/MCPServerManager/ServerLogo';
 import { CutText, ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { shippedAppOf } from '@/frontend/utils/shippedApps';
 import { nameOfApp, type AppConfig, type AppState } from './appFacts';
 import AppStateText from './AppStateText';
 import { useWhyBroken } from './useWhyBroken';
 
-/** One app: its name, how many tools it has, who uses it, and whether it works. */
+/** One app: its name, what it does or who uses it, and whether it works. */
 export default function AppRow({ app, line, state, href, isOpen, isChosen, onSelect, onInstall }: {
   app: AppConfig;
   line: string;
@@ -25,6 +26,7 @@ export default function AppRow({ app, line, state, href, isOpen, isChosen, onSel
 }) {
   const { t } = useI18n();
   const name = nameOfApp(app);
+  const shipped = shippedAppOf(app);
   const whyBroken = useWhyBroken();
   const reason = state?.kind === 'broken' ? whyBroken(app, state).text : undefined;
   return (
@@ -41,12 +43,12 @@ export default function AppRow({ app, line, state, href, isOpen, isChosen, onSel
         primary={(
           <Stack component="span" direction="row" spacing={0.75} sx={{ alignItems: 'center', fontWeight: 600 }}>
             <Typography component="span" sx={{ fontWeight: 'inherit', overflowWrap: 'anywhere', minWidth: 0 }}>{name}</Typography>
-            {app.favorite && <StarRounded role="img" aria-label={t('ui.list.starred')} fontSize="inherit" sx={{ color: 'text.secondary' }} />}
+            {app.favorite && <StarRounded titleAccess={t('ui.list.starred')} fontSize="inherit" sx={{ color: 'text.secondary' }} />}
           </Stack>
         )}
         secondary={(
           <>
-            {line}
+            {shipped ? t(`apps.shipped.${shipped}.about`) : line}
             {reason && <CutText component="span" variant="body2" color="textSecondary" lines={2}>{reason}</CutText>}
           </>
         )}

@@ -86,10 +86,9 @@ export function isTransientAntigravityFailure(error: unknown): boolean {
   return (error as { transient?: unknown } | undefined)?.transient === true;
 }
 
-async function readCatalog(profile: AntigravityProfile, apiKey: string): Promise<NormalizedModel[]> {
-  // The person loads the model list: a missing Google sign-in is tried again.
+async function readCatalog(profile: AntigravityProfile, apiKey: string, retrySignIn: boolean): Promise<NormalizedModel[]> {
   const read = async () => normalizeAntigravityCatalog({
-    models: (await listAntigravityModels(profile, apiKey, { retrySignIn: true })).models, entitlementVerified: false,
+    models: (await listAntigravityModels(profile, apiKey, { retrySignIn })).models, entitlementVerified: false,
   });
   try {
     return await read();
@@ -104,8 +103,10 @@ async function readCatalog(profile: AntigravityProfile, apiKey: string): Promise
  * The models agy offers for this API key, or for the computer's Google sign-in
  * when there is none. Throws `AntigravityProblem('sign_in_required')` when agy
  * is not signed in to Google: the setup screens offer sign-in on that code.
+ * agy opens Google's page by itself when it is asked and nobody is signed in,
+ * so only what the person asks for tries a missing sign-in again (`retrySignIn`).
  */
-export async function fetchAntigravityCliModels(apiKey: string): Promise<NormalizedModel[]> {
+export async function fetchAntigravityCliModels(apiKey: string, { retrySignIn = false }: { retrySignIn?: boolean } = {}): Promise<NormalizedModel[]> {
   if (hasExecutionExtensionContext()) throw new ExecutionExtensionError('execution_model_adapter_forbidden');
   if (apiKey.includes('${global:')) throw antigravityProblem('api_key_missing');
   // Without a key the list comes from the computer's Google sign-in: check before using it.
@@ -122,7 +123,7 @@ export async function fetchAntigravityCliModels(apiKey: string): Promise<Normali
   const lastKnownKey = JSON.stringify([identity.profileId, identity.credentialFingerprint]);
   let models: NormalizedModel[];
   try {
-    models = await readCatalog(profile, apiKey);
+    models = await readCatalog(profile, apiKey, retrySignIn);
   } catch (error) {
     const lastKnown = lastKnownCatalogs.get(lastKnownKey);
     if (!lastKnown || !isTransientAntigravityFailure(error) || Date.now() - lastKnown.at > LAST_KNOWN_TTL_MS) throw error;

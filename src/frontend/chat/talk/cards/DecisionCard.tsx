@@ -7,6 +7,7 @@ import TerminalRounded from '@mui/icons-material/TerminalRounded';
 import { fleetErrorWords } from '@/frontend/components/Chat/fleetTexts';
 import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { endedWords } from '@/frontend/utils/waitingWords';
 import type { TranslationKey } from '@/frontend/i18n';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
@@ -64,10 +65,14 @@ export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?
   const isHere = !matter.machine;
   const canSignIn = !machine && !lacksApp && !isForOthers && recovery?.classification !== 'interrupted'
     && ['authentication', 'authorization', 'configuration'].includes(error?.errorClass ?? '');
+  const isMeeting = matter.source === 'meeting' && !matter.actions.length;
+  const isHelpful = !ended || ended.help !== undefined;
+  const help = isMeeting ? isHelpful && t('chat.meeting.openHelp') : (offers('retry') || !ended?.isHelpToTryAgain) && ended?.help;
   const solution = !isHere ? undefined
-    : canSignIn ? { label: t('chat.card.openAi'), href: ai ? `/models?edit=${encodeURIComponent(ai.id)}` : '/models' }
-      : lacksApp ? { label: t('automations.fix.app', { app: lacksApp.app }), href: magicLinkPath({ kind: 'mcp-server', id: lacksApp.app }) }
-        : undefined;
+    : isMeeting ? { label: t('chat.meeting.open'), href: chatAddress(matter.chat) }
+      : canSignIn ? { label: t('chat.card.openAi'), href: ai ? `/models?edit=${encodeURIComponent(ai.id)}` : '/models' }
+        : lacksApp ? { label: t('automations.fix.app', { app: lacksApp.app }), href: magicLinkPath({ kind: 'mcp-server', id: lacksApp.app }) }
+          : undefined;
   const [first, ...others] = onPutAway ? without(matter.actions, 'put-away') : matter.actions;
   const isOneOfMany = startedAt !== undefined && isHere && cutOff.length > 1;
   const decide = (action: string) => {
@@ -81,8 +86,7 @@ export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?
       tone={ended ? 'failed' : 'needs-you'}
       title={ended?.title ?? (startedAt ? t('chat.card.cutOff') : matter.text)}
       why={[
-        ended?.help ? ended.help
-          : startedAt ? t('chat.card.cutOffHelp', { time: formatDate(startedAt, { dateStyle: 'medium', timeStyle: 'short' }) }) : matter.why,
+        help || (startedAt ? t('chat.card.cutOffHelp', { time: formatDate(startedAt, { dateStyle: 'medium', timeStyle: 'short' }) }) : matter.why),
         recovery?.sideEffectWarning && t('chat.card.mayHaveHappened'),
       ].filter(Boolean).join(' ') || undefined}
       problem={problem}

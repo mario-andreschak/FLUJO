@@ -2,20 +2,25 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { sandboxEndpointCache } from '@/frontend/components/Chat/appViewEndpoints';
 import HeldBackNotice from '@/frontend/components/HeldBackNotice';
 import NetworkExposureSettings from '@/frontend/components/Settings/NetworkExposureSettings';
+import { installChangeStream } from '../../helpers/changeStream';
 import { chooseOption } from '../../helpers/chooseOption';
 
 const NAME = 'FLUJO can be opened from';
 const originalFetch = global.fetch;
+let stream: ReturnType<typeof installChangeStream>;
 let running: Record<string, unknown>;
+let versions: Record<string, unknown>;
 let sent: Array<{ url: string; body: unknown }>;
 
 const answer = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body });
 
 beforeEach(() => {
+  stream = installChangeStream();
   running = {
     active: 'localhost', chosen: 'localhost', acceptsAllPages: false, isHeldBack: false, isSignInSetUp: true,
     installMode: 'git', appViewPort: 4201, appViewAddressSet: false,
   };
+  versions = { currentVersion: '3.52.0', canStartAgain: true, working: 0, stopping: 0 };
   sent = [];
   global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
@@ -24,6 +29,7 @@ beforeEach(() => {
       if (init?.method === 'PATCH') running = { ...running, ...body };
       return answer(running);
     }
+    if (url === '/api/update') return answer(versions);
     if (url === '/api/accounts/mode') running = { ...running, isSignInSetUp: true };
     return answer(url === '/api/runtime-environment' ? { active: {}, configured: {} } : {});
   }) as never;
@@ -50,6 +56,33 @@ describe('NetworkExposureSettings', () => {
     expect(await screen.findByText('This counts after FLUJO starts again.')).toBeInTheDocument();
     expect(sent).toEqual([{ url: '/api/network-exposure', body: { chosen: 'network' } }]);
     expect(screen.getByRole('combobox', { name: NAME })).toHaveTextContent('Devices in this network');
+  });
+
+  it('starts FLUJO again in the same place, says what becomes of the work, and is quiet once the choice counts', async () => {
+    running.chosen = 'network';
+    versions.working = 1;
+    render(<NetworkExposureSettings />);
+    expect(await screen.findByText('This counts after FLUJO starts again. The chat that is working goes on afterwards.')).toBeInTheDocument();
+    versions = { ...versions, renewal: { version: '3.52.0', isBack: false, step: 'restarting' } };
+    fireEvent.click(screen.getByRole('button', { name: 'Start FLUJO again now' }));
+    expect(await screen.findByText('FLUJO starts again, as 3.52.0. This page comes back by itself.')).toBeInTheDocument();
+    expect(sent).toEqual([{ url: '/api/update', body: { action: 'startAgain' } }]);
+
+    running = { ...running, active: 'network' };
+    act(() => {
+      stream.open()[0].hello();
+      stream.changed('versions');
+    });
+    await waitFor(() => expect(screen.queryByText(/FLUJO starts again/)).not.toBeInTheDocument());
+    expect(screen.getByRole('combobox', { name: NAME })).toHaveTextContent('Devices in this network');
+  });
+
+  it('says how to start FLUJO again where nothing does that', async () => {
+    running.chosen = 'network';
+    versions.canStartAgain = false;
+    render(<NetworkExposureSettings />);
+    expect(await screen.findByText(/Closing this page is not enough/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Start FLUJO again now' })).not.toBeInTheDocument();
   });
 
   it('asks for a sign-in first, in the same place, and saves the choice with it', async () => {
@@ -148,17 +181,17 @@ describe('HeldBackNotice', () => {
   it('says why other computers cannot open FLUJO, and what helps now', async () => {
     running = { ...running, chosen: 'network', isHeldBack: true, isSignInSetUp: false };
     const { unmount } = render(<HeldBackNotice />);
-    expect(await screen.findByRole('alert')).toHaveTextContent(/Nobody had to sign in when it started/);
+    expect(await screen.findByRole('note')).toHaveTextContent(/Nobody had to sign in when it started/);
     expect(screen.getByRole('link', { name: 'Who can open FLUJO' })).toHaveAttribute('href', '/settings?section=network');
     unmount();
     running.isSignInSetUp = true;
     render(<HeldBackNotice />);
-    expect(await screen.findByRole('alert')).toHaveTextContent(/once FLUJO has started again/);
+    expect(await screen.findByRole('note')).toHaveTextContent(/once FLUJO has started again/);
   });
 
   it('is quiet once the person wants this computer only', async () => {
     render(<HeldBackNotice />);
     await act(async () => undefined);
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
   });
 });

@@ -8,14 +8,6 @@ import { ComingInLine } from '@/frontend/components/BringIn/ComingInLine';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import type { BringingIn, BroughtIn, OtherChat, OtherChats } from '@/shared/types/broughtChats';
 
-const mockSettings: { otherChatsLine?: 'gone' } = {};
-jest.mock('@/frontend/contexts/StorageContext', () => ({
-  useStorage: () => ({
-    settings: mockSettings, settingsHydrated: true,
-    updateSettings: async (change: (now: object) => object) => { Object.assign(mockSettings, change(mockSettings)); },
-  }),
-}));
-
 const mockRow: { broughtIn?: BroughtIn } = {};
 jest.mock('@/frontend/chat/store/react', () => ({
   useChatStore: (read: (state: object) => unknown) => read({ rows: new Map([['c1', mockRow]]), chats: new Map() }),
@@ -34,7 +26,7 @@ const job = (more: Partial<BringingIn> = {}): BringingIn => (
 );
 
 function serve({ here, imports = [], mayBringBackBackups = true }: { here?: OtherChats | 'not allowed' | 'broken'; imports?: BringingIn[]; mayBringBackBackups?: boolean }) {
-  const server = { here, imports, calls: [] as Array<{ method: string; path: string; body?: { chats?: Array<{ id: string }>; ids?: string[]; uploadId?: string } }> };
+  const server = { here, imports, isLineGone: false, calls: [] as Array<{ method: string; path: string; body?: { chats?: Array<{ id: string }>; ids?: string[]; uploadId?: string } }> };
   global.fetch = jest.fn(async (input: string, init: RequestInit = {}) => {
     const { pathname, search } = new URL(input, 'http://localhost');
     const method = init.method ?? 'GET';
@@ -44,12 +36,13 @@ function serve({ here, imports = [], mayBringBackBackups = true }: { here?: Othe
       server.imports = [job()];
       return answer({ import: server.imports[0] }, 202);
     }
+    if (method === 'DELETE' && pathname === '/api/chat-imports/here') { server.isLineGone = true; return answer(undefined, 204); }
     if (method === 'DELETE') { server.imports = []; return answer(undefined, 204); }
     if (pathname === '/api/chat-imports') return answer({ imports: server.imports, mayBringBackBackups });
     if (pathname !== '/api/chat-imports/here') return answer({ deleted: [], kept: [] });
     if (server.here === 'not allowed') return answer({ error: 'No', code: 'HOST_ACCESS_REQUIRED' }, 403);
     if (server.here === 'broken') return answer({ error: 'No' }, 500);
-    return answer(search ? { apps: ['claude-code', 'codex'] } : server.here);
+    return answer(search ? { apps: server.isLineGone ? [] : ['claude-code', 'codex'] } : server.here);
   }) as unknown as typeof fetch;
   return server;
 }
@@ -61,7 +54,6 @@ const posted = (server: ReturnType<typeof serve>) => server.calls.find(({ method
 beforeEach(() => {
   jest.useFakeTimers({ now: NOW });
   localStorage.clear();
-  delete mockSettings.otherChatsLine;
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -96,13 +88,14 @@ it('looks into no folder of the computer for people who may not use it: they bri
 });
 
 it('goes away without opening anything when it is closed', async () => {
-  serve({ here: list([]) });
+  const server = serve({ here: list([]) });
   render(<BringInLine />);
   await later();
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   await later();
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(mockSettings.otherChatsLine).toBe('gone');
+  expect(screen.queryByRole('button')).toBeNull();
+  expect(server.isLineGone).toBe(true);
 });
 
 it('says nothing to somebody who may not look into folders of this computer, who can still bring a file', async () => {

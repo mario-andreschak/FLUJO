@@ -31,6 +31,11 @@
   border-color: var(--text-2);
 }
 
+.box:has(.field:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -1px;
+}
+
 .text {
   display: grid;
   min-height: 46px;

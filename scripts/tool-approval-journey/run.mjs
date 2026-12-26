@@ -216,7 +216,7 @@ export const STAGES = [
     id: 'build-agent',
     title: 'Build an agent with the filesystem app',
     async run({ page, baseUrl, log, notes }) {
-      await buildAgentAndChat({ page, baseUrl, log, agent: { name: NAMES.agent, instructions: NAMES.goal, app: 'filesystem' } });
+      await buildAgentAndChat({ page, baseUrl, log, agent: { name: NAMES.agent, instructions: NAMES.goal, app: 'Files' } });
       await settle(page, log);
       notes.agentFlowId = (await agentFlowId(baseUrl, NAMES.agent)).id;
     },

@@ -143,7 +143,7 @@ export const TurnView = memo(function TurnView({
           />;
     }
     const isAnswer = part.kind === 'text' && (isFolded ? !isInWork(part) : !turn.live && answers.has(part.id));
-    return <MessageView message={part.message} as={isAnswer ? 'answer' : 'words'} isOpen={part.message === open} name={names.get(part.id)} />;
+    return <MessageView message={part.message} as={isAnswer ? 'answer' : 'words'} isOpen={part.message === open} name={part.kind === 'text' ? part.by : undefined} isSameAsBefore={!names.has(part.id)} />;
   };
 
   return (

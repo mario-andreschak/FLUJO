@@ -8,7 +8,7 @@ const dockerfile = read('Dockerfile');
 const data = /FLUJO_DATA_DIR=(\S+)/.exec(dockerfile)![1];
 
 interface ComposeFile {
-  services: { flujo: { ports: string[]; volumes: string[]; environment: Record<string, string> } };
+  services: { flujo: { ports: string[]; extra_hosts: string[]; volumes: string[]; environment: Record<string, string> } };
   volumes: Record<string, null>;
 }
 const files: [string, ComposeFile][] = [
@@ -29,6 +29,10 @@ describe.each(files)('%s', (_name, { services: { flujo }, volumes }) => {
     const made = madeInTheDataFolder();
     expect(made).toEqual(expect.arrayContaining(['fleet', 'antigravity']));
     expect(made.filter(name => !kept.some(place => `${data}/${name}`.startsWith(`${place}/`)))).toEqual([]);
+  });
+
+  it('gives the computer around it the name FLUJO looks for Ollama under', () => {
+    expect(flujo.extra_hosts).toEqual(['host.docker.internal:host-gateway']);
   });
 
   it('tells FLUJO that only this computer reaches its port, as long as that is so', () => {

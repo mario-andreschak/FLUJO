@@ -2,7 +2,7 @@
 
 import React, { useCallback, useState } from 'react';
 import { Stack, Typography } from '@mui/material';
-import { EmptyState, Field, Fold, LongList, QuietButton, Section } from '@/frontend/components/ui';
+import { EmptyState, Field, Fold, Found, LongList, QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { writeAddress } from '@/frontend/hooks/useSearchOf';
 import { serverNow } from '@/frontend/services/serverClock';
@@ -80,12 +80,14 @@ export default function Memory({ section }: { section?: string }) {
           <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-end', flexWrap: 'wrap', rowGap: 1 }}>
             <Stack sx={{ flex: '1 1 240px', maxWidth: 420 }}>
               <Field type="search" label={t('agentPage.memory.search')} value={words} onChange={({ target }) => setWords(target.value)} />
+              <Found search={words} count={Object.values(shown.groups).reduce((all, { count }) => all + count, 0)} />
             </Stack>
             {add}
           </Stack>
           <Typography role="status" color="textSecondary" sx={{ '&:empty': { display: 'none' } }}>
-            {actions.progress ?? (noMatch ? t('agentPage.memory.noMatch') : null)}
+            {actions.progress}
           </Typography>
+          {noMatch && <Typography color="textSecondary">{t('agentPage.memory.noMatch')}</Typography>}
           <Copies merge={actions.merge} />
           {look.count > 0 ? (
             <Section title={counted(t('agentPage.memory.look'), look.count)} description={t('agentPage.memory.lookHelp')} anchor="look">

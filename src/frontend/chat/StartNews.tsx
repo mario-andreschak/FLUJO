@@ -2,9 +2,7 @@
 
 import { useState } from 'react';
 import { TicketsSection, useOpenTickets } from '@/frontend/components/Tickets/TicketsSection';
-import { MainThingIsElsewhere, QuietButton } from '@/frontend/components/ui';
-import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useOptionalTheme } from '@/frontend/contexts/ThemeContext';
+import { MainThingIsElsewhere } from '@/frontend/components/ui';
 import { useReading, type Reading } from '@/frontend/hooks/useReading';
 import { doesSomethingGoOn } from './goesOn';
 import { WhatGoesOn } from './lazily';
@@ -28,8 +26,6 @@ export function StartNews({ isAsking, onAsk, onOpenChat }: {
   onAsk: (words: string, chatId?: string) => void;
   onOpenChat: (chatId: string) => void;
 }) {
-  const { t } = useI18n();
-  const { landscapeMode } = useOptionalTheme();
   const tickets = useOpenTickets();
   const goesOn = useChatStore(doesSomethingGoOn);
   const cards = useReading(goesOn ? 'cards' : null, WhatGoesOn.bring);
@@ -45,7 +41,6 @@ export function StartNews({ isAsking, onAsk, onOpenChat }: {
         {goesOn && <WhatGoesOn onOpenChat={onOpenChat} />}
       </MainThingIsElsewhere>
       <div className={styles.notices}><TicketsSection tickets={tickets} onAsk={onAsk} /></div>
-      {landscapeMode !== 'off' && <QuietButton href="/world">{t('settings.worldOpen')}</QuietButton>}
       {!isAsking && <div className={styles.notices}><Notices /></div>}
     </>
   );
