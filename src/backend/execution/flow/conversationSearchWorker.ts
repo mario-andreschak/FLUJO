@@ -32,6 +32,8 @@ export interface ChatsAnswer {
   hits: Array<ChatHit & { chat: string }>;
   next?: SearchPlace;
   indexed?: number;
+  /** Chats of which not everything could be read. */
+  unread?: string[];
 }
 
 type Question = ({ type: 'findChats' } & ChatsQuestion) | { type: 'findPlaces'; chat: string; words: string[] };

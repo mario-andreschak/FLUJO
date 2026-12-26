@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import FirstOwnerPairing from '@/frontend/components/FirstOwnerPairing';
 import { I18nProvider, useI18n } from '@/frontend/contexts/I18nContext';
+import { forgetWhatHasNoPerson } from '@/frontend/utils/leftBehind';
 import { useRouter } from 'next/navigation';
 import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import { RequestError } from '@/frontend/utils/request';
@@ -128,7 +129,7 @@ function OwnerLogin() {
         body: JSON.stringify({ name, password }),
       });
       if (!current()) return;
-      if (response.ok) { router.replace(returnDestination()); router.refresh(); return; }
+      if (response.ok) { forgetWhatHasNoPerson(); router.replace(returnDestination()); router.refresh(); return; }
       const body = await readBody(response);
       if (!current()) return;
       setMessage(typeof body.error === 'string' && body.error ? wordsOf(new RequestError(body.error, response.status, String(body.code))) : t('signIn.owner.account.failed'));

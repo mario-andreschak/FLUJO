@@ -7,7 +7,7 @@ import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
 import { ItemRow, LongList, QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useInterval } from '@/frontend/hooks/timing';
+import { useServerNow } from '@/frontend/services/serverClock';
 import { clockText } from '@/frontend/utils/automationText';
 import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
 import { addCalendarDays, calendarDayKey, calendarDayOf, isSameCalendarDay, normalizeCalendarDay, planOfDay, type PlannedAutomation, type PlannedStart } from './dayCalendar';
@@ -81,8 +81,7 @@ const NOW = 'now';
 export default function DayPlan({ map, chosenDay, onDay, isShown, filter, onOpen, whenOf }: DayPlanProps) {
   const i18n = useI18n();
   const { t } = i18n;
-  const [now, setNow] = useState(() => Date.now());
-  useInterval(() => setNow(Date.now()), MINUTE);
+  const now = useServerNow(MINUTE);
   const today = normalizeCalendarDay(now);
   const day = calendarDayOf(chosenDay) ?? today;
   const dayAt = day.getTime();

@@ -4,6 +4,7 @@ import { createChatStore } from '@/frontend/chat/store';
 import { ChatStoreProvider } from '@/frontend/chat/store/react';
 import ChatNotifier from '@/frontend/notifications/ChatNotifier';
 import { WORKSPACE_STORAGE_KEY } from '@/frontend/utils/workspaceSelection';
+import { matterOfMissing, type MissingThing } from '@/shared/types/chatPage';
 import { settle } from '../chat/chatWindow';
 import { StandInDevice, StandInNetwork, StandInServer } from '../chat/standInServer';
 import { standInLocks } from '../../helpers/windowLocks';
@@ -21,19 +22,22 @@ jest.mock('@/frontend/notifications/preferences', () => ({
 }));
 
 const said: string[] = [];
+const words: Array<string | undefined> = [];
 const notes: Array<{ onclick?: () => void }> = [];
 beforeEach(() => {
   jest.useFakeTimers();
   standInLocks();
   said.length = 0;
+  words.length = 0;
   goTo('/models');
   mockAlways = false;
   Object.defineProperty(window, 'Notification', {
     configurable: true,
     value: class {
       onclick?: () => void;
-      constructor(title: string) {
+      constructor(title: string, { body }: NotificationOptions = {}) {
         said.push(title);
+        words.push(body);
         notes.push(this);
       }
       close = jest.fn();
@@ -121,4 +125,22 @@ it('opens the chat it tells about on a page that can show it, also one of anothe
   await ask(server, elsewhere);
   notes.at(-1)?.onclick?.();
   expect(mockPush).toHaveBeenLastCalledWith(chatAddress(elsewhere));
+});
+
+it('says what needs something that was deleted, also when its name is not known any more', async () => {
+  const server = new StandInServer();
+  await openWindow(server);
+  for (const title of ['Report writer', '']) {
+    const thing: MissingThing = { kind: 'agent', id: title, automations: ['Morning', 'Noon', 'Evening'], agents: [], others: [] };
+    const id = matterOfMissing(thing);
+    await act(async () => {
+      await settle(1_000);
+      server.waits({
+        id, kind: 'missing', source: 'automation', chat: id, title, text: 'Needed by: Morning', options: thing, actions: ['let-rest'], askedAt: Date.now(),
+      });
+      await settle();
+    });
+  }
+  expect(said).toEqual(['Report writer', 'A deleted agent']);
+  expect(words).toEqual(Array(2).fill('3 automations need another agent'));
 });

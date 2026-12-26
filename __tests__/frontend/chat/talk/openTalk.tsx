@@ -41,7 +41,7 @@ async function openPage(server: StandInServer, device: StandInDevice) {
   const { rerender, unmount } = render(talkOf('chat'));
   await wait();
   return {
-    server, network, device, store, onOpenChat, onShow,
+    server, network, device, store, onOpenChat, onShow, unmount,
     async showChat(chat: string) {
       rerender(talkOf(chat));
       await wait();

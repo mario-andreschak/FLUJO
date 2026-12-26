@@ -9,11 +9,7 @@ const log = createLogger('frontend/components/mcp/page/useWaitingBundles');
 const notKept = (error: unknown) => log.warn('This browser does not keep bundles over a reload', { error });
 
 /** Only one window works with a bundle. Another one takes it over when that window is gone. */
-function whenOurs(id: string, take: () => void): () => void {
-  if (navigator.locks) return holdLock(`flujo-app-bundle:${id}`, 'exclusive', take);
-  take();
-  return () => undefined;
-}
+const whenOurs = (id: string, take: () => void) => holdLock(`flujo-app-bundle:${id}`, 'exclusive', take);
 
 /** The bundle files somebody chose, one after the other. They are still there after a reload of the page. */
 export function useWaitingBundles() {

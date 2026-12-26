@@ -1,6 +1,6 @@
 # Apps
 
-Routes: `/mcp`, `/mcp?server=<name>`, `/mcp?server=<name>&tool=<tool>&args=<json>`, `/mcp?add=menu`, `/mcp?add=ai`, `/mcp?add=myself`
+Routes: `/mcp`, `/mcp?server=<name>`, `/mcp?server=<name>&tool=<tool>&args=<json>`, `/mcp?server=<name>&tool=<tool>#args=<json>`, `/mcp?add=menu`, `/mcp?add=ai`, `/mcp?add=myself`
 
 What the agents can use: files, services, web tools and so on, each of them an app (technically an MCP server), in one list. One field adds any of them. A click opens an app beside the list (on a narrow window: as its own page with "Back") with everything about it: whether it is on, what it can do, who uses it and its settings. Changes save themselves; only what starts or reaches an app has "Save and restart", because these fields work together. Deleting happens at once and can be undone. A basic agent needs no app.
 

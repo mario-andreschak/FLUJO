@@ -7,6 +7,7 @@ import { mcpService } from '@/frontend/services/mcp';
 import { modelService } from '@/frontend/services/model';
 import { PersonasApiError, personasService } from '@/frontend/services/personas';
 import { listPersonaSummaries, type PersonaSummary, type PersonaSummaryPage } from '@/frontend/services/personas/summary';
+import { serverNow } from '@/frontend/services/serverClock';
 import type { AgentRow } from '@/shared/types/agents';
 import type { PersonaCreationDraft } from '@/shared/types/enduringAgent';
 import type { MCPServerConfig } from '@/shared/types/mcp';
@@ -20,11 +21,11 @@ export function useAgents() {
   const [{ agents, at }, setRead] = useState<{ agents?: AgentRow[]; at: number }>({ at: 0 });
   const [hasFailed, setFailed] = useState(false);
   const { readNow } = useFreshRead(() => flowService.listAgents(), rows => {
-    setRead({ agents: rows, at: Date.now() });
+    setRead({ agents: rows, at: serverNow() });
     setFailed(false);
   }, () => setFailed(true));
   useUpToDate(['agents', 'chats', 'models'], readNow);
-  useInterval(() => setRead(shown => ({ ...shown, at: Date.now() })), MINUTE_MS);
+  useInterval(() => setRead(shown => ({ ...shown, at: serverNow() })), MINUTE_MS);
   return { agents, at, hasFailed, readAgain: readNow };
 }
 

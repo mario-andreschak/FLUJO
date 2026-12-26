@@ -10,6 +10,7 @@ import { latestAssistantMedia } from '@/backend/execution/flow/conversationMessa
 import { finalAnswerOfTurn } from '@/backend/execution/flow/finishAnswer';
 import { runFlow, type FlowRunResult } from '@/backend/execution/flow/runFlow';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { hasAllAnswers } from '@/backend/execution/flow/pendingInputs';
 import type { FlowExecutionAuthority, SharedState } from '@/backend/execution/flow/types';
 import { deleteCopiedChat, loadCopiedChat } from '@/backend/services/meetings/store';
 import { chatAbove } from './participantTargets';
@@ -98,16 +99,23 @@ export function participantTurnOutcome(
   return { ...outcome, content: [outcome.content, `[This answer is not finished: ${reason}]`].filter(Boolean).join('\n\n') };
 }
 
-/**
- * What the conversation of a guest holds when its turn begins. After a restart the question can be there already
- * (`isAsked`), and so can the whole answer the meeting did not get any more. Half an answer at the end is written anew.
- */
+export interface TurnBeforeRestart {
+  messages: FlujoChatMessage[];
+  /** The question is there already. */
+  isAsked: boolean;
+  /** The whole answer, which the meeting did not get any more. */
+  answer?: ParticipantTurnOutcome;
+  /** The person answered what this turn asked. It goes on from there, with what it already did in the meeting. */
+  goesOnWith?: MeetingToolAction[];
+}
+
+/** What the conversation of a guest holds when its turn begins. Half an answer at the end is written anew. */
 export async function turnBeforeRestart(
   saved: SharedState | undefined,
   participant: MeetingParticipant,
   contextMessageId: string,
   turnId: string,
-): Promise<{ messages: FlujoChatMessage[]; isAsked: boolean; answer?: ParticipantTurnOutcome }> {
+): Promise<TurnBeforeRestart> {
   const messages = saved?.messages ?? await loadCopiedChat(participant.conversationId);
   const asked = messages.findIndex(({ id }) => id === contextMessageId);
   if (!saved || asked < 0) return { messages, isAsked: false };
@@ -115,9 +123,15 @@ export async function turnBeforeRestart(
     const before = new Set(messages.slice(0, asked + 1).map(({ id }) => id));
     return { messages, isAsked: true, answer: participantTurnOutcome({ status: 'completed', messages, sharedState: saved }, before, { participantId: participant.id, turnId }) };
   }
+  if (hasAllAnswers(saved) && saved.meetingTurn?.turnId === turnId) return { messages, isAsked: true, goesOnWith: saved.meetingTurn.actions };
   const last = messages.findLastIndex((message, index) => index === asked || message.role !== 'assistant' || Boolean(message.tool_calls?.length));
   return { messages: messages.slice(0, last + 1), isAsked: true };
 }
+
+/** What a run is given to read: the question and what came before it, or nothing new when it goes on with an answer. */
+export const turnToRun = ({ messages, goesOnWith }: TurnBeforeRestart, added: readonly FlujoChatMessage[], startNodeId: string) => (goesOnWith
+  ? { userTurn: false }
+  : { messages: [...messages, ...added], processNodeId: startNodeId, userTurn: true });
 
 /** After its first turn a participant has a chat of its own, which begins with the copy it started from. */
 export const copiedChatIsUsed = (participant: MeetingParticipant): Promise<void> => deleteCopiedChat(participant.conversationId)
@@ -241,7 +255,7 @@ export async function runModelParticipantTurn(params: {
   participant: MeetingParticipant;
   round: MeetingRound;
   turnId: string;
-  buildMessages: (startNodeId: string, existingIds: ReadonlySet<string>) => Promise<FlujoChatMessage[]>;
+  buildMessages: (startNodeId: string, before: TurnBeforeRestart) => Promise<FlujoChatMessage[]>;
   /** The message that asks for this turn; a turn FLUJO was restarted in has it already. */
   contextMessageId: string;
   executionAuthority: FlowExecutionAuthority;
@@ -276,20 +290,18 @@ export async function runModelParticipantTurn(params: {
   if (before.answer) return before.answer;
   const previousMessages = before.messages;
   const previousIds = new Set(previousMessages.map((message) => message.id));
-  const turnMessages = before.isAsked ? [] : await buildMessages(startNodeId, previousIds);
+  const turnMessages = await buildMessages(startNodeId, before);
   const run = (signal: AbortSignal) => runFlow({
     flowDefinition: flow,
     conversationId: participant.conversationId,
     title: `${meeting.title} · ${participant.name}`,
     mode: 'conversation',
-    messages: [...previousMessages, ...turnMessages],
-    processNodeId: startNodeId,
+    ...turnToRun(before, turnMessages, startNodeId),
     flujo: true,
     requireApproval: false,
     // The turn waits for the answer, as it does for a question of the participant.
     approvalConversationId: participant.conversationId,
     debug: false,
-    userTurn: true,
     source: 'meeting',
     abortSignal: signal,
     executionAuthority,
@@ -303,7 +315,7 @@ export async function runModelParticipantTurn(params: {
       ...(meeting.policy.ultracode ? { ultracode: meeting.policy.ultracode } : {}),
       belongsTo: chatAbove(meeting),
     },
-    meetingTurn: { turnId, roundId: round.id, actions: [] },
+    meetingTurn: { turnId, roundId: round.id, actions: before.goesOnWith ?? [] },
   });
   const { fleet, a2a } = participant;
   const isThere = fleet ? async () => await stateOfMachine(fleet.machineId) !== 'away' : a2a ? () => a2aPeerIsThere(a2a.peerId) : undefined;

@@ -81,6 +81,17 @@ it('fills a tool from the address and runs it only after Try', async () => {
   expect(callTool.mock.calls[0].slice(0, 3)).toEqual(['mail', 'find', { words: 'cats' }]);
 });
 
+it('fills a tool with what stands behind the #, however long it is, until another tool is opened', async () => {
+  const long = 'cat'.repeat(20_000);
+  const { callTool } = renderPage(three(), { address: `/mcp?server=mail&tool=find#${new URLSearchParams({ args: JSON.stringify({ words: long }) })}` });
+  expect(await screen.findByText(long)).toBeInTheDocument();
+  click(screen.getAllByRole('button', { name: 'Try' }).at(-1)!);
+  await waitFor(() => expect(callTool.mock.calls[0]?.slice(0, 3)).toEqual(['mail', 'find', { words: long }]));
+  click(rows()[0]);
+  expect(await heading('calendar')).toBeInTheDocument();
+  expect(window.location.hash).toBe('');
+});
+
 it('keeps an open tool and what was typed into it while the app does not answer for a moment', async () => {
   jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
   const { flujo, stream } = renderPage(three(), { address: `/mcp?server=mail&tool=find&args=${encodeURIComponent('{"words":"cats"}')}` });

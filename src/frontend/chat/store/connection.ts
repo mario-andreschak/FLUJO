@@ -1,5 +1,6 @@
 import type { ChatPageApi } from '@/frontend/chat/api';
 import { answeredBy } from '@/frontend/services/pageBuild';
+import { serverSaysItIs } from '@/frontend/services/serverClock';
 import type { ChatPageStreamRequest, ChatPageWord } from '@/shared/types/chatPage';
 import type { Asking } from './asking';
 
@@ -44,6 +45,7 @@ export function createConnection({ api, asking, request, onWord, onConnected, on
       onLost: () => end(true),
       onWord(word) {
         if (ended) return;
+        if (word.type === 'hello' || word.type === 'ping') serverSaysItIs(word.data.now);
         if (word.type === 'hello') {
           answeredBy(word.data.build);
           longestSilence = word.data.pingEvery * 2;

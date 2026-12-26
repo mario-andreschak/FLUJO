@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, memo, useMemo, useState, type ReactNode } from 'react';
 import partition from 'lodash/partition';
 import { changeTime } from '@/frontend/components/MachineChanges/changeWords';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -8,6 +8,8 @@ import { useDuration } from '@/frontend/hooks/useDuration';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatRun } from '@/shared/types/chatPage';
 import type { OwnMessage } from '../store';
+import { DayMark } from './DayMark';
+import { daysWithin } from './days';
 import { MessageView } from './MessageView';
 import { saysSomething } from './messageContent';
 import { nameOfWriter, namesAbove } from './speaker';
@@ -122,6 +124,7 @@ export const TurnView = memo(function TurnView({
   const endsWithText = run !== undefined && parts.at(-1)?.kind === 'text';
   const shownParts = parts.filter(part => !isFolded || turn.stepCount === 0 || isOpen || !isInWork(part));
   const names = namesAbove(shownParts, spokeBefore);
+  const days = daysWithin(shownParts, turn.startedAt);
   const workNow = saysNow && <WorkNow run={run} isStopping={isStopping} isAfterText={endsWithText} />;
 
   const show = (part: TalkPart): ReactNode => {
@@ -158,10 +161,13 @@ export const TurnView = memo(function TurnView({
         const shown = show(part);
         const isMessage = part.kind === 'text' || part.kind === 'note';
         return shown && (
-          <div key={part.id} role={isMessage ? undefined : 'listitem'} className={isMessage ? undefined : isLine(part) ? styles.line : styles.work}>
-            {mark?.messageId === part.id && mark.element}
-            {shown}
-          </div>
+          <Fragment key={part.id}>
+            {days.has(part.id) && <DayMark at={days.get(part.id)!} />}
+            <div role={isMessage ? undefined : 'listitem'} className={isMessage ? undefined : isLine(part) ? styles.line : styles.work}>
+              {mark?.messageId === part.id && mark.element}
+              {shown}
+            </div>
+          </Fragment>
         );
       })}
       {endsWithText ? <div className={styles.below}>{workNow}</div> : workNow}

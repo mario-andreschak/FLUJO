@@ -2,15 +2,15 @@ import type { MessagePage } from '@/shared/types/chatPage';
 import type { TalkTurn } from './types';
 
 export interface MessagesInView {
-  /** Messages that stand on the page, and not inside folded work. */
+  /** Messages that stand on the page, and not inside folded work or a closed group of steps. */
   drawn: ReadonlySet<string>;
   /** The ones of them that are not far from what is visible. */
   near: ReadonlySet<string>;
 }
 
 /**
- * The messages of the pages to let go of: pages far from what is visible, and pages inside long folded work. What
- * stands directly beside a near page stays, so that opening work shows something at once, and so do the newest
+ * The messages of the pages to let go of: pages far from what is visible, and pages inside long folded work or a long
+ * closed group. What stands directly beside a near page stays, so that opening work shows something at once, and so do the newest
  * messages, so that going to the end is instant.
  */
 export function farMessages(

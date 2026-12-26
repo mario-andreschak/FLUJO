@@ -56,7 +56,7 @@ export function ListProblems() {
 
 /** Above the chats: which ones they are, when these are not all. */
 export function FoundNote({ view }: { view: ListView }) {
-  const { t, tp, formatNumber } = useI18n();
+  const { t, tp, formatList, formatNumber } = useI18n();
   const frame = useFrame();
   const list = useChatStore(state => state.list);
   const said = useChatStore(state => state.said);
@@ -79,6 +79,9 @@ export function FoundNote({ view }: { view: ListView }) {
           )}
           {source === 'meeting' && (
             <QuietButton size="small" href={newMeeting()} onClick={frame?.done}>{t('chat.meeting.new')}</QuietButton>
+          )}
+          {!!said?.unread.length && (
+            <span>{t('chat.list.notAllRead', { chats: formatList(said.unread.map(({ title }) => title)) })}</span>
           )}
         </div>
       )}

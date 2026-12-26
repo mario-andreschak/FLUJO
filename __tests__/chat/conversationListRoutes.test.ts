@@ -423,7 +423,7 @@ describe('the stream of a window', () => {
     const window = open();
     await said(window);
     expect(window.words[0]).toEqual({
-      type: 'hello', data: { life: server.index.serverLife, build: packageJson.version, pingEvery: 15_000, from: { list: server.index.touchConversationsInIndex([]), matters: expect.any(Number) } },
+      type: 'hello', data: { life: server.index.serverLife, build: packageJson.version, pingEvery: 15_000, now: expect.any(Number), from: { list: server.index.touchConversationsInIndex([]), matters: expect.any(Number) } },
     });
     jest.useFakeTimers({ doNotFake: [
       'Date', 'hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval',
@@ -469,7 +469,7 @@ describe('the stream of a window', () => {
       await saveChat(server, 'chat-a', { updatedAt: 9_000 });
       jest.advanceTimersByTime(15_000);
       await said(window, 2);
-      const from = (list: number) => ({ type: 'ping', data: { from: { list, matters: expect.any(Number) } } });
+      const from = (list: number) => ({ type: 'ping', data: { now: expect.any(Number), from: { list, matters: expect.any(Number) } } });
       jest.advanceTimersByTime(15_000);
       await waitUntil(() => window.pings.length === 3, { waitingFor: 'the next ping' });
       expect(window.pings.map(({ word }) => word)).toEqual(window.pings.map(({ listTold }) => from(listTold)));

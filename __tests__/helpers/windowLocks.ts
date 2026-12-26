@@ -48,3 +48,33 @@ export function standInLocks(): void {
     },
   });
 }
+
+/** What windows say to each other, for jsdom. `asleep` ones neither hear nor say anything. */
+export class StandInChannel {
+  static open: StandInChannel[] = [];
+  asleep = false;
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+
+  constructor(readonly name: string) {
+    StandInChannel.open.push(this);
+  }
+
+  postMessage(data: unknown): void {
+    if (this.asleep) return;
+    const others = StandInChannel.open.filter(other => other !== this && other.name === this.name);
+    setTimeout(() => {
+      for (const other of others) if (!other.asleep && StandInChannel.open.includes(other)) other.onmessage?.({ data });
+    }, 0);
+  }
+
+  close(): void {
+    StandInChannel.open = StandInChannel.open.filter(other => other !== this);
+  }
+}
+
+/** At an address that is not encrypted a browser has no locks, and its windows can only talk to each other. */
+export function windowsWithoutLocks(): void {
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined });
+  StandInChannel.open = [];
+  Object.assign(globalThis, { BroadcastChannel: StandInChannel });
+}
