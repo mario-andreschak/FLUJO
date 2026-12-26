@@ -19,6 +19,9 @@ import { issueOwnerCredential } from '@/backend/services/security/ownerCredentia
 import { readOAuthTokens, readOAuthClientInformation, readOAuthCodeVerifier, sealOAuthCredential } from '@/backend/services/mcp/oauthCredentialStorage';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { captureWorkspaceSnapshot } from '@/backend/services/workspace/snapshotArchive';
+import { onUnlocked } from '@/backend/init';
+
+jest.mock('@/backend/init', () => ({ onUnlocked: jest.fn(async () => undefined) }));
 
 jest.setTimeout(60_000);
 const sourcePassphrase = 'source-private-passphrase';
@@ -546,23 +549,39 @@ test('DEFAULT v2 initialization and password changes refuse metadata-only rewrap
   expect(await isCredentialMigrationPending()).toBe(false);
 });
 
-test('the authorized secure HTTP route returns actionable migration refusal for DEFAULT v2', async () => {
-  await publicDefaultSource();
+const callSecureRoute = async (body: Record<string, string>) => {
   const issued = issueOwnerCredential(['control:admin', 'secrets:read'], Date.now() + 60_000);
   const policy = path.join(root, 'owner-policy.json');
   await fs.writeFile(policy, JSON.stringify({ schemaVersion: 1, ownerId: 'migration-owner', credentials: [issued.record] }), { mode: 0o600 });
   process.env.FLUJO_OWNER_AUTH_FILE = policy; process.env.FLUJO_EXPOSURE_MODE = 'localhost';
-  for (const body of [{ action: 'initialize', password: recoveryPassphrase },
-    { action: 'change_password', oldPassword: DEFAULT_PASSWORD, newPassword: recoveryPassphrase }]) {
-    const request = new NextRequest('http://localhost/api/encryption/secure', {
-      method: 'POST', headers: { host: 'localhost', authorization: `Bearer ${issued.token}` }, body: JSON.stringify(body),
-    });
-    const response = await secureRoute(request);
-    expect(response.status).toBe(409);
-    expect(response.headers.get('cache-control')).toBe('no-store');
-    expect(await response.json()).toMatchObject({ code: 'credential_migration_required', remediation: expect.stringContaining('migration preflight') });
-  }
+  return secureRoute(new NextRequest('http://localhost/api/encryption/secure', {
+    method: 'POST', headers: { host: 'localhost', authorization: `Bearer ${issued.token}` }, body: JSON.stringify(body),
+  }));
+};
+
+test('the authorized secure HTTP route returns actionable migration refusal for DEFAULT v2', async () => {
+  await publicDefaultSource();
+  const response = await callSecureRoute({ action: 'change_password', oldPassword: DEFAULT_PASSWORD, newPassword: recoveryPassphrase });
+  expect(response.status).toBe(409);
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  expect(await response.json()).toMatchObject({ code: 'credential_migration_required', remediation: expect.stringContaining('migration preflight') });
   for (const [store, bytes] of sourceBytes) expect(await fs.readFile(fileFor(store))).toEqual(bytes);
+});
+
+test('one new password locks everything anew that the password of every FLUJO had, and FLUJO goes on open', async () => {
+  const known = await publicDefaultSource();
+  expect(await getEncryptionStatus()).toMatchObject({ protection: 'legacy-default', holdsKeys: true });
+  expect(await (await callSecureRoute({ action: 'initialize', password: recoveryPassphrase })).json()).toEqual({ success: true });
+
+  await expect(unwrapKeyring(await readStore('encryption_key'), DEFAULT_PASSWORD)).rejects.toThrow();
+  const ring = await unwrapKeyring(await readStore('encryption_key'), recoveryPassphrase);
+  expect(ring.activeKey).not.toBe(known.activeKey);
+  const { ApiKey } = (await readStore('models'))[0];
+  expect(open(ApiKey.slice('encrypted:'.length), ring.activeKey, 'flujo:secret:v2')).toBe('v2-canary');
+  expect(await decryptWithPassword(ApiKey.slice('encrypted:'.length))).toBe('v2-canary');
+  expect(await getEncryptionStatus()).toMatchObject({ protection: 'passphrase', locked: false });
+  expect(await isCredentialMigrationPending()).toBe(false);
+  expect(onUnlocked).toHaveBeenCalledTimes(1);
 });
 
 test('explicit retirement protects future credentials from copied DEFAULT metadata after historical USER rewrapping', async () => {

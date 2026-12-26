@@ -1,4 +1,5 @@
 import path from 'path';
+import { isLocalHost } from '@/shared/utils/elicitationUrl';
 
 /**
  * Central resolver for the two directories FLUJO cares about at runtime.
@@ -61,20 +62,23 @@ export function getDataDir(): string {
 }
 let productionDataDir: string | undefined;
 
+const AROUND_THE_CONTAINER = 'host.docker.internal';
+
 /**
- * Base URL of the Ollama server FLUJO should talk to for local models.
- *
- * Defaults to Ollama's standard local endpoint. The Docker/compose distribution
- * sets FLUJO_OLLAMA_URL to the sidecar service (e.g. http://ollama:11434), since
- * `localhost` inside a container is the container itself, not the Ollama one.
- *
- * The returned value has no trailing slash, so callers can append `/api/...` or
- * `/v1` without doubling up.
+ * Where Ollama may answer, the first one first: at the address somebody set (FLUJO_OLLAMA_URL), or else on this computer.
+ * A container is a computer of its own, and the one around it has a name there. No address ends with a slash.
  */
-export function getOllamaUrl(): string {
-  const custom = process.env.FLUJO_OLLAMA_URL;
-  const base = custom && custom.trim().length > 0 ? custom.trim() : 'http://localhost:11434';
-  return base.replace(/\/+$/, '');
+export function ollamaAddresses(): string[] {
+  const custom = process.env.FLUJO_OLLAMA_URL?.trim().replace(/\/+$/, '');
+  if (custom) return [custom];
+  return ['localhost', ...(getInstallMode() === 'container' ? [AROUND_THE_CONTAINER] : [])].map(host => `http://${host}:11434`);
+}
+
+/** Whether that address is this computer, or for a container the one around it or a container beside it. */
+export function isOnThisComputer(address: string): boolean {
+  if (!URL.canParse(address)) return false;
+  const { hostname } = new URL(address);
+  return isLocalHost(hostname) || hostname === AROUND_THE_CONTAINER || (getInstallMode() === 'container' && !/[.:]/.test(hostname));
 }
 
 /** An explicitly configured Ollama endpoint (for example a Docker sidecar) is offered even while it starts. */
