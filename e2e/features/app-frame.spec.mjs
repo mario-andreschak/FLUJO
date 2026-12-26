@@ -128,6 +128,12 @@ const headAfterClick = (page, name) => page.evaluate(async wanted => {
   return { isMarkedAtOnce, after: performance.now() - began };
 }, name);
 
+test('the styles of the first page leave room for its words', async ({ request }) => {
+  const first = await (await request.get(environment.baseURL)).text();
+  const styles = first.match(/<link rel="stylesheet"[^>]*>/g);
+  expect(styles, 'A browser asks for six files at a time. See START_FILES in next.config.mjs.').toHaveLength(1);
+});
+
 test('a click shows at once where it leads while the page is held back, and the last click counts', async ({ page }) => {
   let release;
   const held = new Promise(resolve => { release = resolve; });

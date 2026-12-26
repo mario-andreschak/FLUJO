@@ -47,7 +47,7 @@ function bringStartInFewFiles(config) {
   Object.entries(START_FILES).forEach(([name, takes], place) => {
     groups[name] = {
       name,
-      test: (module, { chunkGraph }) => module.type.startsWith('javascript/')
+      test: (module, { chunkGraph }) => /^(javascript|css)\//.test(module.type)
         && takes(Array.from(chunkGraph.getModuleChunksIterable(module), (user) => user.name)),
       chunks: 'all',
       enforce: true,
@@ -95,6 +95,8 @@ const nextConfig = {
     // graph representation instead of requiring users/CI to raise NODE_OPTIONS.
     webpackBuildWorker: true,
     webpackMemoryOptimizations: true,
+    // Otherwise Next divides the styles once more after `START_FILES`, into six files before the first page.
+    cssChunking: false,
     // Every request crosses the local-origin proxy, which clones request bodies.
     // Next otherwise clips that clone at 10 MiB and still forwards the partial
     // body, leaving large chat-completion JSON unterminated. Normal follow-up

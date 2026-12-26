@@ -1,8 +1,7 @@
-import { Suspense, useLayoutEffect, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { useGoingTo } from '@/frontend/hooks/useOnTheWay';
-import { useSearchOf } from '@/frontend/hooks/useSearchOf';
 import { isChatPage } from '@/frontend/utils/chatAddresses';
 import ComingPage from './ComingPage';
 import { pageAt } from './ui/places';
@@ -15,7 +14,6 @@ const isSame = (one: string, other: string) => one === other || (isChatPage(one)
 /** The page. From the click on a link until the next one is there, the head of the next one stands in its place. */
 export default function MainPart({ knowsChats, children }: { knowsChats: boolean; children: ReactNode }) {
   const pathname = usePathname();
-  const searchParams = useSearchOf(pathname);
   const goingTo = useGoingTo();
   const canShow = (to: string) => !isSame(to, pathname) && (isChatPage(to) ? knowsChats : pageAt(to) !== undefined);
   const next = goingTo && canShow(goingTo.pathname) ? goingTo : undefined;
@@ -30,7 +28,7 @@ export default function MainPart({ knowsChats, children }: { knowsChats: boolean
   return (
     <main id="main-content" className="app-main" tabIndex={-1} data-next-comes={comes && true}>
       {comes && <div><ComingPage address={comes} /></div>}
-      <Suspense fallback={<ComingPage address={{ pathname, searchParams }} />}>{children}</Suspense>
+      {children}
     </main>
   );
 }
