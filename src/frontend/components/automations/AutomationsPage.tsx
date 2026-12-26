@@ -156,7 +156,7 @@ export default function AutomationsPage() {
         title={t('automations.page.title')}
         action={(entries?.length !== 0 || view !== 'list') && (
           <>
-            {!!entries?.length && !paused && <QuietButton changes onClick={() => void setPaused(true)}>{t('automations.page.pauseAll')}</QuietButton>}
+            {entries?.length !== 0 && !paused && <QuietButton changes disabled={!entries} onClick={() => void setPaused(true)}>{t('automations.page.pauseAll')}</QuietButton>}
             {add}
           </>
         )}

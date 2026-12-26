@@ -289,6 +289,12 @@ describe('a change', () => {
     expect(await screen.findByText('EACCES')).toBeInTheDocument();
   });
 
+  it('keeps the place of "Pause all" while the automations are read, so nothing below moves', async () => {
+    renderPage([mail()]);
+    expect(screen.getByRole('button', { name: 'Pause all' })).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Pause all' })).toBeEnabled());
+  });
+
   it('pauses all in one click, says so in one line and goes on from there', async () => {
     const { flujo } = renderPage([mail()]);
     await press('Pause all');
