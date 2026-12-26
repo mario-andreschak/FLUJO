@@ -73,7 +73,7 @@ export class RequestError extends ToldError {
     const told = toldReason(answer);
     const words = firstText(reason.error, [reason.message, reason.action].filter(Boolean).join(' ')) ?? `HTTP ${status}`;
     const general = byStatus[status];
-    super(told ?? (general && pageWords(general)), told ? undefined : words);
+    super(told ?? (general && pageWords(general)), told ? firstText(reason.detail) : words);
     this.code = codeIn(reason);
     this.told = told;
     this.words = words;
