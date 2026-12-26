@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { simpleGit, type SimpleGit } from 'simple-git';
+import { LONG_PATHS } from '@/utils/git/longPaths';
 import { withConversationLogEvents } from '@/backend/execution/flow/conversationLog';
 import type { NodeChangedFilesEvent } from '@/shared/types/execution/events';
 import { createLogger } from '@/utils/logger';
@@ -30,7 +31,9 @@ interface OldFile {
 }
 
 const isOldState = (name: string) => /^[0-9a-f]{16}$/.test(name);
-const repositoryOf = (folder: string) => simpleGit(path.join(earlierFilesFolder(), createHash('sha1').update(path.resolve(folder)).digest('hex').slice(0, 16), 'git'));
+const repositoryOf = (folder: string) => simpleGit({
+  baseDir: path.join(earlierFilesFolder(), createHash('sha1').update(path.resolve(folder)).digest('hex').slice(0, 16), 'git'), config: [LONG_PATHS],
+});
 
 async function versionsAt(git: SimpleGit, state: string, names: string[]): Promise<Map<string, OldVersion>> {
   const found = new Map<string, OldVersion>();
