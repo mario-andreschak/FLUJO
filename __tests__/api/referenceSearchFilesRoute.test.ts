@@ -45,6 +45,17 @@ describe('GET /api/reference-search/files', () => {
     expect(broad).toMatchObject({ more: true, done: true });
   }, 120_000);
 
+  it('lists the best name first and nothing that does not fit, also below a folder with such a name', async () => {
+    const shop = path.join(root, 'cart-shop');
+    for (const file of ['test/cart.test.ts', 'src/cart.ts', 'src/shopping-cart.ts', 'src/pages/chart.tsx', 'package.json', 'cart/readme.md']) {
+      await mkdir(path.join(shop, path.dirname(file)), { recursive: true });
+      await writeFile(path.join(shop, file), '');
+    }
+    const found = async (q: string) => (await search({ q, roots: JSON.stringify([shop]) })).at(-1)!.items.map(({ path: at }) => path.relative(shop, at).replaceAll('\\', '/'));
+    expect(await found('cart')).toEqual(['cart', 'src/cart.ts', 'test/cart.test.ts', 'src/shopping-cart.ts', 'cart/readme.md']);
+    expect(await found('src/cart')).toEqual(['src/cart.ts']);
+  });
+
   it('lists only folders when folders are asked for', async () => {
     await mkdir(path.join(root, 'plans'));
     await writeFile(path.join(root, 'plans.md'), '');

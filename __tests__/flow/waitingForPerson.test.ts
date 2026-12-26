@@ -1140,7 +1140,7 @@ describe('an agent asked for a second opinion', () => {
     Object.assign(meeting.personaReservationIntent!, { createdAt: 1, updatedAt: 1, expiresAt: 2 });
     await flujo.saveMeeting(meeting);
   }
-  const answers = async (chat: string) => (await savedChat(chat))!.messages.filter((message) => message.agentMessage).map((message) => String(message.content));
+  const answers = async (chat: string) => (await savedChat(chat))!.messages.filter((message) => message.agentMessage?.kind === 'opinion').map((message) => String(message.content));
   const askedGuest = () => requests.filter(({ step }) => step === GUEST);
 
   it.each([

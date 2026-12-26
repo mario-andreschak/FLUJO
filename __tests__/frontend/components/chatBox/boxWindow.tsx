@@ -10,7 +10,7 @@ import { ChatStoreProvider } from '@/frontend/chat/store/react';
 import StorageContext from '@/frontend/contexts/StorageContext';
 import LookOnly from '@/frontend/access/LookOnly';
 import type { ChatSetup } from '@/shared/types/chatPage';
-import type { AppPart } from '@/shared/types/referenceSearch';
+import type { AppPart, ReferenceFile } from '@/shared/types/referenceSearch';
 import { StandInDevice, StandInNetwork, StandInServer, standInSetup } from '../../chat/standInServer';
 import { letTheBrowserMeasure } from '../../../helpers/browserParts';
 
@@ -65,13 +65,13 @@ function linesOf(told: object[], rest?: unknown) {
  * Everything the box asks other parts of FLUJO for. `asked` gets what it changes there. An Error is a server that is
  * away, and only a `status` one that breaks down.
  */
-export function answerRequests(asked: Array<{ path: string; body: unknown }> = [], own: Record<string, unknown> = {}) {
-  const known = { ...answers, ...own };
+export function answerRequests(asked: Array<{ path: string; body: unknown }> = [], own: Record<string, unknown> & { parts?: AppPart[]; files?: ReferenceFile[] } = {}) {
+  const known: typeof own = { ...answers, ...own };
   global.fetch = jest.fn(async (address: RequestInfo | URL, init?: RequestInit) => {
     const { pathname, searchParams } = new URL(String(address), 'http://localhost');
     if (init?.method && init.method !== 'GET') asked.push({ path: pathname, body: JSON.parse(String(init.body ?? 'null')) });
-    if (pathname === '/api/reference-search/apps') return linesOf([{ app: 'calendar', parts: appParts }]);
-    if (pathname === '/api/reference-search/files') return foundFiles(searchParams.get('q')!, known[pathname]);
+    if (pathname === '/api/reference-search/apps') return linesOf([{ app: 'calendar', parts: known.parts ?? appParts }]);
+    if (pathname === '/api/reference-search/files') return known.files ? linesOf([{ items: known.files, more: false, done: true }]) : foundFiles(searchParams.get('q')!, known[pathname]);
     const answer = Object.entries(known).find(([path]) => pathname.endsWith(path))?.[1];
     if (answer instanceof Error) throw answer;
     const body = (typeof answer === 'function' ? answer(JSON.parse(String(init?.body))) : answer) ?? { error: 'Nothing here' };
