@@ -8,7 +8,7 @@ import {
   type PersonaFlowBinding,
 } from '@/shared/types/enduringAgent';
 
-import { withPersonaDomainMutation } from './domainMutation';
+import { PersonaDomainNotFoundError, withPersonaDomainMutation } from './domainMutation';
 import {
   assertBindingOwnership,
   effectiveFlowRef,
@@ -60,6 +60,9 @@ const putBackComposition = (personaId: string, before: Persona['composition'], c
     if (!isDeepStrictEqual(persona.composition, changed)) return false;
     await updatePersona(PersonaSchema.parse({ ...persona, composition: before, updatedAt: Math.max(Date.now(), persona.updatedAt + 1) }));
     return true;
+  }).catch((error: unknown) => {
+    if (error instanceof PersonaDomainNotFoundError) return false;
+    throw error;
   });
 
 function coreBindingOf(composition: PersonaCompositionPreferences | undefined): PersonaFlowBinding | undefined {

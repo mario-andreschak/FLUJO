@@ -12,7 +12,7 @@ import { findAutomationsOfMissingApps, needingAnotherApp, replaceMissingApp } fr
 import { agentsInTrash } from '@/backend/services/scheduler/agentsInTrash';
 import { currentSharedEditor } from '@/backend/services/sharedItems/guard';
 import { goneThing } from '@/backend/services/missing/goneThings';
-import { automationPutBack, type Replaced } from '@/backend/services/missing/replaced';
+import { automationPutBack, type PutBack, type Replaced } from '@/backend/services/missing/replaced';
 import type { GoneKind, GoneThing } from '@/shared/types/gone';
 import {
   MISSING, matterOfMissing, type Matter, type MatterAnswer, type MatterOptions, type ChangedPlaces, type MissingThing,
@@ -220,15 +220,23 @@ async function putBack(matterId: string, fromThisComputer: boolean): Promise<Ans
   if (!replacement) return await isMissing(matterId) ? { outcome: 'answered', conversationId: matterId } : { outcome: 'not_waiting' };
   if (replacement.onlyHere && !fromThisComputer) return onlyAtTheComputer;
   replacements.delete(key);
-  const kept: string[] = [];
-  for (const { name, run } of replacement.putBack.toReversed()) {
-    const isBack = await run().catch((error: unknown) => {
-      log.warn('Something could not be given back what it worked with before', { matterId, name, error });
+  const kept: PutBack[] = [];
+  const failed: string[] = [];
+  for (const entry of replacement.putBack.toReversed()) {
+    const isBack = await entry.run().catch((error: unknown) => {
+      log.warn('Something could not be given back what it worked with before', { matterId, name: entry.name, error });
+      failed.push(entry.name);
       return false;
     });
-    if (!isBack) kept.push(name);
+    if (!isBack) kept.unshift(entry);
   }
-  return kept.length ? { outcome: 'refused', status: 409, error: `Not undone, because it was changed since: ${kept.join(', ')}.` } : { outcome: 'answered', conversationId: matterId };
+  if (failed.length) {
+    if (!replacements.has(key)) replacements.set(key, { ...replacement, putBack: kept });
+    return { outcome: 'refused', status: 503, error: `Not undone yet: ${failed.join(', ')}. Try again.` };
+  }
+  return kept.length
+    ? { outcome: 'refused', status: 409, error: `Not undone, because it was changed since: ${kept.map(({ name }) => name).join(', ')}.` }
+    : { outcome: 'answered', conversationId: matterId };
 }
 
 /** From now on they have the rights of the person who answers. */

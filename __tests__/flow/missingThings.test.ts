@@ -124,6 +124,25 @@ describe('an agent that three automations use is deleted', () => {
     expect(await answer(REPORT, { action: 'put-back' })).toMatchObject({ outcome: 'answered' });
   }));
 
+  it('can be undone again after an Undo that did not work just then', isolated(async () => {
+    const [morning, noon, evening] = await threeAutomationsLoseTheirAgent();
+    const scheduler = getSchedulerService();
+    await answer(REPORT, { action: 'replace', value: 'other' });
+    await agent('third', 'Third');
+    await scheduler.update(noon, { flowId: 'third' });
+    const { putBack } = scheduler;
+    const disk = jest.spyOn(scheduler, 'putBack').mockImplementation(async (before, changed) => {
+      if (before.id === evening) throw new Error('No space left on the disk');
+      return putBack.call(scheduler, before, changed);
+    });
+    expect(await answer(REPORT, { action: 'put-back' })).toMatchObject({ outcome: 'refused', status: 503, error: 'Not undone yet: Evening. Try again.' });
+    expect(await scheduler.get(morning)).toMatchObject({ flowId: 'report' });
+    disk.mockRestore();
+    expect(await answer(REPORT, { action: 'put-back' })).toMatchObject({ outcome: 'refused', status: 409, error: 'Not undone, because it was changed since: Noon.' });
+    expect(await scheduler.get(evening)).toMatchObject({ flowId: 'report' });
+    expect(await scheduler.get(noon)).toMatchObject({ flowId: 'third' });
+  }));
+
   it('names what could not be changed, and still stands there for it', isolated(async () => {
     const [first, second, third] = await threeAutomationsLoseTheirAgent();
     const scheduler = getSchedulerService();

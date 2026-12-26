@@ -38,9 +38,9 @@ export function missingWords({ kind, automations, agents }: MissingThing, { tp }
 const hasNoCredit = ({ httpStatus, code = '', providerType = '', message }: NonNullable<Ended['lastError']>): boolean =>
   httpStatus === 402 || /insufficient_quota|billing/i.test(`${code} ${providerType}`) || /credit balance is too low/i.test(message);
 
-/** A service also answers 404 when the AI is there but cannot do what was asked, such as use tools. */
+/** A service also answers 404 when the AI is there but cannot do what was asked, such as use tools, or the settings of the account there leave it out. */
 const isNoSuchAi = ({ httpStatus, code = '', message }: NonNullable<Ended['lastError']>): boolean =>
-  code === 'model_not_found' || code === 'flow_not_found' || (httpStatus === 404 && !/\bsupport/i.test(message));
+  code === 'model_not_found' || code === 'flow_not_found' || (httpStatus === 404 && !/\bsupport|\bpolicy\b|\ballowed providers\b/i.test(message));
 
 /** What helps with these is no new try. */
 const HELPED_OTHERWISE = new Set(['authorization', 'context_limit']);

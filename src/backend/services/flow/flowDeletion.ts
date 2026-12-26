@@ -323,7 +323,8 @@ async function putBackHelpers(before: Flow, changed: Flow, editor: SharedEditor 
         : { ...node, data: { ...node.data, properties: { ...omit(node.data.properties, HELPERS), ...helpersOf(before, node.id) } } }),
     };
   }, editor);
-  return !error && isWhole;
+  if (error) throw new Error(error);
+  return isWhole;
 }
 
 /** One Persona record write each. A Persona that cannot be changed keeps the flow, and is named with what needs another one. */

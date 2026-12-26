@@ -14,8 +14,10 @@ over.
 
 An automation whose person may not run things any more waits, and never without a
 word: its page says why and what helps, and "Needs you" has one entry for all
-automations of that person, on a phone and a linked machine too. It comes and
-goes with the rights (`followAccounts`), not with the next start.
+automations of that person, on a linked machine too. It comes and goes with the
+rights (`followAccounts`), not with the next start. A phone gets no message about
+it in a workspace of several people, because there it belongs to nobody in
+particular.
 
 A start can wait in line, also through a restart. The person is read from the
 automation when its turn comes; "Run now" writes down who pressed it.

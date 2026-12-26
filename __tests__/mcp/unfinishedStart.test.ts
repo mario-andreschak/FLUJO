@@ -3,8 +3,13 @@ import { promises as fs } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import type { SharedState } from '@/backend/execution/flow/types';
 import { MCPService } from '@/backend/services/mcp';
+import { saveConfig } from '@/backend/services/mcp/config';
 import { _resetLifecycleForTests, peekRuntime } from '@/backend/services/mcp/lifecycleCoordinator';
+import { acquireLease } from '@/backend/services/mcp/mcpLeasePool';
+import { withServerConfigTurn } from '@/backend/services/mcp/serverConfigTurn';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { useTemporaryDataDir } from '../accounts/helpers';
 import { isRunning } from '../helpers/isRunning';
@@ -58,6 +63,23 @@ it('is deleted at once, and its program ends', async () => {
   expect(await started()).toHaveLength(1);
 });
 
+it('is deleted at once also while a chat waits for it, and the chat hears it', async () => {
+  const { pid, attempt } = await silentProgram();
+  const uses = { id: 'agent', name: 'Agent', edges: [], nodes: [{ id: 'app', type: 'mcp', data: { type: 'mcp', properties: { boundServer: 'notes' } } }] };
+  getConversationStates().set('chat', { conversationId: 'chat', status: 'running', flowSnapshot: uses } as unknown as SharedState);
+  try {
+    const waiting = acquireLease(service, 'notes');
+    expect(await atOnce(service.deleteServerConfig('notes'))).toEqual({ success: true });
+    expect(await atOnce(waiting)).toMatchObject({ success: false });
+    await attempt;
+    expect(isRunning(pid)).toBe(false);
+    expect(await atOnce(acquireLease(service, 'notes'))).toMatchObject({ success: false });
+    expect(await started()).toHaveLength(1);
+  } finally {
+    getConversationStates().delete('chat');
+  }
+});
+
 it('is switched off at once', async () => {
   const { pid, attempt } = await silentProgram();
   expect(await atOnce(service.updateServerConfig('notes', { disabled: true }))).toMatchObject({ disabled: true });
@@ -81,6 +103,17 @@ it('who waited for it to start gets the one with the new settings', async () => 
   await atOnce(service.updateServerConfig('notes', { args: [path.join(__dirname, 'fixtures', 'waitingStdioServer.mjs')] }));
   expect(await atOnce(Promise.all(waiting))).toEqual([{ success: true }, { success: true }]);
   await attempt;
+  expect(await started()).toHaveLength(2);
+});
+
+it('who waited for one that begins again under its new name gets that one', async () => {
+  const { attempt } = await silentProgram();
+  const waiting = service.connectServer('notes');
+  await withServerConfigTurn((turn) => saveConfig(new Map([['notes', app('silentStdioServer.mjs', { trustedHost: {} })]]), turn));
+  await atOnce(service.updateServerConfig('notes', { ...app('waitingStdioServer.mjs'), name: 'diary', trustedHost: undefined }));
+  expect(await atOnce(waiting)).toEqual({ success: true });
+  await attempt;
+  expect(await service.getServerStatus('diary')).toMatchObject({ status: 'connected' });
   expect(await started()).toHaveLength(2);
 });
 

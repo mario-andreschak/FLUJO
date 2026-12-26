@@ -114,8 +114,10 @@ export async function updateServerConfig(
   if (isRename && startsAgainWithNewName) {
     // Approvals of protected, isolated and trusted apps are given to a name, so such an app begins again under the new one.
     // FLUJO itself starts it when the person renaming it may not.
-    const wasRunning = host.clients().has(updatedConfig.name) || peekRuntime(updatedConfig.name)?.connectPromise !== undefined;
+    const runtime = peekRuntime(updatedConfig.name);
+    const wasRunning = host.clients().has(updatedConfig.name) || runtime?.connectPromise !== undefined;
     if (wasRunning) {
+      runtime?.endConnect?.abort(APP_CHANGED);
       const disconnected = await host.disconnectServer(updatedConfig.name, { afterRunningCalls: mayRunBeside(serverName, config) });
       if (!disconnected.success && disconnected.errorType === 'mcp-authority-retirement') {
         throw new McpRuntimeAuthorityRetirementError([], 'MCP authority retirement remains uncertain.');
