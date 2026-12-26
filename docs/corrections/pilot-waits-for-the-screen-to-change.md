@@ -10,8 +10,8 @@ that guess fail loudly.
 
 Enforced by:
 - `scripts/scripted-pilot/tasks.test.mjs`
-- `debuggerMovedOn` in `scripts/scripted-pilot/tasks.mjs`
-- `lastToolResultShows` in `scripts/scripted-pilot/tasks.mjs`
+- `heldAt` in `scripts/scripted-pilot/tasks.mjs`
+- `isResultWith` in `scripts/scripted-pilot/tasks.mjs`
 
 Verified by:
 - `npm run pilot:scripted`
