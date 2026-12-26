@@ -34,6 +34,7 @@ jest.mock('@/backend/execution/flow/conversationIndex', () => ({ openConversatio
 import type { FleetLinkRecord } from '@/shared/types/fleet';
 import { FleetError } from '@/backend/services/fleet/errors';
 import { describeThisMachine, forgetFleetDescriptions, getFleetOverview } from '@/backend/services/fleet/overview';
+import { fleetSavesSettled } from '@/backend/services/fleet/store';
 import { followWorkspaceChanges } from '@/utils/workspaceChanges';
 import packageJson from '../../package.json';
 import { nextTurn, waitUntil } from '../helpers/waitFor';
@@ -133,6 +134,28 @@ it('shows an old answer with its time while it asks again, and tells the pages o
   expect(Math.abs(Date.parse(shown.asOf!) - askedAt)).toBeLessThan(5_000);
   expect(heard.filter((topic) => topic === 'fleet')).toHaveLength(1);
   expect((await overview()).machines[0]).not.toHaveProperty('asOf');
+});
+
+it('keeps the teams of a machine that is away in the list over a restart, with the time they are from', async () => {
+  const team = { swarmId: 't', kind: 'ultrateam', machineId: 'fm_1', title: 'Website', status: 'working', members: [], tasks: { open: 1, working: 1, review: 0, done: 2 } };
+  mockLinks = [link(1)];
+  mockFleetJson.mockResolvedValue({ ...says(3), swarms: [team] });
+  await overview();
+  await waitUntil(async () => (await overview()).swarms.length === 1, { waitingFor: 'the team of the machine' });
+  expect((await overview()).swarms).toEqual([team]);
+  await machine.run(fleetSavesSettled);
+
+  (globalThis as { __flujoFleetStore?: unknown }).__flujoFleetStore = undefined;
+  mockFleetJson.mockRejectedValue(FleetError.of('PEER_UNREACHABLE', 'Away.'));
+  const wasThere = [{ ...team, asOf: expect.any(String) }];
+  expect((await overview()).swarms).toEqual(wasThere);
+  await waitUntil(async () => (await overview()).machines[0].state === 'offline', { waitingFor: 'the machine to be known as away' });
+  expect((await overview()).swarms).toEqual(wasThere);
+
+  mockLinks = [];
+  expect((await overview()).swarms).toEqual([]);
+  mockLinks = [link(1)];
+  expect((await overview()).swarms).toEqual([]);
 });
 
 it('never sends a cloud machine anything before its provider said that it runs', async () => {

@@ -32,6 +32,7 @@ import { routeViews } from './routes';
 import { fleetSecretsView } from './sealing';
 import { installState } from './store';
 import { isAnyUltrateamWorking, listFleetSwarms } from './swarms';
+import { keepTeams, keepTeamsOnlyOf, teamsSaidLast, type TeamsThere } from './teamsElsewhere';
 
 const log = createLogger('backend/services/fleet/overview');
 
@@ -130,6 +131,9 @@ function keepPeerDescription(machineId: string, entry: CachedDescription): void 
   const kept = state.peers.get(machineId);
   if ((kept && kept.tick > entry.tick) || !isDescriptionCurrent(entry.tick, machineId)) return;
   state.peers.set(machineId, entry);
+  if (entry.value && entry.valueAt === entry.at && !entry.value.stillReading?.includes('swarms')) {
+    void keepTeams(machineId, { at: entry.at, teams: entry.value.swarms ?? [] });
+  }
 }
 
 function partProblem(part: string, error: unknown): FleetProblem {
@@ -502,20 +506,21 @@ async function askMachine(link: FleetLinkRecord, force?: boolean): Promise<Machi
 
 /** The view of one linked machine, asked now unless that was done seconds ago. */
 export async function machineView(link: FleetLinkRecord, myPublicKey: string, options: { force?: boolean } = {}): Promise<FleetMachineView> {
-  return viewOf(link, myPublicKey, await askMachine(link, options.force));
+  const answer = await askMachine(link, options.force);
+  return viewOf(link, myPublicKey, answer, (await teamsSaidLast()).get(link.machineId));
 }
 
 /**
  * The view of one linked machine from what it said last, without waiting for it. An old answer is asked for again
  * meanwhile, and the pages hear when the new one is different.
  */
-function knownMachineView(link: FleetLinkRecord, myPublicKey: string): FleetMachineView {
+function knownMachineView(link: FleetLinkRecord, myPublicKey: string, teams: TeamsThere | undefined): FleetMachineView {
   const { answers, asking } = shared();
   const last = answers.get(link.machineId);
   const managed = link.managed && { ...last?.managed, state: recentState(link.machineId) ?? last?.managed?.state };
   const isCurrent = last && Date.now() - last.at < DESCRIBE_CACHE_MS
     && (isAsleep(managed?.state) || (last.peer && isDescriptionCurrent(last.peer.tick, link.machineId)));
-  const view = viewOf(link, myPublicKey, { ...last, managed });
+  const view = viewOf(link, myPublicKey, { ...last, managed }, teams);
   const asOf = last && !isCurrent && Date.now() - last.at > SHOWN_WITH_TIME_MS ? new Date(last.at).toISOString() : undefined;
   if (!isCurrent && !asking.has(link.machineId)) {
     asking.add(link.machineId);
@@ -527,14 +532,15 @@ function knownMachineView(link: FleetLinkRecord, myPublicKey: string): FleetMach
   return asOf ? { ...view, asOf } : view;
 }
 
-function teamsOf(peer: MachineAnswer['peer'], state: FleetMachineState): FleetSwarmSummary[] {
-  const teams = peer?.value?.swarms ?? [];
-  if (state !== 'offline' || !peer?.valueAt) return teams;
-  const asOf = new Date(peer.valueAt).toISOString();
-  return teams.map(team => ({ ...team, asOf }));
+/** The teams of a machine that does not answer are those it named last, with the time of that. */
+function teamsOf(peer: MachineAnswer['peer'], state: FleetMachineState, last: TeamsThere | undefined): FleetSwarmSummary[] {
+  if (state !== 'offline' && state !== 'unknown') return peer?.value?.swarms ?? [];
+  if (!last) return [];
+  const asOf = new Date(last.at).toISOString();
+  return last.teams.map(team => ({ ...team, asOf }));
 }
 
-function viewOf(link: FleetLinkRecord, myPublicKey: string, answer: Omit<MachineAnswer, 'at'>): FleetMachineView {
+function viewOf(link: FleetLinkRecord, myPublicKey: string, answer: Omit<MachineAnswer, 'at'>, teams: TeamsThere | undefined): FleetMachineView {
   const { state: managedState, cost } = answer.managed ?? {};
   const peer = isAsleep(managedState) ? undefined : answer.peer;
   const description = peer?.value;
@@ -563,7 +569,7 @@ function viewOf(link: FleetLinkRecord, myPublicKey: string, answer: Omit<Machine
     ...(description ? { resources: description.counts, goesOnAfterRestart: description.goesOnAfterRestart } : {}),
     ...(peer?.slow ? { slowDescriptionAt: new Date(peer.valueAt ?? peer.at).toISOString() } : {}),
     ...(description && isWorkStillRead(description) ? { stillReading: true } : {}),
-    swarms: teamsOf(peer, state),
+    swarms: teamsOf(peer, state, teams),
     controls: controlsFor(link, state),
     ...(problem ? { problem } : {}),
     ...(told ? { told } : {}),
@@ -629,7 +635,9 @@ export async function getFleetOverview({ ask = false }: { ask?: boolean } = {}):
     fleetSecretsView(),
     leftOutOfIntroductions(links).catch((): ReadonlySet<string> => new Set()),
   ]);
-  const views = asked ?? links.map(link => knownMachineView(link, local.card.publicKey));
+  await keepTeamsOnlyOf(new Set(links.map(({ machineId }) => machineId)));
+  const teams = await teamsSaidLast();
+  const views = asked ?? links.map(link => knownMachineView(link, local.card.publicKey, teams.get(link.machineId)));
   const machines = views.map(machine => namedIntroducer(leftOut.has(machine.machineId) ? { ...machine, notIntroduced: true } : machine, links));
   const swarms: FleetSwarmSummary[] = [...local.swarms];
   const seen = new Set(swarms.map(swarm => `${swarm.machineId}:${swarm.swarmId}`));
