@@ -215,8 +215,9 @@ it('stays quick with 2,000 notes: shows a part, and searches all of them', async
   fireEvent.click(within(remembered).getByRole('button', { name: 'Show more (1950)' }));
   await waitFor(() => expect(within(remembered).getAllByRole('listitem')).toHaveLength(150));
   fireEvent.change(screen.getByRole('searchbox', { name: 'Search the memory' }), { target: { value: '1999' } });
-  expect(await section(/^Remembered \(1\)/)).toHaveTextContent('Number 1999');
-  expect(jest.mocked(personasService.notes).mock.lastCall).toEqual(['ada', 'q=1999&remembered=150']);
+  await waitFor(() => expect(personasService.notes).toHaveBeenLastCalledWith('ada', 'q=1999&remembered=150'));
+  await waitFor(() => expect(remembered).toHaveAccessibleName(/^Remembered \(1\)/));
+  expect(remembered).toHaveTextContent('Number 1999');
 });
 
 it('chooses every note of a long list, also the ones that are not shown yet', async () => {
