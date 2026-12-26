@@ -4,6 +4,7 @@ import { createContext, useCallback, useLayoutEffect, useRef, useState, type Rea
 import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
 import { Typography } from '@mui/material';
 import { QuietButton, Sheet } from '@/frontend/components/ui';
+import { OnTop } from '@/frontend/hooks/useOnTop';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { Situation } from './useDoing';
 import styles from './Setup.module.css';
@@ -78,6 +79,7 @@ export function SheetPages<Page>({ of: { pages, back, frame }, titleOf, above, c
       {above && <div className={styles.above}>{above}</div>}
       {pages.map((page, depth) => (
         <div key={depth} data-page role="group" aria-label={titleOf(page)} hidden={depth !== pages.length - 1}>
+          {depth > 0 && <OnTop close={() => back()} />}
           {depth > 0 && (
             <div className={styles.pageHead}>
               <QuietButton startIcon={<ArrowBackRounded />} onClick={() => back()}>{t('ui.back')}</QuietButton>

@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import AppsKeptReadySettings from '@/frontend/components/Settings/AppsKeptReadySettings';
 
+jest.mock('@/frontend/services/reach');
+
 const originalFetch = global.fetch;
 let calls: Array<[string, string, unknown]>;
 const serve = (apps: unknown[]) => {

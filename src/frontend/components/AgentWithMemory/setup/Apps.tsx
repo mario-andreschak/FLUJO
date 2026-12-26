@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { Stack, Typography } from '@mui/material';
-import { useMcpAppsDiscovery, type McpServerDiscovery } from '@/frontend/components/mcp/useMcpAppsDiscovery';
+import { useMcpAppsDiscovery, type McpDiscoveredApp, type McpServerDiscovery } from '@/frontend/components/mcp/useMcpAppsDiscovery';
 import { Field, ItemRow, LongList, MoreMenu, QuietButton, Section, Sheet, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { writeAddress } from '@/frontend/hooks/useSearchOf';
@@ -77,9 +77,9 @@ export default function Apps({ opened }: { opened?: string }) {
     message: t('agentPage.removedNote', { name }),
     run: () => personasService.grantApp(id, appChoice(grant)),
   });
-  const open = (grant: PersonaAppGrant, uri: string) => act(async () => {
+  const open = (grant: PersonaAppGrant, { name, uri }: McpDiscoveredApp) => act(async () => {
     const app = await personasService.authorizeAppLaunch(id, grant.id, uri);
-    emitLaunchGlobalMcpApp({ serverName: app.mcpServerName, uri: app.uri });
+    emitLaunchGlobalMcpApp({ serverName: app.mcpServerName, name, uri: app.uri });
   });
 
   return (
@@ -114,7 +114,7 @@ export default function Apps({ opened }: { opened?: string }) {
                       label={t('agentPage.more', { name })}
                       items={[
                         ...(server?.apps ?? []).map((app) => ({
-                          key: app.uri, label: t('agentPage.apps.open', { name: app.name }), onSelect: () => void open(grant, app.uri), onlyLooks: true,
+                          key: app.uri, label: t('agentPage.apps.open', { name: app.name }), onSelect: () => void open(grant, app), onlyLooks: true,
                         })),
                         ...(works ? [{ key: 'tools', label: t('agentPage.apps.tools'), onSelect: () => openTools(grant.id), onlyLooks: true }] : []),
                         { key: 'switch', label: t('agentPage.apps.switch'), onSelect: () => setChoosing(grant.id) },

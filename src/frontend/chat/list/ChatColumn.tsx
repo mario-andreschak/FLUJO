@@ -1,7 +1,7 @@
 import isEqual from 'lodash/isEqual';
 import { useCallback, useRef, useState } from 'react';
 import { useForkRef } from '@mui/material/utils';
-import { isPlainClick, Sidebar, useFrame } from '@/frontend/components/ui';
+import { isPlainClick, QuietButton, Sidebar, useFrame } from '@/frontend/components/ui';
 import { ComingInLine } from '@/frontend/components/BringIn/ComingInLine';
 import WorkspaceMenu from '@/frontend/components/WorkspaceMenu';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -61,6 +61,9 @@ export function ChatColumn({ view, ...place }: ChatColumnProps) {
     setRenaming(undefined);
     if (title !== undefined) actions.rename(id, title);
   }, [actions]);
+  const isOverPage = frame?.column === 'away';
+  const [isOpenedWanted, setOpenedWanted] = useState(false);
+  const hasOpened = useChatStore(({ rows }) => place.openedChat !== undefined && rows.has(place.openedChat));
   const region = useRef<HTMLElement>(null);
   const regionRef = useForkRef(region, pointer.handlers.ref);
   const firstChat = () => region.current?.querySelector<HTMLElement>('[data-chat] a');
@@ -98,6 +101,9 @@ export function ChatColumn({ view, ...place }: ChatColumnProps) {
             ref={regionRef}
           >
             <FoundNote view={view} />
+            {isOverPage && hasOpened && shown.isWhole && !isOpenedWanted && (
+              <QuietButton className={styles.toOpened} onClick={() => setOpenedWanted(true)}>{t('chat.list.showOpened')}</QuietButton>
+            )}
             {!shown.entries.length && (list.loaded && !isLooking
               ? <p className={styles.note}>{t(view.isWhole ? 'chat.list.empty' : isEqual(view.query, { source: 'meeting' }) ? 'chat.meeting.none' : 'chat.list.nothingFound')}</p>
               : view.isWhole && <p className={`${styles.note} ${styles.soon}`} role="status">{t('chat.list.reading')}</p>)}
@@ -105,6 +111,7 @@ export function ChatColumn({ view, ...place }: ChatColumnProps) {
               shown={shown}
               scroller={scroller}
               openedChat={place.openedChat}
+              showsOpened={!isOverPage || isOpenedWanted}
               addressOf={place.addressOf}
               onOpen={(id, message) => {
                 frame?.done();

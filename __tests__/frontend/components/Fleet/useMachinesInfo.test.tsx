@@ -8,6 +8,8 @@ import { useMachinesInfo } from '@/frontend/components/Fleet/useMachinesInfo';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { installChangeStream } from '../../../helpers/changeStream';
 
+jest.mock('@/frontend/services/reach');
+
 const realFetch = global.fetch;
 let reads = 0;
 let holdReads = false;

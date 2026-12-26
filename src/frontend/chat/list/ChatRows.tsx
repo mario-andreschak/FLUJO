@@ -46,6 +46,8 @@ export interface ChatRowsProps {
   onOpenGroup: (key: string, isOpen: boolean) => void;
   onPutAway: (chatIds: readonly string[]) => void;
   hasFocus: React.RefObject<boolean>;
+  /** The opened chat comes into view by itself. */
+  showsOpened: boolean;
   /** Grouped by something else than the day, only all chats together are right. */
   loadAll: boolean;
 }
@@ -95,7 +97,7 @@ export function ChatRows(props: ChatRowsProps) {
       && (sought === 'needs-you' || chatsOf(row).some(id => isNewFailure(rows.get(id)!))));
     if (row ? showRow(row, 'at the top') : shown.list.loaded) onFound();
   }, [sought, shown, layout, showRow, onFound, getState]);
-  useOpenedInView({ openedChat, shown, layout, showRow });
+  useOpenedInView({ openedChat: props.showsOpened ? openedChat : undefined, shown, layout, showRow });
 
   const placeOf = (id: string): [chatId: string, messageId?: string] => {
     const place = getState().said?.places.get(id);

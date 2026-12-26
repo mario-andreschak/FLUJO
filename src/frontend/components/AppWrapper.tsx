@@ -20,7 +20,7 @@ import { useMovedPresses } from '@/frontend/hooks/useMovedPresses';
 import AppLoading from './AppLoading';
 import { WORLD } from './ui/columnWidth';
 import AccessEnded from '@/frontend/access/AccessEnded';
-import LookOnly, { LookOnlyNotice } from '@/frontend/access/LookOnly';
+import LookOnly, { ForOneself, LookOnlyNotice } from '@/frontend/access/LookOnly';
 import MainButton from './ui/MainButton';
 import PageRoom from './ui/PageRoom';
 
@@ -56,8 +56,10 @@ const TourOverlay = lazyOptional(() => import('./Tour/TourOverlay'), { name: 'To
 const StorageNotice = lazyOptional(() => import('./StorageNotice'), { name: 'StorageNotice' });
 const HeldBackNotice = lazyOptional(() => import('./HeldBackNotice'), { name: 'HeldBackNotice' });
 const RenewedNotice = lazyOptional(() => import('./NewVersion/RenewedNotice'), { name: 'RenewedNotice' });
+const NotReachedNotice = lazyOptional(() => import('./NotReachedNotice'), { name: 'NotReachedNotice' });
 const WorkspaceElsewhereNotice = lazyOptional(() => import('./WorkspaceElsewhereNotice'), { name: 'WorkspaceElsewhereNotice' });
 const BigTutorialOverlay = lazyOptional(() => import('./Tour/BigTutorialOverlay'), { name: 'BigTutorialOverlay' });
+const CopyByHand = lazyOptional(() => import('./shared/CopyByHand'), { name: 'CopyByHand' });
 const UsageSignal = lazyOptional(() => import('./UsageSignal'), { name: 'UsageSignal' });
 const ChatNotifier = lazyOptional(() => import('@/frontend/notifications/ChatNotifier'), { name: 'ChatNotifier' });
 const PhoneUpkeep = lazyOptional(() => import('@/frontend/phone/PhoneUpkeep'), { name: 'PhoneUpkeep' });
@@ -169,12 +171,14 @@ function LocalizedAppShell({ children, isHeldBack }: { children: React.ReactNode
       <div className="app-shell">
         <EncryptionAuthDialog />
         <AvatarPanelBridge />
+        <NotReachedNotice />
         <LookOnly>
           <PageRoom below={<GlobalMcpAppsHost />}>
             {isChatPage(pathname) ? <ChatStoreProvider>{page}</ChatStoreProvider> : page}
           </PageRoom>
         </LookOnly>
         <AccessEnded />
+        <CopyByHand />
       </div>
     );
   }
@@ -192,6 +196,7 @@ function LocalizedAppShell({ children, isHeldBack }: { children: React.ReactNode
         <ChatFrame
           above={(
             <>
+              <NotReachedNotice />
               <LookOnlyNotice />
               {isHeldBack && <HeldBackNotice />}
               <StorageNotice />
@@ -211,6 +216,7 @@ function LocalizedAppShell({ children, isHeldBack }: { children: React.ReactNode
           {!isWorld && <BigTutorialOverlay />}
         </ChatFrame>
         <AccessEnded />
+        <ForOneself><CopyByHand /></ForOneself>
       </LookOnly>
     </div>
   );

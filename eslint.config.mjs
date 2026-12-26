@@ -229,6 +229,13 @@ export default defineConfig([
   },
   {
     files: ['src/**/*.{js,jsx,ts,tsx}'],
+    ignores: ['src/frontend/utils/copyText.ts'],
+    rules: {
+      'flujo/copy-through-helper': 'error',
+    },
+  },
+  {
+    files: ['src/**/*.{js,jsx,ts,tsx}'],
     ignores: ['src/utils/freeMemory.ts'],
     rules: {
       'flujo/free-memory-through-helper': 'error',

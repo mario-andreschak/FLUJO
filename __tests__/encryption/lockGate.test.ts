@@ -172,6 +172,7 @@ describe('deny-by-default coverage guard', () => {
       // Multi-user accounts (#574, #575) live in <data>/accounts/, outside every
       // workspace and its keyring. Signing in, tokens, people and teams must
       // work before anyone unlocks a workspace; they return no workspace data.
+      'src/app/api/accounts/devices/route.ts',
       'src/app/api/accounts/mode/route.ts',
       'src/app/api/accounts/session/route.ts',
       'src/app/api/accounts/teams/route.ts',

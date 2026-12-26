@@ -1,0 +1,74 @@
+.small {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+
+.page {
+  position: relative;
+  overflow: hidden;
+}
+
+.row {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  padding: env(safe-area-inset-top) 4px 0 16px;
+}
+
+.name {
+  flex: 1;
+}
+
+.small img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.stage {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.large {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  user-select: none;
+}
+
+.previous,
+.next {
+  position: absolute;
+  top: 50%;
+  background: var(--raised);
+}
+
+.previous:hover,
+.next:hover {
+  background: var(--raised);
+}
+
+.previous {
+  left: 8px;
+}
+
+.next {
+  right: 8px;
+}
+
+@media (hover: none) {
+  .previous,
+  .next {
+    display: none;
+  }
+}

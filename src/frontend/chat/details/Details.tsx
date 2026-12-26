@@ -5,6 +5,7 @@ import { useMediaQuery } from '@mui/material';
 import ViewSidebarOutlined from '@mui/icons-material/ViewSidebarOutlined';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { OnTop } from '@/frontend/hooks/useOnTop';
 import { lazyOptional } from '@/frontend/lazy';
 import { useChatStore } from '../store/react';
 import { DetailsHead, PANE_ID, tabId } from './DetailsHead';
@@ -120,6 +121,12 @@ function Panel({ chatId, talk, coversTalk, page }: PartProps & {
       className={styles.panel}
       onKeyDown={onKeyDown}
     >
+      {isOpen && coversTalk && (
+        <>
+          <OnTop close={close} />
+          {path.map((opened, depth) => <OnTop key={`${depth} ${opened.kind} ${opened.id}`} close={back} />)}
+        </>
+      )}
       <Resizer page={page} />
       <DetailsHead />
       {isOpen && item && (

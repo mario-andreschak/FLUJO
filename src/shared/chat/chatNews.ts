@@ -20,3 +20,6 @@ export function newsOf(row: ConversationListItem): ChatNews | undefined {
 
 /** Whether it counts in the number of chats that wait for the person. */
 export const waitsForPerson = (row: ConversationListItem): boolean => chatGroupOf(row) === 'needs-you' && isInChatList(row, {});
+
+/** Whether it counts in the number of chats that work on this computer right now. */
+export const isWorkingChat = (row: ConversationListItem): boolean => chatStateOf(row) === 'working' && !row.elsewhere && isInChatList(row, {});

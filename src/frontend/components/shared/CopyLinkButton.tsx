@@ -6,10 +6,8 @@ import type { SxProps, Theme } from '@mui/material/styles';
 import LinkRoundedIcon from '@mui/icons-material/LinkRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
+import { copyText } from '@/frontend/utils/copyText';
 import { magicLinkUrl, type MagicLinkTarget } from '@/frontend/utils/magicLink';
-import { createLogger } from '@/utils/logger';
-
-const log = createLogger('frontend/components/shared/CopyLinkButton');
 
 const FEEDBACK_MS = 1500;
 
@@ -25,42 +23,6 @@ export interface CopyLinkButtonProps {
    * copied/failed feedback labels are unchanged.
    */
   label?: string;
-}
-
-/** Copies text via the Clipboard API, falling back to a hidden textarea +
- * `document.execCommand('copy')` on non-secure origins (http, older Edge)
- * where `navigator.clipboard` is unavailable. */
-export async function copyText(text: string): Promise<boolean> {
-  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch (error) {
-      log.warn('navigator.clipboard.writeText failed, falling back', { error });
-    }
-  }
-
-  if (typeof document === 'undefined') return false;
-
-  try {
-    const focused = document.activeElement;
-    const textarea = document.createElement('textarea');
-    textarea.value = text;
-    textarea.setAttribute('readonly', '');
-    textarea.style.position = 'fixed';
-    textarea.style.left = '-9999px';
-    textarea.style.top = '0';
-    document.body.appendChild(textarea);
-    textarea.select();
-    textarea.setSelectionRange(0, textarea.value.length);
-    const succeeded = document.execCommand('copy');
-    document.body.removeChild(textarea);
-    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
-    return succeeded;
-  } catch (error) {
-    log.error('Clipboard fallback failed', { error });
-    return false;
-  }
 }
 
 /**
