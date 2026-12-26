@@ -217,11 +217,15 @@ async function endWith(shown: Shown, end: (once?: Once) => Promise<void>, onceAn
   if (!hasToWait) await ending;
 }
 
-/** Starts the same version again, so that what was chosen for the next start counts. */
-export async function startAnew(onceAnswered: Once): Promise<void> {
-  if (!canStartAgain() || runtime.renewal) return;
+/**
+ * Starts the same version again, so that what was chosen for the next start counts. `choose` chooses it at the last moment, once
+ * nothing stands in the way any more. Answers whether that start comes.
+ */
+export async function startAnew(onceAnswered: Once, choose = async () => {}): Promise<boolean> {
+  if (!canStartAgain() || runtime.renewal) return false;
   const shown = { version: runningVersion().version, isBack: false };
-  await endWith(shown, once => endAndStart(shown, async () => undefined, once), onceAnswered);
+  await endWith(shown, once => endAndStart(shown, choose, once), onceAnswered);
+  return Boolean(runtime.renewal);
 }
 
 /**

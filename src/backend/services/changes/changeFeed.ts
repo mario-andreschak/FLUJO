@@ -5,7 +5,7 @@ import type { ChatPageWord } from '@/shared/types/chatPage';
 import type { ChangeTopic, ChangeWord } from '@/shared/types/changes';
 import { followWorkspaceChanges, unchangedFor } from '@/utils/workspaceChanges';
 
-/** Changes this close together reach a window as one word. */
+/** Changes this close together reach a window as one word. FLUJO that ends does not wait for that. */
 const GATHER_MS = 250;
 /** The page says within about five seconds that FLUJO cannot be reached, so the signs of life come closer together than that. */
 const PING_EVERY_MS = 2_000;
@@ -15,14 +15,17 @@ export function followChanges(session: ExecutionStreamSession): void {
   const say = (word: ChangeWord) => session.sendNamed(word.type, word.data);
   const gathered = new Set<ChangeTopic>();
   let gathering: ReturnType<typeof setTimeout> | undefined;
+  const tell = () => {
+    clearTimeout(gathering);
+    gathering = undefined;
+    const topics = [...gathered];
+    gathered.clear();
+    say({ type: 'changed', data: { topics } });
+  };
   session.onCleanup(followWorkspaceChanges((topic) => {
     gathered.add(topic);
-    gathering ??= setTimeout(() => {
-      gathering = undefined;
-      const topics = [...gathered];
-      gathered.clear();
-      say({ type: 'changed', data: { topics } });
-    }, GATHER_MS);
+    if (topic === 'closed') tell();
+    else gathering ??= setTimeout(tell, GATHER_MS);
   }));
   session.onCleanup(() => clearTimeout(gathering));
   say({ type: 'unchanged', data: unchangedFor() });

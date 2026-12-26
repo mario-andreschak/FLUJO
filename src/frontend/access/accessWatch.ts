@@ -1,5 +1,6 @@
 "use client";
 
+import { onCameBack } from '@/frontend/services/changes';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import { discoverWorkspaces, pauseAfterFailure } from '@/frontend/utils/workspaceDiscovery';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
@@ -101,6 +102,7 @@ export function startAccessWatch(who: string | undefined): void {
   person = who;
   if (isWatching) return;
   isWatching = true;
+  onCameBack(() => { void accessWatch.check(); });
   const send = window.fetch.bind(window);
   window.fetch = async (input, init) => {
     const asRequest = typeof input === 'object' && 'url' in input ? input : undefined;

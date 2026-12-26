@@ -83,6 +83,7 @@ function hear(word: HeardWord): void {
   switch (word.type) {
     case 'hello': {
       const cameBack = failures > 0;
+      reach.close(false);
       serverSaysItIs(word.data.now);
       answeredBy(word.data.build);
       signOfLifeEvery = word.data.pingEvery;
@@ -100,6 +101,7 @@ function hear(word: HeardWord): void {
     }
     case 'changed':
       heard();
+      if (word.data.topics.includes('closed')) reach.close(true);
       tell(word.data.topics);
       return;
     case 'ping':

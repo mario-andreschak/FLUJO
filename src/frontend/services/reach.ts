@@ -6,6 +6,7 @@ const ANSWERS_WITHIN_MS = 2_000;
 const ASKS_AGAIN_AFTER_MS = 3_000;
 
 let isReached = true;
+let wasClosed = false;
 const watchers = new Set<() => void>();
 let timer: ReturnType<typeof setTimeout> | undefined;
 let question = 0;
@@ -29,6 +30,11 @@ async function answers(): Promise<boolean> {
 /** Whether FLUJO can be reached from this window at all. The connection of the window tells what it hears. */
 export const reach = {
   is: (): boolean => isReached,
+  /** FLUJO said that it goes on only for the computer it runs on. */
+  wasClosed: (): boolean => wasClosed,
+  close(isClosed: boolean): void {
+    wasClosed = isClosed;
+  },
   watch(watcher: () => void): () => void {
     watchers.add(watcher);
     return () => { watchers.delete(watcher); };

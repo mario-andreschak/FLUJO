@@ -2,6 +2,8 @@
 
 import { useState, type FormEvent } from 'react';
 import { Alert, Box, Stack, TextField, Typography } from '@mui/material';
+import { StartAgain } from '@/frontend/components/NewVersion/StartAgain';
+import { useWorkWords } from '@/frontend/components/Settings/CloseForOthers';
 import Trans from '@/frontend/components/shared/Trans';
 import { Fold, Question, QuietButton } from '@/frontend/components/ui';
 import { accessWatch } from '@/frontend/access/accessWatch';
@@ -144,22 +146,26 @@ export function TurnOffPanel({ reloadPage }: { reloadPage: () => void }) {
   const { t } = useI18n();
   const { value: reach } = useReading<NetworkExposure>('/api/network-exposure');
   const isOpenToOthers = reach !== undefined && reach.active !== 'localhost';
+  const work = useWorkWords(isOpenToOthers);
+  const [isClosing, setIsClosing] = useState(false);
   const { busy, notice, send } = useAccountRequest();
   const [confirming, setConfirming] = useState(false);
   const turnOff = async () => {
     const result = await send('/api/accounts/mode', 'POST', { enabled: false });
-    if (result?.ok) reloadPage();
+    if (result?.ok && result.body.mode === 'on') setIsClosing(true);
+    else if (result?.ok) reloadPage();
   };
   return (
     <Stack spacing={1.5}>
       <Typography variant="h3" component="h3">{t('settings.users.turnOff.title')}</Typography>
+      {isClosing && <StartAgain why={t('people.reach.turnOffLater')} />}
       <Box>
         <QuietButton disabled={busy} onClick={() => setConfirming(true)}>{t('settings.users.turnOff.open')}</QuietButton>
       </Box>
       <Question
         open={confirming}
         title={t('settings.users.turnOff.title')}
-        description={[t('settings.users.turnOff.confirm'), ...(isOpenToOthers ? [t('people.reach.turnOff')] : [])].join(' ')}
+        description={[t('settings.users.turnOff.confirm'), isOpenToOthers && t('people.reach.turnOff'), work].filter(Boolean).join(' ')}
         actionLabel={t('settings.users.turnOff.yes')}
         safeLabel={t('settings.users.cancel')}
         onAction={() => { setConfirming(false); void turnOff(); }}
