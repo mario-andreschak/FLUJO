@@ -536,6 +536,8 @@ describe('SchedulerService', () => {
     // Simulate "FLUJO was closed for two weeks": backdate the last fire stamp.
     const twoWeeksAgo = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
     store.set(`planned-execution-state/${execution!.id}`, { lastScheduledFireAt: twoWeeksAgo });
+    const saved = readFile()!;
+    store.set('planned_executions', { ...saved, executions: saved.executions.map(item => ({ ...item, updatedAt: twoWeeksAgo })) });
 
     await scheduler.reconcile();
     // The catch-up fire is deliberately not awaited by reconcile; wait for its record.

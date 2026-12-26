@@ -37,7 +37,7 @@ export function flujoQuestionOf(tool: AskedFlujoTool, given: Given, { about, who
         : { title: t('flujo.asks.create_planned_execution', { ...values, when }), lines: who, said };
     case 'update_planned_execution': {
       const lines = [...(when ? [when] : []), ...who];
-      const isOnlySwitched = typeof given.enabled === 'boolean' && lines.length === 0 && !said;
+      const isOnlySwitched = typeof given.enabled === 'boolean' && Object.keys(given).every(key => key === 'enabled' || key === 'execution');
       const switched = given.enabled ? 'flujo.asks.update_planned_execution.on' : 'flujo.asks.update_planned_execution.off';
       if (isOnlySwitched) return { title: t(switched, values), lines };
       const isSwitchedToo = typeof given.enabled === 'boolean' ? [t(given.enabled ? 'flujo.asks.alsoOn' : 'flujo.asks.alsoOff')] : [];

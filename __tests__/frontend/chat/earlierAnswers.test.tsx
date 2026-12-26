@@ -23,7 +23,10 @@ jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 const wait = (milliseconds?: number) => act(() => settle(milliseconds));
 const click = async (name: string | RegExp) => { fireEvent.click(screen.getByRole('button', { name })); await wait(); };
 let list: jest.SpyInstance;
-beforeAll(letTheBrowserMeasure);
+beforeAll(async () => {
+  letTheBrowserMeasure();
+  await import('@/frontend/chat/EarlierRuns');
+});
 beforeEach(() => {
   jest.useFakeTimers();
   installChangeStream();
@@ -56,7 +59,7 @@ it('says that the earlier answers could not be read, and shows them when they ca
   list.mockRejectedValue(new Error('gone'));
   await openBar();
   await click('Earlier answers');
-  expect(screen.getByText('The automations could not be loaded.')).toBeInTheDocument();
+  expect(await screen.findByText('The automations could not be loaded.')).toBeInTheDocument();
   list.mockResolvedValue({ paused: false, executions: [entry('mail')] });
   await click('Try again');
   expect(screen.getByRole('button', { name: /Stopped halfway|broken off|interrupted/i })).toBeInTheDocument();

@@ -9,6 +9,7 @@ import { personasService } from '@/frontend/services/personas';
 import { plannedExecutionsService, type PlannedExecutionListResponse } from '@/frontend/services/plannedExecutions';
 import type { Flow } from '@/frontend/types/flow/flow';
 import type { Model } from '@/shared/types/model';
+import type { Persona } from '@/shared/types/enduringAgent';
 import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
 import { reach } from '@/frontend/services/reach';
 import { installChangeStream } from '../../helpers/changeStream';
@@ -61,7 +62,7 @@ const report = () => entry('report', { name: 'Weekly report', flowId: 'write', t
 describe('the list', () => {
   it('says in one sentence and one button what the page is for, and still reaches the deleted ones', async () => {
     renderPage([]);
-    expect(await screen.findByText(/lets an agent work by itself/)).toBeInTheDocument();
+    expect(await screen.findByText(/lets an AI or an agent work by itself/)).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'New automation' })).toHaveLength(1);
     await press('Recently deleted');
     expect(await screen.findByRole('dialog', { name: /Recently deleted/ })).toBeInTheDocument();
@@ -735,14 +736,13 @@ it('asks when it matters where nobody chose anything yet, as a new chat does', a
 
 it('names nobody who answers before everybody who can is known, and never one that is turned off', async () => {
   rememberSetup({ answerer: { kind: 'memory', id: 'mia', name: 'Mia' } });
-  let bring = (_: unknown) => {};
-  renderPage([], { address: '/automation/triggers?add=1' });
-  jest.spyOn(personasService, 'list').mockReturnValue(new Promise(resolve => { bring = resolve as typeof bring; }));
+  const { promise: withMemory, resolve: bring } = Promise.withResolvers<Persona[]>();
+  renderPage([], { address: '/automation/triggers?add=1', withMemory });
   const who = await screen.findByRole('combobox', { name: 'Who answers' });
   await seconds(1);
   expect(who).toHaveValue('');
   expect(who).toHaveAttribute('placeholder', 'Loading…');
-  await act(async () => bring([{ id: 'mia', name: 'Mia', lifecycleState: 'disabled' }]));
+  await act(async () => bring([{ id: 'mia', name: 'Mia', lifecycleState: 'disabled' }] as never));
   await waitFor(() => expect(who).toHaveValue('Research assistant'));
 });
 
