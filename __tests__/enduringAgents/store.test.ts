@@ -423,13 +423,10 @@ describe('enduring-agent referential integrity', () => {
         status: 'active',
         trust: 'verified_tool',
       });
-      const kept = memoryItem({
-        id: 'memory_kept_core',
-        personaId: jim.persona.id,
-        status: 'active',
-        trust: 'model_inference',
+      const kept = {
+        ...memoryItem({ id: 'memory_kept_core', personaId: jim.persona.id, status: 'active', trust: 'model_inference' }),
         reviewedAt: Date.now(),
-      });
+      };
       await createMemoryItem(verified);
       await createMemoryItem(kept);
       await expect(updatePersona({
