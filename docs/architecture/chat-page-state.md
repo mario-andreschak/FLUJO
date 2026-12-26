@@ -297,6 +297,13 @@ way has the file. Drafts, unsent messages, reading places and what somebody
 opened in a talk belong to one workspace and, with sign-in for several people, to one person. A slow device
 does not hold up the page: after a second the chat opens at its end.
 
+A page that goes away cannot finish such a write, and one that just opened may not
+have read the device yet. `flush()` therefore leaves what is not written in
+`localStorage` (`utils/leftBehind.ts`), which happens at once. The next page takes it:
+the newest draft wins, and words typed before the old draft was read stand behind it.
+When it was not known yet who used the page, only a sign-in on this browser takes
+the words away, so nobody else gets them.
+
 Beside text, names and files a draft keeps the skills chosen for the next message,
 with their names, and, for a new chat, what the person chose of who answers, folder
 and level. Only what was chosen is kept: a new chat begins with the last choice of

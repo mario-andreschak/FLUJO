@@ -7,7 +7,7 @@ import type {
   AgentState, AskedForOpinion, ChatPageApi, ChatPageStreamHandlers, FileToUpload, MeetingWish, MessagePageQuery, RestoreMode,
   RevertPreview, SecondOpinion,
 } from '@/frontend/chat/api';
-import type { DeviceNews, DeviceStorage, SavedList, SavedOpened, SavedPlace, UnsentMessage } from '@/frontend/chat/store/deviceStorage';
+import type { DeviceNews, DeviceStorage, LeftDrafts, SavedList, SavedOpened, SavedPlace, UnsentMessage } from '@/frontend/chat/store/deviceStorage';
 import { beginningAgain, isBeginningAgain } from '@/shared/chatRun';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatGoal } from '@/shared/types/chatGoal';
@@ -1167,6 +1167,8 @@ export class StandInDevice {
   readonly places = new Map<string, SavedPlace>();
   readonly opened = new Map<string, SavedOpened>();
   list: SavedList | undefined;
+  /** What each page left that went away. */
+  readonly left = new Map<symbol, LeftDrafts>();
   readonly writtenFiles: string[] = [];
   /** While set, the device can neither read nor write. */
   broken = false;
@@ -1175,6 +1177,7 @@ export class StandInDevice {
   private windows = new Set<(news: DeviceNews) => void>();
 
   storage(): DeviceStorage {
+    const page = Symbol('page');
     const listeners = new Set<(news: DeviceNews) => void>();
     const later = async <Value>(work: () => Value): Promise<Value> => {
       await this.busy;
@@ -1220,6 +1223,11 @@ export class StandInDevice {
         dropFiles(saved?.files);
         tell({ draft });
       }),
+      leaveDrafts: left => {
+        if (left) this.left.set(page, copy(left));
+        else this.left.delete(page);
+      },
+      takeLeftDrafts: () => [...this.left].flatMap(([from, left]) => from !== page && this.left.delete(from) ? [left] : []),
       readFile: id => later(() => this.files.get(id)),
       putUnsent: (message, draftOf, files) => later(() => {
         this.unsent.set(message.clientId, copy(message));

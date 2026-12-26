@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { createDeviceStorage, deviceOfThisPage, type DeviceNews, type DeviceStorage, type UnsentMessage } from '@/frontend/chat/store/deviceStorage';
-import { NEW_CHAT, type ChatDraft } from '@/frontend/chat/store/state';
+import { boxIn, NEW_CHAT, type ChatDraft } from '@/frontend/chat/store/state';
+import { forgetWhatHasNoPerson } from '@/frontend/utils/leftBehind';
 import { waitUntil } from '../../helpers/waitFor';
 
 let names = 0;
@@ -80,6 +81,71 @@ describe('trying an agent beside its steps', () => {
     expect(heardWhileTrying).toEqual([{ draft: draft(3, 'In a chat') }]);
     expect(heardOnStart).toEqual([{ draft: expect.not.objectContaining({ chat: NEW_CHAT }) }, { sent: 'message-1' }]);
     for (const end of ends) end();
+  });
+});
+
+describe('what a page leaves that goes away', () => {
+  const { fetch } = globalThis;
+  let kept: Record<string, string>;
+  beforeEach(() => {
+    kept = {};
+    const localStorage = Object.defineProperties(kept, {
+      getItem: { value: (key: string) => kept[key] ?? null },
+      setItem: { value: (key: string, value: string) => { kept[key] = value; } },
+      removeItem: { value: (key: string) => { delete kept[key]; } },
+    });
+    Object.assign(globalThis, { window: { localStorage } });
+  });
+  afterEach(() => {
+    globalThis.fetch = fetch;
+    Reflect.deleteProperty(globalThis, 'window');
+  });
+  const isHere = (id: string) => { globalThis.fetch = (async () => Response.json({ mode: 'on', user: { id } })) as typeof fetch; };
+  const left = (text: string) => ({ drafts: [draft(1, text)], beforeReading: true });
+  const pageOf = async (person: string) => {
+    isHere(person);
+    const device = createDeviceStorage();
+    await device.readAll();
+    return device;
+  };
+
+  it('is taken once, by the next page of the same person', async () => {
+    (await pageOf('anna')).leaveDrafts(left('For Anna only'));
+    expect((await pageOf('ben')).takeLeftDrafts()).toEqual([]);
+    expect((await pageOf('anna')).takeLeftDrafts()).toEqual([left('For Anna only')]);
+    expect((await pageOf('anna')).takeLeftDrafts()).toEqual([]);
+  });
+
+  it('is kept also when the page did not know yet who was there, until somebody signs in', async () => {
+    createDeviceStorage().leaveDrafts(left('Written very early'));
+    expect((await pageOf('anna')).takeLeftDrafts()).toEqual([left('Written very early')]);
+    createDeviceStorage().leaveDrafts(left('Nobody knows whose this is'));
+    (await pageOf('anna')).leaveDrafts(left('For Anna only'));
+    forgetWhatHasNoPerson();
+    expect((await pageOf('ben')).takeLeftDrafts()).toEqual([]);
+    expect((await pageOf('anna')).takeLeftDrafts()).toEqual([left('For Anna only')]);
+  });
+
+  it('is gone when the page wrote it after all, and stays in its workspace', async () => {
+    const [one, two] = [createDeviceStorage(newName()), createDeviceStorage(newName())];
+    one.leaveDrafts(left('A thought'));
+    expect(two.takeLeftDrafts()).toEqual([]);
+    one.leaveDrafts(undefined);
+    expect(kept).toEqual({});
+  });
+
+  it('waits for a page with the same box while an agent is tried beside its steps', () => {
+    const name = newName();
+    const start = createDeviceStorage(name);
+    const onStart = { drafts: [draft(1, 'Half a question', { chat: NEW_CHAT })], beforeReading: true };
+    start.leaveDrafts(onStart);
+    Object.assign(window, { frameElement: { getAttribute: (named: string) => named === 'data-tried-agent' ? 'invoices' : null } });
+    const trying = deviceOfThisPage(name);
+    expect(trying.takeLeftDrafts()).toEqual([]);
+    trying.leaveDrafts({ drafts: [draft(1, 'A test', { chat: NEW_CHAT })], beforeReading: false });
+    expect(createDeviceStorage(name).takeLeftDrafts()).toEqual([
+      onStart, { drafts: [draft(1, 'A test', { chat: boxIn(NEW_CHAT, 'try:invoices') })], beforeReading: false },
+    ]);
   });
 });
 
