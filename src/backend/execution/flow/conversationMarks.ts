@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
+import { computerSignInHolder } from '@/backend/services/accounts/access';
 import { currentAccountPrincipal, currentAutomationStarter } from '@/backend/services/accounts/context';
+import { loadAccountsState } from '@/backend/services/accounts/store';
 import { hasNoChatHere, type ChatMarks } from '@/shared/types/chatPage';
 import { createLogger } from '@/utils/logger';
 import { runInWriteChain, writeFileAtomic } from '@/utils/storage/backend';
@@ -27,7 +29,8 @@ const known = host.__flujoConversationMarks ??= new Map();
 
 const marksDir = () => path.join(getWorkspaceDataDir(), 'db', 'conversation-marks');
 const fileOf = (person: string) => path.join(marksDir(), `${crypto.createHash('sha256').update(person).digest('hex')}.json`);
-const currentPerson = () => currentAccountPrincipal()?.userId ?? 'workspace-owner';
+const BEFORE_SIGN_IN = 'workspace-owner';
+const currentPerson = () => currentAccountPrincipal()?.userId ?? BEFORE_SIGN_IN;
 
 function readable(value: unknown, person: string): value is PersonMarks {
   const file = value as Partial<PersonMarks> | null;
@@ -52,13 +55,21 @@ async function readFileOf(person: string): Promise<PersonMarks | undefined> {
   return undefined;
 }
 
+/** Everything from before people signed in was done by the one who turned the sign-in on: their first marks are those. */
+async function firstMarksOf(person: string): Promise<PersonMarks> {
+  const { accounts } = await loadAccountsState();
+  const earlier = person !== BEFORE_SIGN_IN && accounts && computerSignInHolder(accounts)?.id === person
+    ? await readFileOf(BEFORE_SIGN_IN) : undefined;
+  return { since: Date.now(), marks: {}, ...earlier, person };
+}
+
 /** Runs in the queue of this person's marks, so that a change never starts from an older copy. */
 async function ownMarks(person: string): Promise<PersonMarks> {
   const key = fileOf(person);
   const have = known.get(key);
   if (have) return have;
   const stored = await readFileOf(person);
-  const marks = stored ?? { person, since: Date.now(), marks: {} };
+  const marks = stored ?? await firstMarksOf(person);
   if (!stored) await writeFileAtomic(fileOf(person), JSON.stringify(marks));
   known.set(key, marks);
   return marks;

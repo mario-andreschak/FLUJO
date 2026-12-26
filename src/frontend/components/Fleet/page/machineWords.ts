@@ -89,8 +89,8 @@ export function didNotWork({ action, problem }: Required<FleetToldAction>, { t, 
   return { state: 'failed', text: t('machines.didNotWork', { what: t(CONTROL_KEYS[action]) }), detail: problemWords(problem, t, locale).title };
 }
 
-/** What a machine does now, or why it does not answer. */
-export function machineState(machine: FleetMachineView, words: Words): Shown {
+/** What a machine does now, or why it does not answer. `working`: how many chats work there, where that is known better. */
+export function machineState(machine: FleetMachineView, words: Words, working = machine.resources?.runningChats ?? 0): Shown {
   const { t, tp, locale } = words;
   if (isBuilding(machine)) {
     return machine.state === 'failed'
@@ -100,7 +100,6 @@ export function machineState(machine: FleetMachineView, words: Words): Shown {
   const { state, resources, problem, lastSeenAt } = machine;
   const from = machine.slowDescriptionAt ?? machine.asOf;
   const detail = from && t('machines.state.asOf', { time: clock(from, words) });
-  const working = resources?.runningChats ?? 0;
   if (state === 'online') {
     if (working > 0) return { state: 'working', text: tp('machines.state.chats', working), detail };
     if (machine.slowDescriptionAt) return { text: t('machines.state.slow'), detail };

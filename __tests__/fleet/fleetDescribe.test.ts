@@ -294,6 +294,20 @@ it('does not count a chat that waits for a person as working', async () => {
   expect(described.counts.runningChats).toBe(1);
 });
 
+it('counts a chat with its helpers as one, and one of an agent with memory too, as the chat list does', async () => {
+  mockSummaries.mockResolvedValue([
+    { id: 'c1', title: 'Works', updatedAt: 1, status: 'running' },
+    { id: 'c2', title: 'Helper', updatedAt: 2, status: 'running', parentConversationId: 'c1' },
+    { id: 'c3', title: 'Remembers', updatedAt: 3, status: 'running', personaOwned: true },
+  ]);
+  const described = await machine.run(async () => {
+    for (const id of ['c1', 'c2', 'c3']) getConversationStates().set(id, { status: 'running' } as SharedState);
+    noteDescriptionChanged();
+    return describeThisMachine();
+  });
+  expect(described.counts.runningChats).toBe(2);
+});
+
 it('sees a running chat although the chat list is held up', async () => {
   holdTime();
   expect((await machine.run(describeThisMachine)).busy).toBe(false);
