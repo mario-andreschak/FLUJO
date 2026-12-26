@@ -1,7 +1,7 @@
 import { followMatters } from '@/backend/services/pendingInputs/matterNews';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import { isUnread, type ChatSnapshot, type ConversationListItem, type MessagePage, type SeenMessage } from '@/shared/types/chatPage';
-import { belongsToTalk } from '@/shared/utils/talkTurns';
+import { isUnread, sourceOf, type ChatSnapshot, type ConversationListItem, type MessagePage, type SeenMessage } from '@/shared/types/chatPage';
+import { belongsToTalk, isFromPerson } from '@/shared/utils/talkTurns';
 import type { FollowedEvent } from './chatNews';
 import { openOutbox, outboxEntries } from './chatOutbox';
 import { inOutboxLane } from './chatOutboxStore';
@@ -16,7 +16,7 @@ import {
 import { refreshConversationInIndex } from './conversationIndex';
 import { openChats, rowMaker, type Chats } from './conversationList';
 import { currentSequence, warmConversationSequence } from './conversationLog';
-import { loadConversationMarks } from './conversationMarks';
+import { loadConversationMarks, signedInPerson } from './conversationMarks';
 import { readConversationPage, type ConversationPage } from './conversationPage';
 import { getConversationStates } from './conversationStateRegistry';
 import { deletedConversations } from './conversationTrash';
@@ -70,14 +70,20 @@ function withNewer(messages: FlujoChatMessage[], news: FollowedEvent[]): FlujoCh
   return [...all.values()];
 }
 
-/** The newest message the person saw, when something is new since then. */
+/**
+ * The newest message the person saw, when something is new since then. What they wrote themselves they have seen with
+ * all that stood before it, and so they have what another chat had said when this one began with it.
+ */
 async function lastSeen(
-  chat: string, state: ConversationPage['state'], row: ConversationListItem,
+  chat: string, state: ConversationPage['state'], row: ConversationListItem, me: string | undefined,
 ): Promise<SeenMessage | undefined> {
   if (!isUnread(row)) return undefined;
-  const until = row.seenAt ?? 0;
-  for await (const messages of savedConversationMessages(chat, state, 'backwards', ({ firstAt }) => firstAt <= until)) {
-    const seen = messages.findLast(message => belongsToTalk(message) && message.timestamp <= until);
+  const { branchOf, versionOf } = state as SharedState;
+  const until = Math.max(row.seenAt ?? 0, branchOf || versionOf ? row.createdAt : 0);
+  const wrote = sourceOf(row) === 'chat' ? row.lastUserMessageAt ?? 0 : 0;
+  const isMine = (message: FlujoChatMessage) => message.timestamp <= wrote && isFromPerson(message) && (!message.writtenBy || message.writtenBy.id === me);
+  for await (const messages of savedConversationMessages(chat, state, 'backwards', ({ firstAt }) => firstAt <= Math.max(until, wrote))) {
+    const seen = messages.findLast(message => belongsToTalk(message) && (message.timestamp <= until || isMine(message)));
     if (seen) return { messageId: seen.id, at: seen.timestamp };
   }
   return undefined;
@@ -106,7 +112,7 @@ export async function readChatSnapshot(
       noteSetup(chat, setup);
       const matters = await followMatters({ personas, machines: false });
       const marks = await loadConversationMarks();
-      const seen = await lastSeen(chat, page.state, rowMaker(await visibleChats(chat, personas), marks)(chat));
+      const seen = await lastSeen(chat, page.state, rowMaker(await visibleChats(chat, personas), marks)(chat), signedInPerson(marks));
       const chats = await visibleChats(chat, personas);
       if (news.some(isRewrite)) continue;
       const open = getConversationStates().get(chat)?.openMessage;

@@ -3,7 +3,7 @@
  * a real one: long lists and talks come in pages, waiting messages wait, a restart loses what was not saved yet, and
  * between it and a window lies a network that can hold, repeat and lose what travels.
  */
-import { seenPartOf } from '@/shared/utils/talkTurns';
+import { isFromPerson, seenPartOf } from '@/shared/utils/talkTurns';
 import type {
   AgentState, AskedForOpinion, ChatPageApi, ChatPageStreamHandlers, FileToUpload, MeetingWish, MessagePageQuery, RestoreMode,
   RevertPreview, SecondOpinion,
@@ -262,7 +262,7 @@ export class StandInServer {
 
   private seen(chatId: string): SeenMessage | undefined {
     const row = this.rows.get(chatId)!;
-    const last = isUnread(row) ? this.chat(chatId).messages.findLast(({ timestamp }) => timestamp <= (row.seenAt ?? 0)) : undefined;
+    const last = isUnread(row) ? this.chat(chatId).messages.findLast(message => message.timestamp <= (row.seenAt ?? 0) || (isFromPerson(message) && !message.writtenBy)) : undefined;
     return last && { messageId: last.id, at: last.timestamp };
   }
 

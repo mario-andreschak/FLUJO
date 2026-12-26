@@ -48,11 +48,11 @@ export function orderOf(turns: readonly TalkTurn[]): ReadonlyMap<string, number>
 }
 
 /**
- * How many messages of others came after this one, with the one being written. Undefined when messages are missing
+ * How many messages of others came after this one and after the time `since`, with the one being written. Undefined when messages are missing
  * in between: then nobody can say.
  */
 export function newMessagesAfter(
-  turns: readonly TalkTurn[], messageId: string, open: FlujoChatMessage | undefined,
+  turns: readonly TalkTurn[], messageId: string, open: FlujoChatMessage | undefined, since = 0,
 ): number | undefined {
   if (messageId === open?.id) return 0;
   const order = orderOf(turns);
@@ -60,7 +60,7 @@ export function newMessagesAfter(
   const at = turns.findIndex(turn => turn.messages.some(message => message.id === messageId));
   if (from === undefined || !turns.at(-1)!.hasEnd || turns.slice(at + 1).some(turn => turn.gapBefore)) return undefined;
   const isNew = (message: FlujoChatMessage) =>
-    order.get(message.id)! > from && (message.role === 'assistant' || message.agentMessage !== undefined);
+    order.get(message.id)! > from && message.timestamp > since && (message.role === 'assistant' || message.agentMessage !== undefined);
   return turns.slice(at).flatMap(shownMessages).filter(isNew).length
     + (open && !order.has(open.id) && saysSomething(open) ? 1 : 0);
 }

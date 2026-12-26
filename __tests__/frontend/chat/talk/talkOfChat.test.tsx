@@ -1,4 +1,5 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
+import memoize from 'lodash/memoize';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { TalkOfChat } from '@/frontend/chat/talk/TalkOfChat';
 import { ChatStoreProvider } from '@/frontend/chat/store/react';
@@ -53,9 +54,10 @@ async function openTalk(messages: FlujoChatMessage[], change: (server: StandInSe
   server.addChat({ id: 'b', messages: [asks('1')] });
   change(server);
   const page = await openWindow(server, { chat: 'a' });
+  const openedAt = memoize((chatId: string) => server.talk(chatId).messages.at(-1)!.timestamp);
   const talk = (chatId: string) => (
     <I18nProvider>
-      <ChatStoreProvider create={() => page.store}><TalkOfChat chatId={chatId} onAction={() => {}} /></ChatStoreProvider>
+      <ChatStoreProvider create={() => page.store}><TalkOfChat chatId={chatId} openedAt={openedAt(chatId)} onAction={() => {}} /></ChatStoreProvider>
     </I18nProvider>
   );
   const view = render(talk('a'));
@@ -188,11 +190,55 @@ describe('the talk of a chat', () => {
   });
 
   it('opens where the news begins, also when there is more of it than one page', async () => {
-    const talk = Array.from({ length: 300 }, (_, at) => at % 2 ? answers(`${at}`, `Answer ${at}`) : asks(`${at}`, `Question ${at}`));
+    const talk = Array.from({ length: 300 }, (_, at) => at % 2
+      ? answers(`${at}`, `Answer ${at}`)
+      : asks(`${at}`, `Question ${at}`, { writtenBy: { id: 'anna', name: 'Anna' } }));
     const { page } = await openTalk(talk, server => server.setSeen('a', '101'));
     expect(newSince()!.compareDocumentPosition(screen.getByText('Question 102')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(page.network.count('openChat')).toBe(2);
     expect(screen.queryByText('Answer 299')).toBeNull();
+  });
+
+  it('opens at the begin of an answer that came after the person sent their message and left at once, also after a reload', async () => {
+    const { server, page, goTo } = await openTalk([asks('1'), answers('2', 'First')]);
+    page.store.send('a', { text: 'And now?', when: 'now' });
+    await goTo('b');
+    server.addMessage('a', answers('4', 'Long answer'));
+    server.finishRun('a');
+    await goTo('a');
+    const isAboveTheAnswer = () => {
+      expect(newSince()!.compareDocumentPosition(screen.getByText('Long answer')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(newSince()!.compareDocumentPosition(screen.getByText('And now?')) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    };
+    isAboveTheAnswer();
+    const again = await openWindow(server, { chat: 'a' });
+    expect(again.content()!.seen!.messageId).toBe(server.talk('a').messages.at(-2)!.id);
+  });
+
+  it('says nothing of an earlier visit when the person comes along with their changed message', async () => {
+    const { server, page, goTo } = await openTalk([asks('1', 'First'), answers('2', 'One'), asks('3', 'Second'), answers('4', 'Two')]);
+    let version = '';
+    page.network.refuseNext('openChat', 503);
+    void page.store.sendCorrected('a', '3', { text: 'Better' }).then(id => { version = id; page.store.openChat(id); });
+    await act(() => settle(20));
+    server.addMessage(version, answers('5', 'Quick'));
+    server.finishRun(version);
+    await act(() => settle(5000));
+    expect(server.openChat(version, {}).seen).toBeDefined();
+    await goTo(version);
+    expect(screen.getByText('Quick')).toBeTruthy();
+    expect(newSince()).toBeNull();
+  });
+
+  it('counts as new below only what came since the person is here, when they open an old chat in its middle', async () => {
+    const talk = Array.from({ length: 30 }, (_, at) => at % 2 ? answers(`${at}`, `Answer ${at}`) : asks(`${at}`));
+    const { server, page, goTo } = await openTalk([asks('1')], on => { on.addChat({ id: 'old', messages: talk }); });
+    page.store.setReadingPlace('old', { messageId: '4', offset: 0 });
+    await goTo('old');
+    expect(screen.getByRole('button', { name: 'Go to the end' })).toBeTruthy();
+    server.addMessage('old', answers('30', 'Fresh'));
+    await act(() => settle());
+    expect(screen.getByRole('button', { name: '1 new' })).toBeTruthy();
   });
 
   it('goes to the message the person sends, also when they have marked some text', async () => {

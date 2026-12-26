@@ -62,7 +62,7 @@ function turnOfOwn(message: OwnMessage): TalkTurn {
 /** The talk of one chat. The page gives every chat a column of its own with `key`. */
 export function ReadingColumn(props: ReadingColumnProps) {
   const {
-    ref, chatId, pages, open, run, stopping = false, own, matters, seen, isCatchingUp = false, place, unfolded, shownWork, folder, helpers,
+    ref, chatId, pages, open, run, stopping = false, own, matters, seen, openedAt, isCatchingUp = false, place, unfolded, shownWork, folder, helpers,
     editor, readAloud, copied, onlyForward, versions, meeting, end, renderSlot, renderStep, onReadHelper, onOpenVersion, onUnfold, onAction,
   } = props;
   const { t, tp } = useI18n();
@@ -195,7 +195,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
     () => hasEnd ? loaded.slice(-2).flatMap(shownMessages).filter(message => message.role === 'assistant') : undefined,
     [loaded, hasEnd],
   );
-  const news = isFollowing || lastSeen === undefined ? undefined : newMessagesAfter(loaded, lastSeen, live ? open : undefined);
+  const news = isFollowing || lastSeen === undefined ? undefined : newMessagesAfter(loaded, lastSeen, live ? open : undefined, lastVisit ? undefined : openedAt);
   const state = live && stopping ? 'stopping' : isWaiting ? 'waiting' : !live ? 'done' : run?.retryAt ? 'retry' : run?.waitsFor ?? 'working';
   const mark = useMemo(() => firstNew && {
     messageId: firstNew,

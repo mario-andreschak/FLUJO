@@ -71,6 +71,7 @@ export function createChatStore(
     onMoved: settle,
     onFollow: () => connection.follow(),
     firstMessage: chatId => sending.firstMessage(chatId),
+    isMessageOnItsWay: chatId => sending.isOnItsWay(chatId),
     deviceIsRead: () => deviceIsRead,
   });
   const changes = createChanges({

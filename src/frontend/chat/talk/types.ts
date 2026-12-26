@@ -172,6 +172,8 @@ export interface ReadingColumnProps {
   matters?: readonly Matter[];
   /** Where the person was last time. Counts as it is when the column appears. */
   seen?: SeenMessage;
+  /** How far the talk was when the person came. */
+  openedAt?: number;
   /** What happened since then may still be on its way. */
   isCatchingUp?: boolean;
   /** Where the talk stood when the person left it. Nothing means at the end. */

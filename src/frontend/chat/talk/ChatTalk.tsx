@@ -200,6 +200,7 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkP
         <TalkOfChat
           ref={talk}
           chatId={chatId}
+          openedAt={openedAt}
           editor={editor}
           readAloud={readAloud}
           copied={copied}
