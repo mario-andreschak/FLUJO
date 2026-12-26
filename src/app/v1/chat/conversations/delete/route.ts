@@ -8,7 +8,9 @@ import {
   deletedRowMaker,
   helpersBelow,
   openChats,
+  type Chats,
 } from '@/backend/execution/flow/conversationList';
+import { changeConversationMarks } from '@/backend/execution/flow/conversationMarks';
 import { emptyConversationTrash } from '@/backend/execution/flow/conversationTrash';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { positionsAfter } from '@/backend/execution/flow/positionsAfter';
@@ -22,6 +24,22 @@ async function deleteForGood(chats: Parameters<typeof helpersBelow>[0], ids: rea
   const gone = new Set([...ids, ...helpersBelow(chats, ids)]);
   await emptyConversationTrash(summary => gone.has(summary.id));
   return NextResponse.json({ deleted: [...gone], kept: [], at: await positionsAfter([...gone]) });
+}
+
+/** The automations whose row these chats are. */
+const rowsOfAutomations = (chats: Chats, ids: readonly string[]): string[] => ids.flatMap(id => {
+  const automation = chats.get(id)?.plannedExecutionId;
+  return automation && chats.runsOf(automation)?.newest === id ? [automation] : [];
+});
+
+/** Who deletes the answer of an automation does not want the one before it in its place. */
+async function putAwayEarlierRuns(chats: Chats, automations: readonly string[]): Promise<void> {
+  const archivedAt = Date.now();
+  const updates = automations.flatMap(automation => {
+    const id = chats.runsOf(automation)?.newest;
+    return id && !chats.get(id)?.hasPerson ? [{ id, marks: { archivedAt } }] : [];
+  });
+  if (updates.length) await changeConversationMarks(updates);
 }
 
 /**
@@ -61,8 +79,10 @@ async function POST_handler(request: NextRequest) {
 
   const chats = await openChats(personas);
   const hidden = chosen.filter(id => chats.isHidden(id));
+  const automations = rowsOfAutomations(chats, chosen);
   const result = await deleteConversations(
     chosen.filter(id => !chats.isHidden(id)), personas ? 'with-owner-rules' : 'never', 'helpers-too');
+  await putAwayEarlierRuns(chats, automations);
   const kept = [
     ...hidden.map(id => ({ id, reason: 'This chat cannot be deleted from here.' })),
     ...[...result.kept].map(([id, { reason }]) => ({ id, reason })),

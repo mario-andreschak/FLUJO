@@ -2,6 +2,7 @@ import { flowService } from '@/backend/services/flow';
 import { listPersonas, listBehaviorBindings, getBehaviorRevision } from '@/backend/services/enduringAgents/store';
 import type { Flow } from '@/shared/types/flow';
 import type { HarnessTarget } from '@/shared/types/harnessIntegration';
+import { agentsToChoose } from '@/shared/utils/agentsToChoose';
 import { distinctFlowNames } from '@/utils/shared/distinctNames';
 import { harnessTargetId } from './targets';
 
@@ -18,7 +19,7 @@ export async function harnessTargetOptions(): Promise<HarnessTargetOption[]> {
         prompt: node.data.properties.promptTemplate, tools, modelId: typeof node.data.properties.boundModel === 'string' ? node.data.properties.boundModel : undefined });
     }
   };
-  const flows = (await flowService.loadFlows()).filter(flow => !flow.personaOwnership);
+  const flows = agentsToChoose(await flowService.loadFlows());
   const names = distinctFlowNames(flows);
   for (const flow of flows) add(flow, { kind: 'flow', flowId: flow.id }, names.get(flow.id)!);
   const work = await Promise.all((await listPersonas()).map(async persona =>

@@ -55,6 +55,7 @@ import type { Translator } from '@/frontend/i18n/core';
 import { pageWords } from '@/frontend/i18n/pageWords';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useDebouncedValue, useLater } from '@/frontend/hooks/timing';
+import { agentsToChoose } from '@/shared/utils/agentsToChoose';
 
 export interface GlobalReferenceEditorRef {
   insertText: (text: string) => void;
@@ -251,7 +252,7 @@ async function loadEnhancedHitlist(): Promise<{ suggestions: PromptReferenceSugg
   const cached = hitlistCache.get(workspace);
   if (cached && cached.expires > Date.now()) return cached;
   const [flows, models, conversationPage, configsResult] = await Promise.all([
-    flowService.loadFlows().catch(() => []),
+    flowService.loadFlows().then(agentsToChoose).catch(() => []),
     modelService.loadModels().catch(() => []),
     chatService.listConversationPage({ limit: 50 }).catch(() => ({ items: [], total: 0, hasMore: false })),
     mcpService.loadServerConfigs().catch(() => []),

@@ -29,6 +29,11 @@ if (play !== 'deaf') {
   const stop = () => { appendFileSync(process.env.STARTS, 's'); process.exit(0); };
   process.on('message', ({ type }) => { if (type === 'flujo:stop') stop(); });
   process.on('disconnect', stop);
+  if (play === 'starts with the computer') {
+    process.on('message', ({ type, starts }) => { if (type === 'flujo:startsWithComputer') console.log(`starts ${starts}`); });
+    void say({ type: 'flujo:startWithComputer' });
+    void say({ type: 'flujo:startWithComputer', wanted: true });
+  }
   if (play === 'full disk') {
     let tries = 0;
     void say({ type: 'flujo:notSaved', texts: ['a chat'] });

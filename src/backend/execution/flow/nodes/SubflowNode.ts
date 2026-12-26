@@ -35,6 +35,7 @@ import { runFailure } from '../runFailure';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import { EmitFn, NodeRef } from '@/shared/types/execution/events';
+import { asResultOfHelper } from '@/shared/utils/helperResult';
 import { resolveDataTemplate, resolveRunVars } from '@/utils/shared/resolveRunVars';
 import { resolvePromptDynamicReferences } from '@/backend/utils/resolveDynamicReferences';
 import { findPromptRefs } from '@/utils/shared/promptRefs';
@@ -1400,14 +1401,9 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
         });
         const laneSuffix = subAgentName === lanePresentationTitle ? '' : ` (${lanePresentationTitle})`;
         const who = subAgentName ? `sub-agent "${subAgentName}"` : 'the sub-agent';
-        const framedLaneContent =
-          laneResultText.trim().length > 0
-            ? `[↩ Returned result from ${who}${laneSuffix} — this is a FINISHED sub-task result handed back to you, not your own message. Use it to continue your task; do not wait for further output from it.]\n\n${laneResultText}`
-            : `[↩ ${who}${laneSuffix} finished and returned control to you with no output. Continue your task; do not wait for further output from it.]`;
-
         const laneMessage: FlujoChatMessage = {
           role: 'assistant',
-          content: framedLaneContent,
+          content: asResultOfHelper(`${who}${laneSuffix}`, laneResultText),
           id: invocation ? `${invocation.id}:fold:v1:separate:${laneIndex}` : crypto.randomUUID(),
           timestamp: Date.now(),
           processNodeId: node_params?.id,
@@ -1447,13 +1443,9 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
         legacyName: node_params?.properties?.name,
       });
       const who = subAgentName ? `sub-agent "${subAgentName}"` : 'the sub-agent';
-      const framedContent =
-        resultText.trim().length > 0
-          ? `[↩ Returned result from ${who} — this is a FINISHED sub-task result handed back to you, not your own message. Use it to continue your task; do not wait for further output from it.]\n\n${resultText}`
-          : `[↩ ${who} finished and returned control to you with no output. Continue your task; do not wait for further output from it.]`;
       const assistantMessage: FlujoChatMessage = {
         role: 'assistant',
-        content: framedContent,
+        content: asResultOfHelper(who, resultText),
         id: invocation ? `${invocation.id}:fold:v1:joined:0` : crypto.randomUUID(),
         timestamp: Date.now(),
         processNodeId: node_params?.id,

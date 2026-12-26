@@ -511,13 +511,14 @@ export class StandInServer {
     const last = cursor === undefined ? undefined : JSON.parse(cursor) as ConversationListItem;
     const needsYou = last ? [] : all.filter(row => chatGroupOf(row) === 'needs-you');
     const working = last ? [] : all.filter(row => chatGroupOf(row) === 'working');
+    const automations = last ? [] : all.filter(row => chatGroupOf(row) === 'automations');
     const others = all
-      .filter(row => chatGroupOf(row) !== 'needs-you' && chatGroupOf(row) !== 'working')
+      .filter(row => ['pinned', 'others'].includes(chatGroupOf(row)))
       .filter(row => !last || compareChats(row, last) > 0);
     const rows = others.slice(0, limit);
     const archivedThatWait = [...this.rows.values()].filter(row => chatGroupOf(row) === 'needs-you' && isInChatList(row, { view: 'archived' }));
     return {
-      groups: { needsYou, working },
+      groups: { needsYou, working, automations },
       archivedThatWait,
       rows,
       ...(rows.length < others.length ? { nextCursor: JSON.stringify(rows.at(-1)) } : {}),

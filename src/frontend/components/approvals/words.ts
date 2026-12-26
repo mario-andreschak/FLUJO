@@ -1,15 +1,16 @@
 import type { TranslationKey } from '@/frontend/i18n';
+import { isAskedFlujoTool } from '@/shared/flujoTools';
 import type { AskedCall, PermissionScope } from '@/shared/types/approval';
 
 type Translate = (key: TranslationKey, values?: Record<string, string>) => string;
 
-/** What will happen and why a person is asked, in one or two sentences. `app`: the name people see. */
-export const whyItAsks = (t: Translate, { tool, app: id, reason, about, isDemanded }: AskedCall, app = id): string =>
-  [t(`approvals.why.${reason}`, { tool, app: app ?? tool, what: about ?? tool }), ...(isDemanded ? [t('approvals.demanded')] : [])].join(' ');
+/** What will happen and why a person is asked, in one or two sentences. A question about FLUJO itself says what will happen. `app`: the name people see. */
+export const whyItAsks = (t: Translate, { tool, app: id, reason, about, isDemanded, own }: AskedCall, app = id): string =>
+  [...(own && reason === 'flujo' ? [] : [t(`approvals.why.${reason}`, { tool, app: app ?? tool, what: about ?? tool })]), ...(isDemanded ? [t('approvals.demanded')] : [])].join(' ');
 
 /** The command, the folder or the tool that is allowed for good. */
 export function whatIsAllowed(t: Translate, { only, reason, tool }: Pick<PermissionScope, 'only' | 'reason' | 'tool'>, app?: string): string {
-  if (!only) return [tool, app].filter(Boolean).join(' · ');
+  if (!only) return reason === 'flujo' && isAskedFlujoTool(tool) ? t(`flujo.does.${tool}`) : [tool, app].filter(Boolean).join(' · ');
   return reason === 'delete' || reason === 'change' ? t('approvals.allOf', { place: only }) : only;
 }
 

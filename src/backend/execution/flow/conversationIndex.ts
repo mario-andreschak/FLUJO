@@ -1,8 +1,11 @@
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import compact from 'lodash/compact';
 import isEqual from 'lodash/isEqual';
 import mapValues from 'lodash/mapValues';
 import omit from 'lodash/omit';
+import orderBy from 'lodash/orderBy';
+import uniq from 'lodash/uniq';
 import { constants, promises as fs } from 'node:fs';
 import { createLogger } from '@/utils/logger';
 import { assertSafeCollectionId, runInWriteChain, writeFileAtomic } from '@/utils/storage/backend';
@@ -23,7 +26,7 @@ import { withConversationLogReadAdmission } from './conversationLogReadAdmission
 import { readConversationNews, type ConversationNews } from './conversationNews';
 import { forgetOlderThan } from './conversationStateCache';
 import { lineOf } from '@/shared/utils/lineOf';
-import { chatFolderOf, summarizeConversation, withSummaryMessages } from './summarizeConversation';
+import { chatFolderOf, isRunOfAutomation, summarizeConversation, withSummaryMessages } from './summarizeConversation';
 import type { SharedState } from './types';
 
 const log = createLogger('backend/execution/flow/conversationIndex');
@@ -36,6 +39,8 @@ interface ConversationIndex {
   /** The summary of each chat. One without its file is only a first, older answer. */
   summaries: FolderIndex<ConversationSummary>;
   helpers: Map<string, Set<string>>;
+  /** The runs of each automation that have a chat. */
+  runs: Map<string, RunsOfAutomation & Record<'all' | 'atWork', Set<string>>>;
   /** The last step of a running chat. It is gone when the run ends or the server stops. */
   activity: Map<string, { says: ChatActivity; toolCallId: string }>;
   /** The number of the last change of each chat. */
@@ -82,7 +87,7 @@ function currentIndex(): ConversationIndex {
         remove: id => remove(created, id),
         take: (id, summary, file) => remember(created, id, summary, file),
       }),
-      helpers: new Map(), activity: new Map(), changedAt: new Map(),
+      helpers: new Map(), runs: new Map(), activity: new Map(), changedAt: new Map(),
       firstVersion: version, version, listeners: new Set(),
       loaded: false, compareAgainAt: 0, hasUnread: false,
     };
@@ -96,7 +101,36 @@ function parentOf(summary: ConversationSummary | undefined): string | undefined 
   return summary?.parentConversationId ?? undefined;
 }
 
+const automationOf = (summary: ConversationSummary | undefined): string | undefined =>
+  (summary && isRunOfAutomation(summary) && summary.plannedExecutionId) || undefined;
+
+/** At work without anybody beside it. Until it has ended, the answer before it is the newest one there is. */
+const isAtWork = (summary: ConversationSummary | undefined): boolean =>
+  !summary?.hasPerson && (summary?.status === 'running' || summary?.status === 'awaiting_tool_approval');
+
+/** Notes the run and says which other chats of the automation stand elsewhere in the list now, or say something else. */
+function placeRun(index: ConversationIndex, id: string, automation: string, summary: ConversationSummary | undefined): string[] {
+  const summaryOf = (run: string) => run === id ? summary : index.summaries.entries.get(run);
+  const known = index.runs.get(automation) ?? { all: new Set<string>(), atWork: new Set<string>(), newest: undefined };
+  const { all, atWork, newest: before } = known;
+  const [wasAtWork, isNow] = [atWork.has(id), isAtWork(summary)];
+  if (summary) all.add(id);
+  else all.delete(id);
+  if (isNow) atWork.add(id);
+  else atWork.delete(id);
+  const candidates = before !== undefined && before !== id && all.has(before) ? [before, id].filter(run => all.has(run)) : [...all];
+  const [newest] = orderBy(candidates, [run => Number(isAtWork(summaryOf(run))), run => summaryOf(run)?.createdAt ?? 0], ['asc', 'desc']);
+  if (newest === undefined) index.runs.delete(automation);
+  else index.runs.set(automation, { all, atWork, newest });
+  return newest === before && wasAtWork === isNow ? [] : uniq(compact([before, newest])).filter(run => run !== id && all.has(run));
+}
+
 function setSummary(index: ConversationIndex, id: string, summary: ConversationSummary | undefined, file?: FileMark): void {
+  const [ranFor, runsFor] = [automationOf(index.summaries.entries.get(id)), automationOf(summary)];
+  const others = [
+    ...(ranFor !== undefined && ranFor !== runsFor ? placeRun(index, id, ranFor, undefined) : []),
+    ...(runsFor !== undefined ? placeRun(index, id, runsFor, summary) : []),
+  ];
   const before = parentOf(index.summaries.entries.get(id));
   const after = parentOf(summary);
   if (before !== after) {
@@ -104,6 +138,7 @@ function setSummary(index: ConversationIndex, id: string, summary: ConversationS
     if (after) index.helpers.set(after, (index.helpers.get(after) ?? new Set()).add(id));
   }
   index.summaries.put(id, summary, file);
+  if (index.loaded) others.forEach(other => changed(index, other));
 }
 
 function changed(index: ConversationIndex, id: string): void {
@@ -285,14 +320,24 @@ async function compareInBackground(index: ConversationIndex): Promise<void> {
   if (index.comparedFolder === undefined || (folder?.mtimeMs ?? 0) !== index.comparedFolder) await compare(index);
 }
 
-/** The chats as far as they are known now. What changed in the files meanwhile follows as a change. */
+/** The runs of an automation that have a chat. */
+export interface RunsOfAutomation {
+  all: Iterable<string>;
+  /** Those that have not come to an end yet. */
+  atWork: Iterable<string>;
+  /** The one with the newest answer, or the newest one as long as there is no answer. */
+  newest: string;
+}
+
 export interface ConversationIndexView {
   version: number;
   get(id: string): ConversationSummary | undefined;
   helpersOf(id: string): Iterable<string>;
+  runsOf(automation: string): RunsOfAutomation | undefined;
   ids(): Iterable<string>;
 }
 
+/** The chats as far as they are known now. What changed in the files meanwhile follows as a change. */
 export async function openConversationIndex(): Promise<ConversationIndexView> {
   const index = currentIndex();
   await load(index);
@@ -304,6 +349,7 @@ export async function openConversationIndex(): Promise<ConversationIndexView> {
     get version() { return index.version; },
     get: id => index.summaries.entries.get(id),
     helpersOf: id => index.helpers.get(id) ?? [],
+    runsOf: automation => index.runs.get(automation),
     ids: () => index.summaries.entries.keys(),
   };
 }
@@ -356,6 +402,12 @@ export function touchConversationsInIndex(ids: Iterable<string>): number {
   for (const id of ids) changed(index, id);
   if (index.version !== before) tellChange('chats');
   return index.version;
+}
+
+/** The row of an automation says something else now. `everyRun`: its earlier runs may do too. */
+export function touchRunsInIndex(automation: string, everyRun: boolean): void {
+  const runs = currentIndex().runs.get(automation);
+  if (runs) touchConversationsInIndex(everyRun ? runs.all : [runs.newest]);
 }
 
 export function conversationActivity(id: string): ChatActivity | undefined {

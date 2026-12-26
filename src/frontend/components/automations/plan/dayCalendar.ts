@@ -10,7 +10,6 @@ export interface PlannedAutomation {
   name: string;
   /** What starts after it, as far as the links between automations say. */
   after: string[];
-  agent?: string;
   /** It only looks whether something is new, and starts when it is. */
   onlyLooks: boolean;
   isOff: boolean;
@@ -116,7 +115,6 @@ const byName = (a: PlannedAutomation, b: PlannedAutomation) => a.name.localeComp
 
 export function planOfDay(data: AutomationMapResponse, day: Date | number, isShown: (packageNames: readonly string[]) => boolean = () => true): DayPlan {
   const { startAt, endAt } = calendarDayBounds(day);
-  const agents = new Map(data.flows.map(({ flow }) => [flow.id, flow.name]));
   const followersOf = followersIn(data);
   const plan: DayPlan = { starts: [], often: [], waiting: [] };
   for (const execution of data.executions) {
@@ -126,7 +124,6 @@ export function planOfDay(data: AutomationMapResponse, day: Date | number, isSho
       id,
       name: execution.name,
       after: followersOf(id),
-      agent: agents.get(execution.flowId),
       onlyLooks: trigger.type === 'mcp-poll' || trigger.type === 'url-watch',
       isOff: !execution.enabled,
     };

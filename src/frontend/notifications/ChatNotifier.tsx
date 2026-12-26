@@ -8,7 +8,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useOpenedChatId } from '@/frontend/hooks/useOpenedChatId';
 import type { TranslationKey } from '@/frontend/i18n';
 import { endedWords, nameOfRow, waitingWords } from '@/frontend/utils/waitingWords';
-import { troubleOf } from '@/shared/types/chatPage';
+import { isAutomationRow, troubleOf } from '@/shared/types/chatPage';
 import { holdLock } from '@/frontend/utils/windowLock';
 import type { ChatNews } from '@/shared/chat/chatNews';
 import { createChatNews } from './chatNews';
@@ -79,11 +79,12 @@ function Tell({ keepsWatch }: { keepsWatch: boolean }) {
       const { id } = what.row;
       if (inFront.has(always ? onScreen(id) : IN_FRONT)) continue;
       const trouble = troubleOf(what.row);
-      const looks = { body: whyOf(what, i18n) || t(TEXTS[what.state]), tag: trouble ?? id, renotify: !trouble, icon: '/favicon.ico', silent: !sound };
+      const looks = { body: whyOf(what, i18n) || what.row.automation?.answer || t(TEXTS[what.state]), tag: trouble ?? what.key, renotify: !trouble, icon: '/favicon.ico', silent: !sound };
       const note = new Notification(nameOfRow(what.row, t), looks);
       note.onclick = () => {
         window.focus();
-        router.push(chatAddress(id));
+        const { automation } = store.getState().rows.get(id) ?? what.row;
+        router.push(chatAddress(isAutomationRow(what.row) ? automation?.newest ?? id : id));
         note.close();
       };
     }

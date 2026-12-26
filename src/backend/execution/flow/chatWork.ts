@@ -1,6 +1,9 @@
+import isEqual from 'lodash/isEqual';
+import pick from 'lodash/pick';
 import { chatRunAfter } from '@/shared/chatRun';
 import type { ChatRun } from '@/shared/types/chatPage';
 import { workspaceCacheKey } from '@/utils/workspace';
+import { tellChange } from '@/utils/workspaceChanges';
 import type { FollowedEvent } from './chatNews';
 
 /** What a chat works on at this moment, and the messages of the person that this work answers. */
@@ -16,6 +19,8 @@ declare global {
 }
 
 const works = globalThis.__flujoChatWork ??= new Map();
+/** The page of an automation says what its run waits for. */
+const waitOf = (run: ChatRun | undefined) => pick(run, 'retryAt', 'waitsFor', 'app', 'automation');
 const keyOf = (chat: string) => workspaceCacheKey('chat-work', chat);
 
 export function noteChatWork(event: FollowedEvent): void {
@@ -36,6 +41,7 @@ export function noteChatWork(event: FollowedEvent): void {
   if (run === known?.run) return;
   const earlierId = known?.run && known.run.id !== run?.id ? known.run.id : known?.earlierId;
   works.set(key, { messages: known?.messages ?? new Set(), run, earlierId });
+  if (!isEqual(waitOf(run), waitOf(known?.run))) tellChange('automations');
 }
 
 export function chatRunOf(chat: string): ChatRun | undefined {

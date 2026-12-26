@@ -9,6 +9,7 @@ import type {
   TriggerConfig,
 } from '@/shared/types/plannedExecution';
 import { rhythmOf } from '@/utils/shared/cron';
+import { ownTimeZone } from '@/utils/shared/timeZone';
 
 export type Words = Pick<I18nContextValue, 't' | 'tp' | 'formatDate' | 'formatRelative'>;
 
@@ -67,7 +68,7 @@ export const weekdayName = (day: number, { formatDate }: Pick<Words, 'formatDate
 
 /** This browser's time zone when it is another one than the given. One zone can have several names. */
 export function ownZoneIfNot(timezone: string | undefined): string | undefined {
-  const own = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const own = ownTimeZone();
   return timezone && own !== Intl.DateTimeFormat(undefined, { timeZone: timezone }).resolvedOptions().timeZone ? own : undefined;
 }
 
@@ -137,8 +138,11 @@ export function waitsForText(trigger: TriggerConfig, { t }: Pick<Words, 't'>, na
   }
 }
 
+const DUE = { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' } as const;
+
 /** What started a run. A run from before FLUJO kept this has only its saved text. */
-export function causeText({ cause, triggerSummary }: Pick<RunRecord, 'cause' | 'triggerSummary'>, { t, tp }: Pick<Words, 't' | 'tp'>, names: AutomationNames): string {
+export function causeText({ cause, triggerSummary }: Pick<RunRecord, 'cause' | 'triggerSummary'>, words: Pick<Words, 't' | 'tp' | 'formatDate'>, names: AutomationNames): string {
+  const { t, tp } = words;
   if (!cause) return triggerSummary;
   const { kind, count = 1 } = cause;
   switch (kind) {
@@ -151,6 +155,7 @@ export function causeText({ cause, triggerSummary }: Pick<RunRecord, 'cause' | '
     case 'flow-event':
       if (!cause.from) return t('automations.cause.flow-event');
       return cause.ended ? t(`automations.cause.ended.${cause.ended}`, { agent: cause.from }) : t('automations.cause.signal', { topic: cause.from });
+    case 'schedule-catchup': return cause.due ? t('automations.cause.late', { when: words.formatDate(cause.due, DUE) }) : t('automations.cause.schedule-catchup');
     default: return t(`automations.cause.${kind}`);
   }
 }
@@ -189,6 +194,8 @@ export function reasonOf(reason: AutomationReason, { t, tp }: Pick<Words, 't' | 
     case 'app-signed-out': return appReason(reason.kind, reason.app, names.app(reason.app), t);
     case 'app-refused': return { text: t('automations.reason.app-refused', { app: names.app(reason.app) }), fix: change };
     case 'host-only': return { text: t('problem.HOST_ACCESS_REQUIRED') };
+    case 'folder-gone': return { text: t('automations.reason.folder-gone', { folder: lastPart(reason.folder) ?? reason.folder }), fix: { label: t('automations.fix.folder') } };
+    case 'stopped': return { text: t('automations.run.stopped.why') };
     case 'agent-gone': return { text: t('automations.reason.agent-gone'), fix: { label: t('automations.fix.agent') } };
     case 'condition-not-met': {
       const text = t('automations.reason.condition-not-met');
