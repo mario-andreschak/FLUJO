@@ -14,6 +14,7 @@ import { inOutboxLane, outboxFile } from './chatOutboxStore';
 import { withConversationExecutionLock } from './conversationExecutionLock';
 import { CONVERSATION_FILE_FOLDERS, loadConversationFile } from './conversationFiles';
 import {
+  listConversationSummaries,
   openConversationIndex,
   refreshConversationInIndex,
   removeConversationFromIndex,
