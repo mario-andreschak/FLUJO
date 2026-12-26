@@ -12,6 +12,6 @@ export function answerToolCall(
   return withFleetCaller(params._meta, () => {
     if (fleetToolsEnabled() && isFleetTool(params.name)) return callFleetTool(params.name, args, signal);
     if (fleetToolsEnabled() && isA2ATool(params.name)) return callA2ATool(params.name, args, signal);
-    return flujoRequest<CallToolResult>('callTool', { name: params.name, args });
+    return flujoRequest<CallToolResult>('callTool', { name: params.name, args }, signal);
   });
 }

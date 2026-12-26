@@ -3188,6 +3188,7 @@ export class PersonaFlowDispatcher {
             record.personaId,
             coreAppRefs,
             structuredClone(revision.flowSnapshot),
+            record.startedAt,
           ));
       const originalInput = {
         personaId: record.personaId, activityId: claim.activity.id, dispatchId: record.id,
