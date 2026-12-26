@@ -26,6 +26,11 @@ export class LockedFiles {
     return text;
   }
 
+  /** What the file holds, `null` when there is none, or `undefined` when it was not read. */
+  known(file: string): string | null | undefined {
+    return this.texts.get(file);
+  }
+
   saved(file: string, text: string): void {
     this.texts.set(file, text);
   }

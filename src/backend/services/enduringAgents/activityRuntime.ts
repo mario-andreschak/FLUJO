@@ -35,10 +35,12 @@ import {
   deleteCollectionItem,
   listCollectionItemEntriesStrict,
   loadCollectionItem,
+  saveApart,
   saveCollectionItem,
+  saveTogether,
 } from '@/utils/storage/backend';
 import { isStorageError } from '@/utils/durableSave';
-import type { LockedFiles } from '@/utils/storage/lockedFiles';
+import { pieceHere, type LockedFiles, type PartOfPiece } from '@/utils/storage/lockedFiles';
 import { UnchangedAnswers } from '@/utils/unchangedAnswer';
 import { getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { createLogger } from '@/utils/logger';
@@ -54,7 +56,6 @@ import {
   hashPersonaInstructionContext,
   type PersonaActivitySnapshot,
 } from './personaActivitySnapshot';
-import { resolvePersonaCoreRevision } from './personaCoreResolver';
 import { activityIdForMailbox, randomEnduringAgentId, stableEnduringAgentId } from './ids';
 import { getPersonaFilesystemClock, getPersonaRuntimeClock } from './runtimeClock';
 import {
@@ -78,6 +79,7 @@ import {
 } from './store';
 import {
   appendPersonaRuntimeEvent,
+  appendPersonaRuntimeEvents,
   RawPersonaRuntimeEventSchema,
   type RawPersonaRuntimeEvent,
 } from './runtimeEvents';
@@ -93,21 +95,39 @@ const LOOK_AGAIN_MS = 60;
 
 const log = createLogger('backend/services/enduringAgents/activityRuntime');
 
-async function observeRuntime(
-  personaId: string,
-  event: RawPersonaRuntimeEvent,
-): Promise<void> {
+async function noteEvents(personaId: string, events: readonly RawPersonaRuntimeEvent[]): Promise<void> {
   try {
-    await appendPersonaRuntimeEvent(personaId, event);
+    await appendPersonaRuntimeEvents(personaId, events);
   } catch (error) {
     // Observability is durable but non-authoritative: a log I/O failure must
     // never roll back an already committed mailbox/lease transition.
-    log.warn('Could not append Persona runtime observation', {
+    log.warn('Could not append Persona runtime observations', {
       personaId,
-      type: event.type,
+      types: events.map(({ type }) => type),
       error,
     });
   }
+}
+
+/** What happened while several things were saved together is noted in one go, once they are saved. */
+class EventsOfPiece implements PartOfPiece {
+  readonly events: RawPersonaRuntimeEvent[] = [];
+
+  constructor(private readonly personaId: string) {}
+
+  async save(publish: (before: () => Promise<void>) => Promise<void>): Promise<void> {
+    await publish(async () => {});
+    await noteEvents(this.personaId, this.events);
+  }
+}
+
+async function observeRuntime(personaId: string, event: RawPersonaRuntimeEvent): Promise<void> {
+  const parts = pieceHere()?.parts;
+  if (!parts) return noteEvents(personaId, [event]);
+  const key = `events of ${personaId}`;
+  const part = parts.get(key) as EventsOfPiece | undefined ?? new EventsOfPiece(personaId);
+  parts.set(key, part);
+  part.events.push(event);
 }
 
 const LeaseFenceSchema = z.object({
@@ -281,13 +301,10 @@ export interface RoutePersonaMailboxResult {
 }
 
 export interface PersonaMailboxAdmissionOptions {
-  /**
-   * Trusted domain precondition evaluated while the Persona runtime lock is held,
-   * immediately before admission. It must not perform nested runtime locking.
-   */
-  validateAdmission?: () => Promise<void>;
   /** The linked machine whose work this input is, or nothing for this machine's own work. */
   linkedMachine?: string;
+  /** Saves what the input refers to, in one go with it: it is on the disk before the input is. */
+  saveBefore?: (routed: RoutePersonaMailboxResult) => Promise<void>;
 }
 
 export interface AcknowledgePersonaActivityDeliveryInput extends PersonaLeaseFence {
@@ -514,12 +531,17 @@ function leaseMatchesFence(lease: PersonaLease, fence: PersonaLeaseFence): boole
     && lease.fencingToken === fence.fencingToken;
 }
 
+/** Several files that are saved together ask for the lock right before the first one gets its name. */
+async function assertOwnedBeforeSaving(lock: PersonaRuntimeLock): Promise<void> {
+  if (!pieceHere()) await lock.assertOwned();
+}
+
 async function saveActivity(
   lock: PersonaRuntimeLock,
   value: PersonaActivity,
 ): Promise<PersonaActivity> {
   const record = PersonaActivitySchema.parse(value) as PersonaActivity;
-  await lock.assertOwned();
+  await assertOwnedBeforeSaving(lock);
   await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.activities, record);
   return record;
 }
@@ -529,7 +551,7 @@ async function saveMailboxItem(
   value: PersonaMailboxItem,
 ): Promise<PersonaMailboxItem> {
   const record = PersonaMailboxItemSchema.parse(value) as PersonaMailboxItem;
-  await lock.assertOwned();
+  await assertOwnedBeforeSaving(lock);
   await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.mailboxItems, record);
   return record;
 }
@@ -541,10 +563,10 @@ async function saveLeaseHead(
   const record = PersonaLeaseSchema.parse(value) as PersonaLease;
   // The acquisition record makes Activity.leaseId resolvable. The Persona-keyed
   // head remains the fencing authority and is written second/conservatively.
-  await lock.assertOwned();
-  await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.leaseHistory, record);
-  await lock.assertOwned();
-  await saveCollectionItem(ENDURING_AGENT_COLLECTIONS.leases, record.personaId, record);
+  await saveTogether(async () => {
+    await saveLeaseHistoryRecord(lock, record);
+    await saveLeaseAuthorityHead(lock, record);
+  });
   return record;
 }
 
@@ -553,7 +575,7 @@ async function saveLeaseHistoryRecord(
   value: PersonaLease,
 ): Promise<PersonaLease> {
   const record = PersonaLeaseSchema.parse(value) as PersonaLease;
-  await lock.assertOwned();
+  await assertOwnedBeforeSaving(lock);
   await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.leaseHistory, record);
   return record;
 }
@@ -563,7 +585,7 @@ async function saveLeaseAuthorityHead(
   value: PersonaLease,
 ): Promise<PersonaLease> {
   const record = PersonaLeaseSchema.parse(value) as PersonaLease;
-  await lock.assertOwned();
+  await assertOwnedBeforeSaving(lock);
   await saveCollectionItem(ENDURING_AGENT_COLLECTIONS.leases, record.personaId, record);
   return record;
 }
@@ -917,17 +939,19 @@ async function reconcileTerminalLease(
       `Terminal Activity ${JSON.stringify(activity.id)} has no mailbox item.`,
     );
   }
-  await requeuePendingRelatedDeliveries(lock, activity, items, now);
-  await terminalMailboxProjection(lock, item, activity, now);
-  await projectPersonaLifecycle(lock, persona.id, 'idle', now);
-  if (lease.status === 'active') {
-    await saveLeaseHead(
-      lock,
-      activity.status === 'error' && activity.error === LEASE_EXPIRY_ERROR
-        ? { ...lease, status: 'expired', releasedAt: undefined }
-        : { ...lease, status: 'released', releasedAt: now },
-    );
-  }
+  await saveTogether(async () => {
+    await requeuePendingRelatedDeliveries(lock, activity, items, now);
+    await terminalMailboxProjection(lock, item, activity, now);
+    await projectPersonaLifecycle(lock, persona.id, 'idle', now);
+    if (lease.status === 'active') {
+      await saveLeaseHead(
+        lock,
+        activity.status === 'error' && activity.error === LEASE_EXPIRY_ERROR
+          ? { ...lease, status: 'expired', releasedAt: undefined }
+          : { ...lease, status: 'released', releasedAt: now },
+      );
+    }
+  });
 }
 
 /** Repair either crash boundary around a graceful waiting/yield transition. */
@@ -953,18 +977,21 @@ async function reconcileWaitingLease(
     );
   }
   const now = Math.max(reconciledAt ?? runtimeClock.now(), activity.updatedAt, lease.renewedAt);
+  const closeWaitingLease = (closed: PersonaLease) => saveTogether(async () => {
+    await projectPersonaLifecycle(lock, persona.id, 'waiting', now);
+    await saveLeaseHead(lock, closed);
+  });
 
   if (activity.leaseId === lease.id) {
     // Yield persisted the Activity first and crashed before releasing the head.
-    await projectPersonaLifecycle(lock, persona.id, 'waiting', now);
-    await saveLeaseHead(lock, { ...lease, status: 'released', releasedAt: now });
+    await closeWaitingLease({ ...lease, status: 'released', releasedAt: now });
     return;
   }
 
   // A resumed acquisition persisted its new head before repointing the waiting
   // Activity. The new capability was never returned; retire only that token and
   // preserve the prior released generation as the Activity's provenance.
-  const prior = await getPersonaLeaseRecord(activity.leaseId);
+  const prior = await getPersonaLeaseRecord(persona.id, activity.leaseId);
   if (
     !prior
     || prior.workspaceId !== lease.workspaceId
@@ -978,8 +1005,7 @@ async function reconcileWaitingLease(
       `Waiting Activity ${JSON.stringify(activity.id)} references an invalid prior lease.`,
     );
   }
-  await projectPersonaLifecycle(lock, persona.id, 'waiting', now);
-  await saveLeaseHead(lock, { ...lease, status: 'expired', releasedAt: undefined });
+  await closeWaitingLease({ ...lease, status: 'expired', releasedAt: undefined });
 }
 
 /** What a run that a gone FLUJO was to do or did came to. Undefined: nobody knows, or its chat does not go on by itself. */
@@ -991,6 +1017,7 @@ async function workLeftBehind({ payloadRef }: PersonaMailboxItem, activity: Pers
   return activity.kind === 'interactive_chat' ? workLeftInChat(activity) : undefined;
 }
 
+/** What cannot be put right is told once it is saved, whatever becomes of the work that came across it. */
 async function expireActiveLease(
   lock: PersonaRuntimeLock,
   persona: Persona,
@@ -998,46 +1025,54 @@ async function expireActiveLease(
   items: PersonaMailboxItem[],
   expiredAt?: number,
 ): Promise<void> {
+  const missing = await saveApart(() => closeExpiredLease(lock, persona, lease, items, expiredAt));
+  if (missing) throw new PersonaRuntimeCorruptionError(persona.id, missing);
+}
+
+/** Returns what is missing of the work of this lease. */
+async function closeExpiredLease(
+  lock: PersonaRuntimeLock,
+  persona: Persona,
+  lease: PersonaLease,
+  items: PersonaMailboxItem[],
+  expiredAt?: number,
+): Promise<string | undefined> {
   const now = Math.max(expiredAt ?? runtimeClock.now(), lease.renewedAt);
   const activity = await getPersonaActivity(persona.id, lease.activityId);
-  if (!activity || activity.personaId !== persona.id) {
-    await projectPersonaLifecycle(lock, persona.id, 'error', now);
+  if (activity && isTerminalActivity(activity)) {
+    await reconcileTerminalLease(lock, persona, lease, activity, items, now);
+    return undefined;
+  }
+  if (activity?.status === 'waiting') {
+    await reconcileWaitingLease(lock, persona, lease, activity, items, now);
+    return undefined;
+  }
+
+  // Release/expiry is deliberately last: every earlier crash prefix leaves a
+  // conservative active head that blocks takeover and can be reconciled.
+  const expire = async (lifecycleState: 'idle' | 'error', reasonCode: string): Promise<void> => {
+    await projectPersonaLifecycle(lock, persona.id, lifecycleState, now);
     await saveLeaseHead(lock, { ...lease, status: 'expired', releasedAt: undefined });
     await observeRuntime(persona.id, {
       eventId: `lease:${lease.activityId}:expired:${lease.fencingToken}`,
       type: 'lease:expired',
       activityId: lease.activityId,
-      reasonCode: 'missing_activity',
+      reasonCode,
     });
-    throw new PersonaRuntimeCorruptionError(
-      persona.id,
-      `Expired lease ${JSON.stringify(lease.id)} references a missing or foreign Activity.`,
-    );
-  }
-  if (isTerminalActivity(activity)) {
-    await reconcileTerminalLease(lock, persona, lease, activity, items, now);
-    return;
-  }
-  if (activity.status === 'waiting') {
-    await reconcileWaitingLease(lock, persona, lease, activity, items, now);
-    return;
+  };
+
+  if (!activity) {
+    // The lease of a claim is on the disk before its Activity, and the mailbox item after both.
+    const isUnpublished = items.some(({ id, status }) => status === 'queued' && activityIdForMailbox(id) === lease.activityId);
+    await expire(isUnpublished ? 'idle' : 'error', isUnpublished ? 'unpublished_claim' : 'missing_activity');
+    return isUnpublished ? undefined : `Expired lease ${JSON.stringify(lease.id)} references a missing or foreign Activity.`;
   }
 
   const item = findMailboxForActivity(persona.id, items, activity.id);
   if (!item) {
     await requeuePendingRelatedDeliveries(lock, activity, items, now);
-    await projectPersonaLifecycle(lock, persona.id, 'error', now);
-    await saveLeaseHead(lock, { ...lease, status: 'expired', releasedAt: undefined });
-    await observeRuntime(persona.id, {
-      eventId: `lease:${lease.activityId}:expired:${lease.fencingToken}`,
-      type: 'lease:expired',
-      activityId: lease.activityId,
-      reasonCode: 'missing_mailbox',
-    });
-    throw new PersonaRuntimeCorruptionError(
-      persona.id,
-      `Expired Activity ${JSON.stringify(activity.id)} has no mailbox item.`,
-    );
+    await expire('error', 'missing_mailbox');
+    return `Expired Activity ${JSON.stringify(activity.id)} has no mailbox item.`;
   }
 
   const left = await workLeftBehind(item, activity);
@@ -1055,21 +1090,14 @@ async function expireActiveLease(
       error: undefined,
       updatedAt: Math.max(now, activity.updatedAt),
     });
-    await projectPersonaLifecycle(lock, persona.id, 'idle', now);
-    await saveLeaseHead(lock, { ...lease, status: 'expired', releasedAt: undefined });
-    await observeRuntime(persona.id, {
-      eventId: `lease:${lease.activityId}:expired:${lease.fencingToken}`,
-      type: 'lease:expired',
-      activityId: lease.activityId,
-      reasonCode: 'unpublished_claim',
-    });
-    return;
+    await expire('idle', 'unpublished_claim');
+    return undefined;
   }
 
   if (left === 'open') {
     const waiting = await saveActivity(lock, { ...activity, status: 'waiting', updatedAt: Math.max(now, activity.updatedAt) });
     await reconcileWaitingLease(lock, persona, lease, waiting, items, now);
-    return;
+    return undefined;
   }
 
   // Unknown external side effects make automatic replay unsafe. Close the
@@ -1084,22 +1112,14 @@ async function expireActiveLease(
     completedAt: Math.max(now, activity.startedAt ?? activity.createdAt),
   });
   await terminalMailboxProjection(lock, item, failed, now);
-  await projectPersonaLifecycle(lock, persona.id, 'idle', now);
-  // Release/expiry is deliberately last: every earlier crash prefix leaves a
-  // conservative active head that blocks takeover and can be reconciled.
-  await saveLeaseHead(lock, { ...lease, status: 'expired', releasedAt: undefined });
-  await observeRuntime(persona.id, {
-    eventId: `lease:${lease.activityId}:expired:${lease.fencingToken}`,
-    type: 'lease:expired',
-    activityId: lease.activityId,
-    reasonCode: 'heartbeat_expired',
-  });
+  await expire('idle', 'heartbeat_expired');
   await observeRuntime(persona.id, {
     eventId: `activity:${failed.id}:errored:lease_expired`,
     type: 'activity:errored',
     activityId: failed.id,
     errorCode: 'lease_expired',
   });
+  return undefined;
 }
 
 async function ensureQueuedActivity(
@@ -1164,7 +1184,7 @@ async function acquireLeaseForActivity(
     const workspaceId = getCurrentWorkspace();
     const id = leaseIdForAcquisition(workspaceId, input.personaId, activity.id, fencingToken);
     await noteLeaseHolder({ id, personaId: input.personaId });
-    const orphan = await getPersonaLeaseRecord(id);
+    const orphan = await getPersonaLeaseRecord(input.personaId, id);
     if (orphan) {
       if (
         orphan.personaId !== input.personaId
@@ -1325,15 +1345,24 @@ async function claimQueuedItem(
     behaviorId = resolved.binding.id;
     revision = resolved.revision;
   }
-  const ensured = await ensureQueuedActivity(lock, item, behaviorId, revision);
-  if (isTerminalActivity(ensured.activity)) {
-    await terminalMailboxProjection(lock, item, ensured.activity, runtimeClock.now());
-    return null;
-  }
+  return saveTogether(async () => {
+    const ensured = await ensureQueuedActivity(lock, item, behaviorId, revision);
+    if (isTerminalActivity(ensured.activity)) {
+      await terminalMailboxProjection(lock, item, ensured.activity, runtimeClock.now());
+      return null;
+    }
 
-  const lease = await acquireLeaseForActivity(lock, input, ensured.activity, previousHead);
-  const claim = await repairActiveClaim(lock, persona, lease, item, ensured.activity);
-  return { ...claim, recovered: !ensured.created };
+    const lease = await acquireLeaseForActivity(lock, input, ensured.activity, previousHead);
+    const claim = await repairActiveClaim(lock, persona, lease, item, ensured.activity);
+    await observeRuntime(persona.id, {
+      eventId: `activity:${claim.activity.id}:claimed:${lease.fencingToken}`,
+      type: 'activity:claimed',
+      activityId: claim.activity.id,
+      kind: claim.activity.kind,
+      behaviorRevisionId: revision.id,
+    });
+    return { ...claim, recovered: !ensured.created };
+  });
 }
 
 interface RoutablePersonaActivity {
@@ -1400,7 +1429,7 @@ async function resolvePersonaRoutingState(
         `Claimed mailbox item ${JSON.stringify(item.id)} has no routable waiting Activity.`,
       );
     }
-    const provenance = await getPersonaLeaseRecord(activity.leaseId);
+    const provenance = await getPersonaLeaseRecord(persona.id, activity.leaseId);
     if (
       !provenance
       || provenance.workspaceId !== getCurrentWorkspace()
@@ -1485,7 +1514,7 @@ async function admitPersonaMailboxItem(
   lock: PersonaRuntimeLock,
   input: RoutePersonaMailboxItemInput,
   route: boolean,
-  linkedMachine?: string,
+  { linkedMachine, saveBefore }: PersonaMailboxAdmissionOptions = {},
 ): Promise<RoutePersonaMailboxResult> {
   const idempotencyKey = sha256(input.idempotencyKey);
   const source = {
@@ -1525,16 +1554,13 @@ async function admitPersonaMailboxItem(
         + 'with different work.',
       );
     }
-    await repairInterruptionRequest(lock, existing);
-    return {
-      item: existing,
-      decision: 'duplicate',
-      ...(existing.targetActivityId
-        ? { targetActivityId: existing.targetActivityId }
-        : existing.interruptedActivityId
-          ? { targetActivityId: existing.interruptedActivityId }
-          : {}),
-    };
+    return saveTogether(async () => {
+      const routed: RoutePersonaMailboxResult = { item: existing, decision: 'duplicate', ...targetOf(existing) };
+      await saveBefore?.(routed);
+      await repairInterruptionRequest(lock, existing);
+      await observeAdmission(routed, route);
+      return routed;
+    });
   }
 
   const persona = await requireReadyPersona(input.personaId, lock);
@@ -1630,17 +1656,40 @@ async function admitPersonaMailboxItem(
     ...(relatedTarget ? { completedAt: now } : {}),
   }) as PersonaMailboxItem;
 
-  const saved = await saveMailboxItem(lock, candidate);
-  await repairInterruptionRequest(lock, saved);
-  return {
-    item: saved,
-    decision,
-    ...(saved.targetActivityId
-      ? { targetActivityId: saved.targetActivityId }
-      : saved.interruptedActivityId
-        ? { targetActivityId: saved.interruptedActivityId }
-        : {}),
-  };
+  return saveTogether(async () => {
+    const routed: RoutePersonaMailboxResult = { item: candidate, decision, ...targetOf(candidate) };
+    await saveBefore?.(routed);
+    await saveMailboxItem(lock, candidate);
+    await repairInterruptionRequest(lock, candidate);
+    await observeAdmission(routed, route);
+    return routed;
+  });
+}
+
+function targetOf(item: PersonaMailboxItem): Pick<RoutePersonaMailboxResult, 'targetActivityId'> {
+  const targetActivityId = item.targetActivityId ?? item.interruptedActivityId;
+  return targetActivityId ? { targetActivityId } : {};
+}
+
+async function observeAdmission({ item, decision, targetActivityId }: RoutePersonaMailboxResult, route: boolean): Promise<void> {
+  await observeRuntime(item.personaId, {
+    eventId: `mailbox:${item.id}:admitted`,
+    type: 'mailbox:admitted',
+    mailboxItemId: item.id,
+    kind: item.kind,
+    priority: item.priority,
+    duplicate: decision === 'duplicate',
+  });
+  if (!route) return;
+  const observed = decision === 'interrupt_requested' ? 'interruption_requested' : decision;
+  await observeRuntime(item.personaId, {
+    eventId: `mailbox:${item.id}:routed:${observed}`,
+    type: 'mailbox:routed',
+    mailboxItemId: item.id,
+    decision: observed,
+    ...(targetActivityId ? { targetActivityId } : {}),
+    ...(item.coalescedIntoId ? { targetMailboxItemId: item.coalescedIntoId } : {}),
+  });
 }
 
 /**
@@ -1653,22 +1702,10 @@ export async function enqueuePersonaMailboxItem(
 ): Promise<EnqueuePersonaMailboxResult> {
   const input = CreatePersonaMailboxItemInputSchema.parse(value) as RoutePersonaMailboxItemInput;
   assertSafeCollectionId(input.personaId);
-  const behaviorSlotKey = input.behaviorSlotKey ?? defaultBehaviorSlot(input.kind);
-  if (behaviorSlotKey === 'primary') await resolvePersonaCoreRevision(input.personaId);
-
-  const result = await withPersonaRuntimeLock(input.personaId, async (lock) => {
-    const routed = await admitPersonaMailboxItem(lock, input, false);
-    return { item: routed.item, duplicate: routed.decision === 'duplicate' };
+  return withPersonaRuntimeLock(input.personaId, async (lock) => {
+    const { item, decision } = await admitPersonaMailboxItem(lock, input, false);
+    return { item, duplicate: decision === 'duplicate' };
   });
-  await observeRuntime(input.personaId, {
-    eventId: `mailbox:${result.item.id}:admitted`,
-    type: 'mailbox:admitted',
-    mailboxItemId: result.item.id,
-    kind: result.item.kind,
-    priority: result.item.priority,
-    duplicate: result.duplicate,
-  });
-  return result;
 }
 
 /** Atomically admit and route an input against the current Activity topology. */
@@ -1676,39 +1713,20 @@ export async function routePersonaMailboxItem(
   value: unknown,
   options: PersonaMailboxAdmissionOptions = {},
 ): Promise<RoutePersonaMailboxResult> {
+  const { personaId } = CreatePersonaMailboxItemInputSchema.parse(value);
+  return withPersonaRuntimeLock(personaId, (lock) => routePersonaMailboxItemWithinRuntimeLock(value, lock, options));
+}
+
+/** The same for a durable orchestrator that already owns the Persona runtime lock. */
+export async function routePersonaMailboxItemWithinRuntimeLock(
+  value: unknown,
+  lock: PersonaRuntimeLock,
+  options: PersonaMailboxAdmissionOptions = {},
+): Promise<RoutePersonaMailboxResult> {
   const input = CreatePersonaMailboxItemInputSchema.parse(value) as RoutePersonaMailboxItemInput;
   assertSafeCollectionId(input.personaId);
-  const behaviorSlotKey = input.behaviorSlotKey ?? defaultBehaviorSlot(input.kind);
-  if (behaviorSlotKey === 'primary') await resolvePersonaCoreRevision(input.personaId);
-  const result = await withPersonaRuntimeLock(
-    input.personaId,
-    async (lock) => {
-      await options.validateAdmission?.();
-      return admitPersonaMailboxItem(lock, input, true, options.linkedMachine);
-    },
-  );
-  await observeRuntime(input.personaId, {
-    eventId: `mailbox:${result.item.id}:admitted`,
-    type: 'mailbox:admitted',
-    mailboxItemId: result.item.id,
-    kind: result.item.kind,
-    priority: result.item.priority,
-    duplicate: result.decision === 'duplicate',
-  });
-  const decision = result.decision === 'interrupt_requested'
-    ? 'interruption_requested'
-    : result.decision;
-  await observeRuntime(input.personaId, {
-    eventId: `mailbox:${result.item.id}:routed:${decision}`,
-    type: 'mailbox:routed',
-    mailboxItemId: result.item.id,
-    decision,
-    ...(result.targetActivityId ? { targetActivityId: result.targetActivityId } : {}),
-    ...(result.item.coalescedIntoId
-      ? { targetMailboxItemId: result.item.coalescedIntoId }
-      : {}),
-  });
-  return result;
+  await lock.assertOwned();
+  return admitPersonaMailboxItem(lock, input, true, options);
 }
 
 /** Update ordering for work that is still waiting in the mailbox. */
@@ -1895,7 +1913,7 @@ export async function claimNextPersonaActivity(
   const input = ClaimPersonaActivityInputSchema.parse(value) as ClaimPersonaActivityInput;
   assertSafeCollectionId(input.personaId);
 
-  const claim = await withPersonaRuntimeLock(input.personaId, async (lock) => {
+  return withPersonaRuntimeLock(input.personaId, async (lock) => {
     const acquisitionInput: ResolvedClaimPersonaActivityInput = {
       ...input,
       holderId: randomEnduringAgentId('holder'),
@@ -1962,7 +1980,7 @@ export async function claimNextPersonaActivity(
           );
         }
         const prior = activity.leaseId
-          ? await getPersonaLeaseRecord(activity.leaseId)
+          ? await getPersonaLeaseRecord(persona.id, activity.leaseId)
           : null;
         if (
           !head
@@ -2049,18 +2067,6 @@ export async function claimNextPersonaActivity(
       'Persona runtime reconciliation exceeded its bounded attempt limit.',
     );
   });
-  if (claim) {
-    await observeRuntime(input.personaId, {
-      eventId: `activity:${claim.activity.id}:claimed:${claim.lease.fencingToken}`,
-      type: 'activity:claimed',
-      activityId: claim.activity.id,
-      kind: claim.activity.kind,
-      ...(claim.activity.behaviorRevisionId
-        ? { behaviorRevisionId: claim.activity.behaviorRevisionId }
-        : {}),
-    });
-  }
-  return claim;
 }
 
 /**
@@ -2104,26 +2110,16 @@ async function requireRunnableActivityForLease(
     );
   }
   if (isTerminalActivity(activity)) {
-    await reconcileTerminalLease(
-      lock,
-      persona,
-      lease,
-      activity,
-      await listPersonaMailboxItems(persona.id),
-    );
+    const items = await listPersonaMailboxItems(persona.id);
+    await saveApart(() => reconcileTerminalLease(lock, persona, lease, activity, items));
     throw new PersonaLeaseLostError(
       persona.id,
       `Persona Activity ${JSON.stringify(activity.id)} is already terminal.`,
     );
   }
   if (activity.status === 'waiting') {
-    await reconcileWaitingLease(
-      lock,
-      persona,
-      lease,
-      activity,
-      await listPersonaMailboxItems(persona.id),
-    );
+    const items = await listPersonaMailboxItems(persona.id);
+    await saveApart(() => reconcileWaitingLease(lock, persona, lease, activity, items));
     throw new PersonaLeaseLostError(
       persona.id,
       `Persona Activity ${JSON.stringify(activity.id)} has yielded its lease.`,
@@ -2464,16 +2460,28 @@ export async function rejectPersonaActivityDelivery(
   });
 }
 
+/** Runs `task` under the lock the caller holds already, or else under one of its own. */
+async function underRuntimeLock<T>(
+  personaId: string,
+  held: PersonaRuntimeLock | undefined,
+  task: (lock: PersonaRuntimeLock) => Promise<T>,
+): Promise<T> {
+  if (!held) return withPersonaRuntimeLock(personaId, task);
+  await held.assertOwned();
+  return task(held);
+}
+
 /**
  * Attach trusted orchestration references to a live Activity. The strict input
  * schema and exact lease fence prevent arbitrary Activity mutation.
  */
 export async function updatePersonaActivityReferences(
   value: unknown,
+  held?: PersonaRuntimeLock,
 ): Promise<PersonaActivity> {
   const input = UpdatePersonaActivityReferencesInputSchema.parse(value) as
     UpdatePersonaActivityReferencesInput;
-  return withPersonaRuntimeLock(input.personaId, async (lock) => {
+  return underRuntimeLock(input.personaId, held, async (lock) => {
     const { activity } = await requireActiveRunnableLease(lock, input);
     const now = Math.max(runtimeClock.now(), activity.updatedAt, activity.startedAt ?? activity.createdAt);
     return saveActivity(lock, {
@@ -2491,10 +2499,11 @@ export async function updatePersonaActivityReferences(
 /** Persist the complete immutable Core/context bundle under the exact Activity fence. */
 export async function persistPersonaActivitySnapshot(
   value: unknown,
+  held?: PersonaRuntimeLock,
 ): Promise<PersonaActivity> {
   const input = PersistPersonaActivitySnapshotInputSchema.parse(value) as
     PersistPersonaActivitySnapshotInput;
-  return withPersonaRuntimeLock(input.personaId, async (lock) => {
+  return underRuntimeLock(input.personaId, held, async (lock) => {
     const { activity } = await requireActiveRunnableLease(lock, input);
     if (
       activity.behaviorRevisionId !== input.coreFlowRevisionId
@@ -2678,17 +2687,19 @@ async function releasePersonaActivityLeaseWithinLock(
     );
   }
 
-  await saveActivity(lock, {
-    ...activity,
-    status: 'waiting',
-    startedAt: activity.startedAt ?? lease.acquiredAt,
-    updatedAt: now,
-  });
-  await projectPersonaLifecycle(lock, persona.id, 'waiting', now);
-  return saveLeaseHead(lock, {
-    ...lease,
-    status: 'released',
-    releasedAt: now,
+  return saveTogether(async () => {
+    await saveActivity(lock, {
+      ...activity,
+      status: 'waiting',
+      startedAt: activity.startedAt ?? lease.acquiredAt,
+      updatedAt: now,
+    });
+    await projectPersonaLifecycle(lock, persona.id, 'waiting', now);
+    return saveLeaseHead(lock, {
+      ...lease,
+      status: 'released',
+      releasedAt: now,
+    });
   });
 }
 
@@ -2873,33 +2884,35 @@ export async function completePersonaActivityWithinRuntimeLock(
 
     const now = Math.max(runtimeClock.now(), activity.updatedAt, lease.renewedAt);
     const status = input.status ?? 'completed';
-    // A steer/coalesce can be admitted after the worker's last delivery poll
-    // but before this terminal transition acquires the Persona lock. Atomically
-    // turn such late input back into independent queued work so it is neither
-    // falsely acknowledged nor orphaned against a terminal Activity.
-    await requeuePendingRelatedDeliveries(lock, activity, items, now);
     const reportedOutcome = status === 'completed' && activity.reportedOutcome?.decisionSource === 'persona_claim'
       ? activity.reportedOutcome
       : undefined;
     const outcome = input.outcome ?? reportedOutcome ?? conservativeSemanticOutcome(activity, status, now);
-    const completed = await saveActivity(lock, {
-      ...activity,
-      status,
-      outcome,
-      reportedOutcome: undefined,
-      ...(input.outcomeRef !== undefined ? { outcomeRef: input.outcomeRef } : {}),
-      ...(input.error !== undefined ? { error: input.error } : { error: undefined }),
-      updatedAt: now,
-      completedAt: now,
+    return saveTogether(async () => {
+      // A steer/coalesce can be admitted after the worker's last delivery poll
+      // but before this terminal transition acquires the Persona lock. Atomically
+      // turn such late input back into independent queued work so it is neither
+      // falsely acknowledged nor orphaned against a terminal Activity.
+      await requeuePendingRelatedDeliveries(lock, activity, items, now);
+      const completed = await saveActivity(lock, {
+        ...activity,
+        status,
+        outcome,
+        reportedOutcome: undefined,
+        ...(input.outcomeRef !== undefined ? { outcomeRef: input.outcomeRef } : {}),
+        ...(input.error !== undefined ? { error: input.error } : { error: undefined }),
+        updatedAt: now,
+        completedAt: now,
+      });
+      const completedItem = await terminalMailboxProjection(lock, item, completed, now);
+      await projectPersonaLifecycle(lock, persona.id, 'idle', now);
+      const released = await saveLeaseHead(lock, {
+        ...lease,
+        status: 'released',
+        releasedAt: now,
+      });
+      return { activity: completed, mailboxItem: completedItem, lease: released };
     });
-    const completedItem = await terminalMailboxProjection(lock, item, completed, now);
-    await projectPersonaLifecycle(lock, persona.id, 'idle', now);
-    const released = await saveLeaseHead(lock, {
-      ...lease,
-      status: 'released',
-      releasedAt: now,
-    });
-    return { activity: completed, mailboxItem: completedItem, lease: released };
 }
 
 /** Emit idempotent runtime observability after a caller-held lock is released. */
@@ -3383,7 +3396,7 @@ export async function recoverPersonaRuntime(
     for (const activity of activities) {
       if (activity.status !== 'waiting' || !activity.leaseId) continue;
       const item = findMailboxForActivity(persona.id, items, activity.id);
-      const prior = await getPersonaLeaseRecord(activity.leaseId);
+      const prior = await getPersonaLeaseRecord(persona.id, activity.leaseId);
       if (
         item?.status === 'claimed'
         && item.claimedActivityId === activity.id

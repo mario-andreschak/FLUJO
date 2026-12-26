@@ -115,6 +115,7 @@ import {
   listCollectionItemEntriesStrict,
   loadCollectionItem,
   saveCollectionItem,
+  saveTogether,
 } from '@/utils/storage/backend';
 import { isStorageError, saveUntilStored } from '@/utils/durableSave';
 import { createLogger } from '@/utils/logger';
@@ -146,7 +147,7 @@ import {
   releasePersonaActivityLease,
   rejectPersonaActivityDelivery,
   renewPersonaActivityLease,
-  routePersonaMailboxItem,
+  routePersonaMailboxItemWithinRuntimeLock,
   observeCompletedPersonaActivity,
   updatePersonaActivityReferences,
   yieldPersonaActivityForInterruption,
@@ -834,9 +835,10 @@ async function appendPersonaConversationMessage(
 }
 
 export interface PersonaFlowDispatcherDependencies {
-  routePersonaMailboxItem: (
+  routePersonaMailboxItemWithinRuntimeLock: (
     value: unknown,
-    options?: PersonaMailboxAdmissionOptions,
+    lock: PersonaRuntimeLock,
+    options: PersonaMailboxAdmissionOptions,
   ) => Promise<RoutePersonaMailboxResult>;
   claimNextPersonaActivity: (value: unknown) => Promise<PersonaActivityClaim | null>;
   assertPersonaActivityLease: (value: unknown) => Promise<PersonaLease>;
@@ -854,8 +856,8 @@ export interface PersonaFlowDispatcherDependencies {
     activity: PersonaActivity,
     lock: PersonaRuntimeLock,
   ) => Promise<unknown>;
-  updatePersonaActivityReferences: (value: unknown) => Promise<PersonaActivity>;
-  persistPersonaActivitySnapshot: (value: unknown) => Promise<PersonaActivity>;
+  updatePersonaActivityReferences: (value: unknown, lock?: PersonaRuntimeLock) => Promise<PersonaActivity>;
+  persistPersonaActivitySnapshot: (value: unknown, lock?: PersonaRuntimeLock) => Promise<PersonaActivity>;
   listPendingPersonaActivityDeliveries: (value: unknown) => Promise<PersonaMailboxItem[]>;
   acknowledgePersonaActivityDelivery: (value: unknown) => Promise<PersonaMailboxItem>;
   rejectPersonaActivityDelivery: (value: unknown) => Promise<PersonaMailboxItem>;
@@ -885,7 +887,7 @@ export interface PersonaFlowDispatcherDependencies {
 }
 
 const DEFAULT_DEPENDENCIES: PersonaFlowDispatcherDependencies = {
-  routePersonaMailboxItem,
+  routePersonaMailboxItemWithinRuntimeLock,
   claimNextPersonaActivity,
   assertPersonaActivityLease,
   commitWithPersonaActivityLease,
@@ -1081,15 +1083,17 @@ export class PersonaFlowDispatcher {
    * cancellation that wins the next lock acquisition can always interrupt the
    * active execution. Activity-runtime mutation deliberately stays outside
    * this helper: its completion primitive shares the same Persona lock.
+   * What `prepare` saves is saved in one go with the transition.
    */
   private async enterRunning(
     record: PersonaFlowDispatchRecord,
     transition: (latest: PersonaFlowDispatchRecord) => PersonaFlowDispatchRecord,
     activation?: { control: PumpControl; abortController: AbortController },
+    prepare?: (lock: PersonaRuntimeLock) => Promise<void>,
   ): Promise<RunningDispatchTransition> {
-    return this.inWorkspace(() => withPersonaRuntimeLock(
-      record.personaId,
-      async () => {
+    return this.inWorkspace(() => withPersonaRuntimeLock(record.personaId, async (lock) => {
+      const entered = await saveTogether(async () => {
+        await prepare?.(lock);
         const latest = (await this.get(record.id)) ?? record;
         if (isTerminalDispatch(latest.state) || latest.cancellationRequestedAt) {
           return { record: latest, entered: false };
@@ -1105,14 +1109,14 @@ export class PersonaFlowDispatcher {
             updatedAt: now,
           }), entered: false };
         }
-        const running = await this.save(transition(latest));
-        if (activation) {
-          activation.control.activeAbort = activation.abortController;
-          activation.control.activeDispatchId = running.id;
-        }
-        return { record: running, entered: true };
-      },
-    ));
+        return { record: await this.save(transition(latest)), entered: true };
+      });
+      if (activation && entered.entered) {
+        activation.control.activeAbort = activation.abortController;
+        activation.control.activeDispatchId = entered.record.id;
+      }
+      return entered;
+    }));
   }
 
   async get(dispatchId: string): Promise<PersonaFlowDispatchRecord | null> {
@@ -1498,10 +1502,8 @@ export class PersonaFlowDispatcher {
     };
   }
 
-  private async applyRouteResult(
-    record: PersonaFlowDispatchRecord,
-    routed: RoutePersonaMailboxResult,
-  ): Promise<PersonaFlowDispatchRecord> {
+  /** Notes where the mailbox put this work. */
+  private async saveRoute(record: PersonaFlowDispatchRecord, routed: RoutePersonaMailboxResult): Promise<PersonaFlowDispatchRecord> {
     if (routed.item.personaId !== record.personaId || routed.item.payloadRef !== record.id) {
       throw new PersonaFlowDispatchCorruptionError(
         record.id,
@@ -1514,32 +1516,22 @@ export class PersonaFlowDispatcher {
         && routed.item.deliveryStatus === 'pending'
         && (routed.item.routingDecision === 'steer'
           || routed.item.routingDecision === 'coalesce'));
-    return this.inWorkspace(() => withPersonaRuntimeLock(record.personaId, async (lock) => {
-      const latest = (await this.get(record.id)) ?? record;
-      if (latest.state === 'cancelled') {
-        await this.dependencies.cancelPersonaMailboxItemWithinRuntimeLock({
-          personaId: record.personaId, mailboxItemId: routed.item.id,
-        }, lock);
-      }
-      if (isTerminalDispatch(latest.state)) return latest;
-      const enterDeliveryWaiting = coalesced
-        && latest.state === 'queued'
-        && !latest.cancellationRequestedAt;
-      const now = Math.max(runtimeClock.now(), latest.updatedAt, routed.item.updatedAt);
-      return this.save({
-        ...latest,
-        state: enterDeliveryWaiting ? 'waiting' : latest.state,
-        ...(enterDeliveryWaiting ? { waitingReason: 'delivery' as const } : {}),
-        mailboxItemId: routed.item.id,
-        routingDecision: routed.decision,
-        ...(routed.targetActivityId ? { targetActivityId: routed.targetActivityId } : {}),
-        lastError: undefined,
-        updatedAt: now,
-      });
-    }));
+    const enterDeliveryWaiting = coalesced
+      && record.state === 'queued'
+      && !record.cancellationRequestedAt;
+    return this.save({
+      ...record,
+      state: enterDeliveryWaiting ? 'waiting' : record.state,
+      ...(enterDeliveryWaiting ? { waitingReason: 'delivery' as const } : {}),
+      mailboxItemId: routed.item.id,
+      routingDecision: routed.decision,
+      ...(routed.targetActivityId ? { targetActivityId: routed.targetActivityId } : {}),
+      lastError: undefined,
+      updatedAt: Math.max(runtimeClock.now(), record.updatedAt, routed.item.updatedAt),
+    });
   }
 
-  /** The mailbox can hand work out before the one who put it there has noted its place, also when FLUJO ended in between. */
+  /** An earlier FLUJO noted the place of work only after the mailbox had it, and could end in between. */
   private notePlaceInMailbox(record: PersonaFlowDispatchRecord, mailboxItemId: string): Promise<PersonaFlowDispatchRecord> {
     return this.inWorkspace(() => withPersonaRuntimeLock(record.personaId, async () => {
       const latest = (await this.get(record.id)) ?? record;
@@ -1548,46 +1540,75 @@ export class PersonaFlowDispatcher {
     }));
   }
 
-  private async routeStored(
+  /** Work that says it has a place in the mailbox, but was cut off before it got there, has none. */
+  private async withoutLostPlace(record: PersonaFlowDispatchRecord): Promise<PersonaFlowDispatchRecord> {
+    if (!record.mailboxItemId || isTerminalDispatch(record.state)
+      || await this.dependencies.getPersonaMailboxItem(record.personaId, record.mailboxItemId)) return record;
+    return {
+      ...record, state: 'queued', waitingReason: undefined, mailboxItemId: undefined, routingDecision: undefined, targetActivityId: undefined,
+    };
+  }
+
+  /** Puts work into the mailbox and saves both in one go. Work that has its place there already keeps it. */
+  private async route(
     record: PersonaFlowDispatchRecord,
-    options: Pick<SubmitPersonaFlowDispatchOptions, 'validateAdmission'> = {},
-  ): Promise<{
-    dispatch: PersonaFlowDispatchRecord;
-    decision: PersonaMailboxRouteDecision;
-  }> {
+    validateAdmission?: () => Promise<void>,
+    saveWithIt?: () => Promise<void>,
+  ): Promise<Pick<PersonaFlowDispatchSubmission, 'dispatch' | 'decision' | 'duplicate'>> {
+    let isAdmitted = false;
     try {
-      const routed = await this.inWorkspace(() => this.dependencies.routePersonaMailboxItem(
-        this.routeInput(record),
-        { validateAdmission: async () => {
-          await this.assertGoalDispatchCurrent(record, true);
-          await options.validateAdmission?.();
-        }, linkedMachine: limitedMachine(record.linkedMachine) },
-      ));
-      return {
-        dispatch: await this.applyRouteResult(record, routed),
-        decision: routed.decision,
-      };
-    } catch (error) {
-      await this.inWorkspace(() => withPersonaRuntimeLock(record.personaId, async () => {
-        const current = (await this.get(record.id)) ?? record;
-        if (isTerminalDispatch(current.state)) return current;
-        if (error instanceof Error && 'code' in error && error.code === 'PERSONA_GOAL_NOT_CURRENT'
-          && !current.mailboxItemId && !current.activityId) {
-          const now = Math.max(runtimeClock.now(), current.updatedAt + 1);
-          return this.save({ ...current, state: 'cancelled',
-            cancellationRequestedAt: now,
-            cancellationReason: 'The ongoing goal no longer authorizes this round.',
-            completedAt: now, updatedAt: now, lastError: undefined,
-          });
+      return await this.inWorkspace(() => withPersonaRuntimeLock(record.personaId, async (lock) => {
+        await validateAdmission?.();
+        const persona = await this.dependencies.getPersona(record.personaId);
+        if (persona?.id !== record.personaId) {
+          throw new Error(`Persona ${JSON.stringify(record.personaId)} not found in this workspace.`);
         }
-        return this.save({
-          ...current,
-          lastError: dispatchError('ROUTING_FAILED', error, 'Mailbox routing failed.'),
-          updatedAt: Math.max(runtimeClock.now(), current.updatedAt),
+        const stored = await this.get(record.id);
+        if (stored && (stored.requestHash !== record.requestHash || stored.idempotencyDigest !== record.idempotencyDigest)) {
+          throw new PersonaFlowDispatchConflictError(record.id);
+        }
+        const current = await this.withoutLostPlace(stored ?? record);
+        if (isTerminalDispatch(current.state) || (current.mailboxItemId && current.routingDecision)) {
+          return { dispatch: current, decision: current.routingDecision ?? 'duplicate', duplicate: true };
+        }
+        isAdmitted = true;
+        await this.assertGoalDispatchCurrent(current, true);
+        return saveTogether(async () => {
+          let dispatch = current;
+          const { decision } = await this.dependencies.routePersonaMailboxItemWithinRuntimeLock(this.routeInput(current), lock, {
+            linkedMachine: limitedMachine(current.linkedMachine),
+            saveBefore: async (routed) => { dispatch = await this.saveRoute(current, routed); },
+          });
+          await saveWithIt?.();
+          return { dispatch, decision, duplicate: decision === 'duplicate' };
         });
       }));
+    } catch (error) {
+      if (isAdmitted) await this.noteUnrouted(record, error);
       throw error;
     }
+  }
+
+  private async noteUnrouted(record: PersonaFlowDispatchRecord, error: unknown): Promise<void> {
+    await this.inWorkspace(() => withPersonaRuntimeLock(record.personaId, async () => {
+      const current = (await this.get(record.id)) ?? record;
+      if (isTerminalDispatch(current.state)) return;
+      if (error instanceof Error && 'code' in error && error.code === 'PERSONA_GOAL_NOT_CURRENT'
+        && !current.mailboxItemId && !current.activityId) {
+        const now = Math.max(runtimeClock.now(), current.updatedAt + 1);
+        await this.save({ ...current, state: 'cancelled',
+          cancellationRequestedAt: now,
+          cancellationReason: 'The ongoing goal no longer authorizes this round.',
+          completedAt: now, updatedAt: now, lastError: undefined,
+        });
+        return;
+      }
+      await this.save({
+        ...current,
+        lastError: dispatchError('ROUTING_FAILED', error, 'Mailbox routing failed.'),
+        updatedAt: Math.max(runtimeClock.now(), current.updatedAt),
+      });
+    }));
   }
 
   /** Persisted goal ownership also applies during replay, when submit callbacks are gone. */
@@ -1612,6 +1633,7 @@ export class PersonaFlowDispatcher {
   async submit(
     input: SubmitPersonaFlowDispatchInput,
     options: SubmitPersonaFlowDispatchOptions = {},
+    saveWithIt?: () => Promise<void>,
   ): Promise<PersonaFlowDispatchSubmission> {
     EnduringAgentIdSchema.parse(input.personaId);
     if (input.workspaceId !== undefined && input.workspaceId !== this.workspaceId) {
@@ -1646,53 +1668,23 @@ export class PersonaFlowDispatcher {
     );
     const id = personaFlowDispatchId(input.personaId, rawKey, this.workspaceId);
 
-    const record = await this.inWorkspace(() => withPersonaRuntimeLock(
-      input.personaId,
-      async () => {
-        await options.validateAdmission?.();
-        const persona = await this.dependencies.getPersona(input.personaId);
-        if (!persona || persona.id !== input.personaId) {
-          throw new Error(`Persona ${JSON.stringify(input.personaId)} not found in this workspace.`);
-        }
-        const existing = await this.get(id);
-        if (existing) {
-          if (existing.requestHash !== hash || existing.idempotencyDigest !== idempotencyDigest) {
-            throw new PersonaFlowDispatchConflictError(id);
-          }
-          return existing;
-        }
-        const now = runtimeClock.now();
-        return this.save({
-          schemaVersion: PERSONA_FLOW_DISPATCH_SCHEMA_VERSION,
-          id,
-          workspaceId: this.workspaceId,
-          personaId: input.personaId,
-          idempotencyDigest,
-          requestHash: hash,
-          state: 'queued',
-          admission,
-          flowInput,
-          ...(linkedMachine ? { linkedMachine } : {}),
-          ...(startedBy ? { startedBy } : {}),
-          ...(maintenancePlan ? { maintenancePlan } : {}),
-          createdAt: now,
-          updatedAt: now,
-        });
-      },
-    ));
-
-    let routed: PersonaFlowDispatchSubmission;
-    if (record.mailboxItemId && record.routingDecision) {
-      routed = { dispatch: record, decision: record.routingDecision, duplicate: true };
-    } else {
-      routed = await this.routeStored(record, {
-        validateAdmission: options.validateAdmission,
-      });
-    }
-
-    if (routed.decision === 'duplicate' && !routed.duplicate) {
-      routed = { ...routed, duplicate: true };
-    }
+    const now = runtimeClock.now();
+    let routed: PersonaFlowDispatchSubmission = await this.route({
+      schemaVersion: PERSONA_FLOW_DISPATCH_SCHEMA_VERSION,
+      id,
+      workspaceId: this.workspaceId,
+      personaId: input.personaId,
+      idempotencyDigest,
+      requestHash: hash,
+      state: 'queued',
+      admission,
+      flowInput,
+      ...(linkedMachine ? { linkedMachine } : {}),
+      ...(startedBy ? { startedBy } : {}),
+      ...(maintenancePlan ? { maintenancePlan } : {}),
+      createdAt: now,
+      updatedAt: now,
+    }, options.validateAdmission, saveWithIt);
     if (routed.dispatch.state === 'queued' && options.startPump !== false) {
       this.startSubmittedPump(input.personaId);
     }
@@ -2256,7 +2248,7 @@ export class PersonaFlowDispatcher {
     const decidedAt = runtimeClock.now();
     let terminal = await this.untilStored(record, () => this.inWorkspace(() => withPersonaRuntimeLock(
       record.personaId,
-      async (lock) => {
+      (lock) => saveTogether(async () => {
         const latest = (await this.get(record.id)) ?? record;
         if (isTerminalDispatch(latest.state)) return latest;
 
@@ -2292,6 +2284,12 @@ export class PersonaFlowDispatcher {
           completion.activity,
           lock,
         );
+        try {
+          await this.dependencies.observeCompletedPersonaActivity(completion);
+        } catch (error) {
+          // Observability is projection-only and never keeps work from ending.
+          log.warn(`Failed to observe terminal Persona Activity ${fence.activityId}:`, error);
+        }
         const now = Math.max(
           runtimeClock.now(),
           latest.updatedAt,
@@ -2337,16 +2335,9 @@ export class PersonaFlowDispatcher {
           outcome: requested.outcome,
           error: undefined,
         });
-      },
+      }),
     )));
     if (completion) {
-      try {
-        await this.inWorkspace(() => this.dependencies.observeCompletedPersonaActivity(completion!));
-      } catch (error) {
-        // Observability is projection-only. The Activity and dispatch terminal
-        // states above are already authoritative and must never be rewritten.
-        log.warn(`Failed to observe terminal Persona Activity ${fence.activityId}:`, error);
-      }
       if (assignmentSynchronized) {
         await this.recordBehaviorOutcome(completion.activity);
       }
@@ -2466,6 +2457,7 @@ export class PersonaFlowDispatcher {
   /** 'later' when the AI could not read a part and the pause before the next try is not over. */
   private async ensurePostActivityMaintenance(
     after: PersonaFlowDispatchRecord,
+    saveWithIt?: () => Promise<void>,
   ): Promise<PersonaFlowDispatchRecord | 'later' | null> {
     const continues = after.admission.kind === 'maintenance';
     const failed = continues && after.state === 'error';
@@ -2498,9 +2490,10 @@ export class PersonaFlowDispatcher {
       // every pump. Still repair an admission interrupted before mailbox save.
       // Compaction deliberately removes routingDecision from terminal records.
       // Their completion is already durable; never re-admit them as new work.
-      return isTerminalDispatch(existing.state) || (existing.mailboxItemId && existing.routingDecision)
+      const placed = await this.inWorkspace(() => this.withoutLostPlace(existing));
+      return isTerminalDispatch(placed.state) || (placed.mailboxItemId && placed.routingDecision)
         ? existing
-        : (await this.routeStored(existing)).dispatch;
+        : (await this.route(existing)).dispatch;
     }
     const persona = await this.inWorkspace(() => this.dependencies.getPersona(after.personaId));
     if (!persona || persona.autonomyLevel === 'locked') return null;
@@ -2561,7 +2554,7 @@ export class PersonaFlowDispatcher {
         }],
       },
       maintenancePlan: planForRecord(plan),
-    }, { startPump: false });
+    }, { startPump: false }, saveWithIt);
     if (failed || !this.pumps.has(after.personaId)) this.scheduleWake(after.personaId, runtimeClock.now());
     return submission.dispatch;
   }
@@ -2589,30 +2582,28 @@ export class PersonaFlowDispatcher {
     }
     if (source.activityId && !taskProjectionSettled) return source;
 
+    let settled: PersonaFlowDispatchRecord | undefined;
+    const settle = async () => {
+      const latest = (await this.get(source.id)) ?? source;
+      if (!isTerminalDispatch(latest.state) || latest.terminalProjectionsSettledAt !== undefined) {
+        return latest;
+      }
+      const settledAt = Math.max(runtimeClock.now(), latest.updatedAt, latest.completedAt ?? 0);
+      return this.save({
+        ...latest,
+        terminalProjectionsSettledAt: settledAt,
+        updatedAt: settledAt,
+      });
+    };
     try {
-      if (await this.ensurePostActivityMaintenance(source) === 'later') return source;
+      if (await this.ensurePostActivityMaintenance(source, async () => { settled = await settle(); }) === 'later') return source;
     } catch (error) {
       log.warn(`Deferred post-Activity maintenance for ${source.id}:`, error);
       return source;
     }
 
     try {
-      return await this.inWorkspace(() => withPersonaRuntimeLock(
-        source.personaId,
-        async (lock) => {
-          await lock.assertOwned();
-          const latest = (await this.get(source.id)) ?? source;
-          if (!isTerminalDispatch(latest.state) || latest.terminalProjectionsSettledAt !== undefined) {
-            return latest;
-          }
-          const settledAt = Math.max(runtimeClock.now(), latest.updatedAt, latest.completedAt ?? 0);
-          return this.save({
-            ...latest,
-            terminalProjectionsSettledAt: settledAt,
-            updatedAt: settledAt,
-          });
-        },
-      ));
+      return settled ?? await this.inWorkspace(() => withPersonaRuntimeLock(source.personaId, settle));
     } catch (error) {
       log.warn(`Could not persist terminal projection settlement for ${source.id}:`, error);
       return source;
@@ -2746,39 +2737,6 @@ export class PersonaFlowDispatcher {
       ? flowInput.meetingParticipant.meetingId
       : undefined;
 
-    if (instructionContext) {
-      try {
-        const snapshot = createPersonaActivitySnapshot({
-          activity: claim.activity,
-          revision,
-          context: instructionContext,
-          coreAppRefs,
-          ...(claim.mailboxItem.payloadRef
-            ? { entryPointPayloadRef: claim.mailboxItem.payloadRef }
-            : {}),
-        });
-        await this.inWorkspace(() => this.dependencies.persistPersonaActivitySnapshot({
-          ...fence,
-          ...snapshot,
-        }));
-      } catch (error) {
-        await this.failClaimWithoutPayload(claim, error);
-        return true;
-      }
-    }
-
-    try {
-      await this.inWorkspace(() => this.dependencies.updatePersonaActivityReferences({
-        ...fence,
-        conversationId,
-        runId,
-        ...(meetingId ? { meetingId } : {}),
-      }));
-    } catch (error) {
-      await this.saveTerminalError(record, leaseLostDispatchError());
-      return false;
-    }
-
     const [asked] = (flowInput.messages ?? []) as FlujoChatMessage[];
     if (!startedBefore && asked && claim.activity.kind === 'interactive_chat') {
       const { isStillAsked } = await import('@/backend/execution/flow/chatDelivery');
@@ -2789,7 +2747,34 @@ export class PersonaFlowDispatcher {
     }
 
     const abortController = new AbortController();
-    const runningTransition = await this.enterRunning(
+    let failedAt: 'snapshot' | 'references' | undefined;
+    const noteWhatItWorksOn = async (lock: PersonaRuntimeLock) => {
+      failedAt = 'snapshot';
+      if (instructionContext) {
+        await this.dependencies.persistPersonaActivitySnapshot({
+          ...fence,
+          ...createPersonaActivitySnapshot({
+            activity: claim.activity,
+            revision: revision!,
+            context: instructionContext,
+            coreAppRefs,
+            ...(claim.mailboxItem.payloadRef
+              ? { entryPointPayloadRef: claim.mailboxItem.payloadRef }
+              : {}),
+          }),
+        }, lock);
+      }
+      failedAt = 'references';
+      await this.dependencies.updatePersonaActivityReferences({
+        ...fence,
+        conversationId,
+        runId,
+        ...(meetingId ? { meetingId } : {}),
+      }, lock);
+      failedAt = undefined;
+    };
+    const letGo = noteLeaseAtWork(fence.leaseId);
+    const runningTransition = await this.untilStored(record, () => this.enterRunning(
       record,
       (latest) => ({
         ...latest,
@@ -2811,7 +2796,14 @@ export class PersonaFlowDispatcher {
         completedAt: undefined,
       }),
       { control, abortController },
-    );
+      noteWhatItWorksOn,
+    )).catch(async (error: unknown) => {
+      if (failedAt === 'snapshot') await this.failClaimWithoutPayload(claim, error);
+      else if (failedAt === 'references') await this.saveTerminalError(record, leaseLostDispatchError());
+      else throw error;
+      return undefined;
+    }).finally(letGo);
+    if (!runningTransition) return failedAt === 'snapshot';
     record = runningTransition.record;
     if (!runningTransition.entered) {
       if (record.cancellationRequestedAt && !isTerminalDispatch(record.state)) {
@@ -3819,9 +3811,10 @@ export class PersonaFlowDispatcher {
     // The admission looks at everything the Persona did lately, so one look per Persona and Behavior revision is enough.
     const endedWork = new Map<string, PersonaActivity>();
     for (let record of records) {
-      if (record.state === 'queued' && !record.mailboxItemId) {
+      const placed = await this.inWorkspace(() => this.withoutLostPlace(record));
+      if (placed.state === 'queued' && !placed.mailboxItemId) {
         try {
-          record = (await this.routeStored(record)).dispatch;
+          record = (await this.route(record)).dispatch;
         } catch (error) {
           log.error(`Failed to re-admit Persona Flow dispatch ${record.id}:`, error);
           continue;

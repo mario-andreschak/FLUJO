@@ -485,8 +485,12 @@ async function savePiece({ files, parts }: Piece): Promise<void> {
  * Everything `task` saves belongs together and is written in one go when it is through, in the order it was saved; until
  * then only `task` itself sees it. When `task` fails nothing was saved. It must not delete anything.
  */
-export async function saveTogether<T>(task: () => Promise<T>): Promise<T> {
-  if (pieceHere()) return task();
+export function saveTogether<T>(task: () => Promise<T>): Promise<T> {
+  return pieceHere() ? task() : saveApart(task);
+}
+
+/** The same for what must be saved even when the piece of work around it fails. */
+export async function saveApart<T>(task: () => Promise<T>): Promise<T> {
   const piece: Piece = { files: new Map(), parts: new Map() };
   const result = await withPiece(piece, task);
   await savePiece(piece);
@@ -839,7 +843,7 @@ function readShardedRecord(collection: PersonaShardedCollection, personaId: stri
   });
 }
 
-function parsePersonaShardRecord<T>(
+export function parsePersonaShardRecord<T>(
   content: string,
   collection: PersonaShardedCollection,
   personaId: string,

@@ -39,7 +39,6 @@ import { getCurrentWorkspace } from '@/utils/workspace';
 import {
   assertSafeCollectionId,
   deleteCollectionItem,
-  findPersonaOfItem,
   listAllShardedCollectionItems,
   listCollectionItemEntriesStrict,
   listCollectionItemIds,
@@ -47,7 +46,9 @@ import {
   listShardedCollectionItems,
   loadCollectionItem,
   loadShardedCollectionItem,
+  getShardedCollectionItemPath,
   openPersonaShard,
+  parsePersonaShardRecord,
   runInWriteChain,
   saveCollectionItem,
   type PersonaShardedCollection,
@@ -90,6 +91,7 @@ import {
 } from './recordMigrations';
 import {
   type PersonaRuntimeLock,
+  recallUnderKeptLock,
   withIssuedPersonaRuntimeLockOperation,
   withPersonaRuntimeLock,
   withRoleDefinitionRuntimeLock,
@@ -119,7 +121,10 @@ function recordLabel(value: unknown, index: number): string {
 
 /** Under the lock of the Persona nobody adds a record meanwhile, so the index tells that there is none. */
 async function loadRecordOfPersona(collection: PersonaShardedCollection, personaId: string, id: string): Promise<unknown | null> {
-  return lockOfPersona(personaId) && !await isIndexed(collection, personaId, id) ? null : loadShardedCollectionItem(collection, personaId, id, null);
+  if (lockOfPersona(personaId)) return await isIndexed(collection, personaId, id) ? loadShardedCollectionItem(collection, personaId, id, null) : null;
+  const file = getShardedCollectionItemPath(collection, personaId, id);
+  const known = await recallUnderKeptLock(personaId, (files) => files.known(file) ?? undefined);
+  return known === undefined ? loadShardedCollectionItem(collection, personaId, id, null) : parsePersonaShardRecord(known, collection, personaId, id);
 }
 
 async function getRecord<T extends IdentifiedRecord>(options: {
@@ -1949,12 +1954,10 @@ export async function getPersonaLease(personaId: string): Promise<PersonaLease |
 }
 
 /** Resolve the durable acquisition record referenced by PersonaActivity.leaseId. */
-export async function getPersonaLeaseRecord(id: string): Promise<PersonaLease | null> {
-  assertSafeCollectionId(id);
-  const owner = await findPersonaOfItem(ENDURING_AGENT_COLLECTIONS.leaseHistory, id);
-  const record = owner && await getRecord({
+export async function getPersonaLeaseRecord(personaId: string, id: string): Promise<PersonaLease | null> {
+  const record = await getRecord({
     collection: ENDURING_AGENT_COLLECTIONS.leaseHistory,
-    personaId: owner,
+    personaId,
     id,
     recordKind: 'PersonaLease',
     schema: PersonaLeaseSchema,
@@ -2000,7 +2003,7 @@ export async function listPersonaLeaseRecords(
 export function savePersonaLease(value: PersonaLease): Promise<PersonaLease> {
   const record = parseRecord('PersonaLease', PersonaLeaseSchema, value);
   return recordMutation(ENDURING_AGENT_COLLECTIONS.leaseHistory, record.id, async () => {
-    const existing = await getPersonaLeaseRecord(record.id);
+    const existing = await getPersonaLeaseRecord(record.personaId, record.id);
     if (existing) {
       if (existing.personaId !== record.personaId || existing.acquiredAt !== record.acquiredAt) {
         throw new Error('PersonaLease changed immutable ownership.');
@@ -2022,7 +2025,7 @@ export function savePersonaLease(value: PersonaLease): Promise<PersonaLease> {
 export function deletePersonaLeaseRecord(expected: PersonaLease): Promise<void> {
   const record = parseRecord('PersonaLease', PersonaLeaseSchema, expected);
   return recordMutation(ENDURING_AGENT_COLLECTIONS.leaseHistory, record.id, async () => {
-    const current = await getPersonaLeaseRecord(record.id);
+    const current = await getPersonaLeaseRecord(record.personaId, record.id);
     if (!current) {
       throw new Error('PersonaLease disappeared before guarded pruning completed.');
     }

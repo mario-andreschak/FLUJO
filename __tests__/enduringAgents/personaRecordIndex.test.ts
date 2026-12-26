@@ -258,7 +258,7 @@ describe('PersonaRecordIndex lifecycle', () => {
 
       await listOnly({ [ENDURING_AGENT_COLLECTIONS.leaseHistory]: [] });
       forget();
-      expect(await getPersonaLeaseRecord(value.id)).toEqual(value);
+      expect(await getPersonaLeaseRecord(value.personaId, value.id)).toEqual(value);
       expect((await getLeaseHistoryIndex('persona_a')).entries).toEqual([
         expect.objectContaining({ id: value.id, personaId: value.personaId }),
       ]);
