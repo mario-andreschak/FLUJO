@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type FocusEvent, type ReactNode } from 'react';
+import { useMemo, useState, type FocusEvent } from 'react';
 import isEqual from 'lodash/isEqual';
 import orderBy from 'lodash/orderBy';
 import sortBy from 'lodash/sortBy';
@@ -14,12 +14,13 @@ import {
   chatNameOf, chatNewsAt, chatStateOf, compareChats, isInChatList, isNewFailure, matterOfEnd, type ConversationListItem, type Matter,
 } from '@/shared/types/chatPage';
 import { sayStep } from '@/shared/utils/stepLineOf';
-import { useHeld, usePointerIsHere } from '../list/useHeld';
-import type { ChatPageState } from '../store';
-import { useChatStore } from '../store/react';
-import { matterOfRow } from '../talk/cards/useEndedCard';
 import { FailedChats } from './FailedChats';
-import styles from './Setup.module.css';
+import { useHeld, usePointerIsHere } from './list/useHeld';
+import type { ChatPageState } from './store';
+import { useChatStore } from './store/react';
+import { MatterCard } from './talk/cards/MatterCard';
+import { matterOfRow } from './talk/cards/useEndedCard';
+import styles from './Start.module.css';
 
 /** More would turn the first page into a list, and the list stands beside it. */
 const AT_MOST = 3;
@@ -51,10 +52,7 @@ function heldCards({ shown }: Cards, { all }: Cards): Cards {
 }
 
 /** At most three chats that wait for the person or go on without them, and in one card what could not finish. */
-export function WhatGoesOn({ renderMatter, onOpenChat }: {
-  renderMatter: (matter: Matter) => ReactNode;
-  onOpenChat: (chatId: string) => void;
-}) {
+export function WhatGoesOn({ onOpenChat }: { onOpenChat: (chatId: string) => void }) {
   const { t, tp } = useI18n();
   const pointer = usePointerIsHere();
   const [hasFocus, setHasFocus] = useState(false);
@@ -73,7 +71,7 @@ export function WhatGoesOn({ renderMatter, onOpenChat }: {
     return (
       <div key={matter.id} role="group" aria-label={title}>
         <QuietButton size="small" onClick={() => onOpenChat(matter.chat)}>{title}</QuietButton>
-        {renderMatter(matter)}
+        <MatterCard matter={matter} />
       </div>
     );
   };

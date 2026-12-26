@@ -447,7 +447,7 @@ it('knows what the person has seen of a chat that could not finish there, on thi
   ends.push(news.watch(({ opened }) => { told.push(...opened); }));
   const mark = (seenAt: number | null) => PATCH(request('/v1/chat/conversations/marks', {
     method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ updates: [{ id: chat, marks: { seenAt } }] }),
-  }) as never, undefined as never);
+  }) as never);
   const { at } = await (await mark(since + 50)).json();
   expect(at.matters).toBe(news.version);
   expect(told).toMatchObject([{ chat, seenAt: since + 50 }]);

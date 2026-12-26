@@ -1,5 +1,5 @@
 import { chatNewsAt } from '@/shared/types/chatPage';
-import type { ChatStore } from './store';
+import type { ChatStore } from '.';
 
 /** Nobody needs to see again why these chats could not finish: they go to their date and keep their red mark. */
 export function putAway({ getState, markChats, offerUndo }: ChatStore, ids: readonly string[]): void {

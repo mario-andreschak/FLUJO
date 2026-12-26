@@ -5,11 +5,11 @@ import { ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { nameOfRow } from '@/frontend/utils/waitingWords';
 import { troubleOf, type ConversationListItem } from '@/shared/types/chatPage';
-import { sayWhyFailed } from '../list/rowFacts';
-import { nameOfTrouble } from '../list/TroubleRow';
-import { putAway } from '../putAway';
-import { useChatActions } from '../store/react';
-import { AskCard } from '../talk/cards/Card';
+import { sayWhyFailed } from './list/rowFacts';
+import { nameOfTrouble } from './list/TroubleRow';
+import { putAway } from './store';
+import { useChatActions } from './store/react';
+import { AskCard } from './talk/cards/Card';
 
 /** So many of them say why. */
 const AT_MOST = 3;

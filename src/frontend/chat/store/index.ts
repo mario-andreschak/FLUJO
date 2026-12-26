@@ -26,6 +26,7 @@ export type { ChatWord } from './chatWords';
 export type { DraftChange } from './drafts';
 export { freeName, withNames, withWords, wordsForAddress } from './mentions';
 export { problemOf, type Waiting } from './asking';
+export { putAway } from './putAway';
 export { chatsWhereSaid } from './said';
 export { OTHER_NOT_TAKEN } from './talkActions';
 

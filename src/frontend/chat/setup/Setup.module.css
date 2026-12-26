@@ -52,10 +52,6 @@
   overflow-wrap: anywhere;
 }
 
-.note.note {
-  padding: 8px;
-}
-
 .openRow {
   display: flex;
   width: 100%;
@@ -314,11 +310,4 @@ div.select [role='combobox'] {
 
 .wayButton:global(.MuiButton-text) {
   border: 1px solid var(--strong);
-}
-
-.goesOn {
-  width: 100%;
-  margin-top: 28px;
-  border-top: 1px solid var(--line);
-  padding-top: 8px;
 }

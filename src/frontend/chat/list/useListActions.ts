@@ -6,8 +6,7 @@ import { useI18n, type I18nContextValue } from '@/frontend/contexts/I18nContext'
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { getSelectedWorkspace, workspacePageUrl } from '@/frontend/utils/workspaceSelection';
 import { matterOfEnd, type ChatListQuery } from '@/shared/types/chatPage';
-import { putAway } from '../putAway';
-import { chatsWhereSaid } from '../store';
+import { chatsWhereSaid, putAway } from '../store';
 import { useChatActions } from '../store/react';
 
 /** More chats than this are asked about before they are deleted. Fewer go at once, with Undo. */
