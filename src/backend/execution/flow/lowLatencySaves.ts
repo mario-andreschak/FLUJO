@@ -15,11 +15,11 @@ import type { SharedState } from './types';
  * crash still cannot repeat a tool's side effect. What the last save does not
  * hold yet, the log does, and `foldRecoveryEvent` (recoveryRecord.ts) adds it.
  *
- * Debugger, Persona and execution-extension runs always save at every step.
+ * Debugger and execution-extension runs always save at every step.
  */
 
 /** Whether this run may leave a step boundary's save to its next full save. */
 export function mayDeferConversationSave(state: SharedState): boolean {
-  return !(state.ephemeral || state.debugMode || state.personaAttribution
+  return !(state.ephemeral || state.debugMode
     || state.executionExtensionContext || state.executionExtensionOwned);
 }

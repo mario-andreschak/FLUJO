@@ -84,6 +84,11 @@ describe('fewer saves per turn', () => {
     expect(shared.recovery?.lastSafeCheckpoint).toEqual(checkpoint);
   });
 
+  it('does so for an agent with memory as well (#2132)', async () => {
+    await nodeBoundary(state({ personaAttribution: { personaId: 'persona' } } as Partial<SharedState>), jest.fn());
+    expect(saves).not.toHaveBeenCalled();
+  });
+
   it('still appends the event to the log when there is no live emitter', async () => {
     await nodeBoundary(state());
     expect(appends).toHaveBeenCalledTimes(1);
@@ -125,7 +130,6 @@ describe('fewer saves per turn', () => {
 
   it.each([
     ['debugger', { debugMode: true }],
-    ['Persona', { personaAttribution: { personaId: 'persona' } }],
     ['execution extension', { executionExtensionOwned: true }],
   ] as const)('saves every step of a %s run at once', async (_kind, overrides) => {
     await nodeBoundary(state(overrides as Partial<SharedState>));
