@@ -11,6 +11,7 @@ jest.mock('next/navigation', () => jest.requireActual('../chatList/navigation'))
 // These ship ESM, which Jest cannot load. The browser checks show real Markdown.
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
+jest.mock('@/frontend/components/UsageSignalNotice', () => ({ __esModule: true, default: () => 'FLUJO counts once a day' }));
 
 beforeAll(() => {
   global.CSS = { escape: (text: string) => text } as typeof CSS;
@@ -28,7 +29,7 @@ async function openPage(chatId?: string, prepare?: (server: StandInServer, netwo
   prepare?.(server, network);
   const store = createChatStore(network.api(), new StandInDevice().storage());
   if (chatId) window.history.replaceState(null, '', `/chat?conversation=${chatId}`);
-  render(<ChatStoreProvider create={() => store}><FrameWithChats><ChatPage /></FrameWithChats></ChatStoreProvider>);
+  const { unmount } = render(<ChatStoreProvider create={() => store}><FrameWithChats><ChatPage /></FrameWithChats></ChatStoreProvider>);
   await act(async () => {});
   const setOnline = (isOnline: boolean) => act(async () => {
     network.offline = !isOnline;
@@ -38,7 +39,7 @@ async function openPage(chatId?: string, prepare?: (server: StandInServer, netwo
     await user.type(text);
     await user.press('Enter');
   };
-  return { server, network, store, setOnline, send };
+  return { server, network, store, setOnline, send, unmount };
 }
 
 async function openNewChat() {
@@ -63,6 +64,18 @@ it('the first message makes a chat that stands opened in the list, and "New chat
   expect(openedChat()).toBeNull();
   await user.click(row);
   await waitFor(() => expect(screen.queryByRole('heading', { name: 'What should we do?' })).not.toBeInTheDocument());
+});
+
+it('tells about the counting with an answer, not before', async () => {
+  const chat = (status: 'running' | 'completed') => (stand: StandInServer) => stand.addChat({
+    id: 'garden', title: 'Garden', status, messages: [{ id: 'g1', role: 'user', content: 'Plan the garden', timestamp: 10 }],
+  });
+  const { unmount } = await openPage('garden', chat('running'));
+  await screen.findByText('Plan the garden');
+  expect(screen.queryByText('FLUJO counts once a day')).not.toBeInTheDocument();
+  unmount();
+  await openPage('garden', chat('completed'));
+  expect(await screen.findByText('FLUJO counts once a day')).toBeInTheDocument();
 });
 
 describe('the first message of a new chat, before it is with the server', () => {
