@@ -121,7 +121,7 @@ export default function AppDetails({ app, status, state, line, usedBy, tool, men
       <Stack component="section" aria-label={t('apps.settings')} spacing={2}>
         <Typography component="h3" sx={{ fontWeight: 600 }}>{t('apps.settings')}</Typography>
         <AppSettings app={app} onRename={act.onRename} onSave={act.onSave} />
-        {source?.type === 'mcpb' && <Typography variant="body2" color="textSecondary">{t('apps.bundle.source', { version: source.version })}</Typography>}
+        {source?.type === 'mcpb' && !installation?.needsFile && <Typography variant="body2" color="textSecondary">{t('apps.bundle.source', { version: source.version })}</Typography>}
         {USES_THE_COMPUTER.has(app.name) && <QuietButton onClick={act.onComputer} sx={{ alignSelf: 'flex-start' }}>{t('apps.computer')}</QuietButton>}
       </Stack>
       <div>

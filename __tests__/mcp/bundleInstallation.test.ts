@@ -71,10 +71,13 @@ async function ask(body: Record<string, unknown>) {
   const answer = await BUNDLES(send('/api/mcp/bundles', 'POST', JSON.stringify(body)));
   return { status: answer.status, body: await answer.json() };
 }
-async function add(bytes: Buffer, userConfig: Record<string, unknown> = { token: 'secret-token' }) {
+async function look(bytes: Buffer) {
   const uploadId = randomUUID();
   await sendPart(uploadId, bytes, 0);
-  const review = (await ask({ action: 'review', uploadId })).body as McpbReview;
+  return { uploadId, review: (await ask({ action: 'review', uploadId })).body as McpbReview };
+}
+async function add(bytes: Buffer, userConfig: Record<string, unknown> = { token: 'secret-token' }) {
+  const { uploadId, review } = await look(bytes);
   return ask({ action: 'install', uploadId, reviewedDigest: review.digest, serverName: review.suggestedServerName, userConfig });
 }
 
@@ -182,9 +185,11 @@ it('asks for the file of an app that came back from a backup, and installs it in
   await add(await bundle(), { greeting: 'Hi', token: 'secret-token' });
   await ended();
   await mcpService.disconnectServer('hello-bundle');
+  expect((await look(await bundle())).review.existing).toMatchObject({ serverName: 'hello-bundle', hasFiles: true });
   await saveItem(StorageKey.MCP_SERVERS, ordinaryBackupData('mcpServers', await loadItem(StorageKey.MCP_SERVERS, {})));
   await fs.rm(mcpbRoot(), { recursive: true });
   expect(await installation()).toMatchObject({ kind: 'install', needsInstall: true, needsFile: true });
+  expect((await look(await bundle())).review.existing).toMatchObject({ serverName: 'hello-bundle', hasFiles: false });
 
   const hold = holdAt('server/index.js');
   expect(await add(await bundle(), { greeting: 'Hi', token: 'secret-token' })).toMatchObject({ status: 202, body: { serverName: 'hello-bundle' } });

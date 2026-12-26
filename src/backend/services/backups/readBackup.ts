@@ -243,7 +243,7 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
     else filesOfChats.set(id, [member]);
   }
 
-  const { shown, passed } = await leftToRestore(wanted.map(member => ({ member, isBack: isBack(member) })), filesOfChats, onProgress);
+  const { shown, passed } = await leftToRestore(wanted.map(member => ({ member, isBack: isBack(member) })), filesOfChats, onProgress, signal);
   await onEntry?.();
 
   const failed = (selection: string, name: string, error: unknown, chat?: string) => {

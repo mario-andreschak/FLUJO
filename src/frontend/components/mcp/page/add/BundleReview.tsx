@@ -75,7 +75,7 @@ export default function BundleReview({ review }: { review: McpbReview }) {
           {t('mcp.bundle.wrongPlatform', { platform: platform(review.thisPlatform), platforms: formatList(review.platforms.map(platform)) })}
         </Alert>
       )}
-      {existing && <Alert severity="info">{t('mcp.bundle.upgradeInfo', { name: existing.serverName, from: existing.version, to: review.version })}</Alert>}
+      {existing?.hasFiles && <Alert severity="info">{t('mcp.bundle.upgradeInfo', { name: existing.serverName, from: existing.version, to: review.version })}</Alert>}
       <Signature signature={review.signature} />
       {review.warnings.map(warning => (
         <Alert key={warning} severity="warning">

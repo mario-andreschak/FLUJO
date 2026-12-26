@@ -9,13 +9,15 @@ export function isSafeId(id: string): boolean {
 }
 
 /** How much of an entry is on the disk already, so that bringing it back takes no more room for that. */
-async function bytesHere(wanted: readonly StoredZipMember[], filesOfChats: ReadonlyMap<string, readonly StoredZipMember[]>) {
+async function bytesHere(wanted: readonly StoredZipMember[], filesOfChats: ReadonlyMap<string, readonly StoredZipMember[]>, signal?: AbortSignal) {
   const here = new Map<string, number>();
   for (const { name } of wanted) {
+    signal?.throwIfAborted();
     const id = name.slice(CHATS.length, -'.json'.length);
     if (name.startsWith(CHATS) && isSafeId(id)) here.set(name, await conversationFileBytes(id));
   }
   for (const id of [...filesOfChats.keys()].filter(isSafeId)) {
+    signal?.throwIfAborted();
     for (const { entry, file } of await runResourceFiles(id).catch(() => [])) if (file) here.set(`${CHAT_FILES}${id}/${entry.id}.dat`, entry.size);
   }
   return here;
@@ -26,12 +28,13 @@ export async function leftToRestore(
   wanted: readonly { member: StoredZipMember; isBack: boolean }[],
   filesOfChats: ReadonlyMap<string, readonly StoredZipMember[]>,
   onProgress: (bytesDone: number, bytesTotal: number, roomToCome: number) => void = () => undefined,
+  signal?: AbortSignal,
 ) {
   const sizeOf = (members: readonly { member: StoredZipMember }[]) => members.reduce((sum, { member: { size } }) => sum + size, 0);
   const total = sizeOf(wanted);
   let done = sizeOf(wanted.filter(({ isBack }) => isBack));
   const toCome = wanted.filter(({ isBack }) => !isBack).map(({ member }) => member);
-  const here = await bytesHere(toCome, filesOfChats);
+  const here = await bytesHere(toCome, filesOfChats, signal);
   const roomFor = new Map(toCome.map(member => [member, Math.max(0, member.size - (here.get(member.name) ?? 0))]));
   let room = [...roomFor.values()].reduce((sum, bytes) => sum + bytes, 0);
   /** So many bytes of an entry were read. */
