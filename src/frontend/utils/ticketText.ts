@@ -12,6 +12,7 @@ const EVENT_LABELS = new Map<string, TranslationKey>([
   ['problem-report', 'tickets.label.problemReport'],
   ['saved-values', 'tickets.label.savedValues'],
   ['waiting-messages', 'tickets.label.waitingMessages'],
+  ['owner-accounts', 'tickets.label.ownerAccounts'],
   ...PROBLEM_REPORT_KINDS.map((kind) => [kind, `automations.card.problem.kind.${kind}`] as const),
 ]);
 
@@ -39,6 +40,9 @@ export function ticketEventText(event: TicketEvent, t: Translator): Required<Tic
   }
   if (event.kind === 'waiting-messages-damaged') {
     return { title: t('tickets.waitingMessages.title'), message: t('tickets.waitingMessages.message', { file: event.file }) };
+  }
+  if (event.kind === 'owner-accounts-damaged') {
+    return { title: t('tickets.ownerAccounts.title'), message: t('tickets.ownerAccounts.message', { file: event.file }) };
   }
   return {
     title: event.agent ? t('tickets.problem.title', { agent: event.agent }) : t('tickets.problem.titleUnnamed'),

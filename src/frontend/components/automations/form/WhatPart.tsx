@@ -4,6 +4,8 @@ import { useMemo } from 'react';
 import { Autocomplete, MenuItem, Stack, Typography } from '@mui/material';
 import { Field } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useReading } from '@/frontend/hooks/useReading';
+import { flowService } from '@/frontend/services/flow';
 import type { Flow } from '@/frontend/types/flow/flow';
 import type { Persona } from '@/shared/types/enduringAgent';
 import { distinctFlowNames } from '@/utils/shared/distinctNames';
@@ -45,10 +47,14 @@ export default function WhatPart({ draft, onChange, choices, agents, memoryAgent
   const { t } = useI18n();
   const { personaId, behaviorSlotKey, flowId, prompt } = draft;
   const { skills, isFailed, readAgain } = memoryAgent;
-  const chosen = choices.find(({ id, hasMemory }) => hasMemory ? id === personaId : !personaId && id === flowId);
+  const listed = choices.find(({ id, hasMemory }) => hasMemory ? id === personaId : !personaId && id === flowId);
   const skill = skills?.find(({ key }) => key === behaviorSlotKey);
   const isRead = Boolean(personaId ? agents.withMemory : agents.flows);
-  const isGone = isRead && Boolean(personaId ?? flowId) && !chosen;
+  const { value: unlisted, failure } = useReading(
+    isRead && !listed && !personaId && flowId ? flowId : null, id => flowService.getFlow(id), ['agents'],
+  );
+  const chosen = listed ?? (unlisted ? { id: unlisted.id, name: unlisted.name, hasMemory: false, isOff: false } : undefined);
+  const isGone = isRead && !chosen && (Boolean(personaId) || unlisted === null);
   const isUnready = chosen && skills && !skill?.isReady;
   const problem = () => {
     if (isGone) return t('automations.form.agentGone');
@@ -65,7 +71,7 @@ export default function WhatPart({ draft, onChange, choices, agents, memoryAgent
         loading={!agents.flows && !agents.isFailed}
         loadingText={t('common.loading')}
         noOptionsText={t(agents.flows ? 'ui.list.nothingFound' : 'automations.plan.notRead')}
-        options={choices}
+        options={chosen && !listed ? [chosen, ...choices] : choices}
         value={chosen ?? null}
         groupBy={choices.some(({ hasMemory }) => hasMemory) ? ({ hasMemory }) => t(hasMemory ? 'automations.form.withMemory' : 'automations.form.agents') : undefined}
         getOptionKey={({ id }) => id}
@@ -93,7 +99,7 @@ export default function WhatPart({ draft, onChange, choices, agents, memoryAgent
           />
         )}
       />
-      {agents.isFailed && !isRead && <NotRead onAgain={agents.readAgain}>{t('automations.form.agentsNotRead')}</NotRead>}
+      {(agents.isFailed && !isRead || failure !== undefined && !chosen) && <NotRead onAgain={agents.readAgain}>{t('automations.form.agentsNotRead')}</NotRead>}
       {isFailed && <NotRead onAgain={readAgain}>{t('automations.form.skillsNotRead')}</NotRead>}
       {skills && skills.length > 1 && (
         <Field

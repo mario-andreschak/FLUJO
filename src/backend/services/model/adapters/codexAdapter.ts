@@ -13,6 +13,7 @@ import { createLogger } from '@/utils/logger';
 import { rethrowFlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
+import { newFolder } from '@/utils/newFolder';
 import { liveSessionToolIdentities } from '@/backend/execution/flow/handlers/liveToolIdentities';
 import { mcpService } from '@/backend/services/mcp';
 import { withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
@@ -837,7 +838,7 @@ export class CodexAdapter implements CompletionAdapter {
     const tempFiles: string[] = [];
     let scratchDir: string | undefined;
     const ensureScratchDir = async (): Promise<string> => {
-      if (!scratchDir) scratchDir = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-codex-'));
+      if (!scratchDir) scratchDir = await newFolder(path.join(os.tmpdir(), 'flujo-codex-'));
       return scratchDir;
     };
 

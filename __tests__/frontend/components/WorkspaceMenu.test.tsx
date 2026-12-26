@@ -7,13 +7,14 @@ const selectWorkspace = jest.fn();
 const createWorkspace = jest.fn(async (_name: string) => undefined);
 const editWorkspace = jest.fn(async (_name: string, _change: { title?: string; roots?: string[] }) => undefined);
 const removeWorkspace = jest.fn(async (_name: string) => undefined);
+let mockMay: string[] | undefined;
 const readAgain = jest.fn(async () => undefined);
 
 jest.mock('@/frontend/hooks/useWorkspaces', () => ({
   useWorkspaces: () => ({
     workspaces: [
       { name: 'default-workspace', color: '#6656E8', isDefault: true, roots: [] },
-      { name: 'research', color: '#10A8C3', isDefault: false, roots: ['/projects/research', '/projects/notes'] },
+      { name: 'research', color: '#10A8C3', isDefault: false, roots: ['/projects/research', '/projects/notes'], may: mockMay },
       { name: 'research-2', title: 'research', color: '#10A8C4', isDefault: false, roots: [] },
     ],
     selected: 'research',
@@ -39,7 +40,18 @@ const openSheet = (name: string) => {
 };
 
 describe('the menu of the workspaces', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockMay = undefined;
+  });
+
+  it('offers a new name and deleting only to a person who may do it there', () => {
+    mockMay = ['read', 'edit', 'run'];
+    openMenu();
+    expect(screen.getByRole('button', { name: 'Name and folders: research (research-2)' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Name and folders: research' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete: research' })).not.toBeInTheDocument();
+  });
 
   it('calls the first one by a name people understand, tells equal names apart and never offers to delete the first', () => {
     openMenu();

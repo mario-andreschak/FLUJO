@@ -10,7 +10,8 @@ import { TRANSIENT_FILE_ERROR_CODES, fileErrorCode, isTransientFileError, retryT
 import { ownerPolicySchema } from './ownerCredentials';
 import { windowsPrivateAuthorityStampAsync } from './windowsPrivateAuthority';
 import { BundledConsentDiagnostic, type ConsentDiagnosticStage } from './bundledConsentDiagnostic';
-import { protectedPackageRunnerSchema, assertPackageRunnerDeclaration, assertPackageRunnerResolution } from './protectedPackageRunner';
+import { otherPackagesInTheWay } from '@/utils/mcp/startupFailureHint';
+import { protectedPackageRunnerSchema, assertPackageRunnerDeclaration, assertPackageRunnerResolution, OtherPackagesInTheWayError } from './protectedPackageRunner';
 import { stampedInspections, type InspectionRecorder } from './stampedInspection';
 import { grantsOthers } from '@/utils/privateFileMode';
 
@@ -108,14 +109,20 @@ const TRUSTED_HOST_MESSAGES = {
   HOST_CONSENT_REQUIRED: 'MCP host execution requires explicit owner consent for this workspace, server, package revision and capabilities. Configure an approved isolated profile or a separately protected trusted-host approval.',
   HOST_SOURCE_CHANGED: 'MCP executable or package revision changed. Inspect the fixed package and renew owner consent before execution.',
   HOST_POLICY_INVALID: 'MCP trusted-host policy is invalid. Use an absolute executable, working directory and fixed workspace package; dynamic package runners require an approved isolated profile.',
+  HOST_PACKAGES_IN_THE_WAY: 'Another node_modules folder lies above the working folder of this MCP server, so npx would find its programs before the approved ones. Move that folder, or give the server a working folder outside of it.',
 } as const;
 
 export class TrustedHostMcpError extends Error {
-  constructor(readonly code: keyof typeof TRUSTED_HOST_MESSAGES) {
-    super(TRUSTED_HOST_MESSAGES[code]);
+  constructor(readonly code: keyof typeof TRUSTED_HOST_MESSAGES, message: string = TRUSTED_HOST_MESSAGES[code]) {
+    super(message);
     this.name = 'TrustedHostMcpError';
   }
 }
+
+/** Why the package of an app may not be started. The folder in the way is no change of the package: its approval stays good. */
+export const packageRefusal = (error: unknown): TrustedHostMcpError => error instanceof OtherPackagesInTheWayError
+  ? new TrustedHostMcpError('HOST_PACKAGES_IN_THE_WAY', otherPackagesInTheWay(error.folder))
+  : new TrustedHostMcpError('HOST_SOURCE_CHANGED');
 
 function canonical(value: string): string {
   const resolved = path.resolve(value);
@@ -692,11 +699,11 @@ export async function verifyTrustedHostMcp(config: MCPStdioConfig, signal?: Abor
       check(shell === runner.shellDigest, 'executable-digest');
       await assertPackageRunnerResolution(before.policy.sourceRoot, before.policy.entryPoint, captured.cwd!, runner, trustedHostPackageRunnerContext(captured));
     }
-  } catch {
+  } catch (error) {
     try {
       if (process.env.FLUJO_MCP_WORKLOAD_TRACE === '1') console.info('[trusted-host-source]', 'refused', signal?.aborted ? 'signal-aborted' : 'revision-or-read', phase);
     } catch { /* Preserve the refusal disposition. */ }
-    throw new TrustedHostMcpError(signal?.aborted ? 'HOST_CONSENT_REQUIRED' : 'HOST_SOURCE_CHANGED');
+    throw signal?.aborted ? new TrustedHostMcpError('HOST_CONSENT_REQUIRED') : packageRefusal(error);
   }
   if (signal?.aborted) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
   const after = await trustedHostMcpApprovalAsync(captured, signal);

@@ -76,6 +76,7 @@
 }
 
 .menuRow {
+  display: flex;
   padding: 2px 8px;
 }
 

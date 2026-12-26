@@ -1,7 +1,6 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { mcpProtocolError, mcpErrorStatus } from './protocolErrors';
 import { listPromptPages } from './catalogPagination';
-import { saysItHasNo } from './listCache';
 import { approvalRefusal, valueForServer } from './valueForServer';
 import { createLogger } from '@/utils/logger';
 import {
@@ -28,7 +27,6 @@ export async function listServerPrompts(
     log.warn(`Server ${serverName} not connected`);
     return { prompts: [], error: 'Server not connected' };
   }
-  if (saysItHasNo(client, 'prompts')) return { prompts: [] };
 
   try {
     log.info(`Listing prompts for server ${serverName}`);

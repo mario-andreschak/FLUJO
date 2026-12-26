@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { fenceSubflowFold, clearSubflowFoldFence, reconcileSubflowFold, withSubflowFold } from '../subflowFoldFence';
 import { createLogger } from '@/utils/logger';
 import { waitingLine } from '@/utils/waitingLine';
+import { AgentNotReadableError } from '@/backend/services/flow/agentNotReadable';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import {
   assertExecutionExtensionCurrent,
@@ -1049,8 +1050,8 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
               // known flow is DROPPED (with a warning) rather than run; an
               // author-fixed static id is left untouched (existing behavior).
               else if (dynamicFanout && !flow) missing.add(lane.subflowId);
-            } catch {
-              if (dynamicFanout) missing.add(lane.subflowId);
+            } catch (error) {
+              if (dynamicFanout && !(error instanceof AgentNotReadableError)) missing.add(lane.subflowId);
             }
           });
         if (dynamicFanout && missing.size > 0) {

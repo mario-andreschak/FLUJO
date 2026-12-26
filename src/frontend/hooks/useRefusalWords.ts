@@ -8,6 +8,11 @@ const WORDS: Readonly<Record<string, TranslationKey>> = {
   HOST_ACCESS_REQUIRED: 'refused.host',
   WORKSPACE_ADMIN_REQUIRED: 'refused.workspace',
   TEAM_VIEW_ONLY: 'refused.viewOnly',
+  THIS_COMPUTER_ONLY: 'refused.thisComputer',
+  SIGN_IN_FAILED: 'people.signIn.wrong',
+  SIGN_IN_SLOWED: 'people.signIn.slowed',
+  ACCOUNT_DISABLED: 'people.signIn.off',
+  ACCOUNTS_DAMAGED: 'signIn.owner.account.damaged',
 };
 
 /** The apps that start with a value the person wanted to change. */
@@ -18,15 +23,15 @@ const codeOf = (cause: unknown) => (cause && typeof cause === 'object' && 'code'
 /** Whether FLUJO said no for a reason that trying again does not change. */
 export const isRefusal = (cause: unknown): boolean => codeOf(cause) in WORDS;
 
-/** Says in the person's language why FLUJO said no. */
-export function useRefusalWords(): (cause: unknown) => string {
+/** Says in the person's language why FLUJO said no; for any other reason it says `otherwise`, or what FLUJO said. */
+export function useRefusalWords(): (cause: unknown, otherwise?: string) => string {
   const { t, formatList } = useI18n();
-  return useCallback((cause) => {
+  return useCallback((cause, otherwise) => {
     const apps = appsOf(cause);
     if (apps.length > 0) return t('refused.startValue', { names: formatList(apps) });
     const words = WORDS[codeOf(cause)];
     if (words) return t(words);
-    return cause instanceof Error ? cause.message : String(cause);
+    return otherwise ?? (cause instanceof Error ? cause.message : String(cause));
   }, [t, formatList]);
 }
 

@@ -1,8 +1,10 @@
 // The state of all apps in one answer, for the page that lists them.
 import type { MCPServerConfig, MCPServiceResponse } from '@/shared/types/mcp';
 import type { AppStatuses } from '@/shared/types/mcp/appStatus';
+import { toolBrowserFetch } from '@/backend/services/toolBrowser';
 import { knownExternalAuthorizationStatus } from './externalAuthorization';
 import { readServerStatus, type ServerStatusHost } from './serverStatus';
+import { shippedDescriptorForConfig } from './shippedServers';
 import { toolCountOf } from './toolCounts';
 
 interface AppsHost {
@@ -22,11 +24,13 @@ export async function readAppStatuses(apps: AppsHost, statusHost: ServerStatusHo
     getServerConfig: async (name) => byName.get(name) ?? null,
     externalAuthorization: knownExternalAuthorizationStatus,
   };
-  return Object.fromEntries(await Promise.all(configs.map(async ({ name }) => {
+  return Object.fromEntries(await Promise.all(configs.map(async (config) => {
+    const { name } = config;
     const status = await readServerStatus(host, name);
     return [name, {
       ...status,
       ...toolCountOf(name, status.status === 'connected', apps.getClientGeneration(name), () => apps.listServerTools(name)),
+      ...(config.transport === 'stdio' && shippedDescriptorForConfig(config)?.defaultName === 'browser' && { browserFetch: toolBrowserFetch() }),
       resourceListVersion: apps.getResourceListVersion(name),
     }] as const;
   })));

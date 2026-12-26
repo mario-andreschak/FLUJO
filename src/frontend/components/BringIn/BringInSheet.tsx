@@ -2,6 +2,7 @@
 
 import { useRef } from 'react';
 import { Typography } from '@mui/material';
+import { useMay } from '@/frontend/access/rights';
 import { QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { mayWorkLater } from '@/frontend/services/personas/unsavedValues';
@@ -16,7 +17,7 @@ function FromFile() {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
-      <QuietButton onClick={() => input.current?.click()}>{t('bringIn.fromFile')}</QuietButton>
+      <QuietButton changes onClick={() => input.current?.click()}>{t('bringIn.fromFile')}</QuietButton>
       <input
         ref={input}
         type="file"
@@ -55,9 +56,10 @@ function Panel({ onOpenChat }: { onOpenChat: () => void }) {
 /** Somebody who may not look into folders of this computer brings a file. */
 function Choice({ mayBringBackBackups, onOpenChat }: { mayBringBackBackups: boolean; onOpenChat: () => void }) {
   const { t } = useI18n();
+  const mayUseComputer = useMay('host');
   const { value: chats, failure } = useOtherChats();
-  if (!chats && failure === undefined) return <Looking />;
-  const about = chats ? 'bringIn.noneHere' : mayWorkLater(failure) ? 'bringIn.lookingAgain' : undefined;
+  if (mayUseComputer && !chats && failure === undefined) return <Looking />;
+  const about = chats ? 'bringIn.noneHere' : mayUseComputer && mayWorkLater(failure) ? 'bringIn.lookingAgain' : undefined;
   return (
     <>
       <Typography color="textSecondary">{t('bringIn.copy')}</Typography>

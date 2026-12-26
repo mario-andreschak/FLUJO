@@ -9,7 +9,8 @@ import { useOpenedChatId } from '@/frontend/hooks/useOpenedChatId';
 import type { TranslationKey } from '@/frontend/i18n';
 import { waitingWords } from '@/frontend/utils/waitingWords';
 import { holdLock } from '@/frontend/utils/windowLock';
-import { createChatNews, type ChatNews } from './chatNews';
+import type { ChatNews } from '@/shared/chat/chatNews';
+import { createChatNews } from './chatNews';
 import { useNotificationPreferences } from './preferences';
 
 const IN_FRONT = 'flujo-in-front';

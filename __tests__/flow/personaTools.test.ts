@@ -1,7 +1,7 @@
 const rememberMemoryMock = jest.fn();
 const createPersonaGoalWorkItemMock = jest.fn();
 const readPersonaGoalRuntimeMock = jest.fn();
-const searchPersonaMemoryMock = jest.fn();
+const recallPersonaMemoryMock = jest.fn();
 const unpinMemoryFromCoreMock = jest.fn();
 const suggestBehaviorInstructionImprovementMock = jest.fn();
 
@@ -13,7 +13,8 @@ jest.mock('@/backend/services/enduringAgents', () => ({
   pinMemoryToCore: jest.fn(),
   promoteRunTodoToWorkItem: jest.fn(),
   storeMemoryCandidate: (...args: unknown[]) => rememberMemoryMock(...args),
-  searchPersonaMemory: (...args: unknown[]) => searchPersonaMemoryMock(...args),
+  listNotesInUse: async () => [],
+  recallPersonaMemory: (...args: unknown[]) => recallPersonaMemoryMock(...args),
   suggestBehaviorInstructionImprovement: (...args: unknown[]) => (
     suggestBehaviorInstructionImprovementMock(...args)
   ),
@@ -30,7 +31,8 @@ jest.mock('@/backend/services/enduringAgents/memoryKernel', () => ({
   forgetMemory: jest.fn(),
   pinMemoryToCore: jest.fn(),
   storeMemoryCandidate: (...args: unknown[]) => rememberMemoryMock(...args),
-  searchPersonaMemory: (...args: unknown[]) => searchPersonaMemoryMock(...args),
+  listNotesInUse: async () => [],
+  recallPersonaMemory: (...args: unknown[]) => recallPersonaMemoryMock(...args),
   unpinMemoryFromCore: (...args: unknown[]) => unpinMemoryFromCoreMock(...args),
 }));
 
@@ -163,7 +165,7 @@ describe('authored Persona tools', () => {
       error: expect.stringContaining('trusted, fenced top-level Persona Activity'),
     });
     expect(rememberMemoryMock).not.toHaveBeenCalled();
-    expect(searchPersonaMemoryMock).not.toHaveBeenCalled();
+    expect(recallPersonaMemoryMock).not.toHaveBeenCalled();
     expect(unpinMemoryFromCoreMock).not.toHaveBeenCalled();
   });
 
@@ -188,7 +190,7 @@ describe('authored Persona tools', () => {
 
     expect(result).toMatchObject({
       success: true,
-      data: { proposed: true, outcome: 'waits_for_review', message: expect.stringContaining('Saved as a new note') },
+      data: { proposed: true, outcome: 'waits_for_review', message: expect.stringContaining('It counts once the user keeps it') },
     });
     expect(rememberMemoryMock).toHaveBeenCalledWith(expect.objectContaining({
       personaId: 'persona_test',
@@ -203,8 +205,8 @@ describe('authored Persona tools', () => {
   });
 
   it.each([
-    ['active', 'already_confirmed', 'a confirmed note already says exactly this'],
-    ['candidate', 'already_waiting', 'already waits for review'],
+    ['active', 'already_confirmed', 'a note that counts already says exactly this'],
+    ['candidate', 'already_waiting', 'already waits for the user to keep it'],
   ])('tells the agent that nothing new was saved when an %s note says the same', async (status, outcome, words) => {
     const stored = { id: 'memory_stored_before', status };
     rememberMemoryMock.mockResolvedValue(stored);
@@ -324,7 +326,7 @@ describe('authored Persona tools', () => {
 
   it('fence-checks recall before and after reading active memory', async () => {
     const executionAuthority = authority();
-    searchPersonaMemoryMock.mockResolvedValue([]);
+    recallPersonaMemoryMock.mockResolvedValue({ results: [], total: 0, waiting: 2 });
     await expect(executePersonaTool('recall', { query: 'release', limit: 5 }, {
       executionAuthority,
       personaAttribution: {
@@ -332,30 +334,33 @@ describe('authored Persona tools', () => {
         activityId: 'activity_test',
         behaviorRevisionId: 'revision_test',
       },
-    })).resolves.toMatchObject({ success: true, data: { memories: [] } });
+    })).resolves.toEqual({
+      success: true,
+      data: {
+        memories: [], notes_in_total: 0, notes_waiting: 2,
+        about_waiting_notes: expect.stringMatching(/wait for them under "Needs you".*do not offer to save it/),
+      },
+    });
     expect(executionAuthority.assertCurrent).toHaveBeenCalledTimes(2);
-    expect(searchPersonaMemoryMock).toHaveBeenCalledWith('persona_test', {
-      query: 'release',
-      limit: 6,
-      offset: 0,
-      coreOnly: false,
-      statuses: ['active'],
+    expect(recallPersonaMemoryMock).toHaveBeenCalledWith('persona_test', {
+      query: 'release', limit: 50, offset: 0, coreOnly: false,
     });
   });
 
-  it('gives recall a way to the rest', async () => {
-    const context = { executionAuthority: authority(), personaAttribution: {
-      personaId: 'persona_test', activityId: 'activity_test', behaviorRevisionId: 'revision_test' } };
-    const notes = Array.from({ length: 120 }, (_, index) => ({ item: { id: `note-${index}` } }));
-    searchPersonaMemoryMock.mockImplementation(async (_id, { offset, limit }) => notes.slice(offset, offset + limit));
-    const seen: string[] = [];
-    for (let offset: number | undefined = 0; offset !== undefined;) {
-      const { data } = await executePersonaTool('recall', { limit: 50, offset, core_only: true }, context) as {
-        data: { memories: typeof notes; next_offset?: number } };
-      seen.push(...data.memories.map(({ item }) => item.id));
-      offset = data.next_offset;
-    }
-    expect(seen).toEqual(notes.map(({ item }) => item.id));
+  it('tells the agent which notes the user kept, whoever wrote them', async () => {
+    const note = { content: 'Closed on Mondays.', kind: 'semantic', trust: 'model_inference', importance: 0.5, createdAt: 1 };
+    recallPersonaMemoryMock.mockResolvedValue({
+      results: [
+        { item: { ...note, id: 'memory_kept', reviewedAt: 2 }, fits: true },
+        { item: { ...note, id: 'memory_by_itself' }, fits: true },
+      ],
+      total: 2, waiting: 0,
+    });
+    const { data } = await executePersonaTool('recall', { query: 'closed' }, {
+      executionAuthority: authority(),
+      personaAttribution: { personaId: 'persona_test', activityId: 'activity_test', behaviorRevisionId: 'revision_test' },
+    }) as { data: { memories: Array<{ id: string; kept_by_user?: true }> } };
+    expect(data.memories.filter(({ kept_by_user: kept }) => kept).map(({ id }) => id)).toEqual(['memory_kept']);
   });
 
   it('turns a reusable lesson into a reviewable improvement under the live fence', async () => {

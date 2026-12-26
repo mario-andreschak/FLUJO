@@ -49,6 +49,7 @@ export default function ChosenNotes({ notes, total, onMore, actions, children }:
         </QuietButton>
         {chosen.length > 0 ? actions.map(({ key, label, run }) => (
           <QuietButton
+            changes
             key={key}
             size="small"
             onClick={async () => {

@@ -4,6 +4,12 @@ import { availableParallelism } from 'node:os';
 import path from 'node:path';
 
 /**
+ * Every program FLUJO starts inherits this variable with the number of the FLUJO it belongs to, and so does everything
+ * that one starts. The bash app adds a number for each command (mcp-servers/bash/src/windowsProgramSearch.ts).
+ */
+export const OWN_MARK = 'FLUJO_COMMAND';
+
+/**
  * Without a start time nothing is known about the program just now, only that it may still run.
  * `used` is the processor time it needed so far, only to be compared with an earlier one.
  * `started` is a number only on Windows, where it tells which of two programs started first.
@@ -101,7 +107,10 @@ const WINDOWS_PATIENCE_MS = 20_000;
 const programsFromWindows = async () => (await windowsPrograms({ timeoutMs: WINDOWS_PATIENCE_MS }))
   .map(({ pid, parent, started, used, hasWindow }) => ({ pid, parent, started, used, group: hasWindow ? pid : undefined }));
 
-const listPrograms = process.platform === 'win32' ? programsFromWindows : process.platform === 'linux' ? programsFromProc : programsFromPs;
+export const listPrograms = process.platform === 'win32' ? programsFromWindows : process.platform === 'linux' ? programsFromProc : programsFromPs;
+
+/** The process group a program runs in; Windows has none. @param {number} pid */
+export const groupOf = async (pid) => process.platform === 'win32' ? undefined : (await listPrograms()).find((program) => program.pid === pid)?.group;
 
 /** @type {Promise<Program[]>} */
 let latestListing = Promise.resolve([]);

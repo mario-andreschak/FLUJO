@@ -25,6 +25,12 @@ import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/encryption/secure/route');
 
+const statusResponse = async () => NextResponse.json(await getEncryptionStatus(), { headers: { 'Cache-Control': 'no-store' } });
+
+async function GET_handler(req: NextRequest) {
+  return assertLocalRequest(req) ?? statusResponse();
+}
+
 async function POST_handler(req: NextRequest) {
   const requestId = uuidv4();
   // log.info(`Handling secure encryption request`, { requestId });
@@ -57,7 +63,7 @@ async function POST_handler(req: NextRequest) {
       // Handle different actions
     switch (action) {
       case 'status':
-        return NextResponse.json(await getEncryptionStatus(), { headers: { 'Cache-Control': 'no-store' } });
+        return await statusResponse();
       case 'initialize':
         log.info(`Processing initialize action`, { requestId }); // Keep as info
         if (!password) {
@@ -222,4 +228,5 @@ async function POST_handler(req: NextRequest) {
   }
 }
 
+export const GET = withWorkspaceRoute(GET_handler);
 export const POST = withWorkspaceRoute(POST_handler);

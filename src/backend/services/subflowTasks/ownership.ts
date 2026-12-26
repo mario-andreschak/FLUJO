@@ -3,6 +3,7 @@ import { constants, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { getDataDir } from '@/utils/paths';
 import { getCurrentWorkspace } from '@/utils/workspace';
+import { newFolder } from '@/utils/newFolder';
 import type { SubflowTaskRecord } from '@/shared/types/subflowTasks';
 import { isRuntimeProcessIdentityAlive } from '../enduringAgents/runtimeLock';
 
@@ -55,7 +56,7 @@ async function prepareInstallationId(root: string): Promise<string> {
   try { return await readInstallationId(directory); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
   await fs.mkdir(root, { recursive: true });
-  const staging = await fs.mkdtemp(path.join(root, '.flujo-detached-identity-'));
+  const staging = await newFolder(path.join(root, '.flujo-detached-identity-'));
   try {
     await fs.writeFile(path.join(staging, 'identity.json'), JSON.stringify({ version: 1, id: randomUUID() }), { mode: 0o600 });
     // Publish a complete, nonempty directory atomically. A competing creator

@@ -21,11 +21,11 @@ export default function ForChosen({ apps, folders, onSwitch, onChange, onDelete 
   const [folder, ...others] = new Set(apps.map(folderOf));
   return (
     <>
-      {apps.some(({ disabled }) => disabled) && <QuietButton onClick={() => onSwitch(true)}>{t('apps.do.on')}</QuietButton>}
-      {apps.some(({ disabled }) => !disabled) && <QuietButton onClick={() => onSwitch(false)}>{t('apps.do.off')}</QuietButton>}
-      <QuietButton onClick={() => onChange({ favorite: !areStarred })}>{t(areStarred ? 'ui.list.unstar' : 'ui.list.star')}</QuietButton>
-      <QuietButton aria-haspopup="menu" onClick={event => setFolderAt(event.currentTarget)}>{t('ui.list.folder')}</QuietButton>
-      <QuietButton onClick={onDelete}>{t('ui.list.delete')}</QuietButton>
+      {apps.some(({ disabled }) => disabled) && <QuietButton changes onClick={() => onSwitch(true)}>{t('apps.do.on')}</QuietButton>}
+      {apps.some(({ disabled }) => !disabled) && <QuietButton changes onClick={() => onSwitch(false)}>{t('apps.do.off')}</QuietButton>}
+      <QuietButton changes onClick={() => onChange({ favorite: !areStarred })}>{t(areStarred ? 'ui.list.unstar' : 'ui.list.star')}</QuietButton>
+      <QuietButton changes aria-haspopup="menu" onClick={event => setFolderAt(event.currentTarget)}>{t('ui.list.folder')}</QuietButton>
+      <QuietButton changes onClick={onDelete}>{t('ui.list.delete')}</QuietButton>
       <FolderAssignMenu
         anchorEl={folderAt}
         open={folderAt !== null}

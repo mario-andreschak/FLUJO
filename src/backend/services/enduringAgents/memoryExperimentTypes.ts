@@ -18,8 +18,6 @@ export interface MemoryRankingWeights {
   readonly trustWeights: Readonly<Record<MemoryTrust, number>>;
   readonly coreBonus: number;
   readonly coreExemptFromDecay: boolean;
-  readonly lexicalWeight: number;
-  readonly semanticWeight: number;
 }
 
 export interface MemoryDedupSettings {
@@ -79,7 +77,6 @@ export interface MemoryExperimentQueryCase {
   readonly relevantIds: readonly string[];
   readonly expectedOrder?: readonly string[];
   readonly candidateIds?: readonly string[];
-  readonly semanticScores?: Readonly<Record<string, number>>;
 }
 
 export interface MemoryExperimentDuplicateCase {
@@ -159,7 +156,6 @@ export interface MemoryExperimentDuplicateOutcome {
 export interface MemoryExperimentResult {
   readonly variantId: string;
   readonly fixtureVersion: string;
-  readonly mode: 'lexical-only' | 'fixture-semantic';
   readonly effectiveSettings: {
     readonly ranking: MemoryRankingWeights;
     readonly dedup: MemoryDedupSettings;

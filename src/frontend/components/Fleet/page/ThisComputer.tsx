@@ -60,7 +60,7 @@ export default function ThisComputer({ page, showsReach, onInvite, onShowOnMap }
               label={t('machines.more', { name: t('machines.thisComputer') })}
               items={[
                 { key: 'name', label: t(CONTROL_KEYS.rename), onSelect: () => setIsNaming(true) },
-                ...(onShowOnMap ? [{ key: 'map', label: t('machines.showOnMap'), onSelect: onShowOnMap }] : []),
+                ...(onShowOnMap ? [{ key: 'map', label: t('machines.showOnMap'), onSelect: onShowOnMap, onlyLooks: true }] : []),
               ]}
             />
           )}

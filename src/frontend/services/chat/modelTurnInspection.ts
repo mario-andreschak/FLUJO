@@ -1,4 +1,3 @@
-import CryptoJS from 'crypto-js';
 import type { ModelTurnSnapshot } from '@/shared/types/modelTurn';
 
 const PAGE = 65532;
@@ -160,13 +159,12 @@ export interface ModelTurnInspection extends Pick<ModelTurnSnapshot, 'version' |
   wire: ArchivedModelTurnValue | undefined;
   source: ArchivedModelTurnValue;
   additionalMetadata: boolean;
-  integrity: { readonly bytes: number; readonly sha256: string };
 }
 export async function readModelTurnInspection(response: Response, signal?: AbortSignal): Promise<ModelTurnInspection> {
   if (!response.body || response.headers.get('X-Flujo-Model-Turn-Format') !== 'json-chunks-v1') throw new Error('Chunked model-turn inspection is unavailable.');
-  const archive = new ArchiveBytes(), hash = CryptoJS.algo.SHA256.create(), reader = response.body.getReader();
+  const archive = new ArchiveBytes(), reader = response.body.getReader();
   const decoder = new TextDecoder('utf-8', { fatal: true });
-  let pending = '', terminal: { bytes: number; sha256: string } | undefined;
+  let pending = '', terminal: { bytes: number } | undefined;
   const abort = () => { void reader.cancel(signal?.reason).catch(() => undefined); };
   signal?.addEventListener('abort', abort, { once: true });
   try {
@@ -182,20 +180,15 @@ export async function readModelTurnInspection(response: Response, signal?: Abort
           if (newline > 90000 || terminal) throw new Error('Invalid model-turn transport record.');
           const record = JSON.parse(pending.slice(0, newline)); pending = pending.slice(newline + 1);
           if (record.kind === 'chunk' && Object.keys(record).length === 2 && typeof record.data === 'string' && record.data.length <= 87384) {
-            const binary = atob(record.data), bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
-            archive.append(bytes);
-            const words: number[] = [];
-            for (let i = 0; i < bytes.length; i++) words[i >>> 2] = (words[i >>> 2] ?? 0) | (bytes[i] << (24 - i % 4 * 8));
-            hash.update(CryptoJS.lib.WordArray.create(words, bytes.length));
-          } else if (record.kind === 'end' && Object.keys(record).length === 3 && Number.isSafeInteger(record.bytes)
-            && typeof record.sha256 === 'string' && /^[a-f0-9]{64}$/.test(record.sha256)) terminal = record;
+            archive.append(Uint8Array.from(atob(record.data), c => c.charCodeAt(0)));
+          } else if (record.kind === 'end' && Object.keys(record).length === 2 && Number.isSafeInteger(record.bytes)) terminal = record;
           else throw new Error('Invalid model-turn transport record.');
         }
         if (pending.length > 90000) throw new Error('Model-turn transport record exceeds its limit.');
       }
     }
     pending += decoder.decode();
-    if (pending || !terminal || terminal.bytes !== archive.length || terminal.sha256 !== hash.finalize().toString()) throw new Error('Model-turn inspection integrity failed.');
+    if (pending || !terminal || terminal.bytes !== archive.length) throw new Error('The end of the model turn is missing.');
     const range = { start: archive.skip(0), end: archive.length };
     const fields = archive.fields(range, new Set(['version', 'entry', 'media', 'counts', 'provenance', 'contextCompaction', 'canonicalMessages', 'genericWire', 'sdkRequest']));
     const parse = (name: string) => { const value = fields.get(name); return value ? JSON.parse(archive.text(value.start, value.end)) : undefined; };
@@ -210,7 +203,6 @@ export async function readModelTurnInspection(response: Response, signal?: Abort
     const summary = { media: metadata('media') ?? [], counts: metadata('counts'), provenance: metadata('provenance'),
       contextCompaction: metadata('contextCompaction') };
     return { kind: 'chunked-model-turn', version: parse('version'), entry: parse('entry'), ...summary, additionalMetadata,
-      integrity: { bytes: archive.length, sha256: terminal.sha256 },
       canonical: ref('canonicalMessages'), wire: ref('genericWire'), sdkRequest: ref('sdkRequest'), source: new ArchivedModelTurnValue(archive, range) };
   } catch (error) { archive.chunks.length = 0; await reader.cancel(error).catch(() => undefined); signal?.throwIfAborted(); throw error; }
   finally { signal?.removeEventListener('abort', abort); reader.releaseLock(); }

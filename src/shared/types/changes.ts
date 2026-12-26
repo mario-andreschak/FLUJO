@@ -6,7 +6,10 @@ export const CHANGE_TOPICS = [
   'agents', 'allowance', 'automations', 'chats',
   // Cloud machines being made, and what linked machines and provider accounts said last.
   'fleet',
-  'goals', 'meetings', 'models', 'personas', 'projects', 'saving', 'servers', 'teams',
+  'goals', 'meetings', 'models', 'personas',
+  // The phones that get messages from here.
+  'phones',
+  'projects', 'saving', 'servers', 'teams',
   // Something was counted for the usage page.
   'usage',
   // A newer FLUJO is there, or renewing it goes on.

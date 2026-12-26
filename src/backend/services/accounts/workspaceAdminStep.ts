@@ -1,6 +1,7 @@
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { REVEAL_SECRETS_ACTION, decideWorkspaceAccess } from './access';
 import { currentAccountPrincipal } from './context';
+import { mayStartHostProgram } from './hostAccess';
 import { denialResponse } from './requestAccess';
 import { loadEnabledAccounts } from './store';
 
@@ -24,4 +25,9 @@ export async function workspaceAdminStepRefused(now = Date.now()): Promise<Respo
   const workspace = getCurrentWorkspace();
   const decision = decideWorkspaceAccess(accounts, principal, workspace, REVEAL_SECRETS_ACTION, now);
   return decision.allowed ? null : denialResponse(decision.denial, workspace);
+}
+
+/** The answer to a person who may not use the computer FLUJO runs on, for a step of a workspace route that does; `null` to go on. */
+export async function hostStepRefused(): Promise<Response | null> {
+  return await mayStartHostProgram() ? null : denialResponse('host-access-required', getCurrentWorkspace());
 }

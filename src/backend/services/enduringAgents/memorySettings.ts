@@ -8,11 +8,7 @@
 import { createLogger } from '@/utils/logger';
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { workspaceCacheKey } from '@/utils/workspace';
-import {
-  DEFAULT_MEMORY_SETTINGS,
-  type MemorySettings,
-  mergeMemorySettings,
-} from '@/shared/types/memorySettings';
+import { mergeMemorySettings, type MemorySettings } from '@/shared/types/memorySettings';
 import { StorageKey } from '@/shared/types/storage/storage';
 
 const log = createLogger('backend/services/enduringAgents/memorySettings');
@@ -20,9 +16,9 @@ const log = createLogger('backend/services/enduringAgents/memorySettings');
 // Cache: workspace-local (workspaceCacheKey) + global Map
 const SETTINGS_TTL_MS = 60_000; // 1 minute
 declare global {
-  var __flujo_memory_settings_cache: Map<string, { value: Required<MemorySettings>; at: number }> | undefined;
+  var __flujo_memory_settings_cache: Map<string, { value: MemorySettings; at: number }> | undefined;
 }
-const settingsCache: Map<string, { value: Required<MemorySettings>; at: number }> =
+const settingsCache: Map<string, { value: MemorySettings; at: number }> =
   global.__flujo_memory_settings_cache ??
   (global.__flujo_memory_settings_cache = new Map());
 
@@ -31,14 +27,14 @@ const settingsCache: Map<string, { value: Required<MemorySettings>; at: number }
  * Merges stored settings with defaults, returning a complete settings object.
  * @returns Merged MemorySettings with all fields populated
  */
-export async function getMemorySettings(): Promise<Required<MemorySettings>> {
+export async function getMemorySettings(): Promise<MemorySettings> {
   const settingsKey = workspaceCacheKey('memory-settings');
   const cached = settingsCache.get(settingsKey);
   if (cached && Date.now() - cached.at < SETTINGS_TTL_MS) {
     return cached.value;
   }
 
-  let value: Required<MemorySettings>;
+  let value: MemorySettings;
   try {
     const stored = await loadItem<Partial<MemorySettings>>(
       StorageKey.MEMORY_SETTINGS,
@@ -47,7 +43,7 @@ export async function getMemorySettings(): Promise<Required<MemorySettings>> {
     value = mergeMemorySettings(stored ?? undefined);
   } catch (error) {
     log.warn('Failed to load memory settings; using defaults.', { error });
-    value = { ...DEFAULT_MEMORY_SETTINGS };
+    value = mergeMemorySettings();
   }
 
   settingsCache.set(settingsKey, { value, at: Date.now() });

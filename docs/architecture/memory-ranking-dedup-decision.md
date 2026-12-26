@@ -71,6 +71,7 @@ A 90-day half-life balances freshness with continuity.
 - **A threshold for similarity, higher or lower:** rejected. In a long sentence one other name changes fewer letters than another way to say the same, so no number separates the two groups.
 - **Lists of names, negations, units or opposites:** rejected because they are needed for every language and never complete.
 - **An AI or embeddings for every note:** rejected because of cost and because two customers are neighbours for embeddings too.
+- **A search of notes by meaning:** it was built for issue #451 and taken out again, because nothing ever made the numbers it compared and it needed one more AI, with a key of its own, that reads every note. Forms of words, the most important other notes behind those that fit, and the agent's own AI, which can ask again in other words, take its place.
 - **Runtime or workspace settings:** deferred because validation, persistence, API/UI exposure, versioning, and compatibility behavior need a separate design.
 
 ## Safety and compatibility

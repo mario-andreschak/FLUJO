@@ -13,7 +13,7 @@ import { appendFileSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, 
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { STARTUP_FAILURE, probe, startupProblem, startupStillFailing } from './flujo-drive.mjs';
+import { STARTUP_FAILURE, hasStarted, probe, startupProblem } from './flujo-drive.mjs';
 import { readLog } from './flujo-drive-seed.mjs';
 import { UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
 
@@ -224,7 +224,7 @@ export async function runServerStep(step, state, { logFile, echo, readyMs = SERV
       if (problem) throw new Error(problem);
       const { api, page } = await check(step.url);
       const answers = api && page;
-      if (answers && !startupStillFailing(readLog(logFile))) break;
+      if (answers && await hasStarted(step.url)) break;
       if (Date.now() > ready) throw new Error(answers ? STARTUP_FAILURE : `did not answer at ${step.url} within ${readyMs / 60_000} minutes`);
       await delay(2_000);
     }

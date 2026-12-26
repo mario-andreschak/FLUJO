@@ -246,6 +246,8 @@ a {
   color: var(--text-2);
   font-size: var(--font-small);
   font-weight: 570;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .app-loading__mark {

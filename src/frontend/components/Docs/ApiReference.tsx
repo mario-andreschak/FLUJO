@@ -30,6 +30,7 @@ import StickySearchBar from '@/frontend/components/shared/StickySearchBar';
 import { useAutoFocusSearch } from '@/frontend/hooks/useAutoFocusSearch';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
+import { ForOneself } from '@/frontend/access/LookOnly';
 
 const GROUP_MESSAGE_KEYS = {
   openai: { name: 'docs.group.openai.name', description: 'docs.group.openai.description' },
@@ -234,21 +235,23 @@ export default function ApiReference() {
       </Paper>
 
       <StickySearchBar mode="page" sx={{ mb: 3 }}>
-        <TextField
-          fullWidth
-          size="small"
-          inputRef={searchInputRef}
-          placeholder={t('docs.search')}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          slotProps={{ input: {
-            startAdornment: (
-              <InputAdornment position="start">
-                <SearchIcon fontSize="small" />
-              </InputAdornment>
-            ),
-          } }}
-        />
+        <ForOneself>
+          <TextField
+            fullWidth
+            size="small"
+            inputRef={searchInputRef}
+            placeholder={t('docs.search')}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            slotProps={{ input: {
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon fontSize="small" />
+                </InputAdornment>
+              ),
+            } }}
+          />
+        </ForOneself>
       </StickySearchBar>
 
       {filteredGroups.length === 0 && (

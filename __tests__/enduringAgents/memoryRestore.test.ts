@@ -1,14 +1,17 @@
 import { NextRequest } from 'next/server';
 
 import { DELETE as reopenRoute, POST as decideRoute } from '@/app/v1/personas/[personaId]/memories/[memoryId]/resolve-conflict/route';
+import { GET as copiesRoute } from '@/app/v1/personas/[personaId]/memories/copies/route';
 import { POST as restoreRoute } from '@/app/v1/personas/[personaId]/memories/[memoryId]/restore/route';
 import { GET as readSettings, PATCH as changeSettings } from '@/app/v1/personas/memory-settings/route';
 import { claimNextPersonaActivity, enqueuePersonaMailboxItem } from '@/backend/services/enduringAgents';
 import {
+  activateMemory,
   correctMemory,
   forgetMemory,
   getPersonaMemory,
   pinMemoryToCore,
+  startReviewTime,
   storeMemoryCandidate,
 } from '@/backend/services/enduringAgents/memoryKernel';
 import { getPersona, saveMemoryItems } from '@/backend/services/enduringAgents/store';
@@ -91,6 +94,7 @@ const alwaysInMind = async (personaId: string) => (await getPersona(personaId))?
 describe('bringing back a forgotten note', () => {
   it('remembers a note whose time ran out from now on, also while the agent works', () => withPersona(async (personaId) => {
     const { id } = await storeMemoryCandidate(note(personaId, 'model_inference'));
+    await startReviewTime(personaId, [id]);
     await sweepMemoryCandidates(Date.now() + 30 * DAY_MS);
     expect(await getPersonaMemory(personaId, id)).toMatchObject({ status: 'forgotten', lifecycleReason: 'expired' });
     await enqueuePersonaMailboxItem({
@@ -111,7 +115,7 @@ describe('bringing back a forgotten note', () => {
     await forgetMemory(personaId, waiting.id);
     const back = await bringBack(personaId, waiting.id, { toReview: true });
     expect(back.status).toBe('candidate');
-    expect(back.expiresAt).toBeGreaterThanOrEqual(waiting.expiresAt!);
+    expect(back.expiresAt).toBeGreaterThan(Date.now());
   }));
 
   it('puts an earlier text in the place of the later one, also among the notes always in mind', () => withPersona(async (personaId) => {
@@ -183,5 +187,53 @@ describe('confirming by itself what came up in several chats', () => {
     expect(await changed.json()).toEqual({ autoPromoteEnabled: true });
     expect(await read()).toEqual({ autoPromoteEnabled: true });
     expect((await changeSettings(request('memory-settings', 'PATCH', { autoPromoteEnabled: 'yes' }))).status).toBe(400);
+  }));
+});
+
+it('names the notes that say the same, the one that says the most first, and leaves out forgotten ones', () => withPersona(async (personaId) => {
+  const short = await known(personaId, 'Hollmann Mill delivers flour.');
+  const full = await known(personaId, 'Hollmann Mill delivers flour on Tuesdays.');
+  await known(personaId, 'The bakery has three ovens.');
+  const copies = async (id: string) => {
+    const response = await copiesRoute(request(`${id}/memories/copies`, 'GET'), { params: Promise.resolve({ personaId: id }) });
+    return { status: response.status, body: await response.json() };
+  };
+  expect(await copies(personaId)).toMatchObject({ status: 200, body: { groups: [[{ id: full.id, content: full.content }, { id: short.id }]] } });
+  await forgetMemory(personaId, short.id);
+  expect(await copies(personaId)).toEqual({ status: 200, body: { groups: [] } });
+  expect((await copies('no agent')).status).toBe(404);
+}));
+
+describe('what the agent concluded and what is always in mind', () => {
+  /** Counts because it came up in several chats; nobody has looked at it. */
+  const concluded = async (personaId: string) => {
+    const suggestion = await storeMemoryCandidate({ ...note(personaId, 'model_inference'), content: 'The office opens at nine.' });
+    const { expiresAt: _never, ...rest } = suggestion;
+    await saveMemoryItems(personaId, [{ ...rest, status: 'active', updatedAt: suggestion.updatedAt + 1 }]);
+    return suggestion.id;
+  };
+
+  it('is there once the person marks it as important, and they stand for it from then on', () => withPersona(async (personaId) => {
+    const id = await concluded(personaId);
+    expect((await pinMemoryToCore(personaId, id)).map((item) => item.id)).toContain(id);
+    expect((await getPersonaMemory(personaId, id)).reviewedAt).toEqual(expect.any(Number));
+  }));
+
+  it('takes the place of an important note when the person decides for it', () => withPersona(async (personaId) => {
+    const id = await concluded(personaId);
+    const mine = await known(personaId, 'The office opens at eight.');
+    await saveMemoryItems(personaId, [{ ...await getPersonaMemory(personaId, mine.id), conflictsWith: [id], updatedAt: mine.updatedAt + 2 }]);
+    await pinMemoryToCore(personaId, mine.id);
+    await decide(personaId, id, mine.id, 'keep_left');
+    expect(await alwaysInMind(personaId)).toContain(id);
+  }));
+
+  it('is there when the person keeps the correction of an important note', () => withPersona(async (personaId) => {
+    const mine = await known(personaId, 'The office opens at eight.');
+    await pinMemoryToCore(personaId, mine.id);
+    const before = await alwaysInMind(personaId);
+    const { id } = await storeMemoryCandidate({ ...note(personaId, 'model_inference'), content: 'The office opens at ten.', supersedes: [mine.id] });
+    await activateMemory(personaId, id);
+    expect(await alwaysInMind(personaId)).toEqual(before.map((important) => important === mine.id ? id : important));
   }));
 });

@@ -8,6 +8,7 @@ import Spinner from '@/frontend/components/shared/Spinner';
 import { EmptyState, MainButton, QuietButton, TabbedContent } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useEditLease } from '@/frontend/hooks/useEditLease';
+import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import { trashService } from '@/frontend/services/trash';
 import type { AgentRow } from '@/shared/types/agents';
 import { DeletedMessage } from '@/frontend/components/trash/TrashActions';
@@ -100,6 +101,7 @@ function useUndoKeys({ undo, redo }: AgentDocument) {
 function OpenedAgent({ id, work, navigation, agents, owner, ais, apps, onConnectAi, onDuplicate, onDelete, offerUndo, onFailed }: AgentPageProps & { work: AgentDocument }) {
   const { t, formatList } = useI18n();
   const { agent, refused, isGone } = useAgentState(work);
+  const wordsOf = useRefusalWords();
   const { others } = useEditLease('flow', id, true);
   const [sheet, setSheet] = useState<'change' | 'check'>();
   const isWide = useMediaQuery('(min-width: 1200px)', { noSsr: true });
@@ -150,7 +152,7 @@ function OpenedAgent({ id, work, navigation, agents, owner, ais, apps, onConnect
           />
           <div aria-live="polite">
             {others.length > 0 && <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>{t('agentEdit.alsoChanging', { names: formatList(others.map(({ name }) => name)) })}</Typography>}
-            {refused && <Alert severity="error" sx={{ mt: 1.5 }}>{t('agentEdit.refused', { reason: refused })}</Alert>}
+            {refused && <Alert severity="error" sx={{ mt: 1.5 }}>{t('agentEdit.refused', { reason: wordsOf(refused) })}</Alert>}
             {isGone && <Alert severity="warning" sx={{ mt: 1.5 }} action={<BringBack id={id} onBack={() => void work.flush()} />}>{t('agentEdit.gone')}</Alert>}
           </div>
           <Box sx={{ mt: 2 }}>

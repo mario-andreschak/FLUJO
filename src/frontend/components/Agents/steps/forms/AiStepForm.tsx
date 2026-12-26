@@ -14,7 +14,7 @@ import { StepApps, StepFiles, StepHelpers } from './StepApps';
 /** What an AI does in this step. */
 export default function AiStepForm({ step }: { step: FlowNode }) {
   const { t } = useI18n();
-  const { agent, change, open } = useAgentEditor();
+  const { agent, apps, change, open } = useAgentEditor();
   const ways = ownWaysOf(agent, step);
   return (
     <Stack spacing={2.5}>
@@ -28,7 +28,7 @@ export default function AiStepForm({ step }: { step: FlowNode }) {
       {ways.length > 0 && (
         <Box role="group" aria-label={t('agentEdit.way.when')}>
           <FormLabel component="div" sx={{ mb: 0.75, color: 'text.primary', fontWeight: 570 }}>{t('agentEdit.way.when')}</FormLabel>
-          {ways.map(({ id, to, words }) => <ItemRow key={id} primary={words} secondary={stepName(to, t)} onSelect={() => open(id)} />)}
+          {ways.map(({ id, to, words }) => <ItemRow key={id} primary={words} secondary={stepName(to, t, apps)} onSelect={() => open(id)} />)}
         </Box>
       )}
       <ModelField step={step} />

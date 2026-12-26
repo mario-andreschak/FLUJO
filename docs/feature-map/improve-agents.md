@@ -9,6 +9,7 @@ FLUJO writes better instructions for one step of an agent, tries them on example
 - `improve-agents-target`: on the agent's page "Which step" chooses the step when several use an AI; on "Improve agents" it is "Agent and step", and "No agent, only instructions" tests plain text.
 - `improve-agents-from-chats`: "Make examples from my last chats" chooses the newest requests; the checklist changes the choice, "Show older ones" loads more.
 - `improve-agents-examples`: each example is used for "Learning" or the "Final check", with texts an answer has to or must not contain and "Write the answer of a tool"; "Add an example" and "Remove". "More settings" has what a good answer does, the rounds and the tools that really run.
+- `improve-agents-unfinished`: a test that was not started stays on this device for its step, also after another tab, a reload or in another window. It goes when it is started or with "Start over"; "Bring back what stood here before" undoes that.
 - `improve-agents-run`: "Start the test"; "Pause", "Go on", "Stop", "Change and test again", "Save as a file".
 - `improve-agents-result`: what was found and what it proves, both versions side by side, each example with every answer; "Use the better version" (an agent) or "Make an agent from it" (only instructions).
 - `improve-agents-versions`: "Go back to this version", "Use this version", "Show its test", "What happened when".

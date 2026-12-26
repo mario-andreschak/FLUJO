@@ -1,6 +1,7 @@
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { RequestOptions } from '@modelcontextprotocol/sdk/shared/protocol.js';
 import type { ListResourcesRequest, ListResourcesResult, ListResourceTemplatesResult, ListPromptsResult } from '@modelcontextprotocol/sdk/types.js';
+import { isNegotiatingClient } from './sdkMarks';
 
 /** Return a complete catalog or fail; never publish a silently truncated inventory. */
 export async function collectCatalogPages<T, R extends { nextCursor?: string }>(
@@ -23,8 +24,12 @@ export async function collectCatalogPages<T, R extends { nextCursor?: string }>(
   throw new Error('MCP catalog exceeded 1000 pages');
 }
 
+/** The SDK gives an empty list then, and says so in the terminal each time. */
+const lacks = (client: object, kind: 'prompts' | 'resources') => isNegotiatingClient(client) && !(client as Client).getServerCapabilities()?.[kind];
+
 export async function listResourcePages(client: Pick<Client, 'listResources'>, cursor?: string, options?: RequestOptions,
   meta: Pick<NonNullable<ListResourcesRequest['params']>, '_meta'> = {}): Promise<ListResourcesResult> {
+  if (lacks(client, 'resources')) return { resources: [] };
   if (cursor !== undefined) return client.listResources({ cursor, ...meta }, options);
   const { firstPage, entries } = await collectCatalogPages(next => client.listResources(
     next === undefined ? (meta._meta && meta) : { cursor: next, ...meta }, options), page => page.resources);
@@ -33,6 +38,7 @@ export async function listResourcePages(client: Pick<Client, 'listResources'>, c
 }
 
 export async function listResourceTemplatePages(client: Pick<Client, 'listResourceTemplates'>, cursor?: string, options?: RequestOptions): Promise<ListResourceTemplatesResult> {
+  if (lacks(client, 'resources')) return { resourceTemplates: [] };
   if (cursor !== undefined) return client.listResourceTemplates({ cursor }, options);
   const { firstPage, entries } = await collectCatalogPages(next => client.listResourceTemplates(next === undefined ? undefined : { cursor: next }, options), page => page.resourceTemplates);
   const { nextCursor: _cursor, ...rest } = firstPage;
@@ -40,6 +46,7 @@ export async function listResourceTemplatePages(client: Pick<Client, 'listResour
 }
 
 export async function listPromptPages(client: Pick<Client, 'listPrompts'>, options?: RequestOptions): Promise<ListPromptsResult> {
+  if (lacks(client, 'prompts')) return { prompts: [] };
   const { firstPage, entries } = await collectCatalogPages(next => client.listPrompts(next === undefined ? undefined : { cursor: next }, options), page => page.prompts);
   const { nextCursor: _cursor, ...rest } = firstPage;
   return { ...rest, prompts: entries };

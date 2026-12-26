@@ -13,6 +13,8 @@ function notSavedInAllLanguages(saves: WaitingSave[]): string[] {
   }).join(' '));
 }
 
+export const hasLauncher = (): boolean => process.env.FLUJO_LAUNCHER === String(process.ppid) && Boolean(process.send);
+
 /**
  * Keeps the launcher informed about what is not saved yet, so that it can ask before FLUJO is closed (bin/server-stop.mjs), and
  * does what it says.

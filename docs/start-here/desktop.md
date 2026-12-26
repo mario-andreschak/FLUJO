@@ -29,9 +29,9 @@ The app is not signed by Microsoft or Apple yet, so your computer asks once whet
 Only do this with a file from the links above. You can check where a file comes from with the GitHub command line tool:
 `gh attestation verify <file> --repo mario-andreschak/FLUJO`.
 
-The first start takes longer than later ones. In the background the app then downloads the browser that FLUJO's browser
-tool uses (about 150 MB, once). If that download did not finish, or the browser was removed later, the browser tool
-downloads it the next time it is used, and the app checks for it again at its next start.
+The first start takes longer than later ones. In the background FLUJO then downloads the browser that its browser app
+uses, once; **Connected apps** says so at the browser app until it is there. If the download did not work, FLUJO tries
+again by itself, and an agent that needs the browser sooner waits for it.
 
 ## Closing and quitting
 

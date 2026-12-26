@@ -7,17 +7,20 @@ import {
   MEMORY_SCOPES,
   MEMORY_TRUST_LEVELS,
   MemorySourceRefSchema,
+  type MemoryItem,
   type MemorySourceRef,
   type MemoryTrust,
   type PersonaActivitySourceKind,
 } from '@/shared/types/enduringAgent';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import { chatsOfNote } from '@/shared/utils/chatsOfNote';
 import { getCurrentWorkspace } from '@/utils/workspace';
 
 import { stableEnduringAgentId } from './ids';
-import { MemoryUpkeepReadingSchema, describeReading, readUpkeepPart, type MemoryUpkeepReading, type UpkeepMessage, type UpkeepProgress } from './memoryUpkeepReading';
+import { MemoryUpkeepReadingSchema, NOTES_CHARS, describeReading, readUpkeepPart, type MemoryUpkeepReading, type UpkeepMessage, type UpkeepProgress } from './memoryUpkeepReading';
 import { evidenceDigest, normalizeMemorySourceRefs } from './provenance';
-import { storeMemoryCandidate } from './memoryKernel';
+import { correctMemory, listNotesInUse, storeMemoryCandidate } from './memoryKernel';
+import { findNotes, termsOf } from './memorySearch';
 
 export const MemoryMaintenanceEvidenceSchema = z.object({
   id: z.string().trim().min(1).max(128),
@@ -47,6 +50,9 @@ export const MemoryMaintenanceProposalSchema = z.object({
   confidence: z.number().min(0).max(1),
   importance: z.number().min(0).max(1),
   evidence_ids: z.array(z.string().trim().min(1).max(128)).min(1).max(10),
+  /** The note this one takes the place of. */
+  note_id: z.string().trim().min(1).max(128).optional(),
+  is_another_note: z.boolean().optional(),
 }).strict();
 
 const MaintenanceOutputSchema = z.object({
@@ -67,6 +73,7 @@ export const MemoryMaintenanceValidationIssueSchema = z.object({
     'invalid_json',
     'invalid_schema',
     'unknown_evidence',
+    'only_agent_said',
     'persistence_error',
   ]),
   path: z.string().trim().min(1).max(512).optional(),
@@ -197,7 +204,37 @@ function readingLine(read: MemoryUpkeepReading): string {
   ].join(' ');
 }
 
-export function renderMemoryMaintenancePrompt(plan: MemoryMaintenancePlan): string {
+export interface NotesThere {
+  notes: readonly Pick<MemoryItem, 'id' | 'status' | 'content'>[];
+  total: number;
+}
+
+const FITTING_PER_MESSAGE = 10;
+
+/** The notes an upkeep run compares with: those of this chat, those about what the person said, then the most important. */
+export async function notesForUpkeep(personaId: string, plan: MemoryMaintenancePlan, conversationId?: string): Promise<NotesThere> {
+  const all = await listNotesInUse(personaId);
+  const chosen = new Set(all.filter((note) => conversationId !== undefined && chatsOfNote(note).includes(conversationId)));
+  for (const { trust, content } of plan.evidence) {
+    if (!content || trust === 'model_inference') continue;
+    const fitting = findNotes(termsOf(content), all)
+      .map(({ note, hits }) => ({ note, fit: hits.reduce((sum, hit) => sum + hit, 0) }))
+      .sort((left, right) => right.fit - left.fit);
+    for (const { note } of fitting.slice(0, FITTING_PER_MESSAGE)) chosen.add(note);
+    await new Promise<void>((resolve) => { setImmediate(resolve); });
+  }
+  for (const note of all.toSorted((left, right) => right.importance - left.importance)) chosen.add(note);
+  const notes: MemoryItem[] = [];
+  let room = NOTES_CHARS;
+  for (const note of chosen) {
+    room -= note.content.length;
+    if (room < 0) break;
+    notes.push(note);
+  }
+  return { notes, total: all.length };
+}
+
+export function renderMemoryMaintenancePrompt(plan: MemoryMaintenancePlan, { notes, total }: NotesThere = { notes: [], total: 0 }): string {
   const envelope = plan.evidence.map((item) => ({
     evidence_id: item.id,
     trust: item.trust,
@@ -211,7 +248,15 @@ export function renderMemoryMaintenancePrompt(plan: MemoryMaintenancePlan): stri
     JSON.stringify(envelope),
     '</activity_memory_evidence>',
     '',
-    'Each successful call of the remember tool stores one inactive candidate memory, or says that a stored note already says the same.',
+    '<notes_already_there>',
+    JSON.stringify(notes.map(({ id, status, content }) => ({ note_id: id, ...(status === 'candidate' ? { waits_for_user: true } : {}), content }))),
+    '</notes_already_there>',
+    ...(notes.length < total ? [`These are ${notes.length} of ${total} notes: those of this talk, those about the same things and the most important ones.`] : []),
+    '',
+    'Compare with the notes already there first. What one of them says already, in whatever words, is not noted again. When the talk changes or completes a note, call remember with its note_id and the whole new text. One fact is one note.',
+    'Only what the user said, or what outside sources in the evidence say, can become a note. The answers of the agent are there so that you understand the user. What only the agent said is no note, and neither is that something is not known, was not found or was not said.',
+    "Write only the fact itself, in the user's language. Leave out who said it, when, how sure they were and that they asked to remember it: the source is kept beside the note.",
+    'Each successful call of the remember tool stores one note that counts once the user keeps it, or says which notes may say the same already.',
     `Usually ${plan.candidateLimit} or fewer are enough. Store more only when something that will be needed later would otherwise be lost. This replaces any number of memories named in other instructions.`,
     ...(plan.evidence.some((item) => item.alreadyRead)
       ? ['Entries with already_read were handled in an earlier run. They are here only so that the rest makes sense.'] : []),
@@ -322,6 +367,8 @@ export async function persistMemoryMaintenanceOutput(input: {
     });
   }
   const evidenceById = new Map(input.plan.evidence.map((item) => [item.id, item]));
+  /** Somebody was there to say it. Work without a person has only what the agent found out. */
+  const isTalk = input.plan.evidence.some(({ trust }) => trust === 'explicit_user');
   const proposals = parsed.data.memories;
   const created: MemoryItemSummary[] = [];
   const known: MemoryItemSummary[] = [];
@@ -339,7 +386,22 @@ export async function persistMemoryMaintenanceOutput(input: {
       });
       continue;
     }
+    if (isTalk && selected.every(({ sourceRefs }) => sourceRefs.every(({ kind }) => kind === 'conversation'))) {
+      issues.push({
+        code: 'only_agent_said',
+        path: `memories.${index}.evidence_ids`,
+        message: 'Only the agent itself said this. Name what the user said, or leave the note out.',
+      });
+      continue;
+    }
     const sourceRefs = selected.flatMap((item) => item.sourceRefs);
+    if (proposal.note_id) {
+      const note = await correctMemory(input.personaId, proposal.note_id, {
+        content: proposal.content, confidence: proposal.confidence, importance: proposal.importance, sourceRefs,
+      }, { executionAuthority: input.executionAuthority });
+      created.push({ id: note.id, status: note.status, trust: note.trust });
+      continue;
+    }
     const id = stableEnduringAgentId('memory', {
       purpose: 'post-activity-memory-candidate-v1',
       workspaceId: getCurrentWorkspace(),

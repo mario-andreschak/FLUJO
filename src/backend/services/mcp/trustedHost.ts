@@ -4,7 +4,7 @@ import { DEFAULT_INHERITED_ENV_VARS } from '@modelcontextprotocol/sdk/client/std
 import { DEFAULT_INHERITED_ENV_VARS as V2_INHERITED_ENV_VARS } from '@modelcontextprotocol/client/stdio';
 import type { MCPStdioConfig } from '@/shared/types/mcp';
 import { getCurrentWorkspace } from '@/utils/workspace';
-import { TrustedHostMcpError, trustedHostEnvironment, trustedHostMcpApprovalAsync, trustedHostMcpPolicySchema, sameTrustedHostConsent, verifyTrustedHostMcp, trustedHostPackageRunnerContext, type TrustedHostApproval } from '../security/trustedHostMcp';
+import { packageRefusal, TrustedHostMcpError, trustedHostEnvironment, trustedHostMcpApprovalAsync, trustedHostMcpPolicySchema, sameTrustedHostConsent, verifyTrustedHostMcp, trustedHostPackageRunnerContext, type TrustedHostApproval } from '../security/trustedHostMcp';
 import { mcpStringDataRecord } from '@/utils/mcp/connectionData';
 import { assertPackageRunnerResolution, packageRunnerArguments } from '../security/protectedPackageRunner';
 import { GOAL_ENDURANCE_FIXTURE_TOKEN_ENV, resolveGoalEnduranceFixtureToken } from './goalEnduranceFixtureEnvironment';
@@ -121,7 +121,7 @@ export async function resolveTrustedHostLaunch(config: MCPStdioConfig, approval?
     const runner = authority.policy.packageRunner;
     try { await assertPackageRunnerResolution(authority.policy.sourceRoot, authority.policy.entryPoint, config.cwd!, runner,
       { ...trustedHostPackageRunnerContext(config), inspectClosure: false }); }
-    catch { throw new TrustedHostMcpError('HOST_SOURCE_CHANGED'); }
+    catch (error) { throw packageRefusal(error); }
     const cache = [...environment].find(([name]) => name.toUpperCase() === 'NPM_CONFIG_CACHE')?.[1];
     if (!cache) throw new TrustedHostMcpError('HOST_POLICY_INVALID');
     return { command: config.command,
@@ -267,7 +267,7 @@ export async function attachTrustedHost(transport: HostTransport, config: MCPStd
         checkLive();
         try { await assertPackageRunnerResolution(initial.policy.sourceRoot, initial.policy.entryPoint, captured.cwd!, initial.policy.packageRunner,
           { ...trustedHostPackageRunnerContext(captured), inspectClosure: false }); }
-        catch { throw new TrustedHostMcpError('HOST_SOURCE_CHANGED'); }
+        catch (error) { throw packageRefusal(error); }
       }
       await start();
       // A revocation while the SDK awaited process startup closes this generation.

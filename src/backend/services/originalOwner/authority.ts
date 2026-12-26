@@ -14,10 +14,10 @@ import { getPersonaRuntimeClock } from '@/backend/services/enduringAgents/runtim
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { assertOriginalApproval } from './administration';
 import { assertOriginalNativeAccount } from './nativeAccount';
-import { addOriginalOwnerRun, readOriginalOwnerBook, readOriginalOwnerRuns, mutateOriginalOwnerBook, flushOriginalOwnerBook } from './store';
+import { addOriginalOwnerRun, readOriginalOwnerBook, readOriginalOwnerEnrollments, readOriginalOwnerRuns, mutateOriginalOwnerBook, flushOriginalOwnerBook } from './store';
 import { startRun } from './record';
 import {
-  accountModelPlan, bytesDigest, ownerDigest, refuse,
+  accountModelPlan, bytesDigest, ownerDigest, OWNER_ACCOUNT_MISSING, refuse,
   type OriginalOwnerAccount, type OriginalOwnerEnrollment, type OriginalOwnerRun,
 } from './types';
 
@@ -263,12 +263,16 @@ export async function bindOriginalOwnerAuthority(authority: FlowExecutionAuthori
   if (!authority.commitWhileCurrent) refuse('original_owner_persona_fence_required');
   await assertIntrinsicCapture(authority, source);
   const workspace = getCurrentWorkspace();
-  const book = await readOriginalOwnerBook({ personaId: source.personaId, taskId: source.taskId });
-  const matches = book.enrollments.filter(item => item.state === 'active' && item.workspace === workspace
+  const task = { personaId: source.personaId, taskId: source.taskId };
+  const matches = (await readOriginalOwnerEnrollments(task)).filter(item => item.state === 'active' && item.workspace === workspace
     && item.personaId === source.personaId && item.taskId === source.taskId);
   if (!matches.length) return;
   if (matches.length !== 1 || registry.roots.has(authority)) refuse('original_owner_capture_conflict');
-  const enrollment = matches[0], account = book.accounts.find(item => item.id === enrollment.accountId);
+  const enrollment = matches[0], account = (await readOriginalOwnerBook(task)).accounts.find(item => item.id === enrollment.accountId);
+  if (!account) {
+    refuse(OWNER_ACCOUNT_MISSING, 'The owner account of this task is not there any more, for example because its file was damaged. '
+      + 'Connect its AI model again, set up the owner account and give this task its permission again. Then start the task again.');
+  }
   await assertRecords(enrollment, account, workspace, source.personaId, source.taskId);
   const input = freezePlan(structuredClone(source));
   await authority.commitWhileCurrent(async () => {

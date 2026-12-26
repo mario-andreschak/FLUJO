@@ -12,6 +12,10 @@ export async function discardExpiredTrashPayload(item: StoredTrashItem): Promise
     const { releaseServerFiles } = await import('@/backend/services/mcp/serverDeletion');
     await releaseServerFiles(item.payload as MCPServerConfig, item.id);
   }
+  if (item.kind === 'flow') {
+    const { forgetVersionsOfDeleted } = await import('@/backend/services/flow/flowVersions');
+    await forgetVersionsOfDeleted(item);
+  }
   const deletedAgain = await readTrashItems({ kind: item.kind, itemId: item.itemId });
   if (deletedAgain.some(({ id }) => id !== item.id)) return;
   if (isSharedItemKind(item.kind)) await forgetHistoryOf(item.kind, item.itemId);

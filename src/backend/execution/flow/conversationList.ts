@@ -2,6 +2,7 @@ import mapValues from 'lodash/mapValues';
 import pick from 'lodash/pick';
 import { exposeExecutionConversationInList } from '@/backend/execution/extensions';
 import { listAllPendingQuestions } from '@/backend/services/questionRegistry';
+import { openWaitingNotes, suggestedAt, waitingNotesByChat } from '@/backend/services/pendingInputs/waitingNotes';
 import { listAllPendingElicitations, listPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
 import {
   chatGroupOf,
@@ -33,9 +34,12 @@ import { hasRunHere } from './runsHere';
 import { humanWaitOfChild } from './subflowHumanWait';
 import type { SharedState } from './types';
 import { lineOf } from '@/shared/utils/lineOf';
+import { createLogger } from '@/utils/logger';
 import { shortTurn } from '@/utils/shortTurn';
 import { chatAboveOf, conversationSidebarTitle, savedWaitOf, waitOfCall, waitOfQuestions, type ChatWait } from './summarizeConversation';
 import { listLiveApprovals, listPendingToolCalls } from './toolApprovalRegistry';
+
+const log = createLogger('backend/execution/flow/conversationList');
 
 /** Which chats somebody may see, and which chat is the helper of which. */
 export interface Chats {
@@ -126,7 +130,10 @@ function chatsOf(
 
 /** The chats a caller may see. `personas`: the owner at this machine also sees the chats of Personas. */
 export async function openChats(personas: boolean): Promise<Chats> {
-  const index = await openConversationIndex();
+  const [index] = await Promise.all([
+    openConversationIndex(),
+    openWaitingNotes().catch((error) => log.warn('Could not read which notes wait for the person; the list goes on without them', error)),
+  ]);
   const chats = chatsOf(index, personas);
   await chats.learn(index.ids());
   return chats;
@@ -222,12 +229,18 @@ const restingRows = new WeakMap<
 export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => ConversationListItem {
   const marks = newestMarks(loaded);
   const questions = openQuestions();
+  const notes = waitingNotesByChat();
+  const suggested = (id: string): ChatWait | undefined => {
+    const [note] = notes.get(id) ?? [];
+    return note && { waitingFor: 'note', waitingSince: suggestedAt(note), waitingText: lineOf(note.content) };
+  };
   const beganIn = ({ meetingFrom: from }: ConversationSummary) =>
     from && ('chat' in from ? chats.get(from.chat)?.title : from.machine);
   const now = (id: string) => {
     const chat = conversationNow(chats.get(id)!);
     const waiting = questions.get(id)
-      ?? (chat.waitingFor && pick(chat, 'waitingFor', 'waitingSince', 'waitingText', 'waitingAbout'));
+      ?? (chat.waitingFor && pick(chat, 'waitingFor', 'waitingSince', 'waitingText', 'waitingAbout'))
+      ?? (chat.status === 'running' ? undefined : suggested(id));
     return { chat, waiting };
   };
   const rowOf = (id: string): ConversationListItem => {
@@ -260,7 +273,8 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       plannedExecutionId: chat.plannedExecutionId,
       ...(parent && rootOf(chats, id) !== id ? { parentConversationId: parent } : {}),
       ...(chat.sessionKey ? { sessionKey: chat.sessionKey } : {}),
-      ...(waiting ?? asking[0] ?? {}),
+      ...(chat.isMemoryUpkeep ? { isMemoryUpkeep: true } : {}),
+      ...((waiting?.waitingFor === 'note' ? asking[0] : undefined) ?? waiting ?? asking[0] ?? {}),
       ...(chat.resumesAt !== undefined ? { resumesAt: chat.resumesAt } : {}),
       ...(activity ? { activity } : {}),
       ...(chat.finishedAt ? { finishedAt: chat.finishedAt } : {}),
@@ -284,7 +298,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
     };
   };
   const isAtRest = (id: string, { status, parentConversationId }: ConversationSummary) => !parentConversationId && status !== 'running'
-    && !questions.has(id) && !chatRunOf(id) && !getConversationStates().has(id) && helpersBelow(chats, [id]).length === 0;
+    && !questions.has(id) && !notes.has(id) && !chatRunOf(id) && !getConversationStates().has(id) && helpersBelow(chats, [id]).length === 0;
   return id => {
     const summary = chats.get(id)!;
     if (!isAtRest(id, summary)) return rowOf(id);
@@ -378,7 +392,7 @@ export async function readChatFilterChoices(personas: boolean): Promise<ChatFilt
   const found = { agent: new Map<string, string>(), ai: new Map<string, string>(), folder: new Map<string, string>(), machine: new Map<string, string>() };
   for (const chats of [live, deleted]) {
     for (const id of chats.ids()) {
-      if (rootOf(chats, id) !== id) continue;
+      if (rootOf(chats, id) !== id || chats.get(id)!.isMemoryUpkeep) continue;
       const { agentName, ai, folder, machine } = chats.get(id)!;
       if (agentName) found.agent.set(agentName, agentName);
       if (ai) found.ai.set(ai, ai);

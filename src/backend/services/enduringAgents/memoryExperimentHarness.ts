@@ -15,11 +15,10 @@ import type {
   MemoryRankingWeights,
 } from './memoryExperimentTypes';
 import { findConfirmedSameNote } from './memoryDeduplication';
+import { findNotes, termsOf } from './memorySearch';
 import {
   CURRENT_MEMORY_VARIANT,
-  MEMORY_SEMANTIC_FLOOR,
   scoreMemoryCandidate,
-  semanticCandidateEligible,
 } from './memoryRanking';
 
 const RANKING_KEYS = [
@@ -35,8 +34,6 @@ const RANKING_KEYS = [
   'trustWeights',
   'coreBonus',
   'coreExemptFromDecay',
-  'lexicalWeight',
-  'semanticWeight',
 ] as const;
 const DEDUP_KEYS = [
   'enabled',
@@ -150,8 +147,6 @@ function cloneRanking(
       pick('coreExemptFromDecay'),
       'ranking.coreExemptFromDecay',
     ),
-    lexicalWeight: nonnegative(pick('lexicalWeight'), 'ranking.lexicalWeight'),
-    semanticWeight: nonnegative(pick('semanticWeight'), 'ranking.semanticWeight'),
   });
 }
 
@@ -233,10 +228,6 @@ function validateDataset(dataset: MemoryExperimentDataset): void {
     ]) {
       if (!itemIds.has(id)) throw new Error(`Query case ${query.id} refers to unknown item ${id}.`);
     }
-    for (const [id, score] of Object.entries(query.semanticScores ?? {})) {
-      if (!itemIds.has(id)) throw new Error(`Query case ${query.id} has semantic score for unknown item ${id}.`);
-      unitInterval(score, `query ${query.id}.semanticScores.${id}`);
-    }
   }
   for (const duplicate of dataset.duplicates) {
     if (!duplicate.id || !duplicate.incoming) {
@@ -291,10 +282,6 @@ export function memoryNotePairsDataset(pairs: MemoryNotePairs): MemoryExperiment
   };
 }
 
-function queryTerms(query: string): readonly string[] {
-  return [...new Set(query.toLocaleLowerCase().match(/[\p{L}\p{N}_-]{2,}/gu) ?? [])];
-}
-
 function fraction(numerator: number, denominator: number): FractionMetric {
   return {
     value: denominator === 0 ? null : numerator / denominator,
@@ -309,33 +296,18 @@ function runQueryCases(
 ): readonly MemoryExperimentQueryOutcome[] {
   const itemById = new Map(dataset.items.map((item) => [item.id, item]));
   return dataset.queries.map((query) => {
-    const terms = queryTerms(query.query);
     const candidateIds = query.candidateIds ?? dataset.items.map((item) => item.id);
-    const ranked = candidateIds
-      .map((id) => itemById.get(id))
-      .filter((item): item is NonNullable<typeof item> => Boolean(item))
-      .map((item) => {
-        const lexicalHit = terms.some(
-          (term) => item.content.toLocaleLowerCase().includes(term),
-        );
-        const semanticValue = query.semanticScores?.[item.id];
-        const semantic = semanticValue === undefined
-          ? undefined
-          : { available: true as const, score: semanticValue };
-        return { item, lexicalHit, semantic };
-      })
-      .filter(({ lexicalHit, semantic }) => (
-        terms.length === 0
-        || semanticCandidateEligible(lexicalHit, semantic, MEMORY_SEMANTIC_FLOOR)
-      ))
-      .map(({ item, semantic }) => ({
+    const candidates = candidateIds.flatMap((id) => itemById.get(id) ?? []);
+    const terms = termsOf(query.query);
+    const ranked = (terms.length > 0 ? findNotes(terms, candidates) : candidates.map((note) => ({ note, hits: [] })))
+      .map(({ note: item, hits }) => ({
         item,
         score: scoreMemoryCandidate({
           item,
-          terms,
+          query: query.query,
+          hits,
           core: item.core ?? false,
           asOf: query.asOf,
-          semantic,
           weights: variant.ranking,
         }),
       }))
@@ -449,9 +421,6 @@ export function runMemoryExperiment(
     return {
       variantId: variant.id,
       fixtureVersion: dataset.version,
-      mode: dataset.queries.some((query) => Object.keys(query.semanticScores ?? {}).length > 0)
-        ? 'fixture-semantic'
-        : 'lexical-only',
       effectiveSettings: {
         ranking: variant.ranking,
         dedup: variant.dedup,

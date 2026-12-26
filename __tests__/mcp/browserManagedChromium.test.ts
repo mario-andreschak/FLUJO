@@ -61,7 +61,7 @@ describe('managed Chromium download', () => {
     const install = jest.fn(async () => undefined);
     const launch = jest.fn().mockRejectedValueOnce(MISSING).mockResolvedValueOnce('browser');
 
-    await expect(launchWithManagedChromium(launch, install)).resolves.toBe('browser');
+    await expect(launchWithManagedChromium(launch, install, async () => false)).resolves.toBe('browser');
     expect(install).toHaveBeenCalledTimes(1);
     expect(launch).toHaveBeenCalledTimes(2);
   });
@@ -70,8 +70,16 @@ describe('managed Chromium download', () => {
     const install = jest.fn(async () => undefined);
     const failure = new Error('Missing X server or $DISPLAY');
 
-    await expect(launchWithManagedChromium(jest.fn().mockRejectedValue(failure), install)).rejects.toBe(failure);
+    await expect(launchWithManagedChromium(jest.fn().mockRejectedValue(failure), install, async () => false)).rejects.toBe(failure);
     expect(install).not.toHaveBeenCalled();
+  });
+
+  it('waits for a download that is under way, whatever the half of the browser that is there says', async () => {
+    const install = jest.fn(async () => undefined);
+    const launch = jest.fn().mockRejectedValueOnce(new Error('browserType.launch: spawn UNKNOWN')).mockResolvedValueOnce('browser');
+
+    await expect(launchWithManagedChromium(launch, install, async () => true)).resolves.toBe('browser');
+    expect(install).toHaveBeenCalledTimes(1);
   });
 
   it('shares one download between callers and tries again after a failed one', async () => {

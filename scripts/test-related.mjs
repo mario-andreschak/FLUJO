@@ -290,7 +290,7 @@ export const OPT_IN_JEST_SUITES = [
     requires: 'FLUJO_PERF_TESTS=1',
   },
   {
-    file: '__tests__/enduringAgents/memorySemanticRecallPerf.test.ts',
+    file: '__tests__/enduringAgents/memoryRecallPerf.test.ts',
     enabled: (env) => env.FLUJO_PERF_TESTS === '1',
     requires: 'FLUJO_PERF_TESTS=1',
   },

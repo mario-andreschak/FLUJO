@@ -117,11 +117,12 @@ export function accountModelPlan(model: Model) {
 const errorRoot = globalThis as typeof globalThis & { __flujoOriginalOwnerErrors?: WeakSet<object> };
 const errors = errorRoot.__flujoOriginalOwnerErrors ??= new WeakSet<object>();
 export class OriginalOwnerError extends Error {
-  constructor(readonly code: string, readonly status = 403) {
-    super(code); this.name = 'OriginalOwnerError'; errors.add(this);
+  constructor(readonly code: string, readonly status = 403, message = code) {
+    super(message); this.name = 'OriginalOwnerError'; errors.add(this);
   }
   static [Symbol.hasInstance](value: unknown): boolean {
     return Boolean(value && typeof value === 'object' && errors.has(value));
   }
 }
-export function refuse(code = 'original_owner_refused'): never { throw new OriginalOwnerError(code); }
+export const OWNER_ACCOUNT_MISSING = 'original_owner_account_missing';
+export function refuse(code = 'original_owner_refused', message = code): never { throw new OriginalOwnerError(code, 403, message); }

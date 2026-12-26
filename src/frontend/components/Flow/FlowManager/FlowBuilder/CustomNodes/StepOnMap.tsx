@@ -10,7 +10,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import type { NodeType } from '@/shared/types/flow';
 import { MapEditingContext, type Side } from '../Canvas/mapEditing';
-import { FlowNamesContext } from './flowNamesContext';
+import { NamesContext } from './names';
 import { STEP_HANDLES, type StepHandle } from './stepHandles';
 
 const POSITION: Record<Side, Position> = { top: Position.Top, right: Position.Right, bottom: Position.Bottom, left: Position.Left };
@@ -23,7 +23,7 @@ const stopForMap = (event: SyntheticEvent) => event.stopPropagation();
 const StepOnMap = memo(function StepOnMap({ id, type, data, selected }: NodeProps) {
   const { t, formatList } = useI18n();
   const map = useContext(MapEditingContext);
-  const agentNames = useContext(FlowNamesContext);
+  const { agents, apps } = useContext(NamesContext);
   const [isNear, setNear] = useState(false);
   const [offers, setOffers] = useState(false);
   useTimeout(() => setOffers(true), isNear && !offers ? 450 : null);
@@ -31,7 +31,7 @@ const StepOnMap = memo(function StepOnMap({ id, type, data, selected }: NodeProp
 
   const kind = isKind(type) ? type : 'process';
   const step = { ...data, type: kind } as StepData;
-  const { name, about, problem } = map?.textOf(id) ?? { name: stepName({ data: step }, t), about: aboutStep(step, agentNames, { t, formatList }), problem: undefined };
+  const { name, about, problem } = map?.textOf(id) ?? { name: stepName({ data: step }, t, apps), about: aboutStep(step, agents, { t, formatList }), problem: undefined };
   const near = { onMouseEnter: () => setNear(true), onMouseLeave: () => setNear(false) };
   const addable = map && (selected || offers) && map.canAddFrom(id) ? STEP_HANDLES[kind].filter(({ adds }) => adds) : [];
 

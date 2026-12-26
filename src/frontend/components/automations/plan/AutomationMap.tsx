@@ -5,7 +5,7 @@ import { Background, BackgroundVariant, Controls, getViewportForBounds, ReactFlo
 import { Box, MenuItem, Stack, TextField, Typography, useMediaQuery } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { edgeTypes as agentEdgeTypes, nodeTypes as agentNodeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes';
-import { FlowNamesContext } from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomNodes/flowNamesContext';
+import { NamesContext, useNames } from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomNodes/names';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDebouncedCallback } from '@/frontend/hooks/timing';
@@ -14,6 +14,7 @@ import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
 import { followedFrom } from './followed';
 import { buildSimpleMap, buildStepsMap, type IsShown, type MapGraph, type MapMode } from './mapGraph';
 import { MapActions, MapAgentFrameNode, MapAgentNode, MapPackageNode, MapRelationAnchorNode, MapTriggerNode, type MapActionsValue } from './MapNodes';
+import { ForOneself } from '@/frontend/access/LookOnly';
 
 const NODE_TYPES = {
   ...agentNodeTypes,
@@ -55,6 +56,8 @@ function Drawing({ map, isShown, mode, followedId, onFollow, whenOf }: Omit<Auto
   const drawing = useRef<ReactFlowInstance>(undefined);
   const frame = useRef<HTMLDivElement>(null);
   const followed = useMemo(() => followedId ? followedFrom(map, followedId) : undefined, [map, followedId]);
+  const agentNames = useMemo(() => new Map(map.flows.map(({ flow }) => [flow.id, flow.name])), [map.flows]);
+  const names = useNames(agentNames);
   const graph = useMemo(() => (mode === 'simple' ? buildSimpleMap : buildStepsMap)(map, followed, isShown, {
     workspaceLabel: t('automations.plan.own'),
     workspaceDescription: '',
@@ -65,8 +68,8 @@ function Drawing({ map, isShown, mode, followedId, onFollow, whenOf }: Omit<Auto
     relationCompletedOrError: t('automations.map.always'),
     relationSubflow: t('automations.map.helper'),
     relationParallelSubflow: t('automations.map.helpers'),
-  }), [mode, map, followed, isShown, t, tp]);
-  const flowNames = useMemo(() => new Map(map.flows.map(({ flow }) => [flow.id, flow.name])), [map.flows]);
+    appNames: names.apps,
+  }), [mode, map, followed, isShown, t, tp, names]);
   const actions = useMemo<MapActionsValue>(() => ({
     followedId,
     whenOf,
@@ -92,7 +95,7 @@ function Drawing({ map, isShown, mode, followedId, onFollow, whenOf }: Omit<Auto
   useEffect(() => { if (isLarge && followedId) fit(); }, [isLarge, followedId, fit]);
 
   return (
-    <FlowNamesContext.Provider value={flowNames}>
+    <NamesContext value={names}>
       <MapActions.Provider value={actions}>
         <ReactFlow
           ref={frame}
@@ -118,7 +121,7 @@ function Drawing({ map, isShown, mode, followedId, onFollow, whenOf }: Omit<Auto
           <Controls showInteractive={false} position="bottom-left" />
         </ReactFlow>
       </MapActions.Provider>
-    </FlowNamesContext.Provider>
+    </NamesContext>
   );
 }
 
@@ -138,15 +141,17 @@ export default function AutomationMap({ filter, openId, ...drawing }: Automation
           {followed ? t('automations.map.following', { name: followed.name }) : t('automations.map.help')}
           {followed && <QuietButton size="small" onClick={letGo}>{t('automations.map.showAll')}</QuietButton>}
         </Typography>
-        <TextField
-          select
-          size="small"
-          value={MODES.includes(mode) ? mode : 'simple'}
-          onChange={({ target }) => setMode(target.value as MapMode)}
-          slotProps={{ htmlInput: { 'aria-label': t('automations.map.detail') } }}
-        >
-          {MODES.map(item => <MenuItem key={item} value={item}>{t(`automations.map.mode.${item}`)}</MenuItem>)}
-        </TextField>
+        <ForOneself>
+          <TextField
+            select
+            size="small"
+            value={MODES.includes(mode) ? mode : 'simple'}
+            onChange={({ target }) => setMode(target.value as MapMode)}
+            slotProps={{ htmlInput: { 'aria-label': t('automations.map.detail') } }}
+          >
+            {MODES.map(item => <MenuItem key={item} value={item}>{t(`automations.map.mode.${item}`)}</MenuItem>)}
+          </TextField>
+        </ForOneself>
         {filter}
       </Stack>
       <Box

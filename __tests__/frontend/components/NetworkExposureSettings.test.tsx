@@ -1,37 +1,39 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { sandboxEndpointCache } from '@/frontend/components/Chat/appViewEndpoints';
+import HeldBackNotice from '@/frontend/components/HeldBackNotice';
 import NetworkExposureSettings from '@/frontend/components/Settings/NetworkExposureSettings';
-
 import { chooseOption } from '../../helpers/chooseOption';
 
-const updateSettings = jest.fn();
-let settingsValue: any = { speech: { enabled: true } };
+const NAME = 'FLUJO can be opened from';
+const originalFetch = global.fetch;
+let running: Record<string, unknown>;
+let sent: Array<{ url: string; body: unknown }>;
 
-jest.mock('@/frontend/contexts/StorageContext', () => ({
-  useStorage: () => ({
-    settings: settingsValue,
-    updateSettings: async (change: (now: unknown) => unknown) => updateSettings(change(settingsValue)),
-  }),
-}));
+const answer = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body });
+
+beforeEach(() => {
+  running = {
+    active: 'localhost', chosen: 'localhost', acceptsAllPages: false, isHeldBack: false, isSignInSetUp: true,
+    installMode: 'git', appViewPort: 4201, appViewAddressSet: false,
+  };
+  sent = [];
+  global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    if (init?.method && init.method !== 'GET') sent.push({ url, body });
+    if (url === '/api/network-exposure') {
+      if (init?.method === 'PATCH') running = { ...running, ...body };
+      return answer(running);
+    }
+    if (url === '/api/accounts/mode') running = { ...running, isSignInSetUp: true };
+    return answer(url === '/api/runtime-environment' ? { active: {}, configured: {} } : {});
+  }) as never;
+});
+
+afterAll(() => {
+  global.fetch = originalFetch;
+});
 
 describe('NetworkExposureSettings', () => {
-  const originalFetch = global.fetch;
-
-  beforeEach(() => {
-    settingsValue = { speech: { enabled: true } };
-    updateSettings.mockReset();
-    global.fetch = jest.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ active: 'localhost', installMode: 'git' }),
-    });
-  });
-
-  afterAll(() => {
-    global.fetch = originalFetch;
-  });
-
-  const NAME = 'FLUJO can be opened from';
-
   it('starts with this computer only and names the two wider choices', async () => {
     render(<NetworkExposureSettings />);
     const choice = await screen.findByRole('combobox', { name: NAME });
@@ -42,71 +44,121 @@ describe('NetworkExposureSettings', () => {
   });
 
   it('saves the choice at once and says that it counts after the next start', async () => {
-    const { rerender } = render(<NetworkExposureSettings />);
-    await act(async () => undefined);
+    render(<NetworkExposureSettings />);
+    await screen.findByRole('combobox', { name: NAME });
     await chooseOption(NAME, 'Devices in this network');
-    expect(updateSettings).toHaveBeenCalledWith({
-      speech: { enabled: true },
-      network: { exposure: 'network' },
-    });
-    settingsValue = { speech: { enabled: true }, network: { exposure: 'network' } };
-    rerender(<NetworkExposureSettings />);
-    expect(screen.getByText('This counts after FLUJO starts again.')).toBeInTheDocument();
+    expect(await screen.findByText('This counts after FLUJO starts again.')).toBeInTheDocument();
+    expect(sent).toEqual([{ url: '/api/network-exposure', body: { chosen: 'network' } }]);
+    expect(screen.getByRole('combobox', { name: NAME })).toHaveTextContent('Devices in this network');
   });
 
-  it('shows what the running FLUJO does when nothing was saved', async () => {
-    global.fetch = jest.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ active: 'public', installMode: 'git' }),
-    });
-    render(<NetworkExposureSettings />);
-    await waitFor(() => expect(screen.getByRole('combobox', { name: NAME })).toHaveTextContent('The internet'));
+  it('asks for a sign-in first, in the same place, and saves the choice with it', async () => {
+    running.isSignInSetUp = false;
+    const reloadPage = jest.fn();
+    render(<NetworkExposureSettings reloadPage={reloadPage} />);
+    await screen.findByRole('combobox', { name: NAME });
+    await chooseOption(NAME, 'Devices in this network');
+    expect(await screen.findByText(/This needs a sign-in first/)).toBeInTheDocument();
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument();
+    expect(screen.queryByText('This counts after FLUJO starts again.')).not.toBeInTheDocument();
+    expect(sent).toEqual([]);
+
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'four plain words here' } });
+    fireEvent.change(screen.getByLabelText('Repeat password'), { target: { value: 'four plain words here' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on sign-in' }));
+    await waitFor(() => expect(reloadPage).toHaveBeenCalled());
+    expect(sent.map(({ url }) => url)).toEqual(['/api/accounts/mode', '/api/network-exposure']);
+    expect(sent[1].body).toEqual({ chosen: 'network' });
   });
 
-  it('says for the internet that sign-in and https come first, and where to turn sign-in on', () => {
-    settingsValue = { speech: { enabled: true }, network: { exposure: 'public' } };
+  it('says when the choice was not saved after sign-in was turned on, and takes it again', async () => {
+    running.isSignInSetUp = false;
+    const reloadPage = jest.fn();
+    const answers = global.fetch as jest.Mock;
+    const usual = answers.getMockImplementation()!;
+    let isDown = true;
+    answers.mockImplementation(async (url: string, init?: RequestInit) => (
+      init?.method === 'PATCH' && isDown ? answer({ error: 'The disk is full.' }, 500) : usual(url, init)));
+    render(<NetworkExposureSettings reloadPage={reloadPage} />);
+    await screen.findByRole('combobox', { name: NAME });
+    await chooseOption(NAME, 'Devices in this network');
+    fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'four plain words here' } });
+    fireEvent.change(screen.getByLabelText('Repeat password'), { target: { value: 'four plain words here' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on sign-in' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/not saved/i);
+    expect(reloadPage).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole('combobox', { name: NAME })).toHaveTextContent('This computer only'));
+
+    isDown = false;
+    await chooseOption(NAME, 'Devices in this network');
+    await waitFor(() => expect(reloadPage).toHaveBeenCalled());
+    expect(sent.at(-1)).toEqual({ url: '/api/network-exposure', body: { chosen: 'network' } });
+  });
+
+  it('lets the person go back without a sign-in', async () => {
+    running.isSignInSetUp = false;
     render(<NetworkExposureSettings />);
-    expect(screen.getByText(/Turn on sign-in under People first, and put FLUJO behind a server with https/)).toBeInTheDocument();
+    await screen.findByRole('combobox', { name: NAME });
+    await chooseOption(NAME, 'The internet');
+    await screen.findByText(/This needs a sign-in first/);
+    await chooseOption(NAME, 'This computer only');
+    await waitFor(() => expect(screen.queryByText(/This needs a sign-in first/)).not.toBeInTheDocument());
+    expect(sent).toEqual([{ url: '/api/network-exposure', body: { chosen: 'localhost' } }]);
+  });
+
+  it('says for the internet that https is needed', async () => {
+    running = { ...running, active: 'public', chosen: 'public' };
+    render(<NetworkExposureSettings />);
+    expect(await screen.findByText(/Put FLUJO behind a server with https/)).toBeInTheDocument();
   });
 
   it('saves the address for app views at once, forgets the old one and changes no access', async () => {
+    running = { ...running, active: 'public', chosen: 'public' };
     sandboxEndpointCache.set('old', Promise.resolve({}));
-    const calls: Array<[string, RequestInit | undefined]> = [];
-    global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
-      calls.push([url, init]);
-      return { ok: true, json: async () => url === '/api/network-exposure'
-        ? { active: 'public', installMode: 'git', appViewPort: 4201 } : { active: {}, configured: {} } };
-    }) as never;
     render(<NetworkExposureSettings />);
     const field = await screen.findByLabelText('Address for app views');
     fireEvent.change(field, { target: { value: 'https://apps.example.com' } });
     fireEvent.blur(field);
     expect(await screen.findByText('Saved')).toBeInTheDocument();
-    const patch = calls.find(([, init]) => init?.method === 'PATCH')!;
-    expect(JSON.parse(String(patch[1]!.body))).toEqual({
+    expect(sent).toEqual([{ url: '/api/runtime-environment', body: {
       name: 'FLUJO_MCP_APP_SANDBOX_PUBLIC_URL', value: 'https://apps.example.com', page: window.location.origin,
-    });
+    } }]);
     expect(sandboxEndpointCache.size).toBe(0);
-    expect(updateSettings).not.toHaveBeenCalled();
   });
 
   it('shows the address on this computer alone only when one is set, and says when app views cannot use it', async () => {
-    let appViewAddressSet = false;
-    global.fetch = jest.fn(async (url: string, init?: RequestInit) => ({
-      ok: init?.method !== 'PATCH', status: 400,
-      json: async () => init?.method === 'PATCH' ? { error: 'unusableForAppViews' } : url === '/api/network-exposure'
-        ? { active: 'localhost', installMode: 'git', appViewPort: 4201, appViewAddressSet } : { active: {}, configured: {} },
-    })) as never;
     const { unmount } = render(<NetworkExposureSettings />);
-    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+    await screen.findByRole('combobox', { name: NAME });
     expect(screen.queryByLabelText('Address for app views')).not.toBeInTheDocument();
     unmount();
-    appViewAddressSet = true;
+    running.appViewAddressSet = true;
+    const answers = global.fetch as jest.Mock;
+    const usual = answers.getMockImplementation()!;
+    answers.mockImplementation(async (url: string, init?: RequestInit) => (
+      init?.method === 'PATCH' ? answer({ error: 'unusableForAppViews' }, 400) : usual(url, init)));
     render(<NetworkExposureSettings />);
     const field = await screen.findByLabelText('Address for app views');
     fireEvent.change(field, { target: { value: 'https://flujo.example.com' } });
     fireEvent.blur(field);
     expect(await screen.findByText(/App views cannot use this address/)).toBeInTheDocument();
-    expect(updateSettings).not.toHaveBeenCalled();
+  });
+});
+
+describe('HeldBackNotice', () => {
+  it('says why other computers cannot open FLUJO, and what helps now', async () => {
+    running = { ...running, chosen: 'network', isHeldBack: true, isSignInSetUp: false };
+    const { unmount } = render(<HeldBackNotice />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Nobody had to sign in when it started/);
+    expect(screen.getByRole('link', { name: 'Who can open FLUJO' })).toHaveAttribute('href', '/settings?section=network');
+    unmount();
+    running.isSignInSetUp = true;
+    render(<HeldBackNotice />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/once FLUJO has started again/);
+  });
+
+  it('is quiet once the person wants this computer only', async () => {
+    render(<HeldBackNotice />);
+    await act(async () => undefined);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

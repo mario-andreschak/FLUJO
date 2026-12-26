@@ -46,13 +46,14 @@ export function ChatHead({ chatId, onOpen, onFind, onOpenSetup, onNotExported }:
   const [menuAt, setMenuAt] = useState<HTMLElement>();
   if (!row) return <header className={styles.head}><MenuButton /></header>;
 
+  const title = row.isMemoryUpkeep ? t('agentPage.kind.maintenance') : row.title;
   const can = actionsFor([row]);
   const exportTalk = async () => {
     if (isExporting.current) return;
     isExporting.current = true;
     onNotExported(false);
-    const blob = await writtenTalk(chatId, row.title, store, i18n).catch(() => undefined);
-    if (blob) saveFile({ blob, filename: fileNameOf(row.title) });
+    const blob = await writtenTalk(chatId, title, store, i18n).catch(() => undefined);
+    if (blob) saveFile({ blob, filename: fileNameOf(title) });
     onNotExported(!blob);
     isExporting.current = false;
   };
@@ -82,10 +83,10 @@ export function ChatHead({ chatId, onOpen, onFind, onOpenSetup, onNotExported }:
         <h1 className={styles.title}>
           {can.has('rename') ? (
             <button type="button" aria-describedby={renames} onClick={() => setRenaming(true)}>
-              <CutText variant="h3">{row.title}</CutText>
+              <CutText variant="h3">{title}</CutText>
               <span id={renames} hidden>{t('chat.list.rename')}</span>
             </button>
-          ) : <CutText variant="h3">{row.title}</CutText>}
+          ) : <CutText variant="h3">{title}</CutText>}
         </h1>
       )}
       {asker && (
@@ -104,7 +105,7 @@ export function ChatHead({ chatId, onOpen, onFind, onOpenSetup, onNotExported }:
       <span className={styles.space} />
       <DetailsButton />
       <IconButton
-        aria-label={t('chat.list.actionsOf', { name: row.title })}
+        aria-label={t('chat.list.actionsOf', { name: title })}
         aria-haspopup="menu"
         aria-expanded={menuAt !== undefined}
         onClick={event => setMenuAt(event.currentTarget)}

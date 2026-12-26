@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { distinctModelNames } from '@/utils/shared/distinctNames';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { Alert, Box, Button, Checkbox, FormControlLabel, Stack, TextField, Typography } from '@mui/material';
+import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { getSelectedWorkspace, onWorkspaceChanged, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { supportsMcpModelRiskAssessment, type McpModelRiskAssessment } from '@/shared/mcpModelRiskAssessment';
@@ -192,6 +193,7 @@ export default function McpModelRiskAssessmentPanel({ repositoryUrl, active = tr
   }
   const review = visible?.review;
   const source = review?.source;
+  const isLookOnly = useIsLookOnly();
   const unknown = t('mcp.modelRisk.unknown');
   const signal = (value: number | string | null) => value === null ? unknown : value;
   return <Box hidden={!active} inert={!active} component="section" aria-labelledby={headingId} sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 2, mb: 2 }}>
@@ -199,16 +201,16 @@ export default function McpModelRiskAssessmentPanel({ repositoryUrl, active = tr
       <Typography id={headingId} variant="subtitle2">{t('mcp.modelRisk.title')}</Typography>
       <Typography variant="body2">{t('mcp.modelRisk.description')}</Typography>
       {!target && <Typography variant="body2">{t('mcp.securityReview.unsupported')}</Typography>}
-      <Button size="small" variant="outlined" onClick={open} disabled={!active || !target || !!visible?.loading} sx={{ alignSelf: 'flex-start' }}>{t('mcp.modelRisk.open')}</Button>
+      <Button size="small" variant="outlined" onClick={open} disabled={isLookOnly || !active || !target || !!visible?.loading} sx={{ alignSelf: 'flex-start' }}>{t('mcp.modelRisk.open')}</Button>
       {visible && <>
         <Typography variant="body2">{t('mcp.modelRisk.privacy')}</Typography>
         <Typography variant="caption">{t('mcp.modelRisk.supported')}</Typography>
         <TextField select slotProps={{ select: { native: true } }} size="small" label={t('mcp.modelRisk.model')} value={visible.modelId}
-          disabled={visible.loading} onChange={event => changeSelection({ modelId: event.target.value })}>
+          disabled={isLookOnly || visible.loading} onChange={event => changeSelection({ modelId: event.target.value })}>
           <option value="">{t('mcp.modelRisk.choose')}</option>
           {visible.models.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
         </TextField>
-        <FormControlLabel control={<Checkbox disabled={visible.loading} checked={visible.includeSource} onChange={event => changeSelection({ includeSource: event.target.checked })} />}
+        <FormControlLabel control={<Checkbox disabled={isLookOnly || visible.loading} checked={visible.includeSource} onChange={event => changeSelection({ includeSource: event.target.checked })} />}
           label={t('mcp.modelRisk.sourceOptIn')} />
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
           <Button size="small" onClick={assess} disabled={!active || !visible.modelId || visible.loading || visible.pending}>{t(visible.pending ? 'mcp.modelRisk.assessing' : 'mcp.modelRisk.assess')}</Button>

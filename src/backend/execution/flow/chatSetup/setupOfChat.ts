@@ -1,4 +1,5 @@
 import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
+import { AgentNotReadableError, withoutUnreadable } from '@/backend/services/flow/agentNotReadable';
 import { flowService } from '@/backend/services/flow/index';
 import { getPersona } from '@/backend/services/enduringAgents/store';
 import { modelService } from '@/backend/services/model';
@@ -77,7 +78,7 @@ export function asNextAnswerFinds<Chat extends SavedChat>(chat: Chat): Chat {
 
 /** Who answers where nobody was chosen, or whoever was is gone. */
 export async function standardAnswerer(kind: Missing['kind'], models: Model[]): Promise<Answerer | undefined> {
-  const agent = await flowService.getFlow(DEFAULT_FLUJO_AGENT_ID);
+  const agent = await flowService.getFlow(DEFAULT_FLUJO_AGENT_ID).catch(withoutUnreadable);
   const canWork = agent?.nodes.some(({ data }) => models.some(({ id }) => id === data.properties?.boundModel));
   const ai = standInModel(models);
   const asAgent: Answerer | undefined = canWork ? { kind: 'agent', id: agent!.id, name: agent!.name } : undefined;
@@ -99,7 +100,7 @@ export async function savedAgentInstead(chat: SavedChat): Promise<Flow | undefin
   if (!chat.flowSnapshot || isQuickChatFlowId(chat.flowId) || memoryAgentOf(chat)) return undefined;
   const models = await modelService.loadModels();
   if (goneAisOf(chat.flowSnapshot, models).length === 0) return undefined;
-  const saved = await flowService.getFlow(chat.flowId);
+  const saved = await flowService.getFlow(chat.flowId).catch(withoutUnreadable);
   return saved && goneAisOf(saved, models).length === 0 ? saved : undefined;
 }
 
@@ -123,14 +124,18 @@ async function setupWithAgent(chat: SavedChat, models: Model[]) {
   const { flowId, flowSnapshot, chosen, answer } = chat;
   if (!flowId && !flowSnapshot) return { answerer: NOBODY, gone: undefined, instructions: chosen?.instructions, apps: chosen?.apps ?? [], options: undefined };
   const instead = await savedAgentInstead(chat);
-  const agent = instead ?? await agentOfChat(chat);
+  let isUnread = false;
+  const agent = instead ?? await agentOfChat(chat).catch((error) => {
+    isUnread = error instanceof AgentNotReadableError;
+    return withoutUnreadable(error);
+  });
   const [goneAi] = agent ? goneAisOf(agent, models) : [];
   const version = flowSnapshot && !instead && !chosen?.newest ? agentVersionOf(withoutAdditions(flowSnapshot, chosen)) : undefined;
   return {
     answerer: {
       kind: 'agent', id: flowId ?? '', name: agent?.name ?? '', ...(version ? { version } : {}),
     } as Answerer,
-    gone: !agent ? { kind: 'agent' as const }
+    gone: isUnread ? undefined : !agent ? { kind: 'agent' as const }
       : goneAi ? { kind: 'ai' as const, name: answer?.by.ais.find(({ id }) => id === goneAi)?.name ?? await nameInTrash('model', goneAi) } : undefined,
     instructions: chosen?.instructions,
     apps: chosen?.apps ?? [],
@@ -139,7 +144,7 @@ async function setupWithAgent(chat: SavedChat, models: Model[]) {
 }
 
 async function wasChangedSince({ kind, id, version }: Answerer): Promise<boolean> {
-  const saved = kind === 'agent' && version ? await flowService.getFlow(id) : null;
+  const saved = kind === 'agent' && version ? await flowService.getFlow(id).catch(withoutUnreadable) : null;
   return saved !== null && agentVersionOf(saved) !== version;
 }
 

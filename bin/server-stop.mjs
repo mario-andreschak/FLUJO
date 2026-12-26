@@ -1,4 +1,10 @@
-import { ProcessTree, endWindowsListings } from './process-tree.mjs';
+import { randomUUID } from 'node:crypto';
+import process from 'node:process';
+import { endProgramsOf } from './end-programs.mjs';
+import { endWindowsListings, groupOf, OWN_MARK, ProcessTree } from './process-tree.mjs';
+import { removeNote } from './running-notes.mjs';
+import { languageOfComputer, terminalText } from './terminal-texts.mjs';
+import { START_AGAIN } from './versions.mjs';
 
 /** Longer than the 20 seconds the server gives its tool servers to close (src/backend/init.ts). Docker waits longer still (docker-compose.yml). */
 export const STOP_GRACE_MS = 25_000;
@@ -8,24 +14,38 @@ const ONE_PRESS_MS = 1_000;
 
 const SIGNALS = /** @type {const} */ (['SIGINT', 'SIGTERM', 'SIGHUP']);
 
-/** What a server is started with that leaves Ctrl+C to its launcher and says over its message channel what is not saved yet. */
-export const HAS_LAUNCHER = Object.freeze({ FLUJO_LAUNCHER: '1' });
+/**
+ * What a server is started with that leaves Ctrl+C to its launcher and says over its message channel what is not saved yet.
+ * The number marks everything that server starts. A FLUJO started in turn by one of these programs sees that this is not its launcher.
+ */
+export const withLauncher = () => ({ FLUJO_LAUNCHER: String(process.pid), [OWN_MARK]: randomUUID() });
+
+/** What cannot be ended now is tried again at the next start (src/backend/ownPrograms.ts). @param {string | undefined} run @param {string} [dataRoot] */
+async function endLeft(run, dataRoot) {
+  if (!run) return;
+  const isNothingLeft = await endProgramsOf([run], { groups: [await groupOf(process.pid)] }).catch(() => false);
+  if (isNothingLeft && dataRoot) await removeNote(dataRoot, run);
+}
 
 /**
  * Passes every way to end a launcher on to the server it started. A server that needs longer than `graceMs` is ended
  * with everything it started. While something is not saved yet, the first Ctrl+C only says so: FLUJO closes once it is saved, and at
  * once with the next Ctrl+C. Every other way to end it, such as the computer shutting down, does not wait.
+ * A server that was not asked or does not end with 0 could not end its programs, so they are ended here. That is also one
+ * whose window was closed, before or after Ctrl+C: Windows gives it no time for that.
  *
  * @param {import('node:child_process').ChildProcess} child
  * @param {{
  *   startedAt: number,
+ *   run?: string,
+ *   dataRoot?: string,
  *   hearsMessages: boolean,
  *   onStop: () => void,
  *   parent?: NodeJS.Process,
  *   graceMs?: number,
- * }} options `startedAt` is a time right before the server started. `hearsMessages`: whoever started the launcher tells it over the message channel when to end.
+ * }} options `startedAt` is a time right before the server started, `run` the number that marks its programs, `dataRoot` the folder with its note. `hearsMessages`: whoever started the launcher tells it over the message channel when to end.
  */
-export function stopServerWithLauncher(child, { startedAt, hearsMessages, onStop, parent = process, graceMs = STOP_GRACE_MS }) {
+export function stopServerWithLauncher(child, { startedAt, run, dataRoot, hearsMessages, onStop, parent = process, graceMs = STOP_GRACE_MS }) {
   const tree = child.pid ? new ProcessTree(child.pid, { startedAt }) : undefined;
   /** @type {NodeJS.Signals | undefined} */
   let askedBy;
@@ -33,9 +53,16 @@ export function stopServerWithLauncher(child, { startedAt, hearsMessages, onStop
   let patience;
   /** @type {Promise<void> | undefined} */
   let ending;
-  child.once('exit', () => { tree?.rootHasEnded(); clearTimeout(patience); });
+  let wasAsked = false;
+  child.once('exit', (code) => {
+    tree?.rootHasEnded();
+    clearTimeout(patience);
+    if (code !== START_AGAIN && (code !== 0 || !wasAsked)) ending = Promise.resolve(ending).then(() => endLeft(run, dataRoot));
+  });
 
   function stop() {
+    if (!wasAsked) console.log(terminalText('closing'));
+    wasAsked = true;
     onStop();
     if (child.exitCode !== null || child.signalCode !== null) return;
     // Windows ends a process at once when it is sent a signal, so there its server is always asked with a message.
@@ -64,7 +91,7 @@ export function stopServerWithLauncher(child, { startedAt, hearsMessages, onStop
       stop();
     } else if (toldAt === undefined) {
       toldAt = performance.now();
-      console.error(`[FLUJO] ${notSaved[0]} FLUJO closes by itself once this is saved. Press Ctrl+C again to close it now and lose this.`);
+      console.error(`${notSaved[languageOfComputer()]} ${terminalText('closesOnceSaved')}`);
     }
   }
 
@@ -83,7 +110,11 @@ export function stopServerWithLauncher(child, { startedAt, hearsMessages, onStop
   return {
     /** The signal that ended the launcher, if one did. */
     askedBy: () => askedBy,
-    /** Settles once nothing is left of a server that had to be ended by force, nor of the look at what it started. */
-    ended: async () => { await ending; await endWindowsListings(); },
+    /** Settles once nothing is left of a server that had to be ended by force or ended by itself, nor of the look at what it started. */
+    ended: async () => {
+      await ending;
+      await endWindowsListings();
+      if (wasAsked) console.log(terminalText('closed'));
+    },
   };
 }

@@ -47,6 +47,7 @@ test('the source-absent packaged consumer uses the built production issuer and r
   const equipment = path.join(root, 'scripts');
   try {
     await fs.mkdir(equipment);
+    await fs.cp(path.join(scripts, '..', 'bin'), path.join(root, 'bin'), { recursive: true });
     for (const name of ['smoke-bundled-operator.mjs', 'local-instance.mjs', 'generated-smoke-owner-issuer.cjs', 'generated-smoke-owner-issuer.json']) {
       await fs.copyFile(path.join(scripts, name), path.join(equipment, name));
     }

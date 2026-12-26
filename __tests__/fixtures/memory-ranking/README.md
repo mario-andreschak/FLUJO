@@ -1,6 +1,6 @@
 # Memory ranking golden set
 
-`golden-v1.json`, `golden-semantic-v1.json` and `note-pairs-v1.json` are synthetic,
+`golden-v1.json` and `note-pairs-v1.json` are synthetic,
 privacy-safe fixtures for the memory ranking A/B evaluator. They must never contain copied
 workspace or production memory text.
 
@@ -27,11 +27,8 @@ A zero denominator is represented as `null`, with raw numerator and
 denominator retained. Ranking uses the production tie-break order: score
 descending, `updatedAt` descending, then ID ascending.
 
-`golden-v1.json` remains the lexical baseline. `golden-semantic-v1.json` checks
-in fixed per-item semantic scores and includes the no-shared-term shipping query.
-Neither fixture may call a model, embedding service, network, or workspace
-storage. Variants are explicit experiment inputs and are not persisted workspace
-settings.
+Neither fixture may call a model, a network, or workspace storage. Variants are
+explicit experiment inputs and are not persisted workspace settings.
 
 `note-pairs-v1.json` holds pairs of a confirmed note and a new one, by language and
 by how the two relate. Pairs under `same` must be joined, pairs under `reworded`
@@ -49,15 +46,7 @@ npm run test:memory-experiment
 npm run test:memory-experiment -- --json=memory-experiment-results.json
 ```
 
-Run the opt-in 50k storage/sidecar/cosine/ranking benchmark:
-
-```sh
-npm run benchmark:memory-semantic
-```
-
-The benchmark emits p50/p95 stage timings and documents that provider network
-latency is excluded; production recall metrics record query-embedding latency
-separately.
+How long a search takes with 50,000 notes: `npm run test:memory-recall-benchmark`.
 
 A strict partial variant file has this shape:
 

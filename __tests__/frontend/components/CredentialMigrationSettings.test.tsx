@@ -3,6 +3,7 @@ import CredentialMigrationSettings from '@/frontend/components/Settings/Credenti
 
 jest.mock('@/frontend/contexts/I18nContext', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 jest.mock('@/frontend/utils/workspaceSelection', () => ({
+  ...jest.requireActual('@/frontend/utils/workspaceSelection'),
   getSelectedWorkspace: () => 'mounted-source',
   withWorkspaceUrl: (url: string, workspace: string) => `${url}?workspace=${workspace}`,
 }));

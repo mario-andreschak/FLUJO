@@ -1,4 +1,5 @@
-import { daysLeft, dayTime, mayBeImportant } from '@/frontend/components/AgentWithMemory/memory/notes';
+import { chatsOfNote } from '@/shared/utils/chatsOfNote';
+import { daysLeft, dayTime, mayBeImportant, noteSource } from '@/frontend/components/AgentWithMemory/memory/notes';
 import { dayInputValue } from '@/frontend/utils/dayInput';
 import type { MemoryItem } from '@/shared/types/enduringAgent';
 
@@ -16,9 +17,10 @@ it('counts whole days until an unconfirmed note is forgotten', () => {
   expect(daysLeft(note({ id: 'y', expiresAt: DAY }), 0)).toBeUndefined();
 });
 
-it('offers "always in mind" only for facts a person or an app stands for', () => {
+it('offers "always in mind" for every note that counts, but not for text from outside', () => {
   expect(mayBeImportant(note({ id: 'a' }))).toBe(true);
-  expect(mayBeImportant(note({ id: 'b', trust: 'model_inference' }))).toBe(false);
+  expect(mayBeImportant(note({ id: 'b', trust: 'model_inference' }))).toBe(true);
+  expect(mayBeImportant(note({ id: 'd', trust: 'external_untrusted' }))).toBe(false);
   expect(mayBeImportant(note({ id: 'c', status: 'candidate' }))).toBe(false);
 });
 
@@ -29,4 +31,19 @@ it('takes a day from its start or to its end, and keeps the exact time of a day 
   expect(dayTime('2026-12-24', 'start', start + 5)).toBe(start + 5);
   expect(dayTime('', 'end')).toBeUndefined();
   expect(dayInputValue(start)).toBe('2026-12-24');
+});
+
+it('says "From you" only at what the person wrote or confirmed', () => {
+  const sourceRefs = [
+    { kind: 'user_statement', id: 'e1', uri: 'flujo://conversation/monday', observedAt: 1 },
+    { kind: 'user_statement', id: 'e2', uri: 'flujo://conversation/friday', observedAt: 5 },
+  ] as MemoryItem['sourceRefs'];
+  const concluded = note({ id: 'concluded', status: 'candidate', trust: 'model_inference', sourceRefs });
+  expect(noteSource(concluded)).toBe('agentPage.memory.fromAgent');
+  expect(chatsOfNote(concluded)).toEqual(['friday', 'monday']);
+  expect(noteSource({ ...concluded, status: 'active' } as MemoryItem)).toBe('agentPage.memory.fromAgent');
+  expect(noteSource({ ...concluded, status: 'active', reviewedAt: 9 } as MemoryItem)).toBe('agentPage.memory.fromYou');
+  expect(noteSource(note({ id: 'written' }))).toBe('agentPage.memory.fromYou');
+  expect(noteSource(note({ id: 'app', trust: 'verified_tool', sourceRefs }))).toBe('agentPage.memory.fromApp');
+  expect(noteSource(note({ id: 'outside', trust: 'external_untrusted', sourceRefs, reviewedAt: 9 }))).toBe('agentPage.memory.fromOutside');
 });

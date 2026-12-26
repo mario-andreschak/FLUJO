@@ -148,7 +148,7 @@ test('another size of the window, like the keyboard of a phone, keeps the line a
 test('a picture without a size does not push the text away when it arrives', async ({ page }) => {
   let arrive: () => void = () => undefined;
   const arrived = new Promise<void>(resolve => { arrive = resolve; });
-  await page.route('**/globe.svg', async route => {
+  await page.route('**/icons/app-192.png', async route => {
     await arrived;
     await route.fulfill({
       contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"/>',

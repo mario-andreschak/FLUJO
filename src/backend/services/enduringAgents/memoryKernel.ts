@@ -1,9 +1,8 @@
 import { z } from 'zod';
 
-import { supportsEmbeddings } from '@/shared/types/model/embeddings';
+import { isConfirmedNote } from '@/shared/utils/confirmedNote';
 import { mergeChanges } from '@/shared/utils/mergeChanges';
 import { createLogger } from '@/utils/logger';
-import { getCurrentWorkspace } from '@/utils/workspace';
 import {
   CreateMemoryItemInputSchema,
   ENDURING_AGENT_SCHEMA_VERSION,
@@ -39,27 +38,9 @@ import {
   findConfirmedSameNote,
   memoryStatementKey,
 } from './memoryDeduplication';
-import {
-  buildSemanticMemoryScores,
-  listPersonaEmbeddings,
-  type SemanticMemoryScore,
-} from './memoryEmbeddingStore';
-import {
-  recordSemanticRecallCandidates,
-  recordSemanticRecallFallback,
-  recordSemanticRecallStage,
-} from './memoryRecallMetrics';
-import { getMemoryQueryVectorCache } from './memoryQueryVectorCache';
-import { getMemorySettings } from './memorySettings';
-import {
-  MEMORY_DEDUP_SETTINGS,
-  MEMORY_RANKING_WEIGHTS,
-  MEMORY_SEMANTIC_FLOOR,
-  lowercaseMemoryContent,
-  scoreMemoryCandidate,
-  semanticCandidateEligible,
-} from './memoryRanking';
-import { lexicalRelationScorer } from './memorySimilarity';
+import { MEMORY_DEDUP_SETTINGS, scoreMemoryCandidate } from './memoryRanking';
+import { findNotes, termsOf } from './memorySearch';
+import { findContradicting } from './memorySimilarity';
 import {
   compareMemoryReviewCandidates,
   memoryReviewScore,
@@ -82,7 +63,6 @@ const MemorySearchQuerySchema = z.object({
   statuses: z.array(z.enum(MEMORY_STATUSES)).optional(),
   trust: z.array(z.enum(MEMORY_TRUST_LEVELS)).optional(),
   coreOnly: z.boolean().optional(),
-  mode: z.enum(['lexical', 'hybrid']).optional(),
   order: z.enum(['review']).optional(),
   asOf: z.number().int().nonnegative().optional(),
   limit: z.number().int().min(1).optional(),
@@ -106,8 +86,6 @@ export interface MemoryMutationOptions extends PersonaDomainMutationOptions {
   skipNearDuplicateMerge?: boolean;
 }
 
-export type MemoryRecallMode = 'lexical' | 'hybrid';
-
 export interface MemorySearchQuery {
   query?: string;
   kinds?: MemoryKind[];
@@ -115,8 +93,6 @@ export interface MemorySearchQuery {
   statuses?: MemoryStatus[];
   trust?: MemoryTrust[];
   coreOnly?: boolean;
-  /** Internal comparison control. Omitted preserves workspace-configured behavior. */
-  mode?: MemoryRecallMode;
   /** Specialized unreviewed-candidate ordering. Omitted preserves recall ordering. */
   order?: 'review';
   asOf?: number;
@@ -142,6 +118,18 @@ export interface MemorySearchResult {
   score: number;
   core: boolean;
   conflicts?: MemoryConflictSummary[];
+}
+
+/** What an agent gets that looks into its notes. */
+export interface RecalledMemory {
+  /** Those that fit the question and then the others, the most important first. The first answer has always some of both. */
+  results: Array<MemorySearchResult & { fits: boolean }>;
+  /** All the notes that count, also those not in `results`. */
+  total: number;
+  /** Where to go on when there are more. */
+  nextOffset?: number;
+  /** Notes the person has not decided on yet. */
+  waiting: number;
 }
 
 export type ResolveMemoryConflictInput = z.infer<typeof ResolveMemoryConflictInputSchema>;
@@ -223,9 +211,13 @@ export function assertActivationPolicy(
   }
 }
 
-function reviewDeadline(now: number, { candidateExpiryDays }: { candidateExpiryDays: number }): number | undefined {
-  return candidateExpiryDays > 0 ? now + candidateExpiryDays * 24 * 60 * 60 * 1000 : undefined;
-}
+/** The person decided for a note that counts already, so they stand for it from now on. */
+const confirmedByPerson = (note: MemoryItem, now: number): MemoryItem => (
+  note.status === 'active' && note.trust === 'model_inference' && note.reviewedAt === undefined ? { ...note, reviewedAt: now } : note
+);
+
+/** So long a suggestion stays once the person had it before them. Until then it waits without an end. */
+const REVIEW_WITHIN_MS = 7 * 24 * 60 * 60 * 1_000;
 
 function sameConflictPair(audit: ConflictResolutionAudit, leftId: string, rightId: string): boolean {
   return audit.memoryIds.includes(leftId) && audit.memoryIds.includes(rightId);
@@ -264,13 +256,11 @@ async function createMemoryWithinMutation(
   activityId?: string,
 ): Promise<MemoryItem> {
   const now = Date.now();
-  const settings = await getMemorySettings();
   const invokedByFlow = Boolean(options.executionAuthority);
   const trust: MemoryTrust = invokedByFlow ? 'model_inference' : input.trust;
   const status: 'candidate' | 'active' = invokedByFlow ? 'candidate' : input.status ?? 'candidate';
   const refs = [...input.sourceRefs];
 
-  const expiresAt = status === 'candidate' ? reviewDeadline(now, settings) : undefined;
   if (activityId && !refs.some((ref) => ref.kind === 'activity' && ref.id === activityId)) {
     refs.push({ kind: 'activity', id: activityId, observedAt: now });
   }
@@ -295,7 +285,6 @@ async function createMemoryWithinMutation(
     ...(input.validUntil !== undefined ? { validUntil: input.validUntil } : {}),
     ...(input.supersedes?.length ? { supersedes: input.supersedes } : {}),
     ...(input.conflictsWith?.length ? { conflictsWith: [...new Set(input.conflictsWith)].sort() } : {}),
-    ...(expiresAt !== undefined ? { expiresAt } : {}),
     createdAt: now,
     updatedAt: now,
   }) as MemoryItem;
@@ -311,25 +300,14 @@ async function createMemoryWithinMutation(
     throw new PersonaDomainConflictError('conflictsWith must reference existing memories owned by this Persona.');
   }
 
-  const automaticTargets = settings.conflictDetectionEnabled
-    ? await listMemoryItems(record.personaId, {
-      statuses: ['active'],
-      kinds: [record.kind],
-      scopes: [record.scope],
-      limit: 200,
-      order: 'updated_at',
-    })
-    : [];
+  const automaticTargets = await listMemoryItems(record.personaId, {
+    statuses: ['active'],
+    kinds: [record.kind],
+    scopes: [record.scope],
+  });
   const supersededIds = new Set(record.supersedes ?? []);
-  const detectedTargets = automaticTargets.filter(target => (
-    target.id !== record.id
-    && !supersededIds.has(target.id)
-    && lexicalRelationScorer.score(
-      target.content,
-      record.content,
-      settings.conflictSimilarityThreshold,
-    ).relation === 'contradict'
-  ));
+  const detectedTargets = findContradicting(automaticTargets, record.content)
+    .filter(target => target.id !== record.id && !supersededIds.has(target.id));
   const contradicting = [...new Map(
     [...explicitTargets, ...detectedTargets].map(target => [target.id, target]),
   ).values()];
@@ -360,33 +338,34 @@ async function createMemoryWithinMutation(
   ) {
     const survivor = await findSameNote(record);
     if (survivor) {
-      const reinforced = await saveMemoryItem({
-        ...buildReinforcedMemoryItem(survivor, {
-          now,
-          incomingTrust: record.trust,
-          incomingSourceRefs: record.sourceRefs,
-          canUpgradeTrust: (nextTrust) => {
-            try {
-              assertActivationPolicy(
-                nextTrust,
-                survivor.status,
-                options,
-                record.sourceRefs.map((ref) => ref.kind),
-              );
-              return true;
-            } catch {
-              return false;
-            }
-          },
-        }),
-        ...(survivor.status === 'candidate' ? { expiresAt: record.expiresAt } : {}),
+      const { expiresAt, ...reinforced } = buildReinforcedMemoryItem(survivor, {
+        now,
+        incomingTrust: record.trust,
+        incomingSourceRefs: record.sourceRefs,
+        canUpgradeTrust: (nextTrust) => {
+          try {
+            assertActivationPolicy(
+              nextTrust,
+              survivor.status,
+              options,
+              record.sourceRefs.map((ref) => ref.kind),
+            );
+            return true;
+          } catch {
+            return false;
+          }
+        },
+      });
+      const seenAgain = await saveMemoryItem({
+        ...reinforced,
+        ...(survivor.status !== 'candidate' && expiresAt !== undefined ? { expiresAt } : {}),
       });
       log.debug('Added a repeated note to the one that says the same', {
         survivorId: survivor.id,
         kind: record.kind,
         scope: record.scope,
       });
-      return linkContradictions(reinforced, contradicting);
+      return linkContradictions(seenAgain, contradicting);
     }
   }
 
@@ -413,6 +392,24 @@ export async function storeMemoryCandidate(
   return withPersonaDomainMutation(parsed.personaId, options, ({ persona, activity }) => {
     assertPersonaMayChangeMemory(persona, options);
     return createMemoryWithinMutation(parsed, options, activity?.id);
+  });
+}
+
+/** The notes that count, and those the person has not decided on yet. */
+export async function listNotesInUse(personaId: string): Promise<MemoryItem[]> {
+  const now = Date.now();
+  const notes = await listMemoryItems(personaId, { statuses: ['active', 'candidate'] });
+  return notes.filter((note) => note.status === 'active' || waitsForReview(note, now));
+}
+
+/** The person has these suggestions before them. From now on they go by themselves when nobody keeps them. */
+export async function startReviewTime(personaId: string, memoryIds: readonly string[]): Promise<void> {
+  await withPersonaDomainMutation(personaId, {}, async () => {
+    const now = Date.now();
+    const notes = await listMemoryItems(personaId, { ids: [...memoryIds], statuses: ['candidate'] });
+    await saveMemoryItems(personaId, notes.filter(({ expiresAt }) => expiresAt === undefined).map((note) => ({
+      ...note, expiresAt: now + REVIEW_WITHIN_MS, updatedAt: Math.max(now, note.updatedAt + 1),
+    })));
   });
 }
 
@@ -445,7 +442,6 @@ async function takeBackDecision(
   { resolutionId, memoryIds, winnerId, before }: ConflictResolutionAudit,
 ): Promise<void> {
   const now = Date.now();
-  const settings = await getMemorySettings();
   const notes = await listMemoryItems(persona.id);
   const byId = new Map(notes.map((note) => [note.id, note]));
   const changed = new Set<string>();
@@ -469,7 +465,7 @@ async function takeBackDecision(
     edit(droppedId, (note) => (note.status === 'superseded' ? {
       ...note,
       status: before?.status ?? 'active',
-      ...(before?.status === 'candidate' ? { expiresAt: reviewDeadline(now, settings) } : {}),
+      ...(before?.status === 'candidate' ? { expiresAt: now + REVIEW_WITHIN_MS } : {}),
     } : note));
   }
   today.forEach((id, index) => {
@@ -630,13 +626,13 @@ export async function resolveMemoryConflict(
     };
     if (parsed.action === 'keep_left') {
       nextLeft = {
-        ...nextLeft,
+        ...confirmedByPerson(nextLeft, nextLeft.updatedAt),
         supersedes: [...new Set([...(nextLeft.supersedes ?? []), right.id])].sort(),
       };
       nextRight = { ...nextRight, status: 'superseded' };
     } else if (parsed.action === 'keep_right') {
       nextRight = {
-        ...nextRight,
+        ...confirmedByPerson(nextRight, nextRight.updatedAt),
         supersedes: [...new Set([...(nextRight.supersedes ?? []), left.id])].sort(),
       };
       nextLeft = { ...nextLeft, status: 'superseded' };
@@ -653,217 +649,35 @@ export async function resolveMemoryConflict(
   });
 }
 
-function queryTerms(query: string | undefined): string[] {
-  return [...new Set((query?.toLocaleLowerCase().match(/[\p{L}\p{N}_-]{2,}/gu) ?? []))];
-}
-
-export interface SemanticRecallContext {
-  readonly scores: ReadonlyMap<string, SemanticMemoryScore>;
-  readonly floor: number;
-  readonly lexicalWeight: number;
-  readonly semanticWeight: number;
-}
-
-function lexicalRecallContext(
-  floor: number = MEMORY_SEMANTIC_FLOOR,
-): SemanticRecallContext {
-  return {
-    scores: new Map(),
-    floor,
-    lexicalWeight: 1,
-    semanticWeight: 0,
-  };
-}
-
-function semanticFallback(
-  reason: string,
-  floor: number = MEMORY_SEMANTIC_FLOOR,
-): SemanticRecallContext {
-  recordSemanticRecallFallback(reason);
-  log.debug('Semantic recall unavailable; using lexical fallback.', { reason });
-  return lexicalRecallContext(floor);
-}
-
-/**
- * Prepare one cached query embedding and one Persona sidecar read for a recall.
- * Provider and sidecar failures are intentionally contained at this boundary.
- */
-export async function prepareSemanticRecall(
-  personaId: string,
-  query: string | undefined,
+function rankedMatches(
   items: readonly MemoryItem[],
-): Promise<SemanticRecallContext> {
-  if (!query?.trim()) return semanticFallback('empty_query');
-
-  const settings = await getMemorySettings();
-  if (!settings.semanticRecallEnabled) {
-    return semanticFallback('disabled', settings.semanticFloor);
-  }
-  if (!settings.semanticEmbeddingModelId) {
-    return semanticFallback('missing_model', settings.semanticFloor);
-  }
-
-  // Loading the model service lazily keeps the Persona tool-definition graph
-  // independent from model adapters, which themselves load the Flow runtime.
-  const [{ modelService }, { getEmbeddingProvider }] = await Promise.all([
-    import('@/backend/services/model'),
-    import('@/backend/services/model/embeddings'),
-  ]);
-  const model = await modelService.getModel(settings.semanticEmbeddingModelId);
-  if (!model) return semanticFallback('model_not_found', settings.semanticFloor);
-  // A cached vector must not let a contextless caller reuse an owner-bound model.
-  if (model.ownerCredentialBinding !== undefined) {
-    return semanticFallback('owner_bound_model', settings.semanticFloor);
-  }
-  if (!supportsEmbeddings(model.adapter)) {
-    return semanticFallback('unsupported_adapter', settings.semanticFloor);
-  }
-
-  try {
-    const embeddingStartedAt = performance.now();
-    const queryVector = await getMemoryQueryVectorCache().getOrCreate({
-      workspaceId: getCurrentWorkspace(),
-      provider: model.adapter,
-      modelId: model.name,
-      dimensions: settings.semanticEmbeddingDimensions,
-      query,
-    }, async () => {
-      const queryEmbedding = await getEmbeddingProvider().embed(model, {
-        modelId: model.name,
-        text: query,
-        dimensions: settings.semanticEmbeddingDimensions,
-      });
-      if (
-        queryEmbedding.vector.length === 0
-        || queryEmbedding.vector.length !== queryEmbedding.dimensions
-        || !queryEmbedding.vector.every(Number.isFinite)
-      ) {
-        throw new Error('Embedding provider returned an invalid query vector.');
-      }
-      return queryEmbedding.vector;
-    });
-    recordSemanticRecallStage(
-      'query_embedding',
-      performance.now() - embeddingStartedAt,
-    );
-
-    const sidecarStartedAt = performance.now();
-    const embeddings = await listPersonaEmbeddings(personaId);
-    recordSemanticRecallStage('sidecar_load', performance.now() - sidecarStartedAt);
-    if (embeddings.length === 0) recordSemanticRecallFallback('missing_sidecar');
-
-    const scoringStartedAt = performance.now();
-    const scores = buildSemanticMemoryScores(
-      personaId,
-      items,
-      embeddings,
-      queryVector,
-      model.name,
-    );
-    recordSemanticRecallStage('cosine_scoring', performance.now() - scoringStartedAt);
-
-    return {
-      scores,
-      floor: settings.semanticFloor,
-      lexicalWeight: settings.lexicalWeight,
-      semanticWeight: settings.semanticWeight,
-    };
-  } catch {
-    return semanticFallback('embedding_failure', settings.semanticFloor);
-  }
+  query: string | undefined,
+  { coreIds, asOf }: { coreIds: ReadonlySet<string>; asOf: number },
+): MemorySearchResult[] {
+  const terms = termsOf(query);
+  const found = terms.length > 0 ? findNotes(terms, items) : items.map((note) => ({ note, hits: undefined }));
+  const results = found.map(({ note: item, hits }) => {
+    const core = coreIds.has(item.id);
+    return { item, core, score: scoreMemoryCandidate({ item, query, hits, core, asOf }) };
+  });
+  return terms.length === 0 ? results : results.sort((left, right) => (
+    right.score - left.score
+    || right.item.updatedAt - left.item.updatedAt
+    || left.item.id.localeCompare(right.item.id)
+  ));
 }
 
-export async function searchPersonaMemory(
-  personaId: string,
-  query: MemorySearchQuery = {},
-): Promise<MemorySearchResult[]> {
-  EnduringAgentIdSchema.parse(personaId);
-  const parsed = MemorySearchQuerySchema.parse(query) as MemorySearchQuery;
-  const persona = await getPersona(personaId);
-  if (!persona) throw new PersonaDomainNotFoundError('Persona', personaId);
-  const coreIds = new Set(persona.coreMemoryItemIds ?? []);
-  const terms = queryTerms(parsed.query);
-  const asOf = parsed.asOf ?? Date.now();
-  const reviewOrder = parsed.order === 'review';
-  const defaultStatuses: MemoryStatus[] = ['active'];
-  const offset = parsed.offset ?? 0;
-  const end = offset + (parsed.limit ?? (reviewOrder ? 20 : 50));
-  const itemLoadStartedAt = performance.now();
-  const items = await listMemoryItems(personaId, {
-    statuses: reviewOrder ? ['candidate'] : parsed.statuses ?? defaultStatuses,
-    kinds: parsed.kinds?.length ? parsed.kinds : undefined,
-    scopes: parsed.scopes?.length ? parsed.scopes : undefined,
-    trust: parsed.trust?.length ? parsed.trust : undefined,
-    validAt: asOf,
-    ids: parsed.coreOnly ? [...coreIds] : undefined,
-    // Review order must inspect the complete eligible candidate set before
-    // applying top-N. Recall can use the metadata index for term-free queries.
-    ...(!reviewOrder && terms.length === 0 ? {
-      limit: end,
-      order: 'memory_relevance' as const,
-      coreIds: [...coreIds],
-    } : {}),
-  });
-  recordSemanticRecallStage('item_load', performance.now() - itemLoadStartedAt);
-  const rankStartedAt = performance.now();
-  let ordered: MemorySearchResult[];
-  if (reviewOrder) {
-    ordered = items
-      .filter(item => (
-        item.status === 'candidate'
-        && item.reviewedAt === undefined
-        && (item.expiresAt === undefined || item.expiresAt > asOf)
-        && (terms.length === 0 || terms.some(
-          term => lowercaseMemoryContent(item).includes(term)
-        ))
-      ))
-      .sort((left, right) => compareMemoryReviewCandidates(left, right, asOf))
-      .slice(offset, end)
-      .map(item => ({
-        item,
-        core: coreIds.has(item.id),
-        score: memoryReviewScore(item, asOf),
-      }));
-  } else {
-    const semantic = parsed.mode === 'lexical'
-      ? lexicalRecallContext()
-      : await prepareSemanticRecall(personaId, parsed.query, items);
-    const rankingWeights = {
-      ...MEMORY_RANKING_WEIGHTS,
-      lexicalWeight: semantic.lexicalWeight,
-      semanticWeight: semantic.semanticWeight,
-    };
-    const results: MemorySearchResult[] = [];
-    for (const item of items) {
-      const content = lowercaseMemoryContent(item);
-      const lexicalHit = terms.some(term => content.includes(term));
-      const semanticScore = semantic.scores.get(item.id);
-      if (terms.length > 0 && !semanticCandidateEligible(lexicalHit, semanticScore, semantic.floor)) continue;
-      const core = coreIds.has(item.id);
-      results.push({ item, core, score: scoreMemoryCandidate({
-        item,
-        terms,
-        core,
-        asOf,
-        semantic: semanticScore,
-        weights: rankingWeights,
-      }) });
-    }
-    recordSemanticRecallCandidates(items.length, results.length);
-    ordered = (terms.length === 0 ? results : results.sort((left, right) => (
-      right.score - left.score
-      || right.item.updatedAt - left.item.updatedAt
-      || left.item.id.localeCompare(right.item.id)
-    ))).slice(offset, end);
-  }
-  recordSemanticRecallStage('filter_rank', performance.now() - rankStartedAt);
-  const conflictIds = [...new Set(ordered.flatMap(
-    result => result.item.conflictsWith ?? [],
-  ))];
-  if (conflictIds.length === 0) return ordered;
-  const conflicts = await listMemoryItems(personaId, { ids: conflictIds });
-  const conflictsById = new Map(conflicts.map(item => [item.id, item]));
-  return ordered.map((result): MemorySearchResult => {
+const waitsForReview = (item: MemoryItem, asOf: number) => (
+  item.status === 'candidate'
+  && item.reviewedAt === undefined
+  && (item.expiresAt === undefined || item.expiresAt > asOf)
+);
+
+async function withConflicts<Result extends MemorySearchResult>(personaId: string, found: Result[]): Promise<Result[]> {
+  const conflictIds = [...new Set(found.flatMap(({ item }) => item.conflictsWith ?? []))];
+  if (conflictIds.length === 0) return found;
+  const conflictsById = new Map((await listMemoryItems(personaId, { ids: conflictIds })).map((item) => [item.id, item]));
+  return found.map((result) => {
     const hydrated = (result.item.conflictsWith ?? [])
       .filter(id => id !== result.item.id)
       .map(id => conflictsById.get(id))
@@ -887,6 +701,82 @@ export async function searchPersonaMemory(
       }));
     return hydrated.length > 0 ? { ...result, conflicts: hydrated } : result;
   });
+}
+
+export async function searchPersonaMemory(
+  personaId: string,
+  query: MemorySearchQuery = {},
+): Promise<MemorySearchResult[]> {
+  EnduringAgentIdSchema.parse(personaId);
+  const parsed = MemorySearchQuerySchema.parse(query) as MemorySearchQuery;
+  const persona = await getPersona(personaId);
+  if (!persona) throw new PersonaDomainNotFoundError('Persona', personaId);
+  const coreIds = new Set(persona.coreMemoryItemIds ?? []);
+  const asOf = parsed.asOf ?? Date.now();
+  const reviewOrder = parsed.order === 'review';
+  const defaultStatuses: MemoryStatus[] = ['active'];
+  const offset = parsed.offset ?? 0;
+  const end = offset + (parsed.limit ?? (reviewOrder ? 20 : 50));
+  const items = await listMemoryItems(personaId, {
+    statuses: reviewOrder ? ['candidate'] : parsed.statuses ?? defaultStatuses,
+    kinds: parsed.kinds?.length ? parsed.kinds : undefined,
+    scopes: parsed.scopes?.length ? parsed.scopes : undefined,
+    trust: parsed.trust?.length ? parsed.trust : undefined,
+    validAt: asOf,
+    ids: parsed.coreOnly ? [...coreIds] : undefined,
+    // Review order must inspect the complete eligible candidate set before
+    // applying top-N. Recall can use the metadata index for term-free queries.
+    ...(!reviewOrder && termsOf(parsed.query).length === 0 ? {
+      limit: end,
+      order: 'memory_relevance' as const,
+      coreIds: [...coreIds],
+    } : {}),
+  });
+  if (!reviewOrder) {
+    return withConflicts(personaId, rankedMatches(items, parsed.query, { coreIds, asOf }).slice(offset, end));
+  }
+  const waiting = items.filter((item) => waitsForReview(item, asOf));
+  const terms = termsOf(parsed.query);
+  const asked = terms.length > 0 ? findNotes(terms, waiting).map(({ note }) => note) : waiting;
+  return withConflicts(personaId, asked
+    .sort((left, right) => compareMemoryReviewCandidates(left, right, asOf))
+    .slice(offset, end)
+    .map((item) => ({ item, core: coreIds.has(item.id), score: memoryReviewScore(item, asOf) })));
+}
+
+/**
+ * What an agent finds in its notes. Words are not meanings: what does not fit the question comes behind what does,
+ * so that a note in other words is never taken for a note that is not there.
+ */
+export async function recallPersonaMemory(
+  personaId: string,
+  { query, coreOnly, offset = 0, limit }: Pick<MemorySearchQuery, 'query' | 'coreOnly' | 'offset'> & { limit: number },
+): Promise<RecalledMemory> {
+  const persona = await getPersona(personaId);
+  if (!persona) throw new PersonaDomainNotFoundError('Persona', personaId);
+  const asOf = Date.now();
+  const coreIds = new Set(persona.coreMemoryItemIds ?? []);
+  const [items, suggested] = await Promise.all([
+    listMemoryItems(personaId, {
+      statuses: ['active'], validAt: asOf, ids: coreOnly ? [...coreIds] : undefined, order: 'memory_relevance', coreIds: [...coreIds],
+    }),
+    listMemoryItems(personaId, { statuses: ['candidate'] }),
+  ]);
+  const matches = rankedMatches(items, query, { coreIds, asOf });
+  const fitting = new Set(matches.map(({ item }) => item.id));
+  const others = rankedMatches(items.filter(({ id }) => !fitting.has(id)), undefined, { coreIds, asOf });
+  const fits = matches.map((result) => ({ ...result, fits: true }));
+  const rest = others.map((result) => ({ ...result, fits: false }));
+  const important = Math.ceil(limit / 5);
+  const all = [
+    ...fits.slice(0, limit - important), ...rest.slice(0, important), ...fits.slice(limit - important), ...rest.slice(important),
+  ];
+  return {
+    results: await withConflicts(personaId, all.slice(offset, offset + limit)),
+    total: all.length,
+    ...(all.length > offset + limit ? { nextOffset: offset + limit } : {}),
+    waiting: suggested.filter((item) => waitsForReview(item, asOf)).length,
+  };
 }
 
 /** A new text takes the place of a note: among the notes always in mind too, and the note becomes its earlier text. */
@@ -940,6 +830,26 @@ function mergedCorrection(seen: MemoryItem, text: CorrectMemoryInput, newest: Me
   return { sourceRefs: text.sourceRefs, ...merged, ...(fits ? {} : { validFrom, validUntil }) };
 }
 
+/** Nobody has decided about this note yet, so there is no earlier text to keep: it says the new text at once. */
+async function changeSuggestion(note: MemoryItem, text: CorrectMemoryInput): Promise<MemoryItem> {
+  const now = Date.now();
+  const { expiresAt: _notSeenLikeThis, ...changed } = buildReinforcedMemoryItem(note, {
+    now,
+    incomingTrust: note.trust,
+    incomingSourceRefs: normalizeMemorySourceRefs(text.sourceRefs, {
+      now, producer: 'persona-flow-proposal', digestMaterial: text.content,
+    }),
+  });
+  const saved = await saveMemoryItem({
+    ...changed,
+    content: text.content,
+    confidence: text.confidence ?? note.confidence,
+    importance: text.importance ?? note.importance,
+  });
+  const others = await listMemoryItems(note.personaId, { statuses: ['active'], kinds: [note.kind], scopes: [note.scope] });
+  return linkContradictions(saved, findContradicting(others, saved.content).filter(({ id }) => !saved.supersedes?.includes(id)));
+}
+
 export async function correctMemory(
   personaId: string,
   memoryId: string,
@@ -966,7 +876,12 @@ export async function correctMemory(
         { currentUpdatedAt: known.updatedAt },
       );
     }
-    return replaceMemoryWithinMutation(context, known, parsed, options);
+    const now = Date.now();
+    const suggestion = known.status === 'candidate' ? known
+      : (await listMemoryItems(personaId, { statuses: ['candidate'] })).find(({ supersedes }) => supersedes?.includes(known.id));
+    return suggestion && waitsForReview(suggestion, now)
+      ? changeSuggestion(suggestion, parsed)
+      : replaceMemoryWithinMutation(context, known, parsed, options);
   });
 }
 
@@ -994,11 +909,11 @@ export async function activateMemory(
     });
     const supersededIds = new Set(item.supersedes ?? []);
     if (supersededIds.size > 0) {
-      const nextCore = (persona.coreMemoryItemIds ?? []).filter((id) => !supersededIds.has(id));
-      if (nextCore.length !== (persona.coreMemoryItemIds ?? []).length) {
+      const core = persona.coreMemoryItemIds ?? [];
+      if (core.some((id) => supersededIds.has(id))) {
         await updatePersona({
           ...persona,
-          coreMemoryItemIds: nextCore,
+          coreMemoryItemIds: [...new Set(core.map((id) => (supersededIds.has(id) ? item.id : id)))],
           updatedAt: Math.max(Date.now(), persona.updatedAt + 1),
         });
       }
@@ -1085,7 +1000,7 @@ export async function restoreMemory(
       })));
     }
     return saveMemoryItem(options.toReview || item.trust === 'external_untrusted'
-      ? { ...kept, status: 'candidate', expiresAt: reviewDeadline(now, await getMemorySettings()), updatedAt }
+      ? { ...kept, status: 'candidate', expiresAt: now + REVIEW_WITHIN_MS, updatedAt }
       : { ...kept, status: 'active', reviewedAt: now, updatedAt });
   });
 }
@@ -1097,10 +1012,13 @@ export async function pinMemoryToCore(
 ): Promise<MemoryItem[]> {
   return withPersonaDomainMutation(personaId, options, async ({ persona, updatePersona }) => {
     assertPersonaMayChangeMemory(persona, options);
-    const item = requireOwnedMemory(await getMemoryItem(personaId, memoryId), personaId, memoryId);
-    if (item.status !== 'active' || (item.trust !== 'explicit_user' && item.trust !== 'verified_tool')) {
-      throw new PersonaDomainConflictError('Core memory requires active explicit-user or verified-tool trust.');
+    const stored = requireOwnedMemory(await getMemoryItem(personaId, memoryId), personaId, memoryId);
+    const now = Math.max(Date.now(), stored.updatedAt + 1);
+    const item = options.executionAuthority ? stored : confirmedByPerson(stored, now);
+    if (item.status !== 'active' || !isConfirmedNote(item)) {
+      throw new PersonaDomainConflictError('Only a note that counts, and that is from the user or an app or was kept by the user, can always be in mind.');
     }
+    if (item !== stored) await saveMemoryItem({ ...item, updatedAt: now });
     const ids = [...new Set([...(persona.coreMemoryItemIds ?? []), item.id])];
     if (ids.length !== (persona.coreMemoryItemIds ?? []).length) {
       await updatePersona({

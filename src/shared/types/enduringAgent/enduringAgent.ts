@@ -158,6 +158,9 @@ export interface RoleImpactPreview {
   pinnedRoleVersionIds: string[];
 }
 
+/** The role in which an agent looks through its talks for things to remember. */
+export const MEMORY_UPKEEP_ROLE = 'maintain_memory';
+
 export interface RoleBehaviorSlot {
   key: string;
   name: string;
@@ -1020,6 +1023,8 @@ export interface PersonaHistoryDetails {
   /** The result is longer; the rest is in the chat of the work. */
   resultGoesOnInChat?: true;
   problem?: string;
+  /** Said in the person's language in place of the problem as it was written down. */
+  problemKind?: 'owner_account_missing';
   /** What the agent was told and which notes it had at that time. */
   instructions?: string;
   /** An earlier FLUJO version removed what was asked and what the agent was told. */
@@ -1325,7 +1330,7 @@ export interface PersonaDeletionCounts {
   behaviorOutcomeMetrics: number;
   appGrants: number;
   memoryItems: number;
-  memoryEmbeddings: number;
+  memoryEmbeddings?: number;
   workItems: number;
   liveActivities: number;
   archivedActivities: number;

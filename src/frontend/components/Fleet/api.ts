@@ -127,6 +127,7 @@ export function problemFromAnswer(status: number, body: unknown, text: string, t
     : isRecord(body) && isRecord(body.error) && typeof body.error.message === 'string' ? body.error.message
       : text.trim().slice(0, 400) || undefined;
   if (status === 404) return made('INTERNAL', t('fleet.problem.missing'), { detail: words, action: t('fleet.problem.missingAction') });
+  if (isRecord(body) && body.code === 'ADMIN_REQUIRED') return made('SCOPE_DENIED', t('refused.admin'));
   if (status === 403) return made('SCOPE_DENIED', t('fleet.problem.ownerOnly'), { detail: words, action: t('fleet.problem.ownerOnlyAction') });
   if (status === 423) return made('INTERNAL', t('fleet.problem.locked'), { detail: words, action: t('fleet.problem.lockedAction') });
   return made('INTERNAL', t('fleet.problem.http', { status }), { detail: words, action: t('fleet.problem.tryAgainAction') });

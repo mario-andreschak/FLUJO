@@ -24,7 +24,7 @@ export default function ProblemNote({ problem: { cause, action, undo }, onClose 
       severity={off ? 'warning' : 'error'}
       action={(
         <>
-          <QuietButton onClick={() => void act(off ? turnOnAndTry : action, undo)}>
+          <QuietButton changes onClick={() => void act(off ? turnOnAndTry : action, undo)}>
             {t(off ? 'agentPage.turnOnAndTry' : 'ui.tryAgain')}
           </QuietButton>
           <IconButton aria-label={t('ui.close')} onClick={onClose}><CloseRounded fontSize="small" /></IconButton>

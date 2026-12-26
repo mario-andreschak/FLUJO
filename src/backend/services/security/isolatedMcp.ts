@@ -8,6 +8,7 @@ import { realpath } from '../../../utils/realpath';
 import { windowsPrivateAuthorityStampAsync } from './windowsPrivateAuthority';
 import { assertIsolatedMcpContainerInspection, assertIsolatedMcpDaemonInfo } from './isolatedMcpInspection';
 import { grantsOthers } from '../../../utils/privateFileMode';
+import { newFolder } from '../../../utils/newFolder';
 
 const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
 /**
@@ -188,7 +189,7 @@ export async function createIsolatedMcpLaunch(value: unknown, approvedDigest: st
   const tempParent = process.platform === 'win32' ? process.env.LOCALAPPDATA : os.tmpdir();
   if (!tempParent || !path.isAbsolute(tempParent)) throw new McpIsolationError('ISOLATION_UNAVAILABLE');
   const tempRoot = path.resolve(tempParent);
-  const control = await fs.promises.mkdtemp(path.join(tempRoot, 'flujo-mcp-isolation-'));
+  const control = await newFolder(path.join(tempRoot, 'flujo-mcp-isolation-'));
   async function cleanupControl() {
     const relative = path.relative(tempRoot, control);
     if (!CONTROL_FOLDER.test(relative)) throw new McpIsolationError('ISOLATION_POLICY_INVALID');

@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { Box, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { Question, QuietButton, UndoToast } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useShownWorkspaceName } from '@/frontend/hooks/useWorkspaceNames';
 import { TEAM_ROLES, type TeamRole } from '@/shared/types/accounts';
 import { createdFolder, isTeamRole } from './accountsApi';
 import { TEAM_ROLE_WORDS, type ApiResult, type Notice, type TeamCandidate, type TeamMemberRow, type TeamRow } from './types';
@@ -13,7 +14,7 @@ function RoleOptions() {
   const { t } = useI18n();
   return (
     <>
-      {TEAM_ROLES.map(role => <option key={role} value={role}>{t(TEAM_ROLE_WORDS[role].option)}</option>)}
+      {TEAM_ROLES.map(role => <option key={role} value={role}>{t(TEAM_ROLE_WORDS[role].label)}</option>)}
     </>
   );
 }
@@ -34,6 +35,7 @@ interface TeamCardProps {
 /** One team: its members, its workspaces and, for its owners and admins, the controls to change it. */
 export default function TeamCard({ team, people, isAdmin, reload, announce }: TeamCardProps) {
   const { t, formatList } = useI18n();
+  const shownWorkspace = useShownWorkspaceName();
   const { busy, notice, setNotice, send } = useAccountRequest();
   const [personId, setPersonId] = useState('');
   const [role, setRole] = useState<TeamRole>('member');
@@ -120,7 +122,7 @@ export default function TeamCard({ team, people, isAdmin, reload, announce }: Te
         </Typography>
         <Typography variant="body2">
           {team.workspaces.length > 0
-            ? t('settings.users.team.workspaces', { list: formatList(team.shownWorkspaces ?? team.workspaces) })
+            ? t('settings.users.team.workspaces', { list: formatList((team.shownWorkspaces ?? team.workspaces).map(shownWorkspace)) })
             : t('settings.users.team.noWorkspace')}
         </Typography>
         <TableContainer>
@@ -145,8 +147,8 @@ export default function TeamCard({ team, people, isAdmin, reload, announce }: Te
                   <TableCell>
                     {team.mayManage
                       ? (
-                        <TextField select size="small" label={t('settings.users.team.roleOf', { name: member.name, team: team.name })}
-                          value={member.role} disabled={busy} slotProps={{ select: { native: true } }}
+                        <TextField select size="small" value={member.role} disabled={busy} sx={{ minWidth: 140 }}
+                          slotProps={{ select: { native: true }, htmlInput: { 'aria-label': t('settings.users.team.roleOf', { name: member.name, team: team.name }) } }}
                           onChange={event => {
                             const next = event.target.value;
                             if (isTeamRole(next) && next !== member.role) {
@@ -159,7 +161,7 @@ export default function TeamCard({ team, people, isAdmin, reload, announce }: Te
                       )
                       : t(TEAM_ROLE_WORDS[member.role].label)}
                   </TableCell>
-                  <TableCell>{t(member.state === 'invited' ? 'settings.users.team.invited' : 'settings.users.team.inTeam')}</TableCell>
+                  <TableCell sx={{ whiteSpace: 'nowrap' }}>{t(member.state === 'invited' ? 'settings.users.team.invited' : 'settings.users.team.inTeam')}</TableCell>
                   {team.mayManage && (
                     <TableCell>
                       <QuietButton disabled={busy}

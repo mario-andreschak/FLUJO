@@ -1,5 +1,6 @@
 import { flowService } from '@/backend/services/flow';
 import {
+  MEMORY_UPKEEP_ROLE,
   PERSONA_NATIVE_ABILITY_IDS,
   type PersonaNativeAbilityId,
   type PersonaInstructionContext,
@@ -142,7 +143,7 @@ export async function previewPersonaExecution(
 
   const behaviors = bindings
     .filter((candidate) => candidate.slotKey !== 'primary'
-      && candidate.slotKey !== 'maintain_memory'
+      && candidate.slotKey !== MEMORY_UPKEEP_ROLE
       && (!persona.composition?.behaviors || persona.composition.behaviors.some((behavior) => (
         behavior.ref === candidate.id
       ))))

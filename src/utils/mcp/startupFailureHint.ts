@@ -15,6 +15,8 @@
  * | Port in use, Node.js     | `Error: listen EADDRINUSE: address already in use :::3000`  |
  * | Port in use, Python      | `[Errno 98] … ('0.0.0.0', 8000): address already in use`    |
  *
+ * Two more come from FLUJO itself, and their sentences are made here so that they are recognised.
+ *
  * `MODULE_NOT_FOUND` is a Node.js error code; Python never prints it.
  *
  * Pure (no fs, no node `path`) so it runs in the browser.
@@ -26,11 +28,13 @@ export type StartupFailureKind =
   | 'nodeFileMissing'
   | 'nodePackageMissing'
   | 'programMissing'
-  | 'portInUse';
+  | 'portInUse'
+  | 'folderTooLong'
+  | 'packagesInTheWay';
 
 export interface StartupFailureHint {
   kind: StartupFailureKind;
-  /** The file path, package or program that could not be found, or the port somebody else uses. */
+  /** The file path, package or program that could not be found, the port somebody else uses, or the folder that is the trouble. */
   target: string;
 }
 
@@ -39,7 +43,15 @@ const PYTHON_MODULE_MISSING = /ModuleNotFoundError: No module named (['"])([^'"\
 const PYTHON_RUN_MODULE_MISSING = /^.*python[\w.]*(?:\.exe)?: No module named ([\w.]+)\s*$/im;
 const PROGRAM_NOT_FOUND = /\bspawn ([^\r\n]+) ENOENT\b/;
 const PORT_IN_USE = /EADDRINUSE\b[^\r\n]*:(\d+)|\[(?:Errno|WinError) (?:48|98|10048)\][^\r\n]*', (\d+)\)/;
+const FOLDER_TOO_LONG = /Windows starts programs only in folders with up to \d+ characters\. This one has \d+: ([^\r\n]+)/;
+const PACKAGES_IN_THE_WAY = /npx would find the programs in ([^\r\n]+) before the approved ones\./;
 const NODE_NOT_FOUND = /Cannot find (module|package) '([^'\r\n]+)'/;
+
+export const folderTooLong = (folder: string, longest: number): string =>
+  `Windows starts programs only in folders with up to ${longest} characters. This one has ${folder.length}: ${folder}`;
+
+export const otherPackagesInTheWay = (folder: string): string =>
+  `npx would find the programs in ${folder} before the approved ones. Move that folder, or give the app a working folder outside of the one it lies in.`;
 
 function unescapePythonRepr(text: string): string {
   return text.replace(/\\(.)/g, '$1');
@@ -74,6 +86,12 @@ function nodeHint(match: RegExpMatchArray): StartupFailureHint {
  */
 export function findStartupFailureHint(output: string | null | undefined): StartupFailureHint | null {
   if (!output) return null;
+
+  const longFolder = output.match(FOLDER_TOO_LONG);
+  if (longFolder) return { kind: 'folderTooLong', target: longFolder[1] };
+
+  const packages = output.match(PACKAGES_IN_THE_WAY);
+  if (packages) return { kind: 'packagesInTheWay', target: packages[1] };
 
   const script = output.match(PYTHON_SCRIPT_MISSING);
   if (script) return { kind: 'pythonScriptMissing', target: unescapePythonRepr(script[2]) };

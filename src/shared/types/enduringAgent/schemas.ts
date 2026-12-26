@@ -1816,7 +1816,8 @@ export const PersonaDeletionCountsSchema = z.object({
   behaviorOutcomeMetrics: z.number().int().nonnegative().default(0),
   appGrants: z.number().int().nonnegative().default(0),
   memoryItems: z.number().int().nonnegative(),
-  memoryEmbeddings: z.number().int().nonnegative().default(0),
+  /** Only in what FLUJO up to 3.51 deleted. */
+  memoryEmbeddings: z.number().int().nonnegative().optional(),
   workItems: z.number().int().nonnegative(),
   liveActivities: z.number().int().nonnegative(),
   archivedActivities: z.number().int().nonnegative(),

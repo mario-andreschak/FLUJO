@@ -7,8 +7,10 @@ import { Field, Fold, LongList, MainButton, QuietButton, Sheet } from '@/fronten
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { personasService } from '@/frontend/services/personas';
 import { dayInputValue } from '@/frontend/utils/dayInput';
+import { chatsOfNote } from '@/shared/utils/chatsOfNote';
 import type { MemoryItem, PersonaNotes } from '@/shared/types/enduringAgent';
 import { useAgentPage } from '../AgentContext';
+import RecordLinks from '../RecordLinks';
 import { dayTime, noteSource } from './notes';
 
 function NoteForm({ note, onClose }: { note?: MemoryItem; onClose: () => void }) {
@@ -92,11 +94,13 @@ function WhereFrom({ note, earlier }: NonNullable<PersonaNotes['opened']>) {
       offerUndo({ message: t('agentPage.memory.earlierBackNote'), run: () => personasService.restoreMemory(id, note.id) });
     }
   });
+  const [chat] = chatsOfNote(note);
   const at = (time: number) => formatDate(time, { dateStyle: 'medium', timeStyle: 'short' });
   return (
     <Stack useFlexGap spacing={1}>
       <Typography component="h3" variant="h3">{t('agentPage.memory.whereFrom')}</Typography>
       <Typography>{t(noteSource(note))}</Typography>
+      {chat ? <Box sx={{ ml: -1.25 }}><RecordLinks links={[{ kind: 'conversation', id: chat }]} /></Box> : null}
       <Typography variant="body2" color="textSecondary">{t('agentPage.memory.changedAt', { date: at(note.updatedAt) })}</Typography>
       {earlier.length > 0 ? (
         <Fold title={t('agentPage.memory.earlier', { count: earlier.length })}>
@@ -106,7 +110,7 @@ function WhereFrom({ note, earlier }: NonNullable<PersonaNotes['opened']>) {
                 <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{version.content}</Typography>
                 <Typography variant="body2" color="textSecondary">{at(version.updatedAt)}</Typography>
                 {version.status === 'superseded' || version.status === 'forgotten' ? (
-                  <QuietButton size="small" sx={{ ml: -1.25 }} onClick={() => void bringBack(version)}>
+                  <QuietButton changes size="small" sx={{ ml: -1.25 }} onClick={() => void bringBack(version)}>
                     {t('ui.bringBack')}
                   </QuietButton>
                 ) : null}

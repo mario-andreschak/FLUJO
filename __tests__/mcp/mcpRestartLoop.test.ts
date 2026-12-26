@@ -50,6 +50,12 @@ jest.mock('@/backend/services/mcp/runtimeHomeIsolation', () => ({
   resolveRuntimeHomeIsolation: jest.fn(async () => false),
 }));
 
+// Who may start an app stands in the file of the accounts; appOnlyOthersMayStart.test.ts covers it.
+jest.mock('@/backend/services/mcp/startRefusal', () => ({
+  ...jest.requireActual('@/backend/services/mcp/startRefusal'),
+  startRefusal: jest.fn(async () => undefined),
+}));
+
 import { MCPService } from '@/backend/services/mcp';
 import {
   createNewClient,

@@ -29,6 +29,7 @@ jest.mock('@/backend/services/workspace/layoutReadiness', () => ({
   waitForWorkspaceLayoutRetry: () => mockWaitForWorkspaceLayoutRetry(),
   isWorkspaceLayoutRetrying: () => mockRetrying(),
   hasWorkspaceLayoutFailedRepeatedly: () => mockFailedRepeatedly(),
+  workspaceLayoutFailure: () => Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }),
 }));
 
 jest.mock('@/backend/services/mcp', () => ({
@@ -122,7 +123,7 @@ describe('installation-wide workspace discovery route', () => {
 
     expect(mockWaitForWorkspaceLayoutRetry).toHaveBeenCalledTimes(1);
     expect(response.status).toBe(503);
-    await expect(response.json()).resolves.toMatchObject({ code: 'WORKSPACE_LAYOUT_UNAVAILABLE' });
+    await expect(response.json()).resolves.toMatchObject({ code: 'WORKSPACE_LAYOUT_UNAVAILABLE', problem: { kind: 'full', reason: 'ENOSPC: no space left on device' } });
     expect(mockListWorkspaces).not.toHaveBeenCalled();
   });
 

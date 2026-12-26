@@ -32,19 +32,19 @@ export interface LongListProps<Item> {
  */
 export default function LongList<Item>({ items, itemKey, children, label, main = false, first = main ? STEP_OF_MAIN : STEP, atLeast = -1, total = items.length, onMore }: LongListProps<Item>) {
   const { t } = useI18n();
-  const [grown, setGrown] = useState(first);
+  const [shown, setShown] = useState(first);
   const list = useRef<HTMLUListElement>(null);
   const inUse = useRef<{ key: string; index: number } | null>(null);
-  const shown = atLeast < 0 ? grown : Math.max(grown, atLeast + first);
+  if (atLeast >= shown) setShown(atLeast + first);
   const rest = total - shown;
   const isComing = items.length < Math.min(shown, total);
   const grow = () => {
     const wanted = shown + (main ? STEP_OF_MAIN : STEP);
-    setGrown(wanted);
+    setShown(wanted);
     onMore?.(wanted);
   };
 
-  const end = useMoreOnScroll(rest > 0 && !isComing && (main || grown > first) ? grow : null, 800);
+  const end = useMoreOnScroll(rest > 0 && !isComing && (main || shown > first) ? grow : null, 800);
 
   useLayoutEffect(() => {
     const row = inUse.current;

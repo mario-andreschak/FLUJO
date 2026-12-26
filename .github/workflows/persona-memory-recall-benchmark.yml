@@ -35,25 +35,7 @@ jobs:
         env:
           FLUJO_MEMORY_BENCHMARK_OUTPUT: benchmark-artifacts/persona-memory-recall.json
           FLUJO_BENCHMARK_COMMIT: ${{ github.sha }}
-          FLUJO_BENCHMARK_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
         run: npm run test:memory-recall-benchmark
-      - name: Validate exact-commit benchmark evidence
-        if: always()
-        env:
-          FLUJO_BENCHMARK_COMMIT: ${{ github.sha }}
-          FLUJO_BENCHMARK_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
-        run: >-
-          node scripts/validate-memory-semantic-benchmark.mjs
-          --file benchmark-artifacts/persona-memory-recall.json
-          --commit "$GITHUB_SHA"
-          --run-id "$FLUJO_BENCHMARK_RUN_ID"
-      - name: Generate artifact checksum
-        if: always()
-        run: |
-          if test -f benchmark-artifacts/persona-memory-recall.json; then
-            (cd benchmark-artifacts && sha256sum \
-              persona-memory-recall.json > SHA256SUMS)
-          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

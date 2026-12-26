@@ -15,6 +15,8 @@ import { ThemeProvider as MuiThemeProvider } from '@mui/material/styles';
 import { createLogger } from '@/utils/logger';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
 import { loadItem, saveItem, StorageKey } from '../../utils/storage';
+import { useMyRights } from '@/frontend/access/rights';
+import { readUiPreference, writeUiPreference } from '@/frontend/hooks/useUiPreference';
 
 const log = createLogger('frontend/contexts/ThemeContext');
 
@@ -33,6 +35,7 @@ export interface ThemeContextProps {
 }
 
 export const THEME_CACHE_KEY = 'flujo-theme';
+const LANDSCAPE_KEY = 'flujo-ui:landscape';
 
 const ThemeContext = createContext<ThemeContextProps | undefined>(undefined);
 
@@ -91,6 +94,7 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   const [resolvedMode, setResolvedMode] = useState<ResolvedThemeMode>(() => resolveMode(initialMode));
   const [landscapeMode, setLandscapeModeState] = useState<LandscapeMode>('start');
   const [themeHydrated, setThemeHydrated] = useState(false);
+  const keepsColoursPerPerson = useMyRights() !== undefined;
   const changedMode = useRef(false);
   const changedLandscape = useRef(false);
 
@@ -100,8 +104,8 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     setResolvedMode(nextResolvedMode);
     cacheMode(nextMode);
     applyDocumentTheme(nextResolvedMode);
-    if (persist) void saveItem<ThemeMode>(StorageKey.THEME, nextMode);
-  }, []);
+    if (persist && !keepsColoursPerPerson) void saveItem<ThemeMode>(StorageKey.THEME, nextMode);
+  }, [keepsColoursPerPerson]);
 
   const setMode = useCallback((nextMode: ThemeMode) => {
     changedMode.current = true;
@@ -111,8 +115,9 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   const setLandscapeMode = useCallback((nextMode: LandscapeMode) => {
     changedLandscape.current = true;
     setLandscapeModeState(nextMode);
-    void saveItem<LandscapeMode>(StorageKey.LIVING_WORLD_ENABLED, nextMode);
-  }, []);
+    if (keepsColoursPerPerson) writeUiPreference(LANDSCAPE_KEY, nextMode);
+    else void saveItem<LandscapeMode>(StorageKey.LIVING_WORLD_ENABLED, nextMode);
+  }, [keepsColoursPerPerson]);
 
   useEffect(() => {
     applyDocumentTheme(resolvedMode);
@@ -120,7 +125,9 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 
   useEffect(() => {
     const loadTheme = async () => {
-      const [storedMode, storedLandscape] = await Promise.all([
+      const [storedMode, storedLandscape] = keepsColoursPerPerson ? [
+        cachedMode(), readUiPreference<LandscapeMode>(LANDSCAPE_KEY, 'start'),
+      ] : await Promise.all([
         loadItem<ThemeMode>(StorageKey.THEME, cachedMode()),
         loadItem<LandscapeMode | boolean>(StorageKey.LIVING_WORLD_ENABLED, 'start'),
       ]);
@@ -134,7 +141,7 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       setThemeHydrated(true);
     };
     void loadTheme();
-  }, [chooseMode]);
+  }, [chooseMode, keepsColoursPerPerson]);
 
   useEffect(() => {
     if (mode !== 'system' || typeof window.matchMedia !== 'function') return;

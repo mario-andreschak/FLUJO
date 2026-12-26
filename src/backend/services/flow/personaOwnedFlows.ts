@@ -6,6 +6,7 @@ import { FlowSnapshotSchema } from '@/shared/types/enduringAgent';
 import { withSavedSessionScopes } from '@/shared/utils/subflowSessions';
 import { assertSafeCollectionId } from '@/utils/storage/backend';
 import { getWorkspaceDataDir } from '@/utils/workspace';
+import { isAsideFolder } from './flowVersions';
 import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 
 // Authoring is infrequent. One filesystem lock gives saves, migrations and
@@ -112,7 +113,7 @@ export async function inspectPersonaOwnedFlowsWithinLock(personaId: string): Pro
       try {
         const value = JSON.parse(bytes.toString('utf8'));
         const flow = FlowSnapshotSchema.parse(file.source === 'flow' ? value : value.flow);
-        if (flow.id !== flowId) throw new Error('Flow artifact identity mismatch.');
+        if (flow.id !== flowId && !(file.source === 'version' && isAsideFolder(flowId))) throw new Error('Flow artifact identity mismatch.');
         owner = flow.personaOwnership?.personaId;
         if (owner) owners.add(owner);
       } catch (error) {

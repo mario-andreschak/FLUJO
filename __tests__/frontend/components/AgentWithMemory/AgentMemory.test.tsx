@@ -132,6 +132,17 @@ it('shows an earlier text that was brought back as the text of the note, and und
   await waitFor(() => expect(restore).toHaveBeenLastCalledWith('ada', 'second'));
 });
 
+it('says that the agent concluded a note, and leads to the chat it comes from', async () => {
+  serveNotes([note({
+    id: 'guess', status: 'candidate', trust: 'model_inference',
+    sourceRefs: [{ kind: 'user_statement', id: 'e1', uri: 'flujo://conversation/friday' }],
+  })]);
+  await openAgent('?area=memory&section=guess');
+  const sheet = await screen.findByRole('dialog', { name: 'Note' });
+  expect(within(sheet).getByText('The agent concluded this')).toBeInTheDocument();
+  expect(within(sheet).getByRole('link', { name: 'Open chat' })).toHaveAttribute('href', expect.stringContaining('friday'));
+});
+
 it('forgets several remembered notes; a second try goes on with the rest, and each part has its Undo', async () => {
   serveNotes(['a', 'b', 'c'].map((id) => note({ id })));
   const forget = jest.mocked(personasService.forgetMemory);
@@ -152,6 +163,42 @@ it('says when the setting could not be read and reads it again', async () => {
   const line = await screen.findByText(/could not be read right now/);
   fireEvent.click(within(line).getByRole('button', { name: 'Try again' }));
   expect(await screen.findByRole('switch')).toBeInTheDocument();
+});
+
+it('makes notes that say the same one note, which stays important, and undoes it', async () => {
+  const server = serveNotes([
+    note({ id: 'full', content: 'Hollmann Mill delivers flour on Tuesdays', status: 'candidate' }),
+    note({ id: 'short', content: 'Hollmann Mill delivers flour' }),
+    note({ id: 'other', content: 'Open on Monday' }),
+  ], ['short']);
+  jest.spyOn(personasService, 'noteCopies').mockImplementation(async () => {
+    const [full, short] = server.memoryItems;
+    return short.status === 'forgotten' ? [] : [[full, short]];
+  });
+  const pin = jest.spyOn(personasService, 'pinMemory').mockResolvedValue([]);
+  await openAgent('?area=memory');
+  fireEvent.click(await screen.findByRole('button', { name: 'These say the same (1)' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Make it one note' }));
+  expect(await screen.findByText('1 copy forgotten')).toBeInTheDocument();
+  expect(personasService.activateMemory).toHaveBeenCalledWith('ada', 'full');
+  expect(pin).toHaveBeenCalledWith('ada', 'full', true);
+  expect(personasService.forgetMemory).toHaveBeenCalledTimes(1);
+  expect(personasService.forgetMemory).toHaveBeenCalledWith('ada', 'short');
+  await waitFor(() => expect(screen.queryByRole('button', { name: /^These say the same/ })).not.toBeInTheDocument());
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+  await waitFor(() => expect(personasService.restoreMemory).toHaveBeenCalledWith('ada', 'short', false));
+  expect(await screen.findByRole('button', { name: 'These say the same (1)' })).toBeInTheDocument();
+});
+
+it('forgets no copy when the note that stays could not be marked as important', async () => {
+  serveNotes([note({ id: 'full', content: 'Hollmann Mill delivers flour on Tuesdays' }), note({ id: 'short', content: 'Hollmann Mill delivers flour' })], ['short']);
+  jest.spyOn(personasService, 'noteCopies').mockResolvedValue([[note({ id: 'full' }), note({ id: 'short' })]]);
+  jest.spyOn(personasService, 'pinMemory').mockRejectedValue(new PersonasApiError(500, 'disk'));
+  await openAgent('?area=memory');
+  fireEvent.click(await screen.findByRole('button', { name: 'These say the same (1)' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Make it one note' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('That did not work.');
+  expect(personasService.forgetMemory).not.toHaveBeenCalled();
 });
 
 it('lets the person decide between two notes that contradict each other, and undo it', async () => {

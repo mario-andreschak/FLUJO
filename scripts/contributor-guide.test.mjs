@@ -32,9 +32,10 @@ async function freePort() {
 
 const SERVER = `import http from 'node:http';
 if (process.argv[3] === 'ignore-ctrl-c') process.on('SIGINT', () => {});
-if (process.argv[3]?.startsWith('startup-')) console.error('Server startup: workspace initialization failed (attempt 1); trying again in 1 s');
-if (process.argv[3] === 'startup-recovers') setTimeout(() => console.log('Server startup: all workspaces initialized'), 1500);
+let hasStarted = !process.argv[3]?.startsWith('startup-');
+if (process.argv[3] === 'startup-recovers') setTimeout(() => { hasStarted = true; }, 1500);
 setTimeout(() => http.createServer((request, response) => {
+  if (request.url === '/api/init' && !hasStarted) response.statusCode = 500;
   if (request.url === '/api/cwd') response.end(JSON.stringify({ success: true }));
   else response.end('<html><body>FLUJO</body></html>');
 }).listen(Number(process.argv[2]), '127.0.0.1'), 300);

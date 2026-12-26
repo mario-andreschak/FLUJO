@@ -4,7 +4,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import AppTrouble from '@/frontend/components/mcp/page/AppTrouble';
 import type { AppConfig } from '@/frontend/components/mcp/page/appFacts';
-import { findStartupFailureHint } from '@/utils/mcp/startupFailureHint';
+import { findStartupFailureHint, folderTooLong, otherPackagesInTheWay } from '@/utils/mcp/startupFailureHint';
 
 jest.mock('@/frontend/components/mcp/page/AppHelper', () => () => null);
 
@@ -73,6 +73,11 @@ describe('findStartupFailureHint', () => {
     expect(findStartupFailureHint(output)).toEqual({ kind: 'portInUse', target });
   });
 
+  it('names the folder that keeps FLUJO from starting the program', () => {
+    expect(findStartupFailureHint(folderTooLong('C:\\srv\\a very long name', 258))).toEqual({ kind: 'folderTooLong', target: 'C:\\srv\\a very long name' });
+    expect(findStartupFailureHint(otherPackagesInTheWay('C:\\Users\\Ann B\\node_modules'))).toEqual({ kind: 'packagesInTheWay', target: 'C:\\Users\\Ann B\\node_modules' });
+  });
+
   it('returns null for output it does not recognise', () => {
     expect(findStartupFailureHint(undefined)).toBeNull();
     expect(findStartupFailureHint('')).toBeNull();
@@ -126,6 +131,12 @@ describe('why an app does not start', () => {
   ])('says in a sentence what happened and never in the words of a program: %#', (config, state, text) => {
     render(<AppTrouble app={config} state={{ kind: 'broken', ...state }} onRestart={jest.fn()} onSave={jest.fn()} />);
     expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  it('says who can start an app, and offers nothing to a person who may not', () => {
+    render(<AppTrouble app={app} state={{ kind: 'broken', reason: 'raw', errorCode: 'HOST_ACCESS_REQUIRED' }} onRestart={jest.fn()} onSave={jest.fn()} />);
+    expect(screen.getByText('Only people who may use the computer FLUJO runs on can start this. An admin can allow it.')).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('shows what a program wrote once, and nothing for one that only stopped', () => {

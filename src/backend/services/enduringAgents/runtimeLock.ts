@@ -110,6 +110,7 @@ declare global {
   var __flujo_workspace_writer_admission_chains: Map<string, Promise<void>> | undefined;
   var __flujo_shared_workspace_writer_leases: Map<string, SharedWriterLease> | undefined;
   var __flujo_pending_workspace_captures: Map<string, number> | undefined;
+  var __flujo_kept_persona_locks: Map<string, KeptLock> | undefined;
 }
 
 const PROCESS_INSTANCE_ID = global.__flujo_enduring_agent_process_instance_id ??= randomUUID();
@@ -148,7 +149,7 @@ interface IssuedRuntimeLockScope {
 }
 
 export interface PersonaRuntimeLock {
-  /** Re-check this immediately before each durable transition write. */
+  /** Re-check this immediately before each durable transition write. It is the same function for as long as the lock file stays. */
   assertOwned(): Promise<void>;
 }
 
@@ -165,6 +166,12 @@ function getIssuedPersonaRuntimeLockScope(
     throw new Error('Persona runtime lock capability was not issued by this runtime.');
   }
   return scope;
+}
+
+function issueRuntimeLock({ assertOwned }: PersonaRuntimeLock, personaId: string, workspace: string): PersonaRuntimeLock {
+  const lock: PersonaRuntimeLock = { assertOwned };
+  ISSUED_RUNTIME_LOCKS.set(lock, { personaId, workspace, closing: false, activeOperations: 0, idleWaiters: new Set() });
+  return lock;
 }
 
 /** Keep the physical lock alive for the full dynamic extent of a durable write. */
@@ -1115,17 +1122,21 @@ function scheduleOwnedCanonicalRetirement(
   });
 }
 
+interface AcquiredLock {
+  lock: PersonaRuntimeLock;
+  release: () => Promise<void>;
+  /** Canonical directory holding the lock file. */
+  lockRoot: string;
+  /** When to look again whether another process asks for this lock. */
+  lookAgainAt?: number;
+}
+
 async function acquireFilesystemLock(
   personaId: string,
   timeoutMs = LOCK_ACQUIRE_TIMEOUT_MS,
   sharedLockRoot?: string,
   signal?: AbortSignal,
-): Promise<{
-  lock: PersonaRuntimeLock;
-  release: () => Promise<void>;
-  /** Canonical directory holding the lock file. */
-  lockRoot: string;
-}> {
+): Promise<AcquiredLock> {
   const lockRoot = sharedLockRoot ?? await ensureRuntimeLockRoot();
   const lockPath = path.join(lockRoot, `${personaId}.lock`);
   const processBirthMarkerV2 = await getOwnProcessBirthMarkerV2();
@@ -1230,6 +1241,7 @@ async function acquireFilesystemLock(
       if (clockForLock().monotonicNow() - acquireStartedAt >= timeoutMs) {
         throw new PersonaRuntimeLockTimeoutError(personaId);
       }
+      if (!personaId.startsWith('.')) await askForKeptLock(lockPath);
       await delay(LOCK_RETRY_MS);
     }
   } catch (error) {
@@ -1261,14 +1273,7 @@ async function acquireFilesystemLock(
       throw new PersonaRuntimeLockLostError(personaId);
     }
   });
-  const runtimeLock: PersonaRuntimeLock = { assertOwned };
-  ISSUED_RUNTIME_LOCKS.set(runtimeLock, {
-    personaId,
-    workspace: owner.workspace,
-    closing: false,
-    activeOperations: 0,
-    idleWaiters: new Set(),
-  });
+  const runtimeLock = issueRuntimeLock({ assertOwned }, personaId, owner.workspace);
 
   return {
     lock: runtimeLock,
@@ -1311,13 +1316,90 @@ export function withPersonaRuntimeLock<T>(
 ): Promise<T> {
   assertSafeCollectionId(personaId);
   return runInWriteChain(`enduring-agent-runtime/${personaId}`, async () => {
-    const acquired = await acquireFilesystemLock(personaId);
+    const key = keptLockKey(personaId);
+    const acquired = await takeKeptLock(key) ?? await acquireFilesystemLock(personaId);
+    const lock = issueRuntimeLock(acquired.lock, personaId, getCurrentWorkspace());
     try {
-      return await task(acquired.lock);
+      return await task(lock);
     } finally {
-      await acquired.release();
+      await closeIssuedPersonaRuntimeLock(lock);
+      ISSUED_RUNTIME_LOCKS.delete(lock);
+      await keepOrReleaseLock(key, acquired);
     }
   });
+}
+
+/**
+ * A lock nobody uses, kept for its next user in this process (#2132). One message to an agent with memory asks more than
+ * a hundred times in a row whether it still holds the right to work and writes something under it; making and removing
+ * the lock file each time costs about twenty calls to the disk. Ownership is verified before and after every use, as
+ * with a lock of its own. It is released when nobody used it for a moment, and at once when another process asks for it
+ * or a capture waits.
+ */
+interface KeptLock {
+  readonly acquired: AcquiredLock;
+  readonly workspaceKey: string;
+  /** Restores the async context of its last user for a deferred release. */
+  readonly inContext: <R>(fn: () => R) => R;
+  readonly idleTimer: PersonaRuntimeTimer;
+}
+
+const KEPT_LOCKS = global.__flujo_kept_persona_locks ??= new Map<string, KeptLock>();
+const keptLockKey = (personaId: string) => path.join(getWorkspaceDbDir(), personaId);
+const askedForPath = (lockPath: string) => `${lockPath}.wanted`;
+
+/** Asks a process that keeps this lock without using it to let it go. It is only a wish: ownership never depends on it. */
+async function askForKeptLock(lockPath: string): Promise<void> {
+  await fs.writeFile(askedForPath(lockPath), '', { flag: 'wx' }).catch(() => undefined);
+}
+
+/** Another process waits this long between its own looks, so looking more often helps nobody. */
+async function isAskedFor(acquired: AcquiredLock, askedFor: string): Promise<boolean> {
+  const now = systemClock.monotonicNow();
+  if (now < (acquired.lookAgainAt ?? 0)) return false;
+  acquired.lookAgainAt = now + LOCK_RETRY_MS;
+  return fs.lstat(askedFor).then(() => true, () => false);
+}
+
+async function takeKeptLock(key: string): Promise<AcquiredLock | undefined> {
+  const kept = KEPT_LOCKS.get(key);
+  if (!kept) return undefined;
+  KEPT_LOCKS.delete(key);
+  kept.idleTimer.clear();
+  try {
+    await kept.acquired.lock.assertOwned();
+    return kept.acquired;
+  } catch {
+    // A lost or unreadable lock serves nobody else.
+    await kept.acquired.release().catch(() => undefined);
+    return undefined;
+  }
+}
+
+async function keepOrReleaseLock(key: string, acquired: AcquiredLock): Promise<void> {
+  const workspaceKey = getWorkspaceDbDir();
+  const askedFor = askedForPath(path.join(acquired.lockRoot, `${path.basename(key)}.lock`));
+  const isWanted = await isAskedFor(acquired, askedFor);
+  if (!isWanted && !KEPT_LOCKS.has(key) && !localCaptureWaiting(workspaceKey) && writerLeaseIdleMs() > 0) {
+    // A lock that is gone or cannot be read is not kept: `release` lets go of it and says what is wrong.
+    const isOwned = await acquired.lock.assertOwned().then(() => true, () => false);
+    if (isOwned && !KEPT_LOCKS.has(key) && !localCaptureWaiting(workspaceKey)) {
+      const idleTimer = systemClock.setTimer(() => void retireKeptLock(key), writerLeaseIdleMs());
+      idleTimer.unref();
+      KEPT_LOCKS.set(key, { acquired, workspaceKey, inContext: AsyncLocalStorage.snapshot(), idleTimer });
+      return;
+    }
+  }
+  try { await acquired.release(); }
+  finally { if (isWanted) await fs.unlink(askedFor).catch(() => undefined); }
+}
+
+async function retireKeptLock(key: string): Promise<void> {
+  const kept = KEPT_LOCKS.get(key);
+  if (!kept) return;
+  KEPT_LOCKS.delete(key);
+  kept.idleTimer.clear();
+  await kept.inContext(() => kept.acquired.release()).catch(() => undefined);
 }
 
 /**
@@ -1645,19 +1727,20 @@ async function finishWriterLeaseWrite(lease: SharedWriterLease): Promise<void> {
   if (lost !== undefined) throw lost;
 }
 
-/** Retire this process's idle registration before a capture scans for writers. */
-async function retireIdleWriterLease(key: string): Promise<void> {
+/** Retire what this process keeps without using it before a capture scans for writers. */
+async function retireIdleLocks(key: string): Promise<void> {
+  await Promise.all([...KEPT_LOCKS].filter(([, kept]) => kept.workspaceKey === key).map(([kept]) => retireKeptLock(kept)));
   const lease = SHARED_WRITER_LEASES.get(key);
   if (lease && lease.users === 0) await retireWriterLease(lease).catch(() => undefined);
 }
 
 /**
- * Release this process's idle writer registration for a workspace, so a reader
- * of the workspace files sees the lock directory as it was before shared
- * registrations: without writer locks while no write runs.
+ * Release this process's idle writer registration and kept locks for a workspace,
+ * so a reader of the workspace files sees the lock directory without locks while
+ * no write runs.
  */
 export async function retireIdleWorkspaceWriterRegistration(workspace?: string): Promise<void> {
-  await retireIdleWriterLease(getWorkspaceDbDir(workspace));
+  await retireIdleLocks(getWorkspaceDbDir(workspace));
 }
 
 /**
@@ -1684,7 +1767,7 @@ export async function withWorkspaceProcessSnapshot<T>(
     const key = getWorkspaceDbDir();
     PENDING_LOCAL_CAPTURES.set(key, (PENDING_LOCAL_CAPTURES.get(key) ?? 0) + 1);
     try {
-      await retireIdleWriterLease(key);
+      await retireIdleLocks(key);
       return await captureWorkspaceProcesses(task, timeoutMs, options.signal);
     } finally {
       const remaining = (PENDING_LOCAL_CAPTURES.get(key) ?? 1) - 1;

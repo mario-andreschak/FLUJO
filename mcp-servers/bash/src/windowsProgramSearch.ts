@@ -1,3 +1,7 @@
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { killProcessTree } from '@flujo-ai/mcp-shared';
+
 /** The variable that marks every program a command started; the search below looks for it. */
 export const COMMAND_MARK_VARIABLE = 'FLUJO_COMMAND';
 
@@ -23,6 +27,10 @@ export const SEARCH_SCRIPT = [
  * environment of a program that Git Bash put in its own place (`exec`), so Git
  * Bash itself is asked about those. Programs are ended through the handle they
  * were recognised by, so a reused process id never ends somebody else's program.
+ *
+ * With `sparesWindows` a program with a window of its own stays, with all it started: the person sees it and
+ * closes it, such as a browser. A console window counts only for the program Windows opened it for. The ones that
+ * share it can be named as its owner too, once that program is gone.
  *
  * Prints `left <mark> <pid> <name>` per program still running, then `looked`
  * when every look was complete.
@@ -53,17 +61,24 @@ public static class CommandPrograms {
   [DllImport("kernel32.dll")] static extern bool ReadProcessMemory(IntPtr handle, IntPtr address, byte[] data, IntPtr size, out IntPtr read);
   [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(IntPtr handle, int kind, ref BasicInformation data, int size, out int used);
 
+  delegate bool WindowVisitor(IntPtr window, IntPtr data);
+  [DllImport("user32.dll")] static extern bool EnumWindows(WindowVisitor visit, IntPtr data);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint id);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr window, StringBuilder name, int size);
+
   sealed class Program {
     public uint Id, ParentId;
     public long Born;
     public string File = "", Mark;
     public IntPtr Handle;
-    public bool MayEnd;
+    public bool MayEnd, Stays;
   }
 
   static string[] marks;
   static long since;
   static string unixShell, unixRoot;
+  static bool sparesWindows;
 
   static string Setting(string name) { return Environment.GetEnvironmentVariable(name) ?? ""; }
 
@@ -131,11 +146,60 @@ public static class CommandPrograms {
     }
   }
 
+  static bool HasOwnConsole(uint id, Dictionary<uint, Program> programs) {
+    foreach (Program program in programs.Values)
+      if (program.ParentId == id && Path.GetFileName(program.File).Equals("conhost.exe", StringComparison.OrdinalIgnoreCase)) return true;
+    return false;
+  }
+
+  static void SpareWindows(Dictionary<uint, Program> programs) {
+    EnumWindows(delegate(IntPtr window, IntPtr data) {
+      uint id; Program owner;
+      GetWindowThreadProcessId(window, out id);
+      if (!IsWindowVisible(window) || !programs.TryGetValue(id, out owner) || owner.Mark == null) return true;
+      StringBuilder name = new StringBuilder(256);
+      GetClassNameW(window, name, name.Capacity);
+      if (name.ToString() != "ConsoleWindowClass" || HasOwnConsole(id, programs)) owner.Stays = true;
+      return true;
+    }, IntPtr.Zero);
+  }
+
+  // The program that asked for this search can belong to the marked ones itself.
+  static void SpareThisSearch(Dictionary<uint, Program> programs) {
+    Program program;
+    for (uint id = (uint)Process.GetCurrentProcess().Id; programs.TryGetValue(id, out program) && program.Mark != null && !program.Stays; id = program.ParentId)
+      program.Stays = true;
+  }
+
+  static void SpareWhatTheyStarted(Dictionary<uint, Program> programs) {
+    for (bool found = true; found;) {
+      found = false;
+      foreach (Program program in programs.Values) {
+        Program parent;
+        if (program.Stays || !programs.TryGetValue(program.ParentId, out parent) || !parent.Stays || parent.Born > program.Born) continue;
+        program.Stays = found = true;
+      }
+    }
+  }
+
+  // Every Unix program of Git for Windows lies beside its bash.exe.
+  static void FindUnixShell(Dictionary<uint, Program> programs) {
+    foreach (Program program in programs.Values) {
+      int at = program.File.IndexOf("\\usr\\bin\\", StringComparison.OrdinalIgnoreCase);
+      if (at < 0 || !File.Exists(program.File.Substring(0, at) + "\\usr\\bin\\bash.exe")) continue;
+      unixRoot = program.File.Substring(0, at + 1);
+      unixShell = unixRoot + "usr\\bin\\bash.exe";
+      return;
+    }
+  }
+
   static bool AskUnixShell(Dictionary<uint, Program> programs) {
+    if (unixShell == "") FindUnixShell(programs);
+    if (unixShell == "") return true;
     StringBuilder ids = new StringBuilder(" ");
     foreach (Program program in programs.Values)
       if (program.Mark == null && program.File.StartsWith(unixRoot, StringComparison.OrdinalIgnoreCase)) ids.Append(program.Id).Append(' ');
-    if (unixShell == "" || ids.Length == 1) return true;
+    if (ids.Length == 1) return true;
     ProcessStartInfo start = new ProcessStartInfo(unixShell, "--noprofile --norc -s");
     start.UseShellExecute = false;
     start.CreateNoWindow = true;
@@ -174,9 +238,12 @@ public static class CommandPrograms {
     FollowParents(programs);
     complete = used > 0 && AskUnixShell(programs);
     FollowParents(programs);
+    if (sparesWindows) SpareWindows(programs);
+    SpareThisSearch(programs);
+    SpareWhatTheyStarted(programs);
     List<Program> found = new List<Program>();
     foreach (Program program in programs.Values) {
-      if (program.Mark != null) found.Add(program); else CloseHandle(program.Handle);
+      if (program.Mark != null && !program.Stays) found.Add(program); else CloseHandle(program.Handle);
     }
     return found;
   }
@@ -187,6 +254,7 @@ public static class CommandPrograms {
     since = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(long.Parse(Setting("FLUJO_SEARCH_SINCE"))).ToFileTimeUtc();
     unixShell = Setting("FLUJO_SEARCH_UNIX_SHELL");
     unixRoot = Setting("FLUJO_SEARCH_UNIX_ROOT");
+    sparesWindows = Setting("FLUJO_SEARCH_SPARES_WINDOWS") == "1";
     Stopwatch clock = Stopwatch.StartNew();
     bool complete; List<Program> left; int looksWithoutFinds = 0;
     do {
@@ -209,3 +277,76 @@ public static class CommandPrograms {
   }
 }
 `;
+
+/** A search takes about two seconds; an overloaded PC needs far longer to start one. */
+const SEARCH_TIMEOUT_MS = 60_000;
+
+export interface RunningProgram {
+  pid: number;
+  name: string;
+}
+
+export interface FoundPrograms {
+  /** What still runs, by mark. */
+  stillRunning: Map<string, RunningProgram[]>;
+  checked: boolean;
+}
+
+export interface MarkedPrograms {
+  marks: string[];
+  /** Nothing that started before this time is looked at. */
+  since: number;
+  /** The bash.exe of Git for Windows; without it the search finds it beside the programs that run. */
+  unixShell?: string;
+  sparesWindows?: boolean;
+  onProblem?: (problem: string) => void;
+}
+
+/** Ends every program with one of the marks. Goes on to its end when the program that asked is gone. */
+export function endMarkedWindowsPrograms({ marks, since, unixShell = '', sparesWindows, onProblem }: MarkedPrograms): Promise<FoundPrograms> {
+  const windows = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
+  const system = path.join(windows, 'System32');
+  const powershell = path.join(system, 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    FLUJO_SEARCH_SOURCE: SEARCH_SOURCE,
+    FLUJO_SEARCH_MARKS: marks.join(','),
+    FLUJO_SEARCH_SINCE: String(since),
+    FLUJO_SEARCH_UNIX_SHELL: unixShell,
+    // Git for Windows has its bash.exe in both <root>\bin and <root>\usr\bin.
+    FLUJO_SEARCH_UNIX_ROOT: unixShell && `${path.dirname(unixShell).replace(/(?:[\\/]usr)?[\\/]bin$/i, '')}${path.sep}`,
+    FLUJO_SEARCH_SPARES_WINDOWS: sparesWindows ? '1' : '',
+  };
+  delete env[COMMAND_MARK_VARIABLE];
+  return new Promise((resolve) => {
+    let output = '';
+    let problem = '';
+    // Windows ends a server's own children with the server, but not their children.
+    // Going through cmd lets a search finish after the server stopped.
+    const helper = spawn(
+      path.join(system, 'cmd.exe'),
+      ['/d', '/s', '/c', `""${powershell}" -NoLogo -NoProfile -NonInteractive -Command "${SEARCH_SCRIPT}""`],
+      { cwd: system, windowsHide: true, windowsVerbatimArguments: true, stdio: ['ignore', 'pipe', 'pipe'], env },
+    );
+    const timer = setTimeout(() => {
+      killProcessTree(helper);
+      finish();
+    }, SEARCH_TIMEOUT_MS);
+    helper.stdout.on('data', (chunk: Buffer) => { output += chunk; });
+    helper.stderr.on('data', (chunk: Buffer) => { problem += chunk; });
+    const finish = () => {
+      clearTimeout(timer);
+      if (problem.trim()) onProblem?.(problem.trim().slice(0, 2_000));
+      const stillRunning = new Map<string, RunningProgram[]>();
+      for (const [, mark, pid, name] of output.matchAll(/^left (\S+) (\d+) (.*?)\r?$/gm)) {
+        stillRunning.set(mark, [...stillRunning.get(mark) ?? [], { pid: Number(pid), name }]);
+      }
+      resolve({ stillRunning, checked: /^looked\r?$/m.test(output) });
+    };
+    helper.once('error', (error) => {
+      problem += error.message;
+      finish();
+    });
+    helper.once('close', finish);
+  });
+}

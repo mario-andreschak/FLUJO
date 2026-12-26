@@ -38,6 +38,8 @@ These helpers already take away what many tests paid for:
 - `__tests__/helpers/runSources.cjs` compiles FLUJO's sources once per run, with
   the compiler of Next, for the processes tests start.
 - `__tests__/helpers/derivedKeys.ts` derives each key once per test file.
+- `__tests__/helpers/packagesStayLoaded.ts` keeps the packages loaded when a test
+  starts FLUJO again; loading them took longer than loading FLUJO.
 - `__tests__/helpers/diskWaits.ts` is on for every test: a write does not wait
   until the disk itself has it, which only a power cut could show.
 

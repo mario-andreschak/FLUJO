@@ -1,9 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
 import {
   classifyBrowserInstallFailure,
   installBrowserDependencies,
+  isBrowserThere,
   runBrowserInstall,
   sanitizeInstallOutput,
   verifyBrowser,
@@ -131,4 +135,18 @@ test('dependency installation can defer only managed Chromium provisioning', () 
     skipped: true,
     exitCode: 0,
   });
+});
+
+test('the browser is there once each of its folders is complete', (t) => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'browser-there-'));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const parts = ['chromium-1', 'chromium_headless_shell-1'].map((name) => path.join(folder, name));
+  parts.forEach((part) => mkdirSync(part));
+  const spawn = () => ({ stdout: parts.map((part) => `Chrome (patchright)\n  Install location:    ${part}\n  Download url:        https://example.test/x.zip\n`).join('\n') });
+
+  writeFileSync(path.join(parts[0], 'INSTALLATION_COMPLETE'), '');
+  assert.equal(isBrowserThere({ spawn }), false);
+  writeFileSync(path.join(parts[1], 'INSTALLATION_COMPLETE'), '');
+  assert.equal(isBrowserThere({ spawn }), true);
+  assert.equal(isBrowserThere({ spawn: () => ({ stdout: '' }) }), false);
 });

@@ -56,6 +56,21 @@ export function useNoteActions() {
           run: () => forEach(forgotten, undoForget),
         }),
       ),
+      /** The first note says all that the others say, and the person kept it by choosing this. */
+      merge: async (groups: readonly (readonly MemoryItem[])[]) => {
+        const kept = groups.map(([note]) => note);
+        const extra = groups.flatMap(([, ...others]) => others);
+        const toPin = groups.filter(([note, ...others]) => !important.has(note.id) && others.some(({ id }) => important.has(id)))
+          .map(([note]) => note);
+        const suggested = kept.filter(({ status }) => status === 'candidate');
+        if ((await forEach(suggested, ({ id }) => personasService.activateMemory(agentId, id))).length < suggested.length) return;
+        if ((await forEach(toPin, ({ id }) => personasService.pinMemory(agentId, id, true))).length < toPin.length) return;
+        await forEach(
+          extra,
+          ({ id }) => personasService.forgetMemory(agentId, id),
+          (merged) => ({ message: tp('agentPage.memory.mergedNote', merged.length), run: () => forEach(merged, undoForget) }),
+        );
+      },
       setImportant: (note: MemoryItem, on: boolean) => act(() => personasService.pinMemory(agentId, note.id, on)),
       decide: (note: MemoryItem, other: MemoryItem, keep: 'this' | 'other' | 'both', reason: string) => {
         const resolutionId = `resolution_${uuidv4().replaceAll('-', '')}`;

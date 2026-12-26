@@ -14,6 +14,8 @@ const PART_CHARS = 100_000;
 /** A part an AI cannot read is halved down to one message, a longer one down to this. */
 const SMALLEST_CHARS = PART_CHARS / 32;
 const EARLIER_CHARS = PART_CHARS / 10;
+/** The notes that go with a part, so that nothing is noted twice. */
+export const NOTES_CHARS = PART_CHARS / 10;
 const EARLIER_MESSAGES = 12;
 const FIRST_PAUSE_MS = 60_000;
 

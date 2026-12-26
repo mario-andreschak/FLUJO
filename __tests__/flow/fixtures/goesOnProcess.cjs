@@ -89,6 +89,7 @@ async function firstStart() {
   await agents.startPersonaFlowDispatcher();
   const { sendMessage } = source('backend/execution/flow/chatMessages');
   const { readConversationPage } = source('backend/execution/flow/conversationPage');
+  const { savedOutbox } = source('backend/execution/flow/chatOutboxStore');
   const { flushConversationLog } = source('backend/execution/flow/conversationLog');
   const { shownStatus } = source('backend/execution/flow/pendingInputs');
   const { isNestedStep } = source('backend/execution/flow/shownMessages');
@@ -125,15 +126,17 @@ async function firstStart() {
     const list = await openChats(true);
     const seen = {};
     for (const id of list.ids()) {
+      const { messages: waiting } = await savedOutbox(id);
       const page = await readConversationPage(id);
       if (!page) continue;
       const { state, messages } = page;
+      const inTalk = new Set(messages.map((message) => message.id));
       seen[id] = {
         status: isStoppedConversation(state) ? 'stopped' : shownStatus(state), listed: conversationNow(list.get(id)).status, root: state.rootConversationId ?? id, error: state.lastError?.message,
         matters: (await openMattersOf(id, async () => new Map())).matters.map(({ id: matter, kind, actions, options }) => ({ id: matter, kind, actions, options })),
         messages: messages.filter((message) => !isNestedStep(message)).map(({ id: message, role, content, tool_calls: calls, tool_call_id: call, flujoNotice, outOfContext }) => ({
           id: message, role, content, calls: calls?.map((each) => [each.id, each.function.name, each.function.arguments]), call, flujoNotice, outOfContext,
-        })),
+        })).concat(waiting.filter(({ clientId }) => !inTalk.has(clientId)).map(({ clientId, text }) => ({ id: clientId, role: 'user', content: text }))),
       };
     }
     await Promise.all(Object.keys(seen).map((id) => flushConversationLog(id)));

@@ -18,7 +18,7 @@ import { CheckedField, Choice } from './parts';
 /** When the agent takes this way. Without a rule an AI decides, and after any other step it is the way for everything else. */
 export default function WayForm({ edge }: { edge: Edge }) {
   const { t } = useI18n();
-  const { agent, change } = useAgentEditor();
+  const { agent, apps, change } = useAgentEditor();
   const { condition: stored, bidirectional } = (edge.data ?? {}) as { condition?: unknown; bidirectional?: boolean };
   const rule = isEdgeCondition(stored) ? stored : undefined;
   const nodeOf = (id: string) => agent.nodes.find(node => node.id === id);
@@ -63,7 +63,7 @@ export default function WayForm({ edge }: { edge: Edge }) {
       {decidedByAi.map(({ from, next, words = '' }) => (
         <Field
           key={from}
-          label={t('agentEdit.way.to', { name: stepName(next, t) })}
+          label={t('agentEdit.way.to', { name: stepName(next, t, apps) })}
           help={t('agentEdit.way.to.help')}
           value={words}
           onChange={event => change(current => withWordsOfWay(current, from, next.id, event.target.value), `${edge.id}:${from}`)}

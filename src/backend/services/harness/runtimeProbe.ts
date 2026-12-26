@@ -78,7 +78,8 @@ export async function probeHarnessRuntime(run: HarnessRun, operation: Extract<Ha
     const evaluationFailure = scope.failed ?? (result.status === 'completed' ? undefined
       : result.error?.message ?? `The run ended as ${result.status}.`);
     return { output: result.outputText || evaluationFailure || '', evaluationFailure, durationMs: Date.now() - started, tokens: result.usage?.totalTokens ?? null,
-      systemPrompts: scope.prompts, replayedTools: scope.replayed, toolTrace: trace };
+      systemPrompts: scope.prompts, replayedTools: scope.replayed, toolTrace: trace,
+      ...(scope.answeredBy ? { answeredBy: [...scope.answeredBy] } : {}) };
   })).catch(error => {
     throw trace.some(call => call.answeredBy === 'real') ? new HarnessRealToolRan(error) : error;
   });

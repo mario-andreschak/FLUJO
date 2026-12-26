@@ -22,7 +22,7 @@ import {
 import { isRequestHostAllowed, isLocalRequest } from '@/utils/http/localRequest';
 import { assertSnapshotBearer } from '@/backend/services/workspace/snapshotControlAuth';
 import { gateAccountRequest } from '@/backend/services/accounts/requestAccess';
-import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
+import { runForAutomationStarter, runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { bindAccountStream } from '@/backend/services/accounts/stream';
 import { runForCallerOf } from '@/backend/services/accounts/outsideCaller';
 import { actingAsPerson, declaredLinkedMachine, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
@@ -31,7 +31,7 @@ import { checkFleetRelayRequest } from '@/backend/services/fleet/relayTokens';
 import { startsAiWork } from '@/backend/services/fleet/scopes';
 import { fleetProblemResponse } from '@/backend/services/fleet/wire';
 import { PASS_HEADER, runWithPass } from '@/backend/execution/flow/runBarrier';
-import type { AccountPrincipal } from '@/shared/types/accounts';
+import type { AccountPrincipal, BackgroundActor } from '@/shared/types/accounts';
 
 const log = createLogger('app/api/_workspace');
 
@@ -64,12 +64,9 @@ export const WORKSPACE_QUERY_PARAM = 'workspace';
 export const WORKSPACE_HEADER = 'x-flujo-workspace';
 
 export class WorkspaceRequestError extends Error {
-  readonly status: number;
-
-  constructor(message: string, status: number) {
+  constructor(message: string, readonly status: number, readonly code?: string) {
     super(message);
     this.name = 'WorkspaceRequestError';
-    this.status = status;
   }
 }
 
@@ -121,13 +118,13 @@ export async function resolveWorkspace(request: Request): Promise<string> {
     );
   }
   if (!(await workspaceExists(workspace))) {
-    throw new WorkspaceRequestError(`Unknown workspace: ${workspace}`, 404);
+    throw new WorkspaceRequestError(`Unknown workspace: ${workspace}`, 404, 'UNKNOWN_WORKSPACE');
   }
   return workspace;
 }
 
 function errorResponse(error: WorkspaceRequestError): Response {
-  return new Response(JSON.stringify({ error: error.message }), {
+  return new Response(JSON.stringify({ error: error.message, code: error.code }), {
     status: error.status,
     headers: {
       'Content-Type': 'application/json',
@@ -246,6 +243,7 @@ export function withWorkspaceRoute<A extends unknown[]>(
     if (extensionResponse) return extensionResponse;
     let ownerAuthorization: OwnerRequestAuthorization | undefined;
     let accountPrincipal: AccountPrincipal | null | undefined;
+    let background: BackgroundActor | undefined;
     let fleetCall = false;
     let fleetPeer = declaredPeer;
     let relayCall = false;
@@ -279,7 +277,7 @@ export function withWorkspaceRoute<A extends unknown[]>(
       // off the gate answers `off` and the owner checks below run unchanged.
       const accountGate = await gateAccountRequest(transportRequest);
       if (accountGate.kind === 'denied') return accountGate.response;
-      if (accountGate.kind === 'allowed') accountPrincipal = accountGate.principal;
+      if (accountGate.kind === 'allowed') ({ principal: accountPrincipal, background } = accountGate);
       else {
         const denied = isWorkerMode()
           ? assertSnapshotBearer(transportRequest)
@@ -301,6 +299,7 @@ export function withWorkspaceRoute<A extends unknown[]>(
         const peer = fleetPeer;
         const run = peer === undefined ? handle : () => runForLinkedMachine(peer, handle);
         if (accountPrincipal) return runWithAccountPrincipal(accountPrincipal, run);
+        if (background) return runForAutomationStarter(background.startedBy, run);
         if (ownerAuthorization && admittedRequest.method === 'GET' && !isWorkerMode()) {
           const { withOriginalOwnerHistoryAccess } = await import('@/backend/services/originalOwner/history');
           return withOriginalOwnerHistoryAccess(admittedRequest, run);

@@ -3,7 +3,10 @@
  * at once and can be undone. With a plan (#1389) each place gets the person's
  * answer first (another flow, or giving the flow up).
  */
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
 import type { Flow } from '@/shared/types/flow';
+import type { FlowUsage } from '@/shared/types/flow/flowUsage';
 import type { PlannedExecution } from '@/shared/types/plannedExecution';
 
 const executions: PlannedExecution[] = [];
@@ -33,15 +36,17 @@ import {
   updatePersonaComposition,
 } from '@/backend/services/enduringAgents/personaComposition';
 import { claimNextPersonaActivity, enqueuePersonaMailboxItem } from '@/backend/services/enduringAgents/activityRuntime';
-import { getPersona } from '@/backend/services/enduringAgents/store';
+import { resolvePersonaCoreRevision } from '@/backend/services/enduringAgents/personaCoreResolver';
+import { getBehaviorRevision, getPersona, getPersonaActivity } from '@/backend/services/enduringAgents/store';
 import { releasePersonaFlow } from '@/backend/services/enduringAgents/personaFlowRelease';
 import { flowService } from '@/backend/services/flow';
 import { deleteFlowAndMoveUses, findFlowUsage } from '@/backend/services/flow/flowDeletion';
 import { missingTargets } from '@/backend/services/scheduler/missingTargets';
-import { deleteTrashItemForGood, listTrash } from '@/backend/services/trash';
+import { deleteTrashItemForGood, listTrash, putInTrash } from '@/backend/services/trash';
 import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
-import { runWithWorkspace } from '@/utils/workspace';
+import { getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
 import { createPersonaFromRole } from '../enduringAgents/fixtures/personaFactory';
+import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(120_000);
 
@@ -59,6 +64,10 @@ async function saveShared(template: Flow, id: string, name: string): Promise<Flo
   expect((await flowService.saveFlow(flow)).success).toBe(true);
   return (await flowService.getFlow(id))!;
 }
+
+const withEvery = (replaceWith: string) => ({ uses }: FlowUsage) => ({
+  choices: Object.fromEntries(uses.map(({ key }) => [key, { replaceWith }])),
+});
 
 /** A Persona whose Core Flow is the shared flow `coreId`. */
 async function personaOnCore(name: string, coreId: string, key: string) {
@@ -140,28 +149,67 @@ describe('deleting a flow that is still used', () => {
     expect((await missingTargets(executions)).size).toBe(0);
   }));
 
-  it('restores beside an agent that has the id by now, and lets go of old versions only when the trash does', () => isolated(async () => {
+  it('brings an agent back beside the one that has its id by now, each with its own versions only', () => isolated(async () => {
     const template = (await createPersonaFromRole({ name: 'Bystander', idempotencyKey: 'bystander' }))
       .behaviorRevisions[0].flowSnapshot as Flow;
-    await saveShared(template, 'target', 'Target');
-    const first = await deleteFlowAndMoveUses('target', null, null);
-    if (first.status !== 'deleted') throw new Error('expected deleted');
+    const versionsOf = async (id: string) => (await flowService.listFlowVersions(id)).map(({ name }) => name);
+    const versionFiles = async () => (await fs.readdir(path.join(getWorkspaceDataDir(), 'db', 'flow-versions'), { recursive: true }))
+      .filter((file) => file.endsWith('.json'));
+    const deleteTarget = async () => {
+      const outcome = await deleteFlowAndMoveUses('target', null, null);
+      if (outcome.status !== 'deleted') throw new Error('expected deleted');
+      return outcome.deleted.trashId;
+    };
+    await saveShared(template, 'target', 'First');
+    await saveShared({ ...template, description: 'changed' }, 'target', 'First v2');
+    const before = await versionFiles();
+    const first = await deleteTarget();
+
     await saveShared(template, 'target', 'Newcomer');
-    await saveShared({ ...template, description: 'changed' }, 'target', 'Newcomer');
+    expect(await versionsOf('target')).toEqual([]);
+    await saveShared({ ...template, description: 'changed' }, 'target', 'Newcomer v2');
+    expect(await versionsOf('target')).toEqual(['Newcomer']);
 
-    await restoreDeletedEntity(first.deleted.trashId);
-    expect((await flowService.getFlow('target'))!.name).toBe('Newcomer');
-    expect((await flowService.loadFlows()).filter((flow) => flow.name === 'Target')).toHaveLength(1);
+    const rename = fs.rename;
+    const writes = jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+      if (String(to).includes('flow-versions')) throw Object.assign(new Error('full'), { code: 'ENOSPC' });
+      return rename(from, to);
+    });
+    await expect(restoreDeletedEntity(first)).rejects.toThrow('full');
+    writes.mockRestore();
+    await restoreDeletedEntity(first);
+    const [{ id }, ...copies] = (await flowService.loadFlows()).filter(({ name }) => name === 'First v2');
+    expect(copies).toEqual([]);
+    expect(id).not.toBe('target');
+    expect(await versionsOf(id)).toEqual(['First']);
+    const [{ versionId }] = await flowService.listFlowVersions(id);
+    expect((await flowService.revertFlow(id, versionId)).success).toBe(true);
+    expect((await flowService.getFlow(id))!.name).toBe('First');
+    expect(await versionsOf('target')).toEqual(['Newcomer']);
 
-    const second = await deleteFlowAndMoveUses('target', null, null);
-    if (second.status !== 'deleted') throw new Error('expected deleted');
-    await saveShared(template, 'target', 'Third');
-    const third = await deleteFlowAndMoveUses('target', null, null);
-    if (third.status !== 'deleted') throw new Error('expected deleted');
-    await deleteTrashItemForGood(third.deleted.trashId);
-    expect((await flowService.listFlowVersions('target')).length).toBeGreaterThan(0);
-    await deleteTrashItemForGood(second.deleted.trashId);
-    expect(await flowService.listFlowVersions('target')).toEqual([]);
+    await deleteTrashItemForGood(await deleteTarget());
+    expect((await versionsOf(id)).sort()).toEqual(['First', 'First v2']);
+    const outcome = await deleteFlowAndMoveUses(id, null, null);
+    if (outcome.status !== 'deleted') throw new Error('expected deleted');
+    await deleteTrashItemForGood(outcome.deleted.trashId);
+    expect(before.length).toBeGreaterThan(0);
+    expect(await versionFiles()).toEqual([]);
+  }));
+
+  it('tells versions apart that an earlier FLUJO left under the id of the deleted agent', () => isolated(async () => {
+    const template = (await createPersonaFromRole({ name: 'Bystander', idempotencyKey: 'bystander' }))
+      .behaviorRevisions[0].flowSnapshot as Flow;
+    await saveShared(template, 'target', 'First');
+    const renamed = await saveShared({ ...template, description: 'changed' }, 'target', 'First v2');
+    const trash = await putInTrash({ kind: 'flow', itemId: 'target', label: 'First v2', payload: structuredClone(renamed) });
+    await waitUntil(() => Date.now() > trash.deletedAt);
+    await saveShared(template, 'target', 'Newcomer');
+
+    await restoreDeletedEntity(trash.id);
+
+    const { id } = (await flowService.loadFlows()).find(({ name }) => name === 'First v2')!;
+    expect((await flowService.listFlowVersions(id)).map(({ name }) => name)).toEqual(['First']);
+    expect((await flowService.listFlowVersions('target')).map(({ name }) => name)).toEqual(['First v2']);
   }));
 
   it('lets the delete go on when the places cannot be read, and keeps nothing in the trash when the delete failed', () => isolated(async () => {
@@ -179,12 +227,12 @@ describe('deleting a flow that is still used', () => {
     expect(await flowService.getFlow('target')).toBeNull();
   }));
 
-  it('switches a Persona to another flow and deletes, also while it works', () => isolated(async () => {
+  it('switches a Persona to another flow and deletes, also while it works and FLUJO restarts before it is done', () => isolated(async () => {
     const { personaId, template } = await personaOnCore('Jim', 'research', 'jim');
     await enqueuePersonaMailboxItem({
       personaId, idempotencyKey: 'work', kind: 'assignment', source: { kind: 'assignment', sourceId: 'work' }, summary: 'Work',
     });
-    expect(await claimNextPersonaActivity({ personaId, ttlMs: 30_000 })).not.toBeNull();
+    const { activity } = (await claimNextPersonaActivity({ personaId, ttlMs: 30_000 }))!;
     await saveShared(template, 'research-v2', 'Research v2');
 
     const outcome = await deleteFlowAndMoveUses('research', {
@@ -197,6 +245,11 @@ describe('deleting a flow that is still used', () => {
     expect(persona.composition?.coreBinding).toEqual({ mode: 'shared', sharedFlowRef: 'research-v2' });
     expect(persona.lifecycleState).toBe('busy');
     expect((await readPersonaComposition(personaId))!.core?.readiness.state).not.toBe('missing');
+
+    global.__flujo_flowsCacheByWorkspace?.clear();
+    const working = (await getPersonaActivity(personaId, activity.id))!;
+    expect((await getBehaviorRevision(working.behaviorRevisionId!))!.flowSnapshot.name).toBe('Shared research');
+    expect((await resolvePersonaCoreRevision(personaId)).flowSnapshot.name).toBe('Research v2');
   }));
 
   it('gives several Personas their own answers: one switches, one is paused without a Core Flow', () => isolated(async () => {
@@ -333,31 +386,59 @@ describe('deleting a flow that is still used', () => {
     expect(await flowService.getFlow('target')).toBeNull();
   }));
 
-  it('keeps the flow and every switched place when the work stops part-way, and finishes on the next try', () => isolated(async () => {
+  it('finishes on the next try after a stop part-way', () => isolated(async () => {
     const jim = await personaOnCore('Jim', 'research', 'jim');
     const ana = await personaOnCore('Ana', 'research', 'ana');
     await saveShared(jim.template, 'research-v2', 'Research v2');
-    const plan = {
-      choices: {
-        [`persona:${jim.personaId}:core`]: { replaceWith: 'research-v2' },
-        [`persona:${ana.personaId}:core`]: { replaceWith: 'research-v2' },
-      },
-    };
-    const realRelease = jest.requireActual('@/backend/services/enduringAgents/personaFlowRelease').releasePersonaFlow;
-    jest.mocked(releasePersonaFlow)
-      .mockImplementationOnce(realRelease)
-      .mockImplementationOnce(async () => { throw new Error('process stopped'); });
-
-    await expect(deleteFlowAndMoveUses('research', plan, null)).rejects.toThrow('process stopped');
-
-    expect(await flowService.getFlow('research')).not.toBeNull();
+    const plan = withEvery('research-v2');
     const usage = (await findFlowUsage('research'))!;
-    expect(usage.uses).toHaveLength(1);
-    const retried = await deleteFlowAndMoveUses('research', plan, null);
-    expect(retried.status).toBe('deleted');
+    await releasePersonaFlow(jim.personaId, 'research', { core: { replaceWith: 'research-v2' }, behaviors: {} });
+
+    expect((await deleteFlowAndMoveUses('research', plan(usage), null)).status).toBe('deleted');
     for (const personaId of [jim.personaId, ana.personaId]) {
       expect((await getPersona(personaId))!.composition?.coreBinding).toEqual({ mode: 'shared', sharedFlowRef: 'research-v2' });
     }
+  }));
+
+  it('deletes although some places cannot be switched, and says which ones need another flow', () => isolated(async () => {
+    const jim = await personaOnCore('Jim', 'research', 'jim');
+    const ana = await personaOnCore('Ana', 'research', 'ana');
+    await saveShared(jim.template, 'research-v2', 'Research v2');
+    executions.push({ id: 'daily', name: 'Daily digest', prompt: '', enabled: true, trigger: { type: 'webhook' }, flowId: 'research' } as unknown as PlannedExecution);
+    const { getSchedulerService } = jest.requireMock('@/backend/services/scheduler');
+    jest.spyOn(getSchedulerService(), 'update').mockResolvedValueOnce({ error: 'The disk is full.' });
+    const release = jest.requireActual('@/backend/services/enduringAgents/personaFlowRelease').releasePersonaFlow;
+    jest.mocked(releasePersonaFlow)
+      .mockImplementationOnce(async () => { throw new Error('The file is busy.'); })
+      .mockImplementation(release);
+
+    const outcome = await deleteFlowAndMoveUses('research', withEvery('research-v2'), null);
+
+    if (outcome.status !== 'deleted') throw new Error('expected deleted');
+    const [kept] = outcome.deleted.needsReplacementNames.filter((name) => name !== 'Daily digest');
+    expect(outcome.deleted.needsReplacementNames.sort()).toEqual([kept, 'Daily digest'].sort());
+    expect(outcome.summary).toMatchObject({ personas: [kept === 'Ana' ? 'Jim' : 'Ana'], automations: [] });
+    expect(await flowService.getFlow('research')).toBeNull();
+
+    await restoreDeletedEntity(outcome.deleted.trashId);
+    const { personaId } = kept === 'Ana' ? ana : jim;
+    expect((await readPersonaComposition(personaId))!.core?.readiness.state).not.toBe('missing');
+  }));
+
+  it('deletes also when the replacement disappears meanwhile', () => isolated(async () => {
+    const { personaId, template } = await personaOnCore('Jim', 'research', 'jim');
+    await saveShared(template, 'research-v2', 'Research v2');
+    const release = jest.requireActual('@/backend/services/enduringAgents/personaFlowRelease').releasePersonaFlow;
+    jest.mocked(releasePersonaFlow).mockImplementationOnce(async (...args) => {
+      await flowService.moveToTrash('research-v2');
+      return release(...args);
+    });
+
+    const outcome = await deleteFlowAndMoveUses('research', withEvery('research-v2'), null);
+
+    expect(outcome).toMatchObject({ status: 'deleted', deleted: { needsReplacementNames: ['Jim'] }, summary: { personas: [] } });
+    expect((await getPersona(personaId))!.composition?.coreFlowRef).toBe('research');
+    expect((await readPersonaComposition(personaId))!.core?.readiness.state).toBe('missing');
   }));
 
   it('keeps the flow when the file removal fails after every place moved', () => isolated(async () => {

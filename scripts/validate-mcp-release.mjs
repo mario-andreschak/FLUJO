@@ -83,9 +83,9 @@ for (const entry of packages) {
   }
   if (
     entry.directory === 'browser'
-    && packageJson.scripts?.install !== 'node scripts/install-browser.mjs'
+    && packageJson.scripts?.install
   ) {
-    fail(`${entry.name} must automatically install its managed Chromium binary`);
+    fail(`${entry.name} must not fetch its browser during npm install: FLUJO fetches it after its first start`);
   }
 
   const childFiles = packedFiles(`./mcp-servers/${entry.directory}`);

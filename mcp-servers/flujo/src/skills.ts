@@ -325,12 +325,12 @@ function requestParams<Schema extends z.ZodType>(schema: Schema) {
 /** Request schemas frozen to the Skills protocol implemented by FLUJO. */
 export const McpListSkillsRequestSchema = z.object({
   method: z.literal('skills/list'),
-  params: requestParams(z.object({ cursor: z.string().optional() }).optional()),
+  params: requestParams(z.object({ cursor: z.string().optional(), _meta: z.unknown().optional() }).optional()),
 });
 
 export const McpGetSkillRequestSchema = z.object({
   method: z.literal('skills/get'),
-  params: requestParams(z.object({ uri: z.string().min(1) })),
+  params: requestParams(z.object({ uri: z.string().min(1), _meta: z.unknown().optional() })),
 });
 
 export const McpListSkillsResultSchema = z

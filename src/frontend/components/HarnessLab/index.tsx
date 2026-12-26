@@ -54,7 +54,8 @@ function TestsOfStep({ tests, isWholePage }: { tests: Tests; isWholePage: boolea
           onDelete={() => void tests.remove({ id: run.id, name: run.input.name })} />
       ) : draft && (
         <Section title={t('harness.new')}>
-          <NewTest workspace={workspace} option={option} models={models} draft={draft} busy={busy} onChange={tests.setDraft} onStart={request => void tests.start(request)} />
+          <NewTest workspace={workspace} option={option} models={models} draft={draft} busy={busy} onChange={test => tests.write(test)} onStart={request => void tests.start(request)}
+            onStartOver={tests.isBegun ? tests.startOver : undefined} onBringBack={tests.replaced && tests.bringBack} />
         </Section>
       )}
       <AllTests tests={tests} ownerId={isWholePage ? undefined : option?.id} />

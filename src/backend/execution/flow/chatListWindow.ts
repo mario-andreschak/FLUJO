@@ -23,7 +23,8 @@ export async function followChatList(
   const waiting = new Set<string>();
   const listed = new Set<string>();
   for (const id of chats.ids()) {
-    if (rootOf(chats, id) === id && marksAtStart.marks[id]?.archivedAt === undefined) listed.add(id);
+    if (rootOf(chats, id) === id && !chats.get(id)!.isMemoryUpkeep
+      && marksAtStart.marks[id]?.archivedAt === undefined) listed.add(id);
   }
   let version = chats.version;
   let timer: ReturnType<typeof setTimeout> | undefined;

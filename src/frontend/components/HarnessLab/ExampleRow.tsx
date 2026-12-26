@@ -28,6 +28,7 @@ function Answer({ probe, versionName }: { probe: Probe; versionName: string }) {
           {toolName(call.name)}: {t(call.answeredBy ? `harness.answeredBy.${call.answeredBy}` : call.matched ? 'harness.answeredBy.recorded' : 'harness.answeredBy.nobody')}
         </Typography>
       ))}
+      {probe.answeredBy && <Typography {...small} color="textSecondary">{t('harness.answered', { names: probe.answeredBy.join(', ') })}</Typography>}
       <Fold title={t('harness.details')}>
         <Typography variant="body2">{(probe.durationMs / 1000).toFixed(1)} s · {t('harness.tokenCount', { count: probe.tokens ?? '—' })}</Typography>
         {probe.systemPrompts?.map((prompt, index) => <WrittenText key={index}>{`${prompt.nodeId}\n${prompt.text}`}</WrittenText>)}

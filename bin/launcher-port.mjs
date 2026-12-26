@@ -1,4 +1,5 @@
 import { connect, createServer } from 'node:net';
+import process from 'node:process';
 
 /** One canonical port for Next, instance discovery and browser opening in every exposure mode. */
 export function launcherPort(value) {
@@ -27,7 +28,8 @@ function answers(host, port) {
 function canListen(port) {
   return new Promise((resolve) => {
     const server = createServer();
-    server.once('error', () => resolve(false));
+    // Mac and Linux keep some ports for the administrator. Windows says the same of a port another program holds.
+    server.once('error', ({ code }) => resolve(code === 'EACCES' && process.platform !== 'win32'));
     server.listen({ host: '127.0.0.1', port, exclusive: true }, () => server.close(() => resolve(true)));
   });
 }

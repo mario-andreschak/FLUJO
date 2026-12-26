@@ -4,6 +4,7 @@ import { promises as fs } from 'fs';
 import { createLogger } from '@/utils/logger';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { readStableFile } from '@/utils/readStableFile';
+import { newFolder } from '@/utils/newFolder';
 import { readOrdinaryCodexVersion } from './codexRuntimeUpdate';
 
 const log = createLogger('backend/services/model/adapters/codexModelCatalog');
@@ -105,7 +106,7 @@ export async function prepareCodexModelCatalogSnapshot(
   try {
     await fs.mkdir(parent, { recursive: true, mode: 0o700 });
     assertNotCancelled(signal);
-    directory = await fs.mkdtemp(path.join(parent, SNAPSHOT_PREFIX));
+    directory = await newFolder(path.join(parent, SNAPSHOT_PREFIX));
     if (path.dirname(path.resolve(directory)) !== parent
       || !path.basename(directory).startsWith(SNAPSHOT_PREFIX)) {
       throw new Error('Codex model catalog snapshot directory is outside its runtime directory.');

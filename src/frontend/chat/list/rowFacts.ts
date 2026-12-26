@@ -39,7 +39,7 @@ function stateFact(row: ConversationListItem, state: ChatState): RowFact | undef
     case 'failed': return { kind: 'failed', row };
     case 'paused': return { kind: 'paused', until: row.resumesAt };
     case 'working': return row.waitsForAutomation ? { kind: 'held', name: row.waitsForAutomation } : row.activity === undefined ? undefined : { kind: 'step', step: row.activity };
-    case 'done': return undefined;
+    case 'done': return row.waitingFor === 'note' ? { kind: 'asks', row } : undefined;
   }
 }
 
@@ -63,7 +63,7 @@ export function hasTwoLines(row: ConversationListItem, worthSaying: WorthSaying)
 export function sayAsked(asked: Parameters<typeof waitingWords>[0], t: I18n['t']): string {
   const text = waitingWords(asked, t);
   if (!text) return t('chat.list.asksYou');
-  return asked.waitingFor === 'approval' ? text : t('chat.list.asks', { text });
+  return asked.waitingFor === 'approval' || asked.waitingFor === 'note' ? text : t('chat.list.asks', { text });
 }
 
 function sayFact(fact: RowFact, today: number, i18n: I18n): string {

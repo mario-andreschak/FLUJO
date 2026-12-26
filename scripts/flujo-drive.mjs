@@ -245,16 +245,12 @@ export function startupProblem(logText) {
     + 'the launcher then picks a size that fits this computer.';
 }
 
-const STARTUP_FAILED = 'workspace initialization failed';
-const STARTUP_SUCCEEDED = 'Server startup: all workspaces initialized';
-
 /**
- * True while the last word in the log on starting the workspaces is a failure. The pages still
- * answer, but MCP servers, automations and the startup checks never ran (#1642). FLUJO tries again
- * on its own, so a failure followed by a success is fine.
+ * Whether the workspaces have started. Until then the pages answer already, but MCP servers, automations and the startup
+ * checks do not run (#1642). FLUJO tries again on its own, so this can come true after a failure.
  */
-export function startupStillFailing(logText) {
-  return logText.lastIndexOf(STARTUP_FAILED) > logText.lastIndexOf(STARTUP_SUCCEEDED);
+export async function hasStarted(baseUrl) {
+  try { return (await fetch(new URL('/api/init', baseUrl), { redirect: 'error', signal: AbortSignal.timeout(60_000) })).ok; } catch { return false; }
 }
 
 export const STARTUP_FAILURE = 'FLUJO answers, but starting its workspaces failed and had not worked when time ran out, '
@@ -434,7 +430,7 @@ async function start({ mode, port, dataDir, ownsDataDir, realAgy, timeout }, log
     const { api, page } = await probe(baseUrl);
     answers = api && page;
     folderUnknown = false;
-    if (answers && !startupStillFailing(readLog(logFile))) {
+    if (answers && await hasStarted(baseUrl)) {
       const serversDir = await reportedServersDir(baseUrl);
       const folder = dataFolderVerdict(serversDir, dataDir);
       if (folder === 'elsewhere') {

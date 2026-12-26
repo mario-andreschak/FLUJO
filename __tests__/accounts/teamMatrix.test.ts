@@ -22,15 +22,16 @@ import { proxy } from '@/proxy';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { DELETE as deleteTeamRoute, PATCH as patchTeamRoute, POST as postTeamRoute, GET as getTeamsRoute } from '@/app/api/accounts/teams/route';
 import { PUT as assignWorkspaceRoute } from '@/app/api/accounts/users/route';
-import { POST as createWorkspaceRoute } from '@/app/api/workspaces/route';
+import { GET as listWorkspacesRoute, POST as createWorkspaceRoute } from '@/app/api/workspaces/route';
 import { DELETE as clearStorageRoute, POST as saveStorageRoute } from '@/app/api/storage/route';
 import { decideBackgroundAccess, decideWorkspaceAccess, workspaceActions } from '@/backend/services/accounts/access';
 import { currentAccountPrincipal } from '@/backend/services/accounts/context';
 import { shownTeamNames } from '@/backend/services/accounts/teams';
 import { createAccountSession } from '@/backend/services/accounts/sessions';
 import { loadEnabledAccounts, mutateAccounts } from '@/backend/services/accounts/store';
+import { resetSignInThrottle } from '@/backend/services/accounts/signInThrottle';
 import { hashPassword } from '@/backend/services/accounts/passwords';
-import { getCurrentWorkspace, runWithWorkspace } from '@/utils/workspace';
+import { getCurrentWorkspace, runWithWorkspace, updateWorkspaceRoots } from '@/utils/workspace';
 import { loadItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import { WORKSPACE_ACTIONS, type AccountUser, type AccountsFile, type WorkspaceAction } from '@/shared/types/accounts';
@@ -139,7 +140,7 @@ describe('three-role team matrix', () => {
     if (outcome === 'allow') {
       expect([label, response.status]).toEqual([label, 200]);
     } else if (outcome === 'not-found') {
-      expect([label, response.status, body]).toEqual([label, 404, { error: 'Unknown workspace: sales-ws' }]);
+      expect([label, response.status, body]).toEqual([label, 404, { error: 'Unknown workspace: sales-ws', code: 'UNKNOWN_WORKSPACE' }]);
     } else {
       expect([label, response.status, body?.code]).toEqual([label, 403, DENIAL_CODE[outcome as keyof typeof DENIAL_CODE]]);
     }
@@ -286,12 +287,72 @@ describe('three-role team matrix', () => {
     });
   });
 
+  it('tells every person what they may do in each workspace they can open', async () => {
+    const rights = async (person: Person) => {
+      const answer = await (await listWorkspacesRoute(request('GET', '/api/workspaces', person))).json();
+      return [answer.person, Object.fromEntries(answer.workspaces.map(({ name, may }: { name: string; may: string[] }) => [name, may]))];
+    };
+    expect(await rights('vera')).toEqual([ids.vera, { 'sales-ws': ['read'] }]);
+    expect(await rights('ben')).toEqual([ids.ben, { 'sales-ws': ['read', 'edit', 'run'] }]);
+    expect(await rights('anna')).toEqual([ids.anna, { 'sales-ws': ['read', 'edit', 'run', 'admin'] }]);
+    expect((await rights('admin'))[1]).toMatchObject({ 'sales-ws': ['read', 'edit', 'run', 'admin', 'host', 'installation'] });
+    expect(await rights('ivan')).toEqual([ids.ivan, {}]);
+  });
+
+  it('lets a member choose among the project folders of the team, without Git and without any change', async () => {
+    const { GET: projectsRoute, POST: changeProjectsRoute } = await import('@/app/api/projects/route');
+    const shop = path.join(dir, 'shop');
+    await fs.mkdir(shop, { recursive: true });
+    await runWithWorkspace('sales-ws', () => updateWorkspaceRoots('sales-ws', [shop]));
+    const list = await projectsRoute(request('GET', '/api/projects', 'ben'));
+    expect((await list.json()).projects).toEqual([{ path: shop, name: 'shop', git: null, missing: false, agentsCanWork: true }]);
+    const statusOf = async (folder: string) => (await projectsRoute(request('GET', `/api/projects?folder=${encodeURIComponent(folder)}`, 'ben'))).status;
+    expect([await statusOf(shop), await statusOf(dir)]).toEqual([200, 403]);
+    for (const [person, code] of [['ben', 'HOST_ACCESS_REQUIRED'], ['vera', 'TEAM_VIEW_ONLY']] as const) {
+      const refused = await changeProjectsRoute(request('POST', '/api/projects', person));
+      expect([person, refused.status, (await refused.json()).code]).toEqual([person, 403, code]);
+    }
+  });
+
+  describe('a password of one\'s own', () => {
+    const OLD = 'a long enough test passphrase';
+    const NEW = 'another long test passphrase';
+    const session = async (method: 'POST' | 'PATCH', cookie: string, body: unknown) => {
+      const handlers = await import('@/app/api/accounts/session/route');
+      return handlers[method](new Request(`http://${HOST}/api/accounts/session`, {
+        method, headers: { host: HOST, cookie, 'content-type': 'application/json' }, body: JSON.stringify(body),
+      }));
+    };
+
+    it('everybody changes it with the old one, stays signed in here and is signed out everywhere else', async () => {
+      const elsewhere = `flujo-session=${(await createAccountSession(people.ben)).token}`;
+      const wrong = await session('PATCH', cookies.ben, { oldPassword: 'not the one that counts', password: NEW });
+      expect([wrong.status, (await wrong.json()).code]).toEqual([401, 'SIGN_IN_FAILED']);
+      resetSignInThrottle();
+      expect((await session('PATCH', cookies.ben, { oldPassword: OLD })).status).toBe(400);
+
+      const changed = await session('PATCH', cookies.ben, { oldPassword: OLD, password: NEW });
+      expect(changed.status).toBe(200);
+      const [here] = changed.headers.get('set-cookie')!.split(';');
+      const reads = async (cookie: string) => (await wrapped(request('GET', '/api/flow', 'ben', 'sales-ws', { cookie }))).status;
+      expect([await reads(here), await reads(cookies.ben), await reads(elsewhere)]).toEqual([200, 401, 401]);
+      expect((await session('POST', '', { name: 'ben', password: OLD })).status).toBe(401);
+      resetSignInThrottle();
+      expect((await session('POST', '', { name: 'ben', password: NEW })).status).toBe(200);
+    });
+
+    it('nobody changes it while signed out', async () => {
+      const refused = await session('PATCH', '', { oldPassword: OLD, password: NEW });
+      expect([refused.status, (await refused.json()).code]).toEqual([401, 'ACCOUNT_SIGN_IN_REQUIRED']);
+    });
+  });
+
   const UNKNOWN_BACKUP = '3f0c2b1a-5d6e-4f70-8a91-b2c3d4e5f601';
 
   describe('team keys work in runs but stay hidden from members and viewers', () => {
     it('only the team owner (or an admin) sees secrets in plain text or sets the workspace password', async () => {
       const { GET: envRoute } = await import('@/app/api/env/route');
-      const { POST: encryptionRoute } = await import('@/app/api/encryption/secure/route');
+      const { GET: encryptionStatus, POST: encryptionRoute } = await import('@/app/api/encryption/secure/route');
       const reveal = (person: Person) => envRoute(request('GET', '/api/env?includeSecrets=true', person));
       for (const person of ['ben', 'vera'] as const) {
         const refused = await reveal(person);
@@ -322,7 +383,9 @@ describe('three-role team matrix', () => {
       expect([change.status, (await change.json()).code]).toEqual([403, 'WORKSPACE_ADMIN_REQUIRED']);
       const choose = await encryption('ben', { action: 'initialize', password: 'a team password for sales' });
       expect(choose.status).toBe(403);
-      expect((await encryption('ben', { action: 'status' })).status).toBe(200);
+      for (const person of ['ben', 'vera'] as const) {
+        expect([person, (await encryptionStatus(request('GET', '/api/encryption/secure', person))).status]).toEqual([person, 200]);
+      }
     });
   });
 

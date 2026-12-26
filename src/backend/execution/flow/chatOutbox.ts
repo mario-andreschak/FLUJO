@@ -4,7 +4,7 @@ import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { readChatNews, type FollowedEvent } from './chatNews';
 import { changeSavedOutbox, inOutboxLane, readOutbox, type SavedOutbox, type WaitingMessage } from './chatOutboxStore';
-import { flushConversationLog, warmConversationSequence } from './conversationLog';
+import { everyLineSaved, warmConversationSequence } from './conversationLog';
 import { executionEventBus } from './engine/ExecutionEventBus';
 import { loadConversationState } from './loadConversationState';
 import { chatHistory, shownMessage } from './shownMessages';
@@ -158,7 +158,7 @@ export function failMessage(chat: string, message: WaitingMessage, why?: unknown
 async function saveDelivery(chat: string, outbox: Outbox): Promise<void> {
   if (outboxOf(chat) !== outbox) return;
   try {
-    await flushConversationLog(chat);
+    await everyLineSaved(chat);
     await save(chat, outbox);
   } catch (error) {
     log.warn(`Could not save that a message of chat ${chat} was delivered. What its file holds counts again.`, error);

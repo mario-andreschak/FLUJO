@@ -99,6 +99,8 @@ export interface HarnessProbe {
   compliance: number;
   missing: string[];
   violations: string[];
+  /** With a choice between several AIs: the names of those that answered. */
+  answeredBy?: string[];
   durationMs: number;
   tokens: number | null;
   evaluatorReason?: string;

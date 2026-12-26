@@ -3,7 +3,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { describeFlowModelReach } from '@/backend/services/flow/modelReach';
-import { json } from '../../_helpers';
+import { failed, json } from '../../_helpers';
 
 const log = createLogger('app/api/flow/[id]/models/route');
 
@@ -25,7 +25,7 @@ async function GET_handler(_request: NextRequest, { params }: RouteContext) {
     return json(reach, 200);
   } catch (error) {
     log.error('Error handling GET /api/flow/{id}/models', error);
-    return json({ error: 'Internal server error' }, 500);
+    return failed(error);
   }
 }
 

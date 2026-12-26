@@ -36,11 +36,11 @@ function ForChosen({ folders, onChange, onDelete }: { folders: string[]; onChang
   const [folderAt, setFolderAt] = useState<HTMLElement | null>(null);
   return (
     <>
-      <QuietButton onClick={() => onChange({ enabled: true })}>{t('automations.page.switchOn')}</QuietButton>
-      <QuietButton onClick={() => onChange({ enabled: false })}>{t('automations.page.switchOff')}</QuietButton>
-      <QuietButton onClick={() => onChange({ favorite: true })}>{t('ui.list.star')}</QuietButton>
-      <QuietButton onClick={event => setFolderAt(event.currentTarget)}>{t('ui.list.folder')}</QuietButton>
-      <QuietButton onClick={onDelete}>{t('ui.list.delete')}</QuietButton>
+      <QuietButton changes onClick={() => onChange({ enabled: true })}>{t('automations.page.switchOn')}</QuietButton>
+      <QuietButton changes onClick={() => onChange({ enabled: false })}>{t('automations.page.switchOff')}</QuietButton>
+      <QuietButton changes onClick={() => onChange({ favorite: true })}>{t('ui.list.star')}</QuietButton>
+      <QuietButton changes onClick={event => setFolderAt(event.currentTarget)}>{t('ui.list.folder')}</QuietButton>
+      <QuietButton changes onClick={onDelete}>{t('ui.list.delete')}</QuietButton>
       <FolderAssignMenu
         anchorEl={folderAt}
         open={folderAt !== null}
@@ -101,7 +101,7 @@ export default function ListTab({ entries, at, names, address, onChange, onDelet
             onView={setView}
             more={[
               { key: 'several', label: t('ui.list.chooseSeveral'), onSelect: () => setChosen(new Set()) },
-              { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: onRecentlyDeleted },
+              { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: onRecentlyDeleted, onlyLooks: true },
             ]}
           />
           {sections.length === 0 && <Typography color="textSecondary" sx={{ px: 2, py: 3 }}>{t('ui.list.nothingFound')}</Typography>}

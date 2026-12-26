@@ -57,7 +57,11 @@ export default function HistoryDetails({ entry }: { entry: PersonaHistoryEntry }
             {details.result && details.result !== entry.resultSummary
               ? <Part title={t('agentPage.history.answer')}>{details.result}</Part> : null}
             {details.resultGoesOnInChat ? <div>{t('agentPage.history.goesOnInChat')}</div> : null}
-            {details.problem ? <Part title={t('agentPage.history.problem')}>{details.problem}</Part> : null}
+            {details.problem ? (
+              <Part title={t('agentPage.history.problem')}>
+                {details.problemKind === 'owner_account_missing' ? t('agentPage.history.ownerAccountMissing') : details.problem}
+              </Part>
+            ) : null}
             {details.removed ? <div>{t('agentPage.history.removed')}</div> : null}
             {details.instructions
               ? <Fold title={t('agentPage.history.instructions')}><WholeText>{details.instructions}</WholeText></Fold> : null}

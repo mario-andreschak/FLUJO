@@ -5,6 +5,7 @@ import { Box, Button, FormLabel, IconButton, InputAdornment, Menu, MenuItem, Sta
 import AddRounded from '@mui/icons-material/AddRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import SearchRounded from '@mui/icons-material/SearchRounded';
+import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { mcpService } from '@/frontend/services/mcp';
 import type { Flow, FlowNode } from '@/shared/types/flow';
@@ -31,10 +32,12 @@ export function Attached({ label, help, items, onOpen, onRemove, addLabel, addab
   emptyMenu: string;
 }) {
   const { t } = useI18n();
+  const isLookOnly = useIsLookOnly();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [search, setSearch] = useState('');
   const wanted = search.trim().toLocaleLowerCase();
   const found = addable?.filter(({ name, about }) => `${name} ${about ?? ''}`.toLocaleLowerCase().includes(wanted));
+  if (isLookOnly && !items.length) return null;
   return (
     <Box role="group" aria-label={label} sx={{ minWidth: 0 }}>
       <FormLabel component="div" sx={{ mb: 0.75, color: 'text.primary', fontWeight: 570 }}>{label}</FormLabel>
@@ -44,21 +47,25 @@ export function Attached({ label, help, items, onOpen, onRemove, addLabel, addab
             <Button variant="text" color="inherit" onClick={() => onOpen(id)} sx={{ minWidth: 0, minHeight: 34, py: 0.25, pl: 1.25, pr: 0.5, textAlign: 'left', fontWeight: 'fontWeightRegular', overflowWrap: 'anywhere' }}>
               <span>{name}{problem && <Typography component="span" variant="body2" color="warning.main" sx={{ display: 'block' }}>{problem}</Typography>}</span>
             </Button>
-            <Tooltip title={t('agentEdit.remove')}>
-              <IconButton size="small" aria-label={t('agentEdit.removeOne', { name })} onClick={() => onRemove(id)}><CloseRounded fontSize="small" /></IconButton>
-            </Tooltip>
+            {!isLookOnly && (
+              <Tooltip title={t('agentEdit.remove')}>
+                <IconButton size="small" aria-label={t('agentEdit.removeOne', { name })} onClick={() => onRemove(id)}><CloseRounded fontSize="small" /></IconButton>
+              </Tooltip>
+            )}
           </Box>
         ))}
-        <Button
-          variant="text"
-          color="inherit"
-          startIcon={<AddRounded />}
-          aria-haspopup="menu"
-          onClick={event => { setSearch(''); setAnchor(event.currentTarget); }}
-          sx={{ border: '1px dashed', borderColor: 'divider', color: 'text.secondary', fontWeight: 'fontWeightRegular' }}
-        >
-          {addLabel}
-        </Button>
+        {!isLookOnly && (
+          <Button
+            variant="text"
+            color="inherit"
+            startIcon={<AddRounded />}
+            aria-haspopup="menu"
+            onClick={event => { setSearch(''); setAnchor(event.currentTarget); }}
+            sx={{ border: '1px dashed', borderColor: 'divider', color: 'text.secondary', fontWeight: 'fontWeightRegular' }}
+          >
+            {addLabel}
+          </Button>
+        )}
       </Stack>
       {help && <Typography variant="body2" color="textSecondary" sx={{ mt: 0.75 }}>{help}</Typography>}
       <Menu anchorEl={anchor} open={anchor !== null} onClose={() => setAnchor(null)} slotProps={{ list: { 'aria-label': addLabel }, paper: { sx: { width: 320, maxWidth: 'calc(100vw - 32px)' } } }}>
@@ -112,10 +119,7 @@ export function StepApps({ step }: { step: FlowNode }) {
   const bring = useBringApp();
   const used = appsOf(agent, step.id);
   const serverOf = (node: FlowNode) => apps?.find(({ name }) => name === node.data.properties?.boundServer);
-  const nameOf = (node: FlowNode) => {
-    const app = serverOf(node);
-    return app ? appLabel(app) : stepName(node, t);
-  };
+  const nameOf = (node: FlowNode) => stepName(node, t, apps);
   const hasNoTool = ({ data }: FlowNode) => Array.isArray(data.properties?.enabledTools) && data.properties.enabledTools.length === 0;
   return (
     <Box data-tour="agent-apps">
@@ -153,7 +157,7 @@ export function StepFiles({ step }: { step: FlowNode }) {
     <Box role="group" aria-label={t('agentEdit.files')}>
       <FormLabel component="div" sx={{ mb: 0.75, color: 'text.primary', fontWeight: 570 }}>{t('agentEdit.files')}</FormLabel>
       <Stack direction="row" useFlexGap spacing={0.75} sx={{ flexWrap: 'wrap' }}>
-        {files.map(file => <Button key={file.id} variant="outlined" onClick={() => open(file.id)} sx={{ overflowWrap: 'anywhere' }}>{stepName(file, t)}</Button>)}
+        {files.map(file => <Button key={file.id} variant="outlined" onClick={() => open(file.id)} sx={{ overflowWrap: 'anywhere' }}>{stepName(file, t, undefined)}</Button>)}
       </Stack>
     </Box>
   );
@@ -164,7 +168,7 @@ export function StepHelpers({ step }: { step: FlowNode }) {
   const { agent, change, changeWithUndo, agents, open } = useAgentEditor();
   const used = helpersOf(agent, step.id);
   const helperOf = (node: FlowNode) => agents?.find(({ id }) => id === node.data.properties?.subflowId);
-  const nameOf = (node: FlowNode) => helperOf(node)?.name ?? stepName(node, t);
+  const nameOf = (node: FlowNode) => helperOf(node)?.name ?? stepName(node, t, undefined);
   return (
     <Attached
       label={t('agentEdit.helpers')}

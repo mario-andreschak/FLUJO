@@ -33,6 +33,7 @@ import {
   type RoleVersion,
 } from '@/shared/types/enduringAgent';
 import { readTrashItems } from '@/backend/services/trash';
+import { isConfirmedNote } from '@/shared/utils/confirmedNote';
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import {
@@ -955,10 +956,10 @@ async function assertValidCoreMemoryItems(persona: Persona): Promise<void> {
         + `${JSON.stringify(memoryItemId)} must be active.`,
       );
     }
-    if (memory.trust !== 'explicit_user' && memory.trust !== 'verified_tool') {
+    if (!isConfirmedNote(memory)) {
       throw new Error(
         `Persona ${JSON.stringify(persona.id)} core MemoryItem `
-        + `${JSON.stringify(memoryItemId)} must have explicit_user or verified_tool trust.`,
+        + `${JSON.stringify(memoryItemId)} must be from the user or an app, or kept by the user.`,
       );
     }
   }

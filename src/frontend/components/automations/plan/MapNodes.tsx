@@ -72,9 +72,9 @@ export const MapAgentFrameNode = memo(function MapAgentFrameNode({ data }: NodeP
 
 export const MapAgentNode = memo(function MapAgentNode({ data }: NodeProps<Node<MapAgentData>>) {
   const { t, tp } = useI18n();
-  const { name, description, executions, steps, signalTopics, subflowCount, dimmed, highlighted } = data;
+  const { name, description, executions, steps, appNames, signalTopics, subflowCount, dimmed, highlighted } = data;
   const more = executions.length - STARTS_SHOWN;
-  const way = [...steps.slice(0, STEPS_SHOWN).map(step => stepName(step, t)), ...(steps.length > STEPS_SHOWN ? ['…'] : [])].join(' → ');
+  const way = [...steps.slice(0, STEPS_SHOWN).map(step => stepName(step, t, appNames)), ...(steps.length > STEPS_SHOWN ? ['…'] : [])].join(' → ');
   const linesLeft = Math.max(0, STARTS_SHOWN - Math.max(1, executions.length)) + (more > 0 ? 0 : 1) + (description ? 0 : 1);
   const then = [...signalTopics.map(topic => t('automations.map.signal', { topic })), ...(subflowCount ? [tp('automations.map.helperCount', subflowCount)] : [])];
   return (

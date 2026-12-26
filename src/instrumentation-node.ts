@@ -10,12 +10,12 @@
 import { createLogger, LOG_LEVEL } from '@/utils/logger';
 import { migrateWorkspaceLayout } from '@/backend/services/workspace/migration';
 import { waitForWorkspaceLayoutReady } from '@/backend/services/workspace/layoutReadiness';
-import { assertOwnerStartup } from '@/backend/services/security/ownerStartup';
+import { tellHowToOpen } from '@/backend/startMessage';
+import { assertWorkerStartup } from '@/backend/services/security/ownerStartup';
 
 const log = createLogger('instrumentation');
 const announce = createLogger('instrumentation', LOG_LEVEL.INFO);
 
-export const STARTUP_SUCCESS = 'Server startup: all workspaces initialized';
 const FIRST_RETRY_MS = 1_000;
 const LONGEST_RETRY_MS = 30_000;
 
@@ -47,7 +47,7 @@ async function learnStoragePermissions(): Promise<void> {
 
 export async function initializeNodeRuntime(): Promise<void> {
   await learnStoragePermissions();
-  await assertOwnerStartup();
+  assertWorkerStartup();
   // Refuse startup when a configured integration was not included in this build.
   const { executionExtensionAdapter } = await import('@/backend/execution/extensions');
   executionExtensionAdapter();
@@ -65,6 +65,7 @@ export async function initializeNodeRuntime(): Promise<void> {
   // A failed preparation is tried again on its own (#1452); the startup sweep
   // waits for the attempt that succeeds instead of giving up with the first.
   void waitForWorkspaceLayoutReady({ deadline: Number.POSITIVE_INFINITY }).then(() => {
+    tellHowToOpen();
     // MCP Apps (#97): bring up the separate-origin sandbox proxy listener only
     // after the storage barrier. If its port is unavailable, the main app stays
     // usable and reports the sandbox error normally.
@@ -98,6 +99,15 @@ export async function initializeNodeRuntime(): Promise<void> {
       await startNewVersions();
     });
 
+    // Tells the phones of the people what waits for them, also while no page is open.
+    void untilItWorks('messages to phones', async () => {
+      const { isWorkerMode } = await import('@/backend/services/workspace/workerMode');
+      if (isWorkerMode()) return;
+      const { startPhones } = await import('@/backend/services/phones');
+      const { wordsFor } = await import('@/app/phone/wordsForPhones');
+      await startPhones(wordsFor);
+    });
+
     // While something works here, this computer does not fall asleep by itself.
     void untilItWorks('keeping this computer awake', async () => {
       const { startStayingAwake } = await import('@/backend/services/stayAwake');
@@ -109,6 +119,12 @@ export async function initializeNodeRuntime(): Promise<void> {
     return untilItWorks('workspace initialization', async () => {
       const { ensureAllWorkspacesInitialized } = await import('@/backend/init');
       await ensureAllWorkspacesInitialized();
-    }).then(() => announce.info(STARTUP_SUCCESS));
+    }).then(async () => {
+      log.info('Server startup: all workspaces initialized');
+      const { isWorkerMode } = await import('@/backend/services/workspace/workerMode');
+      if (isWorkerMode()) return;
+      const { fetchToolBrowser } = await import('@/backend/services/toolBrowser');
+      await untilItWorks('looking for the browser of the browser app', fetchToolBrowser);
+    });
   }).catch(error => log.error('Server startup: workspace initialization failed', error));
 }

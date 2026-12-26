@@ -10,7 +10,7 @@ import { getPersona, getPersonaDeletionTombstone } from '@/backend/services/endu
 import { isFleetError } from '@/backend/services/fleet/errors';
 import { getLink, linkName } from '@/backend/services/fleet/links';
 import { fleetModelFor } from '@/backend/services/fleet/use';
-import { flowService } from '@/backend/services/flow';
+import { agentIsGone } from '@/backend/services/flow/agentIsGone';
 import { sanitizeMeetingForApi } from '@/backend/services/meetings/store';
 import { modelService } from '@/backend/services/model';
 import { assertMayReachAnotherMachine, MeetingActionError, MeetingInputError } from './meetingAccess';
@@ -74,7 +74,7 @@ export async function resolveParticipantModel(participant: CreateMeetingParticip
 /** Whether the AI or the agent of a seat was deleted. */
 export async function isDeleted({ modelId, flowId, personaId }: Member): Promise<boolean> {
   if (personaId) return !await getPersona(personaId) || Boolean(await getPersonaDeletionTombstone(personaId));
-  if (flowId) return !await flowService.getFlow(flowId);
+  if (flowId) return agentIsGone(flowId);
   return Boolean(modelId) && !modelsMeantBy(modelId!, await modelService.loadModels()).length;
 }
 

@@ -35,11 +35,11 @@ export function installManagedChromiumOnce(install: ChromiumInstaller): Promise<
   return pendingInstall;
 }
 
-export async function launchWithManagedChromium<T>(launch: () => Promise<T>, install: ChromiumInstaller): Promise<T> {
+export async function launchWithManagedChromium<T>(launch: () => Promise<T>, install: ChromiumInstaller, isBeingInstalled: () => Promise<boolean>): Promise<T> {
   try {
     return await launch();
   } catch (error) {
-    if (!isMissingManagedBrowser(error)) throw error;
+    if (!isMissingManagedBrowser(error) && !(await isBeingInstalled())) throw error;
     await installManagedChromiumOnce(install);
     return launch();
   }

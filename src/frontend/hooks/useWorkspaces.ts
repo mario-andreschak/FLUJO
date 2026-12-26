@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
+import { accessWatch } from '@/frontend/access/accessWatch';
 import { RequestError } from '@/frontend/utils/request';
 import {
   DEFAULT_WORKSPACE,
   WorkspaceInfo,
   getSelectedWorkspace,
-  getStoredWorkspacePreference,
   isTabApartFromSharedWorkspace,
   isValidWorkspaceName,
   onWorkspaceChanged,
@@ -52,15 +52,7 @@ export function useWorkspaces(): {
       const isOutdated = knownWorkspaces.get() !== before;
       if (valid.length === 0 || isOutdated) return;
       knownWorkspaces.set(valid);
-      // WorkspaceBootstrap handles this before providers mount. Keep a
-      // defensive recovery here for an out-of-band deletion after startup.
-      const current = getSelectedWorkspace();
-      if (valid.some(w => w.name === current)) return;
-      // Prefer the workspace the other tabs use, so they see no switch.
-      const shared = getStoredWorkspacePreference();
-      const next = shared && valid.some(w => w.name === shared) ? shared : DEFAULT_WORKSPACE;
-      setSelectedWorkspace(next);
-      window.location.assign(workspacePageUrl(next));
+      if (!valid.some(w => w.name === getSelectedWorkspace())) await accessWatch.check();
     } catch {
       /* keep the list this window knows; navigation must never break on this */
     }
@@ -105,11 +97,12 @@ export function useWorkspaces(): {
     });
     const data = await response.json().catch(() => ({})) as {
       error?: string;
+      code?: string;
       workspace?: WorkspaceInfo;
       workspaces?: WorkspaceInfo[];
     };
     if (!response.ok) {
-      throw new RequestError(data.error || 'The workspace could not be updated.', response.status);
+      throw new RequestError(data.error || 'The workspace could not be updated.', response.status, data.code);
     }
     const valid = Array.isArray(data.workspaces)
       ? data.workspaces.filter(item => isValidWorkspaceName(item?.name))

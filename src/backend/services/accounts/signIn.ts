@@ -4,7 +4,7 @@ import { hashPassword, verifyPassword, verifyUnknownUser } from './passwords';
 import { recordFailedSignIn, recordSuccessfulSignIn, signInWaitMs } from './signInThrottle';
 import { appendAudit, loadAccountsState } from './store';
 import { createAccountSession } from './sessions';
-import { upgradePasswordHash } from './admin';
+import { changeUser, upgradePasswordHash } from './admin';
 
 const log = createLogger('backend/services/accounts/signIn');
 
@@ -32,13 +32,14 @@ function waitMessage(waitMs: number): string {
     : `Too many wrong tries for this name. Try again in ${Math.ceil(seconds / 60)} minutes.`;
 }
 
+interface SignedIn { token: string; session: AccountSession; user: AccountUser }
+
 /**
- * Check a name and password and start a session (#574). Wrong tries slow the
- * name down (see `signInThrottle.ts`); an unknown name costs the same time as
- * a known one, so the answer does not reveal which names exist.
+ * The person with this name and password. Wrong tries slow the name down (see
+ * `signInThrottle.ts`); an unknown name costs the same time as a known one, so
+ * the answer does not reveal which names exist.
  */
-export async function signIn(rawName: unknown, rawPassword: unknown, now = Date.now()):
-  Promise<{ token: string; session: AccountSession; user: AccountUser }> {
+async function personWith(rawName: unknown, rawPassword: unknown, now: number): Promise<AccountUser> {
   const name = typeof rawName === 'string' ? rawName.trim().toLowerCase() : '';
   const password = typeof rawPassword === 'string' ? rawPassword : '';
   const state = await loadAccountsState();
@@ -66,7 +67,20 @@ export async function signIn(rawName: unknown, rawPassword: unknown, now = Date.
     try { await upgradePasswordHash(user.id, await hashPassword(password)); }
     catch (error) { log.warn('Could not store a stronger password hash; the old one keeps working.', error); }
   }
+  return user;
+}
+
+/** Check a name and password and start a session (#574). */
+export async function signIn(name: unknown, password: unknown, now = Date.now()): Promise<SignedIn> {
+  const user = await personWith(name, password, now);
   const { token, session } = await createAccountSession(user, now);
   await appendAudit({ action: 'sign-in', actorUserId: user.id, target: { type: 'session', id: session.id } });
   return { token, session, user };
+}
+
+/** Somebody replaces their own password. Every sign-in of theirs ends, except the one started here for the browser that asks. */
+export async function changeOwnPassword({ id, name }: AccountUser, oldPassword: unknown, password: unknown, now = Date.now()): Promise<SignedIn> {
+  await personWith(name, oldPassword, now);
+  await changeUser(id, { password: password ?? '' }, id);
+  return signIn(name, password, now);
 }

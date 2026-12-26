@@ -1,6 +1,7 @@
 import path from 'path';
 import { promises as fs } from 'fs';
 import { flowService } from '@/backend/services/flow';
+import { withoutUnreadable } from '@/backend/services/flow/agentNotReadable';
 import { modelService } from '@/backend/services/model';
 import type { Model } from '@/shared/types/model';
 import { mcpService } from '@/backend/services/mcp';
@@ -46,7 +47,7 @@ async function entityForReference(
   if (ref.kind === 'folder' || ref.kind === 'file') {
     if (ref.target) return fileEntity(ref.target);
     if (ref.kind === 'folder' && context.flowId) {
-      const flow = await flowService.getFlow(context.flowId);
+      const flow = await flowService.getFlow(context.flowId).catch(withoutUnreadable);
       if (flow?.folder) {
         return {
           id: flow.folder,
@@ -72,13 +73,13 @@ async function entityForReference(
   if (ref.kind === 'flows') {
     const id = ref.target || context.flowId;
     if (!id) return {};
-    const flow = await flowService.getFlow(id);
+    const flow = await flowService.getFlow(id).catch(withoutUnreadable);
     return { id, name: flow?.name, created: flow?.createdAt, updated: flow?.updatedAt };
   }
   if (ref.kind === 'node') {
     const id = ref.target || context.nodeId;
     if (!id) return {};
-    const flow = context.flowId ? await flowService.getFlow(context.flowId) : null;
+    const flow = context.flowId ? await flowService.getFlow(context.flowId).catch(withoutUnreadable) : null;
     const node = flow?.nodes.find((candidate) => candidate.id === id);
     return {
       id,

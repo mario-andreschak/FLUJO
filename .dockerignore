@@ -13,6 +13,7 @@ node_modules
 db
 workspaces
 versions
+running
 data
 userdata
 snapshots

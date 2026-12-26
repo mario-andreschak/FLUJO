@@ -1,5 +1,6 @@
 import path from 'node:path';
 import pick from 'lodash/pick';
+import { MEMORY_UPKEEP_ROLE } from '@/shared/types/enduringAgent';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { HeldToolCall } from '@/shared/types/approval';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
@@ -170,6 +171,7 @@ export function summarizeConversation(state: SharedState, fallbackId: string): C
     ...((state.personaAttribution?.personaId ?? state.personaTargetId) && state.personaBehaviorSlotKey
       ? { personaBehaviorSlotKey: state.personaBehaviorSlotKey }
       : {}),
+    ...(state.personaInstructionContext?.behaviorSlotKey === MEMORY_UPKEEP_ROLE ? { isMemoryUpkeep: true as const } : {}),
     ...(state.personaAttribution?.activityId
       ? { activityId: state.personaAttribution.activityId }
       : {}),

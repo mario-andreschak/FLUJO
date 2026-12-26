@@ -5,9 +5,12 @@ then a separate copy of a folder for deleted because Git did not answer. The cha
 silently got another agent, or worked in the folder the copy should protect. An
 answer now tells "there is none" from "could not be read" (`gitFailed`), a failed
 look-up rejects instead of giving an empty list, and only a full answer takes
-something away.
+something away. An agent whose file was busy or damaged counted as deleted the
+same way: `flowService.getFlow` now gives `null` only when there is no file, and
+throws `AgentNotReadableError` otherwise.
 
 Enforced by:
+- `__tests__/flow/agentThatCannotBeRead.test.ts`
 - `__tests__/projects/projectsRoute.test.ts`
 - `__tests__/projects/projectGit.test.ts`
 - `__tests__/frontend/chat/setup/services.test.ts`

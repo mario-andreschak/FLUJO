@@ -12,6 +12,7 @@ const ONE_AT_A_TIME = '@container not (min-width: 640px)';
 const BELOW_THE_TOP = 'calc(var(--page-top) + 12px)';
 /** Leaves 12 px above it and the margin at the end of a page, so its title is seen also when the page is scrolled to its end. */
 const WITHIN_THE_WINDOW = 'calc(var(--page-height) - 44px)';
+const SCROLLS_BY_ITSELF = { position: 'sticky', top: BELOW_THE_TOP, maxHeight: WITHIN_THE_WINDOW, overflowY: 'auto', mx: -1.5, px: 1.5 };
 
 export interface ListAndDetailsProps {
   list: React.ReactNode;
@@ -26,6 +27,13 @@ export interface ListAndDetailsProps {
 }
 
 const isHidden = (element: HTMLElement) => getComputedStyle(element).display === 'none';
+const openRowOf = (list: HTMLElement) => list.querySelector<HTMLElement>('[aria-current="true"]');
+
+function isInView(row: HTMLElement, pane: HTMLElement): boolean {
+  const { top, bottom } = row.getBoundingClientRect();
+  const { top: start, bottom: end } = pane.getBoundingClientRect();
+  return bottom > Math.max(0, start) && top < Math.min(window.innerHeight, end);
+}
 
 export default function ListAndDetails({ list, details, detailsOpen, suggested = false, wideDetails = false, onBack }: ListAndDetailsProps) {
   const { t } = useI18n();
@@ -33,7 +41,21 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
   const detailsPane = useRef<HTMLDivElement>(null);
   const lastRow = useRef<HTMLElement | null>(null);
   const wasOpen = useRef(detailsOpen);
+  const seen = useRef<React.Key | null>(undefined);
   const shown = React.isValidElement(details) ? details.key : null;
+
+  // An item opened by its address can be far down in a long list. The list then scrolls to it by itself, and the page stays where it is.
+  useLayoutEffect(() => {
+    const pane = listPane.current;
+    const row = pane && detailsOpen && openRowOf(pane);
+    if (!row || seen.current === shown) return;
+    lastRow.current = row;
+    if (!isHidden(pane) && !isInView(row, pane)) {
+      pane.dataset.scrolls = '';
+      pane.scrollTop += row.getBoundingClientRect().top - pane.getBoundingClientRect().top - (pane.clientHeight - row.offsetHeight) / 2;
+    }
+    seen.current = shown;
+  }, [detailsOpen, shown]);
 
   useLayoutEffect(() => {
     if (wasOpen.current === detailsOpen) return;
@@ -46,8 +68,8 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
     }
     const focused = document.activeElement;
     if (focused !== document.body && !detailsPane.current?.contains(focused)) return;
-    const row = lastRow.current?.isConnected ? lastRow.current : listPane.current?.querySelector<HTMLElement>('[aria-current="true"]');
-    (row ?? listPane.current)?.focus();
+    const row = lastRow.current?.isConnected ? lastRow.current : listPane.current && openRowOf(listPane.current);
+    (row || listPane.current)?.focus();
   }, [detailsOpen]);
 
   useLayoutEffect(() => {
@@ -74,7 +96,7 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
           sx={{
             minWidth: 0,
             display: detailsOpen ? 'none' : 'block',
-            [SIDE_BY_SIDE]: { display: 'block' },
+            [SIDE_BY_SIDE]: { display: 'block', '&[data-scrolls]': SCROLLS_BY_ITSELF },
             ...(suggested && !detailsOpen ? { [ONE_AT_A_TIME]: { '& :has(> [aria-current="true"])': { bgcolor: 'transparent' } } } : {}),
           }}
         >
@@ -99,7 +121,7 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
           <Box sx={{ mb: 1, [SIDE_BY_SIDE]: { display: 'none' } }}>
             <QuietButton startIcon={<ArrowBackRounded />} onClick={onBack}>{t('ui.back')}</QuietButton>
           </Box>
-          <Box key={shown} sx={{ [SIDE_BY_SIDE]: { position: 'sticky', top: BELOW_THE_TOP, maxHeight: WITHIN_THE_WINDOW, overflowY: 'auto', mx: -1.5, px: 1.5 } }}>
+          <Box key={shown} sx={{ [SIDE_BY_SIDE]: SCROLLS_BY_ITSELF }}>
             {details}
           </Box>
         </Box>

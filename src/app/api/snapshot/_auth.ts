@@ -27,7 +27,7 @@ export function authorizeSnapshotRequest(request: Request): Response | null {
     return null;
   }
   // Desktop and existing workers retain the original loopback control plane.
-  const notLocal = assertLocalRequest(request, { strictLoopback: true });
+  const notLocal = assertLocalRequest(request, { strictLoopback: true, thisComputerOnly: true });
   if (notLocal) return notLocal;
   return assertSnapshotBearer(request);
 }

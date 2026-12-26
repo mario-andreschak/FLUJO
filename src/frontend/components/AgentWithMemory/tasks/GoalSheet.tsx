@@ -3,6 +3,7 @@
 import React, { useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { MenuItem, Stack, Switch, Typography } from '@mui/material';
+import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { Field, Fold, MainButton, SettingRow, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { PersonasApiError, personasService } from '@/frontend/services/personas';
@@ -29,6 +30,7 @@ const answered = (cause: unknown, from: number, to: number) => (
 
 function GoalForm({ onDone }: { onDone: () => void }) {
   const { t } = useI18n();
+  const isLookOnly = useIsLookOnly();
   const { id: agentId, detail, change } = useAgentPage();
   const { start } = useTaskActions();
   const off = isTurnedOff(detail);
@@ -108,7 +110,7 @@ function GoalForm({ onDone }: { onDone: () => void }) {
         {({ id, descriptionId }) => (
           <Switch
             checked={form.ongoing}
-            disabled={sending || failure === 'unsure'}
+            disabled={isLookOnly || sending || failure === 'unsure'}
             onChange={(_event, ongoing) => set({ ongoing })}
             slotProps={{ input: { id, 'aria-describedby': descriptionId } }}
           />

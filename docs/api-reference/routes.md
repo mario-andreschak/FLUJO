@@ -13,7 +13,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/a2a/peers/{peerId}` | DELETE, GET, PATCH | [source](../../src/app/api/a2a/peers/[peerId]/route.ts) | |
 | `/api/a2a/peers/{peerId}/invoke` | POST | [source](../../src/app/api/a2a/peers/[peerId]/invoke/route.ts) | |
 | `/api/accounts/mode` | POST | [source](../../src/app/api/accounts/mode/route.ts) | |
-| `/api/accounts/session` | DELETE, GET, POST | [source](../../src/app/api/accounts/session/route.ts) | |
+| `/api/accounts/session` | DELETE, GET, PATCH, POST | [source](../../src/app/api/accounts/session/route.ts) | |
 | `/api/accounts/teams` | DELETE, GET, PATCH, POST | [source](../../src/app/api/accounts/teams/route.ts) | |
 | `/api/accounts/tokens` | DELETE, GET, POST | [source](../../src/app/api/accounts/tokens/route.ts) | |
 | `/api/accounts/users` | GET, PATCH, POST, PUT | [source](../../src/app/api/accounts/users/route.ts) | |
@@ -48,7 +48,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/cwd` | GET | [source](../../src/app/api/cwd/route.ts) | |
 | `/api/diagnostics/report` | GET | [source](../../src/app/api/diagnostics/report/route.ts) | |
 | `/api/edit-locks` | DELETE, GET, POST | [source](../../src/app/api/edit-locks/route.ts) | |
-| `/api/encryption/secure` | POST | [source](../../src/app/api/encryption/secure/route.ts) | |
+| `/api/encryption/secure` | GET, POST | [source](../../src/app/api/encryption/secure/route.ts) | |
 | `/api/encryption/system-key` | POST | [source](../../src/app/api/encryption/system-key/route.ts) | |
 | `/api/env` | GET, POST | [source](../../src/app/api/env/route.ts) | |
 | `/api/factory-observatory` | GET | [source](../../src/app/api/factory-observatory/route.ts) | |
@@ -199,7 +199,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/model/{id}` | DELETE, GET, PATCH, PUT | [source](../../src/app/api/model/[id]/route.ts) | |
 | `/api/needs-you` | GET | [source](../../src/app/api/needs-you/route.ts) | |
 | `/api/needs-you/{id}` | POST | [source](../../src/app/api/needs-you/[id]/route.ts) | |
-| `/api/network-exposure` | GET | [source](../../src/app/api/network-exposure/route.ts) | |
+| `/api/network-exposure` | GET, PATCH | [source](../../src/app/api/network-exposure/route.ts) | |
 | `/api/oauth/callback` | GET, POST | [source](../../src/app/api/oauth/callback/route.ts) | |
 | `/api/oauth/initiate` | POST | [source](../../src/app/api/oauth/initiate/route.ts) | |
 | `/api/oauth/reset` | POST | [source](../../src/app/api/oauth/reset/route.ts) | |
@@ -219,6 +219,11 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/packages/uninstall` | POST | [source](../../src/app/api/packages/uninstall/route.ts) | |
 | `/api/permissions` | DELETE, GET, PUT | [source](../../src/app/api/permissions/route.ts) | |
 | `/api/persona-recovery` | POST | [source](../../src/app/api/persona-recovery/route.ts) | |
+| `/api/phones` | GET, PUT | [source](../../src/app/api/phones/route.ts) | |
+| `/api/phones/here` | POST | [source](../../src/app/api/phones/here/route.ts) | |
+| `/api/phones/way-in` | GET | [source](../../src/app/api/phones/way-in/route.ts) | |
+| `/api/phones/{id}` | DELETE | [source](../../src/app/api/phones/[id]/route.ts) | |
+| `/api/phones/{id}/try` | POST | [source](../../src/app/api/phones/[id]/try/route.ts) | |
 | `/api/planned-executions` | GET, PATCH, POST | [source](../../src/app/api/planned-executions/route.ts) | |
 | `/api/planned-executions/preview-schedule` | POST | [source](../../src/app/api/planned-executions/preview-schedule/route.ts) | |
 | `/api/planned-executions/reconcile` | POST | [source](../../src/app/api/planned-executions/reconcile/route.ts) | |
@@ -377,6 +382,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/v1/personas/{personaId}/improvements/{proposalId}/reject` | DELETE, POST | [source](../../src/app/v1/personas/[personaId]/improvements/[proposalId]/reject/route.ts) | |
 | `/v1/personas/{personaId}/improvements/{proposalId}/undo` | POST | [source](../../src/app/v1/personas/[personaId]/improvements/[proposalId]/undo/route.ts) | |
 | `/v1/personas/{personaId}/memories` | GET, POST | [source](../../src/app/v1/personas/[personaId]/memories/route.ts) | |
+| `/v1/personas/{personaId}/memories/copies` | GET | [source](../../src/app/v1/personas/[personaId]/memories/copies/route.ts) | |
 | `/v1/personas/{personaId}/memories/{memoryId}` | DELETE, GET | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/route.ts) | |
 | `/v1/personas/{personaId}/memories/{memoryId}/activate` | POST | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/activate/route.ts) | |
 | `/v1/personas/{personaId}/memories/{memoryId}/correct` | POST | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/correct/route.ts) | |

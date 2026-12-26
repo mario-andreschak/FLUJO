@@ -4,6 +4,7 @@ import { useState, type MouseEvent } from 'react';
 import { Divider, IconButton, Menu, MenuItem, Stack } from '@mui/material';
 import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
 import { v4 as uuid } from 'uuid';
+import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { Field, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
@@ -21,6 +22,7 @@ interface RowProps {
 
 function Row({ row, rows, place, canRename, isMissing, onChange, onRemove }: RowProps) {
   const { t } = useI18n();
+  const isLookOnly = useIsLookOnly();
   const { globalEnvVars } = useStorage();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [isNaming, setIsNaming] = useState(!row.storedName);
@@ -53,13 +55,15 @@ function Row({ row, rows, place, canRename, isMissing, onChange, onRemove }: Row
           slotProps={{ input: { readOnly: shared !== undefined } }}
         />
       </Stack>
-      <IconButton
-        aria-label={t('values.more', { name: label })}
-        aria-haspopup="menu"
-        onClick={(event: MouseEvent<HTMLElement>) => setAnchor(event.currentTarget)}
-      >
-        <MoreHorizRounded fontSize="small" />
-      </IconButton>
+      {!isLookOnly && (
+        <IconButton
+          aria-label={t('values.more', { name: label })}
+          aria-haspopup="menu"
+          onClick={(event: MouseEvent<HTMLElement>) => setAnchor(event.currentTarget)}
+        >
+          <MoreHorizRounded fontSize="small" />
+        </IconButton>
+      )}
       <Menu anchorEl={anchor} open={anchor !== null} onClose={() => setAnchor(null)}>
         {shared
           ? item(t('values.typeOne'), () => onChange({ ...row, value: '' }))
@@ -104,7 +108,7 @@ export default function ValueRows({ rows, place, canRename = false, canAdd = tru
         </Stack>
       )}
       {canAdd && (
-        <QuietButton onClick={() => onChange([...rows, { id: uuid(), name: '', value: '', isSecret: false }])}>
+        <QuietButton changes onClick={() => onChange([...rows, { id: uuid(), name: '', value: '', isSecret: false }])}>
           {t(place === 'env' ? 'values.add' : 'values.addHeader')}
         </QuietButton>
       )}

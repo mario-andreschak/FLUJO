@@ -1,11 +1,10 @@
-import { createHash } from 'node:crypto';
 import { readModelTurnInspection } from '@/frontend/services/chat/modelTurnInspection';
 
-function response(value: unknown, size = 17, wrongHash = false, raw = false) {
+function response(value: unknown, size = 17, isCutOff = false, raw = false) {
   const bytes = Buffer.from(raw ? String(value) : JSON.stringify(value));
   let wire = '';
   for (let offset = 0; offset < bytes.length; offset += 65536) wire += JSON.stringify({ kind: 'chunk', data: bytes.subarray(offset, offset + 65536).toString('base64') }) + '\n';
-  wire += JSON.stringify({ kind: 'end', bytes: bytes.length, sha256: wrongHash ? '0'.repeat(64) : createHash('sha256').update(bytes).digest('hex') }) + '\n';
+  wire += JSON.stringify({ kind: 'end', bytes: bytes.length + (isCutOff ? 1 : 0) }) + '\n';
   const encoded = Buffer.from(wire);
   return new Response(new ReadableStream({
     start(controller) { for (let offset = 0; offset < encoded.length; offset += size) controller.enqueue(encoded.subarray(offset, offset + size)); controller.close(); },
@@ -40,8 +39,8 @@ it('retains oversized metadata in complete Original JSON with an explicit flag',
   expect(view.additionalMetadata).toBe(true);
   expect(JSON.parse(pages(view.source))).toEqual(value);
 });
-it('rejects a corrupt digest rather than returning a partial view', async () => {
-  await expect(readModelTurnInspection(response(snapshot({ complete: true }), 17, true))).rejects.toThrow('integrity');
+it('rejects a turn that is cut off rather than returning a partial view', async () => {
+  await expect(readModelTurnInspection(response(snapshot({ complete: true }), 17, true))).rejects.toThrow('The end of the model turn is missing.');
 });
 it('preserves the original abort reason and cancels a pending transport reader', async () => {
   const controller = new AbortController(); let cancelled = false;

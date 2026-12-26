@@ -36,7 +36,7 @@ export default function TemplateList({ all, onOpen, onNew, onChanged, onRecently
         </LongList>
       )}
       <Stack direction="row" spacing={1}>
-        <QuietButton onClick={onNew}>{t('agents.templates.new')}</QuietButton>
+        <QuietButton changes onClick={onNew}>{t('agents.templates.new')}</QuietButton>
         <QuietButton onClick={onRecentlyDeleted}>{t('trash.recentlyDeleted')}</QuietButton>
       </Stack>
       <Failed reason={doing.failed}>{t('agents.templates.notChanged')}</Failed>
@@ -46,7 +46,7 @@ export default function TemplateList({ all, onOpen, onNew, onChanged, onRecently
             {({ id, name }) => (
               <ItemRow
                 primary={name}
-                trailing={<QuietButton size="small" onClick={() => void doing.run(() => rolesService.restore(id), onChanged)}>{t('ui.bringBack')}</QuietButton>}
+                trailing={<QuietButton changes size="small" onClick={() => void doing.run(() => rolesService.restore(id), onChanged)}>{t('ui.bringBack')}</QuietButton>}
               />
             )}
           </LongList>

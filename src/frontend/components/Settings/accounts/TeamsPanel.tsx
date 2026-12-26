@@ -71,7 +71,7 @@ function MakeTeamForm({ people, reload }: { people: TeamCandidate[]; reload: () 
         <TextField label={t('settings.users.makeTeam.name')} value={name} disabled={busy} onChange={event => setName(event.target.value)} />
         <TextField select label={t('settings.users.makeTeam.firstOwner')} value={ownerId} disabled={busy}
           helperText={t('settings.users.makeTeam.firstOwnerHelp')}
-          slotProps={{ select: { native: true } }} onChange={event => setOwnerId(event.target.value)}>
+          slotProps={{ select: { native: true }, inputLabel: { shrink: true } }} onChange={event => setOwnerId(event.target.value)}>
           <option value="">{t('settings.users.makeTeam.nobody')}</option>
           {people.map(person => <option key={person.id} value={person.id}>{person.displayName} ({person.name})</option>)}
         </TextField>

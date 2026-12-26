@@ -8,6 +8,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { endedWords } from '@/frontend/utils/waitingWords';
 import type { TranslationKey } from '@/frontend/i18n';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
+import { HOST_ACCESS_REQUIRED } from '@/shared/types/accounts';
 import type { Matter, MatterOptions } from '@/shared/types/chatPage';
 import { useChatStore } from '../../store/react';
 import { AskCard, LineCard, Mark } from './Card';
@@ -41,7 +42,8 @@ export function DecisionCard({ matter }: { matter: Matter }) {
     error, recovery, ai = answerer, startedAt, output, files = [], fileCount = files.length, tool, app, arguments: args,
   } = (matter.options ?? {}) as MatterOptions['decision'];
   const wasClosed = recovery?.classification === 'interrupted';
-  const kind = wasClosed ? undefined : error && (error.errorClass ?? 'unknown');
+  const isForOthers = error?.code === HOST_ACCESS_REQUIRED;
+  const kind = wasClosed || isForOthers ? undefined : error && (error.errorClass ?? 'unknown');
   const machine = fleetErrorWords(error?.fleet, t, locale);
   const lacksApp = error?.app;
   const call = tool ? { tool, app, arguments: args } : undefined;
@@ -78,7 +80,7 @@ export function DecisionCard({ matter }: { matter: Matter }) {
           {others.map(action => (
             <QuietButton key={action} onClick={() => answer({ action })}>{words(action)}</QuietButton>
           ))}
-          {error && !lacksApp && isHere && offers('retry') && button}
+          {error && !isForOthers && !lacksApp && isHere && offers('retry') && button}
         </>
       )}
     >

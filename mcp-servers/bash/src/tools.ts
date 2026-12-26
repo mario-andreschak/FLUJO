@@ -895,6 +895,9 @@ function textResult(payload: unknown, isError = false): CallToolResult {
   };
 }
 
+/** `CreateProcess` takes no longer folder; Node.js then says that the program is missing. */
+const LONGEST_WINDOWS_CWD = 258;
+
 /** Env var names that supply the bash confinement ceiling (checked in order). */
 const BASH_ROOT_ENV_VARS = ['FLUJO_BASH_ROOTS', 'FLUJO_FS_ROOTS'];
 
@@ -914,6 +917,9 @@ async function resolveCwd(input: unknown, roots: string[]): Promise<string> {
   }
   if (await folderIsMissing(resolved)) {
     throw new Error(`The working folder "${resolved}" does not exist.`);
+  }
+  if (process.platform === 'win32' && resolved.length > LONGEST_WINDOWS_CWD) {
+    throw new Error(`Windows starts programs only in folders with up to ${LONGEST_WINDOWS_CWD} characters. This one has ${resolved.length}: ${resolved}`);
   }
   return resolved;
 }

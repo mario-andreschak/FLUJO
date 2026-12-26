@@ -1,5 +1,6 @@
 import type { Edge, Node, Position } from '@xyflow/react';
 import type { FlowNode } from '@/frontend/types/flow/flow';
+import type { NamedApps } from '@/frontend/components/Agents/steps/stepWords';
 import type {
   AutomationMapEndpoint,
   AutomationMapExecution,
@@ -48,6 +49,7 @@ export interface MapAgentData extends Record<string, unknown> {
   packageNames: string[];
   executions: AutomationMapExecution[];
   steps: FlowNode[];
+  appNames?: NamedApps;
   signalTopics: string[];
   subflowCount: number;
   dimmed: boolean;
@@ -80,6 +82,8 @@ export interface MapGraphCopy {
   relationCompletedOrError?: string;
   relationSubflow?: string;
   relationParallelSubflow?: string;
+  /** What each app is called today. */
+  appNames?: NamedApps;
 }
 
 /** Whether what belongs to these packages is shown. */
@@ -308,6 +312,7 @@ export function buildSimpleMap(
           packageNames: entry.packageNames,
           executions: flowExecutions(data, entry),
           steps: stepsOf(entry),
+            appNames: copy.appNames,
           signalTopics: signalTopicsForFlow(data, entry.flow.id),
           subflowCount: outgoingSubflows(data, entry.flow.id),
           dimmed,

@@ -149,7 +149,9 @@ successful without independent receipt evidence.
 
 `owner-runtime-v1/` holds `book.json` with the accounts, one file per task in
 `tasks/` with its enrollments and open steps, and one file per run in `runs/`
-that lets the owner read the history of that run. Saving a step writes only the
+that lets the owner read the history of that run. The file of a run goes when its
+chat is deleted for good; what earlier versions left of deleted chats goes after
+the next start. Saving a step writes only the
 file of its task, so it costs the same however many tasks and runs there are.
 
 A finished step leaves its task file with the next save. What the checks still

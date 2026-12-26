@@ -55,7 +55,7 @@ export default function AppsOfPackage({ of: { apps: names, notHere }, all, onIns
           name={nameOfApp(app)}
           state={<AppStateText state={state} />}
           action={kind === 'broken' || kind === 'notInstalled'
-            ? <QuietButton size="small" aria-label={t('agents.package.tryAgainFor', { name: nameOfApp(app) })} onClick={() => tryAgain(app, kind)}>{t('ui.tryAgain')}</QuietButton>
+            ? <QuietButton changes size="small" aria-label={t('agents.package.tryAgainFor', { name: nameOfApp(app) })} onClick={() => tryAgain(app, kind)}>{t('ui.tryAgain')}</QuietButton>
             : isInTrouble(state) && <QuietButton size="small" href={magicLinkPath({ kind: 'mcp-server', id: app.name })} aria-label={t('chat.messages.showAppNamed', { name: nameOfApp(app) })}>{t('chat.messages.showApp')}</QuietButton>}
         />
       ))}
@@ -64,7 +64,7 @@ export default function AppsOfPackage({ of: { apps: names, notHere }, all, onIns
           key={name}
           name={name}
           state={<StatusLabel state="failed" label={t('agents.package.appNotHere')} />}
-          action={<QuietButton size="small" aria-label={t('agents.package.tryAgainFor', { name })} onClick={onInstallAgain}>{t('ui.tryAgain')}</QuietButton>}
+          action={<QuietButton changes size="small" aria-label={t('agents.package.tryAgainFor', { name })} onClick={onInstallAgain}>{t('ui.tryAgain')}</QuietButton>}
         >
           <CutText component="div" variant="body2" color="textSecondary" lines={2}>{reason}</CutText>
         </OpenApp>

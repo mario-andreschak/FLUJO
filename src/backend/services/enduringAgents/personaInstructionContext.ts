@@ -7,6 +7,7 @@ import {
   type MemoryItem,
   type RoleVersion,
 } from '@/shared/types/enduringAgent';
+import { isConfirmedNote } from '@/shared/utils/confirmedNote';
 import {
   PersonaDomainConflictError,
   PersonaDomainNotFoundError,
@@ -22,7 +23,7 @@ const LEFT_OUT_CHARACTERS = PERSONA_CORE_MEMORY_CHARACTER_BUDGET / 10;
 const LEFT_OUT_BEGINNING = 80;
 
 function renderCoreMemoryItem(item: MemoryItem): string {
-  return `- [${item.id}; ${item.trust}] ${JSON.stringify(item.content)}`;
+  return `- [${item.id}; ${item.trust}${item.trust === 'model_inference' ? ', kept_by_user' : ''}] ${JSON.stringify(item.content)}`;
 }
 
 function leftOutLines(items: readonly MemoryItem[]): string[] {
@@ -113,7 +114,7 @@ export function buildPersonaInstructionContext(input: {
         `MemoryItem ${JSON.stringify(id)} is not active.`,
       );
     }
-    if (item.trust !== 'explicit_user' && item.trust !== 'verified_tool') {
+    if (!isConfirmedNote(item)) {
       throw new PersonaDomainConflictError(
         `MemoryItem ${JSON.stringify(id)} is not eligible for core memory.`,
       );

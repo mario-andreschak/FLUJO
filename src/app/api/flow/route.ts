@@ -4,7 +4,7 @@ import { createLogger } from '@/utils/logger';
 import { Flow } from '@/shared/types/flow';
 import { flowService } from '@/backend/services/flow';
 import { currentSharedEditor, recordChange } from '@/backend/services/sharedItems/guard';
-import { json } from './_helpers';
+import { failed, json } from './_helpers';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { FILE_RECORD_ID_RULE, newRecordId } from '@/shared/recordId';
 import { readJsonBody } from '@/utils/http/jsonBody';
@@ -24,7 +24,7 @@ async function GET_handler(_request: Request) {
     return json(flows, 200);
   } catch (error) {
     log.error('Error handling GET request', error);
-    return json({ error: 'Internal server error' }, 500);
+    return failed(error);
   }
 }
 
@@ -69,7 +69,7 @@ async function POST_handler(request: NextRequest) {
     return json(flow, 201);
   } catch (error) {
     log.error('Error handling POST request', error);
-    return json({ error: 'Internal server error' }, 500);
+    return failed(error);
   }
 }
 

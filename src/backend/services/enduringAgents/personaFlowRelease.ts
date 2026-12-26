@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { FlowUseChoice } from '@/shared/types/flow/flowUsage';
 import {
   PersonaSchema,
@@ -7,16 +8,16 @@ import {
   type PersonaFlowBinding,
 } from '@/shared/types/enduringAgent';
 
-import {
-  PersonaDomainConflictError,
-  withPersonaDomainMutation,
-} from './domainMutation';
+import { withPersonaDomainMutation } from './domainMutation';
 import {
   assertBindingOwnership,
   effectiveFlowRef,
   normalizeBehaviorBinding,
 } from './personaComposition';
 import { getRoleVersion, listBehaviorBindings } from './store';
+import { createLogger } from '@/utils/logger';
+
+const log = createLogger('backend/services/enduringAgents/personaFlowRelease');
 
 /**
  * Letting a Persona give up one flow before that flow is deleted (#1389).
@@ -136,18 +137,25 @@ function behaviorWithBinding(behavior: PersonaBehaviorComposition, binding: Pers
   };
 }
 
-function unanswered(personaName: string): never {
-  throw new PersonaDomainConflictError(
-    `Persona "${personaName}" started using this flow in another place. Check the choices again.`,
-    'FLOW_USE_CHANGED',
-  );
+/** The flow to use from now on, `null` for none, or `undefined` when the place has to stay as it is. */
+async function usableAnswer(personaId: string, answer: FlowUseChoice | undefined): Promise<string | null | undefined> {
+  if (!answer) return undefined;
+  if (!('replaceWith' in answer)) return null;
+  try {
+    await assertBindingOwnership(personaId, { mode: 'shared', sharedFlowRef: answer.replaceWith });
+    return answer.replaceWith;
+  } catch (error) {
+    log.warn(`Agent ${personaId} cannot use ${answer.replaceWith} instead and keeps the deleted one`, error);
+    return undefined;
+  }
 }
 
 /**
  * Apply the person's answers for one Persona: switch each place to another
  * flow, or take the flow away (a Persona without a main flow is paused). The
  * note of where an own copy came from is dropped so its "go back to the shared
- * flow" button never points at a missing flow.
+ * flow" button never points at a missing flow. A place without an answer, or
+ * whose new flow is gone by now, stays as it is and asks for another flow.
  */
 export async function releasePersonaFlow(
   personaId: string,
@@ -163,12 +171,11 @@ export async function releasePersonaFlow(
     let paused = false;
 
     if (places.core) {
-      const answer = answers.core ?? unanswered(persona.name);
-      if ('replaceWith' in answer) {
-        await assertBindingOwnership(persona.id, { mode: 'shared', sharedFlowRef: answer.replaceWith });
-        composition.coreBinding = { mode: 'shared', sharedFlowRef: answer.replaceWith };
-        composition.coreFlowRef = answer.replaceWith;
-      } else {
+      const instead = await usableAnswer(persona.id, answers.core);
+      if (instead) {
+        composition.coreBinding = { mode: 'shared', sharedFlowRef: instead };
+        composition.coreFlowRef = instead;
+      } else if (instead === null) {
         delete composition.coreBinding;
         delete composition.coreFlowRef;
         paused = persona.lifecycleState !== 'disabled';
@@ -183,16 +190,9 @@ export async function releasePersonaFlow(
         const place = places.behaviors.find((candidate) => candidate.ref === behavior.ref);
         const binding = normalizeBehaviorBinding(behavior);
         if (place) {
-          const answer = answers.behaviors[behavior.ref] ?? unanswered(persona.name);
-          if ('replaceWith' in answer) {
-            await assertBindingOwnership(persona.id, { mode: 'shared', sharedFlowRef: answer.replaceWith });
-            next.push(behaviorWithBinding(behavior, { mode: 'shared', sharedFlowRef: answer.replaceWith }));
-          } else if (place.required) {
-            throw new PersonaDomainConflictError(
-              `Persona "${persona.name}" needs "${behavior.name}" for its Role. Choose another flow for it.`,
-              'FLOW_USE_CHANGED',
-            );
-          }
+          const instead = await usableAnswer(persona.id, answers.behaviors[behavior.ref]);
+          if (instead) next.push(behaviorWithBinding(behavior, { mode: 'shared', sharedFlowRef: instead }));
+          else if (instead === undefined || place.required) next.push(behavior);
         } else if (binding?.mode === 'persona_copy' && copySourceOf(binding, flowId)) {
           next.push(behaviorWithBinding(behavior, withoutSource(binding)));
         } else {
@@ -202,6 +202,7 @@ export async function releasePersonaFlow(
       composition.behaviors = next;
     }
 
+    if (isDeepStrictEqual(composition, persona.composition)) return { changed: false, paused: false };
     await updatePersona(PersonaSchema.parse({
       ...persona,
       composition,
