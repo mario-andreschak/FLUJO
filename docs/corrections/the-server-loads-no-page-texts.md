@@ -6,4 +6,10 @@ answer after every start, and held up everything else for 100 ms. In the backend
 and in the routes write `await import('@/frontend/i18n/messages')` where the text is
 needed; a type may be imported at the top.
 
-Enforced by: `@typescript-eslint/no-restricted-imports`
+What a page uses, `i18n/loadedWords`, knows only the words that page has loaded.
+Messages to phones took their words from there and said "phone.message.waits"
+instead of "Needs you", so only the page itself may import it.
+
+Enforced by:
+- `@typescript-eslint/no-restricted-imports`
+- `__tests__/phones/phones.test.ts`

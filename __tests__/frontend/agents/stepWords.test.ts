@@ -2,7 +2,8 @@ import { stepProblem, stepSummary, stepText } from '@/frontend/components/Agents
 import { addApp } from '@/frontend/components/Agents/steps/stepEdits';
 import { aboutStep, stepName } from '@/frontend/components/Agents/steps/stepWords';
 import { ruleInWords } from '@/frontend/components/Agents/steps/wayWords';
-import { formatList, translate } from '@/frontend/i18n/core';
+import { formatList } from '@/frontend/i18n/core';
+import { translate } from '@/frontend/i18n/messages';
 import type { AgentRow } from '@/shared/types/agents';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { Model } from '@/shared/types/model';

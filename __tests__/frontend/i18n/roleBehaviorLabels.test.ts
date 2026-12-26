@@ -1,5 +1,5 @@
 import { buildDefaultRoleBehaviorSlots } from '@/backend/services/enduringAgents/roleBehaviorDefaults';
-import { translate } from '@/frontend/i18n/core';
+import { translate } from '@/frontend/i18n/messages';
 import type { SupportedLocale } from '@/frontend/i18n/locales';
 import { localizeRoleBehavior } from '@/frontend/utils/roleBehaviorLabels';
 

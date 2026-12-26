@@ -1,4 +1,5 @@
-import { formatDate, formatRelative, translate, translatePlural } from '@/frontend/i18n/core';
+import { formatDate, formatRelative } from '@/frontend/i18n/core';
+import { translate, translatePlural } from '@/frontend/i18n/messages';
 import type { SupportedLocale } from '@/frontend/i18n/locales';
 import type { PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
 import type { AutomationNames, Words } from '@/frontend/utils/automationText';

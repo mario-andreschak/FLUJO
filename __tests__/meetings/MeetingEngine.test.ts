@@ -17,7 +17,7 @@ import { deleteMeeting, getMeeting, loadCopiedChat, saveMeeting } from '@/backen
 import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { MeetingToolAction } from '@/shared/types/meeting';
-import { translate } from '@/frontend/i18n';
+import { translate } from '@/frontend/i18n/messages';
 import { waitUntil } from '../helpers/waitFor';
 
 const runFlowMock = jest.fn<Promise<FlowRunResult>, [FlowRunInput]>();

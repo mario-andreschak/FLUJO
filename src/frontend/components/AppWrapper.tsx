@@ -22,6 +22,8 @@ import { isChatPage } from '@/frontend/utils/chatAddresses';
 import { isInsideOtherPage } from '@/frontend/utils/insideOtherPage';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { useMovedPresses } from '@/frontend/hooks/useMovedPresses';
+import { useTimeout } from '@/frontend/hooks/timing';
+import { forgetEarlyAnswers } from '@/frontend/utils/earlyAnswers';
 import AppLoading from './AppLoading';
 import MainPart from './MainPart';
 import { WORLD } from './ui/columnWidth';
@@ -145,6 +147,7 @@ function LocalizedAppShell({ children, isHeldBack }: { children: React.ReactNode
   const pathname = usePathname();
   const isWorld = pathname === WORLD;
   const knowsChats = !isAlone || isChatPage(pathname);
+  useTimeout(forgetEarlyAnswers, 0);
   const page = <MainPart knowsChats={knowsChats}>{children}</MainPart>;
   if (isAlone) {
     return (

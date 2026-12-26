@@ -2,11 +2,9 @@ import isEqual from 'lodash/isEqual';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { MessagePage, TurnBegin } from '@/shared/types/chatPage';
 import { belongsToTalk, startsTurn, turnBeginningWith, turnWith } from '@/shared/utils/talkTurns';
+import { PAGE_SIZE } from './pageSize';
 
 type Pages = readonly MessagePage[];
-
-/** Messages asked for at once, and the size at which a page that grows makes room for the next one. */
-export const PAGE_SIZE = 60;
 
 type Index = ReadonlyMap<string, { page: MessagePage; message: FlujoChatMessage }>;
 const indexes = new WeakMap<Pages, Index>();

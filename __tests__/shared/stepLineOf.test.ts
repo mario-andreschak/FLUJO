@@ -1,5 +1,5 @@
 import { stepLineOf, type StepFacts } from '@/shared/utils/stepLineOf';
-import { translate } from '@/frontend/i18n/core';
+import { translate } from '@/frontend/i18n/messages';
 
 const folder = 'C:\\work\\shop';
 

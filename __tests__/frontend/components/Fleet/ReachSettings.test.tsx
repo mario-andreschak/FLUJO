@@ -7,7 +7,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import ReachSettings from '@/frontend/components/Fleet/ReachSettings';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
-import { translate, type Translator } from '@/frontend/i18n/core';
+import type { Translator } from '@/frontend/i18n/core';
+import { translate } from '@/frontend/i18n/messages';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import type { FleetProblem, FleetReachPatch, FleetReachView } from '@/shared/types/fleet';
 

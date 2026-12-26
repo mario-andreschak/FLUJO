@@ -1,4 +1,3 @@
-import { wordOf } from './loadedWords';
 import { getLocaleInfo, type SupportedLocale } from './locales';
 import type { PluralCategory, PluralTranslationKey, TranslationKey } from './messages';
 
@@ -26,28 +25,30 @@ function formatterOf<Options, Formatter>(
   return made;
 }
 
-export function withValues(template: string, values: TranslationValues = {}): string {
+function withValues(template: string, values: TranslationValues = {}): string {
   return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, name: string) => {
     const value = values[name];
     return value === undefined ? match : String(value);
   });
 }
 
-export function translate(locale: SupportedLocale, key: TranslationKey, values?: TranslationValues): string {
-  return withValues(wordOf(locale, key) ?? key, values);
-}
-
-export function translatePlural(
-  locale: SupportedLocale,
-  key: PluralTranslationKey,
-  count: number,
-  values: TranslationValues = {},
-): string {
-  const category = formatterOf(Intl.PluralRules, locale).select(count) as PluralCategory;
-  const localizedKey = `${key}.${category}` as TranslationKey;
-  const fallbackKey = `${key}.other` as TranslationKey;
-  const resolvedKey = wordOf(locale, localizedKey) === undefined ? fallbackKey : localizedKey;
-  return translate(locale, resolvedKey, { ...values, count: formatNumber(locale, count) });
+/** Over the words a page has loaded (`loadedWords`), or on the server over those of all languages (`messages`). */
+export function createTranslate(wordOf: (locale: SupportedLocale, key: string) => string | undefined) {
+  const translate = (locale: SupportedLocale, key: TranslationKey, values?: TranslationValues): string =>
+    withValues(wordOf(locale, key) ?? key, values);
+  const translatePlural = (
+    locale: SupportedLocale,
+    key: PluralTranslationKey,
+    count: number,
+    values: TranslationValues = {},
+  ): string => {
+    const category = formatterOf(Intl.PluralRules, locale).select(count) as PluralCategory;
+    const localizedKey = `${key}.${category}` as TranslationKey;
+    const fallbackKey = `${key}.other` as TranslationKey;
+    const resolvedKey = wordOf(locale, localizedKey) === undefined ? fallbackKey : localizedKey;
+    return translate(locale, resolvedKey, { ...values, count: formatNumber(locale, count) });
+  };
+  return { translate, translatePlural };
 }
 
 export function formatNumber(

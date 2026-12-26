@@ -1,3 +1,4 @@
+import { PAGE_SIZE } from '@/frontend/chat/store/pageSize';
 import { DEFAULT_LOCALE, LOCALE_STORAGE_KEY, SUPPORTED_LOCALES } from '@/frontend/i18n/locales';
 import { WORD_FILES } from '@/frontend/i18n/wordFiles';
 import { CHAT_PAGES } from './chatAddresses';
@@ -10,9 +11,9 @@ const LANGUAGES = Object.fromEntries(
   SUPPORTED_LOCALES.map(({ code, languageTag }) => [languageOf(code), [languageTag, WORD_FILES[code]]]),
 );
 
-/** What the frame and the page of the chats show first. */
-const FRAME_ASKS = ['/api/workspaces', '/v1/chat/conversations/list?limit=60', '/api/needs-you'];
-const CHAT_PAGE_ASKS = ['/api/model', '/api/flow'];
+/** What the frame shows first, and what Start does. A chat depends on the place where the person stopped reading it. */
+const FRAME_ASKS = ['/api/workspaces', `/v1/chat/conversations/list?limit=${PAGE_SIZE}`, '/api/needs-you'];
+const START_ASKS = ['/api/model', '/api/flow'];
 
 const PAUSE_BEFORE_NEXT_START_MS = 3_000;
 
@@ -61,12 +62,8 @@ export const startScript = (mayAsk: boolean) => `
     read('localStorage', '${WORKSPACE_STORAGE_KEY}'),
     '${DEFAULT_WORKSPACE}',
   ].find(name => /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(name || ''));
-  const chat = address.get('conversation');
   const asks = ${JSON.stringify(FRAME_ASKS)};
-  if (${JSON.stringify(CHAT_PAGES)}.includes(window.location.pathname)) {
-    asks.push(...${JSON.stringify(CHAT_PAGE_ASKS)});
-    if (chat && !address.get('message')) asks.push('/v1/chat/conversations/' + encodeURIComponent(chat) + '/open?limit=60');
-  }
+  if (${JSON.stringify(CHAT_PAGES)}.includes(window.location.pathname) && !address.get('conversation')) asks.push(...${JSON.stringify(START_ASKS)});
   for (const path of asks) {
     ask(path + (path.includes('?') ? '&' : '?') + '${WORKSPACE_QUERY_PARAM}=' + workspace, { cache: 'no-store' });
   }

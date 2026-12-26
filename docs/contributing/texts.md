@@ -40,7 +40,7 @@ of the new one is here, and tries again as long as it does not arrive. The words
 that stand there before any file has come are in `catalogs/opening.ts`: every
 page holds these few in all languages.
 
-In tests all languages are there at once (`__tests__/helpers/allWords.ts`).
+In tests of pages all languages are there at once (`__tests__/helpers/allWords.ts`).
 
 After `npm run build`, `npm run check:page-words` tells whether the scripts of
 the pages hold a second language.

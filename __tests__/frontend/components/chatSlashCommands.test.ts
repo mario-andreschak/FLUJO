@@ -4,7 +4,8 @@ import {
   type ChatSlashContext,
   type ChatSlashServices,
 } from '@/frontend/components/Chat/chatSlashCommands';
-import { formatNumber, translate, translatePlural } from '@/frontend/i18n/core';
+import { formatNumber } from '@/frontend/i18n/core';
+import { translate, translatePlural } from '@/frontend/i18n/messages';
 import type { ManualCompactionResponse } from '@/shared/types/contextCompaction';
 import type { PersonaWorkItem } from '@/shared/types/enduringAgent';
 import type { ChatGoal } from '@/shared/types/chatGoal';

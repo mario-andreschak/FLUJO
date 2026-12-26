@@ -9,7 +9,7 @@ const VIEW_OF_AN_APP = 'src/frontend/components/Chat/McpAppFrame.tsx';
 /** What a page shows only after a click, or not at all. Each of them was in the scripts of that page before. */
 const TOO_HEAVY: Array<[page: string, files: string[], parts: string[]]> = [
   ['the start', START, [
-    'src/frontend/i18n/messages.ts', 'src/frontend/chat/talk/ChatTalk.tsx', 'src/frontend/chat/setup/SetupSheet.tsx',
+    'src/frontend/i18n/messages.ts', 'src/frontend/chat/talk/ChatTalk.tsx', 'src/frontend/chat/WhatGoesOn.tsx', 'src/frontend/chat/setup/SetupSheet.tsx',
     'src/frontend/chat/setup/ConnectSheet.tsx', VIEW_OF_AN_APP,
     'react-markdown', 'highlight.js', 'js-yaml', 'zod', '@modelcontextprotocol', 'crypto-js', '@xyflow/react', 'three', 'slate',
   ]],

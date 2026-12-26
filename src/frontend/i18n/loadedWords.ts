@@ -1,5 +1,6 @@
 import { createAsking } from '@/frontend/chat/store/asking';
 import { earlyAnswerOr } from '@/frontend/utils/earlyAnswers';
+import { createTranslate } from './core';
 import type { SupportedLocale } from './locales';
 import { WORD_FILES } from './wordFiles';
 
@@ -11,8 +12,10 @@ const watchers = new Set<() => void>();
 const asking = createAsking();
 
 /** After an update the words may miss one an open page still shows. Then the language it had before has it. */
-export const wordOf = (locale: SupportedLocale, key: string): string | undefined =>
+const wordOf = (locale: SupportedLocale, key: string): string | undefined =>
   loaded.get(locale)?.[key] ?? [...loaded.values()].find(words => key in words)?.[key];
+
+export const { translate, translatePlural } = createTranslate(wordOf);
 
 export const wordsOf = (locale: SupportedLocale): Words | undefined => loaded.get(locale);
 
