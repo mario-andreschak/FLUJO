@@ -54,6 +54,20 @@ function wordsOf(zone: string, locale: SupportedLocale): string {
 
 export const allTimeZones = (): string[] => [...new Set([ownTimeZone(), ...Intl.supportedValuesOf('timeZone'), 'UTC'])];
 
+/** How long a page may stand still at once without a person noticing. */
+const TURN_MS = 8;
+
+/** Gets to know the words of all zones a few at a time, so that the first letter of a search has them. Answers how to stop. */
+export function learnTimeZones(zones: readonly string[], locale: SupportedLocale): () => void {
+  let next = 0;
+  let turn = setTimeout(function learn() {
+    const end = performance.now() + TURN_MS;
+    do wordsOf(zones[next++], locale); while (next < zones.length && performance.now() < end);
+    if (next < zones.length) turn = setTimeout(learn);
+  });
+  return () => clearTimeout(turn);
+}
+
 export function timeZonesFor(search: string, zones: readonly string[], locale: SupportedLocale): string[] {
   const asked = plain(search).split(' ').filter(Boolean);
   return zones.filter(zone => {
