@@ -6,6 +6,9 @@ import Spinner from '@/frontend/components/shared/Spinner';
 import { EmptyState, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { lazyEssential } from '@/frontend/lazy';
+import type { PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
+import type { Pause } from '../page/NextStart';
+import type { PageNames } from '../page/useAutomationNames';
 import DayPlan from './DayPlan';
 import type { IsShown } from './mapGraph';
 import { useAutomationMap } from './useAutomationMap';
@@ -26,6 +29,10 @@ export interface PlanTabProps {
   openId?: string;
   onOpen: (id: string) => void;
   onFollow: (id: string | null) => void;
+  onList: () => void;
+  entryOf: (id: string) => PlannedExecutionListEntry | undefined;
+  names: PageNames;
+  onPause: Pause;
   /** "Every day at 08:00", as the list says it. */
   whenOf: (id: string) => string | undefined;
   /** Who does its work, as the list says it. */
@@ -33,7 +40,7 @@ export interface PlanTabProps {
 }
 
 /** The day and the map show the same automations, so they are read once and share the choice of packages. */
-export default function PlanTab({ view, day, onDay, openId, onOpen, onFollow, whenOf, whoOf }: PlanTabProps) {
+export default function PlanTab({ view, day, onDay, openId, onOpen, onFollow, onList, entryOf, names, onPause, whenOf, whoOf }: PlanTabProps) {
   const { t } = useI18n();
   const { map, problem, read } = useAutomationMap();
   const [choice, setChoice] = useState(ALL);
@@ -69,8 +76,8 @@ export default function PlanTab({ view, day, onDay, openId, onOpen, onFollow, wh
     <>
       {problem && <Alert severity="warning" action={problem === 'failed' && again} sx={{ mb: 2 }}>{t(problem === 'localOnly' ? 'automations.plan.localOnly' : 'automations.page.stale')}</Alert>}
       {view === 'day'
-        ? <DayPlan map={map} chosenDay={day} onDay={onDay} isShown={isShown} filter={filter} onOpen={onOpen} whenOf={whenOf} whoOf={whoOf} />
-        : <AutomationMap map={map} isShown={isShown} filter={filter} openId={openId} onFollow={onFollow} whenOf={whenOf} />}
+        ? <DayPlan map={map} chosenDay={day} onDay={onDay} isShown={isShown} filter={filter} onOpen={onOpen} entryOf={entryOf} names={names} onPause={onPause} whenOf={whenOf} whoOf={whoOf} />
+        : <AutomationMap map={map} isShown={isShown} filter={filter} openId={openId} onFollow={onFollow} onList={onList} nameOf={names.agent} whenOf={whenOf} />}
     </>
   );
 }

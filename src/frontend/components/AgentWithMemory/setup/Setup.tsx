@@ -7,6 +7,7 @@ import { useAgentPage } from '../AgentContext';
 import { useShownSection } from '../useShownSection';
 import EarlierVersions from '../EarlierVersions';
 import About from './About';
+import AiModels from './AiModels';
 import Apps from './Apps';
 import HowItWorks from './HowItWorks';
 import OnItsOwn from './OnItsOwn';
@@ -22,6 +23,7 @@ export default function Setup({ section }: { section?: string }) {
   return (
     <Stack spacing={4}>
       <Typography color="textSecondary">{t('agentPage.setup.appliesNext')}</Typography>
+      <AiModels />
       <About options={options} />
       <HowItWorks opened={section} onShown={setAbilitiesShown} />
       <Apps opened={section} />

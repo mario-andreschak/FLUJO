@@ -32,7 +32,7 @@ describe('validateSchedule', () => {
 
 describe('scheduleNextRuns', () => {
   it('returns the requested number of strictly increasing ISO times', () => {
-    const runs = scheduleNextRuns('0 9 * * *', undefined, 3);
+    const runs = scheduleNextRuns({ cron: '0 9 * * *' }, 3);
     expect(runs).toHaveLength(3);
     const times = runs.map(iso => new Date(iso).getTime());
     expect(times[0]).toBeGreaterThan(Date.now());

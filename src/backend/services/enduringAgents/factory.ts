@@ -493,7 +493,7 @@ async function preparePersonaCreationFlows(
       `Behavior Flow ${JSON.stringify(flow.name)}`,
     ),
   ));
-  return { selectedCoreFlow, behaviorFlows, coreTemplate, preparedCore, preparedRoleFlows, preparedBehaviorFlows };
+  return { defaultModelId, selectedCoreFlow, behaviorFlows, coreTemplate, preparedCore, preparedRoleFlows, preparedBehaviorFlows };
 }
 
 /** Read-only preview of the exact Flow preparation used by creation. */
@@ -519,6 +519,7 @@ export async function getPersonaCreationReadiness(value: unknown): Promise<Perso
       state: 'ready', issues: [],
       models: models.filter((model) => modelIds.has(model.id))
         .map((model) => model.displayName || model.name),
+      mainModelId: prepared.defaultModelId,
     };
   } catch (error) {
     if (error instanceof PersonaFactoryConflictError) {

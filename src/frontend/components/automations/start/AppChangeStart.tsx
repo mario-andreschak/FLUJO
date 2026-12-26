@@ -84,7 +84,7 @@ export default function AppChangeStart({ config, onChange }: AppChangeStartProps
         <SchemaParamsForm schema={tool.inputSchema} values={config.args ?? {}} onChange={args => onChange({ ...config, args })} />
       )}
       {serverName && toolName && <TryNow key={`${serverName}:${toolName}`} config={config} />}
-      <HowOften cron={config.cron ?? intervalMsToCron(config.intervalMs)} timezone={config.timezone} onChange={next => onChange({ ...config, ...next })} />
+      <HowOften timetable={{ cron: config.cron ?? intervalMsToCron(config.intervalMs), timezone: config.timezone }} onChange={({ cron, timezone }) => onChange({ ...config, cron, timezone })} />
       <Typography variant="body2" color="textSecondary">{t('automations.start.appChangeHelp')}</Typography>
     </Stack>
   );

@@ -1,6 +1,7 @@
 // When an AI that gave no answer is asked again, and what may not wait for it here
 // (docs/architecture/goes-on-by-itself.md).
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
+import { mayTryAgain } from '@/backend/services/scheduler/mayTryAgain';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { getConversationStates } from './conversationStateRegistry';
 import { ancestorsOf } from './pendingInputs';
@@ -28,13 +29,16 @@ export const isOtherAiChosen = (state: SharedState): boolean => [state, ...ances
 
 const waitsHere = (state: SharedState): boolean => !getHarnessExecution() && ![state, ...ancestorsOf(state)].some(isLedElsewhere);
 
+const isUnwanted = ({ unattended, plannedExecutionId, conversationId }: SharedState): boolean =>
+  Boolean(unattended && plannedExecutionId && conversationId && !mayTryAgain(plannedExecutionId, conversationId));
+
 const isLongWait = (state: SharedState, { status, delayMs }: AutomaticRetryPlan): boolean =>
   (status === 429 && delayMs > LONGEST_WAIT_OF_A_RUN_MS) || isOtherAiChosen(state);
 
 /** The model call leaves this wait to its run, which can let go of its place or go on with another AI. */
 export function runTakesOverWait(conversationId: string | undefined, plan: AutomaticRetryPlan): boolean {
   const state = conversationId ? getConversationStates().get(conversationId) : undefined;
-  return state !== undefined && waitsHere(state) && isLongWait(state, plan);
+  return state !== undefined && (isUnwanted(state) || (waitsHere(state) && isLongWait(state, plan)));
 }
 
 export interface NextTry {
@@ -50,7 +54,7 @@ export interface NextTry {
  */
 export function nextTryOf(state: SharedState): NextTry | undefined {
   const { error, errorDetails } = (typeof state.lastResponse === 'object' ? state.lastResponse : {}) as { error?: string; errorDetails?: { modelId?: unknown; message?: string } };
-  if (errorDetails?.modelId === undefined || !waitsHere(state)) return undefined;
+  if (errorDetails?.modelId === undefined || !waitsHere(state) || isUnwanted(state)) return undefined;
   if (state.messages.some((message) => message.role === 'assistant' && unansweredOrdinaryCalls(state, message).length > 0)) return undefined;
   const text = errorDetails.message ?? error ?? '';
   const now = Date.now();

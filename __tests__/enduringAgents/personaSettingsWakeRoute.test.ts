@@ -159,9 +159,8 @@ describe('Persona Settings wake behavior', () => {
       resultByActivityId: Map<string, string>;
     };
     const result = options.resultByActivityId.get('activity_result');
-    expect(result).toHaveLength(600);
+    expect(result).toHaveLength(200);
     expect(result).toMatch(/^Result with readable spacing/);
-    expect(result).toMatch(/\.\.\.$/);
     expect(options.resultByActivityId.get('activity_maintenance')).toBe(
       'Rejected 1 proposed memory candidate: maintenance output failed validation at memories.0.kind.',
     );

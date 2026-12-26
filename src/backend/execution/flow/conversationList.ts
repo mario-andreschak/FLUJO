@@ -273,14 +273,16 @@ interface RunOf {
   isPinned: boolean;
 }
 
-function runInList(id: string, { hasPerson }: ConversationSummary, { automation, newest, atWork, isGone }: RunOf): RunInList {
-  const { tell = 'always', isFrequent, last } = automation ?? {};
+function runInList(id: string, { hasPerson }: ConversationSummary, { automation, newest, atWork, isGone }: RunOf, askedAt: number | undefined): RunInList {
+  const { tell = 'always', isFrequent, last, restsSince } = automation ?? {};
+  const isQuiet = askedAt !== undefined && (isGone || (restsSince !== undefined && askedAt <= restsSince));
   const { answer, hasTrouble } = last?.chat === id ? last : {};
   return {
     tell, newest,
     ...(atWork ? { atWork } : {}),
     ...(isGone ? { isGone } : {}),
     ...(isFrequent ? { isFrequent } : {}),
+    ...(isQuiet ? { isQuiet } : {}),
     ...(answer ? { answer } : {}),
     ...(hasTrouble ? { hasTrouble } : {}),
     ...(hasPerson ? { hasPerson } : {}),
@@ -371,7 +373,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       } : {}),
       source: shownSource(chat.source),
       plannedExecutionId: chat.plannedExecutionId,
-      ...(automation ? { automation: runInList(id, chat, automation) } : {}),
+      ...(automation ? { automation: runInList(id, chat, automation, asked?.waitingSince) } : {}),
       ...(root === id ? {} : parent ? { parentConversationId: parent } : { shownAs: root }),
       ...(isVersion(id) ? { versions: versionsIn(id) } : {}),
       ...(branchOf ? { branchOf } : {}),

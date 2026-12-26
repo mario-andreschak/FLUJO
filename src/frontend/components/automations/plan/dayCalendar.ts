@@ -1,7 +1,8 @@
-import { Cron } from 'croner';
 import type { AutomationMapExecution, AutomationMapResponse } from '@/shared/types/waves/automationMap';
+import { restsUntilLater } from '@/shared/types/plannedExecution';
+import { nextStarts, type Timetable } from '@/utils/shared/timetable';
 
-/** Starts more often than this on one day are one line with their rhythm. */
+/** Starts or runs more often than this on one day are one line. */
 export const OFTEN = 24;
 
 /** An automation on the page of a day. */
@@ -12,14 +13,16 @@ export interface PlannedAutomation {
   after: string[];
   /** It only looks whether something is new, and starts when it is. */
   onlyLooks: boolean;
-  isOff: boolean;
 }
 
 export interface PlannedStart extends PlannedAutomation {
   key: string;
   at: number;
+  /** A person paused it for this long, or skipped this start. */
+  isLeftOut: boolean;
 }
 
+/** What is still to come on a day. */
 export interface DayPlan {
   starts: PlannedStart[];
   /** Too many starts for one day to list. */
@@ -75,25 +78,18 @@ export function buildMonthGrid(value: Date | number): MonthDay[] {
 }
 
 /** The starts of a pattern on one day, or `often` as soon as there are too many to list. */
-export function startsOfDay(cron: string, timezone: string | undefined, startAt: number, endAt: number): number[] | 'often' {
+export function startsOfDay(timetable: Timetable, startAt: number, endAt: number): number[] | 'often' {
   try {
-    const pattern = new Cron(cron.trim(), { timezone, paused: true });
-    const starts: number[] = [];
-    let next = pattern.nextRun(new Date(startAt - 1));
-    while (next && next.getTime() < endAt) {
-      if (starts.length === OFTEN) return 'often';
-      starts.push(next.getTime());
-      next = pattern.nextRun(next);
-    }
-    return starts;
+    const starts = nextStarts(timetable, OFTEN + 1, new Date(startAt - 1)).map(at => at.getTime()).filter(at => at < endAt);
+    return starts.length > OFTEN ? 'often' : starts;
   } catch {
     return [];
   }
 }
 
-function patternOf({ trigger, schedule, timezone }: AutomationMapExecution, ownZone: string | undefined) {
+function timetableOf({ trigger, schedule, timezone }: AutomationMapExecution, ownZone: string | undefined): Timetable | undefined {
   const cron = schedule?.cron ?? ('cron' in trigger ? trigger.cron : undefined);
-  return cron ? { cron, timezone: schedule?.timezone ?? timezone ?? ('timezone' in trigger ? trigger.timezone : undefined) ?? ownZone } : undefined;
+  return cron ? { cron, everyWeeks: 'everyWeeks' in trigger ? trigger.everyWeeks : undefined, timezone: schedule?.timezone ?? timezone ?? ('timezone' in trigger ? trigger.timezone : undefined) ?? ownZone } : undefined;
 }
 
 /** Everything one automation may start, near ones first. */
@@ -113,28 +109,28 @@ function followersIn({ executions, relations }: AutomationMapResponse) {
 
 const byName = (a: PlannedAutomation, b: PlannedAutomation) => a.name.localeCompare(b.name);
 
-export function planOfDay(data: AutomationMapResponse, day: Date | number, isShown: (packageNames: readonly string[]) => boolean = () => true): DayPlan {
+export function planOfDay(data: AutomationMapResponse, day: Date | number, now: number, isShown: (packageNames: readonly string[]) => boolean = () => true): DayPlan {
   const { startAt, endAt } = calendarDayBounds(day);
   const followersOf = followersIn(data);
   const plan: DayPlan = { starts: [], often: [], waiting: [] };
+  if (endAt <= now) return plan;
   for (const execution of data.executions) {
-    if (!isShown(execution.packageNames)) continue;
+    if (!execution.enabled || !isShown(execution.packageNames)) continue;
     const { executionId: id, trigger } = execution;
     const automation: PlannedAutomation = {
       id,
       name: execution.name,
       after: followersOf(id),
       onlyLooks: trigger.type === 'mcp-poll' || trigger.type === 'url-watch',
-      isOff: !execution.enabled,
     };
-    const pattern = patternOf(execution, data.timezone);
-    if (!pattern) {
+    const timetable = timetableOf(execution, data.timezone);
+    if (!timetable) {
       plan.waiting.push(automation);
       continue;
     }
-    const starts = startsOfDay(pattern.cron, pattern.timezone, startAt, endAt);
+    const starts = startsOfDay(timetable, Math.max(startAt, now + 1), endAt);
     if (starts === 'often') plan.often.push(automation);
-    else plan.starts.push(...starts.map(at => ({ ...automation, key: `${id}@${at}`, at })));
+    else plan.starts.push(...starts.map(at => ({ ...automation, key: `${id}@${at}`, at, isLeftOut: restsUntilLater(execution, at) })));
   }
   plan.starts.sort((a, b) => a.at - b.at || byName(a, b));
   plan.often.sort(byName);

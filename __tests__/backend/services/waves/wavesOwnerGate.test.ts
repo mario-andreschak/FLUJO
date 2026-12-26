@@ -22,6 +22,7 @@ jest.mock('@/backend/services/scheduler', () => ({
   getSchedulerService: () => ({
     list: (...args: unknown[]) => schedulerListMock(...args),
     isPaused: (...args: unknown[]) => schedulerIsPausedMock(...args),
+    goesOnAt: () => undefined,
     reconcile: (...args: unknown[]) => schedulerReconcileMock(...args),
   }),
 }));

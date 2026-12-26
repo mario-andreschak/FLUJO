@@ -11,19 +11,22 @@ interface Deleted {
   message: ReactNode;
   trashIds: string[];
   itemIds: string[];
+  still?: ReactNode;
 }
 
 /** What the server knows about it. Only the id is always there. */
 export type DeletedAnswer = Pick<DeletedSummary, 'trashId'> & Partial<DeletedSummary>;
 
 /** Deletes at once. Undo brings everything back that one click deleted, the last one first, so each finds its place. */
-export function useDeletion<Item>({ idOf, nameOf, deleteOne, severalText, failedText, save, reload, onBack }: {
+export function useDeletion<Item>({ idOf, nameOf, deleteOne, severalText, stillOf, failedText, save, reload, onBack }: {
   idOf: (item: Item) => string;
   nameOf: (item: Item) => string;
   /** `error` says why it is still there. */
   deleteOne: (id: string) => Promise<{ deleted?: DeletedAnswer; error?: string }>;
   /** For a list in which several can be chosen. */
   severalText?: (summaries: readonly DeletedAnswer[]) => string;
+  /** What of them still works, with a way to stop it. */
+  stillOf?: (items: readonly Item[]) => ReactNode;
   failedText: string;
   /** Undo brings back what is saved, so a change made a moment ago is saved first. */
   save?: () => Promise<unknown>;
@@ -40,6 +43,7 @@ export function useDeletion<Item>({ idOf, nameOf, deleteOne, severalText, failed
   const remove = async (items: readonly Item[]) => {
     setFailed(undefined);
     const itemIds = items.map(idOf);
+    const still = stillOf?.(items);
     setLeaving(others => new Set([...others, ...itemIds]));
     await save?.();
     const summaries: DeletedAnswer[] = [];
@@ -58,6 +62,7 @@ export function useDeletion<Item>({ idOf, nameOf, deleteOne, severalText, failed
       message: items.length === 1 ? <DeletedMessage name={nameOf(items[0])} message={messageOf(summaries[0])} /> : severalText?.(summaries),
       trashIds: summaries.map(({ trashId }) => trashId),
       itemIds,
+      still,
     }]);
   };
   const dismiss = (id: string) => setDeleted(items => items.filter(item => item.id !== id));
@@ -71,6 +76,10 @@ export function useDeletion<Item>({ idOf, nameOf, deleteOne, severalText, failed
     await reload();
     onBack?.(itemIds);
   };
-  const toasts: UndoToastItem[] = deleted.map(item => ({ id: item.id, message: item.message, onUndo: () => void undo(item) }));
+  const toasts: UndoToastItem[] = deleted.map(item => ({
+    id: item.id,
+    message: item.still ? <>{item.message} {item.still}</> : item.message,
+    onUndo: () => void undo(item),
+  }));
   return { leaving, remove, toasts, dismiss, failed, forgetFailure: () => setFailed(undefined) };
 }

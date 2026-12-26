@@ -1,7 +1,17 @@
-/** The same of an answer, without the signs that make its words bold, a list or a link. */
+const ROWS_OF_TABLES = /^\s*\|.*$/gm;
+const HEADINGS = /^\s*#{1,6}\s.*$/gm;
+
+/** The same of an answer, without its tables, headings and the signs that make its words bold, a list or a link. */
 export function plainLineOf(markdown: unknown): string | undefined {
   if (typeof markdown !== 'string') return undefined;
-  return lineOf(markdown.slice(0, 2_000)
+  const text = markdown.slice(0, 2_000);
+  const words = text.replace(ROWS_OF_TABLES, '');
+  return withoutSigns(words.replace(HEADINGS, '')) ?? withoutSigns(words)
+    ?? withoutSigns(text.replace(/^[\s|:-]+$/gm, '').replace(/\s*\|\s*/g, ' '));
+}
+
+function withoutSigns(text: string): string | undefined {
+  return lineOf(text
     .replace(/^\s*(?:```.*|[-*_]{3,})$/gm, '')
     .replace(/^\s*(?:#{1,6}|>|[-*+]|\d+\.)\s+/gm, '')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')

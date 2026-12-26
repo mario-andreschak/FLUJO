@@ -1,6 +1,6 @@
 'use client';
 
-import { Alert, Stack } from '@mui/material';
+import { Alert, FormControlLabel, Stack, Switch } from '@mui/material';
 import { PageHead, QuietButton, Section, TabbedContent } from '@/frontend/components/ui';
 import { USAGE_WIDTH } from '@/frontend/components/ui/pageMargins';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -28,19 +28,24 @@ interface Table {
 
 const TABLES = {
   models: { filter: 'modelIds', sort: { field: 'tokens', direction: 'desc' }, columns: ['runs', 'worked', 'tokens', 'cost'] },
-  flows: { filter: 'flowIds', sort: { field: 'tokens', direction: 'desc' }, columns: ['runs', 'worked', 'tokens', 'runTime'] },
+  flows: { filter: 'flowIds', sort: { field: 'tokens', direction: 'desc' }, columns: ['runs', 'worked', 'tokens', 'cost', 'runTime'] },
+  plannedExecutions: { filter: 'plannedExecutionIds', sort: { field: 'tokens', direction: 'desc' }, columns: ['runs', 'worked', 'tokens', 'cost', 'runTime'] },
+  people: { filter: 'personIds', sort: { field: 'tokens', direction: 'desc' }, columns: ['runs', 'worked', 'tokens', 'cost', 'runTime'] },
   apps: { filter: 'appIds', sort: { field: 'toolCalls', direction: 'desc' }, columns: ['uses', 'usesWorked', 'useTime'] },
 } satisfies Record<string, Table>;
 type By = keyof typeof TABLES;
 const BY = Object.keys(TABLES) as By[];
+/** All workspaces of this FLUJO together, in the address. */
+const WORKSPACES = 'workspaces';
 
 interface Question {
   period: Period;
   by: By;
+  everyWorkspace: boolean;
 }
 
-const read = ({ period, by }: Question, signal: AbortSignal) =>
-  statisticsService.getUsage({ from: period.from, to: period.to }, by, TABLES[by].sort, signal);
+const read = ({ period, by, everyWorkspace }: Question, signal: AbortSignal) =>
+  statisticsService.getUsage({ from: period.from, to: period.to }, by, TABLES[by].sort, everyWorkspace, signal);
 
 /** What is left of the plans, what was spent, and what was used on the chosen days. */
 export default function UsagePage() {
@@ -48,7 +53,8 @@ export default function UsagePage() {
   const words = useUsageWords();
   const { params, period, hrefWith, hrefOfPeriod, change, choosePeriod, search, changeSearch } = useUsageAddress(USAGE_PAGE);
   const by = BY.find(name => name === params.get('by')) ?? 'models';
-  const { shown, isWaiting, hasFailed, isOld, again } = useNumbers({ period, by }, read);
+  const everyWorkspace = params.get(WORKSPACES) === 'all';
+  const { shown, isWaiting, hasFailed, isOld, again } = useNumbers({ period, by, everyWorkspace }, read);
   const plans = usePlans();
   const isKnown = plans.isRead || !plans.loading;
   const today = todayIn(ownTimeZone());
@@ -60,13 +66,20 @@ export default function UsagePage() {
     if (!shown || !isKnown) return hasFailed && <ReadingFailed onRetry={again} />;
     const { answer, question } = shown;
     const { usage, runs, providerAttempts, toolCalls } = answer.total;
-    const table = TABLES[question.by];
+    const table: Table = TABLES[question.by];
+    const { seesPeople, seesEveryWorkspace } = answer.viewer ?? {};
     const { step, bars } = barsOf(answer.daily, question.period);
     const isNothing = runs + providerAttempts + toolCalls === 0;
-    const allNumbers = (changes = {}) => hrefWith({ ...addressOfPeriod(question.period), by: null, [SEARCH]: null, ...changes }, ALL_NUMBERS_PAGE);
+    const allNumbers = (changes = {}) => hrefWith({ ...addressOfPeriod(question.period), by: null, [SEARCH]: null, [WORKSPACES]: null, ...changes }, ALL_NUMBERS_PAGE);
     return (
       <Stack spacing={3} aria-busy={isWaiting}>
         {hasFailed && <ReadingFailed isOld={isOld} onRetry={again} />}
+        {(seesEveryWorkspace || question.everyWorkspace) && (
+          <FormControlLabel
+            control={<Switch checked={everyWorkspace} onChange={(_event, isWanted) => change({ [WORKSPACES]: isWanted ? 'all' : null })} />}
+            label={t('usage.everyWorkspace')}
+          />
+        )}
         <TimeZoneNote used={answer.timeZone} />
         <PreparingNote isPreparing={answer.isPreparing} />
         {plans.failed && !plans.isRead && <Alert severity="error">{t('models.allowance.failed')}</Alert>}
@@ -100,10 +113,10 @@ export default function UsagePage() {
             <div>
               <TabbedContent
                 label={t('usage.by')}
-                tabs={BY.map(key => ({ key, label: t(`usage.by.${key}`) }))}
+                tabs={BY.filter(key => key !== 'people' || seesPeople).map(key => ({ key, label: t(`usage.by.${key}`) }))}
                 selected={by}
                 onSelect={key => change({ by: key === 'models' ? null : key, [SEARCH]: null })}
-                action={<QuietButton href={allNumbers()}>{t('usage.all')}</QuietButton>}
+                action={!question.everyWorkspace && <QuietButton href={allNumbers()}>{t('usage.all')}</QuietButton>}
               >
                 <NumbersSearch search={search} tables={[answer]} onSearch={changeSearch} />
                 <NumbersTable
@@ -112,11 +125,11 @@ export default function UsagePage() {
                   label={t(`usage.by.${question.by}`)}
                   nameLabel={t(`usage.kind.${question.by}`)}
                   columns={table.columns}
-                  hrefOf={row => allNumbers({ [addressNameOf(table.filter)]: row.id })}
+                  hrefOf={question.everyWorkspace ? undefined : row => allNumbers({ [addressNameOf(table.filter)]: row.id })}
                   rows={answer.rows}
                   nextCursor={answer.nextCursor}
                   search={search}
-                  read={(page, signal) => statisticsService.getRanking({ range: question.period, sort: table.sort }, { dimension: question.by, ...page }, signal)}
+                  read={(page, signal) => statisticsService.getRanking({ range: question.period, sort: table.sort }, { dimension: question.by, everyWorkspace: question.everyWorkspace, ...page }, signal)}
                 />
               </TabbedContent>
             </div>

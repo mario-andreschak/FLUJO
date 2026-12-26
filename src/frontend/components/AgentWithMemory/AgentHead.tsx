@@ -2,6 +2,7 @@
 
 import React, { useSyncExternalStore } from 'react';
 import { Avatar, Box, Typography } from '@mui/material';
+import { nameOfModel } from '@/frontend/components/models/page/modelOrder';
 import { MoreMenu, PageHead, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { personasService } from '@/frontend/services/personas';
@@ -10,6 +11,7 @@ import { useAgentPage } from './AgentContext';
 import { listHref } from './agentPlace';
 import StatusUpdates from './StatusUpdates';
 import type { SaveState } from './useAgent';
+import { useAgentAis } from './useAgentAis';
 import { useAgentActions } from './useAgentActions';
 
 const SAVE_TEXT = {
@@ -18,9 +20,11 @@ const SAVE_TEXT = {
 } as const;
 
 export default function AgentHead({ saveState }: { saveState: SaveState }) {
-  const { t } = useI18n();
+  const { t, formatList } = useI18n();
   const { detail, act } = useAgentPage();
   const { persona } = detail;
+  const { models = [], used } = useAgentAis();
+  const ais = formatList([...used?.keys() ?? []].flatMap((id) => models.find((model) => model.id === id) ?? []).map(nameOfModel));
   const { status, main, more, sheet } = useAgentActions({ onDelete: () => void act(() => personasService.delete(persona.id)) });
   const unsaved = useSyncExternalStore(unsavedValues.watch, () => unsavedValues.hasFailed(`${persona.id}/`), () => false);
 
@@ -40,6 +44,7 @@ export default function AgentHead({ saveState }: { saveState: SaveState }) {
         badge={(
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, minWidth: 0 }}>
             {status ? <StatusLabel state={status.state} label={t(status.key)} /> : null}
+            {ais ? <Typography variant="body2" color="textSecondary">{ais}</Typography> : null}
             <Typography role="status" variant="body2" color="textSecondary">
               {unsaved ? t('agentPage.notAllSaved') : saveState === 'none' ? null : t(SAVE_TEXT[saveState])}
             </Typography>
