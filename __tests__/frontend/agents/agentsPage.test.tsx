@@ -595,8 +595,9 @@ describe('choosing for a step', () => {
     const field = await screen.findByRole('combobox', { name: 'AI model' });
     fireEvent.mouseDown(field);
     expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['AI 5', 'AI 26The key is missing', 'Claude', 'Connect another AI…']);
-    fireEvent.focus(field);
+    act(() => field.focus());
     type(field, '5');
+    expect(field).toHaveValue('5');
     expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['AI 5', 'Connect another AI…']);
     click(screen.getByRole('option', { name: 'AI 5' }));
     await waitFor(() => expect(valuesOf(flujo.agents[0], 'write')).toMatchObject({ boundModel: 'AI 5' }), { timeout: 5_000 });
@@ -609,6 +610,16 @@ describe('choosing for a step', () => {
     renderAgents({ agents: [report()], models: [{ ...ai('Claude'), standInId }, ai('GPT')], address: page });
     const said = await screen.findByText(new RegExp(`^${words.replace(/\./g, '\\.')}`));
     expect(within(said).getByRole('link', { name: 'Change this' })).toHaveAttribute('href', '/models?edit=Claude');
+  });
+
+  it('says what a new step lacks only after it was left', async () => {
+    renderAgents({ agents: [report()], address: page });
+    click(await screen.findByRole('button', { name: 'Add a step' }));
+    click(await screen.findByRole('menuitem', { name: /^Ask me/ }));
+    expect(await screen.findByLabelText('Question for the person')).toBeInTheDocument();
+    expect(screen.queryByText('The question to the person is not finished.')).not.toBeInTheDocument();
+    click(screen.getByRole('button', { name: /^Write/ }));
+    expect(await screen.findByText('The question to the person is not finished.')).toBeInTheDocument();
   });
 
   it('lists apps in the order of their numbers and says which one does not work', async () => {

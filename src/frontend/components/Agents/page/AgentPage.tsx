@@ -114,7 +114,9 @@ function OpenedAgent({ id, work, navigation, agents, owner, ais, apps, onConnect
   const [sheet, setSheet] = useState<'change' | 'check'>();
   const trying = useTry();
   const isWide = useMediaQuery('(min-width: 1200px)', { noSsr: true });
+  const [justAdded, setJustAdded] = useState<string>();
   const open = (step: string | undefined) => {
+    setJustAdded(agent.nodes.some(node => node.id === step) ? undefined : step);
     const { step: shown } = navigation;
     const isPartOfShown = step !== undefined && (ownerOf(agent, step)?.id === shown || agent.edges.some(({ id: way, source }) => way === step && source === shown));
     navigation.change({ step }, step !== undefined && (!shown || isPartOfShown));
@@ -139,6 +141,7 @@ function OpenedAgent({ id, work, navigation, agents, owner, ais, apps, onConnect
     apps: apps.apps,
     agents,
     open,
+    justAdded,
     openAgent: other => navigation.open({ agent: other, isPage: true }, agent.name),
     connectAi: onConnectAi,
     save: work.flush,

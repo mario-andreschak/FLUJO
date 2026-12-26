@@ -2,6 +2,7 @@
 import { chatsInList } from '@/backend/execution/flow/conversationList';
 import { createChat } from '@/backend/execution/flow/chatSetup/createChat';
 import { chatRunOf } from '@/backend/execution/flow/chatWork';
+import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { triesOfAgent } from '@/backend/execution/flow/triesOfAgent';
 import { flowService } from '@/backend/services/flow';
 import type { ChatSetup } from '@/shared/types/chatPage';
@@ -83,7 +84,11 @@ it('says that the agent was changed, and the next message uses the change', asyn
   await saveCrew('You write poems.');
   expect((await chats.read('follows')).setup).toMatchObject({ newestNext: true });
   expect((await chats.read('older')).setup).toMatchObject({ newerVersion: true });
+  const told: (boolean | undefined)[] = [];
+  const unfollow = executionEventBus.follow('follows', event => { if (event.type === 'setup') told.push(event.setup.newestNext); });
   await chats.ask('follows', 'Write again');
+  unfollow();
+  expect(told).toEqual([undefined]);
   expect(chats.asked.at(-1)!.said).toContain('You write poems.');
   expect((await chats.read('follows')).setup.newestNext).toBeUndefined();
   await saveCrew('You write.');

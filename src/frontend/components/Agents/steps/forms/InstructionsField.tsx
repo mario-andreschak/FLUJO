@@ -33,7 +33,7 @@ export default function InstructionsField({ step, label, help, value, onChange, 
     ));
   }), ...promptHandoffsForNode(agent, step.id).flatMap(({ targetId, toolName }) => {
     const target = agent.nodes.find(({ id }) => id === targetId);
-    return target ? [createPromptReferenceSuggestion({ kind: 'tool', server: 'handoff', name: toolName }, stepName(target, t, apps), t('agentEdit.way.next'))] : [];
+    return target ? [createPromptReferenceSuggestion({ kind: 'tool', server: 'handoff', name: toolName }, stepName(target, t, apps))] : [];
   }), ...filesOf(agent, step.id).flatMap(({ data: { properties = {} } }) => typeof properties.boundServer === 'string' && typeof properties.uri === 'string'
     ? [createPromptReferenceSuggestion({ kind: 'resource', server: properties.boundServer, name: properties.uri }, properties.uri.split('/').at(-1) || properties.uri, properties.uri)] : []),
   ...keptAnswers(agent, step.id).map(({ step: keeper, ref }) =>

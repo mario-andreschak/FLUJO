@@ -84,7 +84,7 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
         sx={{
           display: 'grid',
           minWidth: 0,
-          [SIDE_BY_SIDE]: detailsOpen || suggested ? { gridTemplateColumns: wideDetails ? 'minmax(240px, 1fr) minmax(0, 2fr)' : 'minmax(240px, 1fr) minmax(0, 420px)' } : {},
+          [SIDE_BY_SIDE]: detailsOpen || suggested ? { gridTemplateColumns: wideDetails ? 'minmax(240px, 1fr) minmax(0, 2fr)' : 'minmax(240px, 1fr) minmax(0, min(420px, 50%))' } : {},
         }}
       >
         <Box

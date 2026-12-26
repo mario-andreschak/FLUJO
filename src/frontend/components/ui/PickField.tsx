@@ -34,9 +34,10 @@ const found = createFilterOptions<Pickable>({ stringify: ({ name, about = '' }) 
 export default function PickField({ options, value, onPick, placeholder, disabled, action, ...field }: PickFieldProps) {
   const { t } = useI18n();
   return (
-    <Autocomplete<Pickable>
+    <Autocomplete
       options={[...options ?? [], ...(action ? [{ id: ACTION, name: action.label }] : [])]}
-      value={options?.find(({ id }) => id === value) ?? null}
+      getOptionValue={({ id }) => id}
+      value={options?.some(({ id }) => id === value) ? value : null}
       loading={!options}
       loadingText={t('common.loading')}
       noOptionsText={t('ui.list.nothingFound')}
@@ -45,11 +46,10 @@ export default function PickField({ options, value, onPick, placeholder, disable
       openOnFocus={false}
       getOptionKey={({ id }) => id}
       getOptionLabel={({ name }) => name}
-      isOptionEqualToValue={(option, chosen) => option.id === chosen.id}
       filterOptions={(all, state) => [...found(all.filter(({ id }) => id !== ACTION), state), ...all.filter(({ id }) => id === ACTION)]}
       onChange={(_event, picked) => {
-        if (picked?.id === ACTION) action?.onSelect();
-        else if (picked) onPick(picked.id);
+        if (picked === ACTION) action?.onSelect();
+        else if (picked !== null) onPick(picked);
       }}
       renderOption={({ key, ...props }, { id, name, about, problem }) => (
         <li key={key} {...props}>

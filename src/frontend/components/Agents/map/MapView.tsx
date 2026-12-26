@@ -68,12 +68,12 @@ function TheMap({ shown }: { shown?: string }) {
   const theme = useTheme();
   const isLookOnly = useIsLookOnly();
   const isSmall = useMediaQuery(theme.breakpoints.down('sm'), { noSsr: true });
-  const { agent, change, changeWithUndo, open, models, apps, agents, working } = useAgentEditor();
+  const { agent, change, changeWithUndo, open, models, apps, agents, justAdded, working } = useAgentEditor();
   const actionsFor = useStepActions();
   const textOf = useCallback((id: string) => {
     const step = agent.nodes.find(node => node.id === id);
-    return step && stepText(step, { agent, models, apps, agents }, { t, formatList });
-  }, [agent, models, apps, agents, t, formatList]);
+    return step && stepText(step, { agent, models, apps, agents, justAdded }, { t, formatList });
+  }, [agent, models, apps, agents, justAdded, t, formatList]);
   const nameOf = useCallback((item: FlowNode | Edge) => {
     const name = (id: string) => textOf(id)?.name ?? '';
     return 'source' in item ? t('agentEdit.way.title', { from: name(item.source), to: name(item.target) }) : name(item.id);
@@ -246,6 +246,7 @@ function TheMap({ shown }: { shown?: string }) {
           onPaneContextMenu={event => openMenu(event, { kind: 'map' })}
           onSelectionContextMenu={event => openMenu(event, { kind: 'several' })}
           onKeyDown={onKeyDown}
+          zIndexMode="manual"
           minZoom={0.1}
           maxZoom={2}
           snapToGrid
@@ -253,7 +254,7 @@ function TheMap({ shown }: { shown?: string }) {
           attributionPosition="bottom-right"
         >
           <CanvasControls showMiniMap={false} />
-          <Overview isSmall={isSmall} />
+          <Overview />
           <ReadableView focus={focus} room={BETWEEN_THE_BUTTONS} />
           <Panel position="top-left">
             <Box sx={{ display: 'flex', flexWrap: 'wrap', bgcolor: 'background.paper', borderRadius: 1 }}>

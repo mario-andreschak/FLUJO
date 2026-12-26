@@ -5,6 +5,9 @@ import { MiniMap, useNodesInitialized, useNodesStore, useReactFlow, useViewportS
 import { useTheme } from '@mui/material/styles';
 import { readableView, seesOf, type Room } from '../utils/readableView';
 
+/** On a phone, or beside a try and the settings of a step. */
+const NARROW = 600;
+
 /** Shows the whole agent, or, when its names were too small to read then, the part around a step. */
 export function useReadableView(focus: string | undefined, room?: Room): () => void {
   const { getNodesBounds, getNodes, setViewport } = useReactFlow();
@@ -41,7 +44,7 @@ export default function ReadableView({ focus, room }: { focus?: string; room?: R
 }
 
 /** Where one is, as long as a part of the agent is out of sight. */
-export function Overview({ isSmall }: { isSmall: boolean }) {
+export function Overview() {
   const { palette } = useTheme();
   const { getNodesBounds, getNodes } = useReactFlow();
   const viewport = useViewportStore(state => state);
@@ -57,7 +60,7 @@ export function Overview({ isSmall }: { isSmall: boolean }) {
       pannable
       nodeColor={palette.text.disabled}
       maskColor={palette.mode === 'dark' ? 'rgba(0, 0, 0, 0.4)' : 'rgba(255, 255, 255, 0.6)'}
-      style={isSmall ? { width: 96, height: 72 } : undefined}
+      style={viewport.width < NARROW ? { width: 96, height: 72 } : undefined}
     />
   );
 }

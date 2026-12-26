@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import ArrowForwardRounded from '@mui/icons-material/ArrowForwardRounded';
 import BuildOutlined from '@mui/icons-material/BuildOutlined';
 import DataObjectRounded from '@mui/icons-material/DataObjectRounded';
 import InsertDriveFileOutlined from '@mui/icons-material/InsertDriveFileOutlined';
@@ -15,6 +16,7 @@ interface Group {
 
 const saved: Group = { name: 'agentBuild.refs.saved', icon: <QuestionAnswerOutlined fontSize="small" /> };
 const files: Group = { name: 'chat.box.files', icon: <InsertDriveFileOutlined fontSize="small" /> };
+const next: Group = { name: 'agentBuild.next', icon: <ArrowForwardRounded fontSize="small" /> };
 const technical = (name: TranslationKey): Group => ({ name, isTechnical: true });
 const apps = technical('chat.box.apps');
 
@@ -38,8 +40,11 @@ const ofKind: Record<PromptReferenceSuggestion['kind'], Group> = {
   global: { name: 'chat.box.variables', icon: <DataObjectRounded fontSize="small" /> },
   mention: ofCategory.builtin,
 };
-const inOrder = [saved, ofKind.tool, files, ofKind.global, ofCategory.builtin, ofCategory.node, ofCategory.model, ofCategory.flow, apps, ofCategory.conversation];
+const inOrder = [saved, ofKind.tool, files, next, ofKind.global, ofCategory.builtin, ofCategory.node, ofCategory.model, ofCategory.flow, apps, ofCategory.conversation];
 
-export const referenceGroup = ({ category, kind }: PromptReferenceSuggestion): Group => category ? ofCategory[category] : ofKind[kind];
+export const referenceGroup = ({ category, kind, server }: PromptReferenceSuggestion): Group => {
+  if (category) return ofCategory[category];
+  return server === 'handoff' ? next : ofKind[kind];
+};
 
 export const placeOfGroup = (item: PromptReferenceSuggestion): number => inOrder.indexOf(referenceGroup(item));
