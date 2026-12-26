@@ -11,7 +11,7 @@ import { stateName } from '../store/stateName';
 import type { GroupBy } from './listEntries';
 import type { ListFilter, ListView } from './listView';
 import { startOfDay } from '../store/timeWords';
-import { sourceName } from './rowFacts';
+import { sourceNames } from './rowFacts';
 import { ForOneself } from '@/frontend/access/LookOnly';
 
 type Choice = readonly [value: string, name: string];
@@ -134,7 +134,7 @@ function FilterFields({ view }: { view: ListView }) {
       <Choices
         label={t('chat.list.filter.source')}
         value={filter.source}
-        choices={translated(sourceName)}
+        choices={translated(sourceNames())}
         any={any}
         onChoose={source => choose({ source: source as ListFilter['source'] })}
       />

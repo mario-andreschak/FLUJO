@@ -19,6 +19,7 @@ import { readJsonBody } from '@/utils/http/jsonBody';
 import { sendMessage, sentMessageOf } from '@/backend/execution/flow/chatMessages';
 import { answerChatRequest } from '@/backend/execution/flow/chatRequestError';
 import { currentAccountPrincipal } from '@/backend/services/accounts/context';
+import { personOf } from '@/backend/services/accounts/person';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/inject/route');
 
@@ -165,12 +166,14 @@ async function POST_handler(
     }, { status: 202 });
   }
 
+  const writtenBy = await personOf();
   const message: FlujoChatMessage = {
     id: messageId,
     role: 'user',
     content,
     timestamp: Date.now(),
     injected: true,
+    ...(writtenBy ? { writtenBy } : {}),
   };
 
   enqueueSteeringMessage(conversationId, message);

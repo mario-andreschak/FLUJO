@@ -150,6 +150,9 @@
 
 .mine > .remark {
   margin-top: 4px;
+}
+
+.mine > :is(.remark, .speaker) {
   text-align: end;
 }
 

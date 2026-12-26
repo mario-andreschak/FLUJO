@@ -1,3 +1,4 @@
+import type { Person } from './accounts';
 import type { BroughtIn } from './broughtChats';
 import type { ChatRunStatus, ConversationListItem } from './chatPage';
 import type { RecoveryRecord } from './execution/events';
@@ -79,4 +80,5 @@ export interface ConversationSummary {
   broughtIn?: BroughtIn;
   branchOf?: BranchOf;
   versionOf?: VersionOf;
+  beganBy?: Person;
 }

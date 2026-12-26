@@ -253,6 +253,8 @@ async function parseAdmittedRequest(request: NextRequest, permit: ChatIngressPer
       // before they can create an unanswerable assistant/tool transcript.
       requireFunctionTools(data.tools);
       for (const message of data.messages ?? []) {
+        // Who wrote a message is known from the sign-in, never from what a request says.
+        delete (message as { writtenBy?: unknown }).writtenBy;
         if (message.role === 'assistant') {
           requireFunctionToolCalls(message.tool_calls);
         }

@@ -5,6 +5,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { isTimeZone } from '@/utils/shared/timeZone';
 import { parseMcpAppModelContexts } from '@/backend/mcpApps/modelContext';
 import { currentStarter } from '@/backend/services/accounts/context';
+import { personOf } from '@/backend/services/accounts/person';
 import { linkedMachineMark } from '@/backend/services/fleet/fleetCaller';
 import { isConversationDeleted } from './cancellation';
 import { deliverSoon, goesOutAtOnce, isStartingWith, isWaitingChat, takeFromAgent } from './chatDelivery';
@@ -91,7 +92,11 @@ const textOf = ({ content, written }: FlujoChatMessage): string => written ?? (i
 
 function deliveredEntry(sent: SendMessage, message: FlujoChatMessage): OutboxEntry {
   const { clientId, text, files, when } = sent;
-  return { clientId, text: text || textOf(message), ...(files ? { files } : {}), when, state: 'delivered', acceptedAt: message.timestamp ?? 0 };
+  const { writtenBy } = message;
+  return {
+    clientId, text: text || textOf(message), ...(files ? { files } : {}), when, state: 'delivered', acceptedAt: message.timestamp ?? 0,
+    ...(writtenBy ? { writtenBy } : {}),
+  };
 }
 
 /** What waits is looked at before the talk: a message on its way into the talk is then found in one of the two. */
@@ -105,10 +110,12 @@ async function take(chat: string, sent: SendMessage, { sentBy, from }: Pick<Wait
   const inTalk = existing && shownMessage(existing, clientId);
   if (inTalk) return { at: await positionsOf(chat), entry: deliveredEntry(sent, inTalk) };
   const linkedMachine = linkedMachineMark();
+  const writtenBy = from ? undefined : await personOf(sentBy);
   const message: WaitingMessage = {
     clientId, text, when, state: 'waiting', acceptedAt: Date.now(),
     ...(skills ? { skills } : {}), ...(appContexts ? { appContexts } : {}), ...(timeZone ? { timeZone } : {}), ...(to ? { to } : {}),
     ...(sentBy ? { sentBy } : {}), ...(linkedMachine ? { linkedMachine } : {}), ...(from ? { from } : {}),
+    ...(writtenBy ? { writtenBy } : {}),
   };
   if (outbox.takenBack.includes(clientId)) return { at: await positionsOf(chat), entry: entryOf({ ...message, files }) };
 
@@ -122,7 +129,7 @@ async function take(chat: string, sent: SendMessage, { sentBy, from }: Pick<Wait
     message.when = 'now';
     await changeOutbox(chat, outbox, { messages: now => [...withoutIt(now), message] });
     try {
-      await createChat(chat, sent.setup!, text);
+      await createChat(chat, sent.setup!, text, writtenBy);
     } catch (error) {
       await changeOutbox(chat, outbox, { messages: withoutIt });
       throw error;

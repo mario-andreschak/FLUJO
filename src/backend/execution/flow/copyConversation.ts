@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { personOf } from '@/backend/services/accounts/person';
 import { copyFolderOfChat } from '@/backend/services/projects/chatFolder';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { StorageKey } from '@/shared/types/storage';
@@ -54,17 +55,18 @@ async function nextName({ title, branchOf }: Readonly<SharedState>): Promise<str
   return `${name} ${number}`;
 }
 
-type Origin = Pick<SharedState, 'title' | 'firstWordsTitle' | 'branchOf' | 'versionOf' | 'isTry'>;
+type Origin = Pick<SharedState, 'title' | 'firstWordsTitle' | 'branchOf' | 'versionOf' | 'isTry' | 'beganBy'>;
 
 async function originOf(source: Readonly<SharedState>, part: readonly FlujoChatMessage[], { title, corrects }: Copy): Promise<Origin> {
   const chat = source.conversationId!;
   if (corrects) {
-    const { title: sameTitle, firstWordsTitle, branchOf, versionOf, isTry } = source;
-    return { title: sameTitle, firstWordsTitle, branchOf, isTry, versionOf: { first: versionOf?.first ?? chat, chat, replaces: corrects } };
+    const { title: sameTitle, firstWordsTitle, branchOf, versionOf, isTry, beganBy } = source;
+    return { title: sameTitle, firstWordsTitle, branchOf, isTry, beganBy, versionOf: { first: versionOf?.first ?? chat, chat, replaces: corrects } };
   }
   const name = title ?? await nextName(source);
   const upTo = part.at(-1)?.id;
-  return { title: name, ...(title ? {} : { firstWordsTitle: name }), ...(upTo ? { branchOf: { chat, title: source.title, upTo } } : {}) };
+  const beganBy = await personOf();
+  return { title: name, ...(beganBy ? { beganBy } : {}), ...(title ? {} : { firstWordsTitle: name }), ...(upTo ? { branchOf: { chat, title: source.title, upTo } } : {}) };
 }
 
 /** Copies `part` of what a chat shows into a new chat. The copy exists once its last file is written. */

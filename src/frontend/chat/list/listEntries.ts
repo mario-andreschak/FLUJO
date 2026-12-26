@@ -2,7 +2,7 @@ import groupBy from 'lodash/groupBy';
 import partition from 'lodash/partition';
 import isEqual from 'lodash/isEqual';
 import sumBy from 'lodash/sumBy';
-import { chatGroupOf, chatStateOf, chatTimeOf, sourceOf, troubleOf, type ConversationListItem } from '@/shared/types/chatPage';
+import { chatGroupOf, chatStateOf, chatTimeOf, sourceOf, troubleOf, type ChatListQuery, type ConversationListItem } from '@/shared/types/chatPage';
 import { startOfDay } from '../store/timeWords';
 
 export type GroupBy = 'day' | 'folder' | 'agent' | 'source';
@@ -63,13 +63,18 @@ function dayGroups(startOfToday: number): (row: ConversationListItem) => ListGro
   };
 }
 
+function whoseOrSource(row: ConversationListItem): NonNullable<ChatListQuery['source']> {
+  const source = sourceOf(row);
+  return source === 'chat' && row.beganBy ? row.beganBy.isMe ? 'me' : 'others' : source;
+}
+
 function namedGroups(kind: Exclude<GroupBy, 'day'>): (row: ConversationListItem) => ListGroup {
   const groups = new Map<string, ListGroup>();
   return row => {
     const [id, name] = {
       folder: [row.folder?.path, row.folder?.name],
       agent: [row.agentName, row.agentName],
-      source: [sourceOf(row), sourceOf(row)],
+      source: [whoseOrSource(row), whoseOrSource(row)],
     }[kind];
     const key = `${kind} ${id ?? ''}`;
     if (!groups.has(key)) groups.set(key, { key, kind, ...(name ? { name } : {}) });

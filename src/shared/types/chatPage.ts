@@ -7,6 +7,7 @@ import type { AttachmentNote } from '@/shared/chatAttachments/limits';
 import { isMachineId, type FleetErrorText } from '@/shared/fleetModels';
 import { holdsWords, searchWords } from '@/shared/utils/searchWords';
 import type { HumanTaskCallArguments } from '@/utils/shared/humanStep';
+import type { Person } from './accounts';
 import type { BroughtIn } from './broughtChats';
 import type { FlujoChatMessage, McpAppModelContextMap } from './chat';
 import type { TurnFile } from './earlierFiles';
@@ -119,6 +120,8 @@ export interface ConversationListItem {
   missing?: MissingThing;
   /** It is a copy of a chat of another app. */
   broughtIn?: BroughtIn;
+  /** The person who began it, where several people sign in. Unknown for chats that are older than that. */
+  beganBy?: { name: string; isMe?: true };
   /** It began with what another chat had said. Without `chat` that one is gone. */
   branchOf?: { chat?: string; title: string };
   /** The person corrected messages in it: all its versions, the oldest first. */
@@ -281,7 +284,8 @@ export function groupChats(rows: readonly ConversationListItem[]): Record<ChatGr
 export interface ChatListQuery {
   view?: 'active' | 'archived' | 'all' | 'deleted';
   state?: ChatState;
-  source?: NonNullable<ConversationListItem['source']>;
+  /** `me`, `others`: which person began it, where several people sign in. */
+  source?: NonNullable<ConversationListItem['source']> | 'me' | 'others';
   agent?: string;
   /** The tries of the agent with this id, and nothing else. */
   triesOf?: string;
@@ -334,6 +338,11 @@ function isShownRun(row: ConversationListItem, isWhole: boolean): boolean {
 export const isInChatList = (row: ConversationListItem, query: ChatListQuery): boolean =>
   fitsQuery(row, query) && (query.view === 'deleted' || query.automation !== undefined || isShownRun(row, (query.view ?? 'active') !== 'active'));
 
+const isFrom = (row: ConversationListItem, source: NonNullable<ChatListQuery['source']>): boolean =>
+  source === 'me' || source === 'others'
+    ? row.beganBy !== undefined && (row.beganBy.isMe ?? false) === (source === 'me')
+    : sourceOf(row) === source;
+
 /** Whether a chat fits the filters, also an earlier run of an automation, which has no row of its own in the list. */
 export function fitsQuery(row: ConversationListItem, query: ChatListQuery): boolean {
   if (row.parentConversationId || row.shownAs || row.isMemoryUpkeep) return false;
@@ -343,7 +352,7 @@ export function fitsQuery(row: ConversationListItem, query: ChatListQuery): bool
   if (view === 'active' && row.archivedAt !== undefined) return false;
   if (view === 'archived' && row.archivedAt === undefined) return false;
   if (query.state !== undefined && (query.state === 'needs-you' ? chatGroupOf(row) : chatStateOf(row)) !== query.state) return false;
-  if (query.source !== undefined && sourceOf(row) !== query.source) return false;
+  if (query.source !== undefined && !isFrom(row, query.source)) return false;
   if (query.agent !== undefined && row.agentName !== query.agent) return false;
   if (query.ai !== undefined && row.ai !== query.ai) return false;
   if (query.folder !== undefined && row.folder?.path !== query.folder) return false;
@@ -610,6 +619,7 @@ export interface OutboxEntry extends Pick<SendMessage, 'to'> {
   files?: FileReference[];
   when: 'now' | 'after';
   state: 'waiting' | 'delivered' | 'failed';
+  writtenBy?: Person;
   /** Why it failed, when nothing else in the chat says it. */
   why?: string;
   acceptedAt: number;

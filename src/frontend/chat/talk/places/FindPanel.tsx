@@ -5,6 +5,7 @@ import { IconButton, InputBase } from '@mui/material';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import KeyboardArrowDownRounded from '@mui/icons-material/KeyboardArrowDownRounded';
 import KeyboardArrowUpRounded from '@mui/icons-material/KeyboardArrowUpRounded';
+import { whoIAm } from '@/frontend/access/accessWatch';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useHits, type Hits } from './useHits';
 import styles from './Places.module.css';
@@ -134,7 +135,7 @@ export function FindPanel({ chatId, words, onWords, onGoTo, onClose }: FindPanel
               >
                 <span className={styles.hitText} dir="auto">{hit.text}</span>
                 <span className={styles.when}>
-                  {found!.words && `${t(hit.role === 'user' ? 'chat.messages.you' : 'chat.messages.agent')} · `}
+                  {found!.words && `${t(hit.role === 'user' ? whoIAm() ? 'chat.messages.person' : 'chat.messages.you' : 'chat.messages.agent')} · `}
                   {formatDate(hit.at, { dateStyle: 'medium', timeStyle: 'short' })}
                 </span>
               </button>

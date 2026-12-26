@@ -2,6 +2,7 @@
 
 import { memo, useMemo, useState, type FocusEvent, type MouseEvent, type PointerEvent } from 'react';
 import { visuallyHidden } from '@mui/utils';
+import { nameOfOther } from '@/frontend/access/people';
 import { Face, QuietButton } from '@/frontend/components/ui';
 import { awayWords } from '@/frontend/components/Fleet/problemWords';
 import ShowMachine from '@/frontend/components/Fleet/ShowMachine';
@@ -144,7 +145,8 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own,
   const { time, when } = useMessageTime(message.timestamp);
   const automation = useMemo(() => byAutomation(message), [message]);
   const writer = speakerOf(message, t) ?? (automation ? startOf(automation, i18n) : name);
-  const speaker = isSameAsBefore && writer === name ? undefined : writer;
+  const other = writer === undefined ? nameOfOther(message.writtenBy) : undefined;
+  const speaker = other ?? (isSameAsBefore && writer === name ? undefined : writer);
   const [isActive, setActive] = useState(false);
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const isMine = as === 'request' && writer === undefined;
@@ -181,7 +183,7 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own,
       onBlur={leave}
       onClick={takeFocus}
     >
-      <span style={visuallyHidden}>{`${isMine ? t('chat.messages.you') : writer ?? t('chat.messages.agent')}, ${when}`}</span>
+      <span style={visuallyHidden}>{`${other ?? (isMine ? t('chat.messages.you') : writer ?? t('chat.messages.agent'))}, ${when}`}</span>
       {speaker && (
         <p className={styles.speaker} aria-hidden="true">
           {isVoice && <Face name={speaker} picture={meeting?.pictureOf(speaker)} size={24} />}

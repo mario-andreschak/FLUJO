@@ -10,7 +10,7 @@ import type { ChatProblem, ProblemAbout } from '../store/state';
 import { useChatActions, useChatStore } from '../store/react';
 import { sayDayOf, useStartOfToday } from '../store/timeWords';
 import type { ListView } from './listView';
-import { sourceName } from './rowFacts';
+import { sourceNames } from './rowFacts';
 import styles from './ListHead.module.css';
 
 const ofTheList = ['list', 'rename', 'marks', 'delete', 'restore', 'copy', 'stop', 'again', 'helpers'] satisfies ProblemAbout[];
@@ -78,7 +78,7 @@ export function FoundNote({ view }: { view: ListView }) {
     <div role="status">
       {!view.isWhole && (
         <div className={styles.found}>
-          <span>{[name[part], newsFrom !== undefined && sayDayOf(newsFrom, today, { t, formatDate }), source && t(sourceName[source]), only && t('chat.list.menu.connected'), found, said?.isReading && t('chat.list.readingOlder')].filter(Boolean).join(' · ')}</span>
+          <span>{[name[part], newsFrom !== undefined && sayDayOf(newsFrom, today, { t, formatDate }), source && t(sourceNames()[source]!), only && t('chat.list.menu.connected'), found, said?.isReading && t('chat.list.readingOlder')].filter(Boolean).join(' · ')}</span>
           {view.text === undefined && (
             <QuietButton size="small" onClick={view.showEverything}>{t('chat.list.filter.clear')}</QuietButton>
           )}
