@@ -10,7 +10,7 @@ import { lastChoices } from '@/backend/execution/flow/chatSetup/lastChoices';
 import { nameOfAi, usualAnswerer } from '@/backend/execution/flow/chatSetup/newChat';
 import type { SetupFields } from '@/backend/execution/flow/chatSetup/types';
 import { isConversationDeleted } from '@/backend/execution/flow/cancellation';
-import { isDiskFull } from '@/backend/execution/flow/chatRequestError';
+import { isDiskFull } from '@/utils/transientFileRetry';
 import { saveBetweenRuns } from '@/backend/execution/flow/conversationChange';
 import { isConversationExecutionLocked, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import {

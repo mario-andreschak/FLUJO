@@ -83,9 +83,13 @@ export function letGoOfLinkedAsk(state: SharedState): void {
 }
 
 /** The same for the calls of `fleet_ask` that are open. */
-export function letGoOfLinkedWork(state: SharedState): void {
+export function letGoOfLinkedCalls(state: SharedState): void {
   const calls = Object.values(state.linkedCalls ?? {});
   state.linkedCalls = undefined;
   for (const { machineId, id } of calls) if (id) void stopLinkedRun(machineId, id);
+}
+
+export function letGoOfLinkedWork(state: SharedState): void {
+  letGoOfLinkedCalls(state);
   letGoOfLinkedAsk(state);
 }

@@ -13,7 +13,7 @@ import { createCipheriv, randomBytes, randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { exportCredentialTransfer, restoreCredentialTransfer } from '@/backend/services/workspace/credentialTransfer';
-import { sweepUnfinishedFolders } from '@/backend/services/workspace/unfinishedFolders';
+import { sweepUnfinished } from '@/backend/services/workspace/unfinishedFolders';
 import { receiveUpload, uploadPath } from '@/backend/services/uploads';
 import { metadataRevision, newKeyring, open, seal, serializeKeyring, unwrapKeyring, wrapKeyring } from '@/utils/encryption/format';
 import { unlockServer } from '@/utils/encryption/session';
@@ -177,14 +177,14 @@ test('the encrypted keys of a FLUJO killed in the middle are gone after the next
   flujo.kill('SIGKILL');
   await ended;
   expect(await halfFinished()).toHaveLength(1);
-  await sweepUnfinishedFolders();
+  await sweepUnfinished();
   expect(await halfFinished()).toEqual([]);
   expect(await fs.readdir(path.join(root, 'workspaces'))).toEqual(['default-workspace']);
 });
 
 test('a look leaves the folder alone that a second FLUJO is filling', async () => {
   const { ended, goOn } = await restoreElsewhere('second');
-  await sweepUnfinishedFolders();
+  await sweepUnfinished();
   expect(await halfFinished()).toHaveLength(1);
   goOn();
   expect(await ended).toEqual([0, null]);

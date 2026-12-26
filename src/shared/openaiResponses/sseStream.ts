@@ -1,6 +1,7 @@
 import type { ChatStreamChunk, ResponsesEvent } from './streamBuilder';
 
-const KEEPALIVE_MS = 15_000;
+/** So often a stream with nothing to say shows that its sender is still there. */
+export const KEEPALIVE_MS = 15_000;
 const KEEPALIVE_FRAME = ': keepalive\n\n';
 
 export interface SseBuilder {

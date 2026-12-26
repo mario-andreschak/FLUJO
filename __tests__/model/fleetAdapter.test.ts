@@ -780,7 +780,9 @@ describe('failures', () => {
     ['the AI model of the run there failed', () => ({ chunks: [{ error: { message: 'Model execution failed: Claude is out of credits.' } }], mark: {} }),
       { code: 'run-failed', machineName: 'Fly.io 1', said: 'Claude is out of credits.' }],
     ['this FLUJO cannot reach the machine, and another AI can answer', () => notThere(),
-      { code: 'fleet-problem', problem: 'PEER_UNREACHABLE', said: 'Fly.io 1 is not reachable.' }],
+      { code: 'fleet-problem', problem: 'PEER_UNREACHABLE', machineName: 'Fly.io 1', said: 'Fly.io 1 is not reachable.' }],
+    ['the clock of one of the two is wrong', () => new Response(JSON.stringify({ error: { message: 'x', type: 'fleet_error', code: 'CLOCK_SKEW' }, problem: { code: 'CLOCK_SKEW', message: 'The clocks differ.', detail: 'Both times.', action: 'Set them.', clockAheadMs: 3_600_000 } }), { status: 401 }),
+      { code: 'fleet-problem', problem: 'CLOCK_SKEW', machineName: 'Fly.io 1', clockAheadMs: 3_600_000, said: 'The clocks differ. Both times. Set them.' }],
     ['the model is no longer offered', () => refusal(404, 'model_not_found', 'This machine no longer offers this model.'),
       { code: 'not-offered', machineName: 'Fly.io 1' }],
     ['the tools there cannot be read', () => refusal(503, 'fleet_agent_unavailable'), { code: 'tools-not-ready', machineName: 'Fly.io 1' }],
@@ -821,6 +823,13 @@ describe('failures', () => {
     if (shaped.success) throw new Error('expected a failure');
     expect(classifyRecoveryFailure({ success: false, error: `Model execution failed: ${shaped.error.message}`,
       errorDetails: { code: shaped.error.code, ...shaped.error.details } }).classification).toBe(classification);
+  });
+
+  it('says plainly when the machine was unlinked since the question', async () => {
+    machineAnswers(refusal(403, 'SCOPE_DENIED', 'This relay only answers AI models and apps that were set up on the page Machines.', 'fleet_error'));
+    const link = await getLink('any');
+    jest.mocked(getLink).mockResolvedValueOnce(link).mockResolvedValue(null);
+    await expect(run(fleetModel())).rejects.toMatchObject({ code: 'NOT_LINKED', text: { code: 'not-linked' } });
   });
 
   it('says plainly when the machine is no longer linked, without calling it', async () => {

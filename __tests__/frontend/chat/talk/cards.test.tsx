@@ -1,6 +1,7 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { PERMISSION_ANSWERS } from '@/shared/agentPermissions';
+import { FLEET_UNREACHABLE_STATUS } from '@/shared/fleetModels';
 import { UNATTENDED_QUESTION_REPLY } from '@/shared/questionTool';
 import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
 import type { SecondOpinion } from '@/frontend/chat/api';
@@ -754,13 +755,14 @@ describe('work that ended before it was done', () => {
 
   it('says the reason a linked computer had in a short sentence, and leads to no sign-in', async () => {
     const lastError = {
-      message: 'English', errorClass: 'authentication', fleet: { code: 'fleet-problem', problem: 'CLOCK_SKEW', said: 'The caller\'s time was 12:00.' },
+      message: 'English', errorClass: 'authentication', fleet: { code: 'fleet-problem', problem: 'CLOCK_SKEW', machineName: 'Laptop', clockAheadMs: 3_600_000, said: 'The caller\'s time was 12:00.' },
     } as const;
     await openTalk(undefined, on => on.changeRow('chat', {
       status: 'error', lastError, recovery: { classification: 'retryable_failure' } as ConversationListItem['recovery'],
     }));
     const card = within(screen.getByRole('region', { name: 'The clocks of the two machines are too far apart.' }));
     expect(card.queryByRole('link', { name: 'Open the AI' })).toBeNull();
+    expect(card.getByText(/^Laptop is 1 hour ahead of this computer\. Let both computers/)).toBeTruthy();
     expect(card.queryByText(/caller's time/)).toBeNull();
     await click('Details', card);
     expect(card.getByText(/The caller's time was 12:00/)).toBeTruthy();
@@ -798,6 +800,19 @@ describe('an AI that does not answer', () => {
     expect(server.openChat('chat', {}).setup.answerer.name).toBe('Gemini');
     expect(screen.queryByRole('button', { name: 'Use another AI' })).toBeNull();
   });
+
+  it('is left alone when only a tool of it waits for a linked computer', async () => {
+    const { server } = await openTalk(undefined, on => on.startRun('chat'));
+    const isAway = { type: 'model:status', kind: FLEET_UNREACHABLE_STATUS, state: 'waiting', app: 'Laptop' } as const;
+    server.event('chat', { ...isAway, toolCallId: 'ask' });
+    await wait();
+    expect(screen.getAllByText('Laptop cannot be reached. FLUJO goes on when it is back.')[0]).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Use another AI' })).toBeNull();
+    server.event('chat', { type: 'model:start' });
+    server.event('chat', isAway);
+    await wait();
+    expect(screen.getByRole('button', { name: 'Use another AI' })).toBeTruthy();
+  });
 });
 
 describe('a plan that is used up', () => {
@@ -824,6 +839,13 @@ it('names each app it works without and why, in the words of the person, with a 
   expect(screen.getByRole('link', { name: 'Show the app Mail' }).getAttribute('href')).toContain('/mcp?server=Mail');
   expect(screen.getByRole('link', { name: 'Apps' }).getAttribute('href')).toContain('/mcp?server=Lost');
   expect(screen.queryByText('The app does not start.')).toBeNull();
+});
+
+it('names the computer an app is on when that one is away, with a way to it', async () => {
+  const away = { machineId: 'm_laptop', app: 'Notes · Laptop', machine: 'Laptop', code: 'PEER_UNREACHABLE' as const, said: 'away', since: '2026-11-02T08:00:00.000Z' };
+  await openTalk([asks('1'), asks('2', 'away', { flujoNotice: 'missing_app', missingApps: [{ name: 'Notes', why: 'away', away }] })]);
+  expect(screen.getByText('Works without Notes · Laptop. Laptop cannot be reached right now.')).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Show Laptop' }).getAttribute('href')).toBe('/fleet?machine=m_laptop');
 });
 
 it('still says which app it worked without when the work is folded into one line', async () => {

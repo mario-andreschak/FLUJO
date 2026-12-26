@@ -69,7 +69,7 @@ export function useOtherAi(props: OtherAiProps) {
 export function useOtherAiMeanwhile(chatId: string) {
   const isUnanswered = useChatStore(state => {
     const run = state.chats.get(chatId)?.run;
-    return run?.retryAt !== undefined || run?.waitsFor === 'machine';
+    return run?.retryAt !== undefined || (run?.waitsFor === 'machine' && !run.waitingCall);
   });
   const aiSaid = useChatStore(state => state.chats.get(chatId)?.run?.aiSaid);
   const { button, choice } = useOtherAi({ chatId });
