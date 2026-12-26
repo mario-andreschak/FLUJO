@@ -7,4 +7,7 @@ then needs an edge or the colours of the system: `src/app/globals.css` and
 (`outline: none`) puts one on what stands around it.
 
 Enforced by:
+- `__tests__/frontend/focusIsSeen.test.ts`
+
+Verified by:
 - `e2e/features/keyboard.spec.ts`

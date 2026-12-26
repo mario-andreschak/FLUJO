@@ -6,4 +6,6 @@ in `src/frontend/chat/talk/useTalkKeys.ts`; menus and tabs do it with MUI.
 
 Enforced by:
 - `__tests__/frontend/chat/talk/talkKeys.test.tsx`
+
+Verified by:
 - `e2e/features/keyboard.spec.ts`

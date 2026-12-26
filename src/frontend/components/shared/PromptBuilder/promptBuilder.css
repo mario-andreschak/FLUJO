@@ -6,7 +6,6 @@
 
 .slate-editor {
   min-height: 100%;
-  outline: none;
 }
 
 .slate-editor [data-slate-placeholder] {

@@ -93,7 +93,7 @@
 .resizer:focus-visible::after {
   position: absolute;
   inset: 0 3px;
-  background: var(--accent);
+  border-left: 3px solid var(--accent);
   content: "";
 }
 

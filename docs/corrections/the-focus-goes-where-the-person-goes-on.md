@@ -10,4 +10,6 @@ Enforced by:
 - `__tests__/frontend/models/aiModelsPage.test.tsx`
 - `__tests__/frontend/chat/chatHead.test.tsx`
 - `__tests__/frontend/chat/talk/talkKeys.test.tsx`
+
+Verified by:
 - `e2e/features/keyboard.spec.ts`
