@@ -1,3 +1,4 @@
+import { machineProblem } from '@/frontend/components/Fleet/problemWords';
 import type { StatusState } from '@/frontend/components/ui';
 import type { Translator } from '@/frontend/i18n/core';
 import type { UltrateamView, UltrateamViewMember, UltrateamViewTask } from '@/shared/types/ultrateam';
@@ -24,6 +25,12 @@ export const TEST_STATES: Record<NonNullable<UltrateamViewTask['tests']>, Status
 export function checklistText(items: UltrateamViewTask['checklistItems'], t: Translator): string | undefined {
   const counted = items?.filter(({ status }) => status !== 'cancelled') ?? [];
   return counted.length ? t('chat.todo.progress', { done: counted.filter(({ status }) => status === 'done').length, total: counted.length }) : undefined;
+}
+
+/** What went wrong last for a member, on the machine its turns run on. */
+export function lastErrorWords({ lastError = '', lastProblem }: UltrateamViewMember, machine: string, t: Translator): string {
+  if (lastProblem === 'DISK_FULL') return t('ultrateam.member.diskFull', { machine });
+  return lastProblem ? `${machineProblem(lastProblem, machine, t)} ${t('ultrateam.member.triesAgain')}` : t('ultrateam.member.lastError', { error: lastError });
 }
 
 export const isTeamLive = ({ status }: Pick<UltrateamView, 'status'>): boolean => status === 'working' || status === 'paused';

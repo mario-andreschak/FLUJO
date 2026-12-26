@@ -7,7 +7,8 @@ import { getSystemKeyStatus, getSystemSecret, SystemKeyError, systemKeyWasSetUp 
 import { createLogger } from '@/utils/logger';
 import { FleetError, problemFrom } from './errors';
 import type { Found } from './regularLook';
-import { fleetDir, fleetFile, inFleetQueue, installState, readFleetFile, writePrivateFile } from './store';
+import { fleetDir, fleetFile, inFleetQueue, installState, readFleetFile } from './store';
+import { writePrivateFile } from '@/utils/privateFile';
 
 const log = createLogger('backend/services/fleet/sealing');
 

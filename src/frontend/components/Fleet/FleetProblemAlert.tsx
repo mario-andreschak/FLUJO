@@ -8,11 +8,15 @@ import { problemWords } from './problemWords';
 
 export interface FleetProblemAlertProps {
   problem: FleetProblem;
+  /** The machine that has the problem, where one is meant. */
+  machine?: string;
   onRetry?: () => void;
   retrying?: boolean;
   /** Smaller, for one row of a list. */
   dense?: boolean;
   severity?: 'error' | 'warning';
+  /** Said in place of the words of the problem, where the page says the same better. */
+  title?: string;
   /** Shown above the problem, such as what it means for the page. */
   heading?: string;
   onClose?: () => void;
@@ -25,9 +29,10 @@ const WARNING_CODES = new Set<FleetProblem['code']>(['PROVIDER_BALANCE_LOW', 'PR
  * One problem in plain words and in the person's language: what happened, what to do next, a link to where it is
  * fixed, and, on request, the provider's or other machine's own words.
  */
-export default function FleetProblemAlert({ problem, onRetry, retrying = false, dense = false, severity, heading, onClose }: FleetProblemAlertProps) {
+export default function FleetProblemAlert({ problem, machine, onRetry, retrying = false, dense = false, severity, title: ownTitle, heading, onClose }: FleetProblemAlertProps) {
   const { t, locale } = useI18n();
-  const { title, action, details } = problemWords(problem, t, locale);
+  const { title: said, action, details } = problemWords(problem, t, locale, machine);
+  const title = ownTitle ?? said;
   const small = dense ? 'body2' : 'body1';
   return (
     <Alert

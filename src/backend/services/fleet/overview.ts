@@ -9,6 +9,7 @@ import { machineFacts } from '@/backend/execution/flow/agentCapacityNow';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
 import { newestKnownVersion } from '@/backend/services/newVersions';
 import { measuredFreeMemoryBytes } from '@/utils/freeMemory';
+import { isRoomMissing } from '@/utils/diskRoom';
 import { createLogger } from '@/utils/logger';
 import { inTurn } from '@/utils/shortTurn';
 import { getCurrentWorkspace } from '@/utils/workspace';
@@ -17,7 +18,7 @@ import { accountViewsKeptFresh } from './accounts';
 import { lastIncomingFleetCallAt } from './activity';
 import { isEncryptedRoute, isPlainHomeAddress } from './addressKinds';
 import { fleetJson, fleetReachability, machineAnswers } from './client';
-import { FleetError, problemFrom } from './errors';
+import { FleetError, noRoom, problemFrom } from './errors';
 import { isDescriptionCurrent, noteDescriptionChanged, startDescribeRead } from './describeFreshness';
 import { fleetActivity, recordFleetEvent, startFleetEvents } from './events';
 import { fingerprint, getThisMachine, isValidCard, thisMachineId } from './identity';
@@ -293,6 +294,7 @@ async function buildLocalDescription(workspace: string, tick: number): Promise<F
       models: models.value, agents: agents.value, tools, chats: chats.value.chats, personas: personas.value, meetings: meetings.value.meetings, older,
     },
     swarms: swarms.value,
+    ...(isRoomMissing() ? { diskFull: true as const } : {}),
     goesOnAfterRestart: await goesOnAfterRestart(),
     ...(lastCall ? { lastFleetCallAt: new Date(lastCall).toISOString() } : {}),
     ...(problems.length ? { problems } : {}),
@@ -534,7 +536,7 @@ function viewOf(link: FleetLinkRecord, myPublicKey: string, answer: Omit<Machine
   const state: FleetMachineState = peer && (!peer.problem || (slow && (managedState ?? 'unknown') === 'unknown'))
     ? 'online'
     : managedState ?? (peer?.problem && ['PEER_UNREACHABLE', 'PEER_TIMEOUT'].includes(peer.problem.code) ? 'offline' : 'unknown');
-  const problem = answer.problem ?? (slow ? undefined : peer?.problem);
+  const problem = answer.problem ?? (slow ? undefined : peer?.problem) ?? (description?.diskFull ? noRoom() : undefined);
   const reach = fleetReachability(link);
   const notEncrypted = homeNetworkNotEncrypted(link);
   const told = toldOf(link.machineId);
@@ -590,7 +592,7 @@ function thisMachineView(local: FleetLocalDescription): FleetMachineView {
     swarms: local.swarms,
     controls: THIS_MACHINE_CONTROLS,
     ...(isWorkStillRead(local) ? { stillReading: true } : {}),
-    ...(local.problems?.length ? { problem: local.problems[0] } : {}),
+    ...(isRoomMissing() ? { problem: noRoom() } : local.problems?.length ? { problem: local.problems[0] } : {}),
     fingerprint: fingerprint(local.card.publicKey),
   };
 }

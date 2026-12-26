@@ -292,16 +292,14 @@ describe('what is not counted as away', () => {
     clock.mockRestore();
   });
 
-  it('a change whose connection broke after sending is said once, and the machine is not away', async () => {
+  it('a change whose connection broke after sending is told to whoever made it, not on the activity list', async () => {
     expect(await readDesktop()).toBe('OK');
     const since = recentFleetEvents(500).length;
     resetting.add(ADDRESS.desktop);
     const change = () => codeOf(() => home.run(() => fleetFetch(ids.desktop, '/v1/chat/completions', { method: 'POST', body: '{}', timeoutMs: 2000 })));
     expect(await change()).toBe('PEER_UNREACHABLE');
     expect(await change()).toBe('PEER_UNREACHABLE');
-    const lines = desktopEvents(since).filter(event => event.kind === 'problem');
-    expect(lines).toHaveLength(1);
-    expect(lines[0].text).toContain('the change was not sent again');
+    expect(desktopEvents(since)).toHaveLength(0);
     await fleetSavesSettled();
     expect((await homeLinkToDesktop())?.unreachableSince).toBeUndefined();
     resetting.clear();
