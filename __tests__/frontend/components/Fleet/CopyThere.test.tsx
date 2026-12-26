@@ -20,9 +20,9 @@ it('offers an agent with memory once, not the parts it is made of (#1916)', asyn
 });
 
 it('words the note on a copied Antigravity model in the language of the person', async () => {
-  const notice = 'Antigravity sign-ins are never copied (Google\'s terms). Sign in on that machine.';
+  const said = { notice: 'Antigravity sign-ins are never copied (Google\'s terms). Sign in on that machine.', note: { code: 'antigravity-login' } };
   const es = speak('es');
-  answerOnce(`POST ${COPY}`, { status: 200, body: { results: [{ item: { kind: 'model', id: 'mdl-agy' }, ok: true, notice }] } });
+  answerOnce(`POST ${COPY}`, { status: 200, body: { results: [{ item: { kind: 'model', id: 'mdl-agy' }, ok: true, ...said }] } });
   showPage({ at: `?machine=${IDS.laptop}` });
   fireEvent.click(within(await details('Travel laptop')).getByRole('button', { name: es('machines.more', { name: 'Travel laptop' }) }));
   fireEvent.click(await screen.findByRole('menuitem', { name: es('fleet.control.copy') }));
@@ -31,7 +31,7 @@ it('words the note on a copied Antigravity model in the language of the person',
   fireEvent.click(await within(sheet).findByRole('checkbox', { name: /Gemini/ }));
   fireEvent.click(within(sheet).getByRole('button', { name: /^Copiar 1/ }));
   expect(await within(sheet).findByText(es('fleet.copy.antigravityModelNotice'))).toBeInTheDocument();
-  expect(within(sheet).queryByText(notice)).toBeNull();
+  expect(within(sheet).queryByText(said.notice)).toBeNull();
 });
 
 async function openKind(sheet: HTMLElement, kind: Parameters<typeof t>[0], count: number) {

@@ -6,10 +6,11 @@ const PLACES = [
   ['Agents', '/flows'], ['Automations', '/automation/triggers'], ['Apps', '/mcp'], ['AI models', '/models'],
   ['Machines', '/fleet'], ['Usage', '/statistics'], ['Phone', '/phone'], ['Settings', '/settings'], ['Help', '/docs'],
 ];
-const PAGES = [
-  '/', ...PLACES.map(([, path]) => path), '/personas', '/harness', '/automation/triggers?view=day', '/automation/triggers?view=map',
-  '/executions', '/chain-chat', '/chat', '/world', '/no-such-page',
+const PAGES_WITH_HEAD = [
+  ...PLACES.map(([, path]) => path), '/statistics/all', '/docs/api', '/personas', '/harness',
+  '/automation/triggers?view=day', '/automation/triggers?view=map', '/executions',
 ];
+const PAGES = ['/', ...PAGES_WITH_HEAD, '/chain-chat', '/chat', '/world', '/no-such-page'];
 const WORKING = 50;
 let environment;
 
@@ -161,6 +162,38 @@ test('a click shows at once where it leads while the page is held back, and the 
   await page.goForward();
   await expect(page.locator('main h1')).toHaveText('AI models');
   await expect(page).toHaveURL(`${environment.baseURL}/models`);
+});
+
+/** What a person reads above a page, and where. */
+const headOf = page => page.evaluate(() => {
+  const title = [...document.querySelectorAll('main h1')].find(({ offsetParent }) => offsetParent);
+  const { x, y } = title.getBoundingClientRect();
+  return { title: title.textContent, lead: title.closest('header').querySelector('p')?.textContent, x: Math.round(x), y: Math.round(y) };
+});
+
+test('the head that comes first is the head of the page', async ({ page }) => {
+  test.setTimeout(4 * MINUTE);
+  let held = Promise.resolve();
+  await page.route(({ searchParams }) => searchParams.has('_rsc'), async route => {
+    await held;
+    await route.continue();
+  });
+  const heads = {};
+  for (const path of PAGES_WITH_HEAD) {
+    let release;
+    held = new Promise(resolve => { release = resolve; });
+    await open(page, path === '/docs' ? '/settings' : '/docs');
+    await page.evaluate(address => window.next.router.push(address), path);
+    const comes = page.locator('main[data-next-comes]');
+    await expect(comes, path).toBeVisible();
+    const first = await headOf(page);
+    release();
+    await expect(comes, path).toHaveCount(0);
+    await expect(page.locator('main h1')).toBeVisible();
+    heads[path] = { first, then: await headOf(page) };
+  }
+  const differ = Object.entries(heads).filter(([, { first, then }]) => JSON.stringify(first) !== JSON.stringify(then));
+  expect(Object.fromEntries(differ), 'What ui/places.ts says of a page is what the page says.').toEqual({});
 });
 
 test('a page is there within 100 ms', async ({ page }) => {

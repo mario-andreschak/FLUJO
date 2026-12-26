@@ -1,3 +1,4 @@
+import { createTranslate } from './core';
 import type { SupportedLocale } from './locales';
 import { openingMessageRows } from './catalogs/opening';
 import { globalMessageRows } from './catalogs/global';
@@ -205,9 +206,11 @@ export type PluralTranslationKey = {
   [Key in TranslationKey]: Key extends `${infer Base}.${PluralCategory}` ? Base : never;
 }[TranslationKey];
 
-/** Loads the words of all languages at once, so only the server and the tests ask here. A page has `loadedWords`. */
 export const wordOf = (locale: SupportedLocale, key: string): string | undefined =>
   (messageRows as Partial<Record<string, MessageRow>>)[key]?.[PLACE_IN_ROW[locale]];
+
+/** Over the words of all languages at once, so only the server and the tests take them from here. A page has `useI18n()`. */
+export const { translate, translatePlural } = createTranslate(wordOf);
 
 export const wordsIn = (locale: SupportedLocale): Record<string, string> =>
   Object.fromEntries(Object.entries(messageRows).map(([key, row]) => [key, row[PLACE_IN_ROW[locale]]]));

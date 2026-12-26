@@ -159,10 +159,13 @@ export default defineConfig([
     // The texts of all languages were half of what a page sent (one-language-per-page.md), and they made the first look
     // at the tickets stop everything (#2119).
     files: ['src/**/*.{ts,tsx}'],
-    ignores: ['src/frontend/i18n/**'],
+    ignores: ['src/frontend/i18n/**', 'src/frontend/contexts/I18nContext.tsx'],
     rules: {
       '@typescript-eslint/no-restricted-imports': ['error', {
         patterns: [{
+          group: ['**/i18n/loadedWords'],
+          message: "Here are the words an open page has loaded, so on the server there are none. A page shows them with `useI18n()`. The server translates with `await import('@/frontend/i18n/messages')`.",
+        }, {
           group: ['**/i18n/messages', '**/i18n/catalogs/*', '!**/i18n/catalogs/opening'],
           allowTypeImports: true,
           message: "Here are FLUJO's texts in all languages. A page has those of its own language: show them with `useI18n()`. The server loads them where a text is needed, with `await import('@/frontend/i18n/messages')`; the languages alone are in '@/frontend/i18n/locales'.",

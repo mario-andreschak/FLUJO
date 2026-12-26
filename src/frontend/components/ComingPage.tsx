@@ -3,9 +3,9 @@ import { ComingChat } from '@/frontend/chat/ComingChat';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatOfAddress, isChatPage } from '@/frontend/utils/chatAddresses';
 import Spinner from './shared/Spinner';
-import { HeadSearch, PageHead } from './ui';
+import { HeadSearch, PageHead, WayUp } from './ui';
 import { WIDE_PAGE } from './ui/pageMargins';
-import { pageAt } from './ui/places';
+import { headAt } from './ui/places';
 
 const nothing = () => undefined;
 
@@ -13,12 +13,13 @@ const nothing = () => undefined;
 export default function ComingPage({ address }: { address: Pick<URL, 'pathname' | 'searchParams'> }) {
   const { t } = useI18n();
   if (isChatPage(address.pathname)) return <ComingChat chatId={chatOfAddress(address)} />;
-  const page = pageAt(address.pathname);
-  if (!page) return null;
-  const { name, title = name, lead, search, margins = WIDE_PAGE, width } = page;
+  const head = headAt(address.pathname);
+  if (!head) return <Box sx={WIDE_PAGE}><Spinner /></Box>;
+  const { up, title, lead, search, margins = WIDE_PAGE, width } = head;
   return (
     <Box sx={margins}>
       <Box sx={{ maxWidth: width, mx: 'auto' }}>
+        {up && <WayUp href={up.path}>{t(up.title)}</WayUp>}
         <PageHead
           title={t(title)}
           description={lead && t(lead)}

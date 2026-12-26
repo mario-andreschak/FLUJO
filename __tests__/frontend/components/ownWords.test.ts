@@ -1,4 +1,5 @@
-import { SUPPORTED_LOCALES, translate, type TranslationKey, type TranslationValues } from '@/frontend/i18n';
+import { SUPPORTED_LOCALES, type TranslationKey, type TranslationValues } from '@/frontend/i18n';
+import { translate } from '@/frontend/i18n/messages';
 import { ownWords } from '@/frontend/i18n/ownWords';
 import { OWN_TEXTS } from '@/shared/ownTexts';
 

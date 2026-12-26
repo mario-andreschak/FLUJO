@@ -2,7 +2,8 @@
 import { lockedThere } from '@/backend/services/fleet/errors';
 import { problemFromAnswer } from '@/frontend/components/Fleet/api';
 import { problemWords } from '@/frontend/components/Fleet/problemWords';
-import { translate, type Translator } from '@/frontend/i18n/core';
+import type { Translator } from '@/frontend/i18n/core';
+import { translate } from '@/frontend/i18n/messages';
 import { RequestError } from '@/frontend/utils/request';
 
 afterEach(() => { document.documentElement.lang = ''; });

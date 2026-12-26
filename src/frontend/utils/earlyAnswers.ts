@@ -13,3 +13,8 @@ export function earlyAnswerOr(address: string, ask: () => Promise<Response>): Pr
   delete answers[address];
   return early.then(answer => (answer.ok ? answer : ask()), ask);
 }
+
+/** For the moment after the first page has appeared and asked. What it left would be old by the time another page asks. */
+export function forgetEarlyAnswers(): void {
+  delete window.flujoEarlyAnswers;
+}

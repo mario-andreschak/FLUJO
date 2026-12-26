@@ -6,11 +6,9 @@ import {
   formatList as formatLocalizedList,
   formatNumber as formatLocalizedNumber,
   formatRelative as formatLocalizedRelative,
-  translate,
-  translatePlural,
   type TranslationValues,
 } from '@/frontend/i18n/core';
-import { bringWords, watchWords, wordsOf, type Words } from '@/frontend/i18n/loadedWords';
+import { bringWords, translate, translatePlural, watchWords, wordsOf, type Words } from '@/frontend/i18n/loadedWords';
 import type { PluralTranslationKey, TranslationKey } from '@/frontend/i18n/messages';
 import {
   DEFAULT_LOCALE,

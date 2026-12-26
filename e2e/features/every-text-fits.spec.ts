@@ -7,7 +7,6 @@ import { showLongestWords } from '../support/longestWords';
 import { createDetailsDemo } from '../support/talks/detailsDemo';
 import { openTalk } from '../support/talks/openTalk';
 import { answerForDetails } from './detailsServer.mjs';
-import { writeUsage } from './usage-records.mjs';
 
 const MINUTE = 60_000;
 const step = (id: string, type: string, label: string, properties = {}, y = 0) => ({ id, type, position: { x: 0, y }, data: { label, type, properties } });
@@ -32,7 +31,8 @@ let persona = '';
 test.beforeAll(async ({ playwright }) => {
   test.setTimeout(5 * MINUTE);
   const { createFeatureBrowserEnvironment } = await import('../../scripts/feature-surface-acceptance/browser-environment.mjs');
-  environment = await createFeatureBrowserEnvironment({ applicationRoot: process.env.FEATURE_BROWSER_APP_DIR, seed: (folder: string) => writeUsage(folder) });
+  const { writeUsage } = await import('./usage-records.mjs');
+  environment = await createFeatureBrowserEnvironment({ applicationRoot: process.env.FEATURE_BROWSER_APP_DIR, seed: writeUsage });
   const flujo = await playwright.request.newContext({ baseURL: environment.baseURL });
   const add = async (address: string, data: object) => {
     const answer = await flujo.post(address, { data });

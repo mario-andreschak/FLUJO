@@ -3,7 +3,8 @@ import '@testing-library/jest-dom';
 import AppFile from '@/frontend/components/mcp/page/AppFile';
 import AppPrompt from '@/frontend/components/mcp/page/AppPrompt';
 import { showDetails } from '../../../helpers/showDetails';
-import { translate, type TranslationKey, type TranslationValues } from '@/frontend/i18n';
+import type { TranslationKey, TranslationValues } from '@/frontend/i18n';
+import { translate } from '@/frontend/i18n/messages';
 import { mcpService } from '@/frontend/services/mcp';
 
 const mockGerman = {

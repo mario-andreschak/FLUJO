@@ -1,0 +1,32 @@
+import orderBy from 'lodash/orderBy';
+import sortBy from 'lodash/sortBy';
+import uniqBy from 'lodash/uniqBy';
+import {
+  chatNewsAt, chatOfEnd, chatStateOf, compareChats, isInChatList, isNewFailure, placeOfMatter, type ConversationListItem, type Matter,
+} from '@/shared/types/chatPage';
+import type { ChatPageState } from './store';
+
+type Row = ConversationListItem;
+
+/** As in the list, an archived chat waits quietly. */
+const isListed = (row: Row | undefined) => row === undefined || isInChatList(row, {});
+const hasFailed = (row: Row) => isListed(row) && isNewFailure(row);
+const works = (row: Row) => isListed(row) && chatStateOf(row) === 'working';
+
+const openMatters = ({ matters, rows }: ChatPageState): Matter[] => [...matters.values()].filter(({ id, chat, answeredAt }) =>
+  answeredAt === undefined && chatOfEnd(id) === undefined && isListed(rows.get(chat)));
+
+/** The first question of each chat, in the order of the list. */
+export function chatsThatAsk(state: ChatPageState): Matter[] {
+  const timeOf = ({ chat, askedAt }: Matter) => state.rows.has(chat) ? chatNewsAt(state.rows.get(chat)!) : askedAt;
+  return orderBy(uniqBy(sortBy(openMatters(state), [placeOfMatter, 'askedAt']), 'chat'), [placeOfMatter, timeOf], ['asc', 'desc']);
+}
+
+/** The chats of the whole list that are so, whatever it shows now. */
+const chatsThat = (are: (row: Row) => boolean) => ({ rows }: ChatPageState): Row[] => [...rows.values()].filter(are).sort(compareChats);
+export const chatsThatFailed = chatsThat(hasFailed);
+export const chatsThatWork = chatsThat(works);
+
+/** Whether Start has something to show of the chats. */
+export const doesSomethingGoOn = (state: ChatPageState): boolean =>
+  openMatters(state).length > 0 || [...state.rows.values()].some(row => hasFailed(row) || works(row));

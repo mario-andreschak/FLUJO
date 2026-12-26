@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import AllowanceBar from '@/frontend/components/shared/AllowanceBar';
 import { AllowanceProvider } from '@/frontend/contexts/AllowanceContext';
-import { translate } from '@/frontend/i18n/core';
+import { translate } from '@/frontend/i18n/messages';
 import { allowanceAccountKey, allowanceRefreshFailure, readAllowanceSnapshot } from '@/backend/services/model/allowance/store';
 import { applyAllowanceFailure, projectModelAllowance } from '@/backend/services/model/allowance/projection';
 import type { WorkspaceAllowance } from '@/shared/types/model/allowance';

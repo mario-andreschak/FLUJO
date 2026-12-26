@@ -120,6 +120,21 @@ describe('from the click to the page', () => {
     expect(seen()).toBe('Page /flows');
   });
 
+  it.each([
+    ['/statistics/all', 'All numbers', 'Usage'], ['/docs/api', 'Addresses for other programs (API)', 'Help'], ['/harness', 'Improve agents', 'Agents'],
+  ])('says the title of %s and not that of the place it is in, and marks the place', async (address, title, place) => {
+    await go(address);
+    await pass(99);
+    expect([seen(), marked()]).toEqual([title, [place]]);
+  });
+
+  it.each(['/personas/one', '/world'])('claims no title for %s, which nobody knows before', async address => {
+    await go(address);
+    await pass(99);
+    expect(seen()).toBe('');
+    expect(within(main()).getByRole('status')).toHaveTextContent('Loading');
+  });
+
   it('says the name of the chat that comes, and marks it in the list', async () => {
     const arrive = await go('/chat?conversation=Second');
     await pass(99);

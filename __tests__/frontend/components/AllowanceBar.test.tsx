@@ -3,7 +3,7 @@ import AllowanceBar, { expandAllowanceIds, groupAllowances } from '@/frontend/co
 import { AllowanceProvider } from '@/frontend/contexts/AllowanceContext';
 import { installChangeStream } from '../../helpers/changeStream';
 import { modelAllowancePercent, type ModelAllowance, type WorkspaceAllowance } from '@/shared/types/model/allowance';
-import { translate } from '@/frontend/i18n/core';
+import { translate } from '@/frontend/i18n/messages';
 import { WORKSPACE_CHANGED_EVENT } from '@/frontend/utils/workspaceSelection';
 import { ENCRYPTION_UNLOCKED_EVENT } from '@/frontend/utils/encryptionLock';
 import { getModelService, MODEL_CATALOG_CHANGED_EVENT } from '@/frontend/services/model';

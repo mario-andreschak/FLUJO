@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { translate } from '@/frontend/i18n';
+import { translate } from '@/frontend/i18n/messages';
 import WorkspaceMenu from '@/frontend/components/WorkspaceMenu';
 import { RequestError } from '@/frontend/utils/request';
 import { showDetails } from '../../helpers/showDetails';

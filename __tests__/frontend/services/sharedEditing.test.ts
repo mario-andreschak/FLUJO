@@ -1,6 +1,7 @@
 import { mcpService } from '@/frontend/services/mcp';
 import { modelService } from '@/frontend/services/model';
 
+jest.mock('@/frontend/i18n/loadedWords', () => jest.requireActual('@/frontend/i18n/messages'));
 jest.mock('@/utils/logger', () => ({
   createLogger: () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }),
 }));

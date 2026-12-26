@@ -27,7 +27,8 @@ jest.mock('@/utils/storage/backend', () => ({
 import { fileProblemReportTicket, problemTicketMessage, PROBLEM_REPORT_TICKET_LABEL } from '@/backend/execution/flow/problemReportTickets';
 import { PROBLEM_REPORT_KINDS, problemReportsForHistory } from '@/shared/types/execution/problemReport';
 import { ticketService } from '@/backend/services/ticket';
-import { translate, type Translator } from '@/frontend/i18n';
+import type { Translator } from '@/frontend/i18n';
+import { translate } from '@/frontend/i18n/messages';
 import { ticketText } from '@/frontend/utils/ticketText';
 import { tellStoredChange } from '@/utils/storage/storedChanges';
 import { DEFAULT_WORKSPACE } from '@/utils/workspace';

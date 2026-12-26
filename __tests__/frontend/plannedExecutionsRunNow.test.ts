@@ -1,3 +1,4 @@
+/** @jest-environment ./jest.environment.jsdom.cjs */
 import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
 
 const answer = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body });

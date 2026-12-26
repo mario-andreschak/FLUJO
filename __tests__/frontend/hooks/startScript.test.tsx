@@ -1,20 +1,44 @@
+import type { ReactNode } from 'react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { createChatPageApi } from '@/frontend/chat/api';
+import { ChatPage } from '@/frontend/chat/ChatPage';
+import AppWrapper from '@/frontend/components/AppWrapper';
 import { detectBrowserLocale, getLocaleInfo, LOCALE_STORAGE_KEY, resolveLocale } from '@/frontend/i18n/locales';
 import { WORD_FILES } from '@/frontend/i18n/wordFiles';
-import { flowService } from '@/frontend/services/flow';
 import { modelService } from '@/frontend/services/model';
 import { startScript } from '@/frontend/utils/startScript';
 import { discoverWorkspaces } from '@/frontend/utils/workspaceDiscovery';
 import {
   __resetWorkspaceSelectionForTests, initializeWorkspaceSelection, TAB_WORKSPACE_STORAGE_KEY, WORKSPACE_STORAGE_KEY,
 } from '@/frontend/utils/workspaceSelection';
-import { answerOf } from '../../helpers/browserParts';
+import { answerOf, letTheBrowserMeasure } from '../../helpers/browserParts';
+import { installChangeStream } from '../../helpers/changeStream';
+import { StandInServer } from '../chat/standInServer';
+import { completeWindow } from '../components/chatBox/boxWindow';
+
+// These ship ESM, which Jest cannot load. The browser checks show real Markdown.
+jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
+jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
+jest.mock('next/navigation', () => jest.requireActual('../components/chatList/navigation'));
 
 const asked: string[] = [];
 let answer: (address: string) => Promise<Response>;
-const everything = (address: string) => answerOf(
-  address.startsWith('/api/workspaces') ? { workspaces: [{ name: 'default-workspace' }] } : [],
-);
+let models: object[];
+const server = new StandInServer();
+server.addChat({ id: 'c 1', title: 'One' });
+const SAVED: Record<string, unknown> = { theme: 'light', living_world_enabled: 'off' };
+const ANSWERS: Record<string, (query: URLSearchParams) => unknown> = {
+  '/api/workspaces': () => ({ workspaces: [{ name: 'default-workspace' }] }),
+  '/v1/chat/conversations/list': () => server.list({}),
+  '/v1/chat/conversations/c%201/open': () => server.openChat('c 1', {}),
+  '/api/model': () => models,
+  '/api/phones': () => ({ phones: [] }),
+  '/api/storage': query => ({ value: SAVED[query.get('key') ?? ''] ?? {} }),
+};
+const everything = (address: string) => {
+  const [path, query] = address.split('?');
+  return answerOf(ANSWERS[path]?.(new URLSearchParams(query)) ?? []);
+};
 const withoutOrigin = (address: string) => address.replace(window.location.origin, '');
 
 const open = (address = '/', mayAsk = true) => {
@@ -25,8 +49,12 @@ const open = (address = '/', mayAsk = true) => {
 
 const speaks = (languages: string[]) => jest.spyOn(navigator, 'languages', 'get').mockReturnValue(languages);
 
+beforeAll(completeWindow);
+beforeAll(letTheBrowserMeasure);
 beforeEach(() => {
+  installChangeStream();
   asked.length = 0;
+  models = [];
   localStorage.clear();
   sessionStorage.clear();
   __resetWorkspaceSelectionForTests();
@@ -56,16 +84,26 @@ describe('the language of the person', () => {
 });
 
 describe('what the first picture shows', () => {
-  it('is asked for once, before the page asks itself', async () => {
-    const early = open('/chat?conversation=c%201');
-    expect(early).toHaveLength(6);
-    initializeWorkspaceSelection();
-    const chats = createChatPageApi();
-    await Promise.all([
-      discoverWorkspaces(), chats.list({ limit: 60 }), chats.needsYou(), chats.openChat('c 1', { limit: 60 }),
-      modelService.tryLoadModels(), flowService.loadFlows({ refresh: true }),
-    ]);
-    expect(open('/world').slice(0, 6)).toEqual(early);
+  const showPage = async (page: ReactNode) => {
+    render(<AppWrapper>{page}</AppWrapper>);
+    await screen.findByRole('main');
+    await act(async () => { await new Promise(resolve => { setTimeout(resolve, 0); }); });
+  };
+
+  it.each([['/', 5], ['/chat?conversation=c%201', 3]])('is asked for once on %s, before the page asks itself', async (address, questions) => {
+    const early = [...open(address)];
+    expect(early).toHaveLength(questions);
+    await showPage(<ChatPage />);
+    await waitFor(() => expect(screen.getByLabelText('Message')).toBeTruthy());
+    expect(asked.filter(question => early.includes(question))).toEqual(early);
+    expect(window.flujoEarlyAnswers).toBeUndefined();
+  });
+
+  it('is not what a page opened later shows, when the first one had no use for it', async () => {
+    open('/');
+    await showPage(<p>Another page</p>);
+    models = [{ id: 'new', name: 'new', displayName: 'New', ApiKey: '' }];
+    await expect(modelService.tryLoadModels()).resolves.toEqual(models);
   });
 
   it('is asked anew the second time', async () => {

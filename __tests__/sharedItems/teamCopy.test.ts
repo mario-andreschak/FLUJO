@@ -73,7 +73,8 @@ jest.mock('@/backend/services/accounts/store', () => ({
 import path from 'node:path';
 import { getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
 import { leftOutHint, leftOutPlace } from '@/frontend/components/shared/leftOutWords';
-import { translate, type Translator } from '@/frontend/i18n/core';
+import type { Translator } from '@/frontend/i18n/core';
+import { translate } from '@/frontend/i18n/messages';
 import { mcpService } from '@/backend/services/mcp';
 import { appendAudit } from '@/backend/services/accounts/store';
 import { recordChange, type SharedEditor } from '@/backend/services/sharedItems/guard';

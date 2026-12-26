@@ -11,8 +11,9 @@ import { chatPath } from '@/frontend/components/Fleet/openMachine';
 import { PROBLEM_KEYS, eventLine, problemWords } from '@/frontend/components/Fleet/problemWords';
 import { adapterOf, type LocalItems } from '@/frontend/components/Fleet/sheets/localItems';
 import { secretsToSend, travelsAnything, withoutSecrets } from '@/frontend/components/Fleet/sheets/secretsToSend';
-import { translate, type Translator } from '@/frontend/i18n/core';
+import type { Translator } from '@/frontend/i18n/core';
 import { SUPPORTED_LOCALES } from '@/frontend/i18n/locales';
+import { translate } from '@/frontend/i18n/messages';
 import type { FleetErrorCode, FleetEvent, FleetProblem } from '@/shared/types/fleet';
 import { IDS, fleetFixture } from '../../fixtures/fleet/fleetFixture';
 
