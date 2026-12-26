@@ -38,7 +38,7 @@ export async function fleetOpenAiRoute(what: string, handler: () => Promise<Resp
     if (!isFleetError(error)) log.error(`${what} failed`, error);
     const problem = problemFrom(error);
     const message = [problem.message, problem.detail, problem.action].filter(Boolean).join(' ');
-    return NextResponse.json({ error: { message, type: 'fleet_error', code: problem.code, param: null } },
+    return NextResponse.json({ error: { message, type: 'fleet_error', code: problem.code, param: null }, problem },
       { status: fleetStatus(error), headers: NO_STORE });
   }
 }

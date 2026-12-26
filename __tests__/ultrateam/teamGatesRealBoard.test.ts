@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { FactoryTeam } from 'flujo-factory/team';
+import { BesideTeam } from 'flujo-factory/team';
 import type { GatedTask } from '@/backend/services/ultrateam/teamGates';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -25,7 +25,7 @@ import { callMemberBoardTool } from '@/backend/services/ultrateam/teamRunner';
 /** The tests of a task on FACTORY's real board, in real processes: what a stand-in board cannot show (#1965). */
 describe('a team\'s tests on the real board (#1965)', () => {
   let folder: string;
-  let team: FactoryTeam;
+  let team: BesideTeam;
   let gates: TeamGates;
   const task = async (): Promise<GatedTask> => team.supervisor().call('factory_workflow', { action: 'get', taskId: 'part-1' });
   const mail = async (agent: string): Promise<string> => (await team.member(agent).call('factory_inbox', { markRead: false })).messages.map((message: { text: string }) => message.text).join('\n');
@@ -54,13 +54,13 @@ describe('a team\'s tests on the real board (#1965)', () => {
   beforeEach(async () => {
     mockSaved.testAnswers = undefined;
     folder = await mkdtemp(path.join(tmpdir(), 'team-gates-'));
-    team = new FactoryTeam(path.join(folder, 'board.sqlite'));
-    team.create({ mission: 'A tool', agents: [{ id: 'boss', role: 'coordinator' }, { id: 'ana', parentId: 'boss' }, { id: 'bea', parentId: 'boss' }, { id: 'rita', role: 'verifier', parentId: 'boss' }] });
+    team = new BesideTeam(path.join(folder, 'board.sqlite'));
+    await team.create({ mission: 'A tool', agents: [{ id: 'boss', role: 'coordinator' }, { id: 'ana', parentId: 'boss' }, { id: 'bea', parentId: 'boss' }, { id: 'rita', role: 'verifier', parentId: 'boss' }] });
     gates = new TeamGates('team-1', team, async () => undefined);
   });
   afterEach(async () => {
     gates.stop();
-    team.close();
+    await team.close();
     await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 

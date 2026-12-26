@@ -14,12 +14,13 @@ import { createLogger } from '@/utils/logger';
 import { loadItem } from '@/utils/storage/backend';
 import { loadConversationFile, loadConversationFileMetadata } from './conversationFiles';
 import { saveBetweenRuns } from './conversationChange';
+import { forgetOutdatedCopy } from './conversationStateCache';
 import { recoverMessagesFromLog, repairDanglingToolCalls } from './conversationLog';
 import { lendExecutionAuthority } from './executionAuthority';
-import { loadConversationState } from './loadConversationState';
+import { loadConversationState, mayRepairSavedState } from './loadConversationState';
 import { pushStepNotice, tellPerson } from './flujoControlMessage';
 import { deriveLastErrorFromLastResponse } from './normalizeError';
-import { addHelperInput, askWhetherItHappened, hasAllAnswers, isWaitingForPerson, parkWaitingChat, pausedUntil } from './pendingInputs';
+import { addHelperInput, askWhetherItHappened, hasAllAnswers, isWaitingForPerson, parkWaitingChat, pausedUntil, waitsForHelper } from './pendingInputs';
 import { persistConversationState } from './persistConversationState';
 import { commitRecoveryTransition, markCallsCutOff, setRecoveryTransition } from './recoveryCheckpoint';
 import { isAtWorkElsewhere, isOwnerAlive, markOwnRun, recoveryOwnerId } from './runOwner';
@@ -29,6 +30,7 @@ import { isLedElsewhere } from './whenToAskAgain';
 
 const log = createLogger('backend/execution/flow/interruptedRun');
 
+const LOOK_AGAIN_MS = 1_000;
 const LOST_CALL_RESULT = 'FLUJO was closed before this call ended, so it has no result. Make the same call again if you still need it.';
 const GO_ON_TEXT = 'FLUJO was closed while you worked and is open again. Go on where you stopped. Do not begin again with what is already done above.';
 
@@ -47,12 +49,51 @@ export function isInterruptedRun(
  * deleted meanwhile, there is nothing to settle: undefined.
  */
 export async function takeOverInterruptedRun(storageKey: StorageKey, state: SharedState): Promise<SharedState | undefined> {
-  if (!isInterruptedRun(state)) return state;
-  if (state.parentRunId && await isExpected(state)) {
-    const parent = await loadConversationState(state.parentRunId);
-    if (parent && isInterruptedRun(parent)) return undefined;
+  return isInterruptedRun(state) ? takeOverWithItsChat(storageKey, state) : state;
+}
+
+/**
+ * A chat that waits for a person has no run, and still has helpers that belong to it. One of them can have its answer
+ * while the chat was not told any more. Then it goes on with that, as far as it knows everything now.
+ */
+export async function takeOverWaitingChat(storageKey: StorageKey, state: SharedState): Promise<SharedState | undefined> {
+  if (isInterruptedRun(state) || !isOurs(state)) return takeOverWithItsChat(storageKey, state);
+  if (state.status !== 'awaiting_tool_approval') return state;
+  await withWorkspaceRuntimeLock(`run-${state.conversationId}`, () => settleWaiting(storageKey, state));
+  return state;
+}
+
+const isOurs = ({ recovery }: SavedChat): boolean => recovery?.ownerId === recoveryOwnerId();
+/** Something of it runs. A chat whose answers have all come only waits for its turn. */
+const isRunning = ({ status, recovery }: SavedChat): boolean => status === 'running' || Boolean(recovery?.startedTools?.length);
+
+/**
+ * A chat and the helpers it waits for go on in one FLUJO. Were they apart, the chat could not go on with its helper and
+ * would ask another one, which does the same work again. So a helper is taken over only from the chat that waits for it,
+ * also when that one waits for a person and had no run to go on with.
+ */
+async function takeOverWithItsChat(storageKey: StorageKey, state: SharedState): Promise<SharedState | undefined> {
+  const { conversationId, parentRunId } = state;
+  const isAwaited = parentRunId !== undefined && await isExpected(state);
+  if (isAwaited) await forgetOutdatedCopy(parentRunId);
+  const chat = isAwaited ? await loadConversationState(parentRunId) : undefined;
+  if (!chat) return takeOver(storageKey, state);
+  if (isInterruptedRun(chat)) return undefined;
+  const isItsHelper = waitsForHelper(chat, conversationId!);
+  if (isItsHelper && chat.recovery?.ownerId && !isOurs(chat)) {
+    if (!mayRepairSavedState(chat) || await isAtWorkElsewhere(state.recovery)) return undefined;
+    if (!await takeOverWithItsChat(`conversations/${parentRunId}` as StorageKey, chat)) return undefined;
   }
-  return takeOver(storageKey, state);
+  return takeOver(storageKey, state, isItsHelper);
+}
+
+/** A helper that another FLUJO works on: its chat waits for the end of that, however it came to be there. */
+export async function untilNoOtherFlujoWorksOn(conversationId: string, isStopped: () => boolean): Promise<void> {
+  for (;;) {
+    const saved = await loadConversationFileMetadata<SharedState>(conversationId);
+    if (!saved || !isRunning(saved) || !await isAtWorkElsewhere(saved.recovery) || isStopped()) return;
+    await new Promise((lookAgain) => setTimeout(lookAgain, LOOK_AGAIN_MS));
+  }
 }
 
 /**
@@ -65,15 +106,23 @@ export async function workLeftInChat({ id, conversationId }: { id: string; conve
   return isUnderWay(status) && recovery.ownerId && !await isOwnerAlive(recovery) ? 'open' : undefined;
 }
 
-async function takeOver(storageKey: StorageKey, state: SharedState): Promise<SharedState | undefined> {
+const recoveryOf = async (id: string | undefined) => id ? (await loadConversationFileMetadata<SharedState>(id))?.recovery : undefined;
+
+/** `isHelperOfOurs`: the chat that waits for it is here, so another FLUJO keeps it only while it works on it. */
+async function takeOver(storageKey: StorageKey, state: SharedState, isHelperOfOurs = false): Promise<SharedState | undefined> {
   const id = state.conversationId;
-  if (!id || !isInterruptedRun(state)) return state;
+  const isWaiting = state.status === 'awaiting_tool_approval' && !isInterruptedRun(state);
+  if (!id || !state.recovery?.ownerId || isOurs(state) || !(isInterruptedRun(state) || isWaiting)) return state;
+  const { ownerId } = state.recovery;
   return withWorkspaceRuntimeLock(`run-${id}`, async () => {
     const saved = await loadConversationFileMetadata<SharedState>(id);
-    if (!saved || await isAtWorkElsewhere(saved.recovery)) return undefined;
-    const current = !saved.recovery || saved.recovery.ownerId === state.recovery!.ownerId ? state : await loadConversationFile(id, state);
+    if (!saved) return undefined;
+    const isKept = isHelperOfOurs ? isRunning(saved) || await isAtWorkElsewhere(await recoveryOf(state.parentRunId)) : !isWaiting || isInterruptedRun(saved) || saved.recovery?.ownerId !== ownerId;
+    if (isKept && await isAtWorkElsewhere(saved.recovery)) return undefined;
+    const current = !saved.recovery || saved.recovery.ownerId === ownerId ? state : await loadConversationFile(id, state);
     lendExecutionAuthority(current, state.executionAuthority);
     if (isInterruptedRun(current)) await settle(storageKey, current);
+    else if (current.status === 'awaiting_tool_approval' && !isOurs(current)) await settleWaiting(storageKey, current);
     return current;
   });
 }
@@ -142,6 +191,13 @@ async function settle(storageKey: StorageKey, state: SharedState): Promise<void>
   log.info('Took over a run that was cut off', { conversationId: state.conversationId, asks: state.pendingInputs?.length ?? 0 });
 }
 
+async function settleWaiting(storageKey: StorageKey, state: SharedState): Promise<void> {
+  await recoverMessagesFromLog(state);
+  await bringHelpersAlong(state);
+  markOwnRun(state.recovery!);
+  await commitRecoveryTransition(storageKey, state, isWaitingForPerson(state) ? 'paused' : 'running');
+}
+
 /** The run had come to its end, and only the last save of the chat is missing. */
 function endAsLogged(state: SharedState): boolean {
   const { classification, failure } = state.recovery!;
@@ -207,7 +263,7 @@ async function keepForGoingOn(state: SharedState): Promise<void> {
   recovery.startedTools = undefined;
 }
 
-/** Each helper it waited for goes on with it, from where that one stopped. What a helper asks is asked here too. */
+/** Each helper it waited for goes on with it, from where that one stopped. It asks what they ask, and nothing they have an answer to. */
 async function bringHelpersAlong(state: SharedState): Promise<void> {
   const open = new Set(openCalls(state).map(({ id }) => id));
   const lanes = Object.values(state.subflowInvocations ?? {}).flatMap((invocation) => invocation.lanes)
@@ -219,9 +275,10 @@ async function bringHelpersAlong(state: SharedState): Promise<void> {
   for (const { id, toolCallId, lane } of helpers) {
     const saved = await loadConversationFile<SharedState | undefined>(id, undefined);
     if (saved) lendExecutionAuthority(saved, state.executionAuthority);
-    const helper = saved && await takeOver(`conversations/${id}` as StorageKey, saved);
+    const helper = saved && await takeOver(`conversations/${id}` as StorageKey, saved, true);
     if (!helper) continue;
     if (lane) lane.status = 'waiting';
+    state.pendingInputs = state.pendingInputs?.filter((input) => input.helper?.conversationId !== id || helper.pendingInputs?.some((open) => open.id === input.id));
     for (const input of helper.pendingInputs ?? []) addHelperInput(state, input, id, toolCallId);
   }
 }
