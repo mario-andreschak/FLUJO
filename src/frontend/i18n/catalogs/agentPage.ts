@@ -322,7 +322,7 @@ export const agentSetupMessageRows = {
   'agentPage.versions.presentation': ['Picture and language', 'Imagen e idioma', 'Bild und Sprache', 'Image et langue', 'Immagine e lingua', 'Imagem e idioma', '图片和语言'],
   'agentPage.setup.appliesNext': ['Changes count from the next chat or task on.', 'Los cambios valen a partir del próximo chat o tarea.', 'Änderungen gelten ab dem nächsten Chat oder der nächsten Aufgabe.', 'Les changements s’appliquent dès le prochain chat ou la prochaine tâche.', 'Le modifiche valgono dalla prossima chat o attività.', 'As alterações valem a partir do próximo chat ou da próxima tarefa.', '更改从下一次聊天或任务开始生效。'],
   'agentPage.setup.changedNote': ['Changed', 'Cambiado', 'Geändert', 'Modifié', 'Modificato', 'Alterado', '已更改'],
-  'agentPage.setup.aiChanged': ['AI model changed', 'Modelo de IA cambiado', 'KI-Modell geändert', 'Modèle d’IA modifié', 'Modello IA modificato', 'Modelo de IA alterado', '已更改 AI 模型'],
+  'agentPage.setup.aiChanged': ['AI model changed', 'Modelo de IA cambiado', 'KI-Modell geändert', 'Modèle d’IA modifié', 'Modello di IA modificato', 'Modelo de IA alterado', '已更改 AI 模型'],
   'agentPage.setup.aiInSteps.one': ['For {count} step', 'Para {count} paso', 'Für {count} Schritt', 'Pour {count} étape', 'Per {count} passo', 'Para {count} passo', '用于 {count} 个步骤'],
   'agentPage.setup.aiInSteps.other': ['For {count} steps', 'Para {count} pasos', 'Für {count} Schritte', 'Pour {count} étapes', 'Per {count} passi', 'Para {count} passos', '用于 {count} 个步骤'],
   'agentPage.setup.about': ['About', 'Acerca de', 'Über ihn', 'À propos', 'Informazioni', 'Sobre', '关于'],
