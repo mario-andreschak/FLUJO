@@ -199,15 +199,16 @@ describe('pre-Persona persistence compatibility', () => {
     mockPersistenceStore.set(storageKey, jsonRoundTrip(fixture));
 
     const loaded = await loadConversationState('legacy-conversation');
-    expect(loaded).toEqual(fixture);
+    const sameChat = { ...fixture, appNamesAt: expect.any(Number) };
+    expect(loaded).toEqual(sameChat);
     expectPersonaLess(loaded);
 
     await persistConversationState(storageKey, loaded!);
-    expect(mockPersistenceStore.get(storageKey)).toEqual(fixture);
+    expect(mockPersistenceStore.get(storageKey)).toEqual(sameChat);
 
     getConversationStates().clear();
     const reloaded = await loadConversationState('legacy-conversation');
-    expect(reloaded).toEqual(fixture);
+    expect(reloaded).toEqual(sameChat);
     expectPersonaLess(reloaded);
   });
 
@@ -237,7 +238,7 @@ describe('pre-Persona persistence compatibility', () => {
 
     const loaded = await loadConversationState('persona-conversation');
 
-    expect(loaded).toEqual(state);
+    expect(loaded).toEqual({ ...state, appNamesAt: expect.any(Number) });
     expect(conversationLog.recoverMessagesFromLog).not.toHaveBeenCalled();
     expect(conversationLog.repairDanglingToolCalls).not.toHaveBeenCalled();
     expect(interruptedRun.takeOverInterruptedRun).not.toHaveBeenCalled();
