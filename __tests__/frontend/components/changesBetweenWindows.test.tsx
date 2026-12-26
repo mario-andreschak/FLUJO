@@ -21,7 +21,7 @@ class Channel {
   onmessage: ((event: { data: unknown }) => void) | null = null;
   constructor(readonly name: string) { Channel.open.add(this); }
   postMessage(data: unknown): void {
-    for (const other of Channel.open) if (other !== this && other.name === this.name) queueMicrotask(() => { if (Channel.open.has(other)) other.onmessage?.({ data }); });
+    for (const other of Channel.open) if (other !== this && other.name === this.name) void Promise.resolve().then(() => { if (Channel.open.has(other)) other.onmessage?.({ data }); });
   }
   close(): void { Channel.open.delete(this); }
 }
