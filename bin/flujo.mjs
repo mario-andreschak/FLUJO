@@ -38,7 +38,8 @@ import { bootstrapDirectory, defaultDataDirectory, loadBootstrapEnvironment } fr
 import { LinkToNowhereError, prepareRealFolder } from '../scripts/canonical-data-root.mjs';
 import { isKept, keep } from './keeper.mjs';
 import { launcherPort, nextFreePort } from './launcher-port.mjs';
-import { HAS_LAUNCHER, stopServerWithLauncher } from './server-stop.mjs';
+import { OWN_MARK } from './process-tree.mjs';
+import { stopServerWithLauncher, withLauncher } from './server-stop.mjs';
 import { installedVersion, readJson, START_AGAIN, versionToStart } from './versions.mjs';
 
 const require = createRequire(import.meta.url);
@@ -235,10 +236,11 @@ if (process.platform === 'win32' && !instance.env.UV_THREADPOOL_SIZE) {
   instance.env.UV_THREADPOOL_SIZE = '16';
 }
 const startedAt = Date.now();
+const launched = withLauncher();
 const child = spawn(process.execPath, [...serverNodeArgs(instance.env), nextBin, ...nextArgs], {
   stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
   cwd: packageRoot,
-  env: { ...instance.env, ...HAS_LAUNCHER },
+  env: { ...instance.env, ...launched },
 });
 const registered = instance.register(child.pid).catch(() => {
   console.error('[FLUJO] Could not register private local instance discovery.');
@@ -247,7 +249,7 @@ process.once('exit', instance.cleanup);
 
 let openerTimer;
 const stopping = stopServerWithLauncher(child, {
-  startedAt, hearsMessages: desktop || kept,
+  startedAt, run: launched[OWN_MARK], hearsMessages: desktop || kept,
   onStop: () => { instance.cleanup(); clearTimeout(openerTimer); },
 });
 if (desktop) {

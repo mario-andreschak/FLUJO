@@ -52,8 +52,22 @@ returns a `SafeCloseResult` so teardown is verifiable rather than assumed.
 `MCPService.disconnectAll(reason)` tears down every live connection at the same
 time, clearing retry timers first so a pending retry cannot re-fork a server mid-shutdown.
 `shutdownBackendServices()` in `src/backend/init.ts` runs it for every workspace and
-is armed on `SIGINT`/`SIGTERM`/`SIGHUP` (POSIX) with a 20s cap. A tool server
+is armed on `SIGINT`/`SIGTERM`/`SIGHUP` with a 20s cap. A tool server
 that still runs then is ended with everything it started before FLUJO exits.
+
+Windows ends all programs of a console window about five seconds after somebody closes
+it. There FLUJO first saves what is not saved yet and at the same time ends every
+tool with all it started, without a polite wait (`closeWithItsWindow()` in `init.ts`).
+
+A FLUJO that crashes or is killed can end nothing itself. So everything it starts
+inherits a mark in its environment (`FLUJO_COMMAND`), and its launcher ends what
+carries the mark as soon as the server went without being asked
+(`bin/end-programs.mjs`). When the launcher is gone too, the next start does it
+before any chat goes on: a note in `running/` of the data folder says which mark
+belongs to which FLUJO (`src/backend/ownPrograms.ts`). A second FLUJO has a mark of
+its own and is never touched. What stands apart on purpose stays: on Windows a
+program with a window of its own, such as the person's browser, on Mac and Linux
+one in a process group of its own.
 
 Cleanup of a sandbox and its authority never blocks the event loop (#1423). When a
 server stops by itself, the MCP SDK reports it synchronously, so its cleanup

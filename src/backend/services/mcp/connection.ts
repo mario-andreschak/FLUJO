@@ -49,6 +49,7 @@ import {
 import { ChildProcess } from "child_process";
 import { createOAuthClientProvider } from "./oauth";
 import { isClientConnectionClosed } from "@/utils/mcp/utils";
+import { endsWithFlujo } from "@/utils/process/endsWithFlujo";
 import { attachWholeServerEnd, endStdioServer } from "./stdioProcess";
 import { getDataDir } from "@/utils/paths";
 import { resolveServerCwd } from "@/utils/mcp/resolveServerCwd";
@@ -1058,6 +1059,7 @@ async function resolveProgramLaunch(
   transformedEnv.FLUJO_PARENT_DATA_DIR = parentDataDir;
   transformedEnv.FLUJO_DATA_DIR = workspaceDataDir;
   transformedEnv.FLUJO_WORKSPACE = getCurrentWorkspace();
+  Object.assign(transformedEnv, endsWithFlujo());
   if (shippedDescriptor?.defaultName === 'browser') {
     // Package installation happens before the child's private HOME/cache is
     // created. Existing records may therefore have no explicit browser-binary

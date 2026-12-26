@@ -33,7 +33,8 @@ import { LinkToNowhereError, prepareRealFolder } from './canonical-data-root.mjs
 import { applyExposureRuntimeEnv, withExposureHostname } from './exposure-mode.mjs';
 import { prepareLocalInstance, withLocalInstanceHostname, privateStorageFailureStage } from './local-instance.mjs';
 import { isKept, keep } from '../bin/keeper.mjs';
-import { HAS_LAUNCHER, stopServerWithLauncher } from '../bin/server-stop.mjs';
+import { OWN_MARK } from '../bin/process-tree.mjs';
+import { stopServerWithLauncher, withLauncher } from '../bin/server-stop.mjs';
 import { withScaledHeap } from '../bin/node-heap.mjs';
 import { installedVersion, START_AGAIN, versionToStart } from '../bin/versions.mjs';
 
@@ -149,8 +150,8 @@ function endAs({ code, signal }, parent = process) {
  * Forward native launcher shutdown and remove only this launch's registration.
  * `startAgain` starts the version the server asked for when it ended, and says how that one ended.
  */
-export function forwardNextShutdown(child, instance, registered, { startedAt = Date.now(), parent = process, graceMs, startAgain } = {}) {
-  const stopping = stopServerWithLauncher(child, { startedAt, hearsMessages: isKept(), onStop: instance.cleanup, parent, graceMs });
+export function forwardNextShutdown(child, instance, registered, { startedAt = Date.now(), run, parent = process, graceMs, startAgain } = {}) {
+  const stopping = stopServerWithLauncher(child, { startedAt, run, hearsMessages: isKept(), onStop: instance.cleanup, parent, graceMs });
   parent.once('exit', instance.cleanup);
   child.on('exit', async (code, signal) => {
     await registered;
@@ -236,14 +237,15 @@ async function launchNext(passthroughArgs) {
 
   const startedAt = Date.now();
   const isServer = passthroughArgs[0] === 'start';
+  const launched = isServer ? withLauncher() : undefined;
   const child = spawn(process.execPath, [...serverNodeArgs(instance.env), nextBin, ...nextArgs], {
     stdio: ['inherit', 'inherit', 'inherit', ...(isServer ? ['ipc'] : [])],
-    env: { ...instance.env, ...(isServer && HAS_LAUNCHER) },
+    env: { ...instance.env, ...launched },
   });
   const registered = instance.register(child.pid).catch(() => {
     console.error('[FLUJO] Could not register private local instance discovery.');
   });
-  forwardNextShutdown(child, instance, registered, { startedAt, startAgain: keeper?.keep });
+  forwardNextShutdown(child, instance, registered, { startedAt, run: launched?.[OWN_MARK], startAgain: keeper?.keep });
 
   child.on('error', error => {
     console.error('[FLUJO] Failed to launch next:', error);

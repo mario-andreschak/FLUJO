@@ -20,7 +20,7 @@ function fixture(t) {
     rmSync(root, { recursive: true, force: true });
   });
   const app = path.join(root, 'package');
-  for (const relative of ['bin/flujo.mjs', 'bin/launcher-port.mjs', 'bin/process-tree.mjs', 'bin/server-stop.mjs', 'bin/node-runtime.mjs', 'bin/keeper.mjs', 'bin/versions.mjs',
+  for (const relative of ['bin/flujo.mjs', 'bin/launcher-port.mjs', 'bin/process-tree.mjs', 'bin/server-stop.mjs', 'bin/end-programs.mjs', 'bin/node-runtime.mjs', 'bin/keeper.mjs', 'bin/versions.mjs',
     'bin/app-node-runtime-preflight.mjs', 'bin/node-runtime-update.mjs', 'bin/node-heap.mjs',
     'bin/node-runtime-preflight.mjs', 'scripts/bootstrap-directory.mjs', 'scripts/launch-next.mjs',
     'scripts/local-instance.mjs', 'scripts/exposure-mode.mjs', 'scripts/canonical-data-root.mjs']) {
@@ -394,7 +394,7 @@ for (const entry of ['bin/flujo.mjs --no-open --port 43552', 'scripts/launch-nex
     const said = { stdout: '', stderr: '' };
     for (const stream of ['stdout', 'stderr']) launcher[stream].on('data', (data) => { said[stream] += data; });
     const ended = once(launcher, 'close');
-    while (!said.stdout.includes('LAUNCHER 1')) await once(launcher.stdout, 'data');
+    while (!said.stdout.includes(`LAUNCHER ${launcher.pid}`)) await once(launcher.stdout, 'data');
     return {
       launcher, said, ended,
       press: () => { if (launcher.connected) launcher.send({ type: 'flujo:stop', signal: 'SIGINT' }, () => {}); },
