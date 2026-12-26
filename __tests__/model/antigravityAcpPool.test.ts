@@ -522,6 +522,21 @@ describe('the computer\'s Google sign-in', () => {
     expect(mockSpawns).toBe(3);
   });
 
+  test('a missing sign-in stays known after a restart: nothing nobody asked for starts agy, which would open Google\'s page', async () => {
+    const lookUp = () => listAntigravityModels(antigravityAccountProfile(), '');
+    const restarted = () => _resetAntigravityPoolForTests();
+    mockScenario = { authenticate: { error: { code: -32000, message: 'Authentication required' } } };
+    await expect(lookUp()).rejects.toMatchObject({ code: 'sign_in_required' });
+    expect(mockSpawns).toBe(1);
+    await restarted();
+    await expect(lookUp()).rejects.toMatchObject({ code: 'sign_in_required' });
+    expect(mockSpawns).toBe(1);
+    mockScenario = {};
+    await expect(listAntigravityModels(antigravityAccountProfile(), '', { retrySignIn: true })).resolves.toMatchObject({ agentVersion: '1.5.22' });
+    await restarted();
+    await expect(lookUp()).resolves.toMatchObject({ agentVersion: '1.5.22' });
+  });
+
   test('agy losing the sign-in while it runs is stopped; the model list stops showing it, and loading the list authenticates a new agy', async () => {
     mockScenario = { signedOutAfterSessions: 1 };
     const first = await account();
