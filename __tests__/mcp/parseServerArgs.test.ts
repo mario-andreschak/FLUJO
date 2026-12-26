@@ -1,5 +1,5 @@
 import { processPathLikeArgument } from '@/utils/mcp/processPathLikeArgument';
-import { parseServerConfig } from '@/utils/mcp/parseServerConfig';
+import { configFromReadme } from '@/utils/mcp/configparse/readme';
 
 // Regression coverage for issue #40: parsing `npx -y @softeria/ms-365-mcp-server`
 // produced args ["-y", "@softeria/", "--toon"] - the scoped package name was
@@ -39,7 +39,7 @@ describe('processPathLikeArgument (#40)', () => {
   });
 });
 
-describe('parseServerConfig args extraction (#40)', () => {
+describe('configFromReadme args extraction (#40)', () => {
   it('preserves every arg of an npx/scoped-package command from a README JSON block', () => {
     const readme = [
       '# ms-365-mcp-server',
@@ -56,10 +56,9 @@ describe('parseServerConfig args extraction (#40)', () => {
       '```',
     ].join('\n');
 
-    const { config } = parseServerConfig(readme, false, 'ms-365-mcp-server');
-    const stdio = config as { command?: string; args?: string[] };
+    const { config } = configFromReadme(readme, 'ms-365-mcp-server');
 
-    expect(stdio.command).toBe('npx');
-    expect(stdio.args).toEqual(['-y', '@softeria/ms-365-mcp-server', '--toon']);
+    expect(config?.command).toBe('npx');
+    expect(config?.args).toEqual(['-y', '@softeria/ms-365-mcp-server', '--toon']);
   });
 });

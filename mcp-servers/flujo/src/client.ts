@@ -38,8 +38,10 @@ export const FLEET_CALLER_HEADER = 'x-flujo-fleet-caller';
  * back for it act for the person or automation the request works for. FLUJO takes the sign back with the answer.
  */
 export const RUN_SIGN_HEADER = 'x-flujo-run-sign';
-/** The linked machine a request works for, the run in FLUJO that sent it, and the sign of whoever it works for. */
-const askers = new AsyncLocalStorage<{ fleetCaller?: string; run?: string; runSign?: string }>();
+/** The header that tells FLUJO that a call belongs to the automation that works alone there. */
+export const PASS_HEADER = 'x-flujo-run-pass';
+/** The linked machine a request works for, the run in FLUJO that sent it, the sign of whoever it works for, and the pass of the automation that works alone. */
+const askers = new AsyncLocalStorage<{ fleetCaller?: string; run?: string; runSign?: string; runPass?: string }>();
 
 function flujoMeta(meta: unknown): Record<string, unknown> {
   const flujo = meta && typeof meta === 'object' ? (meta as { flujo?: unknown }).flujo : undefined;
@@ -53,11 +55,12 @@ export function fleetCallerOf(meta: unknown): string | undefined {
 
 /** Runs one request of this server as the work `_meta` names. */
 export function withAsker<T>(meta: unknown, work: () => T): T {
-  const { ownerScope, runSign } = flujoMeta(meta);
+  const { ownerScope, runSign, runPass } = flujoMeta(meta);
   return askers.run({
     fleetCaller: fleetCallerOf(meta),
     ...(typeof ownerScope === 'string' ? { run: ownerScope } : {}),
     ...(typeof runSign === 'string' ? { runSign } : {}),
+    ...(typeof runPass === 'string' ? { runPass } : {}),
   }, work);
 }
 
@@ -67,10 +70,11 @@ export function askingRun(): string | undefined {
 }
 
 export function askerHeaders(): Record<string, string> {
-  const { fleetCaller, runSign } = askers.getStore() ?? {};
+  const { fleetCaller, runSign, runPass } = askers.getStore() ?? {};
   return {
     ...(fleetCaller ? { [FLEET_CALLER_HEADER]: fleetCaller } : {}),
     ...(runSign ? { [RUN_SIGN_HEADER]: runSign } : {}),
+    ...(runPass ? { [PASS_HEADER]: runPass } : {}),
   };
 }
 
@@ -140,6 +144,7 @@ const AUTOMATION_TOOLS = new Set([
   'update_planned_execution',
   'create_planned_execution',
   'delete_planned_execution',
+  'clear_waiting_starts',
   'create_ticket_for_human',
 ]);
 const STATE_TOOLS = new Set([

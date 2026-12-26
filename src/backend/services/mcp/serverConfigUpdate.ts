@@ -12,7 +12,7 @@ import { saveConfig } from "./config";
 import { noteItemSave } from "@/backend/services/fleet/machineChanges";
 import { withServerConfigTurn, type ServerConfigTurn } from "./serverConfigTurn";
 import { mayRunBeside, pinServer, retireServer, unpinServer } from "./mcpLeasePool";
-import { rememberServerRename } from "./renamedServers";
+import { formerNamesOf } from "./appNames";
 import { forgetRetiringServer } from "./retiringServers";
 import { ALWAYS_ON_PIN, peekRuntime } from "./lifecycleCoordinator";
 import { moveToolCount } from "./toolCounts";
@@ -96,40 +96,7 @@ export async function updateServerConfig(
   // managed root explicitly. A failure here must never block the config update.
   await host.ensureManagedServerRootDir(updatedConfig);
 
-  if (isRename) {
-    rememberServerRename(serverName, updatedConfig.name);
-    // Flow nodes persist MCP bindings by server name (`properties.boundServer`).
-    // Once the config has been safely re-keyed, cascade the rename through every
-    // saved flow so those references do not become dangling. Keep this import lazy:
-    // the execution/flow layer already depends on MCPService, and a static import
-    // here would introduce a module-initialization cycle.
-    try {
-      const { flowService } = await import("@/backend/services/flow");
-      const migration = await flowService.migrateMcpServerReferences(
-        serverName,
-        updatedConfig.name,
-      );
-      if (!migration.success) {
-        log.warn(
-          `updateServerConfig: Server rename succeeded, but some flow references could not be migrated`,
-          migration,
-        );
-      } else if (migration.migratedReferences > 0) {
-        log.info(
-          `updateServerConfig: Migrated ${migration.migratedReferences} MCP reference(s) across ${migration.migratedFlows} flow(s)`,
-        );
-      }
-    } catch (error) {
-    if (error instanceof BundledFlujoWorkloadError || error instanceof McpRuntimeAuthorityRetirementError) throw error;
-      // The config rename is already durable at this point. Do not report the
-      // entire rename as failed (which would make a retry address the vanished old
-      // name), but retain a high-signal log if flow persistence was unavailable.
-      log.warn(
-        `updateServerConfig: Server rename succeeded, but flow-reference migration failed`,
-        error,
-      );
-    }
-  }
+  if (isRename) await (await import('./serverRename')).followServerRename(serverName, updatedConfig.name);
 
   // Handle connection state based on config changes.
   if (isRename) {
@@ -198,6 +165,8 @@ async function saveUpdate(
 ): Promise<SavedUpdate | MCPServiceResponse> {
   updates = withoutShownState(updates);
   delete updates.givenName;
+  delete updates.formerNames;
+  delete updates.nameSince;
 
   // Load all configs from storage
   const configsResult = await host.loadServerConfigs();
@@ -231,7 +200,7 @@ async function saveUpdate(
     typeof updates.name === "string" &&
     updates.name !== serverName;
 
-  if (isRename) Object.assign(updates, freeNames(updates.name!, configs.filter(c => c !== config)));
+  if (isRename) Object.assign(updates, freeNames(updates.name!, configs.filter(c => c !== config)), { formerNames: formerNamesOf(config!) });
 
   if (!config && updates.name) {
     // New HTTP servers must not inherit the stdio launch surface.
@@ -241,6 +210,7 @@ async function saveUpdate(
     const remote = updates.transport === 'streamable' || updates.transport === 'sse';
     const created: MCPServerConfig = {
       name: updates.name,
+      nameSince: Date.now(),
       ...(remote ? {
         transport: updates.transport as 'streamable' | 'sse',
         serverUrl: (updates as Partial<MCPStreamableConfig | MCPSSEConfig>).serverUrl ?? '',
@@ -473,7 +443,11 @@ export async function restoreServerConfig(host: ServerConfigUpdateHost, deleted:
     const configs = await host.loadServerConfigs();
     if (!Array.isArray(configs)) throw new Error(configs.error);
     const { name, givenName = deleted.givenName } = freeNames(deleted.name, configs);
-    const config = { ...deleted, name, ...(givenName ? { givenName } : {}) };
+    const inItsPlace = name === deleted.name ? undefined : configs.find((config) => config.name === deleted.name);
+    const config = {
+      ...deleted, name, ...(givenName ? { givenName } : {}),
+      ...(name === deleted.name ? {} : { formerNames: formerNamesOf(deleted, inItsPlace?.nameSince) }),
+    };
     const saved = await saveConfig(new Map([...configs, config].map((c) => [c.name, c])), turn);
     if (!saved.success) throw new Error(saved.error);
     await noteItemSave('app', { itemId: name, name, before: null, after: config });

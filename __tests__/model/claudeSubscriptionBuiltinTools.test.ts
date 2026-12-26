@@ -66,6 +66,7 @@ jest.mock('@/backend/services/mcp', () => ({
     getClientGeneration: (...a: unknown[]) => getClientGenerationMock(...(a as [])),
     getToolSchemaHash: (...a: unknown[]) => getToolSchemaHashMock(...(a as [])),
     listServerTools: (...a: unknown[]) => listServerToolsMock(...(a as [])),
+    connectServer: async () => ({ success: true }),
     loadServerConfigs: (...a: unknown[]) => loadServerConfigsMock(...(a as [])),
     isMcpAppAccessEnabled: async (serverName: string) => {
       const configs = await loadServerConfigsMock();
@@ -1141,7 +1142,7 @@ it('requeues Claude steering when its authority check rejects before the SDK wri
   expect(batch.acknowledge).not.toHaveBeenCalled();
 });
 
-it('rejects a stale MCP client after SDK permission approval', async () => {
+it('does not call a tool that is gone after its app connected again during SDK permission approval', async () => {
   let sdkResult: unknown;
   const approve = jest.fn(async () => {
     getClientGenerationMock.mockReturnValue(2);
@@ -1166,7 +1167,7 @@ it('rejects a stale MCP client after SDK permission approval', async () => {
 
   expect(approve).toHaveBeenCalledTimes(1);
   expect(callToolMock).not.toHaveBeenCalled();
-  expect(sdkResult).toMatchObject({ isError: true, content: [{ type: 'text', text: expect.stringContaining('re-registered') }] });
+  expect(sdkResult).toMatchObject({ isError: true, content: [{ type: 'text', text: expect.stringContaining('does not have this tool any more') }] });
   expect(transcript?.filter(message => message.role === 'tool')).toHaveLength(1);
 });
 
@@ -1231,18 +1232,16 @@ describe('a long Claude session after its MCP server reconnects', () => {
     return results;
   }
 
-  it('refuses the call planned before the reconnect, then runs the retry on the new connection', async () => {
-    const [refused, retried] = await twoCallsAfterReconnect(schema);
-    expect(refused).toMatchObject({ isError: true, content: [{ type: 'text', text: expect.stringContaining('call it again') }] });
-    expect(retried).not.toMatchObject({ isError: true });
-    expect(callToolMock).toHaveBeenCalledTimes(1);
+  it('runs a call planned before the reconnect on the new connection', async () => {
+    for (const result of await twoCallsAfterReconnect(schema)) expect(result).not.toMatchObject({ isError: true });
+    expect(callToolMock).toHaveBeenCalledTimes(2);
     expect(listServerToolsMock).toHaveBeenCalledWith('my-server', 'model');
   });
 
   it('keeps refusing a tool whose input schema changed on the new connection', async () => {
     const results = await twoCallsAfterReconnect({ type: 'object', properties: { q: { type: 'number' } } });
     for (const result of results) {
-      expect(result).toMatchObject({ isError: true, content: [{ type: 'text', text: expect.stringContaining('re-registered') }] });
+      expect(result).toMatchObject({ isError: true, content: [{ type: 'text', text: expect.stringContaining('takes other fields now') }] });
     }
     expect(callToolMock).not.toHaveBeenCalled();
   });

@@ -419,6 +419,26 @@ async function unwrapAndUpgrade(metadata: EncryptionMetadata, password: string):
   return ring;
 }
 
+declare global {
+  var __flujo_default_keyrings: Map<string, { revision: string; ring: Keyring }> | undefined;
+}
+
+/**
+ * The key of a workspace with the standard protection, worked out once for exactly this key file. The file and the
+ * password of this protection are both readable on this computer, so keeping the result gives nothing away.
+ */
+async function defaultKeyring(metadata: EncryptionMetadata): Promise<Keyring> {
+  if (metadata.encryption_version !== 2) return unwrapAndUpgrade(metadata, DEFAULT_PASSWORD);
+  const opened = global.__flujo_default_keyrings ??= new Map();
+  const workspace = workspaceCacheKey('default-keyring');
+  const revision = metadataRevision(metadata);
+  const known = opened.get(workspace);
+  if (known?.revision === revision) return { ...known.ring };
+  const ring = await unwrapKeyring(metadata, DEFAULT_PASSWORD);
+  opened.set(workspace, { revision, ring });
+  return { ...ring };
+}
+
 export async function initializeDefaultEncryption(): Promise<boolean> {
   try {
     return await withMetadataLock(async () => { await metadataOrInitialize(); return true; });
@@ -549,7 +569,7 @@ async function openKeys(metadata: EncryptionMetadata, passwordOrToken: string | 
     if (passwordOrToken && !isToken) return unwrapKeyring(metadata, normalizeRecoveryKey(passwordOrToken));
     return systemKeyring(metadata);
   }
-  if (metadata.encryption_type !== 'user') return unwrapAndUpgrade(metadata, DEFAULT_PASSWORD);
+  if (metadata.encryption_type !== 'user') return defaultKeyring(metadata);
   // An explicit password is verified even if the process is already unlocked.
   if (passwordOrToken && !isToken) return unwrapAndUpgrade(metadata, passwordOrToken);
   const serialized = isToken && passwordOrToken ? getDekFromSession(passwordOrToken) : getServerDek();

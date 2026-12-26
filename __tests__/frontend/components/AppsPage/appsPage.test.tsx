@@ -447,13 +447,25 @@ describe('an app that FLUJO updates', () => {
     const { install } = renderPage([app('mail')], { statuses: during({ state: 'failed', error: 'npm ERR! 404', needsInstall: true }) });
     await heading('mail');
     expect(screen.getAllByText('The new version is here but not installed')).toHaveLength(2);
-    click(screen.getAllByRole('button', { name: 'Install now' })[0]);
+    click(screen.getAllByRole('button', { name: 'Try again' })[0]);
     await waitFor(() => expect(install).toHaveBeenCalledWith('mail', 'install'));
   });
 
   it('says which folder of the link is not in the repository', async () => {
     renderPage([app('mail')], { statuses: during({ kind: 'install', state: 'failed', error: 'no folder', missingFolder: 'src/mail', needsInstall: true }) });
     expect(await screen.findByText('The repository has no folder “src/mail”. Check the link.')).toBeInTheDocument();
+  });
+
+  it('says that an address leads nowhere any more, not what Git wrote', async () => {
+    renderPage([app('mail')], { statuses: during({ kind: 'install', isNew: true, state: 'failed', error: 'fatal: repository not found', isGone: true, needsInstall: true }) });
+    expect(await screen.findAllByText(/This address does not exist any more, or it is private/)).toHaveLength(3);
+    expect(screen.queryByText(/fatal/)).not.toBeInTheDocument();
+  });
+
+  it('names a value apps share, and where it is entered', async () => {
+    renderPage([app('mail')], { statuses: { mail: { status: 'requires_authentication', waitsFor: ['mail_key'] } } });
+    expect(await screen.findByText('Enter mail_key in Settings. Then the app starts by itself.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Values apps share' })).toHaveAttribute('href', '/settings?section=globalEnv');
   });
 
   it('says that the version before is back, until the person has read it', async () => {

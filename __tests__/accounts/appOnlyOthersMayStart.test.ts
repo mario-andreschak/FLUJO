@@ -1,8 +1,6 @@
 import { runForAutomationStarter, runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { mutateAccounts } from '@/backend/services/accounts/store';
-import { appUnavailable } from '@/backend/execution/flow/appUnavailable';
 import { ToolHandler } from '@/backend/execution/flow/handlers/ToolHandler';
-import { normalizeChatError } from '@/backend/execution/flow/normalizeError';
 import { mcpService } from '@/backend/services/mcp';
 import type { MCPNodeReference } from '@/backend/execution/flow/types';
 import { StorageKey } from '@/shared/types/storage';
@@ -54,11 +52,8 @@ it('an app that runs works for everybody, and a member cannot stop it by startin
 it.each([
   ['the chat of a member', (work: () => Promise<unknown>) => as(ids.ben, work)],
   ['an automation of a member', (work: () => Promise<unknown>) => runWithWorkspace('sales-ws', () => runForAutomationStarter(ids.ben, work))],
-])('%s keeps the reason with its code', async (_who, inTheNameOf) => {
+])('%s goes on without it, and says why', async (_who, inTheNameOf) => {
   const mcpNodes = [{ id: 'app', properties: { boundServer: NAME } }] satisfies MCPNodeReference[];
   const result = await inTheNameOf(() => ToolHandler.processMCPNodes({ mcpNodes })) as Awaited<ReturnType<typeof ToolHandler.processMCPNodes>>;
-  if (result.success) throw new Error('The app started.');
-  const reason = normalizeChatError(appUnavailable(result.error, { name: 'Write', agentId: 'a' }));
-  expect(reason).toMatchObject({ code: 'HOST_ACCESS_REQUIRED' });
-  expect(reason.app).toBeUndefined();
+  expect(result).toMatchObject({ success: true, value: { availableTools: [], missingApps: [{ name: NAME, why: 'host_only' }] } });
 });

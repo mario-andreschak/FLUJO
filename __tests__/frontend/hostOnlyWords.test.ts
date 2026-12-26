@@ -5,7 +5,7 @@ import { endedWords } from '@/frontend/utils/waitingWords';
 import { HOST_ACCESS_REQUIRED } from '@/shared/types/accounts';
 import { names, run, wordsIn } from './automations/automations';
 
-it.each(SUPPORTED_LOCALES)('row, chat and automation say in the same words who can start an app ($code)', ({ code }) => {
+it.each(SUPPORTED_LOCALES)('row, chat and automation say in the same words who can start something on the computer ($code)', ({ code }) => {
   const words = wordsIn(code);
   const sentence = words.t('people.app.host');
   expect(mcpRefusalText({ errorCode: HOST_ACCESS_REQUIRED }, words.t)).toBe(sentence);

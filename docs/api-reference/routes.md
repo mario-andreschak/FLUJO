@@ -230,6 +230,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/planned-executions/{id}` | DELETE, GET, PATCH | [source](../../src/app/api/planned-executions/[id]/route.ts) | |
 | `/api/planned-executions/{id}/run` | POST | [source](../../src/app/api/planned-executions/[id]/run/route.ts) | |
 | `/api/planned-executions/{id}/runs` | GET | [source](../../src/app/api/planned-executions/[id]/runs/route.ts) | |
+| `/api/planned-executions/{id}/starts` | DELETE | [source](../../src/app/api/planned-executions/[id]/starts/route.ts) | |
 | `/api/planned-executions/{id}/worker-recovery` | POST | [source](../../src/app/api/planned-executions/[id]/worker-recovery/route.ts) | |
 | `/api/projects` | GET, POST | [source](../../src/app/api/projects/route.ts) | |
 | `/api/reference-search/apps` | GET | [source](../../src/app/api/reference-search/apps/route.ts) | |
