@@ -129,15 +129,18 @@ export function collectionIndex<Item, Entry>(
   return { known: () => open(false), checked: () => open(true) };
 }
 
-/** Opens the indexes of the current workspace after a start, so the first page or job that needs one finds it ready. */
+/**
+ * Opens the indexes of the current workspace after a start, so the first page or job that needs one finds it ready. One
+ * after the other: together they would ask for so many files that a page waits behind them. A page that needs one starts it.
+ */
 export async function openCollectionIndexes(): Promise<void> {
-  await Promise.all([...indexes().describe].map(async ([collection, describe]) => {
+  for (const [collection, describe] of indexes().describe) {
     try {
       await check(collection, stateOf(collection, describe), describe);
     } catch (error) {
       log.warn('Could not open an index yet; its first user tries again.', { collection, error });
     }
-  }));
+  }
 }
 
 /** What a single saved file holds: read once, then followed with each save. Callers must not change it. */

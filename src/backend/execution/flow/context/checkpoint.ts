@@ -158,9 +158,9 @@ export function validateContextCheckpoints(
   messages: readonly FlujoChatMessage[],
 ): ContextCheckpoints | undefined {
   if (!value || typeof value !== 'object') return undefined;
-  const ids = new Set(messages.map(message => message.id));
   const kept = Object.entries(value as Record<string, unknown>)
-    .filter((entry): entry is [string, ContextCheckpoint] => isCheckpoint(entry[1]) && ids.has(entry[1].boundaryId));
+    .filter((entry): entry is [string, ContextCheckpoint] => isCheckpoint(entry[1])
+      && messages.some(message => message.id === (entry[1] as ContextCheckpoint).boundaryId));
   return kept.length ? Object.fromEntries(kept) : undefined;
 }
 

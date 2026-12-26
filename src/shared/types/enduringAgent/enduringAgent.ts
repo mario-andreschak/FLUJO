@@ -942,14 +942,10 @@ export type PersonaPresentationOrigin =
   | 'maintenance'
   | 'unknown';
 
-export type PersonaPresentationOutcome =
-  | 'queued'
-  | 'working'
-  | 'waiting'
-  | 'progress'
-  | 'completed'
-  | 'cancelled'
-  | 'needs_attention';
+export const PERSONA_PRESENTATION_OUTCOMES = [
+  'queued', 'working', 'waiting', 'progress', 'completed', 'cancelled', 'needs_attention',
+] as const;
+export type PersonaPresentationOutcome = (typeof PERSONA_PRESENTATION_OUTCOMES)[number];
 
 export interface PersonaPresentationRecordLink {
   kind: 'conversation' | 'meeting';
@@ -1028,6 +1024,18 @@ export interface PersonaHistoryDetails {
   instructions?: string;
   /** An earlier FLUJO version removed what was asked and what the agent was told. */
   removed?: true;
+}
+
+/** A part of what a Persona did, and what there is to choose from. */
+export interface PersonaHistory {
+  chats: { count: number; shown: PersonaConversationSummary[] };
+  /** Without a filter. */
+  total: number;
+  kinds: PersonaActivityKind[];
+  outcomes: PersonaPresentationOutcome[];
+  /** All that were found; `entries` holds the first of them. */
+  count: number;
+  entries: PersonaHistoryEntry[];
 }
 
 export interface PersonaPresentationSummary {
@@ -1149,6 +1157,28 @@ export interface MemoryItem {
   backfillMergedInto?: string;
   createdAt: number;
   updatedAt: number;
+}
+
+/** As a person sees them: to look at, always in mind, remembered, forgotten. */
+export const PERSONA_NOTE_GROUPS = ['look', 'important', 'remembered', 'forgotten'] as const;
+export type PersonaNoteGroup = (typeof PERSONA_NOTE_GROUPS)[number];
+
+export interface PersonaShownNote {
+  note: MemoryItem;
+  /** Notes in use that say the opposite. */
+  contradicts: MemoryItem[];
+}
+
+export interface PersonaNotes {
+  /** How many there are without a search. */
+  total: number;
+  groups: Record<PersonaNoteGroup, {
+    /** All that were found; `notes` holds the first of them. */
+    count: number;
+    notes: PersonaShownNote[];
+  }>;
+  /** The note somebody opened, as it is today, and what it said before. */
+  opened?: { note: MemoryItem; earlier: MemoryItem[] };
 }
 
 export interface CreateMemoryItemInput {
