@@ -106,22 +106,23 @@ export function installFetch(options: FleetMockOptions = {}) {
 }
 
 /** The list of chats beside the page, which reads nothing by itself here. */
-function chatsAre(chats: readonly ConversationListItem[]) {
+function chatsAre(chats: readonly ConversationListItem[], areKnown: boolean) {
   const store = createChatStore();
-  const state = { ...store.getState(), rows: new Map(chats.map((chat) => [chat.id, chat])) };
+  const now = store.getState();
+  const state = { ...now, rows: new Map(chats.map((chat) => [chat.id, chat])), list: { ...now.list, loaded: areKnown }, mattersLoaded: areKnown };
   return { ...store, start: () => () => undefined, getState: () => state, getInitialState: () => state };
 }
 
 /** Opens the page at an address such as `?machine=<id>`. `prepare` changes the recorded answers before it is read. */
-export function showPage({ at = '', prepare, chats = [], ...options }: FleetMockOptions & {
-  at?: string; prepare?: (fixture: FleetFixture) => void; chats?: readonly ConversationListItem[];
+export function showPage({ at = '', prepare, chats = [], areChatsKnown = true, ...options }: FleetMockOptions & {
+  at?: string; prepare?: (fixture: FleetFixture) => void; chats?: readonly ConversationListItem[]; areChatsKnown?: boolean;
 } = {}) {
   installFetch(options);
   prepare?.(fixture);
   window.history.replaceState(null, '', `/fleet${at}`);
   return render(
     <ThemeProvider theme={createTheme({ palette: { mode: 'dark' } })}>
-      <I18nProvider><ChatStoreProvider create={() => chatsAre(chats)}><MachinesPage /></ChatStoreProvider></I18nProvider>
+      <I18nProvider><ChatStoreProvider create={() => chatsAre(chats, areChatsKnown)}><MachinesPage /></ChatStoreProvider></I18nProvider>
     </ThemeProvider>,
   );
 }
