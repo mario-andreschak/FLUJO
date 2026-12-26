@@ -17,7 +17,7 @@ import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import DevCanvasDock, {
   type CanvasDockLayout,
 } from '@/frontend/components/Chat/DevCanvasDock';
-import McpAppFrame from '@/frontend/components/Chat/McpAppFrame';
+import { McpAppFrame } from '@/frontend/components/Chat/lazyAppFrame';
 import {
   canvasEntries,
   canvasKey,

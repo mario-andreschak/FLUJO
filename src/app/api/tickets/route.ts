@@ -13,7 +13,7 @@ import type { Ticket } from '@/shared/types/ticket';
 
 /** What the ticket card shows in this language. */
 async function shownTexts(locale: SupportedLocale) {
-  const { translate } = await import('@/frontend/i18n');
+  const { translate } = await import('@/frontend/i18n/messages');
   const t: Translator = (key, values) => translate(locale, key, values);
   return (ticket: Ticket) => {
     const { title, message } = ticketText(ticket, t);

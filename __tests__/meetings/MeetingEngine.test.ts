@@ -18,7 +18,7 @@ import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import { FLEET_UNREACHABLE_STATUS } from '@/shared/fleetModels';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { MeetingToolAction } from '@/shared/types/meeting';
-import { translate } from '@/frontend/i18n';
+import { translate } from '@/frontend/i18n/messages';
 import { waitUntil } from '../helpers/waitFor';
 
 const runFlowMock = jest.fn<Promise<FlowRunResult>, [FlowRunInput]>();
