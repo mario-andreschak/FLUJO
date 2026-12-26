@@ -125,6 +125,28 @@ test('a sheet that is closed too early brings everything back', async ({ page })
   await expect(form.getByLabel('Message to the agent')).toHaveValue('Read the news.');
 });
 
+test('on the map every box is as high as what it says, and the buttons lie over none', async ({ page }) => {
+  const automations = `${environment.baseURL}/api/planned-executions`;
+  const { flowId } = (await (await page.request.get(automations)).json()).executions[0];
+  const answer = await page.request.post(automations, {
+    data: { id: 'follows', name: 'Follows', enabled: true, prompt: '', flowId, trigger: { type: 'flow-event', source: { executionId: 'news' }, on: ['completed'] } },
+  });
+  expect(answer.ok(), await answer.text()).toBe(true);
+  try {
+    await open(page, `${PAGE}?view=map`);
+    const map = page.getByTestId('automation-map');
+    const box = map.locator('.react-flow__node-mapAgent > div').first();
+    await expect(box).toBeVisible();
+    const emptyRoom = () => box.evaluate(({ lastElementChild, parentElement }) => parentElement.getBoundingClientRect().bottom - lastElementChild.getBoundingClientRect().bottom);
+    await expect.poll(emptyRoom).toBeLessThan(20);
+    const [drawing, buttons] = [await map.locator('.react-flow__pane').boundingBox(), await map.locator('.react-flow__controls').boundingBox()];
+    expect(buttons.y).toBeGreaterThanOrEqual(drawing.y + drawing.height);
+    await expect(map.getByRole('button', { name: 'Zoom in' })).toBeInViewport();
+  } finally {
+    await page.request.delete(`${automations}/follows`);
+  }
+});
+
 test('the chat of a run says in words why it ran, and nothing in it is wider than the window', async ({ page }) => {
   await open(page, `/chat?conversation=${chatOfRun}`);
   const message = page.locator('[data-message]').filter({ hasText: 'Say good morning.' });

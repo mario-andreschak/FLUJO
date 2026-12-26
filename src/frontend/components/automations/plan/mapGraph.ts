@@ -338,7 +338,7 @@ export function buildSimpleMap(
           y: PACKAGE_HEADER + PACKAGE_PADDING + topOfRow(row),
         },
         data: card,
-        style: { width: SIMPLE_CARD_WIDTH, height: heightOfCard(card), zIndex: 5 },
+        style: { width: SIMPLE_CARD_WIDTH, maxHeight: heightOfCard(card), zIndex: 5 },
         draggable: false,
       });
     });

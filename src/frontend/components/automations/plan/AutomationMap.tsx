@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
-import { Background, BackgroundVariant, Controls, getViewportForBounds, ReactFlow, ReactFlowProvider, type Rect, type ReactFlowInstance } from '@xyflow/react';
+import { Background, BackgroundVariant, getViewportForBounds, ReactFlow, ReactFlowProvider, type Rect, type ReactFlowInstance } from '@xyflow/react';
 import { Box, MenuItem, Stack, Typography, useMediaQuery } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { edgeTypes as agentEdgeTypes, nodeTypes as agentNodeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes';
@@ -14,6 +14,7 @@ import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
 import { followedFrom } from './followed';
 import { buildSimpleMap, buildStepsMap, type IsShown, type MapGraph, type MapMode } from './mapGraph';
 import { MapActions, MapAgentFrameNode, MapAgentNode, MapPackageNode, MapRelationAnchorNode, MapTriggerNode, type MapActionsValue } from './MapNodes';
+import MapControls, { useMapWords } from '@/frontend/components/shared/MapControls';
 import { ForOneself } from '@/frontend/access/LookOnly';
 import { startEachOther, whatStarts } from './whatStarts';
 
@@ -36,7 +37,7 @@ const SMALLEST_READABLE = 0.6;
 const EDGE = 24;
 
 function boundsOf({ nodes }: MapGraph, ids: readonly string[]): Rect {
-  const parts = nodes.filter(({ id }) => ids.includes(id)).map(({ position, style }) => ({ ...position, width: Number(style?.width), height: Number(style?.height) }));
+  const parts = nodes.filter(({ id }) => ids.includes(id)).map(({ position, style }) => ({ ...position, width: Number(style?.width), height: Number(style?.height ?? style?.maxHeight) }));
   const x = Math.min(...parts.map(part => part.x));
   const y = Math.min(...parts.map(part => part.y));
   return { x, y, width: Math.max(...parts.map(part => part.x + part.width)) - x, height: Math.max(...parts.map(part => part.y + part.height)) - y };
@@ -121,10 +122,11 @@ function Drawing({ map, isShown, mode, followedId, onFollow, whenOf }: Omit<Auto
           proOptions={{ hideAttribution: true }}
           forceColorMode={theme.palette.mode}
           aria-label={t('automations.map.label')}
+          ariaLabelConfig={useMapWords()}
         >
           <Background variant={BackgroundVariant.Dots} gap={22} size={1} color={theme.palette.divider} />
-          <Controls showInteractive={false} position="bottom-left" />
         </ReactFlow>
+        <MapControls />
       </MapActions.Provider>
     </NamesContext>
   );
@@ -167,6 +169,8 @@ export default function AutomationMap({ filter, openId, map: all, nameOf, onList
         sx={{
           '--map-ground': ground,
           height: 'max(420px, calc(var(--page-height) - 260px))',
+          display: 'flex',
+          flexDirection: 'column',
           border: 1,
           borderColor: 'divider',
           borderRadius: 1.25,
