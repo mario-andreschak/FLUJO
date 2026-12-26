@@ -19,8 +19,10 @@ import {
   isWorkspaceLayoutRetrying,
   waitForWorkspaceLayoutReady,
   waitForWorkspaceLayoutRetry,
+  workspaceLayoutFailure,
   type WorkspaceLayoutStatus,
 } from '@/backend/services/workspace/layoutReadiness';
+import { folderProblem } from '@/backend/services/workspace/folderProblem';
 import { startupWaitFor } from '@/backend/services/workspace/startupWait';
 import { deleteWorkspace } from '@/backend/services/workspace/workspaceDeletion';
 import {
@@ -43,7 +45,7 @@ const log = createLogger('app/api/workspaces');
  * in a row have failed. From then until one succeeds, anything but ready is
  * "unavailable", and a preparation that never heals ends on that screen.
  */
-function layoutUnavailableResponse(layoutStatus: WorkspaceLayoutStatus): NextResponse | null {
+async function layoutUnavailableResponse(request: Request, layoutStatus: WorkspaceLayoutStatus): Promise<NextResponse | null> {
   if (layoutStatus !== 'ready') {
     const preparing = layoutStatus === 'preparing' && !hasWorkspaceLayoutFailedRepeatedly();
     return NextResponse.json(
@@ -52,12 +54,16 @@ function layoutUnavailableResponse(layoutStatus: WorkspaceLayoutStatus): NextRes
           ? 'Workspace data is being verified and migrated.'
           : 'Workspace storage is temporarily unavailable.',
         code: preparing ? 'WORKSPACE_LAYOUT_PREPARING' : 'WORKSPACE_LAYOUT_UNAVAILABLE',
+        ...(!preparing && await mayKnowFolders(request) ? { problem: folderProblem(workspaceLayoutFailure()) } : {}),
       },
       { status: 503, headers: { 'Retry-After': preparing ? '2' : '5' } },
     );
   }
   return null;
 }
+
+/** Where the data lies on this computer is not for somebody who has not signed in. */
+const mayKnowFolders = (request: Request) => signedInPerson(request).then(person => !(person instanceof Response), () => false);
 
 async function waitForLayout(request: Request): Promise<NextResponse | null> {
   let layoutStatus = getWorkspaceLayoutStatus();
@@ -66,7 +72,7 @@ async function waitForLayout(request: Request): Promise<NextResponse | null> {
     await waitForWorkspaceLayoutRetry(startupWaitFor(request));
     layoutStatus = getWorkspaceLayoutStatus();
   }
-  const unavailable = layoutUnavailableResponse(layoutStatus);
+  const unavailable = await layoutUnavailableResponse(request, layoutStatus);
   if (unavailable) return unavailable;
   try {
     await waitForWorkspaceLayoutReady();

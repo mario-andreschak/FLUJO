@@ -75,10 +75,10 @@ export function setWorkspaceLayoutPreparation<T>(
 ): void {
   global.__flujo_workspace_migration_promise = promise;
   global.__flujo_workspace_layout_status = promise ? 'preparing' : 'not-started';
-  global.__flujo_workspace_layout_error = undefined;
   const state = retryState();
   cancelRetryTimer(state);
   if (!promise) {
+    global.__flujo_workspace_layout_error = undefined;
     global.__flujo_workspace_layout_retry = { failures: 0, dueAt: 0 };
     return;
   }
@@ -92,6 +92,7 @@ export function setWorkspaceLayoutPreparation<T>(
     () => {
       if (global.__flujo_workspace_migration_promise !== promise) return;
       global.__flujo_workspace_layout_status = 'ready';
+      global.__flujo_workspace_layout_error = undefined;
       const settled = retryState();
       settled.failures = 0;
       settled.dueAt = 0;
@@ -177,7 +178,8 @@ export async function waitForWorkspaceLayoutRetry(wait: StartupWait): Promise<vo
   }, wait);
 }
 
-function layoutFailure(): unknown {
+/** Why the last attempt failed. */
+export function workspaceLayoutFailure(): unknown {
   return global.__flujo_workspace_layout_error ?? new Error('Workspace layout preparation failed.');
 }
 
@@ -201,7 +203,7 @@ export async function waitForWorkspaceLayoutReady(wait?: StartupWait): Promise<v
       const nextAttempt = () => getWorkspaceLayoutPreparation() !== undefined
         || getWorkspaceLayoutStatus() !== 'failed'
         || retryIsDue();
-      if (!wait || !retryState().restart || !(await waitForStartup(nextAttempt, wait))) throw layoutFailure();
+      if (!wait || !retryState().restart || !(await waitForStartup(nextAttempt, wait))) throw workspaceLayoutFailure();
       continue;
     }
     try {

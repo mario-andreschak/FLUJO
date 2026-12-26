@@ -15,9 +15,11 @@ import {
 } from '@/frontend/utils/workspaceSelection';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { migrateLegacyBrowserWorkspaceContent } from '@/frontend/utils/workspaceContentKeys';
+import type { FolderProblem } from '@/shared/folderProblemTexts';
 import { discoverWorkspaces, fallbackWorkspace } from '@/frontend/utils/workspaceDiscovery';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import AppLoading from './AppLoading';
+import { Fold } from './ui';
 
 type BootstrapError = { key: TranslationKey } | { text: string };
 
@@ -57,9 +59,10 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
   const { t } = useI18n();
   const pageRequestOnMount = useRef(readWorkspacePageRequest());
   const [status, setStatus] = useState<
-    'loading' | 'slow' | 'migrating' | 'ready' | 'error' | 'owner-auth' | 'account-sign-in' | 'no-workspace' | 'link-not-found'
+    'loading' | 'slow' | 'migrating' | 'folders' | 'ready' | 'error' | 'owner-auth' | 'account-sign-in' | 'no-workspace' | 'link-not-found'
   >('loading');
   const [linkNotFound, setLinkNotFound] = useState<LinkNotFound | null>(null);
+  const [folderProblem, setFolderProblem] = useState<FolderProblem>();
   const [error, setError] = useState<BootstrapError>({ key: 'shell.bootstrap.noAnswer' });
 
   useEffect(() => {
@@ -69,6 +72,11 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
       const outcome = await discoverWorkspaces({
         isCancelled: () => cancelled,
         onMigrating: () => { if (!cancelled) setStatus('migrating'); },
+        onFolderProblem: (problem) => {
+          if (cancelled) return;
+          setFolderProblem(problem);
+          setStatus('folders');
+        },
         onSlow: () => { if (!cancelled) setStatus('slow'); },
       });
       if (cancelled || outcome.kind === 'cancelled') return;
@@ -84,9 +92,6 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
       // Data providers stay unmounted until discovery succeeds, so they never
       // fall back to a guessed workspace or fire a storm of 404s.
       if (outcome.kind === 'unavailable') {
-        if (outcome.storage) {
-          setError({ key: 'shell.bootstrap.storage' });
-        }
         setStatus('error');
         return;
       }
@@ -132,6 +137,15 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
   }
   if (status === 'migrating') {
     return <AppLoading message="shell.bootstrap.migrating" urgent />;
+  }
+  if (status === 'folders') {
+    return <div className="app-loading" role="alert">
+      <div className="app-loading__content">
+        <span>{folderProblem ? t(`folders.${folderProblem.kind}`, { folder: folderProblem.folder }) : t('folders.unknown')}</span>
+        <span>{t('folders.goesOn')}</span>
+        {folderProblem && <Fold title={t('ui.details')}>{folderProblem.reason}</Fold>}
+      </div>
+    </div>;
   }
   if (status === 'owner-auth' || status === 'account-sign-in') {
     const returnTo = window.location.pathname + window.location.search + window.location.hash;
