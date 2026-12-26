@@ -2,6 +2,7 @@ import { useState } from 'react';
 import cloneDeep from 'lodash/cloneDeep';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useDeletion } from '@/frontend/components/trash/useDeletion';
+import { deletionsService } from '@/frontend/services/deletions';
 import { UndoToast } from '@/frontend/components/ui';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { DELETABLE_KINDS, type DeletableKind, type Deletion, type ThingToDelete } from '@/shared/types/deletion';
@@ -152,4 +153,18 @@ it('leaves Undo there when FLUJO says no', async () => {
   server.refuses = false;
   fireEvent.click(undoButton());
   await waitFor(() => expect(left()).toHaveLength(12));
+});
+
+it('says what needs a replacement only while that is true, and leaves out what went too', async () => {
+  const things = names.slice(0, 2).map(name => ({ kind: 'agent' as const, id: name, name }));
+  standInDeletions({
+    take: () => ({ needsReplacementNames: ['Thing 1', 'Morning'], needsReplacement: 2 }), putBack: () => undefined,
+    running: [{ id: 'before', things, done: 0, isDone: false, deleted: [], kept: [] }],
+  });
+  jest.spyOn(deletionsService, 'undo').mockImplementation(async function* () { await new Promise(() => undefined); });
+  show('agent');
+  expect(await screen.findByText('Morning needs a replacement.')).toBeInTheDocument();
+  fireEvent.click(undoButton());
+  await waitFor(() => expect(screen.queryByText('Morning needs a replacement.')).toBeNull());
+  expect(screen.getByText('0 of 2 are back')).toBeInTheDocument();
 });

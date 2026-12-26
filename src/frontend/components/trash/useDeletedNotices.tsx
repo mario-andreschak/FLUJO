@@ -1,5 +1,6 @@
 'use client';
 
+import difference from 'lodash/difference';
 import { useCallback, useState } from 'react';
 import { Typography } from '@mui/material';
 import { CutText } from '@/frontend/components/ui';
@@ -43,9 +44,9 @@ export function useDeletedNotices() {
     return <Notice title={t('trash.deletedName', { name })} message={message} />;
   }, [formatList, needsAnother, t, tp]);
 
-  /** `title`: how many of what, like "12 agents deleted". */
-  const saysSeveralDeleted = useCallback((title: string, summaries: readonly DeletedAnswer[]) => {
-    const names = [...new Set(summaries.flatMap(({ needsReplacementNames = [] }) => needsReplacementNames))];
+  /** `title`: how many of what, like "12 agents deleted". What went with them, `gone`, needs nothing any more. */
+  const saysSeveralDeleted = useCallback((title: string, summaries: readonly DeletedAnswer[], gone: readonly string[]) => {
+    const names = difference([...new Set(summaries.flatMap(({ needsReplacementNames = [] }) => needsReplacementNames))], gone);
     return <Notice title={title} message={needsAnother(names.length, names.slice(0, NAMES_SHOWN)).join('')} />;
   }, [needsAnother]);
 

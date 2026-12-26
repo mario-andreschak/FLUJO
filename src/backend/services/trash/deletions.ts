@@ -11,7 +11,7 @@ const log = createLogger('backend/services/trash/deletions');
 
 const ANSWER_AFTER_MS = 1000;
 
-/** Written down after each thing, so a FLUJO that starts anew goes on with it and Undo still knows all that went. */
+/** Written down after each thing while the next one goes, so a FLUJO that starts anew goes on and Undo still knows all that went. */
 interface Saved extends Deletion {
   startedAt: number;
   /** Who deletes, in a FLUJO with several people. */
@@ -58,6 +58,7 @@ async function save({ startedAt, by, ...on }: Work): Promise<void> {
 }
 
 async function deleteThem(on: Work, remove: Hands['remove']): Promise<void> {
+  let saved: Promise<void> | undefined;
   for (const thing of on.things.slice(on.done)) {
     if (on.undo) break;
     const { deleted, reason } = await remove(thing).catch((error: unknown): ThingOutcome => ({ reason: reasonOf(error) }));
@@ -65,23 +66,28 @@ async function deleteThem(on: Work, remove: Hands['remove']): Promise<void> {
     if (reason !== undefined) on.kept.push({ id: thing.id, reason });
     on.done += 1;
     on.isDone = on.done === on.things.length;
-    await save(on);
+    await saved;
+    saved = save(on);
   }
   on.isDone = true;
+  await saved;
 }
 
 /** The last one first, so each finds its place. */
 async function bringThemBack(on: Work, undo: NonNullable<Deletion['undo']>, restore: Hands['restore']): Promise<void> {
   on.isDone = true;
+  let saved: Promise<void> | undefined;
   for (const { trashId } of on.deleted.toReversed().slice(undo.done)) {
     await restore(trashId).catch((error: unknown) => {
       log.warn(`Could not bring back ${trashId}`, error);
       undo.failed.push(reasonOf(error));
     });
     undo.done += 1;
-    await save(on);
+    await saved;
+    saved = save(on);
   }
   undo.isDone = true;
+  await saved;
   await save(on);
 }
 
