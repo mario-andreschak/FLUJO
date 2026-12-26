@@ -1,6 +1,6 @@
 import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
 
-jest.mock('@/frontend/i18n/loadedWords', () => jest.requireActual('@/frontend/i18n/messages'));
+jest.mock('../../helpers/allWords', () => jest.requireActual('@/frontend/i18n/messages'));
 jest.mock('@/utils/logger', () => ({
   createLogger: () => ({ warn: jest.fn() }),
 }));
