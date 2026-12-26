@@ -239,7 +239,7 @@ describe('AllTicketsDialog', () => {
       kept = many.slice(10);
       await act(async () => atTheEnd());
       expect(await screen.findByText('ticket 194')).toBeInTheDocument();
-      expect(screen.getAllByText(/^ticket \d+$/)).toHaveLength(185);
+      expect(screen.getAllByText(/^ticket \d+$/).map(({ textContent }) => textContent)).toEqual(many.slice(10).map(({ message }) => message));
     });
 
     it('goes on after a part did not come', async () => {
