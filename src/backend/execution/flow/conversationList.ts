@@ -313,7 +313,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
     return {
       automation: listedAutomation(automation), newest, isGone: isAutomationGone(automation),
       atWork: newest === id ? [...atWork].findLast(run => run !== id) : undefined,
-      isPinned: Boolean((newest === id && marks.marks[markOfAutomation(automation)]?.pinned) || marks.marks[id]?.pinned),
+      isPinned: Boolean((newest === id && marks.marks[markOfAutomation(automation)]?.pinned) || markOf(marks, id)?.pinned),
     };
   };
   const now = (id: string) => {

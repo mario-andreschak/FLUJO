@@ -78,7 +78,7 @@ function NewAnswers() {
     const row = rows.get(id)!;
     return chatGroupOf(row) === 'automations' && isUnread(row);
   }).length);
-  return count > 0 && <span>· {tp('chat.list.newAnswers', count)}</span>;
+  return count > 0 && <span className={styles.count}>· {tp('chat.list.newAnswers', count)}</span>;
 }
 
 /** What the button in the heading of a group does. A group with one row for all of them opens by that row. */
