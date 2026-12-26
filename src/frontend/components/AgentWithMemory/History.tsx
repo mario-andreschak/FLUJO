@@ -22,7 +22,7 @@ function Chats() {
   return (
     <Section title={t('agentPage.chats')} anchor="chats">
       {conversations.length === 0 ? <Typography color="textSecondary">{t('agentPage.noChats')}</Typography> : (
-        <LongList items={conversations} itemKey={(chat) => chat.conversationId} step={FIRST_CHATS}>
+        <LongList items={conversations} itemKey={(chat) => chat.conversationId} first={FIRST_CHATS}>
           {(chat) => {
             const { state, key } = OUTCOME_STATUS[chat.active && chat.outcome === 'completed' ? 'working' : chat.outcome];
             return (
