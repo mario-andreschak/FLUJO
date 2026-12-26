@@ -63,3 +63,62 @@ test('does not follow from a place that was the end some frames ago', () => {
   scrollTo(before);
   expect(scroll.isFollowing()).toBe(false);
 });
+
+describe('a question', () => {
+  /** A talk of one long answer and a question with fields, in a window whose height the test sets. */
+  function questionOf(height: number) {
+    let view = VIEW;
+    const above = 1_000;
+    const scroller = document.createElement('div');
+    scroller.innerHTML = `<div><div data-turn data-message="1"></div>
+      <div data-asks><label class="MuiFormControl-root" id="town"><input></label></div></div>`;
+    document.body.append(scroller);
+    const content = scroller.firstElementChild as HTMLElement;
+    Object.defineProperties(scroller, { clientHeight: { get: () => view }, scrollHeight: { value: above + height } });
+    const stands = (selector: string, top: number, tall: number) => {
+      scroller.querySelector(selector)!.getBoundingClientRect = () => new DOMRect(0, top - scroller.scrollTop, 300, tall);
+    };
+    stands('[data-turn]', 0, above);
+    stands('[data-asks]', above, height);
+    stands('#town', above + 300, 60);
+    const scroll = createTalkScroll(scroller, content, { hasEnd: () => true, onFollowing: () => undefined, onMoved: () => undefined });
+    scroll.settle();
+    return {
+      scroller, scroll, above,
+      /** The keyboard of a phone takes a part of the window. */
+      shrinkTo(next: number) {
+        view = next;
+        scroll.settle();
+      },
+      field: scroller.querySelector('input')!,
+    };
+  }
+
+  beforeAll(() => {
+    global.DOMRect ??= class {
+      constructor(readonly x: number, readonly y: number, readonly width: number, readonly height: number) {}
+      get top() { return this.y; }
+      get bottom() { return this.y + this.height; }
+    } as typeof DOMRect;
+  });
+
+  test('that is longer than the view is shown from its beginning', () => {
+    const { scroller, above } = questionOf(900);
+    expect(scroller.scrollTop).toBe(above - 16);
+  });
+
+  test('that fits is shown with the end of the talk', () => {
+    const { scroller, above } = questionOf(200);
+    expect(scroller.scrollTop).toBe(above + 200 - VIEW);
+  });
+
+  test('keeps the field somebody writes in above the keyboard, and leaves the person who scrolls alone', () => {
+    const { scroller, above, shrinkTo, field } = questionOf(900);
+    field.focus();
+    shrinkTo(240);
+    expect(scroller.scrollTop).toBe(above + 300 + 60 + 16 - 240);
+    scroller.scrollTop = above + 500;
+    scroller.dispatchEvent(new Event('scroll'));
+    expect(scroller.scrollTop).toBe(above + 500);
+  });
+});

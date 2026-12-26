@@ -37,7 +37,7 @@ export const withOptions = (agent: Flow, overrides: ConversationModelOverrides |
     : node),
 });
 
-export function optionsOf(overrides: ConversationModelOverrides | undefined, startAt?: string): Options | undefined {
+export function optionsOf(overrides: ConversationModelOverrides | undefined, { startAt, alone }: Pick<Options, 'startAt' | 'alone'> = {}): Options | undefined {
   const { reasoningEffort, thinkingLevel, serviceTier, temperature, maxTokens } = overrides ?? {};
   const effort = reasoningEffort ?? thinkingLevel;
   return orNone({
@@ -46,5 +46,6 @@ export function optionsOf(overrides: ConversationModelOverrides | undefined, sta
     ...(temperature === undefined ? {} : { temperature }),
     ...(maxTokens === undefined ? {} : { maxTokens }),
     ...(startAt === undefined ? {} : { startAt }),
+    ...(alone ? { alone } : {}),
   });
 }

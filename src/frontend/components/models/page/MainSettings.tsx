@@ -11,9 +11,11 @@ import { withListedCapabilities } from '@/shared/types/model/listedCapabilities'
 import type { Model } from '@/shared/types/model';
 import type { ModelChanges } from '@/shared/types/model/changes';
 import { isOwnerCredentialBoundModel } from '@/shared/types/model/model';
-import { validateStandIn } from '@/shared/types/model/standIn';
+import { standInsOf, validateStandIn } from '@/shared/types/model/standIn';
 import { resolveModelAdapter, type ModelConfigurationCapabilities } from '@/shared/types/model/provider';
 import { distinctModelNames } from '@/utils/shared/distinctNames';
+import { compareNames } from '@/utils/shared/compareNames';
+import { nameOfModel } from './modelOrder';
 import { listedModel, useListedModels } from './useListedModels';
 
 const standInHelp = (model: Model) => {
@@ -70,9 +72,11 @@ export default function MainSettings({ model, models, capabilities, onChange }: 
   capabilities: ModelConfigurationCapabilities;
   onChange: (changes: ModelChanges) => void;
 }) {
-  const { t } = useI18n();
+  const { t, formatList } = useI18n();
   const others = models.filter(({ id }) => id !== model.id && !validateStandIn({ ...model, standInId: id }, models));
   const standIn = others.find(({ id }) => id === model.standInId);
+  const { standIns, isCircle } = standInsOf(model, models);
+  const circle = isCircle ? t('agentBuild.cannot.circle', { names: formatList([model, ...standIns].map(nameOfModel)) }) : undefined;
   return (
     <Stack spacing={2}>
       <Field
@@ -88,12 +92,12 @@ export default function MainSettings({ model, models, capabilities, onChange }: 
           select
           name="standInId"
           label={t('aiModels.standIn.label')}
-          help={t(standInHelp(model))}
+          help={circle ? <><strong>{circle}</strong> {t(standInHelp(model))}</> : t(standInHelp(model))}
           value={standIn?.id ?? NOBODY}
           onChange={event => onChange({ standInId: event.target.value === NOBODY ? null : event.target.value })}
         >
           <MenuItem value={NOBODY}>{t('aiModels.standIn.nobody')}</MenuItem>
-          {[...distinctModelNames(others)].map(([id, name]) => (
+          {[...distinctModelNames(others)].toSorted(([, a], [, b]) => compareNames(a, b)).map(([id, name]) => (
             <MenuItem key={id} value={id}>{t('aiModels.standIn.use', { name })}</MenuItem>
           ))}
         </Field>

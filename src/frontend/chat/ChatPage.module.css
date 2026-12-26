@@ -161,7 +161,9 @@
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
-  margin: 0;
+  width: 100%;
+  max-width: 808px;
+  margin: 0 auto;
   padding: 12px 24px;
   color: var(--text-2);
 }
@@ -242,5 +244,12 @@
 
   .cards > div {
     padding: 4px 16px 16px;
+  }
+}
+
+/* On a small window whoever answers a question needs the room of the message box. */
+@media (max-width: 599.95px), (max-height: 599.95px) {
+  .chat:has([data-asks]:focus-within :is(input, textarea, [role="combobox"])) > .talk ~ * {
+    display: none;
   }
 }

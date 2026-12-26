@@ -26,7 +26,7 @@ async function activityOfAgents(personas: boolean): Promise<Map<string, Activity
   for (const id of chats.ids()) {
     const saved = chats.get(id);
     const chat = saved && conversationNow(saved);
-    if (!chat?.flowId) continue;
+    if (!chat?.flowId || chat.isTry) continue;
     const known = found.get(chat.flowId) ?? {};
     const state = chatStateOf(chat as ConversationListItem);
     found.set(chat.flowId, {

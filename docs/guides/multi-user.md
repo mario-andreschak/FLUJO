@@ -31,8 +31,10 @@ are copied to the first admin, so scripts and MCP clients keep working.
 
 ## What people see
 
-- Everyone signs in at `/owner/login` with their name and password. A session
-  lasts 8 hours.
+- Everyone signs in at `/owner/login` with their name and password. A device
+  stays signed in for 30 days after its last use. **Settings → People** lists the
+  devices somebody is signed in on, each with **Sign out**. A new password, or
+  rights taken away, ends the sign-ins of that person at once.
 - A person sees only the workspaces they own. Someone else's workspace answers
   exactly like a workspace that does not exist.
 - A person who owns no workspace yet gets one named after them at their first
@@ -40,7 +42,8 @@ are copied to the first admin, so scripts and MCP clients keep working.
 - Admins see every workspace, including "unassigned" ones (created while
   sign-in was off), and can give a workspace to a person.
 - Everybody changes their own password in **Settings → People** with the old
-  one. That signs them out everywhere else.
+  one. That signs them out everywhere else. For a forgotten one an admin sets a
+  new one there; if nobody can sign in, see the command at the end.
 - Settings show only what the person may use; in the place of the rest stands
   one sentence with who may.
 - Wrong passwords slow that name down: 1 second, then twice as long each time,

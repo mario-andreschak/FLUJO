@@ -27,6 +27,7 @@ export interface AddingActions {
   /** FLUJO added the app itself, such as one from GitHub. */
   onAdded: (name: string) => Promise<void>;
   onOpen: (name: string) => void;
+  onChooseFile: () => void;
 }
 
 const firstPages = (at: AddPage | WaitingBundle): Page[] => {
@@ -35,7 +36,7 @@ const firstPages = (at: AddPage | WaitingBundle): Page[] => {
   return at === 'myself' ? [{ kind: 'menu' }, { kind: 'myself' }] : [{ kind: 'menu' }];
 };
 
-function Ways({ at, onAdd, onAdded, onOpen }: AddingActions & { at: AddPage | WaitingBundle }) {
+function Ways({ at, onAdd, onAdded, onOpen, onChooseFile }: AddingActions & { at: AddPage | WaitingBundle }) {
   const { t } = useI18n();
   const pages = useSheetPages<Page>(firstPages(at));
   const { open } = pages;
@@ -62,6 +63,7 @@ function Ways({ at, onAdd, onAdded, onOpen }: AddingActions & { at: AddPage | Wa
               onApps={onAdd}
               onAi={wish => open({ kind: 'ai', wish })}
               onMyself={() => open({ kind: 'myself' })}
+              onChooseFile={onChooseFile}
             />
           );
           case 'ai': return <AiSearch wish={page.wish} onOffer={offer => open({ kind: 'offer', offer })} />;

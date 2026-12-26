@@ -6,6 +6,10 @@ import type { AppAway } from './missingApp';
 /** `running`: the browser an app drives is fetched. Everything else says why it could not be fetched yet; FLUJO tries again. */
 export type BrowserFetch = 'running' | 'failed' | 'offline' | 'proxy' | 'certificate' | 'disk';
 
+/** The app does not start until somebody allows it, and allowing it helps. */
+export const waitsForApproval = (errorCode: string | undefined): boolean =>
+  errorCode !== undefined && ['HOST_CONSENT_REQUIRED', 'HOST_SOURCE_CHANGED', 'HOST_POLICY_INVALID'].includes(errorCode);
+
 export interface AppStatus {
   status: string;
   message?: string;

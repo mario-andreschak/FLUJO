@@ -23,6 +23,8 @@ export interface QuestionProps {
   other?: { label: React.ReactNode; onClick: () => void };
   /** Something is still missing for the action. */
   isActionOff?: boolean;
+  /** Also over what covers every page, such as the end of a sign-in. */
+  isOnTopOfAll?: boolean;
   /** The action was chosen and goes on. Closing the question does not stop it. */
   isUnderWay?: boolean;
   onAction: () => void;
@@ -38,6 +40,7 @@ export default function Question({
   safeLabel,
   other,
   isActionOff = false,
+  isOnTopOfAll = false,
   isUnderWay = false,
   onAction,
   onClose,
@@ -50,6 +53,7 @@ export default function Question({
       onClose={onClose}
       maxWidth="xs"
       fullWidth
+      sx={isOnTopOfAll ? { zIndex: ({ zIndex }) => zIndex.tooltip + 1 } : undefined}
       aria-describedby={description ? descriptionId : undefined}
     >
       <DialogTitle>{title}</DialogTitle>

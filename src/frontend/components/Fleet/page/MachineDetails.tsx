@@ -119,7 +119,7 @@ export default function MachineDetails({ machine, page, onShowOnMap }: { machine
         {isUpdatable && <Typography variant="body2" color="textSecondary">{t(UPDATE_WORDS[chatsAfterUpdate(machine)], { version: machine.flujoVersion ?? '' })}</Typography>}
       </Stack>
 
-      <NeedsYou matters={page.mattersOf(machine.machineId)} />
+      <NeedsYou chats={page.waitingOn(machine.machineId)} />
       <WorkingThere machine={machine} page={page} actions={actions} there={there} />
       <WhatItMayDo machine={machine} page={page} />
       <KeepInStep machine={machine} />

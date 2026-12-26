@@ -65,6 +65,10 @@ export function useRecorder(options: Options) {
     startedAt,
     async start() {
       if (recording.current) return;
+      if (window.isSecureContext === false) {
+        latest.current.onRemark('chat.box.microphoneNeedsSecure');
+        return;
+      }
       const end = new AbortController();
       recording.current = { end };
       setState('asking');

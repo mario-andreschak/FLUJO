@@ -113,13 +113,14 @@ test('old addresses lead to the same places, and Back leads to the list', async 
   await expect(row(page, /^Invoices/)).toBeVisible();
 });
 
-test('"Try it" opens one chat with exactly this agent, also when another one has a star, and Back closes it again on a phone', async ({ page }, { project }) => {
+test('"Try it" opens one try with exactly this agent, also when another one has a star, which is no chat in the list, and Back closes it again on a phone', async ({ page }, { project }) => {
   const chatsWith = async agent => {
     const { groups, rows } = await environment.request('/v1/chat/conversations/list');
     return [...groups.needsYou, ...groups.working, ...rows].filter(({ flowId }) => flowId === agent).length;
   };
+  const triesOf = async agent => (await environment.request(`/api/flow/${agent}/tries`)).tries.length;
   await environment.request('/api/flow/report', { favorite: true }, undefined, 'PATCH');
-  const [tried, starred] = [await chatsWith('invoices'), await chatsWith('report')];
+  const [tried, listed, starred] = [await triesOf('invoices'), await chatsWith('invoices'), await triesOf('report')];
   await open(page);
   await row(page, /^Invoices/).click();
   await page.getByRole('main').getByRole('button', { name: 'Edit', exact: true }).click();
@@ -128,9 +129,9 @@ test('"Try it" opens one chat with exactly this agent, also when another one has
   await expect(talk.getByRole('button', { name: /^Who answers: Invoices/ })).toBeVisible();
   await talk.getByRole('textbox', { name: 'Message' }).fill('Which ones are new?');
   await talk.getByRole('textbox', { name: 'Message' }).press('Enter');
-  await expect.poll(() => chatsWith('invoices')).toBe(tried + 1);
+  await expect.poll(() => triesOf('invoices')).toBe(tried + 1);
   await expect(talk.getByRole('listitem').getByText('Which ones are new?')).toBeVisible();
-  expect([await chatsWith('invoices'), await chatsWith('report')]).toEqual([tried + 1, starred]);
+  expect([await triesOf('invoices'), await chatsWith('invoices'), await triesOf('report')]).toEqual([tried + 1, listed, starred]);
   if (project.name === '360px') {
     await page.goBack();
     await expect(page.locator('iframe[data-flujo-avatar-panel]')).toHaveCount(0);
@@ -165,6 +166,24 @@ test('"Try it" has a box of its own: what stands on Start stays there, with who 
   await expect(panel.getByRole('listitem').getByText('Only a test')).toBeVisible();
   await isStartAsBefore();
   await box(page).fill('');
+});
+
+test('the map can be read when it opens, and shows the steps again after an undo', async ({ page }) => {
+  await open(page, '/flows?flow=invoices&mode=edit&view=map');
+  const box = page.locator('.react-flow__node').filter({ hasText: 'Write it' });
+  const isReadable = () => expect.poll(() => box.evaluate(step => {
+    const map = step.closest('.react-flow').getBoundingClientRect();
+    const at = step.getBoundingClientRect();
+    const isInside = at.left < map.right && at.right > map.left && at.top < map.bottom && at.bottom > map.top;
+    const name = [...step.querySelectorAll('*')].find(({ childElementCount, textContent }) => !childElementCount && textContent === 'Write it');
+    return isInside ? parseFloat(getComputedStyle(name).fontSize) * at.width / step.offsetWidth : 0;
+  })).toBeGreaterThanOrEqual(11.9);
+  await isReadable();
+  await box.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Remove' }).click();
+  await expect(box).toHaveCount(0);
+  await page.getByRole('button', { name: /^Undo/ }).click();
+  await isReadable();
 });
 
 test('the list keeps its search and its place while somebody looks into an agent', async ({ page }) => {

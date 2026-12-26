@@ -153,7 +153,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
     const initialMessages = stampTurnClock((data.messages || [])
       .filter(msg => !(typeof msg.depth === 'number' && msg.depth > 0))
       .map(msg => {
-        const { executionOrigin: _discardedOrigin, answeredBy: _discardedRecord, ...fields } = msg as FlowRunMessageInput & { executionOrigin?: unknown; answeredBy?: unknown };
+        const { executionOrigin: _discardedOrigin, answeredBy: _discardedRecord, standIn: _discardedStandIn, ...fields } = msg as FlowRunMessageInput & { executionOrigin?: unknown; answeredBy?: unknown; standIn?: unknown };
         const normalized = {
           ...fields, id: msg.id || crypto.randomUUID(), timestamp: msg.timestamp || Date.now(),
           processNodeId: msg.processNodeId || undefined,
@@ -186,7 +186,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
       const normalizedInputMessages = stampTurnClock(data.messages
         .filter(msg => !(typeof msg.depth === 'number' && msg.depth > 0))
         .map(msg => {
-          const { executionOrigin: _discardedOrigin, answeredBy: _discardedRecord, ...fields } = msg as FlowRunMessageInput & { executionOrigin?: unknown; answeredBy?: unknown };
+          const { executionOrigin: _discardedOrigin, answeredBy: _discardedRecord, standIn: _discardedStandIn, ...fields } = msg as FlowRunMessageInput & { executionOrigin?: unknown; answeredBy?: unknown; standIn?: unknown };
           const flujoMsg = {
             ...fields,
             id: msg.id || crypto.randomUUID(),

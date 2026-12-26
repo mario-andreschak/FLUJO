@@ -431,7 +431,7 @@ describe('mid-flight completion cancellation', () => {
 
     await expect(pending).rejects.toMatchObject({ code: 'flow_execution_authority_lost' });
     expect(state.messages).toEqual([]);
-    expect(emit).not.toHaveBeenCalled();
+    expect(emit.mock.calls.map(([{ type }]) => type)).toEqual(['model:start']);
     expect(mockAppendRawForState).not.toHaveBeenCalled();
     expect(commitWhileCurrent).toHaveBeenCalled();
     emitterSpy.mockRestore();

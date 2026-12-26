@@ -18,7 +18,6 @@ export const chatCardMessageRows = {
   'chat.missing.leaveIt': ['Leave it like this', 'Dejarlo así', 'So lassen', 'Laisser ainsi', 'Lascia così', 'Deixar assim', '保持现状'],
   'chat.missing.solved': ['Nothing to do here any more.', 'Aquí ya no hay nada que hacer.', 'Hier ist nichts mehr zu tun.', 'Il n’y a plus rien à faire ici.', 'Qui non c’è più niente da fare.', 'Não há mais nada a fazer aqui.', '这里已没有需要处理的事项。'],
   'chat.talk.copied': ['Copied', 'Copiado', 'Kopiert', 'Copié', 'Copiato', 'Copiado', '已复制'],
-  'chat.talk.notCopied': ['This could not be copied. Allow this page to use the clipboard and try again.', 'No se pudo copiar. Permite que esta página use el portapapeles e inténtalo de nuevo.', 'Das konnte nicht kopiert werden. Erlaube dieser Seite die Zwischenablage und versuche es noch einmal.', 'La copie a échoué. Autorisez cette page à utiliser le presse-papiers et réessayez.', 'Copia non riuscita. Consenti a questa pagina di usare gli appunti e riprova.', 'Não foi possível copiar. Permita que esta página use a área de transferência e tente de novo.', '无法复制。请允许此页面使用剪贴板后重试。'],
   'chat.talk.readAloud': ['Read aloud', 'Leer en voz alta', 'Vorlesen', 'Lire à voix haute', 'Leggi ad alta voce', 'Ler em voz alta', '朗读'],
   'chat.talk.stopReading': ['Stop reading aloud', 'Dejar de leer', 'Vorlesen beenden', 'Arrêter la lecture', 'Interrompi la lettura', 'Parar a leitura', '停止朗读'],
   'chat.talk.compare': ['Ask another AI about this', 'Preguntar a otra IA sobre esto', 'Eine andere KI dazu fragen', 'Demander l’avis d’une autre IA', 'Chiedi il parere di un’altra IA', 'Perguntar a outra IA sobre isto', '就此询问另一个 AI'],
@@ -140,7 +139,6 @@ export const chatCardMessageRows = {
   'chat.card.moreFiles.one': ['Show {count} more file', 'Mostrar {count} archivo más', '{count} weitere Datei anzeigen', 'Afficher {count} fichier de plus', 'Mostra un altro file', 'Mostrar mais {count} arquivo', '再显示 {count} 个文件'],
   'chat.card.moreFiles.other': ['Show {count} more files', 'Mostrar {count} archivos más', '{count} weitere Dateien anzeigen', 'Afficher {count} fichiers de plus', 'Mostra altri {count} file', 'Mostrar mais {count} arquivos', '再显示 {count} 个文件'],
   'chat.card.savedFiles': ['Files saved with this chat', 'Archivos guardados con este chat', 'Mit diesem Chat gespeicherte Dateien', 'Fichiers enregistrés avec ce chat', 'File salvati con questa chat', 'Arquivos salvos com este chat', '随此聊天保存的文件'],
-  'chat.card.enlarge': ['Show in full size', 'Ver a tamaño completo', 'Groß anzeigen', 'Afficher en grand', 'Mostra a schermo intero', 'Ver em tamanho grande', '全屏查看'],
   'chat.card.download': ['Download', 'Descargar', 'Herunterladen', 'Télécharger', 'Scarica', 'Baixar', '下载'],
 
   'chat.card.workflow': ['Workflow: {name}', 'Flujo de trabajo: {name}', 'Workflow: {name}', 'Workflow : {name}', 'Workflow: {name}', 'Fluxo de trabalho: {name}', '工作流：{name}'],

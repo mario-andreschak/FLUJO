@@ -12,12 +12,13 @@ import { defaultTargetHandleFor, isAttachmentEdge } from '@/utils/shared/connect
 import {
   configureGuidedSubagentEdge, configureGuidedSubagentNode, getGuidedSubagentLinks,
 } from '@/utils/shared/guidedSubagents';
+import { humanRouteOfEdge } from '@/utils/shared/humanStep';
 import { promptHandoffsForNode, reconcileHandoffPromptForTopologyChange } from '@/utils/shared/handoffPrompt';
 import { stepConnections } from './stepTree';
 
 type StepData = FlowNode['data'];
 
-const ROW = 180;
+export const ROW = 180;
 
 /** What a step of this kind starts with. */
 export function makeStep(type: NodeType, data: Partial<StepData> = {}, position = { x: 250, y: 330 }): FlowNode {
@@ -50,12 +51,34 @@ export function withChoicesOfCopies(copied: Graph, after: Flow, ids: ReadonlyMap
   }, after, new Set(ids.values()));
 }
 
-function connect(nodes: FlowNode[], source: FlowNode, target: FlowNode, like?: Edge): Edge {
+export function connect(nodes: FlowNode[], source: FlowNode, target: FlowNode, like?: Pick<Edge, 'sourceHandle' | 'data'>): Edge {
   const sourceHandle = like?.sourceHandle ?? `${source.data.type}-bottom`;
   const edge = createEdgeFromConnection({
     source: source.id, sourceHandle, target: target.id, targetHandle: defaultTargetHandleFor(target.data.type as NodeType, sourceHandle),
   }, nodes);
-  return like ? { ...edge, data: { ...edge.data, ...like.data } } : edge;
+  return like ? withoutWayBackFrom(target, { ...edge, data: { ...edge.data, ...like.data } }) : edge;
+}
+
+/** Where an agent ends nothing leads back, and after a person each answer has a way of its own. */
+function withoutWayBackFrom(target: FlowNode, edge: Edge): Edge {
+  return target.data.type === 'human' || target.data.type === 'finish' ? oneWay(edge) : edge;
+}
+
+export function oneWay({ markerStart: _arrow, ...edge }: Edge): Edge {
+  const { bidirectional: _back, ...data } = edge.data ?? {};
+  return { ...edge, data };
+}
+
+/** Which answer of a person a connection is for. One without a mark is there for a yes. */
+export const answerOfEdge = (edge: Edge) => humanRouteOfEdge(edge) ?? 'accepted';
+
+const leadsOn = (edge: Edge) => answerOfEdge(edge) === 'accepted';
+
+/** A step to add. A new AI step has the AI of the last one. */
+export function newStepOf(type: NodeType, { nodes }: Flow, models: readonly Pick<Model, 'id' | 'name'>[] | undefined): FlowNode {
+  const before = nodes.findLast(node => node.data.type === 'process' && models?.some(({ id }) => id === node.data.properties?.boundModel));
+  const model = models?.find(({ id }) => id === before?.data.properties?.boundModel) ?? models?.[0];
+  return makeStep(type, type === 'process' && model ? { properties: { boundModel: model.id, modelName: model.name } } : {});
 }
 
 export interface Place {
@@ -73,7 +96,7 @@ function endOf(agent: Flow): FlowNode | undefined {
   while (last && !seen.has(last.id)) {
     seen.add(last.id);
     const id = last.id;
-    const targets = connections.filter(edge => edge.source === id).map(edge => agent.nodes.find(node => node.id === edge.target));
+    const targets = connections.filter(edge => edge.source === id && leadsOn(edge)).map(edge => agent.nodes.find(node => node.id === edge.target));
     const [target] = targets;
     if (targets.length !== 1 || !target || target.data.type === 'finish') break;
     last = target;
@@ -81,14 +104,17 @@ function endOf(agent: Flow): FlowNode | undefined {
   return last;
 }
 
+/** Where the agent is done. An agent that has no such place gets one below this step. */
+export const endStepOf = (agent: Flow, { position: { x, y } }: FlowNode): FlowNode =>
+  agent.nodes.find(node => node.data.type === 'finish') ?? makeStep('finish', {}, { x, y: y + ROW });
+
 /** Puts a step between two others, or behind the last one. */
 export function addStep(agent: Flow, step: FlowNode, place: Place = {}): Flow {
   const source = agent.nodes.find(node => node.id === place.after) ?? endOf(agent);
   if (!source) return { ...agent, nodes: [...agent.nodes, step] };
-  const onward = stepConnections(agent).filter(edge => edge.source === source.id && (!place.way || edge.id === place.way));
+  const onward = stepConnections(agent).filter(edge => edge.source === source.id && (place.way ? edge.id === place.way : leadsOn(edge)));
   const [replaced] = onward.length === 1 ? onward : [];
-  const finish = agent.nodes.find(node => node.data.type === 'finish')
-    ?? makeStep('finish', {}, { x: source.position.x, y: source.position.y + ROW });
+  const finish = endStepOf(agent, source);
   const target = agent.nodes.find(node => node.id === replaced?.target) ?? finish;
   const placed = { ...step, position: { x: source.position.x, y: source.position.y + ROW } };
   const below = (node: FlowNode) => node.id !== source.id && node.position.y > source.position.y + ROW / 2;
@@ -137,7 +163,7 @@ export function removeSteps(agent: Flow, ids: readonly string[]): Flow {
       const ways = source.data.type === 'process' ? onward : onward.slice(0, 1);
       return ways.flatMap(way => {
         const target = nodes.find(node => node.id === way.target);
-        const isThere = edges.some(other => other.source === source.id && other.target === way.target);
+        const isThere = edges.some(other => other.source === source.id && other.target === way.target && answerOfEdge(other) === answerOfEdge(edge));
         return target && !isThere ? [connect(nodes, source, target, ways.length > 1 ? { ...way, sourceHandle: edge.sourceHandle } : edge)] : [];
       });
     });
@@ -176,7 +202,7 @@ export function moveStep(agent: Flow, id: string, direction: -1 | 1): Flow {
   const way = (source: string, target: string, place: Edge, own?: Edge): Edge => {
     const { bidirectional: _others, waypoint: _bend, waypoints: _bends, ...data } = own?.data ?? {};
     const edge = connect(nodes, find(source), find(target), own && { ...own, data });
-    return place.data?.bidirectional ? { ...edge, markerStart: place.markerStart, data: { ...edge.data, bidirectional: true } } : edge;
+    return place.data?.bidirectional ? withoutWayBackFrom(find(target), { ...edge, markerStart: place.markerStart, data: { ...edge.data, bidirectional: true } }) : edge;
   };
   const edges = [
     ...agent.edges.filter(edge => edge !== into && edge !== between && edge !== out),
