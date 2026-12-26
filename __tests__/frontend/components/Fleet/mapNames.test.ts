@@ -1,53 +1,88 @@
-/** The names on the map of the machines: they never run into each other, however many machines there are. */
+/** The names on the map of the machines: whole, and never on top of each other, however many machines there are. */
 import { layoutFleet } from '@/frontend/components/Fleet/layout';
-import { namesThatFit, type PlaceNode } from '@/frontend/components/Fleet/map/names';
+import { NAME_LINE, namesThatFit, radiusAt, type NameOnMap, type PlaceOnMap } from '@/frontend/components/Fleet/map/names';
+import type { Shown } from '@/frontend/components/Fleet/page/machineWords';
 import type { FleetMachineView } from '@/shared/types/fleet';
 import { fleetFixture } from '../../../fixtures/fleet/fleetFixture';
 
-function placesOf(count: number, nameOf: (index: number) => string, open?: number): PlaceNode[] {
+function placesOf(count: number, nameOf: (index: number) => string, { open, shown = { text: 'Ready' } }: { open?: number; shown?: Shown } = {}): PlaceOnMap[] {
   const { overview } = fleetFixture();
   const [first] = overview.machines;
   const machines: FleetMachineView[] = Array.from({ length: count }, (_, index) => ({ ...first, machineId: `fm-${index}`, name: nameOf(index), swarms: [] }));
   const { nodes } = layoutFleet(overview.thisMachine, machines, overview.swarms);
-  return nodes.flatMap((place): PlaceNode[] => {
-    const base = { id: place.id, position: { x: place.x, y: place.y }, width: place.r * 2, height: place.r * 2 };
-    const shared = { href: '', shown: { text: 'Ready' }, isOpen: place.id === `fm-${open}`, onOpen: () => {} };
-    if (place.kind === 'machine') return [{ ...base, type: 'machine', data: { ...shared, place, isThis: place.machine.isThis, name: place.machine.name, nameRoom: place.nameRoom } }];
-    return place.kind === 'swarm' ? [{ ...base, type: 'team', data: { ...shared, place, members: [], name: place.swarm.title, nameRoom: place.r * 2 + 40 } }] : [];
+  return nodes.flatMap((place): PlaceOnMap[] => {
+    if (place.kind === 'agent') return [];
+    const { id, x, y, r } = place;
+    const shared = { id, x, y, r, shown, brief: 'Needs attention', opened: { kind: 'machine' as const, id }, href: '', isOpen: id === `fm-${open}` };
+    return [place.kind === 'machine' ? { ...shared, machine: place.machine, isThis: place.machine.isThis, name: place.machine.name } : { ...shared, name: place.swarm.title }];
   });
 }
 
 const worker = (index: number) => `Fleet worker node ${String(index + 1).padStart(2, '0')}`;
-type Box = { x: number; half: number; top: number; bottom: number };
-const touch = (a: Box, b: Box) => a.top < b.bottom && b.top < a.bottom && Math.abs(a.x - b.x) < a.half + b.half;
+const VIEW = { width: 1_100, height: 700 };
+interface Box { left: number; right: number; top: number; bottom: number }
+const touch = (a: Box, b: Box) => a.top < b.bottom && b.top < a.bottom && a.left < b.right && b.left < a.right;
+
+function boxOf(place: PlaceOnMap, { side, width, lines }: NameOnMap, zoom: number): Box {
+  const [x, y, r, height] = [place.x * zoom, place.y * zoom, radiusAt(place, zoom), lines * NAME_LINE];
+  const left = { below: x - width / 2, above: x - width / 2, right: x + r, left: x - r - width }[side];
+  const top = { below: y + r, above: y - r - height, right: y - height / 2, left: y - height / 2 }[side];
+  return { left, right: left + width, top, bottom: top + height };
+}
 
 it.each([3, 12, 47, 200])('of %d machines never run into each other or over another machine, at any distance', (count) => {
   const places = placesOf(count, worker);
   for (const zoom of [0.1, 0.25, 0.35, 0.45, 0.6, 0.8, 1, 1.3, 2]) {
-    const names = [...namesThatFit(places, zoom).values()];
-    const circles = places.map(({ position, width = 0 }) => ({ x: position.x * zoom, half: (width / 2) * zoom, top: position.y * zoom - (width / 2) * zoom, bottom: position.y * zoom + (width / 2) * zoom }));
-    const middle = names[0];
-    names.forEach((name, index) => {
-      expect(names.slice(index + 1).filter((other) => touch(name, other))).toEqual([]);
-      if (name !== middle) expect(circles.filter((circle) => touch(name, circle))).toEqual([]);
+    const named = namesThatFit(places, zoom, VIEW);
+    const names = places.flatMap((place) => (named.has(place.id) ? [{ place, box: boxOf(place, named.get(place.id)!, zoom) }] : []));
+    const circles = places.map((place) => {
+      const [x, y, r] = [place.x * zoom, place.y * zoom, radiusAt(place, zoom)];
+      return { place, box: { left: x - r, right: x + r, top: y - r, bottom: y + r } };
+    });
+    names.forEach(({ place, box }, index) => {
+      expect(names.slice(index + 1).filter((other) => touch(box, other.box))).toEqual([]);
+      if (!place.isThis) expect(circles.filter((circle) => circle.place !== place && touch(box, circle.box))).toEqual([]);
     });
   }
 });
 
 it('are there for every machine as soon as there is room', () => {
   const places = placesOf(47, worker);
-  const named = namesThatFit(places, 1);
-  expect(places.filter(({ id, type }) => type === 'machine' && !named.has(id))).toEqual([]);
-  expect(namesThatFit(places, 0.1).size).toBeLessThan(3);
+  const named = namesThatFit(places, 1, VIEW);
+  expect(places.filter(({ id, machine }) => machine && !named.has(id))).toEqual([]);
 });
 
-it('take the room that nobody else needs', () => {
+it('stand in full, over two lines where one is too long', () => {
+  const places = placesOf(7, () => 'Büro-Rechner von Annegret Schwarzenbacher');
+  const named = namesThatFit(places, 1, VIEW);
+  const wide = places.filter(({ machine }) => machine && !machine.isThis).map(({ id }) => named.get(id)!);
+  expect(wide).toHaveLength(7);
+  wide.forEach(({ lines, width }) => {
+    expect(lines).toBeGreaterThanOrEqual(2);
+    expect(width).toBeGreaterThan(170);
+  });
+});
+
+it('stay in the view while it shows the whole map', () => {
   const places = placesOf(47, worker);
-  const zoom = 0.45;
-  const named = namesThatFit(places, zoom);
-  expect(places.filter(({ id, data }) => (named.get(id)?.half ?? 0) * 2 > data.nameRoom * zoom + 1).length).toBeGreaterThan(5);
+  const [left, right] = [Math.min(...places.map(({ x, r }) => x - r)), Math.max(...places.map(({ x, r }) => x + r))];
+  const view = { width: 356, height: 600 };
+  const zoom = (view.width - 112) / (right - left);
+  const named = namesThatFit(places, zoom, view);
+  places.filter(({ id, isThis }) => !isThis && named.has(id)).forEach((place) => {
+    const box = boxOf(place, named.get(place.id)!, zoom);
+    expect(box.left).toBeGreaterThan(((left + right) * zoom - view.width) / 2);
+    expect(box.right).toBeLessThan(((left + right) * zoom + view.width) / 2);
+  });
 });
 
-it('are there for the open machine also far away', () => {
-  expect([...namesThatFit(placesOf(200, worker, 150), 0.15).keys()]).toEqual(['fm-150']);
+it('say in few words what a longer message is about', () => {
+  const shown: Shown = { state: 'failed', text: 'RunPod GPU can’t start: the RunPod balance is too low to keep this machine running' };
+  const places = placesOf(3, worker, { shown });
+  expect(new Set([...namesThatFit(places, 1, VIEW).values()].map(({ says }) => says))).toEqual(new Set(['Needs attention']));
+});
+
+it('are there for this computer and the open machine also far away', () => {
+  const places = placesOf(200, worker, { open: 150 });
+  expect([...namesThatFit(places, 0.15, VIEW).keys()]).toEqual(['fm-150', places.find(({ isThis }) => isThis)!.id]);
 });

@@ -19,6 +19,7 @@ import {
   type FlowRunAdmissionInput,
   type FlowRunAdmissionPermit,
 } from '@/backend/execution/flow/runAdmission';
+import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import type { ChangeTopic } from '@/shared/types/changes';
 import { runWithWorkspace } from '@/utils/workspace';
 import { followWorkspaceChanges } from '@/utils/workspaceChanges';
@@ -122,6 +123,30 @@ it('asks a waiting run owner to park when memory is needed', async () => {
   } finally {
     unsubscribe?.();
   }
+});
+
+it('says in the chat what it waits for, until its work begins', async () => {
+  jest.useFakeTimers();
+  const said: unknown[] = [];
+  const stopFollowing = executionEventBus.subscribe('chat', event => { said.push(event.type === 'run:held' && (event.over ? 'over' : event.waitsFor)); });
+  acquire({ conversationId: 'chat' }).release();
+  expect(said).toEqual([]);
+  process.env.FLUJO_RUN_ADMISSION_MAX_PROCESS_RUNS = '1';
+  const other = acquire({ conversationId: 'other' });
+  const place = claim({ conversationId: 'chat' });
+  await jest.advanceTimersByTimeAsync(0);
+  expect(said).toEqual(['place']);
+
+  heap(4000 * MiB);
+  other.release();
+  expect(said).toEqual(['place', 'memory']);
+
+  heap();
+  await jest.advanceTimersByTimeAsync(1_000);
+  await place;
+  expect(said).toEqual(['place', 'memory', 'over']);
+  stopFollowing();
+  jest.useRealTimers();
 });
 
 it('tells every page when work without a time limit waits long for memory, until it starts', async () => {

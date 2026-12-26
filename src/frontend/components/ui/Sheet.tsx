@@ -20,11 +20,15 @@ export interface SheetProps {
   title: React.ReactNode;
   /** `left`: the column of the app. It brings its own head with a way to close it. */
   side?: 'left' | 'right';
+  /** Beside the title, for the whole sheet. */
+  action?: React.ReactNode;
+  /** The content brings its own room to the edges, like a page in a frame. */
+  isFilled?: boolean;
   onClose: () => void;
   children: React.ReactNode;
 }
 
-export default function Sheet({ open, title, side = 'right', onClose, children }: SheetProps) {
+export default function Sheet({ open, title, side = 'right', action, isFilled, onClose, children }: SheetProps) {
   const theme = useTheme();
   const phone = useMediaQuery(theme.breakpoints.down('sm'));
   const { t } = useI18n();
@@ -67,14 +71,15 @@ export default function Sheet({ open, title, side = 'right', onClose, children }
       }}
     >
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', p: 2, borderBottom: 1, borderColor: 'divider' }}>
-        <Typography id={titleId} component="h2" variant="h2" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+        <Typography id={titleId} component="h2" variant="h2" sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
           {title}
         </Typography>
+        {action}
         <IconButton aria-label={t('ui.close')} onClick={onClose}>
           <CloseRounded />
         </IconButton>
       </Stack>
-      <Box sx={{ minHeight: 0, flex: 1, overflow: 'auto', p: 2 }}>
+      <Box sx={{ minHeight: 0, flex: 1, overflow: 'auto', p: isFilled ? 0 : 2 }}>
         {children}
       </Box>
       {toastPlace}

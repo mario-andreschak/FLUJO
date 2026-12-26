@@ -2,7 +2,7 @@
 
 import { Alert, Checkbox, Stack, Switch, Typography } from '@mui/material';
 import Spinner from '@/frontend/components/shared/Spinner';
-import { Fold, GrowingList, ItemRow, QuietButton, SettingRow } from '@/frontend/components/ui';
+import { Fold, ItemRow, LongList, QuietButton, SettingRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { FleetCopyItem } from '@/shared/types/fleet';
@@ -90,16 +90,14 @@ export default function CopyPicker({
                   {t(chosen < entries.length ? 'fleet.copy.selectAll' : 'fleet.copy.selectNone')}
                 </QuietButton>
               )}
-              <GrowingList items={entries}>
+              <LongList items={entries} itemKey={({ item }) => item.id}>
                 {(entry) => (
-                  <li key={entry.item.id}>
-                    <ItemRow
-                      leading={<Checkbox size="small" checked={isChosen(entry)} onChange={(event) => choose([entry], event.target.checked)} slotProps={{ input: { 'aria-label': itemLabel(entry, t) } }} sx={{ p: 0.5 }} />}
-                      primary={itemLabel(entry, t)}
-                    />
-                  </li>
+                  <ItemRow
+                    leading={<Checkbox size="small" checked={isChosen(entry)} onChange={(event) => choose([entry], event.target.checked)} slotProps={{ input: { 'aria-label': itemLabel(entry, t) } }} sx={{ p: 0.5 }} />}
+                    primary={itemLabel(entry, t)}
+                  />
                 )}
-              </GrowingList>
+              </LongList>
               {notes[key]}
             </Fold>
           );

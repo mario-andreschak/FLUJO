@@ -167,6 +167,14 @@ describe('the list', () => {
     await waitFor(() => expect(flujo.agents.map(({ favorite }) => favorite)).toEqual([true, false]));
   });
 
+  it('names the AI team that works with an agent and leads to its chat', async () => {
+    renderAgents({ agents: [report('a', 'Writer')] });
+    jest.spyOn(flowService, 'agentUse').mockResolvedValue({ uses: [], teams: [{ teamId: 't', name: 'New website', conversationId: 'c1' }], hasOutsidePrograms: false, chats: [] });
+    fireEvent.click(await screen.findByRole('button', { name: /Writer/ }));
+    expect(await screen.findByRole('link', { name: /New website/ })).toHaveAttribute('href', '/chat?conversation=c1');
+    expect(screen.queryByText('Nothing else uses it.')).not.toBeInTheDocument();
+  });
+
   it('has a way to all tests', async () => {
     renderAgents({ agents: [report()] });
     click(await screen.findByRole('button', { name: 'More for this list' }));

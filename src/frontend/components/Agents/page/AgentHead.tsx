@@ -1,8 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { ButtonBase, TextField, Typography } from '@mui/material';
-import { CutText, MainButton, MoreMenu, PageHead, QuietButton, type MoreMenuItem } from '@/frontend/components/ui';
+import { ButtonBase, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
+import { CutText, MainButton, MoreMenu, PageHead, Sheet, type MoreMenuItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { copyText } from '@/frontend/components/shared/CopyLinkButton';
 import { useTimeout } from '@/frontend/hooks/timing';
@@ -67,47 +67,43 @@ export default function AgentHead({ work, back, onTry, onChangeWithAi, onCheck, 
   const { t } = useI18n();
   const { agent, saving, canUndo, canRedo } = useAgentState(work);
   const [copied, setCopied] = useState<boolean>();
+  const [isDescribing, setDescribing] = useState(false);
+  const isPhone = useMediaQuery(useTheme().breakpoints.down('sm'), { noSsr: true });
   useTimeout(() => setCopied(undefined), copied === undefined ? null : COPIED_MS);
 
   const more: MoreMenuItem[] = [
     ...(canUndo ? [{ key: 'undo', label: t('agentEdit.undo'), onSelect: work.undo }] : []),
     ...(canRedo ? [{ key: 'redo', label: t('agentEdit.redo'), onSelect: work.redo }] : []),
+    ...(isPhone ? [{ key: 'description', label: t('agentEdit.changeDescription'), onSelect: () => setDescribing(true) }] : []),
     { key: 'change', label: t('agentEdit.changeWithAi'), onSelect: onChangeWithAi },
     { key: 'check', label: t('agentEdit.check'), onSelect: onCheck },
     { key: 'duplicate', label: t('agentEdit.duplicate'), onSelect: onDuplicate },
     { key: 'link', label: t('agentEdit.copyLink'), onSelect: () => void copyText(window.location.href).then(setCopied) },
     { key: 'delete', label: t('agentEdit.delete'), onSelect: onDelete },
   ];
+  const describe = (description: string) => work.change(({ description: _old, ...current }) => description ? { ...current, description } : current, 'description');
   const note = copied === undefined ? t(`agentEdit.saving.${saving}`) : t(copied ? 'agentEdit.linkCopied' : 'agentEdit.linkNotCopied');
 
   return (
-    <PageHead
-      leading={(
-        <>
-          <QuietButton href={back.href} onClick={back.onClick} sx={{ mx: -0.75, px: 0.75, color: 'text.secondary', fontWeight: 'fontWeightRegular' }}>{back.label}</QuietButton>
-          <Typography component="span" aria-hidden color="textSecondary">/</Typography>
-        </>
+    <>
+      <PageHead
+        back={back}
+        compact
+        title={<TextToChange key={agent.id} variant="h3" isRequired value={agent.name} label={t('agentEdit.rename')} onChange={name => work.change(current => ({ ...current, name }))} />}
+        badge={<Typography role="status" variant="body2" color={saving === 'not-saved' ? 'error' : 'textSecondary'}>{note}</Typography>}
+        description={<TextToChange variant="body2" value={agent.description ?? ''} label={t('agentEdit.changeDescription')} placeholder={t('agentEdit.addDescription')} onChange={describe} />}
+        action={(
+          <>
+            <MainButton onClick={onTry}>{t('agentEdit.tryIt')}</MainButton>
+            <MoreMenu label={t('agentEdit.moreFor', { name: agent.name })} items={more} />
+          </>
+        )}
+      />
+      {isPhone && (
+        <Sheet open={isDescribing} title={t('agentEdit.changeDescription')} onClose={() => setDescribing(false)}>
+          <TextField autoFocus multiline fullWidth minRows={4} slotProps={{ htmlInput: { 'aria-label': t('agentEdit.changeDescription') } }} value={agent.description ?? ''} onChange={event => describe(event.target.value)} />
+        </Sheet>
       )}
-      compact
-      title={<TextToChange key={agent.id} variant="h3" isRequired value={agent.name} label={t('agentEdit.rename')} onChange={name => work.change(current => ({ ...current, name }))} />}
-      badge={(
-        <>
-          <Typography role="status" variant="body2" color={saving === 'not-saved' ? 'error' : 'textSecondary'}>{note}</Typography>
-          <TextToChange
-            variant="body2"
-            value={agent.description ?? ''}
-            label={t('agentEdit.changeDescription')}
-            placeholder={t('agentEdit.addDescription')}
-            onChange={description => work.change(({ description: _old, ...current }) => description ? { ...current, description } : current)}
-          />
-        </>
-      )}
-      action={(
-        <>
-          <MainButton onClick={onTry}>{t('agentEdit.tryIt')}</MainButton>
-          <MoreMenu label={t('agentEdit.moreFor', { name: agent.name })} items={more} />
-        </>
-      )}
-    />
+    </>
   );
 }

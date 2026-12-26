@@ -6,7 +6,7 @@ import { Alert, Box, Button, Link as TextLink, Stack, Switch, Typography } from 
 import { ItemRow, MainButton, QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { plannedExecutionsService, type PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
-import { whenText, type Fix } from '@/frontend/utils/automationText';
+import { sentence, whenText, type Fix } from '@/frontend/utils/automationText';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { automationAiGate, type PlannedExecution } from '@/shared/types/plannedExecution';
 import { automationState } from './automationState';
@@ -85,7 +85,7 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
         />
       </Stack>
       <Box aria-live="polite">
-        <StateText shown={shown} align="left" />
+        <StateText shown={shown} />
         {shown.fix && <Solve fix={shown.fix} onEdit={onEdit} />}
         {shown.technical && <TechnicalText>{shown.technical}</TechnicalText>}
       </Box>
@@ -106,7 +106,7 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
             <ItemRow
               href={execution.personaId ? `/personas/${encodeURIComponent(execution.personaId)}` : magicLinkPath({ kind: 'flow', id: execution.flowId })}
               primary={agent}
-              state={<Typography component="span" variant="body2" color="textSecondary">{t(execution.personaId ? 'automations.page.agentWithMemory' : 'automations.page.agent')}</Typography>}
+              state={<Typography component="span" variant="body2" color="textSecondary">{sentence(t(execution.personaId ? 'automations.page.agentWithMemory' : 'automations.page.agent'))}</Typography>}
             />
           </Box>
         )}
