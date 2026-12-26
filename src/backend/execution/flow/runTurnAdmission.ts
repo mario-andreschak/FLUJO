@@ -54,7 +54,8 @@ async function flowKeptForParent(flowId: string, parentRunId: string | undefined
  * comes from another program, which may be a FLUJO.
  */
 function admittedMessage(message: FlowRunMessageInput): FlujoChatMessage {
-  const { executionOrigin: _discardedOrigin, answeredBy: _discardedRecord, standIn: _discardedStandIn, ...fields } = message as FlowRunMessageInput & { executionOrigin?: unknown; answeredBy?: unknown; standIn?: unknown };
+  const { executionOrigin: _discardedOrigin, answeredBy: _discardedRecord, standIn: _discardedStandIn, ...fields } =
+    message as FlowRunMessageInput & { executionOrigin?: unknown; answeredBy?: unknown; standIn?: unknown };
   const own = {
     ...fields, id: message.id || crypto.randomUUID(), timestamp: message.timestamp || Date.now(), processNodeId: message.processNodeId || undefined,
   } as FlujoChatMessage;
