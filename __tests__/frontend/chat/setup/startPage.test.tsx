@@ -352,6 +352,15 @@ test('an answerer that is gone is replaced by one that is there', async () => {
   expect(await screen.findByRole('button', { name: 'Who answers: Another one' })).toBeTruthy();
 });
 
+test('a new chat says who was deleted, until the person chooses somebody', async () => {
+  const claude = { kind: 'ai', id: 'claude', name: 'Claude Sonnet' } as const;
+  const missing = { kind: 'ai', id: 'old', name: 'Old AI', trashId: 'model~old', goesOnWith: { kind: 'ai', name: 'Claude Sonnet' } } as const;
+  const { store } = await start({ services: { newChat: async chosen => ({ answerer: claude, level: 'matters', ...(chosen?.answerer ? {} : { missing }) }) } });
+  expect(await screen.findByText(/Old AI/)).toBeTruthy();
+  act(() => store.changeDraft(NEW_CHAT, { setup: { answerer: claude, apps: [], level: 'matters' } }));
+  await waitFor(() => expect(screen.queryByText(/Old AI/)).toBeNull());
+});
+
 test('a message sent before it is known who answers goes out as soon as it is', async () => {
   const looking = heldAnswer<Model[]>();
   const { server } = await start({ services: { ais: () => looking.answer } });

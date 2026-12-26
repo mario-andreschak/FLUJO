@@ -12,6 +12,7 @@ import { loadConversationState } from '@/backend/execution/flow/loadConversation
 import type { SharedState } from '@/backend/execution/flow/types';
 import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { setAtLeast } from '@/backend/services/approvals/permissions';
+import { modelService } from '@/backend/services/model';
 import { addProject } from '@/backend/services/projects/projectStore';
 import type { ChatSetup, SendMessage } from '@/shared/types/chatPage';
 import { ChatsWithAis } from '../helpers/chatsWithAis';
@@ -72,6 +73,19 @@ describe('in a new FLUJO', () => {
     await begin({ level: 'ask', answerer: { kind: 'ai', id: 'two', name: 'AI two' } });
     await rememberChoices({ answerer: undefined });
     expect(await newChat()).toMatchObject({ level: 'ask', answerer: { id: 'one' } });
+  });
+
+  it('says who was deleted and who answers instead, until the person chooses somebody', async () => {
+    await chats.connectAi('one');
+    await chats.connectAi('two');
+    await begin({ answerer: { kind: 'ai', id: 'two', name: 'AI two' } });
+    expect((await newChat()).missing).toBeUndefined();
+    await modelService.deleteModel('two');
+    expect(await newChat()).toMatchObject({
+      answerer: { id: 'one' }, missing: { kind: 'ai', id: 'two', name: 'AI two', trashId: expect.any(String), goesOnWith: { kind: 'ai', name: 'AI one' } },
+    });
+    await begin();
+    expect((await newChat()).missing).toBeUndefined();
   });
 
   it('takes nothing from a chat that was brought in, and nothing from one that only tries an agent', async () => {

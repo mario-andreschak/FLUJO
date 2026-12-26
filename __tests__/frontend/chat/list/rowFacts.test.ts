@@ -73,7 +73,7 @@ describe('what a row says', () => {
     const words = i18n('en');
     const lastError = { message: 'Subflow node has no flow selected.', code: 'step-without-agent' };
     expect(sayAsked({ status: 'error', waitingFor: 'decision', waitingText: 'x', lastError }, words)).toMatch(/^A step of this agent should call a helper/);
-    expect(sayAsked({ status: 'running', waitingFor: 'decision', waitingText: 'x' }, words)).toBe('Asks: FLUJO was closed while this ran. Did it happen?');
+    expect(sayAsked({ status: 'running', waitingFor: 'decision', waitingText: 'x' }, words)).toBe('Asks: This was cut off while it ran. Did it happen?');
   });
 
   it('says why a chat could not finish in a few words, and as a whole sentence to whoever wants it', () => {
