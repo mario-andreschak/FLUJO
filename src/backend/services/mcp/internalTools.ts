@@ -1529,7 +1529,7 @@ function triggerHasCron(
  */
 function cronMinGapMs(cron: string, timezone?: string): number | null {
   try {
-    const runs = scheduleNextRuns(cron, timezone, 5).map((iso) => new Date(iso).getTime());
+    const runs = scheduleNextRuns({ cron, timezone }, 5).map((iso) => new Date(iso).getTime());
     let min = Infinity;
     for (let i = 1; i < runs.length; i++) {
       const gap = runs[i] - runs[i - 1];

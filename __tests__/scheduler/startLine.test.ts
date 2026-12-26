@@ -105,7 +105,7 @@ describe('a start that waits', () => {
     await scheduler.update(execution.id, { prompt: 'Sort it by date' });
 
     await restart();
-    expect(waiting(execution)).toBe(1);
+    await waitUntil(() => waiting(execution) === 1);
     await scheduler.setPaused(false);
     await waitUntil(() => mockRuns.length === 1);
     expect(mockRuns[0].prompt).toContain('Sort it by date');

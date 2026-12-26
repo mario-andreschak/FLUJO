@@ -135,7 +135,12 @@ describe('cron occurrence accounting across re-enable/reconcile (#539)', () => {
     scheduler = new SchedulerService();
     await scheduler.reconcile();
     await flush();
-    expect(rows(execution.id)).toEqual([expect.objectContaining({ status: 'completed', cause: { kind: 'schedule-catchup', due: '2026-10-01T13:00:00.000Z' } })]);
+    expect(rows(execution.id)).toEqual([
+      expect.objectContaining({
+        status: 'skipped', reason: { kind: 'flujo-closed' }, missed: { count: 1, from: '2026-10-01T13:15:00.000Z', to: '2026-10-01T13:15:00.000Z' },
+      }),
+      expect.objectContaining({ status: 'completed', cause: { kind: 'schedule-catchup', due: '2026-10-01T13:00:00.000Z' } }),
+    ]);
   });
 
   it('still admits the first future tick after a normal disable and re-enable', async () => {

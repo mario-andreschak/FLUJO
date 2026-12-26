@@ -77,3 +77,11 @@ export function cronOf(rhythm: Rhythm): string {
     case 'month': return `${at} ${rhythm.on} * *`;
   }
 }
+
+const LENGTH = { seconds: 1_000, minutes: 60_000, hours: 3_600_000 } as const;
+
+/** The time between two starts of a pattern that keeps the same distance. */
+export function periodOf(cron: string): number | undefined {
+  const rhythm = rhythmOf(cron);
+  return rhythm && 'count' in rhythm ? rhythm.count * LENGTH[rhythm.every] : undefined;
+}
