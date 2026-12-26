@@ -291,6 +291,8 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/worker/status` | GET | [source](../../src/app/api/worker/status/route.ts) | |
 | `/api/workflow-commands` | DELETE, GET | [source](../../src/app/api/workflow-commands/route.ts) | |
 | `/api/workspaces` | DELETE, GET, PATCH, POST | [source](../../src/app/api/workspaces/route.ts) | |
+| `/api/workspaces/deleted` | GET | [source](../../src/app/api/workspaces/deleted/route.ts) | |
+| `/api/workspaces/deleted/{name}` | DELETE, GET, POST | [source](../../src/app/api/workspaces/deleted/[name]/route.ts) | |
 | `/mcp-flows` | DELETE, GET, POST | [source](../../src/app/mcp-flows/route.ts) | |
 | `/mcp-proxy/{server}` | DELETE, GET, POST | [source](../../src/app/mcp-proxy/[server]/route.ts) | |
 | `/v1/a2a` | GET, OPTIONS, POST | [source](../../src/app/v1/a2a/route.ts) | |
