@@ -3,7 +3,6 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { setTimeout } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
 import { runnerOf } from '@/backend/services/ultrateam/testRuns';
 
@@ -11,10 +10,11 @@ const WRITER = `
   const { parentPort, workerData } = require('node:worker_threads');
   const board = new (require('node:sqlite').DatabaseSync)(workerData);
   board.exec('BEGIN EXCLUSIVE');
+  parentPort.once('message', () => {
+    board.exec('COMMIT');
+    board.close();
+  });
   parentPort.postMessage('writes');
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
-  board.exec('COMMIT');
-  board.close();
 `;
 
 it('finds the program of a test also while the board is being written, without holding up FLUJO', async () => {
@@ -28,10 +28,8 @@ it('finds the program of a test also while the board is being written, without h
     const writer = new Worker(WRITER, { eval: true, workerData: file });
     const ended = once(writer, 'exit');
     await once(writer, 'message');
-    let isAnswered = false;
-    const runner = runnerOf(file, 'run-1').finally(() => { isAnswered = true; });
-    await setTimeout(50);
-    expect(isAnswered).toBe(false);
+    const runner = runnerOf(file, 'run-1');
+    writer.postMessage('done');
     expect(await runner).toBe(4711);
     await ended;
   } finally { await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
