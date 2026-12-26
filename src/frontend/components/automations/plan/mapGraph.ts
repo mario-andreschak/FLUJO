@@ -231,13 +231,25 @@ function simpleRelationEndpoints(relation: AutomationMapRelation): [string, stri
 
 type Side = 'left' | 'right' | 'top' | 'bottom';
 
-/** Where a line leaves and arrives. The way back takes its own sides, so two agents that start each other show as a circle. */
-function sidesOf(from: Node, to: Node, goesBothWays: boolean): [Side, Side] {
+/** Whether a straight line between two agents would run behind another one. */
+function hidesBehind(agents: Node[], { position: from }: Node, { position: to }: Node): boolean {
+  if (from.y !== to.y && from.x !== to.x) return false;
+  const isBetween = (at: number, one: number, other: number) => Math.min(one, other) < at && at < Math.max(one, other);
+  return agents.some(({ position: { x, y } }) => from.y === to.y
+    ? y === from.y && isBetween(x, from.x, to.x) : x === from.x && isBetween(y, from.y, to.y));
+}
+
+/**
+ * Where a line leaves and arrives. The way back takes its own sides, so two agents that start each other show as a
+ * circle, and a line to an agent behind another one goes around that one.
+ */
+function sidesOf(from: Node, to: Node, goesBothWays: boolean, isHidden: boolean): [Side, Side] {
   if (from === to) return ['right', 'bottom'];
   const dx = to.position.x - from.position.x;
   const dy = to.position.y - from.position.y;
   const isUpright = Math.abs(dy) > Math.abs(dx);
   const isBack = isUpright ? dy < 0 : dx < 0;
+  if (isHidden && !(isBack && goesBothWays)) return isUpright ? ['left', 'left'] : ['top', 'top'];
   if (isBack && goesBothWays) return isUpright ? ['right', 'right'] : ['bottom', 'bottom'];
   if (isUpright) return isBack ? ['top', 'bottom'] : ['bottom', 'top'];
   return isBack ? ['left', 'right'] : ['right', 'left'];
@@ -324,13 +336,14 @@ export function buildSimpleMap(
   }
 
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
+  const agents = nodes.filter(({ type }) => type === 'mapAgent');
   for (const [relationKey, groupedRelations] of deduped) {
     const relation = groupedRelations[0];
     const endpoints = simpleRelationEndpoints(relation);
     const sourceNode = nodeById.get(flowNodeIds.get(endpoints[0])!);
     const targetNode = nodeById.get(flowNodeIds.get(endpoints[1])!);
     if (!sourceNode || !targetNode) continue;
-    const [out, into] = sidesOf(sourceNode, targetNode, directions.has(`${endpoints[1]}\0${endpoints[0]}`));
+    const [out, into] = sidesOf(sourceNode, targetNode, directions.has(`${endpoints[1]}\0${endpoints[0]}`), hidesBehind(agents, sourceNode, targetNode));
     const dimmed = groupedRelations.every((item) => relationIsDimmed(item, followed));
     let label = relationLabel(relation, copy);
     if (relation.kind === 'completion') {

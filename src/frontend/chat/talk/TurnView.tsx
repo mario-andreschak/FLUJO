@@ -148,7 +148,7 @@ export const TurnView = memo(function TurnView({
       {turn.request && (
         <>
           {mark?.messageId === turn.request.id && mark.element}
-          <MessageView message={turn.request} as="request" own={own} />
+          <MessageView message={turn.request} as="request" own={own} isHeld={run !== undefined} />
         </>
       )}
       {isFolded && turn.stepCount > 0 && (isOpen || !isOnlyAnswer) && (

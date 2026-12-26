@@ -313,6 +313,12 @@ describe('circles and shared helpers', () => {
     expect(sidesOf(graph)).toEqual([['relation-out-right', 'relation-in-left'], ['relation-out-bottom', 'relation-in-bottom']]);
   });
 
+  test('a line to an agent behind another one goes around that one', () => {
+    const agents = ['a', 'b', 'c', 'd', 'e'].map((id) => entry(id));
+    const graph = buildSimpleMap(automationMap(agents, [subflowRelation('past', 'a', 'c', []), subflowRelation('beside', 'b', 'c', [])]), undefined);
+    expect(sidesOf(graph)).toEqual([['relation-out-top', 'relation-in-top'], ['relation-out-right', 'relation-in-left']]);
+  });
+
   test('an agent that starts itself has a line back to itself', () => {
     const data = automationMap([entry('a', [], [], undefined, undefined, ['consumer-again'])], [completionRelation('again', 'a', 'a', [])], [execution('consumer-again', 'a', [])]);
     const simple = buildSimpleMap(data, undefined);
