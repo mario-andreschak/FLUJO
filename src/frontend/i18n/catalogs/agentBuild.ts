@@ -32,6 +32,7 @@ const checkMessageRows = {
 } satisfies Record<string, MessageRow>;
 
 const mapMessageRows = {
+  'agentBuild.map.start': ['Start', 'Inicio', 'Start', 'Début', 'Inizio', 'Início', '开始'],
   'agentBuild.map.whichAnswer': ['Which answer is this line for?', '¿Para qué respuesta es esta línea?', 'Für welche Antwort ist diese Linie?', 'Pour quelle réponse est cette ligne ?', 'Per quale risposta è questa linea?', 'Para qual resposta é esta linha?', '这条线对应哪个回答？'],
   'agentBuild.map.backAfterNo': ['Go back here after a no', 'Volver aquí tras un no', 'Nach einem Nein hierher zurück', 'Revenir ici après un non', 'Tornare qui dopo un no', 'Voltar aqui depois de um não', '拒绝后回到这里'],
   'agentBuild.dot.in': ['The step before leads here', 'El paso anterior lleva aquí', 'Der Schritt davor führt hierher', 'L’étape d’avant mène ici', 'Il passo precedente porta qui', 'O passo anterior leva até aqui', '上一步通到这里'],

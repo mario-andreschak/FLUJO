@@ -11,6 +11,7 @@ import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { QuietButton, type MoreMenuItem } from '@/frontend/components/ui';
 import { CanvasControls } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/components/CanvasControls';
 import { MapEditingContext, type MapEditing, type Side } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/mapEditing';
+import ReadableView, { Overview, useReadableView } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/components/ReadableView';
 import { edgeTypes, nodeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes';
 import { isConnectionAllowed } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/utils/edgeUtils';
 import { computeAutoLayout } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/utils/autoLayout';
@@ -46,7 +47,8 @@ const SURFACES = {
   '--xy-controls-box-shadow': 'none',
 };
 
-const ALL_OF_IT = { maxZoom: 1, padding: { top: '8%', left: '8%', right: '8%', bottom: '56px' } } as const;
+/** Beside the buttons at the top and the ones at the bottom. */
+const BETWEEN_THE_BUTTONS = { top: 60, side: 20, bottom: 32 };
 
 type OpenMenu = { at: MapPoint } & (
   | { kind: 'follow'; origin: Origin; position: MapPoint }
@@ -77,7 +79,10 @@ function TheMap({ shown }: { shown?: string }) {
     return 'source' in item ? t('agentEdit.way.title', { from: name(item.source), to: name(item.target) }) : name(item.id);
   }, [textOf, t]);
   const steps = useMapSteps({ agent, nameOf, change, shown });
-  const { screenToFlowPosition, fitView } = useReactFlow();
+  const { screenToFlowPosition } = useReactFlow();
+  const start = agent.nodes.find(({ data }) => data.type === 'start');
+  const focus = shown ? agent.edges.find(({ id }) => id === shown)?.source ?? shown : start?.id;
+  const showWell = useReadableView(focus, BETWEEN_THE_BUTTONS);
   const store = useReactFlowStoreApi<FlowNode, Edge>();
   const onNextFrame = useAnimationFrame();
   const [menu, setMenu] = useState<OpenMenu>();
@@ -240,21 +245,21 @@ function TheMap({ shown }: { shown?: string }) {
           onPaneContextMenu={event => openMenu(event, { kind: 'map' })}
           onSelectionContextMenu={event => openMenu(event, { kind: 'several' })}
           onKeyDown={onKeyDown}
-          fitView
-          fitViewOptions={ALL_OF_IT}
           minZoom={0.1}
           maxZoom={2}
           snapToGrid
           snapGrid={[15, 15]}
           attributionPosition="bottom-right"
         >
-          <CanvasControls showMiniMap={!isSmall} />
+          <CanvasControls showMiniMap={false} />
+          <Overview isSmall={isSmall} />
+          <ReadableView focus={focus} room={BETWEEN_THE_BUTTONS} />
           <Panel position="top-left">
             <Box sx={{ display: 'flex', flexWrap: 'wrap', bgcolor: 'background.paper', borderRadius: 1 }}>
               <AddStep place={shown && agent.nodes.some(({ id, data }) => id === shown && !['mcp', 'resource', 'finish', 'trigger'].includes(data.type)) ? { after: shown } : undefined} />
               <QuietButton changes onClick={() => {
                 change(current => ({ ...current, nodes: computeAutoLayout(current.nodes, current.edges) }));
-                onNextFrame(() => void fitView(ALL_OF_IT));
+                onNextFrame(showWell);
               }}>{t('agentEdit.tidyUp')}</QuietButton>
             </Box>
           </Panel>
