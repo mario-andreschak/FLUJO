@@ -3,6 +3,7 @@ import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { BaseNode } from '../pocketflow';
 import { propertyOf } from '@/shared/utils/records';
 import { createLogger } from '@/utils/logger';
+import { shortTurn } from '@/utils/shortTurn';
 import { traceSpan } from '../turnTrace';
 import { promptRenderer } from '@/backend/utils/PromptRenderer';
 import {
@@ -1179,6 +1180,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     const folds = !executionExtensionContext && resolveEffectiveCompaction(node_params?.properties).enabled;
     const part = partOfChat(sharedState, nodeId, inputMode, folds);
     const projected = await project(part.messages);
+    await shortTurn();
     prepResult.messages = projected.threaded;
 
     let resolvedIsolatedPrompt: string | undefined;
@@ -1233,6 +1235,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
       additionalWireMessages,
     });
     let materialized = materialize(projected);
+    await shortTurn();
     attachRuntimeOnly(prepResult, 'history', {
       view: part.view, checkpoint: part.checkpoint, leftOut: part.leftOut, chat: sharedState.messages,
       whole: async () => stripHandoffPlumbing(materialize(await project(part.all)).scoped),

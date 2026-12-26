@@ -20,6 +20,8 @@ import { readConversationPage, type ConversationPage } from './conversationPage'
 import { getConversationStates } from './conversationStateRegistry';
 import { deletedConversations } from './conversationTrash';
 import { executionEventBus } from './engine/ExecutionEventBus';
+import { isInterruptedRun } from './interruptedRun';
+import { loadConversationState } from './loadConversationState';
 import { heldRunOf } from './pausedWork';
 import { displayedMessage } from './shownMessages';
 import type { SharedState } from './types';
@@ -81,6 +83,11 @@ async function lastSeen(
   return undefined;
 }
 
+/** Whoever opens a chat may write in it next. All of it is read meanwhile, so that message goes out at once. */
+function getReadyForMessage(chat: string, state: ConversationPage['state']): void {
+  if (!isInterruptedRun(state)) void loadConversationState(chat);
+}
+
 /**
  * Everything a window needs to show a chat, as it is at one moment. What happens while the parts are read is heard and
  * goes into the answer, so the numbers in `at` are true for all of it.
@@ -111,6 +118,7 @@ export async function readChatSnapshot(
       const run = chatRunOf(chat) ?? heldRunOf(page.state as SharedState);
       const todos = news.flatMap(event => event.type === 'todo:update' && !event.depth ? [event.todos] : []).at(-1) ?? page.state.todos;
       const talk = messagePageOf(page);
+      getReadyForMessage(chat, page.state);
       return {
         ...talk,
         messages: page.hasMoreAfter ? talk.messages : withNewer(talk.messages, news),

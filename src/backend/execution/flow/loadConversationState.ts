@@ -9,7 +9,7 @@ import { persistConversationState } from './persistConversationState';
 import { createLogger } from '@/utils/logger';
 import { isInterruptedRun, takeOverInterruptedRun } from './interruptedRun';
 import { markDanglingToolEffectsUnknown } from './recoveryCheckpoint';
-import { coalesceLoad, noteRead, noteWrite } from './conversationStateCache';
+import { coalesceLoad, noteLoaded, noteRead } from './conversationStateCache';
 import { validateContextCheckpoints } from './context/checkpoint';
 import { validateResponsesSessions } from '@/backend/services/model/adapters/responsesSessionState';
 import { getCurrentWorkspace } from '@/utils/workspace';
@@ -151,7 +151,7 @@ function keepInMemory(conversationId: string, state: SharedState): SharedState {
   if (live) return live;
   if (isConversationDeleted(conversationId)) return state;
   getConversationStates().set(conversationId, state);
-  noteWrite(conversationId, state);
+  noteLoaded(conversationId, state);
   return state;
 }
 

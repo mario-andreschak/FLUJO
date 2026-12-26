@@ -1,4 +1,3 @@
-import OpenAI from 'openai';
 import type { FlujoChatMessage, McpAppModelContextMap } from '@/shared/types/chat';
 import type { McpLoadedSkill } from '@/shared/types/mcp';
 import { withMcpAppModelContext } from '@/backend/mcpApps/modelContext';
@@ -8,7 +7,6 @@ import {
   collapseNodeOutputs,
   deriveModelInputView,
   scopeMessagesForInput,
-  toApiMessages,
 } from './buildNodeContext';
 import { keepMessage } from './conversationMessages';
 import { withoutDisabledMessages } from './disabledMessages';
@@ -48,8 +46,6 @@ export interface ModelInputMaterialization {
   threaded: FlujoChatMessage[];
   folded: FlujoChatMessage[];
   scoped: FlujoChatMessage[];
-  wireMessages: FlujoChatMessage[];
-  providerMessages: OpenAI.ChatCompletionMessageParam[];
   snapshot: ModelInputSnapshot;
   wireChanged: boolean;
 }
@@ -126,14 +122,11 @@ export function finalizeModelInputMaterialization(
     inputMode,
     leftOut: args.leftOut,
   });
-  const wireMessages = snapshot.wireMessages.map(keepMessage);
 
   return {
     threaded: args.threaded,
     folded,
     scoped,
-    wireMessages,
-    providerMessages: toApiMessages(wireMessages),
     snapshot,
     wireChanged:
       args.folded !== args.threaded

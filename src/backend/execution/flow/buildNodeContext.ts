@@ -625,10 +625,19 @@ function provenanceOf(message: FlujoChatMessage, status: WireStatus, reason?: st
   return entry;
 }
 
-function idSet(msgs: FlujoChatMessage[]): Set<string> {
-  const s = new Set<string>();
-  for (const m of msgs) if (m.id) s.add(m.id);
-  return s;
+/** Whether a view has a message, asked in the order of the messages. Only a view in another order is looked through. */
+function askedInOrder(view: readonly FlujoChatMessage[]): (id: string) => boolean {
+  let at = 0;
+  let ids: Set<string> | undefined;
+  return id => {
+    if (view[at]?.role === 'system') at += 1;
+    if (view[at]?.id === id) {
+      at += 1;
+      return true;
+    }
+    ids ??= new Set(view.map(message => message.id));
+    return ids.has(id);
+  };
 }
 
 /**
@@ -671,9 +680,7 @@ export function deriveModelInputView(args: {
   // is display-irrelevant). This is the single source of truth for `sent`.
   const finalWire = stripHandoffPlumbing(scopedView);
 
-  const foldedIds = idSet(foldedView);
-  const scopedIds = idSet(scopedView);
-  const sentIds = idSet(finalWire);
+  const [isInFolded, isInScoped, isSent] = [foldedView, scopedView, finalWire].map(askedInOrder);
 
   const provenance: ModelInputProvenanceEntry[] = [];
   let sent = 0, folded = 0, scopedOut = isCovered ? 0 : leftOut, handoffStripped = 0;
@@ -681,15 +688,15 @@ export function deriveModelInputView(args: {
   for (const m of threaded) {
     if (m.role === 'system') {
       provenance.push(provenanceOf(m, 'system'));
-    } else if (m.id && sentIds.has(m.id)) {
+    } else if (m.id && isSent(m.id)) {
       provenance.push(provenanceOf(m, 'sent'));
       sent++;
-    } else if (m.id && scopedIds.has(m.id)) {
+    } else if (m.id && isInScoped(m.id)) {
       // Survived fold + scope, removed at the provider boundary.
       provenance.push(provenanceOf(m, 'handoff-stripped',
         'Removed as FLUJO handoff plumbing (handoff tool-call / result, or synthetic "Continue").'));
       handoffStripped++;
-    } else if (m.id && foldedIds.has(m.id)) {
+    } else if (m.id && isInFolded(m.id)) {
       // Survived fold, dropped by inputMode narrowing.
       provenance.push(provenanceOf(m, 'scoped-out', `Outside this node's input scope (inputMode: ${inputMode ?? 'full-history'}).`));
       scopedOut++;

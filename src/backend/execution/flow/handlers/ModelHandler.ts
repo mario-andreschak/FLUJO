@@ -4,6 +4,7 @@ import { getConversationStates } from '../conversationStateRegistry';
 import { isCancelledByAncestry } from '../cancellation';
 import { traceSpan } from '../turnTrace';
 import { createLogger } from '@/utils/logger';
+import { shortTurn } from '@/utils/shortTurn';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { randomUUID } from 'node:crypto';
 import { assertExecutionExtensionCurrent, executionExtensionCodexProfile, executionExtensionSinglePhysicalAttempt, issueExecutionModelStepContext, ExecutionExtensionError } from '@/backend/execution/extensions';
@@ -349,6 +350,7 @@ export class ModelHandler {
     };
     const compaction = wireStep && await buildWireContext(ModelHandler.wireContextDeps, wireStep, projectedMessages,
       active => onSessionEvent(contextCompactionStatus(active)));
+    await shortTurn();
     const { effectiveMessages, effectiveModelInput } = applyWireCompactionResult({
       projectedMessages, compaction, modelInputForArchive: input.modelInputForArchive,
     });

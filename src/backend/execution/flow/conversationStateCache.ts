@@ -328,6 +328,23 @@ export function noteWrite(conversationId: string, state: SharedState): void {
   });
 }
 
+/** A chat that was only read is as it was saved, so it can be given back like one whose work has ended. */
+export function noteLoaded(conversationId: string, state: SharedState): void {
+  noteWrite(conversationId, state);
+  if (!isLiveOwned(state)) allowEviction(meta().get(cacheKey(conversationId))!, state);
+}
+
+function allowEviction(entry: CacheEntry, state: SharedState): void {
+  Object.assign(entry, {
+    evictable: true,
+    lastAccessAt: Date.now(),
+    terminalAt: Date.now(),
+    persistedState: new WeakRef(state),
+    persistedUpdatedAt: state.updatedAt,
+    persistedRunId: state.logicalRunId,
+  });
+}
+
 /** Record a cache read (LRU touch + hit/miss accounting). */
 export function noteRead(conversationId: string, hit: boolean): void {
   if (hit) counters().hits += 1;
@@ -380,15 +397,8 @@ export async function markTerminal(
   if (map.get(conversationId) !== state || meta().get(key) !== entry || entry.revision !== revision ||
       isLiveOwned(state) || state.updatedAt !== updatedAt || state.logicalRunId !== logicalRunId ||
       estimateStateBytes(state) !== bytes) return;
-  Object.assign(entry, {
-    evictable: true,
-    lastAccessAt: Date.now(),
-    terminalAt: Date.now(),
-    bytes,
-    persistedState: new WeakRef(state),
-    persistedUpdatedAt: updatedAt,
-    persistedRunId: logicalRunId,
-  });
+  entry.bytes = bytes;
+  allowEviction(entry, state);
   enforceBounds();
 }
 
