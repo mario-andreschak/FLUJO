@@ -11,6 +11,8 @@ import {
   PERSONA_SCHEMA_VERSION,
   ROLE_DEFINITION_SCHEMA_VERSION,
   ROLE_VERSION_SCHEMA_VERSION,
+  type PersonaActivity,
+  type PersonaActivityOutcome,
   type RoleBehaviorSlot,
 } from '@/shared/types/enduringAgent';
 import { withDefaultRoleBehaviorSlots } from './roleBehaviorDefaults';
@@ -105,8 +107,10 @@ export const BEHAVIOR_REVISION_RECORD_MIGRATIONS =
 export const BEHAVIOR_BINDING_RECORD_MIGRATIONS =
   migrationTo(BEHAVIOR_BINDING_SCHEMA_VERSION);
 
-function legacyActivityOutcome(record: Record<string, unknown>): Record<string, unknown> | undefined {
-  if (record.outcome !== undefined) return record.outcome as Record<string, unknown>;
+export function legacyActivityOutcome(
+  record: Partial<Pick<PersonaActivity, 'id' | 'status' | 'outcome' | 'completedAt' | 'updatedAt' | 'createdAt'>>,
+): PersonaActivityOutcome | undefined {
+  if (record.outcome !== undefined) return record.outcome;
   const status = record.status;
   if (status !== 'completed' && status !== 'error' && status !== 'cancelled') return undefined;
   const timestamps = [record.completedAt, record.updatedAt, record.createdAt];
