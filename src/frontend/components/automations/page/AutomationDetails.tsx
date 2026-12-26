@@ -15,6 +15,8 @@ import { BringItBack } from '@/frontend/components/trash/Gone';
 import RunsWhileOpen from '../RunsWhileOpen';
 import { automationState } from './automationState';
 import LastRuns from './LastRuns';
+import MonthUse from './MonthUse';
+import NextStart, { type Pause } from './NextStart';
 import StateText from './StateText';
 import TechnicalText from './TechnicalText';
 import type { PageNames } from './useAutomationNames';
@@ -58,17 +60,18 @@ export interface AutomationDetailsProps {
   /** Saves it unchanged, so from now on it acts for the person who presses this. */
   onTakeOver: () => void;
   onClearStarts: () => void;
+  onPause: Pause;
   /** A run was asked for, or what it needs is back. */
   onRan: () => void;
 }
 
-export default function AutomationDetails({ entry, at, names, menu, onEdit, onSwitch, onTakeOver, onClearStarts, onRan }: AutomationDetailsProps) {
+export default function AutomationDetails({ entry, at, names, menu, onEdit, onSwitch, onTakeOver, onClearStarts, onPause, onRan }: AutomationDetailsProps) {
   const i18n = useI18n();
   const { t, tp } = i18n;
   const titleId = useId();
   const isLookOnly = useIsLookOnly();
   const rulesOf = useRules(names);
-  const { execution, status: { waitingStarts }, lastRun, missing, now = NONE, needsStarter, mayNotRun, runsFor } = entry;
+  const { execution, status: { waitingStarts, nextRun }, lastRun, missing, now = NONE, needsStarter, mayNotRun, runsFor } = entry;
   const shown = automationState(entry, at, i18n, names);
   const agent = names.runs(execution);
 
@@ -92,10 +95,14 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
         />
       </Stack>
       <Box aria-live="polite">
-        <StateText shown={shown} />
+        <Stack direction="row" useFlexGap spacing={0.5} sx={{ alignItems: 'center' }}>
+          <StateText shown={{ ...shown, last: undefined }} />
+          <NextStart execution={execution} start={nextRun} text={t('automations.pause.button')} onPause={onPause} />
+        </Stack>
         {!!waitingStarts && <QuietButton changes size="small" onClick={onClearStarts}>{tp('automations.page.clearStarts', waitingStarts)}</QuietButton>}
         {missing && <BringItBack gone={missing} onBack={onRan} />}
         {shown.fix && <Solve fix={shown.fix} onEdit={onEdit} />}
+        {shown.canTryAgain && <QuietButton changes size="small" onClick={() => void run()}>{t('chat.talk.tryAgain')}</QuietButton>}
         {shown.technical && <TechnicalText>{shown.technical}</TechnicalText>}
       </Box>
       {!missing && notStarted}
@@ -133,7 +140,8 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
       </Section>
       <RunsWhileOpen />
       <Section title={t('automations.page.lastRuns')}>
-        <LastRuns execution={execution} lastRunId={lastRun?.runId} now={now} at={at} names={names} onRunAgain={runId => void run(runId)} />
+        <MonthUse id={execution.id} />
+        <LastRuns execution={execution} lastRunId={lastRun?.runId} now={now} at={at} names={names} onRun={runId => void run(runId)} />
       </Section>
     </Stack>
   );

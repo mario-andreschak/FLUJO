@@ -1,19 +1,11 @@
 import { interruptedTasks } from '@/backend/services/originalOwner/interrupted';
 import type { PersonaMemoryUpkeepResult, PersonaWorkItem } from '@/shared/types/enduringAgent';
+import { plainLineOf } from '@/shared/utils/lineOf';
 
 import { nothingNewSummary, type MemoryMaintenanceResult } from './memoryMaintenance';
 import { describeReading } from './memoryUpkeepReading';
 import { listPersonaFlowDispatches, type PersonaFlowDispatchRecord } from './personaDispatcher';
 import type { ActivityResults } from './personaPresentation';
-
-const PERSONA_RESULT_SUMMARY_LIMIT = 600;
-
-function boundedResultSummary(value: string | undefined): string | undefined {
-  const compact = value?.trim().replace(/\s+/g, ' ');
-  if (!compact) return undefined;
-  if (compact.length <= PERSONA_RESULT_SUMMARY_LIMIT) return compact;
-  return `${compact.slice(0, PERSONA_RESULT_SUMMARY_LIMIT - 3).trimEnd()}...`;
-}
 
 function maintenanceResultSummary(result: MemoryMaintenanceResult): string {
   switch (result.status) {
@@ -58,7 +50,7 @@ export function resultsOf(dispatches: readonly PersonaFlowDispatchRecord[]): Req
       resultByActivityId.set(id, maintenanceResultSummary(maintenanceResult));
       continue;
     }
-    const result = outcome?.status === 'completed' ? boundedResultSummary(outcome.outputText) : undefined;
+    const result = outcome?.status === 'completed' ? plainLineOf(outcome.outputText) : undefined;
     if (result) resultByActivityId.set(id, result);
   }
   return { resultByActivityId, memoryUpkeepByActivityId };

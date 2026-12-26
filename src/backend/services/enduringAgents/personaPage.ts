@@ -7,6 +7,8 @@ import type {
   PersonaPresentationSummary,
 } from '@/shared/types/enduringAgent';
 
+import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
+
 import { activityIdForMailbox } from './ids';
 import { getActivityIndex, getMailboxIndex } from './indexing';
 import { readLatestNotes } from './personaNotes';
@@ -127,9 +129,13 @@ export async function readPersonaHistory(personaId: string, query: PersonaHistor
     (!query.kind || kind === query.kind) && (!query.outcome || outcome === query.outcome) && occurredAt >= (query.since ?? 0)
   ));
   const shown = found.slice(0, query.entries);
-  const dispatches = await dispatchesToShow(personaId, new Set(shown.map(({ activity }) => activity.id)));
+  const [dispatches, index] = await Promise.all([
+    dispatchesToShow(personaId, new Set(shown.map(({ activity }) => activity.id))),
+    openConversationIndex(),
+  ]);
+  const chats = projectConversations(work, query.chats);
   return {
-    chats: projectConversations(work, query.chats),
+    chats: { ...chats, shown: chats.shown.map((chat) => ({ ...chat, title: index.get(chat.conversationId)?.title })) },
     total: activities.length,
     kinds: [...new Set(activities.map(({ kind }) => kind))],
     outcomes: [...new Set(activities.map(({ outcome }) => outcome))],

@@ -203,7 +203,7 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
     },
     deleteForGood: (chatIds: readonly string[]) => throwAway(chatIds, () => api.deleteForGood(chatIds)),
     /** Makes a chat with the same talk and returns its id. */
-    async copyChat(chatId: string, title: string): Promise<string | undefined> {
+    async copyChat(chatId: string): Promise<string | undefined> {
       const say = (key?: TranslationKey, error?: unknown) =>
         core.setProblem('copy', chatId, key ? { key, detail: detailOf(error) } : undefined);
       const copying: OwnChange = { chats: new Set([chatId]), doing: 'copying' };
@@ -217,7 +217,7 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
         };
         const last = (await asking.until(() => api.messages(chatId, { limit: 1 }), waiting)).messages.at(-1);
         const id = uuid();
-        if (last) return await asking.until(() => api.branchChat(chatId, last.id, title, id), waiting);
+        if (last) return await asking.until(() => api.branchChat(chatId, last.id, id), waiting);
         say('chat.page.nothingToCopy');
       } catch (error) {
         say('chat.page.notCopied', error);

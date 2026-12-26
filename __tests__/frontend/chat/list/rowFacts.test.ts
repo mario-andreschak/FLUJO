@@ -89,6 +89,11 @@ describe('what a row says', () => {
     expect(say({ status: 'running', resumesAt: inAnHour - 2 * 60 * 60 * 1000 })).toBe('Paused');
   });
 
+  it('says that the AI does not answer and when it is asked again, instead of the step before', () => {
+    const activity = { key: 'chat.step.read', values: { target: 'page.tsx' } } as const;
+    expect(say({ status: 'running', activity, retryAt: now })).toMatch(/^AI does not answer · next: 3:00\sPM$/);
+  });
+
   it('is said in the language of the person, also for a chat that works', () => {
     const activity = { key: 'chat.step.read', values: { target: 'page.tsx' } } as const;
     expect(say({ status: 'running', activity }, nothing, 'de')).toContain('page.tsx');

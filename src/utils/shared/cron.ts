@@ -20,10 +20,18 @@ export function intervalMsToCron(intervalMs?: number): string {
 /** A schedule a person can say in one short sentence. Anything else stays a pattern. */
 export type Rhythm =
   | { every: 'seconds' | 'minutes' | 'hours'; count: number }
+  /** On one day, such as "2027-01-04", and never again. */
+  | { every: 'once'; on: string; at: string }
   | { every: 'day' | 'weekday'; at: string }
   /** 0 is Sunday. */
-  | { every: 'week'; on: number; at: string }
-  | { every: 'month'; on: number; at: string };
+  | { every: 'week'; on: number[]; at: string }
+  | { every: 'month'; on: DayOfMonth; at: string }
+  | { every: 'year'; month: number; day: number; at: string };
+
+export type Nth = 1 | 2 | 3 | 4 | 'last';
+
+/** The 24th, the last day, or the first Monday. */
+export type DayOfMonth = number | 'last' | { nth: Nth; weekday: number };
 
 /** It has one time of day, so it starts once on each of its days. */
 export function isAtMostDaily(cron: string): boolean {
@@ -57,12 +65,23 @@ export function rhythmOf(cron: string): Rhythm | undefined {
   if ((found = match(String.raw`0 \*/(\d+) \* \* \*`))) return stepOf('hours', found[1]);
   if ((found = match(String.raw`${AT} \* \* \*`))) return { every: 'day', at: time(found) };
   if ((found = match(String.raw`${AT} \* \* 1-5`))) return { every: 'weekday', at: time(found) };
-  if ((found = match(String.raw`${AT} \* \* ([0-7])`))) return { every: 'week', on: Number(found[3]) % 7, at: time(found) };
-  if ((found = match(String.raw`${AT} (\d{1,2}) \* \*`))) return { every: 'month', on: Number(found[3]), at: time(found) };
+  if ((found = match(String.raw`${AT} \* \* ([0-7](?:,[0-7])*)`))) return { every: 'week', on: [...new Set(found[3].split(',').map(day => Number(day) % 7))], at: time(found) };
+  if ((found = match(String.raw`${AT} (\d{1,2}|L) \* \*`))) return { every: 'month', on: found[3] === 'L' ? 'last' : Number(found[3]), at: time(found) };
+  if ((found = match(String.raw`${AT} \* \* ([0-7])#([1-4L])`))) {
+    return { every: 'month', on: { weekday: Number(found[3]) % 7, nth: found[4] === 'L' ? 'last' : Number(found[4]) as Nth }, at: time(found) };
+  }
+  if ((found = match(String.raw`${AT} (\d{1,2}) (\d{1,2}) \*`))) return { every: 'year', day: Number(found[3]), month: Number(found[4]), at: time(found) };
+  if ((found = match(String.raw`(\d{4}-\d\d-\d\d)T(\d\d:\d\d)(?::00)?`))) return { every: 'once', on: found[1], at: found[2] };
   return undefined;
 }
 
+function monthPattern(on: DayOfMonth): string {
+  if (typeof on === 'object') return `* * ${on.weekday}#${on.nth === 'last' ? 'L' : on.nth}`;
+  return `${on === 'last' ? 'L' : on} * *`;
+}
+
 export function cronOf(rhythm: Rhythm): string {
+  if (rhythm.every === 'once') return `${rhythm.on}T${rhythm.at}:00`;
   if ('count' in rhythm) {
     const step = `*/${rhythm.count}`;
     if (rhythm.every === 'seconds') return `${step} * * * * *`;
@@ -73,7 +92,16 @@ export function cronOf(rhythm: Rhythm): string {
   switch (rhythm.every) {
     case 'day': return `${at} * * *`;
     case 'weekday': return `${at} * * 1-5`;
-    case 'week': return `${at} * * ${rhythm.on}`;
-    case 'month': return `${at} ${rhythm.on} * *`;
+    case 'week': return `${at} * * ${rhythm.on.join(',')}`;
+    case 'month': return `${at} ${monthPattern(rhythm.on)}`;
+    case 'year': return `${at} ${rhythm.day} ${rhythm.month} *`;
   }
+}
+
+const LENGTH = { seconds: 1_000, minutes: 60_000, hours: 3_600_000 } as const;
+
+/** The time between two starts of a pattern that keeps the same distance. */
+export function periodOf(cron: string): number | undefined {
+  const rhythm = rhythmOf(cron);
+  return rhythm && 'count' in rhythm ? rhythm.count * LENGTH[rhythm.every] : undefined;
 }

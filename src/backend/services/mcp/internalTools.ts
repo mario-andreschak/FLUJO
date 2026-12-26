@@ -45,19 +45,21 @@ import {
   systemScreenshotToolDefinition,
   systemScreenshotHandler,
 } from './systemScreenshot';
-import { closestNamesHint, NotOneMeantError, theOneMeant } from '@/shared/apiNames';
+import { closestNamesHint, meantBy, NotOneMeantError, theOneMeant } from '@/shared/apiNames';
 import type { Flow } from '@/shared/types/flow';
 import { flowsMeantBy } from '@/shared/types/flow/apiName';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
 import { getSchedulerService } from '@/backend/services/scheduler';
-import { scheduleNextRuns } from '@/backend/services/scheduler/triggers/schedule';
-import type { PlannedExecution, TriggerConfig } from '@/shared/types/plannedExecution';
+import { OWN_ZONE } from '@/backend/services/scheduler/ownZone';
+import { plannedNextRun, scheduleNextRuns } from '@/backend/services/scheduler/triggers/schedule';
+import { restsUntilLater, type PlannedExecution, type TriggerConfig } from '@/shared/types/plannedExecution';
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { callsGoInACircle, CIRCLE_MESSAGE } from '@/backend/execution/flow/flowCallChain';
 import { randomUUID } from 'node:crypto';
 import omit from 'lodash/omit';
+import partition from 'lodash/partition';
 import { runMayWaitForPerson } from '@/backend/services/approvals/permissions';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { handOverWaitingRun } from './flowToolContinuations';
@@ -160,7 +162,8 @@ const MCP_SERVER_STATUSES = [
 ] as const;
 const MCP_TRANSPORTS = ['stdio', 'websocket', 'sse', 'streamable'] as const;
 const PLANNED_EXECUTION_STATES = ['enabled', 'disabled', 'running', 'attention'] as const;
-const TRIGGER_FIELDS = 'The whole start as one of: {"type":"schedule","cron"}, {"type":"file-watch","path","events":["add","change","unlink"]}, {"type":"url-watch","url","cron"}, {"type":"mcp-poll","serverName","toolName","args","cron","evaluate":{"mode":"on-change"}}, {"type":"mcp-event","serverName","eventName"}, {"type":"flow-event","source":{"flowId"} or {"executionId"},"on":["completed","error"]}, {"type":"webhook"}.';
+const CRON_FORMS = 'Besides the usual five fields: "0 9 * * 1,4" several weekdays, "0 9 L * *" the last day of the month, "0 9 * * 1#1" the first Monday, "0 9 * * 5#L" the last Friday, "0 9 24 12 *" once a year, and a local time such as "2027-01-04T15:00:00" for once and never again.';
+const TRIGGER_FIELDS = 'The whole start as one of: {"type":"schedule","cron","timezone","everyWeeks":{"count":2,"from":"2027-01-04"}} (everyWeeks only for every other week; "from" is a day in the first one), {"type":"file-watch","path","events":["add","change","unlink"]}, {"type":"url-watch","url","cron"}, {"type":"mcp-poll","serverName","toolName","args","cron","evaluate":{"mode":"on-change"}}, {"type":"mcp-event","serverName","eventName"}, {"type":"flow-event","source":{"flowId"} or {"executionId"},"on":["completed","error"]}, {"type":"webhook"}.';
 const TRIGGER_TYPES = ['schedule', 'webhook', 'file-watch', 'mcp-poll', 'mcp-event', 'url-watch', 'flow-event'] as const;
 const RUN_STATUSES = ['completed', 'error', 'skipped', 'needs_approval', 'capped'] as const;
 
@@ -273,7 +276,8 @@ export function internalToolDefinitions(): Tool[] {
       name: 'list_flows',
       description:
         'List all flows in this FLUJO instance with lightweight metadata only ' +
-        '(id, name, description, node count) and no flow content. Use this to ' +
+        '(id, name, description, node count) and no flow content. One with ' +
+        'innerPartOf is only a part of that agent with memory. Use this to ' +
         'enumerate flows cheaply. Use list_flow_building_blocks only when you ' +
         'need the full authoring catalog (models + servers + flows).',
       inputSchema: listInputSchema({
@@ -523,7 +527,7 @@ export function internalToolDefinitions(): Tool[] {
     {
       name: 'list_planned_executions',
       description:
-        'List the planned (scheduled/triggered) executions in this FLUJO instance with their trigger type, enabled state, armed status and last run outcome.',
+        'List the planned (scheduled/triggered) executions in this FLUJO instance with their trigger type, enabled state, schedule with its time zone, next start and last run outcome. When only one matches (see "query"), its "prompt" comes along.',
       inputSchema: listInputSchema({
         states: { type: 'array', minItems: 1, uniqueItems: true, items: { type: 'string', enum: PLANNED_EXECUTION_STATES } },
         triggerTypes: { type: 'array', minItems: 1, uniqueItems: true, items: { type: 'string', enum: TRIGGER_TYPES } },
@@ -537,19 +541,19 @@ export function internalToolDefinitions(): Tool[] {
     {
       name: 'run_planned_execution',
       description:
-        'Fire a planned execution (by id, see list_planned_executions) and return the run record with its output. When it has to wait, for example because a run of it is going, the answer is status "queued" with the runId, and it runs by itself afterwards.',
+        'Fire a planned execution (by id or name, see list_planned_executions) and return the run record with its output. When it has to wait, for example because a run of it is going, the answer is status "queued" with the runId, and it runs by itself afterwards.',
       inputSchema: {
         type: 'object',
         properties: {
-          id: { type: 'string', description: 'The planned execution id.' },
+          execution: { type: 'string', description: 'The planned execution id or name.' },
         },
-        required: ['id'],
+        required: ['execution'],
       },
     },
     {
       name: 'update_planned_execution',
       description:
-        'Modify an existing planned execution (by id or name, see list_planned_executions). Patch any of: "enabled" (turn the schedule on/off), "prompt" (the run prompt), "flowId" (the flow to run — accepts a flow name or id), "cron" (a convenience for the trigger\'s cron pattern — works for schedule / mcp-poll / url-watch triggers) or a full "trigger" object for complete control. Flow-driven cadence changes are clamped to a minimum interval (a runaway every-second schedule is rejected). The webhook secret token is never returned.',
+        'Modify an existing planned execution (by id or name, see list_planned_executions). Patch any of: "enabled" (turn the schedule on/off), "prompt" (the run prompt), "flowId" (the flow to run — accepts a flow name or id), "cron" (a convenience for the trigger\'s cron pattern — works for schedule / mcp-poll / url-watch triggers) a full "trigger" object for complete control, or "pausedUntil" (nothing starts before; one second after the next start skips just that one). Flow-driven cadence changes are clamped to a minimum interval (a runaway every-second schedule is rejected). The webhook secret token is never returned.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -557,7 +561,8 @@ export function internalToolDefinitions(): Tool[] {
           enabled: { type: 'boolean', description: 'Enable or disable the execution.' },
           prompt: { type: 'string', description: 'The run prompt.' },
           flowId: { type: 'string', description: 'The flow to run — a flow name or id (resolved to the flow id).' },
-          cron: { type: 'string', description: 'Cron pattern (croner syntax; 6-field form for seconds) for the trigger\'s schedule. Applies to schedule / mcp-poll / url-watch triggers.' },
+          cron: { type: 'string', description: `Cron pattern (croner syntax; 6-field form for seconds) for the trigger's schedule. Applies to schedule / mcp-poll / url-watch triggers. ${CRON_FORMS}` },
+          pausedUntil: { type: 'string', description: 'An ISO time with its offset, such as "2027-01-04T09:00:00+01:00". An empty text ends the pause.' },
           trigger: { type: 'object', description: `Prefer the named fields above. ${TRIGGER_FIELDS}` },
         },
         required: ['execution'],
@@ -574,7 +579,7 @@ export function internalToolDefinitions(): Tool[] {
           flow: { type: 'string', description: 'The flow to run — a flow name or id. Leave it out for whoever answers in this chat.' },
           prompt: { type: 'string', description: 'The run prompt (may be empty).' },
           enabled: { type: 'boolean', description: 'Whether to arm the trigger immediately (default true).' },
-          cron: { type: 'string', description: 'Cron pattern for a schedule trigger (convenience — use "trigger" for other trigger types).' },
+          cron: { type: 'string', description: `Cron pattern for a schedule trigger (convenience — use "trigger" for other trigger types). ${CRON_FORMS}` },
           trigger: { type: 'object', description: TRIGGER_FIELDS },
         },
         required: ['name'],
@@ -1307,10 +1312,13 @@ async function listFlows(args: Record<string, unknown>): Promise<CallToolResult>
     const favorite = optionalBoolean(args, 'favorite');
     const updatedAfter = optionalFiniteNumber(args, 'updatedAfter');
     const updatedBefore = optionalFiniteNumber(args, 'updatedBefore');
-    const flows = await flowService.loadFlows();
+    const { listPersonas } = await import('@/backend/services/enduringAgents/store');
+    const [flows, withMemory] = await Promise.all([flowService.loadFlows(), listPersonas()]);
+    const nameOfWhole = new Map(withMemory.map(({ id, name }) => [id, name]));
     const flowList = flows.map((f) => ({
       id: f.id,
       name: f.name,
+      ...(f.personaOwnership ? { innerPartOf: nameOfWhole.get(f.personaOwnership.personaId) ?? f.personaOwnership.personaId } : {}),
       ...(f.apiName ? { apiName: f.apiName } : {}),
       ...(f.description ? { description: truncate(f.description, MAX_FLOW_DESCRIPTION_CHARS) } : {}),
       nodeCount: f.nodes?.length ?? 0,
@@ -1435,14 +1443,11 @@ async function listPlannedExecutions(args: Record<string, unknown>): Promise<Cal
     (folder === undefined || (entry.execution.folder ?? '') === folder) &&
     (armed === undefined || Boolean(entry.status?.armed) === armed));
   entries = sortPlannedExecutions(entries, parsed.sort as PlannedExecutionSortOption);
-  // Trigger configs are reduced to their TYPE: webhook triggers carry a secret
-  // token, and none of the other trigger details are needed to pick a run target.
-  const safeEntries = entries.map(({ execution, status, lastRun }) => ({
-      id: execution.id,
-      name: execution.name,
-      enabled: execution.enabled,
-      flowId: execution.flowId,
-      triggerType: execution.trigger?.type,
+  // A trigger says only when it starts: webhook triggers carry a secret token.
+  const safeEntries = entries.map(({ execution, status, lastRun, now }) => ({
+      ...redactExecution(execution),
+      ...(entries.length === 1 ? { prompt: execution.prompt } : {}),
+      ...(now?.some(({ asks }) => asks) ? { waitsForAnswer: true } : {}),
       armed: status?.armed ?? false,
       running: status?.running ?? false,
       ...(status?.waitingStarts ? { waitingStarts: status.waitingStarts } : {}),
@@ -1464,16 +1469,13 @@ async function listPlannedExecutions(args: Record<string, unknown>): Promise<Cal
 }
 
 async function runPlannedExecution(args: Record<string, unknown>): Promise<CallToolResult> {
-  const id = String(args?.id ?? '').trim();
-  if (!id) {
-    return textResult({ error: 'Provide "id": a planned execution id (see list_planned_executions).' }, true);
+  const ref = String(args?.execution ?? args?.id ?? '').trim();
+  if (!ref) {
+    return textResult({ error: 'Provide "execution": a planned execution id or name (see list_planned_executions).' }, true);
   }
-  const target = await resolvePlannedExecution(id);
-  if (target?.personaId) {
-    return textResult({ error: 'Persona planned executions require the trusted local control plane.' }, true);
-  }
+  const target = await requirePlannedExecution(ref);
   await assertBundledFlujoWorkloadEffectCurrent();
-  const { record, queued, error } = await getSchedulerService().runNow(id);
+  const { record, queued, error } = await getSchedulerService().runNow(target.id);
   if (queued) {
     return textResult({
       ...queued,
@@ -1494,12 +1496,28 @@ async function runPlannedExecution(args: Record<string, unknown>): Promise<CallT
   });
 }
 
-/** Resolve a planned execution by id first (exact), then by name. */
-async function resolvePlannedExecution(ref: string): Promise<PlannedExecution | null> {
-  const entries = await getSchedulerService().list();
-  const byId = entries.find((e) => e.execution.id === ref);
-  const byName = entries.find((e) => e.execution.name === ref);
-  return (byId ?? byName)?.execution ?? null;
+/** The planned execution with this id or name. Throws with a sentence that helps to name the right one. */
+async function requirePlannedExecution(ref: string): Promise<PlannedExecution> {
+  const [own, withMemory] = partition((await getSchedulerService().list()).map(({ execution }) => execution), ({ personaId }) => !personaId);
+  const nameOf = ({ name }: PlannedExecution) => name;
+  const target = theOneMeant(ref, meantBy(ref, own, nameOf));
+  if (target) return target;
+  if (meantBy(ref, withMemory, nameOf).length) throw new NotOneMeantError('Persona planned executions require the trusted local control plane.');
+  throw new NotOneMeantError(`No planned execution with id or name "${ref}".${closestNamesHint(ref, own.map(nameOf))} Use list_planned_executions to see them.`);
+}
+
+/** When it starts: the pattern, the clock it follows, and the next start as that clock shows it. */
+function startsOf(execution: PlannedExecution): Record<string, unknown> {
+  const { trigger } = execution;
+  if (!triggerHasCron(trigger) || !trigger.cron) return {};
+  const timezone = trigger.timezone ?? OWN_ZONE;
+  const next = plannedNextRun(trigger, restsUntilLater(execution) ? execution.pausedUntil : undefined);
+  return {
+    cron: trigger.cron,
+    timezone,
+    ...('everyWeeks' in trigger && trigger.everyWeeks ? { everyWeeks: trigger.everyWeeks } : {}),
+    nextStart: next && `${new Date(next).toLocaleString('sv-SE', { timeZone: timezone })} (${timezone})`,
+  };
 }
 
 /**
@@ -1515,6 +1533,8 @@ function redactExecution(execution: PlannedExecution): Record<string, unknown> {
     enabled: execution.enabled,
     flowId: execution.flowId,
     triggerType: execution.trigger?.type,
+    ...startsOf(execution),
+    ...(restsUntilLater(execution) ? { pausedUntil: execution.pausedUntil } : {}),
   };
 }
 
@@ -1532,7 +1552,7 @@ function triggerHasCron(
  */
 function cronMinGapMs(cron: string, timezone?: string): number | null {
   try {
-    const runs = scheduleNextRuns(cron, timezone, 5).map((iso) => new Date(iso).getTime());
+    const runs = scheduleNextRuns({ cron, timezone }, 5).map((iso) => new Date(iso).getTime());
     let min = Infinity;
     for (let i = 1; i < runs.length; i++) {
       const gap = runs[i] - runs[i - 1];
@@ -1579,17 +1599,12 @@ async function updatePlannedExecution(args: Record<string, unknown>, ownerScope?
   if (!ref) {
     return textResult({ error: 'Provide "execution": a planned execution id or name (see list_planned_executions).' }, true);
   }
-  const target = await resolvePlannedExecution(ref);
-  if (!target) {
-    return textResult({ error: `No planned execution with id or name "${ref}". Use list_planned_executions to see them.` }, true);
-  }
-  if (target.personaId) {
-    return textResult({ error: 'Persona planned executions require the trusted local control plane.' }, true);
-  }
+  const target = await requirePlannedExecution(ref);
 
   const patch: Partial<Omit<PlannedExecution, 'id' | 'createdAt' | 'updatedAt'>> = {};
   if (typeof args?.enabled === 'boolean') patch.enabled = args.enabled;
   if (typeof args?.prompt === 'string') patch.prompt = args.prompt;
+  if (typeof args?.pausedUntil === 'string') patch.pausedUntil = args.pausedUntil || undefined;
 
   const flowRef = String(args?.flowId ?? args?.flow ?? '').trim();
   if (flowRef) {
@@ -1630,7 +1645,7 @@ async function updatePlannedExecution(args: Record<string, unknown>, ownerScope?
   }
 
   if (Object.keys(patch).length === 0) {
-    return textResult({ error: 'Nothing to update. Provide at least one of: enabled, prompt, flowId, cron, trigger.' }, true);
+    return textResult({ error: 'Nothing to update. Provide at least one of: enabled, prompt, flowId, cron, trigger, pausedUntil.' }, true);
   }
 
   await assertBundledFlujoWorkloadEffectCurrent();
@@ -1698,13 +1713,7 @@ async function deletePlannedExecution(args: Record<string, unknown>): Promise<Ca
   if (!ref) {
     return textResult({ error: 'Provide "execution": a planned execution id or name (see list_planned_executions).' }, true);
   }
-  const target = await resolvePlannedExecution(ref);
-  if (!target) {
-    return textResult({ error: `No planned execution with id or name "${ref}". Use list_planned_executions to see them.` }, true);
-  }
-  if (target.personaId) {
-    return textResult({ error: 'Persona planned executions require the trusted local control plane.' }, true);
-  }
+  const target = await requirePlannedExecution(ref);
   await assertBundledFlujoWorkloadEffectCurrent();
   const result = await getSchedulerService().delete(target.id);
   if (!result.success) {
@@ -1715,13 +1724,7 @@ async function deletePlannedExecution(args: Record<string, unknown>): Promise<Ca
 
 async function clearWaitingStarts(args: Record<string, unknown>): Promise<CallToolResult> {
   const ref = String(args?.execution ?? '').trim();
-  const target = ref ? await resolvePlannedExecution(ref) : null;
-  if (!target) {
-    return textResult({ error: `No planned execution with id or name "${ref}". Use list_planned_executions to see them.` }, true);
-  }
-  if (target.personaId) {
-    return textResult({ error: 'Persona planned executions require the trusted local control plane.' }, true);
-  }
+  const target = await requirePlannedExecution(ref);
   await assertBundledFlujoWorkloadEffectCurrent();
   const cleared = await getSchedulerService().clearStarts(target.id);
   return textResult({ cleared: cleared?.cleared ?? 0, id: target.id, name: target.name });

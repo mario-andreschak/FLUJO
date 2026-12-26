@@ -113,14 +113,14 @@ describe('where a chat goes on', () => {
   });
 });
 
-it('asks about a step that had begun, also when FLUJO was closed again while it took the run over', async () => {
-  const chat: SharedState = { ...newChat('closed-twice'), status: 'running' };
+it('asks about a step that had begun in a chat that asks, also when FLUJO was closed again while it took the run over', async () => {
+  const chat: SharedState = { ...newChat('closed-twice'), status: 'running', requireApproval: true };
   Object.assign(initializeRecovery(chat, 'run'), { ownerId: 'a FLUJO that is gone', owner: goneProcess(1) });
-  const call = { id: 'call', type: 'function' as const, function: { name: 'send_it', arguments: '{}' } };
+  const call = { id: 'call', type: 'function' as const, function: { name: 'mcp_post_send_it', arguments: '{}' } };
   await addAndSave(chat, [says('question'), { id: 'answer', role: 'assistant', content: null, tool_calls: [call], timestamp: 1 }]);
   await commitRecoveryCheckpoint('conversations/closed-twice' as never, chat, {
     phase: 'tool:before', nodeId: 'work', safe: false, effectStatus: 'pending', durability: 'logged',
-    tools: [{ toolCallId: 'call', name: 'send_it', readOnly: false, idempotent: false }],
+    tools: [{ toolCallId: 'call', name: 'mcp_post_send_it', readOnly: false, idempotent: false }],
   });
   Object.assign(chat.recovery!, { ownerId: 'a FLUJO that is gone', owner: goneProcess(1) });
   await appendRawForState(chat, [{ type: 'recovery:transition', recovery: { ...chat.recovery!, startedTools: undefined, updatedAt: Date.now() } }]);

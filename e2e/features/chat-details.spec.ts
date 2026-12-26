@@ -262,6 +262,6 @@ test('holds the work before a step, with the ways to go on in view', async ({ pa
   await button(page).click();
   await tab(page, 'Steps').click();
   const pane = panel(page).getByRole('tabpanel');
-  for (const name of ['Next step', 'Go on']) await expect(pane.getByRole('button', { name, exact: true })).toBeInViewport();
+  for (const name of ['Next step', 'Go on', 'Stop']) await expect(pane.getByRole('button', { name, exact: true })).toBeInViewport();
   expect(await pane.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
 });

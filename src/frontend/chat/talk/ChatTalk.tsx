@@ -36,7 +36,7 @@ export interface ChatTalkHandle extends TalkHandle {
 interface ChatTalkProps {
   ref?: Ref<ChatTalkHandle>;
   chatId: string;
-  onOpenChat: (chatId: string) => void;
+  onOpenChat: (chatId: string, messageId?: string) => void;
   /** The message that would have made this chat left it, or came back: its words are in the box of this chat now. */
   onMoved?: (chatId: string | undefined) => void;
   /** The message the person used a button of is gone, so they write on. */
@@ -195,6 +195,7 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkP
           renderSlot={renderSlot}
           renderStep={renderStep}
           onReadHelper={onReadHelper}
+          onOpenVersion={onOpenChat}
           onAction={act}
           end={end}
         />

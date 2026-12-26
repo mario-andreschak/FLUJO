@@ -28,6 +28,8 @@ export interface OpenAiUsageLike {
   prompt_tokens?: number;
   completion_tokens?: number;
   total_tokens?: number;
+  /** In US dollars, where the service tells it, such as OpenRouter. */
+  cost?: number;
   prompt_tokens_details?: {
     cached_tokens?: number;
     cache_write_tokens?: number;
@@ -52,6 +54,8 @@ export interface MappedOpenAiUsage {
   cacheReadTokens?: number;
   /** Subset of `promptTokens` written to the provider prompt cache. */
   cacheWriteTokens?: number;
+  /** What the call cost. Omitted when the service does not say it, never estimated. */
+  costUsd?: number;
 }
 
 type UsageRecord = Record<string, unknown>;
@@ -133,11 +137,13 @@ export function mapOpenAiUsage(
 
   const cachedTokens = rawUsage.prompt_tokens_details?.cached_tokens;
   const cacheWriteTokens = rawUsage.prompt_tokens_details?.cache_write_tokens;
+  const costUsd = count(rawUsage.cost);
   return {
     promptTokens: rawUsage.prompt_tokens ?? 0,
     completionTokens: rawUsage.completion_tokens ?? 0,
     totalTokens: rawUsage.total_tokens ?? (rawUsage.prompt_tokens ?? 0) + (rawUsage.completion_tokens ?? 0),
     ...(cachedTokens != null ? { cacheReadTokens: cachedTokens } : {}),
     ...(cacheWriteTokens != null ? { cacheWriteTokens } : {}),
+    ...(costUsd !== undefined ? { costUsd } : {}),
   };
 }

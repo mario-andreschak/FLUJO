@@ -26,7 +26,7 @@ function Runs({ entry, all, lastRun, onAsked }: { entry: PlannedExecutionListEnt
   return (
     <>
       {notStarted}
-      <LastRuns execution={entry.execution} now={entry.now ?? []} lastRunId={lastRun} at={serverNow()} names={names} onRunAgain={again => void run(again)} />
+      <LastRuns execution={entry.execution} now={entry.now ?? []} lastRunId={lastRun} at={serverNow()} names={names} onRun={runId => void run(runId)} />
     </>
   );
 }

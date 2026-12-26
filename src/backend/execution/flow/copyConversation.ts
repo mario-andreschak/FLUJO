@@ -5,6 +5,7 @@ import type { StorageKey } from '@/shared/types/storage';
 import { withoutWayBack } from '@/shared/utils/changedFilesInTalk';
 import { DEFAULT_CONVERSATION_TITLE } from '@/utils/shared/conversationTitle';
 import { isConversationDeleted } from './cancellation';
+import { knownConversationSummaries } from './conversationIndex';
 import { setupForCopy } from './chatSetup/setupOfChat';
 import { withConversationExecutionLock } from './conversationExecutionLock';
 import { restoreConversationFile } from './conversationFiles';
@@ -40,26 +41,50 @@ interface Copy {
   /** The id the copy gets. Asked for it again, the answer is the copy that is there. */
   id?: string;
   title?: string;
+  /** It is another version of the same chat, in which the person corrects this message. */
+  corrects?: string;
+}
+
+/** What the person makes out of a chat is found again by its name: "Trip", "Trip 2", "Trip 3". */
+async function nextName({ title, branchOf }: Readonly<SharedState>): Promise<string> {
+  const name = (branchOf ? title?.replace(/ \d+$/, '') : title) || DEFAULT_CONVERSATION_TITLE;
+  const taken = new Set((await knownConversationSummaries()).map(chat => chat.title));
+  let number = 2;
+  while (taken.has(`${name} ${number}`)) number += 1;
+  return `${name} ${number}`;
+}
+
+type Origin = Pick<SharedState, 'title' | 'firstWordsTitle' | 'branchOf' | 'versionOf' | 'isTry'>;
+
+async function originOf(source: Readonly<SharedState>, part: readonly FlujoChatMessage[], { title, corrects }: Copy): Promise<Origin> {
+  const chat = source.conversationId!;
+  if (corrects) {
+    const { title: sameTitle, firstWordsTitle, branchOf, versionOf, isTry } = source;
+    return { title: sameTitle, firstWordsTitle, branchOf, isTry, versionOf: { first: versionOf?.first ?? chat, chat, replaces: corrects } };
+  }
+  const name = title ?? await nextName(source);
+  const upTo = part.at(-1)?.id;
+  return { title: name, ...(title ? {} : { firstWordsTitle: name }), ...(upTo ? { branchOf: { chat, title: source.title, upTo } } : {}) };
 }
 
 /** Copies `part` of what a chat shows into a new chat. The copy exists once its last file is written. */
 export async function copyConversation(
-  source: Readonly<SharedState>, part: readonly FlujoChatMessage[], { id = randomUUID(), title }: Copy = {},
+  source: Readonly<SharedState>, part: readonly FlujoChatMessage[], { id = randomUUID(), ...copy }: Copy = {},
 ): Promise<string> {
   return withConversationExecutionLock(id, async () => {
-    if (!isConversationDeleted(id) && !await loadConversationStateReadOnly(id)) await writeCopy(source, part, id, title);
+    if (!isConversationDeleted(id) && !await loadConversationStateReadOnly(id)) await writeCopy(source, part, id, await originOf(source, part, copy));
     return id;
   });
 }
 
 async function writeCopy(
-  source: Readonly<SharedState>, part: readonly FlujoChatMessage[], conversationId: string, title?: string,
+  source: Readonly<SharedState>, part: readonly FlujoChatMessage[], conversationId: string, origin: Origin,
 ): Promise<void> {
   await deleteConversationLog(conversationId);
   const now = Date.now();
   const copy: SharedState = {
     conversationId,
-    title: title ?? source.title ?? DEFAULT_CONVERSATION_TITLE,
+    ...origin,
     ...setupForCopy(source, conversationId),
     trackingInfo: { executionId: `exec-${conversationId}-${now}`, startTime: now, nodeExecutionTracker: [] },
     messages: [],

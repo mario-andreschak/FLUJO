@@ -1,16 +1,13 @@
 import { useRef, useState } from 'react';
-import Link from 'next/link';
 import { Divider, ListItemText, Menu, MenuItem } from '@mui/material';
 import AddRounded from '@mui/icons-material/AddRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
 import SearchRounded from '@mui/icons-material/SearchRounded';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
-import { useGoing } from '@/frontend/components/ui';
 import { BringInSheet } from '@/frontend/components/BringIn/BringInSheet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useAnimationFrame } from '@/frontend/hooks/timing';
-import { chatAddress, CONNECTED_CHATS } from '@/frontend/utils/chatAddresses';
 import { isPartOfWord } from '@/frontend/utils/keyboard';
 import { useChatStore } from '../store/react';
 import { FilterPanel } from './FilterPanel';
@@ -47,7 +44,6 @@ export function ListHead({ view, actions, onChoose, newChat, firstChat }: ListHe
   const isLookOnly = useIsLookOnly();
   const search = useRef<HTMLButtonElement>(null);
   const afterPaint = useAnimationFrame();
-  const going = useGoing();
   const isEmpty = useChatStore(state => state.list.total === 0);
   const isTrash = view.filter.view === 'deleted';
 
@@ -61,19 +57,6 @@ export function ListHead({ view, actions, onChoose, newChat, firstChat }: ListHe
       onClick={() => {
         setMenuAt(null);
         act();
-      }}
-    >
-      <ListItemText>{name}</ListItemText>
-    </MenuItem>
-  );
-
-  const page = (name: string, path: string) => (
-    <MenuItem
-      component={Link}
-      href={path}
-      onClick={(event: React.MouseEvent) => {
-        setMenuAt(null);
-        going(event);
       }}
     >
       <ListItemText>{name}</ListItemText>
@@ -142,7 +125,7 @@ export function ListHead({ view, actions, onChoose, newChat, firstChat }: ListHe
         {item(t('chat.list.menu.archived'), () => view.setFilter({ view: 'archived' }))}
         {item(t('chat.list.menu.deleted'), () => view.setFilter({ view: 'deleted' }))}
         {item(t('chat.list.menu.meetings'), () => view.setFilter({ source: 'meeting' }))}
-        {page(t('chat.list.menu.connected'), chatAddress(undefined, { details: CONNECTED_CHATS }))}
+        {item(t('chat.list.menu.connected'), () => view.setFilter({ only: 'with-helpers' }))}
         {!isLookOnly && <Divider />}
         {!isLookOnly && (isTrash
           ? item(t('chat.list.menu.emptyTrash'), actions.askToEmptyTrash, isEmpty)

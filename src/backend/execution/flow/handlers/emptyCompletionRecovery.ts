@@ -30,6 +30,7 @@ export function createDiscardedUsageLedger() {
       const sum = (a?: number, b?: number) => (a === undefined && b === undefined ? undefined : (a ?? 0) + (b ?? 0));
       const cacheReadTokens = sum(total?.cacheReadTokens, usage.cacheReadTokens);
       const cacheWriteTokens = sum(total?.cacheWriteTokens, usage.cacheWriteTokens);
+      const costUsd = sum(total?.costUsd, usage.costUsd);
       total = {
         attempts: (total?.attempts ?? 0) + 1,
         promptTokens: (total?.promptTokens ?? 0) + usage.promptTokens,
@@ -37,6 +38,7 @@ export function createDiscardedUsageLedger() {
         totalTokens: (total?.totalTokens ?? 0) + usage.totalTokens,
         ...(cacheReadTokens === undefined ? {} : { cacheReadTokens }),
         ...(cacheWriteTokens === undefined ? {} : { cacheWriteTokens }),
+        ...(costUsd === undefined ? {} : { costUsd }),
       };
     },
     attach(result: Result<ModelCallResult>): Result<ModelCallResult> {

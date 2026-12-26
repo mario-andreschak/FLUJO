@@ -15,6 +15,7 @@ import AutomationDetails from './AutomationDetails';
 import AutomationList from './AutomationList';
 import AutomationMenu from './AutomationMenu';
 import { folderOf, LIST_VIEWS, sectionsOf, type ListView } from './automationOrder';
+import type { Pause } from './NextStart';
 import type { useAutomationAddress } from './useAutomationAddress';
 import type { PageNames } from './useAutomationNames';
 import type { AutomationChanges } from './useAutomations';
@@ -27,6 +28,7 @@ export interface ListTabProps {
   onChange: (ids: readonly string[], changes: AutomationChanges) => void;
   onDelete: (ids: readonly string[]) => void;
   onClearStarts: (entry: PlannedExecutionListEntry) => void;
+  onPause: Pause;
   onRecentlyDeleted: () => void;
   onRan: () => void;
   onRestored: () => unknown;
@@ -54,7 +56,7 @@ function ForChosen({ folders, onChange, onDelete }: { folders: string[]; onChang
   );
 }
 
-export default function ListTab({ entries, at, names, address, onChange, onDelete, onClearStarts, onRecentlyDeleted, onRan, onRestored }: ListTabProps) {
+export default function ListTab({ entries, at, names, address, onChange, onDelete, onClearStarts, onPause, onRecentlyDeleted, onRan, onRestored }: ListTabProps) {
   const i18n = useI18n();
   const { t } = i18n;
   const [search, setSearch] = useState('');
@@ -153,6 +155,7 @@ export default function ListTab({ entries, at, names, address, onChange, onDelet
           onEdit={() => address.edit(openId)}
           onSwitch={enabled => onChange([openId], { enabled })}
           onClearStarts={() => onClearStarts(open)}
+          onPause={onPause}
           onTakeOver={() => onChange([openId], { enabled: open.execution.enabled })}
           onRan={onRan}
         />

@@ -39,6 +39,8 @@ interface ConversationIndex {
   /** The summary of each chat. One without its file is only a first, older answer. */
   summaries: FolderIndex<ConversationSummary>;
   helpers: Map<string, Set<string>>;
+  /** By the first version of a chat: the versions that came after it. */
+  laterVersions: Map<string, Set<string>>;
   /** The runs of each automation that have a chat. */
   runs: Map<string, RunsOfAutomation & Record<'all' | 'atWork', Set<string>>>;
   /** The last step of a running chat. It is gone when the run ends or the server stops. */
@@ -89,7 +91,7 @@ function currentIndex(): ConversationIndex {
         remove: id => remove(created, id),
         take: (id, summary, file) => remember(created, id, summary, file),
       }),
-      helpers: new Map(), runs: new Map(), activity: new Map(), steps: new Map(), changedAt: new Map(),
+      helpers: new Map(), laterVersions: new Map(), runs: new Map(), activity: new Map(), steps: new Map(), changedAt: new Map(),
       firstVersion: version, version, listeners: new Set(),
       loaded: false, compareAgainAt: 0, hasUnread: false,
     };
@@ -101,6 +103,12 @@ function currentIndex(): ConversationIndex {
 
 function parentOf(summary: ConversationSummary | undefined): string | undefined {
   return summary?.parentConversationId ?? undefined;
+}
+
+function putUnder(under: Map<string, Set<string>>, id: string, before: string | undefined, after: string | undefined): void {
+  if (before === after) return;
+  if (before) under.get(before)?.delete(id);
+  if (after) under.set(after, (under.get(after) ?? new Set()).add(id));
 }
 
 const automationOf = (summary: ConversationSummary | undefined): string | undefined =>
@@ -128,26 +136,38 @@ function placeRun(index: ConversationIndex, id: string, automation: string, summ
 }
 
 function setSummary(index: ConversationIndex, id: string, summary: ConversationSummary | undefined, file?: FileMark): void {
-  const [ranFor, runsFor] = [automationOf(index.summaries.entries.get(id)), automationOf(summary)];
+  const before = index.summaries.entries.get(id);
+  const [ranFor, runsFor] = [automationOf(before), automationOf(summary)];
   const others = [
     ...(ranFor !== undefined && ranFor !== runsFor ? placeRun(index, id, ranFor, undefined) : []),
     ...(runsFor !== undefined ? placeRun(index, id, runsFor, summary) : []),
   ];
-  const before = parentOf(index.summaries.entries.get(id));
-  const after = parentOf(summary);
-  if (before !== after) {
-    if (before) index.helpers.get(before)?.delete(id);
-    if (after) index.helpers.set(after, (index.helpers.get(after) ?? new Set()).add(id));
-  }
+  putUnder(index.helpers, id, parentOf(before), parentOf(summary));
+  putUnder(index.laterVersions, id, before?.versionOf?.first, summary?.versionOf?.first);
   index.summaries.put(id, summary, file);
   if (index.loaded) others.forEach(other => changed(index, other));
 }
 
+const firstVersionIn = (index: ConversationIndex, id: string): string => index.summaries.entries.get(id)?.versionOf?.first ?? id;
+
+/** All versions of a chat, the oldest first. Most chats have only one. */
+function versionsIn(index: ConversationIndex, id: string): string[] {
+  const first = firstVersionIn(index, id);
+  const later = index.laterVersions.get(first);
+  if (!later?.size) return [id];
+  const { entries } = index.summaries;
+  return [first, ...later].filter(version => entries.has(version))
+    .sort((left, right) => entries.get(left)!.createdAt - entries.get(right)!.createdAt);
+}
+
+/** Which version stands in the list can change with each of them. */
 function changed(index: ConversationIndex, id: string): void {
   index.version += 1;
-  index.changedAt.set(id, index.version);
-  index.listeners.forEach(listener => listener(id));
-  everyChatListeners.forEach(listener => listener(index.workspace, id));
+  for (const version of new Set([id, ...versionsIn(index, id)])) {
+    index.changedAt.set(version, index.version);
+    index.listeners.forEach(listener => listener(version));
+    everyChatListeners.forEach(listener => listener(index.workspace, version));
+  }
 }
 
 function store(index: ConversationIndex, id: string, summary: ConversationSummary, file: FileMark): void {
@@ -167,11 +187,13 @@ function forgetActivity({ activity, steps }: ConversationIndex, id: string): voi
 function remove(index: ConversationIndex, id: string): void {
   const summary = index.summaries.entries.get(id);
   if (!summary) return;
+  const versions = versionsIn(index, id);
   setSummary(index, id, undefined);
   index.summaries.saveSoon();
   forgetActivity(index, id);
   const parent = parentOf(summary);
-  for (const other of [id, ...(parent ? [parent] : []), ...(index.helpers.get(id) ?? [])]) changed(index, other);
+  const [otherVersion] = versions.filter(version => version !== id);
+  for (const other of [id, ...(parent ? [parent] : []), ...(otherVersion ? [otherVersion] : []), ...(index.helpers.get(id) ?? [])]) changed(index, other);
 }
 
 function isSummaryOf(id: string, value: unknown): value is ConversationSummary {
@@ -339,9 +361,17 @@ export interface ConversationIndexView {
   version: number;
   get(id: string): ConversationSummary | undefined;
   helpersOf(id: string): Iterable<string>;
+  /** All versions of a chat, the oldest first. */
+  versionsOf(id: string): readonly string[];
   runsOf(automation: string): RunsOfAutomation | undefined;
   ids(): Iterable<string>;
 }
+
+/** What a person sets for a chat counts for all its versions and is saved under the first one. */
+export const firstVersionOf = (id: string): string => firstVersionIn(currentIndex(), id);
+
+/** All versions of a chat that are known now. */
+export const chatVersionsOf = (id: string): string[] => versionsIn(currentIndex(), id);
 
 /** The chats as far as they are known now. What changed in the files meanwhile follows as a change. */
 export async function openConversationIndex(): Promise<ConversationIndexView> {
@@ -355,6 +385,7 @@ export async function openConversationIndex(): Promise<ConversationIndexView> {
     get version() { return index.version; },
     get: id => index.summaries.entries.get(id),
     helpersOf: id => index.helpers.get(id) ?? [],
+    versionsOf: id => versionsIn(index, id),
     runsOf: automation => index.runs.get(automation),
     ids: () => index.summaries.entries.keys(),
   };
@@ -454,6 +485,7 @@ function take(index: ConversationIndex, news: ConversationNews): void {
   switch (news.type) {
     case 'model:start':
       if (news.model) patch({ ai: news.model });
+      changed(index, id);
       break;
     case 'node:enter': {
       const { nodeName, nodeType } = news.node;

@@ -18,7 +18,7 @@ import ConfirmsByItself from './ConfirmsByItself';
 import Copies from './Copies';
 import DecideSheet from './DecideSheet';
 import NoteRow from './NoteRow';
-import NoteSheet from './NoteSheet';
+import NoteSheet, { NOTHING_TYPED, type TypedNote } from './NoteSheet';
 import { useNoteActions } from './useNoteActions';
 
 const WRITING_PAUSE_MS = 200;
@@ -29,7 +29,7 @@ export default function Memory({ section }: { section?: string }) {
   const actions = useNoteActions();
   const [words, setWords] = useState('');
   const [wanted, setWanted] = useState<Partial<Record<PersonaNoteGroup, number>>>({});
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<TypedNote>();
   const [pair, setPair] = useState<{ note: MemoryItem; other: MemoryItem } | null>(null);
   const [now] = useState(serverNow);
   const query = useDebouncedValue(words.trim(), WRITING_PAUSE_MS);
@@ -59,7 +59,7 @@ export default function Memory({ section }: { section?: string }) {
     total: count,
     onMore: (more: number) => show(group, more),
   });
-  const add = <QuietButton changes onClick={() => setAdding(true)}>{t('agentPage.memory.add')}</QuietButton>;
+  const add = <QuietButton changes onClick={() => setAdding(NOTHING_TYPED)}>{t('agentPage.memory.add')}</QuietButton>;
   const opened = section ? shown?.opened : undefined;
   if (!shown) return <PartWaits part={part} />;
   const { look, important: pinned, remembered, forgotten } = shown.groups;
@@ -139,10 +139,12 @@ export default function Memory({ section }: { section?: string }) {
       )}
       <ConfirmsByItself />
       <NoteSheet
-        open={adding || Boolean(opened)}
+        open={Boolean(adding ?? opened)}
         opened={opened}
+        typed={adding ?? NOTHING_TYPED}
+        onWriteOn={setAdding}
         onClose={() => {
-          setAdding(false);
+          setAdding(undefined);
           if (opened) writeAddress('replaceState', hrefTo({ tab: 'memory' }));
         }}
       />

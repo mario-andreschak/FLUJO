@@ -1,8 +1,13 @@
 import { FILE_RECORD_ID_RULE } from '@/shared/recordId';
-import { MCP_EVENT_DELIVERY_MODES, mcpEventSource, type FileWatchEvent, type PlannedExecution } from '@/shared/types/plannedExecution';
+import { MCP_EVENT_DELIVERY_MODES, mcpEventSource, type FileWatchEvent, type PlannedExecution, type ScheduleTriggerConfig } from '@/shared/types/plannedExecution';
 import { validateSchedule } from './triggers/schedule';
 
 const FILE_EVENTS: readonly FileWatchEvent[] = ['add', 'change', 'unlink'];
+
+export const isEveryWeeks = (value: unknown): value is NonNullable<ScheduleTriggerConfig['everyWeeks']> => {
+  const { count, from } = Object(value) as { count?: unknown; from?: unknown };
+  return Number.isInteger(count) && Number(count) > 0 && typeof from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(from) && !Number.isNaN(Date.parse(from));
+};
 
 /** What is missing or wrong in the start of an automation, or null when it can start with it. */
 export function whatIsWrongWithStart(trigger: PlannedExecution['trigger'] | undefined): string | null {
@@ -12,7 +17,9 @@ export function whatIsWrongWithStart(trigger: PlannedExecution['trigger'] | unde
   switch (trigger.type) {
     case 'schedule': {
       const result = validateSchedule(trigger.cron, trigger.timezone);
-      return result.valid ? null : `Invalid schedule: ${result.error}`;
+      if (!result.valid) return `Invalid schedule: ${result.error}`;
+      return trigger.everyWeeks === undefined || isEveryWeeks(trigger.everyWeeks) ? null
+        : 'everyWeeks needs a whole number of weeks as "count" and the day it counts from as "from", such as "2027-01-04"';
     }
     case 'webhook':
       return null;

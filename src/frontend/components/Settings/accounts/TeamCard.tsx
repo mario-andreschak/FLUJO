@@ -9,6 +9,7 @@ import { TEAM_ROLES, type TeamRole } from '@/shared/types/accountRules';
 import { createdFolder, isTeamRole } from './accountsApi';
 import { TEAM_ROLE_WORDS, type ApiResult, type Notice, type TeamCandidate, type TeamMemberRow, type TeamRow } from './types';
 import { NoticeAlert, useAccountRequest } from './useAccountRequest';
+import WaitingAutomations from './WaitingAutomations';
 
 function RoleOptions() {
   const { t } = useI18n();
@@ -241,6 +242,7 @@ export default function TeamCard({ team, people, isAdmin, reload, announce }: Te
             />
           </Box>
         )}
+        {removed && <WaitingAutomations person={{ id: removed.userId, name: removed.displayName }} />}
         <UndoToast
           items={removed ? [{
             id: removed.userId,

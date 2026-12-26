@@ -20,6 +20,7 @@ import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { tellWorkingFolder } from './workingFolder';
 import { giveToolCallsOwnIds } from './toolCallIds';
 import { nameByFirstWords } from './chatName';
+import { noteCorrection } from './chatVersions';
 
 const log = createLogger('backend/execution/flow/runTurnAdmission');
 
@@ -190,6 +191,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
         sharedState.messages = [...sharedState.messages.filter(({ id }) => !admittedMessageIds.has(id)), ...normalizedInputMessages];
         const lastUser = normalizedInputMessages.findLast(m => m.role === 'user');
         if (lastUser) sharedState.lastUserMessageAt = lastUser.timestamp ?? Date.now();
+        noteCorrection(sharedState, normalizedInputMessages);
         log.info(`Appended ${normalizedInputMessages.length} follow-up message(s) to resumed conversation ${sharedState.conversationId}`);
       } else {
         sharedState.messages = normalizedInputMessages;

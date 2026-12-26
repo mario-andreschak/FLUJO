@@ -8,6 +8,7 @@ import { PASSWORD_MIN_LENGTH } from '@/shared/types/accountRules';
 import type { InstallationRole } from '@/shared/types/accounts';
 import { type PeopleList, type Person } from './types';
 import { NoticeAlert, useAccountRequest } from './useAccountRequest';
+import WaitingAutomations from './WaitingAutomations';
 
 export function PeoplePanel({ people, reload }: { people: PeopleList; reload: () => void }) {
   const { t } = useI18n();
@@ -108,6 +109,7 @@ export function PeoplePanel({ people, reload }: { people: PeopleList; reload: ()
         </Table>
       </TableContainer>
       <NoticeAlert notice={notice} />
+      {people.users.filter(({ disabled }) => disabled).map(({ id, displayName }) => <WaitingAutomations key={id} person={{ id, name: displayName }} />)}
     </Stack>
   );
 }

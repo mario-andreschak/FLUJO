@@ -17,6 +17,7 @@
 
 .heading {
   display: flex;
+  white-space: nowrap;
   gap: 8px;
   padding: 10px 10px 4px;
   color: var(--text-3);
@@ -61,6 +62,10 @@
   background: none;
   font: inherit;
   cursor: pointer;
+}
+
+.count {
+  flex: none;
 }
 
 .fewer {

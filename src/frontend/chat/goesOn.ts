@@ -2,7 +2,7 @@ import orderBy from 'lodash/orderBy';
 import sortBy from 'lodash/sortBy';
 import uniqBy from 'lodash/uniqBy';
 import {
-  chatNewsAt, chatOfEnd, chatStateOf, compareChats, isInChatList, isNewFailure, placeOfMatter, type ConversationListItem, type Matter,
+  chatNewsAt, chatOfEnd, chatStateOf, compareChats, isInChatList, isNewFailure, isOwnChat, placeOfMatter, type ConversationListItem, type Matter,
 } from '@/shared/types/chatPage';
 import { problemId, type ChatPageState } from './store';
 
@@ -19,8 +19,11 @@ const openMatters = ({ matters, rows }: ChatPageState): Matter[] => [...matters.
 
 /** The first question of each chat, in the order of the list. */
 export function chatsThatAsk(state: ChatPageState): Matter[] {
-  const timeOf = ({ chat, askedAt }: Matter) => state.rows.has(chat) ? chatNewsAt(state.rows.get(chat)!) : askedAt;
-  return orderBy(uniqBy(sortBy(openMatters(state), [placeOfMatter, 'askedAt']), 'chat'), [placeOfMatter, timeOf], ['asc', 'desc']);
+  const { rows } = state;
+  const timeOf = ({ chat, askedAt }: Matter) => rows.has(chat) ? chatNewsAt(rows.get(chat)!) : askedAt;
+  const isOthers = ({ chat, source, kind }: Matter) => rows.has(chat) ? !isOwnChat(rows.get(chat)!) : source === 'automation' || kind === 'missing';
+  const isNote = ({ kind }: Matter) => kind === 'note';
+  return orderBy(uniqBy(sortBy(openMatters(state), [placeOfMatter, 'askedAt']), 'chat'), [isNote, isOthers, timeOf], ['asc', 'asc', 'desc']);
 }
 
 /** The chats of the whole list that are so, whatever it shows now. */
@@ -32,6 +35,8 @@ export const chatsThatWork = chatsThat(works);
 export const areChatsKnown = ({ list, mattersLoaded, problems }: ChatPageState): boolean =>
   (list.loaded || problems.has(problemId('list'))) && (mattersLoaded || problems.has(problemId('matters')));
 
+const isAny = (state: ChatPageState, are: (row: Row) => boolean): boolean => openMatters(state).length > 0 || [...state.rows.values()].some(are);
+/** Something waits for the person, so Start gives it all the room it has. */
+export const hasSomethingToAnswer = (state: ChatPageState): boolean => isAny(state, hasFailed);
 /** Whether Start has something to show of the chats. */
-export const doesSomethingGoOn = (state: ChatPageState): boolean =>
-  openMatters(state).length > 0 || [...state.rows.values()].some(row => hasFailed(row) || works(row));
+export const doesSomethingGoOn = (state: ChatPageState): boolean => isAny(state, row => hasFailed(row) || works(row));
