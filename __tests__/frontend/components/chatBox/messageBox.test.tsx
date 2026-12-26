@@ -1,3 +1,4 @@
+import { reach } from '@/frontend/services/reach';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { rememberSetup } from '@/frontend/chat/setup/lastSetup';
 import { StandInDevice, StandInServer } from '../../chat/standInServer';
@@ -110,6 +111,19 @@ describe('while the agent works', () => {
     await waitFor(() => expect(said(server)).toEqual(['Later']));
     await waitFor(() => expect(screen.queryByRole('list', { name: 'Waiting messages' })).not.toBeInTheDocument());
     expect(messageField()).toHaveFocus();
+  });
+
+  it('does not say that a message goes to the agent before FLUJO has it', async () => {
+    const isReached = jest.spyOn(reach, 'is').mockReturnValue(false);
+    const { store, server, network } = await openBox({ server: openedChat({}, true), chat: 'a' });
+    network.offline = true;
+    act(() => { store.send('a', { text: 'Quick', when: 'now' }); });
+    const waiting = await screen.findByRole('list', { name: 'Waiting messages' });
+    expect(waiting).toHaveTextContent('Not with FLUJO yet. It goes there by itself.');
+    expect(waiting).not.toHaveTextContent('next good moment');
+    isReached.mockRestore();
+    network.offline = false;
+    await waitFor(() => expect([...server.talk('a').outbox.map(({ text }) => text), ...said(server)]).toContain('Quick'), { timeout: 5_000 });
   });
 
   it('brings a waiting message back into the box, or takes it back', async () => {

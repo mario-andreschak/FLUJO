@@ -2,6 +2,7 @@
 import { act, render, screen } from '@testing-library/react';
 import NotReachedNotice from '@/frontend/components/NotReachedNotice';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
+import { useServerNow } from '@/frontend/services/serverClock';
 import { onCameBack } from '@/frontend/services/changes';
 import { installChangeStream } from '../../helpers/changeStream';
 
@@ -20,7 +21,8 @@ const isSilent = () => new Promise<never>(() => undefined);
 
 function Page() {
   useUpToDate(['chats'], read);
-  return <NotReachedNotice />;
+  const now = useServerNow(1_000);
+  return <><NotReachedNotice /><time>{now}</time></>;
 }
 
 async function openPage(): Promise<void> {
@@ -92,6 +94,22 @@ it('says it within five seconds when everything just falls silent', async () => 
   answer = works;
   await passTime(5_000);
   expect(lost()).toBeNull();
+});
+
+it('lets no clock and no sign of work go on while nobody knows what FLUJO does', async () => {
+  const clock = () => Number(document.querySelector('time')!.textContent);
+  const signs = () => document.documentElement.style.getPropertyValue('--signs-of-work');
+  await openPage();
+  answer = isGone;
+  await act(async () => { stream.open()[0].onerror?.(); });
+  const stoodAt = clock();
+  await passTime(60_000);
+  expect(clock()).toBe(stoodAt);
+  expect(signs()).toBe('paused');
+  answer = works;
+  await passTime(5_000);
+  expect(clock()).toBeGreaterThan(stoodAt + 60_000);
+  expect(signs()).toBe('');
 });
 
 it('opens a new connection when only this one is dead, and does not say that FLUJO is gone', async () => {

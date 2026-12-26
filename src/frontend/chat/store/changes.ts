@@ -13,6 +13,8 @@ export interface ChangeOrder<Answer extends ChangeAnswer> extends OwnChange {
   id: string;
   /** The chats that say what went wrong, for something that no longer stands there itself. */
   saidIn?: readonly string[];
+  /** The sentence while there is no answer yet. */
+  notYet?: TranslationKey;
   /** The sentence for a no. */
   refused: TranslationKey;
   /** Other sentences for a no with a certain number. */
@@ -93,7 +95,7 @@ export function createChanges({ asking, core, lanes, mark, onStale }: Options) {
           return ask();
         }, {
           isFinal: isRefusal,
-          onTrouble: error => say(error ? { key: 'chat.page.notSavedYet', detail: detailOf(error) } : undefined),
+          onTrouble: error => say(error ? { key: order.notYet ?? 'chat.page.notSavedYet', detail: detailOf(error) } : undefined),
         })).catch((error: unknown) => {
           if (isGone(error)) onStale();
           if (!isGone(error) || !order.whenGone) throw error;

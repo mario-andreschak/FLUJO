@@ -379,6 +379,7 @@ button.step {
   border-top-color: var(--accent);
   border-radius: 50%;
   animation: turn 900ms linear infinite;
+  animation-play-state: var(--signs-of-work, running);
 }
 
 @keyframes turn {
