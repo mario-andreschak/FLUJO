@@ -77,8 +77,9 @@ test('Start and a chat are as high as their window, above the landscape too', as
 });
 
 test('signing in has no frame', async ({ page }) => {
+  await page.route('**/api/workspaces*', route => route.fulfill({ status: 401, json: { code: 'ACCOUNT_SIGN_IN_REQUIRED' } }));
   await page.goto(`${environment.baseURL}/owner/login`);
-  await expect(page.locator('h1')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sign in to FLUJO' })).toBeVisible();
   await expect(page.getByRole('navigation')).toHaveCount(0);
   await expect(menuButton(page)).toHaveCount(0);
 });

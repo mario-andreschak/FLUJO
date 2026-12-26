@@ -9,13 +9,14 @@ import {
 } from '@/frontend/utils/workspaceSelection';
 
 describe('WorkspaceBootstrap deep links', () => {
-  it('offers owner sign-in on unauthorized discovery without retrying or mounting providers', async () => {
+  it('shows the owner sign-in on unauthorized discovery without retrying or mounting providers', async () => {
     window.history.replaceState({}, '', '/chat?workspace=team-b');
     const fetchMock = jest.fn().mockResolvedValue({ ok: false, status: 401 });
     Object.defineProperty(window, 'fetch', { configurable: true, writable: true, value: fetchMock });
     render(<WorkspaceBootstrap><div>private data mounted</div></WorkspaceBootstrap>);
-    const link = await screen.findByRole('link', { name: 'Owner sign in' });
-    expect(link).toHaveAttribute('href', '/owner/login?returnTo=%2Fchat%3Fworkspace%3Dteam-b');
+    expect(await screen.findByRole('heading', { name: 'Owner sign in' })).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Owner credential/)).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/chat');
     expect(screen.queryByText('private data mounted')).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -260,19 +261,35 @@ describe('WorkspaceBootstrap deep links', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('offers account sign-in when multi-user mode answers that nobody is signed in (#574)', async () => {
+  it('signs a person in at the page they asked for, without a page with a link before it (#574)', async () => {
     window.history.replaceState({}, '', '/flows?workspace=team-b');
     const fetchMock = jest.fn().mockResolvedValue({
       ok: false, status: 401, json: async () => ({ error: 'Sign in to continue.', code: 'ACCOUNT_SIGN_IN_REQUIRED' }),
     });
     Object.defineProperty(window, 'fetch', { configurable: true, writable: true, value: fetchMock });
     render(<WorkspaceBootstrap><div>private data mounted</div></WorkspaceBootstrap>);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Sign in to open FLUJO.');
-    expect(screen.getByRole('link', { name: 'Sign in' }))
-      .toHaveAttribute('href', '/owner/login?returnTo=%2Fflows%3Fworkspace%3Dteam-b');
-    expect(screen.queryByText(/owner/i)).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Sign in to FLUJO' })).toBeInTheDocument();
     expect(screen.queryByText('private data mounted')).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    let isSignedIn = false;
+    let answerSignIn!: () => void;
+    const signedIn = new Promise<void>((done) => { answerSignIn = done; });
+    fetchMock.mockImplementation(async (address: RequestInfo | URL) => {
+      if (String(address).includes('/api/accounts/session')) {
+        await signedIn;
+        isSignedIn = true;
+        return { ok: true, status: 200, json: async () => ({}) };
+      }
+      return isSignedIn ? { ok: true, status: 200, json: async () => ({ workspaces: [{ name: 'team-b' }] }) } : { ok: false, status: 401, json: async () => ({}) };
+    });
+    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: 'ada' } });
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: 'a long enough test password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('button', { name: /Signing in/ })).toBeDisabled();
+    answerSignIn();
+    expect(await screen.findByText('private data mounted')).toBeInTheDocument();
+    expect(window.location.pathname + window.location.search).toBe('/flows?workspace=team-b');
   });
 
   it('shows the damaged accounts message instead of waiting a minute (#574)', async () => {
