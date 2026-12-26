@@ -1,5 +1,6 @@
 import type { I18nContextValue } from '@/frontend/contexts/I18nContext';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
+import { endedWords, sayEnded } from '@/frontend/utils/waitingWords';
 import type {
   AutomationReason,
   FileWatchEvent,
@@ -176,7 +177,7 @@ export function appReason(problem: AppTrouble, id: string, app: string, t: Words
 }
 
 /** Why a run did not happen or an automation cannot start, and where that is solved. */
-export function reasonOf(reason: AutomationReason, { t, tp }: Pick<Words, 't' | 'tp'>, names: AutomationNames): Reason {
+export function reasonOf(reason: AutomationReason, { t, tp, locale }: Pick<Words, 't' | 'tp' | 'locale'>, names: AutomationNames): Reason {
   const change: Fix = { label: t('automations.fix.edit') };
   switch (reason.kind) {
     case 'ai-signed-out':
@@ -185,6 +186,7 @@ export function reasonOf(reason: AutomationReason, { t, tp }: Pick<Words, 't' | 
       fix: reason.modelId ? { label: t('automations.fix.ai'), href: magicLinkPath({ kind: 'model', id: reason.modelId }) }
         : reason.kind === 'ai-limit' ? { label: t('automations.fix.usage'), href: '/statistics' } : { label: t('automations.fix.ai'), href: '/models' },
     };
+    case 'chat-ended': return { text: sayEnded(endedWords({ lastError: reason.why }, { t, locale })!) };
     case 'app-missing': return {
       text: t('automations.reason.app-missing', { app: names.app(reason.app) }),
       fix: { label: t('automations.fix.otherApp'), ...(reason.agentId ? { href: magicLinkPath({ kind: 'flow', id: reason.agentId }) } : {}) },
@@ -210,7 +212,7 @@ export function reasonOf(reason: AutomationReason, { t, tp }: Pick<Words, 't' | 
   }
 }
 
-/** The best a page can say when FLUJO kept no reason; the saved text stands behind "Details". */
+/** The best a page can say when FLUJO kept no reason; the saved text stands behind "What happened". */
 export function unknownProblemOf(trigger: TriggerConfig, { t }: Pick<Words, 't'>, names: AutomationNames): Reason {
   if ('serverName' in trigger) return appReason('app-silent', trigger.serverName, names.app(trigger.serverName), t);
   return { text: t(`automations.reason.unknown.${trigger.type}`), fix: { label: t('automations.fix.edit') } };

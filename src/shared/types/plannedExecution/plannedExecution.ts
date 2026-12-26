@@ -1,7 +1,7 @@
 import type { AppProblem } from '@/shared/types/execution/errors';
 import type { UsageTotals } from '@/shared/types/execution/events';
 import type { WorkerRecoveryStatus } from './workerRecovery';
-import type { ChatRun, ChatSetup } from '@/shared/types/chatPage';
+import type { ChatRun, ChatSetup, EndReason } from '@/shared/types/chatPage';
 import { isAtMostDaily } from '@/utils/shared/cron';
 
 /**
@@ -508,6 +508,8 @@ export type AutomationReason =
   | { kind: 'stopped' }
   | { kind: 'ai-signed-out'; modelId?: string }
   | { kind: 'ai-limit'; modelId?: string }
+  /** Its chat ended with this. The page says it in the words the chat has for it. */
+  | { kind: 'chat-ended'; why: EndReason }
   | AppProblem
   /** The app is there, but the tool answered with an error. */
   | { kind: 'app-refused'; app: string }

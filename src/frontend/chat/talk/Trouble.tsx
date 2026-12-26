@@ -6,7 +6,7 @@ import type { TranslationKey } from '@/frontend/i18n';
 import type { ChatProblem } from '../store';
 import styles from './Trouble.module.css';
 
-/** What did not work, in a sentence. The words of the program stand behind "Details". */
+/** What did not work, in a sentence. The words of the program stand behind "What happened". */
 export function Trouble({ problem, onAgain }: { problem: ChatProblem | undefined; onAgain?: () => void }) {
   const { t } = useI18n();
   if (!problem) return null;

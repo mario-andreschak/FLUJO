@@ -73,6 +73,13 @@ describe('why something did not happen', () => {
     expect(place({ kind: 'agent-gone' })).toBeUndefined();
   });
 
+  it('says why its chat ended in the words of the chat, or with the last line the program said', () => {
+    const say = (why: Extract<AutomationReason, { kind: 'chat-ended' }>['why']) => reasonOf({ kind: 'chat-ended', why }, english, names).text;
+    expect(say({ message: 'x', errorClass: 'network' })).toBe('The AI could not be reached');
+    expect(say({ message: 'x', httpStatus: 402, provider: 'openrouter' })).toBe('No credit left at OpenRouter');
+    expect(say({ message: 'Traceback\nThe page has no table' })).toBe('The page has no table');
+  });
+
   it('keeps the words of whoever checked the condition', () => {
     expect(reasonOf({ kind: 'condition-not-met', because: 'It is about lunch.' }, english, names).text).toBe('The condition was not met: It is about lunch.');
   });

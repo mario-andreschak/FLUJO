@@ -283,7 +283,7 @@ describe('a change', () => {
     expect(await screen.findByText(/The change was not saved/)).toBeInTheDocument();
     await waitFor(() => expect(enabled).toBeChecked());
     expect(screen.queryByText('EACCES')).not.toBeInTheDocument();
-    await press('Details');
+    await press('What happened');
     expect(await screen.findByText('EACCES')).toBeInTheDocument();
   });
 

@@ -2,7 +2,7 @@ import type { useI18n } from '@/frontend/contexts/I18nContext';
 import { whoIAm } from '@/frontend/access/accessWatch';
 import type { TranslationKey } from '@/frontend/i18n';
 import { serverNow } from '@/frontend/services/serverClock';
-import { endedWords, waitingWords, type Asked } from '@/frontend/utils/waitingWords';
+import { endedWords, sayEnded, waitingWords, type Asked } from '@/frontend/utils/waitingWords';
 import {
   chatStateOf,
   chatTimeOf,
@@ -77,7 +77,7 @@ export function sayAsked(asked: Asked, i18n: I18n): string {
   const { t } = i18n;
   const text = waitingWords(asked, i18n);
   if (!text) return t('chat.list.asksYou');
-  const isWhole = asked.waitingFor === 'approval' || asked.waitingFor === 'note' || asked.missing;
+  const isWhole = asked.waitingFor === 'approval' || asked.waitingFor === 'note' || asked.missing || asked.lastError;
   return isWhole ? text : t('chat.list.asks', { text });
 }
 
@@ -85,7 +85,7 @@ export function sayAsked(asked: Asked, i18n: I18n): string {
 export function sayWhyFailed(row: ConversationListItem, i18n: Pick<I18n, 't' | 'locale'>, whole = false): string {
   const { t } = i18n;
   const ended = endedWords(row, i18n);
-  if (whole) return ended ? t('chat.list.notFinished', { text: ended.title }) : t('chat.list.stoppedEarly');
+  if (whole) return ended ? t('chat.list.notFinished', { text: sayEnded(ended) }) : t('chat.list.stoppedEarly');
   return ended?.short ?? t('chat.list.notDone');
 }
 

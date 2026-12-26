@@ -22,7 +22,7 @@ export interface Shown {
   /** The second line: why, or how it went last time. */
   detail?: string;
   fix?: Fix;
-  /** What a program said. The page shows it only behind "Details". */
+  /** What a program said. The page shows it only behind "What happened". */
   technical?: string;
 }
 

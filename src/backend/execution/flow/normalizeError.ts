@@ -1,4 +1,5 @@
 import { classifyStatisticsError } from '@/backend/services/statistics';
+import type { StatisticsErrorClass } from '@/shared/types/statistics';
 import type { FleetErrorText } from '@/shared/fleetModels';
 import { isDiskFull } from '@/utils/transientFileRetry';
 import type { AppProblem, NormalizedChatError } from '@/shared/types/execution/errors';
@@ -86,6 +87,13 @@ function readNumber(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
+/** What a service means by its answer when it says nothing else. */
+function classOfStatus(status = 0): StatisticsErrorClass {
+  if (status === 408 || status === 504) return 'timeout';
+  if (status >= 500) return 'provider';
+  return status >= 400 && status !== 401 && status !== 403 && status !== 429 ? 'validation' : classifyStatisticsError({ code: status });
+}
+
 /**
  * Normalizes ANY thrown/returned error shape encountered on the chat error
  * path into the shared `NormalizedChatError` contract. Reads `err.details`
@@ -156,11 +164,15 @@ export function normalizeChatError(
     // classifier only inspects top-level fields. Preserve `instanceof Error`
     // (via a fresh Error carrying the original name) so name-based
     // classification (e.g. cancellation/AbortError) keeps working.
-    errorClass: classifyStatisticsError(
-      err instanceof Error
-        ? Object.assign(new Error(err.message), { name: err.name, code, type: providerType })
-        : { code, type: providerType }
-    ),
+    errorClass: [
+      classifyStatisticsError(
+        err instanceof Error
+          ? Object.assign(new Error(err.message), { name: err.name, code, type: providerType })
+          : { code, type: providerType }
+      ),
+      classifyStatisticsError(err instanceof Error ? err.cause : undefined),
+      classOfStatus(httpStatus),
+    ].find(found => found !== 'unknown') ?? 'unknown',
     ...(ctx?.nodeId ? { nodeId: ctx.nodeId } : {}),
     ...(ctx?.nodeName ? { nodeName: ctx.nodeName } : {}),
     ...(retryAfter ? { retryAfter } : {}),

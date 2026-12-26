@@ -110,6 +110,7 @@ export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?
         </>
       )}
     >
+      {ended?.said && <p className={styles.small}>{ended.said}</p>}
       {call && <p className={styles.small}>{toolWithApp(call)}</p>}
       {request?.whole && <RequestView id={matter.id} request={request} />}
       {output && (

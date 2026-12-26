@@ -5,6 +5,7 @@ import { sayRest } from '@/frontend/utils/meetingWords';
 import { HOST_ACCESS_REQUIRED } from '@/shared/types/accountRules';
 import type { ConversationListItem, MissingThing } from '@/shared/types/chatPage';
 import { serviceNameOf } from '@/shared/types/model/serviceNames';
+import { lineOf } from '@/shared/utils/lineOf';
 
 type Ended = Pick<ConversationListItem, 'lastError' | 'recovery'>;
 export type Asked = Pick<ConversationListItem, 'waitingFor' | 'waitingAbout' | 'waitingText' | 'status' | 'missing'> & Ended;
@@ -50,13 +51,15 @@ interface EndedWords {
   title: string;
   /** What helps. */
   help?: string;
+  /** Where FLUJO has no words of its own for the reason: the last line that was said about it. */
+  said?: string;
   /** The help says to try again, so it stands only where one can. */
   isHelpToTryAgain: boolean;
   /** The title in the few words that a row has room for. */
   short: string;
 }
 
-/** Why the work of a chat ended before it was done. The words of the program that failed stand under "Details". */
+/** Why the work of a chat ended before it was done. The words of the program that failed stand under "What happened". */
 export function endedWords({ lastError, recovery }: Ended, { t, locale }: Pick<ReturnType<typeof useI18n>, 't' | 'locale'>): EndedWords | undefined {
   const words = (title: string, help?: string, short = title, isHelpToTryAgain = true) => ({ title, help, short, isHelpToTryAgain });
   const machine = fleetErrorWords(lastError?.fleet, t, locale);
@@ -74,8 +77,15 @@ export function endedWords({ lastError, recovery }: Ended, { t, locale }: Pick<R
   if (lastError.code === 'asks_itself') return words(t('chat.card.error.asksItself'), t('chat.card.errorHelp.asksItself'), undefined, false);
   if (isNoSuchAi(lastError)) return words(t('chat.card.error.noSuchAi'), t('chat.card.errorHelp.noSuchAi'));
   const kind = lastError.errorClass ?? 'unknown';
-  return words(t(`chat.card.error.${kind}`), t(`chat.card.errorHelp.${kind}`), kind === 'unknown' ? t('chat.list.notDone') : undefined, !HELPED_OTHERWISE.has(kind));
+  if (kind !== 'unknown') return words(t(`chat.card.error.${kind}`), t(`chat.card.errorHelp.${kind}`), undefined, !HELPED_OTHERWISE.has(kind));
+  const isFoundByFlujo = lastError.providerType === 'flow_error';
+  const said = lineOf(lastError.message.trim().split('\n').at(-1));
+  const title = t(isFoundByFlujo ? 'chat.card.error.agent' : 'chat.card.error.unknown');
+  return { ...words(title, t('chat.card.errorHelp.unknown'), said ?? t('chat.list.notDone')), said };
 }
+
+/** Why it ended, in one line. */
+export const sayEnded = ({ title, said }: EndedWords): string => said ?? title;
 
 /** What a chat asks the person: in their language where FLUJO itself asks, else as it was written. */
 export function waitingWords(asked: Asked, i18n: Pick<ReturnType<typeof useI18n>, 't' | 'tp' | 'locale'>): string | undefined {
@@ -84,7 +94,10 @@ export function waitingWords(asked: Asked, i18n: Pick<ReturnType<typeof useI18n>
   if (missing) return missingWords(missing, i18n);
   if (waitingAbout?.permission) return t(`chat.permission.${waitingAbout.permission}`);
   if (waitingAbout?.skill) return t('chat.card.wantsSkill', { name: waitingAbout.skill.name });
-  if (waitingFor === 'decision') return endedWords(asked, i18n)?.title ?? t('chat.card.cutOff');
+  if (waitingFor === 'decision') {
+    const ended = endedWords(asked, i18n);
+    return ended ? sayEnded(ended) : t('chat.card.cutOff');
+  }
   if (waitingFor === 'note' && waitingText) return t('chat.list.wantsToRemember', { text: waitingText });
   if (waitingAbout?.helper) return t('chat.list.wantsHelper', { helper: waitingAbout.helper });
   if (waitingAbout?.own) return t('chat.list.wantsTo', { what: t(`flujo.does.${waitingAbout.own}`) });

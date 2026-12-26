@@ -46,9 +46,10 @@ describe('what a row says', () => {
     [{ waitingFor: 'approval', waitingText: 'call_subflow_k_che', waitingAbout: { helper: 'Köche' } }, 'Wants to ask helper Köche', 'approval'],
     [{ waitingFor: 'approval', waitingText: 'create_planned_execution', waitingAbout: { own: 'create_planned_execution' } }, 'Wants to set up an automation', 'approval'],
     [{ waitingFor: 'decision', waitingText: 'send_it' }, 'Asks: This was cut off while it ran. Did it happen?', 'approval'],
+    [{ waitingFor: 'decision', lastError: { message: '401', errorClass: 'authentication' } }, 'The AI did not accept your sign-in', 'approval'],
     [{ waitingFor: 'question' }, 'Asks you something', 'question'],
     [{ status: 'error', waitingFor: 'decision', waitingText: '401', lastError: { message: '401', errorClass: 'network' } }, 'The AI could not be reached', 'failed'],
-    [{ status: 'error', lastError: { message: 'E_RAW' } }, 'Not finished', 'failed'],
+    [{ status: 'error', lastError: { message: 'Traceback of the program\n\nE_RAW: no such thing\n' } }, 'E_RAW: no such thing', 'failed'],
     [{ status: 'error', recovery: { classification: 'interrupted' } }, 'Stopped with FLUJO', 'failed'],
     [{ status: 'error', lastError: { message: 'offline', code: 'static_mcp_timeout', app: { kind: 'app-silent', app: 'broken-3' }, errorClass: 'timeout' } }, 'App broken-3 does not answer', 'failed'],
     [{ status: 'error', lastError: { message: 'E_RAW', app: { kind: 'app-missing', app: 'files' } } }, 'The app files is missing', 'failed'],
@@ -78,7 +79,7 @@ describe('what a row says', () => {
   it('says why a chat could not finish in a few words, and as a whole sentence to whoever wants it', () => {
     expect(sayWhole({ status: 'error', recovery: { classification: 'interrupted' } as never })).toBe('Could not finish: FLUJO was closed while this chat worked');
     expect(sayWhole({ status: 'error', source: 'meeting', recovery: { classification: 'interrupted' } as never, lastError: { message: 'x', code: 'rests' } })).toBe('Could not finish: The meeting rests until you let it go on');
-    expect(sayWhole({ status: 'error', lastError: { message: 'E_RAW' } })).toBe('Could not finish: Something went wrong');
+    expect(sayWhole({ status: 'error', lastError: { message: 'E_RAW' } })).toBe('Could not finish: E_RAW');
     expect(sayWhole({ status: 'error' })).toBe('Could not finish');
     expect(say({ status: 'error', lastError: { message: 'x', httpStatus: 402, provider: 'openrouter' } }, nothing, 'de')).toBe('Kein Guthaben mehr bei OpenRouter');
   });

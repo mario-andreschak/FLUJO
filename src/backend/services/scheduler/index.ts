@@ -10,6 +10,7 @@ import isEqual from 'lodash/isEqual';
 import isUndefined from 'lodash/isUndefined';
 import omit from 'lodash/omit';
 import omitBy from 'lodash/omitBy';
+import pick from 'lodash/pick';
 import uniq from 'lodash/uniq';
 import zip from 'lodash/zip';
 import { v4 as uuidv4 } from 'uuid';
@@ -20,6 +21,7 @@ import { saveItem, loadItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import type { AutomationsBack } from '@/shared/types/backup';
 import { redactBackupCredentials } from '@/backend/services/workspace/backupExport';
+import { END_REASON } from '@/shared/types/chatPage';
 import {
   AutomationProblem,
   type AutomationReason,
@@ -312,14 +314,15 @@ const whatStarted = ({ summary, cause, kind }: Pick<TriggerFirePayload, 'summary
 function failureReason({ error, modelsUsed, sharedState }: FlowRunResult): AutomationReason | undefined {
   if (sharedState && isStoppedConversation(sharedState)) return { kind: 'stopped' };
   const modelId = modelsUsed?.at(-1);
-  const { code, errorClass } = normalizeChatError(error);
+  if (!error && !sharedState?.lastError) return undefined;
+  const why = sharedState?.lastError ?? normalizeChatError(error);
+  const { code, errorClass } = error ? normalizeChatError(error) : why;
   if (code === HOST_ACCESS_REQUIRED) return { kind: 'host-only' };
-  const app = sharedState?.lastError?.app;
-  if (app) return app;
+  if (why.app) return why.app;
   switch (errorClass) {
     case 'authentication': return { kind: 'ai-signed-out', ...(modelId ? { modelId } : {}) };
     case 'rate_limit': return { kind: 'ai-limit', ...(modelId ? { modelId } : {}) };
-    default: return undefined;
+    default: return { kind: 'chat-ended', why: pick(why, END_REASON) };
   }
 }
 
