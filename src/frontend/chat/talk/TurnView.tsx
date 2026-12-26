@@ -2,9 +2,9 @@
 
 import { Fragment, memo, useMemo, useState, type ReactNode } from 'react';
 import partition from 'lodash/partition';
-import { changeTime } from '@/frontend/components/MachineChanges/changeWords';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDuration } from '@/frontend/hooks/useDuration';
+import { waitsWords } from '@/frontend/utils/workWords';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatRun } from '@/shared/types/chatPage';
 import type { OwnMessage } from '../store';
@@ -54,20 +54,14 @@ const isWaiting = ({ retryAt, waitsFor }: ChatRun) => retryAt !== undefined || w
 
 /** What the AI does when no step and no text says it. */
 function WorkNow({ run, isStopping, isAfterText }: { run: ChatRun; isStopping: boolean; isAfterText: boolean }) {
-  const { t, formatDate } = useI18n();
-  const words = () => {
-    if (isStopping) return t('chat.talk.stopping');
-    if (run.retryAt) return t('chat.talk.retry', { time: changeTime(run.retryAt, formatDate) });
-    if (run.automation) return t('chat.talk.state.automationNamed', { name: run.automation });
-    return run.waitsFor ? t(`chat.talk.state.${run.waitsFor}`, { app: run.app ?? '' }) : t('chat.talk.thinking');
-  };
+  const i18n = useI18n();
   return (
     <div
       role="listitem"
       className={`${styles.step} ${styles.now} ${isAfterText && !isStopping && !isWaiting(run) ? styles.late : ''}`}
     >
       <span className={styles.mark} aria-hidden="true"><span className={styles.ring} /></span>
-      {words()}
+      {isStopping ? i18n.t('chat.talk.stopping') : waitsWords(run, i18n) ?? i18n.t('chat.talk.thinking')}
     </div>
   );
 }

@@ -6,6 +6,7 @@ import { plannedExecutionsService } from '@/frontend/services/plannedExecutions'
 import type { PackageSelection } from '@/frontend/services/packages';
 import { isPersonaControlledPlannedExecution } from '@/shared/types/plannedExecution/plannedExecution';
 import { distinctFlowNames, distinctModelNames } from '@/utils/shared/distinctNames';
+import { agentsToChoose } from '@/shared/utils/agentsToChoose';
 
 /** A list with more entries than this has a search field. */
 export const SEARCH_FROM = 8;
@@ -60,7 +61,7 @@ export async function readParts(): Promise<AllParts> {
     plannedExecutionsService.list(),
   ]);
   return {
-    flowIds: named(distinctFlowNames(flows)),
+    flowIds: named(distinctFlowNames(agentsToChoose(flows))),
     modelIds: named(distinctModelNames(models)),
     mcpServerNames: Array.isArray(servers) ? servers.map(({ name }: { name: string }) => ({ id: name, label: name })) : [],
     plannedExecutionIds: planned.executions.filter(({ execution }) => !isPersonaControlledPlannedExecution(execution)).map(({ execution }) => ({ id: execution.id, label: execution.name || execution.id })),

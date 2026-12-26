@@ -4,6 +4,7 @@ import { Autocomplete, FormControlLabel, Stack, Switch } from '@mui/material';
 import { Field, NumberField } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Flow } from '@/frontend/types/flow/flow';
+import type { AgentToChoose } from '@/shared/utils/agentsToChoose';
 import type { AutomationAiGate } from '@/shared/types/plannedExecution';
 import { distinctFlowNames, distinctModelNames } from '@/utils/shared/distinctNames';
 import NotRead from './NotRead';
@@ -17,7 +18,7 @@ type Checker = { kind: 'llm-gate' | 'flow-gate'; id: string; name: string };
 interface ConditionProps {
   condition: AutomationAiGate | null;
   onChange: (condition: AutomationAiGate | null) => void;
-  flows: readonly Flow[];
+  flows: readonly AgentToChoose<Flow>[];
 }
 
 const checkerIdOf = (condition: AutomationAiGate) => condition.mode === 'llm-gate' ? condition.modelId : condition.flowId;

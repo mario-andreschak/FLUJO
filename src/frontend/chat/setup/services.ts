@@ -13,6 +13,7 @@ import type { Model } from '@/shared/types/model';
 import { withListedCapabilities } from '@/shared/types/model/listedCapabilities';
 import { getConversationModelCapabilities } from '@/shared/types/model/overrides';
 import { resolveModelAdapter, type ModelConfigurationCapabilities } from '@/shared/types/model/provider';
+import { agentsToChoose } from '@/shared/utils/agentsToChoose';
 import { ownStepName } from '@/utils/shared/stepNames';
 import type { Answerer } from './answerers';
 import { allModels, createConnecting, type Connecting } from './connecting';
@@ -102,8 +103,7 @@ export function createSetupServices(): SetupServices {
     ...createConnecting(),
 
     async agents() {
-      return (await flowService.readFlows())
-        .filter(({ personaOwnership }) => !personaOwnership)
+      return agentsToChoose(await flowService.readFlows())
         .map(({ id, name, description, folder }) => ({ id, name, description, folder }));
     },
 

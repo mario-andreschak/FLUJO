@@ -66,7 +66,7 @@ const cardsOf = async (chat: string): Promise<Matter[]> => {
 };
 const rowsOfList = async (): Promise<ConversationListItem[]> => {
   const { groups, rows } = await readChatList({}, { limit: 500 }, true);
-  return [...groups.needsYou, ...groups.working, ...rows];
+  return [...groups.needsYou, ...groups.working, ...groups.automations, ...rows];
 };
 const answer = (id: string, action: string) =>
   answerNeedsYou(request('POST', { action }), { params: Promise.resolve({ id }) });

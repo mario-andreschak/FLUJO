@@ -2,6 +2,7 @@
 import { BaseNode } from '../pocketflow';
 import { createLogger } from '@/utils/logger';
 import { latestAnswer } from '../conversationMessages';
+import { withoutHelperNotes } from '@/shared/utils/helperResult';
 import { SharedState, FinishNodeParams, FinishNodePrepResult, FinishNodeExecResult, FINAL_RESPONSE_ACTION } from '../types'; // Import FINAL_RESPONSE_ACTION
 
 // Create a logger instance for this file
@@ -69,7 +70,7 @@ export class FinishNode extends BaseNode<FinishNodeParams, SharedState, FinishNo
     const lastMessage = latestAnswer(prepResult.messages);
     if (lastMessage && lastMessage.role === 'assistant' && lastMessage.content) {
       if (typeof lastMessage.content === 'string') {
-        sharedState.lastResponse = lastMessage.content;
+        sharedState.lastResponse = withoutHelperNotes(lastMessage.content);
       } else {
         // Handle non-string content
         sharedState.lastResponse = {

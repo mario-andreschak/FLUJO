@@ -131,6 +131,7 @@ export function openRunState(opening: RunStateOpening): { sharedState: SharedSta
       // first-user-message auto-titling below only replaces the placeholder.
       title: input.title?.trim() || input.plannedExecutionName?.trim() || DEFAULT_CONVERSATION_TITLE,
       firstWordsTitle: input.plannedExecutionName?.trim(),
+      chosen: input.chosen,
       createdAt: Date.now(),
       updatedAt: Date.now(),
       debugMode: flujodebug,
