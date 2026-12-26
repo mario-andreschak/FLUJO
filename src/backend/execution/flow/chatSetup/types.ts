@@ -1,9 +1,10 @@
 import type { ChatProjectBinding } from '@/backend/services/projects/chatProjectBindings';
+import type { ApprovalLevel } from '@/shared/types/approval';
 import type { AnsweredBy, ChatSetup } from '@/shared/types/chatPage';
 import type { SharedState } from '../types';
 
 export interface ChosenForChat {
-  level?: 'matters';
+  level?: Exclude<ApprovalLevel, 'ask' | 'never'>;
   /** For an agent: what it gets on top of its own. For an AI: the apps and tools as they were picked. */
   apps?: ChatSetup['apps'];
   /** On top of what the agent says itself. */

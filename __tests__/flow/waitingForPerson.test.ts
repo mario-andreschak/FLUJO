@@ -1040,11 +1040,26 @@ describe('an agent asked for a second opinion', () => {
     const own = consult.participants[0].conversationId;
     chats.add(own);
     const [open] = await matters();
-    expect(open).toMatchObject({ kind: 'approval', chat: 'opinion', helper: own, options: { asks: { reason: 'step' } } });
+    expect(open).toMatchObject({ kind: 'approval', chat: 'opinion', helper: own, options: { asks: { reason: 'appSend' } } });
     expect(toolCalls('send_it')).toHaveLength(0);
     await answer(open.id, { action: 'approve' });
     await waitUntil(async () => JSON.stringify((await savedChat('opinion'))?.messages).includes('Take the short way.'), { waitingFor: 'the second opinion' });
     expect(toolCalls('send_it')).toHaveLength(1);
+  });
+
+  it.each([undefined, 'never', 'matters', 'ask'] as const)('asks in the chat before it does more than look, also when that chat says "%s"', async (level) => {
+    const chat = `opinion-level-${level}`;
+    script = { 'Ask main.': ['Which way?'], 'You are the guest.': [[{ name: flujo.encodeToolName('srv', 'send_it') }], 'Take the short way.'] };
+    await start(chat, chatFlow(chat, 'Ask main.'), level ? { requireApproval: level } : {});
+    chatFlow(`${chat}-guest`, 'You are the guest.');
+    const { participants } = await flujo.meetingEngine.createConsult({ conversationId: chat, participants: [{ name: 'Guest', flowId: `${chat}-guest` }] });
+    chats.add(participants[0].conversationId);
+    const [open] = await matters();
+    expect(open).toMatchObject({ kind: 'approval', chat, helper: participants[0].conversationId });
+    expect(toolCalls('send_it')).toHaveLength(0);
+    await answer(open.id, { action: 'reject' });
+    await waitUntil(async () => JSON.stringify((await savedChat(chat))?.messages).includes('Take the short way.'), { waitingFor: 'the second opinion' });
+    expect(toolCalls('send_it')).toHaveLength(0);
   });
 
   /** A killed FLUJO would hear that its meeting is no longer its own, and end the turn it is in. */

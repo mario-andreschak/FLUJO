@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { APPROVAL_LEVELS } from '@/shared/types/approval';
 import type { ChatSetup, OneAnswerer } from '@/shared/types/chatPage';
 
 export const RequestedOptions = z.object({
@@ -48,7 +49,7 @@ const RequestedSetup = z.object({
   instructions: z.string().nullable(),
   apps: z.array(z.object({ server: z.string().min(1), tools: z.array(z.string()).optional() })),
   folder: z.object({ path: z.string().min(1), name: z.string().default(''), branch: z.string().optional() }).nullable(),
-  level: z.enum(['ask', 'matters', 'never']),
+  level: z.enum(APPROVAL_LEVELS),
   options: RequestedOptions.nullable(),
   meeting: RequestedMeeting,
 }).partial();

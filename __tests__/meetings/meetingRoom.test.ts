@@ -13,7 +13,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { matterOfEnd, type ChatSetup } from '@/shared/types/chatPage';
 import type { MeetingEvent, MeetingPlan, MeetingToolAction } from '@/shared/types/meeting';
 
-interface Turn { name: string; heard: string; said: number }
+interface Turn { name: string; heard: string; said: number; level?: FlowRunInput['requireApproval'] }
 interface Answer { text?: string; actions?: MeetingToolAction[] }
 
 let turns: Turn[] = [];
@@ -24,7 +24,7 @@ jest.mock('@/backend/execution/flow/runFlow', () => ({
   runFlow: async (input: FlowRunInput) => {
     const { participantName: name } = input.meetingParticipant!;
     const asked = (input.messages ?? []) as FlujoChatMessage[];
-    const turn = { name, heard: JSON.stringify(asked.map(({ content }) => content)), said: turns.filter((earlier) => earlier.name === name).length };
+    const turn = { name, heard: JSON.stringify(asked.map(({ content }) => content)), said: turns.filter((earlier) => earlier.name === name).length, level: input.requireApproval };
     turns.push(turn);
     input.abortSignal?.throwIfAborted();
     const { text = '', actions = [] } = await answer(turn, input.abortSignal);
@@ -275,6 +275,21 @@ describe('the chat of a meeting', () => {
     await isOver(chat);
     expect((await linesOf(chat)).at(-2)).toBe('Critic: Critic 1');
     expect(await linesOf(chat)).toContain('Ben: Ben 1');
+  });
+
+  it('lets everybody ask as it was chosen for the meeting, and from the next round on as it is chosen then', async () => {
+    const chat = newChat();
+    await send(chat, 'first', 'Which name fits best?', { setup: { ...setupWith(plan(['Ada', 'Ben'])), level: 'matters' } });
+    await isOver(chat);
+    expect(turns.map(({ level }) => level)).toEqual(['matters', 'matters']);
+    expect((await setupOfChat(chat, await roomOf(chat))).level).toBe('matters');
+    await changeSetupOfChat(chat, (now) => ({ ...now, level: 'ask' }));
+    expect((await setupOfChat(chat, await roomOf(chat))).level).toBe('ask');
+    turns = [];
+    await send(chat, 'second', 'And now?');
+    await waitUntil(() => turns.length === 2);
+    await isOver(chat);
+    expect(turns.map(({ level }) => level)).toEqual(['ask', 'ask']);
   });
 
   it('says in the list from which chat it began', async () => {

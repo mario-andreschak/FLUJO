@@ -323,7 +323,7 @@ export function MessageBox({
                     icon={<FolderOpenRounded />}
                   />
                 )}
-                {!isMeeting && !isLooking && (
+                {!isLooking && (
                   <Chooser
                     {...choice('level')}
                     className={styles.onlyWide}

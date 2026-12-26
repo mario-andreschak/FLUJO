@@ -15,6 +15,7 @@ import { AnswererChooser } from '../AnswererChooser';
 import { ConnectMenu, ConnectPage, useConnectionTitle, type Connection } from '../ConnectPages';
 import { FolderChooser } from '../FolderChooser';
 import { InOrder } from '../InOrder';
+import { LevelChooser } from '../LevelChooser';
 import type { SetupPlace } from '../SetupSheet';
 import { SheetPages, useSheetPages } from '../sheetPages';
 import { OpenRow, Part } from '../sheetParts';
@@ -57,7 +58,7 @@ export function MeetingPages({ setup, change, isWorking, problem, at, beginning 
   const titleOf = useConnectionTitle();
   const pages = useSheetPages<Page>((ways[at] ?? ['setup']).map(name => ({ name }) as Page));
   const { aboutOf, pictureOf } = useMemberFacts();
-  const { folder, meeting: plan = EMPTY_PLAN } = setup;
+  const { folder, level, meeting: plan = EMPTY_PLAN } = setup;
   const members = plan.participants;
   const addButton = useRef<HTMLButtonElement>(null);
 
@@ -178,7 +179,9 @@ export function MeetingPages({ setup, change, isWorking, problem, at, beginning 
             <Rounds plan={plan} onChange={save} />
           </div>
           <Fold title={t('chat.meeting.more')}><HowItGoes plan={plan} onChange={save} /></Fold>
-          <Typography variant="body2" color="textSecondary">{t('chat.meeting.toolsRun')}</Typography>
+          <Part title={t('chat.box.level')}>
+            <LevelChooser level={level} onChange={next => void change({ level: next })} />
+          </Part>
           {beginning && (
             <>
               {!beginning.isWritten && <Typography role="status" color="textSecondary">{t('chat.meeting.needsAbout')}</Typography>}

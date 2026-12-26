@@ -36,7 +36,7 @@ interface PlusMenuProps {
   onBegin: (beginning: Beginning) => void;
   onFolder: () => void;
   onLevel: () => void;
-  /** Several answer here: there is no work for one alone, and everybody has a level of their own. */
+  /** Several answer here: there is no work for one alone. */
   isMeeting: boolean;
   /** Lets several answer. Missing where that is decided already. */
   onMeeting?: () => void;
@@ -80,7 +80,7 @@ export function PlusMenu({ onFiles, onBegin, onFolder, onLevel, isMeeting, onMee
     { icon: <TerminalRounded fontSize="small" />, name: 'chat.box.allCommands', act: () => onBegin('/') },
     ...(isNarrow ? [
       { icon: <FolderOpenRounded fontSize="small" />, name: 'chat.box.folder' as const, isApart: true, act: onFolder },
-      ...(isMeeting ? [] : [{ icon: <ShieldOutlined fontSize="small" />, name: 'chat.box.level' as const, act: onLevel }]),
+      { icon: <ShieldOutlined fontSize="small" />, name: 'chat.box.level' as const, act: onLevel },
     ] : []),
   ];
 

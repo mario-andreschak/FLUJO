@@ -446,6 +446,12 @@ async function questionsOf(action: ToolAction, place: ChatPlace): Promise<Questi
   }
 }
 
+/** Whether it only reads and searches. What the other kinds of apps do beyond that matters anyway. */
+async function isOnlyALook(action: ToolAction, place: ChatPlace): Promise<boolean> {
+  const touched = action.kind === 'files' || action.kind === 'shell' ? await filesTouchedBy(action, place) : undefined;
+  return !touched || (touched.files.length === 0 && !touched.isOpenEnded);
+}
+
 export type KnownPermission = Pick<PermissionScope, 'reason' | 'only' | 'definition'>;
 
 /** An allowed folder also holds what lies deeper in it; an allowed command is exactly that one. */
@@ -464,12 +470,17 @@ export async function needsApproval(
   const strictest = stricterLevel(level, atLeast);
   if (strictest === 'never' || (action.kind === 'own' && NEVER_ASKED.has(action.tool)) || (action.kind === 'shell' && SHELL_WAITS.has(action.tool))) return { ask: false };
   const matters = await questionsOf(action, place);
-  const every = (): Question => ({ reason: 'every', lasting: action.kind === 'shell' ? lastingCommand(action, place) : {} });
-  const asked = (at: ApprovalLevel): Question[] => at === 'never' ? [] : matters.length > 0 || at === 'matters' ? matters : [every()];
-  const [demanded] = asked(atLeast);
+  const any = (reason: 'every' | 'looks'): Question => ({ reason, lasting: action.kind === 'shell' ? lastingCommand(action, place) : {} });
+  const asked = async (at: ApprovalLevel): Promise<Question[]> => {
+    if (at === 'never') return [];
+    if (matters.length > 0 || at === 'matters') return matters;
+    if (at === 'ask') return [any('every')];
+    return await isOnlyALook(action, place) ? [] : [any('looks')];
+  };
+  const [demanded] = await asked(atLeast);
   if (demanded) return { ask: true, isDemanded: true, question: { reason: demanded.reason, ...(demanded.about ? { about: demanded.about } : {}) } };
   let changed: Question | undefined;
-  for (const question of asked(level)) {
+  for (const question of await asked(level)) {
     const given = question.lasting && permissions.filter(({ reason, only }) => reason === question.reason && covers(only, question, place.isWindows));
     if (given?.some(({ definition }) => definition === definitionNow)) continue;
     if (!given?.length) return { ask: true, question };

@@ -6,7 +6,7 @@ import { currentAccountPrincipal, currentAutomationStarter } from '@/backend/ser
 import { mayStartHostProgram, namesOfAdmins } from '@/backend/services/accounts/hostAccess';
 import { asksForBrowser } from '@/backend/services/agentPermissions';
 import { shownAppNames } from '@/backend/services/fleet/shownServerName';
-import { APPROVAL_LEVELS, type ApprovalLevel, type Permission, type PermissionsAnswer, type PermissionScope, type PermissionView } from '@/shared/types/approval';
+import { LEVELS_TO_CHOOSE, type ApprovalLevel, type Permission, type PermissionsAnswer, type PermissionScope, type PermissionView } from '@/shared/types/approval';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import { StorageKey } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
@@ -32,7 +32,7 @@ async function load(): Promise<Stored> {
   const stored = await loadItem<Partial<Stored> | null>(StorageKey.TOOL_PERMISSIONS, null);
   return {
     permissions: Array.isArray(stored?.permissions) ? stored.permissions : [],
-    atLeast: APPROVAL_LEVELS.find((level) => level === stored?.atLeast) ?? 'never',
+    atLeast: LEVELS_TO_CHOOSE.find((level) => level === stored?.atLeast) ?? 'never',
   };
 }
 

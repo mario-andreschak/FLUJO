@@ -1,3 +1,4 @@
+import { NOBODY } from '@/frontend/chat/setup/answerers';
 import { createRef } from 'react';
 import { act, screen, waitFor } from '@testing-library/react';
 import type { MessageBoxHandle } from '@/frontend/chat/box/MessageBox';
@@ -211,8 +212,7 @@ describe('names and commands', () => {
     await screen.findByRole('button', { name: 'Who answers: Claude' });
     await user.type('/goal Ship it');
     await user.press('Enter');
-    await waitFor(() => expect(asked).toHaveLength(1));
-    expect(asked[0].path).toBe(`/v1/chat/conversations/${started[0]}/goal`);
+    await waitFor(() => expect(asked.at(-1)?.path).toBe(`/v1/chat/conversations/${started[0]}/goal`));
     expect(talkOf().messages.map(message => message.content)).toEqual(['Ship it']);
   });
 
@@ -231,7 +231,7 @@ describe('names and commands', () => {
     await waitFor(() => expect(network.count('deleteMessage')).toBeGreaterThan(0));
     await act(async () => {});
     expect([...store.getState().drafts].map(([chat, { text }]) => [chat, text])).toEqual([['new', '/goal Ship it']]);
-    expect(asked).toEqual([]);
+    expect(asked.filter(({ path }) => path.endsWith('/goal'))).toEqual([]);
   });
 
   it('/new opens Start and /fork a copy of the chat, and on Start neither is offered', async () => {
@@ -257,7 +257,7 @@ describe('names and commands', () => {
   });
 
   it('a goal nobody can work on yet stays in the box', async () => {
-    answerRequests([], { '/api/model': [] });
+    answerRequests([], { '/api/model': [], '/v1/chat/new-chat': { answerer: NOBODY, level: 'matters' } });
     const onNoAnswerer = jest.fn();
     const { started } = await openBox({ onNoAnswerer });
     await user.type('/goal Ship it');

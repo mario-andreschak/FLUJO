@@ -973,3 +973,32 @@ describe('the files a call can change', () => {
     expect((await touched('cd ../other && node build.js')).folders).toContain('/home/anna/other');
   });
 });
+
+describe('whoever is asked for an opinion', () => {
+  const asked = async (action: ToolAction, level: ApprovalLevel = 'looks', given: KnownPermission[] = []) => (await needsApproval(level, action, linux, given)).question?.reason;
+
+  test.each<[ToolAction]>([
+    [command('git log --oneline -20')], [command('grep -rn "TODO" src | head')], [files('read_file', { path: 'src/checkout.ts' })],
+    [files('search', { path: '.', pattern: 'tax' })], [browse('https://example.com')], [app('list_orders', { readOnly: true })],
+    [{ kind: 'own', tool: 'todo', args: {} }], [{ kind: 'flujo', app: 'flujo', tool: 'list_flows', args: {} }],
+  ])('looks around without a question: %j', async (action) => {
+    expect(await asked(action)).toBeUndefined();
+  });
+
+  test.each<[ToolAction]>([
+    [command('rm notes.txt')], [command('echo x > notes.txt')], [command('npm run build')], [command('node build.js')], [command('git commit -am done')],
+    [files('delete', { path: 'notes.txt' })], [files('write_file', { path: 'notes.txt' })], [files('create_directory', { path: 'new' })],
+  ])('asks before everything else, also in the folder of the chat: %j', async (action) => {
+    expect(await asked(action, 'matters')).toBeUndefined();
+    expect(await asked(action)).toBe('looks');
+  });
+
+  test('is asked for what matters with the reason why it matters', async () => {
+    expect(await asked(files('delete', { path: '/srv/a.txt' }))).toBe('delete');
+    expect(await asked(app('send_email'))).toBe('appSend');
+  });
+
+  test('may do for good what the person allowed for good', async () => {
+    expect(await asked(files('write_file', { path: 'notes.txt' }), 'looks', [{ reason: 'looks' }])).toBeUndefined();
+  });
+});

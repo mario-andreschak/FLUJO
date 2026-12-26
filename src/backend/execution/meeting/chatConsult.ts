@@ -133,6 +133,7 @@ export async function buildConsultPromptFromConversation(
       transcript || '(No prior messages in the conversation yet.)',
       goal && `The goal of this chat:\n${goal.text}`,
       `Question / Request:\n${ask || DEFAULT_ASK}`,
+      'You are asked for your opinion. Read and search as much as you need. Everything else, such as changing a file, first asks the person, so do it only when the question calls for it.',
     ].filter(Boolean).join('\n\n'),
     upToMessageId: read.at(-1)?.id,
     ...(state.flowId && !quickModelId ? { hostFlowId: state.flowId } : {}),

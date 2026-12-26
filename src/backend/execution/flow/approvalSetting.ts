@@ -32,14 +32,14 @@ export const approvalLevelOf = ({ requireApproval, chosen, broughtIn }: SavedLev
 /** How a chat keeps its level: outside programs go on reading and writing `requireApproval`. */
 export function savedLevel(level: ApprovalLevel, { chosen }: Pick<SharedState, 'chosen'>): Required<Pick<SharedState, 'requireApproval'>> & Pick<SharedState, 'chosen'> {
   const { level: _before, ...others } = chosen ?? {};
-  const kept = level === 'matters' ? { ...others, level } : others;
+  const kept = level === 'matters' || level === 'looks' ? { ...others, level } : others;
   return { requireApproval: level !== 'never', chosen: Object.keys(kept).length > 0 ? kept : undefined };
 }
 
-/** What a request or a caller asks for. Yes keeps "asks when it matters" where a person chose it. */
+/** What a request or a caller asks for. A yes keeps when a chat asks already. */
 export function requestedLevel(requested: RequestedApproval, now: ApprovalLevel = 'never'): ApprovalLevel {
   if (typeof requested === 'string') return requested;
-  return !requested ? 'never' : now === 'matters' ? now : 'ask';
+  return !requested ? 'never' : now === 'never' ? 'ask' : now;
 }
 
 /** The level the next batch of this conversation uses. `fallback` when no run of it is in memory. */

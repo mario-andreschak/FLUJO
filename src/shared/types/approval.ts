@@ -1,8 +1,11 @@
 import type OpenAI from 'openai';
 
-/** When a chat asks before a tool runs, from the strictest to the freest. */
-export const APPROVAL_LEVELS = ['ask', 'matters', 'never'] as const;
+/** When a chat asks before a tool runs, from the strictest to the freest. `looks`: whoever is asked for an opinion only looks around unasked. */
+export const APPROVAL_LEVELS = ['ask', 'looks', 'matters', 'never'] as const;
 export type ApprovalLevel = typeof APPROVAL_LEVELS[number];
+/** The ones a person chooses between. */
+export const LEVELS_TO_CHOOSE = ['ask', 'matters', 'never'] as const satisfies readonly ApprovalLevel[];
+export type ChosenLevel = typeof LEVELS_TO_CHOOSE[number];
 /** A level, or what outside programs say with `requireApproval`: yes is "asks before everything", no is "never asks". */
 export type RequestedApproval = boolean | ApprovalLevel;
 
@@ -14,8 +17,8 @@ export const WHAT_MATTERS = [
   'deleteForGood', 'delete', 'change', 'system', 'publish', 'send', 'download', 'secret', 'signIn', 'unclear', 'typing', 'page',
   'appDelete', 'appSend', 'appPay', 'appInvite', 'appChange', 'appUnknown', 'agent', 'flujo',
 ] as const;
-/** What a call does that asks: something that matters, or any call where a chat asks before everything. */
-export type AskedKind = typeof WHAT_MATTERS[number] | 'every';
+/** What a call does that asks: something that matters, more than a look by whoever is asked for an opinion, or any call where a chat asks before everything. */
+export type AskedKind = typeof WHAT_MATTERS[number] | 'looks' | 'every';
 /** Why a call needs a person. Each one has a sentence in the catalog `approvals.ts`. */
 export type AskReason = AskedKind | 'step' | 'changed' | 'computer' | 'machine' | 'test';
 

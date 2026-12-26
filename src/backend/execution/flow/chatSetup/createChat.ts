@@ -3,6 +3,7 @@ import { placeInFolder, withFolderOfChat } from '@/backend/services/projects/cha
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { MeetingPlan } from '@/shared/types/meeting';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
+import { savedLevel } from '../approvalSetting';
 import { saveConversationFile } from '../conversationFiles';
 import { persistConversationSummary } from '../conversationSummaryStore';
 import type { SharedState } from '../types';
@@ -37,7 +38,7 @@ export async function createChat(conversationId: string, setup: ChatSetup, first
   const firstWordsTitle = buildConversationTitle(firstText);
   const empty = emptyChat(conversationId, firstWordsTitle);
   const chat: SharedState = { ...empty, firstWordsTitle, ...(begunBy ? { begunBy } : {}), ...setup.meeting
-    ? { source: 'meeting', meetingRoom: newRoom(setup.meeting) }
+    ? { source: 'meeting', meetingRoom: newRoom(setup.meeting), ...savedLevel(setup.level, {}) }
     : { source: 'chat', ...await prepareSetup(conversationId, empty, setup) } };
   const folder = setup.folder ? await placeInFolder(setup.folder.path) : null;
   await withFolderOfChat(conversationId, folder, () => saveNewChat(conversationId, chat));

@@ -2,19 +2,19 @@
 
 import { FormControlLabel, Radio, RadioGroup, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { APPROVAL_LEVELS, type ApprovalLevel } from '@/shared/types/approval';
+import { LEVELS_TO_CHOOSE, type ApprovalLevel, type ChosenLevel } from '@/shared/types/approval';
 import styles from './Setup.module.css';
 
 /** How much the agent may do on its own. */
-export function LevelChooser({ level, onChange }: { level?: ApprovalLevel; onChange: (level: ApprovalLevel) => void }) {
+export function LevelChooser({ level, onChange }: { level?: ApprovalLevel; onChange: (level: ChosenLevel) => void }) {
   const { t } = useI18n();
   return (
     <RadioGroup
       aria-label={t('chat.box.level')}
       value={level ?? ''}
-      onChange={event => onChange(event.target.value as ApprovalLevel)}
+      onChange={event => onChange(event.target.value as ChosenLevel)}
     >
-      {APPROVAL_LEVELS.map(value => (
+      {LEVELS_TO_CHOOSE.map(value => (
         <FormControlLabel
           key={value}
           value={value}
