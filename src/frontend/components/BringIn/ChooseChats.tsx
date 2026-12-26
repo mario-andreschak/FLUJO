@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import { Alert, Checkbox, Typography } from '@mui/material';
+import { useMay } from '@/frontend/access/rights';
 import { matcherOf } from '@/frontend/components/Settings/searching';
 import { useSize } from '@/frontend/components/Settings/useSize';
 import { GrowingList, LongList, MainButton, QuietButton, SearchField } from '@/frontend/components/ui';
@@ -20,7 +21,7 @@ const LOOK_EVERY_MS = 500;
 const LATELY_MS = 30 * 24 * 60 * 60 * 1000;
 
 export const useOtherChats = () => {
-  const reading = useReading<OtherChats>('/api/chat-imports/here');
+  const reading = useReading<OtherChats>(useMay('host') ? '/api/chat-imports/here' : null);
   useInterval(() => void reading.readAgain(), reading.value?.isReading ? LOOK_EVERY_MS : null);
   return reading;
 };
