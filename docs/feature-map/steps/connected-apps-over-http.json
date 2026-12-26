@@ -6,7 +6,7 @@
   { "do": "expect-text", "text": "Starting", "within": { "role": "region", "name": "http-app", "exact": true } },
   { "do": "expect-text", "text": "Works", "within": { "role": "region", "name": "http-app", "exact": true } },
   { "do": "click", "role": "button", "name": "What it can do, one by one", "exact": true, "within": { "role": "region", "name": "http-app", "exact": true } },
-  { "do": "expect-text", "text": "Says where this server runs", "within": { "role": "region", "name": "http-app", "exact": true } },
+  { "do": "expect-text", "text": "Says where this server runs", "within": { "role": "region", "name": "http-app", "exact": true }, "isNotOneText": true },
   { "do": "shot", "out": "connected-apps/over-http.png" },
   { "do": "click", "role": "button", "name": "More for http-app", "exact": true },
   { "do": "click", "role": "menuitem", "name": "Delete", "exact": true },
