@@ -26,6 +26,8 @@ export interface HandoffResolution {
   targetNodeId: string | null;
   /** The target node's type (e.g. 'finish'), or null if it cannot be determined. */
   targetNodeType?: string | null;
+  /** What the person called the target step. Empty when nobody named it. */
+  targetStep?: string;
   /**
    * Set when a Process enters a one-way Subflow that has no explicit successor.
    * The orchestration loop stores this caller-aware return marker until the

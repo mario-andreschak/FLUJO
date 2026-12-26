@@ -101,13 +101,25 @@ describe('parseImportedPackage', () => {
 
   it('rejects malformed JSON without throwing', () => {
     const result = parseImportedPackage('{not json');
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.errors[0]).toMatch(/Not valid JSON/);
+    expect(result).toEqual({ ok: false, problem: 'not-a-package' });
   });
 
   it('rejects JSON that is not a package manifest', () => {
     const result = parseImportedPackage(JSON.stringify({ hello: 'world' }));
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.errors.length).toBeGreaterThan(0);
+    expect(result).toMatchObject({ ok: false, problem: 'not-a-package' });
+  });
+
+  it('says whether the file is from a newer or an older FLUJO, or damaged', () => {
+    const read = (change: object) => parseImportedPackage(JSON.stringify({ ...manifest(), ...change }));
+    expect(read({ schemaVersion: 2 })).toMatchObject({ problem: 'newer' });
+    expect(read({ schemaVersion: 0 })).toMatchObject({ problem: 'older' });
+    expect(read({ name: undefined })).toMatchObject({ problem: 'broken' });
+  });
+
+  it('names the settings of a newer FLUJO and leaves only them out', () => {
+    const file = manifest();
+    const [model] = file.models;
+    expect(parseImportedPackage(JSON.stringify({ ...file, models: [{ ...model, telepathy: true }] })))
+      .toMatchObject({ ok: true, package: { models: [model] }, leftOut: [{ of: model.displayName || model.name, setting: 'telepathy' }] });
   });
 });

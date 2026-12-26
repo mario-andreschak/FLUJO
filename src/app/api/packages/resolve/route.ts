@@ -2,12 +2,10 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 /**
  * POST /api/packages/resolve (issue #194).
  *
- * Backend for the package-creation wizard's "Dependency resolution" and "MCP
- * validation" steps: given the user's raw selection, walk it to its full
- * dependency closure (subflows, referenced models/servers, planned-exec flows)
- * and validate the selected MCP servers by reference (local-only servers are
- * reported as fatal). Returns ids + advisories only — no entity payloads and no
- * secret material.
+ * Backend for the second page of "Share as a package": given the user's raw
+ * selection, walk it to its full dependency closure (helpers, AI models, apps,
+ * what an automation needs). Returns ids and notes only, for example on an app
+ * that exists only here and stays; no entity payloads and no secret material.
  *
  * Guarded fail-closed with `assertUnlocked` then `assertLocalRequest`.
  */
@@ -18,7 +16,6 @@ import {
   previewPackageSecrets,
   previewPackageGlobals,
   resolvePackageSelection,
-  validateMcpSelection,
   type PackageSelection,
 } from '@/backend/services/packages/buildPackage';
 import { createLogger } from '@/utils/logger';
@@ -50,16 +47,10 @@ async function POST_handler(request: NextRequest) {
 
   try {
     const { resolved, entities } = await resolvePackageSelection(selection);
-    const mcp = validateMcpSelection(resolved.mcpServerNames, entities.mcpServers);
     const secrets = previewPackageSecrets(resolved, entities);
     const globals = previewPackageGlobals(resolved, entities);
     return NextResponse.json({
       resolved,
-      mcp: {
-        ok: mcp.errors.length === 0,
-        errors: mcp.errors,
-        servers: mcp.packaged.map((s) => ({ name: s.name, sourceType: s.installOrigin.sourceType })),
-      },
       secrets,
       globals,
     });

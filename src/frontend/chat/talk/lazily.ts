@@ -9,3 +9,7 @@ export const ChatTalk = lazyEssential(() => import(/* webpackChunkName: "talk" *
 export const MatterCard = lazyOptional(() => import(/* webpackChunkName: "talk" */ './cards/MatterCard').then(cards => cards.MatterCard), {
   name: 'MatterCard',
 });
+
+export const HeldCard = lazyOptional(() => import(/* webpackChunkName: "talk" */ './cards/HeldCard').then(cards => cards.HeldCard), {
+  name: 'HeldCard',
+});

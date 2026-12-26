@@ -19,7 +19,6 @@ import { defaultOpenWindow } from '../openMachine';
 import AccountsSheet from '../sheets/AccountsSheet';
 import AddSheet from '../sheets/AddSheet';
 import FactoryConnection from '../teams/FactoryConnection';
-import { stoppedTeam } from '../teams/TeamDetails';
 import { factoryTreeSummary, useFactoryTree } from '../teams/useFactoryTree';
 import { isBuilding } from '../creations';
 import { useFleetAction } from '../useFleetAction';
@@ -107,7 +106,7 @@ export default function MachinesPage() {
   const everything = {
     thisMachine,
     machines: allMachines.filter(({ machineId }) => !unlessUndone.isDone(machineId)),
-    teams: [...known, ...older.teams].map((team) => (unlessUndone.isDone(stoppedTeam(team.swarmId)) ? { ...team, status: 'stopped' } : team)),
+    teams: [...known, ...older.teams],
     outside: outside.agents,
   };
   const page: PageParts = {

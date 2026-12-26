@@ -4,7 +4,7 @@ import { Alert, Box, LinearProgress, Stack, Typography } from '@mui/material';
 import { Fold, MainButton, MoreMenu, QuietButton, Section, StatusLabel, type MoreMenuItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
-import { harnessUnprovenShare, type HarnessRunView } from '@/shared/types/harness';
+import type { HarnessRunView } from '@/shared/types/harness';
 import ExampleRow from './ExampleRow';
 import { reasonKey } from './harnessApi';
 import ProblemNote from './ProblemNote';
@@ -83,16 +83,16 @@ function WhereItStands({ run, modelName }: Pick<RunProps, 'run' | 'modelName'>) 
       {working && <LinearProgress aria-label={t('harness.state.working')} />}
       {working && run.waiting && (
         <Alert severity="info">
-          {t(run.waiting.reason === 'plan' ? 'harness.waiting.plan' : 'harness.waiting.busy', { time: formatDate(run.waiting.until, { dateStyle: 'medium', timeStyle: 'short' }) })}
+          {t(run.waiting.reason === 'plan' ? 'harness.waiting.plan' : 'harness.waiting.busy', { ai: run.waiting.ai ?? modelName, time: formatDate(run.waiting.until, { dateStyle: 'medium', timeStyle: 'short' }) })}
         </Alert>
       )}
+      {working && !run.waiting && run.standIn && <Alert severity="info">{t('harness.standIn', { ...run.standIn })}</Alert>}
       {run.paused === 'real-tools' && <Alert severity="warning">{t('harness.paused.realTools')}</Alert>}
       {run.status === 'failed' && <ProblemNote problem={{ code: run.errorCode, details: run.error ?? '' }} />}
       {decision && (
         <Alert severity={decision.eligible ? 'success' : 'info'}>
           {decision.reasons.map(reason => { const key = reasonKey(reason); return key ? t(key) : reason; }).join(' ')}
-          {decision.eligible && decision.checked !== undefined && ` ${t(decision.checked ? 'harness.proof.after' : 'harness.proof.afterNone',
-            { count: decision.checked, share: decision.checked ? harnessUnprovenShare(decision.checked) : 100 })}`}
+          {decision.eligible && decision.checked !== undefined && ` ${t(decision.checked ? 'harness.proof.after' : 'harness.proof.afterNone', { count: decision.checked })}`}
         </Alert>
       )}
       {seenBefore ? <Alert severity="info">{t('harness.seenBefore', { count: seenBefore })}</Alert> : null}
