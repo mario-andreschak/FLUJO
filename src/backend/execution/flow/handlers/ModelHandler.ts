@@ -1342,8 +1342,7 @@ export class ModelHandler {
           const test = getHarnessExecution();
           if (singlePhysicalAttempt || (test && !test.asked)) return attemptResult;
 
-          if (abortController.signal.aborted || opts?.shouldAbort?.()) return attemptResult;
-          if (opts?.nativeBrokerAuthority || attemptProducedOutput) return attemptResult;
+          if (abortController.signal.aborted || opts?.shouldAbort?.() || opts?.nativeBrokerAuthority || attemptProducedOutput) return attemptResult;
           const left = leftToStandIn(model, opts, attemptResult.error);
           if (left || test) return left ?? attemptResult;
           const plan = planAutomaticRetry(attemptResult.error, { retriesUsed: automaticRetryAttempts });
