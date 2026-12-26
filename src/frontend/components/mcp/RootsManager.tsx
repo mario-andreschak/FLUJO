@@ -5,6 +5,7 @@ import { Box, Typography, TextField, IconButton, Button, Stack, Tooltip } from '
 import AddIcon from '@mui/icons-material/Add';
 import FolderIcon from '@mui/icons-material/Folder';
 import FolderOpenIcon from '@mui/icons-material/FolderOpen';
+import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import FolderPickerDialog from '@/frontend/components/shared/FolderPickerDialog';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import Trans from '@/frontend/components/shared/Trans';
@@ -23,6 +24,7 @@ interface RootsManagerProps {
  */
 const RootsManager: React.FC<RootsManagerProps> = ({ roots, onChange }) => {
   const { t } = useI18n();
+  const isLookOnly = useIsLookOnly();
   const list = Array.isArray(roots) ? roots : [];
   // Which row's backend folder picker is open (null = closed).
   const [pickIndex, setPickIndex] = useState<number | null>(null);
@@ -56,23 +58,29 @@ const RootsManager: React.FC<RootsManagerProps> = ({ roots, onChange }) => {
               value={root}
               onChange={(e) => update(index, e.target.value)}
             />
-            <Tooltip title={t('mcp.local.roots.browse')}>
-              <IconButton size="small" onClick={() => setPickIndex(index)} aria-label={t('mcp.local.roots.browse')}>
-                <FolderOpenIcon fontSize="small" />
-              </IconButton>
-            </Tooltip>
-            <Tooltip title={t('mcp.local.roots.remove')}>
-              <IconButton size="small" onClick={() => remove(index)} aria-label={t('mcp.local.roots.remove')}>
-                <ActionIcon.Delete fontSize="small" />
-              </IconButton>
-            </Tooltip>
+            {!isLookOnly && (
+              <>
+                <Tooltip title={t('mcp.local.roots.browse')}>
+                  <IconButton size="small" onClick={() => setPickIndex(index)} aria-label={t('mcp.local.roots.browse')}>
+                    <FolderOpenIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+                <Tooltip title={t('mcp.local.roots.remove')}>
+                  <IconButton size="small" onClick={() => remove(index)} aria-label={t('mcp.local.roots.remove')}>
+                    <ActionIcon.Delete fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              </>
+            )}
           </Box>
         ))}
       </Stack>
 
-      <Button size="small" startIcon={<AddIcon />} onClick={add} sx={{ mt: 1 }}>
-        {t('mcp.local.roots.add')}
-      </Button>
+      {!isLookOnly && (
+        <Button size="small" startIcon={<AddIcon />} onClick={add} sx={{ mt: 1 }}>
+          {t('mcp.local.roots.add')}
+        </Button>
+      )}
 
       <FolderPickerDialog
         open={pickIndex !== null}

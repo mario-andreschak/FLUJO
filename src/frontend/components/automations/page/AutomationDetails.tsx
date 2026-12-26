@@ -3,6 +3,7 @@
 import { useId, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Alert, Box, Button, Link as TextLink, Stack, Switch, Typography } from '@mui/material';
+import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { ItemRow, MainButton, QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { plannedExecutionsService, type PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
@@ -32,7 +33,7 @@ function useRules() {
 }
 
 function Solve({ fix, onEdit }: { fix: Fix; onEdit: () => void }) {
-  return fix.href ? <TextLink component={Link} href={fix.href}>{fix.label}</TextLink> : <QuietButton size="small" onClick={onEdit}>{fix.label}</QuietButton>;
+  return fix.href ? <TextLink component={Link} href={fix.href}>{fix.label}</TextLink> : <QuietButton changes size="small" onClick={onEdit}>{fix.label}</QuietButton>;
 }
 
 export interface AutomationDetailsProps {
@@ -52,6 +53,7 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
   const i18n = useI18n();
   const { t } = i18n;
   const titleId = useId();
+  const isLookOnly = useIsLookOnly();
   const rulesOf = useRules();
   const [notStarted, setNotStarted] = useState<{ text: string; technical?: string }>();
   const { execution, lastRun, needsStarter } = entry;
@@ -75,7 +77,7 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
       </div>
       <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
         <MainButton onClick={() => void run()}>{t('automations.page.runNow')}</MainButton>
-        <Button variant="outlined" color="inherit" onClick={onEdit}>{t('automations.page.edit')}</Button>
+        {!isLookOnly && <Button variant="outlined" color="inherit" onClick={onEdit}>{t('automations.page.edit')}</Button>}
         {menu}
         <Switch
           checked={execution.enabled}
@@ -96,7 +98,7 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
         </Alert>
       )}
       {needsStarter && (
-        <Alert severity="info" action={<QuietButton size="small" onClick={onTakeOver}>{t('automations.page.takeOver')}</QuietButton>}>
+        <Alert severity="info" action={<QuietButton changes size="small" onClick={onTakeOver}>{t('automations.page.takeOver')}</QuietButton>}>
           {t('automations.page.needsStarter')}
         </Alert>
       )}

@@ -13,6 +13,8 @@ const answer = (status: number, body: object) => ({ ok: status < 400, status, ur
 const SIGN_IN = answer(401, { code: 'ACCOUNT_SIGN_IN_REQUIRED', error: 'Sign in to FLUJO.' });
 let lists: Response;
 let saves: Response;
+/** What the first look at the workspaces meets, when that is something else than `lists`. */
+let firstLook: (() => Response) | undefined;
 let sent: string[];
 
 const save = (init?: RequestInit, address = '/api/flow') => window.fetch(address, { method: 'POST', body: 'my text', ...init });
@@ -24,7 +26,10 @@ const network = jest.fn(async (address: RequestInfo | URL, init?: RequestInit) =
     saves = answer(200, { saved: true });
     return answer(200, {});
   }
-  return address === '/api/workspaces' ? lists : saves;
+  if (address !== '/api/workspaces') return saves;
+  const first = firstLook;
+  firstLook = undefined;
+  return first?.() ?? lists;
 });
 
 beforeAll(() => {
@@ -61,6 +66,39 @@ it('keeps a save that came after the sign-in ended and sends it again once the p
   expect((await saving).status).toBe(200);
   expect(sent).toEqual(['/api/flow', '/api/accounts/session', '/api/flow']);
   expect(screen.getByLabelText('Task')).toHaveValue('Write the weekly notes');
+});
+
+it.each([
+  ['FLUJO stumbles', () => answer(500, { error: 'Something went wrong.' })],
+  ['the accounts cannot be read', () => answer(503, { code: 'ACCOUNTS_DAMAGED' })],
+  ['the connection is lost', () => { throw new TypeError('Failed to fetch'); }],
+])('looks again by itself when the first look after a refusal fails: %s', async (_what, fails) => {
+  lists = saves = SIGN_IN;
+  firstLook = fails;
+  const leaving = new AbortController();
+  const saving = save({ signal: leaving.signal }).catch(() => undefined);
+  expect(await screen.findByRole('heading', { name: 'Your sign-in has ended.' })).toBeInTheDocument();
+  leaving.abort();
+  await saving;
+});
+
+it('stops looking once nothing waits for the answer', async () => {
+  jest.useFakeTimers();
+  saves = SIGN_IN;
+  lists = answer(500, {});
+  const leaving = new AbortController();
+  const saving = save({ signal: leaving.signal }).catch(() => undefined);
+  const looksIn = async (ms: number) => {
+    network.mockClear();
+    await act(() => jest.advanceTimersByTimeAsync(ms));
+    return network.mock.calls.length;
+  };
+  expect(await looksIn(60_000)).toBeGreaterThan(2);
+  leaving.abort();
+  await saving;
+  await looksIn(60_000);
+  expect(await looksIn(600_000)).toBe(0);
+  jest.useRealTimers();
 });
 
 it('names the workspace that is closed, hands over what was typed and leads to another one', async () => {

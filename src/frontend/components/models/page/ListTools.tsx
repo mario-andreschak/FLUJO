@@ -51,7 +51,7 @@ export function ListTools({ search, onSearch, view, onView, onChooseSeveral, onR
         label={t('aiModels.listMenu')}
         items={[
           { key: 'several', label: t('aiModels.chooseSeveral'), onSelect: onChooseSeveral },
-          { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: onRecentlyDeleted },
+          { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: onRecentlyDeleted, onlyLooks: true },
         ]}
       />
     </Stack>
@@ -86,9 +86,9 @@ export function ChosenBar({ count, folders, areStarred, onAll, onStar, onFolder,
       {onAll && <QuietButton onClick={onAll}>{t('aiModels.chooseAll')}</QuietButton>}
       {count > 0 && (
         <>
-          <QuietButton onClick={onStar}>{t(areStarred ? 'aiModels.do.unstar' : 'aiModels.do.star')}</QuietButton>
-          <QuietButton aria-haspopup="menu" onClick={event => setAnchor(event.currentTarget)}>{t('aiModels.do.folder')}</QuietButton>
-          <QuietButton onClick={onDelete}>{t('aiModels.do.delete')}</QuietButton>
+          <QuietButton changes onClick={onStar}>{t(areStarred ? 'aiModels.do.unstar' : 'aiModels.do.star')}</QuietButton>
+          <QuietButton changes aria-haspopup="menu" onClick={event => setAnchor(event.currentTarget)}>{t('aiModels.do.folder')}</QuietButton>
+          <QuietButton changes onClick={onDelete}>{t('aiModels.do.delete')}</QuietButton>
         </>
       )}
       <QuietButton onClick={onDone}>{t('aiModels.chosenDone')}</QuietButton>

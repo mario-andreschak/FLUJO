@@ -9,11 +9,14 @@ import { plannedExecutionsService } from '@/frontend/services/plannedExecutions'
 import { rolesService } from '@/frontend/services/roles';
 import { trashService } from '@/frontend/services/trash';
 import type { PersonaCreationDraftPayload } from '@/shared/types/enduringAgent';
+import type { WorkspaceRight } from '@/shared/types/accounts';
 import type { Flow } from '@/shared/types/flow';
 import type { TrashEntry } from '@/shared/types/trash';
 import { installChangeStream } from '../../helpers/changeStream';
 import { startAfresh } from '../models/aiModelsPage';
 import type { navigationOfTheWindow } from '../navigationOfTheWindow';
+import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
+import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import { addHelper } from '@/frontend/components/Agents/steps/stepEdits';
 import { ai, answered, app, notFound, renderAgents, template } from './agentsPage';
 import { agentOf, simpleAgent, step } from './testAgent';
@@ -208,6 +211,38 @@ describe('the list', () => {
     const { container } = renderAgents({ agents: Array.from({ length: 2_000 }, (_, index) => report(`agent-${index}`, `Agent ${index}`)) });
     await screen.findByRole('heading', { name: 'Agent 0' });
     expect(container.querySelectorAll('li').length).toBeLessThan(200);
+  });
+});
+
+describe('for somebody who may only look', () => {
+  const allow = (may?: WorkspaceRight[]) => act(() => knownWorkspaces.set([{ name: getSelectedWorkspace(), color: '#6656E8', isDefault: false, roots: [], may }]));
+  beforeEach(() => allow(['read']));
+  afterEach(() => allow());
+  const namesOf = (role: string) => screen.queryAllByRole(role).filter(element => !(element as HTMLButtonElement).disabled)
+    .map(element => element.getAttribute('aria-label') ?? element.textContent);
+
+  it.each([['the list', ''], ['the map', '&view=map']])('an agent can be read on %s, and nothing on its page changes it', async (_where, view) => {
+    const { saveChanges } = renderAgents({
+      agents: [addHelper(steps(), 'write', { id: 'mail', name: 'Read my mail' })], apps: [app('calendar')], address: `/flows?flow=report&mode=edit&step=write${view}`,
+    });
+    const instructions = await screen.findByLabelText('What should it do?');
+    expect(instructions).toHaveTextContent('Write it.');
+    expect(instructions).not.toHaveAttribute('contenteditable', 'true');
+    screen.getAllByRole('textbox').filter(field => field !== instructions).forEach(field => expect(field).toBeDisabled());
+    expect(namesOf('button').filter(name => /^(Add|Remove|Tidy|Weekly report|Try it)/.test(name ?? ''))).toEqual([]);
+    expect(namesOf('button').filter(name => /^More for/.test(name ?? ''))).toEqual(['More for Weekly report']);
+    click(button('More for Weekly report'));
+    expect(namesOf('menuitem')).toEqual(['Check it', 'Copy link']);
+    fireEvent.keyDown(document.body, { key: 'Delete' });
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+    expect(saveChanges).not.toHaveBeenCalled();
+  });
+
+  it('the list of agents offers only what looks', async () => {
+    renderAgents({ agents: [report()] });
+    click(await screen.findByRole('button', { name: 'More for Weekly report' }));
+    expect(namesOf('menuitem')).toEqual(['Share or copy', 'Copy link']);
+    expect(screen.getByRole('searchbox')).toBeEnabled();
   });
 });
 

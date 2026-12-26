@@ -39,6 +39,8 @@ interface Message {
 interface SignedTransport {
   send(message: never, options?: never): Promise<void>;
   onmessage?: ((message: never, extra?: never) => void) | undefined;
+  start(): Promise<void>;
+  onclose?: (() => void) | undefined;
   close(): Promise<void>;
 }
 
@@ -46,6 +48,7 @@ interface SignedTransport {
 export function attachRunSigns(transport: SignedTransport, config: MCPServerConfig): void {
   if (!isBuiltInFlujoServer(config)) return;
   const send = transport.send.bind(transport) as (message: Message, options?: unknown) => Promise<void>;
+  const start = transport.start.bind(transport);
   const close = transport.close.bind(transport);
   const open = new Map<string | number, string>();
   const end = (id: unknown) => {
@@ -54,6 +57,7 @@ export function attachRunSigns(transport: SignedTransport, config: MCPServerConf
     open.delete(id as string | number);
     signs().delete(sign);
   };
+  const endAll = () => { for (const id of [...open.keys()]) end(id); };
   const signed = async (message: Message, options?: unknown) => {
     if (message.method === 'notifications/cancelled') end(message.params?.requestId);
     if (message.id === undefined || message.method === undefined) return send(message, options);
@@ -74,8 +78,13 @@ export function attachRunSigns(transport: SignedTransport, config: MCPServerConf
     if (message.method === undefined) end(message.id);
     received?.(message, extra);
   }) as SignedTransport['onmessage'];
+  transport.start = async () => {
+    const closed = transport.onclose;
+    transport.onclose = () => { endAll(); closed?.(); };
+    await start();
+  };
   transport.close = async () => {
-    for (const id of [...open.keys()]) end(id);
+    endAll();
     await close();
   };
 }

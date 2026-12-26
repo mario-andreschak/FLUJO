@@ -71,6 +71,30 @@ describe('NetworkExposureSettings', () => {
     expect(sent[1].body).toEqual({ chosen: 'network' });
   });
 
+  it('says when the choice was not saved after sign-in was turned on, and takes it again', async () => {
+    running.isSignInSetUp = false;
+    const reloadPage = jest.fn();
+    const answers = global.fetch as jest.Mock;
+    const usual = answers.getMockImplementation()!;
+    let isDown = true;
+    answers.mockImplementation(async (url: string, init?: RequestInit) => (
+      init?.method === 'PATCH' && isDown ? answer({ error: 'The disk is full.' }, 500) : usual(url, init)));
+    render(<NetworkExposureSettings reloadPage={reloadPage} />);
+    await screen.findByRole('combobox', { name: NAME });
+    await chooseOption(NAME, 'Devices in this network');
+    fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'four plain words here' } });
+    fireEvent.change(screen.getByLabelText('Repeat password'), { target: { value: 'four plain words here' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on sign-in' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/not saved/i);
+    expect(reloadPage).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole('combobox', { name: NAME })).toHaveTextContent('This computer only'));
+
+    isDown = false;
+    await chooseOption(NAME, 'Devices in this network');
+    await waitFor(() => expect(reloadPage).toHaveBeenCalled());
+    expect(sent.at(-1)).toEqual({ url: '/api/network-exposure', body: { chosen: 'network' } });
+  });
+
   it('lets the person go back without a sign-in', async () => {
     running.isSignInSetUp = false;
     render(<NetworkExposureSettings />);

@@ -106,7 +106,7 @@ function WhereFrom({ note, earlier }: NonNullable<PersonaNotes['opened']>) {
                 <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{version.content}</Typography>
                 <Typography variant="body2" color="textSecondary">{at(version.updatedAt)}</Typography>
                 {version.status === 'superseded' || version.status === 'forgotten' ? (
-                  <QuietButton size="small" sx={{ ml: -1.25 }} onClick={() => void bringBack(version)}>
+                  <QuietButton changes size="small" sx={{ ml: -1.25 }} onClick={() => void bringBack(version)}>
                     {t('ui.bringBack')}
                   </QuietButton>
                 ) : null}
