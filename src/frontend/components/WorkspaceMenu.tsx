@@ -32,11 +32,13 @@ import { useWorkspaces } from '@/frontend/hooks/useWorkspaces';
 import { workspaceColor, type WorkspaceInfo } from '@/frontend/utils/workspaceSelection';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import { useDeletion } from '@/frontend/components/trash/useDeletion';
-import FolderPickerDialog from '@/frontend/components/shared/FolderPickerDialog';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import { lazyOptional } from '@/frontend/lazy';
 import { ForOneself } from '@/frontend/access/LookOnly';
 import Needs from '@/frontend/access/Needs';
 import { useMay } from '@/frontend/access/rights';
+
+const FolderPickerDialog = lazyOptional(() => import('@/frontend/components/shared/FolderPickerDialog'), { name: 'FolderPickerDialog' });
 
 function NewWorkspace({ onCreate }: { onCreate: (name: string) => Promise<void> }) {
   const { t } = useI18n();

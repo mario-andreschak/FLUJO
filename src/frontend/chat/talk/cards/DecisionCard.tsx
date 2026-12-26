@@ -10,7 +10,7 @@ import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { endedWords } from '@/frontend/utils/waitingWords';
 import type { TranslationKey } from '@/frontend/i18n';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
-import { HOST_ACCESS_REQUIRED } from '@/shared/types/accounts';
+import { HOST_ACCESS_REQUIRED } from '@/shared/types/accountRules';
 import type { Matter, MatterOptions } from '@/shared/types/chatPage';
 import { useChatStore } from '../../store/react';
 import { AskCard, LineCard, Mark } from './Card';

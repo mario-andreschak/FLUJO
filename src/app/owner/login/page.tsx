@@ -1,5 +1,6 @@
 'use client';
 
+import AppLoading from '@/frontend/components/AppLoading';
 import { useRouter } from 'next/navigation';
 import { useWayIn } from '@/frontend/access/useWayIn';
 import WaitingRoom from '@/frontend/access/WaitingRoom';
@@ -18,7 +19,7 @@ function returnDestination(): string {
 
 /** The app shell skips its providers on this page, so the page brings its own language. */
 export default function OwnerLoginPage() {
-  return <I18nProvider><SignIn /></I18nProvider>;
+  return <I18nProvider fallback={<AppLoading />}><SignIn /></I18nProvider>;
 }
 
 /** Whoever may open FLUJO already goes on to the page they wanted. */

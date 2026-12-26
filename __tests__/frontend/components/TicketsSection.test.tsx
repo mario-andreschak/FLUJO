@@ -2,7 +2,7 @@
  * The tickets on Start (issue #379). A throw here takes the first page of the app down, so what the server answers is
  * treated as untrusted: `items` defaults to `[]`, `total` to the item count, and a malformed ticket still renders.
  */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const listTickets = jest.fn();
 const deleteTicket = jest.fn();
@@ -66,7 +66,7 @@ describe('TicketsSection', () => {
     window.history.replaceState(null, '', '/?tickets=problem-report');
     listTickets.mockResolvedValue({ items: [ticket({ labels: ['problem-report', 'credential'] })], total: 1, hasMore: false });
     try {
-      render(<Tickets />);
+      await act(async () => { render(<Tickets />); });
       await waitFor(() => expect(listTickets).toHaveBeenCalledWith(expect.objectContaining({ label: 'problem-report' })));
     } finally {
       window.history.replaceState(null, '', '/');

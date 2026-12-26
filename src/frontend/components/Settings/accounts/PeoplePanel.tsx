@@ -4,7 +4,8 @@ import { useState, type FormEvent } from 'react';
 import { Alert, Box, Checkbox, FormControlLabel, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { PASSWORD_MIN_LENGTH, type InstallationRole } from '@/shared/types/accounts';
+import { PASSWORD_MIN_LENGTH } from '@/shared/types/accountRules';
+import type { InstallationRole } from '@/shared/types/accounts';
 import { type PeopleList, type Person } from './types';
 import { NoticeAlert, useAccountRequest } from './useAccountRequest';
 
