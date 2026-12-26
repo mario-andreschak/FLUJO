@@ -18,6 +18,7 @@ import { ownToolCallInFlight, withToolCallInFlight } from './toolCallsInFlight';
 import { mcpAppsEnabled } from '@/shared/utils/mcpClientFeatures';
 import { getHarnessExecution, harnessResourceSnapshot, withHarnessOutsideWork } from '@/backend/services/harness/executionScope';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } from '../security/bundledFlujoWorkload';
+import { awayFailure } from './appsThere';
 import { executionApprovalFailure } from './executionApproval';
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
@@ -188,8 +189,8 @@ export class MCPService {
   // connects successfully, so getServerStatus() can always report why a server is down -
   // even during the brief window of an in-flight reconnect.
   private lastConnectionErrorBase: Map<string, string> = new AppStates();
-  private get approvalFailures(): Map<string, MCPServiceResponse> {
-    return scopedRegistry('approvalFailures', global.__mcp_approval_failures!);
+  private get namedFailures(): Map<string, MCPServiceResponse> {
+    return scopedRegistry('namedFailures', global.__mcp_named_failures!);
   }
   private get lastConnectionError(): Map<string, string> {
     return scopedRegistry("lastConnectionError", this.lastConnectionErrorBase);
@@ -729,7 +730,7 @@ export class MCPService {
           await assertMcpIsolationDispatch(client, config.name, config);
           log.info(`connectServer: Server ${config.name} is already connected`);
           this.lastConnectionError.delete(config.name);
-          this.approvalFailures.delete(config.name);
+          this.namedFailures.delete(config.name);
           // The connection is established - a pending retry (e.g. scheduled by a
           // zombie's late close) must not fire against it later.
           this.clearRetryTimer(config.name);
@@ -985,7 +986,7 @@ export class MCPService {
       // and cancel any pending retry so an old timer can't fire against the fresh
       // connection later (the retry state is orphaned once we're connected).
       this.lastConnectionError.delete(config.name);
-      this.approvalFailures.delete(config.name);
+      this.namedFailures.delete(config.name);
       this.clearRetryTimer(config.name);
       this.connectionRetryAttempts.delete(config.name);
       await clearLegacyInferredOAuthScopesForHeaderAuth(this, config.name);
@@ -1041,20 +1042,19 @@ export class MCPService {
       if (config.transport === 'stdio') {
         revokeMcpAppRuntimeBrokerForServer(config.name);
       }
-      noteConnectFailure(config, error);
-      const approvalFailure = executionApprovalFailure(error);
-      if (approvalFailure) {
-        this.clearRetryTimer(config.name);
-        this.connectionRetryAttempts.delete(config.name);
-        const previous = this.approvalFailures.get(config.name);
-        if (previous?.errorCode !== approvalFailure.errorCode) {
-          log.warn(`MCP server ${config.name}: ${approvalFailure.error}`);
+      const failure = executionApprovalFailure(error) ?? await awayFailure(config, error);
+      if (failure) {
+        if (failure.requiresApproval) {
+          this.clearRetryTimer(config.name);
+          this.connectionRetryAttempts.delete(config.name);
         }
-        this.approvalFailures.set(config.name, approvalFailure);
-        this.lastConnectionError.set(config.name, approvalFailure.error!);
-        return approvalFailure;
+        if (this.namedFailures.get(config.name)?.errorCode !== failure.errorCode) log.warn(`MCP server ${config.name}: ${failure.error}`);
+        this.namedFailures.set(config.name, failure);
+        this.lastConnectionError.set(config.name, failure.error!);
+        return failure;
       }
-      this.approvalFailures.delete(config.name);
+      this.namedFailures.delete(config.name);
+      noteConnectFailure(config, error);
       log.error(
         `connectServer: Failed to connect to server ${config.name}:`,
         error,
@@ -2146,7 +2146,7 @@ export class MCPService {
       connectionRetryAttempts: () => this.connectionRetryAttempts,
       stderrLogs: () => this.stderrLogs,
       lastConnectionError: () => this.lastConnectionError,
-      approvalFailures: () => this.approvalFailures,
+      namedFailures: () => this.namedFailures,
       loadServerConfigs: () => this.loadServerConfigs(),
       getClient: (name) => this.getClient(name),
       connectServer: (configOrName) => typeof configOrName === 'string'
@@ -2202,7 +2202,7 @@ export class MCPService {
       getServerConfig: (name) => this.getServerConfig(name),
       getClient: (name) => this.getClient(name),
       isStartingUp: () => this.isStartingUp(),
-      approvalFailures: () => this.approvalFailures,
+      namedFailures: () => this.namedFailures,
       stderrLogs: () => this.stderrLogs,
       lastConnectionError: () => this.lastConnectionError,
       connectingServers: () => this.connectingServers,

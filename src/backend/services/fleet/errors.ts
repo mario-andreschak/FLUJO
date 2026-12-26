@@ -14,6 +14,7 @@ const STATUS: Record<FleetErrorCode, number> = {
   INVITE_USED: 409,
   CLOCK_SKEW: 401,
   DISK_FULL: 507,
+  LOCKED: 423,
   REPLAYED: 401,
   VERSION_MISMATCH: 409,
   SELF_LINK: 400,
@@ -80,6 +81,10 @@ export class FleetError extends Error {
     return new FleetError(fleetProblem(code, message, extra));
   }
 }
+
+/** A machine whose FLUJO waits for its password refuses everything until then. */
+export const lockedThere = (): FleetError =>
+  FleetError.of('LOCKED', 'FLUJO is locked on that machine.', { action: 'Unlock FLUJO on that machine.' });
 
 export function isFleetError(value: unknown): value is FleetError {
   return value instanceof FleetError;

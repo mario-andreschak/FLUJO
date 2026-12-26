@@ -13,7 +13,7 @@ export async function keepAppsOfRun(state: SharedState): Promise<void> {
   if (flowSnapshot) await bringBackDeletedApps([...new Set(flowSnapshot.nodes.flatMap(appsOfStep))], workStartedAt(state));
 }
 
-function inWords({ name, why, values = [] }: MissingApp): string {
+function inWords({ name, why, values = [], away }: MissingApp): string {
   const app = `The app ${JSON.stringify(name)}`;
   switch (why) {
     case 'not_here': return `${app} is not here.`;
@@ -21,6 +21,7 @@ function inWords({ name, why, values = [] }: MissingApp): string {
     case 'updating': return `${app} is being updated.`;
     case 'sign_in': return `${app} needs somebody to sign in first.`;
     case 'values': return `${app} still needs a value from a person: ${values.join(', ')}.`;
+    case 'away': return `${app} is on ${away?.machine ? `the computer ${JSON.stringify(away.machine)}` : 'another computer'}: ${away?.said}`;
     case 'broken': return `${app} does not start.`;
   }
 }
@@ -28,7 +29,7 @@ function inWords({ name, why, values = [] }: MissingApp): string {
 /** Says in the talk which apps of this step cannot be used and why, for the person and for the AI: once, until that changes. */
 export function tellAboutMissingApps(state: SharedState, appsOfThisStep: readonly string[], missing: readonly MissingApp[]): void {
   const known = state.missingApps ?? [];
-  const missingApps = missing.filter(({ name, why }) => !known.some((app) => app.name === name && app.why === why));
+  const missingApps = missing.filter(({ name, why, away }) => !known.some((app) => app.name === name && app.why === why && app.away?.code === away?.code));
   state.missingApps = [...known.filter(({ name }) => !appsOfThisStep.includes(name)), ...missing.map((app) => ({ ...app, runId: state.logicalRunId }))];
   if (missingApps.length === 0) return;
   const content = `${missingApps.map(inWords).join(' ')} Its tools are not there for now. Go on without them, and say what you could not do.`;

@@ -3,6 +3,8 @@
 import { memo, useState, type FocusEvent, type MouseEvent, type PointerEvent } from 'react';
 import { visuallyHidden } from '@mui/utils';
 import { Face, QuietButton } from '@/frontend/components/ui';
+import { awayWords } from '@/frontend/components/Fleet/problemWords';
+import ShowMachine from '@/frontend/components/Fleet/ShowMachine';
 import { RichText } from '@/frontend/components/ui/RichText';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
@@ -30,8 +32,16 @@ function Content({ message }: { message: FlujoChatMessage }) {
   );
 }
 
-function WorksWithout({ app: { name, why, values = [] } }: { app: MissingApp }) {
-  const { t, formatList } = useI18n();
+function WorksWithout({ app: { name, why, values = [], away } }: { app: MissingApp }) {
+  const { t, formatList, locale } = useI18n();
+  if (away) {
+    return (
+      <p className={styles.worksWithout}>
+        {t('chat.messages.worksWithout.away', { name, reason: awayWords(away, t, locale) })}{' '}
+        <ShowMachine away={away} />
+      </p>
+    );
+  }
   return (
     <p className={styles.worksWithout}>
       {t(`chat.messages.worksWithout.${why}`, { name, values: formatList(values) })}{' '}

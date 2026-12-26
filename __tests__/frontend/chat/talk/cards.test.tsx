@@ -763,6 +763,13 @@ it('names each app it works without and why, in the words of the person, with a 
   expect(screen.queryByText('The app does not start.')).toBeNull();
 });
 
+it('names the computer an app is on when that one is away, with a way to it', async () => {
+  const away = { machineId: 'm_laptop', machine: 'Laptop', code: 'PEER_UNREACHABLE' as const, said: 'away', since: '2026-11-02T08:00:00.000Z' };
+  await openTalk([asks('1'), asks('2', 'away', { flujoNotice: 'missing_app', missingApps: [{ name: 'Notes', why: 'away', away }] })]);
+  expect(screen.getByText('Works without Notes. Laptop cannot be reached right now.')).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Show Laptop' }).getAttribute('href')).toBe('/fleet?machine=m_laptop');
+});
+
 it('still says which app it worked without when the work is folded into one line', async () => {
   await openTalk([
     asks('1'),

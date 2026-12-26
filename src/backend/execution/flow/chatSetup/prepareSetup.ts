@@ -29,9 +29,10 @@ export interface PrepareOptions {
 
 /**
  * The apps a chat gets and the names of their tools. An app that does not answer right now keeps the tools the chat had;
- * one the chat had and that was disconnected since falls away. Only what is new has to be there.
+ * one the chat had and that was disconnected since falls away. Only what is new has to be there, unless it is on another
+ * computer that is away: it comes with all its tools once that one is back.
  */
-async function appsForChat(wanted: Apps, chat: Chat): Promise<{ apps: Apps; tools: Record<string, string[]> }> {
+async function appsForChat(wanted: Apps, chat: Chat): Promise<{ apps: Apps; tools: Record<string, string[] | undefined> }> {
   if (wanted.length === 0) return { apps: [], tools: {} };
   const configs = await mcpService.loadServerConfigs();
   if (!Array.isArray(configs)) throw new ChatSetupError(configs.error ?? 'Could not load the connected apps. Try again.', 503);
@@ -41,10 +42,11 @@ async function appsForChat(wanted: Apps, chat: Chat): Promise<{ apps: Apps; tool
   const lost = wanted.find(({ server }) => !connected.has(server) && !had.has(server));
   if (lost) throw new ChatSetupError(`The app "${lost.server}" is not connected here.`, 404, 'app_missing');
   const apps = wanted.filter(({ server }) => connected.has(server));
-  const tools: Record<string, string[]> = {};
+  const tools: Record<string, string[] | undefined> = {};
   await Promise.all(apps.map(async ({ server, tools: picked }) => {
     const listed = picked ? undefined : await mcpService.listServerTools(server);
     if (!listed?.error) tools[server] = picked ?? listed!.tools.map(({ name }) => name);
+    else if (!had.has(server) && (await mcpService.getServerStatus(server)).away) tools[server] = undefined;
     else if (!had.has(server)) throw new ChatSetupError(`The app "${server}" does not answer: ${listed.error}`, 503, 'app_not_reached');
     else if (inCopy.has(server)) tools[server] = inCopy.get(server)!;
   }));

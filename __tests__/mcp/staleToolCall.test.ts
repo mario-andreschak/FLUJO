@@ -19,6 +19,7 @@ jest.mock('@/backend/services/mcp', () => ({
     connectServer: (...args: unknown[]) => connectServerMock(...args),
     listServerTools: (...args: unknown[]) => listServerToolsMock(...args),
     loadServerConfigs: async () => [],
+    getServerStatus: async () => ({ status: 'error' }),
   },
 }));
 

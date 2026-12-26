@@ -5,7 +5,7 @@ import { noteOutgoingCall } from './activity';
 import { isEncryptedRoute } from './addressKinds';
 import { advertisedPower } from './advertised';
 import { AnswerLost, EARLY_HEADER, EarlyRefusal, openEarlyAnswer } from './earlyAnswer';
-import { FleetError, fleetProblem } from './errors';
+import { FleetError, fleetProblem, lockedThere } from './errors';
 import { recordFleetEvent } from './events';
 import { isValidCard } from './identity';
 import {
@@ -726,7 +726,6 @@ function unreachable(link: FleetLinkRecord, notes: RouteNotes): FleetError {
 const REFUSAL_ACTIONS: Record<number, string> = {
   401: 'Sign in on that machine, or connect it again on the page Machines.',
   403: 'On that machine, allow this on the page Machines or in its settings.',
-  423: 'Unlock FLUJO on that machine.',
   503: 'That machine is busy starting up. Try again in a moment.',
 };
 
@@ -744,6 +743,7 @@ export async function fleetJson<T>(machineId: string, path: string, init: FleetF
   if (!response.ok) {
     const problem = readable ? problemInBody(parsed) : null;
     if (problem) throw new FleetError(problem);
+    if (response.status === 423) throw lockedThere();
     const words = readable && parsed && typeof parsed === 'object' && typeof (parsed as { error?: unknown }).error === 'string'
       ? (parsed as { error: string }).error
       : text.replace(/\s+/g, ' ').slice(0, 500);

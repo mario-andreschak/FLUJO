@@ -361,8 +361,8 @@ export interface ChatRun {
   /** What came back instead of the answer, word for word. */
   aiSaid?: string;
   /** What keeps the AI from going on with its answer. */
-  waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent' | 'app' | 'place' | 'memory' | 'automation' | 'test';
-  /** The app that is updated before the work can go on. */
+  waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent' | 'app' | 'machine' | 'place' | 'memory' | 'automation' | 'test';
+  /** The app that is updated, or the computer that has to be reachable, before the work can go on. */
   app?: string;
 }
 

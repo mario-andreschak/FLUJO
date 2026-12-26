@@ -1,4 +1,5 @@
 import { KEPT_AS, type FleetErrorCode, type FleetEvent, type FleetProblem } from '@/shared/types/fleet';
+import type { AppAway } from '@/shared/types/mcp/missingApp';
 import { formatNumber, type Translator } from '@/frontend/i18n/core';
 import type { SupportedLocale } from '@/frontend/i18n/locales';
 import type { TranslationKey } from '@/frontend/i18n/messages';
@@ -19,6 +20,7 @@ export const PROBLEM_KEYS: Record<FleetErrorCode, { message: TranslationKey; act
   INVITE_USED: { message: 'fleet.problemCode.INVITE_USED', action: 'fleet.problemCode.INVITE_USED.action' },
   CLOCK_SKEW: { message: 'fleet.problemCode.CLOCK_SKEW', action: 'fleet.problemCode.CLOCK_SKEW.action' },
   DISK_FULL: { message: 'fleet.problemCode.DISK_FULL', action: 'fleet.problemCode.DISK_FULL.action' },
+  LOCKED: { message: 'fleet.problemCode.LOCKED', action: 'fleet.problemCode.LOCKED.action' },
   REPLAYED: { message: 'fleet.problemCode.REPLAYED', action: 'fleet.problemCode.REPLAYED.action' },
   VERSION_MISMATCH: { message: 'fleet.problemCode.VERSION_MISMATCH', action: 'fleet.problemCode.VERSION_MISMATCH.action' },
   SELF_LINK: { message: 'fleet.problemCode.SELF_LINK', action: 'fleet.problemCode.SELF_LINK.action' },
@@ -63,6 +65,11 @@ export function clockWords(aheadMs: number | undefined, machine: string | undefi
 /** What is wrong with a machine, in one sentence with its name. */
 export function machineProblem(code: FleetErrorCode, machine: string, t: Translator): string {
   return code === 'PEER_UNREACHABLE' || code === 'PEER_TIMEOUT' ? t('fleet.away', { machine }) : `${machine}: ${t((PROBLEM_KEYS[code] ?? PROBLEM_KEYS.INTERNAL).message)}`;
+}
+
+/** Why an app on another machine cannot be used right now. */
+export function awayWords({ code, machine, clockAheadMs }: AppAway, t: Translator, locale: SupportedLocale): string {
+  return [machineProblem(code, machine ?? t('fleet.clock.other'), t), clockWords(clockAheadMs, machine, t, locale)].filter(Boolean).join(' ');
 }
 
 export interface ProblemWords {

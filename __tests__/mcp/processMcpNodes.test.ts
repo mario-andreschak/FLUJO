@@ -55,6 +55,7 @@ beforeEach(() => {
   // Default: no resources (graceful fallback for all existing tests)
   mockService.listServerResources?.mockResolvedValue({ resources: [] });
   mockService.listServerResourceTemplates?.mockResolvedValue({ resourceTemplates: [] });
+  mockService.getServerStatus.mockResolvedValue({ status: 'error' });
   mockService.loadServerConfigs.mockResolvedValue(['demo-mcp-server'].map((name) => ({ name })));
 });
 

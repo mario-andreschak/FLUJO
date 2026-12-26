@@ -65,6 +65,7 @@ export type FleetErrorCode =
   | 'INVITE_USED'
   | 'CLOCK_SKEW'
   | 'DISK_FULL'
+  | 'LOCKED'
   | 'REPLAYED'
   | 'VERSION_MISMATCH'
   | 'SELF_LINK'

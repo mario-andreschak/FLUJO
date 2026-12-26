@@ -1,0 +1,148 @@
+/** An app of another computer that is away: the agent works without it, says which computer it is and why, and has it again later. */
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { problemFrom, FleetError } from '@/backend/services/fleet/errors';
+import type { ChatSetup } from '@/shared/types/chatPage';
+import type { Flow } from '@/shared/types/flow';
+import type { FleetErrorCode, FleetLinkRecord } from '@/shared/types/fleet';
+import { RealChatServer } from '../helpers/realChatServer';
+import { waitUntil } from '../helpers/waitFor';
+
+jest.setTimeout(180_000);
+
+const LAPTOP = `m_${'a'.repeat(26)}`;
+const SINCE = '2026-11-02T08:00:00.000Z';
+let flujo: RealChatServer;
+let relay: Server;
+/** What the relay of this FLUJO answers for the app of the laptop: a refusal, or nothing when the app works. */
+let refusal: { status: number; body: object } | undefined;
+let app = '';
+let agent = '';
+let chat = '';
+let tests = 0;
+
+const refusedWith = (code: FleetErrorCode, more: { clockAheadMs?: number } = {}) => ({
+  status: 409, body: { problem: { ...problemFrom(FleetError.of(code, `The laptop said ${code}.`)), ...more } },
+});
+const WAYS: Array<[string, typeof refusal, FleetErrorCode, object?]> = [
+  ['is away', refusedWith('PEER_UNREACHABLE'), 'PEER_UNREACHABLE'],
+  ['has a wrong clock', refusedWith('CLOCK_SKEW', { clockAheadMs: 3_600_000 }), 'CLOCK_SKEW', { clockAheadMs: 3_600_000 }],
+  ['is locked', { status: 423, body: { error: 'encryption_locked' } }, 'LOCKED'],
+  ['has a FLUJO that is too old', refusedWith('VERSION_MISMATCH'), 'VERSION_MISMATCH'],
+  ['does not allow it', refusedWith('SCOPE_DENIED'), 'SCOPE_DENIED'],
+];
+
+const encodeToolName = () => flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>('backend/execution/flow/handlers/toolNamespace').encodeToolName(app, 'echo');
+const heard = (text: string) => waitUntil(() => flujo.ai.isThinkingAbout(text), { waitingFor: `the AI to hear "${text}"` });
+const talk = async () => (await flujo.api().openChat(chat, {})).messages;
+const missing = async () => (await talk()).flatMap(({ missingApps = [] }) => missingApps);
+const status = () => flujo.withApps((apps) => apps.getServerStatus(app));
+const send = (text: string, setup: ChatSetup) => flujo.api().sendMessage(chat, { clientId: text.replaceAll(' ', '-'), text, when: 'after', setup });
+const withAgent = (): ChatSetup => ({ answerer: { kind: 'agent', id: agent, name: agent }, apps: [], level: 'never' });
+
+function answerOf({ id, method, params }: { id?: number; method: string; params?: { protocolVersion?: string } }): object | undefined {
+  if (id === undefined) return undefined;
+  const results: Record<string, object> = {
+    initialize: { protocolVersion: params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'laptop', version: '1' } },
+    'tools/list': { tools: [{ name: 'echo', inputSchema: { type: 'object' } }] },
+    'tools/call': { content: [{ type: 'text', text: 'answer of the laptop' }] },
+  };
+  return { jsonrpc: '2.0', id, ...(results[method] ? { result: results[method] } : { error: { code: -32601, message: 'Method not found' } }) };
+}
+
+beforeAll(async () => {
+  flujo = await RealChatServer.start();
+  relay = createServer(async (request, response) => {
+    const parts: Buffer[] = [];
+    for await (const part of request) parts.push(part as Buffer);
+    const answer = (code: number, body?: object) => response.writeHead(code, { 'Content-Type': 'application/json' }).end(body && JSON.stringify(body));
+    if (refusal) return void answer(refusal.status, refusal.body);
+    if (request.method !== 'POST') return void answer(405);
+    const said = answerOf(JSON.parse(Buffer.concat(parts).toString('utf8')));
+    return void answer(said ? 200 : 202, said);
+  });
+  await new Promise<void>(resolve => relay.listen(0, '127.0.0.1', resolve));
+  const laptop = {
+    machineId: LAPTOP, card: { machineId: LAPTOP, name: 'Laptop', publicKey: 'key', addresses: [] }, scopesGranted: [], scopesHeld: ['tools'],
+    pairedAt: SINCE, unreachableSince: SINCE,
+  } as unknown as FleetLinkRecord;
+  await flujo.part<typeof import('@/backend/services/fleet/linkStore')>('backend/services/fleet/linkStore')
+    .mutateLinks(() => ({ links: [laptop], result: undefined }));
+});
+afterEach(async () => { flujo.ai.finishAll(); await flujo.rest(); });
+afterAll(async () => { relay.closeAllConnections(); relay.close(); await flujo.close(); });
+
+beforeEach(async () => {
+  tests += 1;
+  [chat, agent, app] = ['chat', 'agent', 'app'].map(name => `${name}-${tests}`);
+  refusal = undefined;
+  await flujo.withApps((apps) => apps.updateServerConfig(app, {
+    name: app, transport: 'streamable', serverUrl: `http://127.0.0.1:${(relay.address() as AddressInfo).port}/api/fleet/machines/${LAPTOP}/mcp/echo`, disabled: false,
+  } as never));
+  const node = (name: string, type: string, properties: object = {}) => ({ id: name, type, position: { x: 0, y: 0 }, data: { label: name, type, properties } });
+  expect(await flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow').flowService.saveFlow({
+    id: agent, name: agent,
+    nodes: [
+      node('start', 'start'), node('work', 'process', { boundModel: 'played', promptTemplate: 'You help.' }), node('app', 'mcp', { boundServer: app, enabledTools: ['echo'] }),
+    ],
+    edges: [
+      { id: 'start-work', source: 'start', target: 'work', data: { edgeType: 'standard' } }, { id: 'app-work', source: 'app', target: 'work', data: { edgeType: 'mcp' } },
+    ],
+  } as unknown as Flow)).toMatchObject({ success: true });
+  flujo.ai.thinks = true;
+});
+
+describe.each(WAYS)('while the laptop %s', (_, answer, code, more = {}) => {
+  const away = { machineId: LAPTOP, machine: 'Laptop', code, said: expect.any(String), since: SINCE, ...more };
+
+  it('a chat goes on without its app, says why, and has it again when the laptop is back', async () => {
+    refusal = answer;
+    await send('begin', withAgent());
+    await heard('begin');
+    expect(flujo.ai.told.at(-1)).toContain('is on the computer');
+    expect(await missing()).toEqual([{ name: app, why: 'away', away }]);
+    expect(await status()).toMatchObject({ status: 'error', errorCode: code, away });
+
+    refusal = undefined;
+    await flujo.ai.goOn('begin', 'All done.');
+    await waitUntil(async () => (await talk()).some(({ content }) => content === 'All done.'), { waitingFor: 'the answer' });
+    await send('and again', withAgent());
+    await flujo.ai.goOn('and again', [{ name: encodeToolName(), args: {} }]);
+    await heard('answer of the laptop');
+    expect(await status()).toMatchObject({ status: 'connected' });
+  });
+
+  it('a new chat starts with its app chosen, and has it when the laptop is back', async () => {
+    refusal = answer;
+    const chosen: ChatSetup = { answerer: { kind: 'ai', id: 'played', name: 'played' }, apps: [{ server: app }], level: 'never' };
+    await send('hello', chosen);
+    await heard('hello');
+    expect(await missing()).toContainEqual({ name: app, why: 'away', away });
+
+    refusal = undefined;
+    await flujo.ai.goOn('hello', 'Hello.');
+    await waitUntil(async () => (await talk()).some(({ content }) => content === 'Hello.'), { waitingFor: 'the answer' });
+    await send('use it', chosen);
+    await flujo.ai.goOn('use it', [{ name: encodeToolName(), args: {} }]);
+    await heard('answer of the laptop');
+  });
+
+  it('an automation ends its work without the app', async () => {
+    refusal = answer;
+    const scheduler = flujo.part<typeof import('@/backend/services/scheduler')>('backend/services/scheduler').getSchedulerService();
+    const { execution } = await scheduler.create({
+      name: agent, flowId: agent, prompt: 'Look around.', enabled: false, trigger: { type: 'schedule', cron: '0 0 1 1 *' },
+    } as never);
+    const run = scheduler.runNow(execution!.id);
+    await flujo.ai.goOn('Look around.', 'Looked.');
+    expect((await run).record).toMatchObject({ status: 'completed', outputText: 'Looked.' });
+    expect(flujo.ai.told.at(-1)).toContain('is on the computer');
+  });
+});
+
+it('asks to sign in only when the app itself asks for it', async () => {
+  refusal = { status: 401, body: { error: 'unauthorized' } };
+  await send('begin', withAgent());
+  await heard('begin');
+  expect(await missing()).toEqual([{ name: app, why: 'sign_in' }]);
+});

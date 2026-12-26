@@ -7,6 +7,7 @@ export const machinesMessageRows = {
   'machines.page.alone': ['Add another computer, and your AIs can work there too.', 'Añade otro ordenador y tus IA también podrán trabajar allí.', 'Füge einen weiteren Rechner hinzu, dann können deine KIs auch dort arbeiten.', 'Ajoutez un autre ordinateur : vos IA pourront aussi y travailler.', 'Aggiungi un altro computer: le tue IA potranno lavorare anche lì.', 'Adicione outro computador e suas IAs também poderão trabalhar lá.', '再添加一台电脑，你的 AI 也能在那里工作。'],
   'machines.page.tab.list': ['List', 'Lista', 'Liste', 'Liste', 'Elenco', 'Lista', '列表'],
   'machines.page.tab.map': ['Map', 'Mapa', 'Karte', 'Carte', 'Mappa', 'Mapa', '地图'],
+  'machines.showOne': ['Show {machine}', 'Ver {machine}', '{machine} zeigen', 'Afficher {machine}', 'Mostra {machine}', 'Ver {machine}', '查看 {machine}'],
   'machines.show.all': ['Everything', 'Todo', 'Alles', 'Tout', 'Tutto', 'Tudo', '全部'],
   'machines.show.machines': ['Only machines', 'Solo máquinas', 'Nur Rechner', 'Machines seulement', 'Solo macchine', 'Só máquinas', '仅机器'],
   'machines.show.teams': ['Only teams', 'Solo equipos de IA', 'Nur Teams', 'Équipes seulement', 'Solo team', 'Só equipes', '仅团队'],

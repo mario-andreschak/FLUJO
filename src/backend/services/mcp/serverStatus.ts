@@ -20,7 +20,7 @@ export type ServerStatusHost = {
   getServerConfig(serverName: string): Promise<MCPServerConfig | null>;
   getClient(serverName: string): Client | undefined;
   isStartingUp(): boolean;
-  approvalFailures(): Map<string, MCPServiceResponse>;
+  namedFailures(): Map<string, MCPServiceResponse>;
   stderrLogs(): Map<string, string[]>;
   lastConnectionError(): Map<string, string>;
   connectingServers(): Set<string>;
@@ -62,10 +62,10 @@ async function statusOf(host: ServerStatusHost, serverName: string, config: MCPS
   // oauthScopes. In that mixed state, missing FLUJO-managed OAuth tokens must not
   // override the proven working connection with a stale auth-required badge.
   const hasLiveClient = !!host.getClient(serverName);
-  const approvalFailure = host.approvalFailures().get(serverName);
-  if (!hasLiveClient && approvalFailure) {
-    return { status: 'requires_approval', message: approvalFailure.error,
-      errorCode: approvalFailure.errorCode, requiresApproval: true };
+  const failure = host.namedFailures().get(serverName);
+  if (!hasLiveClient && failure) {
+    const { error: message, errorCode, away } = failure;
+    return away ? { status: 'error', message, errorCode, away } : { status: 'requires_approval', message, errorCode, requiresApproval: true };
   }
 
   // Check if this is a disconnected streamable server that requires OAuth but has no tokens

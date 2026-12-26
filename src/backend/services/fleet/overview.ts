@@ -526,7 +526,7 @@ function knownMachineView(link: FleetLinkRecord, myPublicKey: string): FleetMach
   return asOf ? { ...view, asOf } : view;
 }
 
-const noRoom = (): FleetProblem => fleetProblem('DISK_FULL', 'The disk of this computer is full.', { action: 'Make some room; FLUJO goes on by itself.' });
+const noRoom = (): FleetProblem => fleetProblem('DISK_FULL', 'The disk is full.', { action: 'Make some room; FLUJO goes on by itself.' });
 
 function viewOf(link: FleetLinkRecord, myPublicKey: string, answer: Omit<MachineAnswer, 'at'>): FleetMachineView {
   const { state: managedState, cost } = answer.managed ?? {};

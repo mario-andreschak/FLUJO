@@ -104,7 +104,7 @@ export const fleetProblemMessageRows = {
     "Cada link funciona uma vez. Crie um novo no outro computador.",
     "每个链接只能用一次。请在另一台电脑上新建一个。",
   ],
-  'fleet.problemCode.DISK_FULL': ['The disk of this computer is full.', 'El disco de este ordenador está lleno.', 'Die Festplatte dieses Rechners ist voll.', 'Le disque de cet ordinateur est plein.', 'Il disco di questo computer è pieno.', 'O disco deste computador está cheio.', '这台电脑的磁盘已满。'],
+  'fleet.problemCode.DISK_FULL': ['The disk is full.', 'El disco está lleno.', 'Die Festplatte ist voll.', 'Le disque est plein.', 'Il disco è pieno.', 'O disco deste computador está cheio.', '这台电脑的磁盘已满。'],
   'fleet.problemCode.DISK_FULL.action': [
     "Make some room; FLUJO goes on by itself.",
     "Libera algo de espacio; FLUJO sigue solo.",
@@ -113,6 +113,16 @@ export const fleetProblemMessageRows = {
     "Libera un po’ di spazio; FLUJO continua da solo.",
     "Libere um pouco de espaço; o FLUJO continua sozinho.",
     "请腾出一些空间，FLUJO 会自动继续。",
+  ],
+  'fleet.problemCode.LOCKED': ['FLUJO is locked there.', 'FLUJO está bloqueado allí.', 'FLUJO ist dort gesperrt.', 'FLUJO y est verrouillé.', 'FLUJO lì è bloccato.', 'O FLUJO está bloqueado lá.', '那边的 FLUJO 已锁定。'],
+  'fleet.problemCode.LOCKED.action': [
+    "Open FLUJO on that machine and unlock it.",
+    "Abre FLUJO en esa máquina y desbloquéalo.",
+    "Öffne FLUJO auf dem anderen Rechner und entsperre es.",
+    "Ouvrez FLUJO sur cette machine et déverrouillez-le.",
+    "Apri FLUJO su quella macchina e sbloccalo.",
+    "Abra o FLUJO naquela máquina e desbloqueie-o.",
+    "请在那台机器上打开 FLUJO 并解锁。",
   ],
   'fleet.problemCode.CLOCK_SKEW': ['The clocks of the two machines are too far apart.', 'Los relojes de las dos máquinas no coinciden.', 'Die Uhren der beiden Rechner gehen zu unterschiedlich.', 'Les horloges des deux machines sont trop décalées.', 'Gli orologi delle due macchine sono troppo diversi.', 'Os relógios das duas máquinas estão muito diferentes.', '两台机器的时钟相差太大。'],
   'fleet.problemCode.CLOCK_SKEW.action': [

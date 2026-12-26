@@ -1,11 +1,14 @@
 import type { AppInstallation } from './appInstallation';
 import type { MCPStdioOAuthStatus } from './mcp';
+import type { AppAway } from './missingApp';
 
 /** How one app is doing, as `GET /api/mcp/status` reports it. */
 export interface AppStatus {
   status: string;
   message?: string;
   errorCode?: string;
+  /** The app is on another computer, and that one is why it cannot be used. */
+  away?: AppAway;
   requiresApproval?: boolean;
   /** The values it cannot start without and that nobody entered yet: its own, or ones apps share. */
   waitsFor?: string[];

@@ -108,6 +108,17 @@ it('says in one line what an app has and whether it works, with the reason when 
   expect(rows()[2]).toHaveTextContent('1 tool ');
 });
 
+it('names the computer an app is on when that one is why it does not work, with a way to it and without asking an AI', async () => {
+  const away = { machineId: 'm_laptop', machine: 'Laptop', code: 'CLOCK_SKEW' as const, clockAheadMs: 3_600_000, said: 'The clocks differ.', since: '2026-11-02T08:00:00.000Z' };
+  renderPage([app('notes')], { statuses: { notes: { status: 'error', message: 'The clocks differ.', errorCode: 'CLOCK_SKEW', away } } });
+  await heading('notes');
+  await waitFor(() => expect(rows()[0]).toHaveTextContent('Not available right now'));
+  expect(rows()[0]).toHaveTextContent('Laptop: The clocks of the two machines are too far apart. Laptop is 1 hour ahead of this computer.');
+  expect(screen.getByRole('link', { name: 'Show Laptop' })).toHaveAttribute('href', '/fleet?machine=m_laptop');
+  expect(screen.queryByText('The clocks differ.')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Let an AI look at it' })).toBeNull();
+});
+
 it('shows by itself what was added somewhere else', async () => {
   jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
   const { flujo, stream } = renderPage(three());

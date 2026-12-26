@@ -333,6 +333,8 @@ export interface MCPServiceResponse<T = unknown> {
   progressToken?: string;
   errorType?: string;
   errorCode?: string;
+  /** The app is on another computer, and that one is why it cannot be used. */
+  away?: import('./missingApp').AppAway;
   requiresApproval?: boolean;
   toolName?: string;
   timeout?: number;
