@@ -83,7 +83,10 @@ export function assertSyntheticSeed(observed) {
 export function assertSyntheticState(observed, expected) {
   assertConversationPair(observed); assertConversationPair(expected);
   for (const key of ['theme', 'environment', 'conversation', 'conversationArchive']) {
-    if (stable(observed?.[key]) !== stable(expected[key])) throw new Error(`Synthetic ${key} differs from the prescribed state.`);
+    if (stable(observed?.[key]) === stable(expected[key])) continue;
+    const differing = [...new Set([observed?.[key], expected[key]].flatMap((part) => Object.keys(part ?? {})))]
+      .filter((name) => stable(observed?.[key]?.[name]) !== stable(expected[key]?.[name]));
+    throw new Error(`Synthetic ${key} differs from the prescribed state in: ${differing.join(', ')}.`);
   }
 }
 

@@ -88,6 +88,7 @@ const holdBack = (isHeld: (turn: Turn) => boolean) => {
   answer = (turn, signal) => {
     const words = { text: `${turn.name} ${turn.said + 1}` };
     return !isHeld(turn) ? words : new Promise((resolve, reject) => {
+      signal!.throwIfAborted();
       signal!.addEventListener('abort', () => reject(new Error('stopped')));
       letAnswer.set(turn.name, () => resolve(words));
     });
@@ -211,6 +212,7 @@ describe('the chat of a meeting', () => {
   it('stops at once, and goes on when the person writes again', async () => {
     const chat = newChat();
     answer = ({ name }, signal) => new Promise((resolve, reject) => {
+      signal!.throwIfAborted();
       signal!.addEventListener('abort', () => reject(new Error('stopped')));
       if (turns.length > 2) resolve({ text: `${name} is back` });
     });

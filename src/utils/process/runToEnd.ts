@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { killProcessTree } from './killProcessTree';
+import { killProcessTree, killProcessTreeAndWait } from './killProcessTree';
 
 export interface CommandOutcome {
   code: number | null;
@@ -10,7 +10,7 @@ export interface CommandOutcome {
 /**
  * Runs a shell command, or a program with its arguments, in its own process and gives everything it printed. It waits as
  * long as that takes, also when it prints nothing (`npm ci` is silent until it is done), and ends it only after
- * `timeoutMs` or through `signal`, when given.
+ * `timeoutMs` or through `signal`, when given. After `signal` nothing the command started runs any more.
  */
 export function runToEnd(command: string | [program: string, ...args: string[]], options: {
   cwd: string; env?: NodeJS.ProcessEnv; timeoutMs?: number; signal?: AbortSignal;
@@ -28,15 +28,16 @@ export function runToEnd(command: string | [program: string, ...args: string[]],
     const collect = (data: Buffer) => { output += data.toString(); };
     child.stdout?.on('data', collect);
     child.stderr?.on('data', collect);
-    const stop = () => { child.once('close', killProcessTree(child)); };
+    let ending: Promise<unknown> | undefined;
+    const stop = () => { ending = killProcessTreeAndWait(child); };
     if (options.signal?.aborted) stop();
     options.signal?.addEventListener('abort', stop, { once: true });
     const timer = options.timeoutMs === undefined ? undefined : setTimeout(() => {
-      stop();
+      child.once('close', killProcessTree(child));
       resolve({ code: null, output, timedOut: true });
     }, options.timeoutMs);
     const finish = () => { clearTimeout(timer); options.signal?.removeEventListener('abort', stop); };
     child.once('error', error => { finish(); reject(error); });
-    child.once('close', code => { finish(); resolve({ code, output, timedOut: false }); });
+    child.once('close', async code => { finish(); await ending; resolve({ code, output, timedOut: false }); });
   });
 }

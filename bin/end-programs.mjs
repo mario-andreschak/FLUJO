@@ -10,7 +10,10 @@ import { listPrograms, OWN_MARK, signalProgram } from './process-tree.mjs';
 const POLITE_MS = 5_000;
 
 /** @param {string} surroundings @param {string[]} runs */
-const belongs = (surroundings, runs) => runs.some((run) => new RegExp(`(^|[\\0\\s])${OWN_MARK}=[^\\0\\s]*${run}`).test(surroundings));
+const belongs = (surroundings, runs) => {
+  const marks = surroundings.split(/[\0\s]/).filter((word) => word.startsWith(`${OWN_MARK}=`));
+  return runs.some((run) => marks.some((mark) => mark.includes(run)));
+};
 
 /** The programs with the mark of one of `runs`. @param {string[]} runs @returns {Promise<Set<number>>} */
 async function markedPrograms(runs) {
