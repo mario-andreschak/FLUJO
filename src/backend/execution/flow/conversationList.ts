@@ -27,7 +27,7 @@ import { deletedConversations, type DeletedConversation } from './conversationTr
 import { executionEventBus } from './engine/ExecutionEventBus';
 import { isInterruptedRun } from './interruptedRun';
 import { delegatedHumanTasks } from './humanTask';
-import { needsNobody } from './pendingInputs';
+import { hasAllAnswers } from './pendingInputs';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { hasRunHere } from './runsHere';
 import { humanWaitOfChild } from './subflowHumanWait';
@@ -64,8 +64,8 @@ export function conversationNow(summary: ConversationSummary): ConversationSumma
   const run = chatRunOf(summary.id);
   const beginsAgain = isBeginningAgain(run) || (isHeldBeforeItBegan(run) && summary.waitingFor === undefined);
   const saved = live?.status ?? summary.status;
-  const answered = live !== undefined && (needsNobody(live) || haveHelpersAnswers(live));
-  const recovery = beginsAgain ? undefined : live?.recovery ?? summary.recovery;
+  const answered = live !== undefined && (hasAllAnswers(live) || haveHelpersAnswers(live));
+  const recovery = beginsAgain || run?.waitsFor === 'automation' ? undefined : live?.recovery ?? summary.recovery;
   // The run of a FLUJO that is gone goes on by itself soon (goOnAfterRestart).
   const runIsGone = saved === 'running' && !hasRunHere(summary.id) && !isInterruptedRun({ status: saved, recovery })
     && (!live || executionEventBus.currentSeq(summary.id) === 0);

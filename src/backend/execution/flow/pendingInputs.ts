@@ -419,14 +419,9 @@ export function hasAllAnswers(state: Pick<SharedState, 'status' | 'pendingInputs
   return state.status === 'awaiting_tool_approval' && Boolean(state.pendingInputs) && !isWaitingForPerson(state) && !state.pendingToolCalls?.length;
 }
 
-/** Nobody has to do anything for a chat that waits: its questions, or its Human step, have their answers. */
-export function needsNobody(state: Omit<SharedState, 'messages'>): boolean {
-  return hasAllAnswers(state) || (state.status === 'awaiting_tool_approval' && Boolean(state.humanTask?.decision));
-}
-
 /** What a person is told of a chat: one that needs nobody goes on by itself, also while it waits for a free place or for its AI. */
 export function shownStatus(state: Omit<SharedState, 'messages'>): SharedState['status'] {
-  return needsNobody(state) || pausedUntil(state) !== undefined ? 'running' : state.status;
+  return hasAllAnswers(state) || pausedUntil(state) !== undefined ? 'running' : state.status;
 }
 
 /** The run of an answered chat goes on, first with the helpers it called and waited for. */

@@ -244,7 +244,7 @@ describe('Human steps where a run used to give up', () => {
       });
       const goesOn = continueHumanTask(child, { requestId: view.requestId });
       await waitFor(() => chatRunOf('parent-held')?.waitsFor === 'automation', 'the parent to say what it waits for');
-      expect(await row()).toMatchObject({ status: 'running' });
+      expect(await row()).toMatchObject({ status: 'running', recovery: undefined });
       expect(await row()).not.toHaveProperty('waitingFor', expect.anything());
       lift();
       expect(await goesOn).toMatchObject({ status: 'continued', runStatus: 'completed' });

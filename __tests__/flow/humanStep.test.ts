@@ -426,7 +426,7 @@ describe('a Human step', () => {
         await waitUntil(() => chatRunOf(conversationId)?.waitsFor === 'automation', { waitingFor: 'the chat to say what it waits for' });
         expect(chatRunOf(conversationId)).toMatchObject({ automation: 'Backup' });
         const row = conversationNow(summarizeConversation(stateOf(conversationId), conversationId));
-        expect(row).toMatchObject({ status: 'running' });
+        expect(row).toMatchObject({ status: 'running', recovery: undefined });
         expect(row).not.toHaveProperty('waitingFor', expect.anything());
         return { goesOn };
       };

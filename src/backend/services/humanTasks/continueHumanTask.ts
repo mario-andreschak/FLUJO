@@ -201,7 +201,7 @@ function placeFor({ messages }: SharedState, conversationId: string): FlowRunAdm
 
 /**
  * Goes on with a chat under its lock. While an automation works alone the chat says that it waits for it, and it waits
- * without the lock and with its answer saved, so that Stop works and a restart loses nothing.
+ * without the lock and with its answer handed over and saved, so that Stop works and a restart loses nothing.
  */
 async function goOnAtItsTurn(
   conversationId: string, goOn: () => Promise<HumanTaskContinuation | { status: 'held' }>,
@@ -386,6 +386,7 @@ export async function continueHumanTask(
     }
 
     const place = placeFor(state, conversationId);
+    if (place === 'held') await consume(state);
     if (typeof place === 'string') {
       if (options.answer) await persistConversationState(`conversations/${conversationId}` as StorageKey, state);
       return { status: place };
