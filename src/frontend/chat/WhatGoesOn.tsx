@@ -8,6 +8,7 @@ import uniqBy from 'lodash/uniqBy';
 import { Typography } from '@mui/material';
 import { ItemRow, QuietButton, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { lazyOptional } from '@/frontend/lazy';
 import { CHATS_THAT_FAILED, CHATS_THAT_NEED_YOU } from '@/frontend/utils/chatAddresses';
 import { nameOfRow } from '@/frontend/utils/waitingWords';
 import {
@@ -15,14 +16,16 @@ import {
   type ConversationListItem, type Matter,
 } from '@/shared/types/chatPage';
 import { sayStep } from '@/shared/utils/stepLineOf';
-import { FailedChats } from './FailedChats';
 import { useFocusIsHere, useHeld, usePointerIsHere } from './list/useHeld';
 import { putAway, type ChatPageState } from './store';
 import { useChatActions, useChatStore } from './store/react';
-import { DecisionCard } from './talk/cards/DecisionCard';
-import { matterOfRow } from './talk/cards/useEndedCard';
-import { MatterCard } from './talk/lazily';
+import { matterOfRow } from './talk/cards/matterOfRow';
+import { DecisionCard, MatterCard } from './talk/lazily';
 import styles from './Start.module.css';
+
+const FailedChats = lazyOptional(() => import(/* webpackChunkName: "talk" */ './FailedChats').then(cards => cards.FailedChats), {
+  name: 'FailedChats',
+});
 
 /** More would turn the first page into a list, and the list stands beside it. */
 const AT_MOST = 3;
