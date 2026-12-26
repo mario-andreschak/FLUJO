@@ -15,8 +15,10 @@
  */
 import path from 'path';
 import { promises as fs } from 'fs';
+import omit from 'lodash/omit';
 import type { MachineChangeView } from '@/shared/types/fleet';
 import { Flow } from '@/shared/types/flow';
+import { VERSION_IN_USE } from '@/shared/types/flow/versions';
 import type { TrashEntry } from '@/shared/types/trash';
 import { FlowSnapshotSchema } from '@/shared/types/enduringAgent';
 import { inTodaysForm } from '@/shared/utils/savedAgentForm';
@@ -35,6 +37,7 @@ import { lastChangeTo, listHistory } from '@/backend/services/sharedItems/histor
 import { itemRevision } from '@/backend/services/sharedItems/kinds';
 import { flowDifference, type FlowDifference } from '@/shared/utils/flowDifference';
 import type { FlowPlace } from '@/shared/utils/flowPlaces';
+import { isSame } from '@/shared/utils/mergeFlows';
 
 const log = createLogger('backend/services/flow/flowVersions');
 
@@ -72,6 +75,8 @@ export interface FlowVersionSummary {
   madeAt?: number;
   /** What it did in another way than the version before it. Missing for the first one. */
   difference?: FlowDifference;
+  /** The agent as it is now, not an earlier version. */
+  isInUse?: true;
 }
 
 const personWhoMade = async (flow: Flow): Promise<string | undefined> =>
@@ -138,15 +143,19 @@ async function pruneOldVersions(flowId: string): Promise<void> {
   }
 }
 
-/** Version summaries for a flow, newest first. Empty when there is no history. */
-export async function listFlowVersions(flowId: string): Promise<FlowVersionSummary[]> {
-  const records = await listCollectionItems<FlowVersionRecord>(versionsCollection(flowId));
-  return records
-    .sort((a, b) => b.savedAt - a.savedAt)
+/** Version summaries for a flow, newest first, with the agent as it is `now` before them. What a change and its undo left the same stands there once. Empty when there is no history. */
+export async function listFlowVersions(flowId: string, now?: Flow): Promise<FlowVersionSummary[]> {
+  const records = (await listCollectionItems<FlowVersionRecord>(versionsCollection(flowId))).sort((a, b) => b.savedAt - a.savedAt);
+  const person = now && await personWhoMade(now);
+  const inUse: FlowVersionRecord[] = now ? [{ versionId: VERSION_IN_USE, flowId, savedAt: now.updatedAt ?? Date.now(), flow: now, ...(person ? { person } : {}) }] : [];
+  const contentOf = ({ flow }: FlowVersionRecord) => flow && omit(inTodaysForm(flow), 'updatedAt');
+  return [...inUse, ...records]
+    .filter((record, index, all) => index === 0 || !isSame(contentOf(record), contentOf(all[index - 1])))
     .map((r, index, versions) => ({
       versionId: r.versionId,
       savedAt: r.savedAt,
       name: r.flow?.name ?? 'unknown',
+      ...(r.versionId === VERSION_IN_USE ? { isInUse: true as const } : {}),
       nodeCount: r.flow?.nodes?.length ?? 0,
       edgeCount: r.flow?.edges?.length ?? 0,
       ...(r.changedBy ? { changedBy: r.changedBy } : {}),

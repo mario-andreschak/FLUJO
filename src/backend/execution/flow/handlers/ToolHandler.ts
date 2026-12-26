@@ -20,6 +20,7 @@ import OpenAI from 'openai';
 import { hidePresetParameters, mergeToolParameterPresets } from '@/utils/shared/toolParameterPresets';
 import type { MCPServerConfig, MCPServiceResponse } from '@/shared/types/mcp';
 import { HOST_ACCESS_REQUIRED } from '@/shared/types/accounts';
+import { waitsForApproval } from '@/shared/types/mcp/appStatus';
 import type { MissingApp } from '@/shared/types/mcp/missingApp';
 import { valuesAppWaitsFor } from '@/backend/services/mcp/valuesAppWaitsFor';
 import { offerBrowser } from '@/backend/services/agentPermissions';
@@ -60,7 +61,7 @@ async function missingWithoutStart(name: string, config: MCPServerConfig | undef
   if (!config) return isListKnown ? { name, why: 'not_here' } : undefined;
   if (config.disabled) return { name, why: 'off' };
   const { away } = await mcpService.getServerStatus(name);
-  const before = work.triedApps?.find((app) => app.name === name && ['broken', 'values', 'sign_in', 'away'].includes(app.why))
+  const before = work.triedApps?.find((app) => app.name === name && ['broken', 'approval', 'values', 'sign_in', 'away'].includes(app.why))
     ?? (away?.code === 'PEER_UNREACHABLE' && !await isBackSoon(name, work) ? { name, why: 'away' as const, away } : undefined);
   if (!before || mcpService.getClient(name)) return undefined;
   void mcpService.connectServer(name).catch((error: unknown) => log.debug(`${name} still does not start`, error));
@@ -71,6 +72,7 @@ async function missingAfterStart(name: string, config: MCPServerConfig | undefin
   const { away } = await mcpService.getServerStatus(name);
   if (away) return { name, why: 'away', away };
   if (errorCode === HOST_ACCESS_REQUIRED) return { name, why: 'host_only' };
+  if (waitsForApproval(errorCode)) return { name, why: 'approval' };
   const values = config ? await valuesAppWaitsFor(config) : [];
   if (values.length > 0) return { name, why: 'values', values };
   if (requiresAuthentication) return { name, why: 'sign_in' };

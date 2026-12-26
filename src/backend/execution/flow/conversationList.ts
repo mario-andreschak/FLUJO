@@ -321,6 +321,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       ...(parent && rootOf(chats, id) !== id ? { parentConversationId: parent } : {}),
       ...(chat.sessionKey ? { sessionKey: chat.sessionKey } : {}),
       ...(chat.isMemoryUpkeep ? { isMemoryUpkeep: true } : {}),
+      ...(chat.isTry ? { isTry: true } : {}),
       ...asked,
       ...(chat.resumesAt !== undefined ? { resumesAt: chat.resumesAt } : {}),
       ...(activity ? { activity } : {}),
@@ -441,8 +442,8 @@ export async function readChatFilterChoices(personas: boolean): Promise<ChatFilt
   const found = { agent: new Map<string, string>(), ai: new Map<string, string>(), folder: new Map<string, string>(), machine: new Map<string, string>() };
   for (const chats of [live, deleted]) {
     for (const id of chats.ids()) {
-      if (rootOf(chats, id) !== id || chats.get(id)!.isMemoryUpkeep) continue;
-      const { agentName, ai, folder, machine } = chats.get(id)!;
+      const { agentName, ai, folder, machine, isMemoryUpkeep, isTry } = chats.get(id)!;
+      if (rootOf(chats, id) !== id || isMemoryUpkeep || isTry) continue;
       if (agentName) found.agent.set(agentName, agentName);
       if (ai) found.ai.set(ai, ai);
       if (folder) found.folder.set(folder.path, folder.name);
@@ -469,7 +470,7 @@ const CHOICES = {
   source: ['chat', 'api', 'schedule', 'subflow', 'meeting'],
   only: ['with-helpers'],
 } as const;
-const TEXTS = ['agent', 'ai', 'folder', 'machine', 'automation', 'q'];
+const TEXTS = ['agent', 'triesOf', 'ai', 'folder', 'machine', 'automation', 'q'];
 const TIMES = ['from', 'to'];
 
 /** One reading of a filter for the list and for deleting: what is not understood is refused, never left out. */

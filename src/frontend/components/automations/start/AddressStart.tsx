@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Checkbox, FormControlLabel, Stack, Typography } from '@mui/material';
 import { v4 as uuid } from 'uuid';
-import { copyText } from '@/frontend/components/shared/CopyLinkButton';
+import { copyText } from '@/frontend/utils/copyText';
 import Trans from '@/frontend/components/shared/Trans';
 import { Field, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';

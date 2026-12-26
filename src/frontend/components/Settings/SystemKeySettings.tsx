@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Alert, Box, TextField, Typography } from '@mui/material';
 import { QuietButton, Reason } from '@/frontend/components/ui';
 import { useMay } from '@/frontend/access/rights';
+import { copyText } from '@/frontend/utils/copyText';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { getSelectedWorkspace, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type { TranslationKey } from '@/frontend/i18n';
@@ -72,8 +73,7 @@ function RecoveryKeyPanel({ store, saved }: { store: string; saved: boolean }) {
 
   const copy = async () => {
     if (!recoveryKey) return;
-    await navigator.clipboard.writeText(recoveryKey);
-    setNotice({ severity: 'success', text: t('settings.systemKey.copied') });
+    if (await copyText(recoveryKey)) setNotice({ severity: 'success', text: t('settings.systemKey.copied') });
   };
 
   const download = () => {

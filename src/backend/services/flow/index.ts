@@ -503,7 +503,7 @@ export class FlowService { // Add export keyword here
         const idx = cache.findIndex(f => f.id === flow.id);
         if (idx >= 0) cache[idx] = flow; else cache.push(flow);
         this.flowsCache = cache;
-        tellChange('agents');
+        tellChange('agents', undefined, flow.id);
       }
 
       // Invalidate the execution engine's compiled-flow cache for this flow so
@@ -662,7 +662,7 @@ export class FlowService { // Add export keyword here
       const cache = this.flowsCache;
       if (cache) {
         this.flowsCache = cache.filter(flow => flow.id !== flowId);
-        tellChange('agents');
+        tellChange('agents', undefined, flowId);
       }
 
       // Drop any compiled copy of the deleted flow from the execution engine.
@@ -687,6 +687,16 @@ export class FlowService { // Add export keyword here
   /** Archived (superseded) versions of a flow, newest first. */
   async listFlowVersions(flowId: string): Promise<FlowVersionSummary[]> {
     const summaries = await listFlowVersions(flowId);
+    return this.readableVersions(flowId, summaries);
+  }
+
+  /** The agent as it is now, and after it every earlier version, newest first. */
+  async listFlowVersionsFromNow(now: Flow): Promise<FlowVersionSummary[]> {
+    const [inUse, ...earlier] = await listFlowVersions(now.id, now);
+    return [inUse, ...await this.readableVersions(now.id, earlier)];
+  }
+
+  private async readableVersions(flowId: string, summaries: readonly FlowVersionSummary[]): Promise<FlowVersionSummary[]> {
     const readable = await Promise.all(summaries.map(async (summary) => (
       await this.getFlowVersion(flowId, summary.versionId) ? summary : null
     )));

@@ -30,3 +30,18 @@ export interface AgentUse {
   hasOutsidePrograms: boolean;
   chats: ConversationListItem[];
 }
+
+/** What a step was given in an earlier run. */
+export interface StepInput {
+  chat: string;
+  at: number;
+  text: string;
+  /** Its beginning on one line. */
+  line: string;
+}
+
+/** How somebody tried an agent while they built it. */
+export interface AgentTries {
+  tries: ConversationListItem[];
+  inputs: StepInput[];
+}

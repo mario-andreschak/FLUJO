@@ -26,6 +26,8 @@ import TalkGraph from '@/frontend/components/Ultrateam/TalkGraph';
 import { messagesOf, type MessageEvent } from '@/frontend/components/Ultrateam/replay';
 import { showDetails } from '../../helpers/showDetails';
 
+jest.mock('@/frontend/services/reach');
+
 const TEAM = 'team-k1-0123abcd';
 
 function teamView(change: Partial<UltrateamView> = {}): UltrateamView {
@@ -614,4 +616,4 @@ describe('the graph replay', () => {
     expect(screen.getByText('2')).toBeTruthy();
   });
 });
-
+

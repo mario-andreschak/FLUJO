@@ -1,16 +1,17 @@
 'use client';
 
 import { useState } from 'react';
-import { MenuItem, Stack, Typography } from '@mui/material';
+import { Stack, Typography } from '@mui/material';
 import { nameOfModel } from '@/frontend/components/models/page/modelOrder';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
-import { Field, MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
+import { MainButton, PickField, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { flowService } from '@/frontend/services/flow';
 import type { AgentRow } from '@/shared/types/agents';
 import type { Flow, FlowNode } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
+import { compareNames } from '@/utils/shared/compareNames';
 import { standInModel } from '@/utils/shared/flowModelReplacement';
 import { changeStep, withAi } from '../steps/stepEdits';
 
@@ -66,7 +67,7 @@ export default function ChangeAiSheet({ agents, models, onClose, onChanged }: {
       count: agents.filter(row => row.models.includes(id)).length,
     })),
   ];
-  const names = models.map(model => ({ id: model.id, name: nameOfModel(model) })).toSorted((left, right) => left.name.localeCompare(right.name));
+  const names = models.map(model => ({ id: model.id, name: nameOfModel(model) })).toSorted((left, right) => compareNames(left.name, right.name));
   const forAll = used.every(({ id }) => instead[id] === instead[used[0].id]) ? instead[used[0]?.id] : undefined;
   const chosen = new Map(Object.entries(instead).flatMap(([id, other]) => {
     const model = other === id ? undefined : models.find(item => item.id === other);
@@ -82,18 +83,14 @@ export default function ChangeAiSheet({ agents, models, onClose, onChanged }: {
       }}>
         {used.length === 0 && <Typography>{t('agents.changeAi.none')}</Typography>}
         {[...(used.length > 1 ? [{ id: ALL, name: t('agents.changeAi.all'), count: agents.length }] : []), ...used].map(({ id, name, count }) => (
-          <Field
+          <PickField
             key={id}
-            select
             label={name}
             help={tp('agents.changeAi.in', count)}
             value={(id === ALL ? forAll : instead[id]) ?? AS_IT_IS}
-            onChange={event => setInstead(current => ({ ...current, ...Object.fromEntries((id === ALL ? used.map(one => one.id) : [id]).map(one => [one, event.target.value])) }))}
-            slotProps={{ select: { displayEmpty: true } }}
-          >
-            <MenuItem value={AS_IT_IS}>{t('agents.changeAi.stays')}</MenuItem>
-            {names.filter(model => id === ALL || model.id !== id || model.id === instead[id]).map(model => <MenuItem key={model.id} value={model.id}>{model.name}</MenuItem>)}
-          </Field>
+            options={[{ id: AS_IT_IS, name: t('agents.changeAi.stays') }, ...names.filter(model => id === ALL || model.id !== id || model.id === instead[id])]}
+            onPick={picked => setInstead(current => ({ ...current, ...Object.fromEntries((id === ALL ? used.map(one => one.id) : [id]).map(one => [one, picked])) }))}
+          />
         ))}
         <Failed reason={doing.failed}>{t('agents.changeAi.failed')}</Failed>
         <Stack direction="row" spacing={1}>

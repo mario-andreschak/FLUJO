@@ -1,6 +1,8 @@
 /** A concrete app View that the persistent app-shell host can start directly. */
 export interface GlobalMcpAppLaunchRequest {
   serverName: string;
+  /** What the person knows it by. */
+  name?: string;
   /** The `ui://…` view to show. */
   uri: string;
   /** The tool that belongs to the view. */

@@ -2,6 +2,7 @@ import type { PersonaSummary } from '@/frontend/services/personas/summary';
 import type { AgentRow } from '@/shared/types/agents';
 import type { PersonaCreationDraft } from '@/shared/types/enduringAgent';
 import { groupItems } from '@/utils/shared/cardGrouping';
+import { compareNames } from '@/utils/shared/compareNames';
 
 /** One line of the list: an agent, one with memory, or one somebody began to make. */
 export interface AgentItem {
@@ -85,7 +86,6 @@ export function agentItems({ agents, withMemory: enduring, unfinished, nameOfAi 
 
 export const folderOf = ({ folder }: AgentItem): string => folder;
 
-const byText = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
 
 /** Starred ones first, then the others, then the folders. */
 function inFolders(items: AgentItem[]): AgentSection[] {
@@ -93,12 +93,12 @@ function inFolders(items: AgentItem[]): AgentSection[] {
   const loose = starredFirst.filter(({ folder }) => !folder);
   const folders = groupItems(starredFirst.filter(folderOf), ({ folder }) => ({ key: folder, label: folder }))
     .map(({ label, items: inside }) => ({ title: label, items: inside }))
-    .sort((a, b) => byText(a.title, b.title));
+    .sort((a, b) => compareNames(a.title, b.title));
   return [...(loose.length ? [{ items: loose }] : []), ...folders];
 }
 
 export function sectionsOf(items: readonly AgentItem[], view: AgentView, noAi: string): AgentSection[] {
-  const sorted = [...items].sort((a, b) => byText(a.name, b.name));
+  const sorted = [...items].sort((a, b) => compareNames(a.name, b.name));
   const alone = (some: AgentItem[]) => (some.length ? [{ items: some }] : []);
   switch (view) {
     case 'all': return inFolders(sorted);
@@ -106,7 +106,7 @@ export function sectionsOf(items: readonly AgentItem[], view: AgentView, noAi: s
     case 'newest': return alone(sorted.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0)));
     case 'memory': return alone(sorted.filter(({ kind }) => kind !== 'agent'));
     case 'ai': return groupItems(sorted, ({ ais }) => ({ key: ais[0] ?? '', label: ais[0] ?? noAi }))
-      .sort((a, b) => Number(!a.key) - Number(!b.key) || byText(a.label, b.label))
+      .sort((a, b) => Number(!a.key) - Number(!b.key) || compareNames(a.label, b.label))
       .map(({ label, items: inside }) => ({ title: label, items: inside }));
   }
 }

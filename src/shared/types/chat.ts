@@ -143,6 +143,9 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
 
   /** On the first message of an answer: who and what gave it. Only the server writes it; the AI is never given it. */
   answeredBy?: import('./chatPage').AnsweredBy;
+
+  /** This AI answered because the other one could not. Only the server writes it; the AI is never given it. */
+  standIn?: { name: string; insteadOf: string };
   
   /** Timestamp in milliseconds since epoch when the message was created/added */
   timestamp: number;

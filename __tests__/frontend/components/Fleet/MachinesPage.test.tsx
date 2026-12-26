@@ -1,5 +1,9 @@
 /** The page Machines (#1888) against recorded answers of every fleet route: its list, its address and its notices. */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { rowsElsewhere } from '@/shared/chat/rowsElsewhere';
+import { FLEET_API } from '@/frontend/components/Fleet/api';
+import type { Matter } from '@/shared/types/chatPage';
+import { reach } from '@/frontend/services/reach';
 import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { IDS } from '../../../fixtures/fleet/fleetFixture';
 import { FakeEventSource, answerAlways, choose, closeToast, details, fixture, mock, noRow, openRow, openedAt, row, showPage, speak, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
@@ -25,7 +29,7 @@ describe('the list', () => {
   });
 
   it('says in each row what it is and what it does or why it does not answer', async () => {
-    showPage();
+    showPage({ chats: [{ id: 'busy', title: 'Busy', flowId: null, createdAt: 1, updatedAt: 1, status: 'running' }] });
     expect(await row('This computer')).toHaveTextContent('Studio PC · Windows · FLUJO 3.51.0');
     expect(await row('This computer')).toHaveTextContent('1 chat working');
     expect(await row('Home server')).toHaveTextContent('Linux · Server · FLUJO 3.50.3Ready');
@@ -38,24 +42,35 @@ describe('the list', () => {
   });
 
   it('says on which machines something waits for the person, and leads to the chat where it is answered', async () => {
-    const matter = (id: string, text: string, machine?: { id: string; name: string }) => ({
-      id, chat: machine ? `${machine.id}~trip` : 'shop', kind: 'question', source: 'chat', title: 'Trip planner', chatTitle: 'Trip', text, actions: ['answer'], askedAt: 1, machine,
+    const machine = { id: IDS.home, name: 'Home server' };
+    const matter = (chat: string, text: string): Matter => ({
+      id: `${chat}~asked`, chat: `${IDS.home}~${chat}`, kind: 'question', source: 'chat', title: 'Trip planner', chatTitle: 'Trip', text, actions: ['answer'], askedAt: 1, machine,
     });
-    const home = { id: IDS.home, name: 'Home server' };
-    const matters = [
-      matter('a', 'Which shop?'), matter('b', 'Which day?', home),
-      { ...matter('c', 'send_email', home), kind: 'approval' }, { ...matter('d', 'Which place?', home), answeredAt: 2 },
+    const matters: Matter[] = [
+      matter('trip', 'Which day?'), { ...matter('mail', 'send_email'), kind: 'approval' }, { ...matter('done', 'Which place?'), answeredAt: 2 },
     ];
-    answerAlways('GET /api/needs-you', () => ({ status: 200, body: { version: 1, matters } }));
-    showPage();
+    const here = { flowId: null, createdAt: 1, updatedAt: 1, source: 'chat' as const };
+    showPage({ chats: [
+      ...rowsElsewhere(matters).values(),
+      { ...here, id: 'shop', title: 'Shop', waitingFor: 'question', waitingText: 'Which shop?' },
+      { ...here, id: 'broken', title: 'Broken', status: 'error', waitingFor: 'decision', lastError: { message: 'Something went wrong', code: 'UNKNOWN' }, waitingSince: 5 },
+      { ...here, id: 'broken-and-seen', title: 'Seen', status: 'error', waitingFor: 'decision', lastError: { message: 'Something went wrong', code: 'UNKNOWN' }, waitingSince: 5, seenAt: 6 },
+      { ...here, id: 'busy', title: 'Busy', status: 'running' },
+      { ...here, id: 'busy-too', title: 'Busy too', status: 'running' },
+      { ...here, id: 'its-helper', title: 'Helper', status: 'running', parentConversationId: 'busy' },
+    ] });
     await waitFor(async () => expect(await row('Home server')).toHaveTextContent('Needs you: 2'));
-    expect(await row('This computer')).toHaveTextContent('Needs you: 1');
+    expect(await row('This computer')).toHaveTextContent(/Needs you: 2\D+2 chats working/);
     expect(await row('Fly backup')).not.toHaveTextContent('Needs you');
     const part = await openRow('Home server');
     expect(within(part).getByRole('heading', { name: 'Needs you' })).toBeInTheDocument();
     expect(within(part).getByRole('link', { name: /Trip.*Asks: Which day\?/ })).toHaveAttribute('href', chatAddress(`${IDS.home}~trip`));
     expect(within(part).getByRole('link', { name: /Trip.*Wants to use send email/ })).toBeInTheDocument();
     expect(within(part).queryByText(/Which place/)).not.toBeInTheDocument();
+    const own = await openRow('This computer');
+    expect(within(own).getByRole('link', { name: /Shop.*Asks: Which shop\?/ })).toBeInTheDocument();
+    expect(within(own).getByRole('link', { name: /Broken/ })).not.toHaveTextContent('Asks');
+    expect(within(own).queryByRole('link', { name: /Seen/ })).not.toBeInTheDocument();
   });
 
   it('says that a disk is full, of this computer and of another one, also while a chat works there', async () => {
@@ -228,6 +243,32 @@ describe('when the machines cannot be read again', () => {
     FakeEventSource.push({ id: 'live-1', at: new Date().toISOString(), kind: 'machine.state', machineId: IDS.home, text: 'Home server is busy.' });
     expect(await screen.findByText(/^Could not ask again/, undefined, { timeout: 4_000 })).toBeInTheDocument();
     expect(await row('Home server')).toBeInTheDocument();
+  });
+
+  it('says nothing about it while this FLUJO itself cannot be reached, which is said once for the whole window', async () => {
+    showPage({ failRefresh: true });
+    await row('Home server');
+    const isReached = jest.spyOn(reach, 'is').mockReturnValue(false);
+    const reads = () => mock.calls.filter(({ method, path }) => method === 'GET' && path === '/api/fleet').length;
+    const before = reads();
+    FakeEventSource.push({ id: 'live-1', at: new Date().toISOString(), kind: 'machine.state', machineId: IDS.home, text: 'Home server is busy.' });
+    await waitFor(() => expect(reads()).toBeGreaterThan(before), { timeout: 4_000 });
+    await act(async () => {});
+    expect(screen.queryByText(/^Could not ask again/)).toBeNull();
+    isReached.mockRestore();
+  });
+
+  it.each([[true, 1], [false, 0]])('says that new machines and agents of other programs could not be read only while FLUJO can be reached (%s)', async (isReached, count) => {
+    const spy = jest.spyOn(reach, 'is').mockReturnValue(isReached);
+    const gone = () => ({ status: 503, body: { error: 'gone' } });
+    answerAlways(`GET ${FLEET_API.machines}`, gone);
+    answerAlways('GET /api/a2a/peers', gone);
+    showPage();
+    await row('Home server');
+    await act(async () => {});
+    expect(screen.queryAllByText(startsWith(t('fleet.page.buildingUnreadable')))).toHaveLength(count);
+    expect(screen.queryAllByText(startsWith(t('machines.outside.notRead')))).toHaveLength(count);
+    spy.mockRestore();
   });
 
   it('asks the machines again after a copy, so what it says is current', async () => {

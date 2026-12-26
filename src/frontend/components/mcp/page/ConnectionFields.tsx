@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Alert, Box, MenuItem, Stack, Typography } from '@mui/material';
 import KeyField from '@/frontend/components/models/page/KeyField';
-import { copyText } from '@/frontend/components/shared/CopyLinkButton';
+import { copyText } from '@/frontend/utils/copyText';
 import PathField from '@/frontend/components/shared/PathField';
 import { Field, Fold, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';

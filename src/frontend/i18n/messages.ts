@@ -41,6 +41,7 @@ import { docsMessageRows } from './catalogs/docs';
 import { validationMessageRows } from './catalogs/validation';
 import { ticketsMessageRows } from './catalogs/tickets';
 import { trashMessageRows } from './catalogs/trash';
+import { agentBuildMessageRows } from './catalogs/agentBuild';
 import { agentEditMessageRows } from './catalogs/agentEdit';
 import { agentsMessageRows } from './catalogs/agents';
 import { agentMemoryMessageRows, agentPageMessageRows, agentSetupMessageRows } from './catalogs/agentPage';
@@ -81,10 +82,6 @@ export const messageRows = {
   'shell.bootstrap.notAtThisAddress': ['This FLUJO does not open at this address. Who can open it is in its settings, under “Who can open FLUJO”.', 'Este FLUJO no se abre en esta dirección. Quién puede abrirlo se indica en su configuración, en «Quién puede abrir FLUJO».', 'Dieses FLUJO öffnet sich nicht unter dieser Adresse. Wer es öffnen kann, steht in seinen Einstellungen unter „Wer FLUJO öffnen kann“.', 'Ce FLUJO ne s’ouvre pas à cette adresse. Ses paramètres indiquent, sous « Qui peut ouvrir FLUJO », qui peut l’ouvrir.', 'Questo FLUJO non si apre a questo indirizzo. Chi può aprirlo è indicato nelle sue impostazioni, in “Chi può aprire FLUJO”.', 'Este FLUJO não abre neste endereço. Quem pode abri-lo está nas configurações dele, em “Quem pode abrir o FLUJO”.', '这个 FLUJO 不在此地址开放。谁可以打开它，见其设置中的“谁可以打开 FLUJO”。'],
   'shell.bootstrap.slow': ['FLUJO is taking longer than usual to answer. Still trying…', 'FLUJO está tardando más de lo habitual en responder. Seguimos intentándolo…', 'FLUJO braucht länger als sonst für eine Antwort. Wir versuchen es weiter…', 'FLUJO met plus de temps que d’habitude à répondre. Nouvel essai en cours…', 'FLUJO sta impiegando più del solito a rispondere. Continuiamo a provare…', 'O FLUJO está demorando mais que o normal para responder. Ainda tentando…', 'FLUJO 的响应时间比平时长，仍在重试…'],
   'shell.bootstrap.migrating': ['Verifying and migrating workspace data. Your files are safe; the first upgrade can take a while.', 'Verificando y migrando los datos del espacio de trabajo. Tus archivos están a salvo; la primera actualización puede tardar un poco.', 'Arbeitsbereichsdaten werden geprüft und übertragen. Deine Dateien sind sicher; die erste Aktualisierung kann eine Weile dauern.', 'Vérification et migration des données de l’espace de travail. Vos fichiers sont en sécurité ; la première mise à niveau peut prendre un moment.', 'Verifica e migrazione dei dati dello spazio di lavoro. I tuoi file sono al sicuro; il primo aggiornamento può richiedere un po’ di tempo.', 'Verificando e migrando os dados do espaço de trabalho. Seus arquivos estão seguros; a primeira atualização pode demorar um pouco.', '正在验证并迁移工作区数据。你的文件是安全的；首次升级可能需要一些时间。'],
-  'shell.bootstrap.ownerSignIn': ['Sign in as the owner to open this workspace.', 'Inicia sesión como propietario para abrir este espacio de trabajo.', 'Melde dich als Eigentümer an, um diesen Arbeitsbereich zu öffnen.', 'Connectez-vous en tant que propriétaire pour ouvrir cet espace de travail.', 'Accedi come proprietario per aprire questo spazio di lavoro.', 'Entre como proprietário para abrir este espaço de trabalho.', '请以所有者身份登录以打开此工作区。'],
-  'shell.bootstrap.accountSignIn': ['Sign in to open FLUJO.', 'Inicia sesión para abrir FLUJO.', 'Melde dich an, um FLUJO zu öffnen.', 'Connectez-vous pour ouvrir FLUJO.', 'Accedi per aprire FLUJO.', 'Entre para abrir o FLUJO.', '登录以打开 FLUJO。'],
-  'shell.bootstrap.ownerSignInLink': ['Owner sign in', 'Inicio de sesión del propietario', 'Anmeldung für Eigentümer', 'Connexion du propriétaire', 'Accesso del proprietario', 'Acesso do proprietário', '所有者登录'],
-  'shell.bootstrap.signInLink': ['Sign in', 'Iniciar sesión', 'Anmelden', 'Se connecter', 'Accedi', 'Entrar', '登录'],
   'shell.bootstrap.noWorkspace': ['You do not have a workspace yet. Ask an admin to give you one.', 'Todavía no tienes un espacio de trabajo. Pide a un administrador que te dé uno.', 'Du hast noch keinen Arbeitsbereich. Bitte jemanden mit Admin-Rechten, dir einen zu geben.', 'Vous n’avez pas encore d’espace de travail. Demandez-en un à un administrateur.', 'Non hai ancora uno spazio di lavoro. Chiedine uno a un amministratore.', 'Você ainda não tem um espaço de trabalho. Peça um a um administrador.', '你还没有工作区。请让管理员为你分配一个。'],
   'shell.bootstrap.retry': ['Retry', 'Reintentar', 'Erneut versuchen', 'Réessayer', 'Riprova', 'Tentar novamente', '重试'],
   'shell.bootstrap.otherPerson': ['Sign in as someone else', 'Iniciar sesión como otra persona', 'Als andere Person anmelden', 'Se connecter avec un autre compte', 'Accedi come un’altra persona', 'Entrar como outra pessoa', '以其他身份登录'],
@@ -177,6 +174,7 @@ export const messageRows = {
   ...validationMessageRows,
   ...ticketsMessageRows,
   ...trashMessageRows,
+  ...agentBuildMessageRows,
   ...agentEditMessageRows,
   ...agentsMessageRows,
   ...agentPageMessageRows,

@@ -71,16 +71,16 @@ async function personWith(rawName: unknown, rawPassword: unknown, now: number): 
 }
 
 /** Check a name and password and start a session (#574). */
-export async function signIn(name: unknown, password: unknown, now = Date.now()): Promise<SignedIn> {
+export async function signIn(name: unknown, password: unknown, userAgent: string | null = null, now = Date.now()): Promise<SignedIn> {
   const user = await personWith(name, password, now);
-  const { token, session } = await createAccountSession(user, now);
+  const { token, session } = await createAccountSession(user, userAgent, now);
   await appendAudit({ action: 'sign-in', actorUserId: user.id, target: { type: 'session', id: session.id } });
   return { token, session, user };
 }
 
 /** Somebody replaces their own password. Every sign-in of theirs ends, except the one started here for the browser that asks. */
-export async function changeOwnPassword({ id, name }: AccountUser, oldPassword: unknown, password: unknown, now = Date.now()): Promise<SignedIn> {
+export async function changeOwnPassword({ id, name }: AccountUser, oldPassword: unknown, password: unknown, userAgent: string | null = null, now = Date.now()): Promise<SignedIn> {
   await personWith(name, oldPassword, now);
   await changeUser(id, { password: password ?? '' }, id);
-  return signIn(name, password, now);
+  return signIn(name, password, userAgent, now);
 }

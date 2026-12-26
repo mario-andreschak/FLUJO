@@ -30,7 +30,7 @@ import { newAgent, type FirstStep } from './newAgent';
 import TemplateDetails from './TemplateDetails';
 import TemplateForm from './TemplateForm';
 import TemplateList from './TemplateList';
-import { useBuildAgent, type AgentWish } from './useBuildAgent';
+import { useBuildAgent, type AgentWish, type Built } from './useBuildAgent';
 import { useUnfinished } from './useUnfinished';
 
 const NEW_TEMPLATE = 'new';
@@ -46,10 +46,10 @@ export interface NewAgentSheetProps {
   onConnectAi: () => void;
   /** Something new is there. */
   onChanged: () => void;
+  /** An AI built an agent. The sheet may be closed by then. */
+  onBuilt: (built: Built, isClosed: boolean) => void;
   /** This agent is new, and its page opens now. */
   onMade: (id: string) => void;
-  /** An agent was built while the sheet was closed. */
-  onReady: (id: string, name: string) => void;
   onPackageRemoved: (name: string, deleted: DeletedSummary, onRestored: () => void) => void;
   onTemplateDeleted: (deleted: TrashEntry, onRestored: () => void) => void;
   /** Shows what of this kind was deleted, in the place of this sheet. */
@@ -81,10 +81,10 @@ export default function NewAgentSheet(props: NewAgentSheetProps) {
     props.onMade(id);
     navigation.become(id);
   };
-  const building = useBuildAgent(({ id, name }) => {
+  const building = useBuildAgent(built => {
     setWish({});
-    showAgent(id);
-    if (!creating) props.onReady(id, name);
+    props.onBuilt(built, !creating);
+    showAgent(built.agent.id);
   });
 
   const goesOn = unfinished?.find(({ id }) => id === navigation.unfinished);

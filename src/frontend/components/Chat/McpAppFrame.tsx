@@ -1,10 +1,12 @@
 "use client";
 
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Box, Typography, Button, Collapse, CircularProgress, Alert, Tooltip, useTheme } from '@mui/material';
+import { Box, Typography, Button, Collapse, CircularProgress, Alert, IconButton, Tooltip, useTheme } from '@mui/material';
+import CloseRounded from '@mui/icons-material/CloseRounded';
 import WidgetsIcon from '@mui/icons-material/Widgets';
 import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import KeyboardArrowDownRounded from '@mui/icons-material/KeyboardArrowDownRounded';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import FullscreenIcon from '@mui/icons-material/Fullscreen';
 import FullscreenExitIcon from '@mui/icons-material/FullscreenExit';
@@ -57,7 +59,13 @@ import {
   type FloatingRect,
   type ResizeDirection,
 } from './floatingPanel';
+import { useKeyboardHeight } from '@/frontend/chat/box/useKeyboardHeight';
+import { useIsAlone } from '@/frontend/hooks/useIsAlone';
+import { useIsSmallWindow } from '@/frontend/hooks/useIsSmallWindow';
+import { useCoversPage } from '@/frontend/hooks/useOnTop';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import { CutText } from '@/frontend/components/ui';
 import AppFrameError from './AppFrameError';
 import { APP_VIEW_ADDRESS_PROBLEM, sandboxEndpointCache, type SandboxEndpointResponse } from './appViewEndpoints';
 import { withDeadline } from './deadline';
@@ -118,6 +126,8 @@ export interface McpAppFrameProps {
   ownerScopeId?: string;
   /** Server that owns the `ui://` resource. */
   serverName: string;
+  /** What the person knows it by. Without it, what the app calls itself. */
+  name?: string;
   /** The `ui://…` resource URI to read and render. */
   uri: string;
   /** Raw tool name that triggered this app (for sendToolInput labeling / context). */
@@ -213,6 +223,11 @@ export interface McpAppFrameProps {
   defaultExpanded?: boolean;
   /** Promote a revealed app to the persistent canvas as soon as it declares pip support. */
   autoDock?: boolean;
+  /**
+   * The app has the whole window of a phone to itself, like a page of its own. Folded away it goes on without being
+   * seen, and the owner shows a way back to it. Without this the person opens a view of a phone large by hand.
+   */
+  page?: { isOpen: boolean; onFold: () => void };
   /** Number of tool invocations represented by this resource-centric launcher. */
   linkedToolCallCount?: number;
   /** Fired only for an explicit user expansion, never for automatic reveal. */
@@ -888,6 +903,8 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
   visible = true,
   defaultExpanded = false,
   autoDock = false,
+  name,
+  page,
   linkedToolCallCount = 1,
   onUserOpen,
 }) => {
@@ -987,6 +1004,20 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
   const previousDefaultExpandedRef = useRef(defaultExpanded);
   const { activeCursor, startPointerDrag } = usePointerDrag();
   const effectiveDisplayMode = hostDisplayMode ?? displayMode;
+  const [ownTitle, setOwnTitle] = useState<string>();
+  const title = name ?? ownTitle ?? serverName;
+  const titleRef = useRef(title);
+  const titleId = useId();
+  useLayoutEffect(() => { titleRef.current = title; });
+  const isPhone = useIsSmallWindow();
+  const keyboardHeight = useKeyboardHeight();
+  const [isWantedLarge, setIsWantedLarge] = useState(false);
+  const isPage = !docked && expanded && (page ? page.isOpen : isPhone && (isWantedLarge || displayMode === 'fullscreen'));
+  const isWindow = !docked && !isPage && displayMode === 'fullscreen';
+  const isLarge = isPage || isWindow;
+  const fillsItsPlace = docked || isPage || effectiveDisplayMode === 'fullscreen';
+  const fillsItsPlaceRef = useRef(fillsItsPlace);
+  useLayoutEffect(() => { fillsItsPlaceRef.current = fillsItsPlace; });
   const floatingRect = placedFloatingRect
     ?? (!docked && effectiveDisplayMode === 'fullscreen' && typeof window !== 'undefined'
       ? centeredFloatingRect(window.innerWidth, window.innerHeight)
@@ -1104,7 +1135,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
   // glass Dialog paper), which becomes the containing block for `position:
   // fixed`. Translate the stored viewport geometry into that space so the panel
   // lands exactly where the pointer is.
-  const fixedOffset = useFixedOriginOffset(frameRootRef, displayMode === 'fullscreen' && !docked);
+  const fixedOffset = useFixedOriginOffset(frameRootRef, isLarge);
 
   // The bridge reads the newest tool delivery after its handshake settles.
   useLayoutEffect(() => {
@@ -1280,7 +1311,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
 
       // 3. Create the OUTER (sandbox-proxy) iframe.
       const iframe = document.createElement('iframe');
-      iframe.title = t('chat.app.frameTitle', { uri });
+      iframe.title = t('chat.app.frameTitle', { app: titleRef.current });
       // `allow-scripts allow-same-origin` is required and safe here: the proxy
       // is served from a DIFFERENT origin (the sandbox listener), so it is only
       // same-origin with that throwaway origin and never with FLUJO. Chrome logs
@@ -1296,7 +1327,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
       // iframe flashes white over a dark workbench or browser window until it
       // paints, and the rounded corner cuts into its own chrome.
       const surface = app.prefersBorder === false ? 'transparent' : '#fff';
-      iframe.style.cssText = dockedRef.current || displayModeRef.current === 'fullscreen'
+      iframe.style.cssText = fillsItsPlaceRef.current
         ? `width:100%;height:100%;border:none;background:${surface};`
         : `width:100%;min-height:120px;height:200px;border:none;background:${surface};`
           + (app.prefersBorder === false ? '' : 'border-radius:4px;');
@@ -1384,7 +1415,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
             availableDisplayModes: hostDisplayModesRef.current,
             containerDimensions: measureHostDimensions(
               containerRef.current,
-              dockedRef.current,
+              fillsItsPlaceRef.current,
             ),
             locale: navigator.language,
             timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -1485,7 +1516,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
         const clamped = clampInlineSize({ width, height }, containerWidth);
         if (clamped.height !== undefined) {
           inlineHeightRef.current = clamped.height;
-          if (displayModeRef.current !== 'fullscreen') iframe.style.height = `${clamped.height}px`;
+          if (!fillsItsPlaceRef.current) iframe.style.height = `${clamped.height}px`;
         }
         if (clamped.width !== undefined) {
           iframe.style.width = `${clamped.width}px`;
@@ -1552,6 +1583,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
       // 6. Handshake, then push the triggering tool's input + result.
       bridge.oninitialized = () => {
         if (!isActiveBridge()) return;
+        setOwnTitle(bridge.getAppVersion()?.title);
         const declaredModes = bridge.getAppCapabilities()?.availableDisplayModes;
         const modes = Array.isArray(declaredModes)
           ? [...new Set(declaredModes.filter(
@@ -1601,12 +1633,12 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
             const bounds = dimensionsTarget.getBoundingClientRect();
             if (
               bounds.width <= 0
-              || (dockedRef.current && bounds.height <= 0)
+              || (fillsItsPlaceRef.current && bounds.height <= 0)
             ) return;
             void bridge.sendHostContextChange({
               containerDimensions: measureHostDimensions(
                 dimensionsTarget,
-                dockedRef.current,
+                fillsItsPlaceRef.current,
               ),
             });
           };
@@ -1685,18 +1717,32 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
     });
   }, [conversationId, loading, mount, serverName, teardown, uri]);
 
+  const showAs = useCallback((mode: McpUiDisplayMode) => {
+    if (displayModeRef.current === mode || !canUseDisplayMode(mode, hostDisplayModesRef.current, appDisplayModesRef.current)) return;
+    displayModeRef.current = mode;
+    setDisplayMode(mode);
+    void bridgeRef.current?.sendHostContextChange({ displayMode: mode });
+  }, []);
+  const showLarge = useCallback(() => {
+    setIsWantedLarge(true);
+    showAs('fullscreen');
+  }, [showAs]);
+  const showSmall = useCallback(() => {
+    if (page) page.onFold();
+    setIsWantedLarge(false);
+    showAs('inline');
+  }, [page, showAs]);
+  useCoversPage(isLarge, showSmall);
+  useIsAlone(frameRootRef, isPage);
+
   const handleToggle = useCallback(() => {
     const next = !expanded;
-    if (!next && displayModeRef.current === 'fullscreen') {
-      displayModeRef.current = 'inline';
-      setDisplayMode('inline');
-      void bridgeRef.current?.sendHostContextChange({ displayMode: 'inline' });
-    }
+    if (!next) showSmall();
     if (next) onUserOpen?.();
     // Opening with consent mounts through the auto-mount below, once the
     // Collapse has rendered its container.
     setExpanded(next);
-  }, [expanded, onUserOpen]);
+  }, [expanded, onUserOpen, showSmall]);
 
   // Existing transcript launchers normally hydrate collapsed. When a newly
   // completed live result is later marked eligible for auto-launch, react to the
@@ -1736,7 +1782,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
   useEffect(() => {
     const iframe = iframeRef.current;
     if (!iframe) return;
-    if (docked || effectiveDisplayMode === 'fullscreen') {
+    if (fillsItsPlace) {
       iframe.style.width = '100%';
       iframe.style.height = '100%';
       iframe.style.minHeight = '0';
@@ -1747,7 +1793,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
     iframe.style.height = `${inlineHeightRef.current}px`;
     iframe.style.minHeight = '120px';
     iframe.style.borderRadius = chromeless ? '0' : '4px';
-  }, [chromeless, docked, effectiveDisplayMode]);
+  }, [chromeless, fillsItsPlace]);
 
   // A linked-tool or originating-owner switch can happen while the handshake is
   // flight. Restart that in-flight View as well as an initialized one; every
@@ -1925,14 +1971,32 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
     <>
     <Box
       ref={frameRootRef}
-      data-fullscreen={displayMode === 'fullscreen'}
+      data-fullscreen={isLarge}
+      {...(isPage ? { role: 'dialog', 'aria-modal': true, 'aria-labelledby': titleId, tabIndex: -1 } : {})}
       sx={{
         mt: 1,
-        ...(chromeless
+        ...(chromeless || isPage
           ? { border: 0, borderRadius: 0 }
           : { border: '1px solid', borderColor: 'divider', borderRadius: 1 }),
         overflow: 'hidden',
-        ...(displayMode === 'fullscreen'
+        ...(page && !isPage ? { display: 'none' } : {}),
+        ...(isPage
+          ? {
+              // eslint-disable-next-line flujo/no-floating-over-content -- a page of its own on a phone; moved into a Sheet the app would start anew
+              position: 'fixed',
+              left: -fixedOffset.x,
+              top: -fixedOffset.y,
+              width: '100vw',
+              height: `calc(100dvh - ${keyboardHeight}px)`,
+              m: 0,
+              zIndex: 1300,
+              bgcolor: 'background.paper',
+              display: 'flex',
+              flexDirection: 'column',
+              outline: 'none',
+            }
+          : {}),
+        ...(isWindow
           ? {
               // eslint-disable-next-line flujo/no-floating-over-content -- an app asked for the whole window; moved into a Sheet it would start anew
               position: 'fixed',
@@ -1951,12 +2015,24 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
           : {}),
       }}
     >
-      {displayMode === 'fullscreen' && (
+      {isWindow && (
         <FloatingResizeHandles
           label={t('chat.canvas.resize')}
           onResizeStart={startFullscreenResize}
         />
       )}
+      {isPage ? (
+        <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0, minHeight: 48, pl: page ? 0 : 2, borderBottom: 1, borderColor: 'divider' }}>
+          {page && (
+            <IconButton aria-label={t('chat.canvas.fold')} onClick={page.onFold}><KeyboardArrowDownRounded /></IconButton>
+          )}
+          <CutText id={titleId} component="h2" variant="subtitle1" sx={{ flex: 1 }}>{title}</CutText>
+          {(consentStatus === 'internal' || consentStatus === 'granted') && (
+            <IconButton aria-label={t('chat.app.reload')} disabled={loading} onClick={reloadApp}><ActionIcon.Refresh /></IconButton>
+          )}
+          <IconButton aria-label={t('common.close')} onClick={page ? onRequestClose : showSmall}><CloseRounded /></IconButton>
+        </Box>
+      ) : (
       <Box
         onPointerDown={startFullscreenDrag}
         sx={{
@@ -1966,7 +2042,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
           px: 1,
           py: 0.5,
           bgcolor: 'action.hover',
-          cursor: displayMode === 'fullscreen' ? 'move' : 'default',
+          cursor: isWindow ? 'move' : 'default',
           userSelect: 'none',
           flexWrap: 'wrap',
           flexShrink: 0,
@@ -1974,7 +2050,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
       >
         <WidgetsIcon fontSize="small" color="primary" />
         <Typography variant="body2" sx={{ fontWeight: 500 }}>
-          {t('chat.app.fromServer', { server: serverName })}
+          {title}
         </Typography>
         {linkedToolCallCount > 1 && (
           <Typography variant="caption" color="text.secondary">
@@ -1986,7 +2062,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
         </Tooltip>
         <Box sx={{ flex: 1 }} />
         {expanded && reloadControl}
-        {expanded && canRequestDock && (
+        {expanded && canRequestDock && !isPhone && (
           <Button
             size="small"
             onClick={handoffToDock}
@@ -1994,29 +2070,16 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
             {t('chat.app.canvas')}
           </Button>
         )}
-        {expanded && (
-          <Tooltip
-            title={canToggleFullscreen
-              ? (displayMode === 'fullscreen' ? t('chat.app.exitFullscreen') : t('chat.app.fullscreen'))
-              : t('chat.app.fullscreenUnsupported')}
-          >
-            <span>
-              <Button
-                size="small"
-                disabled={!canToggleFullscreen}
-                aria-label={displayMode === 'fullscreen' ? t('chat.app.exitFullscreen') : t('chat.app.fullscreen')}
-                onClick={() => {
-                  const next = displayMode === 'fullscreen' ? 'inline' : 'fullscreen';
-                  if (!canUseDisplayMode(next, hostDisplayModes, appDisplayModes)) return;
-                  displayModeRef.current = next;
-                  setDisplayMode(next);
-                  void bridgeRef.current?.sendHostContextChange({ displayMode: next });
-                }}
-                sx={{ minWidth: 0 }}
-              >
-                {displayMode === 'fullscreen' ? <FullscreenExitIcon fontSize="small" /> : <FullscreenIcon fontSize="small" />}
-              </Button>
-            </span>
+        {expanded && (canToggleFullscreen || isPhone) && (
+          <Tooltip title={isLarge ? t('chat.app.exitFullscreen') : t('chat.app.fullscreen')}>
+            <Button
+              size="small"
+              aria-label={isLarge ? t('chat.app.exitFullscreen') : t('chat.app.fullscreen')}
+              onClick={isLarge ? showSmall : showLarge}
+              sx={{ minWidth: 0 }}
+            >
+              {isLarge ? <FullscreenExitIcon fontSize="small" /> : <FullscreenIcon fontSize="small" />}
+            </Button>
           </Tooltip>
         )}
         <Button
@@ -2027,6 +2090,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
           {expanded ? t('chat.app.hide') : t('chat.app.open')}
         </Button>
       </Box>
+      )}
 
       {expanded && consentStatus === 'prompt' && (
         <Box sx={{ p: 1 }}>
@@ -2048,7 +2112,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
       <Collapse
         in={expanded && (consentStatus === 'internal' || consentStatus === 'granted')}
         onExited={() => { void teardown(); }}
-        sx={displayMode === 'fullscreen' ? {
+        sx={isLarge ? {
           flex: 1,
           minHeight: 0,
           display: 'flex',
@@ -2061,7 +2125,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
           },
         } : undefined}
       >
-        <Box sx={{ p: 1, height: displayMode === 'fullscreen' ? '100%' : 'auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+        <Box sx={{ p: isPage ? 0 : 1, height: isLarge ? '100%' : 'auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           {loading && (
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 2, justifyContent: 'center' }}>
               <CircularProgress size={16} thickness={6} />
@@ -2069,7 +2133,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
             </Box>
           )}
           {error && <AppFrameError message={error} sx={{ my: 1 }} />}
-          <Box ref={containerRef} sx={{ width: '100%', flex: displayMode === 'fullscreen' ? 1 : undefined, minHeight: 0, height: displayMode === 'fullscreen' ? '100%' : 'auto', display: error ? 'none' : 'block' }} />
+          <Box ref={containerRef} sx={{ width: '100%', flex: isLarge ? 1 : undefined, minHeight: 0, height: isLarge ? '100%' : 'auto', display: error ? 'none' : 'block' }} />
         </Box>
       </Collapse>
     </Box>

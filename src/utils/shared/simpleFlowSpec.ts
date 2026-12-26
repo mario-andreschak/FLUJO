@@ -9,12 +9,14 @@
 import type { EdgeCondition, EdgeConditionKind } from './edgeConditions';
 import {
   HUMAN_FIELD_TYPES,
+  HUMAN_ROUTES,
   HUMAN_STEP_MODES,
   MAX_HUMAN_FIELDS,
   MAX_HUMAN_OPTIONS,
   MAX_HUMAN_TEXT_CHARS,
   MAX_HUMAN_TIMEOUT_MINUTES,
   MIN_HUMAN_TIMEOUT_MINUTES,
+  type HumanRoute,
   type HumanStepProperties,
 } from './humanStep';
 import {
@@ -34,8 +36,8 @@ import { toolMeant } from './toolMeant';
 export const SIMPLE_FLOW_SPEC_VERSION = 1 as const;
 
 /**
- * A Human step in a guided flow (#1095). Guided flows stay a straight line, so there is
- * no `onReject` or `onTimeout`: approve or submit goes on, anything else stops the run.
+ * A Human step in a guided flow (#1095). Approve or submit goes on, anything else stops the
+ * run unless a route with that `humanOutcome` leads on.
  */
 export type SimpleHumanStep = Pick<HumanStepProperties, 'title' | 'review' | 'fields' | 'outputVariable'
   | 'timeoutMinutes' | 'rejectedText' | 'timedOutText'> & Required<Pick<HumanStepProperties, 'mode' | 'prompt'>>;
@@ -62,6 +64,8 @@ export interface SimpleFlowRoute {
   to: string;
   /** Optional deterministic condition. Omit for the fallback route. */
   when?: Pick<EdgeCondition, 'value' | 'ignoreCase' | 'negate'> & { kind: Exclude<EdgeConditionKind, 'exists' | 'gt' | 'gte' | 'lt' | 'lte'> };
+  /** Only from a Human step: the answer this route is for. Without it the route is the way after an OK. */
+  humanOutcome?: HumanRoute;
 }
 
 export interface SimpleFlowSpec {
@@ -188,6 +192,7 @@ export const SIMPLE_FLOW_SPEC_SCHEMA = {
               negate: { type: 'boolean' },
             },
           },
+          humanOutcome: { type: 'string', enum: HUMAN_ROUTES },
         },
       },
     },
@@ -303,7 +308,6 @@ export function lowerSimpleFlowSpec(simple: SimpleFlowSpec, context: CompileCont
     key: startKey,
     type: 'start',
     label: 'Start',
-    prompt: `Execute this workflow toward its stated goal: ${typeof simple?.goal === 'string' ? simple.goal.trim() : ''}`,
   }];
 
   for (const step of steps) {
@@ -311,7 +315,6 @@ export function lowerSimpleFlowSpec(simple: SimpleFlowSpec, context: CompileCont
       ? step.label.trim()
       : titleFromId(step.id);
     if (step.human) {
-      // Approve or submit goes on and anything else stops, so a guided flow stays a line.
       nodes.push({
         key: step.id,
         type: 'human',
@@ -377,12 +380,13 @@ export function lowerSimpleFlowSpec(simple: SimpleFlowSpec, context: CompileCont
         });
         continue;
       }
-      edges.push({ from, to, ...(route.when ? { condition: route.when as EdgeCondition } : {}) });
-      outgoing.add(from);
+      edges.push({ from, to, ...(route.when ? { condition: route.when as EdgeCondition } : {}), ...(route.humanOutcome ? { humanOutcome: route.humanOutcome } : {}) });
+      if (!route.humanOutcome || route.humanOutcome === 'accepted') outgoing.add(from);
       incoming.add(to);
     }
-    for (const step of steps) {
-      if (!incoming.has(step.id)) edges.push({ from: startKey, to: step.id });
+    const leadsBackToEach = steps.every((step) => incoming.has(step.id));
+    for (const [index, step] of steps.entries()) {
+      if (leadsBackToEach ? index === 0 : !incoming.has(step.id)) edges.push({ from: startKey, to: step.id });
       if (!outgoing.has(step.id)) edges.push({ from: step.id, to: finishKey });
     }
   }

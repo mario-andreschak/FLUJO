@@ -405,6 +405,17 @@ describe('adding', () => {
     await waitFor(() => expect(flujo.apps).toHaveLength(3));
   });
 
+  it('takes a chosen file, also where nothing can be dropped', async () => {
+    renderPage(three(), { address: '/mcp?add=menu' });
+    const picker = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const opened = jest.spyOn(picker, 'click');
+    click(await screen.findByRole('button', { name: 'Choose a file' }));
+    expect(opened).toHaveBeenCalled();
+    const text = JSON.stringify({ mcpServers: { chosen: { command: 'chosen' } } });
+    fireEvent.change(picker, { target: { files: [Object.assign(new File([text], 'apps.json'), { text: async () => text })] } });
+    expect(await heading('chosen')).toBeInTheDocument();
+  });
+
   it('adds every app of a pasted config', async () => {
     renderPage(three(), { address: '/mcp?add=menu' });
     await paste(JSON.stringify({ mcpServers: { one: { command: 'one' }, two: { url: 'https://two.example/mcp' } } }));

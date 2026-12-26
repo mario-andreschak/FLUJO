@@ -86,7 +86,7 @@ describe('i18n core', () => {
       nodeLabel: 'Writer',
     };
     expect(localizeFlowIssue(issue, (key, values) => translate('de', key, values)))
-      .toBe('Der Schritt „Writer“ hat noch keine KI. Wähle eine.');
+      .toBe('„Writer“ hat noch keine KI. Wähle eine.');
   });
 });
 
