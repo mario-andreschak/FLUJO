@@ -350,7 +350,7 @@ describe('its AI', () => {
     expect(fields).toHaveLength(2);
     expect(screen.getByText('For 4 steps')).toBeInTheDocument();
     fireEvent.mouseDown(fields[0]);
-    fireEvent.click(await screen.findByRole('option', { name: 'Gemma' }));
+    fireEvent.click(await screen.findByRole('option', { name: /^Gemma/ }));
     expect(await screen.findByText('AI model changed')).toBeInTheDocument();
     expect(aiOf(flows.get('ada-steps')!)).toEqual(['Gemma', 'Gemma']);
     expect(aiOf(flows.get('own-flow-write')!)).toEqual(['Gemma', 'Gemma']);
