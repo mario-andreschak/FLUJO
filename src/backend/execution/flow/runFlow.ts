@@ -526,6 +526,8 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         return;
       }
     }
+    // Only after the save. Closed before it, FLUJO begins the step again, and what is in the log by then would be said twice.
+    emitNewMessages();
     await recordWaitingHumanTask(sharedState, effectiveConvId, heldCalls.map((call) => call.id));
     emit({ type: 'run:awaiting_approval', pendingToolCalls: heldCalls });
   };
@@ -792,12 +794,12 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         if (sequenceFailure) throw sequenceFailure;
         ({ sharedState, stepName: currentStepName } = stepResult);
         runPassGuard.recordAction(currentAction = stepResult.action);
-        emitNewMessages();
         if (currentAction === HUMAN_APPROVAL_ACTION) {
           const asked = sharedState.pendingToolCalls ?? [];
           await holdForApproval(asked, asked);
           break;
         }
+        emitNewMessages();
         if (currentAction !== ERROR_ACTION) {
           await commitRecoveryCheckpoint(storageKey, sharedState, {
             phase: 'node:after',

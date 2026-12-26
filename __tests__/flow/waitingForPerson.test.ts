@@ -1759,6 +1759,35 @@ it('goes on from every write after which FLUJO can be killed', async () => {
   expect(requests.filter(({ messages }) => !JSON.stringify(messages).includes('Found a letter.'))).toEqual([]);
 });
 
+it('says what comes before a question of a step only once when FLUJO is closed before the question is saved', async () => {
+  const id = 'closed-before-asking';
+  script = {};
+  const flow = chatFlow(id, 'Ask main.', {
+    nodes: [node('fixed', 'static', { entries: [{ kind: 'message', role: 'assistant', content: 'First note.' }, { kind: 'humanGate', text: 'Shall it go on?' }] })],
+    edges: [edge('fixed', 'work')],
+  });
+  flow.edges[0].target = 'fixed';
+  const rename = fs.rename.bind(fs);
+  let isClosed = false;
+  const saves = jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+    if (!String(to).includes(id) || !(await fs.readFile(from, 'utf8')).includes('"staticHold"')) return rename(from, to);
+    isClosed = true;
+    return new Promise(() => undefined);
+  });
+  globals.__flujoRunOwner = goneProcess(1);
+  void start(id, flow);
+  await waitUntil(() => isClosed, { waitingFor: 'the question to be saved' });
+  while (!await isAtRest()) await nextTurn();
+  saves.mockRestore();
+  startFlujo();
+  globals.__flujoRunOwner = goneProcess(2);
+  await flujo.goOnAfterRestart({ full: true });
+  const [open] = await matters();
+  await answer(open.id, { action: 'approve' });
+  const { messages } = await finished(id);
+  expect(messages.flatMap(({ role, content }) => role === 'assistant' && content ? [content] : [])).toEqual(['First note.', 'Ask main. is done']);
+});
+
 describe('a chat that worked when FLUJO was closed', () => {
   const closed = async (id: string) => {
     script = { 'Ask main.': [] };
