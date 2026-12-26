@@ -5,6 +5,7 @@ import type { FileReference } from '@/shared/types/chatPage';
 import type { FlujoNoticeKind } from '@/shared/types/flujoNotice';
 import { mediaDataUrl, type ModelMediaPart } from '@/shared/types/model/media';
 import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
+import { withoutHelperNotes } from '@/shared/utils/helperResult';
 import { automationMessageOf, type AutomationMessage } from '@/shared/utils/automationMessage';
 import type { SavedFile } from './types';
 
@@ -28,7 +29,8 @@ export function byAutomation(message: FlujoChatMessage): AutomationMessage | und
 
 export function textOf(message: FlujoChatMessage): string {
   const text = byAutomation(message)?.told ?? writtenIn(message);
-  return message.agentMessage ? text.replace(SENDER_LINE, '') : text;
+  if (message.agentMessage) return text.replace(SENDER_LINE, '');
+  return message.role === 'assistant' ? withoutHelperNotes(text) : text;
 }
 
 /** Pictures, sound, videos and files of a message, attached or made by the AI. */

@@ -7,7 +7,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { plannedExecutionsService, type SchedulePreviewResult } from '@/frontend/services/plannedExecutions';
 import { serverNow } from '@/frontend/services/serverClock';
-import { dayAndTime, weekdayName } from '@/frontend/utils/automationText';
+import { dayAndTime, ownZoneIfNot, weekdayName } from '@/frontend/utils/automationText';
 import { cronOf, evenSteps, rhythmOf, type Rhythm } from '@/utils/shared/cron';
 
 const HOW_OFTEN = ['day', 'weekday', 'week', 'month', 'hours', 'minutes', 'seconds', 'pattern'] as const;
@@ -31,7 +31,6 @@ interface HowOftenProps {
   cron: string;
   timezone?: string;
   onChange: (next: { cron: string; timezone?: string }) => void;
-  /** Set for an automation that makes up for a start it missed while FLUJO was closed. */
   catchUp?: boolean;
   onCatchUpChange?: (catchUp: boolean) => void;
 }
@@ -108,11 +107,11 @@ export default function HowOften({ cron, timezone, onChange, catchUp, onCatchUpC
       <NextStarts cron={cron} timezone={timezone} />
       {onCatchUpChange && (
         <FormControlLabel
-          control={<Checkbox checked={catchUp === true} onChange={event => onCatchUpChange(event.target.checked)} />}
+          control={<Checkbox checked={catchUp} onChange={event => onCatchUpChange(event.target.checked)} />}
           label={t('automations.start.catchUp')}
         />
       )}
-      <Fold title={t('automations.start.zoneFold')} defaultOpen={Boolean(timezone)}>
+      <Fold title={timezone ? t('automations.form.choice', { what: t('automations.start.zoneFold'), chosen: timezone }) : t('automations.start.zoneFold')} defaultOpen={Boolean(ownZoneIfNot(timezone))}>
         <Autocomplete
           options={Intl.supportedValuesOf('timeZone')}
           value={timezone ?? null}

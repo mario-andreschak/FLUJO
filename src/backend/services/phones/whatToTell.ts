@@ -37,11 +37,13 @@ const short = (name: string): string => [...name].length > LONGEST_NAME ? `${[..
 /** Something that was deleted on another machine may have no name any more. */
 const nameOf = ({ title }: PhoneNews): string => short(title) || 'FLUJO';
 
-const addressOf = (origin: string, { chat, workspace }: PhoneNews): string =>
-  `${origin}/chat?${new URLSearchParams({ workspace, conversation: chat })}`;
+const addressOf = (origin: string, { chat, automation, workspace }: PhoneNews): string =>
+  `${origin}/chat?${new URLSearchParams({ workspace, ...(automation ? { automation } : { conversation: chat }) })}`;
 
-const isNewFor = ({ from, told }: Phone) => ({ key, at, isElsewhere }: PhoneNews): boolean =>
-  at > (told[key] ?? (isElsewhere ? 0 : from ?? 0));
+const isShownOn = ({ shown }: Phone, key: string): boolean => Object.values(shown).some(keys => keys.includes(key));
+
+const isNewFor = (phone: Phone) => ({ key, at, isElsewhere, once }: PhoneNews): boolean =>
+  at > (phone.told[key] ?? (isElsewhere ? 0 : phone.from ?? 0)) && !(once && isShownOn(phone, key));
 
 const changed = ({ from, told, shown }: Phone, change: Partial<Knows>): Next => ({ changes: { from, told, shown, ...change } });
 

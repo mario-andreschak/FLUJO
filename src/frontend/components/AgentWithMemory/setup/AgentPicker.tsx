@@ -29,7 +29,7 @@ function Choices({ target, flows, coreFlowRef, onUse, onCopy }: Omit<AgentPicker
     .filter(({ id: flowId, personaOwnership }) => !personaOwnership || (
       target.kind === 'new' && personaOwnership.personaId === id && flowId !== coreFlowRef
     ))
-    .map((flow) => localizePersonaFlow(flow, detail.persona, t));
+    .map((flow) => ({ ...localizePersonaFlow(flow, detail.persona, t), isPart: Boolean(flow.personaOwnership), personaOwnership: undefined }));
   const names = distinctFlowNames(offered);
   const choices = offered.map((flow) => ({ ...flow, name: names.get(flow.id) ?? flow.name }))
     .filter(({ name, description }) => matches(`${name} ${description ?? ''}`));
@@ -44,7 +44,7 @@ function Choices({ target, flows, coreFlowRef, onUse, onCopy }: Omit<AgentPicker
             <Stack sx={{ py: 1 }}>
               <ItemRow primary={flow.name} secondary={flow.description ? <CutText lines={2} variant="body2">{flow.description}</CutText> : undefined} />
               <Stack direction="row" sx={{ flexWrap: 'wrap' }}>
-                {flow.personaOwnership ? null : (
+                {flow.isPart ? null : (
                   <QuietButton size="small" aria-label={t('agentPage.setup.useNamed', { name: flow.name })} onClick={() => onUse(target, flow)}>
                     {t('agentPage.setup.use')}
                   </QuietButton>

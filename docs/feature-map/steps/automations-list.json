@@ -1,7 +1,7 @@
 [
   { "do": "click", "role": "button", "name": "New automation" },
   { "do": "select", "label": "How often", "option": "Monday to Friday" },
-  { "do": "fill", "within": {"role": "dialog", "name": "New automation"}, "label": "Agent", "exact": true, "value": "FLUJO" },
+  { "do": "fill", "within": {"role": "dialog", "name": "New automation"}, "label": "Who answers", "exact": true, "value": "FLUJO" },
   { "do": "click", "role": "option", "name": "FLUJO" },
   { "do": "fill", "within": {"role": "dialog", "name": "New automation"}, "label": "Message to the agent", "value": "Say good morning." },
   { "do": "fill", "within": {"role": "dialog", "name": "New automation"}, "label": "Name", "exact": true, "value": "Morning news" },

@@ -1,5 +1,5 @@
 import { mayNow } from '@/frontend/access/rights';
-import { canTryAgain, chatStateOf, hasNoChatHere, isNewFailure, type ConversationListItem } from '@/shared/types/chatPage';
+import { canTryAgain, chatStateOf, hasNoChatHere, isAutomationRow, isNewFailure, type ConversationListItem } from '@/shared/types/chatPage';
 
 export type RowAction =
   | 'put-away'
@@ -27,7 +27,7 @@ export function actionsFor(rows: readonly ConversationListItem[]): ReadonlySet<R
     ...putAway,
     ...(rows.every(canTryAgain) ? ['retry'] as const : []),
     ...stop,
-    ...(single ? ['rename'] as const : []),
+    ...(single && !isAutomationRow(rows[0]) ? ['rename'] as const : []),
     ...(single && rows[0].source !== 'meeting' ? ['duplicate'] as const : []),
     rows.every(row => row.pinned) ? 'unpin' : 'pin',
     rows.every(row => row.archivedAt !== undefined) ? 'unarchive' : 'archive',

@@ -1,3 +1,4 @@
+import { withoutHelperNotes } from '@/shared/utils/helperResult';
 import { createLogger } from '@/utils/logger';
 import { loadConversationFileMetadata, withConversationFile } from './conversationFiles';
 import { knownConversationSummaries, listConversationSummaries } from './conversationSummaryStore';
@@ -157,7 +158,7 @@ export function completedOutputFromState(state: SharedState): {
   const outputMedia = latestAssistantMedia(state.messages);
   const answer = typeof state.lastResponse === 'string' ? state.lastResponse : '';
   const outputText = answer.trim() || outputMedia ? answer : latestAssistantText(state.messages);
-  return { outputText, ...(outputMedia ? { outputMedia } : {}) };
+  return { outputText: withoutHelperNotes(outputText), ...(outputMedia ? { outputMedia } : {}) };
 }
 
 export async function syncLaneFromPersistedChild(lane: SubflowInvocationLane): Promise<boolean> {

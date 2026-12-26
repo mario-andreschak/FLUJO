@@ -15,6 +15,29 @@ function notSavedInAllLanguages(saves: WaitingSave[]): string[] {
 
 export const hasLauncher = (): boolean => process.env.FLUJO_LAUNCHER === String(process.ppid) && Boolean(process.send);
 
+const ANSWER_MS = 5_000;
+
+/**
+ * Asks the desktop app whether it starts together with this computer, or has it do so from now on. `null` when there is no
+ * desktop app around this FLUJO, or none that can.
+ */
+export async function startWithComputer(wanted?: boolean): Promise<boolean | null> {
+  if (process.env.FLUJO_DESKTOP !== '1' || !hasLauncher()) return null;
+  return new Promise(resolve => {
+    const done = (starts: boolean | null) => {
+      clearTimeout(patience);
+      process.off('message', hear);
+      resolve(starts);
+    };
+    const hear = (message: { type?: unknown; starts?: boolean | null } | null) => {
+      if (message?.type === 'flujo:startsWithComputer') done(message.starts ?? null);
+    };
+    const patience = setTimeout(done, ANSWER_MS, null);
+    process.on('message', hear);
+    process.send?.({ type: 'flujo:startWithComputer', wanted }, undefined, undefined, () => undefined);
+  });
+}
+
 /**
  * Keeps the launcher informed about what is not saved yet, so that it can ask before FLUJO is closed (bin/server-stop.mjs), and
  * does what it says.
