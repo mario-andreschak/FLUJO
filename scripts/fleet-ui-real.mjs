@@ -295,13 +295,13 @@ async function startsATeamOnB(page) {
   check('the team form lists the AIs B has', offered.includes('Qwen 3.5 Coder (local)') && offered.includes(STAND_IN), offered.join(', '));
   await shot(page, '07e-start-team-desktop');
   await team.getByRole('button', { name: 'Start the team' }).click();
-  const pause = page.getByRole('button', { name: 'Pause team' });
+  const pause = page.getByRole('button', { name: 'Pause', exact: true });
   const isStarted = await shows(pause);
   check('A starts a team on B from the page, and it opens', isStarted, isStarted ? '' : (await team.getByRole('alert').allInnerTexts().catch(() => [])).join(' ').slice(0, 200));
   if (!isStarted) { await closeDialog(page); return; }
   await shot(page, '07f-team-started-desktop');
   await page.getByRole('button', { name: 'More options' }).click();
-  await page.getByRole('menuitem', { name: 'Stop team' }).click();
+  await page.getByRole('menuitem', { name: 'Stop', exact: true }).click();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   check('A stops the team on B through B', await shows(page.getByText('Stopped', { exact: true }).first()));
 }

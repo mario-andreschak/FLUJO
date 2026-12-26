@@ -1,15 +1,15 @@
 # Shared debugger state view
 
-`src/shared/types/execution/debuggerState.ts` describes the fields Chat and
-DebuggerCanvas read from existing debug responses. It owns the consumer state,
+`src/shared/types/execution/debuggerState.ts` describes the fields the
+details of a chat read from existing debug responses. It owns the consumer state,
 completed-step and safe-boundary views. Its dependencies are shared chat, flow,
 tracking, invocation and model-input types, plus OpenAI tool-call types. All
 imports and exports are type-only.
 
 The backend `SharedState` interface extends `DebuggerStateView`, retaining its
 existing fields and private execution capabilities. Typecheck enforces producer
-compatibility, including trace and boundary shapes. Frontend consumers and the
-shared graph-edge helper use the views directly.
+compatibility, including trace and boundary shapes. Frontend consumers use the
+views directly.
 
 The view names no execution authority, abort signal, provider client, extension
 context or MCP dispatch capability. Completed-step state/results remain opaque

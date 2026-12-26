@@ -11,7 +11,8 @@ import type { HarnessProbe, HarnessRun } from '@/shared/types/harness';
 import { acceptHarnessLesson, acceptHarnessProposal, nextHarnessOperation, type HarnessOperation } from './engine';
 import { scoreHarnessOutput } from './evaluation';
 import { harnessAssessmentOperation, parseHarnessAssessment } from './assessment';
-import { completeHarnessOperation, getHarnessModel } from './model';
+import type { HarnessAsked, HarnessEarlierAnswers } from './executionScope';
+import { askHarnessModel, getHarnessModel } from './model';
 import { HarnessAgentStopped, HarnessRealToolRan, HarnessUntestable, probeHarnessRuntime } from './runtimeProbe';
 import { HarnessQuiet, whileActive } from './comparisonTools';
 import { assertHarnessEnabled, HarnessError } from './errors';
@@ -20,7 +21,7 @@ import { harnessRunChangedAt, loadHarnessRun, openHarnessRunIds, saveHarnessRun 
 
 const log = createLogger('backend/services/harness/driver');
 
-interface Driver { controller: AbortController; done: Promise<void>; run?: HarnessRun }
+interface Driver { controller: AbortController; done: Promise<void>; run?: HarnessRun; earlier: { of?: string; begunAt: Date; answers: HarnessEarlierAnswers } }
 const root = globalThis as typeof globalThis & { __flujoHarnessDrivers?: Map<string, Driver> };
 const drivers = root.__flujoHarnessDrivers ??= new Map();
 type Lock = Parameters<Parameters<typeof withWorkspaceRuntimeLock>[1]>[0];
@@ -41,7 +42,7 @@ export function driveHarnessRun(id: string): Promise<void> {
   const key = workspaceCacheKey(id);
   const running = drivers.get(key);
   if (running && !running.controller.signal.aborted) return running.done;
-  const driver: Driver = { controller: new AbortController(), done: Promise.resolve() };
+  const driver: Driver = { controller: new AbortController(), done: Promise.resolve(), earlier: { begunAt: new Date(), answers: new Map() } };
   driver.done = (async () => {
     await running?.done;
     await drive(id, driver);
@@ -65,7 +66,7 @@ async function drive(id: string, driver: Driver) {
       const { provider, adapter, baseUrl } = driver.run ? await getHarnessModel(driver.run.input.modelId).catch(() => ({} as Record<string, undefined>)) : {};
       const place = await acquireBackgroundPlace({ owner: `improve:${driver.run?.profileId ?? id}`, signal,
         provider: providerPlaceKey({ provider, adapter, baseUrl }) });
-      try { driver.run = await harnessRunLock(id, lock => step(id, driver.run, lock, signal)); }
+      try { driver.run = await harnessRunLock(id, lock => step(id, driver, lock)); }
       finally { place.release(); }
       troubles = 0;
       if (!driver.run || driver.run.status !== 'pending' || driver.run.paused) return;
@@ -80,7 +81,7 @@ async function drive(id: string, driver: Driver) {
 }
 
 /** One question to an AI, or one try of the agent, with its answer saved. */
-async function step(id: string, known: HarnessRun | undefined, lock: Lock, signal: AbortSignal): Promise<HarnessRun | undefined> {
+async function step(id: string, { run: known, controller: { signal }, earlier }: Driver, lock: Lock): Promise<HarnessRun | undefined> {
   const current = known && await harnessRunChangedAt(id) === known.updatedAt;
   const run = current ? known : await loadHarnessRun(id) ?? undefined;
   if (!run || run.status !== 'pending' || run.paused || (run.waiting?.until ?? 0) > Date.now()) return run;
@@ -101,18 +102,25 @@ async function step(id: string, known: HarnessRun | undefined, lock: Lock, signa
   }
   const operation = run.unjudged ? judgement(run) : nextHarnessOperation(run);
   if (!operation) { await save(); return run; }
+  if (earlier.of !== operation.key) {
+    earlier.of = operation.key;
+    earlier.begunAt = new Date();
+    earlier.answers.clear();
+  }
+  const asked: HarnessAsked = {};
   run.pendingOperation = operation.key;
   run.callsStarted++;
   await save();
   try {
-    await perform(run, operation, signal, save);
+    await perform(run, operation, { signal, asked, earlier }, save);
+    run.standIn = asked.standIn;
     run.callsCompleted++;
     run.waiting = undefined;
     run.unusableAnswers = undefined;
     // What is chosen is fixed before anyone sees how it does on the examples kept back.
     if (!run.unjudged) nextHarnessOperation(run);
   } catch (error) {
-    if (!signal.aborted) settleFailure(run, operation, error);
+    if (!signal.aborted) settleFailure(run, operation, error, asked);
   }
   run.pendingOperation = undefined;
   await save();
@@ -134,7 +142,7 @@ function understood<T>(read: () => T): T {
   catch (error) { throw new UnusableAnswer(error instanceof Error ? error.message : String(error)); }
 }
 
-async function perform(run: HarnessRun, operation: HarnessOperation, signal: AbortSignal, save: () => Promise<void>) {
+async function perform(run: HarnessRun, operation: HarnessOperation, { signal, asked, earlier }: { signal: AbortSignal; asked: HarnessAsked; earlier: Driver['earlier'] }, save: () => Promise<void>) {
   const quiet = run.quiet ??= { longestMs: 0 };
   const beforeCall = async () => {
     signal.throwIfAborted();
@@ -146,9 +154,9 @@ async function perform(run: HarnessRun, operation: HarnessOperation, signal: Abo
     if (tokens === null) run.unknownUsageCalls += completedCalls; else run.totalTokens += tokens;
   };
   const result: Pick<HarnessProbe, 'output' | 'durationMs' | 'tokens'> & Partial<HarnessProbe> = operation.kind === 'probe' && run.runtime
-    ? await probeHarnessRuntime(run, operation, { signal, quiet, beforeCall, afterCall })
+    ? await probeHarnessRuntime(run, operation, { signal, asked, earlier: earlier.answers, begunAt: earlier.begunAt, quiet, beforeCall, afterCall })
     : await whileActive(signal, quiet, async (active, activity) =>
-      completeHarnessOperation(await getHarnessModel(run.input.modelId), operation, { signal: active, activity, beforeCall, afterCall }));
+      askHarnessModel(run.input.modelId, operation, { signal: active, asked, activity, beforeCall, afterCall }));
   run.modelTimeMs += result.durationMs;
   if (operation.kind === 'probe') {
     const candidate = run.candidates.find(item => item.id === operation.candidateId)!;
@@ -178,7 +186,7 @@ const UNUSABLE_ANSWERS = 3;
 const failsForGood = (error: unknown, { status, message }: ReturnType<typeof extractRetryErrorFacts>) =>
   error instanceof HarnessAgentStopped || [400, 413, 422].includes(status ?? 0) || isContextOverflowText(message);
 
-function settleFailure(run: HarnessRun, operation: HarnessOperation, thrown: unknown) {
+function settleFailure(run: HarnessRun, operation: HarnessOperation, thrown: unknown, { notAnswering }: HarnessAsked) {
   const realToolRan = thrown instanceof HarnessRealToolRan;
   const error = realToolRan ? thrown.cause : thrown;
   if (error instanceof HarnessUntestable) {
@@ -200,6 +208,7 @@ function settleFailure(run: HarnessRun, operation: HarnessOperation, thrown: unk
   if (retry || usedUp || error instanceof HarnessQuiet) {
     if (realToolRan) { run.paused = 'real-tools'; return; }
     run.waiting = { reason: usedUp ? 'plan' : 'busy', tries: tries + 1,
+      ...(notAnswering ? { ai: notAnswering.displayName || notAnswering.name } : {}),
       until: retry?.retryAt ?? usageLimitResetAt(facts.message) ?? Date.now() + busyRetryDelayMs(tries) };
     return;
   }

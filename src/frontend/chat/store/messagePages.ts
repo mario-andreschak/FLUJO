@@ -96,6 +96,17 @@ function endBeginsAt(pages: Pages): FlujoChatMessage | undefined {
   return pages[index]?.before === undefined ? undefined : pages[index].messages[0];
 }
 
+/** The result of a tool stands behind its call, also when the person wrote something in between. */
+function placeBehindCall(pages: Pages, result: FlujoChatMessage, callId: string): Pages | undefined {
+  const calls = ({ role, tool_calls: made }: FlujoChatMessage) => role === 'assistant' && made?.some(({ id }) => id === callId);
+  const page = pages.findLast(({ messages }) => messages.some(calls));
+  if (!page) return undefined;
+  let at = page.messages.findLastIndex(calls) + 1;
+  while (page.messages[at]?.role === 'tool') at += 1;
+  if (at === page.messages.length && page === pages.at(-1)) return undefined;
+  return pages.map(other => other === page ? { ...page, messages: page.messages.toSpliced(at, 0, result) } : other);
+}
+
 /**
  * Puts a message of the server where it belongs. Says no when that place is not loaded: behind the loaded end, or
  * among the older messages when an old message changed.
@@ -109,6 +120,8 @@ export function placeMessage(pages: Pages, message: FlujoChatMessage): Pages | u
     });
     return pages.map(page => page === known ? { ...page, messages } : page);
   }
+  const answered = message.role === 'tool' ? placeBehindCall(pages, message, message.tool_call_id) : undefined;
+  if (answered) return answered;
   if (!endIsLoaded(pages)) return undefined;
   const begin = endBeginsAt(pages);
   if (begin && message.timestamp < begin.timestamp) return undefined;

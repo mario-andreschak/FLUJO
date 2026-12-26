@@ -166,11 +166,11 @@ describe('the keyboard', () => {
     expect(shownTab()).toBe('Files');
     expect(document.activeElement).toBe(tab('Files'));
     await press('End');
-    expect(shownTab()).toBe('Test');
+    expect(shownTab()).toBe('AI');
     await press('ArrowRight');
     expect(shownTab()).toBe('Progress');
     await press('ArrowLeft');
-    expect(shownTab()).toBe('Test');
+    expect(shownTab()).toBe('AI');
     await press('Home');
     expect(shownTab()).toBe('Progress');
     expect(screen.getAllByRole('tab').filter(({ tabIndex }) => tabIndex === 0)).toHaveLength(1);

@@ -146,7 +146,9 @@ export interface HarnessRun {
   /** The person paused the run, or a try did not end after a real tool may have run and FLUJO asks before it repeats that try. */
   paused?: 'person' | 'real-tools';
   /** The AI is busy or its plan is used up; the run goes on by itself at `until`. */
-  waiting?: { reason: 'plan' | 'busy'; until: number; tries: number };
+  waiting?: { reason: 'plan' | 'busy'; until: number; tries: number; /** The AI that does not answer. */ ai?: string };
+  /** In the last step another AI worked in the place of one that did not answer. */
+  standIn?: { of: string; by: string };
   /** Answers in a row that FLUJO could not use. */
   unusableAnswers?: number;
   /** An answer of the agent that still has to be judged. It is kept, so that a wait for the judging AI never repeats it. */
@@ -198,12 +200,6 @@ export function harnessRequestCount(input: Pick<HarnessInput, 'cases' | 'rounds'
   return tries * (input.rubric ? 2 : 1) + 3 * input.rounds + 1;
 }
 
-/**
- * In how many of 100 other requests the better version could still be worse although it was not worse in any of
- * `checked` new ones (95% certainty). The honest limit of a small test: 95 after one example, 26 after ten.
- */
-export const harnessUnprovenShare = (checked: number) => Math.ceil(100 * (1 - 0.05 ** (1 / checked)));
-
 export interface HarnessRunRow {
   id: string;
   name: string;
@@ -230,7 +226,7 @@ export interface HarnessExample {
 export interface HarnessExamplePage { examples: HarnessExample[]; next: string | null }
 
 /** What the page shows of a run. The full texts of one example are asked for when it is opened. */
-export interface HarnessRunView extends Pick<HarnessRun, 'id' | 'createdAt' | 'updatedAt' | 'status' | 'paused' | 'waiting' | 'errorCode' | 'error'
+export interface HarnessRunView extends Pick<HarnessRun, 'id' | 'createdAt' | 'updatedAt' | 'status' | 'paused' | 'waiting' | 'standIn' | 'errorCode' | 'error'
   | 'model' | 'profileId' | 'origin' | 'selectedId' | 'decision' | 'lesson' | 'untestable' | 'stoppedOn' | 'seenBefore' | 'promotedFlowId' | 'activatedVersionId'
   | 'totalTokens' | 'modelCallsStarted' | 'modelTimeMs'> {
   used: boolean;

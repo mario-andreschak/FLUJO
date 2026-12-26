@@ -121,7 +121,7 @@ export const TurnView = memo(function TurnView({
   const parts: readonly TalkPart[] = isWriting ? withText(turn.parts, open, nameOfWriter(run?.answeredBy, open)) : turn.parts;
   const lastSteps = parts.findLast(part => part.kind === 'steps');
   const isBusy = isWriting || needsPerson || steps.some(step => step.state === 'working');
-  const saysNow = run !== undefined && (isStopping || isWaiting(run) || !isBusy);
+  const saysNow = run !== undefined && (isStopping || (run.waitsFor !== 'test' && (isWaiting(run) || !isBusy)));
   const isInWork = (part: TalkPart) => canFold(part) && !answers.has(part.id);
   const endsWithText = run !== undefined && parts.at(-1)?.kind === 'text';
   const shownParts = parts.filter(part => !isFolded || turn.stepCount === 0 || isOpen || !isInWork(part));

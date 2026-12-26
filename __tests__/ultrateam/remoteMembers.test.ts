@@ -20,6 +20,8 @@ jest.mock('@/backend/services/ultrateam/chatDelivery', () => ({ deliverTeamMessa
 const records = new Map<string, UltrateamRecord>();
 jest.mock('@/backend/services/ultrateam/teamStore', () => ({
   ULTRATEAM_GOAL_TASK: 'goal',
+  hasUltrateamEnded: jest.requireActual('@/backend/services/ultrateam/teamStore').hasUltrateamEnded,
+  tellChatOfTeam: jest.fn(),
   ultrateamDirectory: (id: string) => `/data/ultrateam/${id}`,
   ultrateamBoardPath: (id: string) => `/data/ultrateam/${id}/board.sqlite`,
   loadUltrateam: async (id: string) => records.get(id) ?? null,
@@ -39,7 +41,7 @@ import { waitForCalls, waitUntil } from '../helpers/waitFor';
 
 const TEAM = 'team-k1-0123abcd';
 const request: RemoteTurnRequest = {
-  teamId: TEAM, member: 'ana', homeWorkspace: 'default-workspace', goal: 'Write a guide', label: 'ana · Ultrateam builder',
+  teamId: TEAM, member: 'ana', homeWorkspace: 'default-workspace', goal: 'Write a guide', label: 'ana',
   prompt: 'claim part-1', childConversationId: 'c-ana', continueConversation: false, model: 'qwen', effort: 'high',
 };
 

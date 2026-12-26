@@ -768,6 +768,43 @@ describe('a new agent', () => {
     expect(flujo.agents[0].nodes.map(node => (node.data.properties as { boundServer?: string } | undefined)?.boundServer).filter(Boolean)).toEqual(['books']);
   });
 
+  it.each(['chosen in "New agent"', 'dropped on the page'])('shows what is in a file somebody gave them, %s, and then the agent', async (way) => {
+    const asked: unknown[] = [];
+    const inside = { servers: [], models: [], installedModels: [], flows: [], plannedExecutions: [], secrets: [], globals: [], missingGlobals: [] };
+    const nothing = { ok: true, created: [], updated: [], skipped: [], disabled: [], errors: [], servers: [], missingGlobals: [] };
+    renderAgents({ agents: [report()], address: way.startsWith('chosen') ? '/flows?new=agent' : '/flows' });
+    jest.mocked(global.fetch).mockImplementation(async (address, options) => {
+      if (String(address) !== '/api/packages/install') return notFound as Response;
+      const body = JSON.parse(String(options?.body));
+      asked.push(body);
+      return answered(body.consentGranted ? { ...nothing, created: [{ type: 'flow', name: 'Weekly report', id: 'report' }] } : { ...nothing, preview: inside }) as Response;
+    });
+    const file = Object.assign(new File([], 'report.json'), { text: async () => '{"name":"Anna’s report"}' });
+    if (way.startsWith('chosen')) fireEvent.change(await screen.findByLabelText('From a file', { selector: 'input' }), { target: { files: [file] } });
+    else {
+      await screen.findAllByText('Weekly report');
+      fireEvent.drop(window, { dataTransfer: { types: ['Files'], files: [file] } });
+    }
+    await screen.findByRole('dialog', { name: 'Install Anna’s report' });
+    click(await screen.findByRole('button', { name: 'Install' }));
+    click(await screen.findByRole('button', { name: 'Show it' }));
+    await waitFor(() => expect(window.location.search).toBe('?flow=report&mode=edit'));
+    expect(asked).toEqual([false, true].map(consentGranted => expect.objectContaining({ source: 'file', manifest: { name: 'Anna’s report' }, consentGranted })));
+  });
+
+  it('shows one after the other when several files are dropped on the page', async () => {
+    const preview = { servers: [], models: [], installedModels: [], flows: [], plannedExecutions: [], secrets: [], globals: [], missingGlobals: [] };
+    renderAgents({ agents: [report()] });
+    jest.mocked(global.fetch).mockImplementation(async address => (String(address) === '/api/packages/install'
+      ? answered({ ok: true, created: [], updated: [], skipped: [], disabled: [], errors: [], servers: [], missingGlobals: [], preview }) : notFound) as Response);
+    await screen.findAllByText('Weekly report');
+    const files = ['First', 'Second'].map(name => Object.assign(new File([], 'agent.json'), { text: async () => JSON.stringify({ name }) }));
+    fireEvent.drop(window, { dataTransfer: { types: ['Files'], files } });
+    click(within(await screen.findByRole('dialog', { name: 'Install First' })).getByRole('button', { name: 'Close' }));
+    click(within(await screen.findByRole('dialog', { name: 'Install Second' })).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
   it('shows a package again after Undo', async () => {
     let isHere = true;
     const helpers = { packageName: 'Helpers', version: '1.0.0', installedAt: '2026-12-21T08:00:00.000Z', entityCounts: { flows: 1, models: 0, servers: 0, plannedExecutions: 0 } };

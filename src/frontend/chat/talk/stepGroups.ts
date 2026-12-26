@@ -19,7 +19,7 @@ const kinds: { [Key in StepSentence['key']]?: Kind } = {
 
 /** Each of these is something of its own to look at, however many there are. */
 const alone = new Set<StepSentence['key']>([
-  'chat.step.askedYou', 'chat.step.askedHelper', 'chat.step.askedNamedHelper', 'chat.step.wentOn',
+  'chat.step.askedYou', 'chat.step.askedHelper', 'chat.step.askedNamedHelper', 'chat.step.wentOn', 'chat.step.wentOnNext',
   'chat.step.startedTeam', 'chat.step.ranWorkflow',
 ]);
 

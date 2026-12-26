@@ -1,5 +1,5 @@
 import type { FleetMachineView, FleetOpenResult, FleetOverview } from '@/shared/types/fleet';
-import type { UltrateamAction, UltrateamEvent, UltrateamEventsPage, UltrateamModelChoice, UltrateamTaskChange, UltrateamView } from '@/shared/types/ultrateam';
+import type { UltrateamAction, UltrateamEvent, UltrateamEventsPage, UltrateamModelChoice, UltrateamView, UltrateamViewTask } from '@/shared/types/ultrateam';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 
 /**
@@ -64,11 +64,11 @@ export async function readTeam(teamId: string, place: TeamPlace = {}): Promise<T
   return answer<TeamRead>(response);
 }
 
-/** What was changed about one task since it was given out, newest first. */
-export async function readTaskChanges(teamId: string, taskId: string, place: TeamPlace): Promise<UltrateamTaskChange[]> {
+/** One task with what was changed about it since it was given out, newest first, and with what was handed in for it. */
+export async function readTask(teamId: string, taskId: string, place: TeamPlace): Promise<UltrateamViewTask | undefined> {
   const response = await fetch(teamUrl(teamId, place, '', new URLSearchParams({ changesOf: taskId })), { cache: 'no-store' });
   const { team } = await answer<TeamRead>(response);
-  return [...team.tasks, ...(team.takenBack ?? [])].find((task) => task.taskId === taskId)?.changes ?? [];
+  return [...team.tasks, ...(team.takenBack ?? [])].find((task) => task.taskId === taskId);
 }
 
 export async function readChatTeams(conversationId?: string, workspace?: string): Promise<UltrateamView[]> {

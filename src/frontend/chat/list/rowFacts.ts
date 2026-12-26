@@ -10,6 +10,7 @@ import {
   type ChatState,
   type ConversationListItem,
   type MatterMachine,
+  type TeamOfChat,
 } from '@/shared/types/chatPage';
 import { sayStep } from '@/shared/utils/stepLineOf';
 import { clock, sayAnswer, sayMachine, startOfDay, timeWords } from '../store/timeWords';
@@ -22,6 +23,7 @@ type RowFact =
   | { kind: 'asks'; row: ConversationListItem }
   | { kind: 'failed'; row: ConversationListItem }
   | { kind: 'paused'; until?: number }
+  | { kind: 'team'; team: TeamOfChat }
   | { kind: 'step'; step: ChatActivity }
   | { kind: 'answer'; text: string }
   | { kind: 'held'; name: string }
@@ -52,6 +54,7 @@ function factsOf(row: ConversationListItem, worthSaying: WorthSaying): RowFact[]
   return [
     ...(row.elsewhere ? [{ kind: row.elsewhere.isAnswered ? 'answered' : 'elsewhere', machine: row.elsewhere } as const] : []),
     ...(state ? [state] : []),
+    ...(row.team?.total ? [{ kind: 'team', team: row.team } as const] : []),
     ...(row.from ? [{ kind: 'from', name: row.from } as const] : []),
     ...(worthSaying.archived && row.archivedAt !== undefined ? [{ kind: 'archived' } as const] : []),
     ...(worthSaying.folder && row.folder ? [{ kind: 'folder', name: row.folder.name } as const] : []),
@@ -89,6 +92,7 @@ function sayFact(fact: RowFact, today: number, i18n: I18n, whole: boolean): stri
     case 'paused':
       if (fact.until === undefined || fact.until <= serverNow()) return t('chat.list.state.paused');
       return t(startOfDay(fact.until) === today ? 'chat.list.goesOn' : 'chat.list.goesOnLater', { time: timeWords(fact.until, today, i18n) });
+    case 'team': return t('chat.list.team', { done: fact.team.done, count: fact.team.total });
     case 'step': return sayStep(fact.step, t, true);
     case 'answer': return fact.text;
     case 'held': return t('chat.list.waitsForAutomation', { name: fact.name });

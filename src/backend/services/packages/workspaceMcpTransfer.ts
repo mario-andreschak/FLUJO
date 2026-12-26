@@ -72,10 +72,14 @@ export function selectWorkspaceFlowDependencies(
       throw new Error('Select at least one valid flow ID for the worker.');
     }
     const resolved = resolveDependencies({ flowIds }, { ...entities, plannedExecutions: [] });
-    if (resolved.warnings.length) throw new Error(`The selected flows have unresolved dependencies: ${resolved.warnings.join(' ')}`);
+    const gone = [
+      ...flowIds.filter(id => !resolved.flowIds.includes(id)).map(id => `missing flow "${id}"`),
+      ...resolved.notes.flatMap(note => note.kind === 'gone' ? `missing ${note.type} used by "${note.usedBy}"` : []),
+    ];
+    if (gone.length) throw new Error(`The selected flows have unresolved dependencies: ${gone.join(', ')}`);
     selectedFlows = resolved.flowIds;
     selectedModels = resolved.modelIds;
-    selectedServers = resolved.mcpServerNames;
+    selectedServers = [...resolved.mcpServerNames, ...resolved.notes.flatMap(note => note.kind === 'app-stays' ? note.name : [])];
     const required = new Set(selectedServers);
     for (const flow of entities.flows.filter(candidate => selectedFlows.includes(candidate.id))) {
       if ((flow.nodes ?? []).some(node => node.data?.properties?.parallelSubflowIdsVar)) {

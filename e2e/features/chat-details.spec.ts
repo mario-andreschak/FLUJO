@@ -15,7 +15,7 @@ const tab = (page: Page, name: string) => panel(page).getByRole('tab', { name, e
 async function open(page: Page, { locale = 'en', ...options }: { locale?: string; isPaused?: boolean } = {}) {
   await page.addInitScript(language => localStorage.setItem('flujo.locale', language), locale);
   const server = await answerForDetails(page, options);
-  await openTalk(page, flujo.baseURL, 'details', createDetailsDemo());
+  await openTalk(page, flujo.baseURL, 'details', createDetailsDemo(options));
   await expect(page.locator('[data-message]').first()).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.look.toEnd())).toBeLessThanOrEqual(1);
   return server;
@@ -157,7 +157,7 @@ test('goes with the work by itself, and asks for nothing while nothing changes',
   await expect(panel(page).getByRole('heading', { name: 'To do · 2 of 5' })).toBeVisible();
   await expect(panel(page).getByRole('button', { name: /Faster start page/ })).toBeVisible();
   await expect(panel(page).getByRole('button', { name: /Reads app\/scripts\.ts/ })).toBeVisible();
-  for (const [part, shown] of [['Files', /page\.tsx/], ['Steps', 'Ran npm run measure -- --page start'], ['AI', 'Requests · 24'], ['Test', 'Pause at my next message']] as const) {
+  for (const [part, shown] of [['Files', /page\.tsx/], ['Steps', 'Ran npm run measure -- --page start'], ['AI', 'Requests · 24']] as const) {
     await tab(page, part).click();
     await expect(panel(page).getByText(shown).first()).toBeVisible();
     const before = seen.length;
@@ -256,14 +256,12 @@ for (const { locale, zoom } of [{ locale: 'en', zoom: 1 }, { locale: 'de', zoom:
   });
 }
 
-test('holds the debugger below each other, with everything to press in view', async ({ page }) => {
+test('holds the work before a step, with the ways to go on in view', async ({ page }) => {
   await open(page, { isPaused: true });
+  await page.evaluate(() => window.goOn());
   await button(page).click();
-  await tab(page, 'Test').click();
+  await tab(page, 'Steps').click();
   const pane = panel(page).getByRole('tabpanel');
-  for (const name of [/Step next/, /Continue/, /^Stop/]) await expect(pane.getByRole('button', { name })).toBeInViewport();
+  for (const name of ['Next step', 'Go on']) await expect(pane.getByRole('button', { name, exact: true })).toBeInViewport();
   expect(await pane.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
-  const { shown, all } = await pane.locator('pre').first().evaluate(element => ({ shown: element.clientHeight, all: element.scrollHeight }));
-  expect(all).toBeGreaterThan(2_000);
-  expect(shown).toBeLessThan(page.viewportSize()!.height / 2);
 });

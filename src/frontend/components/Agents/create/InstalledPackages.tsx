@@ -6,12 +6,12 @@ import { Failed } from '@/frontend/chat/setup/Failed';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
 import { Loaded } from '@/frontend/components/shared/Loaded';
 import { useReading } from '@/frontend/hooks/useReading';
+import type { PackageToInstall } from '@/frontend/components/Packages/packageToInstall';
 import { ItemRow, LongList, MoreMenu, QuietButton, Section } from '@/frontend/components/ui';
 import { useApps } from '@/frontend/components/mcp/page/useApps';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { DeletedSummary } from '@/shared/types/trash';
 import AppsOfPackage from './AppsOfPackage';
-import type { PackageToInstall } from './FindPackages';
 import { readInstalled, readUpdates, uninstall, type InstalledPackage } from './packageRequests';
 
 /** Packages that are here already: what they brought, a newer version, and taking them away. */
@@ -55,7 +55,7 @@ export default function InstalledPackages({ onInstall, onRemoved, onRecentlyDele
                     secondary={contentOf(item)}
                     trailing={(
                       <>
-                        {packageId && <QuietButton changes size="small" onClick={() => onInstall({ id: packageId, name: item.packageName, version: newVersion, isUpdate: true })}>{t('agents.package.update', { version: newVersion ?? '' })}</QuietButton>}
+                        {packageId && <QuietButton changes size="small" onClick={() => onInstall({ from: { packageId }, name: item.packageName, version: newVersion, isUpdate: true })}>{t('agents.package.update', { version: newVersion ?? '' })}</QuietButton>}
                         <MoreMenu label={t('ui.list.moreFor', { name: item.packageName })} items={[{ key: 'remove', label: t('ui.list.delete'), onSelect: () => void remove(item.packageName) }]} />
                       </>
                     )}
@@ -63,7 +63,7 @@ export default function InstalledPackages({ onInstall, onRemoved, onRecentlyDele
                   <AppsOfPackage
                     of={item}
                     all={apps}
-                    onInstallAgain={() => onInstall({ id: item.packageId ?? '', name: item.packageName, version: item.version, isUpdate: true })}
+                    onInstallAgain={() => onInstall({ from: item.packageId ? { packageId: item.packageId } : { packageName: item.packageName }, name: item.packageName, version: item.version, isUpdate: true })}
                   />
                 </>
               );

@@ -3,13 +3,13 @@ import { useDoing } from '@/frontend/chat/setup/useDoing';
 import { useReading } from '@/frontend/hooks/useReading';
 import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import { changeSharedValues } from '@/frontend/services/sharedValues';
-import { packageService, type InstallSummary } from '@/frontend/services/packages';
+import { packageService, type InstallSummary, type PackagePlace } from '@/frontend/services/packages';
 import type { PackageValueUse } from '@/shared/types/package/install';
 import { useNewNames } from './useNewNames';
 
 /** Looks into a package without changing anything here, and installs it as the person wants it. */
-export function useInstall({ packageId, version, onInstalled }: { packageId: string; version?: string; onInstalled: () => void }) {
-  const look = useReading(`${packageId} ${version}`, () => packageService.installFromRegistry({ packageId, version, consentGranted: false }));
+export function useInstall({ from, version, onInstalled }: { from: PackagePlace; version?: string; onInstalled: () => void }) {
+  const look = useReading('look', () => packageService.install({ from, version, consentGranted: false }));
   const package_ = look.value;
   const inside = package_?.preview;
   const names = useNewNames(inside?.flowDetails, inside?.triggerDetails);
@@ -35,8 +35,8 @@ export function useInstall({ packageId, version, onInstalled }: { packageId: str
     if (Object.keys(variables).length > 0) {
       await changeSharedValues({ action: 'setAll', variables }).catch((cause) => { throw new Error(wordsOf(cause)); });
     }
-    const summary = await packageService.installFromRegistry({
-      packageId,
+    const summary = await packageService.install({
+      from,
       version: package_?.package?.version ?? version,
       reviewDigest: package_?.reviewDigest,
       secrets: keys,

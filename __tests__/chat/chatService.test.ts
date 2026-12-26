@@ -180,17 +180,6 @@ describe('chatService REST methods', () => {
     expect(fetchMock).toHaveBeenLastCalledWith('/v1/chat/conversations/c/debug/attach', { method: 'DELETE' });
   });
 
-  it('setBreakpoints: PUT with breakpoints array', async () => {
-    fetchMock.mockResolvedValueOnce(makeResponse(200, { success: true, breakpoints: ['n1'] }));
-
-    await chatService.setBreakpoints('c', ['n1']);
-
-    expect(fetchMock).toHaveBeenCalledWith('/v1/chat/conversations/c/breakpoints', expect.objectContaining({
-      method: 'PUT',
-      body: JSON.stringify({ breakpoints: ['n1'] }),
-    }));
-  });
-
   it('cancel: POST to the cancel route', async () => {
     fetchMock.mockResolvedValueOnce(makeResponse(200, {}));
     await chatService.cancel('c');

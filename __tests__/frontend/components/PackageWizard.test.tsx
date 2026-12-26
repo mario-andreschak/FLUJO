@@ -21,15 +21,15 @@ let build: jest.SpyInstance;
 beforeEach(() => {
   jest.spyOn(getPackageService(), 'resolve').mockResolvedValue({
     resolved: {
-      flowIds: ['report'], modelIds: ['ai'], mcpServerNames: [], plannedExecutionIds: [], warnings: [],
+      flowIds: ['report'], modelIds: ['ai'], mcpServerNames: [], plannedExecutionIds: [], notes: [{ kind: 'app-stays', name: 'notes', why: 'only-here' }],
       autoAdded: [{ type: 'model', id: 'ai', reason: 'used by flow "Weekly report"' }],
     },
-    mcp: { ok: true, errors: [], servers: [] }, secrets: [], globals: [],
+    secrets: [], globals: [],
   });
   jest.spyOn(getPackageService(), 'deriveSecrets').mockResolvedValue({
     proposals: [privateText('home', 'C:/Users/anna/reports'), privateText('repo', 'anna/reports', 'low')], warnings: [],
   } as never);
-  build = jest.spyOn(getPackageService(), 'build').mockResolvedValue({ ok: true, json: '{"name":"Report"}', warnings: [] } as never);
+  build = jest.spyOn(getPackageService(), 'build').mockResolvedValue({ ok: true, json: '{"name":"Report"}', problems: [], notes: [] } as never);
   URL.createObjectURL = () => 'blob:package';
   URL.revokeObjectURL = () => undefined;
 });
@@ -48,8 +48,11 @@ const toTheName = async () => {
 it('says why something comes along, keeps private texts here and leaves out the doubtful ones', async () => {
   render(<I18nProvider><PackageWizard flowIds={['report']} onClose={() => undefined} /></I18nProvider>);
   expect(await screen.findByRole('checkbox', { name: 'Weekly report' })).toBeChecked();
-  expect(screen.getByRole('checkbox', { name: 'Read my mail' })).not.toBeChecked();
+  expect(screen.queryByRole('checkbox', { name: 'Read my mail' })).toBeNull();
+  await click('Other agents');
+  expect(await screen.findByRole('checkbox', { name: 'Read my mail' })).not.toBeChecked();
   await click('Next');
+  expect(await screen.findByText(/The app “notes” is only on this computer/)).toBeInTheDocument();
   expect(await screen.findByText(/the agent “Weekly report” uses it/)).toBeInTheDocument();
   expect(await screen.findByRole('checkbox', { name: 'C:/Users/anna/reports' })).toBeChecked();
   expect(screen.getByRole('checkbox', { name: 'anna/reports' })).not.toBeChecked();
@@ -63,9 +66,19 @@ it('says why something comes along, keeps private texts here and leaves out the 
 
 it('says at the field that a name is missing and makes nothing', async () => {
   await toTheName();
+  const name = screen.getByRole('textbox', { name: /^Name/ });
+  expect(name).toHaveValue('Weekly report');
+  fireEvent.change(name, { target: { value: '' } });
   await click('Save as a file');
   expect(screen.getByText('A name is needed.')).toBeInTheDocument();
   expect(build).not.toHaveBeenCalled();
+});
+
+it('says in a sentence what keeps the file from being made', async () => {
+  build.mockResolvedValue({ ok: false, problems: [{ part: { type: 'model', name: 'Claude' }, kind: 'setting', setting: 'maxTurns' }], notes: [] } as never);
+  await toTheName();
+  await click('Save as a file');
+  expect(await screen.findByText(/A setting of “Claude” is not right: maxTurns/)).toBeInTheDocument();
 });
 
 it('asks for the account right there when publishing needs it, and keeps what was typed', async () => {

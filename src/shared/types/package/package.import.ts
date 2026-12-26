@@ -13,7 +13,7 @@
  * imports this directly in the browser.
  */
 import type { FlujoPackage } from './package';
-import { validatePackage } from './package.serialize';
+import { readPackage, type PackageReadProblem } from './package.read';
 
 /** The entity ids/names that currently exist on this host. */
 export interface AvailableEntities {
@@ -108,25 +108,11 @@ export function packageToWizardDraft(pkg: FlujoPackage, available: AvailableEnti
   };
 }
 
-export type ParseImportedPackageResult =
-  | { ok: true; package: FlujoPackage }
-  | { ok: false; errors: string[] };
-
-/**
- * Parse + validate an uploaded manifest file's text. Never throws: bad JSON and
- * schema violations both come back as human-readable errors for the wizard to
- * render.
- */
-export function parseImportedPackage(text: string): ParseImportedPackageResult {
-  let raw: unknown;
+/** Reads the text of a package file. Text that is no JSON is no package either. */
+export function parseImportedPackage(text: string): { ok: true; package: FlujoPackage } | { ok: false; problem: PackageReadProblem } {
   try {
-    raw = JSON.parse(text);
-  } catch (err) {
-    return { ok: false, errors: [`Not valid JSON: ${err instanceof Error ? err.message : String(err)}`] };
+    return readPackage(JSON.parse(text));
+  } catch {
+    return { ok: false, problem: 'not-a-package' };
   }
-  const result = validatePackage(raw);
-  if (!result.success || !result.data) {
-    return { ok: false, errors: result.errors ?? ['Not a valid FLUJO package manifest'] };
-  }
-  return { ok: true, package: result.data };
 }

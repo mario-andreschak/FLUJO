@@ -19,7 +19,7 @@ const read = async (query = ''): Promise<InstalledPackage[]> => {
   return ((await response.json()) as { packages?: InstalledPackage[] }).packages ?? [];
 };
 
-/** What was installed from the directory. */
+/** What was installed as a package. */
 export const readInstalled = () => read();
 
 /** The new versions by the name of the package. Asks the directory, which can take a while or be out of reach. */

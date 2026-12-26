@@ -1,13 +1,24 @@
 import { isHandoffToolName } from '@/shared/utils/handoffNaming';
+import pick from 'lodash/pick';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
-import type { CompletionAdapter, CompletionInput } from '@/backend/services/model/adapters/types';
+import type { CompletionAdapter, CompletionInput, CompletionResult } from '@/backend/services/model/adapters/types';
 import type { Model } from '@/shared/types/model';
 import type { GuidanceLevel } from '@/shared/types/model/guidanceChoice';
 import type { HarnessPersonaToolPolicy, HarnessRuntimeSnapshot, HarnessToolReplay } from '@/shared/types/harnessIntegration';
 import type { HarnessAnswerSource, HarnessToolTrace } from '@/shared/types/harness';
 import type { OutsideWork } from './comparisonTools';
 import { isSameTool, toolNameFromCall } from './toolAnswers';
+
+/** Which AI did not answer in one step of a test, and which one worked in its place. */
+export interface HarnessAsked {
+  notAnswering?: Model;
+  left?: Model;
+  standIn?: { of: string; by: string };
+}
+
+/** What the AIs already said in a try that did not end. The next try takes it instead of asking again. */
+export type HarnessEarlierAnswers = Map<string, { result: CompletionResult; trace: HarnessToolTrace[]; tools: HarnessToolReplay[] }>;
 
 export interface HarnessExecutionScope {
   runtime: HarnessRuntimeSnapshot;
@@ -43,6 +54,12 @@ export interface HarnessExecutionScope {
   afterCall: (tokens: number | null, completedCalls?: number) => Promise<void>;
   authorize: (model: Model) => Promise<void>;
   signal: AbortSignal;
+  asked?: HarnessAsked;
+  earlier?: HarnessEarlierAnswers;
+  /** When this try began. One that goes on after a wait tells its agents the same time, so it asks the same questions. */
+  begunAt?: Date;
+  /** How often this try asked the same. */
+  repeats?: Map<string, number>;
   /** Set for a comparison run, which has no recordings: tools of apps and helpers answer from the case or say they did not run. */
   comparison?: HarnessComparisonHooks;
 }
@@ -190,6 +207,27 @@ function reachLimit(current: HarnessExecutionScope): never {
   throw new Error(current.failed);
 }
 
+const nameOf = (model: Model) => model.displayName || model.name;
+
+/** The step goes on with another AI, so what this one could not do does not end the try. A comparison is about this AI. */
+export function leaveHarnessRequestToStandIn(model: Model): void {
+  const current = getHarnessExecution();
+  const { asked } = current ?? {};
+  if (!current || !asked || asked.notAnswering?.id !== model.id) return;
+  asked.left = model;
+  current.failed = undefined;
+  current.failure = undefined;
+  current.failureKind = undefined;
+}
+
+function questionKey(current: HarnessExecutionScope, { model, messages, tools }: CompletionInput): string {
+  const question = harnessDigest([model.id, messages.map(message => pick(message, ['role', 'content', 'tool_calls', 'tool_call_id'])), tools]);
+  const repeats = current.repeats ??= new Map<string, number>();
+  const before = repeats.get(question) ?? 0;
+  repeats.set(question, before + 1);
+  return `${question}:${before}`;
+}
+
 type Complete = CompletionAdapter['createCompletion'];
 const asAdapter = (complete: Complete): CompletionAdapter => ({ createCompletion: complete, createStreamCompletion: complete });
 
@@ -208,12 +246,20 @@ export function recordHarnessRequests(adapter: CompletionAdapter, ofChoice = fal
       throw new Error(current.failed);
     }
     await current.authorize(input.model);
-    await current.beforeCall();
-    current.activity?.();
     let dispatched = 1;
     const text = input.messages.filter(message => message.role === 'system' || message.role === 'developer')
       .map(message => typeof message.content === 'string' ? message.content : JSON.stringify(message.content)).join('\n\n');
     current.prompts.push({ nodeId: input.nodeId ?? 'model', hash: harnessDigest(text), text });
+    const question = current.earlier && questionKey(current, input);
+    const known = question && current.earlier?.get(question);
+    if (known) {
+      current.trace.push(...known.trace);
+      current.tools = structuredClone(known.tools);
+      return known.result;
+    }
+    const traced = current.trace.length;
+    await current.beforeCall();
+    current.activity?.();
     const toolChars = JSON.stringify(input.tools ?? []).length;
     let sdkEstimateUsd: number | undefined;
     const onSessionEvent: CompletionInput['onSessionEvent'] = current.comparison ? event => {
@@ -237,7 +283,8 @@ export function recordHarnessRequests(adapter: CompletionAdapter, ofChoice = fal
     current.comparison?.recordCall?.({ model: input.model, dispatched, usage: result.completion.usage, sdkEstimateUsd,
       systemChars: text.length * dispatched, toolChars: toolChars * dispatched });
     current.activity?.();
-    if (ofChoice) (current.answeredBy ??= new Set()).add(input.model.displayName || input.model.name);
+    if (ofChoice) (current.answeredBy ??= new Set()).add(nameOf(input.model));
+    if (question) current.earlier?.set(question, { result, trace: current.trace.slice(traced), tools: structuredClone(current.tools) });
     if (result.completion.model) current.comparison?.reportedModels.add(result.completion.model);
     return result;
   });
@@ -264,7 +311,7 @@ export function keepHarnessRequestsInside(adapter: CompletionAdapter): Completio
       }
       // Keep the engine's assembled messages, model settings and tool definitions.
       // Every executor with an effect outside this run is replaced where it is dispatched.
-      return await adapter.createCompletion({ ...input,
+      const result = await adapter.createCompletion({ ...input,
         signal: current.signal, localToolExecutors, nativeToolPort: undefined, nativeOriginalProcessHost: undefined,
         codexSession: undefined, sessionResume: false, responsesSession: undefined,
         requestToolApproval: undefined, steering: undefined, consumeSteeringMessages: undefined,
@@ -273,10 +320,17 @@ export function keepHarnessRequestsInside(adapter: CompletionAdapter): Completio
           input.onModelDelta?.(delta);
         },
       });
+      const { asked } = current;
+      if (asked?.left) {
+        asked.standIn = { of: nameOf(asked.left), by: nameOf(input.model) };
+        (current.answeredBy ??= new Set()).add(nameOf(input.model));
+      }
+      return result;
     } catch (error) {
       // An outer engine retry must never issue a second physical request after an uncertain result.
       current.failed ??= `The request to the AI failed: ${error instanceof Error ? error.message : String(error)}`;
       current.failure ??= error;
+      if (!current.failureKind && current.asked) current.asked.notAnswering = input.model;
       current.failureKind ??= 'dispatch';
       throw error;
     }

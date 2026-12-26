@@ -11,7 +11,7 @@ type Params = { params: Promise<{ machineId: string; teamId: string }> };
 /**
  * A team on a linked machine as its card shows it (#1890, `fleet_team` with action `status`, the team view).
  * `?teamWorkspace=` names the team's workspace on that machine; left out, that machine's default workspace.
- * `?changesOf=<taskId>` adds to that task everything that was changed about it.
+ * `?changesOf=<taskId>` adds to that task everything that was changed about it, and what was handed in for it.
  */
 async function GET_handler(request: Request, { params }: Params) {
   const denied = await fleetReadDenied(request);

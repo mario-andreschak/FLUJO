@@ -131,6 +131,10 @@ export function useTeam({ teamId, workspace, machineId, onChanged }: { teamId: s
       const { team: changed, task } = await actOnTeam(teamId, action, place);
       setRead((now) => ({ of: teamId, answer: { ...(now?.of === teamId ? now.answer : {}), team: changed } }));
       onChanged?.(changed);
+      if (action.action === 'resume' && changed.status === 'stopped') {
+        setActionProblem(t('ultrateam.action.staysStopped'));
+        return false;
+      }
       return { task };
     } catch (error) {
       setActionProblem(t('ultrateam.action.failed', { error: errorText(error) }));

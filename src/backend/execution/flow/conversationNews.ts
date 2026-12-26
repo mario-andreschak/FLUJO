@@ -4,7 +4,7 @@ import { tellChange } from '@/utils/workspaceChanges';
 
 export type ConversationNews =
   | ExecutionEvent
-  | { type: 'approval:answered' | 'folder:changed'; conversationId: string };
+  | { type: 'approval:answered' | 'folder:changed' | 'team:moved'; conversationId: string };
 
 declare global {
   var __flujoConversationNews: Map<string, (news: ConversationNews) => void> | undefined;
@@ -16,7 +16,7 @@ const readers = globalThis.__flujoConversationNews ??= new Map();
 const CHANGES_LISTS = new Set<ConversationNews['type']>([
   'run:held', 'run:begins', 'run:start', 'run:done', 'run:paused', 'run:awaiting_approval', 'run:awaiting_question', 'run:awaiting_elicitation',
   'run:question_resolved', 'run:elicitation_resolved', 'run:elicitation_cancelled',
-  'recovery:transition', 'recovery:retry', 'approval:answered', 'folder:changed',
+  'recovery:transition', 'recovery:retry', 'approval:answered', 'folder:changed', 'team:moved',
 ]);
 
 /** Something happened in a chat. Kept apart from the index, so that the code that tells it does not load the index. */

@@ -4,6 +4,7 @@ import type { MessageRow } from '../schema';
 export const chatBoxMessageRows = {
   'chat.box.message': ['Message', 'Mensaje', 'Nachricht', 'Message', 'Messaggio', 'Mensagem', '消息'],
   'chat.box.placeholder': ['Write a message', 'Escribe un mensaje', 'Schreib eine Nachricht', 'Écrivez un message', 'Scrivi un messaggio', 'Escreva uma mensagem', '写一条消息'],
+  'chat.box.placeholderAsked': ['Say what should be different', 'Di qué debería ser diferente', 'Sag, was anders sein soll', 'Dites ce qui doit changer', 'Di’ che cosa deve essere diverso', 'Diga o que deve ser diferente', '说说应该怎么改'],
   'chat.box.placeholderWorking': ['Add something, or wait for the answer', 'Añade algo o espera la respuesta', 'Ergänze etwas oder warte ab', 'Ajoutez quelque chose ou attendez', 'Aggiungi qualcosa o aspetta la risposta', 'Acrescente algo ou espere a resposta', '补充内容，或等待回答'],
   'chat.box.send': ['Send', 'Enviar', 'Senden', 'Envoyer', 'Invia', 'Enviar', '发送'],
   'chat.box.stop': ['Stop', 'Detener', 'Stoppen', 'Arrêter', 'Ferma', 'Parar', '停止'],

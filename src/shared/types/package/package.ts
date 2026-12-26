@@ -23,6 +23,7 @@ import type {
   RoleDefinition,
   RoleVersion,
 } from '../enduringAgent/enduringAgent';
+import type { PackagedModelExtras } from './fileFields';
 import type { PackageSecret } from './secrets';
 import type {
   EnvDeclaration,
@@ -205,6 +206,8 @@ export interface FlujoPackage {
   globals?: PackageGlobal[];
   secrets: PackageSecret[];
   models: PackagedModel[];
+  /** Settings of the models, by model id, that a FLUJO from before them passes over. The ids in them are those of `models`. */
+  modelExtras?: Record<string, PackagedModelExtras>;
   mcpServers: PackagedMcpServer[];
   flows: PackagedFlow[];
   plannedExecutions: PackagedPlannedExecution[];

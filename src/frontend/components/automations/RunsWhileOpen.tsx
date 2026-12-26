@@ -1,6 +1,7 @@
 'use client';
 
 import { Box, Typography } from '@mui/material';
+import { useMay } from '@/frontend/access/rights';
 import { SwitchRow } from '@/frontend/components/Settings/SavedRow';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReading } from '@/frontend/hooks/useReading';
@@ -14,10 +15,10 @@ interface StartsWithComputer {
   starts: boolean | null;
 }
 
-/** What every automation needs, and the switch that takes care of it. */
+/** What every automation needs, and the switch that takes care of it for those who look after this FLUJO. */
 export default function RunsWhileOpen() {
   const { t } = useI18n();
-  const reading = useReading<StartsWithComputer>(ADDRESS);
+  const reading = useReading<StartsWithComputer>(useMay('admin') ? ADDRESS : null);
   const starts = reading.value?.starts;
   return (
     <Box>

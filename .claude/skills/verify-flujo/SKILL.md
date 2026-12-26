@@ -144,7 +144,8 @@ by `role` and `name` is `checked`, `unchecked`, `disabled`, `enabled`, `filled`
 or `empty`. Any step that finds an element, and `expect-text`/`expect-no-text`,
 can take `"within": { "role": "dialog", "name": "Delete “bash”?" }` to look
 only inside that part of the page (agent and app cards are `article`s named
-after the agent or app). `"exact": true` matches the whole name. A `click` or
+after the agent or app; `main` is the page without the list of chats at the left
+and needs no name). `"exact": true` matches the whole name. A `click` or
 `press` normally waits until the page is quiet (no loading spinner, up to a
 minute) before the next step; give it `"settle": false` to watch something it
 starts while it runs, such as a tool's live output.

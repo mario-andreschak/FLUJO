@@ -245,7 +245,7 @@ const SCENES = [
   { name: '06g-in-step-phone', viewport: PHONE, at: machineAt('laptop'), options: { inStep: IN_STEP }, run: keepInStep },
   { name: '07-team', at: () => '?team=team-relaunch' },
   { name: '07a-team-members', at: () => '?team=team-relaunch', run: async (page) => { await folds(page, /^Members/, /^Messages/); await page.getByRole('button', { name: /^Members/ }).scrollIntoViewIfNeeded(); } },
-  { name: '07d-team-stopped', at: () => '?team=team-relaunch', run: async (page) => { await page.getByRole('region', { name: 'Website relaunch' }).getByRole('button', { name: 'More options' }).click(); await page.getByRole('menuitem', { name: 'Stop team' }).click(); await page.getByRole('button', { name: 'Undo' }).first().waitFor({ timeout: WAIT }); } },
+  { name: '07d-team-stopped', at: () => '?team=team-relaunch', run: async (page) => { await page.getByRole('region', { name: 'Website relaunch' }).getByRole('button', { name: 'More options' }).click(); await page.getByRole('menuitem', { name: 'Stop', exact: true }).click(); await page.getByRole('button', { name: 'Undo' }).first().waitFor({ timeout: WAIT }); } },
   { name: '07b-team-elsewhere', at: ({ IDS }) => `?team=team-docs&on=${IDS.laptop}` },
   { name: '07c-factory-elsewhere', at: ({ IDS }) => `?team=fleet-nightly&on=${IDS.home}` },
   { name: '08-add', at: () => '?add=choose' },

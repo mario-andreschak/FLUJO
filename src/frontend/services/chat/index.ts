@@ -409,17 +409,6 @@ class ChatService {
     return parse<{ status: string; breakpoints: string[]; debugState: unknown }>(response);
   }
 
-  /** PUT /v1/chat/conversations/{id}/breakpoints — replace breakpoint set. */
-  async setBreakpoints(id: string, breakpoints: string[]): Promise<void> {
-    log.debug('setBreakpoints: Entering method', { conversationId: id, count: breakpoints.length });
-    const response = await fetch(`${BASE}/${encodeURIComponent(id)}/breakpoints`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ breakpoints }),
-    });
-    await parse<void>(response);
-  }
-
   /**
    * POST /api/flow/quick-chat — synthesize an ephemeral quick-chat flow (issue
    * #61) from one model, with automatic tool/flow discovery and optional extra

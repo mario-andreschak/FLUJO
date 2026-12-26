@@ -28,6 +28,21 @@ export interface RemapFlowModelBindingsResult<T> {
   replacedNodeCount: number;
 }
 
+/** A step has its AI, and a fixed step can hold questions for one. */
+function remapStepModels(properties: Record<string, unknown>, replacements: FlowModelReplacementMap): Record<string, unknown> {
+  const { boundModel, modelName, entries } = properties;
+  const replacement = typeof boundModel === 'string' ? replacements[boundModel] : undefined;
+  if (replacement && (replacement.id !== boundModel || replacement.name !== modelName)) {
+    return { ...properties, boundModel: replacement.id, modelName: replacement.name };
+  }
+  if (!Array.isArray(entries)) return properties;
+  const next = (entries as Array<{ boundModel?: unknown } | null>).map((entry) => {
+    const now = typeof entry?.boundModel === 'string' ? replacements[entry.boundModel] : undefined;
+    return now && now.id !== entry?.boundModel ? { ...entry, boundModel: now.id } : entry;
+  });
+  return next.some((entry, index) => entry !== entries[index]) ? { ...properties, entries: next } : properties;
+}
+
 /**
  * Immutably replace every mapped model binding in a flow. Unmapped nodes and
  * their surrounding objects retain identity, making this safe for React state
@@ -40,31 +55,11 @@ export function remapFlowModelBindings<T extends ModelBoundFlow>(
   let replacedNodeCount = 0;
 
   const nodes = (flow.nodes ?? []).map((node) => {
-    const properties = node.data?.properties;
-    const currentModelId = properties?.boundModel;
-    if (typeof currentModelId !== 'string') return node;
-
-    const replacement = replacements[currentModelId];
-    if (!replacement) return node;
-    if (
-      replacement.id === currentModelId
-      && properties?.modelName === replacement.name
-    ) {
-      return node;
-    }
-
+    const before = node.data?.properties;
+    const properties = before && remapStepModels(before, replacements);
+    if (properties === before) return node;
     replacedNodeCount += 1;
-    return {
-      ...node,
-      data: {
-        ...node.data,
-        properties: {
-          ...properties,
-          boundModel: replacement.id,
-          modelName: replacement.name,
-        },
-      },
-    };
+    return { ...node, data: { ...node.data, properties } };
   });
 
   if (replacedNodeCount === 0) return { flow, replacedNodeCount };

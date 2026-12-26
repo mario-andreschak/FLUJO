@@ -217,7 +217,7 @@ export function harnessRunView(run: HarnessRun): HarnessRunView {
   const selected = run.candidates.find(candidate => candidate.id === run.selectedId);
   const testable = testableHarnessCases(run);
   return {
-    id: run.id, createdAt: run.createdAt, updatedAt: run.updatedAt, status: run.status, paused: run.paused, waiting: run.waiting,
+    id: run.id, createdAt: run.createdAt, updatedAt: run.updatedAt, status: run.status, paused: run.paused, waiting: run.waiting, standIn: run.standIn,
     errorCode: run.errorCode, error: run.error, model: run.model, profileId: run.profileId, origin: run.origin, selectedId: run.selectedId,
     decision: run.decision, lesson: run.lesson, untestable: run.untestable, stoppedOn: run.stoppedOn, seenBefore: run.seenBefore, promotedFlowId: run.promotedFlowId,
     activatedVersionId: run.activatedVersionId, totalTokens: run.totalTokens, modelCallsStarted: run.modelCallsStarted, modelTimeMs: run.modelTimeMs,

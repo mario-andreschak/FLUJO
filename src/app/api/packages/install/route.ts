@@ -3,7 +3,7 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
  * POST /api/packages/install (issue #198).
  *
  * Local-only REST entry point that lets brain online / headless automation
- * provision a tenant without a browser: install a registry package (a bundle of
+ * provision a tenant without a browser: install a package from the registry or from a file (a bundle of
  * flows, models, MCP-server references and planned executions) in one call.
  *
  * For headless callers the request itself IS the consent (`consentGranted`
@@ -17,6 +17,8 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
  * `consentGranted: true` plus the collected secret values to actually install.
  *
  * Body: { source: 'registry', packageId: string, version?: string,
+ *         | source: 'file', manifest: the content of a package file,
+ *           or packageName: a package installed from a file earlier,
  *         secrets?: Record<string,string>, modelMappings?: Record<string,string>,
  *         renames?: { flows?: Record<string,string>,
  *                     plannedExecutions?: Record<string,string> },
@@ -52,9 +54,11 @@ async function POST_handler(request: NextRequest) {
   if (!jsonBody.ok) return jsonBody.response;
   const body: unknown = jsonBody.value;
 
-  const { source, packageId, version, secrets, modelMappings, renames, consentGranted, reviewDigest } = (body ?? {}) as {
+  const { source, packageId, manifest, packageName, version, secrets, modelMappings, renames, consentGranted, reviewDigest } = (body ?? {}) as {
     source?: unknown;
     packageId?: unknown;
+    manifest?: unknown;
+    packageName?: unknown;
     version?: unknown;
     secrets?: unknown;
     modelMappings?: unknown;
@@ -63,10 +67,13 @@ async function POST_handler(request: NextRequest) {
     reviewDigest?: unknown;
   };
 
-  if (source !== 'registry') {
-    return NextResponse.json({ error: "The only supported source is 'registry'" }, { status: 400 });
+  if (source !== 'registry' && source !== 'file') {
+    return NextResponse.json({ error: "source must be 'registry' or 'file'" }, { status: 400 });
   }
-  if (typeof packageId !== 'string' || packageId.trim() === '') {
+  if (source === 'file' && manifest === undefined && typeof packageName !== 'string') {
+    return NextResponse.json({ error: 'manifest is required' }, { status: 400 });
+  }
+  if (source === 'registry' && (typeof packageId !== 'string' || packageId.trim() === '')) {
     return NextResponse.json({ error: 'packageId is required' }, { status: 400 });
   }
   if (version !== undefined && typeof version !== 'string') {
@@ -128,11 +135,11 @@ async function POST_handler(request: NextRequest) {
     }
   }
 
-  log.info(`Installing package "${packageId}"${version ? `@${version}` : ''}`);
+  log.info(source === 'file' ? 'Installing a package from a file' : `Installing package "${packageId}"${version ? `@${version}` : ''}`);
 
   const summary = await installPackage({
-    source: 'registry',
-    packageId,
+    source,
+    ...(source === 'file' ? { manifest, packageName: packageName as string | undefined } : { packageId: packageId as string }),
     ...(version ? { version } : {}),
     secrets: secretRecord as Record<string, string>,
     modelMappings: modelMappingRecord as Record<string, string>,

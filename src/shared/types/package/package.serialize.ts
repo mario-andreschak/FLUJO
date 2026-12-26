@@ -4,11 +4,15 @@
  * in the wizard, the registry backstop, and the installer alike.
  */
 import type { Model } from '../model/model';
-import type { Flow, FlowNode } from '../flow/flow';
+import type { Flow } from '../flow/flow';
 import {
   isPersonaControlledPlannedExecution,
   type PlannedExecution,
 } from '../plannedExecution/plannedExecution';
+import { appsNamedInAgent } from '@/utils/shared/appNamesInAgent';
+import { stepModelIds } from '@/utils/shared/flowModelBoundary';
+import { subflowStepTargets } from '@/utils/shared/whereUsed';
+import { AGENT_IN_FILE, AUTOMATION_IN_FILE, MODEL_IN_FILE, settingsAt, type PackagedModelExtras } from './fileFields';
 import { collectSecretPlaceholdersDeep } from './secrets';
 import type { PackageSecret } from './secrets';
 import type {
@@ -22,61 +26,34 @@ import type {
   PackagedPersonaTemplate,
   PackagedPlannedExecution,
   PackagedRoleTemplate,
+  PackagedTrigger,
   PackageGlobal,
 } from './package';
-import { flujoPackageSchema, hasEncryptedBlob } from './package.schema';
+import { flujoPackageSchema } from './package.schema';
 
-/**
- * Throw if `value` contains any `encrypted:` string anywhere. A hard backstop
- * against leaking encrypted-at-rest secret material into a package.
- */
-export function assertNoEncryptedBlobs(value: unknown): void {
-  if (hasEncryptedBlob(value)) {
-    throw new Error(
-      "Refusing to serialize package: an 'encrypted:' value was found (secret material must never be packaged).",
-    );
-  }
+const referencesOf = (flowIds: Iterable<string>, modelIds: Iterable<string>, apps: Iterable<string>): PackagedFlowReferences => {
+  const found = { flowIds: [...new Set(flowIds)], modelIds: [...new Set(modelIds)], mcpServerNames: [...new Set(apps)] };
+  return Object.fromEntries(Object.entries(found).filter(([, all]) => all.length > 0));
+};
+
+/** The helpers, AI models and apps an agent needs, wherever its steps name them. */
+export function collectFlowReferences(flow: Flow): PackagedFlowReferences {
+  const nodes = flow.nodes ?? [];
+  return referencesOf(
+    nodes.flatMap(subflowStepTargets),
+    nodes.flatMap(({ type, data }) => stepModelIds(data?.type ?? type, data?.properties)),
+    appsNamedInAgent({ ...flow, nodes }),
+  );
 }
 
-/**
- * Best-effort extraction of the package-internal references a flow's nodes
- * carry in `node.data.properties` (subflow `flowId`s, model ids, MCP server
- * names), so the installer can remap them to fresh uuids. Heuristic by design —
- * it recognises the common property keys FLUJO nodes use.
- */
-export function collectFlowReferences(flow: Flow): PackagedFlowReferences {
-  const flowIds = new Set<string>();
-  const modelIds = new Set<string>();
-  const mcpServerNames = new Set<string>();
-
-  for (const node of flow.nodes ?? []) {
-    const props = (node as FlowNode).data?.properties ?? {};
-    const nodeType = (node as FlowNode).data?.type ?? (node as FlowNode).type;
-
-    const flowRef = props.flowId ?? props.subflowId ?? props.subFlowId;
-    if (nodeType === 'subflow' && typeof flowRef === 'string' && flowRef) {
-      flowIds.add(flowRef);
-    }
-    if (nodeType === 'subflow' && Array.isArray(props.parallelSubflowIds)) {
-      for (const id of props.parallelSubflowIds) {
-        if (typeof id === 'string' && id) flowIds.add(id);
-      }
-    }
-
-    const modelRef = props.boundModel ?? props.modelId ?? props.model;
-    if (typeof modelRef === 'string' && modelRef) modelIds.add(modelRef);
-
-    if (nodeType === 'mcp') {
-      const serverRef = props.boundServer ?? props.mcpServer ?? props.serverName ?? props.server;
-      if (typeof serverRef === 'string' && serverRef) mcpServerNames.add(serverRef);
-    }
-  }
-
-  const refs: PackagedFlowReferences = {};
-  if (flowIds.size) refs.flowIds = Array.from(flowIds);
-  if (modelIds.size) refs.modelIds = Array.from(modelIds);
-  if (mcpServerNames.size) refs.mcpServerNames = Array.from(mcpServerNames);
-  return refs;
+/** What an automation needs: its agent, whoever checks its condition, and the agent or app that starts it. */
+export function collectAutomationReferences({ flowId, aiGate, trigger }: Pick<PlannedExecution, 'flowId' | 'aiGate'> & { trigger: PackagedTrigger }): PackagedFlowReferences {
+  const checks = [aiGate, trigger.type === 'mcp-poll' ? trigger.evaluate : undefined];
+  return referencesOf(
+    [flowId, ...checks.map((check) => check?.mode === 'flow-gate' ? check.flowId : undefined), trigger.type === 'flow-event' ? trigger.source.flowId : undefined].filter((id): id is string => Boolean(id)),
+    checks.flatMap((check) => check?.mode === 'llm-gate' ? [check.modelId] : []),
+    'serverName' in trigger ? [trigger.serverName] : [],
+  );
 }
 
 /** Model input for {@link serializePackage}: the source model + how its key is bound. */
@@ -107,14 +84,31 @@ export interface SerializePackageInput {
   personaTemplates?: PackagedPersonaTemplate[];
 }
 
-/**
- * Strip `ApiKey` from a live model, attaching an explicit apiKeyRef. The
- * guidance choice stays in the workspace, so older FLUJO versions, whose
- * strict model schema has no such field, still accept the package.
- */
+/** An AI of another computer or an outside agent answers only there; its address says nothing to anybody else. */
+export const answersOnlyThere = ({ provider }: { provider?: string }): boolean => provider === 'fleet' || provider === 'a2a';
+
 function packModel({ model, apiKeyRef }: PackageModelInput): PackagedModel {
-  const { ApiKey: _dropped, guidance: _workspaceChoice, ...rest } = model;
-  return { ...(rest as Omit<Model, 'ApiKey' | 'guidance'>), apiKeyRef: apiKeyRef ?? { kind: 'none' } };
+  const { baseUrl, ...settings } = settingsAt(model, MODEL_IN_FILE, 'inside');
+  return {
+    ...settings,
+    ...(baseUrl !== undefined && !answersOnlyThere(model) ? { baseUrl } : {}),
+    apiKeyRef: apiKeyRef ?? { kind: 'none' },
+  };
+}
+
+/** Settings beside the models, without the AIs in them that are not in the file. */
+function packModelExtras(models: Model[]): Record<string, PackagedModelExtras> | undefined {
+  const isInFile = (id: string) => models.some((model) => model.id === id);
+  const extras = models.flatMap((model): Array<[string, PackagedModelExtras]> => {
+    const { standInId, fallbackPolicy, ...others } = settingsAt(model, MODEL_IN_FILE, 'beside');
+    const beside: PackagedModelExtras = {
+      ...others,
+      ...(standInId && isInFile(standInId) ? { standInId } : {}),
+      ...(fallbackPolicy ? { fallbackPolicy: { ...fallbackPolicy, modelIds: fallbackPolicy.modelIds.filter(isInFile) } } : {}),
+    };
+    return Object.keys(beside).length > 0 ? [[model.id, beside]] : [];
+  });
+  return extras.length > 0 ? Object.fromEntries(extras) : undefined;
 }
 
 /** Deep JSON clone (data-only structures). */
@@ -127,7 +121,7 @@ function packPlannedExecution(pe: PlannedExecution): PackagedPlannedExecution {
   if (isPersonaControlledPlannedExecution(pe)) {
     throw new Error('Persona-targeted planned executions cannot be packaged.');
   }
-  const copy = clone(pe) as PlannedExecution;
+  const copy = clone(settingsAt(pe, AUTOMATION_IN_FILE, 'inside'));
   if (copy.trigger && copy.trigger.type === 'webhook') {
     // Remove the shared secret entirely — never packaged.
     delete (copy.trigger as { token?: string }).token;
@@ -137,13 +131,13 @@ function packPlannedExecution(pe: PlannedExecution): PackagedPlannedExecution {
     // A conversation id only means something on this installation.
     delete copy.trigger.steerConversationId;
   }
-  // Persona-controlled executions were refused above, so neither field is set.
-  const { personaId: _personaId, behaviorSlotKey: _behaviorSlotKey, ...packaged } = copy;
-  return packaged;
+  return copy;
 }
 
 /** Assemble a (not-yet-validated) FlujoPackage from raw inputs. */
 function buildPackage(input: SerializePackageInput): FlujoPackage {
+  const models = input.models ?? [];
+  const agentIds = new Set((input.flows ?? []).map(({ id }) => id));
   return {
     schemaVersion: 1,
     id: input.id,
@@ -156,11 +150,15 @@ function buildPackage(input: SerializePackageInput): FlujoPackage {
     requiredGlobals: input.requiredGlobals,
     globals: input.globals,
     secrets: input.secrets ?? [],
-    models: (input.models ?? []).map(packModel),
+    models: models.map(packModel),
+    modelExtras: packModelExtras(models.map(({ model }) => model)),
     mcpServers: input.mcpServers ?? [],
     flows: (input.flows ?? []).map<PackagedFlow>((flow) => {
-      const references = collectFlowReferences(flow);
-      return Object.keys(references).length ? { flow, references } : { flow };
+      const { flowIds = [], ...others } = collectFlowReferences(flow);
+      const helpers = flowIds.filter((id) => agentIds.has(id));
+      const references = { ...others, ...(helpers.length > 0 ? { flowIds: helpers } : {}) };
+      const agent = settingsAt(flow, AGENT_IN_FILE, 'inside');
+      return Object.keys(references).length ? { flow: agent, references } : { flow: agent };
     }),
     plannedExecutions: (input.plannedExecutions ?? []).map(packPlannedExecution),
     roleTemplates: input.roleTemplates ? clone(input.roleTemplates) : undefined,
@@ -179,7 +177,6 @@ export function serializePackage(input: SerializePackageInput): {
   package: FlujoPackage;
 } {
   const draft = buildPackage(input);
-  assertNoEncryptedBlobs(draft);
   const validated: FlujoPackage = flujoPackageSchema.parse(draft);
   const json = JSON.stringify(validated);
   return { json, package: validated };

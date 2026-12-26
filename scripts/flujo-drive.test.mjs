@@ -69,6 +69,7 @@ test('steps can pick a dropdown option, set a checkbox, check a state and act in
     { do: 'expect-state', role: 'button', name: 'Delete app', state: 'disabled' },
     { do: 'expect-state', role: 'textbox', name: 'Notes folder', state: 'filled' },
     { do: 'fill', label: 'Description', value: '' },
+    { do: 'click', role: 'button', name: 'More for Morning news', within: { role: 'main' } },
   ]));
   assert.throws(() => validateSteps([{ do: 'select', label: 'Switch to' }]), /step 1 \(select\) needs "option"/);
   assert.throws(() => validateSteps([{ do: 'expect-state', role: 'button', name: 'Go', state: 'pressed' }]), /"state" must be one of checked, unchecked, disabled, enabled, filled, empty/);

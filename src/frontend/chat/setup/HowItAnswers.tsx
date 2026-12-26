@@ -4,6 +4,7 @@ import { MODEL_LEVEL_LABELS } from '@/frontend/components/models/levelLabels';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { ModelConfigurationCapabilities } from '@/shared/types/model/provider';
+import { kindName } from '@/frontend/components/Agents/steps/stepWords';
 import type { Answerer } from './answerers';
 import { Choice, NumberChoice, wholeOf } from './Choice';
 import { useSetupServices } from './services';
@@ -105,7 +106,7 @@ export function StartOf({ answerer: { kind, id, name }, options, onChange }: Par
           label={t(kind === 'memory' ? 'chat.setup.ability' : 'chat.setup.startAt')}
           standard={t(kind === 'memory' ? 'chat.setup.everything' : 'chat.setup.fromTheStart')}
           value={places.some(place => place.id === options.startAt) ? options.startAt : undefined}
-          choices={places.map(place => ({ value: place.id, name: place.name }))}
+          choices={places.map(place => ({ value: place.id, name: place.name || kindName(place.kind ?? '', t) }))}
           onChange={startAt => void onChange({ ...options, startAt })}
         />
       )}

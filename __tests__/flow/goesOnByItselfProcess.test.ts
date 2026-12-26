@@ -137,10 +137,11 @@ function startFlujo(chats: string[]) {
   let output = '';
   child.stdout!.on('data', (part) => { output += String(part); });
   child.stderr!.on('data', (part) => { output += String(part); });
-  const flujo = { child, started: false, seen: {} as Record<string, SeenChat>, failed: undefined as string | undefined, output: () => output };
+  const flujo = { child, started: false, seen: {} as Record<string, SeenChat>, failed: undefined as string | undefined, outcomes: [] as string[], output: () => output };
   child.on('message', (report: Report) => {
     if (report.failed) flujo.failed = report.failed;
     if (report.started) flujo.started = true;
+    if (report.answered) flujo.outcomes.push(`${report.outcome} ${report.answered}`);
     if (report.seen) flujo.seen = report.seen;
   });
   return flujo;
@@ -163,8 +164,8 @@ class Round {
 
   constructor(private readonly chats: string[]) {}
 
-  private fail(why: string, { seen, output }: Flujo): never {
-    throw new Error([why, ...this.story, talkOf(seen), output().slice(-6_000)].join('\n'));
+  private fail(why: string, { seen, outcomes, output }: Flujo): never {
+    throw new Error([why, ...this.story, ...outcomes, talkOf(seen), output().slice(-6_000)].join('\n'));
   }
 
   /** The person looks where it should have happened and says what they see. */

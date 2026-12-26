@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { BaseNode } from '../pocketflow';
 import { createLogger } from '@/utils/logger';
 import {
+  BACK_TO_WORK_ACTION,
   ERROR_ACTION,
   FINAL_RESPONSE_ACTION,
   HUMAN_APPROVAL_ACTION,
@@ -30,7 +31,9 @@ import {
   humanRouteOf,
   waysAfterAnswer,
 } from '@/utils/shared/humanStep';
-import { latestAnswer } from '../conversationMessages';
+import { ownStepName } from '@/utils/shared/stepNames';
+import { addToolResult, latestAnswer, wordsOfPerson } from '../conversationMessages';
+import { stepBehind } from '../stepBehind';
 import { contentDigest, humanTaskCall, humanTaskDigest } from '../humanTask';
 import { syncHumanTaskEntry, updateHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex';
 
@@ -159,20 +162,23 @@ export class HumanNode extends BaseNode<HumanNodeParams, SharedState, Record<str
     }
 
     const now = new Date();
-    const timeoutMinutes = humanTimeoutMinutes(properties, Object.values(node_params?.humanRoutes ?? {}).includes('timed_out'));
+    const routes = Object.values(node_params?.humanRoutes ?? {});
+    const timeoutMinutes = humanTimeoutMinutes(properties, routes.includes('timed_out'));
     const task: HumanTaskState = {
       requestId: randomUUID(),
       toolCallId: `call_human_${randomUUID().replace(/-/g, '').slice(0, 20)}`,
       nodeId,
       ...(sharedState.logicalRunId ? { logicalRunId: sharedState.logicalRunId } : {}),
       mode,
-      title: (properties.title ?? '').trim() || (properties.name ?? '').trim() || node_params?.label || 'Human step',
+      title: (properties.title ?? '').trim() || ownStepName(properties.name) || ownStepName(node_params?.label),
       prompt: (await resolve(properties.prompt)).trim(),
       ...(candidate !== undefined ? { candidate } : {}),
       ...(review?.format ? { format: review.format } : {}),
       ...(mode === 'input' ? { fields: properties.fields ?? [] } : {}),
       outputVariable: properties.outputVariable ?? DEFAULT_HUMAN_OUTPUT_VARIABLE,
       onReject: properties.onReject ?? 'stop',
+      ...(mode !== 'input' && await stepBehind(sharedState) ? { goesBack: true } : {}),
+      ...(properties.onReject === 'continue' || routes.includes('rejected') ? { goesOnAfterNo: true } : {}),
       onTimeout: properties.onTimeout ?? 'stop',
       ...(properties.rejectedText ? { rejectedText: properties.rejectedText } : {}),
       ...(properties.timedOutText ? { timedOutText: properties.timedOutText } : {}),
@@ -197,9 +203,12 @@ export class HumanNode extends BaseNode<HumanNodeParams, SharedState, Record<str
       : task.mode === 'approval'
         ? HUMAN_STEP_APPROVED_RESULT
         : JSON.stringify({ outcome: decision.outcome, value: decision.value });
-    sharedState.messages.push({
+    addToolResult(sharedState.messages, {
       role: 'tool', tool_call_id: task.toolCallId, content: callResult, id: randomUUID(), timestamp: Date.now(),
-    } as FlujoChatMessage);
+    });
+    if (decision.reason) {
+      sharedState.messages.push(wordsOfPerson(decision.reason));
+    }
 
     sharedState.variables ??= {};
     const result = {
@@ -207,6 +216,7 @@ export class HumanNode extends BaseNode<HumanNodeParams, SharedState, Record<str
       decisionId: decision.decisionId,
       outcome: decision.outcome,
       ...(decision.value !== undefined ? { value: decision.value } : {}),
+      ...(decision.reason ? { reason: decision.reason } : {}),
       candidateDigest: task.digest,
       ...(decision.valueDigest ? { valueDigest: decision.valueDigest } : {}),
       ...(task.mode === 'edit' && accepted ? { edited: decision.value !== task.candidate } : {}),
@@ -248,6 +258,8 @@ export class HumanNode extends BaseNode<HumanNodeParams, SharedState, Record<str
     const routes = node_params?.humanRoutes ?? {};
     const ways = waysAfterAnswer(ordered, (edge) => routes[edge], humanRouteOf(decision.outcome), task);
     if (ways) return this.route(ways, node_params, sharedState);
+
+    if (decision.reason && await stepBehind(sharedState)) return BACK_TO_WORK_ACTION;
 
     const output = decision.outcome === 'timed_out'
       ? task.timedOutText || DEFAULT_HUMAN_TIMED_OUT_TEXT

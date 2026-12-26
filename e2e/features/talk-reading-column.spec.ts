@@ -181,7 +181,7 @@ test('200 words a second in a chat with 100,000 messages: no pause, and the end 
     const isWritten = () => [...window.look.scroller().querySelectorAll('[data-message]')].at(-1)!.textContent.includes('That is all of it.');
     while (!isWritten()) await new Promise(resolve => setTimeout(resolve, 250));
   });
-  await expect(page.getByRole('button', { name: /steps/ }).last()).toBeVisible();
+  await expect(page.getByRole('button', { name: /actions/ }).last()).toBeVisible();
   await expect(talk(page).getByText('That is all of it.')).toBeInViewport();
   const seen = await page.evaluate(() => ({ isAtEnd: window.stopLooking(), said: window.said }));
   test.info().annotations.push({ type: 'pauses', description: `${work.length} tasks, longest ${work.slice(0, 5).join(', ')} ms` });
@@ -207,13 +207,13 @@ test('10,000 steps for one question: the question and the answer at once, and th
   await expect(page.getByText('Go through all of the files.')).toBeVisible();
   await expect(page.getByText('I went through all of them.')).toBeVisible();
   await expect(page.getByText('Loading messages')).toHaveCount(0);
-  const line = page.getByRole('button', { name: /10,000 steps/ });
+  const line = page.getByRole('button', { name: /10,000 actions/ });
   await expect(line).toHaveAttribute('aria-expanded', 'false');
   expect(await messagesOnThePage(page)).toBe(2);
 
   const work = await workWithoutBreak(page, async () => {
     const { scroller, pictures, watch } = window.look;
-    const button = [...scroller().querySelectorAll('button')].find(({ textContent }) => textContent.includes('10,000 steps'))!;
+    const button = [...scroller().querySelectorAll('button')].find(({ textContent }) => textContent.includes('10,000 actions'))!;
     window.stopLooking = watch(button);
     button.click();
     await pictures(60);
@@ -236,10 +236,10 @@ for (const [demo, steps] of [['commands', '300'], ['many-commands', '10,000']] a
     let requests = 0;
     page.on('request', request => { requests += request.url().includes('/messages') ? 1 : 0; });
     await open(page, demo);
-    await page.getByRole('button', { name: new RegExp(`${steps} steps`) }).click();
+    await page.getByRole('button', { name: new RegExp(`${steps} actions`) }).click();
     const group = page.getByRole('button', { name: /^Ran \d+ commands/ });
     await expect(group).toHaveCount(1);
-    await expect(group).toHaveText(/more steps in between/);
+    await expect(group).toHaveText(/more actions in between/);
     expect(await group.evaluate(line => [line, ...line.querySelectorAll('span')].filter(part => part.scrollWidth > part.clientWidth).map(part => part.textContent))).toEqual([]);
     const before = requests;
     const [line] = await placesOfFirstVisible(page, () => page.waitForTimeout(5_000));
@@ -263,7 +263,7 @@ test('2,000 more steps in live work that has 10,000: no pause, and only the last
   await open(page, 'work');
   await isAtEnd(page);
   await expect(page.getByText('Go through all of the files.')).toBeVisible();
-  await expect(page.getByRole('button', { name: /9,99\d earlier steps/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /9,99\d earlier actions/ })).toBeVisible();
   const work = await workWithoutBreak(page, async () => {
     void window.goOn();
     const isDone = () => window.look.scroller().textContent.includes('I went through all of them.');
@@ -271,7 +271,7 @@ test('2,000 more steps in live work that has 10,000: no pause, and only the last
   });
   test.info().annotations.push({ type: 'pauses', description: `2,000 live steps: ${work.length} tasks, longest ${work.slice(0, 5).join(', ')} ms` });
   expect(work[0]).toBeLessThanOrEqual(50);
-  await expect(page.getByRole('button', { name: /12,000 steps/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /12,000 actions/ })).toBeVisible();
   await isAtEnd(page);
   expect(await messagesOnThePage(page)).toBe(2);
 });
@@ -287,7 +287,7 @@ test('the answer stands still when it is finished', async ({ page }) => {
     await new Promise(resolve => setTimeout(resolve, 2500));
     return stop();
   });
-  await expect(page.getByRole('button', { name: /steps/ }).last()).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('button', { name: /actions/ }).last()).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByText('Thinking')).toHaveCount(0);
   expect(places).toHaveLength(1);
 });

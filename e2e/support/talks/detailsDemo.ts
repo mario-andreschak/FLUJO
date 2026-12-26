@@ -73,7 +73,7 @@ const todos = (done: number): TodoEventItem[] => [
 }));
 
 /** A chat whose agent makes a page faster with two helpers, for looking at the details and measuring them. */
-export function createDetailsDemo(): DemoServer {
+export function createDetailsDemo({ isPaused = false } = {}): DemoServer {
   const now = Date.now();
   const talk = demoTalk(now);
   const helper = (id: string, title: string, facts: Partial<ChatHelper>): ChatHelper => ({
@@ -94,6 +94,13 @@ export function createDetailsDemo(): DemoServer {
     folder: '/work/site',
     async goOn(tell) {
       tell.event({ type: 'run:start', flowId: 'demo' });
+      if (isPaused) {
+        tell.event({
+          type: 'run:paused', reason: 'debug',
+          held: { does: 'uses', step: 'Work', call: { tool: 'run_command', arguments: '{"command":"npm run measure"}' } },
+        } as Parameters<typeof tell.event>[0]);
+        return;
+      }
       tell.event({ type: 'todo:update', todos: todos(3) } as Parameters<typeof tell.event>[0]);
       for (let count = 1; count <= 12; count += 1) {
         tell.message({ role: 'assistant', content: `I measured part ${count}. It is faster than before.` });

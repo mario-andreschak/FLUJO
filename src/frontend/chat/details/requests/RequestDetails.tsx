@@ -1,69 +1,37 @@
 'use client';
 
 import { useCallback, useMemo } from 'react';
-import { CutText, Picture, Raw } from '@/frontend/components/ui';
-import type { ChatMessage } from '@/shared/chatAttachments/apiContent';
+import { Raw } from '@/frontend/components/ui';
 import { modelTurnChatMessages } from '@/frontend/components/Chat/modelTurnChatMessages';
 import ModelTurnJsonPreview from '@/frontend/components/Chat/ModelTurnJsonPreview';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
 import type { ModelTurnInspection } from '@/frontend/services/chat/modelTurnInspection';
+import type { ModelTurnIndexEntry } from '@/shared/types/modelTurn';
 import type { ChatWord } from '../../store';
+import { useChatStore } from '../../store/react';
+import { ownStepName } from '@/utils/shared/stepNames';
 import { Fold, LongList, Mark, Quiet, Section, Waiting } from '../pieces';
 import type { ItemProps } from '../types';
 import { useLiveCopy } from '../useServerCopy';
+import { Message } from './Message';
 import { markOfRequest, withOutcome } from './Requests';
 import styles from './Requests.module.css';
-
-type Content = ChatMessage['content'];
-
-function textOf(content: Content): string {
-  if (typeof content === 'string') return content;
-  return (content ?? []).flatMap(part => 'text' in part && typeof part.text === 'string' ? part.text : []).join('\n');
-}
-
-function Media({ content }: { content: Content }) {
-  const { t } = useI18n();
-  if (!Array.isArray(content)) return null;
-  return content.map((part, index) => part.type === 'image_url'
-    ? <Picture key={index} src={part.image_url.url} name={t('chat.details.ai.picture')} className={styles.picture} />
-    : null);
-}
-
-function Message({ message }: { message: ChatMessage }) {
-  const { t } = useI18n();
-  const text = textOf(message.content);
-  const calls = message.role === 'assistant' ? message.tool_calls?.filter(call => call.type === 'function') ?? [] : [];
-  const first = text.trim() || calls.map(({ function: { name } }) => name).join(', ');
-  return (
-    <li>
-      <Fold
-        title={(
-          <>
-            <span className={styles.role}>{t(`chat.details.ai.role.${message.role as 'user' | 'assistant' | 'tool' | 'system'}`)}</span>
-            <CutText className={styles.words}>{first.slice(0, 300)}</CutText>
-          </>
-        )}
-      >
-        {text && <Raw text={text} />}
-        <Media content={message.content} />
-        {calls.map(({ id, function: { name, arguments: sent } }) => (
-          <div key={id}>
-            <Quiet>{name}</Quiet>
-            <Raw text={sent} label={t('chat.details.steps.sent')} />
-          </div>
-        ))}
-      </Fold>
-    </li>
-  );
-}
 
 function withAnswer(request: ModelTurnInspection, word: ChatWord): ModelTurnInspection {
   const entry = withOutcome(request.entry, word);
   return entry === request.entry ? request : { ...request, entry };
 }
 
-/** One request to an AI, exactly as it was sent. */
+/** The first thing the AI of this step wrote after the request, as long as the talk has it. */
+function useAnswer(chatId: string, entry: ModelTurnIndexEntry | undefined) {
+  return useChatStore(state => entry?.outcome === 'completed'
+    ? state.chats.get(chatId)?.pages.flatMap(({ messages }) => messages).find(message =>
+      message.role === 'assistant' && message.timestamp >= entry.timestamp && message.processNodeId === entry.node.nodeId)
+    : undefined);
+}
+
+/** One request to an AI, exactly as it was sent, and what came back. */
 export default function RequestDetails({ chatId, id }: ItemProps) {
   const { t, tp, formatDate, formatNumber } = useI18n();
   const read = useCallback(() => chatService.getModelTurnInspection(chatId, id), [chatId, id]);
@@ -77,6 +45,7 @@ export default function RequestDetails({ chatId, id }: ItemProps) {
     ),
     [request, chatId, id],
   );
+  const answer = useAnswer(chatId, request?.entry);
   if (!request) return <Waiting copy={copy} />;
   const { entry, counts } = request;
   const leftOut = counts ? counts.threaded - counts.sent : 0;
@@ -87,7 +56,7 @@ export default function RequestDetails({ chatId, id }: ItemProps) {
         <span>
           {[
             t(`chat.details.ai.outcome.${entry.outcome}`),
-            entry.node.nodeName,
+            ownStepName(entry.node.nodeName),
             formatDate(entry.timestamp, { dateStyle: 'short', timeStyle: 'medium' }),
             entry.attempt > 1 && t('chat.details.ai.attempt', { number: formatNumber(entry.attempt) }),
           ].filter(Boolean).join(' · ')}
@@ -102,6 +71,11 @@ export default function RequestDetails({ chatId, id }: ItemProps) {
       {sent && (
         <Section title={tp('chat.details.ai.messages', sent.messages.length)}>
           <LongList items={sent.messages} render={message => <Message key={message.id} message={message} />} />
+        </Section>
+      )}
+      {answer && (
+        <Section title={t('chat.details.ai.answered')}>
+          <LongList items={[answer]} render={message => <Message key={message.id} message={message} />} />
         </Section>
       )}
       <Section title={t('chat.details.ai.exact')}>

@@ -1,3 +1,4 @@
+import { ownStepName } from '@/utils/shared/stepNames';
 import { HANDOFF_TOOL_PREFIX, SUBFLOW_TOOL_PREFIX } from './handoffNaming';
 
 /** What `stepLineOf` needs to know about one step. */
@@ -8,6 +9,8 @@ export interface StepFacts {
   /** The app the tool belongs to, when the name of the tool does not say it. */
   app?: string;
   helperName?: string;
+  /** The step of the agent the work was passed on to, as the person called it. Empty when nobody named it. */
+  goesTo?: string;
 }
 
 /** A sentence of the catalogs: its key and what goes into it. */
@@ -17,7 +20,7 @@ export interface StepSentence {
     | 'ran' | 'ranCommand' | 'waited' | 'stopped' | 'ranScript'
     | 'searched' | 'searchedFiles' | 'searchedWeb' | 'searchedWebFor' | 'looked' | 'lookedAround'
     | 'opened' | 'openedPage' | 'usedBrowser' | 'todo' | 'askedYou' | 'askedHelper' | 'askedNamedHelper'
-    | 'wentOn' | 'ranWorkflow' | 'startedTeam' | 'lookedForTools' | 'used' | 'usedInApp' | 'usedTool'}`;
+    | 'wentOn' | 'wentOnNext' | 'ranWorkflow' | 'startedTeam' | 'lookedForTools' | 'used' | 'usedInApp' | 'usedTool' | 'thought'}`;
   values?: Record<string, string>;
 }
 
@@ -208,7 +211,9 @@ function sentenceOf(facts: StepFacts, folder: string | undefined, words: Words):
     if (inner && !forwarders.has(snake(inner.toolName))) return sentenceOf(inner, folder, words);
   }
   if (name.startsWith(HANDOFF_TOOL_PREFIX)) {
-    return { key: 'chat.step.wentOn', values: { step: plain(name.slice(HANDOFF_TOOL_PREFIX.length)) } };
+    return withTarget(
+      facts.goesTo ?? ownStepName(plain(name.slice(HANDOFF_TOOL_PREFIX.length))), 'chat.step.wentOn', 'chat.step.wentOnNext', 'step',
+    );
   }
   if (name.startsWith(SUBFLOW_TOOL_PREFIX) || name.startsWith('start_subflow_')) {
     const helper = facts.helperName ?? plain(name.replace(/^(call|start)_subflow_/, ''));

@@ -734,6 +734,8 @@ export interface HumanTaskDecision {
     /** Digest of `value`, so a changed text is a new version with its own identity. */
     valueDigest?: string;
     decidedAt: string;
+    /** What should be different, when the person said no. The step that did the work goes on with it. */
+    reason?: string;
     /** Where the answer came from. `expiry` is the deadline, never a person. */
     channel: 'chat' | 'api' | 'approvals' | 'mcp' | 'expiry' | 'evaluation';
     /** The linked machine the answer came from. */
@@ -759,6 +761,10 @@ export interface HumanTaskState {
     fields?: HumanField[];
     outputVariable: string;
     onReject: HumanNoChoice;
+    /** An AI did work before this question. What the person writes about it goes back to that AI. */
+    goesBack?: true;
+    /** The agent goes on after a no, with or without words. */
+    goesOnAfterNo?: true;
     onTimeout: HumanNoChoice;
     rejectedText?: string;
     timedOutText?: string;
@@ -2073,4 +2079,6 @@ export const ERROR_ACTION = 'ERROR';
 export const STAY_ON_NODE_ACTION = "STAY_ON_NODE";
 /** Internal handoff emitted by a terminal one-way Subflow to resume its caller. */
 export const IMPLICIT_SUBFLOW_RETURN_ACTION = 'IMPLICIT_SUBFLOW_RETURN';
+/** A person wants the work of the step before to be different, and no connection is drawn for that. */
+export const BACK_TO_WORK_ACTION = 'BACK_TO_WORK';
 // Handoff action is the edgeId string itself

@@ -12,6 +12,8 @@ import { mcpService } from '@/frontend/services/mcp';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ConversationListItem, Matter } from '@/shared/types/chatPage';
 import { SEND_KEYS } from '@/shared/types/fleet';
+import { HUMAN_STEP_MESSAGE_RESULT, HUMAN_STEP_TOOL_NAME } from '@/utils/shared/humanStep';
+import type { UltrateamView } from '@/shared/types/ultrateam';
 import type { WorkflowRunView } from '@/shared/types/workflow';
 import type { StandInServer } from '../standInServer';
 import { aWhile } from '../chatWindow';
@@ -280,6 +282,24 @@ describe('what waits for the person', () => {
     write(/^You can change this text/, 'Dear Anna');
     await click('Send');
     expect(given()).toEqual({ action: 'submit', digest: 'd1', value: 'Dear Anna' });
+  });
+
+  it('asks with the no to a step what should be different, and sends these words', async () => {
+    const { given } = await withMatter({
+      kind: 'task', title: 'Check the letter', text: 'Is it right?', actions: ['approve', 'reject'], takesReason: true,
+      options: { requestId: 'r', nodeId: 'n', mode: 'approval', title: '', prompt: '', candidate: 'Dear Ben', digest: 'd1' },
+    });
+    await click('Reject');
+    expect(screen.getByText('If you leave this empty, the agent ends here.')).toBeTruthy();
+    write('What should be different?', 'Friendlier');
+    await click('Reject');
+    expect(given()).toEqual({ action: 'reject', reason: 'Friendlier' });
+  });
+
+  it('shows a message written instead of deciding neither as a yes nor as a no', async () => {
+    await openTalk([asks('1'), calls('2', 'q', HUMAN_STEP_TOOL_NAME, { title: 'Is it right?' }), results('3', 'q', HUMAN_STEP_MESSAGE_RESULT), asks('4', 'Yes, send it.')]);
+    expect(screen.getByText('You wrote a message and have not decided yet: Is it right?')).toBeTruthy();
+    expect(screen.queryByText(/You declined/)).toBeNull();
   });
 
   it('says what an error means and what the person can do', async () => {
@@ -966,5 +986,70 @@ it('still says which app it worked without when the work is folded into one line
     { id: '5', role: 'assistant', content: 'Done.', timestamp: 5 },
   ] as FlujoChatMessage[]);
   expect(screen.getByText('Works without Notes: it is switched off.')).toBeTruthy();
-  expect(screen.getByText(/1 step/)).toBeTruthy();
+  expect(screen.getByText(/1 action/)).toBeTruthy();
+});
+
+describe('work that goes on step by step', () => {
+  it('says in the chat what comes next, and goes on from there', async () => {
+    let answerStep = () => {};
+    const step = jest.spyOn(chatService, 'debugStep').mockRejectedValueOnce(new Error('It broke'))
+      .mockImplementationOnce(() => new Promise(resolve => { answerStep = () => resolve(undefined as never); }));
+    const { server } = await openTalk([asks('1')]);
+    act(() => {
+      server.startRun('chat');
+      server.event('chat', {
+        type: 'run:paused', reason: 'debug',
+        held: { does: 'uses', step: 'Check them', call: { tool: 'run', app: 'bash', arguments: '{"command":"npm test"}' } },
+      });
+    });
+    await wait();
+    const card = screen.getByRole('region', { name: 'Next, “Claude” uses bash · run' });
+    expect(card.querySelector('pre')?.textContent).toBe('npm test');
+    expect(within(card).getByRole('button', { name: 'Go on' })).toBeTruthy();
+    await click('Next step');
+    expect(step).toHaveBeenCalledWith('chat');
+    expect(within(card).getByRole('alert').textContent).toContain('It broke');
+    await click('Next step');
+    act(() => { server.event('chat', { type: 'run:paused', reason: 'debug', held: { does: 'answered', step: 'Check them' } }); });
+    await wait();
+    const next = screen.getByRole<HTMLButtonElement>('button', { name: 'Next step' });
+    expect(next.disabled).toBe(true);
+    await act(async () => answerStep());
+    expect(next.disabled).toBe(false);
+    act(() => { server.event('chat', { type: 'run:start', flowId: 'flow-1' }); });
+    await wait();
+    expect(screen.queryByRole('button', { name: 'Next step' })).toBeNull();
+  });
+});
+
+describe('a team of this chat', () => {
+  const team = (status: UltrateamView['status']): UltrateamView => ({
+    teamId: 't-1', conversationId: 'chat', title: 'Guide team', goal: 'Write a guide', status, createdAt: 1, ...(status === 'stopped' ? { finishedAt: Date.now() } : {}),
+    members: [{ name: 'boss', role: 'lead', state: 'working', childConversationId: 'c-boss', turns: 1, unread: 0 }],
+    tasks: ['done', 'doing'].map((column, index) => ({ taskId: `${index}`, title: 'Part', reviewer: 'rita', status: 'x', column: column as 'done' | 'doing' })),
+  });
+  const talk = [asks('1'), calls('2', 'team', 'team_start'), results('3', 'team', '{"teamId":"t-1"}'), answers('4', 'The team is at work.')];
+
+  it('says last how it stands after Stop, and goes on with Undo and with its button', async () => {
+    const { server } = await openTalk(talk, prepared => { prepared.teams.set('chat', [team('working')]); });
+    const acted = () => server.teams.get('chat')![0].status;
+    await wait();
+    expect(screen.getByText('Working · 1 of 2 tasks done')).toBeTruthy();
+    await click(/AI team: Guide team/);
+    await click('Stop');
+    await wait();
+    expect(acted()).toBe('stopped');
+    expect(screen.getByRole('heading', { name: 'AI team: Stopped. 1 of 2 tasks done' })).toBeTruthy();
+    await click('Undo');
+    await wait();
+    expect(acted()).toBe('working');
+    expect(screen.queryByRole('heading', { name: /AI team: Stopped/ })).toBeNull();
+    await click('Pause');
+    await wait();
+    expect(screen.getByText('finishes this step')).toBeTruthy();
+    const last = screen.getByRole('heading', { name: 'AI team: Paused. 1 of 2 tasks done' }).closest('section')!;
+    await click('Go on', within(last as HTMLElement));
+    await wait();
+    expect(acted()).toBe('working');
+  });
 });

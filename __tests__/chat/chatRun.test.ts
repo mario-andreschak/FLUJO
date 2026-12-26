@@ -75,8 +75,10 @@ describe('what a chat works on', () => {
   });
 
   it('knows that work step by step stands until the person lets it go on', () => {
-    const paused = { type: 'run:paused', reason: 'debug' } as Facts;
-    expect(after(begun, paused, { type: 'recovery:transition' } as Facts)).toEqual({ id: 'run-0', startedAt: 0, steps: [], waitsFor: 'test' });
+    const paused = { type: 'run:paused', reason: 'debug', held: { does: 'begins', step: 'Check' } } as Facts;
+    expect(after(begun, paused, { type: 'recovery:transition' } as Facts)).toEqual({
+      id: 'run-0', startedAt: 0, steps: [], waitsFor: 'test', held: { does: 'begins', step: 'Check' },
+    });
     expect(after(begun, paused, begun)).toEqual({ id: 'run-2', startedAt: 2, steps: [] });
   });
 

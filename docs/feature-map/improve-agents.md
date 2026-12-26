@@ -12,7 +12,7 @@ FLUJO writes better instructions for one step of an agent, tries them on example
 - `improve-agents-unfinished`: a test that was not started stays on this device for its step, also after another tab, a reload or in another window. It goes when it is started or with "Start over"; "Bring back what stood here before" undoes that.
 - `improve-agents-run`: "Start the test"; "Pause", "Go on", "Stop", "Change and test again", "Save as a file".
 - `improve-agents-result`: what was found and what it proves, both versions side by side, each example with every answer; "Use the better version" (an agent) or "Make an agent from it" (only instructions).
-- `improve-agents-versions`: "Go back to this version", "Use this version", "Show its test", "What happened when".
+- `improve-agents-versions`: "Go back to these instructions", "Use these instructions", "Show its test", "What happened when".
 - `improve-agents-by-itself`: the switch "Improve by itself" and "Settings for improving by itself", which save when a field is left.
 - `improve-agents-list`: "All tests" with "Show older ones". "Delete the test" works at once and offers "Undo"; "Recently deleted" above the list restores it for 30 days.
 

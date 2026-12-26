@@ -4,11 +4,14 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'rea
 import { Box, Stack, Typography } from '@mui/material';
 import { Field, Fold, ItemRow, MainButton, MoreMenu, QuietButton, UndoToast, type FieldProps, type MoreMenuItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useKeptHere } from '@/frontend/hooks/useKeptHere';
 import type { Translator } from '@/frontend/i18n/core';
+import { closeOnEscape } from '@/frontend/utils/closeOnEscape';
 import {
   ULTRATEAM_GOAL_TASK, repeatsText, type UltrateamAction, type UltrateamTaskChange, type UltrateamView, type UltrateamViewMember, type UltrateamViewTask,
 } from '@/shared/types/ultrateam';
-import { readTaskChanges } from './api';
+import { readTask } from './api';
+import { HandIn } from './HandIn';
 import { LeadMessage } from './LeadMessage';
 import { errorText, isTeamLive } from './teamText';
 import { TEAM_MACHINE, useModelChoices } from './useModelChoices';
@@ -19,8 +22,8 @@ type NewState = Omit<Extract<UltrateamAction, { action: 'change-task' }>, 'actio
 interface JustChanged { id: string; message: string; taskId: string; back: NewState }
 
 interface Texts { problem: string; acceptance: string }
-/** A text being changed: as the task had it when the person began, and as they wrote it so far. */
-interface Draft { given: Texts; written: Texts }
+/** A text being changed: as the task had it when the person began, and as they wrote it so far. `isPutAway`: its form is closed. */
+interface Draft { given: Texts; written: Texts; isPutAway?: boolean }
 /** The text the person is typing in, and where in it. */
 interface Typing { name: string; start: number; end: number }
 
@@ -56,8 +59,8 @@ function History({ teamId, taskId, changedAt, machines }: { teamId: string; task
   const [read, setRead] = useState<{ changes: UltrateamTaskChange[]; problem?: string }>({ changes: [] });
   useEffect(() => {
     let isCurrent = true;
-    readTaskChanges(teamId, taskId, place).then(
-      (changes) => { if (isCurrent) setRead({ changes }); },
+    readTask(teamId, taskId, place).then(
+      (task) => { if (isCurrent) setRead({ changes: task?.changes ?? [] }); },
       (error) => { if (isCurrent) setRead({ changes: [], problem: errorText(error) }); },
     );
     return () => { isCurrent = false; };
@@ -114,9 +117,9 @@ function WrittenText({ name, typingRef, onWrite, ...field }: Omit<FieldProps, 'n
   );
 }
 
-function NewText({ task, draft: { given, written }, typingRef, isOwnerWorking, busy, onWrite, onSave, onClose }: {
+function NewText({ task, draft: { given, written }, typingRef, isOwnerWorking, busy, onWrite, onSave, onClose, onPutAway }: {
   task: UltrateamViewTask; draft: Draft; typingRef: RefObject<Typing | null>; isOwnerWorking: boolean; busy: boolean;
-  onWrite: (written: Texts) => void; onSave: (to: NewState) => void; onClose: () => void;
+  onWrite: (written: Texts) => void; onSave: (to: NewState) => void; onClose: () => void; onPutAway: () => void;
 }) {
   const { t } = useI18n();
   const { taskId } = task;
@@ -132,7 +135,7 @@ function NewText({ task, draft: { given, written }, typingRef, isOwnerWorking, b
     : task.column === 'review' ? t('ultrateam.task.textHandedIn')
       : isOwnerWorking ? t('ultrateam.task.textWorking', { name: task.assignee! }) : undefined;
   return (
-    <Stack component="form" aria-label={t('ultrateam.task.changeText')} spacing={1.5} onSubmit={(event) => { event.preventDefault(); save(); }}>
+    <Stack component="form" aria-label={t('ultrateam.task.changeText')} spacing={1.5} onKeyDown={closeOnEscape(onPutAway)} onSubmit={(event) => { event.preventDefault(); save(); }}>
       <WrittenText name={problemName(taskId)} typingRef={typingRef} minRows={3} label={t('ultrateam.task.what')} help={what} value={written.problem} onWrite={(problem) => onWrite({ ...written, problem })} />
       {!followsText && <WrittenText name={`${taskId}/acceptance`} typingRef={typingRef} minRows={2} label={t('ultrateam.task.acceptance')} value={written.acceptance} onWrite={(acceptance) => onWrite({ ...written, acceptance })} />}
       <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
@@ -152,7 +155,7 @@ function NewOwner({ team, task, machines, onChoose, onClose }: {
   const aiOf = ({ outside, model, machineId }: UltrateamViewMember) => (outside ? OUTSIDE_PROGRAMS[outside]
     : model ? choices[machineId ?? TEAM_MACHINE]?.find(({ id }) => id === model)?.name ?? model : t('ultrateam.member.modelDefault'));
   return (
-    <Box role="group" aria-label={t('ultrateam.task.give')}>
+    <Box role="group" aria-label={t('ultrateam.task.give')} onKeyDown={closeOnEscape(onClose)}>
       <Typography variant="body2" sx={{ fontWeight: 570 }}>{t('ultrateam.task.give')}</Typography>
       {others.map((member) => (
         <ItemRow key={member.name} primary={member.name} secondary={`${t(`ultrateam.role.${member.role}`)} · ${aiOf(member)}`} onSelect={() => onChoose(member.name)} />
@@ -166,26 +169,25 @@ function NewOwner({ team, task, machines, onChoose, onClose }: {
 /**
  * What a person can change about the tasks a team already has (#1918): the text, who has it, and whether it is still to
  * be done, each with Undo, and what they write to the lead about one. The board places the parts: `menu` and `form` at
- * each task, `about` in its details, `rest` once. What a person is writing is kept here, not in a task's card: the card
+ * each task, `about` in its details, `rest` once. What a person is writing is kept outside the task's card: the card
  * is built anew in every column.
  */
 export function useTaskChanges({ team, act, busy, machines }: TaskChangesProps) {
   const { t, formatNumber } = useI18n();
-  const [drafts, setDrafts] = useState<Partial<Record<string, Draft>>>({});
+  const [drafts = {}, keepDrafts] = useKeptHere<Partial<Record<string, Draft>>>(`team/${team.teamId}/texts`);
   const typingRef = useRef<Typing | null>(null);
   const [giving, setGiving] = useState<string | null>(null);
-  const [toLead, setToLead] = useState<Partial<Record<string, string>>>({});
   const [justChanged, setJustChanged] = useState<JustChanged[]>([]);
   const wholeJob = team.tasks.find(({ taskId }) => taskId === ULTRATEAM_GOAL_TASK);
   const isLive = isTeamLive(team);
   const isJobOpen = isLive && (wholeJob?.column === 'todo' || wholeJob?.column === 'doing');
 
-  const write = (taskId: string, draft: Draft | undefined) => setDrafts((now) => ({ ...now, [taskId]: draft }));
+  const write = (taskId: string, draft: Draft | undefined) => keepDrafts((now) => ({ ...now, [taskId]: draft }));
   const startWriting = (task: UltrateamViewTask) => {
-    const given = textsOf(task);
-    const { length } = given.problem;
+    const { given, written } = drafts[task.taskId] ?? { given: textsOf(task), written: textsOf(task) };
+    const { length } = written.problem;
     typingRef.current = { name: problemName(task.taskId), start: length, end: length };
-    write(task.taskId, { given, written: given });
+    write(task.taskId, { given, written });
   };
 
   /** A new text for a task that is done makes a new task, and its Undo takes that one back. */
@@ -209,7 +211,7 @@ export function useTaskChanges({ team, act, busy, machines }: TaskChangesProps) 
     const isWholeJob = taskId === ULTRATEAM_GOAL_TASK;
     if (isWholeJob ? !isLive || column === 'done' : !isJobOpen) return [];
     return [
-      { key: 'text', label: t('ultrateam.task.changeText'), onSelect: () => { if (!drafts[taskId]) startWriting(task); } },
+      { key: 'text', label: t('ultrateam.task.changeText'), onSelect: () => { if (!drafts[taskId] || drafts[taskId].isPutAway) startWriting(task); } },
       ...(isWholeJob || column === 'done' ? [] : [
         { key: 'owner', label: t('ultrateam.task.give'), onSelect: () => setGiving(taskId) },
         { key: 'take-back', label: t('ultrateam.task.takeBack'), onSelect: () => { void change(task, { takenBack: true }, t('ultrateam.task.wasTakenBack', { task: title }), { takenBack: false }); } },
@@ -221,7 +223,7 @@ export function useTaskChanges({ team, act, busy, machines }: TaskChangesProps) 
 
   const form = (task: UltrateamViewTask): ReactNode => {
     const { taskId, title, assignee, column } = task;
-    const draft = drafts[taskId];
+    const draft = drafts[taskId]?.isPutAway ? undefined : drafts[taskId];
     const isGiving = giving === taskId;
     if ((!draft && !isGiving) || actionsOf(task).length === 0) return null;
     const saveText = async (to: NewState) => {
@@ -246,6 +248,7 @@ export function useTaskChanges({ team, act, busy, machines }: TaskChangesProps) 
             onWrite={(written) => write(taskId, { ...draft, written })}
             onSave={(to) => { void saveText(to); }}
             onClose={() => write(taskId, undefined)}
+            onPutAway={() => write(taskId, { ...draft, isPutAway: true })}
           />
         )}
       </Stack>
@@ -258,9 +261,10 @@ export function useTaskChanges({ team, act, busy, machines }: TaskChangesProps) 
       <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', ml: -1 }}>
         {actionsOf(task).map(({ key, label, onSelect }) => <QuietButton key={key} size="small" disabled={busy} onClick={onSelect}>{label}</QuietButton>)}
       </Stack>
+      {task.handedIn && <HandIn key={task.handedIn} teamId={team.teamId} taskId={task.taskId} place={machines.place} />}
       {task.changedAt && <Fold title={t('ultrateam.task.changes')}><History teamId={team.teamId} taskId={task.taskId} changedAt={task.changedAt} machines={machines} /></Fold>}
       {isLive && (
-        <LeadMessage act={act} busy={busy} taskId={task.taskId} text={toLead[task.taskId] ?? ''} onText={(text) => setToLead((now) => ({ ...now, [task.taskId]: text }))} />
+        <LeadMessage act={act} busy={busy} teamId={team.teamId} taskId={task.taskId} />
       )}
     </>
   );

@@ -6,7 +6,7 @@
  * the backend half of the Packages-page creation wizard. It:
  *
  *   resolve dependencies (subflows, models, MCP servers, planned-exec flows)
- *     -> validate MCP servers (local-only servers HARD-ABORT; #193 `source`)
+ *     -> pack MCP servers by reference (one that exists only here stays, and the page says so)
  *     -> derive secrets (model API keys + secret env/header declarations)
  *     -> serialize via the shared secret-safe serializer (#192)
  *
@@ -16,25 +16,32 @@
  * *declarations* (names + `isSecret`) for MCP env/headers and secret *refs* for
  * model keys — never a value.
  *
- * The pure helpers (`resolveDependencies`, `validateMcpSelection`,
+ * The pure helpers (`resolveDependencies`, `packMcpServers`,
  * `deriveModelApiKeyRef`, `buildManifestFromEntities`) take their data as
  * arguments so they are directly unit-testable without any I/O.
  */
 import type {
   PackageSelection,
   AutoAddedRef,
+  PackageEntityType,
+  PackageNote,
+  PackageProblem,
   ResolvedSelection,
   PackageMetadataInput,
   BuildManifestResult,
 } from '@/shared/types/package/build';
 export type { PackageSelection, ResolvedSelection, PackageMetadataInput, BuildManifestResult } from '@/shared/types/package/build';
+import uniqBy from 'lodash/uniqBy';
 import { createLogger } from '@/utils/logger';
-import { GLOBAL_VAR_REGEX, IDENTIFIER_REGEX } from '@/shared/types/package/constants';
+import { ENCRYPTED_PREFIX, GLOBAL_VAR_REGEX, IDENTIFIER_REGEX } from '@/shared/types/package/constants';
+import { PUBLIC_IDENTITY_MESSAGE } from '@/shared/types/package/package.schema';
 import {
+  answersOnlyThere,
+  collectAutomationReferences,
   collectFlowReferences,
   serializePackage,
-  validatePackage,
 } from '@/shared/types/package/package.serialize';
+import { ZodError } from 'zod';
 import type {
   FlujoPackage,
   PackageApiKeyRef,
@@ -62,6 +69,7 @@ import {
   isPersonaControlledPlannedExecution,
   type PlannedExecution,
 } from '@/shared/types/plannedExecution';
+import { machineOfAppRelayUrl } from '@/shared/fleetModels';
 import { isSecretEnvVar, isSecretHeaderKey } from '@/utils/shared/common';
 import { StorageKey } from '@/shared/types/storage';
 
@@ -106,8 +114,8 @@ export function previewPackageGlobals(
   for (const execution of entities.plannedExecutions) {
     if (plannedIds.has(execution.id)) collectGlobalsDeep(execution, names);
   }
-  const packagedMcp = validateMcpSelection(resolved.mcpServerNames, entities.mcpServers);
-  for (const server of packagedMcp.packaged) {
+  const packagedMcp = packMcpServers(resolved.mcpServerNames, entities.mcpServers);
+  for (const server of packagedMcp) {
     for (const declaration of [...server.envDeclarations, ...(server.headerDeclarations ?? [])]) {
       if (declaration.globalVar) names.add(declaration.globalVar);
       if (declaration.globalTemplate) collectGlobalsDeep(declaration.globalTemplate, names);
@@ -182,11 +190,8 @@ export interface PackageEntities {
 // ---------------------------------------------------------------------------
 
 /**
- * Walk a raw selection to its full dependency closure: subflow descendants,
- * models + MCP servers referenced inside flow nodes, and the flows referenced
- * by selected planned executions. Guards against circular subflow references
- * (a visited set) and records a warning for any reference that points at a
- * missing/deleted entity instead of throwing.
+ * What the chosen parts need, all the way down: helpers, AI models with those that answer in their place, apps, and
+ * whatever starts or checks an automation. What was deleted is noted and left out, so there is always a package.
  */
 export function resolveDependencies(
   selection: PackageSelection,
@@ -196,90 +201,72 @@ export function resolveDependencies(
   const modelById = new Map(entities.models.map((m) => [m.id, m]));
   const serverByName = new Map(entities.mcpServers.map((s) => [s.name, s]));
   const peById = new Map(entities.plannedExecutions.map((p) => [p.id, p]));
+  const parts = { flow: flowById, model: modelById, mcpServer: serverByName };
 
-  const flowIds = new Set<string>();
-  const modelIds = new Set<string>(selection.modelIds ?? []);
-  const mcpServerNames = new Set<string>(selection.mcpServerNames ?? []);
-  const plannedExecutionIds = new Set<string>(selection.plannedExecutionIds ?? []);
+  const found = { flow: new Set<string>(), model: new Set<string>(), mcpServer: new Set<string>() };
+  const chosen = {
+    flow: new Set(selection.flowIds), model: new Set(selection.modelIds), mcpServer: new Set(selection.mcpServerNames),
+  };
+  const plannedExecutionIds: string[] = [];
   const autoAdded: AutoAddedRef[] = [];
-  const warnings: string[] = [];
+  const notes: PackageNote[] = [];
 
-  const explicitFlows = new Set(selection.flowIds ?? []);
-  const explicitModels = new Set(selection.modelIds ?? []);
-  const explicitServers = new Set(selection.mcpServerNames ?? []);
+  const queue: Array<{ type: keyof typeof parts; id: string; by?: { name: string; reason: string } }> = [];
+  const need = (type: keyof typeof parts, ids: readonly string[] | undefined, by?: { name: string; reason: string }) =>
+    queue.push(...(ids ?? []).map((id) => ({ type, id, by })));
+  const needAll = (references: ReturnType<typeof collectFlowReferences>, by: { name: string; reason: string }, helper = by) => {
+    need('flow', references.flowIds, helper);
+    need('model', references.modelIds, by);
+    need('mcpServer', references.mcpServerNames, by);
+  };
 
-  // Planned executions pull in the flow they run.
-  for (const peId of plannedExecutionIds) {
-    const pe = peById.get(peId);
-    if (!pe) {
-      warnings.push(`Planned execution "${peId}" was not found and will be skipped.`);
+  for (const id of new Set(selection.plannedExecutionIds)) {
+    const automation = peById.get(id);
+    if (!automation) continue;
+    if (!flowById.has(automation.flowId)) {
+      notes.push({ kind: 'gone', type: 'flow', usedBy: automation.name });
       continue;
     }
-    if (pe.flowId && !explicitFlows.has(pe.flowId) && !flowIds.has(pe.flowId)) {
-      autoAdded.push({ type: 'flow', id: pe.flowId, reason: `used by planned execution "${pe.name}"` });
-    }
-    if (pe.flowId) explicitFlows.add(pe.flowId); // treat as a root to walk
+    plannedExecutionIds.push(id);
+    needAll(collectAutomationReferences(automation), { name: automation.name, reason: `used by planned execution "${automation.name}"` });
   }
+  need('flow', selection.flowIds);
+  need('model', selection.modelIds);
+  need('mcpServer', selection.mcpServerNames);
 
-  // Walk flows transitively (subflow refs), collecting model/server refs.
-  const visited = new Set<string>();
-  const queue: string[] = Array.from(explicitFlows);
-  while (queue.length > 0) {
-    const flowId = queue.shift() as string;
-    if (visited.has(flowId)) continue; // circular-ref guard
-    visited.add(flowId);
-
-    const flow = flowById.get(flowId);
-    if (!flow) {
-      warnings.push(`Referenced flow "${flowId}" was not found and will be skipped.`);
+  for (const { type, id, by } of queue) {
+    if (found[type].has(id)) continue;
+    const part = parts[type].get(id);
+    if (!part) {
+      if (by && !notes.some((note) => note.kind === 'gone' && note.type === type && note.usedBy === by.name)) notes.push({ kind: 'gone', type, usedBy: by.name });
       continue;
     }
-    flowIds.add(flowId);
-
-    const refs = collectFlowReferences(flow);
-    for (const childFlowId of refs.flowIds ?? []) {
-      if (!visited.has(childFlowId)) queue.push(childFlowId);
-      if (!explicitFlows.has(childFlowId) && childFlowId !== flowId) {
-        if (!flowById.has(childFlowId)) {
-          warnings.push(`Flow "${flow.name}" references missing subflow "${childFlowId}".`);
-        } else if (!autoAdded.some((a) => a.type === 'flow' && a.id === childFlowId)) {
-          autoAdded.push({ type: 'flow', id: childFlowId, reason: `subflow of "${flow.name}"` });
-        }
-      }
+    const why = type === 'mcpServer' ? whyAppStays(part as MCPServerConfig) : undefined;
+    if (why) {
+      if (!notes.some((note) => note.kind === 'app-stays' && note.name === id)) notes.push({ kind: 'app-stays', name: id, why });
+      continue;
     }
-    for (const modelId of refs.modelIds ?? []) {
-      if (!modelById.has(modelId)) {
-        warnings.push(`Flow "${flow.name}" references missing model "${modelId}".`);
-        continue;
-      }
-      if (!modelIds.has(modelId)) {
-        modelIds.add(modelId);
-        if (!explicitModels.has(modelId)) {
-          autoAdded.push({ type: 'model', id: modelId, reason: `used by flow "${flow.name}"` });
-        }
-      }
+    found[type].add(id);
+    if (by && !chosen[type].has(id)) autoAdded.push({ type, id, reason: by.reason });
+    if (type === 'flow') {
+      const { name } = part as Flow;
+      needAll(collectFlowReferences(part as Flow), { name, reason: `used by flow "${name}"` }, { name, reason: `subflow of "${name}"` });
     }
-    for (const serverName of refs.mcpServerNames ?? []) {
-      if (!serverByName.has(serverName)) {
-        warnings.push(`Flow "${flow.name}" references missing MCP server "${serverName}".`);
-        continue;
-      }
-      if (!mcpServerNames.has(serverName)) {
-        mcpServerNames.add(serverName);
-        if (!explicitServers.has(serverName)) {
-          autoAdded.push({ type: 'mcpServer', id: serverName, reason: `used by flow "${flow.name}"` });
-        }
-      }
+    if (type === 'model') {
+      const model = part as Model;
+      const name = model.displayName || model.name;
+      need('model', [...(model.standInId ? [model.standInId] : []), ...(model.fallbackPolicy?.modelIds ?? [])], { name, reason: `stands in for "${name}"` });
+      if (answersOnlyThere(model)) notes.push({ kind: 'ai-stays', name });
     }
   }
 
   return {
-    flowIds: Array.from(flowIds),
-    modelIds: Array.from(modelIds),
-    mcpServerNames: Array.from(mcpServerNames),
-    plannedExecutionIds: Array.from(plannedExecutionIds),
+    flowIds: [...found.flow],
+    modelIds: [...found.model],
+    mcpServerNames: [...found.mcpServer],
+    plannedExecutionIds,
     autoAdded,
-    warnings,
+    notes,
   };
 }
 
@@ -364,46 +351,26 @@ function declarationsFrom(
   });
 }
 
-export interface McpValidationResult {
-  packaged: PackagedMcpServer[];
-  /** Fatal per-server problems (local-only server, missing server). */
-  errors: string[];
+/** Why an app cannot come along, or undefined when it can. */
+function whyAppStays(config: MCPServerConfig): Extract<PackageNote, { kind: 'app-stays' }>['why'] | undefined {
+  if (machineOfAppRelayUrl((config as { serverUrl?: string }).serverUrl)) return 'other-machine';
+  if ((config as { launch?: unknown }).launch) return 'by-hand';
+  return mapInstallOrigin(config) ? undefined : 'only-here';
 }
 
 /**
- * Validate + pack the selected MCP servers by reference. Local-only servers
- * (no `source`, or `source.type === 'local'`) HARD-ABORT with a clear error —
- * their untrusted code cannot be packaged (#193). Servers
- * whose program the person starts by hand (`launch`) hard-abort too. Everything
- * else becomes a by-reference entry carrying only env/header declarations.
+ * Pack the selected MCP servers by reference: where each comes from, and the names of what it needs. One that exists
+ * only here cannot be found by anybody else, so it stays; the agents go on naming it.
  */
-export function validateMcpSelection(
+export function packMcpServers(
   serverNames: string[],
   servers: MCPServerConfig[],
-): McpValidationResult {
+): PackagedMcpServer[] {
   const byName = new Map(servers.map((s) => [s.name, s]));
-  const packaged: PackagedMcpServer[] = [];
-  const errors: string[] = [];
-
-  for (const name of serverNames) {
+  return serverNames.flatMap((name) => {
     const config = byName.get(name);
-    if (!config) {
-      errors.push(`MCP server "${name}" was not found.`);
-      continue;
-    }
-    const installOrigin = mapInstallOrigin(config);
-    if (!installOrigin) {
-      errors.push(
-        `MCP server "${name}" is a local server and cannot be packaged. Re-install it from GitHub, the registry, the marketplace, or as a remote server, then try again.`,
-      );
-      continue;
-    }
-    if ((config as { launch?: unknown }).launch) {
-      errors.push(
-        `MCP server "${name}" is started by hand, and a package cannot do that. Open the app, choose "Let FLUJO start it" and save it, then try again.`,
-      );
-      continue;
-    }
+    const installOrigin = config && !whyAppStays(config) && mapInstallOrigin(config);
+    if (!config || !installOrigin) return [];
     const headers = (config as { headers?: Record<string, EnvVarValue> }).headers;
     const headerDeclarations: HeaderDeclaration[] = declarationsFrom(headers, isSecretHeaderKey);
     const argTemplates =
@@ -414,7 +381,7 @@ export function validateMcpSelection(
               : [],
           )
         : [];
-    packaged.push({
+    return [{
       name: config.name,
       transport: config.transport,
       ...(config.disabled ? { disabled: true } : {}),
@@ -423,10 +390,8 @@ export function validateMcpSelection(
       envDeclarations: declarationsFrom(config.env, isSecretEnvVar),
       ...(headerDeclarations.length ? { headerDeclarations } : {}),
       ...(argTemplates.length ? { argTemplates } : {}),
-    });
-  }
-
-  return { packaged, errors };
+    }];
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -451,7 +416,7 @@ export function toSecretName(prefix: string, raw: string): string {
  */
 export function deriveModelApiKeyRef(model: Model): { ref: PackageApiKeyRef; secret?: PackageSecret } {
   const key = (model.ApiKey ?? '').trim();
-  if (!key) return { ref: { kind: 'none' } };
+  if (!key || answersOnlyThere(model)) return { ref: { kind: 'none' } };
 
   const globalMatch = GLOBAL_VAR_REGEX.exec(key);
   if (globalMatch) return { ref: { kind: 'global', var: globalMatch[1] } };
@@ -558,8 +523,8 @@ export function previewPackageSecrets(
     const model = modelById.get(id);
     if (model) push(deriveModelApiKeyRef(model).secret);
   }
-  const mcp = validateMcpSelection(resolved.mcpServerNames, entities.mcpServers);
-  for (const s of deriveMcpSecrets(mcp.packaged)) push(s);
+  const mcp = packMcpServers(resolved.mcpServerNames, entities.mcpServers);
+  for (const s of deriveMcpSecrets(mcp)) push(s);
   const selectedFlows = resolved.flowIds
     .map((id) => flowById.get(id))
     .filter((flow): flow is Flow => Boolean(flow));
@@ -577,11 +542,33 @@ export function previewPackageSecrets(
 // Manifest assembly (pure, given resolved entities)
 // ---------------------------------------------------------------------------
 
+/** The parts and settings that do not fit into a package, each once. */
+function problemsOf(
+  { issues }: ZodError,
+  { flows, models, plannedExecutions, servers }: { flows: Flow[]; models: Model[]; plannedExecutions: PlannedExecution[]; servers: PackagedMcpServer[] },
+): PackageProblem[] {
+  const parts: Record<string, { type: PackageEntityType; names: string[] }> = {
+    flows: { type: 'flow', names: flows.map(({ name }) => name) },
+    models: { type: 'model', names: models.map(({ displayName, name }) => displayName || name) },
+    mcpServers: { type: 'mcpServer', names: servers.map(({ name }) => name) },
+    plannedExecutions: { type: 'plannedExecution', names: plannedExecutions.map(({ name }) => name) },
+  };
+  const problems = issues.map(({ path: [list, index, ...setting], message }): PackageProblem => {
+    const of = parts[String(list)];
+    const kind = message === PUBLIC_IDENTITY_MESSAGE ? 'private-name' : message.includes(ENCRYPTED_PREFIX) ? 'key-inside' : 'setting';
+    return {
+      kind,
+      ...(of && typeof index === 'number' ? { part: { type: of.type, name: of.names[index] } } : {}),
+      ...(kind === 'setting' ? { setting: (of ? setting : [list, index, ...setting]).filter((step) => step !== undefined).join(' ') } : {}),
+    };
+  });
+  return uniqBy(problems, (problem) => JSON.stringify(problem));
+}
+
 /**
  * Assemble + serialize a package from an ALREADY-RESOLVED selection and the
- * live entities. Pure (no I/O) so it is directly unit-testable. Returns fatal
- * errors (e.g. a local-only MCP server) instead of throwing where possible;
- * only a serializer/schema failure surfaces as an error string.
+ * live entities. Pure (no I/O) so it is directly unit-testable. A setting that
+ * cannot be in a package comes back as a problem that names its part.
  */
 export function buildManifestFromEntities(
   resolved: ResolvedSelection,
@@ -597,16 +584,13 @@ export function buildManifestFromEntities(
   globalDeclarations: PackageGlobal[] = [],
   excludedSecrets: ExcludedPackageSecrets = [],
 ): BuildManifestResult {
-  const errors: string[] = [];
-  const warnings = [...resolved.warnings];
+  const notes = [...resolved.notes];
 
   const flowById = new Map(entities.flows.map((f) => [f.id, f]));
   const modelById = new Map(entities.models.map((m) => [m.id, m]));
   const peById = new Map(entities.plannedExecutions.map((p) => [p.id, p]));
 
-  // MCP servers (by reference) — local-only servers hard-abort.
-  const mcp = validateMcpSelection(resolved.mcpServerNames, entities.mcpServers);
-  errors.push(...mcp.errors);
+  const mcp = packMcpServers(resolved.mcpServerNames, entities.mcpServers);
   const excludedSecretNames = new Set(excludedSecrets);
 
   // Secrets: model keys + MCP secret declarations.
@@ -627,8 +611,7 @@ export function buildManifestFromEntities(
     .filter((f): f is Flow => Boolean(f));
   const plannedExecutionsRaw = resolved.plannedExecutionIds
     .map((id) => peById.get(id))
-    .filter((p): p is PlannedExecution => Boolean(p))
-    .map(({ workFolder: _ofThisComputer, ...execution }) => execution);
+    .filter((p): p is PlannedExecution => Boolean(p));
 
   // Apply user-accepted content-secret substitutions (issue #195), if any. This
   // deep-clones the entities (inputs untouched) and adds one required
@@ -644,7 +627,6 @@ export function buildManifestFromEntities(
     models = sub.entities.models;
     flows = sub.entities.flows;
     plannedExecutions = sub.entities.plannedExecutions;
-    warnings.push(...sub.warnings);
     for (const s of sub.secrets) pushSecret(s);
   }
 
@@ -654,8 +636,8 @@ export function buildManifestFromEntities(
     return { model, apiKeyRef: ref };
   });
 
-  for (const s of deriveMcpSecrets(mcp.packaged)) pushSecret(s);
-  excludeMcpSecrets(mcp.packaged, excludedSecretNames);
+  for (const s of deriveMcpSecrets(mcp)) pushSecret(s);
+  excludeMcpSecrets(mcp, excludedSecretNames);
   const embeddedSecrets = deriveEmbeddedContentSecrets(flows, models, plannedExecutions);
   const embeddedSecretNames = new Set(embeddedSecrets.map((secret) => secret.name));
   for (let i = secrets.length - 1; i >= 0; i -= 1) {
@@ -674,7 +656,7 @@ export function buildManifestFromEntities(
   for (const { apiKeyRef } of modelInputs) {
     if (apiKeyRef.kind === 'global') requiredGlobals.add(apiKeyRef.var);
   }
-  for (const server of mcp.packaged) {
+  for (const server of mcp) {
     for (const decl of [...server.envDeclarations, ...(server.headerDeclarations ?? [])]) {
       if (decl.globalVar) requiredGlobals.add(decl.globalVar);
       if (decl.globalTemplate) {
@@ -695,10 +677,6 @@ export function buildManifestFromEntities(
     if (global.required) requiredGlobals.add(global.name);
   }
 
-  if (errors.length > 0) {
-    return { ok: false, resolved, errors, warnings };
-  }
-
   try {
     const { json, package: pkg } = serializePackage({
       id: metadata.id,
@@ -712,22 +690,20 @@ export function buildManifestFromEntities(
       ...(globals.length > 0 ? { globals } : {}),
       secrets,
       models: modelInputs,
-      mcpServers: mcp.packaged,
+      mcpServers: mcp,
       flows,
       plannedExecutions,
     });
-    // Surface advisory warnings (e.g. an unused secret) without failing.
-    const advisory = validatePackage(pkg);
-    if (advisory.warnings?.length) warnings.push(...advisory.warnings);
-    // Heuristic backstop (issue #195): warn about any likely secret still
-    // present after substitution. Advisory only — never blocks export.
+    // Heuristic backstop (issue #195): name any likely secret still present
+    // after substitution. It never blocks the export.
     if (substitutions.length > 0) {
-      warnings.push(...backstopScan({ flows, models, plannedExecutions }));
+      const left = new Set(backstopScan({ flows, models, plannedExecutions }));
+      notes.push(...Array.from(left, (text) => ({ kind: 'private-left' as const, text })));
     }
-    return { ok: true, json, package: pkg, resolved, errors, warnings };
+    return { ok: true, json, package: pkg, resolved, problems: [], notes };
   } catch (err) {
-    errors.push(err instanceof Error ? err.message : String(err));
-    return { ok: false, resolved, errors, warnings };
+    if (!(err instanceof ZodError)) throw err;
+    return { ok: false, resolved, problems: problemsOf(err, { flows, models, plannedExecutions, servers: mcp }), notes };
   }
 }
 
@@ -803,7 +779,7 @@ export async function buildPackageManifest(
     .filter((p) => p.excerpt && p.suggestedSecretName)
     .map((p) => ({
       excerpt: p.excerpt,
-      secretName: p.suggestedSecretName,
+      secretName: p.suggestedSecretName.replace(/[^A-Za-z0-9_.-]+/g, '_'),
       description: p.suggestedDescription,
     }));
   return buildManifestFromEntities(

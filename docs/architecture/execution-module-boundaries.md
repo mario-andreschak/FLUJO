@@ -316,7 +316,7 @@ they cover every required installed scenario:
 | Boundary | Existing regression suites under `__tests__` |
 | --- | --- |
 | Ordinary/ephemeral run and unattended classification | `chat/runFlow.test.ts`, `flow/unattendedDriveForward.test.ts` |
-| Debug/approval pause and decision | `chat/debuggerFrames.test.ts`, `flow/toolApprovalSingleGate.test.ts` |
+| Debug/approval pause and decision | `flow/heldWork.test.ts`, `flow/toolApprovalSingleGate.test.ts` |
 | Caps/error classification | `flow/gracefulCapLanding.test.ts`, `flow/errorDetailPropagation.test.ts` |
 | Authority/durable mutation | `flow/executionAuthority.test.ts`, `flow/kvAuthorityFencing.test.ts` |
 | Subflow lineage/recovery | `flow/subflowCommunication.test.ts`, `flow/SubflowNode.recovery.test.ts` |

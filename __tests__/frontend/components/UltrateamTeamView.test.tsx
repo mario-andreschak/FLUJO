@@ -7,6 +7,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { installChangeStream } from '../../helpers/changeStream';
 import type { UltrateamEvent, UltrateamView } from '@/shared/types/ultrateam';
 
+jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
+jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 type EdgeView = React.ComponentType<Record<string, unknown>>;
 jest.mock('@xyflow/react', () => ({
   ReactFlowProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -68,6 +70,7 @@ afterEach(() => jest.useRealTimers());
 
 beforeEach(() => {
   stream = installChangeStream();
+  window.sessionStorage.clear();
   calls.length = 0;
   routes = {
     [`/api/ultrateam/${TEAM}`]: (init) => ({ body: { team: init?.method === 'PATCH' ? teamView({ members: teamView().members.map((member) => member.name === 'ana' ? { ...member, state: 'waiting', lastError: undefined } : member) }) : teamView() } }),
@@ -147,7 +150,7 @@ describe('the team view', () => {
     const review = screen.getByRole('group', { name: 'In review' });
     expect(within(review).getByText('Tests are running')).toBeInTheDocument();
     fireEvent.click(within(review).getByRole('button', { name: /^Write part four/ }));
-    expect(within(review).getByText('Pause the team and resume it, and FLUJO asks you again.')).toBeInTheDocument();
+    expect(within(review).getByText('Press “Pause” and then “Go on”, and FLUJO asks you again.')).toBeInTheDocument();
     expect(within(screen.getByRole('group', { name: 'Accepted' })).getByText('Tests passed')).toBeInTheDocument();
     await unfold(/^Messages \(3\)/);
     expect(await screen.findByText('Part one is ready for review.')).toBeTruthy();
@@ -163,7 +166,7 @@ describe('the team view', () => {
     render(<UltrateamTeamView teamId={TEAM} isUntitled />);
     expect(await screen.findByRole('region', { name: 'Guide team' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Guide team' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Pause team' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
   });
 
   it('goes on by itself after the team could not be read, and then rests', async () => {
@@ -210,6 +213,41 @@ describe('the team view', () => {
       fireEvent.click(within(form).getByRole('button', { name: 'Add' }));
       await waitFor(() => expect(sent()).toEqual([{ action: 'add-task', name: 'bea', text: 'Check the spelling.' }]));
       await waitFor(() => expect(screen.queryByRole('form', { name: 'Add task' })).toBeNull());
+    });
+
+    it('closes only the small form with Escape, and keeps what was written until it is sent, also after another page', async () => {
+      const view = teamView({ tasks: [job('doing'), ...teamView().tasks] as UltrateamView['tasks'] });
+      answerWith(view);
+      const onKeyDown = jest.fn();
+      const { unmount } = render(<div onKeyDown={onKeyDown}><UltrateamTeamView teamId={TEAM} /></div>);
+      const open = async () => {
+        fireEvent.click(await screen.findByRole('button', { name: 'Add task' }));
+        return screen.findByLabelText('What should be done?');
+      };
+      fireEvent.change(await open(), { target: { value: 'Check the spelling' } });
+      fireEvent.keyDown(screen.getByLabelText('What should be done?'), { key: 'Escape' });
+      expect(screen.queryByRole('form', { name: 'Add task' })).toBeNull();
+      expect(onKeyDown).not.toHaveBeenCalled();
+      expect(await open()).toHaveValue('Check the spelling');
+      unmount();
+      render(<UltrateamTeamView teamId={TEAM} />);
+      expect(await open()).toHaveValue('Check the spelling');
+      fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+      await waitFor(() => expect(screen.queryByRole('form', { name: 'Add task' })).toBeNull());
+      expect(await open()).toHaveValue('');
+    });
+
+    it('shows what was handed in for a task, also after the team was stopped, and lets the team go on', async () => {
+      const [first, ...others] = teamView().tasks;
+      const stopped = teamView({ status: 'stopped', tasks: [{ ...first, handedIn: 'v1', handIn: { summary: 'Part one is done.', files: [{ path: 'one.md', text: 'Plug it in.' }, { path: 'photo.png' }] } }, ...others] });
+      await openBoard(stopped);
+      fireEvent.click(screen.getByText('Write part one'));
+      expect(await screen.findByText('Part one is done.')).toBeTruthy();
+      await unfold('one.md');
+      expect(screen.getByText('Plug it in.')).toBeTruthy();
+      expect(screen.getByText('photo.png (cannot be shown here)')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Go on' }));
+      await waitFor(() => expect(sent()).toEqual([{ action: 'resume' }]));
     });
 
     it('offers no new task once the lead handed in the whole job', async () => {

@@ -25,6 +25,7 @@ export function AnsweredCard({ id, step, answered: { kind, said } }: { id: strin
     'no-answer': t('chat.card.youDidNotAnswer'),
     yes: t('chat.card.youSaidYes', { question: first?.question ?? '' }),
     no: first ? t('chat.card.youSaidNo', { question: first.question }) : t('chat.card.youDidNotAllow', { what }),
+    message: t('chat.card.youWroteInstead', { question: first?.question ?? '' }),
     'too-late': t('chat.card.nobodyAnswered', { question: first?.question ?? '' }),
     nobody: t('chat.card.nobodyAsked', { question: first?.question ?? '' }),
   }[kind];

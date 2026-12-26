@@ -2,12 +2,13 @@
 
 Routes: `/packages`
 
-A package is one file with agents and everything they need: helpers, AI models, apps by their address, and automations, with keys and private texts left out. Packages have no page of their own. Installing stands in "New agent" → "Install a ready-made agent", sharing in the tab "Share" of an agent and in "Share together" for several. The directory is the online place where people find packages; an account is only needed to publish.
+A package is one file with agents and everything they need: helpers, AI models, apps by their address, and automations, with keys and private texts left out. Packages have no page of their own. Installing stands in "New agent" → "Install a ready-made agent" or "From a file", sharing in the tab "Share" of an agent and in "Share together" for several. The directory is the online place where people find packages; an account is only needed to publish.
 
 ## Sub-features
 
-- `packages-create`: "Export or publish…" (or "Share together" for several agents) opens "Share as a package" with three pages. "What goes in" has the agents already chosen, and "Agents", "AI models", "Apps" and "Automations" to add more. "What stays here" shows what comes along because it is needed, the keys nobody gets, the values others enter themselves and the private texts FLUJO found, with "Look more closely". "Name it and share it" has the name, version and text, "Save as a file" and "Publish in the directory".
+- `packages-create`: "Export or publish…" (or "Share together" for several agents) opens "Share as a package" with three pages. "What goes in" has the agents already chosen on top, and "Other agents", "AI models", "Apps" and "Automations" folded below to add more; "Next" is always in sight. "What stays here" shows what comes along because it is needed, the keys nobody gets, the values others enter themselves and the private texts FLUJO found, with "Look more closely". "Name it and share it" has the name (of the agent, when it is only one), version and text, "Save as a file" and "Publish in the directory".
 - `packages-open-file`: "Open an earlier package file" on the first page chooses again what went into it.
+- `packages-from-file`: "New agent" → "From a file", or dropping the file on the page Agents, shows a package file somebody gave you in the same window as one from the directory. A file of a newer FLUJO names the settings this one does not know and leaves them out; when its form is newer, it says to update FLUJO. Apps the agent uses that are neither in the file nor here are named. A second agent with the same name gets a number, a newer file of the same agent updates it. Several files dropped at once are shown one after the other.
 - `packages-account`: "Your account for sharing", folded below the lists, has "Log in", "Sign up", "Continue with GitHub", "Forgot password?" and "Address of the directory". It opens by itself when the page comes back from GitHub. Publishing without an account shows it in the share sheet.
 - `packages-browse`: "Search the directory" finds packages, and more of them load while scrolling (or with "Show more"). A click shows what is in it before anything is installed. The own ones have "Take it out of the directory", which asks once because it cannot be undone. Installed is exactly the version that was shown: a package that changed since is not installed and says so.
 - `packages-needs-key`: "What it needs from you" asks for the keys of a package. An empty field does not stop the installation: its app waits, shows "Needs a key" on the last page and on Apps, and starts once the key is entered there. A value apps share is named the same way, and its app starts by itself once the value is saved in Settings → "Values apps share".
@@ -37,6 +38,6 @@ Preconditions: a throwaway instance from the verify-flujo skill. For sharing als
 ## Gotchas
 
 - "Next" stays off until something is chosen.
-- An app that exists only on this computer cannot go into a package; the second page names it.
+- An app that exists only on this computer stays out of the package, and so does an AI of a linked computer. The second page names them, and the package is made without them.
 - "Search the directory" talks to the online directory. Without internet it says that the directory did not answer and offers "Try again"; everything else works. Do not sign in, sign up or publish during a test run.
 - Deleting a package puts one entry for the whole package in the trash; restoring it brings back everything in it. Running chats keep the copy they started with. What the person changed outside the package stays as it is.

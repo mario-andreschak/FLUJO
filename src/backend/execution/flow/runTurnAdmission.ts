@@ -16,6 +16,7 @@ import { StorageKey } from '@/shared/types/storage';
 import type { FlowRunInput, FlowRunMessageInput, FlowRunResult } from './runFlowContract';
 import type { RunStateSource } from './runStateLoading';
 import { stampTurnClock, withLinesApart } from './messageClock';
+import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { tellWorkingFolder } from './workingFolder';
 import { giveToolCallsOwnIds } from './toolCallIds';
 import { nameByFirstWords } from './chatName';
@@ -163,7 +164,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
       traceMark('flow.resolved');
     }
 
-    const initialMessages = stampTurnClock(admitted(data.messages || []), []);
+    const initialMessages = stampTurnClock(admitted(data.messages || []), [], getHarnessExecution()?.begunAt);
     sharedState.messages = initialMessages;
     await tellWorkingFolder(initialMessages, effectiveConvId, { previous, rootConversationId: sharedState.rootConversationId });
     // Stamp lastUserMessageAt for the initial user turn
@@ -184,7 +185,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
 
   } else { // stateSource is 'storage' or 'memory'
     if (data.messages && data.messages.length > 0) {
-      const normalizedInputMessages = stampTurnClock(admitted(data.messages), sharedState.messages);
+      const normalizedInputMessages = stampTurnClock(admitted(data.messages), sharedState.messages, getHarnessExecution()?.begunAt);
       if (input.resumeAsNewTurn) {
         sharedState.messages = [...sharedState.messages.filter(({ id }) => !admittedMessageIds.has(id)), ...normalizedInputMessages];
         const lastUser = [...normalizedInputMessages].reverse().find(m => m.role === 'user');

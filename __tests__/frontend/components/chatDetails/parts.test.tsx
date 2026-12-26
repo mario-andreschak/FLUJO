@@ -17,17 +17,6 @@ jest.mock('@/frontend/components/Chat/ModelTurnJsonPreview', () => ({ __esModule
 jest.mock('@/frontend/components/Chat/McpAppFrame', () => ({
   __esModule: true, default: ({ toolResultContent }: { toolResultContent: string }) => <p>{`App shows ${toolResultContent}`}</p>,
 }));
-jest.mock('@/frontend/components/Chat/DebuggerCanvas', () => ({
-  __esModule: true,
-  default: ({ onStep, onCancel, isLoading, breakpoints, executionEvents }: {
-    onStep: () => void; onCancel: () => void; isLoading: boolean; breakpoints: string[]; executionEvents: readonly { type: string }[];
-  }) => (
-    <>
-      <button onClick={onStep} disabled={isLoading}>{`Debugger ${breakpoints.join()} ${executionEvents.map(({ type }) => type).join()}`}</button>
-      <button onClick={onCancel}>Stop the held work</button>
-    </>
-  ),
-}));
 jest.mock('@/frontend/components/Chat/ExecutedFlowPanel', () => ({
   __esModule: true,
   default: ({ flowId, executedNodeIds, workingNodeId }: { flowId: string; executedNodeIds: string[]; workingNodeId?: string }) => (
@@ -259,20 +248,19 @@ describe('Progress', () => {
         },
       ],
     };
-    const acts: unknown[] = [];
-    const chat = await openedAt('progress', ({ reads }) => {
-      reads.give('GET /api/ultrateam', () => ({ teams: [{ ...team, status: acts.length ? 'paused' : 'working' }] }));
-      reads.give('PATCH /api/ultrateam/t', (sent: unknown) => { acts.push(sent); return { team }; });
+    const chat = await openedAt('progress', ({ reads, server }) => {
+      server.teams.set('a', [team]);
+      reads.give('GET /api/ultrateam', () => ({ teams: [structuredClone(team)] }));
       reads.give('workflows', { runs: [{
         runId: 'w', name: 'Check pages', status: 'paused', enteredPhases: ['Measure'], phases: [], helpers: [], logs: [],
         helperCount: 2, usage: {}, createdAt: Date.now(), updatedAt: Date.now(),
       }] });
     });
     const teams = await waitFor(() => section('AI team'));
-    expect(teams.getByRole('button', { name: /Fast team.*1 member works · 1 of 2 done/ })).toBeVisible();
+    expect(teams.getByRole('button', { name: /Fast team.*1 member works · 0 of 2 tasks done/ })).toBeVisible();
     await press('Pause', teams);
     expect(await teams.findByRole('button', { name: 'Go on' })).toBeVisible();
-    expect(acts).toEqual([{ action: 'pause' }]);
+    expect(team.status).toBe('paused');
     expect(section('Workflow').getByRole('button', { name: /Paused.*Check pages.*Measure · 2 helpers/ })).toBeVisible();
 
     const before = chat.reads.count('GET /api/ultrateam');
@@ -302,6 +290,23 @@ describe('Progress', () => {
     expect(chat.server.row('busy').status).not.toBe('running');
     await press(/Helper done/, helpers);
     expect(await screen.findByText('Talk of done')).toBeVisible();
+  });
+
+  it('lets a stopped helper go on by itself, and a member of a team only with its team', async () => {
+    const stopped = { status: 'error', parentConversationId: 'a', recovery: { classification: 'cancelled' } } as Partial<ChatHelper>;
+    await openedAt('progress', ({ reads, server }) => {
+      server.addChat({ ...stopped, id: 'alone', title: 'Alone' });
+      server.addChat({ ...stopped, id: 'c-rita', title: 'rita' });
+      reads.give('GET /api/ultrateam', () => ({ teams: [{
+        teamId: 't', conversationId: 'a', goal: 'Fast', status: 'stopped', createdAt: 1, tasks: [],
+        members: [{ name: 'rita', role: 'reviewer', state: 'stopped', childConversationId: 'c-rita', turns: 1, unread: 0 }],
+      } satisfies UltrateamView] }));
+    });
+    const helpers = await waitFor(() => section('Helpers · 2'));
+    expect(helpers.getAllByRole('button', { name: 'Go on' })).toHaveLength(1);
+    const rita = helpers.getAllByRole('listitem').find(item => item.textContent?.includes('rita'))!;
+    expect(within(rita).queryByRole('button', { name: 'Go on' })).toBeNull();
+    expect(section('AI team').getByRole('button', { name: 'Go on' })).toBeVisible();
   });
 
   it('says so when a helper could not be stopped, and lets the person try again', async () => {
@@ -662,58 +667,42 @@ describe('AI', () => {
   });
 });
 
-describe('Test', () => {
-  it('asks for a pause, says that it comes, and shows the debugger when the work stands', async () => {
+describe('Step by step', () => {
+  const request = (id: string, nodeName: string, timestamp: number) => ({
+    id, conversationId: 'a', node: { nodeId: nodeName, nodeName }, modelId: 'm', modelName: 'An AI', timestamp,
+    outcome: 'completed', attempt: 1, canonicalMessageCount: 1, wireMessageCount: 1, mediaCount: 0, archiveVersion: 2,
+  });
+
+  it('asks for a pause, says that it comes, and shows what comes next, what the AI gets and what the steps before got', async () => {
     let state: object = { status: 'completed', breakpoints: [], debugState: {} };
-    const chat = await openedAt('test', ({ reads }) => {
+    const chat = await openedAt('steps', ({ server, reads }) => {
+      server.addMessage('a', { id: 'asks', role: 'user', content: 'Write them', timestamp: 5_000 });
       reads.give('debug/state', () => state);
       reads.give('POST debug/attach', () => { state = { ...state, debugState: { debugPauseRequested: true } }; return { paused: false }; });
-      reads.give('POST debug/step', () => { state = { status: 'completed', breakpoints: [], debugState: {} }; chat.server.finishRun('a'); return {}; });
+      reads.give('model-turns', { conversationId: 'a', turns: [request('old', 'Long ago', 1), request('one', 'Write the notes', 9e15)] });
     });
-    await click(await screen.findByRole('button', { name: 'Pause at my next message' }));
+    await press('Pause at my next message');
     expect(await screen.findByText('When you send your next message, the work stops before its first step.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Do not pause' })).toBeEnabled();
-    state = { status: 'paused_debug', breakpoints: ['work'], debugState: {} };
+    const regions = () => screen.getAllByRole('region').map(region => region.getAttribute('aria-label') ?? document.getElementById(region.getAttribute('aria-labelledby') ?? '')?.textContent);
+    const inTheirPlaces = regions();
+    expect(inTheirPlaces.indexOf('Step by step')).toBeLessThan(inTheirPlaces.indexOf('All of the work'));
+    state = { status: 'paused_debug', breakpoints: [], debugState: { debugBoundary: {
+      operation: 'node', phase: 'before', nodeId: 'check',
+      modelInput: { systemMessage: { content: 'Check the notes.' }, wireMessages: [{ id: 's', role: 'system', content: 'Check the notes.' }, { id: 'm', role: 'user', content: 'These are the notes' }, { id: 'c', role: 'assistant', content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'files__read_file', arguments: '{"path":"notes.md"}' } }] }] },
+    } } };
     await doing(() => chat.server.startRun('a'));
-    await says(chat, { type: 'subflow:start', subflowId: 'helper', depth: 1 });
-    await says(chat, { type: 'breakpoint:hit', node: { nodeId: 'work' } });
-    await click(await screen.findByRole('button', { name: 'Debugger work run:start,subflow:start,breakpoint:hit' }));
+    await says(chat, { type: 'run:paused', reason: 'debug', held: { does: 'begins', step: 'Check them' } });
+    expect(await screen.findByText('Next: “Claude”')).toBeVisible();
+    const steps = section('Step by step');
+    await click(steps.getByText('What the AI gets next · 3 messages'));
+    expect(steps.getByText('These are the notes')).toBeVisible();
+    expect(steps.getByText('Read notes.md')).toBeVisible();
+    expect(steps.getByRole('button', { name: /Write the notes.*What the AI got and what it answered/ })).toBeVisible();
+    expect(steps.queryByText(/Long ago/)).toBeNull();
+    chat.server.finishRun('a');
+    state = { status: 'completed', breakpoints: [], debugState: {} };
     expect(await screen.findByRole('button', { name: 'Pause at my next message' })).toBeVisible();
-  });
-});
-
-describe('the next step', () => {
-  it('waits until it is known where the work stands now, and Stop does not', async () => {
-    const held = { status: 'paused_debug', breakpoints: ['work'], debugState: {} };
-    let state: object = held;
-    let finishStep: (value: object) => void = () => undefined;
-    const chat = await openedAt('test', ({ server, reads }) => {
-      server.startRun('a');
-      reads.give('debug/state', () => state);
-      reads.give('POST debug/step', () => new Promise<object>(resolve => { finishStep = resolve; }));
-    });
-    const next = await screen.findByRole('button', { name: /^Debugger work/ });
-    await click(next);
-    state = { ...held, status: 'running' };
-    await says(chat, { type: 'breakpoint:hit', node: { nodeId: 'work' } });
-    expect(next).toBeInTheDocument();
-    expect(next).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Stop the held work' })).toBeEnabled();
-    state = { ...held, breakpoints: ['check'] };
-    await doing(() => finishStep({}));
-    expect(await screen.findByRole('button', { name: /^Debugger check/ })).toBeEnabled();
-  });
-});
-
-describe('stopping the held work', () => {
-  it('says so when it did not work', async () => {
-    const chat = await openedAt('test', ({ server, reads }) => {
-      server.startRun('a');
-      reads.give('debug/state', { status: 'paused_debug', breakpoints: [], debugState: {} });
-    });
-    chat.network.refuseNext('stopChat', 500, 'It broke');
-    await press('Stop the held work');
-    expect((await screen.findByRole('alert')).textContent).toContain('The chat could not be stopped. Try again.');
   });
 });
 

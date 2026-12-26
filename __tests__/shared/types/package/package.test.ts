@@ -42,12 +42,12 @@ const flowMain: Flow = {
     {
       id: 'n1',
       position: { x: 0, y: 0 },
-      data: { label: 'Sub', type: 'subflow', properties: { flowId: 'flow-sub' } },
+      data: { label: 'Sub', type: 'subflow', properties: { subflowId: 'flow-sub' } },
     } as any,
     {
       id: 'n2',
       position: { x: 1, y: 1 },
-      data: { label: 'MCP', type: 'mcp', properties: { mcpServer: 'web-search' } },
+      data: { label: 'MCP', type: 'mcp', properties: { boundServer: 'web-search' } },
     } as any,
   ],
   edges: [],

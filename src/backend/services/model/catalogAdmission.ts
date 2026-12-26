@@ -7,6 +7,7 @@ import { resolveModelGuidance, type ResolvedGuidance } from '@/shared/types/mode
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { StorageKey } from '@/shared/types/storage';
 import { readTrashItems } from '@/backend/services/trash';
+import { harnessModelUsable } from '@/shared/harnessModelPolicy';
 import { canAnswer, standInModel } from '@/utils/shared/flowModelReplacement';
 import { loadItem } from '@/utils/storage/backend';
 import { isAway } from './awayModels';
@@ -89,14 +90,16 @@ async function askedModel(id: string, models: readonly Model[]): Promise<Model |
 export async function admitCatalogModel(modelId: string, run?: ModelRun): Promise<ModelCatalogAdmission> {
   const saved = await loadItem<Model[]>(StorageKey.MODELS, []);
   if (!Array.isArray(saved)) throw new ExecutionExtensionError('execution_model_catalog_invalid');
-  const { models } = withCurrentFleetModels(withStoredModelIds(saved).models);
+  const catalog = withCurrentFleetModels(withStoredModelIds(saved).models).models;
+  const test = getHarnessExecution();
+  const models = test ? catalog.filter(model => model.id === modelId || harnessModelUsable(model, catalog)) : catalog;
   const stored = run ? await answeringModel(modelId, models, run) : models.find(model => model.id === modelId);
   if (!stored || hasOwnerBoundFallbackMember(stored, models)) {
     throw new ExecutionExtensionError('execution_model_not_found');
   }
   const cannotAnswer = (model: Model) => model.id === stored.id || isAway(model);
   const hasStandIn = Boolean(run && modelNotAway(stored, models, cannotAnswer, run.allowedModels));
-  const comparison = getHarnessExecution()?.comparison?.guidance;
+  const comparison = test?.comparison?.guidance;
   const memberIds = stored.fallbackPolicy?.modelIds;
   const asked = await askedModel(modelId, models);
   return freezeSnapshot(structuredClone({

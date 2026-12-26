@@ -1,4 +1,5 @@
 import { createChatStore, messageOf } from '@/frontend/chat/store';
+import { placeMessage } from '@/frontend/chat/store/messagePages';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { MessagePage } from '@/shared/types/chatPage';
 import { aWhile, openWindow, settle, type ChatWindow } from '../../chat/chatWindow';
@@ -21,6 +22,18 @@ const numbers = (page: ChatWindow) => page.messages('a').map(message => Number(m
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index);
 const pagesOf = (page: ChatWindow) => page.content('a')!.pages;
 const idsOf = (pages: readonly MessagePage[]) => new Set(pages.flatMap(({ messages }) => messages.map(({ id }) => id)));
+
+describe('placeMessage', () => {
+  it('puts the result of a tool behind its call when the person wrote something in between', () => {
+    const asks = { id: 'asks', role: 'assistant', content: '', timestamp: 1, tool_calls: [{ id: 'call', type: 'function', function: { name: 'human_step', arguments: '{}' } }] } as FlujoChatMessage;
+    const words = { id: 'words', role: 'user', content: 'Much shorter, please.', timestamp: 2 } as FlujoChatMessage;
+    const result = { id: 'result', role: 'tool', tool_call_id: 'call', content: 'tool denied', timestamp: 3 } as FlujoChatMessage;
+    const placed = (pages: MessagePage[]) => placeMessage(pages, result)?.map(({ messages }) => messages.map(({ id }) => id));
+    expect(placed([{ messages: [asks, words] } as MessagePage])).toEqual([['asks', 'result', 'words']]);
+    expect(placed([{ messages: [asks] } as MessagePage, { messages: [words] } as MessagePage])).toEqual([['asks', 'result'], ['words']]);
+    expect(placed([{ messages: [words, asks] } as MessagePage])).toEqual([['words', 'asks', 'result']]);
+  });
+});
 
 describe('a long talk', () => {
   it('begins at its end and is read backwards page by page', async () => {

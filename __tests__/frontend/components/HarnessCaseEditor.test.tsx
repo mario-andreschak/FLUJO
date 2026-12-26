@@ -54,7 +54,7 @@ describe('Improve agents', () => {
     await open();
     await click('Make examples from my last chats');
     expect(screen.getAllByRole('combobox', { name: 'Used for' }).map(item => item.textContent)).toEqual(['Learning', 'Final check', 'Learning']);
-    expect(screen.getByText(/can still be worse in up to 95 of 100/)).toBeInTheDocument();
+    expect(screen.getByText(/^Examples kept back to check the better version at the end: 1\./)).toBeInTheDocument();
     answers['POST /api/harness'] = view();
     await click('Start the test');
     const { id, input } = requests.find(request => request.path === '/api/harness' && request.body)!.body as { id: string; input: { cases: HarnessCase[] } };
@@ -72,7 +72,7 @@ describe('Improve agents', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'What is asked' }), { target: { value: 'When do you open?' } });
     answers['POST /api/harness'] = view({ status: 'pending', decision: undefined, waiting: { reason: 'plan', until: Date.now() + 60_000, tries: 1 } });
     await click('Start the test');
-    expect(screen.getByText(/Your AI plan is used up for now/)).toBeInTheDocument();
+    expect(screen.getByText(/^The plan of .+ is used up for now\./)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
   });
 

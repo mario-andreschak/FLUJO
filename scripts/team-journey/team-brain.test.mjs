@@ -69,7 +69,7 @@ test('the stand-in chat proposes the team, then turns the lead\'s result into th
   const args = JSON.parse(start.tool_calls[0].function.arguments);
   assert.equal(args.goal, 'Write a guide');
   assert.deepEqual(args.members.map((member) => member.role), ['lead', 'builder', 'builder', 'reviewer']);
-  const final = planTeamCompletion({ tools, messages: [{ role: 'user', content: '[Agent result from boss · Ultrateam lead (x)]\nThe team\'s job was reviewed and accepted. The lead\'s answer:\n\n# Why bread rises\n\nWrite the final answer for the person from this.' }] });
+  const final = planTeamCompletion({ tools, messages: [{ role: 'user', content: '[Agent result from boss (x)]\nThe team\'s job was reviewed and accepted. The lead\'s answer:\n\n# Why bread rises\n\nWrite the final answer for the person from this.' }] });
   assert.ok(final.content.startsWith(FINAL_PREFIX));
   assert.match(final.content, /# Why bread rises/);
 });

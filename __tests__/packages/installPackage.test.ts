@@ -792,7 +792,9 @@ describe('installPackage — an update that changes the apps of the package', ()
     await update(listed);
     expect(updateServerConfigMock).toHaveBeenCalledWith('weather', expect.objectContaining({ args: ['weather@2'] }));
     prepareRegistryServerMock.mockResolvedValue({ installed: false, error: 'offline' });
-    expect((await update({ ...listed, version: '1.2.0' })).steps?.find((step) => step.phase === 'server')?.status).toBe('adopted');
+    const step = (await update({ ...listed, version: '1.2.0' })).steps?.find(({ phase }) => phase === 'server');
+    expect(step).toMatchObject({ status: 'adopted' });
+    expect(step).not.toHaveProperty('detail');
   });
 
   it('turns on an online app that an older FLUJO turned off only because its key was missing', async () => {

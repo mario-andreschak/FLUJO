@@ -42,6 +42,7 @@ import { lineOf } from '@/shared/utils/lineOf';
 import { createLogger } from '@/utils/logger';
 import { shortTurn } from '@/utils/shortTurn';
 import { chatAboveOf, conversationSidebarTitle, isRunOfAutomation, savedWaitOf, waitOfCall, waitOfQuestions, type ChatWait } from './summarizeConversation';
+import { teamOfChat } from './teamsOfChats';
 import { listLiveApprovals, listPendingToolCalls } from './toolApprovalRegistry';
 
 const log = createLogger('backend/execution/flow/conversationList');
@@ -296,10 +297,12 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
     const stopped = isStoppedConversation({ ...chat, isCancelled: getConversationStates().get(id)?.isCancelled });
     const underWay = chat.status === 'running' || chat.status === 'awaiting_tool_approval' || chat.status === 'paused_debug';
     const parent = chat.parentConversationId && chats.get(chat.parentConversationId) ? chat.parentConversationId : undefined;
-    const activity = chat.status === 'running' ? conversationActivity(id) : undefined;
+    const atWork = [now(id), ...helpers].find(one => !one.waiting && one.chat.status === 'running');
+    const activity = atWork && conversationActivity(atWork.chat.id);
     const mark = marks.marks[id];
     const run = chatRunOf(id);
     const from = beganIn(chat);
+    const team = teamOfChat(id);
     const automation = runOf(id);
     return {
       id,
@@ -334,6 +337,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
           waiting: asking.length,
         },
       } : {}),
+      ...(team ? { team } : {}),
       ...(chat.folder ? { folder: chat.folder } : {}),
       ...(chat.ai ? { ai: chat.ai } : {}),
       ...(chat.agentName ? { agentName: chat.agentName } : {}),
@@ -346,7 +350,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
     };
   };
   const isAtRest = (id: string, { status, parentConversationId }: ConversationSummary) => !parentConversationId && status !== 'running'
-    && !questions.has(id) && !notes.has(id) && !chatRunOf(id) && !getConversationStates().has(id) && helpersBelow(chats, [id]).length === 0;
+    && !questions.has(id) && !notes.has(id) && !chatRunOf(id) && !getConversationStates().has(id) && !teamOfChat(id) && helpersBelow(chats, [id]).length === 0;
   return id => {
     const summary = chats.get(id)!;
     if (!isAtRest(id, summary)) return rowOf(id);

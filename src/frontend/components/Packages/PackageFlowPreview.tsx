@@ -4,8 +4,7 @@
 // -----------------------------------------------------------------------------
 // Safe, READ-ONLY browsing of a flow that ships inside a package the user has
 // not installed yet. It renders the manifest's graph with the same FlowBuilder
-// node/edge components the Chat panels reuse (ExecutedFlowPanel / DebuggerCanvas
-// pattern) but with every mutation affordance switched off: no dragging, no
+// node/edge components but with every mutation affordance switched off: no dragging, no
 // connecting, no selection, no persistence callbacks and no execution.
 //
 // A textual outline is always available (and is the automatic fallback for a

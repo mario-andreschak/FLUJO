@@ -3,7 +3,9 @@ import { Flow as PocketFlow, BaseNode } from '../pocketflow';
 import { flowService } from '@/backend/services/flow';
 import { FlowConverter } from '../FlowConverter';
 import { createLogger } from '@/utils/logger';
-import { ExecResult, IMPLICIT_SUBFLOW_RETURN_ACTION, PrepResult, ProcessNodePrepResult, SharedState } from '../types';
+import { BACK_TO_WORK_ACTION, ExecResult, IMPLICIT_SUBFLOW_RETURN_ACTION, PrepResult, ProcessNodePrepResult, SharedState } from '../types';
+import { ownStepName } from '@/utils/shared/stepNames';
+import { stepBehind } from '../stepBehind';
 import { EmitFn } from '@/shared/types/execution/events';
 import { readTrashItems } from '@/backend/services/trash';
 import { answererIsMissing, helperIsMissing } from '../chatSetup/types';
@@ -261,6 +263,14 @@ export class PocketflowEngine implements FlowEngine {
       };
     }
 
+    if (action === BACK_TO_WORK_ACTION) {
+      const targetNodeId = await stepBehind(sharedState);
+      const target = targetNodeId ? await this.findNodeById(pocketFlow, targetNodeId) : null;
+      return target
+        ? { isSuccessorEdge: true, targetNodeId: targetNodeId!, targetNodeType: target.node_params?.type }
+        : { isSuccessorEdge: false, targetNodeId: null };
+    }
+
     if (!currentNode || !currentNode.successors.has(action)) {
       return { isSuccessorEdge: false, targetNodeId: null };
     }
@@ -281,6 +291,7 @@ export class PocketflowEngine implements FlowEngine {
       isSuccessorEdge: true,
       targetNodeId: typeof nextNodeId === 'string' && nextNodeId.length > 0 ? nextNodeId : null,
       targetNodeType: typeof nextNodeType === 'string' ? nextNodeType : null,
+      targetStep: ownStepName(nextNode?.node_params?.label),
       ...(implicitSubflowReturn ? { implicitSubflowReturn } : {}),
     };
   }

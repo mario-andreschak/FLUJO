@@ -10,8 +10,8 @@
   { "do": "click", "role": "button", "name": "Use the better version", "exact": true },
   { "do": "expect-text", "text": "The agent has the better version.", "timeout": 60000 },
   { "do": "shot", "out": "improve-agents/used.png" },
-  { "do": "click", "role": "button", "name": "Go back to this version", "exact": true },
-  { "do": "wait-for", "role": "button", "name": "Use this version", "timeout": 60000 },
+  { "do": "click", "role": "button", "name": "Go back to these instructions", "exact": true },
+  { "do": "wait-for", "role": "button", "name": "Use these instructions", "timeout": 60000 },
   { "do": "expect-no-text", "text": "The agent has the better version." },
   { "do": "shot", "out": "improve-agents/gone-back.png" },
   { "do": "aria", "out": "improve-agents/gone-back.yml" }

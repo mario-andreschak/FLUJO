@@ -1,4 +1,5 @@
 import path from 'path';
+import { noteTeamOfChat } from '@/backend/execution/flow/teamsOfChats';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import type { FleetErrorCode, FleetSwarmSummary } from '@/shared/types/fleet';
 import { HeldCollection } from '@/utils/storage/heldRecords';
@@ -94,6 +95,8 @@ export interface UltrateamRecord {
   updatedAt: number;
   finishedAt?: number;
   /** The lead's accepted answer, once the reviewer accepted the whole job. */
+  /** Tasks on its board that count, and those of them that are done. */
+  tasks?: { done: number; total: number };
   result?: string;
   error?: string;
   /** Why the team is paused: by the person, or because the chat was stopped. */
@@ -206,7 +209,14 @@ export async function createUltrateamRecord(record: UltrateamRecord): Promise<vo
   announceTeamChange(record);
 }
 
+/** The list of chats shows how far the team is. */
+export function tellChatOfTeam(record: UltrateamRecord): void {
+  const { teamId, conversationId, status, tasks = { done: 0, total: 0 } } = record;
+  noteTeamOfChat(conversationId, teamId, hasUltrateamEnded(record) ? undefined : { isPaused: status === 'paused', ...tasks });
+}
+
 /** The chat of the team shows it anew. */
-function announceTeamChange({ teamId, conversationId }: Pick<UltrateamRecord, 'teamId' | 'conversationId'>): void {
-  void executionEventBus.announce(conversationId, { type: 'team:update', teamId });
+function announceTeamChange(record: UltrateamRecord): void {
+  tellChatOfTeam(record);
+  void executionEventBus.announce(record.conversationId, { type: 'team:update', teamId: record.teamId });
 }

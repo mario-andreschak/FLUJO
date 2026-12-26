@@ -13,7 +13,7 @@ const answerWith = (answers: Answers) => {
 };
 
 const step = (id: string, type: string) => ({ id, type, data: { type, label: `Step ${id}` }, position: { x: 0, y: 0 } });
-const mail = { id: 'mail', name: 'Mail helper', nodes: [step('a', 'finish'), step('b', 'process')], edges: [] };
+const mail = { id: 'mail', name: 'Mail helper', nodes: [step('s', 'start'), step('a', 'finish'), step('b', 'process'), { ...step('c', 'subflow'), data: { type: 'subflow', label: 'Subflow Node' } }], edges: [] };
 const chatgpt = { id: 'chatgpt', name: 'gpt', displayName: 'ChatGPT', provider: 'codex', adapter: 'codex-cli', ApiKey: '' };
 
 test('agents that cannot be read are not taken for none, also when they were read before', async () => {
@@ -23,7 +23,7 @@ test('agents that cannot be read are not taken for none, also when they were rea
   await expect(services.agents()).rejects.toThrow();
   answerWith({ '/api/flow': () => [mail] });
   expect(await services.agents()).toEqual([{ id: 'mail', name: 'Mail helper', description: undefined }]);
-  expect(await services.startsOf(chosen)).toEqual([{ id: 'b', name: 'Step b' }]);
+  expect(await services.startsOf(chosen)).toEqual([{ id: 'b', name: 'Step b', kind: 'process' }, { id: 'c', name: '', kind: 'subflow' }]);
   answerWith({});
   await expect(services.agents()).rejects.toThrow();
   await expect(services.startsOf(chosen)).rejects.toThrow();

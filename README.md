@@ -6,7 +6,7 @@
 
 **Connect your AIs and apps, build an agent, then talk to it, automate it, or call it from other software.**
 
-**Agents as a list or a map of steps** · **MCP-native connections** · **Multi-model** · **Built-in debugger** · **Automation**
+**Agents as a list or a map of steps** · **MCP-native connections** · **Multi-model** · **Step by step through any agent** · **Automation**
 
 [**Install FLUJO ↓**](#-quick-install-recommended) · [**Explore features ↓**](#-key-features) · [**Watch the walkthrough →**](https://flujo.com.co/film/) · [**Website →**](https://flujo.com.co/) · [**Online demo →**](https://try.flujo.com.co/)
 

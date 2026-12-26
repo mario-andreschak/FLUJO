@@ -36,6 +36,7 @@ jest.mock('@/backend/execution/flow/validateFlowForRun', () => ({
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterApproval';
 import { acquireWorkspaceRunBarrier } from '@/backend/execution/flow/runBarrier';
+import { ModelHandler } from '@/backend/execution/flow/handlers/ModelHandler';
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { stopConversationRun } from '@/backend/execution/flow/stopConversationRun';
 import { chatRunOf } from '@/backend/execution/flow/chatWork';
@@ -44,7 +45,10 @@ import { summarizeConversation } from '@/backend/execution/flow/summarizeConvers
 import { decideHumanTask } from '@/backend/execution/flow/humanTask';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { flowRequiresStepApproval } from '@/utils/shared/flowApproval';
-import { HUMAN_STEP_TOOL_NAME, parseHumanTaskCall, type HumanStepProperties } from '@/utils/shared/humanStep';
+import {
+  HUMAN_STEP_MESSAGE_RESULT, HUMAN_STEP_REJECTED_RESULT, HUMAN_STEP_TOOL_NAME, parseHumanTaskCall, type HumanStepProperties,
+} from '@/utils/shared/humanStep';
+import { openMattersOf } from '@/backend/services/pendingInputs/openMatters';
 import { loadConversationFile, saveConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { getHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex';
 import { continueHumanTask } from '@/backend/services/humanTasks/continueHumanTask';
@@ -52,6 +56,8 @@ import { sweepHumanTasks } from '@/backend/services/humanTasks/humanTaskSweep';
 import { getPendingApproval, putPendingApproval } from '@/backend/services/scheduler/pendingApprovals';
 import { flowToolsCallTool } from '@/backend/services/mcp/flowTools';
 import { buildFlowToolNameMap } from '@/shared/utils/flowToolNaming';
+import { saveItem } from '@/utils/storage/backend';
+import { StorageKey } from '@/shared/types/storage';
 import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(30_000);
@@ -89,6 +95,18 @@ function draftReviewSend(id: string, human: HumanStepProperties, sendTemplate = 
       { id: 'to-tools', source: 'draft', target: 'tools', data: { edgeType: 'mcp' } },
     ],
   } as unknown as Flow;
+}
+
+/** Start -> Write (an AI) -> Human step -> Send -> Finish. */
+function writeReviewSend(id: string, human: HumanStepProperties, inputMode: string): Flow {
+  const definition = draftReviewSend(id, human, 'Sent.');
+  return {
+    ...definition,
+    nodes: definition.nodes.filter(({ id: step }) => step !== 'tools').map((step) => step.id !== 'draft' ? step
+      : node('draft', 'process', { boundModel: 'model-1', promptTemplate: 'Write it.', inputMode, isolatedPrompt: 'Write to Ben.' })),
+    edges: definition.edges.filter(({ target }) => target !== 'tools').map((edge) => edge.source !== 'draft' ? edge
+      : { ...edge, data: { ...edge.data, condition: { kind: 'always' } } }),
+  } as Flow;
 }
 
 describe('a Human step', () => {
@@ -367,6 +385,97 @@ describe('a Human step', () => {
       expect(decideHumanTask(stateOf('loop'), { requestId: earlier.requestId, accept: true, answer: { digest: earlier.digest }, channel: 'api' }))
         .toMatchObject({ kind: 'refused', status: 404 });
       expect(await getHumanTaskEntry(earlier.requestId)).toMatchObject({ status: 'cancelled' });
+    });
+  });
+
+  describe('a no that says what should be different', () => {
+    const readBy = (call: jest.SpyInstance, turn: number): string[] =>
+      (call.mock.calls[turn][0].wireMessages ?? call.mock.calls[turn][0].messages)
+        .filter(({ role }: { role: string }) => role === 'user' || role === 'assistant')
+        .map(({ content }: { content: unknown }) => content).filter(Boolean);
+    let write: jest.SpyInstance;
+    beforeEach(async () => {
+      await saveItem(StorageKey.MODELS, [{
+        id: 'model-1', name: 'gpt-test', displayName: 'GPT Test', provider: 'openai', ApiKey: 'test-key', contextWindow: 256_000,
+      }]);
+      let turn = 0;
+      write = jest.spyOn(ModelHandler, 'callModel').mockImplementation(async ({ messages, nodeId }) => {
+        turn += 1;
+        const content = `Draft ${turn}`;
+        return {
+          success: true,
+          value: { content, toolCalls: [], fullResponse: {} as never, messages: [...messages, { role: 'assistant', content, id: `draft-${turn}`, timestamp: Date.now(), processNodeId: nodeId }] },
+        };
+      });
+    });
+    afterEach(() => write.mockRestore());
+
+    it.each(['full-history', 'latest-message', 'isolated'])('goes back to the AI that did the work, with the words (%s)', async (inputMode) => {
+      const conversationId = `reason-${inputMode}`;
+      expect(await start(conversationId, writeReviewSend(conversationId, { mode: 'approval', prompt: 'Send?' }, inputMode))).toMatchObject({ status: 'awaiting_tool_approval' });
+      expect((await answer(conversationId, 'reject', { reason: ' Friendlier, please. ' })).outcome).toBe('ready');
+
+      expect(await resume(conversationId)).toMatchObject({ status: 'awaiting_tool_approval' });
+
+      expect(readBy(write, 1).at(-1)).toContain('Friendlier, please.');
+      if (inputMode !== 'isolated') expect(readBy(write, 1)).toContain('Draft 1');
+      expect(waitingCall(conversationId).view.candidate).toBe('Draft 2');
+      expect(resultOf(conversationId)).toMatchObject({ outcome: 'rejected', reason: 'Friendlier, please.' });
+      await answer(conversationId, 'approve');
+      expect(await resume(conversationId)).toMatchObject({ status: 'completed', outputText: 'Sent.' });
+    });
+
+    it.each([
+      ['Friendlier, please.', 'latest-message'], ['Yes, that is good. Please send it.', 'latest-message'],
+      ['Yes, that is good. Please send it.', 'isolated'], ['Yes, that is good. Please send it.', 'full-history'],
+    ])('hands a message written while it asks to the AI, as neither a yes nor a no: "%s" (%s)', async (said, inputMode) => {
+      const conversationId = 'reason-message';
+      const definition = writeReviewSend(conversationId, { mode: 'approval', prompt: 'Send?' }, inputMode);
+      await start(conversationId, definition);
+      const { view } = waitingCall(conversationId);
+
+      const again = await start(conversationId, definition, { prompt: undefined, resumeAsNewTurn: true, messages: [{ role: 'user', content: said }] });
+
+      expect(again.status).toBe('awaiting_tool_approval');
+      expect(readBy(write, 1)).toEqual(inputMode === 'isolated'
+        ? [expect.stringContaining('Write to Ben.'), expect.stringContaining(said)]
+        : [expect.stringContaining('Go.'), 'Draft 1', expect.stringContaining(said)]);
+      const read = JSON.stringify(write.mock.calls[1][0].wireMessages ?? write.mock.calls[1][0].messages);
+      expect(read).toContain(HUMAN_STEP_MESSAGE_RESULT);
+      expect(read).not.toContain(HUMAN_STEP_REJECTED_RESULT);
+      expect(await getHumanTaskEntry(view.requestId)).toMatchObject({ status: 'cancelled' });
+      expect(stateOf(conversationId).variables?.review).toBeUndefined();
+      expect(stateOf(conversationId).messages.filter(({ content }) => content === said)).toHaveLength(1);
+      expect(waitingCall(conversationId).view.candidate).toBe('Draft 2');
+      await answer(conversationId, 'approve');
+      expect(await resume(conversationId)).toMatchObject({ status: 'completed', outputText: 'Sent.' });
+    });
+
+    it('asks for words only where they lead to an AI or on to the next step', async () => {
+      const matterOf = async (id: string) => (await openMattersOf(id, async () => new Map())).matters[0];
+      await start('words-ai', writeReviewSend('words-ai', { mode: 'approval', prompt: 'Send?' }, 'full-history'));
+      expect(await matterOf('words-ai')).toMatchObject({ takesReason: true, options: { goesBack: true } });
+      await start('words-none', draftReviewSend('words-none', { mode: 'approval', prompt: 'Send?' }));
+      expect((await matterOf('words-none')).takesReason).toBeUndefined();
+      await start('words-on', draftReviewSend('words-on', { mode: 'approval', prompt: 'Send?', onReject: 'continue' }));
+      expect(await matterOf('words-on')).toMatchObject({ takesReason: true, options: { goesOnAfterNo: true } });
+    });
+
+    it('takes the connection drawn for a no, and ends without words', async () => {
+      const drawn = writeReviewSend('reason-drawn', { mode: 'approval', prompt: 'Send?' }, 'full-history');
+      drawn.nodes.push(node('note', 'static', { outputTemplate: 'Noted.' }));
+      drawn.edges.push(
+        { id: 'to-note', source: 'review', target: 'note', data: { edgeType: 'standard', humanOutcome: 'rejected' } } as never,
+        { id: 'note-end', source: 'note', target: 'end', data: { edgeType: 'standard' } } as never,
+      );
+      await start('reason-drawn', drawn);
+      await answer('reason-drawn', 'reject', { reason: 'Friendlier.' });
+      expect(await resume('reason-drawn')).toMatchObject({ status: 'completed', outputText: 'Noted.' });
+
+      await start('reason-none', writeReviewSend('reason-none', { mode: 'approval', prompt: 'Send?' }, 'full-history'));
+      await answer('reason-none', 'reject');
+      expect(await resume('reason-none')).toMatchObject({ status: 'completed', outputText: 'Not approved.' });
+      expect(write).toHaveBeenCalledTimes(2);
     });
   });
 

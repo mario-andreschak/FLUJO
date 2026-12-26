@@ -8,6 +8,7 @@ import { getConversationStates } from '@/backend/execution/flow/conversationStat
 import { isAllowed, questionResult } from '@/backend/execution/flow/handlers/runQuestionTool';
 import { offeredToolName } from '@/backend/execution/flow/handlers/toolNamespace';
 import { forgetOutdatedCopy } from '@/backend/execution/flow/conversationStateCache';
+import { isInterruptedRun } from '@/backend/execution/flow/interruptedRun';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import {
   ancestorsOf, answerOpenCall, approvalResult, cutOffResult, hasResult, parkWaitingChat, saveAnswered, saveChats, settlePendingInput,
@@ -187,13 +188,26 @@ async function whenWorkIsFree<Taken>(root: SharedState, waitMs: number, take: ()
   }
 }
 
+/**
+ * The chat of an agent with memory whose helper is `root`, while a FLUJO takes that chat over: the helper asks already and
+ * its chat does not yet. The work goes on only from that chat, so an answer waits until it is taken over.
+ */
+async function chatStillTakenOver(root: SharedState | undefined): Promise<SharedState | undefined> {
+  const { parentRunId, rootConversationId, personaAttribution } = root ?? {};
+  if (!parentRunId || !rootConversationId || !personaAttribution) return undefined;
+  const chat = await loadConversationState(rootConversationId);
+  return chat && chat.personaAttribution?.activityId === personaAttribution.activityId && isInterruptedRun(chat) ? chat : undefined;
+}
+
 /** One matter as it is now: the chat that asked, and `root`, whose run goes on with the answer. */
 async function findMatter(conversationId: string, inputId: string) {
   await forgetOutdatedCopy(conversationId);
   const state = await askingChat(conversationId, inputId);
   const parents = state ? await loadWaitingParents(state) : [];
+  const known = state && rootOf(state, parents);
+  const takenOver = await chatStillTakenOver(known);
   return {
-    state, parents, root: state && rootOf(state, parents),
+    state, parents, root: takenOver ?? known, isTakenOver: takenOver !== undefined,
     input: state?.pendingInputs?.find((open) => open.id === inputId),
     earlier: state?.pendingInputAnswers?.find((given) => given.inputId === inputId),
   };
@@ -203,7 +217,7 @@ async function findMatter(conversationId: string, inputId: string) {
  * Answers one matter. The first answer counts and later ones get it back. A run that still waits
  * gets the answer at once; a chat whose program is gone gets it as the result of the open call and
  * goes on in the background, and so does an approved tool. A repeated answer also lets a chat go on
- * that could not before. While another FLUJO has the work of an agent with memory, the answer waits.
+ * that could not before. While another FLUJO has the work of an agent with memory or takes it over, the answer waits.
  */
 export async function answerPendingInput(conversationId: string, inputId: string, answer: PersonAnswer): Promise<AnswerOutcome> {
   const { state, parents, root, input, earlier } = await findMatter(conversationId, inputId);
@@ -239,12 +253,13 @@ export async function answerPendingInput(conversationId: string, inputId: string
     const receipt = await new Promise<{ answer?: PendingInputAnswer; repeat?: boolean } | undefined>((resolve, reject) => {
       const inTurn = answer.kind === 'approval' ? withDecidedRun : withConversationExecutionLock;
       const take = () => inTurn(throughPersona ? root.conversationId! : chat, async () => {
-        const { state, root, input, earlier } = await findMatter(conversationId, inputId);
+        const { state, root, input, earlier, isTakenOver } = await findMatter(conversationId, inputId);
         if (earlier) return { answer: earlier, repeat: true };
         if (!state || !root || !input) return undefined;
-        const give = () => answerParkedChat(state, input, answer, (saved) => resolve({ answer: saved }));
+        if (isTakenOver) return 'busy' as const;
+        const give = (asking: SharedState, asked: PendingInput) => answerParkedChat(asking, asked, answer, (saved) => resolve({ answer: saved }));
         if (!throughPersona) {
-          const taken = { answer: await give() };
+          const taken = { answer: await give(state, input) };
           resolve(taken);
           // Such a run holds other work back from the approved tool to its end.
           if (state.superExclusive) await runAnsweredChat(chat);
@@ -253,10 +268,13 @@ export async function answerPendingInput(conversationId: string, inputId: string
         }
         let answered: PendingInputAnswer | undefined;
         const stands = await resumeWorkOfPersona(root, async (install) => {
-          install(state);
-          answered = await give();
+          // The FLUJO that gave this work away can have saved the chats once more until now.
+          const now = await findMatter(conversationId, inputId);
+          if (!now.state || !now.root || !now.input || now.isTakenOver) return undefined;
+          [now.state, ...now.parents].forEach(install);
+          answered = await give(now.state, now.input);
           resolve({ answer: answered });
-          return root;
+          return now.root;
         });
         if (answered) return { answer: answered };
         return isTerminalDispatch(stands) ? undefined : 'busy' as const;

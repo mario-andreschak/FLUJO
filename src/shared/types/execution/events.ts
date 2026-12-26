@@ -331,6 +331,7 @@ export interface RunPausedEvent extends ExecutionEventBase {
     | 'after-handoff';
   /** Model-facing tool name when a tool breakpoint caused the pause. */
   toolName?: string;
+  held?: import('../chatPage').HeldWork;
 }
 export interface RunAwaitingApprovalEvent extends ExecutionEventBase {
   type: 'run:awaiting_approval';

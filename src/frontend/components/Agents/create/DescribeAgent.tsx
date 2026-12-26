@@ -1,5 +1,6 @@
 'use client';
 
+import { useRef } from 'react';
 import { Box, Stack, Typography } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
@@ -21,13 +22,16 @@ export interface DescribeAgentProps {
   onConnectAi: () => void;
   /** Makes an agent without anything in it and shows it. */
   onEmpty: () => Promise<void>;
+  /** A package somebody gave them as a file. */
+  onFile: (file: File) => void;
   onOther: (page: NewPage) => void;
 }
 
 /** Say what the agent should do, and an AI builds it. The other ways stand below. */
-export default function DescribeAgent({ wish, onWish, building, models, onConnectAi, onEmpty, onOther }: DescribeAgentProps) {
+export default function DescribeAgent({ wish, onWish, building, models, onConnectAi, onEmpty, onFile, onOther }: DescribeAgentProps) {
   const { t, formatList } = useI18n();
   const empty = useDoing();
+  const picker = useRef<HTMLInputElement>(null);
   const text = wish.text ?? '';
   const model = models?.find(({ id }) => id === wish.modelId) ?? models?.[0];
   const { isBusy, steps, failed } = building;
@@ -76,6 +80,19 @@ export default function DescribeAgent({ wish, onWish, building, models, onConnec
           state={empty.isBusy && <Typography role="status" variant="body2" color="textSecondary">{t('common.loading')}</Typography>}
         />
         {OTHER_WAYS.map(page => <ItemRow key={page} onSelect={() => onOther(page)} primary={t(`agents.new.${page}`)} secondary={t(`agents.new.${page}.about`)} />)}
+        <ItemRow onSelect={() => picker.current?.click()} primary={t('agents.new.file')} secondary={t('agents.new.file.about')} />
+        <input
+          ref={picker}
+          type="file"
+          accept="application/json,.json"
+          hidden
+          aria-label={t('agents.new.file')}
+          onChange={event => {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (file) onFile(file);
+          }}
+        />
         <Failed reason={empty.failed}>{t('agents.new.notMade')}</Failed>
       </Stack>
     </Stack>

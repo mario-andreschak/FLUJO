@@ -47,9 +47,9 @@ function ProgressOfWork({ chatId }: PartProps) {
       {isLoaded ? (
         <>
           {goal.value && aim}
-          <Teams copy={teams} />
+          <Teams chatId={chatId} copy={teams} />
           <Workflows copy={workflows} />
-          <Helpers copy={helpers} />
+          <Helpers copy={helpers} teams={teams.value} />
           {!hasTodos && copies.every(hasNothing) && <Quiet>{t('chat.details.nothingYet')}</Quiet>}
           <AllowedHere chatId={chatId} />
           {!goal.value && aim}

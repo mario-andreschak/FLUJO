@@ -11,6 +11,7 @@ import type { Flow } from '@/frontend/types/flow/flow';
 import type { Model } from '@/shared/types/model';
 import type { Persona } from '@/shared/types/enduringAgent';
 import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
+import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import { reach } from '@/frontend/services/reach';
 import { installChangeStream } from '../../helpers/changeStream';
 import { entry, minutesAgo, NOW, run } from './automations';
@@ -789,6 +790,19 @@ it('says that it needs FLUJO to be open, with the switch that starts FLUJO with 
   renderPage([mail()], { address: '/automation/triggers?automation=mail' });
   expect(await screen.findByText('Runs while FLUJO is open on this computer.')).toBeInTheDocument();
   expect(screen.queryByRole('switch', { name: 'Start FLUJO with this computer' })).not.toBeInTheDocument();
+});
+
+it('asks nothing about the start of the computer for somebody who does not look after this FLUJO', async () => {
+  const [here] = knownWorkspaces.get();
+  knownWorkspaces.set([{ ...here, may: ['read', 'edit', 'run'] }]);
+  try {
+    renderPage([mail()], { address: '/automation/triggers?automation=mail', startsWithComputer: false });
+    expect(await screen.findByText('Runs while FLUJO is open on this computer.')).toBeInTheDocument();
+    expect(global.fetch).not.toHaveBeenCalledWith('/api/start-with-computer', expect.anything());
+    expect(screen.queryByRole('switch', { name: 'Start FLUJO with this computer' })).not.toBeInTheDocument();
+  } finally {
+    knownWorkspaces.set([here]);
+  }
 });
 
 it('keeps to the clock of this person when an automation gets another start', async () => {

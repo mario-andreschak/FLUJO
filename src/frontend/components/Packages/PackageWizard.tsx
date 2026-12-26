@@ -52,7 +52,7 @@ export default function PackageWizard({ flowIds, onClose }: { flowIds: readonly 
         <Failed reason={contents.failed}>{t('packages.wizard.resolveFailed')}</Failed>
         {contents.failed !== undefined && <QuietButton onClick={check} sx={{ alignSelf: 'flex-start' }}>{t('ui.tryAgain')}</QuietButton>}
         {found && <WhatComesAlong found={found} parts={contents.parts.value} />}
-        {found?.mcp.ok && <WhatStaysOut contents={contents} found={found} texts={texts} />}
+        {found && <WhatStaysOut contents={contents} found={found} texts={texts} />}
       </Stack>
     ),
     finish: () => <NameAndGive file={file} />,
@@ -63,10 +63,10 @@ export default function PackageWizard({ flowIds, onClose }: { flowIds: readonly 
       <Typography variant="body2" color="textSecondary">{t('packages.install.step', { current: at + 1, total: PAGES.length })}</Typography>
       <Typography key={page} ref={takeFocus} tabIndex={-1} component="h2" variant="h3" sx={{ mb: 2, outline: 'none' }}>{t(TITLES[page])}</Typography>
       {shown[page]()}
-      <Box sx={{ display: 'flex', gap: 1, mt: 3 }}>
+      <Box sx={{ position: 'sticky', bottom: theme => theme.spacing(-2), zIndex: 1, display: 'flex', gap: 1, mt: 1, py: 2, bgcolor: 'background.paper' }}>
         {at > 0 && <QuietButton onClick={() => setPage(PAGES[at - 1])}>{t('ui.back')}</QuietButton>}
         {page === 'choose' && <MainButton onClick={next} disabled={contents.isEmpty}>{t('packages.wizard.next')}</MainButton>}
-        {page === 'check' && found?.mcp.ok && (texts.hasLooked || texts.failed !== undefined) && <MainButton onClick={next}>{t('packages.wizard.next')}</MainButton>}
+        {page === 'check' && found && (texts.hasLooked || texts.failed !== undefined) && <MainButton onClick={next}>{t('packages.wizard.next')}</MainButton>}
       </Box>
     </Sheet>
   );

@@ -20,6 +20,7 @@ jest.mock('@/utils/storage/backend', () => ({
   loadItem: jest.fn(async (_key: string, fallback: unknown) => fallback),
 }));
 
+import { flowService } from '@/backend/services/flow';
 import {
   resolvePackageSelection,
   scanTargetsForSelection,
@@ -83,6 +84,7 @@ describe('Persona package selection boundary', () => {
   });
 
   it('keeps legacy planned-execution selection compatible', async () => {
+    jest.mocked(flowService.loadFlows).mockResolvedValue([{ id: 'legacy-flow', name: 'Legacy flow', nodes: [], edges: [] }]);
     schedulerListMock.mockResolvedValue([{
       execution: {
         id: 'legacy-plan',

@@ -14,6 +14,7 @@ jest.mock('@/backend/services/ultrateam/chatDelivery', () => ({ deliverTeamMessa
 const records = new Map<string, UltrateamRecord>();
 jest.mock('@/backend/services/ultrateam/teamStore', () => ({
   ULTRATEAM_GOAL_TASK: 'goal',
+  tellChatOfTeam: jest.fn(),
   hasUltrateamEnded: jest.requireActual('@/backend/services/ultrateam/teamStore').hasUltrateamEnded,
   ultrateamDirectory: (id: string) => `/data/ultrateam/${id}`,
   ultrateamBoardPath: (id: string) => `/data/ultrateam/${id}/board.sqlite`,
@@ -60,7 +61,7 @@ jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: as
 ] } }));
 
 import {
-  FAILED_REST_MAX_MS, FAILED_REST_MS, busyUltrateamMembers, isAnyTeamAtWork, restAfter, callMemberBoardTool, ensureUltrateamRunning, memberLabel, runningTurnMachine, startUltrateam, stopMemberLoop,
+  FAILED_REST_MAX_MS, FAILED_REST_MS, busyUltrateamMembers, holdTeamsOfChat, isAnyTeamAtWork, restAfter, callMemberBoardTool, ensureUltrateamRunning, runningTurnMachine, startUltrateam, stopMemberLoop,
   isUltrateamLive, pauseUltrateam, resumeUltrateam, stopUltrateam, ultrateamFleetSummary, ultrateamToolSetName,
 } from '@/backend/services/ultrateam/teamRunner';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
@@ -109,7 +110,7 @@ describe('the Ultrateam runner (#1706)', () => {
     expect(isToolSetRegistered(ultrateamToolSetName('team-a', 'ana'))).toBe(true);
     const calls = startHelper.mock.calls.map(([request]) => request);
     expect(calls).toHaveLength(2);
-    expect(calls[0]).toMatchObject({ parentConversationId: 'chat-1', childConversationId: 'c-ana', toolSets: ['ultrateam.team-a.ana'], deliverToParent: false, label: memberLabel({ name: 'ana', role: 'builder' }) });
+    expect(calls[0]).toMatchObject({ parentConversationId: 'chat-1', childConversationId: 'c-ana', toolSets: ['ultrateam.team-a.ana'], deliverToParent: false, label: 'ana' });
     expect(calls[0].continueConversation).toBeUndefined();
     expect(calls[0].prompt).toMatch(/You are ana, one agent of a FACTORY team[\s\S]*Write part one\.[\s\S]*The team's goal: Write a guide[\s\S]*claim part-1/);
     expect(calls[1]).toMatchObject({ childConversationId: 'c-ana', continueConversation: true });
@@ -319,6 +320,43 @@ describe('the Ultrateam runner (#1706)', () => {
     expect(member('team-h', 'rita').failed).toBeDefined();
     expect(startHelper.mock.calls.some(([request]) => request.childConversationId === 'c-rita')).toBe(false);
     await stopUltrateam('team-h');
+  });
+
+  it('goes on after Stop where it was, once the turns that Stop ended are over', async () => {
+    records.set('team-s', record('team-s'));
+    board.waits.set('ana', [work(), work('part-2')]);
+    board.tasks.push({ taskId: 'part-1', problem: 'Write part one.', status: 'accepted' }, { taskId: 'part-2', problem: 'Write part two.', status: 'ready' }, { taskId: 'old', problem: 'Not wanted.', status: 'cancelled' });
+    const turns: Array<(result: unknown) => void> = [];
+    startHelper.mockImplementation((request: { label: string }) => new Promise((resolve) => { if (request.label === 'ana') turns.push(resolve); }));
+    await ensureUltrateamRunning(records.get('team-s')!);
+    await until(() => turns.length === 1);
+    await stopUltrateam('team-s');
+    expect(records.get('team-s')).toMatchObject({ status: 'stopped', finishedAt: expect.any(Number) });
+    const goesOn = resumeUltrateam('team-s');
+    for (let step = 0; step < 20; step += 1) await new Promise((resolve) => setImmediate(resolve));
+    expect(turns).toHaveLength(1);
+    turns[0]({ status: 'cancelled', childConversationId: 'c-ana' });
+    expect(await goesOn).toMatchObject({ status: 'working', finishedAt: undefined, fleetSummary: undefined });
+    await until(() => turns.length === 2);
+    await until(() => records.get('team-s')!.tasks !== undefined);
+    expect(records.get('team-s')!.tasks).toEqual({ done: 1, total: 2 });
+    expect(member('team-s', 'ana').childConversationId).toBe('c-ana');
+    await stopUltrateam('team-s');
+    turns[1]({ status: 'cancelled', childConversationId: 'c-ana' });
+  });
+
+  it('does not begin again after its job was done', async () => {
+    records.set('team-done', { ...record('team-done'), status: 'finished', result: 'The guide.' });
+    expect(await resumeUltrateam('team-done')).toMatchObject({ status: 'finished' });
+    expect(isUltrateamLive('team-done')).toBe(false);
+  });
+
+  it('is paused by Stop in its chat', async () => {
+    records.set('team-hold', record('team-hold'));
+    await ensureUltrateamRunning(records.get('team-hold')!);
+    await holdTeamsOfChat('chat-1');
+    expect(records.get('team-hold')).toMatchObject({ status: 'paused', pausedBy: 'chat-stopped' });
+    await stopUltrateam('team-hold');
   });
 
   it('keeps the working mark of a member\'s new loop when the old loop\'s turn ends late (#1894)', async () => {

@@ -78,7 +78,8 @@ is older than the work of another FLUJO is dropped (`forgetOlderThan` in
 `conversationStateCache.ts`): when the list looks at the files, and before a run, a
 delivery, a change or an answer. An answer to an agent with memory is given in the FLUJO
 where it was clicked. When the other one holds that work at this moment, the answer waits
-until it is free (`whenWorkIsFree` in `answerPendingInput.ts`). An answer to a helper
+until it is free (`whenWorkIsFree` in `answerPendingInput.ts`). It also waits while a FLUJO takes over the chat of a helper
+that asks already (`chatStillTakenOver`), and then looks at both chats once more, as they are saved by then. An answer to a helper
 brings its chat here too. The chat is saved before the helper (`saveAnswered`), so the other
 FLUJO never sees an answered helper without seeing who goes on with it.
 

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Stack, Typography } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
+import type { PackageToInstall } from '@/frontend/components/Packages/packageToInstall';
 import { readMorePackages, type PackagePages } from '@/frontend/components/Packages/registryPages';
 import { CutText, Field, Found, ItemRow, LongList, MainButton, MoreMenu, QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -13,13 +14,6 @@ import { registryService } from '@/frontend/services/registry';
 import type { RegistryPackageSummary } from '@/shared/types/package/registry';
 
 const TYPING_MS = 400;
-
-export interface PackageToInstall {
-  id: string;
-  name: string;
-  version?: string;
-  isUpdate?: boolean;
-}
 
 /** Whether a package was published by this account. The directory shows it as `@publisher/package`. */
 function isPackageOwnedBy({ id, handle }: Pick<RegistryPackageSummary, 'id' | 'handle'>, publisher: string | null): boolean {
@@ -89,7 +83,7 @@ export default function FindPackages({ search, onSearch, onInstall }: { search: 
         <LongList items={pages?.items ?? []} itemKey={({ id }) => id} label={t('agents.package.find')} first={Infinity}>
           {item => (
             <ItemRow
-              onSelect={() => onInstall({ id: item.id, name: item.name, version: item.latestVersion })}
+              onSelect={() => onInstall({ from: { packageId: item.id }, name: item.name, version: item.latestVersion })}
               primary={item.name}
               secondary={(
                 <>

@@ -1,26 +1,24 @@
 import { useState } from 'react';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
 import { useReading } from '@/frontend/hooks/useReading';
-import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { getPackageService, type PackageSelection, type ResolveResult } from '@/frontend/services/packages';
 import { packageToWizardDraft, parseImportedPackage, type WizardDraft } from '@/shared/types/package/package.import';
+import type { PackageReadProblem } from '@/shared/types/package/package.read';
 import { PART_KINDS, readParts, type Part, type PartKind } from './packageParts';
 
 type Chosen = Required<PackageSelection>;
 
-const MOST_ERRORS = 8;
 const idsOf = (parts: Part[] | undefined) => (parts ?? []).map(({ id }) => id);
 
 /** What a person puts into a package, and what comes along because it is needed. */
 export function usePackageContents(flowIds: readonly string[]) {
-  const { t } = useI18n();
   const parts = useReading('parts', readParts);
   const checking = useDoing();
   const [chosen, setChosen] = useState<Chosen>({ flowIds: [...flowIds], modelIds: [], mcpServerNames: [], plannedExecutionIds: [] });
   const newest = useLatest(chosen);
   const [imported, setImported] = useState<WizardDraft>();
-  const [importErrors, setImportErrors] = useState<string[]>([]);
+  const [importProblem, setImportProblem] = useState<PackageReadProblem>();
   const [found, setFound] = useState<{ of: PackageSelection; result: ResolveResult }>();
   const [descriptions, setDescriptions] = useState<Record<string, string>>({});
   const [withoutKeys, setWithoutKeys] = useState<readonly string[]>([]);
@@ -34,12 +32,11 @@ export function usePackageContents(flowIds: readonly string[]) {
     })),
 
     imported,
-    importErrors,
+    importProblem,
     /** A package file from earlier brings back what was chosen for it. */
     importFile: async (file: File) => {
-      const text = await file.text().catch(() => undefined);
-      const read = text === undefined ? { ok: false as const, errors: [t('packages.wizard.readFailed')] } : parseImportedPackage(text);
-      setImportErrors(read.ok ? [] : read.errors.slice(0, MOST_ERRORS));
+      const read = parseImportedPackage(await file.text().catch(() => ''));
+      setImportProblem(read.ok ? undefined : read.problem);
       if (!read.ok) {
         setImported(undefined);
         return undefined;

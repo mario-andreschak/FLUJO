@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { MenuItem, Stack, Typography } from '@mui/material';
 import { Field, MainButton, QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useKeptHere } from '@/frontend/hooks/useKeptHere';
+import { closeOnEscape } from '@/frontend/utils/closeOnEscape';
 import { ULTRATEAM_GOAL_TASK } from '@/shared/types/ultrateam';
 import BoardColumns from './BoardColumns';
 import Task from './Task';
@@ -11,15 +13,20 @@ import { useTaskChanges, type TaskChangesProps } from './TaskChanges';
 import { isTeamLive } from './teamText';
 import type { Act } from './useTeam';
 
-function AddTask({ builders, onClose, act, busy }: { builders: string[]; onClose: () => void; act: Act; busy: boolean }) {
+function AddTask({ teamId, builders, onClose, act, busy }: { teamId: string; builders: string[]; onClose: () => void; act: Act; busy: boolean }) {
   const { t } = useI18n();
-  const [text, setText] = useState('');
-  const [name, setName] = useState(builders[0] ?? '');
-  const add = async () => { if (await act({ action: 'add-task', name, text: text.trim() })) onClose(); };
+  const [written, keep] = useKeptHere<{ text: string; name: string }>(`team/${teamId}/new-task`);
+  const { text, name: chosen } = written ?? { text: '', name: '' };
+  const name = builders.includes(chosen) ? chosen : builders[0] ?? '';
+  const add = async () => {
+    if (!await act({ action: 'add-task', name, text: text.trim() })) return;
+    keep(undefined);
+    onClose();
+  };
   return (
-    <Stack component="form" aria-label={t('ultrateam.task.add')} spacing={1.5} sx={{ my: 1.5 }} onSubmit={(event) => { event.preventDefault(); void add(); }}>
-      <Field autoFocus size="small" multiline minRows={2} label={t('ultrateam.task.what')} help={t('ultrateam.task.addHint')} value={text} onChange={(event) => setText(event.target.value)} />
-      <Field select size="small" label={t('ultrateam.task.who')} value={name} onChange={(event) => setName(event.target.value)}>
+    <Stack component="form" aria-label={t('ultrateam.task.add')} spacing={1.5} sx={{ my: 1.5 }} onKeyDown={closeOnEscape(onClose)} onSubmit={(event) => { event.preventDefault(); void add(); }}>
+      <Field autoFocus size="small" multiline minRows={2} label={t('ultrateam.task.what')} help={t('ultrateam.task.addHint')} value={text} onChange={(event) => keep({ text: event.target.value, name })} />
+      <Field select size="small" label={t('ultrateam.task.who')} value={name} onChange={(event) => keep({ text, name: event.target.value })}>
         {builders.map((builder) => <MenuItem key={builder} value={builder}>{builder}</MenuItem>)}
       </Field>
       <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
@@ -42,7 +49,7 @@ export default function Board({ team, act, busy, machines }: TaskChangesProps) {
   const takesTasks = isLive && builders.length > 0 && (wholeJob?.column === 'todo' || wholeJob?.column === 'doing');
   return (
     <Section title={t('ultrateam.tab.board')} action={takesTasks && !isAdding && <QuietButton onClick={() => setIsAdding(true)}>{t('ultrateam.task.add')}</QuietButton>}>
-      {takesTasks && isAdding && <AddTask builders={builders} onClose={() => setIsAdding(false)} act={act} busy={busy} />}
+      {takesTasks && isAdding && <AddTask teamId={team.teamId} builders={builders} onClose={() => setIsAdding(false)} act={act} busy={busy} />}
       {team.tasks.length === 0 && <Typography variant="body2" color="textSecondary">{t('ultrateam.column.empty')}</Typography>}
       <BoardColumns items={(column) => team.tasks.filter((task) => task.column === column)}>
         {(task) => (

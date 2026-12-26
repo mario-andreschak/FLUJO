@@ -17,9 +17,9 @@ describe('a team of this computer', () => {
     const team = await details('Website relaunch');
     expect(openedAt()).toBe('?team=team-relaunch');
     expect(await within(team).findByRole('group', { name: t('ultrateam.column.doing') })).toHaveTextContent('Write the prices');
-    fireEvent.click(within(team).getByRole('button', { name: t('ultrateam.action.pause') }));
+    fireEvent.click(within(team).getByRole('button', { name: t('chat.card.pause') }));
     await waitFor(() => expect(writes(HERE)).toEqual([expect.objectContaining({ method: 'PATCH', body: { action: 'pause' } })]));
-    expect(await within(team).findByRole('button', { name: t('ultrateam.action.resume') })).toBeInTheDocument();
+    expect(await within(team).findByRole('button', { name: t('chat.card.goOn') })).toBeInTheDocument();
   });
 
   it('leads to its chat', async () => {
@@ -29,37 +29,23 @@ describe('a team of this computer', () => {
     expect(await screen.findByRole('menuitem', { name: t('fleet.swarm.openChat') })).toHaveAttribute('href', '/chat?conversation=conv-relaunch');
   });
 
-  it('is stopped at once and for good only when Undo is gone; Undo lets it work on', async () => {
-    showPage({ at: '?team=team-relaunch' });
-    const stop = async () => {
-      fireEvent.click(within(await details('Website relaunch')).getByRole('button', { name: t('ui.moreOptions') }));
-      fireEvent.click(await screen.findByRole('menuitem', { name: t('ultrateam.action.stop') }));
-      const notice = await screen.findByText(t('fleet.swarm.stoppedNotice', { name: 'Website relaunch' }));
-      return within(notice.parentElement!).getByRole('button', { name: t('ui.undo') });
-    };
-    fireEvent.click(await stop());
-    await waitFor(() => expect(bodies(HERE)).toEqual([{ action: 'pause' }, { action: 'resume' }]));
-    await within(await details('Website relaunch')).findByRole('button', { name: t('ultrateam.action.pause') });
-    await stop();
-    await waitFor(() => expect(bodies(HERE)).toHaveLength(3));
-    await closeToast();
-    await waitFor(() => expect(bodies(HERE).at(-1)).toEqual({ action: 'stop' }));
-  });
-
-  it('that is being stopped can only be brought back with Undo, so nothing is stopped behind the back of the person', async () => {
+  it('is stopped at once; Undo, and later the button at the team, let it go on', async () => {
     showPage({ at: '?team=team-relaunch' });
     const team = () => within(screen.getByRole('region', { name: 'Website relaunch' }));
-    await details('Website relaunch');
-    fireEvent.click(team().getByRole('button', { name: t('ui.moreOptions') }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: t('ultrateam.action.stop') }));
-    await waitFor(() => expect(bodies(HERE)).toEqual([{ action: 'pause' }]));
-    expect(await team().findByText(t('fleet.swarm.state.stopped'))).toBeInTheDocument();
-    expect(await row('Website relaunch')).toHaveTextContent(t('fleet.swarm.state.stopped'));
-    expect(team().getAllByRole('button')).toHaveLength(1);
-    fireEvent.click(team().getByRole('button', { name: t('ui.undo') }));
-    expect(await screen.findByRole('button', { name: t('ultrateam.action.pause') })).toBeInTheDocument();
-    expect(screen.queryByText(t('fleet.swarm.stoppedNotice', { name: 'Website relaunch' }))).toBeNull();
-    expect(bodies(HERE)).toEqual([{ action: 'pause' }, { action: 'resume' }]);
+    const goOn = () => team().findByRole('button', { name: t('chat.card.goOn') });
+    const stop = async () => {
+      await details('Website relaunch');
+      fireEvent.click(team().getByRole('button', { name: t('ui.moreOptions') }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: t('chat.card.stop') }));
+      return screen.findByText(t('fleet.swarm.stoppedNotice', { name: 'Website relaunch' }));
+    };
+    fireEvent.click(within((await stop()).parentElement!).getByRole('button', { name: t('ui.undo') }));
+    await waitFor(() => expect(bodies(HERE)).toEqual([{ action: 'stop' }, { action: 'resume' }]));
+    await team().findByRole('button', { name: t('chat.card.pause') });
+    await stop();
+    await closeToast();
+    fireEvent.click(await goOn());
+    await waitFor(() => expect(bodies(HERE)).toEqual([{ action: 'stop' }, { action: 'resume' }, { action: 'stop' }, { action: 'resume' }]));
   });
 
   it('names the role of each member in German', async () => {
@@ -82,7 +68,7 @@ describe('a team on another machine', () => {
     showPage();
     fireEvent.click(await row('Docs translation'));
     const team = await details('Docs translation');
-    fireEvent.click(await within(team).findByRole('button', { name: t('ultrateam.action.resume') }));
+    fireEvent.click(await within(team).findByRole('button', { name: t('chat.card.goOn') }));
     await waitFor(() => expect(writes(THERE)).toEqual([expect.objectContaining({ method: 'PATCH', search: '', body: { action: 'resume' }, ownerHeader: true })]));
     fireEvent.click(within(team).getByRole('button', { name: t('ui.moreOptions') }));
     fireEvent.click(await screen.findByRole('menuitem', { name: t('fleet.swarm.openChat') }));
@@ -91,7 +77,7 @@ describe('a team on another machine', () => {
 
   it('is named with its own workspace', async () => {
     showPage({ teamWorkspaces: { 'team-docs': 'research' }, at: `?team=team-docs&on=${IDS.laptop}` });
-    fireEvent.click(await within(await details('Docs translation')).findByRole('button', { name: t('ultrateam.action.resume') }));
+    fireEvent.click(await within(await details('Docs translation')).findByRole('button', { name: t('chat.card.goOn') }));
     await waitFor(() => expect(writes(THERE)[0]).toMatchObject({ search: '?teamWorkspace=research', body: { action: 'resume' } }));
   });
 

@@ -6,7 +6,7 @@ import { NumberValue, Toggle } from '@/frontend/components/Agents/steps/forms/pa
 import { Field, Fold, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { HARNESS_PROBLEMS, HarnessInputSchema, harnessRequestCount, harnessUnprovenShare, type HarnessInput, type HarnessInputDraft } from '@/shared/types/harness';
+import { HARNESS_PROBLEMS, HarnessInputSchema, harnessRequestCount, type HarnessInput, type HarnessInputDraft } from '@/shared/types/harness';
 import { DEFAULT_HARNESS_RUBRIC } from '@/shared/types/harnessIntegration';
 import CaseEditor from './CaseEditor';
 import ChatExamples from './ChatExamples';
@@ -92,7 +92,7 @@ export default function NewTest({ workspace, option, models, draft, busy, onChan
       </Fold>
       {draft.cases.length > 0 && (
         <Typography color="textSecondary">
-          {t(kept ? 'harness.proof.before' : 'harness.proof.beforeNone', { count: kept, share: kept ? harnessUnprovenShare(kept) : 100 })}
+          {t(kept ? 'harness.proof.before' : 'harness.proof.beforeNone', { count: kept })}
           {' '}{t('harness.requests', { count: harnessRequestCount(draft) })}
         </Typography>
       )}

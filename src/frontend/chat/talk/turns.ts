@@ -2,7 +2,7 @@ import isEqual from 'lodash/isEqual';
 import { waitsForItsTurn } from '@/shared/chatRun';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { AnsweredBy, ChatRun, Matter, MessagePage, StepLine, TurnBegin } from '@/shared/types/chatPage';
-import { SUBFLOW_TOOL_PREFIX } from '@/shared/utils/handoffNaming';
+import { isHandoffToolName, SUBFLOW_TOOL_PREFIX } from '@/shared/utils/handoffNaming';
 import { stepLineOf } from '@/shared/utils/stepLineOf';
 import { belongsToTalk, startsTurn, stepsIn, withFiles } from '@/shared/utils/talkTurns';
 import { isStoppedCallText } from '@/shared/utils/stoppedCall';
@@ -11,7 +11,7 @@ import { HUMAN_STEP_REJECTED_RESULT } from '@/utils/shared/humanStep';
 import { isSummary, mediaOf, savedFileOf, saysSomething, textOf } from './messageContent';
 import { nameOfWriter } from './speaker';
 import { groupSteps, idToOpen } from './stepGroups';
-import { answeredIn, checklistIn, helpersIn, toolOf } from './toolMessages';
+import { answeredIn, checklistIn, helpersIn, stepIn, toolOf } from './toolMessages';
 import type {
   ChecklistItem, SavedFile, StepGap, TalkGap, TalkPart, TalkSlot, TalkStep, TalkTurn,
 } from './types';
@@ -212,6 +212,7 @@ function createWork(isLive: boolean, done: number) {
     step.endedAt = message.timestamp;
     const text = textOf(message);
     step.state = text === HUMAN_STEP_REJECTED_RESULT || isStoppedCallText(text) ? 'stopped' : isFailedToolResult(message) ? 'failed' : 'done';
+    if (isHandoffToolName(step.toolName)) step.goesTo = stepIn(message);
     if (isHelperCall(step)) step.helpers = helpersIn(message);
     const answered = answeredIn(message, step);
     if (answered) {
@@ -383,7 +384,7 @@ export function turnsOf(
 /** Steps that only keep order: an answer written before them is still the answer. */
 function isBookkeeping(step: TalkStep): boolean {
   const { key } = stepLineOf(step);
-  return key === 'chat.step.todo' || key === 'chat.step.wentOn';
+  return key === 'chat.step.todo' || key === 'chat.step.wentOn' || key === 'chat.step.wentOnNext';
 }
 
 /** What the agent said to the person once the work was done. Without such words the last ones it wrote. */

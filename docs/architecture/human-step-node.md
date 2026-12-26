@@ -42,7 +42,7 @@ answer endpoints.
 3. **An edit is a new version.** The original stays in the request. The answer
    is stored with its own digest, and the step writes a result to its output
    variable:
-   `{ requestId, decisionId, outcome, value, candidateDigest, valueDigest, edited }`.
+   `{ requestId, decisionId, outcome, value, reason, candidateDigest, valueDigest, edited }`.
    A later step reads the value with `${var:review.value}` and can use
    `${var:review.decisionId}` as an idempotency key for a send, so a retried send
    is recognisable. The variable is marked as written by a person, so a decision
@@ -51,7 +51,13 @@ answer endpoints.
    nothing before the step runs again. Approved or submitted continues to the next
    step. Rejected, declined or timed out stops the run with a short message,
    unless the author chose `continue`, in which case the flow can route on
-   `review.outcome`.
+   `review.outcome`. A no can carry a `reason`. It is then said in the chat as the
+   person's words, and unless a **No** connection is drawn or `continue` is chosen,
+   the run goes back to the step that did the work (`stepBehind.ts`) instead of
+   stopping. A message the person writes while an approval or an edit is open goes
+   to that step as well (`messageAsAnswer.ts`), but it is no decision: nothing is
+   written to the output variable, the request ends as `cancelled`, and the step
+   asks again with the next answer of the AI.
 5. **Expiry.** Without a time limit the step waits until somebody answers. The
    author can set one (1 minute to 1 year); a step that says what a time-out does
    but not when keeps 7 days. The deadline is fixed once, when the wait starts
@@ -179,7 +185,7 @@ The canvas node has three outgoing handles: the bottom one (yes, or a submitted
 answer), a red **No** handle on the left and an orange **Timed out** handle on the
 right. A connection from the No or Timed out handle is saved with
 `data.humanOutcome` (`rejected` or `timed_out`) and is taken for that answer, in
-place of stopping. A connection without one is the plain path: taken after a yes, and
+place of stopping, also when the person says what should be different. A connection without one is the plain path: taken after a yes, and
 after a no or a time-out only when the author chose **Go on**. Conditions on
 `${var:review.outcome}` still work among the plain connections. FlowSpec carries the
 answer as `humanOutcome` on an edge.

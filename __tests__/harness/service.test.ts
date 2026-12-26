@@ -89,7 +89,7 @@ const example = (id: string, split: 'train' | 'holdout', extra: object = {}) =>
 const input = (extra: Partial<HarnessInputDraft> = {}): HarnessInputDraft => ({
   name: 'Kinder answers', modelId: 'small', basePrompt: '', target, cases: [example('a', 'train'), example('b', 'holdout')], ...extra });
 
-interface Question { system: string; user: string; tools: string[]; answered: string[] }
+interface Question { ai: string; system: string; user: string; tools: string[]; answered: string[] }
 interface Reply { say?: string; call?: string; status?: number; headers?: Record<string, string>; hold?: Promise<void> }
 let questions: Question[] = [];
 /** What the AI does. The better instructions are "Say please." and an agent with them says please. */
@@ -111,7 +111,7 @@ beforeAll(async () => {
     request.on('end', async () => {
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
       const of = (role: string) => body.messages.filter((message: { role: string }) => message.role === role).map((message: { content: string }) => message.content);
-      const question = { system: of('system').join('\n'), user: of('user').join('\n'), answered: of('tool'),
+      const question = { ai: body.model, system: of('system').join('\n'), user: of('user').join('\n'), answered: of('tool'),
         tools: (body.tools ?? []).map((tool: { function: { name: string } }) => tool.function.name) };
       questions.push(question);
       const { say, call, status = 200, headers, hold } = reply(question);
@@ -341,6 +341,65 @@ describe('waits, stops and restarts', () => {
     const run = await finished(input({ rubric: 'Be friendly.', cases: [example('a', 'train')] }));
     expect(run.status).toBe('completed');
     expect(questions.filter(question => question.user.includes('Question a') && question.system.includes('Answer.') && question.tools.length)).toHaveLength(1);
+  });
+
+  it('names the AI that does not answer, and goes on in the middle of the try instead of asking everything again', async () => {
+    let busy = true;
+    reply = question => {
+      const hours = question.tools.find(name => name.endsWith('fetch_hours'));
+      if (!hours) return kinder(question);
+      if (!question.answered.length) return { call: hours };
+      return busy ? { status: 503, say: 'Busy', headers: { 'retry-after': '1' } } : kinder(question);
+    };
+    const { id } = await startHarnessRun({ id: randomUUID(), input: input({ cases: [example('a', 'train', { answers: { fetch_hours: 'Open until 8' } })] }) });
+    await waitUntil(async () => (await getHarnessRun(id)).waiting !== undefined);
+    expect(await getHarnessRun(id)).toMatchObject({ status: 'pending', waiting: { reason: 'busy', ai: 'small' } });
+    busy = false;
+    const { now } = Date;
+    jest.spyOn(Date, 'now').mockImplementation(() => now() + 90_000);
+    await driveHarnessRun(id);
+    const run = await getHarnessRun(id);
+    expect(run.status).toBe('completed');
+    expect(run.candidates[0].probes[0].toolTrace).toEqual([expect.objectContaining({ answeredBy: 'given' })]);
+    expect(questions.filter(question => question.tools.length && !question.answered.length && !question.system.includes('Say please.'))).toHaveLength(1);
+  });
+
+  describe('with an AI that stands in for the one of the test', () => {
+    beforeEach(async () => {
+      mockModels = [{ ...mockModels[0], ApiKey: randomUUID(), standInId: 'other' }, { ...mockModels[0], id: 'other', name: 'other', ApiKey: randomUUID() }];
+      await saveItem(StorageKey.MODELS, mockModels);
+    });
+    afterEach(() => { mockModels = [{ ...mockModels[0], standInId: undefined }]; });
+
+    it('goes on with it at once, in the agent and in the questions of the test, and says so', async () => {
+      reply = question => question.ai === 'small' ? { status: 503, say: 'No server' } : kinder(question);
+      const run = await finished(input({ rubric: 'Be friendly.' }));
+      expect(run).toMatchObject({ status: 'completed', decision: { eligible: true }, standIn: { of: 'small', by: 'other' } });
+      expect(run.candidates[0].probes[0].answeredBy).toEqual(['other']);
+      expect(harnessRunView(run).standIn).toEqual({ of: 'small', by: 'other' });
+      expect(questions.filter(question => question.ai === 'small').length).toBeLessThan(3);
+    });
+
+    it('waits for the first one when the other one cannot take part in tests', async () => {
+      mockModels[1] = { ...mockModels[1], outputModalities: ['image'] } as Model;
+      await saveItem(StorageKey.MODELS, mockModels);
+      let away = true;
+      reply = question => away ? { status: 503, say: 'No server', headers: { 'retry-after': '1' } } : kinder(question);
+      const { id } = await startHarnessRun({ id: randomUUID(), input: input() });
+      await waitUntil(async () => (await getHarnessRun(id)).waiting !== undefined);
+      expect(await getHarnessRun(id)).toMatchObject({ status: 'pending', waiting: { ai: 'small' } });
+      away = false;
+      await driveHarnessRun(id);
+      expect(await getHarnessRun(id)).toMatchObject({ status: 'completed' });
+      expect(new Set(questions.map(question => question.ai))).toEqual(new Set(['small']));
+    });
+
+    it('waits when that one does not answer either', async () => {
+      reply = () => ({ status: 503, say: 'No server', headers: { 'retry-after': '1' } });
+      const { id } = await startHarnessRun({ id: randomUUID(), input: input() });
+      await waitUntil(async () => (await getHarnessRun(id)).waiting !== undefined);
+      expect(await getHarnessRun(id)).toMatchObject({ status: 'pending', waiting: { reason: 'busy' } });
+    });
   });
 
   it('works on several agents at the same time', async () => {

@@ -1,4 +1,4 @@
-import { HarnessInputSchema, harnessRequestCount, harnessSplitAt, harnessUnprovenShare, type HarnessCandidate, type HarnessInput, type HarnessRun } from '@/shared/types/harness';
+import { HarnessInputSchema, harnessRequestCount, harnessSplitAt, type HarnessCandidate, type HarnessInput, type HarnessRun } from '@/shared/types/harness';
 import { acceptHarnessProposal, fitted, nextHarnessOperation, promptHash } from '@/backend/services/harness/engine';
 import { decideHarnessAdoption, harnessFrontier, scoreHarnessOutput, selectHarnessCandidate } from '@/backend/services/harness/evaluation';
 import { harnessModelUsable } from '@/shared/harnessModelPolicy';
@@ -144,8 +144,7 @@ describe('Harness experiment evidence boundary', () => {
     expect(decideHarnessAdoption(baseline, selected)).toMatchObject({ eligible: false, reasons: ['worse-on-new'] });
   });
 
-  it('says how little a few examples prove', () => {
-    expect([1, 2, 10, 100].map(harnessUnprovenShare)).toEqual([95, 78, 26, 3]);
+  it('keeps every second example back for the check at the end', () => {
     expect([0, 1, 2, 3].map(harnessSplitAt)).toEqual(['train', 'holdout', 'train', 'holdout']);
   });
 

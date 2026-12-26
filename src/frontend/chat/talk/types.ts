@@ -26,6 +26,8 @@ export interface TalkStep extends Omit<StepLine, 'state' | 'helperChat' | 'helpe
   /** The message the AI asked for it in. */
   messageId?: string;
   helpers: readonly TalkHelper[];
+  /** The step of the agent the work was passed on to, as the person called it. */
+  goesTo?: string;
   result?: FlujoChatMessage;
 }
 

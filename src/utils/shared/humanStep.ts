@@ -17,6 +17,10 @@ export const HUMAN_STEP_REJECTED_RESULT = 'tool denied';
 /** Conversation result when nobody answered in time. */
 export const HUMAN_STEP_TIMED_OUT_RESULT = 'timed out';
 
+/** Conversation result when the person wrote a message instead of deciding. The message stands behind it. */
+export const HUMAN_STEP_MESSAGE_RESULT = 'The person wrote a message instead of deciding, so nothing is approved or turned down yet. Do what the message says. '
+  + 'If it only agrees with the work, give the same work again word for word: the person decides about your next answer.';
+
 export const HUMAN_STEP_MODES = ['approval', 'input', 'edit'] as const;
 export type HumanStepMode = typeof HUMAN_STEP_MODES[number];
 
@@ -122,6 +126,8 @@ export interface HumanAnswer {
   digest?: string;
   /** The typed answers (`input`) or the changed text (`edit`). */
   value?: unknown;
+  /** What should be different, in the words of the person who says no. */
+  reason?: string;
   /** Same key, same answer: the saved receipt comes back instead of a second decision. */
   idempotencyKey?: string;
 }
