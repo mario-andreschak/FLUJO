@@ -3,7 +3,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { prepareRealFolder } from '../scripts/canonical-data-root.mjs';
 import { nextFreePort, portProblem } from './launcher-port.mjs';
-import { takeAlong } from './take-along.mjs';
+import { holdsData, takeAlong } from './take-along.mjs';
 import { readJson, writeJson } from './versions.mjs';
 
 /**
@@ -23,15 +23,19 @@ const FOLDER = 'FLUJO_DATA_DIR';
  * @typedef {'invalid' | 'taken' | 'notAllowed' | 'gone' | 'noRights' | 'notTaken' | 'notStarted'} WhyLeftOut
  * @typedef {{ name: string, value: string, why: WhyLeftOut, detail?: string }} LeftOut
  *
+ * How the folder came to its data: it came along from the folder before, it was there already, or FLUJO begins empty.
+ * @typedef {'taken' | 'there' | 'empty'} HowFolder
+ *
  * What a launcher tells its server. `given` names what was set outside of Settings, which counts first. `usualFolder` is where the
  * data lies as long as nobody chose a folder.
- * @typedef {{ port: string, given: string[], leftOut: LeftOut[], usualFolder: string }} Start
+ * @typedef {{ port: string, given: string[], leftOut: LeftOut[], usualFolder: string, how: HowFolder }} Start
  *
  * `last-start.json`, beside the settings: `worked` is what was chosen at the last start that worked, `failed` what FLUJO did not
- * start with, `folder` the folder with the data before this one, and `take` says that the data has to come along at the next start.
+ * start with, `place` the folder with the data, `folder` the one before it, and `take` says that the data has to come along at the
+ * next start.
  * @typedef {{
  *   worked?: Record<string, string>, failed?: Record<string, string>,
- *   folder?: { before: string, how: 'taken' | 'there' | 'empty', isSaid?: boolean },
+ *   place?: string, folder?: { before: string, how: HowFolder, isSaid?: boolean },
  *   take?: { from: string, to: string },
  * }} LastStart
  */
@@ -98,17 +102,17 @@ function openFolder(/** @type {string} */ folder, /** @type {boolean} */ hasWork
 const hasNoRights = (/** @type {any} */ error) => ['EACCES', 'EPERM', 'EROFS'].includes(error?.code);
 
 /** @param {string} folder @param {LastStart} lastStart */
-async function folderToStart(folder, { worked, folder: change, take }, /** @type {string} */ usualFolder, /** @type {{ isRunning: (dataRoot: string) => Promise<unknown>, onTaken: () => Promise<void> }} */ { isRunning, onTaken }) {
+async function folderToStart(folder, /** @type {HowFolder} */ how, { worked, folder: change, take }, /** @type {string} */ usualFolder, /** @type {{ isRunning: (dataRoot: string) => Promise<unknown>, onTaken: () => Promise<void> }} */ { isRunning, onTaken }) {
   /** @type {{ why: WhyLeftOut, detail: string } | undefined} */
   let problem;
   try {
     const real = openFolder(folder, worked?.[FOLDER] === folder);
-    if (take?.to !== folder) return { real };
-    if (await isRunning(take.from)) return { real: openFolder(take.from, true) };
+    if (take?.to !== folder) return { real, how };
+    if (await isRunning(take.from)) return { real: openFolder(take.from, true), how };
     try {
       await takeAlong(take);
       await onTaken();
-      return { real };
+      return { real, how: /** @type {HowFolder} */ ('taken') };
     } catch (error) {
       problem = { why: 'notTaken', detail: /** @type {Error} */ (error).message };
     }
@@ -117,9 +121,9 @@ async function folderToStart(folder, { worked, folder: change, take }, /** @type
   }
   for (const other of [take?.from, worked?.[FOLDER], change?.before]) {
     if (!other || other === folder) continue;
-    try { return { real: openFolder(other, true), problem }; } catch { /* That one is not there either. */ }
+    try { return { real: openFolder(other, true), how, problem }; } catch { /* That one is not there either. */ }
   }
-  return { real: prepareRealFolder(usualFolder), problem };
+  return { real: prepareRealFolder(usualFolder), how, problem };
 }
 
 /** @param {string} port @param {string | undefined} worked */
@@ -147,15 +151,19 @@ export async function whereToStart({ directory, load, given, givenPort, usualFol
   /** @type {LeftOut[]} */
   const leftOut = [];
 
+  const folder = saved[FOLDER] || process.env[FOLDER]?.trim() || usualFolder;
+  /** @type {HowFolder} */
+  let how = await holdsData(folder) ? 'there' : 'empty';
   let dataRoot;
-  if (saved[FOLDER]) {
+  if (saved[FOLDER] || lastStart.take?.to === folder) {
     // Data that is still said to come along would replace what is new in the other folder at the next start.
-    const { real, problem } = await folderToStart(saved[FOLDER], lastStart, usualFolder, {
+    const { real, problem, ...came } = await folderToStart(folder, how, lastStart, usualFolder, {
       isRunning, onTaken: () => writeLastStart(directory, { ...lastStart, take: undefined }),
     });
     dataRoot = real;
-    if (problem) leftOut.push({ name: FOLDER, value: saved[FOLDER], ...problem });
-  } else dataRoot = prepareRealFolder(process.env[FOLDER]?.trim() || usualFolder);
+    how = came.how;
+    if (problem) leftOut.push({ name: FOLDER, value: folder, ...problem });
+  } else dataRoot = prepareRealFolder(folder);
 
   let port = givenPort ?? (process.env[PORT]?.trim() || USUAL_PORT);
   if (saved[PORT] && givenPort === undefined) {
@@ -166,7 +174,7 @@ export async function whereToStart({ directory, load, given, givenPort, usualFol
     }
   }
   const names = [PORT, FOLDER].filter((name) => given[name]?.trim() || (name === PORT && givenPort !== undefined));
-  return { dataRoot, port, start: { port, given: names, leftOut, usualFolder } };
+  return { dataRoot, port, start: { port, given: names, leftOut, usualFolder, how } };
 }
 
 /** What is about more than the place. A token cannot keep FLUJO from starting, and it is not written down a second time. */
@@ -202,11 +210,19 @@ export async function leaveOutWhatFailed({ directory, given }) {
   };
 }
 
+/** Whoever goes back knows where the data is. @param {LastStart} lastStart @param {{ place: string, how: HowFolder }} here */
+const folderNow = ({ place: before, folder }, { place, how }) => ({
+  place,
+  folder: before === undefined || before === place ? folder : { before, how, ...(folder?.before === place && { isSaid: true }) },
+});
+
 /**
  * This start worked with everything that was chosen, except for what was left out.
- * @param {string} directory @param {LeftOut[]} leftOut @returns {Promise<Record<string, string>>} what was chosen for it
+ * @param {string} directory @param {LeftOut[]} leftOut
+ * @param {{ place: string, how: HowFolder }} [here] the folder with the data, unless it was set outside of Settings
+ * @returns {Promise<LastStart & { chosen: Record<string, string> }>} `chosen`: what was chosen for this start
  */
-export async function noteWhatWorked(directory, leftOut) {
+export async function noteWhatWorked(directory, leftOut, here) {
   const saved = readSaved(directory);
   const lastStart = await readLastStart(directory);
   const { worked: before = {}, failed = {} } = lastStart;
@@ -217,7 +233,10 @@ export async function noteWhatWorked(directory, leftOut) {
     delete worked[name];
     if (before[name] && before[name] !== saved[name]) worked[name] = before[name];
   }
-  const now = { ...lastStart, worked, failed: Object.fromEntries(Object.entries(failed).filter(([name, value]) => saved[name] === value)) };
+  const now = {
+    ...lastStart, worked, failed: Object.fromEntries(Object.entries(failed).filter(([name, value]) => saved[name] === value)),
+    ...(here && !isLeftOut.has(FOLDER) && folderNow(lastStart, here)),
+  };
   if (JSON.stringify(now) !== JSON.stringify(lastStart)) await writeLastStart(directory, now);
-  return saved;
+  return { ...now, chosen: saved };
 }

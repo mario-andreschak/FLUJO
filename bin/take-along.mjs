@@ -5,7 +5,10 @@ import path from 'node:path';
  * What FLUJO keeps beside each other in its data folder, and so what comes along into another one. The folder can hold more: the
  * program itself in a Git copy, or other things of the person. What only belongs to a running FLUJO stays.
  */
-export const DATA_PARTS = ['workspaces', 'accounts', 'keys', 'fleet', 'antigravity', 'versions', '.worker-local-recovery'];
+export const DATA_PARTS = ['workspaces', 'accounts', 'keys', 'fleet', 'antigravity', 'versions', '.mcp-server-tasks', '.worker-local-recovery'];
+
+/** Lies in a folder the data is still on its way to, so that nobody takes a part of it for the whole. */
+const ON_ITS_WAY = '.flujo-data-on-its-way';
 
 /** @typedef {{ from: string, to: string, stats: import('node:fs').Stats }} File */
 
@@ -56,13 +59,13 @@ async function copyFile({ from, to, stats }) {
   await fs.utimes(to, stats.atime, stats.mtime);
 }
 
-/** Lists such as the one of the apps name folders inside the data. @param {{ from: string, to: string }} folders */
+/** Lists such as the one of the apps, and the one of the phones, name folders inside the data. @param {{ from: string, to: string }} folders */
 async function renamePlaces({ from, to }) {
   const inText = (/** @type {string} */ folder) => JSON.stringify(folder).slice(1, -1);
   const old = new RegExp(`${inText(from).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=["\\\\/])`, 'g');
   const workspaces = path.join(to, 'workspaces');
-  for (const workspace of await unlessMissing(fs.readdir(workspaces)) ?? []) {
-    const lists = path.join(workspaces, workspace, 'db');
+  const ofWorkspaces = (await unlessMissing(fs.readdir(workspaces)) ?? []).map((/** @type {string} */ workspace) => path.join(workspaces, workspace, 'db'));
+  for (const lists of [path.join(to, 'fleet'), ...ofWorkspaces]) {
     for (const name of await unlessMissing(fs.readdir(lists)) ?? []) {
       if (!name.endsWith('.json')) continue;
       const file = path.join(lists, name);
@@ -71,6 +74,22 @@ async function renamePlaces({ from, to }) {
       if (renamed !== text) await fs.writeFile(file, renamed);
     }
   }
+}
+
+/** @param {string} folder */
+export const isOnItsWay = (folder) => fs.stat(path.join(folder, ON_ITS_WAY)).then(() => true, () => false);
+
+/** Whether FLUJO has its data in this folder. @param {string} folder */
+export const holdsData = async (folder) => {
+  const hasWorkspaces = await fs.stat(path.join(folder, 'workspaces')).then(() => true, () => false);
+  return hasWorkspaces && !await isOnItsWay(folder);
+};
+
+/** The way is not finished, and nothing of it stays. @param {string} folder */
+export async function dropWhatCame(folder) {
+  if (!await isOnItsWay(folder)) return;
+  for (const part of DATA_PARTS) await fs.rm(path.join(folder, part), { recursive: true, force: true, maxRetries: 5 });
+  await fs.rm(path.join(folder, ON_ITS_WAY), { force: true });
 }
 
 /** With this many at once, a launcher is soon done; a FLUJO at work copies one after the other, so that it has the disk for its work. */
@@ -84,6 +103,7 @@ const AT_ONCE = 16;
  */
 export async function takeAlong({ from, to }, whileWorking) {
   const folders = { from: await fs.realpath(from), to: await fs.realpath(to) };
+  await fs.writeFile(path.join(folders.to, ON_ITS_WAY), '');
   /** @type {File[]} */
   const files = [];
   for (const part of DATA_PARTS) await prepareFolder(path.join(folders.from, part), path.join(folders.to, part), folders, files);
@@ -99,5 +119,7 @@ export async function takeAlong({ from, to }, whileWorking) {
       whileWorking?.onProgress(done, all);
     }
   }));
-  if (!whileWorking) await renamePlaces(folders);
+  if (whileWorking) return;
+  await renamePlaces(folders);
+  await fs.rm(path.join(folders.to, ON_ITS_WAY), { force: true });
 }

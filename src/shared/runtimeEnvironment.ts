@@ -67,6 +67,14 @@ export const RUNTIME_ENVIRONMENT_NAMES: ReadonlySet<string> = new Set(
   RUNTIME_ENVIRONMENT_DEFINITIONS.map(({ name }) => name),
 );
 
+/** These stand in Settings under a name of their own; the others are for whoever looks after a server. */
+type HasOwnPlace = 'FLUJO_DATA_DIR';
+export type ServerValueName = Exclude<RuntimeEnvironmentName, HasOwnPlace>;
+const HAS_OWN_PLACE = { FLUJO_DATA_DIR: true } satisfies Record<HasOwnPlace, true>;
+export const SERVER_VALUES = RUNTIME_ENVIRONMENT_DEFINITIONS.filter(
+  (definition): definition is typeof definition & { name: ServerValueName } => !(definition.name in HAS_OWN_PLACE),
+);
+
 /** Addresses read on every use, so a change in the app works without a restart. */
 export const LIVE_ADDRESS_NAMES = ['FLUJO_OLLAMA_URL', 'FLUJO_MCP_APP_SANDBOX_PUBLIC_URL'] as const;
 export type LiveAddressName = typeof LIVE_ADDRESS_NAMES[number];

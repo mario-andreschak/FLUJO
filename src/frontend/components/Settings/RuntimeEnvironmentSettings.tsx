@@ -6,7 +6,7 @@ import WhenRead from '@/frontend/components/shared/WhenRead';
 import { Fold } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { StartAgain } from '@/frontend/components/NewVersion/StartAgain';
-import { problemWith, RUNTIME_ENVIRONMENT_DEFINITIONS } from '@/shared/runtimeEnvironment';
+import { problemWith, SERVER_VALUES } from '@/shared/runtimeEnvironment';
 import { TextRow } from './SavedRow';
 import type { SectionProps } from './sections';
 import { useSaveStartValue, useStartValues, useValueWords } from './useStartValues';
@@ -26,14 +26,14 @@ function Values({ matches }: Pick<SectionProps, 'matches'>) {
   const reading = useStartValues();
   const saveValue = useSaveStartValue();
   const wordsOf = useValueWords();
-  const values = RUNTIME_ENVIRONMENT_DEFINITIONS.map(({ name, sensitive }) => ({ name, sensitive, help: t(`settings.start.${name}`) }));
+  const values = SERVER_VALUES.map(({ name, sensitive }) => ({ name, sensitive, help: t(`settings.start.${name}`) }));
   const found = matches ? values.filter(({ name, help }) => matches(`${name} ${help}`)) : [];
   return (
     <WhenRead from={reading}>
       {({ configured, active, file, isWindows, start }) => (
         <>
           <Typography color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{t('settings.runtimeEnv.help', { file })}</Typography>
-          {start.waiting.length > 0 && <Stack sx={{ my: 2 }}><StartAgain why={t('settings.runtimeEnv.restartRequired')} /></Stack>}
+          {SERVER_VALUES.some(({ name }) => start.waiting.includes(name)) && <Stack sx={{ my: 2 }}><StartAgain why={t('settings.runtimeEnv.restartRequired')} /></Stack>}
           {(found.length > 0 ? found : values).map(({ name, sensitive, help }) => (
             <TextRow
               key={name}

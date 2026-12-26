@@ -29,7 +29,7 @@ it('keeps what somebody typed into a form that is not saved, and lets them load 
   await answer('3.52.0 3.52.0-ab12cd');
   expect(reloads()).toBe(0);
   expect(screen.getByRole('textbox')).toHaveValue('The report I have been writing');
-  expect(screen.getByRole('alert')).toHaveTextContent('Another version of FLUJO runs now.');
+  expect(screen.getByRole('alert')).toHaveTextContent('This page is from before FLUJO started again.');
   fireEvent.click(screen.getByRole('button', { name: 'Load again' }));
   expect(reloads()).toBe(1);
   await answer('3.51.4 one');

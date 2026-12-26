@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { portProblem } from '../bin/launcher-port.mjs';
 import { noteWhatWorked, readLastStart, savedValues, SAVED_BEGIN, SAVED_END, leaveOutWhatFailed, whereToStart, writeLastStart } from '../bin/start-values.mjs';
-import { DATA_PARTS, takeAlong } from '../bin/take-along.mjs';
+import { DATA_PARTS, dropWhatCame, holdsData, takeAlong } from '../bin/take-along.mjs';
 import { unusedPort } from './packaged-acceptance/targets.mjs';
 
 const NAMES = ['FLUJO_PORT', 'FLUJO_DATA_DIR', 'NODE_OPTIONS', 'CODEX_HOME'];
@@ -144,16 +144,30 @@ test('the data comes along before FLUJO starts in the new folder, and stays in t
   writeFileSync(path.join(from, list), JSON.stringify([{ rootPath: path.join(from, 'workspaces/default-workspace/apps/one') }]));
   writeFileSync(path.join(from, 'not-from-flujo.txt'), 'mine');
   mkdirSync(path.join(from, 'keys'));
+  mkdirSync(path.join(from, 'fleet'));
+  writeFileSync(path.join(from, 'fleet/phones.json'), JSON.stringify({ home: { place: `computer:${from}` } }));
   symlinkSync(path.join(from, 'workspaces'), path.join(from, 'keys/link'), 'junction');
   choose({ FLUJO_DATA_DIR: to });
   await writeLastStart(root, { take: { from, to } });
   const place = await start();
-  assert.deepEqual([place.dataRoot, place.start.leftOut], [to, []]);
+  assert.deepEqual([place.dataRoot, place.start.leftOut, place.start.how], [to, [], 'taken']);
+  assert.equal(JSON.parse(readFileSync(path.join(to, 'fleet/phones.json'), 'utf8')).home.place, `computer:${to}`);
   assert.equal(JSON.parse(readFileSync(path.join(to, list), 'utf8'))[0].rootPath, path.join(to, 'workspaces/default-workspace/apps/one'));
   assert.equal(realpathSync.native(path.join(to, 'keys/link')), path.join(to, 'workspaces'));
   assert.ok(existsSync(path.join(from, list)));
   assert.ok(!existsSync(path.join(to, 'not-from-flujo.txt')));
   assert.equal((await readLastStart(root)).take, undefined);
+});
+
+test('the data also comes along into the usual folder, which nobody has to choose', async (t) => {
+  const { root, choose, start, folder, usualFolder } = fixture(t);
+  const from = folder('other');
+  choose({});
+  await writeLastStart(root, { take: { from, to: usualFolder } });
+  mkdirSync(usualFolder);
+  const place = await start();
+  assert.deepEqual([place.dataRoot, place.start.how], [usualFolder, 'taken']);
+  assert.equal(await holdsData(usualFolder), true);
 });
 
 test('data that cannot come along keeps FLUJO in the folder with the data', async (t) => {
@@ -167,6 +181,48 @@ test('data that cannot come along keeps FLUJO in the folder with the data', asyn
   assert.equal(place.dataRoot, from);
   assert.equal(place.start.leftOut[0].why, 'notTaken');
   assert.deepEqual((await readLastStart(root)).take, { from, to }, 'the next start tries again');
+});
+
+test('FLUJO remembers the folder before and says how the new one got its data, until the person goes back', async (t) => {
+  const { root, choose, start, folder, usualFolder } = fixture(t);
+  const [full, empty] = [folder('full'), folder('empty', false)];
+  folder('usual');
+  const begin = async (values) => {
+    choose(values);
+    const { dataRoot, start: { how, leftOut } } = await start();
+    return (await noteWhatWorked(root, leftOut, { place: dataRoot, how })).folder;
+  };
+  assert.equal(await begin({}), undefined);
+  assert.deepEqual(await begin({ FLUJO_DATA_DIR: full }), { before: usualFolder, how: 'there' });
+  assert.deepEqual(await begin({ FLUJO_DATA_DIR: full }), { before: usualFolder, how: 'there' });
+  assert.deepEqual(await begin({ FLUJO_DATA_DIR: empty }), { before: full, how: 'empty' });
+  assert.deepEqual(await begin({ FLUJO_DATA_DIR: full }), { before: empty, how: 'there', isSaid: true });
+  rmSync(full, { recursive: true });
+  assert.deepEqual(await begin({ FLUJO_DATA_DIR: full }), { before: empty, how: 'there', isSaid: true });
+});
+
+test('data that is still on its way is not taken for data, and nothing of it stays when the way ends', async (t) => {
+  const { folder } = fixture(t);
+  const [from, to] = [folder('old'), folder('new', false)];
+  writeFileSync(path.join(to, 'mine.txt'), 'mine');
+  writeFileSync(path.join(from, 'workspaces/default-workspace/kept.txt'), 'kept');
+  await takeAlong({ from, to }, { onProgress: () => {}, signal: new AbortController().signal });
+  assert.deepEqual([existsSync(path.join(to, 'workspaces')), await holdsData(to), await holdsData(from)], [true, false, true]);
+  await dropWhatCame(to);
+  assert.deepEqual(readdirSync(to), ['mine.txt']);
+  await takeAlong({ from, to });
+  await dropWhatCame(to);
+  assert.equal(await holdsData(to), true);
+});
+
+test('everything FLUJO keeps in its data folder comes along', () => {
+  const staysBehind = new Set(['.next', 'mcp-servers', 'snapshots-in-progress']);
+  const source = path.join(import.meta.dirname, '../src');
+  const parts = readdirSync(source, { recursive: true }).filter((file) => /\.tsx?$/.test(file))
+    .flatMap((file) => [...readFileSync(path.join(source, file), 'utf8').matchAll(/\bjoin\((?:path\.resolve\()?(?:[\w.]+ \?\? )?getDataDir\(\)\)?, '([^']+)'/g)].map(([, name]) => name));
+  assert.ok(parts.includes('fleet'));
+  const missing = parts.filter((name) => !DATA_PARTS.includes(name) && !staysBehind.has(name));
+  assert.deepEqual(missing, [], 'Add each of these to DATA_PARTS in bin/take-along.mjs, or here when only a running FLUJO needs it.');
 });
 
 test('a second run copies only what is different and removes what is gone', async (t) => {

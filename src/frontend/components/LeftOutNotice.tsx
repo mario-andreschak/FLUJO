@@ -13,6 +13,8 @@ const usedInstead = (name: string, { start, active }: StartValues) => ({
   FLUJO_PORT: start.port, FLUJO_DATA_DIR: start.folder === start.usualFolder ? '' : start.folder,
 }[name] ?? active[name] ?? '');
 
+const SECTIONS: Partial<Record<string, string>> = { FLUJO_DATA_DIR: 'dataFolder' };
+
 function useLeftOutWords() {
   const { t } = useI18n();
   return ({ name, value, why, detail = '' }: LeftOutValue, { start: { port, folder } }: StartValues) => {
@@ -38,7 +40,7 @@ export default function LeftOutNotice() {
         <QuietButton size="small" onClick={() => void save(left.name as RuntimeEnvironmentName, usedInstead(left.name, values)).catch(setFailure)}>
           {t('start.left.keep')}
         </QuietButton>
-        <QuietButton size="small" href="/settings?section=runtimeEnv">{t('start.left.look')}</QuietButton>
+        <QuietButton size="small" href={`/settings?section=${SECTIONS[left.name] ?? 'runtimeEnv'}`}>{t('start.left.look')}</QuietButton>
       </Stack>
     </Alert>
   ));

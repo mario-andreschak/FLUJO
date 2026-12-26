@@ -47,6 +47,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/credential-transfer` | POST | [source](../../src/app/api/credential-transfer/route.ts) | |
 | `/api/credential-transfer/restore` | POST | [source](../../src/app/api/credential-transfer/restore/route.ts) | |
 | `/api/cwd` | GET | [source](../../src/app/api/cwd/route.ts) | |
+| `/api/data-folder` | GET, POST | [source](../../src/app/api/data-folder/route.ts) | |
 | `/api/diagnostics/report` | GET | [source](../../src/app/api/diagnostics/report/route.ts) | |
 | `/api/edit-locks` | DELETE, GET, POST | [source](../../src/app/api/edit-locks/route.ts) | |
 | `/api/encryption/secure` | GET, POST | [source](../../src/app/api/encryption/secure/route.ts) | |

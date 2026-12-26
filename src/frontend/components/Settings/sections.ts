@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react';
 import type { TranslationKey } from '@/frontend/i18n';
-import { RUNTIME_ENVIRONMENT_DEFINITIONS } from '@/shared/runtimeEnvironment';
+import { SERVER_VALUES } from '@/shared/runtimeEnvironment';
 import AccessSettings from './AccessSettings';
 import AfterRestartSettings from './AfterRestartSettings';
 import AgentCapacitySettings from './AgentCapacitySettings';
@@ -9,6 +9,7 @@ import ApprovalSettings from './ApprovalSettings';
 import AppsKeptReadySettings from './AppsKeptReadySettings';
 import BringInSettings from './BringInSettings';
 import CreateBackupSettings from './CreateBackupSettings';
+import DataFolderSettings from './DataFolderSettings';
 import EncryptionSettings from './EncryptionSettings';
 import FileStatesSettings from './FileStatesSettings';
 import GlobalEnvSettings from './GlobalEnvSettings';
@@ -133,6 +134,16 @@ export const SECTIONS: readonly SettingsSection[] = [
     needs: 'installation',
   },
   {
+    id: 'dataFolder',
+    group: 'storage',
+    title: 'dataFolder.title',
+    description: 'dataFolder.help',
+    words: ['dataFolder.move', 'dataFolder.goBack', 'settings.words.dataFolder'],
+    names: ['FLUJO_DATA_DIR'],
+    Component: DataFolderSettings,
+    needs: 'installation',
+  },
+  {
     id: 'storageUsage',
     group: 'storage',
     title: 'settings.storageUsage.title',
@@ -249,8 +260,8 @@ export const SECTIONS: readonly SettingsSection[] = [
     id: 'runtimeEnv',
     group: 'running',
     title: 'settings.section.runtimeEnv',
-    words: ['settings.runtimeEnv.open', 'settings.words.runtimeEnv', ...RUNTIME_ENVIRONMENT_DEFINITIONS.map(({ name }) => `settings.start.${name}` as const)],
-    names: RUNTIME_ENVIRONMENT_DEFINITIONS.map(({ name }) => name),
+    words: ['settings.runtimeEnv.open', 'settings.words.runtimeEnv', ...SERVER_VALUES.map(({ name }) => `settings.start.${name}` as const)],
+    names: SERVER_VALUES.map(({ name }) => name),
     Component: RuntimeEnvironmentSettings,
     needs: 'installation',
   },

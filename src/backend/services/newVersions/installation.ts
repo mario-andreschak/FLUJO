@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import packageJson from '../../../../package.json';
 import { versionsFolder, type Version } from '../../../../bin/versions.mjs';
 import { isHostedCustomer } from '@/backend/services/security/hostedCustomer';
+import { theStart } from '@/backend/services/theStart';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import type { InstallationKind } from '@/shared/types/newVersions';
 import { getAppDir, getDataDir, getInstallMode } from '@/utils/paths';
@@ -33,6 +35,12 @@ export function runningBuild(): string {
   const { version, place } = runningVersion();
   return `${version} ${place ?? installedBuild()}`.trim();
 }
+
+/** What a page belongs to. After a start of another version, with another folder for the data or without something chosen, it is an old one. */
+export const pageBuild = (): string => {
+  const { leftOut } = theStart();
+  return `${runningBuild()} ${createHash('sha256').update(JSON.stringify([getDataDir(), leftOut])).digest('base64url').slice(0, 12)}`;
+};
 
 /** The launcher starts FLUJO again when it is asked to, as the version chosen by then (bin/keeper.mjs). */
 export const isKeptByLauncher = () => process.env.FLUJO_KEPT === '1' && typeof process.send === 'function';
