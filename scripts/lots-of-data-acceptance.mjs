@@ -255,7 +255,7 @@ function chatSteps(seeded, baseUrl) {
         window.__watch.longTask = 0;
         window.history.pushState(null, '', address);
       }, `/chat?conversation=${seeded.chats.biggestAnswer}`);
-      await page.waitForFunction((selector) => document.querySelector(selector)?.textContent.length > 1_000 && document.querySelectorAll(selector).length === 2, MESSAGES, { timeout: PATIENCE_MS });
+      await page.waitForFunction((selector) => [...document.querySelectorAll(selector)].some((message) => message.textContent.length > 10_000), MESSAGES, { timeout: PATIENCE_MS });
       const waitMs = Date.now() - asked;
       const { x, y } = await page.evaluate(scrollMessages);
       await page.mouse.move(x, y);
