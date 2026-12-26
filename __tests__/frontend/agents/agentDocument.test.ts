@@ -225,7 +225,7 @@ describe('An agent while a person works on it', () => {
     it('keeps the sentences of both', async () => {
       const long = text('look', 'One. Two. Three.')(first);
       const all = server(long);
-      const document = new AgentDocument(long, all.save);
+      const document = new AgentDocument(long, all.save, always);
       document.change(text('look', 'One. Two. Three. Mine.'));
       all.byOthers(text('look', 'Theirs. Two. Three.'));
       await document.flush();
