@@ -225,7 +225,7 @@ it('says so when the machine no longer knows the run, and goes on when the perso
   await server.api().deleteChats((await chatsAbout('gone')).filter(id => id !== 'gone'));
   line.isOut = false;
   await ended('gone', 'error');
-  expect((await open('gone')).matters).toEqual([expect.objectContaining({ options: expect.objectContaining({ error: expect.objectContaining({ fleet: { code: 'run-gone', machineName: 'Box' } }) }) })]);
+  expect((await open('gone')).matters).toEqual([expect.objectContaining({ options: expect.objectContaining({ error: expect.objectContaining({ fleet: { code: 'run-gone', machineId: BOX, machineName: 'Box' } }) }) })]);
   const asked = askedAbout('gone');
 
   await server.ai.goOn('about gone', 'Nobody hears this.');
