@@ -6,7 +6,7 @@ import { SchedulerService } from '@/backend/services/scheduler';
 import { backgroundWorkPause } from '@/backend/services/accounts/background';
 import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
-import { unattributedAutomationsNeedSomeone } from '@/backend/services/accounts/automationStarter';
+import { peopleOfAutomations } from '@/backend/services/accounts/automationStarter';
 import { mutateAccounts, resetAccountsStoreCache } from '@/backend/services/accounts/store';
 import type { AccountsFile, AccountUser } from '@/shared/types/accounts';
 import { passwordHash } from './fixtures';
@@ -213,9 +213,53 @@ describe('whose rights an automatic run has on the server computer (#1970)', () 
     expect(allowed).toEqual([true, false]);
   });
 
+  const peopleOf = (reader: string, startedBy?: string) =>
+    runWithAccountPrincipal(session(reader), async () => (await peopleOfAutomations())(startedBy));
+
+  it('says for whom it runs only where there are several people', async () => {
+    await mutateAccounts(() => team(ids.ben, ids.anna));
+    expect(await peopleOf(ids.ben, ids.anna)).toEqual({ runsFor: 'anna' });
+    await mutateAccounts(() => accounts());
+    expect(await peopleOf(ids.anna)).toEqual({ runsFor: 'anna' });
+    await mutateAccounts(() => accounts({
+      users: [person(ids.admin, 'admin', { role: 'admin' })],
+      workspaces: { 'default-workspace': { ownerType: 'user', ownerId: ids.admin, assignedAt: now } },
+    }));
+    expect(await peopleOf(ids.admin, ids.admin)).toEqual({});
+  });
+
+  it.each([
+    ['taken out of the team', (current: AccountsFile) => ({ ...current, teams: current.teams.map(item => ({ ...item, members: item.members.filter(({ userId }) => userId !== ids.anna) })) })],
+    ['made somebody who may only look', (current: AccountsFile) => ({ ...current, teams: current.teams.map(item => ({ ...item, members: item.members.map(member => member.userId === ids.anna ? { ...member, role: 'viewer' as const } : member) })) })],
+    ['switched off', (current: AccountsFile) => ({ ...current, users: current.users.map(user => user.id === ids.anna ? { ...user, disabled: true } : user) })],
+  ])('one of a person who was %s says so, and what waited runs once after somebody took it over', async (_what, change) => {
+    await mutateAccounts(() => team(ids.ben, ids.anna));
+    const scheduler = new SchedulerService();
+    await scheduler.start();
+    const { execution } = await runWithAccountPrincipal(session(ids.anna), () =>
+      scheduler.create({ ...schedule, trigger: { type: 'webhook', token: 'token' } }));
+    await mutateAccounts(current => change(current!));
+    const { completion, waits } = await scheduler.queueFire(execution!, { kind: 'webhook', summary: 'Webhook' });
+    await waits;
+    expect(scheduler.getStatus(execution!)).toMatchObject({ running: false, waitingStarts: 1 });
+    expect(await peopleOf(ids.ben, ids.anna)).toEqual({ runsFor: 'anna', mayNotRun: { who: 'starter', name: 'anna', canTakeOver: true } });
+
+    const { execution: taken } = await runWithAccountPrincipal(session(ids.ben), () => scheduler.update(execution!.id, { enabled: true }));
+    expect(await completion).toMatchObject({ status: 'completed' });
+    expect(allowed).toEqual([true]);
+    expect(scheduler.getStatus(taken!)).toMatchObject({ waitingStarts: 0 });
+    expect(await peopleOf(ids.ben, taken!.startedBy)).toEqual({ runsFor: 'ben' });
+  });
+
+  it('one of a workspace whose owner is switched off says so, and nobody can take it over', async () => {
+    await mutateAccounts(() => accounts());
+    await setAnnaDisabled(true);
+    expect(await peopleOf(ids.admin, ids.admin)).toEqual({ runsFor: 'admin', mayNotRun: { who: 'owner', name: 'anna' } });
+  });
+
   it('only somebody who may change a team\'s automations is asked to take one over', async () => {
     await mutateAccounts(() => team(ids.ben, ids.anna));
-    const asked = (userId: string) => runWithAccountPrincipal(session(userId), () => unattributedAutomationsNeedSomeone());
+    const asked = async (userId: string) => (await peopleOf(userId)).needsStarter ?? false;
     expect([await asked(ids.anna), await asked(ids.ben)]).toEqual([true, true]);
     await mutateAccounts(current => ({ ...current!, teams: current!.teams.map(item => ({ ...item, members: item.members.map(member =>
       member.userId === ids.anna ? { ...member, role: 'viewer' as const } : member) })) }));

@@ -109,6 +109,10 @@ export type MCPManagerConfig = {
   shownName?: string;
   /** The person's name for this server when another one already had it as `name`; set by FLUJO. */
   givenName?: string;
+  /** What the app was called before, and until when: chats that kept a copy of their agent from that time still mean it. Set by FLUJO. */
+  formerNames?: { name: string; until: number }[];
+  /** Since when there is an app by this name; an older chat means another one. Set by FLUJO. */
+  nameSince?: number;
   /** The key "Use here" gave an app of another machine; an app that still has it is shown with the machine's current name. */
   fleet?: { savedAs: string };
   disabled: boolean;

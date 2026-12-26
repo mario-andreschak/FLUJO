@@ -11,7 +11,6 @@ import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { HOST_ACCESS_REQUIRED } from '@/shared/types/accounts';
 import type { Matter, MatterOptions } from '@/shared/types/chatPage';
 import { useChatStore } from '../../store/react';
-import { isQuickChatFlowId } from '@/utils/shared/quickChat';
 import { AskCard, LineCard, Mark } from './Card';
 import { ErrorDetails } from './ErrorDetails';
 import { useMatter } from './matterCards';
@@ -47,7 +46,6 @@ export function DecisionCard({ matter }: { matter: Matter }) {
   const kind = wasClosed || isForOthers ? undefined : error && (error.errorClass ?? 'unknown');
   const machine = fleetErrorWords(error?.fleet, t, locale);
   const lacksApp = error?.app;
-  const agentToOpen = lacksApp?.kind === 'app-missing' && lacksApp.agentId && !isQuickChatFlowId(lacksApp.agentId) ? lacksApp.agentId : undefined;
   const call = tool ? { tool, app, arguments: args } : undefined;
   const request = call && toolRequestOf(call);
   const details = error && [
@@ -58,9 +56,8 @@ export function DecisionCard({ matter }: { matter: Matter }) {
   const canSignIn = !lacksApp && (kind === 'authentication' || kind === 'authorization' || kind === 'configuration');
   const solution = !isHere ? undefined
     : canSignIn ? { label: t('chat.card.openAi'), href: ai ? `/models?edit=${encodeURIComponent(ai.id)}` : '/models' }
-      : lacksApp && lacksApp.kind !== 'app-missing' ? { label: t('automations.fix.app', { app: lacksApp.app }), href: magicLinkPath({ kind: 'mcp-server', id: lacksApp.app }) }
-        : agentToOpen ? { label: t('automations.fix.otherApp'), href: magicLinkPath({ kind: 'flow', id: agentToOpen }) }
-          : undefined;
+      : lacksApp ? { label: t('automations.fix.app', { app: lacksApp.app }), href: magicLinkPath({ kind: 'mcp-server', id: lacksApp.app }) }
+        : undefined;
   const [first, ...others] = matter.actions;
   const words = (action: string) => actions[action] ? t(actions[action]) : action;
   return (
@@ -69,7 +66,7 @@ export function DecisionCard({ matter }: { matter: Matter }) {
       tone={error || wasClosed ? 'failed' : 'needs-you'}
       title={machine?.message ?? endedWords({ lastError: error, recovery }, t) ?? (startedAt ? t('chat.card.cutOff') : matter.text)}
       why={[
-        machine ? machine.said : lacksApp ? t(`chat.card.errorHelp.${lacksApp.kind}`) : kind ? t(`chat.card.errorHelp.${kind}`)
+        machine ? machine.said : lacksApp ? t('chat.card.errorHelp.app-silent') : kind ? t(`chat.card.errorHelp.${kind}`)
           : startedAt ? t('chat.card.cutOffHelp', { time: formatDate(startedAt, { dateStyle: 'medium', timeStyle: 'short' }) }) : matter.why,
         recovery?.sideEffectWarning && t('chat.card.mayHaveHappened'),
       ].filter(Boolean).join(' ') || undefined}

@@ -8,6 +8,7 @@ import { addressOf, isForOthersToStart, type AppConfig, type AppState } from './
 const AT_AN_ADDRESS: readonly [RegExp, TranslationKey][] = [
   [/fetch failed|ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|ETIMEDOUT/, 'apps.broken.noAnswer'],
   [/\b(?:HTTP|status(?: code)?:?) 5\d\d\b/i, 'apps.broken.addressFails'],
+  [/authorization header|invalid[_ ]token|unauthori[sz]ed|forbidden|\b40[13]\b/i, 'apps.broken.keyRefused'],
   [/Error POSTing to endpoint|NOT_IMPLEMENTED|ERA_NEGOTIATION|content[- ]type|not valid JSON|Unexpected token|SSE error|Unexpected server response/i, 'apps.broken.noApp'],
 ];
 

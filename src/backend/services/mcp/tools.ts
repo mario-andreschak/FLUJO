@@ -154,7 +154,7 @@ export async function callTool(
   executionExtensionContext?: ExecutionExtensionContext,
   verifyProtectedRecipient?: () => Promise<void>,
   trustedConversationId?: string,
-  folders: ToolCallFolders = {},
+  folders: ToolCallFolders & { runPass?: string } = {},
 ): Promise<MCPServiceResponse> {
   const originatingInputContext = trustedConversationId ? getElicitationContext(serverName) : undefined;
   log.debug("Entering callTool method");
@@ -289,7 +289,7 @@ export async function callTool(
       arguments: normalizedArgs,
       ...(taskDecision.request && taskDecision.negotiation.generation !== '2026-07-28'
         ? buildTaskAugmentation(taskDecision.ttlMs) : {}),
-      ...(privateMeta ? { _meta: privateMeta } : callerNodeId || ownerScope || folders.cwd || folders.roots || fleetCaller
+      ...(privateMeta ? { _meta: privateMeta } : callerNodeId || ownerScope || folders.cwd || folders.roots || folders.runPass || fleetCaller
         ? {
             _meta: {
               flujo: {
@@ -297,6 +297,7 @@ export async function callTool(
                 ...(ownerScope ? { ownerScope } : {}),
                 // FLUJO's own tool server keeps a linked machine's work marked on the calls it makes back (#1894).
                 ...(fleetCaller ? { fleetCaller } : {}),
+                ...(folders.runPass ? { runPass: folders.runPass } : {}),
                 // The calling chat's project folder: the shipped bash and
                 // filesystem servers use it as their default/relative base.
                 ...(folders.cwd && !isolated && !trustedHost ? { cwd: folders.cwd } : {}),

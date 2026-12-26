@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { withWorkspaceRunAdmission } from './cancellationCoordinator';
 import { withConversationExecutionLock } from './conversationExecutionLock';
 import { loadConversationState } from './loadConversationState';
+import { aloneRunOf, withWorkspaceRunAdmission } from './runTurn';
 import { registerToolCall, releaseToolCall } from './toolCancelRegistry';
 import type { SharedState } from './types';
 
@@ -21,7 +21,7 @@ export function withDecidedRun<T>(conversationId: string, goOn: (state: SharedSt
       const { signal } = registerToolCall(conversationId, waitId);
       let begun = false;
       try {
-        return await withWorkspaceRunAdmission({ runId: state.logicalRunId, superExclusive: true, signal }, () => {
+        return await withWorkspaceRunAdmission({ ...aloneRunOf(state), signal }, () => {
           begun = true;
           releaseToolCall(conversationId, waitId);
           return goOn(state);
