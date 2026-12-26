@@ -3,6 +3,7 @@ import { isStorageError, saveUntilStored, waitingSaves } from '@/utils/durableSa
 import { createLogger } from '@/utils/logger';
 import { changeAtRest } from './conversationChange';
 import { isConversationExecutionLocked, outsideConversationExecutionLock, withConversationExecutionLock } from './conversationExecutionLock';
+import { flushConversationLog } from './conversationLog';
 import { getConversationStates } from './conversationStateRegistry';
 import { persistConversationState } from './persistConversationState';
 import { answerInProgress } from './runsHere';
@@ -33,3 +34,15 @@ export function saveChatLater(conversationId: string | undefined, failure: unkno
   void outsideConversationExecutionLock(() => saveUntilStored(() => saveAsItIsNow(conversationId), { kind: 'chat', id: conversationId, afterFailure: failure }))
     .catch(error => log.error(`Chat ${conversationId} could not be saved`, error));
 }
+
+/** An answer goes on when the disk is full: what it could not save is saved once there is room. */
+export async function savedNowOrLater(conversationId: string | undefined, saving: Promise<unknown>): Promise<void> {
+  try {
+    await saving;
+  } catch (error) {
+    if (!isStorageError(error)) throw error;
+    saveChatLater(conversationId, error);
+  }
+}
+
+export const loggedNowOrLater = (conversationId: string): Promise<void> => savedNowOrLater(conversationId, flushConversationLog(conversationId));

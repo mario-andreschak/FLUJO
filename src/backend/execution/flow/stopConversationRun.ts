@@ -16,6 +16,7 @@ import { abortConversationRuns } from '@/backend/execution/flow/cancellationCoor
 import { clearSteeringInbox } from '@/backend/execution/flow/steeringInbox';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { commitRecoveryTransition, setRecoveryTransition } from '@/backend/execution/flow/recoveryCheckpoint';
+import { savedNowOrLater } from '@/backend/execution/flow/saveChatLater';
 import { syncHumanTaskEntry, updateHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex';
 import { dropWaitingChildSteps } from '@/backend/services/humanTasks/dropHumanTask';
 import { delegatedHumanTasks } from '@/backend/execution/flow/humanTask';
@@ -101,6 +102,7 @@ export async function stopConversationRun(
   endedBy: 'stop' | 'new-message' = 'stop',
 ): Promise<'stopped' | 'save_failed'> {
   const storageKey = `conversations/${conversationId}` as StorageKey;
+  const savesItselfAtItsEnd = sharedState.status === 'running' && isConversationExecutionLocked(conversationId);
   const held = endedBy === 'stop' ? holdMessages(conversationId) : undefined;
   // Stop also holds the chat's goal (#1225), so FLUJO starts no new goal turn.
   // The person's next message lets it go on.
@@ -111,9 +113,9 @@ export async function stopConversationRun(
   // state. The legacy isCancelled flag remains the cooperative abort signal;
   // recovery metadata distinguishes this from provider/tool failure.
   log.info(`Persisting cancellation transition for conversation`, { requestId, conversationId });
-  await commitRecoveryTransition(storageKey, sharedState, 'cancelled', {
+  await savedNowOrLater(conversationId, commitRecoveryTransition(storageKey, sharedState, 'cancelled', {
     ...STOPPED_BY_PERSON, cancellationRequestedAt: Date.now(),
-  }, executionEventBus.emitterFor(conversationId));
+  }, executionEventBus.emitterFor(conversationId)));
   log.info(`Setting cancellation flag for conversation`, { requestId, conversationId });
   sharedState.isCancelled = true;
   if (sharedState.meetingRoom) abortConversationRuns(conversationId, new CallStopped('person'));
@@ -179,7 +181,7 @@ export async function stopConversationRun(
     log.info(`Saved updated state after setting cancel flag`, { requestId, conversationId });
   } catch (saveError) {
     log.error(`Failed to save cancelled state`, { requestId, conversationId, saveError });
-    return 'save_failed';
+    if (!savesItselfAtItsEnd) return 'save_failed';
   }
 
   // 4a. A parked run emits no events on its own, so broadcast the terminal

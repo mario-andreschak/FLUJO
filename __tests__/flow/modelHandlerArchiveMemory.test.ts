@@ -37,6 +37,7 @@ import type { SharedState } from '@/backend/execution/flow/types';
 import { ConversationPublicationError, getConversationPublicationDiagnostics } from '@/backend/execution/flow/conversationPublication';
 import * as publicationModule from '@/backend/execution/flow/conversationPublication';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
+import { everythingSaved } from '@/utils/durableSave';
 
 // One application observation is one actual HTTP request in this offline fixture.
 // This does not qualify the ordinary SDK's internal retry profile.
@@ -202,7 +203,10 @@ describe('actual ModelHandler / SDK / archive memory boundary', () => {
     expect([...(await archivedTurns(chatArchive())).outcomes.values()]).toEqual(['error', 'completed']);
   });
 
-  it.each(['capture', 'write'] as const)('refuses real SDK HTTP dispatch when required publication fails at %s', async failurePoint => {
+  it.each([
+    ['refuses real SDK HTTP dispatch when required publication fails at capture', 'capture'],
+    ['asks the AI although the disk is too full to write that down', 'write'],
+  ] as const)('%s', async (_name, failurePoint) => {
     const conversationId = `publication-${failurePoint}`;
     const logDirectory = path.join(root, 'publication-logs');
     await fs.mkdir(logDirectory);
@@ -233,10 +237,9 @@ describe('actual ModelHandler / SDK / archive memory boundary', () => {
     };
     try {
       const result = await invoke(canonical, canonical, { conversationId });
-      expect(result).toMatchObject({ success: false, error: {
-        code: failurePoint === 'capture' ? 'CONVERSATION_PUBLICATION_IO' : 'CONVERSATION_PUBLICATION_UNCERTAIN',
-      } });
-      expect(requests).toHaveLength(0);
+      expect(result).toMatchObject(failurePoint === 'write'
+        ? { success: true } : { success: false, error: { code: 'CONVERSATION_PUBLICATION_IO' } });
+      expect(requests).toHaveLength(failurePoint === 'write' ? 1 : 0);
       if (failurePoint === 'capture') {
         expect(delivered).not.toContain('model:dispatch');
         expect(executionEventBus.getBufferedSince(conversationId, 0)).toEqual([]);
@@ -244,10 +247,8 @@ describe('actual ModelHandler / SDK / archive memory boundary', () => {
       expect(canonical).toEqual([message]);
       expect(listInFlightToolCalls(conversationId)).toHaveLength(0);
       if (failurePoint === 'write') {
-        // The append's rejected promise has already left pendingCommits. Its
-        // bounded fence must still make a later flush fail closed.
-        await new Promise(resolve => setImmediate(resolve));
-        await expect(flushConversationLog(conversationId)).rejects.toMatchObject({ code: 'CONVERSATION_PUBLICATION_UNCERTAIN' });
+        await everythingSaved();
+        await flushConversationLog(conversationId);
       }
     } finally {
       for (const refusal of refusals) refusal.mockRestore();
@@ -263,7 +264,7 @@ describe('actual ModelHandler / SDK / archive memory boundary', () => {
     }
   });
 
-  it('retains the completed inference receipt and never redispatches after real SDK result publication fails', async () => {
+  it('keeps the answer and asks once when the disk is too full to write down that it came', async () => {
     const conversationId = 'publication-result';
     const logDirectory = path.join(root, 'result-publication-logs');
     await fs.mkdir(logDirectory);
@@ -287,9 +288,7 @@ describe('actual ModelHandler / SDK / archive memory boundary', () => {
     });
     const onRecoveryRetry = jest.fn();
     try {
-      expect(await invoke(canonical, canonical, { conversationId, onRecoveryRetry })).toMatchObject({
-        success: false, error: { code: 'CONVERSATION_PUBLICATION_UNCERTAIN' },
-      });
+      expect(await invoke(canonical, canonical, { conversationId, onRecoveryRetry })).toMatchObject({ success: true });
       expect(requests).toHaveLength(1);
       expect(onRecoveryRetry).not.toHaveBeenCalled();
       expect([...(await archivedTurns(path.join(root, 'archives', conversationId))).outcomes.values()]).toEqual(['completed']);

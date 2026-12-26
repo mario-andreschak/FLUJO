@@ -5,6 +5,7 @@ import { limitedMachine, runForLinkedMachine } from '@/backend/services/fleet/fl
 import { endWaitsForNewMessage } from '@/backend/services/pendingInputs/openMatters';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { chatAdmissionWaitMs } from '@/utils/http/chatIngress';
+import { CallStopped } from '@/shared/utils/stoppedCall';
 import { abortable } from '@/utils/abortable';
 import { createLogger } from '@/utils/logger';
 import { DamagedFileError } from '@/utils/storage/backend';
@@ -85,7 +86,7 @@ export async function stopStart(chat: string): Promise<void> {
   const start = starts.get(keyOf(chat));
   if (!start) return;
   const isTaken = start.message === undefined || outboxOf(chat)?.given.has(start.message);
-  start.stop.abort(new Error('The person stopped this work.'));
+  start.stop.abort(new CallStopped('person'));
   if (isTaken) await start.ended;
 }
 
