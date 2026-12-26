@@ -3,6 +3,8 @@ import type { FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
+import { processAlive } from '@/utils/process/processAlive';
+import { aSave } from '@/utils/savesUnderWay';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { assertWorkspaceMutationOwned } from '@/backend/services/workspace/workspaceMutationGate';
 import { assertBundledFlujoWorkloadEffectCurrent } from '@/backend/services/security/bundledFlujoWorkload';
@@ -26,11 +28,6 @@ const tornIntents = intentProcess.torn ??= new Map();
 export const ABANDONED_INTENT_AGE_MS = 10 * 60_000;
 /** How long to wait for another live FLUJO process to finish the same conversation. */
 const FOREIGN_INTENT_WAIT_MS = 15_000;
-
-function processAlive(pid: number): boolean {
-  try { process.kill(pid, 0); return true; }
-  catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; }
-}
 
 /** An intent whose transaction can never finish: left by a failed attempt in
  * this process, by a process that has exited (crash, update, OOM), or one that
@@ -251,7 +248,7 @@ export async function withConversationLogWriter<T>(filename: string, task: (writ
         try {
           if (separator) await writeAll(Buffer.from('\n'));
           for (const bytes of conversationJsonChunks(events, true)) await writeAll(bytes);
-          await handle.sync();
+          await aSave(() => handle.sync());
           witness = await handle.stat({ bigint: true });
           if (!sameFile(witness, original) || witness.size !== BigInt(position)) {
             throw fenceConversationPublication('conversation append completion has no owned suffix witness', undefined, false, receipt);

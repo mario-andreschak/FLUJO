@@ -158,6 +158,24 @@ it('updates a running app and has it on again', async () => {
   expect((await fs.readdir(folder('..'))).sort()).toEqual(['acme-notes']);
 }, 90_000);
 
+it('says that an app is not installed when only its settings are here, as after a backup, and installs it once that works', async () => {
+  await installed();
+  await mcpService.disconnectServer('notes');
+  await fs.rm(folder(), { recursive: true, force: true });
+  expect(await installation()).toMatchObject({ kind: 'install', state: 'stopped', needsInstall: true, needsFile: false });
+
+  await fs.rename(made, `${made}-away`);
+  expect(await start('install')).toBe(202);
+  await ended();
+  expect(await installation()).toMatchObject({ kind: 'install', state: 'failed', needsInstall: true });
+
+  await fs.rename(`${made}-away`, made);
+  expect(await start('install')).toBe(202);
+  await ended();
+  expect(await installation()).toBeUndefined();
+  expect(await tools()).toEqual(['first']);
+});
+
 it('goes back to the version that works when the new one cannot be installed', async () => {
   await installed();
   await publish('second', { fails: true });

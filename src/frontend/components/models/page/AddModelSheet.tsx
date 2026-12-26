@@ -20,7 +20,7 @@ import { changedModel, type ModelChanges } from '@/shared/types/model/changes';
 import type { DetectedSubscription } from '@/shared/types/model/subscriptions';
 import type { ConnectionDraft } from './connectionDraft';
 import ConnectionForm from './ConnectionForm';
-import { connectionOf } from './modelFacts';
+import { connectionOf } from '@/shared/types/model/connection';
 import { nameOfModel } from './modelOrder';
 
 export type AddPage = 'menu' | 'other' | Connection;

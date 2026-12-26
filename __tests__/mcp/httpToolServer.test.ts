@@ -71,13 +71,15 @@ describe('a program FLUJO starts that answers over HTTP', () => {
   it('starts on a port of its own, waits until it answers, and passes calls and notifications on', async () => {
     const given = config(OWN_PORT, { env: { START_DELAY_MS: '1500' } });
     const [first, second] = await Promise.all([connect(given), connect({ ...given, name: 'http-tool-2' })]);
-    const changed = new Promise(resolve => { first.client.setNotificationHandler(ToolListChangedNotificationSchema, resolve); });
+    const changed = jest.fn();
+    first.client.setNotificationHandler(ToolListChangedNotificationSchema, changed);
 
     expect((await first.client.listTools()).tools.map(tool => tool.name)).toEqual(['where', 'quit', 'drop']);
     const [one, two] = await Promise.all([textOf(first.client), textOf(second.client)]);
     expect(one).toMatch(/^port \d+$/);
     expect(one).not.toBe(two);
-    await changed;
+    // The app says so at every call. What it says before its client listens is lost.
+    await waitUntil(async () => { await textOf(first.client); return changed.mock.calls.length > 0; });
   }, 60_000);
 
   it('speaks the older HTTP kind and takes its port from the environment', async () => {

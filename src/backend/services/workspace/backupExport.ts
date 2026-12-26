@@ -1,3 +1,15 @@
+import path from 'node:path';
+import isEqual from 'lodash/isEqual';
+import pick from 'lodash/pick';
+import { isInside } from '@/backend/services/mcp/internal/confinement';
+import { runtimeEnvironmentKeys, shippedDescriptorForConfig, shippedServerEnv } from '@/backend/services/mcp/shippedServers';
+import { isGlobalReference } from '@/backend/services/sharedItems/secrets';
+import { appWithoutSecrets, Missing, scrubUrl } from '@/backend/services/sharedItems/withoutSecrets';
+import type { MCPServerConfig, MCPStdioConfig, MCPStreamableConfig } from '@/shared/types/mcp';
+import type { Model } from '@/shared/types/model';
+import { plainMcpValues } from '@/utils/mcp/values';
+import { getWorkspaceDataDir } from '@/utils/workspace';
+
 /** Ordinary exports omit credential stores and executable server files. */
 export const ORDINARY_BACKUP_SELECTIONS = ['models', 'mcpServers', 'flows', 'automations', 'chatHistory', 'settings', 'globalEnvVars'] as const;
 
@@ -60,23 +72,80 @@ export function mergeRestoredVariables(current: unknown, archived: unknown): Rec
   return merged;
 }
 
+const hasNoSecret = (address: string): boolean => {
+  const missing = new Missing();
+  scrubUrl(address, '', missing);
+  return missing.list.length === 0;
+};
+
+/** An AI without its key. The name of a shared key and an address without a secret in it come along. */
+function modelForBackup(entry: unknown): unknown {
+  const { ApiKey, baseUrl } = asRecord(entry) as Partial<Model>;
+  return {
+    ...asRecord(redactBackupCredentials(entry)),
+    ...(typeof baseUrl === 'string' && baseUrl && hasNoSecret(baseUrl) ? { baseUrl } : {}),
+    ...(isGlobalReference(ApiKey) ? { ApiKey } : {}),
+  };
+}
+
+/** What an app is in its own workspace, and what a copy for other people leaves out. */
+const OWN_FIELDS = [
+  'disabled', 'givenName', 'formerNames', 'nameSince', 'installedByItself',
+  'rootPath', 'cwd', 'roots', 'hostPathAccess', 'runtimeHomeMode', 'isolation', 'exposeAsMcpServer',
+] as const satisfies readonly (keyof MCPStdioConfig)[];
+
+type AppFields = Partial<Omit<MCPStdioConfig, 'transport'> & Omit<MCPStreamableConfig, 'transport'>>;
+
+/** An app in a backup. `signedIn` says that it was signed in, which stays out of the file. */
+export type AppInBackup = Partial<MCPServerConfig> & { signedIn?: true };
+
+/** The app asks for each value it had `before` and has no more. */
+export function askingForWhatIsGone<App extends object>(before: object, app: App): App {
+  const [had, has] = [before as AppFields, app as AppFields].map(({ headers, env }) => ({ ...plainMcpValues(headers), ...plainMcpValues(env) }));
+  const gone = Object.keys(has).filter(name => had[name] && !has[name]);
+  return gone.length > 0 ? { ...app, requiredValues: [...new Set([...(app as AppFields).requiredValues ?? [], ...gone])] } : app;
+}
+
+/** A folder of this workspace, as every workspace can have it. */
+function asInAnyWorkspace(folder: string): string {
+  const workspace = getWorkspaceDataDir();
+  return path.isAbsolute(folder) && isInside(workspace, folder) ? path.relative(workspace, folder).split(path.sep).join('/') : folder;
+}
+
+/**
+ * An app without its secrets. What it starts with, and its address, come along whole or not at all: with a part of it
+ * something else would start. FLUJO knows itself how its own apps start, finds it out again for one it downloads again,
+ * and reads it, with what to ask the person, from the file of a bundle.
+ */
+function appForBackup(entry: unknown): AppInBackup {
+  const app = asRecord(entry) as AppFields;
+  const isBroughtAgain = app.source?.type === 'github' || app.source?.type === 'mcpb';
+  const clean = {
+    ...pick(app, OWN_FIELDS), ...appWithoutSecrets(app as MCPServerConfig, new Missing(), isBroughtAgain ? getWorkspaceDataDir() : undefined),
+  } as Record<string, unknown> & AppFields;
+  for (const whole of [['command', 'args'], ['serverUrl'], ['websocketUrl'], ['launch.command', 'launch.args']]) {
+    if (!isEqual(pick(clean, whole), pick(app, whole))) for (const field of whole) delete clean[field.split('.')[0]];
+  }
+  if (app.launch?.cwd && clean.launch) clean.launch.cwd = app.launch.cwd;
+  for (const place of ['rootPath', 'cwd'] as const) if (clean[place]) clean[place] = asInAnyWorkspace(clean[place]);
+  if (app.source?.type === 'mcpb') for (const field of ['command', 'args', 'rootPath', 'env']) delete clean[field];
+  const builtIn = shippedDescriptorForConfig(app as MCPStdioConfig);
+  if (builtIn) {
+    for (const field of ['command', 'args', 'cwd', 'rootPath', 'icons']) delete clean[field];
+    const own = plainMcpValues(shippedServerEnv(builtIn));
+    const given = plainMcpValues(app.env);
+    clean.env = Object.fromEntries(Object.entries(clean.env ?? {}).filter(([name]) => !runtimeEnvironmentKeys.has(name) && given[name] !== own[name]));
+  }
+  return { ...askingForWhatIsGone(app, clean), ...(app.oauthTokens ? { signedIn: true } : {}) } as AppInBackup;
+}
+
 export function ordinaryBackupData(selection: string, value: unknown): unknown {
   if (selection === 'globalEnvVars') {
     // Unmarked legacy variables can contain credentials: no values are exported.
     if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
     return Object.fromEntries(Object.keys(value).map(name => [name, { value: WITHHELD_VARIABLE.value, metadata: { ...WITHHELD_VARIABLE.metadata } }]));
   }
-  if (selection === 'mcpServers') {
-    // Launch strings, URLs, headers, source URLs and arbitrary nested transport
-    // options can carry credentials. Export only descriptive config fields.
-    const fields = ['name', 'transport', 'description', 'folder', 'favorite', 'disabled'];
-    const sanitize = (entry: unknown) => {
-      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return {};
-      return redactBackupCredentials(Object.fromEntries(fields.filter(key => Object.hasOwn(entry, key))
-        .map(key => [key, (entry as Record<string, unknown>)[key]])));
-    };
-    return Array.isArray(value) ? value.map(sanitize) : value && typeof value === 'object'
-      ? Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, sanitize(entry)])) : {};
-  }
+  if (selection === 'mcpServers') return Object.fromEntries(Object.entries(asRecord(value)).map(([name, app]) => [name, appForBackup(app)]));
+  if (selection === 'models' && Array.isArray(value)) return value.map(modelForBackup);
   return redactBackupCredentials(value);
 }
