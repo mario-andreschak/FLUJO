@@ -1,3 +1,4 @@
+import { isHandoffToolName } from '@/shared/utils/handoffNaming';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { offeredToolWithoutWayToRun, type CompletionInput } from './types';
 
@@ -15,10 +16,6 @@ import { offeredToolWithoutWayToRun, type CompletionInput } from './types';
  * person then is parked with its chat, which goes on once the answer is there.
  */
 export const BRIDGED_TOOL_TIMEOUT_SECONDS = 7 * 24 * 60 * 60;
-
-export function isHandoffToolName(name: string): boolean {
-  return name.startsWith('handoff_to_') || name === 'handoff';
-}
 
 type ToolWays = Pick<CompletionInput, 'tools' | 'toolNameMap' | 'localToolExecutors' | 'clientToolRelay'>;
 

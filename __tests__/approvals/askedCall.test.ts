@@ -98,6 +98,14 @@ describe('the folder of the chat', () => {
     expect(await shell('echo x > link/../beside.txt')).toMatchObject({ reason: 'change', about: path.join(root, 'beside.txt') });
   });
 
+  it('is known behind a pattern too: every package in it, but not a link that leaves it', async () => {
+    await Promise.all(['packages/api', 'packages/web', 'packages/[id]'].map((dir) => fs.mkdir(path.join(folder, dir), { recursive: true })));
+    const test = () => asks('mcp_bash_run', { shell: 'bash', command: 'for d in packages/*; do (cd "$d" && npm test); done' });
+    expect(await test()).toBeUndefined();
+    await link(path.join(folder, 'packages', 'linked'), outside);
+    expect(await test()).toMatchObject({ reason: 'unclear', about: outside });
+  });
+
   it('does not reach through a link to something that is not there yet', async () => {
     await link(path.join(folder, 'later'), path.join(outside, 'later'));
     expect(await asks('mcp_files_write_file', { path: 'later/a.txt' })).toMatchObject({ reason: 'change', about: path.join(outside, 'later', 'a.txt') });

@@ -96,6 +96,18 @@ describe('Progress', () => {
     expect(screen.queryByRole('button', { name: 'Set a goal' })).toBeNull();
   });
 
+  it('shows the goal the chat has beside the goals of its agent with memory', async () => {
+    const goal = { id: 'g', conversationId: 'a', text: 'Make it fast', state: 'paused', pause: { reason: 'nobody', at: 1 }, rounds: 2, createdAt: 1, updatedAt: 1, quietRounds: 0, failedRounds: 0 };
+    await openedAt('progress', ({ server, reads }) => {
+      server.changeSetup('a', { ...standInSetup, answerer: { kind: 'memory', id: 'mia', name: 'Mia' } });
+      reads.give('goal', { goal });
+    });
+    expect(await screen.findByText('Make it fast')).toBeVisible();
+    expect(screen.getByText('Paused: the agent is gone. Choose who answers from here on')).toBeVisible();
+    for (const name of ['Go on', 'Change', 'Remove']) expect(screen.getByRole('button', { name })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Open its goals' })).toBeVisible();
+  });
+
   it('shows the goal, takes a change of it, and reads it again only when it is another one', async () => {
     const goal = { id: 'g', conversationId: 'a', text: 'Make it fast', state: 'active', rounds: 2, createdAt: 1, updatedAt: 1, quietRounds: 0, failedRounds: 0 };
     let now: Partial<typeof goal> | null = goal;
