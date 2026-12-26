@@ -12,7 +12,7 @@ export interface TextSection {
 }
 
 /** Reading and drawing this much is not felt. */
-const LETTERS = 8_000;
+const LETTERS = 4_000;
 const LETTERS_IN_A_LINE = 90;
 
 const FENCE = /^ {0,3}(`{3,}|~{3,}).*$/gm;
