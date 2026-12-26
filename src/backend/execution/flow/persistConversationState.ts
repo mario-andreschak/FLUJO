@@ -1,3 +1,4 @@
+import { afterClosing, isClosing } from '@/backend/closing';
 import { assertSafeCollectionId } from '@/utils/storage/backend';
 import { captureChat, writeConversationFile } from './conversationFiles';
 import { StorageKey } from '@/shared/types/storage';
@@ -38,6 +39,7 @@ export function persistConversationState(key: StorageKey, state: SharedState): P
 }
 
 async function persistConversationStateUntraced(key: StorageKey, state: SharedState): Promise<void> {
+  if (isClosing()) return afterClosing();
   if (state.executionExtensionOwned && !state.executionExtensionContext) throw new Error('trusted_execution_context_required');
   // Path-traversal guard (issue #126): the key/id becomes a filesystem path via
   // getFilePath(), so an id like "../encryption_key" would escape db/conversations/

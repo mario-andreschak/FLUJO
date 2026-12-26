@@ -160,7 +160,7 @@ it('resumes after a restart without counting the earlier turn, then explains a u
   for await (const event of limited) seen.push(event);
   expect(seen.map(event => event.type)).toEqual(['thread.started', 'turn.started', 'turn.failed']);
   expect(seen.at(-1)).toMatchObject({ error: { message:
-    expect.stringMatching(/used up its Codex allowance for now\. Codex says: ".*try again at .*2030.*" FLUJO did not send the input again\./) } });
+    expect.stringMatching(/used up its Codex allowance for now\. Codex says: ".*try again at .*2030.*"/) } });
   expect(onRateLimits.mock.calls.at(-1)![0]).toMatchObject({ primary: { usedPercent: 100 }, secondary: { usedPercent: 12 } });
   expect(sent.filter(message => message.method === 'turn/start')).toHaveLength(2);
 });

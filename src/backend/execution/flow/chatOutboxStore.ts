@@ -6,7 +6,9 @@ import { createLogger } from '@/utils/logger';
 import { assertSafeCollectionId, deleteCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
 import { fileErrorCode, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { getWorkspaceDbDir, workspaceCacheKey } from '@/utils/workspace';
+import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
+import { isOwnerAlive, ownMark, type OwnerMark } from './runOwner';
 
 const log = createLogger('backend/execution/flow/chatOutboxStore');
 
@@ -21,9 +23,13 @@ export interface WaitingMessage extends OutboxEntry {
   linkedMachine?: string;
   /** Another agent wrote it, not a person. */
   from?: NonNullable<FlujoChatMessage['agentMessage']>;
+  /** The agent with memory that has it in its own inbox as well, also after a restart. */
+  inboxOf?: string;
 }
 
-/** What `db/chat-outbox/<chat>.json` holds. A chat without anything of it has no file. */
+/** What `db/chat-outbox/<chat>.json` holds. A chat without anything of it has no file. The mark is that of the FLUJO that saved it last. */
+interface OutboxFile extends SavedOutbox, OwnerMark {}
+
 export interface SavedOutbox {
   /** In the order in which the server took them. */
   messages: WaitingMessage[];
@@ -48,33 +54,79 @@ export function inOutboxLane<Value>(chat: string, work: () => Promise<Value>): P
   return oneAfterTheOther(lanes, workspaceCacheKey(COLLECTION, chat), work);
 }
 
-function savedOutboxIn(content: string): SavedOutbox | undefined {
+/**
+ * Two FLUJO can use the same data. Only messages that go out by themselves belong to one of them: `elsewhere` is one that
+ * still runs. What failed or was held belongs to whoever looked at it last.
+ */
+export interface OutboxOnDisk extends SavedOutbox { whose: 'ours' | 'elsewhere' | 'nobody' }
+
+const NOTHING: SavedOutbox = { messages: [], takenBack: [] };
+const isOurs = ({ ownerId }: OwnerMark) => ownerId === ownMark().ownerId;
+const goesOut = ({ messages, held }: SavedOutbox): boolean => messages.some(({ state, when }) => state === 'waiting' && (!held || when === 'now'));
+const contentOf = ({ messages, takenBack, held }: SavedOutbox): SavedOutbox => ({ messages, takenBack, ...(held ? { held } : {}) });
+
+async function whoseIs(file: OutboxFile): Promise<OutboxOnDisk['whose']> {
+  if (isOurs(file)) return 'ours';
+  return goesOut(file) && await isOwnerAlive(file) ? 'elsewhere' : 'nobody';
+}
+
+/** Takes over what no other FLUJO is to deliver. `nobody` is then what it was before. */
+export async function readOutbox(chat: string): Promise<OutboxOnDisk> {
+  const file = await savedOutbox(chat);
+  if (isOurs(file) || !file.messages.length) return { ...contentOf(file), whose: isOurs(file) ? 'ours' : 'nobody' };
+  return withWorkspaceRuntimeLock(`run-${chat}`, async () => {
+    const now = await savedOutbox(chat);
+    const whose = await whoseIs(now);
+    if (whose === 'nobody') await write(chat, now, ownMark());
+    return { ...contentOf(now), whose };
+  });
+}
+
+/** Changes what the file holds at this moment, one FLUJO after the other. Saves all of it or, when that does not work, nothing. */
+export function changeSavedOutbox(chat: string, change: (now: OutboxOnDisk) => SavedOutbox): Promise<void> {
+  return withWorkspaceRuntimeLock(`run-${chat}`, async () => {
+    const file = await savedOutbox(chat);
+    const whose = await whoseIs(file);
+    const { ownerId, owner } = whose === 'elsewhere' ? file : ownMark();
+    await write(chat, change({ ...contentOf(file), whose }), { ownerId, owner });
+  });
+}
+
+async function write(chat: string, { messages, takenBack, held }: SavedOutbox, mark: OwnerMark): Promise<void> {
+  if (messages.length || takenBack.length) {
+    await saveCollectionItem<OutboxFile>(COLLECTION, chat, { messages, takenBack, ...(held && messages.length ? { held } : {}), ...mark });
+  } else {
+    await deleteCollectionItem(COLLECTION, chat);
+  }
+}
+
+function outboxIn(content: string): OutboxFile | undefined {
   try {
-    const { messages, takenBack, held } = JSON.parse(content) as SavedOutbox;
-    return Array.isArray(messages) && Array.isArray(takenBack) ? { messages, takenBack, ...(held ? { held } : {}) } : undefined;
+    const outbox = JSON.parse(content) as OutboxFile;
+    return Array.isArray(outbox.messages) && Array.isArray(outbox.takenBack) ? outbox : undefined;
   } catch {
     return undefined;
   }
 }
 
 /** A damaged file is set aside once and its person is told. The chat goes on without it. */
-export async function readOutbox(chat: string): Promise<SavedOutbox> {
+export async function savedOutbox(chat: string): Promise<OutboxFile> {
   assertSafeCollectionId(chat);
   const file = path.join(getWorkspaceDbDir(), outboxFile(chat));
   let content: string;
   try {
     content = await retryTransientFileOperation(() => fs.readFile(file, 'utf8'), { label: 'chat-outbox-read' });
   } catch (error) {
-    if (fileErrorCode(error) === 'ENOENT') return { messages: [], takenBack: [] };
+    if (fileErrorCode(error) === 'ENOENT') return NOTHING;
     throw error;
   }
-  const saved = savedOutboxIn(content);
+  const saved = outboxIn(content);
   if (saved) return saved;
   const setAside = `${file}.corrupted.${Date.now()}.bak`;
   await replaceFileWithRetry(file, setAside, { label: 'chat-outbox-set-aside' });
   log.error(`The file with the waiting messages of chat ${chat} was damaged and is set aside.`, { setAside });
   await reportDamagedFile(chat, setAside).catch(error => log.warn(`No ticket says that messages of chat ${chat} may be missing.`, error));
-  return { messages: [], takenBack: [] };
+  return NOTHING;
 }
 
 async function reportDamagedFile(chat: string, file: string): Promise<void> {
@@ -88,15 +140,6 @@ async function reportDamagedFile(chat: string, file: string): Promise<void> {
     conversationId: chat,
   }, { kind: 'waiting-messages-damaged', file });
   if (!filed.success) throw new Error(filed.error);
-}
-
-/** Saves all of it or, when that does not work, nothing. */
-export async function saveOutbox(chat: string, { messages, takenBack, held }: SavedOutbox): Promise<void> {
-  if (messages.length || takenBack.length) {
-    await saveCollectionItem<SavedOutbox>(COLLECTION, chat, { messages, takenBack, ...(held && messages.length ? { held } : {}) });
-  } else {
-    await deleteCollectionItem(COLLECTION, chat);
-  }
 }
 
 export async function chatsWithOutbox(): Promise<string[]> {

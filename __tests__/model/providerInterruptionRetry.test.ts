@@ -21,12 +21,17 @@ it.each([400, 401, 402, 403])('does not turn HTTP %s into an interruption retry'
 });
 
 // #757: vLLM answered "503 status code (no body)" while it loaded its model, and the run ended.
-it.each([502, 503, 504])('keeps waiting for a model server that answers HTTP %s while it starts', status => {
+it.each([500, 502, 503, 504])('keeps waiting for a model server that answers HTTP %s while it starts', status => {
   const failure = { message: `${status} status code (no body)`, details: { status } };
   const delays = [0, 1, 2].map(retriesUsed => planAutomaticRetry(failure, { now: 100, retriesUsed }));
   expect(delays.map(plan => plan?.reason)).toEqual(['provider_interruption', 'provider_interruption', 'provider_interruption']);
   expect(delays.map(plan => plan?.delayMs)).toEqual([5_000, 10_000, 20_000]);
   expect(delays[0]?.retryAt).toBe(5_100);
+});
+
+it('does not ask again when the server fails because the request is too long or of a kind it does not know', () => {
+  expect(planAutomaticRetry({ message: 'the request exceeds the context size: maximum context length is 8192', details: { status: 500 } })).toBeUndefined();
+  expect(planAutomaticRetry({ message: 'Not implemented', details: { status: 501 } })).toBeUndefined();
 });
 
 it('follows the exact Retry-After a starting model server announces however long it is', () => {

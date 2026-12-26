@@ -30,7 +30,7 @@ import { runFlow } from '@/backend/execution/flow/runFlow';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { runMayWaitForPerson } from '@/backend/services/approvals/permissions';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
-import { waitingHandoffText } from './flowToolContinuations';
+import { handOverWaitingRun } from './flowToolContinuations';
 import { ElicitResultV2Schema, type InputRequestsV2, type InputResponsesV2 } from '@modelcontextprotocol/ext-tasks/core/v2';
 
 const log = createLogger('backend/services/mcp/flowTools');
@@ -98,6 +98,14 @@ export interface FlowToolExecutionOptions {
   abortSignal?: AbortSignal;
   assertAuthorized?: () => Promise<void>;
   requestInput?: (requests: InputRequestsV2) => Promise<InputResponsesV2>;
+  /** The run of FLUJO that calls the tool. */
+  ownerScope?: string;
+}
+
+/** The run a tool call says it belongs to (`_meta.flujo.ownerScope`). */
+export function ownerScopeOf(meta: unknown): string | undefined {
+  const { ownerScope } = (meta as { flujo?: { ownerScope?: unknown } } | undefined)?.flujo ?? {};
+  return typeof ownerScope === 'string' ? ownerScope : undefined;
 }
 
 export async function flowToolsCallTool(
@@ -209,7 +217,7 @@ export async function runFlowTool(
       // under FLUJO's own authority, so this call's authority must not stay on it.
       const live = FlowExecutor.conversationStates.get(conversationId);
       if (live) delete live.executionAuthority;
-      const handoff = waitingHandoffText(conversationId, result.sharedState);
+      const handoff = await handOverWaitingRun(conversationId, result.sharedState, options.ownerScope);
       return {
         waitingIn: conversationId,
         result: {

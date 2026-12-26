@@ -51,7 +51,7 @@ export function withFleetCaller<T>(meta: unknown, work: () => T): T {
   return askers.run({ fleetCaller: fleetCallerOf(meta), ...(typeof ownerScope === 'string' ? { run: ownerScope } : {}) }, work);
 }
 
-/** The run in FLUJO this request belongs to, so FLUJO can ask the person in its chat. */
+/** The run in FLUJO this request belongs to, so FLUJO can ask the person in its chat and bring a later result there. */
 export function askingRun(): string | undefined {
   return askers.getStore()?.run;
 }
@@ -312,6 +312,6 @@ export async function flujoRequest<T>(
     : workloadCredential ? 120_000 : 30_000;
   return requestJson<T>(toolRoute(name), {
     method: 'POST',
-    body: JSON.stringify({ name, args: payload.args ?? {} }),
+    body: JSON.stringify({ name, args: payload.args ?? {}, run: askingRun() }),
   }, timeoutMs);
 }

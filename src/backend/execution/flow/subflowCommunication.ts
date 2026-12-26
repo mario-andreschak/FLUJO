@@ -12,6 +12,7 @@ import { goesOnByItself } from './chatDelivery';
 import { writeToAgent, type AgentLetter } from './chatMessages';
 import { commitFlowDurableMutation, assertFlowExecutionCurrent, rethrowFlowExecutionAuthorityError } from './executionAuthority';
 import { loadConversationStateReadOnly } from './loadConversationState';
+import { saveChats } from './pendingInputs';
 import { resultForChat } from './stepToolResults';
 import { enqueueSteeringMessage, peekSteeringMessages } from './steeringInbox';
 import { agentMessageReceipts, trackAgentMessage } from './agentMessageReceipts';
@@ -192,10 +193,20 @@ export async function publishSubflowCompletion(task: SubflowTaskRecord): Promise
   });
 }
 
+/** A background helper that went on after a restart brings its result to its parent like any other. */
+export async function publishHelperThatWentOn(conversationId: string): Promise<void> {
+  const { parentRunId } = FlowExecutor.conversationStates.get(conversationId) ?? {};
+  const parent = parentRunId ? FlowExecutor.conversationStates.get(parentRunId) : undefined;
+  for (const task of await Promise.all((parent?.launchedTaskIds ?? []).map(getTask))) {
+    if (task?.childConversationId === conversationId && TERMINAL_TASKS.has(task.status)) await publishSubflowCompletion(task);
+  }
+}
+
 /** Keep a finishing orchestrator available for its background workers' replies. */
 export async function waitForActiveSubflows(state: SharedState, signal?: AbortSignal): Promise<boolean> {
   if (!state.conversationId || !state.launchedTaskIds?.length) return false;
   const logicalRunId = state.logicalRunId;
+  let isSaved = false;
   while (!signal?.aborted && !isCancelledByAncestry(state.conversationId, FlowExecutor.conversationStates)) {
     await assertFlowExecutionCurrent(state);
     await state.executionAuthority?.pollRelatedInputs?.();
@@ -211,6 +222,8 @@ export async function waitForActiveSubflows(state: SharedState, signal?: AbortSi
       }
       return peekSteeringMessages(state.conversationId).length > 0;
     }
+    if (!isSaved) await saveChats([state]);
+    isSaved = true;
     await new Promise<void>(resolve => setTimeout(resolve, 250));
   }
   return false;
