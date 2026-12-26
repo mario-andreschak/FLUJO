@@ -470,7 +470,7 @@ describe('the page of an agent', () => {
     const chosen = { boundModel: 'Claude', promptTemplate: 'Write it.', serviceTier: 'priority', thinkingLevel: 'high', temperature: 1.5 };
     const { flujo } = renderAgents({ agents: [{ ...simpleAgent(step('write', 'process', chosen, 'Write')), id: 'report', name: 'Weekly report' }], address: page });
     click(await screen.findByRole('button', { name: 'More options for this step' }));
-    for (const [label, value] of [['Priority', 'Priority (faster)'], ['Thinking level', 'High']]) {
+    for (const [label, value] of [['Priority', 'Priority (faster)'], ['How hard it thinks', 'High']]) {
       expect(screen.getByRole('combobox', { name: label })).toHaveTextContent(value);
       fireEvent.mouseDown(screen.getByRole('combobox', { name: label }));
       click(await screen.findByRole('option', { name: 'As the AI model decides' }));

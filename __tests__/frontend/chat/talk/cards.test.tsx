@@ -131,7 +131,7 @@ describe('what waits for the person', () => {
     }
     return await agent('Look')`;
     const { server } = await withMatter({ ...mayRun, options: { tool: 'run_workflow', arguments: JSON.stringify({ script }) } });
-    const plan = within(screen.getByRole('region', { name: 'Start this workflow with several helpers?' }));
+    const plan = within(screen.getByRole('region', { name: 'Let several helpers do this job?' }));
     expect(plan.getByText('Check the shop')).toBeTruthy();
     expect(plan.getByText('Looks at every page')).toBeTruthy();
     expect(plan.getAllByRole('listitem').map(item => item.textContent)).toEqual(['Look · Two helpers', 'Report']);

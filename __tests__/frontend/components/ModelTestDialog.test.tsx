@@ -34,10 +34,10 @@ it('shows tool failure independently of successful SDK and axios checks', () => 
     diagnosis: 'The FLUJO tool round-trip failed.',
     tool: { ok: false, durationMs: 20, error: { message: 'The model did not call the tool.', code: 'tool_test_call_failed' } },
   });
-  expect(screen.getByText('FLUJO tool round-trip')).toBeInTheDocument();
+  expect(screen.getByText('Using a tool of FLUJO')).toBeInTheDocument();
   expect(screen.getByText('The model did not call the tool.')).toBeInTheDocument();
   expect(screen.getByText(/tool_test_call_failed/)).toBeInTheDocument();
-  expect(screen.getByText('Endpoint: /responses')).toBeInTheDocument();
+  expect(screen.getByText('Address: /responses')).toBeInTheDocument();
   expect(screen.getByRole('alert')).toHaveClass('MuiAlert-colorWarning');
 });
 
@@ -63,8 +63,8 @@ it('identifies the Antigravity CLI transport used by saved connections', () => {
     adapterRoute: { adapterId: 'antigravity-cli', endpoint: 'local CLI', reason: 'Official Antigravity CLI' },
     axios: { ok: false, skipped: true, durationMs: 0, content: 'CLI transport.' },
   });
-  expect(screen.getByText('Antigravity CLI (used by agents)')).toBeInTheDocument();
-  expect(screen.getByText('Endpoint: local CLI')).toBeInTheDocument();
+  expect(screen.getByText('The way agents reach it: Antigravity')).toBeInTheDocument();
+  expect(screen.getByText('Address: local CLI')).toBeInTheDocument();
   expect(screen.queryByText('OpenAI SDK')).not.toBeInTheDocument();
 });
 
@@ -76,9 +76,9 @@ it.each(['claude-cli', 'anthropic', 'gemini', 'azure', 'openrouter-media'])('lab
     axios: { ok: false, skipped: true, durationMs: 0, content: 'Independent HTTP cross-check is not applicable.' },
     adapter: { ok: false, durationMs: 10, error: { message: 'Adapter prerequisite missing' } },
   });
-  expect(screen.getByText(`Connection check via ${adapterId} (used by agents)`)).toBeInTheDocument();
-  expect(screen.queryByText('OpenAI SDK (used by agents)')).not.toBeInTheDocument();
-  expect(screen.queryByText('Codex SDK (used by agents)')).not.toBeInTheDocument();
+  expect(screen.getByText(`The way agents reach it: ${adapterId}`)).toBeInTheDocument();
+  expect(screen.queryByText('The way agents reach it: OpenAI')).not.toBeInTheDocument();
+  expect(screen.queryByText('The way agents reach it: Codex')).not.toBeInTheDocument();
   expect(screen.getByText('Missing prerequisite')).toBeInTheDocument();
   expect(screen.getByText('Independent HTTP cross-check is not applicable.')).toBeInTheDocument();
   expect(screen.getByText('Adapter prerequisite missing')).toBeInTheDocument();
@@ -86,18 +86,18 @@ it.each(['claude-cli', 'anthropic', 'gemini', 'azure', 'openrouter-media'])('lab
 
 it.each(['openai', 'openai-responses'])('keeps the verified %s SDK label despite a different provider name', (adapterId) => {
   showResult({ ...baseResult, provider: 'claude', adapterRoute: { adapterId, endpoint: '/responses', reason: 'Explicit override' } });
-  expect(screen.getByText('OpenAI SDK (used by agents)')).toBeInTheDocument();
+  expect(screen.getByText('The way agents reach it: OpenAI')).toBeInTheDocument();
 });
 
 it('labels a resolved Codex route independently of the provider name', () => {
   showResult({ ...baseResult, provider: 'custom', adapterRoute: { adapterId: 'codex-cli', endpoint: 'local CLI', reason: 'Explicit override' } });
-  expect(screen.getByText('Codex SDK (used by agents)')).toBeInTheDocument();
+  expect(screen.getByText('The way agents reach it: Codex')).toBeInTheDocument();
 });
 
 it('does not infer a transport when older results have no resolved route', () => {
   showResult({ ...baseResult, provider: 'codex', adapterRoute: undefined });
-  expect(screen.getByText('Connection check')).toBeInTheDocument();
-  expect(screen.queryByText('Codex SDK (used by agents)')).not.toBeInTheDocument();
+  expect(screen.getByText('The way agents reach it')).toBeInTheDocument();
+  expect(screen.queryByText('The way agents reach it: Codex')).not.toBeInTheDocument();
 });
 
 describe('plain summary (#1566)', () => {
@@ -105,7 +105,7 @@ describe('plain summary (#1566)', () => {
     showSummary(baseResult);
     expect(screen.getByText('The AI answered.')).toBeInTheDocument();
     expect(screen.getByText('Its answer: “pong”')).toBeInTheDocument();
-    expect(screen.queryByText('Second check (direct HTTP request)')).not.toBeInTheDocument();
+    expect(screen.queryByText('Asked once more directly')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Show details' })).toHaveAttribute('aria-expanded', 'false');
   });
 
@@ -132,7 +132,7 @@ describe('plain summary (#1566)', () => {
 
   it('shows the details on request', () => {
     showResult(baseResult);
-    expect(screen.getByText('Second check (direct HTTP request)')).toBeInTheDocument();
+    expect(screen.getByText('Asked once more directly')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Hide details' })).toHaveAttribute('aria-expanded', 'true');
   });
 });

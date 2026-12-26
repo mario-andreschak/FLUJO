@@ -52,7 +52,7 @@ export const worldMessageRows = {
   'world.language': ['Language', 'Idioma', 'Sprache', 'Langue', 'Lingua', 'Idioma', '语言'],
   'world.details': ['See details', 'Ver detalles', 'Details ansehen', 'Voir les détails', 'Vedi i dettagli', 'Ver detalhes', '查看详情'],
   'world.guideIdentity': ['FLUJO guide', 'Guía de FLUJO', 'FLUJO-Begleiter', 'Guide de FLUJO', 'Guida di FLUJO', 'Guia do FLUJO', 'FLUJO 向导'],
-  'world.talkTo': ['Talk', 'Conversar', 'Sprechen', 'Parler', 'Parla', 'Conversar', '对话'],
+  'world.talkTo': ['Talk', 'Hablar', 'Sprechen', 'Parler', 'Parla', 'Falar', '聊聊'],
   'world.identityNote': ['This character is one of your agents, with its own AI and memory.', 'Este personaje es uno de tus agentes, con su propia IA y memoria.', 'Diese Figur ist einer deiner Agenten, mit eigener KI und eigenem Gedächtnis.', 'Ce personnage est l’un de vos agents, avec sa propre IA et sa mémoire.', 'Questo personaggio è uno dei tuoi agenti, con la propria IA e la propria memoria.', 'Este personagem é um dos seus agentes, com IA e memória próprias.', '这个角色是你的智能体之一，拥有自己的 AI 和记忆。'],
   'world.you': ['You', 'Tú', 'Du', 'Toi', 'Tu', 'Você', '你'],
   'world.place.springs': ['Headwater Springs', 'Manantiales', 'Quellgrund', 'Les Sources', 'Le Sorgenti', 'Nascentes', '源头泉'],
