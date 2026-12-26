@@ -7,11 +7,13 @@ import CheckBoxOutlineBlankRounded from '@mui/icons-material/CheckBoxOutlineBlan
 import CheckBoxRounded from '@mui/icons-material/CheckBoxRounded';
 import CheckRounded from '@mui/icons-material/CheckRounded';
 import SearchRounded from '@mui/icons-material/SearchRounded';
+import { useAwayText } from '@/frontend/components/Fleet/useAwayText';
 import { connectionLine } from '@/frontend/components/models/page/modelFacts';
 import { connectionOf } from '@/shared/types/model/connection';
 import { CutText, ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isTouchDevice } from '@/frontend/utils/keyboard';
+import { fleetMachineOf } from '@/shared/fleetModels';
 import type { Model } from '@/shared/types/model';
 import { distinctModelNames, distinctNames } from '@/utils/shared/distinctNames';
 import { answererOfAi, isFirstThisThenThat, type Answerer } from './answerers';
@@ -97,8 +99,11 @@ export function AnswererChooser({ meeting, onConnect, onInOrder, ...choosing }: 
     ? rows.filter(({ name, about }) => `${name} ${about ?? ''}`.toLocaleLowerCase().includes(wanted))
     : rows;
   const nameById = useMemo(() => distinctModelNames(ais.value ?? []), [ais.value]);
+  const awayText = useAwayText((ais.value ?? []).map(fleetMachineOf));
   const rowOfAi = (model: Model): Row => ({
-    answerer: answererOfAi(model), name: nameById.get(model.id)!, about: connectionLine(connectionOf(model), { t }),
+    answerer: answererOfAi(model),
+    name: nameById.get(model.id)!,
+    about: [connectionLine(connectionOf(model), { t }), awayText(fleetMachineOf(model))].filter(Boolean).join(' · '),
   });
   const rowOfOrder = (model: Model): Row => ({
     answerer: answererOfAi(model),

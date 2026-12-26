@@ -45,6 +45,7 @@ export const machinesMessageRows = {
   'machines.state.asleepFree': ['Asleep, costs nothing now', 'Durmiendo, ahora no cuesta nada', 'Schläft, kostet gerade nichts', 'En veille, ne coûte rien', 'Dorme, ora non costa nulla', 'Dormindo, não custa nada agora', '休眠中，现在不收费'],
   'machines.state.asleepCosts': ['Asleep, {amount} a month', 'Durmiendo, {amount} al mes', 'Schläft, {amount} im Monat', 'En veille, {amount} par mois', 'Dorme, {amount} al mese', 'Dormindo, {amount} por mês', '休眠中，每月 {amount}'],
   'machines.state.away': ['Not reachable', 'No se puede contactar', 'Nicht erreichbar', 'Injoignable', 'Non raggiungibile', 'Fora de alcance', '无法连接'],
+  'machines.state.notConnected': ['Not connected', 'Sin conexión', 'Nicht verbunden', 'Non connectée', 'Non collegata', 'Não conectada', '未连接'],
   'machines.state.awaySince': ['Not reachable since {time}', 'Sin contacto desde {time}', 'Nicht erreichbar seit {time}', 'Injoignable depuis {time}', 'Non raggiungibile da {time}', 'Fora de alcance desde {time}', '自 {time} 起无法连接'],
   'machines.state.notMade': ['Could not be made', 'No se pudo crear', 'Konnte nicht erstellt werden', 'N’a pas pu être créée', 'Non è stato possibile crearla', 'Não foi possível criá-la', '未能创建'],
   'machines.doing.sleep': ['Going to sleep…', 'Durmiéndose…', 'Schläft gleich ein …', 'Mise en veille…', 'Si addormenta…', 'Indo dormir…', '正在进入休眠…'],

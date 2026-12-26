@@ -36,6 +36,10 @@ it('says nothing about an AI it knows nothing about', () => {
   expect(state(claude, { signIns: [{ provider: 'claude-subscription', found: true, ready: false, next: 'check-sign-in' }] })).toBeUndefined();
 });
 
+it('says of an AI whose machine is away since when, before anything else about it', () => {
+  expect(state(openRouter, { away: 'Not reachable since 7:46 AM', tested: 'works' })).toEqual({ kind: 'away', text: 'Not reachable since 7:46 AM' });
+});
+
 it('says what is missing', () => {
   const signIns = [{ provider: 'claude-subscription', found: true, ready: false, next: 'paste-token' }] as const;
   expect(state(claude, { signIns })).toEqual({ kind: 'signedOut', provider: 'claude-subscription' });

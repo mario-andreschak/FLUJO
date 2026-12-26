@@ -1,4 +1,5 @@
 import type { MCPServerConfig } from '@/shared/types/mcp';
+import { machineOfAppRelayUrl } from '@/shared/fleetModels';
 import { HOST_ACCESS_REQUIRED } from '@/shared/types/accountRules';
 import { isInstalling, type AppInstallation } from '@/shared/types/mcp/appInstallation';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
@@ -8,14 +9,17 @@ import { missingRequiredValues, missingStart } from '@/utils/mcp/values';
 export type AppConfig = MCPServerConfig;
 
 /** How one app is doing, as a person sees it. */
-export type AppState =
+export type AppState = {
+  /** What is said about it while its machine cannot be reached. */
+  awayText?: string;
+} & (
   | { kind: 'works' | 'sleeps' | 'starting' | 'off' | 'startUnknown' | 'noAddress' }
   /** Without a step it waits until others are finished. */
   | { kind: 'installing'; step?: AppInstallation['step'] }
   | { kind: 'notInstalled'; isUpdate: boolean; hasFailed: boolean; isGone?: boolean; needsFile?: boolean }
   | { kind: 'signIn'; isAgain: boolean }
   | { kind: 'needsValues'; names: string[] }
-  | { kind: 'broken'; reason?: string; output?: string; errorCode?: string; away?: AppAway };
+  | { kind: 'broken'; reason?: string; output?: string; errorCode?: string; away?: AppAway });
 
 /** Nothing is said about an app FLUJO has not asked yet. */
 export function stateOf(app: AppConfig, status: AppStatus | undefined, isStarting: boolean): AppState | undefined {
@@ -48,6 +52,9 @@ export const isForOthersToStart = (state: AppState | undefined): boolean => stat
 /** The person has something to do before the app works. */
 export const isInTrouble = (state: AppState | undefined): boolean =>
   state !== undefined && ['signIn', 'needsValues', 'broken', 'notInstalled', 'startUnknown', 'noAddress'].includes(state.kind);
+
+/** The machine an app of another one runs on. */
+export const machineOfApp = (app: AppConfig): string | null => 'serverUrl' in app ? machineOfAppRelayUrl(app.serverUrl) : null;
 
 export const nameOfApp = (app: Pick<AppConfig, 'name' | 'shownName'>): string => app.shownName || app.name;
 

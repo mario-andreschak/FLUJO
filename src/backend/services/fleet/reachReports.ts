@@ -1,5 +1,6 @@
 import type { FleetLinkRecord, FleetProblem } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
+import { tellChangeEverywhere } from '@/utils/workspaceChanges';
 import { recordFleetEvent } from './events';
 import { linkName } from './links';
 import { mutateLinks } from './linkStore';
@@ -61,7 +62,7 @@ function saveReachState(link: FleetLinkRecord, change: Pick<FleetLinkRecord, 'un
   void mutateLinks(links => ({
     links: links.map(entry => entry.machineId === link.machineId && entry.pairedAt === link.pairedAt ? { ...entry, ...change } : entry),
     result: undefined,
-  })).catch(error => log.warn(`Could not save whether ${link.machineId} answers`, error));
+  })).then(() => tellChangeEverywhere('fleet')).catch(error => log.warn(`Could not save whether ${link.machineId} answers`, error));
 }
 
 /**

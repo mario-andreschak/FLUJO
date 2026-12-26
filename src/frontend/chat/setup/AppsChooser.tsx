@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Checkbox, FormControlLabel, Typography } from '@mui/material';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
+import { useAwayText } from '@/frontend/components/Fleet/useAwayText';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { ChatSetup } from '@/shared/types/chatPage';
@@ -58,6 +59,7 @@ export function AppsChooser({ apps, help, onChange, onTools }: {
   const services = useSetupServices();
   const loaded = useReading('apps', services.apps);
   const [before] = useState(apps);
+  const awayText = useAwayText((loaded.value ?? []).map(({ machineId }) => machineId));
 
   return (
     <div className={styles.chooser}>
@@ -69,7 +71,7 @@ export function AppsChooser({ apps, help, onChange, onTools }: {
           return (
             <>
               {[
-                ...connected.map(app => ({ ...app, remark: app.needsAttention ? t('chat.setup.appNeedsYou') : undefined })),
+                ...connected.map(app => ({ ...app, remark: awayText(app.machineId) ?? (app.needsAttention ? t('chat.setup.appNeedsYou') : undefined) })),
                 ...[...gone].map(server => ({ server, name: server, remark: t('chat.setup.appGone') })),
               ].map(({ server, name, remark }) => {
                 const chosen = apps.find(app => app.server === server);

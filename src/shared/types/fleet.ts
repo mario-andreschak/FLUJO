@@ -940,6 +940,14 @@ export interface FleetOffers {
   tools: Array<{ name: string; enabled: boolean }>;
 }
 
+/** One entry of `GET /api/fleet/linked`. */
+export interface LinkedMachine {
+  machineId: string;
+  name: string;
+  /** Set while it cannot be reached. */
+  awaySince?: string;
+}
+
 /** One machine as fleet tools for agents see it (`GET /api/fleet/directory`). */
 export interface FleetDirectoryEntry {
   machineId: string;

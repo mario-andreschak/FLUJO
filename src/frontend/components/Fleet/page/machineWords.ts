@@ -35,7 +35,7 @@ export function clock(iso: string, { formatDate }: Pick<Words, 'formatDate'>): s
 }
 
 /** "18:02" of today, else only the day. */
-function clockOrDay(iso: string, { formatDate }: Pick<Words, 'formatDate'>): string {
+export function clockOrDay(iso: string, { formatDate }: Pick<Words, 'formatDate'>): string {
   const at = new Date(iso);
   return formatDate(at, isToday(at) ? { timeStyle: 'short' } : { dateStyle: 'medium' });
 }

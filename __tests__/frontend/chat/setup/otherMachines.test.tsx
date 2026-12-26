@@ -1,0 +1,71 @@
+/** @jest-environment ./jest.environment.jsdom.cjs */
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { AnswererChooser } from '@/frontend/chat/setup/AnswererChooser';
+import { AppsChooser } from '@/frontend/chat/setup/AppsChooser';
+import { FolderChooser } from '@/frontend/chat/setup/FolderChooser';
+import type { SetupServices } from '@/frontend/chat/setup/services';
+import type { LinkedMachine } from '@/shared/types/fleet';
+import type { Model } from '@/shared/types/model';
+import { installChangeStream } from '../../../helpers/changeStream';
+import { letTheBrowserMeasure } from '../../../helpers/browserParts';
+import { showPart } from './setupPage';
+
+const laptop = `m_${'l'.repeat(26)}`;
+const studio = `m_${'s'.repeat(26)}`;
+const brainOf = (machineId: string, name: string): Model => ({
+  id: `fleet:${machineId}:0123456789ab`, name: 'brain', displayName: `Brain · ${name}`, ApiKey: '', provider: 'fleet', adapter: 'fleet',
+  fleet: { machineId, offered: 'brain', callAs: 'brain', kind: 'model', shownAs: name },
+});
+const brains = [brainOf(laptop, 'Laptop'), brainOf(studio, 'Studio PC')];
+const folder = { path: '/projects/website', name: 'website' };
+
+let linked: LinkedMachine[];
+const asked = jest.fn();
+
+beforeAll(letTheBrowserMeasure);
+beforeEach(() => {
+  window.localStorage.clear();
+  installChangeStream();
+  asked.mockClear();
+  linked = [{ machineId: laptop, name: 'Laptop', awaySince: new Date(2026, 0, 2, 7, 46).toISOString() }, { machineId: studio, name: 'Studio PC' }];
+  global.fetch = jest.fn(async (url: string) => {
+    asked(url);
+    if (url !== '/api/fleet/linked') throw new TypeError('Failed to fetch');
+    return { ok: true, status: 200, headers: new Map([['content-type', 'application/json']]), json: async () => ({ machines: linked }), text: async () => JSON.stringify({ machines: linked }) };
+  }) as unknown as typeof fetch;
+});
+
+const chooser = <AppsChooser apps={[]} help="" onChange={() => undefined} onTools={() => undefined} />;
+const show = (part: React.ReactNode, services: Partial<SetupServices> = {}) => showPart(part, { services });
+const app = (server: string, machineId?: string) => ({ server, name: server, needsAttention: true, machineId });
+
+test('an AI of a machine that is away says since when, and can still be chosen', async () => {
+  const onChange = jest.fn();
+  const { container } = await show(<AnswererChooser chosen={new Set()} onChoose={onChange} onConnect={() => undefined} onInOrder={() => undefined} />, { ais: async () => brains });
+  fireEvent.click(await screen.findByText(/Laptop.*Not reachable since/));
+  expect(container.querySelector(`[data-answerer="${brains[1].id}"]`)?.textContent).not.toMatch(/Not reachable/);
+  await waitFor(() => expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ id: brains[0].id })));
+});
+
+test('an app of a machine that is away says so instead of asking for the person', async () => {
+  await show(chooser, { apps: async () => [app('notes', laptop), app('mail')] });
+  expect(await screen.findByText(/Not reachable since/)).toBeTruthy();
+  expect(screen.getAllByText('Needs you on the Apps page')).toHaveLength(1);
+});
+
+test('somebody without other machines is never asked about', async () => {
+  await show(chooser, { apps: async () => [app('mail')] });
+  await screen.findByText('Needs you on the Apps page');
+  expect(asked).not.toHaveBeenCalled();
+});
+
+const brain = { kind: 'ai', id: brains[0].id, name: 'Brain of Laptop' } as const;
+
+test.each([
+  ['an app of this computer reaches it', [app('files'), app('flujo')], /with the apps of this computer/, false],
+  ['only FLUJO’s own app and one of the laptop are on', [app('flujo'), app('notes', laptop)], /cannot reach this folder/, true],
+])('the folder of a chat with an AI of another machine: %s', async (_case, apps, words, canConnect) => {
+  await show(<FolderChooser folder={folder} answerer={brain} onChange={() => undefined} />, { apps: async () => apps });
+  expect(await screen.findByText(words)).toBeTruthy();
+  expect(Boolean(screen.queryByRole('link', { name: 'Connect an app' }))).toBe(canConnect);
+});
