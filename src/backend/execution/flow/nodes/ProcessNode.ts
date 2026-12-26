@@ -10,12 +10,13 @@ import {
   fillFlujoSystemSections,
   normalizeExcludedSystemPromptSections,
 } from '@/shared/utils/flujoSystemPrompt';
+import { appUnavailable } from '../appUnavailable';
 import { ToolHandler } from '../handlers/ToolHandler';
 import { ModelHandler } from '../handlers/ModelHandler';
 import { createProcessNativeOriginalHost } from '../handlers/nativeOriginalHost';
 import { ResourceHandler } from '../handlers/ResourceHandler';
 import { buildRunResourceTools, buildReadResourceTool, READ_RESOURCE_TOOL_NAME, WRITE_RESOURCE_TOOL_NAME } from '../handlers/runResourceTools';
-import { buildQuestionTool, QUESTION_TOOL_NAME } from '../handlers/runQuestionTool';
+import { buildQuestionTool, offersQuestionTool, QUESTION_TOOL_NAME } from '../handlers/runQuestionTool';
 import { buildTodoTool, TODO_TOOL_NAME, formatTodoBlock, offersTodoTool } from '../handlers/todoTool';
 import { buildReportProblemTool, offersReportProblem, REPORT_PROBLEM_TOOL_NAME } from '../handlers/reportProblemTool';
 import { buildHandBackTools, isHandBackToolName, offersHandBackTools } from '../handlers/handedBackToolCalls';
@@ -722,7 +723,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
 
         if (!mcpResult.success) {
           log.error('Failed to process MCP nodes', { error: mcpResult.error });
-          throw Object.assign(new Error(`Failed to process MCP nodes: ${mcpResult.error.message}`), { details: mcpResult.error.details });
+          throw appUnavailable(mcpResult.error, { name: node_params?.label ?? '', agentId: flowId });
         }
 
         availableTools = mcpResult.value.availableTools;
@@ -799,26 +800,13 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
       availableTools = [...availableTools, ...runResourceTools];
     }
 
-    // Question tool (issue #258): offer the synthetic `question` tool only when
-    // this Process node explicitly opts in (`allowQuestion`). Unlike
-    // read_resource it is NOT sticky-armed via armedSyntheticTools — it is
-    // offered iff enabled, so flows that don't use it keep a byte-identical tool
-    // set (preserving the #89 prefix-cache) and unattended flows can leave it
-    // off entirely.
-    const questionDeniedBySnapshot = (sharedState.behaviorRules ?? []).some(
-      rule => rule.effect === 'deny'
-        && rule.action === 'question'
-        && (rule.resource === '*' || rule.resource === undefined),
-    );
-    if (node_params?.properties?.allowQuestion === true
-        && !questionDeniedBySnapshot
-        && !availableTools.some((t) => t.name === QUESTION_TOOL_NAME)) {
+    if (offersQuestionTool(node_params?.properties, sharedState) && !availableTools.some((t) => t.name === QUESTION_TOOL_NAME)) {
       availableTools = [...availableTools, buildQuestionTool()];
     }
 
     // Todo tool (issue #259): offer the synthetic `todo` tool only when this
     // Process node opts in (`enableTodoTool`) or its list is shared with its
-    // family (#1706, set once, never cleared). Like the question tool, it is
+    // family (#1706, set once, never cleared). It is
     // offered iff enabled (not sticky-armed), so flows that don't use it keep a
     // byte-identical tool set (preserving the #89 prefix-cache).
     if (offersTodoTool(node_params?.properties, sharedState) &&

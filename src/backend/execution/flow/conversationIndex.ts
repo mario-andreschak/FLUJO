@@ -14,7 +14,7 @@ import { tellChange } from '@/utils/workspaceChanges';
 import { getChatProject } from '@/backend/services/projects/projectStore';
 import type { ChatActivity } from '@/shared/types/chatPage';
 import { CONVERSATION_SUMMARY_VERSION, type ConversationSummary } from '@/shared/types/conversationSummary';
-import { stepLineOf } from '@/shared/utils/stepLineOf';
+import { factsOf, stepLineOf } from '@/shared/utils/stepLineOf';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { isConversationDeleted } from './cancellation';
 import { conversationStateFiles, conversationSummaryFiles } from './conversationFiles';
@@ -396,7 +396,7 @@ function take(index: ConversationIndex, news: ConversationNews): void {
       break;
     case 'tool:call': {
       const folder = index.summaries.entries.get(id)?.folder?.path;
-      const { key, values } = stepLineOf({ toolName: news.name, arguments: news.args }, folder);
+      const { key, values } = stepLineOf({ ...factsOf(news), arguments: news.args }, folder);
       does({ key, ...(values ? { values: mapValues(values, value => lineOf(value) ?? '') } : {}) });
       break;
     }
