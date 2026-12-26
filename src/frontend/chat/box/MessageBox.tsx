@@ -236,7 +236,7 @@ export function MessageBox({
             title: t(remark),
             isBad: remark === 'chat.box.noMicrophone' || remark === 'chat.box.microphoneNeedsSecure',
             link: remark === 'chat.box.noSpeechAi' ? { text: t('nav.settings'), href: '/settings?section=speech' }
-              : remark === 'chat.box.microphoneNeedsSecure' ? { text: t('phone.title'), href: '/phone' } : undefined,
+              : remark === 'chat.box.microphoneNeedsSecure' ? { text: t('phone.menu'), href: '/phone' } : undefined,
           } : commands.note && {
             ...commands.note,
             isBad: commands.note.tone === 'error',

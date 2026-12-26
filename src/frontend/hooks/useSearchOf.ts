@@ -1,6 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { nextPlace, placeOnTop } from '@/frontend/utils/onTop';
+import { exchangeAddress, nextPlace } from '@/frontend/utils/onTop';
 
 const listeners = new Set<() => void>();
 
@@ -15,7 +15,8 @@ const listen = (listener: () => void) => {
 
 /** Changes the address, and the page with it at once. */
 export function writeAddress(how: 'pushState' | 'replaceState', address: string, state: Record<string, unknown> = {}): void {
-  window.history[how]({ ...state, ...(how === 'replaceState' ? placeOnTop() : nextPlace()) }, '', address);
+  if (how === 'replaceState') exchangeAddress(address, state);
+  else window.history.pushState({ ...state, ...nextPlace() }, '', address);
   listeners.forEach(listener => listener());
 }
 

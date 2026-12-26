@@ -238,7 +238,7 @@
 
 /* On a small window whoever answers a question needs the room of the message box. */
 @media (max-width: 599.95px), (max-height: 599.95px) {
-  .chat:has([data-asks]:has(input, textarea, [role="combobox"]):focus-within) > .talk ~ * {
+  .chat:has([data-asks]:focus-within :is(input, textarea, [role="combobox"])) > .talk ~ * {
     display: none;
   }
 }
