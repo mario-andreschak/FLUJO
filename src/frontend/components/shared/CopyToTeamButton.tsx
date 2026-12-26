@@ -6,7 +6,6 @@ import {
   Box,
   IconButton,
   Stack,
-  TextField,
   Tooltip,
   Typography,
   type SxProps,
@@ -14,7 +13,7 @@ import {
 } from '@mui/material';
 import GroupAddOutlinedIcon from '@mui/icons-material/GroupAddOutlined';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
-import { ButtonRow, MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
+import { ButtonRow, Field, MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useShownWorkspaceName } from '@/frontend/hooks/useWorkspaceNames';
 import { isMultiUserMode, type SharedItemKind } from '@/frontend/services/sharedItems';
@@ -152,10 +151,10 @@ export default function CopyToTeamButton({ kind, itemId, itemName, size = 'small
               <Alert severity="info">
                 {t('teamCopy.secrets')}
               </Alert>
-              <TextField select label={t('teamCopy.copyInto')} value={target} disabled={step.kind === 'copying'}
+              <Field select label={t('teamCopy.copyInto')} value={target} disabled={step.kind === 'copying'}
                 slotProps={{ select: { native: true } }} onChange={event => setTarget(event.target.value)}>
                 {targets.map(item => <option key={item.workspace} value={item.workspace}>{targetLabel(item, t)}</option>) }
-              </TextField>
+              </Field>
             </>
           )}
 

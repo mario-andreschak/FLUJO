@@ -139,6 +139,26 @@ describe('two people cannot reach each other\'s workspaces', () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
+  it('takes the only workspace of a person whose API token names none, and asks which one when there are several', async () => {
+    const bare = () => request('POST', '/v1/chat/completions', { authorization: `Bearer ${benToken}` });
+    expect((await proxy(bare())).status).toBe(200);
+    expect(await (await wrapped(bare())).json()).toEqual({ workspace: 'ben-ws', userId: 'u_ben0000000000000000' });
+
+    const ownTwo = (ownerId: string) => mutateAccounts(accounts => ({
+      ...accounts!, workspaces: { ...accounts!.workspaces, 'anna-ws': { ...accounts!.workspaces['anna-ws'], ownerId } },
+    }));
+    await ownTwo('u_ben0000000000000000');
+    handler.mockClear();
+    for (const answer of [await proxy(bare()), await wrapped(bare())]) {
+      expect(answer.status).toBe(400);
+      expect(await answer.json()).toMatchObject({
+        code: 'WORKSPACE_NOT_NAMED', workspaces: ['anna-ws', 'ben-ws'], error: expect.stringContaining('?workspace=NAME'),
+      });
+    }
+    expect(handler).not.toHaveBeenCalled();
+    await ownTwo('u_anna000000000000000');
+  });
+
   it('asks for sign-in without a session, with a forged session cookie or a forged token', async () => {
     for (const anonymous of [
       request('GET', select('/api/flow', 'anna-ws')),

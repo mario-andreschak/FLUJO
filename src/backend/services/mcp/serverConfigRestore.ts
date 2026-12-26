@@ -86,6 +86,15 @@ export async function restoreServerConfigs(data: unknown, madeAt: number): Promi
   return { keptAsIs };
 }
 
+/** Puts apps back as they were. */
+export function putServerConfigs(apps: Readonly<Record<string, MCPServerConfig>>): Promise<void> {
+  return withServerConfigTurn(async () => {
+    const saved = { ...await loadItem<Record<string, StoredApp>>(StorageKey.MCP_SERVERS, {}), ...apps };
+    await saveItem(StorageKey.MCP_SERVERS, saved);
+    settleNames(new Set(Object.keys(saved)));
+  });
+}
+
 /**
  * The shared values once a backup is back. A value a local app starts with stays
  * as it is now when this person may not change that app; the answer names those values.

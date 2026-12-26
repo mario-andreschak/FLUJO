@@ -2,19 +2,19 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import partition from 'lodash/partition';
-import { InputAdornment, TextField, Typography } from '@mui/material';
+import { Typography } from '@mui/material';
 import CheckBoxOutlineBlankRounded from '@mui/icons-material/CheckBoxOutlineBlankRounded';
 import CheckBoxRounded from '@mui/icons-material/CheckBoxRounded';
 import CheckRounded from '@mui/icons-material/CheckRounded';
 import SearchRounded from '@mui/icons-material/SearchRounded';
-import { useAwayText } from '@/frontend/components/Fleet/useAwayText';
 import { connectionLine } from '@/frontend/components/models/page/modelFacts';
+import { useWhyNoAnswer } from '@/frontend/components/models/page/modelState';
 import { connectionOf } from '@/shared/types/model/connection';
 import Spinner from '@/frontend/components/shared/Spinner';
-import { CutText, Found, ItemRow, QuietButton } from '@/frontend/components/ui';
+import { CutText, Field, Found, ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isTouchDevice } from '@/frontend/utils/keyboard';
-import { fleetMachineOf, fleetModelName } from '@/shared/fleetModels';
+import { fleetModelName } from '@/shared/fleetModels';
 import type { Model } from '@/shared/types/model';
 import { distinctModelNames, distinctNames } from '@/utils/shared/distinctNames';
 import { answererOfAi, isFirstThisThenThat, type Answerer } from './answerers';
@@ -32,6 +32,8 @@ interface Row {
   /** Tells those apart that have the same name. */
   name: string;
   about?: string;
+  /** Why it cannot answer now. */
+  problem?: string;
 }
 
 const CHOICES = 'choices';
@@ -62,13 +64,18 @@ function Group({ title, rows, chosen, several = false, busy = null, onChoose, mo
     <section aria-label={title} className={styles.group}>
       <Typography component="h3" variant="body2" color="textSecondary" className={styles.groupTitle}>{title}</Typography>
       <div data-part={CHOICES}>
-        {rows.map(({ answerer, name, about }) => {
+        {rows.map(({ answerer, name, about, problem }) => {
           const isChosen = chosen.has(answerer.id);
           return (
             <div key={answerer.id} data-answerer={answerer.id}>
               <ItemRow
                 primary={name}
-                secondary={about && <CutText variant="inherit">{about}</CutText>}
+                secondary={(about || problem) && (
+                  <>
+                    {about && <CutText variant="inherit">{about}</CutText>}
+                    {problem && <Typography component="span" variant="inherit" color="error" sx={{ display: 'block' }}>{problem}</Typography>}
+                  </>
+                )}
                 selected={isChosen}
                 checked={several ? isChosen : undefined}
                 trailing={<Mark several={several} isChosen={isChosen} isBusy={busy === answerer.id} />}
@@ -104,6 +111,7 @@ export function AnswererChooser({ meeting, onConnect, onInOrder, ...choosing }: 
   const found = (rows: Row[]) => wanted
     ? rows.filter(({ name, about }) => `${name} ${about ?? ''}`.toLocaleLowerCase().includes(wanted))
     : rows;
+  const problemOf = useWhyNoAnswer(ais.value ?? []);
   const nameById = useMemo(() => distinctModelNames(ais.value ?? []), [ais.value]);
   const shared = useReading(needsAgent ? null : 'shared by machines', services.sharedByMachines);
   const fromMachine = useFromMachine((answerer) => { void shared.readAgain(); choosing.onChoose(answerer); });
@@ -112,11 +120,8 @@ export function AnswererChooser({ meeting, onConnect, onInOrder, ...choosing }: 
     return { key: `${offer.machineId}:${offer.callAs}`, name: fleetModelName(offer.name, offer.machineName), input };
   };
   const sharedChoices = wanted ? (shared.value ?? []).map(offer => ({ offer, ...choiceOf(offer) })) : [];
-  const awayText = useAwayText((ais.value ?? []).map(fleetMachineOf));
   const rowOfAi = (model: Model): Row => ({
-    answerer: answererOfAi(model),
-    name: nameById.get(model.id)!,
-    about: [awayText(fleetMachineOf(model)), connectionLine(connectionOf(model), { t })].filter(Boolean).join(' · '),
+    answerer: answererOfAi(model), name: nameById.get(model.id)!, about: connectionLine(connectionOf(model), { t }), problem: problemOf(model),
   });
   const rowOfOrder = (model: Model): Row => ({
     answerer: answererOfAi(model),
@@ -152,19 +157,15 @@ export function AnswererChooser({ meeting, onConnect, onInOrder, ...choosing }: 
 
   return (
     <div className={styles.chooser}>
-      <TextField
+      <Field
+        type="search"
+        label={t('chat.setup.searchAnswerer')}
         fullWidth
         size="small"
-        type="search"
         inputRef={searchField}
         value={search}
         onChange={event => setSearch(event.target.value)}
         onKeyDown={takeFirst}
-        placeholder={t('common.search')}
-        slotProps={{
-          htmlInput: { 'aria-label': t('chat.setup.searchAnswerer') },
-          input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> },
-        }}
       />
       <Found search={wanted} count={areAllKnown ? count : undefined} />
       {!wanted && meeting}

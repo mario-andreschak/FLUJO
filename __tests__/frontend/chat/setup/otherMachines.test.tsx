@@ -42,7 +42,7 @@ const app = (server: string, machineId?: string) => ({ server, name: server, nee
 test('an AI of a machine that is away says since when, and can still be chosen', async () => {
   const onChange = jest.fn();
   const { container } = await show(<AnswererChooser chosen={new Set()} onChoose={onChange} onConnect={() => undefined} onInOrder={() => undefined} />, { ais: async () => brains });
-  fireEvent.click(await screen.findByText(/^Not reachable since.*Laptop/));
+  fireEvent.click(await screen.findByText(/^Not reachable since/));
   expect(container.querySelector(`[data-answerer="${brains[1].id}"]`)?.textContent).not.toMatch(/Not reachable/);
   await waitFor(() => expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ id: brains[0].id })));
 });

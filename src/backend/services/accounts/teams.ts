@@ -1,7 +1,8 @@
 import { distinctTeamNames } from '@/utils/shared/distinctNames';
 import { randomBytes } from 'node:crypto';
+import { z } from 'zod';
 import {
-  TEAM_ROLES,
+  TEAM_ROLES, teamMemberSchema, workspaceNameSchema,
   type AccountTeam, type AccountUser, type AccountsFile, type TeamMemberState, type TeamRole,
 } from '@/shared/types/accounts';
 import { mayManageAccounts, mayManageTeam } from './access';
@@ -58,25 +59,25 @@ function newTeamId(): string {
 
 function cleanTeamName(value: unknown): string {
   const name = typeof value === 'string' ? value.trim() : '';
-  if (!name || name.length > 100) throw new AccountInputError('Use a team name of 1 to 100 characters.');
+  if (!name || name.length > 100) throw new AccountInputError('NAME_TOO_LONG', 'Use a team name of 1 to 100 characters.');
   return name;
 }
 
 function cleanRole(value: unknown, fallback: TeamRole): TeamRole {
   if (value === undefined) return fallback;
-  if (!TEAM_ROLES.includes(value as TeamRole)) throw new AccountInputError('Choose owner, member or viewer.');
+  if (!TEAM_ROLES.includes(value as TeamRole)) throw new AccountInputError('ACCOUNTS_REFUSED', 'Choose owner, member or viewer.');
   return value as TeamRole;
 }
 
 async function enabledAccounts(): Promise<AccountsFile> {
   const state = await loadAccountsState();
-  if (state.mode !== 'on') throw new AccountInputError('Multi-user mode is off.', 409);
+  if (state.mode !== 'on') throw new AccountInputError('MULTI_USER_OFF', 'Multi-user mode is off.', 409);
   return state.accounts;
 }
 
 function teamOf(accounts: AccountsFile, teamId: unknown): AccountTeam {
   const team = typeof teamId === 'string' ? accounts.teams.find(candidate => candidate.id === teamId) : undefined;
-  if (!team) throw new AccountInputError('No such team.', 404);
+  if (!team) throw new AccountInputError('TEAM_GONE', 'No such team.', 404);
   return team;
 }
 
@@ -85,8 +86,8 @@ function manageableTeam(accounts: AccountsFile, actor: AccountUser, teamId: unkn
   const team = teamOf(accounts, teamId);
   if (!mayManageTeam(accounts, actor, team.id)) {
     const visible = team.members.some(member => member.userId === actor.id && member.state !== 'removed');
-    if (!visible) throw new AccountInputError('No such team.', 404);
-    throw new AccountInputError('Only an owner of this team or an admin can change it.', 403);
+    if (!visible) throw new AccountInputError('TEAM_GONE', 'No such team.', 404);
+    throw new AccountInputError('TEAM_OWNER_REQUIRED', 'Only an owner of this team or an admin can change it.', 403);
   }
   return team;
 }
@@ -159,7 +160,7 @@ export function teamCandidates(accounts: AccountsFile, viewer: AccountUser): Tea
 
 async function write(change: (current: AccountsFile) => AccountsFile): Promise<AccountsFile> {
   return mutateAccounts(current => {
-    if (!current?.enabled) throw new AccountInputError('Multi-user mode is off.', 409);
+    if (!current?.enabled) throw new AccountInputError('MULTI_USER_OFF', 'Multi-user mode is off.', 409);
     return change(current);
   });
 }
@@ -168,22 +169,37 @@ export interface CreateTeamInput {
   readonly name?: unknown;
   /** The first owner. Defaults to nobody; an admin can manage the team anyway. */
   readonly ownerUserId?: unknown;
+  /** A team that comes back, with the people and workspaces it had. */
+  readonly again?: unknown;
 }
+
+const teamAgainSchema = z.object({
+  members: z.array(teamMemberSchema.pick({ userId: true, role: true, state: true })),
+  workspaces: z.array(workspaceNameSchema),
+});
 
 /** Make a team. Admins only. */
 export async function createTeam(input: CreateTeamInput, actor: AccountUser, now = Date.now()): Promise<PublicTeam> {
   const accounts = await enabledAccounts();
-  if (!mayManageAccounts(actor)) throw new AccountInputError('Only an admin can make a team.', 403);
+  if (!mayManageAccounts(actor)) throw new AccountInputError('ADMIN_REQUIRED', 'Only an admin can make a team.', 403);
   const name = cleanTeamName(input.name);
   const ownerId = typeof input.ownerUserId === 'string' && input.ownerUserId ? input.ownerUserId : null;
   if (ownerId && !accounts.users.some(user => user.id === ownerId && !user.disabled)) {
-    throw new AccountInputError('No such person.', 404);
+    throw new AccountInputError('PERSON_GONE', 'No such person.', 404);
   }
+  const again = input.again === undefined ? undefined : teamAgainSchema.safeParse(input.again);
+  if (again?.success === false) throw new AccountInputError('ACCOUNTS_REFUSED', 'Say who was in the team and which workspaces it had.');
+  const isHere = (id: string) => accounts.users.some(user => user.id === id);
   const team: AccountTeam = {
     id: newTeamId(), name, generation: 1, createdAt: now,
-    members: ownerId ? [{ userId: ownerId, role: 'owner', state: 'member' }] : [],
+    members: again?.data.members.filter(({ userId }) => isHere(userId))
+      ?? (ownerId ? [{ userId: ownerId, role: 'owner', state: 'member' }] : []),
   };
-  const next = await write(current => ({ ...current, teams: [...current.teams, team] }));
+  const next = await write(current => {
+    const back = again?.data.workspaces.filter(workspace => Object.hasOwn(current.workspaces, workspace)) ?? [];
+    const owned = Object.fromEntries(back.map(workspace => [workspace, { ownerType: 'team' as const, ownerId: team.id, assignedAt: now }]));
+    return { ...current, teams: [...current.teams, team], workspaces: { ...current.workspaces, ...owned } };
+  });
   await appendAudit({ action: 'team-created', actorUserId: actor.id, target: { type: 'team', id: team.id } });
   if (ownerId) {
     await appendAudit({ action: 'member-added', actorUserId: actor.id, target: { type: 'team', id: team.id },
@@ -204,17 +220,17 @@ export async function renameTeam(teamId: unknown, name: unknown, actor: AccountU
   return publicTeam(next, next.teams.find(candidate => candidate.id === team.id)!, actor);
 }
 
-/** Delete a team. Admins only, and only once it owns no workspace (they would become unreachable). */
-export async function deleteTeam(teamId: unknown, actor: AccountUser): Promise<void> {
+/** Delete a team. Admins only. Its workspaces go to `heirId`, or else to whoever deletes it. */
+export async function deleteTeam(teamId: unknown, actor: AccountUser, heirId: unknown = actor.id, now = Date.now()): Promise<void> {
   const accounts = await enabledAccounts();
-  if (!mayManageAccounts(actor)) throw new AccountInputError('Only an admin can delete a team.', 403);
+  if (!mayManageAccounts(actor)) throw new AccountInputError('ADMIN_REQUIRED', 'Only an admin can delete a team.', 403);
   const team = teamOf(accounts, teamId);
   await write(current => {
-    const owned = teamWorkspaces(current, team.id);
-    if (owned.length > 0) {
-      throw new AccountInputError(`This team still owns ${owned.join(', ')}. Give those workspaces to someone else first.`, 409);
-    }
-    return { ...current, teams: current.teams.filter(other => other.id !== team.id) };
+    const heir = current.users.find(user => user.id === heirId);
+    if (!heir) throw new AccountInputError('PERSON_GONE', 'No such person.', 404);
+    const given = Object.fromEntries(teamWorkspaces(current, team.id)
+      .map(name => [name, { ownerType: 'user' as const, ownerId: heir.id, assignedAt: now }]));
+    return { ...current, teams: current.teams.filter(other => other.id !== team.id), workspaces: { ...current.workspaces, ...given } };
   });
   await appendAudit({ action: 'team-deleted', actorUserId: actor.id, target: { type: 'team', id: team.id } });
 }
@@ -238,7 +254,7 @@ export async function changeMember(teamId: unknown, change: MemberChange, actor:
   const team = manageableTeam(accounts, actor, teamId);
   const userId = typeof change.userId === 'string' ? change.userId : '';
   const person = accounts.users.find(user => user.id === userId);
-  if (!person) throw new AccountInputError('No such person.', 404);
+  if (!person) throw new AccountInputError('PERSON_GONE', 'No such person.', 404);
   const audits: Array<Parameters<typeof appendAudit>[0]> = [];
   const next = await write(current => {
     const teams = current.teams.map(candidate => {
@@ -252,10 +268,10 @@ export async function changeMember(teamId: unknown, change: MemberChange, actor:
         generation += 1;
         audits.push({ action: 'member-removed', actorUserId: actor.id, target: { type: 'team', id: team.id }, detail: { userId } });
       } else if (!existing || existing.state === 'removed') {
-        if (person.disabled) throw new AccountInputError('That person is turned off. Turn them on first.', 409);
+        if (person.disabled) throw new AccountInputError('PERSON_IS_OFF', 'That person is turned off. Turn them on first.', 409);
         const role = cleanRole(change.role, 'member');
         const state: TeamMemberState = change.invite === true ? 'invited' : 'member';
-        members.push({ userId, role, state });
+        members.push({ userId, role, state, ...(state === 'invited' ? { invitedBy: actor.id } : {}) });
         audits.push({ action: 'member-added', actorUserId: actor.id, target: { type: 'team', id: team.id }, detail: { userId, role, state } });
       } else {
         const role = cleanRole(change.role, existing.role);
@@ -283,13 +299,13 @@ export async function answerInvite(teamId: unknown, accept: boolean, person: Acc
   const accounts = await enabledAccounts();
   const team = teamOf(accounts, teamId);
   const invite = team.members.find(member => member.userId === person.id && member.state === 'invited');
-  if (!invite) throw new AccountInputError('No such invitation.', 404);
+  if (!invite) throw new AccountInputError('INVITATION_GONE', 'No such invitation.', 404);
   const next = await write(current => ({
     ...current,
     teams: current.teams.map(candidate => candidate.id !== team.id ? candidate : {
       ...candidate,
       members: candidate.members.map(member => member.userId === person.id && member.state === 'invited'
-        ? { ...member, state: accept ? 'member' as const : 'removed' as const }
+        ? { userId: member.userId, role: member.role, state: accept ? 'member' as const : 'removed' as const }
         : member),
     }),
   }));

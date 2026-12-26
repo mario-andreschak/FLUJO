@@ -7,7 +7,6 @@ import { newChatWithAi } from '@/frontend/utils/chatAddresses';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { forgetLastAnswerer } from '@/frontend/chat/setup/lastSetup';
 import { useSetupServices } from '@/frontend/chat/setup/services';
-import { useIsReached } from '@/frontend/hooks/useIsReached';
 import { useReading } from '@/frontend/hooks/useReading';
 import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
 import { useModelTest } from '@/frontend/components/models/list/useModelTest';
@@ -15,6 +14,7 @@ import Spinner from '@/frontend/components/shared/Spinner';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import { EmptyState, ListAndDetails, ListTools, MainButton, PageHead, QuietButton, Said, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
 import { GoneHere } from '@/frontend/components/trash/Gone';
+import NotRead from '@/frontend/components/shared/NotRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { useUiPreference } from '@/frontend/hooks/useUiPreference';
@@ -26,11 +26,12 @@ import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
 import type { ModelChanges } from '@/shared/types/model/changes';
 import { canAnswerChats } from '@/shared/types/model/newChats';
+import type { KeyAnswer } from '@/shared/types/model/keyCheck';
 import type { DetectedSubscription } from '@/shared/types/model/subscriptions';
 import { collectFolders } from '@/utils/shared/cardGrouping';
 import { modelUsage } from '@/utils/shared/whereUsed';
 import AddModelSheet, { isSignInOf } from './AddModelSheet';
-import { changesOf, type ConnectionDraft } from './connectionDraft';
+import { changesOf } from './connectionDraft';
 import ChosenModels from './ChosenModels';
 import MakeAgentDialog from './MakeAgentDialog';
 import ModelDetails, { type Repairing } from './ModelDetails';
@@ -40,11 +41,12 @@ import ModelList from './ModelList';
 import ModelMenu, { type ModelActions } from './ModelMenu';
 import MoveSheet from './MoveSheet';
 import { MODEL_VIEWS, folderOf, nameOfModel, neighbourOf, placedNextTo, sectionsOf, type ModelView } from './modelOrder';
-import { useModelStates, type ModelState, type TestOutcome } from './modelState';
+import { isBroken, useModelStates, type ModelState, type TestOutcome } from './modelState';
 import { useAskFlujoModels } from './useAskFlujoModels';
 import { useModelAddress } from './useModelAddress';
 import { useModelDeletion } from './useModelDeletion';
 import { useModels } from './useModels';
+import { hasTypedKey, useConnectionDrafts } from './useConnectionDrafts';
 import { useNewChatAi } from './useNewChatAi';
 
 const NO_SIGN_INS: DetectedSubscription[] = [];
@@ -59,16 +61,14 @@ export default function AiModelsPage() {
   const i18n = useI18n();
   const { t, formatNumber } = i18n;
   const { settings } = useStorage();
-  const isReached = useIsReached();
   const address = useModelAddress();
-  const { models: known, isLoaded, loadFailed, problems, gone, load, save, change, saveTogether, forgetGone } = useModels();
+  const { models: known, isLoaded, failure, problems, gone, load, save, change, saveTogether, forgetGone } = useModels();
   useAfterMachineChangeUndone('model', load);
   const { subscriptions } = useSetupServices();
   const found = useReading('found', subscriptions);
   const flows = useReading('flows', loadFlows);
   const withMemory = useReading('withMemory', loadWithMemory);
   const [tested, setTested] = useState<Record<string, TestOutcome>>({});
-  const stateOf = useModelStates(known, found.value ?? NO_SIGN_INS, tested);
   const [focusId, setFocusId] = useState<string>();
   const onFocused = useCallback(() => setFocusId(undefined), []);
   const deletion = useModelDeletion({ save, reload: load, onBack: ([first]) => setFocusId(first) });
@@ -82,7 +82,23 @@ export default function AiModelsPage() {
   const view = MODEL_VIEWS.includes(savedView) ? savedView : 'order';
   const [isTechnicalOpen, setIsTechnicalOpen] = useUiPreference('flujo-ui:advanced:model-form', false);
   const [repairing, setRepairing] = useState<Repairing>();
-  const [drafts, setDrafts] = useState<Record<string, ConnectionDraft | undefined>>({});
+  const { drafts, setDraft } = useConnectionDrafts();
+  const savedStateOf = useModelStates(known, found.value ?? NO_SIGN_INS, tested);
+  const stateOf = (model: Model): ModelState | undefined => {
+    const state = savedStateOf(model);
+    return drafts[model.id] && !isBroken(state) ? { kind: 'unsaved' } : state;
+  };
+  const [keyAnswers, setKeyAnswers] = useState<Record<string, KeyAnswer | 'asking'>>({});
+  const checkKey = async (id: string) => {
+    setKeyAnswers(answers => ({ ...answers, [id]: 'asking' }));
+    const answer = await modelService.checkSavedKey(id);
+    setKeyAnswers(answers => ({ ...answers, [id]: answer }));
+  };
+  const saveConnection = async (id: string, changes: ModelChanges) => {
+    const { problem } = await saveTogether(id, changes);
+    if (!problem && hasTypedKey(changes)) void checkKey(id);
+    return problem?.message;
+  };
   const [chosen, setChosen] = useState<ReadonlySet<string>>();
   const [isTrashOpen, setIsTrashOpen] = useState(false);
   const [aiOfAgent, setAiOfAgent] = useState<Model>();
@@ -131,9 +147,13 @@ export default function AiModelsPage() {
   }, [change, models, t]);
   useAskFlujoModels({ models, search, open: wanted, onChange: changeForPerson });
 
-  const draft = open && drafts[open.id];
+  const fromLink = useMemo((): Repairing | undefined => (
+    address.leadsToKey && address.openId !== undefined ? { id: address.openId, what: 'key' } : undefined
+  ), [address.leadsToKey, address.openId]);
+  const wantsRepair = repairing ?? fromLink;
+
   const test = useModelTest(open ?? null, {
-    isUnsaved: open !== undefined && draft !== undefined && Object.keys(changesOf(draft, open)).length > 0,
+    isUnsaved: open !== undefined && drafts[open.id] !== undefined,
     onTested: (id, outcome) => setTested(results => ({ ...results, [id]: outcome })),
   });
 
@@ -142,9 +162,7 @@ export default function AiModelsPage() {
       <>
         <PageHead title={t('aiModels.title')} description={t('aiModels.lead')} />
         <Box sx={{ mt: 3 }}>
-          {isReached && loadFailed
-            ? <EmptyState title={t('models.error.description')} action={<QuietButton onClick={() => void load()}>{t('common.tryAgain')}</QuietButton>} />
-            : <Spinner className="after-a-second" />}
+          {failure ? <NotRead failure={failure} onTryAgain={load} /> : <Spinner className="after-a-second" />}
         </Box>
       </>
     );
@@ -153,7 +171,7 @@ export default function AiModelsPage() {
   const repair = (model: Model, state: ModelState) => {
     const connection = connectionOf(model);
     if (state.kind === 'signedOut' && connection.kind === 'plan') return address.signIn(model.id, SETUP_OF_PLAN[connection.plan]);
-    setRepairing({ id: model.id, what: state.kind === 'noKey' ? 'key' : state.kind === 'noAddress' ? 'address' : 'settings' });
+    setRepairing({ id: model.id, what: state.kind === 'noKey' || state.kind === 'keyRefused' ? 'key' : state.kind === 'noAddress' ? 'address' : 'settings' });
     if (address.openId !== model.id) address.openModel(model.id);
   };
   const move = async (model: Model, changes: ModelChanges) => {
@@ -175,6 +193,7 @@ export default function AiModelsPage() {
     setLast({ id: next?.id });
     setFocusId(next?.id);
     setAddedId(undefined);
+    ids.forEach(id => setDraft(id, undefined));
     if (address.openId && ids.includes(address.openId)) address.leave();
     void deletion.remove(models.filter(({ id }) => ids.includes(id))).then(flows.readAgain);
   };
@@ -294,12 +313,13 @@ export default function AiModelsPage() {
                 usedBy={usage && (usage[open.id] ?? [])}
                 menu={<ModelMenu model={open} folders={folders} actions={actionsOf(open)} />}
                 isTechnicalOpen={isTechnicalOpen}
-                onTechnical={isOpen => { setRepairing(undefined); setIsTechnicalOpen(isOpen); }}
-                repairing={wanted && repairing?.id === wanted.id ? repairing : undefined}
+                onTechnical={isOpen => { setRepairing(undefined); if (fromLink) address.openModel(open.id); setIsTechnicalOpen(isOpen); }}
+                repairing={wanted && wantsRepair?.id === wanted.id ? wantsRepair : undefined}
                 draft={drafts[open.id]}
-                onDraft={draft => setDrafts(others => ({ ...others, [open.id]: draft }))}
+                onDraft={next => setDraft(open.id, next && Object.keys(changesOf(next, open)).length > 0 ? next : undefined)}
+                keyAnswer={keyAnswers[open.id]}
                 onChange={changes => { setAddedId(undefined); change(open.id, changes); }}
-                onSaveConnection={changes => saveTogether(open.id, changes).then(({ problem }) => problem?.message)}
+                onSaveConnection={changes => saveConnection(open.id, changes)}
                 onRepair={() => { if (openState) repair(open, openState); }}
                 onTest={test.openTest}
                 onRestored={() => void load()}
@@ -315,7 +335,7 @@ export default function AiModelsPage() {
         signsIn={wanted && isSignInOf(address.addPage, wanted) ? wanted : undefined}
         onClose={address.closeAdd}
         onSignedIn={() => void load().then(() => { void found.readAgain(); address.closeAdd(); })}
-        onAdded={id => void load().then(() => { void found.readAgain(); address.openModel(id); setFocusId(id); setAddedId(id); })}
+        onAdded={id => void load().then(() => { void found.readAgain(); address.openModel(id); setFocusId(id); setAddedId(id); void checkKey(id); })}
       />
       <RecentlyDeletedDialog kind="model" open={isTrashOpen} onClose={() => { setIsTrashOpen(false); forgetGone(); }} onRestored={load} />
       {aiOfAgent && <MakeAgentDialog model={aiOfAgent} onClose={() => setAiOfAgent(undefined)} />}

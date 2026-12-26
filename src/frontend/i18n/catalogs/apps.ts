@@ -16,7 +16,6 @@ export const appsMessageRows = {
     'An app gives your agents something to work with, such as your mail or your files.', 'Una app da a tus agentes algo con que trabajar, como tu correo o tus archivos.', 'Eine App gibt deinen Agenten etwas, womit sie arbeiten können, etwa deine E-Mails oder Dateien.',
     'Une application donne à vos agents de quoi travailler, comme vos e-mails ou vos fichiers.', 'Un’app dà ai tuoi agenti qualcosa con cui lavorare, come la posta o i file.', 'Um app dá aos seus agentes algo com que trabalhar, como seu e-mail ou seus arquivos.', '应用让你的智能体有东西可用，例如你的邮件或文件。',
   ],
-  'apps.notLoaded': ['The apps could not be loaded.', 'No se pudieron cargar las apps.', 'Die Apps konnten nicht geladen werden.', 'Les applications n’ont pas pu être chargées.', 'Non è stato possibile caricare le app.', 'Não foi possível carregar os apps.', '无法加载应用。'],
   'apps.nothingFound': ['No app matches.', 'Ninguna app coincide.', 'Keine App passt dazu.', 'Aucune application ne correspond.', 'Nessuna app corrisponde.', 'Nenhum app corresponde.', '没有匹配的应用。'],
   'apps.view.folders': ['By folder', 'Por carpeta', 'Nach Ordner', 'Par dossier', 'Per cartella', 'Por pasta', '按文件夹'],
   'apps.view.name': ['By name', 'Por nombre', 'Nach Name', 'Par nom', 'Per nome', 'Por nome', '按名称'],

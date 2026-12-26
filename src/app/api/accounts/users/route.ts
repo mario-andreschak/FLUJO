@@ -2,7 +2,7 @@ import { distinctWorkspaceNames } from '@/utils/shared/distinctNames';
 import { shownTeamNames } from '@/backend/services/accounts/teams';
 import { listWorkspaces } from '@/utils/workspace';
 import {
-  addUser, assignWorkspace, changeUser, mayAdminister, publicUser,
+  addUser, assignWorkspace, changeUser, mayAdminister, publicUser, removeUser,
 } from '@/backend/services/accounts/admin';
 import { accountRequestUser, type AccountRequestUser } from '@/backend/services/accounts/requestAccess';
 import {
@@ -49,7 +49,7 @@ export async function GET(request: Request): Promise<Response> {
   }
 }
 
-/** Add a person: `{ name, displayName?, password, role?, hostAccess? }`. */
+/** Add a person: `{ name, displayName?, password, role?, hostAccess?, teamId? }`. */
 export async function POST(request: Request): Promise<Response> {
   if (!sameOriginChange(request)) return json({ error: 'Forbidden' }, 403);
   try {
@@ -63,7 +63,7 @@ export async function POST(request: Request): Promise<Response> {
   }
 }
 
-/** Change a person: `{ id, disabled?, role?, hostAccess?, displayName?, password?, expectedRevision? }`. */
+/** Change a person: `{ id, name?, disabled?, role?, hostAccess?, displayName?, password?, expectedRevision? }`. */
 export async function PATCH(request: Request): Promise<Response> {
   if (!sameOriginChange(request)) return json({ error: 'Forbidden' }, 403);
   try {
@@ -73,6 +73,21 @@ export async function PATCH(request: Request): Promise<Response> {
     if (!body || typeof body.id !== 'string') return json({ error: 'Say which person to change.' }, 400);
     const expected = typeof body.expectedRevision === 'number' ? body.expectedRevision : undefined;
     return json({ user: await changeUser(body.id, body, current.user.id, expected) });
+  } catch (error) {
+    return accountErrorResponse(error);
+  }
+}
+
+/** Take a person off the list for good: `{ id, deletesWorkspaces? }`. Their own workspaces go to whoever asks, or into the trash. */
+export async function DELETE(request: Request): Promise<Response> {
+  if (!sameOriginChange(request)) return json({ error: 'Forbidden' }, 403);
+  try {
+    const current = await admin(request);
+    if (current instanceof Response) return current;
+    const body = await readJsonObject(request);
+    if (typeof body?.id !== 'string') return json({ error: 'Say which person to remove.' }, 400);
+    await removeUser(body.id, current.user, body.deletesWorkspaces === true);
+    return json({ removed: body.id });
   } catch (error) {
     return accountErrorResponse(error);
   }

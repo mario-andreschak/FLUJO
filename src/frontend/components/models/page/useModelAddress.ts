@@ -1,7 +1,7 @@
 import { usePageAddress } from '@/frontend/hooks/usePageAddress';
 import { addPageOf } from './AddModelSheet';
 
-const NO_WAY = { add: null, setup: null };
+const NO_WAY = { add: null, setup: null, repair: null };
 
 /** What is open stands in the address: `?edit=<id>` an AI, `?add=…` a way to add one above it. Back closes the upper one. */
 export function useModelAddress() {
@@ -10,6 +10,8 @@ export function useModelAddress() {
   const openModel = (id: string) => (params.has('edit') || params.has('add') ? exchange : open)({ ...NO_WAY, edit: id });
   return {
     openId,
+    /** A link that leads to the key of the open AI. */
+    leadsToKey: params.get('repair') === 'key',
     addPage: addPageOf(params.get('add'), params.get('setup')),
     hrefOfModel: (id: string) => hrefOf({ ...NO_WAY, edit: id }),
     openModel,

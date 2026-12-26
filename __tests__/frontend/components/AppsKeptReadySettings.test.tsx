@@ -14,10 +14,13 @@ const serve = (apps: unknown[]) => {
 };
 afterAll(() => { global.fetch = originalFetch; });
 
+const unfold = async (name: string) => { fireEvent.click(await screen.findByRole('button', { name })); };
+
 it('keeps an app ready at once and leaves out apps that are turned off', async () => {
   serve([{ name: 'my mail', alwaysOn: false }, { name: 'files', alwaysOn: true }, { name: 'old', disabled: true }]);
   render(<AppsKeptReadySettings />);
-  expect(await screen.findByRole('switch', { name: 'files' })).toBeChecked();
+  await unfold('Choose apps (1 of 2 stay ready)');
+  expect(screen.getByRole('switch', { name: 'files' })).toBeChecked();
   expect(screen.queryByRole('switch', { name: 'old' })).not.toBeInTheDocument();
   await act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'my mail' })); });
   expect(calls).toEqual([['/api/mcp/servers/my%20mail', 'PUT', { alwaysOn: true }]]);
@@ -27,7 +30,7 @@ it('keeps an app ready at once and leaves out apps that are turned off', async (
 it('keeps both when two apps are turned on one right after the other', async () => {
   serve([{ name: 'mail' }, { name: 'files' }]);
   render(<AppsKeptReadySettings />);
-  await screen.findByRole('switch', { name: 'mail' });
+  await unfold('Choose apps (0 of 2 stay ready)');
   await act(async () => {
     fireEvent.click(screen.getByRole('switch', { name: 'mail' }));
     fireEvent.click(screen.getByRole('switch', { name: 'files' }));
@@ -36,12 +39,10 @@ it('keeps both when two apps are turned on one right after the other', async () 
   expect(screen.getByRole('switch', { name: 'files' })).toBeChecked();
 });
 
-it('shows first the apps that stay ready, and the many others by name and folded', async () => {
+it('takes one line however many apps there are, and shows first the ones that stay ready', async () => {
   serve([...Array.from({ length: 30 }, (_, index) => ({ name: `app ${30 - index}`.replace(/ (\d)$/, ' 0$1') })), { name: 'zebra', alwaysOn: true }]);
   render(<AppsKeptReadySettings />);
-  await screen.findByRole('switch', { name: 'zebra' });
-  expect(screen.getAllByRole('switch')).toHaveLength(1);
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'The other apps (30)' })); });
+  await unfold('Choose apps (1 of 31 stay ready)');
   expect(screen.getAllByRole('switch').slice(0, 3).map(({ id }) => document.querySelector(`label[for="${id}"]`)?.textContent))
     .toEqual(['zebra', 'app 01', 'app 02']);
 });

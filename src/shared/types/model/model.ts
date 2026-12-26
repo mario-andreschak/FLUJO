@@ -56,6 +56,8 @@ export interface Model {
     apiName?: string;
     description?: string;
     ApiKey: string;
+    /** The service does not accept the key this AI has now. FLUJO says so when it lists the AIs; it is never saved. */
+    keyRefused?: boolean;
     baseUrl?: string;
     /** Azure OpenAI data-plane API version (for example `2024-10-21`). */
     azureApiVersion?: string;

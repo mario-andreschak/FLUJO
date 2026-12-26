@@ -1,7 +1,6 @@
 "use client";
 
-import SearchRounded from '@mui/icons-material/SearchRounded';
-import { InputAdornment, TextField } from '@mui/material';
+import Field from './Field';
 import { ForOneself } from '@/frontend/access/LookOnly';
 import Said from './Said';
 
@@ -15,16 +14,12 @@ export default function HeadSearch({ label, typed, onTyped, says }: {
 }) {
   return (
     <ForOneself>
-      <TextField
+      <Field
+        label={label}
         type="search"
         value={typed}
         onChange={({ target }) => onTyped(target.value)}
         onKeyDown={({ key }) => { if (key === 'Escape') onTyped(''); }}
-        placeholder={label}
-        slotProps={{
-          htmlInput: { 'aria-label': label },
-          input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> },
-        }}
         sx={{ width: { xs: 'calc(100vw - 32px)', sm: 240 }, maxWidth: '100%' }}
       />
       <Said>{says}</Said>
