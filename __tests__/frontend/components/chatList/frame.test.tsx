@@ -1,6 +1,6 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 
-import { fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { StandInServer } from '../../chat/standInServer';
 import { closeBrowser, linkOf, menuOf, choose, openBrowser, openPage, pass, shownNames } from './listPage';
@@ -78,6 +78,26 @@ describe('the column on a phone', () => {
     fireEvent.click(linkOf('One'));
     await pass(1_000);
     expect(window.location.search).toBe('?conversation=One');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('stays open when the open chat is deleted and brought back, and goes with the next page', async () => {
+    window.history.replaceState(null, '', '/chat?conversation=One');
+    await openPage(server());
+    fireEvent.click(menu());
+    await menuOf('One');
+    await choose('Delete');
+    await pass(1_000);
+    expect(window.location.pathname).toBe('/');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(shownNames()).toEqual(['Two']);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await pass(1_000);
+    expect(window.location.search).toBe('?conversation=One');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(shownNames()).toEqual(['Two', 'One']);
+    act(() => window.history.pushState(null, '', '/settings'));
+    await pass(1_000);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
