@@ -339,7 +339,7 @@ test('the talk opens where it was left, and else at the first new message', asyn
 test('every message has its actions with the mouse, the keyboard and a finger', async ({ page, browser }) => {
   await open(page, 'short');
   const mine = page.getByRole('listitem').filter({ hasText: 'Then make both changes' });
-  const actions = mine.getByRole('group', { name: 'Message actions' });
+  const actions = mine.getByRole('toolbar', { name: 'Message actions' });
   await expect(actions).toHaveCount(0);
   await mine.hover();
   await actions.getByRole('button', { name: 'Copy' }).click();
@@ -351,12 +351,12 @@ test('every message has its actions with the mouse, the keyboard and a finger', 
 
   await page.getByRole('listitem').filter({ hasText: 'Done. The build now takes' }).focus();
   await expect(actions).toHaveCount(0);
-  await page.keyboard.press('Shift+Tab');
-  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
   await expect(mine).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(actions.getByRole('button', { name: 'Copy' })).toBeFocused();
-  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Enter');
   await expect(page.getByLabel('Change your message')).toBeFocused();
 
@@ -379,7 +379,7 @@ test('every message has its actions with the mouse, the keyboard and a finger', 
     }
     await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     expect(await talk(screen).evaluate(node => node.scrollTop)).toBeLessThan(before - 300);
-    await expect(screen.getByRole('group', { name: 'Message actions' })).toHaveCount(0);
+    await expect(screen.getByRole('toolbar', { name: 'Message actions' })).toHaveCount(0);
   } finally {
     await phone.close();
   }

@@ -20,12 +20,13 @@ export default function MoveSheet({ model, models, onMove, onClose }: {
   const others = useMemo(() => inOrder(models).flatMap(section => section.models).filter(({ id }) => id !== model.id), [models, model.id]);
   const words = search.trim().toLowerCase();
   const nameOf = (other: Model) => names.get(other.id) ?? nameOfModel(other);
+  const found = others.filter(other => nameOf(other).toLowerCase().includes(words));
   return (
     <Sheet open title={t('aiModels.move.title', { name: nameOfModel(model) })} onClose={onClose}>
       <Stack spacing={2}>
         <Typography color="textSecondary">{t('aiModels.move.help')}</Typography>
-        <SearchField search={search} onSearch={setSearch} />
-        <LongList main key={words} items={others.filter(other => nameOf(other).toLowerCase().includes(words))} itemKey={({ id }) => id}>
+        <SearchField search={search} found={found.length} onSearch={setSearch} />
+        <LongList main key={words} items={found} itemKey={({ id }) => id}>
           {other => <ItemRow primary={nameOf(other)} secondary={folderOf(other)} onSelect={() => onMove(other)} />}
         </LongList>
       </Stack>

@@ -246,13 +246,18 @@ it('moves an AI far up a long list in one step, and back with Undo', async () =>
   await waitFor(() => expect(places()).toEqual(many.map(({ id }) => id)));
 });
 
-it('puts the focus on the next row after deleting, and on the row that Undo brings back', async () => {
-  renderPage(three(), { address: '/models?edit=GPT' });
+it('puts the focus on the next row after deleting, where the list stands, and on the row that Undo brings back', async () => {
+  const goBack = jest.spyOn(window.history, 'back');
+  renderPage(three());
+  await waitFor(() => expect(rowNames()).toHaveLength(3));
+  click(rows()[1]);
   await screen.findByRole('heading', { level: 2, name: 'GPT' });
   menuOf('GPT');
   choose('Delete');
   expect(rowNames()).toEqual(['Claude', 'Qwen']);
   await waitFor(() => expect(rows()[1]).toHaveFocus());
+  expect(goBack).not.toHaveBeenCalled();
+  expect(window.location.search).toBe('');
   click(await screen.findByRole('button', { name: 'Undo' }));
   await waitFor(() => expect(rowNames()).toEqual(['Claude', 'GPT', 'Qwen']));
   await waitFor(() => expect(rows()[1]).toHaveFocus());
@@ -361,6 +366,7 @@ it('leads to the missing key and saves the connection only with its button', asy
   expect(flujo.models[0].ApiKey).toBe('');
   click(within(details()).getByRole('button', { name: 'Save the connection' }));
   await waitFor(() => expect(flujo.models[0].ApiKey).toBe('typed'));
+  await waitFor(() => expect(screen.getByText('The connection is saved.')).toHaveFocus());
 });
 
 it('adds an AI found on this computer with one click and opens it', async () => {
@@ -375,6 +381,8 @@ it('adds an AI found on this computer with one click and opens it', async () => 
   click(await screen.findByRole('button', { name: 'Claude: Use' }));
   expect(await screen.findByRole('heading', { level: 2, name: 'Claude' })).toBeInTheDocument();
   expect(window.location.search).toBe('?edit=Claude');
+  await waitFor(() => expect(rows().find(row => row.textContent?.includes('Claude'))).toHaveFocus());
+  expect(await screen.findByText('Claude is connected')).toBeInTheDocument();
 });
 
 it('adds any other service by address and key', async () => {

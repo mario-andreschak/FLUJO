@@ -58,9 +58,9 @@ interface Call {
   count: number;
 }
 
-/** Here the panel hides the talk, so it opens only when somebody asks for it. */
-export const COVERS_TALK = '(max-width: 599.95px)';
-/** Here it lies over a part of the talk. */
+/** Here the panel leaves too little of the talk to write in it, so it opens only when somebody asks for it. */
+export const COVERS_TALK = '(max-width: 799.95px)';
+/** Here the panel lies over the edge of the talk, with the button that opened it. */
 export const LIES_OVER_TALK = '(max-width: 1199.95px)';
 const isClosedAtFirst = () => typeof window === 'undefined' || window.matchMedia(COVERS_TALK).matches;
 
@@ -128,7 +128,8 @@ function usePlace(chatId: string, startsAt: DetailsPart | undefined) {
     open(place?: DetailsPlace) {
       if (place?.item && isThisTalk(place.item)) return close();
       changeDevice({ isOpen: true, ...(place ? { part: place.part } : {}) });
-      setCall(before => place ? { section: place.section, count: (before?.count ?? 0) + 1 } : undefined);
+      const keyboardFollows = place !== undefined || window.matchMedia(LIES_OVER_TALK).matches;
+      setCall(before => keyboardFollows ? { section: place?.section, count: (before?.count ?? 0) + 1 } : undefined);
       if (place) changeHere(() => ({ path: place.item ? [place.item] : [] }));
     },
     close,
@@ -185,7 +186,7 @@ const DetailsContext = createContext<DetailsControls | undefined>(undefined);
 /**
  * Remembers where the panel is: whether it is open, how wide and with which part on this device, and what is opened
  * in it in this window. `startsAt` opens it for this chat without changing what the device remembers.
- * On a phone every chat starts with its talk.
+ * Where the panel covers the talk, every chat starts with its talk.
  */
 export function DetailsProvider({ chatId, startsAt, children }: {
   chatId: string;

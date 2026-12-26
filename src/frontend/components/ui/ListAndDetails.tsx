@@ -27,6 +27,7 @@ export interface ListAndDetailsProps {
 }
 
 const isHidden = (element: HTMLElement) => getComputedStyle(element).display === 'none';
+export const detailsInPlaceOf = (row: HTMLElement) => row.closest('[data-pane="list"]')?.parentElement?.querySelector<HTMLElement>(':scope > [data-pane="details"]');
 const openRowOf = (list: HTMLElement) => list.querySelector<HTMLElement>('[aria-current="true"]');
 
 function isInView(row: HTMLElement, pane: HTMLElement): boolean {
@@ -89,6 +90,7 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
       >
         <Box
           ref={listPane}
+          data-pane="list"
           tabIndex={-1}
           onFocus={(event) => {
             if (event.target !== listPane.current) lastRow.current = event.target;
@@ -104,6 +106,7 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
         </Box>
         <Box
           ref={detailsPane}
+          data-pane="details"
           tabIndex={-1}
           sx={{
             minWidth: 0,

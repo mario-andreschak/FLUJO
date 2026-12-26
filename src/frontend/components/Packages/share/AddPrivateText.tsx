@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { MenuItem, Stack, Typography } from '@mui/material';
 import { Loaded } from '@/frontend/components/shared/Loaded';
 import { useReading } from '@/frontend/hooks/useReading';
-import { CutText, Field, Fold, ItemRow, LongList, QuietButton } from '@/frontend/components/ui';
+import { CutText, Field, Fold, Found, ItemRow, LongList, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { getPackageService, type PackageSelection } from '@/frontend/services/packages';
 import { buildManualProposal, SECRET_KINDS, type SecretKind, type SecretProposal } from '@/shared/types/package/secretProposal';
@@ -22,6 +22,7 @@ function TextsToChoose({ selection, onChoose }: { selection: PackageSelection; o
         return (
           <Stack spacing={1}>
             <Field type="search" label={t('packages.wizard.searchValues')} value={search} onChange={event => setSearch(event.target.value)} />
+            <Found search={search} count={shown.length} />
             {shown.length === 0 && <Typography color="textSecondary">{t('ui.list.nothingFound')}</Typography>}
             <LongList key={words} items={shown} itemKey={({ location, text }) => `${location}:${text}`} label={t('packages.wizard.pickApp')}>
               {({ text, location }) => <ItemRow onSelect={() => onChoose(text)} primary={<CutText lines={2}>{text}</CutText>} secondary={location} />}

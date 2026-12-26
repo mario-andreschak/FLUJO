@@ -1,11 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Box, Button, FormLabel, IconButton, InputAdornment, Menu, MenuItem, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import AddRounded from '@mui/icons-material/AddRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import SearchRounded from '@mui/icons-material/SearchRounded';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
+import { Found } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { mcpService } from '@/frontend/services/mcp';
 import type { Flow, FlowNode } from '@/shared/types/flow';
@@ -35,27 +36,39 @@ export function Attached({ label, help, items, onOpen, onRemove, addLabel, addab
   const isLookOnly = useIsLookOnly();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [search, setSearch] = useState('');
+  const group = useRef<HTMLDivElement>(null);
+  const [removed, setRemoved] = useState<{ place: number }>();
+  useEffect(() => {
+    if (!removed) return;
+    const stops = group.current?.querySelectorAll<HTMLElement>('[data-stop]');
+    stops?.[Math.min(removed.place, stops.length - 1)]?.focus();
+  }, [removed]);
   const wanted = search.trim().toLocaleLowerCase();
+  const hasSearch = (addable?.length ?? 0) > LONG_MENU;
+  const field = useRef<HTMLInputElement>(null);
+  const entries = useRef<HTMLUListElement>(null);
+  const firstEntry = () => entries.current?.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])');
   const found = addable?.filter(({ name, about }) => `${name} ${about ?? ''}`.toLocaleLowerCase().includes(wanted));
   if (isLookOnly && !items.length) return null;
   return (
-    <Box role="group" aria-label={label} sx={{ minWidth: 0 }}>
+    <Box ref={group} role="group" aria-label={label} sx={{ minWidth: 0 }}>
       <FormLabel component="div" sx={{ mb: 0.75, color: 'text.primary', fontWeight: 570 }}>{label}</FormLabel>
       <Stack direction="row" useFlexGap spacing={0.75} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
-        {items.map(({ id, name, problem, app }) => (
+        {items.map(({ id, name, problem, app }, place) => (
           <Box key={id} data-tutorial-app-added={app} sx={{ display: 'inline-flex', alignItems: 'center', maxWidth: '100%', minHeight: 36, border: 1, borderColor: problem ? 'warning.main' : 'divider', borderRadius: 1 }}>
-            <Button variant="text" color="inherit" onClick={() => onOpen(id)} sx={{ minWidth: 0, minHeight: 34, py: 0.25, pl: 1.25, pr: 0.5, textAlign: 'left', fontWeight: 'fontWeightRegular', overflowWrap: 'anywhere' }}>
+            <Button data-stop variant="text" color="inherit" onClick={() => onOpen(id)} sx={{ minWidth: 0, minHeight: 34, py: 0.25, pl: 1.25, pr: 0.5, textAlign: 'left', fontWeight: 'fontWeightRegular', overflowWrap: 'anywhere' }}>
               <span>{name}{problem && <Typography component="span" variant="body2" color="warning.main" sx={{ display: 'block' }}>{problem}</Typography>}</span>
             </Button>
             {!isLookOnly && (
               <Tooltip title={t('agentEdit.remove')}>
-                <IconButton size="small" aria-label={t('agentEdit.removeOne', { name })} onClick={() => onRemove(id)}><CloseRounded fontSize="small" /></IconButton>
+                <IconButton size="small" aria-label={t('agentEdit.removeOne', { name })} onClick={() => { onRemove(id); setRemoved({ place }); }}><CloseRounded fontSize="small" /></IconButton>
               </Tooltip>
             )}
           </Box>
         ))}
         {!isLookOnly && (
           <Button
+            data-stop
             variant="text"
             color="inherit"
             startIcon={<AddRounded />}
@@ -68,19 +81,45 @@ export function Attached({ label, help, items, onOpen, onRemove, addLabel, addab
         )}
       </Stack>
       {help && <Typography variant="body2" color="textSecondary" sx={{ mt: 0.75 }}>{help}</Typography>}
-      <Menu anchorEl={anchor} open={anchor !== null} onClose={() => setAnchor(null)} slotProps={{ list: { 'aria-label': addLabel }, paper: { sx: { width: 320, maxWidth: 'calc(100vw - 32px)' } } }}>
-        {(addable?.length ?? 0) > LONG_MENU && (
-          <Box component="li" role="none" sx={{ px: 1, pb: 1 }} onKeyDown={event => { if (event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation(); }}>
+      <Menu
+        anchorEl={anchor}
+        open={anchor !== null}
+        autoFocus={!hasSearch}
+        onClose={() => setAnchor(null)}
+        slotProps={{
+          list: {
+            ref: entries,
+            'aria-label': addLabel,
+            onKeyDownCapture: (event: KeyboardEvent) => {
+              if (event.key !== 'ArrowUp' || event.target !== firstEntry() || !field.current) return;
+              event.preventDefault();
+              event.stopPropagation();
+              field.current.focus();
+            },
+          },
+          paper: { sx: { width: 320, maxWidth: 'calc(100vw - 32px)' } },
+        }}
+      >
+        {hasSearch && (
+          <Box component="li" role="none" sx={{ px: 1, pb: 1 }} onKeyDown={event => {
+            if (event.key === 'Escape' || event.key === 'Tab') return;
+            event.stopPropagation();
+            if (event.key !== 'ArrowDown') return;
+            event.preventDefault();
+            firstEntry()?.focus();
+          }}>
             <TextField
               fullWidth
               size="small"
               type="search"
               autoFocus
+              inputRef={field}
               value={search}
               placeholder={t('agentEdit.searchMenu')}
               onChange={event => setSearch(event.target.value)}
               slotProps={{ htmlInput: { 'aria-label': t('agentEdit.searchMenu') }, input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> } }}
             />
+            <Found search={search} count={found?.length} />
           </Box>
         )}
         {found?.map(({ id, name, about }) => (

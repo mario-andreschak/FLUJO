@@ -1,50 +1,66 @@
 "use client";
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import { Box, IconButton, Stack, Typography } from '@mui/material';
+import { visuallyHidden } from '@mui/utils';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
+import { goesOnWorking, isAppleDevice, isUndoKey } from '@/frontend/utils/keyboard';
 import QuietButton from './QuietButton';
 import { useToastPlace } from './toastPlace';
+import { useOffers, useUndoPile, type UndoOffer, type UndoToastProps } from './undoPile';
 
 const UNDO_TIME_MS = 10_000;
 
-export interface UndoToastItem {
-  id: string;
-  message: React.ReactNode;
-  onUndo: (id: string) => void;
-}
-
-/** Render it all the time, also with no items: a screen reader only announces what is added to a region it knows. */
-export interface UndoToastProps {
-  items: UndoToastItem[];
-  onDismiss: (id: string) => void;
-}
-
-function Toast({ item, onDismiss }: { item: UndoToastItem; onDismiss: (id: string) => void }) {
+function Toast({ offer: { id, message, onDismiss, endsByItself }, onUndo }: { offer: UndoOffer; onUndo: () => void }) {
   const { t } = useI18n();
+  const toast = useRef<HTMLDivElement>(null);
+  const cameFrom = useRef<Element>(null);
+  const [wentOn, setWentOn] = useState(endsByItself);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [remaining, setRemaining] = useState(UNDO_TIME_MS);
   const running = !hovered && !focused;
 
   useEffect(() => {
+    if (wentOn) return undefined;
+    const notice = (event: Event) => {
+      if (!toast.current?.contains(event.target as Node) && goesOnWorking(event)) setWentOn(true);
+    };
+    document.addEventListener('pointerdown', notice, true);
+    document.addEventListener('keydown', notice, true);
+    return () => {
+      document.removeEventListener('pointerdown', notice, true);
+      document.removeEventListener('keydown', notice, true);
+    };
+  }, [wentOn]);
+
+  useEffect(() => {
     if (!running) return undefined;
     const startedAt = Date.now();
     return () => setRemaining((value) => Math.max(0, value - (Date.now() - startedAt)));
-  }, [running]);
+  }, [running, wentOn]);
 
-  useTimeout(() => onDismiss(item.id), running ? remaining : null);
+  useTimeout(() => onDismiss(id), running && wentOn ? remaining : null);
+
+  const goBackAnd = (act: () => void) => {
+    if (cameFrom.current instanceof HTMLElement) cameFrom.current.focus();
+    act();
+  };
 
   return (
     <Stack
+      ref={toast}
       direction="row"
       spacing={1}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      onFocus={() => setFocused(true)}
+      onFocus={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) cameFrom.current = event.relatedTarget;
+        setFocused(true);
+      }}
       onBlur={(event) => setFocused(event.currentTarget.contains(event.relatedTarget))}
       sx={{
         alignItems: 'center',
@@ -58,9 +74,12 @@ function Toast({ item, onDismiss }: { item: UndoToastItem; onDismiss: (id: strin
         boxShadow: 'var(--overlay-shadow)',
       }}
     >
-      <Typography component="div" sx={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>{item.message}</Typography>
-      <QuietButton onClick={() => item.onUndo(item.id)} sx={{ flexShrink: 0 }}>{t('ui.undo')}</QuietButton>
-      <IconButton aria-label={t('ui.close')} onClick={() => onDismiss(item.id)}>
+      <Typography component="div" sx={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>{message}</Typography>
+      <QuietButton onClick={() => goBackAnd(onUndo)} sx={{ flexShrink: 0 }}>{t('ui.undo')}</QuietButton>
+      <Typography component="kbd" variant="body2" color="textSecondary" sx={{ flexShrink: 0, fontFamily: 'inherit', '@media (pointer: coarse)': { display: 'none' } }}>
+        {isAppleDevice() ? '⌘Z' : t('ui.undoKey')}
+      </Typography>
+      <IconButton aria-label={t('ui.close')} onClick={() => goBackAnd(() => onDismiss(id))}>
         <CloseRounded fontSize="small" />
       </IconButton>
     </Stack>
@@ -80,17 +99,45 @@ const ON_THE_PAGE = {
 };
 
 /** Below the content, so it never lies over "Save". */
-const IN_A_SHEET = { display: 'grid', gap: 1, p: 1, '&:empty': { p: 0 } };
+const IN_A_SHEET = { display: 'grid', gap: 1, p: 1, '&:not(:has(button))': { p: 0 } };
 
-export default function UndoToast({ items, onDismiss }: UndoToastProps) {
+/** Its key undoes the newest one, wherever the focus is. */
+function Pile() {
   const place = useToastPlace();
+  const offers = useUndoPile();
+  const { t } = useI18n();
+  const [undone, setUndone] = useState<UndoOffer>();
+  const undo = (offer: UndoOffer) => {
+    setUndone(offer);
+    offer.onUndo(offer.id);
+  };
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    const newest = offers.at(-1);
+    if (event.defaultPrevented || !newest || !isUndoKey(event)) return;
+    event.preventDefault();
+    undo(newest);
+  });
+  useEffect(() => {
+    const listen = (event: KeyboardEvent) => onKey(event);
+    window.addEventListener('keydown', listen);
+    return () => window.removeEventListener('keydown', listen);
+  }, []);
   return place && createPortal(
     <Box
       aria-live="polite"
       sx={place === document.body ? ON_THE_PAGE : IN_A_SHEET}
     >
-      {items.map((item) => <Toast key={item.id} item={item} onDismiss={onDismiss} />)}
+      {undone && <Box component="span" key={undone.owner + undone.id} sx={visuallyHidden}>{t('ui.undone')}</Box>}
+      {offers.map((offer) => <Toast key={offer.owner + offer.id} offer={offer} onUndo={() => undo(offer)} />)}
     </Box>,
     place,
   );
+}
+
+/**
+ * Offers Undo for what was just done. All that is offered on the page stands in one pile, the newest at the end.
+ * Render it all the time, also with no items: a screen reader only announces what is added to a region it knows.
+ */
+export default function UndoToast(props: UndoToastProps) {
+  return useOffers(props) && <Pile />;
 }

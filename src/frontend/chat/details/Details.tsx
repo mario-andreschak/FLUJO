@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type ComponentType, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { useMediaQuery } from '@mui/material';
 import ViewSidebarOutlined from '@mui/icons-material/ViewSidebarOutlined';
 import { QuietButton } from '@/frontend/components/ui';
@@ -67,7 +67,9 @@ function useFocus(panel: { current: HTMLElement | null }, coversTalk: boolean) {
     };
     if (isOpen && !was.isOpen) opener.current = activeElement;
     if (!isOpen) {
-      if (was.isOpen && (isInside || activeElement === document.body)) focus(opener.current);
+      if (!was.isOpen || !(isInside || activeElement === document.body)) return;
+      const { current } = opener;
+      focus(current?.isConnected && current !== document.body ? current : document.querySelector(`[aria-controls="${PANEL_ID}"]`));
     } else if (was.isOpen && was.part === part && path.length === 0 && was.depth > 0) {
       focus(lastInPart.current?.isConnected ? lastInPart.current : panel.current);
     } else if (was.isOpen && path.length !== was.depth && was.part === part) {
@@ -166,7 +168,7 @@ function Panel({ chatId, talk, coversTalk, page }: PartProps & {
 
 /**
  * The talk with the panel of its details: beside it where there is room, over it on smaller windows, and as a page of
- * its own on a phone. Only the styles know the difference, so nothing in either of the two starts anew.
+ * its own on a phone. Nothing in either of the two starts anew when the size of the window changes.
  */
 export function WithDetails({ chatId, talk, children }: {
   /** Without a chat there are no details of it. */
@@ -174,13 +176,20 @@ export function WithDetails({ chatId, talk, children }: {
   talk: TalkForDetails;
   children: ReactNode;
 }) {
-  const { isOpen, width } = useDetails();
+  const { isOpen, width, close } = useDetails();
   const page = useRef<HTMLDivElement>(null);
   const coversTalk = useMediaQuery(COVERS_TALK);
   useLayoutEffect(() => page.current?.style.setProperty('--details-width', `${width}px`), [width]);
+  const isCovered = chatId !== undefined && isOpen && coversTalk;
+  const giveRoomToFocus = ({ target }: FocusEvent<HTMLElement>) => {
+    const panel = page.current?.querySelector(`#${PANEL_ID}:not([hidden])`)?.getBoundingClientRect();
+    const place = target.getBoundingClientRect();
+    if (panel && place.width > 0 && place.left >= panel.left && place.left < panel.right) close();
+  };
+  const closeFromTalk = ({ target, currentTarget }: MouseEvent) => { if (isCovered && target === currentTarget) close(); };
   return (
-    <div ref={page} className={styles.page}>
-      <div className={styles.talk} inert={chatId !== undefined && isOpen && coversTalk}>{children}</div>
+    <div ref={page} className={styles.page} onClick={closeFromTalk}>
+      <div className={styles.talk} inert={isCovered} onFocus={giveRoomToFocus}>{children}</div>
       {chatId !== undefined && <Panel key={chatId} chatId={chatId} talk={talk} coversTalk={coversTalk} page={page} />}
     </div>
   );

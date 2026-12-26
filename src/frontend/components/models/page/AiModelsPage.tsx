@@ -13,7 +13,7 @@ import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChange
 import { useModelTest } from '@/frontend/components/models/list/useModelTest';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
-import { EmptyState, ListAndDetails, ListTools, MainButton, PageHead, QuietButton, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
+import { EmptyState, ListAndDetails, ListTools, MainButton, PageHead, QuietButton, Said, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { useUiPreference } from '@/frontend/hooks/useUiPreference';
@@ -28,7 +28,7 @@ import type { DetectedSubscription } from '@/shared/types/model/subscriptions';
 import { collectFolders } from '@/utils/shared/cardGrouping';
 import { modelUsage } from '@/utils/shared/whereUsed';
 import AddModelSheet, { isSignInOf } from './AddModelSheet';
-import type { ConnectionDraft } from './connectionDraft';
+import { changesOf, type ConnectionDraft } from './connectionDraft';
 import ChosenModels from './ChosenModels';
 import MakeAgentDialog from './MakeAgentDialog';
 import ModelDetails, { type Repairing } from './ModelDetails';
@@ -83,6 +83,7 @@ export default function AiModelsPage() {
   const [isTrashOpen, setIsTrashOpen] = useState(false);
   const [aiOfAgent, setAiOfAgent] = useState<Model>();
   const [movingId, setMovingId] = useState<string>();
+  const [addedId, setAddedId] = useState<string>();
 
   // FLUJO adds a found sign-in by itself while it has no AI at all, so look again once the search is over.
   const hasNone = isLoaded && models.length === 0;
@@ -126,7 +127,11 @@ export default function AiModelsPage() {
   }, [change, models, t]);
   useAskFlujoModels({ models, search, open: wanted, onChange: changeForPerson });
 
-  const test = useModelTest(open ?? null, (id, outcome) => setTested(results => ({ ...results, [id]: outcome })));
+  const draft = open && drafts[open.id];
+  const test = useModelTest(open ?? null, {
+    isUnsaved: open !== undefined && draft !== undefined && Object.keys(changesOf(draft, open)).length > 0,
+    onTested: (id, outcome) => setTested(results => ({ ...results, [id]: outcome })),
+  });
 
   if (!isLoaded) {
     return (
@@ -165,7 +170,8 @@ export default function AiModelsPage() {
     const next = rowAfter(rows, ({ id }) => ids.includes(id));
     setLast({ id: next?.id });
     setFocusId(next?.id);
-    if (address.openId && ids.includes(address.openId)) address.close();
+    setAddedId(undefined);
+    if (address.openId && ids.includes(address.openId)) address.leave();
     void deletion.remove(models.filter(({ id }) => ids.includes(id))).then(flows.readAgain);
   };
   const actionsOf = (model: Model): ModelActions => {
@@ -202,6 +208,7 @@ export default function AiModelsPage() {
   const moving = models.find(({ id }) => id === movingId);
   const forgetMissing = () => { forgetGone(); if (missingId) address.close(); };
   const isMissing = missingId !== undefined && !gone && !leaving.has(missingId);
+  const added = models.find(({ id }) => id === addedId);
 
   return (
     <>
@@ -234,6 +241,7 @@ export default function AiModelsPage() {
               <>
                 <ListTools
                   search={search}
+                  found={rows.length}
                   onSearch={setSearch}
                   view={view}
                   views={MODEL_VIEWS.map(key => ({ key, label: t(`aiModels.view.${key}`) }))}
@@ -288,7 +296,7 @@ export default function AiModelsPage() {
                 repairing={wanted && repairing?.id === wanted.id ? repairing : undefined}
                 draft={drafts[open.id]}
                 onDraft={draft => setDrafts(others => ({ ...others, [open.id]: draft }))}
-                onChange={changes => change(open.id, changes)}
+                onChange={changes => { setAddedId(undefined); change(open.id, changes); }}
                 onSaveConnection={changes => saveTogether(open.id, changes).then(({ problem }) => problem?.message)}
                 onRepair={() => { if (openState) repair(open, openState); }}
                 onTest={test.openTest}
@@ -305,7 +313,7 @@ export default function AiModelsPage() {
         signsIn={wanted && isSignInOf(address.addPage, wanted) ? wanted : undefined}
         onClose={address.closeAdd}
         onSignedIn={() => void load().then(() => { void found.readAgain(); address.closeAdd(); })}
-        onAdded={id => void load().then(() => { void found.readAgain(); address.openModel(id); })}
+        onAdded={id => void load().then(() => { void found.readAgain(); address.openModel(id); setFocusId(id); setAddedId(id); })}
       />
       <RecentlyDeletedDialog kind="model" open={isTrashOpen} onClose={() => { setIsTrashOpen(false); if (gone) forgetMissing(); }} onRestored={load} />
       {aiOfAgent && <MakeAgentDialog model={aiOfAgent} onClose={() => setAiOfAgent(undefined)} />}
@@ -321,6 +329,7 @@ export default function AiModelsPage() {
           onClose={() => setMovingId(undefined)}
         />
       )}
+      <Said>{added && t('aiModels.isConnected', { name: nameOfModel(added) })}</Said>
       {test.dialog}
       <UndoToast
         items={[...deletion.toasts, ...undos]}

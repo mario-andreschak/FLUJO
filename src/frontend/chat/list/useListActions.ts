@@ -34,9 +34,11 @@ export function useListActions(place: ListPlace, onDone: (ids: readonly string[]
 
   const actions = useMemo(() => {
     const done = (ids: readonly string[]) => latest.current.onDone(ids);
+    const nameOf = (id: string) => store.getState().rows.get(id)?.title ?? '';
     const deleteNow = async (ids: readonly string[]) => {
       const { openedChat, onOpen } = latest.current;
       const left = openedChat !== undefined && ids.includes(openedChat) ? openedChat : undefined;
+      const names = new Map(ids.map(id => [id, nameOf(id)]));
       const answer = store.deleteChats(ids);
       done(ids);
       if (left !== undefined) onOpen();
@@ -45,7 +47,7 @@ export function useListActions(place: ListPlace, onDone: (ids: readonly string[]
         if (left !== undefined && window.location.href === address) latest.current.onOpen(left);
       };
       const offer = (deleted: readonly string[]) => ({
-        says: ({ tp }: Pick<I18nContextValue, 'tp'>) => tp('chat.list.deleted', deleted.length),
+        says: ({ tp }: Pick<I18nContextValue, 'tp'>) => tp('chat.list.deleted', deleted.length, { name: names.get(deleted[0]) ?? '' }),
         undo() {
           void store.restoreChats(deleted);
           goBack();
@@ -71,10 +73,11 @@ export function useListActions(place: ListPlace, onDone: (ids: readonly string[]
       async archive(chosen: readonly string[]) {
         const { rows } = store.getState();
         const ids = chosen.filter(id => rows.get(id)?.archivedAt === undefined);
+        const name = ids.length ? nameOf(ids[0]) : '';
         const answer = store.markChats(ids, { archivedAt: Date.now() });
         done(chosen);
         const change = store.offerUndo({
-          says: ({ tp }) => tp('chat.list.archived', ids.length),
+          says: ({ tp }) => tp('chat.list.archived', ids.length, { name }),
           undo: () => void store.markChats(ids, { archivedAt: null }),
         });
         if ((await answer).length) change();

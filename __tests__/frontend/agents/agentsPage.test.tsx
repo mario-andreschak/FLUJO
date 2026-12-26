@@ -1,7 +1,8 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 
-import { act, cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { UndoToast } from '@/frontend/components/ui';
 import { flowService } from '@/frontend/services/flow';
 import { personasService } from '@/frontend/services/personas';
 import { mcpService } from '@/frontend/services/mcp';
@@ -263,9 +264,36 @@ describe('the page of an agent', () => {
     const name = screen.getByRole('textbox', { name: 'Name of the agent' });
     type(name, 'Monthly report');
     fireEvent.keyDown(name, { key: 'Enter' });
+    expect(button('Monthly report')).toHaveFocus();
     await waitFor(() => expect(flujo.agents[0].name).toBe('Monthly report'), { timeout: 3_000 });
     click(button('More for Monthly report'));
     click(screen.getByRole('menuitem', { name: 'Undo' }));
+    await waitFor(() => expect(flujo.agents[0].name).toBe('Weekly report'), { timeout: 3_000 });
+  });
+
+  it('takes back with the key what was done last, on this page or beside it', async () => {
+    const { flujo } = renderAgents({ agents: [report()], address: page });
+    const rename = (from: string, to: string) => {
+      click(button(from));
+      type(screen.getByRole('textbox', { name: 'Name of the agent' }), to);
+      fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
+    };
+    const undoKey = () => fireEvent.keyDown(document.activeElement!, { key: 'z', ctrlKey: true });
+    await screen.findByRole('button', { name: 'Weekly report' });
+    rename('Weekly report', 'Monthly report');
+    const bringBack = jest.fn();
+    const column = render(<UndoToast items={[{ id: 'chat', message: 'A chat is deleted', onUndo: bringBack }]} onDismiss={() => {}} />);
+    const offeredBy = Date.now();
+    await waitFor(() => expect(Date.now()).toBeGreaterThan(offeredBy));
+    rename('Monthly report', 'Yearly report');
+    undoKey();
+    expect(button('Monthly report')).toHaveFocus();
+    expect(bringBack).not.toHaveBeenCalled();
+    undoKey();
+    expect(bringBack).toHaveBeenCalledTimes(1);
+    expect(button('Monthly report')).toBeInTheDocument();
+    column.unmount();
+    undoKey();
     await waitFor(() => expect(flujo.agents[0].name).toBe('Weekly report'), { timeout: 3_000 });
   });
 
@@ -537,6 +565,22 @@ describe('the page of an agent', () => {
     click(await screen.findByRole('button', { name: 'Add an app' }));
     click(await screen.findByRole('menuitem', { name: /calendar/ }));
     await waitFor(() => expect(flujo.agents[0].nodes.map(node => (node.data.properties as { boundServer?: string } | undefined)?.boundServer)).toContain('calendar'), { timeout: 3_000 });
+    const remove = screen.getByRole('button', { name: 'Remove calendar' });
+    act(() => remove.focus());
+    click(remove);
+    expect(button('Add an app')).toHaveFocus();
+  });
+
+  it('finds an app by keyboard alone where there are many: into the search, down into the list, and up again', async () => {
+    renderAgents({ agents: [report()], apps: Array.from({ length: 12 }, (_, index) => app(`app ${index}`)), address: `${page}&step=write` });
+    click(await screen.findByRole('button', { name: 'Add an app' }));
+    const field = await screen.findByRole('searchbox');
+    await waitFor(() => expect(field).toHaveFocus());
+    type(field, 'app 11');
+    fireEvent.keyDown(field, { key: 'ArrowDown' });
+    expect(screen.getByRole('menuitem', { name: /app 11/ })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
+    expect(field).toHaveFocus();
   });
 
   it('shows ways that cross as a map and says why', async () => {
@@ -597,6 +641,8 @@ describe('a new agent', () => {
     click(await screen.findByRole('button', { name: /Start with an empty agent/ }));
     await waitFor(() => expect(flujo.agents).toHaveLength(1));
     await waitFor(() => expect(window.location.search).toContain(`flow=${flujo.agents[0].id}&mode=edit`));
+    await waitFor(() => expect(button(flujo.agents[0].name)).toHaveFocus());
+    expect(screen.queryByText(/no longer exists/)).not.toBeInTheDocument();
     expect(flujo.agents[0].nodes.map(node => (node.data.properties as { boundModel?: string } | undefined)?.boundModel)).toContain('Claude');
   });
 
