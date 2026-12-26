@@ -8,6 +8,7 @@ it('gives the lines that belong together, for the port this page was opened at, 
   const notice = screen.getByTestId('docker-computer-unknown');
   const port = window.location.port || '4200';
   expect(notice).toHaveTextContent('cannot see that you are at this computer');
+  fireEvent.click(screen.getByRole('button', { name: 'Show the lines' }));
   expect(notice).toHaveTextContent(`"127.0.0.1:${port}:4200"`);
   expect(notice).toHaveTextContent(`FLUJO_PORT_ON_THIS_COMPUTER: "127.0.0.1:${port}"`);
   expect(screen.getByRole('link', { name: 'Turn on sign-in' })).toHaveAttribute('href', '/settings?section=users');

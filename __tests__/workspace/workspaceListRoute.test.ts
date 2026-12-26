@@ -17,6 +17,7 @@ const mockRenameWorkspace = jest.fn(async (_name: string, newName: string) => ({
   isDefault: false,
 }));
 const mockDeleteWorkspace = jest.fn(async (_name: string) => undefined);
+const mockRetryNow = jest.fn();
 const mockUpdateWorkspaceRoots = jest.fn(async (name: string, roots: unknown) => ({
   name,
   color: '#2E9E5B',
@@ -31,6 +32,7 @@ jest.mock('@/backend/services/workspace/layoutReadiness', () => ({
   isWorkspaceLayoutRetrying: () => mockRetrying(),
   hasWorkspaceLayoutFailedRepeatedly: () => mockFailedRepeatedly(),
   getWorkspaceLayoutError: () => mockLayoutError(),
+  retryWorkspaceLayoutNow: () => mockRetryNow(),
 }));
 
 jest.mock('@/backend/services/mcp', () => ({
@@ -136,9 +138,11 @@ describe('installation-wide workspace discovery route', () => {
     process.env.FLUJO_CONTAINER = '1';
     try {
       const { refusedFolder } = await (await GET()).json();
+      expect(mockRetryNow).toHaveBeenCalledTimes(1);
       expect(refusedFolder).toEqual({ folder: getDataDir(), command: `docker compose exec --user root flujo chown -R node:node ${getDataDir()}` });
       mockLayoutError.mockReturnValue(Object.assign(new Error('full'), { code: 'ENOSPC' }));
       expect(await (await GET()).json()).not.toHaveProperty('refusedFolder');
+      expect(mockRetryNow).toHaveBeenCalledTimes(1);
     } finally {
       mockLayoutError.mockReturnValue(undefined);
       if (before === undefined) delete process.env.FLUJO_CONTAINER; else process.env.FLUJO_CONTAINER = before;

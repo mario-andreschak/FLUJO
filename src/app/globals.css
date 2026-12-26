@@ -246,6 +246,22 @@ a {
   color: var(--text-2);
   font-size: var(--font-small);
   font-weight: 570;
+  text-align: center;
+}
+
+.app-loading__content code {
+  overflow-wrap: anywhere;
+}
+
+.app-loading__content button {
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--raised);
+  font: inherit;
+  cursor: pointer;
 }
 
 .app-loading__mark {

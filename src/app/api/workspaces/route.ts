@@ -19,6 +19,7 @@ import {
   getWorkspaceLayoutStatus,
   hasWorkspaceLayoutFailedRepeatedly,
   isWorkspaceLayoutRetrying,
+  retryWorkspaceLayoutNow,
   waitForWorkspaceLayoutReady,
   waitForWorkspaceLayoutRetry,
   type WorkspaceLayoutStatus,
@@ -67,6 +68,7 @@ async function waitForLayout(request: Request): Promise<NextResponse | null> {
   let layoutStatus = getWorkspaceLayoutStatus();
   if (layoutStatus === 'failed' || (layoutStatus === 'preparing' && isWorkspaceLayoutRetrying())) {
     // A failed preparation is tried again (#1452): wait for that attempt.
+    if (refusedFolder(getWorkspaceLayoutError())) retryWorkspaceLayoutNow();
     await waitForWorkspaceLayoutRetry(startupWaitFor(request));
     layoutStatus = getWorkspaceLayoutStatus();
   }

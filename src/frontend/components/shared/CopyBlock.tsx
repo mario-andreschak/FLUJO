@@ -16,7 +16,7 @@ export default function CopyBlock({ text }: { text: string }) {
   useTimeout(() => setIsCopied(false), isCopied ? COPIED_SHOWS_MS : null);
   return (
     <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1, minWidth: 0 }}>
-      <Typography variant="body2" component="code" sx={{ fontFamily: 'var(--font-geist-mono), monospace', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', minWidth: 0 }}>
+      <Typography variant="body2" component="code" sx={{ fontFamily: 'var(--font-geist-mono), monospace', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', minWidth: 0, my: 1, px: 1.5, py: 1, borderRadius: 1 }}>
         {text}
       </Typography>
       <QuietButton onClick={() => void copyText(text).then(setIsCopied)}>{t(isCopied ? 'newVersion.copied' : 'newVersion.copy')}</QuietButton>

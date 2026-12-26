@@ -148,6 +148,12 @@ function restartFailedPreparation(): Promise<unknown> | undefined {
   return getWorkspaceLayoutPreparation();
 }
 
+/** Whoever waits may just have repaired what stood in the way, so the next attempt does not sit out its pause. */
+export function retryWorkspaceLayoutNow(): void {
+  retryState().dueAt = 0;
+  restartFailedPreparation();
+}
+
 /** Why the last attempt failed; nothing while the next one runs or once one succeeded. */
 export const getWorkspaceLayoutError = (): unknown => global.__flujo_workspace_layout_error;
 
