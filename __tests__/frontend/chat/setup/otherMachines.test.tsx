@@ -14,7 +14,7 @@ const laptop = `m_${'l'.repeat(26)}`;
 const studio = `m_${'s'.repeat(26)}`;
 const brainOf = (machineId: string, name: string): Model => ({
   id: `fleet:${machineId}:0123456789ab`, name: 'brain', displayName: `Brain · ${name}`, ApiKey: '', provider: 'fleet', adapter: 'fleet',
-  fleet: { machineId, offered: 'brain', callAs: 'brain', kind: 'model', shownAs: name },
+  fleet: { machineId, offered: 'brain', callAs: 'brain', kind: 'model', shownAs: `brain · ${name}` },
 });
 const brains = [brainOf(laptop, 'Laptop'), brainOf(studio, 'Studio PC')];
 const folder = { path: '/projects/website', name: 'website' };
@@ -45,6 +45,30 @@ test('an AI of a machine that is away says since when, and can still be chosen',
   fireEvent.click(await screen.findByText(/Laptop.*Not reachable since/));
   expect(container.querySelector(`[data-answerer="${brains[1].id}"]`)?.textContent).not.toMatch(/Not reachable/);
   await waitFor(() => expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ id: brains[0].id })));
+});
+
+const shared = { kind: 'model', machineId: studio, machineName: 'Studio PC', name: 'Painter', callAs: 'model-Painter', payment: 'perUse' } as const;
+
+test('the search for a machine finds what it shares, and choosing that uses it', async () => {
+  const onChoose = jest.fn();
+  const used = jest.fn();
+  const linkedOnly = global.fetch;
+  global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+    if (!url.startsWith(`/api/fleet/machines/${studio}/use`)) return linkedOnly(url, init);
+    used(JSON.parse(String(init?.body)));
+    const body = { kind: 'model', machineId: studio, localId: brains[1].id, name: 'Painter · Studio PC', updated: false };
+    return { ok: true, status: 201, headers: new Map([['content-type', 'application/json']]), json: async () => body, text: async () => JSON.stringify(body) };
+  }) as unknown as typeof fetch;
+  await show(<AnswererChooser chosen={new Set()} onChoose={onChoose} onConnect={() => undefined} onInOrder={() => undefined} />, {
+    ais: async () => [brains[0]], sharedByMachines: async () => [shared],
+  });
+  await screen.findByText(brains[0].displayName!);
+  expect(screen.queryByText('Painter · Studio PC')).toBeNull();
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'studio' } });
+  expect(await screen.findByText('Costs per use, paid by “Studio PC” · not used here yet')).toBeTruthy();
+  fireEvent.click(screen.getByText('Painter · Studio PC'));
+  await waitFor(() => expect(onChoose).toHaveBeenCalledWith({ kind: 'ai', id: brains[1].id, name: 'Painter · Studio PC' }));
+  expect(used).toHaveBeenCalledWith({ kind: 'model', id: 'model-Painter' });
 });
 
 test('an app of a machine that is away says so instead of asking for the person', async () => {

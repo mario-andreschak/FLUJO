@@ -45,7 +45,7 @@ it.each([[true, 1], [false, 0]])('says that the AIs could not be read only while
   jest.spyOn(reach, 'is').mockReturnValue(isReached);
   renderPage([], { readModels: () => Promise.reject(new Error('gone')) });
   await act(async () => {});
-  expect(screen.queryAllByRole('button', { name: 'Try again' })).toHaveLength(count);
+  await waitFor(() => expect(screen.queryAllByRole('button', { name: 'Try again' })).toHaveLength(count));
 });
 
 it('says where one is before the AIs are read', async () => {

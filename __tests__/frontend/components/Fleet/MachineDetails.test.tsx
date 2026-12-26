@@ -1,7 +1,10 @@
 /** One machine of the page Machines: what it can be told, what it may do here, what it has and how it is reached. */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { FLEET_API } from '@/frontend/components/Fleet/api';
+import { mcpService } from '@/frontend/services/mcp';
+import { trashService } from '@/frontend/services/trash';
 import { fleetActionLimitMs, type FleetMachineView } from '@/shared/types/fleet';
+import type { DeletedSummary } from '@/shared/types/trash';
 import { IDS } from '../../../fixtures/fleet/fleetFixture';
 import { FakeEventSource, choose, closeToast, details, fixture, hold, mock, noRow, openedAt, row, showPage, speak, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
 
@@ -405,9 +408,44 @@ describe('what it has', () => {
     fireEvent.click(within(laptop).getByRole('button', { name: t('fleet.use.open') }));
     const sheet = await screen.findByRole('dialog', { name: t('fleet.use.title', { name: 'Travel laptop' }) });
     fireEvent.click(await within(sheet).findByRole('button', { name: t('fleet.resources.useHereNamed', { name: 'Claude Opus' }) }));
-    expect(await within(sheet).findByText(t('fleet.use.addedAs', { name: 'Claude Opus on Travel laptop' }))).toBeInTheDocument();
+    expect(await within(sheet).findByText(t('fleet.use.usedAs', { name: 'Claude Opus on Travel laptop' }))).toBeInTheDocument();
     expect(writes(FLEET_API.machineUse(IDS.laptop))).toEqual([expect.objectContaining({ body: { kind: 'model', id: 'mdl-opus' }, ownerHeader: true })]);
     expect(within(sheet).getByText('browser')).toBeInTheDocument();
+  });
+
+  it('says of each AI who pays for it there', async () => {
+    const laptop = await showMachine(IDS.laptop);
+    fireEvent.click(within(laptop).getByRole('button', { name: t('fleet.use.open') }));
+    const sheet = await screen.findByRole('dialog', { name: t('fleet.use.title', { name: 'Travel laptop' }) });
+    expect(await within(sheet).findByText(t('aiModels.line.there.perUse', { name: 'Travel laptop' }))).toBeInTheDocument();
+  });
+
+  it('shows on every opening what is used here already, and stops using it, with a way back', async () => {
+    const deleted = jest.spyOn(mcpService, 'deleteServerConfig').mockResolvedValue({ status: 'deleted', deleted: { trashId: 'trash-github' } as DeletedSummary });
+    const restored = jest.spyOn(trashService, 'restore').mockResolvedValue(undefined);
+    const laptop = await showMachine(IDS.laptop);
+    fireEvent.click(within(laptop).getByRole('button', { name: t('fleet.use.open') }));
+    const sheet = await screen.findByRole('dialog', { name: t('fleet.use.title', { name: 'Travel laptop' }) });
+    const used = t('fleet.use.usedAs', { name: 'github · Travel laptop' });
+    expect(await within(sheet).findByText(used)).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole('button', { name: t('fleet.use.stopNamed', { name: 'github' }) }));
+    expect(await within(sheet).findByRole('button', { name: t('fleet.resources.useHereNamed', { name: 'github' }) })).toBeInTheDocument();
+    expect(deleted).toHaveBeenCalledWith('github-travel-laptop');
+    fireEvent.click(await screen.findByRole('button', { name: t('ui.undo') }));
+    expect(await within(sheet).findByText(used)).toBeInTheDocument();
+    expect(restored).toHaveBeenCalledWith('trash-github');
+  });
+
+  it('still shows what is used of a machine that is asleep', async () => {
+    const isAsleep = ({ directory }: typeof fixture) => {
+      const entry = directory.find(({ machineId }) => machineId === IDS.laptop)!;
+      Object.assign(entry, { state: 'sleeping', offers: undefined });
+    };
+    const laptop = await showMachine(IDS.laptop, { prepare: isAsleep });
+    fireEvent.click(within(laptop).getByRole('button', { name: t('fleet.use.open') }));
+    const sheet = await screen.findByRole('dialog', { name: t('fleet.use.title', { name: 'Travel laptop' }) });
+    expect(await within(sheet).findByRole('button', { name: t('fleet.use.stopNamed', { name: 'github' }) })).toBeInTheDocument();
+    expect(within(sheet).getByText(t('fleet.use.asleep', { name: 'Travel laptop' }))).toBeInTheDocument();
   });
 });
 

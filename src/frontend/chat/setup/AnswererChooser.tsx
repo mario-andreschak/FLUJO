@@ -10,15 +10,18 @@ import SearchRounded from '@mui/icons-material/SearchRounded';
 import { useAwayText } from '@/frontend/components/Fleet/useAwayText';
 import { connectionLine } from '@/frontend/components/models/page/modelFacts';
 import { connectionOf } from '@/shared/types/model/connection';
+import Spinner from '@/frontend/components/shared/Spinner';
 import { CutText, ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isTouchDevice } from '@/frontend/utils/keyboard';
-import { fleetMachineOf } from '@/shared/fleetModels';
+import { fleetMachineOf, fleetModelName } from '@/shared/fleetModels';
 import type { Model } from '@/shared/types/model';
 import { distinctModelNames, distinctNames } from '@/utils/shared/distinctNames';
 import { answererOfAi, isFirstThisThenThat, type Answerer } from './answerers';
 import { NeedsAgent, useNeedsAgent } from './NeedsAgent';
-import { useSetupServices, type AgentChoice } from './services';
+import { NotTaken } from './NotTaken';
+import { useSetupServices, type AgentChoice, type SharedChoice } from './services';
+import { useFromMachine } from './useFromMachine';
 import { Loaded } from '@/frontend/components/shared/Loaded';
 import { useReading } from '@/frontend/hooks/useReading';
 import { useWhenAisChange } from './useWhenAisChange';
@@ -41,12 +44,15 @@ interface Choosing {
   onChoose: (answerer: Answerer) => void;
 }
 
-function Mark({ several, isChosen }: { several: boolean; isChosen: boolean }) {
+function Mark({ several, isChosen, isBusy }: { several: boolean; isChosen: boolean; isBusy: boolean }) {
+  if (isBusy) return <Spinner size="small" />;
   if (!several) return isChosen && <CheckRounded color="primary" fontSize="small" />;
   return isChosen ? <CheckBoxRounded color="primary" fontSize="small" /> : <CheckBoxOutlineBlankRounded color="disabled" fontSize="small" />;
 }
 
-function Group({ title, rows, chosen, several = false, onChoose, more }: Choosing & {
+function Group({ title, rows, chosen, several = false, busy = null, onChoose, more }: Choosing & {
+  /** The one that is being made usable. */
+  busy?: string | null;
   title: string;
   rows: readonly Row[];
   more?: ReactNode;
@@ -65,7 +71,7 @@ function Group({ title, rows, chosen, several = false, onChoose, more }: Choosin
                 secondary={about && <CutText variant="inherit">{about}</CutText>}
                 selected={isChosen}
                 checked={several ? isChosen : undefined}
-                trailing={<Mark several={several} isChosen={isChosen} />}
+                trailing={<Mark several={several} isChosen={isChosen} isBusy={busy === answerer.id} />}
                 onSelect={() => onChoose(answerer)}
               />
             </div>
@@ -99,6 +105,13 @@ export function AnswererChooser({ meeting, onConnect, onInOrder, ...choosing }: 
     ? rows.filter(({ name, about }) => `${name} ${about ?? ''}`.toLocaleLowerCase().includes(wanted))
     : rows;
   const nameById = useMemo(() => distinctModelNames(ais.value ?? []), [ais.value]);
+  const shared = useReading(needsAgent ? null : 'shared by machines', services.sharedByMachines);
+  const fromMachine = useFromMachine((answerer) => { void shared.readAgain(); choosing.onChoose(answerer); });
+  const choiceOf = (offer: SharedChoice) => {
+    const input = { fleet: { machineId: offer.machineId, target: offer.callAs, targetKind: offer.kind } };
+    return { key: `${offer.machineId}:${offer.callAs}`, name: fleetModelName(offer.name, offer.machineName), input };
+  };
+  const sharedChoices = wanted ? (shared.value ?? []).map(offer => ({ offer, ...choiceOf(offer) })) : [];
   const awayText = useAwayText((ais.value ?? []).map(fleetMachineOf));
   const rowOfAi = (model: Model): Row => ({
     answerer: answererOfAi(model),
@@ -127,8 +140,13 @@ export function AnswererChooser({ meeting, onConnect, onInOrder, ...choosing }: 
     agents: rows('agent', agents.value ?? []),
     memory: rows('memory', agentsWithMemory.value ?? []),
     inOrder: found(inOrder.map(rowOfOrder)),
+    shared: found(sharedChoices.map(({ key, name, offer }) => ({
+      answerer: { kind: 'ai', id: key, name },
+      name,
+      about: [connectionLine({ kind: 'machine', name: offer.machineName, payment: offer.payment }, { t }), t('chat.setup.notUsedYet')].join(' · '),
+    }))),
   };
-  const areAllKnown = (needsAgent || ais.value) && agents.value && agentsWithMemory.value;
+  const areAllKnown = (needsAgent || (ais.value && (shared.value || shared.failure !== undefined))) && agents.value && agentsWithMemory.value;
 
   return (
     <div className={styles.chooser}>
@@ -162,6 +180,14 @@ export function AnswererChooser({ meeting, onConnect, onInOrder, ...choosing }: 
           )}
         </Loaded>
       )}
+      {wanted && <NotTaken problem={fromMachine.problem} failed={fromMachine.failed} />}
+      <Group
+        title={t('chat.a2a.fleetSection')}
+        rows={fits.shared}
+        chosen={choosing.chosen}
+        busy={fromMachine.takenKey}
+        onChoose={({ id }) => fromMachine.take(sharedChoices.find(({ key }) => key === id)!)}
+      />
       <Loaded from={agents} failed={t('chat.setup.agentsNotLoaded')}>
         {() => <Group title={t('chat.setup.agents')} rows={fits.agents} {...choosing} />}
       </Loaded>

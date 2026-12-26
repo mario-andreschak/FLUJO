@@ -848,6 +848,8 @@ export interface StatisticsRankingRow extends StatisticsNumbers {
   since?: string;
   /** How an AI model is paid, when rows are AI models that still exist. */
   billing?: ModelAllowance['billing'];
+  /** The other machine an AI model runs on, which pays for it. */
+  paidBy?: string;
 }
 
 /** The first rows for everything but chats, which can be many thousands. */

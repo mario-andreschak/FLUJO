@@ -2,6 +2,7 @@
  * Fleet: shapes shared by the fleet service, its routes and the Fleet page.
  * Design: docs/features/fleet.md.
  */
+import type { AiPayment } from '@/shared/fleetModels';
 
 export const FLEET_PROTOCOL_VERSION = 1 as const;
 
@@ -935,7 +936,7 @@ export interface FleetLoginPushResult {
 export interface FleetOffers {
   machineId?: string;
   /** `callAs` is the name to use on `/v1/responses` (`model-<name>` or `flow-<name>`). */
-  models: Array<{ id: string; name: string; callAs: string; provider?: string }>;
+  models: Array<{ id: string; name: string; callAs: string; provider?: string; payment?: AiPayment }>;
   agents: Array<{ id: string; name: string; callAs: string; isDefault?: boolean }>;
   tools: Array<{ name: string; enabled: boolean }>;
 }
@@ -960,9 +961,23 @@ export interface FleetDirectoryEntry {
   scopesHeld: FleetScope[];
   offers?: FleetOffers;
   problem?: FleetProblem;
+  /** What the selected workspace uses of it, also while it is away. */
+  usedHere: FleetUsedHere[];
 }
 
 export type FleetUseKind = 'model' | 'agent' | 'tool-server';
+
+/** A model, agent or app of another machine that was made usable here. */
+export interface FleetUsedHere {
+  kind: FleetUseKind;
+  /** Its `callAs` in that machine's offers; for an app its name there. */
+  id: string;
+  /** Its name there. */
+  offered: string;
+  /** The model id or app name it has here, and what it is called here. */
+  localId: string;
+  name: string;
+}
 
 /** `POST /api/fleet/machines/[machineId]/use`: make another machine's model, agent or tool server usable here. */
 export interface FleetUseRequest {

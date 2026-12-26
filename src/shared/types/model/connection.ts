@@ -1,5 +1,5 @@
 import { isA2AModel } from '@/shared/a2aModels';
-import { isFleetModel } from '@/shared/fleetModels';
+import { isFleetModel, type AiPayment } from '@/shared/fleetModels';
 import { keyDestinationName } from './keyDestination';
 import { isOwnerCredentialBoundModel, type Model } from './model';
 import { PROVIDER_INFO, getProviderProfile, resolveModelAdapter, type ModelProvider } from './provider';
@@ -8,7 +8,7 @@ import { serviceNameOf } from './serviceNames';
 /** Where an AI runs and who pays for it, as far as its settings say. */
 export type Connection =
   | { kind: 'order'; first?: Model; then?: Model }
-  | { kind: 'machine'; name?: string }
+  | { kind: 'machine'; name?: string; payment?: AiPayment }
   | { kind: 'agent' }
   | { kind: 'here' }
   | { kind: 'ownServer'; name: string }
@@ -26,9 +26,9 @@ export function connectionOf(model: Model, models: readonly Model[] = []): Conne
     return { kind: 'order', first, then };
   }
   if (isFleetModel(model)) {
-    const { offered, shownAs } = model.fleet ?? {};
+    const { offered, shownAs, payment } = model.fleet ?? {};
     const name = offered && shownAs?.startsWith(`${offered} · `) ? shownAs.slice(offered.length + 3) : undefined;
-    return { kind: 'machine', name };
+    return { kind: 'machine', name, payment };
   }
   if (isA2AModel(model)) return { kind: 'agent' };
   const hasKey = Boolean(model.ApiKey?.trim());
@@ -50,6 +50,18 @@ export function connectionOf(model: Model, models: readonly Model[] = []): Conne
     service: named ?? (place === 'api.openai.com' ? 'OpenAI' : place),
     isMissing: !hasKey && !isOwnerCredentialBoundModel(model),
   };
+}
+
+/** Who pays for an AI, as other machines are told: never whose key or which address. */
+export function paymentOf(model: Model, models: readonly Model[]): AiPayment | undefined {
+  const connection = connectionOf(model, models);
+  switch (connection.kind) {
+    case 'order': return connection.first && paymentOf(connection.first, []);
+    case 'plan': return connection.plan;
+    case 'key': return 'perUse';
+    case 'here': return 'nothing';
+    default: return undefined;
+  }
 }
 
 /** These answer where the person runs them, so nobody but the person knows the address. */

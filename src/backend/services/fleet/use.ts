@@ -153,7 +153,7 @@ export async function makeUsableHere(machineId: string, request: FleetUseRequest
       adapter: FLEET_MODEL_PROVIDER,
       baseUrl: relayBase(machineId),
       supportsTools: true,
-      fleet: { machineId, offered: offered.name, callAs: offered.callAs, kind: request.kind === 'agent' ? 'agent' : 'model', shownAs: displayName },
+      fleet: { machineId, offered: offered.name, callAs: offered.callAs, kind: request.kind === 'agent' ? 'agent' : 'model', shownAs: displayName, ...('payment' in offered ? { payment: offered.payment } : {}) },
       ApiKey: token,
     };
     const saved = existing ? await modelService.updateModel(model) : await modelService.addModel(model);

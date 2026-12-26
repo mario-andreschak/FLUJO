@@ -363,13 +363,14 @@ export function fleetFixture(now = Date.now()): FleetFixture {
   ];
 
   const directory: FleetDirectoryEntry[] = [
-    { machineId: IDS.studio, name: 'Studio PC', kind: 'desktop', isThis: true, state: 'online', scopesHeld: [] },
+    { machineId: IDS.studio, name: 'Studio PC', kind: 'desktop', isThis: true, state: 'online', scopesHeld: [], usedHere: [] },
     {
       machineId: IDS.laptop, name: 'Travel laptop', kind: 'desktop', isThis: false, state: 'online', lastSeenAt: ago(1), scopesHeld: ALL_SCOPES,
+      usedHere: [{ kind: 'tool-server', id: 'github', offered: 'github', localId: 'github-travel-laptop', name: 'github · Travel laptop' }],
       offers: {
         machineId: IDS.laptop,
         models: [
-          { id: 'mdl-opus', name: 'Claude Opus', callAs: 'model-Claude Opus', provider: 'anthropic' },
+          { id: 'mdl-opus', name: 'Claude Opus', callAs: 'model-Claude Opus', provider: 'anthropic', payment: 'perUse' },
           { id: 'mdl-qwen', name: 'Qwen 3.5 Coder (local)', callAs: 'model-Qwen 3.5 Coder (local)', provider: 'ollama' },
         ],
         agents: [{ id: 'flow-research', name: 'Research assistant', callAs: 'flow-Research assistant', isDefault: true }],
@@ -377,7 +378,7 @@ export function fleetFixture(now = Date.now()): FleetFixture {
       },
     },
     {
-      machineId: IDS.modal, name: 'Modal worker', kind: 'modal', isThis: false, state: 'sleeping', lastSeenAt: ago(95), scopesHeld: ALL_SCOPES,
+      machineId: IDS.modal, name: 'Modal worker', kind: 'modal', isThis: false, state: 'sleeping', lastSeenAt: ago(95), scopesHeld: ALL_SCOPES, usedHere: [],
     },
   ];
 

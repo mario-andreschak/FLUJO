@@ -1,14 +1,17 @@
 'use client';
 
 import { createContext, useContext } from 'react';
+import { FLEET_API } from '@/frontend/components/Fleet/api';
 import { flowService } from '@/frontend/services/flow';
 import { mcpService } from '@/frontend/services/mcp';
 import { modelService } from '@/frontend/services/model';
 import { personasService } from '@/frontend/services/personas';
 import type { ProjectAction, ProjectInfo } from './projects';
+import { request } from '@/frontend/utils/request';
 import { shownServerName } from '@/frontend/utils/shownServerName';
 import { serverIsUsable } from '@/shared/config/mcpIdleClose';
 import { machineOfAppRelayUrl } from '@/shared/fleetModels';
+import type { FleetDirectoryEntry, FleetOffers, LinkedMachine } from '@/shared/types/fleet';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Model } from '@/shared/types/model';
 import { withListedCapabilities } from '@/shared/types/model/listedCapabilities';
@@ -60,6 +63,13 @@ export interface FolderContent {
   folders: Array<{ name: string; path: string }>;
 }
 
+/** An AI or agent another machine shares that nobody uses here yet. */
+export interface SharedChoice extends Pick<FleetOffers['models'][number], 'name' | 'callAs' | 'payment'> {
+  kind: 'model' | 'agent';
+  machineId: string;
+  machineName: string;
+}
+
 /** What the setup of a chat asks this installation for. */
 export interface SetupServices extends Connecting {
   agents(): Promise<AgentChoice[]>;
@@ -69,6 +79,8 @@ export interface SetupServices extends Connecting {
   optionsOf(aiId: string): Promise<ModelConfigurationCapabilities>;
   /** The same with what the program of its sign-in lists, which can take a while. */
   listedOptionsOf(aiId: string): Promise<ModelConfigurationCapabilities>;
+  /** What the linked machines that are on share and nobody uses here yet. */
+  sharedByMachines(): Promise<SharedChoice[]>;
   apps(): Promise<AppChoice[]>;
   toolsOf(server: string): Promise<ToolChoice[]>;
   projects(): Promise<ProjectInfo[]>;
@@ -127,6 +139,22 @@ export function createSetupServices(): SetupServices {
 
     optionsOf: aiId => optionsOf(aiId, async () => undefined),
     listedOptionsOf: aiId => optionsOf(aiId, listedByProvider),
+
+    async sharedByMachines() {
+      const { machines: linked } = await request<{ machines: LinkedMachine[] }>('/api/fleet/linked');
+      if (!linked.length) return [];
+      const { machines } = await request<{ machines: FleetDirectoryEntry[] }>(FLEET_API.directory);
+      return machines.flatMap(({ machineId, name: machineName, offers, scopesHeld, usedHere }) => {
+        if (!offers || !scopesHeld.includes('models')) return [];
+        const shared = [
+          ...offers.models.map(({ name, callAs, payment }) => ({ kind: 'model' as const, name, callAs, payment })),
+          ...offers.agents.map(({ name, callAs }) => ({ kind: 'agent' as const, name, callAs })),
+        ];
+        return shared
+          .filter(({ kind, callAs }) => !usedHere.some(used => used.kind === kind && used.id === callAs))
+          .map(offer => ({ ...offer, machineId, machineName }));
+      });
+    },
 
     async apps() {
       const configs = await mcpService.loadServerConfigs();
