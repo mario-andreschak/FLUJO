@@ -54,6 +54,15 @@ it('saves nothing of a work that fails, except what had to be saved anyway', asy
   expect(await withPersonaRuntimeLock(JIM, () => saysNow('personas'))).toBe('before');
 });
 
+it('counts as saves somebody waits for, so that a running backup gives way to them', async () => {
+  const { __flujoSavesUnderWay: underWay } = globalThis as unknown as { __flujoSavesUnderWay: { now: Set<unknown> } };
+  await withPersonaRuntimeLock(JIM, async () => {
+    const noted = jest.spyOn(underWay.now, 'add');
+    await saveTogether(async () => { await save('personas', 'now'); await save('persona-leases', 'now'); });
+    expect(noted).toHaveBeenCalledTimes(2);
+  });
+});
+
 it('writes what is saved twice once, at its last place', async () => {
   const named: string[] = [];
   const rename = fs.rename.bind(fs);

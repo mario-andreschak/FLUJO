@@ -1,6 +1,7 @@
 import { constants, promises as fs, type BigIntStats } from 'node:fs';
 import path from 'node:path';
 import { createLogger } from '@/utils/logger';
+import { aSave } from '@/utils/savesUnderWay';
 import { runInWriteChain, writeFileAtomic } from '@/utils/storage/backend';
 import { eraOf, pieceHere, type PartOfPiece } from '@/utils/storage/lockedFiles';
 import { shortTurn } from '@/utils/shortTurn';
@@ -329,20 +330,20 @@ export class PersonaIndex {
     const file = personaIndexFile(personaId);
     const isNew = flags === 'ax';
     if (isNew) await fs.mkdir(path.dirname(file), { recursive: true });
-    let handle: Awaited<ReturnType<typeof fs.open>> | undefined;
+    let opened: Awaited<ReturnType<typeof fs.open>> | undefined;
     try {
-      handle = await retryTransientFileOperation(() => fs.open(file, flags), { label: 'persona-index-add' });
+      const handle = opened = await retryTransientFileOperation(() => fs.open(file, flags), { label: 'persona-index-add' });
       const stats = await handle.stat({ bigint: true });
       if (!isNew && (nameOf(stats) !== known.name || Number(stats.size) !== known.size)) return false;
       await handle.appendFile(text);
-      await handle.sync();
+      await aSave(() => handle.sync());
       Object.assign(known, { name: nameOf(stats), size: known.size + Buffer.byteLength(text), isWhole: true });
       return true;
     } catch (error) {
       if (!isNew && isNotThere(error)) return false;
       throw error;
     } finally {
-      await handle?.close();
+      await opened?.close();
       noteFileChanged(file);
     }
   }

@@ -383,7 +383,7 @@ async function writeBeside(written: WrittenFile): Promise<void> {
   const handle = await fs.open(written.tmpPath, 'wx', 0o600);
   try {
     await handle.writeFile(written.text);
-    await handle.sync();
+    await aSave(() => handle.sync());
   } finally {
     written.owned = await handle.stat({ bigint: true }).finally(() => handle.close());
   }
