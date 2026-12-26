@@ -3,6 +3,7 @@
 import { CutText, Raw } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { ChatMessage } from '@/shared/chatAttachments/apiContent';
+import { sayStep, stepLineOf } from '@/shared/utils/stepLineOf';
 import { Fold, Quiet } from '../pieces';
 import styles from './Requests.module.css';
 
@@ -27,7 +28,7 @@ export function Message({ message }: { message: ChatMessage }) {
   const { t } = useI18n();
   const text = textOf(message.content);
   const calls = message.role === 'assistant' ? message.tool_calls?.filter(call => call.type === 'function') ?? [] : [];
-  const first = text.trim() || calls.map(({ function: { name } }) => name).join(', ');
+  const first = text.trim() || calls.map(({ function: { name, arguments: sent } }) => sayStep(stepLineOf({ toolName: name, arguments: sent }), t, false)).join(', ');
   return (
     <li>
       <Fold

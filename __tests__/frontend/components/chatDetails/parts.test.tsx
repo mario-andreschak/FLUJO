@@ -642,14 +642,15 @@ describe('Step by step', () => {
     expect(screen.getByRole('button', { name: 'Do not pause' })).toBeEnabled();
     state = { status: 'paused_debug', breakpoints: [], debugState: { debugBoundary: {
       operation: 'node', phase: 'before', nodeId: 'check',
-      modelInput: { systemMessage: { content: 'Check the notes.' }, wireMessages: [{ id: 's', role: 'system', content: 'Check the notes.' }, { id: 'm', role: 'user', content: 'These are the notes' }] },
+      modelInput: { systemMessage: { content: 'Check the notes.' }, wireMessages: [{ id: 's', role: 'system', content: 'Check the notes.' }, { id: 'm', role: 'user', content: 'These are the notes' }, { id: 'c', role: 'assistant', content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'files__read_file', arguments: '{"path":"notes.md"}' } }] }] },
     } } };
     await doing(() => chat.server.startRun('a'));
     await says(chat, { type: 'run:paused', reason: 'debug', held: { does: 'begins', step: 'Check them' } });
     expect(await screen.findByText('Next: “Claude”')).toBeVisible();
     const steps = section('Step by step');
-    await click(steps.getByText('What the AI gets next · 2 messages'));
+    await click(steps.getByText('What the AI gets next · 3 messages'));
     expect(steps.getByText('These are the notes')).toBeVisible();
+    expect(steps.getByText('Read notes.md')).toBeVisible();
     expect(steps.getByRole('button', { name: /Write the notes.*What the AI got and what it answered/ })).toBeVisible();
     expect(steps.queryByText(/Long ago/)).toBeNull();
     chat.server.finishRun('a');
