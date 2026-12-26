@@ -28,7 +28,7 @@ export interface PlaceOnMap {
 export type Side = 'below' | 'above' | 'right' | 'left';
 
 /** Where a name stands beside its place, and its room in pixels. */
-export interface NameOnMap { side: Side; width: number; lines: number; says?: string }
+export interface NameOnMap { side: Side; width: number; lines: number; nameLines: number; says?: string; isCut?: boolean }
 
 interface Size { width: number; height: number }
 interface Taken { id: string; isDot?: boolean; left: number; right: number; top: number; bottom: number }
@@ -43,6 +43,8 @@ const PADDING = 5;
 const GAP = 6;
 const WIDE = 160;
 const WIDEST = 260;
+/** Shorter than a line, a name ends in "…". */
+const CUT = [130, 100, 72, 48];
 /** A name with its state over more lines than this stands better at another side. */
 const EASY_TO_READ = 3;
 
@@ -67,18 +69,19 @@ function widthsOf(text: string): [one: number, two: number] {
   return [widthOf(text), Math.min(half, ...breaks)];
 }
 
-interface Shape { width: number; lines: number; says?: string }
+type Shape = Omit<NameOnMap, 'side'>;
 
-/** The forms a name can have, the best first: one line, then two, and only a very long name is cut there. */
-function shapesOf({ name, shown, brief }: PlaceOnMap, hasState: boolean): { withState: Shape[]; alone: Shape[] } {
+/** The forms a name can have, the best first: one line, then two, and shorter only where there is no room. */
+function shapesOf({ name, shown, brief }: PlaceOnMap, hasState: boolean): Record<'withState' | 'alone' | 'cut', Shape[]> {
   const inRoom = (shapes: Shape[]) => shapes.filter(({ width }) => width <= WIDEST).toSorted((a, b) => Number(a.width > WIDE) - Number(b.width > WIDE));
   const [one, two] = widthsOf(name);
-  const names = [{ width: one, lines: 1 }, { width: Math.min(two, WIDEST), lines: 2 }];
+  const names = [{ width: one, lines: 1, nameLines: 1 }, { width: Math.min(two, WIDEST), lines: 2, nameLines: 2, ...(two > WIDEST ? { isCut: true } : {}) }];
   const says = Math.min(...widthsOf(shown.text)) > WIDE ? brief : shown.text;
   const states = hasState ? widthsOf(says) : [];
   return {
-    withState: inRoom(names.flatMap(({ width, lines }) => states.map((state, index) => ({ width: Math.max(width, state), lines: lines + index + 1, says })))),
+    withState: inRoom(names.flatMap(({ width, lines, ...shape }) => states.map((state, index) => ({ ...shape, width: Math.max(width, state), lines: lines + index + 1, says })))),
     alone: inRoom(names),
+    cut: CUT.filter((width) => width < one).map((width) => ({ width, lines: 1, nameLines: 1, isCut: true })),
   };
 }
 
@@ -99,8 +102,9 @@ function edgesOf(places: readonly PlaceOnMap[], zoom: number, view: Size) {
 }
 
 /**
- * The names that fit on the map in full. None runs into another one, over a machine or team, or out of the view of the
- * whole map; what is open and this computer always have theirs, and far away what needs a look may cover dots that do not.
+ * The names on the map, whole where there is room and else shorter. None runs into another one, over a machine or team,
+ * or out of the view of the whole map; what is open and this computer always have theirs, and far away what needs a look
+ * may cover dots that do not.
  */
 export function namesThatFit(places: readonly PlaceOnMap[], zoom: number, view: Size): ReadonlyMap<string, NameOnMap> {
   const edges = edgesOf(places, zoom, view);
@@ -122,7 +126,7 @@ export function namesThatFit(places: readonly PlaceOnMap[], zoom: number, view: 
   }
 
   const names = new Map<string, NameOnMap>();
-  for (const place of places.filter((place) => !isFarAt(zoom) || importance(place) > 1).toSorted((a, b) => importance(b) - importance(a))) {
+  for (const place of places.toSorted((a, b) => importance(b) - importance(a))) {
     const [x, y, r] = [place.x * zoom, place.y * zoom, radiusAt(place, zoom)];
     const boxAt = (side: Side, { width: inner, lines }: Shape): Taken => {
       const [width, height] = [inner + PADDING * 2, lines * NAME_LINE + PADDING * 2];
@@ -130,15 +134,31 @@ export function namesThatFit(places: readonly PlaceOnMap[], zoom: number, view: 
       const top = side === 'below' ? y + r : side === 'above' ? y - r - height : y - height / 2;
       return { id: place.id, left, right: left + width, top, bottom: top + height };
     };
-    const { withState, alone } = shapesOf(place, place.isOpen || zoom >= ZOOM_WITH_STATES);
+    const { withState, alone, cut } = shapesOf(place, place.isOpen || zoom >= ZOOM_WITH_STATES);
     const sides = place.isNameAbove ? SIDES_OF_TEAM_ABOVE : SIDES;
-    const forms = [withState, alone].flatMap((shapes) => sides.flatMap((side) => shapes.map((shape) => ({ side, shape }))).toSorted((a, b) => Number(a.shape.lines > EASY_TO_READ) - Number(b.shape.lines > EASY_TO_READ)));
-    const found = forms.find(({ side, shape }) => isFree(boxAt(side, shape)))
-      ?? (importance(place) > 2 ? forms[0] : forms.find(({ side, shape }) => isFree(boxAt(side, shape), importance(place) > 1)));
+    const whole = [withState, alone].flatMap((shapes) => sides.flatMap((side) => shapes.map((shape) => ({ side, shape }))).toSorted((a, b) => Number(a.shape.lines > EASY_TO_READ) - Number(b.shape.lines > EASY_TO_READ)));
+    const shorter = cut.flatMap((shape) => sides.map((side) => ({ side, shape })));
+    const firstFree = (forms: typeof whole, coversDots = false) => forms.find(({ side, shape }) => isFree(boxAt(side, shape), coversDots));
+    const found = firstFree(whole)
+      ?? (importance(place) > 2 ? whole[0] : importance(place) > 1 ? firstFree(whole, true) : undefined)
+      ?? firstFree(shorter);
     if (!found) continue;
     const { side, shape } = found;
     take(boxAt(side, shape));
     names.set(place.id, { ...shape, side, width: shape.width + PADDING * 2 });
   }
   return names;
+}
+
+/** What stands around the map when all of it is in view, for the names at its edge. */
+export const ROOM_AROUND = 56;
+export const LARGEST_ZOOM = 1.3;
+
+/** Whether every name stands there whole while the view shows the whole map. */
+export function hasRoomForAllNames(places: readonly PlaceOnMap[], view: Size): boolean {
+  const sizeOf = (ends: Array<[number, number]>) => Math.max(...ends.map(([, to]) => to)) - Math.min(...ends.map(([from]) => from));
+  const [width, height] = [sizeOf(places.map(({ x, r }) => [x - r, x + r])), sizeOf(places.map(({ y, r }) => [y - r, y + r]))];
+  const zoom = Math.min((view.width - 2 * ROOM_AROUND) / width, (view.height - 2 * ROOM_AROUND) / height, LARGEST_ZOOM);
+  const names = namesThatFit(places, zoom, view);
+  return places.every(({ id }) => names.has(id) && !names.get(id)!.isCut);
 }

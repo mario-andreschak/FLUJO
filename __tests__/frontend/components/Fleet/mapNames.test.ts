@@ -1,6 +1,6 @@
 /** The names on the map of the machines: whole, and never on top of each other, however many machines there are. */
 import { layoutFleet } from '@/frontend/components/Fleet/layout';
-import { NAME_LINE, namesThatFit, radiusAt, type NameOnMap, type PlaceOnMap } from '@/frontend/components/Fleet/map/names';
+import { hasRoomForAllNames, NAME_LINE, namesThatFit, radiusAt, type NameOnMap, type PlaceOnMap } from '@/frontend/components/Fleet/map/names';
 import type { Shown } from '@/frontend/components/Fleet/page/machineWords';
 import type { FleetMachineView } from '@/shared/types/fleet';
 import { fleetFixture } from '../../../fixtures/fleet/fleetFixture';
@@ -84,7 +84,24 @@ it('say in few words what a longer message is about', () => {
 
 it('are there for this computer and the open machine also far away', () => {
   const places = placesOf(200, worker, { open: 150 });
-  expect([...namesThatFit(places, 0.15, VIEW).keys()]).toEqual(['fm-150', places.find(({ isThis }) => isThis)!.id]);
+  const named = namesThatFit(places, 0.15, VIEW);
+  expect([...named.keys()].slice(0, 2)).toEqual(['fm-150', places.find(({ isThis }) => isThis)!.id]);
+  expect(named.get('fm-150')).toMatchObject({ nameLines: 1 });
+  expect(named.get('fm-150')).not.toHaveProperty('isCut');
+});
+
+it('get shorter where there is no room for the whole name, before they go', () => {
+  const places = placesOf(40, worker);
+  const named = namesThatFit(places, 0.45, VIEW);
+  const machines = places.filter(({ machine }) => machine);
+  expect(machines.filter(({ id }) => named.get(id)?.isCut).length).toBeGreaterThan(0);
+  expect(machines.filter(({ id }) => named.has(id)).length).toBeGreaterThan(machines.length * 0.9);
+});
+
+it('all have room on a phone for a few machines, and not for many', () => {
+  const phone = { width: 356, height: 600 };
+  expect(hasRoomForAllNames(placesOf(1, () => 'Laptop').filter(({ machine }) => machine), phone)).toBe(true);
+  expect(hasRoomForAllNames(placesOf(40, worker), phone)).toBe(false);
 });
 
 it('are there far away for the machine that needs a look, also between many others', () => {
@@ -92,7 +109,8 @@ it('are there far away for the machine that needs a look, also between many othe
   crowd.filter(({ machine, isThis }) => machine && !isThis).forEach(({ id }) => {
     const places = crowd.map((place) => (place.id === id ? { ...place, shown: { state: 'failed' as const, text: 'Needs attention' } } : place));
     const named = namesThatFit(places, 0.3, { width: 356, height: 600 });
-    expect([...named.keys()].toSorted()).toEqual([id, places.find(({ isThis }) => isThis)!.id].toSorted());
+    expect(named.get(id)).toMatchObject({ nameLines: expect.any(Number) });
+    expect(named.get(id)).not.toHaveProperty('isCut');
   });
 });
 
