@@ -6,7 +6,7 @@ import { defaultOpenWindow } from '@/frontend/components/Fleet/openMachine';
 import CopySheet from '@/frontend/components/Fleet/sheets/CopySheet';
 import { useFleetAction } from '@/frontend/components/Fleet/useFleetAction';
 import { useFleetOverview } from '@/frontend/components/Fleet/useFleetOverview';
-import PackageWizard from '@/frontend/components/Packages/PackageWizard';
+import { PackageWizard } from '@/frontend/components/Packages/lazily';
 import { copyText } from '@/frontend/components/shared/CopyLinkButton';
 import CopyToTeamButton from '@/frontend/components/shared/CopyToTeamButton';
 import { ItemRow, QuietButton, Section } from '@/frontend/components/ui';

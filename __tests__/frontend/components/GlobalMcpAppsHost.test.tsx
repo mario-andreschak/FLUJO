@@ -5,7 +5,7 @@ import { ThemeProvider, createTheme } from '@mui/material/styles';
 import GlobalMcpAppsHost from '@/frontend/components/mcp/GlobalMcpAppsHost';
 import { emitLaunchGlobalMcpApp } from '@/frontend/utils/quickActions';
 
-jest.mock('@/frontend/components/Chat/McpAppFrame', () => {
+jest.mock('@/frontend/components/Chat/lazyAppFrame', () => {
   const MockMcpAppFrame = (props: any) => (
     <div
       data-testid="global-inline-app"
@@ -16,7 +16,7 @@ jest.mock('@/frontend/components/Chat/McpAppFrame', () => {
       <button type="button" onClick={props.onRequestDock}>request pip</button>
     </div>
   );
-  return { __esModule: true, default: MockMcpAppFrame };
+  return { McpAppFrame: MockMcpAppFrame };
 });
 
 jest.mock('@/frontend/components/Chat/DevCanvasDock', () => {
