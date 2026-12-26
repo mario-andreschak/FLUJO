@@ -1,6 +1,7 @@
 import { accountRequestUser } from '@/backend/services/accounts/requestAccess';
 import { takeOverAutomationsOf, waitingAutomationsOf } from '@/backend/services/accounts/waitingAutomations';
 import type { AccountPrincipal } from '@/shared/types/accounts';
+import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { accountErrorResponse, json, multiUserOff, readJsonObject, sameOriginChange, signInRequired } from '../_shared';
 
 // FLUJO_INSTALLATION_WIDE_ROUTE: a person can have set up automations in several workspaces (#575).
@@ -15,6 +16,8 @@ async function asker(request: Request): Promise<AccountPrincipal | Response> {
 
 /** `?userId=`: how many automations of this person wait, and how many of them the asker may take over. */
 export async function GET(request: Request): Promise<Response> {
+  const locked = await assertUnlocked();
+  if (locked) return locked;
   try {
     const current = await asker(request);
     if (current instanceof Response) return current;
@@ -29,6 +32,8 @@ export async function GET(request: Request): Promise<Response> {
 /** `{ userId }`: the waiting automations of this person run for the asker from now on, where the asker may change them. */
 export async function POST(request: Request): Promise<Response> {
   if (!sameOriginChange(request)) return json({ error: 'Forbidden' }, 403);
+  const locked = await assertUnlocked();
+  if (locked) return locked;
   try {
     const current = await asker(request);
     if (current instanceof Response) return current;
