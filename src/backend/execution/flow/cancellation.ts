@@ -1,5 +1,5 @@
 import { SharedState } from './types';
-import { isWaitingForPerson, parkWaitingChat } from './pendingInputs';
+import { dropPendingInputs, isWaitingForPerson, parkWaitingChat } from './pendingInputs';
 import { workspaceCacheKey } from '@/utils/workspace';
 import type { AloneAutomation } from '@/shared/types/execution/events';
 
@@ -26,7 +26,7 @@ function automationThatEnded(signal: AbortSignal | undefined): AloneAutomation |
   return signal?.reason instanceof EndedByAutomationError ? signal.reason.automation : undefined;
 }
 
-export function whyCancelled(signal: AbortSignal | undefined, byAncestor: boolean) {
+function whyCancelled(signal: AbortSignal | undefined, byAncestor: boolean) {
   const automation = automationThatEnded(signal);
   return {
     ...(automation ? { automation } : {}),
@@ -34,6 +34,12 @@ export function whyCancelled(signal: AbortSignal | undefined, byAncestor: boolea
     message: byAncestor ? 'Execution was cancelled because an ancestor run was cancelled.' : 'Execution was cancelled by the user.',
     retryable: false,
   };
+}
+
+/** Nobody has to answer a run that was cancelled. Returns why and when it was, for its record. */
+export function closeCancelledRun(state: SharedState, signal: AbortSignal | undefined, byAncestor: boolean) {
+  if (state.pendingInputs?.length) dropPendingInputs(state);
+  return { failure: whyCancelled(signal, byAncestor), cancellationRequestedAt: state.recovery?.cancellationRequestedAt ?? Date.now() };
 }
 
 export function isParkAbortSignal(signal: AbortSignal | undefined): boolean {

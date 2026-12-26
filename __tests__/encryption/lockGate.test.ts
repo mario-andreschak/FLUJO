@@ -188,6 +188,10 @@ describe('deny-by-default coverage guard', () => {
       // Installation-wide namespace discovery contains no workspace content and
       // must remain reachable so the locked shell can validate its active tab.
       'src/app/api/workspaces/route.ts',
+      // The same for deleted workspaces: only their names and dates. A window
+      // that was open in one offers it back before anybody unlocks another.
+      'src/app/api/workspaces/deleted/route.ts',
+      'src/app/api/workspaces/deleted/[name]/route.ts',
       // Strict-loopback instance proof contains no workspace data or bearer and
       // must permit discovery before storage migration/unlock has completed.
       'src/app/api/cloud/instance/route.ts',
