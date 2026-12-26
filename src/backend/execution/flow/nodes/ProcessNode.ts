@@ -10,6 +10,7 @@ import {
   fillFlujoSystemSections,
   normalizeExcludedSystemPromptSections,
 } from '@/shared/utils/flujoSystemPrompt';
+import { tellAboutMissingApps } from '../appsOfRun';
 import { appUnavailable } from '../appUnavailable';
 import { ToolHandler } from '../handlers/ToolHandler';
 import { ModelHandler } from '../handlers/ModelHandler';
@@ -717,16 +718,18 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
           mcpNodes,
           conversationId: sharedState.conversationId,
           contextWindow: admission.model.contextWindow,
+          triedApps: sharedState.missingApps?.filter(({ runId }) => runId === sharedState.logicalRunId),
           signal: sharedState.abortSignal,
           executionExtensionContext,
         }));
 
         if (!mcpResult.success) {
           log.error('Failed to process MCP nodes', { error: mcpResult.error });
-          throw appUnavailable(mcpResult.error, { name: node_params?.label ?? '', agentId: flowId });
+          throw appUnavailable(mcpResult.error, flowId);
         }
 
         availableTools = mcpResult.value.availableTools;
+        tellAboutMissingApps(sharedState, mcpNodes.flatMap(({ properties }) => properties?.boundServer ?? []), mcpResult.value.missingApps ?? []);
       }
     }
 

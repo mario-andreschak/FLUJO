@@ -70,6 +70,9 @@ import { fetchPackageManifest, findNewestVersion } from './packageRegistry';
 import { compareVersions } from '../../../../bin/versions.mjs';
 import { plainMcpValues } from '@/utils/mcp/values';
 import { installRegistryServer, prepareRegistryServerRuntime } from '@/backend/services/mcp/registryInstall';
+import { addUnfinishedApp, startInstallation } from '@/backend/services/mcp/appInstallations';
+import type { SharedValues } from '@/backend/utils/resolveGlobalVars';
+import { isRepositoryGone } from '@/utils/git/repositoryGone';
 import { installGithubServer, parseGithubRepositoryReference, prepareGithubServerRuntime } from '@/backend/services/mcp/githubInstall';
 import { modelService } from '@/backend/services/model';
 import { keyNeededMessage } from '@/backend/services/model/storedKey';
@@ -230,6 +233,10 @@ export interface InstalledPackageInfo {
   /** The newest version in the registry, when it is newer than the installed one. */
   newVersion?: string;
   installedAt: string;
+  /** The apps it brought, by their names. */
+  apps: string[];
+  /** The apps of it nothing is known about yet, so that there is nothing to show or start. */
+  notHere: { name: string; reason: string }[];
   entityCounts: { flows: number; models: number; servers: number; plannedExecutions: number };
 }
 
@@ -332,8 +339,8 @@ async function computeMissingGlobals(manifest: Pick<FlujoPackage, 'requiredGloba
     if (global.required) requiredGlobals.add(global.name);
   }
   if (requiredGlobals.size === 0) return [];
-  const stored = await loadItem<Record<string, unknown>>(StorageKey.GLOBAL_ENV_VARS, {});
-  return [...requiredGlobals].filter((name) => !Object.prototype.hasOwnProperty.call(stored, name));
+  const stored = await loadItem<SharedValues>(StorageKey.GLOBAL_ENV_VARS, {});
+  return [...requiredGlobals].filter((name) => !Object.hasOwn(stored, name) || !plainMcpValues(stored)[name]);
 }
 
 // ---------------------------------------------------------------------------
@@ -491,7 +498,7 @@ export function buildInstallSteps(
       status,
       ...(server.serverName ? { id: server.serverName } : {}),
       ...(status === 'needs-key' ? { needs: server.needsEnv } : {}),
-      ...(server.keptOld ? { note: 'old-app-stays' as const } : {}),
+      ...(server.keptOld ? { note: 'old-app-stays' as const } : server.error && isRepositoryGone(server.error) ? { note: 'address-gone' as const } : {}),
       ...(detail ? { detail } : {}),
     });
   }
@@ -880,6 +887,10 @@ export async function listInstalledPackages(): Promise<InstalledPackageInfo[]> {
     ...(record.packageId ? { packageId: record.packageId } : {}),
     version: record.version,
     installedAt: record.installedAt,
+    apps: record.entities?.servers ?? [],
+    notHere: (record.summary?.servers ?? [])
+      .filter(({ installed, localName }) => !installed && !record.entities?.servers?.includes(localName))
+      .map(({ localName: name, error: reason = '' }) => ({ name, reason })),
     entityCounts: {
       flows: Object.keys(record.entities?.flows ?? {}).length,
       models: Object.keys(record.entities?.models ?? {}).length,
@@ -1870,8 +1881,10 @@ async function installServer(
     // package must not rebuild or take ownership of a user's existing server,
     // but it must still merge the package's env/folder configuration.
     if (existingServerNames.has(server.name)) {
+      const { command } = ctx.existingServerConfigs.get(server.name) as { command?: string };
+      const isUnfinished = command === '' && ctx.previous?.created?.servers.includes(server.name) === true;
       await adoptAndConfigureServer(
-        server,
+        isUnfinished ? { ...server, argTemplates: [] } : server,
         ctx,
         missingRequired,
         env.values,
@@ -1879,9 +1892,14 @@ async function installServer(
         resolvedHeaders,
         await replacementFor(server, ctx, () => prepareGithubServerRuntime(input)),
       );
+      if (isUnfinished) await startInstallation(server.name, 'install');
       return;
     }
     const result = await installGithubServer(input);
+    if (result.unfinished) {
+      const added = await addUnfinishedApp(result.unfinished, result.error ?? '');
+      if (!('error' in added)) Object.assign(result, { installed: true, serverName: server.name });
+    }
     summary.servers.push({
       localName: server.name,
       source,
@@ -1919,6 +1937,7 @@ async function installServer(
       preferredTransport: server.transport,
       headerOverrides: resolvedHeaders,
       leaveOpen: missingRequired,
+      worksGate: false,
       ...(server.argTemplates?.length ? { argTemplates: server.argTemplates } : {}),
     };
 

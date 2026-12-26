@@ -9,8 +9,11 @@ export interface ChosenForChat {
   /** On top of what the agent says itself. */
   instructions?: string;
   startAt?: string;
-  /** The next answer takes the newest version of the agent, and the chat keeps that one. */
-  newest?: true;
+  /**
+   * The next answer takes the newest version of the agent, and the chat keeps that one. `always`: every answer does, and
+   * the copy is only there so that the work knows its agent until it ends.
+   */
+  newest?: true | 'always';
 }
 
 export const SETUP_FIELDS = [

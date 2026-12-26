@@ -94,7 +94,7 @@ separately after protected merge and the Pages deployment; these local results
 do not assert installed or broader release acceptance.
 
 To repeat the controlled journey, use an isolated source build with no dotenv
-files, keep ports 4200/4201 available, set `CIMD_ACCEPTANCE_RUN_DIR` to a new private
-absolute evidence directory, and run `node scripts/mcp-cimd-acceptance.mjs`
-through flujo-bash. The harness retains profiles and logs for the task owner to
+files, set `CIMD_ACCEPTANCE_RUN_DIR` to a new private absolute evidence directory, and
+run `node scripts/mcp-cimd-acceptance.mjs`. It takes free ports, and the nightly full
+check runs it too. The harness retains profiles and logs for the task owner to
 clean through flujo-bash after observing app exit and closed pipes.

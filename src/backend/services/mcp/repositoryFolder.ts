@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'fs/promises';
 import path from 'path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -15,7 +16,10 @@ import { getWorkspaceDataDir, remapLegacyDefaultWorkspaceReference } from '@/uti
 const NOTHING_ARRIVES_MINUTES = 2;
 const LEFT_LOCK_MS = 2000;
 
-const gitIn = (baseDir: string) => simpleGit({ baseDir, timeout: { block: NOTHING_ARRIVES_MINUTES * 60_000 } });
+/** The state FLUJO brought a repository to, in the settings of that repository. */
+const AS_BROUGHT = 'flujo.as-brought';
+
+const gitIn = (baseDir: string) => simpleGit({ baseDir, timeout: { block: NOTHING_ARRIVES_MINUTES * 60_000 }, allowConfig: [AS_BROUGHT] });
 
 type GitWait = Pick<ProgramWait, 'signal' | 'onStarted'>;
 
@@ -23,7 +27,7 @@ type GitWait = Pick<ProgramWait, 'signal' | 'onStarted'>;
 async function downloadWithGit(folder: string, args: string[], wait: GitWait): Promise<void> {
   await assertHostAccess('github-install');
   wait.signal?.throwIfAborted();
-  const git = spawn('git', args, { cwd: folder, env: process.env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true });
+  const git = spawn('git', args, { cwd: folder, env: { ...process.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' }, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true });
   let said = '';
   const code = await untilProgramEnds(git, 'git', { ...wait, quietMinutes: NOTHING_ARRIVES_MINUTES, onOutput: text => { said += text; } });
   if (code === 0) return;
@@ -126,6 +130,34 @@ export async function putNewsInPlace(repoRoot: string, news: string): Promise<Re
 export const bringUpToDate = async (repoRoot: string): Promise<RepositoryUpdate> =>
   inTurn(await canonicalRealpath(repoRoot), async () => putNewsInPlace(repoRoot, await downloadNews(repoRoot)));
 
+/** Everything in a repository that is not as Git brought it: commits, branches, changes, and files Git does not know. */
+async function stateOf(repoRoot: string): Promise<string> {
+  const git = gitIn(repoRoot);
+  const said = await Promise.all([
+    ['rev-parse', 'HEAD'],
+    ['for-each-ref', 'refs/heads', 'refs/stash'],
+    ['status', '--porcelain', '--ignored=matching', '--untracked-files=normal'],
+    ['diff', 'HEAD'],
+  ].map((args) => git.raw(args)));
+  return createHash('sha256').update(said.join('\0')).digest('hex');
+}
+
+/** Notes that a repository is as FLUJO downloaded, installed and built it. */
+export const rememberAsBrought = async (repoRoot: string): Promise<void> => {
+  await gitIn(repoRoot).addConfig(AS_BROUGHT, await stateOf(repoRoot));
+};
+
+/** Whether FLUJO downloaded a repository and nobody changed anything in it since. */
+export async function isAsBrought(folder: string): Promise<boolean> {
+  try {
+    if (!(await fs.stat(path.join(folder, '.git'))).isDirectory()) return false;
+    const { value } = await gitIn(folder).getConfig(AS_BROUGHT, 'local');
+    return value !== null && value === await stateOf(folder);
+  } catch {
+    return false;
+  }
+}
+
 /** Whether a folder holds this repository, on the branch that is wanted. Without one that is its main branch. */
 async function holds(repoRoot: string, repoUrl: string, branch?: string): Promise<boolean> {
   const git = gitIn(repoRoot);
@@ -142,6 +174,8 @@ interface Download {
   news?: string;
 }
 
+const COMMIT = /^[0-9a-f]{40}$/i;
+
 /** Nothing when the folder holds another repository. */
 async function downloadInto(folder: string, repoUrl: string, branch: string | undefined, wait: GitWait): Promise<Download | undefined> {
   const here = await canonicalRealpath(folder).catch(() => undefined);
@@ -157,11 +191,16 @@ async function downloadInto(folder: string, repoUrl: string, branch: string | un
   const removeUnfinished = () => removeWithRetry(unfinished);
   await removeUnfinished();
   try {
-    await downloadWithGit(path.dirname(folder), ['clone', '--progress', '--depth', '1', ...(branch ? ['--branch', branch] : []), '--', repoUrl, unfinished], wait);
+    await downloadWithGit(path.dirname(folder), ['clone', '--progress', '--depth', '1', ...(branch && !COMMIT.test(branch) ? ['--branch', branch] : []), '--', repoUrl, unfinished], wait);
+    if (branch && COMMIT.test(branch)) {
+      await downloadWithGit(unfinished, ['fetch', '--progress', '--depth', '1', '--', 'origin', branch], wait);
+      await gitIn(unfinished).raw(['checkout', '--detach', 'FETCH_HEAD']);
+    }
   } catch (error) {
     await removeUnfinished().catch(() => undefined);
     throw error;
   }
+  await rememberAsBrought(unfinished);
   await fs.rm(folder, { recursive: true, force: true });
   await replaceFileWithRetry(unfinished, folder, { label: 'finish the download of an app' });
   return { folder };

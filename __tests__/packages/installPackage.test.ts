@@ -186,7 +186,7 @@ describe('installPackage — happy path', () => {
     expect(installRegistryServerMock).toHaveBeenCalledWith(
       'ai.keenable/web-search',
       { WEB_KEY: 'sk-1' },
-      { serverName: 'web', preferredTransport: 'stdio', headerOverrides: {}, leaveOpen: [] },
+      { serverName: 'web', preferredTransport: 'stdio', headerOverrides: {}, leaveOpen: [], worksGate: false },
     );
     expect(summary.servers[0]).toEqual(expect.objectContaining({ localName: 'web', installed: true, serverName: 'web-search' }));
     expect(updateServerConfigMock).toHaveBeenCalledWith('web-search', { folder: 'my-pkg' });
@@ -1266,6 +1266,7 @@ describe('installPackage — adopt-and-configure', () => {
         serverName: 'web-search',
         headerOverrides: {},
         leaveOpen: [],
+        worksGate: false,
       },
     );
   });

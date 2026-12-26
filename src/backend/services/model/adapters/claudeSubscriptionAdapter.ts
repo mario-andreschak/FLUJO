@@ -764,7 +764,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     // whoever asked and goes to them through clientToolRelay.
     const hostToolShapes: Array<{ name: string; properties: Readonly<Record<string, unknown>> }> = [];
     const nativeToolShapes: Array<{ name: string; properties: Readonly<Record<string, unknown>> }> = [];
-    const toolIdentities = liveSessionToolIdentities(toolNameMap, Boolean(executionExtensionContext));
+    const toolIdentities = liveSessionToolIdentities(toolNameMap, executionExtensionContext ? 'protected' : { conversationId, signal: abortController.signal });
     const sdkTools = (nativeToolPort ? [] : tools ?? [])
       .filter(t => t.type === 'function')
       .map(t => {
@@ -944,7 +944,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
             return { content: [{ type: 'text', text: freshness.reason }], isError: true };
           }
           const result = await withToolCallOfRun({ toolCallId: callId, conversationId, runId, ...(nodeId ? { node: { nodeId } } : {}) }, () => mcpService.callTool(
-            server,
+            freshness.tool.server,
             originalTool,
             effectiveArgs,
             timeout ?? DEFAULT_TOOL_CALL_TIMEOUT_SECONDS,

@@ -1,39 +1,38 @@
-// The apps a run works with, also when one of them was deleted meanwhile.
-import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
+// The apps a run works with, also when one of them cannot be used right now.
+import { followAppNames } from '@/backend/execution/flow/appNamesInChat';
 import { workStartedAt } from '@/backend/execution/flow/conversationStateRegistry';
 import { bringBackDeletedApps } from '@/backend/services/mcp/deletedApps';
-import type { Flow } from '@/shared/types/flow';
+import type { MissingApp } from '@/shared/types/mcp/missingApp';
 import { appsOfStep } from '@/utils/shared/whereUsed';
 import { pushStepNotice } from './flujoControlMessage';
 import type { SharedState } from './types';
 
-/** The apps wired to a step, and those it was given for this run. */
-function appsAtStep({ nodes, edges }: Flow, stepId: string | undefined): Set<string> {
-  const wired = new Set(edges.flatMap(({ source, target }) => source === stepId ? [target] : target === stepId ? [source] : []));
-  return new Set(nodes
-    .filter(({ id, type }) => id === stepId || (type === 'mcp' && wired.has(id)))
-    .flatMap(appsOfStep));
+/** Brings back the apps that were deleted after this work began. */
+export async function keepAppsOfRun(state: SharedState): Promise<void> {
+  const { flowSnapshot } = await followAppNames(state);
+  if (flowSnapshot) await bringBackDeletedApps([...new Set(flowSnapshot.nodes.flatMap(appsOfStep))], workStartedAt(state));
 }
 
-/**
- * Brings back the apps that were deleted after this work began. Answers those of
- * the next step that are not here, so that the talk can say so.
- */
-export async function keepAppsOfRun(state: SharedState): Promise<string[]> {
-  const agent = await agentOfChat(state);
-  if (!agent) return [];
-  const gone = await bringBackDeletedApps([...new Set(agent.nodes.flatMap(appsOfStep))], workStartedAt(state));
-  if (gone.length === 0) return [];
-  const atStep = appsAtStep(agent, state.currentNodeId);
-  return gone.filter((name) => atStep.has(name));
+function inWords({ name, why, values = [] }: MissingApp): string {
+  const app = `The app ${JSON.stringify(name)}`;
+  switch (why) {
+    case 'not_here': return `${app} is not here.`;
+    case 'off': return `${app} is switched off.`;
+    case 'updating': return `${app} is being updated.`;
+    case 'sign_in': return `${app} needs somebody to sign in first.`;
+    case 'values': return `${app} still needs a value from a person: ${values.join(', ')}.`;
+    case 'broken': return `${app} does not start.`;
+  }
 }
 
-/** One line in the talk names the apps that are gone, for the person and for the AI. True when the talk has a new message. */
-export function tellAboutMissingApps(state: SharedState, gone: readonly string[]): boolean {
-  const told = new Set(state.messages.flatMap(({ missingApps }) => missingApps ?? []));
-  const missingApps = gone.filter((name) => !told.has(name));
-  if (missingApps.length === 0) return false;
-  const names = missingApps.map((name) => JSON.stringify(name)).join(', ');
-  pushStepNotice(state, 'missing_app', `These apps are not here, so you do not have their tools: ${names}. Go on without them, and say what you could not do.`, state.currentNodeId, { missingApps });
-  return true;
+/** Says in the talk which apps of this step cannot be used and why, for the person and for the AI: once, until that changes. */
+export function tellAboutMissingApps(state: SharedState, appsOfThisStep: readonly string[], missing: readonly MissingApp[]): void {
+  const known = state.missingApps ?? [];
+  const missingApps = missing.filter(({ name, why }) => !known.some((app) => app.name === name && app.why === why));
+  state.missingApps = [...known.filter(({ name }) => !appsOfThisStep.includes(name)), ...missing.map((app) => ({ ...app, runId: state.logicalRunId }))];
+  if (missingApps.length === 0) return;
+  const content = `${missingApps.map(inWords).join(' ')} Its tools are not there for now. Go on without them, and say what you could not do.`;
+  const message = pushStepNotice(state, 'missing_app', content, state.currentNodeId, { missingApps });
+  const node = state.currentNodeId ? { nodeId: state.currentNodeId } : undefined;
+  state.emit?.({ type: 'message', message, messageOrigin: 'internal', node });
 }
