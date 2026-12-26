@@ -21,11 +21,11 @@ export function usePlaceLabels(): Record<WorldPlace, string> {
 export default function Watershed({ snapshot, selected, onSelect }: { snapshot: AvatarWorldSnapshot | null; selected: WorldPlace | null; onSelect: (place: WorldPlace) => void }) {
   const { t, formatNumber } = useI18n();
   const labels = usePlaceLabels();
-  return <div className={styles.watershed} data-ready={Boolean(snapshot?.workModel?.ready)} aria-label={t('world.world')}>
+  return <div className={styles.watershed} data-ready={Boolean(snapshot?.workModel)} aria-label={t('world.world')}>
     {(Object.keys(LANDMARK_POSITIONS) as WorldPlace[]).map(place => {
       const kind = PLACE_KINDS[place];
       const count = kind ? snapshot?.counts[kind] ?? 0 : 0;
-      const active = place === 'models' ? snapshot?.workModel?.ready : count > 0;
+      const active = place === 'models' ? Boolean(snapshot?.workModel) : count > 0;
       return <button key={place} type="button" className={styles.landmark} data-active={Boolean(active)} data-selected={selected === place}
         style={{ left: `clamp(52px,${LANDMARK_POSITIONS[place][0]}%,calc(100% - 52px))`, top: `${LANDMARK_POSITIONS[place][1]}%` }} onClick={() => onSelect(place)} aria-pressed={selected === place}>
         <span className={styles.landmarkTarget} aria-hidden="true" />

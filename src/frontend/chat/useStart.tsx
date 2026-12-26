@@ -211,7 +211,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
         {tried !== undefined && <PartToTry agent={tried} inHand={inHand} onWrite={text => { changeDraft(NEW_CHAT, { text }); box.current?.focus(); }} onOpenChat={onOpenChat} />}
         {column && column !== 'open' && <ComingInLine />}
         {!isInside && !question && <BringInLine />}
-        {!isInside && <StartNews isAsking={question !== undefined} onAsk={writeAbout} onOpenChat={onOpenChat} />}
+        {!isInside && <StartNews isAsking={question !== undefined} hasAnswerer={hasAnswerer} onAsk={writeAbout} onOpenChat={onOpenChat} />}
         <SetupSheet
           inHand={{ ...inHand, change: changeInSheet }}
           at={setupAt}

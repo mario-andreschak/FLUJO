@@ -1,6 +1,6 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import type { ComponentProps } from 'react';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { ChatPage } from '@/frontend/chat/ChatPage';
 import { AppFrame } from '@/frontend/components/ui';
 import type { SetupComputer } from '@/frontend/chat/setup/connecting';
@@ -323,6 +323,15 @@ test('an Ollama on a computer that is off holds up nothing and is named with its
   expect(ways.queryByRole('button', { name: /^An AI that runs here/ })).toBeNull();
   fireEvent.click(ways.getByRole('button', { name: 'Ollama: Set up' }));
   expect(await screen.findByText(/^Ollama does not answer at .* Start it there, or change the address below\.$/)).toBeTruthy();
+});
+
+test('the World is linked as soon as it has an AI to work with', async () => {
+  await start({ isNew: true });
+  await screen.findByRole('group', { name: /./ });
+  expect(screen.queryByRole('link', { name: 'Open the world' })).toBeNull();
+  cleanup();
+  await start();
+  expect((await screen.findByRole('link', { name: 'Open the world' })).getAttribute('href')).toBe('/world');
 });
 
 test('Claude without its program says so before the click', async () => {
