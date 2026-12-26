@@ -1,5 +1,6 @@
 'use client';
 
+import type { SeenPart } from '@/shared/utils/talkTurns';
 import { createLogger } from '@/utils/logger';
 import type { RunResourceEntry } from '@/shared/types/runResources';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
@@ -104,8 +105,8 @@ export interface RevertPreview {
     | 'no-snapshotted-file-changes'
     | 'multiple-roots'
     | 'unsafe-path';
-  /** The selected message and every displayed message after it. */
-  chatMessageCount: number;
+  /** What goes out of the talk: the selected message and everything after it. */
+  seen: SeenPart;
 }
 
 export type RestoreMode = 'chat-and-files' | 'files-only' | 'chat-only';

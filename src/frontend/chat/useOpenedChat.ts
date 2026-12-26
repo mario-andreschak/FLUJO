@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo } from 'react';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { useSearchOf, writeAddress } from '@/frontend/hooks/useSearchOf';
-import { answererOfLink, AT_MESSAGE, CHAT_PAGES, chatAddress, CONNECTED_CHATS, DETAILS, isChatPage, meetingOfLink } from '@/frontend/utils/chatAddresses';
+import { answererOfLink, AT_MESSAGE, CHAT_PAGES, chatAddress, DETAILS, isChatPage, meetingOfLink } from '@/frontend/utils/chatAddresses';
 import { NEW_CHAT } from './store';
 import { useChatActions } from './store/react';
 
@@ -18,7 +18,7 @@ export type MeetingOfLink = NonNullable<ReturnType<typeof meetingOfLink>>;
 
 /** The chat the address names, and the ways to another one. `onMeeting`: a link begins a meeting. */
 export function useOpenedChat({ onMeeting }: { onMeeting: (meeting: MeetingOfLink) => void }) {
-  const { areKept, ask, changeDraft, findConnected, getState } = useChatActions();
+  const { areKept, changeDraft, getState } = useChatActions();
   const params = useSearchOf(...CHAT_PAGES);
   const named = useMemo((): OpenedPlace => ({
     chatId: params.get('conversation') ?? undefined,
@@ -58,19 +58,5 @@ export function useOpenedChat({ onMeeting }: { onMeeting: (meeting: MeetingOfLin
     return () => { isHere = false; };
   }, [chatId, named, details, areKept]);
 
-  const wantsConnected = place.chatId === undefined && place.details === CONNECTED_CHATS;
-  const [noneConnected, setNoneConnected] = useState(false);
-  useEffect(() => {
-    if (!wantsConnected) return undefined;
-    const left = new AbortController();
-    ask(findConnected, { signal: left.signal }).then(chat => {
-      if (chat) becomes(chat.id);
-      else setNoneConnected(true);
-    }, () => undefined);
-    return () => {
-      left.abort();
-      setNoneConnected(false);
-    };
-  }, [wantsConnected, ask, findConnected, becomes]);
-  return { place, noneConnected, open, becomes };
+  return { place, open, becomes };
 }

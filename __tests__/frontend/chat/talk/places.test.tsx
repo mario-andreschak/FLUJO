@@ -139,7 +139,7 @@ describe('a place in the talk', () => {
     expect(sheet.getAllByRole('listitem').map(item => item.textContent)).toEqual([
       'new.tswill be deleted, it did not exist then', 'gone.tscomes back', 'same.tsbecomes as it was then',
     ]);
-    expect(sheet.getByText(/^2 messages go out of the chat\. Your message goes back into the message box\./)).toBeTruthy();
+    expect(sheet.getByText(/^This goes out of the chat: your message and the answer\. Your message goes back into the message box\./)).toBeTruthy();
     await click('Go back', sheet);
     expect(server.talk('chat').messages.map(({ id }) => id)).toEqual(['1', '2']);
     expect(store.getState().drafts.get('chat')?.text).toBe('Second');

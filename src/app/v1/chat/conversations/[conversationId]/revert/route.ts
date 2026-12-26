@@ -28,6 +28,7 @@ import type {
   NodeChangedFilesEvent,
   RawExecutionEvent,
 } from '@/shared/types/execution/events';
+import { seenPartOf, type SeenPart } from '@/shared/utils/talkTurns';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 const MAX_DIFF_CHARS = 120_000;
@@ -70,7 +71,7 @@ interface RestorePlan {
     truncated: boolean;
     fileRestoreAvailable: boolean;
     fileRestoreUnavailableReason?: FileRestoreUnavailableReason;
-    chatMessageCount: number;
+    seen: SeenPart;
   };
   chatHeadMessageIds: string[];
   chatTailMessageIds: string[];
@@ -168,7 +169,7 @@ async function buildPlan(conversationId: string, context: RestoreContext): Promi
       ...(context.fileUnavailableReason
         ? { fileRestoreUnavailableReason: context.fileUnavailableReason }
         : {}),
-      chatMessageCount: chatTailMessageIds.length,
+      seen: seenPartOf(context.messages.slice(context.selectedIndex)),
     },
     chatHeadMessageIds,
     chatTailMessageIds,

@@ -70,13 +70,13 @@ export function FoundNote({ view }: { view: ListView }) {
     : said?.more ? t('chat.list.foundAtLeast', { count: formatNumber(count) }) : tp('chat.list.found', count);
   const name = { active: '', all: '', archived: t('chat.list.menu.archived'), deleted: t('chat.list.menu.deleted') };
   const today = useStartOfToday();
-  const { view: part = 'active', source, newsFrom } = view.filter;
+  const { view: part = 'active', source, newsFrom, only } = view.filter;
 
   return (
     <div role="status">
       {!view.isWhole && (
         <div className={styles.found}>
-          <span>{[name[part], newsFrom !== undefined && sayDayOf(newsFrom, today, { t, formatDate }), source && t(sourceName[source]), found, said?.isReading && t('chat.list.readingOlder')].filter(Boolean).join(' · ')}</span>
+          <span>{[name[part], newsFrom !== undefined && sayDayOf(newsFrom, today, { t, formatDate }), source && t(sourceName[source]), only && t('chat.list.menu.connected'), found, said?.isReading && t('chat.list.readingOlder')].filter(Boolean).join(' · ')}</span>
           {view.text === undefined && (
             <QuietButton size="small" onClick={view.showEverything}>{t('chat.list.filter.clear')}</QuietButton>
           )}

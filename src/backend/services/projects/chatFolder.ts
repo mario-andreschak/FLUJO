@@ -4,6 +4,7 @@ import { tellConversationIndex } from '@/backend/execution/flow/conversationNews
 import { WorkspaceMutationError, sameFilesystemPath } from '@/utils/workspace';
 import { writeChatProjectRecord, type ChatProjectBinding } from './chatProjectBindings';
 import { assertAgentsCanWorkIn } from './projectAccess';
+import { lookForBranch } from './lookForBranch';
 import { knownBranch } from './projectBranches';
 import { isProjectCheckout } from './projectGit';
 import { bindChatProject, loadProjectState, readChatBinding, readEffectiveChatBinding, usableBinding } from './projectStore';
@@ -31,8 +32,9 @@ export async function placeInFolder(folder: string): Promise<ChatProjectBinding>
   return { project, path: path.resolve(folder) };
 }
 
-function shownFolder({ project, path: folder }: ChatProjectBinding): ChatFolder {
+function shownFolder(chat: string, { project, path: folder }: ChatProjectBinding): ChatFolder {
   const branch = knownBranch(folder);
+  if (branch === undefined) lookForBranch(folder, chat);
   return { path: folder, name: path.basename(project) || project, ...(branch ? { branch } : {}) };
 }
 
@@ -42,9 +44,9 @@ export async function folderOfChat(conversationId: string, next?: ChatProjectBin
   const { stored, binding } = next
     ? { stored: next, binding: await usableBinding(next) }
     : await readEffectiveChatBinding(conversationId);
-  if (binding) return shownFolder(binding);
+  if (binding) return shownFolder(conversationId, binding);
   const project = stored ? undefined : (await loadProjectState()).activeProject;
-  return project ? shownFolder({ project, path: project }) : undefined;
+  return project ? shownFolder(conversationId, { project, path: project }) : undefined;
 }
 
 export const isSameFolder = (a: ChatSetup['folder'] | null, b: ChatSetup['folder'] | null): boolean =>
