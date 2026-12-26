@@ -39,7 +39,6 @@ const ways = {
   connect: ['setup', 'who', 'connect'],
   agent: ['setup', 'agent'],
   folder: ['setup', 'folder'],
-  apps: ['setup', 'apps'],
 } as const;
 
 export type SetupPlace = keyof typeof ways;
