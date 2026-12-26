@@ -13,6 +13,7 @@ export const appsAddMessageRows = {
     'Un fichier de paquet peut être déposé n’importe où sur cette page.', 'Un file di pacchetto può essere trascinato ovunque in questa pagina.', 'Um arquivo de pacote pode ser solto em qualquer lugar desta página.', '安装包文件可以拖放到此页面的任意位置。',
   ],
   'apps.add.adding': ['Adding…', 'Añadiendo…', 'Wird hinzugefügt…', 'Ajout en cours…', 'Aggiunta in corso…', 'Adicionando…', '正在添加…'],
+  'apps.isAdded': ['{name} is added', '{name} se ha añadido', '{name} ist hinzugefügt', '{name} est ajoutée', '{name} è stata aggiunta', '{name} foi adicionado', '已添加 {name}'],
   'apps.add.pasted.github': ['Get this app from GitHub', 'Obtener esta app de GitHub', 'Diese App von GitHub holen', 'Récupérer cette app sur GitHub', 'Prendi questa app da GitHub', 'Obter este app do GitHub', '从 GitHub 获取此应用'],
   'apps.add.pasted.address': ['Add the app at this address', 'Añadir la app de esta dirección', 'App an dieser Adresse hinzufügen', 'Ajouter l’app à cette adresse', 'Aggiungi l’app a questo indirizzo', 'Adicionar o app deste endereço', '添加此地址上的应用'],
   'apps.add.pasted.command': ['Add the app this command starts', 'Añadir la app que inicia este comando', 'App hinzufügen, die dieser Befehl startet', 'Ajouter l’app que lance cette commande', 'Aggiungi l’app avviata da questo comando', 'Adicionar o app que este comando inicia', '添加此命令启动的应用'],

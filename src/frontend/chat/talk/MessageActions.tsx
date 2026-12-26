@@ -54,7 +54,7 @@ export function MessageActions({ message, isMine, menuAt, onMenu }: MessageActio
     ...(isMine || meeting ? [] : ['open-request' as const]),
   ];
   return (
-    <div className={styles.actions} role="group" aria-label={t('chat.talk.actions')}>
+    <div className={styles.actions} role="toolbar" aria-label={t('chat.talk.actions')}>
       {shown.map(action => {
         const isCopied = action === 'copy' && copied === message.id;
         const Icon = isCopied ? CheckRounded : icons[action];

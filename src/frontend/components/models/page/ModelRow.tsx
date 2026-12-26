@@ -68,7 +68,7 @@ export default function ModelRow({ model, name, answersNewChats, connection, sta
       primary={(
         <Stack component="span" direction="row" spacing={0.75} sx={{ alignItems: 'center', fontWeight: 600 }}>
           <Typography component="span" sx={{ fontWeight: 'inherit', overflowWrap: 'anywhere', minWidth: 0 }}>{name}</Typography>
-          {model.favorite && <StarRounded role="img" aria-label={t('aiModels.starred')} fontSize="inherit" sx={{ color: 'text.secondary' }} />}
+          {model.favorite && <StarRounded titleAccess={t('aiModels.starred')} fontSize="inherit" sx={{ color: 'text.secondary' }} />}
         </Stack>
       )}
       secondary={(

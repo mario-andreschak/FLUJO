@@ -28,6 +28,8 @@ import type { TestOutcome } from '../page/modelState';
 export interface ModelTestDialogProps {
   open: boolean;
   modelLabel: string;
+  /** Something was typed that is not part of what is tested. */
+  isUnsaved?: boolean;
   loading: boolean;
   result: ModelTestResult | null;
   error: string | null;
@@ -100,14 +102,25 @@ const AttemptBlock = ({ title, attempt }: { title: string; attempt: ModelTestAtt
 /** The adapter round-trip is the path agents take; older results only have the SDK check. */
 const mainOf = (result: ModelTestResult) => result.adapter ?? result.sdk;
 
+/** The service answered, but the AI said nothing: mostly the wrong kind of service for this address. */
+const saidNothing = (result: ModelTestResult) => mainOf(result).ok && !mainOf(result).content?.trim() && !result.tool?.ok;
+
 export function outcomeOf(result: ModelTestResult): TestOutcome {
-  if (!mainOf(result).ok) return 'fails';
+  if (!mainOf(result).ok || saidNothing(result)) return 'fails';
   return result.tool && !result.tool.ok && !result.tool.skipped ? 'noTools' : 'works';
 }
 
 const Outcome = ({ result }: { result: ModelTestResult }) => {
   const { t, locale } = useI18n();
   const outcome = outcomeOf(result);
+  if (saidNothing(result)) {
+    return (
+      <Alert severity="warning" sx={{ mb: 2 }}>
+        <AlertTitle>{t('models.test.noWords')}</AlertTitle>
+        {t('models.test.noWords.advice')}
+      </Alert>
+    );
+  }
   if (outcome === 'fails') {
     const failure = firstFailure([result.adapter, result.sdk, result.axios], t, locale);
     return (
@@ -135,6 +148,7 @@ const Outcome = ({ result }: { result: ModelTestResult }) => {
 const ModelTestDialog = ({
   open,
   modelLabel,
+  isUnsaved = false,
   loading,
   result,
   error,
@@ -158,6 +172,7 @@ const ModelTestDialog = ({
 
   return (
     <Sheet open={open} title={t('models.test.title', { model: modelLabel })} onClose={onClose}>
+      {isUnsaved && <Typography sx={{ mb: 2 }}>{t('models.test.unsaved')}</Typography>}
       {loading ? (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, py: 3 }}>
           <CircularProgress size={24} />

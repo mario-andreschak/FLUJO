@@ -16,7 +16,11 @@ const log = createLogger('frontend/components/models/list/useModelTest');
  * Test one saved model: `openTest()` opens the test window and sends a short
  * question; render `dialog` once. The stored key never leaves the backend.
  */
-export function useModelTest(model: Pick<Model, 'id' | 'name' | 'displayName'> | null, onTested?: (id: string, outcome: TestOutcome) => void) {
+export function useModelTest(model: Pick<Model, 'id' | 'name' | 'displayName'> | null, { isUnsaved, onTested }: {
+  /** Something was typed that is not part of what is tested. */
+  isUnsaved: boolean;
+  onTested: (id: string, outcome: TestOutcome) => void;
+}) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -31,7 +35,7 @@ export function useModelTest(model: Pick<Model, 'id' | 'name' | 'displayName'> |
     try {
       const answer = await getModelService().testModel({ modelId: model.id });
       setResult(answer);
-      onTested?.(model.id, outcomeOf(answer));
+      onTested(model.id, outcomeOf(answer));
     } catch (testError) {
       log.error('Model test failed', { modelId: model.id, error: testError });
       setError(reasonOf(testError));
@@ -49,6 +53,7 @@ export function useModelTest(model: Pick<Model, 'id' | 'name' | 'displayName'> |
     <ModelTestDialog
       open={open && model !== null}
       modelLabel={model ? model.displayName || model.name : ''}
+      isUnsaved={isUnsaved}
       loading={loading}
       result={result}
       error={error}

@@ -162,3 +162,31 @@ describe('the list of models', () => {
     expect(fetched).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('another kind of service', () => {
+  const address = () => screen.getByLabelText('Address');
+
+  it('keeps an address the person wrote, and offers the usual one', () => {
+    open({ provider: 'ollama', baseUrl: 'http://localhost:11434/v1' });
+    type('Address', 'http://127.0.0.1:4390/v1');
+    chooseService('OpenAI (Responses API)');
+    expect(address()).toHaveValue('http://127.0.0.1:4390/v1');
+    fireEvent.click(screen.getByRole('button', { name: 'Use https://api.openai.com/v1' }));
+    expect(address()).toHaveValue('https://api.openai.com/v1');
+    expect(screen.queryByRole('button', { name: /^Use https/ })).not.toBeInTheDocument();
+  });
+
+  it('brings its own address along where the person wrote none', () => {
+    open();
+    chooseService('Ollama');
+    expect(address()).toHaveValue('http://localhost:11434/v1');
+  });
+
+  it('gives the saved address back with the saved service', () => {
+    open({ baseUrl: 'http://127.0.0.1:4390/v1' });
+    chooseService('Codex (OpenAI)');
+    expect(screen.queryByLabelText('Address')).not.toBeInTheDocument();
+    chooseService('OpenAI (Responses API)');
+    expect(address()).toHaveValue('http://127.0.0.1:4390/v1');
+  });
+});

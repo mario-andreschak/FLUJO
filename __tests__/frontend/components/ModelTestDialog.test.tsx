@@ -136,3 +136,18 @@ describe('plain summary (#1566)', () => {
     expect(screen.getByRole('button', { name: 'Hide details' })).toHaveAttribute('aria-expanded', 'true');
   });
 });
+
+it('says that a service answered without words, and what helps', () => {
+  const empty = { ok: true, durationMs: 10, content: '' };
+  const silent = { ...baseResult, sdk: empty, axios: empty, adapter: empty, tool: { ok: false, durationMs: 0 } };
+  expect(outcomeOf(silent)).toBe('fails');
+  expect(outcomeOf({ ...silent, tool: { ok: true, durationMs: 5 } })).toBe('works');
+  showSummary(silent);
+  expect(screen.getByText('The service answered, but without any words.')).toBeInTheDocument();
+  expect(screen.getByText(/another kind of service helps/)).toBeInTheDocument();
+});
+
+it('says when what is tested is not what was typed', () => {
+  render(<ModelTestDialog open isUnsaved modelLabel="Test model" loading result={null} error={null} onClose={jest.fn()} onRetry={jest.fn()} />);
+  expect(screen.getByText(/are not saved yet/)).toBeInTheDocument();
+});
