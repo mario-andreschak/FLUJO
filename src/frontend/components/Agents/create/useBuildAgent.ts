@@ -2,13 +2,33 @@ import { useState } from 'react';
 import { flowService } from '@/frontend/services/flow';
 import { startVisualGeneration } from '@/frontend/services/flow/visualGeneration';
 import { useLatest } from '@/frontend/hooks/useLatest';
+import { draftOf, inputOf, newStart } from '@/frontend/components/automations/form/automationDraft';
+import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
 import type { Flow } from '@/shared/types/flow';
-import { DEFAULT_VISUAL_GENERATION_DEPTH, type VisualGenerationEvent } from '@/shared/types/flow/visualGeneration';
+import { DEFAULT_VISUAL_GENERATION_DEPTH, type LeftToDo, type StartOfBuiltAgent, type VisualGenerationEvent } from '@/shared/types/flow/visualGeneration';
+import type { PlannedExecution, TriggerConfig } from '@/shared/types/plannedExecution';
 
 export interface AgentWish {
   text: string;
   modelId: string;
   mayInstall: boolean;
+}
+
+/** An agent that was just built, with what was made for it and what is still to do. */
+export interface Built {
+  agent: Flow;
+  automation?: PlannedExecution;
+  /** It should start by itself, but the automation could not be made. */
+  isStartMissing: boolean;
+  leftToDo: LeftToDo[];
+  hasProblems: boolean;
+}
+
+async function makeAutomation({ id: flowId, name }: Flow, { message, ...start }: StartOfBuiltAgent): Promise<PlannedExecution | undefined> {
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const trigger = { ...newStart(start.type, timezone), ...start } as TriggerConfig;
+  const { execution } = await plannedExecutionsService.create(inputOf({ ...draftOf(), trigger, flowId, prompt: message }, name));
+  return execution;
 }
 
 interface Building {
@@ -19,7 +39,7 @@ interface Building {
 }
 
 /** An AI builds an agent from what somebody wrote. It goes on while the sheet is closed, and is saved when it is done. */
-export function useBuildAgent(onBuilt: (agent: Flow) => void) {
+export function useBuildAgent(onBuilt: (built: Built) => void) {
   const [building, setBuilding] = useState<Building>({ isBusy: false, steps: [] });
   const [controller, setController] = useState<AbortController>();
   const done = useLatest(onBuilt);
@@ -32,15 +52,16 @@ export function useBuildAgent(onBuilt: (agent: Flow) => void) {
     setController(stopper);
     setBuilding({ isBusy: true, steps: [] });
     try {
-      const { flow, flows, rootFlowId } = await startVisualGeneration({
+      const { flow, flows, rootFlowId, start, leftToDo, validation } = await startVisualGeneration({
         description: text, modelId, maxDepth: DEFAULT_VISUAL_GENERATION_DEPTH, allowInstall: mayInstall,
       }, follow, stopper.signal);
       for (const agent of [...flows.filter(({ id }) => id !== rootFlowId), flow]) {
         const saved = await flowService.addFlow(agent);
         if (!saved.success) throw new Error(saved.error);
       }
+      const automation = start && await makeAutomation(flow, start);
       setBuilding({ isBusy: false, steps: [] });
-      done.current(flow);
+      done.current({ agent: flow, automation, isStartMissing: start !== undefined && !automation, leftToDo, hasProblems: validation.errorCount > 0 });
     } catch (error) {
       setBuilding(now => ({ ...now, isBusy: false, failed: stopper.signal.aborted ? undefined : error instanceof Error ? error.message : String(error) }));
     }

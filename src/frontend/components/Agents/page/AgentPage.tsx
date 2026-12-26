@@ -18,7 +18,9 @@ import { ownerOf } from '../steps/stepEdits';
 import { AGENT_TABS, type AgentsNavigation, type AgentTab } from '../useAgentsAddress';
 import type { useAis, useApps } from '../useAgentsData';
 import type { AgentDocument } from './agentDocument';
+import type { Built } from '../create/useBuildAgent';
 import AgentHead from './AgentHead';
+import BuiltNote from './BuiltNote';
 import BuildTab, { ViewChoice } from './BuildTab';
 import ChangeWithAi from './ChangeWithAi';
 import CheckAgent from './CheckAgent';
@@ -45,6 +47,9 @@ export interface AgentPageProps {
   onDelete: (name: string) => void;
   offerUndo: (message: ReactNode, undo: () => void) => void;
   onFailed: (text: string, reason: string) => void;
+  /** Set right after an AI built this agent. */
+  built: Built | undefined;
+  onBuiltSeen: () => void;
 }
 
 /** One agent on a page of its own: how it works, how it gets better, what it was before and who may have it. */
@@ -101,7 +106,7 @@ function useUndoKeys({ undo, redo }: AgentDocument) {
   }, [undo, redo]);
 }
 
-function OpenedAgent({ id, work, navigation, agents, owner, ais, apps, onConnectAi, onDuplicate, onDelete, offerUndo, onFailed }: AgentPageProps & { work: AgentDocument }) {
+function OpenedAgent({ id, work, navigation, agents, owner, ais, apps, onConnectAi, onDuplicate, onDelete, offerUndo, onFailed, built, onBuiltSeen }: AgentPageProps & { work: AgentDocument }) {
   const { t, formatList } = useI18n();
   const { agent, refused, isGone } = useAgentState(work);
   const wordsOf = useRefusalWords();
@@ -162,6 +167,7 @@ function OpenedAgent({ id, work, navigation, agents, owner, ais, apps, onConnect
           />
           <div aria-live="polite">
             {others.length > 0 && <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>{t('agentEdit.alsoChanging', { names: formatList(others.map(({ name }) => name)) })}</Typography>}
+            {built && <BuiltNote built={built} onCheck={() => setSheet('check')} onClose={onBuiltSeen} />}
             <PutAsideNote work={work} apps={apps.apps} />
             {refused && <Alert severity="error" sx={{ mt: 1.5 }}>{t('agentEdit.refused', { reason: wordsOf(refused) })}</Alert>}
             {isGone && <Alert severity="warning" sx={{ mt: 1.5 }} action={<BringBack id={id} onBack={() => void work.flush()} />}>{t('agentEdit.gone')}</Alert>}

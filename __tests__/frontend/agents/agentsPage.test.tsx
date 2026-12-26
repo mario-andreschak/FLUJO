@@ -29,6 +29,8 @@ jest.mock('next/navigation', () => {
   };
 });
 jest.mock('@/frontend/contexts/AskFlujoContext', () => ({ useAskFlujoPage: jest.fn() }));
+const mockBuilt = jest.fn();
+jest.mock('@/frontend/services/flow/visualGeneration', () => ({ startVisualGeneration: () => mockBuilt() }));
 let mockWithMemory: object[] = [];
 jest.mock('@/frontend/services/personas/summary', () => ({ listPersonaSummaries: async () => ({ items: mockWithMemory, nextCursor: null, hasMore: false }) }));
 
@@ -598,6 +600,25 @@ describe('a new agent', () => {
     await waitFor(() => expect(flujo.agents).toHaveLength(1));
     expect(window.location.search).toContain(`flow=${flujo.agents[0].id}&mode=edit`);
     expect(flujo.agents[0].nodes.map(node => (node.data.properties as { boundModel?: string } | undefined)?.boundModel)).toContain('Claude');
+  });
+
+  it('built by an AI starts every morning, and the person is told what is still to do by hand', async () => {
+    const agent = report('refunds', 'Refunds');
+    mockBuilt.mockResolvedValue({
+      flow: agent, flows: [agent], rootFlowId: agent.id, attempts: 1, installedServers: [],
+      validation: { issues: [], errorCount: 0, warningCount: 0, isRunnable: true },
+      start: { type: 'schedule', cron: '0 8 * * *', message: 'Look at the refunds.' },
+      leftToDo: [{ text: 'Gmail is not connected yet.', place: 'apps' }],
+    });
+    const create = jest.spyOn(plannedExecutionsService, 'create').mockImplementation(async input => ({ success: true, execution: { ...input, id: 'morning', createdAt: '', updatedAt: '' } }));
+    renderAgents({ address: '/flows?create=1' });
+    type(await screen.findByLabelText('What should it do?'), 'Every morning, answer refunds.');
+    click(button('Build it'));
+
+    expect(await screen.findByText(/Every day at/)).toBeInTheDocument();
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ flowId: agent.id, enabled: true, prompt: 'Look at the refunds.', trigger: expect.objectContaining({ cron: '0 8 * * *' }) }));
+    const left = screen.getByText(/Gmail is not connected yet/);
+    expect(within(left).getByRole('link', { name: 'Connect an app' })).toHaveAttribute('href', '/mcp');
   });
 
   it('is left with one step back to the list, however many pages it took to make it', async () => {

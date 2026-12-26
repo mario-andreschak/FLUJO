@@ -74,7 +74,16 @@ const refsMessageRows = {
   'agentBuild.refs.current.folder': ['The folder of this agent', 'La carpeta de este agente', 'Der Ordner dieses Agenten', 'Le dossier de cet agent', 'La cartella di questo agente', 'A pasta deste agente', '此智能体的文件夹'],
 } satisfies Record<string, MessageRow>;
 
+const builtMessageRows = {
+  'agentBuild.built.starts': ['It starts by itself: {when}.', 'Se inicia solo: {when}.', 'Er startet von selbst: {when}.', 'Il démarre tout seul : {when}.', 'Si avvia da solo: {when}.', 'Começa sozinho: {when}.', '它会自动开始：{when}。'],
+  'agentBuild.built.left': ['You still do this by hand:', 'Esto te queda por hacer a mano:', 'Das machst du noch von Hand:', 'Il vous reste à faire à la main :', 'Questo resta da fare a mano:', 'Isto ainda fica para você fazer à mão:', '还需要你手动完成：'],
+  'agentBuild.built.noStart': ['It does not start by itself yet, because the automation could not be saved.', 'Todavía no se inicia solo, porque no se pudo guardar la automatización.', 'Er startet noch nicht von selbst, weil die Automation nicht gespeichert werden konnte.', 'Il ne démarre pas encore tout seul, car l’automatisation n’a pas pu être enregistrée.', 'Non si avvia ancora da solo, perché non è stato possibile salvare l’automazione.', 'Ainda não começa sozinho, porque não foi possível salvar a automação.', '它还不会自动开始，因为无法保存自动化。'],
+  'agentBuild.built.toAutomations': ['Set up an automation', 'Configurar una automatización', 'Automation einrichten', 'Configurer une automatisation', 'Imposta un’automazione', 'Configurar uma automação', '设置自动化'],
+  'agentBuild.built.problems': ['Something in it does not fit yet.', 'Algo todavía no encaja.', 'Etwas darin passt noch nicht.', 'Quelque chose ne va pas encore.', 'Qualcosa non va ancora bene.', 'Algo ainda não se encaixa.', '其中有些地方还不合适。'],
+} satisfies Record<string, MessageRow>;
+
 export const agentBuildMessageRows = {
+  ...builtMessageRows,
   ...refsMessageRows,
   ...tryMessageRows,
   ...waysMessageRows,

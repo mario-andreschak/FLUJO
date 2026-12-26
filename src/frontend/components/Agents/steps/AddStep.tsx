@@ -7,12 +7,11 @@ import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlowNode, NodeType } from '@/shared/types/flow';
+import { STEP_KINDS } from '@/shared/types/flow/stepKinds';
 import { useAgentEditor } from './editor';
 import { addStep, type Place } from './stepEdits';
 import { useGoals, useNewStep } from './useGoals';
 import { addWay, canBranch, setAfterAnswer, type Goal } from './wayEdits';
-
-const ADDABLE_STEPS = ['process', 'human', 'subflow', 'static', 'signal'] as const satisfies readonly NodeType[];
 
 const WIDTH = { maxWidth: 'min(360px, calc(100vw - 32px))' };
 
@@ -48,7 +47,7 @@ export default function AddStep({ place, between }: { place?: Place; between?: s
     change(current => addStep(current, step, place));
     open(step.id);
   };
-  const kinds = ADDABLE_STEPS.map(type => ({ key: type, label: t(`agentEdit.kind.${type}`), about: t(`agentEdit.kind.${type}.about`), onSelect: () => add(type) }));
+  const kinds = STEP_KINDS.map(type => ({ key: type, label: t(`agentEdit.kind.${type}`), about: t(`agentEdit.kind.${type}.about`), onSelect: () => add(type) }));
   const branch = from && canBranch(from) ? [{
     key: 'way',
     label: t(from.data.type === 'human' ? 'agentBuild.afterNo' : 'agentBuild.way.add'),
@@ -89,7 +88,7 @@ export function WayMenu({ from, anchor, onClose }: { from: FlowNode; anchor: HTM
     open(edge?.id);
   };
   const entries = isNew
-    ? ADDABLE_STEPS.map(type => ({ key: type, label: t(`agentEdit.kind.${type}`), about: t(`agentEdit.kind.${type}.about`), onSelect: () => lead({ added: newStep(type) }) }))
+    ? STEP_KINDS.map(type => ({ key: type, label: t(`agentEdit.kind.${type}`), about: t(`agentEdit.kind.${type}.about`), onSelect: () => lead({ added: newStep(type) }) }))
     : [...goals.map(({ key, label, goal }) => ({ key, label, onSelect: () => lead(goal) })), { key: 'new', label: t('agentBuild.goal.new'), onSelect: () => setIsNew(true) }];
   return <StepMenu anchor={anchor} title={t(isNew ? 'agentEdit.addStep' : 'agentBuild.way.where')} entries={entries} onClose={onClose} />;
 }
