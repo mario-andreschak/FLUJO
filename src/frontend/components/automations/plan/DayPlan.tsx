@@ -196,7 +196,7 @@ export default function DayPlan({ map, chosenDay, onDay, isShown, filter, onOpen
               <ItemRow
                 onSelect={() => onOpen(line.id)}
                 leading={<Typography component="span" color="textSecondary" sx={{ minWidth: 72, fontVariantNumeric: 'tabular-nums' }}>{line.since && clockText(line.since, i18n)}</Typography>}
-                primary={<CutText lines={2} sx={{ fontWeight: 600 }}>{shown.get(line.id)}</CutText>}
+                primary={<CutText lines={2} sx={{ fontWeight: 600 }}>{shown.get(line.id) ?? ''}</CutText>}
                 secondary={whoOf(line.id)}
                 state={<StatusLabel state="working" label={t('automations.state.working')} />}
               />
