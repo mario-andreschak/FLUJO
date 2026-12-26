@@ -170,7 +170,11 @@ describe('deleting a flow that is still used', () => {
     await saveShared({ ...template, description: 'changed' }, 'target', 'Newcomer v2');
     expect(await versionsOf('target')).toEqual(['Newcomer']);
 
-    const writes = jest.spyOn(fs, 'rename').mockRejectedValueOnce(Object.assign(new Error('full'), { code: 'ENOSPC' }));
+    const rename = fs.rename;
+    const writes = jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+      if (String(to).includes('flow-versions')) throw Object.assign(new Error('full'), { code: 'ENOSPC' });
+      return rename(from, to);
+    });
     await expect(restoreDeletedEntity(first)).rejects.toThrow('full');
     writes.mockRestore();
     await restoreDeletedEntity(first);
