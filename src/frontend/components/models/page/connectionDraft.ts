@@ -21,18 +21,29 @@ export const draftOf = ({ provider, adapter, baseUrl, azureApiVersion, name }: M
   provider, adapter: resolveModelAdapter(provider, adapter), baseUrl: baseUrl ?? '', azureApiVersion: azureApiVersion ?? '', name,
 });
 
-/** Goes over to another service with the address that belongs to it. */
+const USUAL_ADDRESSES = new Set(PROVIDER_PROFILES.map(({ baseUrl }) => baseUrl));
+
+const isOwnAddress = (address: string | undefined): address is string => address !== undefined && !USUAL_ADDRESSES.has(address.trim());
+
+/** The address a service usually has, when another one is written there. */
+export const usualAddressOf = (draft: ConnectionDraft): string | undefined => {
+  const { baseUrl } = profileOf(draft);
+  return baseUrl && baseUrl !== draft.baseUrl?.trim() ? baseUrl : undefined;
+};
+
+/** Goes over to another service with the address that belongs to it. An address the person wrote stays, also past a service without one. */
 export function withService(draft: ConnectionDraft, saved: Model, profileId: string): ConnectionDraft {
   const profile = PROVIDER_PROFILES.find(({ id }) => id === profileId);
   if (!profile) return draft;
   const toAntigravity = profile.adapter === 'antigravity-cli';
   const fromAntigravity = draft.adapter === 'antigravity-cli' && !toAntigravity;
   const known = { ...saved, ...draft.facts };
+  const own = [draft.baseUrl || saved.baseUrl].find(isOwnAddress);
   return {
     ...draft,
     provider: profile.provider,
     adapter: profile.adapter,
-    baseUrl: profile.baseUrl,
+    baseUrl: profile.showBaseUrl && own ? own : profile.baseUrl,
     azureApiVersion: profile.defaultApiVersion ?? '',
     facts: {
       ...draft.facts,

@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { Stack, Typography } from '@mui/material';
 import { useMcpAppsDiscovery, type McpServerDiscovery } from '@/frontend/components/mcp/useMcpAppsDiscovery';
-import { Field, ItemRow, LongList, MoreMenu, QuietButton, Section, Sheet, StatusLabel } from '@/frontend/components/ui';
+import { Field, Found, ItemRow, LongList, MoreMenu, QuietButton, Section, Sheet, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { writeAddress } from '@/frontend/hooks/useSearchOf';
 import { personasService, type PersonaAppChange, type PersonaAppChoice } from '@/frontend/services/personas';
@@ -32,6 +32,7 @@ function AppChoices({ servers, checking, onChoose }: {
   return (
     <Stack spacing={2}>
       <Field autoFocus type="search" label={t('agentPage.apps.search')} value={query} onChange={({ target }) => setQuery(target.value)} />
+      <Found search={query} count={found.length} />
       {found.length > 0 ? (
         <LongList items={found} itemKey={({ name }) => name}>
           {(server) => (

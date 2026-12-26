@@ -192,7 +192,7 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
         onBack={() => navigation.close()}
         list={(
           <>
-            <ListTools search={search} onSearch={setSearch} view={view} views={AGENT_VIEWS.map(key => ({ key, label: t(`agents.view.${key}`) }))} onView={chooseView} more={more} />
+            <ListTools search={search} found={inView.length} onSearch={setSearch} view={view} views={AGENT_VIEWS.map(key => ({ key, label: t(`agents.view.${key}`) }))} onView={chooseView} more={more} />
             {sections.length === 0 && <Typography color="textSecondary" sx={{ px: 2, py: 3 }}>{t(search ? 'ui.list.nothingFound' : 'agents.noneWithMemory')}</Typography>}
             <AgentList key={`${view}:${search}`} sections={sections} at={at} openId={open?.id} chosen={chosen} hrefOf={agent => navigation.hrefOf({ agent })} onSelect={select} onGoOn={goOn} />
             {chosen && (
@@ -211,7 +211,7 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
     <>
       <PageHead title={t('agents.title')} action={items?.length !== 0 && add} />
       <Box sx={{ mt: 2, '& > .MuiAlert-root': { mb: 2 } }}>
-        {items && navigation.agent && !wanted && <Alert severity="info" onClose={() => navigation.change({ agent: undefined })}>{t('magicLink.notFound')}</Alert>}
+        {items && navigation.agent && !navigation.isPage && !wanted && <Alert severity="info" onClose={() => navigation.change({ agent: undefined })}>{t('magicLink.notFound')}</Alert>}
         {items && list.hasFailed && <Alert severity="warning" action={<QuietButton size="small" onClick={() => void list.readAgain()}>{t('ui.tryAgain')}</QuietButton>}>{t('agents.stale')}</Alert>}
         {items && memory.hasFailed && <Alert severity="warning" action={<QuietButton size="small" onClick={() => void memory.readAgain()}>{t('ui.tryAgain')}</QuietButton>}>{t('agents.memoryNotRead')}</Alert>}
         {content()}

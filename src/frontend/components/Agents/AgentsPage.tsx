@@ -72,6 +72,7 @@ export default function AgentsPage() {
   const [built, setBuilt] = useState<Built>();
   const [deletedHere, setDeletedHere] = useState<ReadonlySet<string>>(new Set());
   const [hasShownList, setHasShownList] = useState(false);
+  const [made, setMade] = useState<string>();
 
   const readAgain = async () => { await Promise.all([list.readAgain(), memory.readAgain()]); };
   const deletion = useDeletion({
@@ -136,6 +137,7 @@ export default function AgentsPage() {
   useEffect(() => { if (wasDeleted) leaveDeleted(); }, [wasDeleted, navigation.agent, navigation.isPage]);
   const opened = navigation.isPage && !wasDeleted ? navigation.agent : undefined;
   if (!opened && !hasShownList) setHasShownList(true);
+  useEffect(() => opened && opened === made ? () => setMade(undefined) : undefined, [opened, made]);
 
   return (
     <>
@@ -151,6 +153,7 @@ export default function AgentsPage() {
         <AgentPage
           key={opened}
           id={opened}
+          isNew={opened === made}
           navigation={navigation}
           agents={list.agents}
           owner={owner && { name: owner.name, href: agentHref(owner.id, { tab: 'setup' }) }}
@@ -196,6 +199,7 @@ export default function AgentsPage() {
           setBuilt(made);
           if (isClosed) setReady(made.agent);
         }}
+        onMade={setMade}
         onPackageRemoved={(name, deleted, readPackages) => {
           offerUndo(<DeletedMessage name={name} message={messageOf(deleted)} />, () => trashService.restore(deleted.trashId).then(readPackages));
           void readAgain();

@@ -48,6 +48,8 @@ export interface NewAgentSheetProps {
   onChanged: () => void;
   /** An AI built an agent. The sheet may be closed by then. */
   onBuilt: (built: Built, isClosed: boolean) => void;
+  /** This agent is new, and its page opens now. */
+  onMade: (id: string) => void;
   onPackageRemoved: (name: string, deleted: DeletedSummary, onRestored: () => void) => void;
   onTemplateDeleted: (deleted: TrashEntry, onRestored: () => void) => void;
   /** Shows what of this kind was deleted, in the place of this sheet. */
@@ -75,7 +77,9 @@ export default function NewAgentSheet(props: NewAgentSheetProps) {
 
   const showAgent = (id: string) => {
     onChanged();
-    if (creating) navigation.become(id);
+    if (!creating) return;
+    props.onMade(id);
+    navigation.become(id);
   };
   const building = useBuildAgent(built => {
     setWish({});

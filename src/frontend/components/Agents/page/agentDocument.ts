@@ -97,13 +97,16 @@ export class AgentDocument {
     return undo;
   };
 
+  /** When what `undo` takes back was done. */
+  changedAt = () => this.undoable.at(-1)?.at;
+
   undo = () => this.takeBack(this.undoable.at(-1));
 
   redo = () => {
     if (!this.mayChange()) return;
     const change = this.redoable.pop();
     if (!change) return;
-    this.undoable.push({ ...change, group: undefined });
+    this.undoable.push({ ...change, group: undefined, at: Date.now() });
     this.show(mergeFlows(change.before, change.after, this.state.agent).flow);
   };
 

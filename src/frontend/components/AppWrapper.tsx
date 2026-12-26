@@ -18,6 +18,7 @@ import { ThemeProvider } from '@/frontend/contexts/ThemeContext';
 import { TourProvider } from '@/frontend/contexts/TourContext';
 import PhoneHostBoundary from './PhoneHostBoundary';
 import AvatarPanelBridge from './AvatarWorld/AvatarPanelBridge';
+import { MESSAGE_FIELD } from '@/frontend/utils/messageField';
 import { isChatPage } from '@/frontend/utils/chatAddresses';
 import { isInsideOtherPage } from '@/frontend/utils/insideOtherPage';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
@@ -173,6 +174,16 @@ function LocalizedAppShell({ children, isHeldBack }: { children: React.ReactNode
       >
         {t('shell.skipToContent')}
       </Link>
+      {isChatPage(pathname) && (
+        <Link
+          className="skip-link"
+          href={`#${MESSAGE_FIELD}`}
+          replace
+          onNavigate={() => document.getElementById(MESSAGE_FIELD)?.focus()}
+        >
+          {t('shell.skipToMessageBox')}
+        </Link>
+      )}
       <LookOnly>
         <ChatFrame
           above={(

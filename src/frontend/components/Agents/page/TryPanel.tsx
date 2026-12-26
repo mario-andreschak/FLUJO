@@ -13,8 +13,11 @@ import type { Trying } from './useTry';
 /** A chat with the agent beside its steps, so nobody leaves the page to see whether a change helped. */
 export default function TryPanel({ agent, trying: { number, part, frame: frameRef, begin }, isBeside, onClose }: { agent: Flow; trying: Trying; isBeside: boolean; onClose: () => void }) {
   const { t } = useI18n();
+  const closeOnEscape = (page: Window | null) => page?.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !event.defaultPrevented) onClose();
+  });
   const again = <QuietButton size="small" onClick={() => begin()}>{t('agentEdit.try.again')}</QuietButton>;
-  const frame = <Box component="iframe" key={number} ref={frameRef} src={withWorkspaceUrl(tryAddress(agent.id, part))} data-flujo-avatar-panel="true" data-tried-agent={agent.id} title={t('agentEdit.try.title', { name: agent.name })} sx={{ flex: 1, width: '100%', minHeight: 0, border: 0 }} />;
+  const frame = <Box component="iframe" key={number} ref={frameRef} src={withWorkspaceUrl(tryAddress(agent.id, part))} data-flujo-avatar-panel="true" data-tried-agent={agent.id} title={t('agentEdit.try.title', { name: agent.name })} onLoad={event => closeOnEscape(event.currentTarget.contentWindow)} sx={{ flex: 1, width: '100%', minHeight: 0, border: 0 }} />;
   useEffect(() => {
     const before = document.activeElement;
     return () => { if (before instanceof HTMLElement && document.activeElement === document.body) before.focus(); };

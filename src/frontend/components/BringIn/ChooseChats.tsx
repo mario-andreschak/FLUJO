@@ -130,7 +130,7 @@ export function ChooseChats({ chats: { chats, unreadable, isReading }, onOpenCha
   return (
     <>
       <div className={styles.look}>
-        <SearchField search={search} onSearch={setSearch} />
+        <SearchField search={search} found={shown.length} onSearch={setSearch} />
         <label>
           {tickFor(shown, t('bringIn.all'))}
           {t('bringIn.all')}
