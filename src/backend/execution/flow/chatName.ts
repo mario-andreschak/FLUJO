@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { isPlanNearlyUsedUp } from '@/backend/services/model/allowance';
 import { admitCatalogModel } from '@/backend/services/model/catalogAdmission';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
@@ -7,7 +6,7 @@ import type { Model } from '@/shared/types/model/model';
 import { isOpenAiReasoningModel } from '@/shared/types/model/modelGenerations';
 import { getModelConfigurationCapabilities, resolveModelAdapter } from '@/shared/types/model/provider';
 import { extractMessageText } from '@/utils/shared/conversationPreview';
-import { buildConversationTitle, CHAT_NAME_INSTRUCTION, chatNameFrom, isDefaultConversationTitle } from '@/utils/shared/conversationTitle';
+import { buildConversationTitle, CHAT_NAME_INSTRUCTION, chatNameFrom, chatToName, isDefaultConversationTitle } from '@/utils/shared/conversationTitle';
 import { createLogger } from '@/utils/logger';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { isConversationDeleted } from './cancellation';
@@ -62,15 +61,12 @@ function startOf(text: unknown): string {
 async function askForName(conversationId: string, modelId: string, runId: string | undefined): Promise<string | undefined> {
   const state = await loadConversationStateReadOnly(conversationId);
   if (!waitsForItsName(state)) return undefined;
-  const message = startOf(firstWordsOf(state));
-  const answer = startOf(state.lastResponse);
   const admission = await admitCatalogModel(modelId);
   const { model } = admission;
   if (resolveModelAdapter(model.provider, model.adapter) === 'fleet' || await isPlanNearlyUsedUp(model)) return undefined;
-  const line = `TEXT-${randomUUID()}`;
   const reply = await ModelHandler.askOnce(admission, {
     system: CHAT_NAME_INSTRUCTION,
-    user: `First message:\n${line}\n${message}\n${line}\n\nAnswer:\n${line}\n${answer}\n${line}`,
+    user: chatToName(startOf(firstWordsOf(state)), startOf(state.lastResponse)),
     answerTokens: 200,
     modelOverrides: thinkingLittle(model),
     runId,
