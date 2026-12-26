@@ -13,6 +13,7 @@ jest.mock('@/backend/execution/flow/persistConversationState', () => ({
 }));
 
 import { appendRawForState, flushConversationLog } from '@/backend/execution/flow/conversationLog';
+import { inheritNativeOriginalAuthority } from '@/backend/execution/flow/nativeOriginalAuthorityInheritance';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import {
   commitRecoveryCheckpoint,
@@ -20,7 +21,7 @@ import {
   commitToolCheckpoint,
   initializeRecovery,
 } from '@/backend/execution/flow/recoveryCheckpoint';
-import type { SharedState } from '@/backend/execution/flow/types';
+import type { FlowExecutionAuthority, SharedState } from '@/backend/execution/flow/types';
 import type { StorageKey } from '@/shared/types/storage';
 
 const key = 'conversations/conversation-1' as StorageKey;
@@ -134,5 +135,15 @@ describe('fewer saves per turn', () => {
   ] as const)('saves every step of a %s run at once', async (_kind, overrides) => {
     await nodeBoundary(state(overrides as Partial<SharedState>));
     expect(saves).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves every step at once when the program of the AI begins only from the saved chat, in its subflows too', async () => {
+    const root = {} as FlowExecutionAuthority, ofSubflow = {} as FlowExecutionAuthority;
+    const registry = (globalThis as { __flujoNativeOriginalAuthorities?: WeakMap<object, unknown> });
+    (registry.__flujoNativeOriginalAuthorities ??= new WeakMap()).set(root, { kind: 'persona' });
+    inheritNativeOriginalAuthority(root, ofSubflow);
+    await nodeBoundary(state({ executionAuthority: root }));
+    await nodeBoundary(state({ executionAuthority: ofSubflow }));
+    expect(saves).toHaveBeenCalledTimes(2);
   });
 });

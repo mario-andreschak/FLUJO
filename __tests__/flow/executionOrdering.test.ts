@@ -329,7 +329,7 @@ describe('execution ordering with real graph and loopback SDK dispatch', () => {
     const lastWord = jest.fn(async () => ({ id: 'last-word', role: 'assistant' as const, content: 'I remember that.', timestamp: 1 }));
     const [ended, failed] = ['ordering-last-word', 'ordering-last-word-failed'];
     await runFlow({ ...input(ended), lastWord });
-    const told = (await conversationLog.readConversationLog(ended)).flatMap(event => (
+    const told = (await conversationLog.readConversationLog(ended))!.flatMap(event => (
       event.type === 'message' ? [event.message.content] : event.type === 'run:done' ? [event.type] : []));
     expect(told.slice(-3)).toEqual(['fixture answer', 'I remember that.', 'run:done']);
     const saved = await loadConversationFile<SharedState | undefined>(ended, undefined);

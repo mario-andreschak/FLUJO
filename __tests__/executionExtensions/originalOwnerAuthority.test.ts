@@ -76,7 +76,7 @@ jest.mock('@/backend/services/enduringAgents/store', () => ({
     : id === runtime.task.id ? runtime.task : id === runtime.goal.id ? runtime.goal : null,
   getBehaviorRevision: async (id: string) => id === runtime.revision.id ? runtime.revision : null,
   getPersonaLease: async () => runtime.head,
-  getPersonaLeaseRecord: async (id: string) => id === runtime.lease.id ? runtime.lease : null,
+  getPersonaLeaseRecord: async (personaId: string, id: string) => personaId === runtime.persona.id && id === runtime.lease.id ? runtime.lease : null,
 }));
 jest.mock('@/backend/services/model', () => ({ modelService: { getModel: async () => model } }));
 jest.mock('@/backend/services/originalOwner/store', () => ({

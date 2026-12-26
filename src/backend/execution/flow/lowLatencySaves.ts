@@ -1,3 +1,4 @@
+import { beginsFromSavedChat } from './nativeOriginalAuthorityInheritance';
 import type { SharedState } from './types';
 
 /**
@@ -15,11 +16,12 @@ import type { SharedState } from './types';
  * crash still cannot repeat a tool's side effect. What the last save does not
  * hold yet, the log does, and `foldRecoveryEvent` (recoveryRecord.ts) adds it.
  *
- * Debugger and execution-extension runs always save at every step.
+ * Debugger and execution-extension runs always save at every step, and so does
+ * work on a goal, because the AI's own program begins only from the saved chat.
  */
 
 /** Whether this run may leave a step boundary's save to its next full save. */
 export function mayDeferConversationSave(state: SharedState): boolean {
-  return !(state.ephemeral || state.debugMode
+  return !(state.ephemeral || state.debugMode || beginsFromSavedChat(state.executionAuthority)
     || state.executionExtensionContext || state.executionExtensionOwned);
 }
