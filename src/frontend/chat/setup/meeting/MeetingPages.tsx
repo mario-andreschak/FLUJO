@@ -57,7 +57,7 @@ export function MeetingPages({ setup, change, isWorking, problem, at, beginning 
   const around = useContext(Situation);
   const titleOf = useConnectionTitle();
   const pages = useSheetPages<Page>((ways[at] ?? ['setup']).map(name => ({ name }) as Page));
-  const { aboutOf, pictureOf } = useMemberFacts();
+  const { aboutOf, awayOf, pictureOf } = useMemberFacts(setup.meeting?.participants ?? []);
   const { folder, meeting: plan = EMPTY_PLAN } = setup;
   const members = plan.participants;
   const addButton = useRef<HTMLButtonElement>(null);
@@ -158,6 +158,7 @@ export function MeetingPages({ setup, change, isWorking, problem, at, beginning 
                   member={member}
                   picture={pictureOf(member)}
                   about={[aboutOf(member), ...(member.id === plan.moderatorParticipantId ? [t('chat.meeting.isLeader')] : [])].join(' · ')}
+                  away={awayOf(member)}
                   onOpen={() => pages.open({ name: 'member', id: member.id })}
                   onTakeOut={() => {
                     takeOut(one => one === member);

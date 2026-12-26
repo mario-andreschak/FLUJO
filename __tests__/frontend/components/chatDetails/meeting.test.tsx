@@ -1,5 +1,6 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import { fireEvent, screen, within } from '@testing-library/react';
+import type { LinkedMachine } from '@/shared/types/fleet';
 import type { MeetingMotion, MeetingRecord } from '@/shared/types/meeting';
 import { letTheBrowserMeasure } from '../../../helpers/browserParts';
 import { meetingNamed, meetingSetup, memberNamed } from '../../chat/meetingFixtures';
@@ -18,8 +19,9 @@ beforeEach(() => {
 
 const three = ['Ana', 'Ben', 'Cleo'].map(name => memberNamed(name));
 
-async function openMeeting(more: Partial<MeetingRecord> = {}) {
+async function openMeeting(more: Partial<MeetingRecord> = {}, linked: LinkedMachine[] = []) {
   const chat = chatWithDetails();
+  chat.reads.give('/api/fleet/linked', { machines: linked });
   chat.server.addChat({ id: 'a', title: 'Launch', source: 'meeting', setup: meetingSetup(['Ana', 'Ben', 'Cleo']), messages: [asks('1', 'When?')] });
   for (const id of ['chat-of-ana', 'before']) chat.server.addChat({ id });
   chat.server.meetings.set('a', meetingNamed('a', three, more));
@@ -66,6 +68,20 @@ it('names everybody who is there, says why somebody is not, and leads to who tak
   expect(openSetup).toHaveBeenCalled();
   await click(who.getByRole('button', { name: /Ana/ }));
   expect(screen.getByText('Talk of chat-of-ana')).toBeTruthy();
+});
+
+it('says of somebody whose computer is away since when, and shows it on their picture', async () => {
+  const awaySince = new Date(2026, 0, 2, 7, 46).toISOString();
+  const [ana, ben, cleo] = three;
+  const elsewhere = { fleet: { machineId: 'laptop', target: 'brain', targetKind: 'model' as const } };
+  await openMeeting({
+    participants: [ana, { ...ben, ...elsewhere, unreachable: true }, { ...cleo, status: 'error', errorCode: 'gone', ...elsewhere }],
+  }, [{ machineId: 'laptop', name: 'Laptop', awaySince }]);
+  const who = part(/^Who takes part/);
+  await who.findByText(/^Not reachable since/);
+  const rows = who.getAllByRole('listitem');
+  expect(rows.map(row => row.querySelector('[data-away]') !== null)).toEqual([false, true, true]);
+  expect(rows[2].textContent).not.toContain('Not reachable');
 });
 
 it('puts something to the vote, and shows what came out of it with who voted how', async () => {
