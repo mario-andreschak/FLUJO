@@ -457,6 +457,8 @@ export class SchedulerService {
   private started = false;
   /** False until the triggers were armed for the first time. */
   private hasArmed = false;
+  /** What was switched on at the last look. One that is not among them starts from now on and has missed nothing. */
+  private meantToStart?: ReadonlySet<string>;
   /** Process-local joins for durable projection reconciliation; disk is source of truth. */
   private personaProjectionCompletions = new Map<string, Promise<RunRecord>>();
   /** Joins duplicate live/startup drains of the same durable file batch. */
@@ -601,7 +603,7 @@ export class SchedulerService {
         && (!isWorkerMode() || this.workerRecoveryStatuses.get(execution.id)?.eligible === true))
       .map(execution => [execution.id, runtimeConfiguration(execution)] as const));
     const { meantToStart } = this;
-    this.meantToStart = new Set(configurations.keys());
+    this.meantToStart = new Set(file.executions.filter(execution => !file.paused && execution.enabled && !rests(execution)).map(({ id }) => id));
     for (const [id, trigger] of this.armed) {
       if (configurations.get(id) === this.armedConfigurations.get(id)) continue;
       try {

@@ -319,7 +319,6 @@ async function compareInBackground(index: ConversationIndex): Promise<void> {
   if (index.comparedFolder === undefined || (folder?.mtimeMs ?? 0) !== index.comparedFolder) await compare(index);
 }
 
-/** The chats as far as they are known now. What changed in the files meanwhile follows as a change. */
 /** The runs of an automation that have a chat. */
 export interface RunsOfAutomation {
   all: Iterable<string>;
@@ -337,6 +336,7 @@ export interface ConversationIndexView {
   ids(): Iterable<string>;
 }
 
+/** The chats as far as they are known now. What changed in the files meanwhile follows as a change. */
 export async function openConversationIndex(): Promise<ConversationIndexView> {
   const index = currentIndex();
   await load(index);

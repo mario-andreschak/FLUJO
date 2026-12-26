@@ -68,6 +68,51 @@ it('is done by whoever answers in the chat, with its instructions, in its folder
   expect(setup).toMatchObject({ answerer: { kind: 'ai', id: 'played' }, instructions: 'Amounts in euros.', folder: { path: folder }, level: 'matters' });
 });
 
+it('asks only when it matters, also with instructions of its own', async () => {
+  const { execution } = await scheduler().create({
+    name: 'Keeps a note', enabled: true, flowId: '', modelId: 'played', prompt: 'keep a note', trigger: { type: 'schedule', cron: '0 9 * * 1' },
+    given: { instructions: 'Amounts in euros.' }, approvalPolicy: 'matters', tell: 'always',
+  });
+  jim.flujo.ai.thinks = true;
+  const running = scheduler().runNow(execution!.id);
+  await jim.flujo.ai.goOn('keep a note', [{ name: 'call_mcp_tool', args: { server: 'flujo', tool: 'kv_set', args: { name: 'note', value: 'seen' } } }]);
+  jim.flujo.ai.thinks = false;
+  expect((await running).record).toMatchObject({ status: 'completed', outputText: 'Done.' });
+});
+
+it('is made by the person for an agent with memory, and works in its folder', async () => {
+  const folder = await newFolder('letters');
+  const setup = await jim.newJim('letters');
+  const chat = await chatWith(setup);
+  await expect(tool('create_planned_execution', { name: 'Letters', cron: '0 9 * * 1' }, chat)).rejects.toThrow(/Only the person can make .*page Automations.*"Jim"/);
+
+  const input = { name: 'Letters', enabled: true, flowId: '', personaId: setup.answerer.id, prompt: 'sort the letters', trigger: { type: 'schedule', cron: '0 9 * * 1' }, workFolder: folder, tell: 'always' } as const;
+  const { execution, error } = await scheduler().create(input);
+  expect(error).toBeUndefined();
+  const { record } = await scheduler().runNow(execution!.id);
+  expect(record).toMatchObject({ status: 'completed' });
+  const { setup: worked } = await jim.flujo.api().openChat(record!.conversationId, {});
+  expect(worked).toMatchObject({ answerer: { kind: 'memory', id: setup.answerer.id }, folder: { path: folder } });
+
+  await jim.flujo.part<typeof import('@/backend/services/projects/projectStore')>('backend/services/projects/projectStore').removeProject(folder);
+  expect((await scheduler().runNow(execution!.id)).record).toMatchObject({ status: 'error', reason: { kind: 'folder-gone', folder } });
+});
+
+it('is asked about with the names of who works and what starts it, and says nothing it did not understand', async () => {
+  const asked = (args: object, name = 'create_planned_execution') =>
+    jim.flujo.part<typeof import('@/backend/services/approvals/askedAutomation')>('backend/services/approvals/askedAutomation').askedAutomation(name, args as Record<string, unknown>);
+  const { execution } = await scheduler().create({ name: 'Morning mail', enabled: true, flowId: 'agent', prompt: 'x', trigger: { type: 'schedule', cron: '0 9 * * 1' } });
+  expect(await asked({ flow: 'agent', cron: '0 9 * * 1' })).toEqual({ who: 'Agent', start: { type: 'schedule', cron: '0 9 * * 1' } });
+  expect((await asked({ trigger: { type: 'flow-event', source: { flowId: 'agent' }, on: ['completed'] } })).start).toMatchObject({ source: { flowName: 'Agent' } });
+  expect((await asked({ trigger: { type: 'flow-event', source: { executionId: execution!.id }, on: ['completed'] } })).start).toMatchObject({ source: { flowName: 'Morning mail' } });
+  for (const args of [
+    { cron: 'when I say so' }, { cron: '' }, { flow: '0b0c7a56-gone' }, { trigger: 'daily' }, { trigger: {} }, { trigger: { type: 'weekly' } },
+    ...['schedule', 'file-watch', 'mcp-poll', 'mcp-event', 'url-watch', 'flow-event'].map(type => ({ trigger: { type } })),
+    { trigger: { type: 'schedule', cron: 5 } }, { trigger: { type: 'file-watch', path: '/in', events: ['created'] } }, { trigger: { type: 'file-watch', path: 5, events: ['add'] } },
+  ]) expect([args, await asked(args)]).toEqual([args, {}]);
+  expect(await asked({ cron: '0 9 * * 1' }, 'delete_planned_execution')).toEqual({});
+});
+
 it('lets a named agent do the work instead, where the chat works', async () => {
   const chat = await chatWith({ ...withAi, instructions: 'Amounts in euros.', level: 'ask' });
   const { id } = await tool('create_planned_execution', { name: 'By the agent', flow: 'Agent', cron: '0 9 * * 1' }, chat);
