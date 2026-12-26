@@ -38,7 +38,7 @@ export function Notices() {
     <>
       {hasChats && <CountingNotice />}
       {isWanted && keysHaveNoPassword && (
-        <Alert severity="warning">
+        <Alert role="note" severity="warning">
           {t('chat.start.noPassword')}
           <ButtonRow>
             <QuietButton href="/settings?section=encryption">{t('chat.start.setPassword')}</QuietButton>

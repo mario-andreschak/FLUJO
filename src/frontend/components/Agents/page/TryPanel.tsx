@@ -12,8 +12,11 @@ import type { Flow } from '@/shared/types/flow';
 export default function TryPanel({ agent, isBeside, onClose }: { agent: Flow; isBeside: boolean; onClose: () => void }) {
   const { t } = useI18n();
   const [chat, setChat] = useState(0);
+  const closeOnEscape = (page: Window | null) => page?.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !event.defaultPrevented) onClose();
+  });
   const again = <QuietButton size="small" onClick={() => setChat(count => count + 1)}>{t('agentEdit.try.again')}</QuietButton>;
-  const frame = <Box component="iframe" key={chat} src={withWorkspaceUrl(`/chat?flow=${encodeURIComponent(agent.id)}`)} data-flujo-avatar-panel="true" data-tried-agent={agent.id} title={t('agentEdit.try.title', { name: agent.name })} sx={{ flex: 1, width: '100%', minHeight: 0, border: 0 }} />;
+  const frame = <Box component="iframe" key={chat} src={withWorkspaceUrl(`/chat?flow=${encodeURIComponent(agent.id)}`)} data-flujo-avatar-panel="true" data-tried-agent={agent.id} title={t('agentEdit.try.title', { name: agent.name })} onLoad={event => closeOnEscape(event.currentTarget.contentWindow)} sx={{ flex: 1, width: '100%', minHeight: 0, border: 0 }} />;
   useEffect(() => {
     const before = document.activeElement;
     return () => { if (before instanceof HTMLElement && document.activeElement === document.body) before.focus(); };

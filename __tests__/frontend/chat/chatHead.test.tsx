@@ -100,3 +100,12 @@ test('the menu finds in the chat and opens its setup, and a press on the name ch
   expect(await screen.findByRole('heading', { name: 'Balcony' })).toBeInTheDocument();
   await waitFor(() => expect(server.row('garden')?.title).toBe('Balcony'));
 });
+
+test.each(['Enter', 'Escape'])('after a new name the focus is back on the name: %s', async key => {
+  await openGarden();
+  fireEvent.click(await screen.findByRole('button', { name: /^Garden: plan/ }));
+  const field = screen.getByRole('textbox', { name: /name/i });
+  fireEvent.change(field, { target: { value: 'Orchard' } });
+  fireEvent.keyDown(field, { key });
+  await waitFor(() => expect(screen.getByRole('button', { name: key === 'Enter' ? /^Orchard/ : /^Garden: plan/ })).toHaveFocus());
+});

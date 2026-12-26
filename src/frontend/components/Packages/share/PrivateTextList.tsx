@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { Alert, AlertTitle, Box, Checkbox, Stack, Typography } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
-import { CutText, Field, LongList, QuietButton, Section } from '@/frontend/components/ui';
+import { CutText, Field, Found, LongList, QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { renamedSecret, SEARCH_FROM, shownSecretName } from './packageParts';
 import type { PrivateText, PrivateTexts } from './usePrivateTexts';
@@ -53,6 +53,7 @@ export default function PrivateTextList({ texts: { texts, isLooking, hasLooked, 
       {texts.length > 0 && (
         <>
           {texts.length > SEARCH_FROM && <Field type="search" label={t('packages.wizard.filterSecrets')} value={search} onChange={event => setSearch(event.target.value)} />}
+          <Found search={search} count={shown.length} />
           <Stack direction="row" useFlexGap spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', my: 1 }}>
             <Typography role="status" variant="body2" color="textSecondary" sx={{ flex: '1 1 auto' }}>
               {t('packages.wizard.accepted', { accepted: formatNumber(texts.filter(({ accepted }) => accepted).length), total: formatNumber(texts.length) })}
