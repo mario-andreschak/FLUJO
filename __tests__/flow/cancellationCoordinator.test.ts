@@ -30,14 +30,9 @@ jest.mock('@/backend/services/enduringAgents/personaDispatcher', () => ({
     mockCancelPersonaFlowDispatchById(...args),
 }));
 
-import {
-  acquireWorkspaceRunBarrier,
-  acquireWorkspaceRunBarrierWhenAvailable,
-  cancelAllRunningConversations,
-  registerCancellableRun,
-  waitForWorkspaceRunAdmission,
-  withWorkspaceRunAdmission,
-} from '@/backend/execution/flow/cancellationCoordinator';
+import { cancelAllRunningConversations, registerCancellableRun } from '@/backend/execution/flow/cancellationCoordinator';
+import { acquireWorkspaceRunBarrier, waitForWorkspaceRunAdmission } from '@/backend/execution/flow/runBarrier';
+import { withWorkspaceRunAdmission } from '@/backend/execution/flow/runTurn';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { runWithWorkspace } from '@/utils/workspace';
 
@@ -56,7 +51,7 @@ describe('workspace cancellation coordinator', () => {
   it('holds new admissions until the barrier owner releases them', async () => {
     const release = acquireWorkspaceRunBarrier('owner');
     let admitted = false;
-    const waiting = waitForWorkspaceRunAdmission('other').then(() => {
+    const waiting = waitForWorkspaceRunAdmission({ runId: 'other' }).then(() => {
       admitted = true;
     });
 
@@ -68,31 +63,18 @@ describe('workspace cancellation coordinator', () => {
     expect(admitted).toBe(true);
   });
 
-  it('atomically reserves the barrier for the next waiting owner', async () => {
-    const releaseFirst = await acquireWorkspaceRunBarrierWhenAvailable('first');
-    let secondAcquired = false;
-    const waiting = acquireWorkspaceRunBarrierWhenAvailable('second').then((release) => {
-      secondAcquired = true;
-      return release;
+  it('gives the barrier to one waiting run at a time', async () => {
+    const release = acquireWorkspaceRunBarrier('first');
+    let alone = 0;
+    const worksAlone = (runId: string) => withWorkspaceRunAdmission({ runId, superExclusive: true }, async () => {
+      expect(++alone).toBe(1);
+      await new Promise(resolve => setImmediate(resolve));
+      alone -= 1;
+      return runId;
     });
-
-    await Promise.resolve();
-    expect(secondAcquired).toBe(false);
-
-    releaseFirst();
-    const releaseSecond = await waiting;
-    expect(secondAcquired).toBe(true);
-
-    let thirdAdmitted = false;
-    const third = waitForWorkspaceRunAdmission('third').then(() => {
-      thirdAdmitted = true;
-    });
-    await Promise.resolve();
-    expect(thirdAdmitted).toBe(false);
-
-    releaseSecond();
-    await third;
-    expect(thirdAdmitted).toBe(true);
+    const waiting = Promise.all([worksAlone('second'), worksAlone('third')]);
+    release();
+    await expect(waiting).resolves.toEqual(['second', 'third']);
   });
 
   it('rejects an already-aborted run before registration', async () => {
@@ -118,7 +100,7 @@ describe('workspace cancellation coordinator', () => {
     releaseFirst();
 
     let admitted = false;
-    const waiting = waitForWorkspaceRunAdmission('other').then(() => {
+    const waiting = waitForWorkspaceRunAdmission({ runId: 'other' }).then(() => {
       admitted = true;
     });
     await Promise.resolve();

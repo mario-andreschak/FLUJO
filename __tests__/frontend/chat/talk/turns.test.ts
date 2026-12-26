@@ -166,6 +166,13 @@ describe('what the person decided', () => {
     }
   });
 
+  it('does not ask any more once it is answered, also when an automation that works alone keeps the agent from reading it', () => {
+    const waits = [asks('1'), calls('2', 'a', HUMAN_STEP_TOOL_NAME, { title: 'Send it?' })];
+    const statesWith = (more: Partial<ChatRun>) => stepsOf(turnsIn(waits, { ...run(), ...more })[0]).map(({ state }) => state);
+    expect(statesWith({ waitsFor: 'automation' })).toEqual(['done']);
+    expect(statesWith({})).toEqual(['working']);
+  });
+
   it('tells what the person typed or changed for a step that waited for them', () => {
     const saidTo = (value: unknown, fields?: object[]) => {
       const [slot] = slotsOf([
