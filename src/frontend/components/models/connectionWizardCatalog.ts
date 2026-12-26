@@ -6,10 +6,12 @@ import {
   AZURE_OPENAI_DEFAULT_API_VERSION,
   ANTIGRAVITY_CLI_GUIDED_MODELS,
   getAntigravityCliModelLabel,
-  GEMINI_NATIVE_GUIDED_MODELS,
 } from '@/shared/types/model/provider';
+import { compareModelVersions, modelFamilyVersion, type ModelVersion } from '@/shared/types/model/modelGenerations';
 
 export type GuidedConnectionKind =
+  | 'anthropic'
+  | 'openai'
   | 'openrouter-free'
   | 'requesty-free'
   | 'openrouter-paid'
@@ -31,6 +33,8 @@ interface GuidedModelInput {
   azureApiVersion?: string;
   codexModels?: NormalizedModel[];
   antigravityModels?: NormalizedModel[];
+  /** The technical names of the AIs the service itself offers. Its newest ones take the place of the ones known here. */
+  offered?: readonly string[];
 }
 
 interface ModelTemplate {
@@ -44,116 +48,116 @@ interface ModelTemplate {
   supportsTools?: boolean;
 }
 
-const GEMINI_GUIDED_METADATA: Record<
-  (typeof GEMINI_NATIVE_GUIDED_MODELS)[number],
-  Pick<ModelTemplate, 'displayName' | 'description'>
-> = {
-  'gemini-3.5-flash-lite': {
-    displayName: 'Gemini 3.5 Flash-Lite',
-    description: 'A quick and economical native Gemini model.',
-  },
-  'gemini-3.8-flash': {
-    displayName: 'Gemini 3.8 Flash',
-    description: 'The newest stable native Gemini model for complex everyday work.',
-  },
-  'gemini-2.5-pro': {
-    displayName: 'Gemini 2.5 Pro',
-    description: 'A compatible Pro model for demanding reasoning tasks.',
-  },
-};
+type Offered = Pick<ModelTemplate, 'name' | 'displayName' | 'description' | 'reasoningEffort'>;
 
+const through = (connection: Pick<ModelTemplate, 'provider' | 'adapter' | 'baseUrl'>, offered: Offered[]): ModelTemplate[] =>
+  offered.map(ai => ({ ...ai, ...connection, supportsTools: true }));
+
+const openRouter = { provider: 'openrouter', adapter: 'openai-responses', baseUrl: 'https://openrouter.ai/api/v1' } as const;
+const requesty = { provider: 'requesty', adapter: 'openai-responses', baseUrl: 'https://router.requesty.ai/v1' } as const;
+
+/** The first AI of a connection answers from then on: the one for everyday work. */
 const TEMPLATES: Record<Exclude<GuidedConnectionKind, 'ollama' | 'azure'>, ModelTemplate[]> = {
-  'openrouter-free': [
+  anthropic: through({ provider: 'anthropic', adapter: 'anthropic' }, [
+    {
+      name: 'claude-sonnet-5-6',
+      displayName: 'Claude Sonnet 5.6',
+      description: 'Quick and clever. For everyday work.',
+      reasoningEffort: 'medium',
+    },
+    {
+      name: 'claude-opus-5-6',
+      displayName: 'Claude Opus 5.6',
+      description: 'For difficult work with many steps.',
+      reasoningEffort: 'high',
+    },
+    {
+      name: 'claude-fable-5-2',
+      displayName: 'Claude Fable 5.2',
+      description: 'The strongest Claude, and the most expensive one.',
+      reasoningEffort: 'medium',
+    },
+    {
+      name: 'claude-haiku-5-5',
+      displayName: 'Claude Haiku 5.5',
+      description: 'The quickest Claude, for small tasks.',
+    },
+  ]),
+  openai: through({ provider: 'openai', adapter: 'openai-responses', baseUrl: 'https://api.openai.com/v1' }, [
+    {
+      name: 'gpt-6.2-sol',
+      displayName: 'GPT-6.2 Sol',
+      description: 'For everyday work.',
+      reasoningEffort: 'medium',
+    },
+    {
+      name: 'gpt-6.3-astra',
+      displayName: 'GPT-6.3 Astra',
+      description: 'The strongest GPT, for difficult work.',
+      reasoningEffort: 'high',
+    },
+    {
+      name: 'gpt-6.1-terra',
+      displayName: 'GPT-6.1 Terra',
+      description: 'Quick and cheaper, for small tasks.',
+    },
+  ]),
+  'openrouter-free': through(openRouter, [
     {
       name: 'openrouter/free',
       displayName: 'OpenRouter Free',
       description: 'Automatically routes each request to an available free OpenRouter model.',
-      provider: 'openrouter',
-      adapter: 'openai-responses',
-      baseUrl: 'https://openrouter.ai/api/v1',
-      supportsTools: true,
     },
-  ],
-  'requesty-free': [
+  ]),
+  'requesty-free': through(requesty, [
     {
-      name: 'openrouter/free',
-      displayName: 'Requesty Free Router',
-      description: 'Routes to OpenRouter’s free-model router through your Requesty account.',
-      provider: 'requesty',
-      adapter: 'openai-responses',
-      baseUrl: 'https://router.requesty.ai/v1',
-      supportsTools: true,
+      name: 'nvidia/nemotron-3-ultra-550b-a55b',
+      displayName: 'Nemotron 3 Ultra via Requesty',
+      description: 'Costs nothing. Requesty limits how often it answers each day.',
     },
-  ],
-  'openrouter-paid': [
+    {
+      name: 'google/gemma-4-31b-it',
+      displayName: 'Gemma 4 via Requesty',
+      description: 'Costs nothing and sees pictures. Requesty limits how often it answers each day.',
+    },
+  ]),
+  'openrouter-paid': through(openRouter, [
     {
       name: 'openrouter/auto',
       displayName: 'OpenRouter Auto',
       description: 'A balanced automatic router for everyday work.',
-      provider: 'openrouter',
-      adapter: 'openai-responses',
-      baseUrl: 'https://openrouter.ai/api/v1',
-      supportsTools: true,
     },
     {
-      name: 'deepseek/deepseek-v3.2',
-      displayName: 'DeepSeek V3.2',
+      name: 'deepseek/deepseek-v4.1-flash',
+      displayName: 'DeepSeek V4.1 Flash',
       description: 'A cost-conscious model for fast general-purpose work.',
-      provider: 'openrouter',
-      adapter: 'openai-responses',
-      baseUrl: 'https://openrouter.ai/api/v1',
-      supportsTools: true,
     },
     {
-      name: 'openai/gpt-5.6-sol',
-      displayName: 'GPT-5.6 Sol via OpenRouter',
+      name: 'openai/gpt-6.2-sol',
+      displayName: 'GPT-6.2 Sol via OpenRouter',
       description: 'A high-capability model for demanding agentic work.',
-      provider: 'openrouter',
-      adapter: 'openai-responses',
-      baseUrl: 'https://openrouter.ai/api/v1',
       reasoningEffort: 'medium',
-      supportsTools: true,
     },
-  ],
-  'requesty-paid': [
+  ]),
+  'requesty-paid': through(requesty, [
     {
-      name: 'deepseek/deepseek-v3.2',
-      displayName: 'DeepSeek V3.2 via Requesty',
+      name: 'deepseek/deepseek-v4.1-flash',
+      displayName: 'DeepSeek V4.1 Flash via Requesty',
       description: 'A cost-conscious default routed through Requesty.',
-      provider: 'requesty',
-      adapter: 'openai-responses',
-      baseUrl: 'https://router.requesty.ai/v1',
-      supportsTools: true,
     },
     {
-      name: 'anthropic/claude-sonnet-4-6',
-      displayName: 'Claude Sonnet via Requesty',
+      name: 'anthropic/claude-sonnet-5-6',
+      displayName: 'Claude Sonnet 5.6 via Requesty',
       description: 'A balanced model for planning, writing, and tool use.',
-      provider: 'requesty',
-      adapter: 'openai-responses',
-      baseUrl: 'https://router.requesty.ai/v1',
-      supportsTools: true,
     },
     {
-      name: 'openai/gpt-5.6-sol',
-      displayName: 'GPT-5.6 Sol via Requesty',
+      name: 'openai/gpt-6.2-sol',
+      displayName: 'GPT-6.2 Sol via Requesty',
       description: 'A high-capability model for demanding agentic work.',
-      provider: 'requesty',
-      adapter: 'openai-responses',
-      baseUrl: 'https://router.requesty.ai/v1',
       reasoningEffort: 'medium',
-      supportsTools: true,
     },
-  ],
+  ]),
   'claude-subscription': [
-    {
-      name: 'haiku',
-      displayName: 'Claude Haiku',
-      description: 'Fast and light for small tasks through your Claude subscription.',
-      provider: 'claude-subscription',
-      adapter: 'claude-cli',
-      supportsTools: true,
-    },
     {
       name: 'sonnet',
       displayName: 'Claude Sonnet',
@@ -181,15 +185,33 @@ const TEMPLATES: Record<Exclude<GuidedConnectionKind, 'ollama' | 'azure'>, Model
       reasoningEffort: 'medium',
       supportsTools: true,
     },
+    {
+      name: 'haiku',
+      displayName: 'Claude Haiku',
+      description: 'Fast and light for small tasks through your Claude subscription.',
+      provider: 'claude-subscription',
+      adapter: 'claude-cli',
+      supportsTools: true,
+    },
   ],
   'codex-subscription': [],
-  'gemini-native': GEMINI_NATIVE_GUIDED_MODELS.map((name) => ({
-    name,
-    ...GEMINI_GUIDED_METADATA[name],
-    provider: 'gemini' as const,
-    adapter: 'gemini' as const,
-    supportsTools: true,
-  })),
+  'gemini-native': through({ provider: 'gemini', adapter: 'gemini' }, [
+    {
+      name: 'gemini-helium',
+      displayName: 'Gemini Helium',
+      description: 'Quick and clever. For everyday work.',
+    },
+    {
+      name: 'gemini-4-carbon',
+      displayName: 'Gemini Carbon',
+      description: 'The strongest Gemini, for difficult work.',
+    },
+    {
+      name: 'gemini-3.5-flash-lite',
+      displayName: 'Gemini 3.5 Flash-Lite',
+      description: 'Quick and cheap, for small tasks.',
+    },
+  ]),
   'antigravity-cli': ANTIGRAVITY_CLI_GUIDED_MODELS.map((name) => ({
     name,
     displayName: name === 'default' ? getAntigravityCliModelLabel(name) : `Antigravity ${getAntigravityCliModelLabel(name)}`,
@@ -199,6 +221,36 @@ const TEMPLATES: Record<Exclude<GuidedConnectionKind, 'ollama' | 'azure'>, Model
     supportsTools: true,
   })),
 };
+
+/** `claude-haiku-4-5-20251001` and `claude-haiku-5-5` are the same AI in two versions. `gpt-6.2-sol-pro` is another one. */
+const withoutVersion = (name: string) => name.replace(/[\d.]+/g, '').replace(/-+/g, '-').replace(/-$/, '');
+
+const versionOf = (name: string): ModelVersion => {
+  const version = modelFamilyVersion(name)?.version;
+  return version && version !== 'newest' ? version : [];
+};
+
+/** The newest version of an AI a service offers, or nothing when it does not offer it any more. */
+function newestOf(name: string, offered: readonly string[]): string | undefined {
+  if (!versionOf(name).length) return offered.find(other => other === name);
+  return offered
+    .filter(other => versionOf(other).length && withoutVersion(other) === withoutVersion(name))
+    .sort((left, right) => compareModelVersions(versionOf(right), versionOf(left)) || left.length - right.length)[0];
+}
+
+function titleIn(displayName: string, before: string, now: string): string {
+  const [old, current] = [before, now].map(name => versionOf(name).join('.').replace(/\.0$/, ''));
+  return displayName.replace(old, current);
+}
+
+/** The templates as the service offers them today. All of them when it says nothing about them. */
+function asOffered(templates: ModelTemplate[], offered: readonly string[] = []): ModelTemplate[] {
+  const today = templates.flatMap(template => {
+    const name = newestOf(template.name, offered);
+    return name ? [{ ...template, name, displayName: titleIn(template.displayName, template.name, name) }] : [];
+  });
+  return today.length ? today : templates;
+}
 
 /** Build the concrete FLUJO model records produced by a completed wizard path. */
 export function buildGuidedModels(input: GuidedModelInput): Model[] {
@@ -239,7 +291,7 @@ export function buildGuidedModels(input: GuidedModelInput): Model[] {
         name: model.id, displayName: `Antigravity ${model.name}`, description: model.description ?? '',
         provider: 'antigravity-cli' as const, adapter: 'antigravity-cli' as const, supportsTools: true,
       }))]
-      : TEMPLATES[input.kind];
+      : asOffered(TEMPLATES[input.kind], input.offered);
 
   return templates.map((template) => ({
     id: uuidv4(),
