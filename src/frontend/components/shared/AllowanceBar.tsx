@@ -77,7 +77,7 @@ export default function AllowanceBar({ modelIds, provider, entity }: {
               sx={{ flex: 1, minWidth: 0, p: 0, justifyContent: 'space-between', color: 'text.primary', textTransform: 'none', gap: 1, '&:hover': { bgcolor: 'action.hover' } }}>
               <Typography variant="body2" sx={{ textAlign: 'left', fontWeight: 700 }}>{accountName(row)}</Typography>
               <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-                <Typography component="span" sx={{ fontSize: '0.875rem', fontWeight: percent === null ? 500 : 750, ...(level === 'error' ? { color: 'error.main' } : {}) }}>
+                <Typography component="span" variant="body2" sx={{ fontWeight: percent === null ? 500 : 750, ...(level === 'error' ? { color: 'error.main' } : {}) }}>
                   {percent === null ? (loading ? t('models.allowance.checking') : state) : t('models.allowance.remaining', { percent: formatNumber(percent, { maximumFractionDigits: 0 }) })}
                 </Typography>
                 <ExpandMoreRoundedIcon fontSize="small" sx={{ transform: openAccount === accountKey(row) ? 'rotate(180deg)' : undefined }} />

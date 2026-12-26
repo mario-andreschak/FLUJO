@@ -11,6 +11,6 @@ describe('Spinner', () => {
   it('renders a status role and an accessible loading label', () => {
     render(<Spinner />);
     expect(screen.getByRole('status')).toBeInTheDocument();
-    expect(screen.getByText('Loading...')).toBeInTheDocument();
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
   });
 });

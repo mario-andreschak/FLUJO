@@ -142,6 +142,7 @@ describe('copies kept outside the lists', () => {
     const copies = {
       'trash/deleted-model': trashed('deleted-model', 'model', { id: 'old', ApiKey: `encrypted:${seal('deleted-canary', ring.activeKey, 'flujo:secret:v2')}` }),
       'trash/deleted-app': trashed('deleted-app', 'mcp-server', appCopy),
+      'trash/deleted-agent': trashed('deleted-agent', 'outside-agent', { id: 'peer', authToken: `encrypted:${seal('agent-canary', ring.activeKey, 'flujo:secret:v2')}` }),
       'trash/deleted-ticket': trashed('deleted-ticket', 'ticket', { title: 'plain words' }),
       'trash/unreadable': trashed('unreadable', 'model', { id: 'x', ApiKey: `encrypted:${seal('lost-canary', newKeyring(randomBytes(16).toString('hex')).activeKey, 'flujo:secret:v2')}` }),
       'machine-changes/model-1': { id: 'model-1', kind: 'model', itemId: 'new', name: 'new', before: { id: 'new', ApiKey: `encrypted:${seal('before-canary', ring.activeKey, 'flujo:secret:v2')}` }, by: [] },
@@ -159,6 +160,7 @@ describe('copies kept outside the lists', () => {
     await migrateCredentials(options, inventory.planToken);
     await assertMigrated();
     await expect(decryptWithPassword((await readStore('trash/deleted-model')).payload.ApiKey.slice('encrypted:'.length))).resolves.toBe('deleted-canary');
+    await expect(decryptWithPassword((await readStore('trash/deleted-agent')).payload.authToken.slice('encrypted:'.length))).resolves.toBe('agent-canary');
     await expect(decryptWithPassword((await readStore('machine-changes/model-1')).before.ApiKey.slice('encrypted:'.length))).resolves.toBe('before-canary');
     expect((await readOAuthTokens((await readStore('trash/deleted-app')).payload))?.access_token).toBe('old-oauth-canary');
     for (const store of ['trash/unreadable', 'trash/deleted-ticket']) expect(await fs.readFile(fileFor(store))).toEqual(sourceBytes.get(store));

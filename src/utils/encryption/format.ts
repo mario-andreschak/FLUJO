@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 const derive = promisify(pbkdf2);
 export const KDF_ITERATIONS = 600_000;
 export const DEFAULT_PASSWORD = 'FLUJO~'; // Compatibility/obfuscation only; not a secret.
+export const SECRET_PURPOSE = 'flujo:secret:v2';
 export type EncryptionType = 'default' | 'user';
 export interface Keyring {
   version: 2;
