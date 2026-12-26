@@ -10,7 +10,7 @@ closed, that line does not come back.
 
 The panel lists the chats by folder, the newest first. Those of the last 30 days are ticked. Tick what you want, then
 press **Bring in … chats**. You can go on working meanwhile: a line in the list of chats says how far it is, and then
-what came. **Undo** there moves the copies to the trash.
+what came. **Stop** keeps the chats that came so far. **Undo** moves the copies to the trash.
 
 The list needs the right to look into folders of the FLUJO computer. Somebody without it brings a file.
 
@@ -21,7 +21,7 @@ The list needs the right to look into folders of the FLUJO computer. Somebody wi
 - the export of ChatGPT (**Settings → Data controls → Export data**) and of Claude (**Settings → Privacy → Export data**),
   as the zip that was sent to you or as the `conversations.json` in it,
 - a backup of FLUJO. Only its chats come in, and a chat that is here already stays as it is. To bring back everything else,
-  use **Bring back a backup**.
+  use **Bring back a backup**. Where several people work, only somebody who manages the workspace can do this.
 
 FLUJO finds out by itself which one it is. The file may be several GB.
 
@@ -29,7 +29,7 @@ FLUJO finds out by itself which one it is. The file may be several GB.
 
 - What you and the AI wrote, with the true times, so an old chat stands under its own date.
 - The steps of the AI with what they brought, and the chats of its helpers.
-- Pictures and files you gave, when the other app kept them.
+- Pictures and files you gave, when the other app kept them. Otherwise the name of the file stands in the message.
 - The place where the other app summed up what was before. The AI reads on from there; you still see everything.
 - The folder of the chat, when it is still there. **Details → Progress** says otherwise where the chat worked, and always
   from which app it is and when it came.
@@ -41,8 +41,8 @@ use. The hidden thinking of an AI does not come in. A step that had not ended co
 
 FLUJO only reads the files of the other app and never changes them, also when you delete the copy.
 
-Bringing the same chat again makes nothing double. If it went on in the other app, the new part is added. If you went on
-with it in FLUJO as well, it comes as a second chat.
+Bringing the same chat again makes nothing double. If it went on in the other app, the new part is added, also when that
+app was still writing an answer the first time. If you went on with it in both, it comes as a second chat.
 
 ## When something does not work
 
