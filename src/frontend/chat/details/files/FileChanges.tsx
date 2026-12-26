@@ -1,80 +1,89 @@
 'use client';
 
-import { useState } from 'react';
-import { visuallyHidden } from '@mui/utils';
+import { useCallback, useState } from 'react';
+import { backWords } from '@/frontend/components/ChangedFiles/backWords';
+import { Counts } from '@/frontend/components/ChangedFiles/Counts';
+import { FileLines } from '@/frontend/components/ChangedFiles/FileLines';
+import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { MoreButton, Quiet, Section, Waiting } from '../pieces';
+import { chatService } from '@/frontend/services/chat';
+import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
+import type { BroughtBackFiles, FileChange, FileStep } from '@/shared/types/earlierFiles';
+import { Buttons, Quiet, Section, Trouble, Waiting } from '../pieces';
 import type { ItemProps } from '../types';
-import { STEPS_AT_ONCE, useFiles, type Change } from './changes';
-import { Counts } from './Counts';
-import type { PatchLine } from './patch';
+import { useDoing } from '../useDoing';
+import { fileName } from './changes';
+import { useChangesOf, useServerCopy } from '../useServerCopy';
 import styles from './Files.module.css';
 
-const LINES_AT_ONCE = 400;
+interface FileOfChat {
+  file?: FileChange;
+  /** It differs no more. */
+  asBefore?: Pick<FileChange, 'path' | 'shown'>;
+  steps: FileStep[];
+}
 
-const signOf: Record<PatchLine['kind'], string> = { added: '+', removed: '−', same: '', gap: '' };
-
-function Lines({ change }: { change: Change }) {
-  const { t, formatNumber } = useI18n();
-  const [shown, setShown] = useState(LINES_AT_ONCE);
-  const hidden = change.lines.length - shown;
-  if (change.isBinary) return <Quiet>{t('chat.details.file.binary')}</Quiet>;
-  if (!change.lines.length) return <Quiet>{t('chat.details.file.sameText')}</Quiet>;
+/** What of a file a person wants to know before they take changes back. */
+function Notes({ of: { canComeBack, isChangedSince, isUnsure } }: { of: FileChange }) {
+  const { t } = useI18n();
   return (
     <>
-      <div className={styles.lines} role="group" aria-label={t('chat.details.file.differences')} tabIndex={0}>
-        {change.lines.slice(0, shown).map(({ kind, text, number }, index) => (
-          <div key={index} className={styles[kind]}>
-            <span className={styles.number}>{number}</span>
-            <span className={styles.sign} aria-hidden="true">{signOf[kind]}</span>
-            {(kind === 'added' || kind === 'removed') && (
-              <span style={visuallyHidden}>{t(`chat.details.file.line.${kind}`)}</span>
-            )}
-            <span className={styles.text}>{kind === 'gap' ? `… ${text}` : text}</span>
-          </div>
-        ))}
-      </div>
-      {hidden > 0 && (
-        <MoreButton
-          label={t('chat.details.showMore', { count: formatNumber(hidden) })}
-          onPress={() => setShown(count => count * 2)}
-        />
-      )}
+      {isChangedSince && <Quiet>{t('files.changedSince')}</Quiet>}
+      {isUnsure && <Quiet>{t('files.unsure')}</Quiet>}
+      {!canComeBack && <Quiet>{t('files.lost')}</Quiet>}
     </>
   );
 }
 
-/** What every step of the work changed in one file, newest first. */
-export default function FileChanges({ chatId, id: path }: ItemProps) {
-  const { t, formatDate, formatNumber } = useI18n();
-  const [steps, setSteps] = useState(STEPS_AT_ONCE);
-  const copy = useFiles(chatId, steps);
-  const file = copy.value?.changed.find(changed => changed.path === path);
+/** What every step of the work changed in one file, newest first, and the way back. */
+export default function FileChanges({ chatId, id }: ItemProps) {
+  const { t, formatDate } = useI18n();
+  const read = useCallback(async (): Promise<FileOfChat> => {
+    const { files, asBefore } = await chatService.getChangedFiles(chatId);
+    const isIt = ({ path, shown }: Pick<FileChange, 'path' | 'shown'>) => path === id || shown === id;
+    const file = files.find(isIt);
+    return { file, asBefore: asBefore.find(isIt), steps: file ? await chatService.getStepsOfFile(chatId, file.path) : [] };
+  }, [chatId, id]);
+  const copy = useServerCopy(read, useChangesOf(chatId, 'files'));
+  const { isBusy, problem, start } = useDoing();
+  const [undone, setUndone] = useState<BroughtBackFiles>();
+  const { file, asBefore, steps } = copy.value ?? { steps: [] };
+  const shown = file?.shown ?? asBefore?.shown ?? id;
+  const isBack = undone?.files.some(({ outcome }) => outcome === 'back') === true;
+
+  const bringBack = () => {
+    if (isBusy) return;
+    void start(async () => {
+      const answer = await (isBack ? chatService.bringFilesBack(chatId, undefined, [undone.id]) : chatService.bringFilesBack(chatId, [file!.path]));
+      setUndone(isBack ? undefined : answer);
+      await copy.reload();
+    });
+  };
   return (
     <>
       <Waiting copy={copy} />
-      <p className={styles.path}>{path}</p>
-      {copy.value && !file && <Quiet>{t('chat.details.file.notKept')}</Quiet>}
-      {file?.changes.map(change => (
-        <Section
-          key={change.step.id}
-          title={[change.step.name, formatDate(change.step.at, { dateStyle: 'short', timeStyle: 'short' })].filter(Boolean).join(' · ')}
-        >
+      {shown !== fileName(shown) && <p className={styles.path}>{shown}</p>}
+      {file?.from && <Quiet>{t('files.before', { path: file.from })}</Quiet>}
+      {file && <Notes of={file} />}
+      {copy.value && !file && <Quiet>{t(asBefore ? 'files.asBefore' : 'files.unknown')}</Quiet>}
+      {undone && backWords(undone.files, t).map(words => <Quiet key={words}>{words}</Quiet>)}
+      <Buttons>
+        {file?.isThere && (
+          <QuietButton size="small" href={withWorkspaceUrl(chatService.fileUrl(chatId, file.path))} target="_blank" rel="noopener">{t('files.open')}</QuietButton>
+        )}
+        {(isBack || file?.canComeBack) && <QuietButton size="small" changes onClick={bringBack}>{t(isBack ? 'ui.redo' : 'ui.undo')}</QuietButton>}
+      </Buttons>
+      {problem && <Trouble says={t('chat.details.notDone')} detail={problem} />}
+      {steps.map(step => (
+        <Section key={step.id} title={[step.node, formatDate(step.at, { dateStyle: 'short', timeStyle: 'short' })].filter(Boolean).join(' · ')}>
           <p className={styles.facts}>
-            {change.kind !== 'changed' && <span>{t(`chat.details.file.${change.kind}`)}</span>}
-            {change.before && <span>{t('chat.details.file.before', { path: change.before })}</span>}
-            <Counts of={change} />
+            {step.isBack && <span>{t('files.takenBack')}</span>}
+            {!step.isBack && step.kind !== 'changed' && <span>{t(`files.${step.kind}`)}</span>}
+            <Counts of={step} />
           </p>
-          <Lines change={change} />
+          <FileLines of={step} />
         </Section>
       ))}
-      {copy.value && copy.value.earlier > 0 && (
-        <MoreButton
-          label={t('chat.details.file.earlier', { count: formatNumber(copy.value.earlier) })}
-          isBusy={copy.value.steps < steps}
-          onPress={() => setSteps(count => count * 2)}
-        />
-      )}
     </>
   );
 }

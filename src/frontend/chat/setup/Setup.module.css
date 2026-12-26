@@ -24,6 +24,17 @@
   background: var(--raised);
 }
 
+.below {
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+  background: var(--raised);
+}
+
+.chooser > [role='group'] button {
+  scroll-margin-bottom: 48px;
+}
+
 .reason {
   font-size: 13px;
   overflow-wrap: anywhere;
@@ -217,6 +228,16 @@
 .folders {
   overflow: auto;
   max-height: 40vh;
+}
+
+.filesInside {
+  padding: 6px 8px;
+  color: var(--text-3);
+}
+
+.filesInside > p {
+  margin: 0;
+  font-size: var(--font-small);
 }
 
 .branch {

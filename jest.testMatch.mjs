@@ -100,7 +100,7 @@ export const ISOLATED_TEST_FILES = [
   '__tests__/packages/workspaceMcpTransfer.test.ts',
   // Real local servers with a secret setting, across a restart and the approval update (#1337).
   '__tests__/mcp/secretEnvApprovalPath.test.ts',
-  '__tests__/snapshot/ShadowRepoService.test.ts',
+  '__tests__/earlierFiles/earlierFiles.test.ts',
   // Real bundled Codex processes; the cancellation checks count processes.
   '__tests__/model/codexStandIn.test.ts',
   // Real bundled Claude Code processes against the Anthropic stand-in; every

@@ -13,7 +13,7 @@ export const isRequestedApproval = (value: unknown): value is RequestedApproval 
 
 /** What matters to a person, in the order the settings show it. */
 export const WHAT_MATTERS = [
-  'delete', 'change', 'system', 'publish', 'send', 'download', 'secret', 'signIn', 'unclear', 'typing', 'page',
+  'deleteForGood', 'delete', 'change', 'system', 'publish', 'send', 'download', 'secret', 'signIn', 'unclear', 'typing', 'page',
   'appDelete', 'appSend', 'appPay', 'appInvite', 'appChange', 'appUnknown', 'agent', 'flujo',
 ] as const;
 /** What a call does that asks: something that matters, or any call where a chat asks before everything. */
@@ -41,6 +41,8 @@ export interface AskedCall {
   reason: AskReason;
   /** The path, address, program or name the reason is about. */
   about?: string;
+  /** How many files nobody could bring back. `about` is one of them, or the folder when everything in it would be lost. */
+  lost?: { count: number; isWhole: boolean };
   /** The tool of FLUJO's own app that it is, so the question stands in the words of a person. */
   own?: AskedFlujoTool;
   /** Who does the work of the automation it is about, by name. */

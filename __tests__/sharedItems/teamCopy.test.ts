@@ -202,7 +202,7 @@ describe('copying an MCP server', () => {
         SHARED: '${global:TEAM_TOKEN}',
       },
       rootPath: path.join(own, 'mcp-servers', 'github'), cwd: own, roots: [own],
-      hostPathAccess: { environmentRootVariables: ['HOME'], snapshots: true }, trustedHost: { yes: true },
+      hostPathAccess: { environmentRootVariables: ['HOME'] }, trustedHost: { yes: true },
       isolation: { mode: 'host' }, runtimeHomeMode: 'host', exposeAsMcpServer: true,
       _buildCommand: 'npm run build', _installCommand: 'npm ci', folder: 'Dev', enableMcpApps: true,
       toolParameterPresets: { search: { apiKey: SECRET, limit: 5 } },

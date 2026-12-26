@@ -1,25 +1,37 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import FileStatesSettings from '@/frontend/components/Settings/FileStatesSettings';
+import type { FileChange } from '@/shared/types/earlierFiles';
+import { changedFile } from '../../helpers/changedFile';
 
 const originalFetch = global.fetch;
-let states: Array<{ commitCount: number }>;
+let kept: number;
+let isFull: boolean;
+let apart: FileChange[];
 let fails: boolean;
 let calls: Array<[string, unknown]>;
 
 beforeEach(() => {
-  states = [{ commitCount: 2 }, { commitCount: 5 }];
+  kept = 7;
+  isFull = false;
+  apart = [];
   fails = false;
   calls = [];
   global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
-    if (init?.method !== 'POST') {
-      return { ok: true, json: async () => ({
-        usage: { onDiskBytes: 2_000_000, repositories: states }, localFolderAccessSupported: true, overBudget: false,
-      }) };
+    if (!init?.method || init.method === 'GET') {
+      const answers: Record<string, unknown> = {
+        '/api/snapshots': { count: kept, size: 2_000_000, most: 5_000_000_000, isFull, canOpenFolder: true },
+        '/api/snapshots?apart': { files: apart, isElsewhere: false, goesOn: false },
+        '/api/snapshots?saved': { limits: null },
+      };
+      return { ok: true, json: async () => answers[url] };
     }
     calls.push([url, init.body && JSON.parse(String(init.body))]);
     if (fails) return { ok: false, status: 500, json: async () => ({ error: 'C:\\private\\snapshots' }) };
-    if (url.endsWith('/cleanup')) states = [];
-    return { ok: true, json: async () => ({ reclaimedBytes: 2_000_000 }) };
+    if (url.endsWith('/cleanup')) kept = 0;
+    if (init.method === 'PATCH') apart = [];
+    return { ok: true, json: async () => ({
+      reclaimedBytes: 2_000_000, id: 1, files: [{ path: '/work/Brief.txt', shown: '/work/Brief.txt', outcome: 'beside', beside: '/work/Brief (2026-12-26 14.30).txt' }],
+    }) };
   }) as never;
 });
 afterAll(() => { global.fetch = originalFetch; });
@@ -48,4 +60,29 @@ it('says plainly that something failed, without paths of the computer', async ()
   fireEvent.click(await screen.findByRole('button', { name: 'Open the folder' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('The folder did not open.');
   expect(document.body.textContent).not.toContain('private');
+});
+
+it('says when the disk has no room for another earlier state', async () => {
+  isFull = true;
+  render(<FileStatesSettings />);
+  expect(await screen.findByRole('alert')).toHaveTextContent(/^The disk is full/);
+});
+
+it('says so when the files other programs changed cannot be read', async () => {
+  const answer = global.fetch;
+  global.fetch = jest.fn(async (url: string, init?: RequestInit) => (
+    url === '/api/snapshots?apart' ? { ok: false, status: 500, json: async () => ({ error: 'boom' }) } : answer(url, init)
+  )) as never;
+  render(<FileStatesSettings />);
+  expect(await screen.findByRole('heading', { name: 'Changed without a chat' })).toBeInTheDocument();
+  expect(await screen.findByRole('alert')).not.toHaveTextContent('boom');
+});
+
+it('lists what programs outside FLUJO changed, and brings a file back', async () => {
+  apart = [changedFile('Brief.txt', { shown: '/work/Brief.txt', isChangedSince: true })];
+  render(<FileStatesSettings />);
+  expect(await screen.findByText('/work/Brief.txt')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Undo: /work/Brief.txt' }));
+  expect(await screen.findByText(/lies next to it: \/work\/Brief \(2026-12-26 14\.30\)\.txt/)).toBeInTheDocument();
+  expect(calls).toEqual([['/api/snapshots', { bringBack: ['/work/Brief.txt'] }]]);
 });

@@ -9,7 +9,7 @@ import { fleetToolDefinitions } from '../../mcp-servers/flujo/src/fleetTools';
 const offered = [...internalToolDefinitions(), ...fleetToolDefinitions() as Tool[], ...a2aToolDefinitions() as Tool[]];
 const place: ChatPlace = {
   folder: '/shop', keptByFlujo: [], start: '/shop', home: '/home/anna', isWindows: false,
-  leadsTo: async file => file, exists: async () => false, foldersIn: async () => [],
+  leadsTo: async file => file, exists: async () => false, foldersIn: async () => [], goneForGood: async () => undefined,
 };
 const asked = (action: ToolAction, atLeast?: 'ask') => needsApproval(atLeast ? 'never' : 'ask', action, place, [], atLeast);
 const own = (tool: string, args = {}): ToolAction => ({ kind: 'own', tool, args });

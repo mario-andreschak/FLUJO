@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { copyFolderOfChat } from '@/backend/services/projects/chatFolder';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { StorageKey } from '@/shared/types/storage';
+import { withoutWayBack } from '@/shared/utils/changedFilesInTalk';
 import { DEFAULT_CONVERSATION_TITLE } from '@/utils/shared/conversationTitle';
 import { isConversationDeleted } from './cancellation';
 import { setupForCopy } from './chatSetup/setupOfChat';
@@ -19,7 +20,7 @@ const MESSAGES_AT_ONCE = 1000;
 
 async function logShownMessages(state: SharedState, shown: readonly FlujoChatMessage[]): Promise<void> {
   for (let at = 0; at < shown.length; at += MESSAGES_AT_ONCE) {
-    await appendAsOne(state, eventsOfShownMessages(shown.slice(at, at + MESSAGES_AT_ONCE)));
+    await appendAsOne(state, eventsOfShownMessages(shown.slice(at, at + MESSAGES_AT_ONCE).map(withoutWayBack)));
   }
 }
 

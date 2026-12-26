@@ -30,13 +30,8 @@ export function withCheckpoint(recovery: RecoveryRecord, { remembers: _remembers
     currentCheckpoint: checkpoint,
     ...(checkpoint.safe ? { lastSafeCheckpoint: checkpoint } : {}),
     startedTools: startedTools(recovery.startedTools, checkpoint),
-    folders: checkpoint.phase === 'node:before' ? undefined : recovery.folders,
     updatedAt: checkpoint.createdAt,
   };
-}
-
-export function noteFolder(recovery: RecoveryRecord, root: string, snapshotId: string): void {
-  recovery.folders = { ...recovery.folders, [root]: snapshotId };
 }
 
 /**
@@ -48,7 +43,6 @@ export function foldRecoveryEvent(state: SharedState, event: ExecutionEvent, sav
   const { recovery } = state;
   if (!recovery || event.depth) return;
   if (savedUpTo === undefined ? event.timestamp < recovery.updatedAt : event.seq <= savedUpTo) return;
-  if (event.type === 'node:snapshot' && event.phase === 'before') noteFolder(recovery, event.root, event.snapshotId);
   if (event.type === 'tool:output') {
     const call = recovery.startedTools?.find(({ toolCallId }) => toolCallId === event.toolCallId);
     if (call) call.output = event.output;

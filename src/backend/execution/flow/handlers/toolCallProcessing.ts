@@ -988,7 +988,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
         // this is a no-op for the normal URI-backed path.
         if (result.success && effectiveData && typeof effectiveData === 'object') {
           const split = splitToolResultMedia(effectiveData as CallToolResult);
-          if (split.hasMedia) {
+          if (split.hasFiles) {
             effectiveData = split.textResult;
             const inlineMedia = split.mediaItems
               .map(mediaPartFromToolItem)

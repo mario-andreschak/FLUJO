@@ -3,7 +3,7 @@ import path from 'node:path';
 import { after } from 'next/server';
 import { readLastStart, writeLastStart } from '../../../bin/start-values.mjs';
 import { DATA_PARTS, dropWhatCame, holdsData, isOnItsWay, takeAlong } from '../../../bin/take-along.mjs';
-import { snapshotFolderAccessSupported } from '@/backend/services/snapshot/openSnapshotFolder';
+import { canOpenFolder } from '@/backend/services/earlierFiles/openFolder';
 import { problemWith } from '@/shared/runtimeEnvironment';
 import type { DataFolderNews, HowFolder, LookedInto, WhyNotThere } from '@/shared/types/dataFolder';
 import { createLogger } from '@/utils/logger';
@@ -66,7 +66,7 @@ export async function dataFolder(): Promise<DataFolderNews> {
     ...(before && place === folder && { before: { folder: before.before, how: before.how, isSaid: before.isSaid === true } }),
     ...(moving && { moving: { to: moving.to, share: moving.share } }),
     ...(problem && { problem }),
-    canOpen: snapshotFolderAccessSupported(),
+    canOpen: canOpenFolder(),
   };
 }
 

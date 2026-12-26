@@ -17,7 +17,7 @@ import { startConversationTrash } from '@/backend/execution/flow/conversationTra
 import { packModelTurns } from '@/backend/execution/flow/modelTurnPacking';
 import { forgetLeftoverHistories } from '@/backend/services/sharedItems/forgetHistory';
 import { clearExpiredTrash } from '@/backend/services/trash';
-import { snapshotStore } from '@/backend/services/snapshot/SnapshotStore';
+import { cleanEarlierFiles } from '@/backend/services/earlierFiles/earlierFilesWorker';
 import { packFinishedTasks, reconcileOrphanedTasks } from '@/backend/services/subflowTasks';
 import { loadAgentCapacitySettings } from '@/backend/services/agentCapacity';
 import { refreshSpotlightServers } from '@/backend/services/spotlight';
@@ -452,14 +452,12 @@ function armRetentionSweep(): void {
       void sweepEveryWorkspace('remote MCP task', () => expireMcpRemoteTasks());
     });
   }
-  // Snapshot storage cleanup (issue #414): an hourly cron that respects the
-  // retention policy, expires old captures, and compacts git history for idle
-  // workspaces that have stopped capturing but still retain snapshots.
+  // Earlier states of files: the oldest go when their room is needed.
   if (!global.__flujo_snapshot_cleanup_cron) {
     global.__flujo_snapshot_cleanup_cron = new Cron('0 * * * *', { unref: true }, () => {
-      void sweepWhereSaved('snapshot storage', () => snapshotStore.cleanup());
+      void sweepWhereSaved('earlier files', cleanEarlierFiles);
     });
-    log.info('Armed snapshot storage cleanup sweep (hourly)');
+    log.info('Armed the hourly care for earlier files');
   }
   // Memory upkeep (#452, #465): expiry, auto-promotion, conflict repair and merging duplicates.
   // A working Persona is left alone and gets its turn with one of the next passes.

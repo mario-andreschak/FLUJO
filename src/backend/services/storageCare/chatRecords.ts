@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import { openPersonaWork } from '@/backend/execution/flow/openPersonaWork';
 import { deleteWorkflowRunsOf } from '@/backend/execution/flow/ultracode/workflowRunLog';
+import { forgetFilesOfChat } from '@/backend/services/earlierFiles/earlierFilesWorker';
 import { deleteMeeting } from '@/backend/services/meetings/store';
 import { deleteRemoteTasksOf } from '@/backend/services/mcp/remoteTaskStore';
 import { ownerRunFiles } from '@/backend/services/originalOwner/store';
@@ -15,7 +16,7 @@ const log = createLogger('backend/services/storageCare/chatRecords');
 
 /**
  * Removes what the work of these chats left beside the chats themselves: results and files, helpers, workflows and
- * tasks of apps, and whose account worked there. Returns the chats of which something could not be removed; the others are done.
+ * tasks of apps, how files were before, and whose account worked there. Returns the chats of which something could not be removed; the others are done.
  */
 export async function deleteChatRecords(chats: ReadonlySet<string>): Promise<Set<string>> {
   const unfinished = new Set<string>();
@@ -30,6 +31,7 @@ export async function deleteChatRecords(chats: ReadonlySet<string>): Promise<Set
   for (const conversationId of chats) {
     await remove(conversationId, () => deleteRunResources(conversationId));
     await remove(conversationId, () => deleteMeeting(conversationId));
+    await remove(conversationId, () => forgetFilesOfChat(conversationId));
   }
   for (const work of await openPersonaWork()) {
     const { conversationId } = work;

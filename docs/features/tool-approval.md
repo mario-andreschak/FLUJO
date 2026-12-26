@@ -8,8 +8,11 @@ automation that works for this chat.
 | Choice | What happens |
 |---|---|
 | **Ask first** | Asks before every use of a tool. |
-| **Ask when it matters** | Reads and works by itself in the folder of the chat. Asks before it deletes or changes something elsewhere, publishes, sends, signs in, pays, shows passwords to the AI, or does something FLUJO cannot judge. |
+| **Ask when it matters** | Reads and works by itself in the folder of the chat. Asks before it deletes something FLUJO cannot bring back, deletes or changes something elsewhere, publishes, sends, signs in, pays, shows passwords to the AI, or does something FLUJO cannot judge. |
 | **Don’t ask** | Does everything by itself, also what cannot be undone. This is what a chat does that never chose anything. |
+
+Files an agent changes, overwrites, moves or deletes come back with one click, at every
+choice: FLUJO keeps how they were ([files can always come back](../architecture/earlier-files.md)).
 
 What exactly matters stands in Settings → Privacy and access → "When agents ask
 you". The same place says how often this computer asks at least, whatever a chat

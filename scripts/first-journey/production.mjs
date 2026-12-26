@@ -51,53 +51,69 @@ export async function startProductionFlujo({ root = ROOT, logFile, log = console
   const [port, sandboxPort] = [await freePort(), await freePort()];
   const dataDir = mkdtempSync(path.join(os.tmpdir(), DATA_DIR_PREFIX));
   mkdirSync(path.dirname(logFile), { recursive: true });
-  const out = openSync(logFile, 'w');
+  rmSync(logFile, { force: true });
   const baseUrl = `http://127.0.0.1:${port}/`;
-  const child = spawn(process.execPath, ['scripts/launch-next.mjs', 'start', '-p', String(port), '-H', '127.0.0.1'], {
-    cwd: root,
-    env: {
-      ...process.env,
-      NODE_OPTIONS: cappedNodeOptions(process.env.NODE_OPTIONS),
-      FLUJO_DATA_DIR: dataDir,
-      FLUJO_RUNTIME_ENV_DIR: dataDir,
-      FLUJO_PORT: String(port),
-      FLUJO_BASE_URL: baseUrl.slice(0, -1),
-      FLUJO_MCP_APP_SANDBOX_HOST: '127.0.0.1',
-      FLUJO_MCP_APP_SANDBOX_PORT: String(sandboxPort),
-      ...UNCOUNTED_INSTANCE,
-      ...env,
-    },
-    detached: process.platform !== 'win32',
-    stdio: ['ignore', out, out],
-    windowsHide: true,
-  });
-  closeSync(out);
-  let stopped = false;
-  const stop = async () => {
-    if (stopped) return;
-    stopped = true;
+  let child;
+  const launch = () => {
+    const out = openSync(logFile, 'a');
+    child = spawn(process.execPath, ['scripts/launch-next.mjs', 'start', '-p', String(port), '-H', '127.0.0.1'], {
+      cwd: root,
+      env: {
+        ...process.env,
+        NODE_OPTIONS: cappedNodeOptions(process.env.NODE_OPTIONS),
+        FLUJO_DATA_DIR: dataDir,
+        FLUJO_RUNTIME_ENV_DIR: dataDir,
+        FLUJO_PORT: String(port),
+        FLUJO_BASE_URL: baseUrl.slice(0, -1),
+        FLUJO_MCP_APP_SANDBOX_HOST: '127.0.0.1',
+        FLUJO_MCP_APP_SANDBOX_PORT: String(sandboxPort),
+        ...UNCOUNTED_INSTANCE,
+        ...env,
+      },
+      detached: process.platform !== 'win32',
+      stdio: ['ignore', out, out],
+      windowsHide: true,
+    });
+    closeSync(out);
+  };
+  const end = async () => {
     stopTree(child.pid);
     if (!(await waitForExit(child.pid, 15_000)) && process.platform !== 'win32') {
       try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ }
       await waitForExit(child.pid, 5_000);
     }
+  };
+  let stopped = false;
+  const stop = async () => {
+    if (stopped) return;
+    stopped = true;
+    await end();
     rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
     if (existsSync(dataDir)) log(`! Could not remove the journey data folder ${dataDir}; delete it by hand.`);
   };
-  log(`Starting FLUJO from the production build at ${baseUrl} (pid ${child.pid}, data ${dataDir}, heap ${HEAP_MB} MB).`);
-  const deadline = Date.now() + timeoutMs;
-  try {
-    for (;;) {
-      if (!isAlive(child.pid)) throw new Error(`FLUJO exited during startup. Last log lines:\n${tail(logFile)}`);
-      const { api, page } = await probe(baseUrl);
-      if (api && page) break;
-      if (Date.now() > deadline) throw new Error(`FLUJO did not answer within ${timeoutMs / 1000}s. Last log lines:\n${tail(logFile)}`);
-      await new Promise((resolve) => { setTimeout(resolve, 1_000); });
+  const begin = async () => {
+    launch();
+    log(`Starting FLUJO from the production build at ${baseUrl} (pid ${child.pid}, data ${dataDir}, heap ${HEAP_MB} MB).`);
+    const deadline = Date.now() + timeoutMs;
+    try {
+      for (;;) {
+        if (!isAlive(child.pid)) throw new Error(`FLUJO exited during startup. Last log lines:\n${tail(logFile)}`);
+        const { api, page } = await probe(baseUrl);
+        if (api && page) break;
+        if (Date.now() > deadline) throw new Error(`FLUJO did not answer within ${timeoutMs / 1000}s. Last log lines:\n${tail(logFile)}`);
+        await new Promise((resolve) => { setTimeout(resolve, 1_000); });
+      }
+    } catch (error) {
+      await stop();
+      throw error;
     }
-  } catch (error) {
-    await stop();
-    throw error;
-  }
-  log(`Ready: ${baseUrl}\nLog: ${logFile}`);
-  return { baseUrl, sandboxPort, dataDir, logFile, stop };
+    log(`Ready: ${baseUrl}\nLog: ${logFile}`);
+  };
+  await begin();
+  /** Ends FLUJO and starts it again with the same data at the same address. */
+  const restart = async () => {
+    await end();
+    await begin();
+  };
+  return { baseUrl, sandboxPort, dataDir, logFile, stop, restart };
 }

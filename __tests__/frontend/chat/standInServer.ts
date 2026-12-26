@@ -116,6 +116,8 @@ export class StandInServer {
   answerers: OneAnswerer[] = [standInAi];
   /** The files that change when somebody goes back. */
   changedFiles: RevertPreview['files'] = [];
+  /** A command may have changed files FLUJO does not see. */
+  isElsewhere = false;
   /** Another program has these files open. */
   heldFiles: string[] = [];
   /** Every try to put files back again. */
@@ -303,10 +305,7 @@ export class StandInServer {
       messageId,
       previewId: `${messageId}:${messages.length}`,
       files: this.changedFiles,
-      diff: this.changedFiles.map(({ path }) => `--- ${path}`).join('\n'),
-      truncated: false,
-      fileRestoreAvailable: this.changedFiles.length > 0,
-      ...(this.changedFiles.length ? {} : { fileRestoreUnavailableReason: 'no-snapshotted-file-changes' as const }),
+      isElsewhere: this.isElsewhere,
       chatMessageCount: messages.length - from,
     };
   }

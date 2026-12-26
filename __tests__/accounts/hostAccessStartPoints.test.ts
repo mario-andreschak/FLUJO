@@ -43,7 +43,7 @@ const REVIEWED: Readonly<Record<string, string>> = {
   'src/backend/services/mcp/securityReview/preparation.ts': 'builds the one pinned checking program inside Docker, on a route that already needs host access',
   'src/backend/services/security/windowsPrivateAuthority.ts': 'sets private file permissions on FLUJO\'s own files',
   'src/backend/services/ollama/capability.ts': 'fixed `nvidia-smi` probe for model suggestions',
-  'src/backend/services/snapshot/openSnapshotFolder.ts': 'only reachable from /api/snapshots/open-folder, a host route',
+  'src/backend/services/earlierFiles/openFolder.ts': 'only reachable from /api/snapshots/open-folder, a host route',
   'src/backend/services/mcp/stdioProcess.ts': 'only ends tool servers; attachHostAccessCheck checks host access before each one starts',
   'src/backend/services/runtimeEnvironment.ts': 'asks FLUJO\'s own Node.js whether it starts with typed start options; only an admin may save them',
   'src/utils/freeMemory.ts': 'fixed `vm_stat` question how much memory a Mac can hand back',

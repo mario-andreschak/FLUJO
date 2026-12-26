@@ -8,16 +8,21 @@ jest.mock('@/backend/services/fleet/links', () => ({
   getLink: jest.fn(async (id: string) => id === 'm_abcdefghijklmnopqrstuvwxyz' ? { machineId: id, name: 'Studio PC' } : null),
   linkName: (link: { name: string }) => link.name,
 }));
+jest.mock('@/backend/services/mcp/isolation', () => ({
+  ...jest.requireActual('@/backend/services/mcp/isolation'),
+  assertMcpIsolationDispatch: jest.fn(async () => undefined),
+}));
 
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { simpleGit } from 'simple-git';
 import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { Model } from '@/shared/types/model';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { releaseRunOwnedWork } from '@/backend/execution/flow/runOwnedWork';
 import { flowService } from '@/backend/services/flow';
 import { mcpService } from '@/backend/services/mcp';
 import { callTool } from '@/backend/services/mcp/tools';
@@ -25,18 +30,18 @@ import { modelService } from '@/backend/services/model';
 import { startCodexToolBridge } from '@/backend/services/model/adapters/codexToolBridge';
 import { updatePersonaSettings } from '@/backend/services/enduringAgents/personaAdmin';
 import { getPersona } from '@/backend/services/enduringAgents/store';
-import { shadowRepoService } from '@/backend/services/snapshot/ShadowRepoService';
+import { askEarlierFiles, withoutEarlierFiles } from '@/backend/services/earlierFiles/earlierFilesWorker';
 import { actingAsPerson, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { describeMachineChange, keepMachineChange, undoMachineChange } from '@/backend/services/fleet/machineChangeActions';
 import { listMachineChanges } from '@/backend/services/fleet/machineChanges';
-import { snapshotStore } from '@/backend/services/snapshot/SnapshotStore';
 import { MASKED_API_KEY } from '@/shared/types/constants';
-import { DEFAULT_SNAPSHOT_RETENTION_POLICY } from '@/shared/types/snapshot';
 import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
+import { canonicalRealpath } from '@/utils/realpath';
 import { runWithWorkspace } from '@/utils/workspace';
 import { createPersonaFromRole } from '../enduringAgents/fixtures/personaFactory';
 import { _resetBashSessionsForTests, bashCallTool } from '../../mcp-servers/bash/src/tools';
 import { itWithRealShell } from '../helpers/childProcessCapability';
+import { newChat } from '../helpers/chatOnDisk';
 import { holdFile } from '../helpers/heldFile';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -281,8 +286,7 @@ describe('files in a project folder', () => {
   const read = (name: string) => fs.readFile(path.join(folder, name), 'utf8').catch(() => null);
 
   beforeEach(async () => {
-    folder = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-machine-files-'));
-    await simpleGit(folder).init();
+    folder = await canonicalRealpath(await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-machine-files-')));
     process.env.FLUJO_FS_ROOTS = folder;
   });
   afterEach(async () => {
@@ -293,14 +297,14 @@ describe('files in a project folder', () => {
 
   const inProject = (task: () => Promise<void>) => inWorkspace(async () => {
     await mcpService.updateServerConfig('files', {
-      name: 'files', transport: 'streamable', serverUrl: 'https://files.example.test/mcp', disabled: false, rootPath: '',
-      hostPathAccess: { environmentRootVariables: ['FLUJO_FS_ROOTS'], snapshots: true },
+      name: 'files', transport: 'stdio', command: 'node', args: [], env: {}, disabled: true, rootPath: '',
     } as unknown as Partial<MCPServerConfig>, { add: true });
     await task();
+    await withoutEarlierFiles(async () => undefined);
   });
 
   /** One call of an app that may change files here; `change` is what the app does. */
-  async function call(change: () => Promise<unknown>, { tool = 'change', args = {}, answer = {} }: { tool?: string; args?: Record<string, unknown>; answer?: object } = {}): Promise<void> {
+  async function call(change: () => Promise<unknown>, { tool = 'change', args = { folder }, answer = {} }: { tool?: string; args?: Record<string, unknown>; answer?: object } = {}): Promise<void> {
     const client = {
       listTools: async () => ({ tools: [{ name: 'read_file', inputSchema: { type: 'object' }, annotations: { readOnlyHint: true } }] }),
       callTool: async () => { await change(); return { content: [], ...answer }; },
@@ -308,11 +312,8 @@ describe('files in a project folder', () => {
     expect(await callTool(client, 'files', tool, args)).toMatchObject({ success: true });
   }
 
-  async function lookRefs(): Promise<string[]> {
-    const stores = (await fs.readdir(snapshotStore.rootPath())).filter(name => /^[a-f0-9]{16}$/.test(name));
-    const lists = await Promise.all(stores.map(store => simpleGit({ unsafe: { allowUnsafeConfigPaths: true } })
-      .raw([`--git-dir=${path.join(snapshotStore.rootPath(), store, 'git')}`, 'for-each-ref', '--format=%(refname)', 'refs/flujo/looks'])));
-    return lists.flatMap(list => list.split('\n').filter(Boolean));
+  async function filesOf(id: string): Promise<string[]> {
+    return (await describeMachineChange(id)).files!.map(({ shown }) => shown).sort();
   }
 
   it('go back to how they were, whatever their names, and files of the person stay as they are', inProject(async () => {
@@ -330,9 +331,12 @@ describe('files in a project folder', () => {
     expect(changes).toMatchObject([{ kind: 'files', itemId: folder, what: 'changed', name: path.basename(folder), by: [{ machineId: STUDIO }] }]);
     const detail = await describeMachineChange(changes[0].id);
     expect(detail).toMatchObject({ canUndo: true, values: [] });
-    expect(detail.patch).toContain('+theirs');
-    expect(detail.patch).toContain('Übersicht [neu].md');
-    expect(detail.patch).not.toContain('person.txt');
+    expect(detail.files!.map(({ shown, kind, from }) => [shown, kind, from]).sort()).toEqual([
+      ['added.txt', 'new', undefined], ['moved.txt', 'moved', 'old.txt'], ['Übersicht [neu].md', 'changed', undefined],
+    ]);
+    expect(detail.files!.find(({ kind }) => kind === 'changed')!.lines).toEqual([
+      { kind: 'removed', text: 'mine', number: 1 }, { kind: 'added', text: 'theirs', number: 1 },
+    ]);
 
     await undoMachineChange(changes[0].id);
     expect(await read('Übersicht [neu].md')).toBe('mine\n');
@@ -350,12 +354,12 @@ describe('files in a project folder', () => {
     const [change] = await listMachineChanges();
     const letGo = await holdFile(path.join(folder, 'held', 'a.txt'));
     try {
-      expect(await undoMachineChange(change.id)).toEqual(['held/a.txt']);
+      expect(await undoMachineChange(change.id)).toEqual([path.join('held', 'a.txt')]);
     } finally {
       await letGo();
     }
     expect([await read('held/a.txt'), await read('b.txt')]).toEqual(['theirs\n', 'mine\n']);
-    expect((await describeMachineChange(change.id)).patch).not.toContain('b.txt');
+    expect(await filesOf(change.id)).toEqual([path.join('held', 'a.txt')]);
     await write('b.txt', 'the person went on\n');
     expect(await undoMachineChange(change.id)).toEqual([]);
     expect([await read('held/a.txt'), await read('b.txt')]).toEqual(['mine\n', 'the person went on\n']);
@@ -385,92 +389,66 @@ describe('files in a project folder', () => {
     expect(await listMachineChanges()).toEqual([]);
   }));
 
-  it('can go back however many states are made later, and push out none of the person\'s own', inProject(async () => {
-    await snapshotStore.updatePolicy({ ...DEFAULT_SNAPSHOT_RETENTION_POLICY, maxCapturesPerRoot: 2 });
+  it('go back to how they were before the first of many calls', inProject(async () => {
     await write('page.txt', 'mine\n');
-    const own = await shadowRepoService.capture(folder);
     for (let turn = 1; turn <= 3; turn += 1) {
       await asStudio(() => call(async () => { await write('page.txt', `theirs ${turn}\n`); await write(`theirs-${turn}.txt`, 'theirs\n'); }));
-      await asStudio(() => call(async () => undefined));
     }
-    expect(await lookRefs()).toHaveLength(1);
-    expect(await shadowRepoService.isAvailable(folder, own!)).toBe(true);
-    for (let turn = 1; turn <= 3; turn += 1) await shadowRepoService.capture(folder);
-    expect(await shadowRepoService.isAvailable(folder, own!)).toBe(false);
-
     const [change] = await listMachineChanges();
-    expect(await describeMachineChange(change.id)).toMatchObject({ canUndo: true, patch: expect.stringContaining('theirs 3') });
+    expect(await filesOf(change.id)).toEqual(['page.txt', 'theirs-1.txt', 'theirs-2.txt', 'theirs-3.txt']);
     await undoMachineChange(change.id);
-    expect([await read('page.txt'), await read('theirs-1.txt')]).toEqual(['mine\n', null]);
-    await shadowRepoService.capture(folder);
-    expect(await lookRefs()).toEqual([]);
-  }));
-
-  it('are noted for what a command writes after its call has ended, up to the next look', inProject(async () => {
-    await asStudio(async () => {
-      await call(async () => undefined);
-      await write('person.txt', 'between two calls\n');
-      await call(async () => undefined, { answer: { _meta: { flujo: { running: true } } } });
-      await write('built.txt', 'by the command that goes on\n');
-      await call(async () => undefined);
-      await write('later.txt', 'by the person, after the command\n');
-      await call(async () => undefined);
-    });
-    const [change] = await listMachineChanges();
-    await undoMachineChange(change.id);
-    expect([await read('built.txt'), await read('person.txt'), await read('later.txt')])
-      .toEqual([null, 'between two calls\n', 'by the person, after the command\n']);
+    expect(await fs.readdir(folder)).toEqual(['page.txt']);
+    expect(await read('page.txt')).toBe('mine\n');
   }));
 
   describe('that a program writes after the work that started it has ended', () => {
     const terminal = (name: string, args: Record<string, unknown>) => bashCallTool(name, args, undefined, 'run:theirs');
     const calls = async (name: string, args: Record<string, unknown> = {}) => {
       const client = { listTools: async () => ({ tools: [] }), callTool: () => terminal(name, args) } as unknown as Client;
-      const answer = await callTool(client, 'files', name, args, undefined, undefined, undefined, undefined, undefined, 'run:theirs');
+      const answer = await callTool(client, 'files', name, args, undefined, undefined, undefined, undefined, undefined, 'run:theirs', undefined, undefined, 'theirs');
       expect(answer).toMatchObject({ success: true });
     };
     const laterInThreeSeconds = "setTimeout(()=>fs.writeFileSync('later.txt','b'),3000)";
     /** Writes `first.txt` at once. */
-    const startProgram = (then = laterInThreeSeconds) => asStudio(async () => {
-      await calls('start', { command: `node -e "const fs=require('fs');fs.writeFileSync('first.txt','a');${then}"`, cwd: folder, detached: true });
-      await waitUntil(async () => await read('first.txt') !== null);
-      await calls('release_owner');
-    });
+    const startProgram = async (then = laterInThreeSeconds) => {
+      getConversationStates().set('theirs', { ...newChat('theirs'), status: 'running' });
+      await asStudio(() => calls('start', { command: `node -e "const fs=require('fs');fs.writeFileSync('first.txt','a');${then}"`, cwd: folder, detached: true }));
+      await waitUntil(async () => (await listMachineChanges()).length > 0);
+      releaseRunOwnedWork('run:theirs', 'theirs', { bash: false });
+    };
 
     beforeEach(() => {
       jest.spyOn(mcpService, 'callTool').mockImplementation(async (_server, name, args) => ({ success: true, data: await terminal(name, args as Record<string, unknown>) }));
     });
     afterEach(async () => {
+      getConversationStates().delete('theirs');
       jest.restoreAllMocks();
       await _resetBashSessionsForTests();
     });
 
-    itWithRealShell('are noted too, the change says that the program still works, and all of them go back', inProject(async () => {
+    itWithRealShell('are noted while it works, and what may also be the person\'s work stays when the change is taken back', inProject(async () => {
       await startProgram();
       const [change] = await listMachineChanges();
       expect(change).toMatchObject({ kind: 'files', itemId: folder, goesOn: true });
-      expect((await describeMachineChange(change.id)).patch).not.toContain('later.txt');
+      expect(await filesOf(change.id)).toEqual(['first.txt']);
       await waitUntil(async () => !(await listMachineChanges())[0].goesOn);
-      const { patch } = await describeMachineChange(change.id);
-      expect([patch?.includes('first.txt'), patch?.includes('later.txt')]).toEqual([true, true]);
+      expect((await describeMachineChange(change.id)).files!.map(({ shown, isUnsure }) => [shown, isUnsure]).sort()).toEqual([['first.txt', false], ['later.txt', true]]);
       await undoMachineChange(change.id);
-      expect([await read('first.txt'), await read('later.txt')]).toEqual([null, null]);
-      await shadowRepoService.capture(folder);
-      expect([await listMachineChanges(), await lookRefs()]).toEqual([[], []]);
+      expect([await read('first.txt'), await read('later.txt')]).toEqual([null, 'b']);
+      expect(await listMachineChanges()).toEqual([]);
     }));
 
     itWithRealShell('are apart from what somebody did after the person had looked, however long the program runs', inProject(async () => {
       await write('mine.txt', 'old words\n');
       await startProgram('setInterval(()=>{},1000)');
       const [change] = await listMachineChanges();
-      expect((await describeMachineChange(change.id)).patch).toContain('first.txt');
+      expect(await filesOf(change.id)).toEqual(['first.txt']);
       await write('mine.txt', 'new words\n');
       await write('chapter.txt', 'a new chapter\n');
 
       expect(await undoMachineChange(change.id)).toEqual([]);
       expect([await read('first.txt'), await read('mine.txt'), await read('chapter.txt')]).toEqual([null, 'new words\n', 'a new chapter\n']);
-      const { patch } = await describeMachineChange((await listMachineChanges())[0].id);
-      expect(['first.txt', 'mine.txt', 'chapter.txt'].map(name => patch?.includes(name))).toEqual([false, true, true]);
+      expect(await listMachineChanges()).toEqual([]);
     }));
 
     itWithRealShell('are a new change when the person took the first ones back while the program worked', inProject(async () => {
@@ -479,9 +457,8 @@ describe('files in a project folder', () => {
       expect(await read('first.txt')).toBeNull();
       await waitUntil(async () => (await listMachineChanges()).length > 0);
       const [change] = await listMachineChanges();
-      expect((await describeMachineChange(change.id)).patch).not.toContain('first.txt');
-      await undoMachineChange(change.id);
-      expect([await read('first.txt'), await read('later.txt')]).toEqual([null, null]);
+      expect(await filesOf(change.id)).toEqual(['later.txt']);
+      expect(await read('first.txt')).toBeNull();
     }));
   });
 
@@ -489,26 +466,21 @@ describe('files in a project folder', () => {
     await asStudio(() => Promise.all(['a', 'b', 'c'].map(name => call(() => write(`${name}.txt`, 'theirs\n')))));
     const [change] = await listMachineChanges();
     await undoMachineChange(change.id);
-    expect((await fs.readdir(folder)).filter(name => name.endsWith('.txt'))).toEqual([]);
-    expect(await lookRefs()).toEqual(expect.any(Array));
+    expect(await fs.readdir(folder)).toEqual([]);
   }));
 
-  it('are looked at in a project inside a wider allowed folder when the call names it; reading looks at nothing', inProject(async () => {
-    process.env.FLUJO_FS_ROOTS = path.dirname(folder);
-    const look = jest.spyOn(shadowRepoService, 'look');
-    try {
-      const args = { path: path.join(folder, 'page.txt') };
-      await call(() => write('page.txt', 'mine\n'), { args });
-      await asStudio(() => call(async () => undefined, { tool: 'read_file', args }));
-      expect(look).not.toHaveBeenCalled();
-      await asStudio(() => call(() => write('page.txt', 'theirs\n'), { args }));
-    } finally {
-      look.mockRestore();
-    }
+  it('belong to their project when the call names only a file; reading changes nothing', inProject(async () => {
+    await fs.mkdir(path.join(folder, '.git'));
+    await fs.mkdir(path.join(folder, 'docs'));
+    await write('docs/page.txt', 'mine\n');
+    const args = { path: path.join(folder, 'docs', 'page.txt') };
+    await asStudio(() => call(async () => undefined, { tool: 'read_file', args }));
+    expect(await listMachineChanges()).toEqual([]);
+    await asStudio(() => call(() => write('docs/page.txt', 'theirs\n'), { args }));
     const [change] = await listMachineChanges();
     expect(change).toMatchObject({ kind: 'files', itemId: folder });
     await undoMachineChange(change.id);
-    expect(await read('page.txt')).toBe('mine\n');
+    expect(await read('docs/page.txt')).toBe('mine\n');
   }));
 
   it('are noted for the calls of an AI program that reaches FLUJO\'s apps over its own connection', inProject(async () => {
@@ -528,10 +500,11 @@ describe('files in a project folder', () => {
   }));
 
   it('say so when their earlier state is no longer stored, and can still be kept', inProject(async () => {
-    await asStudio(() => call(() => write('lost.txt', 'theirs\n')));
-    await snapshotStore.deleteAll();
+    await write('page.txt', 'mine\n');
+    await asStudio(() => call(() => write('page.txt', 'theirs\n')));
+    await askEarlierFiles('forgetAll', {});
     const [change] = await listMachineChanges();
-    expect(await describeMachineChange(change.id)).toMatchObject({ canUndo: false, patch: '' });
+    expect(await describeMachineChange(change.id)).toMatchObject({ canUndo: false });
     await expect(undoMachineChange(change.id)).rejects.toMatchObject({ problem: { refusal: { code: 'machine-change-files-gone' } } });
     await keepMachineChange(change.id);
     expect(await listMachineChanges()).toEqual([]);

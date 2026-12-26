@@ -7,6 +7,7 @@ import { acquireWorkspaceRunBarrier } from '@/backend/execution/flow/runBarrier'
 import { hasRunHere } from '@/backend/execution/flow/runsHere';
 import { recordWorkspaceDeleted } from '@/backend/services/accounts/admin';
 import { stopBackups } from '@/backend/services/backups';
+import { withoutEarlierFiles } from '@/backend/services/earlierFiles/earlierFilesWorker';
 import { stopAndDrainPersonaGoalRuntime } from '@/backend/services/enduringAgents/goalRuntime';
 import { forgetKeptWorkspace } from '@/backend/services/fleet/keepInStep';
 import { mcpService } from '@/backend/services/mcp';
@@ -134,7 +135,7 @@ export function deleteWorkspaceForGood(workspace: string): Promise<boolean> {
 
 async function remove(workspace: string): Promise<void> {
   await quietly(`Removing the folder of the deleted workspace "${workspace}" (it is tried again every hour)`, async () => {
-    await removeWorkspace(workspace);
+    await runWithWorkspace(workspace, () => withoutEarlierFiles(() => removeWorkspace(workspace)));
     await quietly('Removing the copies of its key file', () => forgetKeyFileCopies(workspace));
     await quietly('Forgetting whose workspace it was', () => recordWorkspaceDeleted(workspace));
     await forgetKeptWorkspace(workspace);

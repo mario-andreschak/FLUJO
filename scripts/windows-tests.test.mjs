@@ -24,7 +24,7 @@ test('a file with tests only for Mac and Linux stays out, and one with a single 
 test('the tests of starting, stopping, updating, backups and unfinished folders run on Windows', () => {
   const chosen = windowsTests();
   for (const file of ['process/killProcessTree', 'process/windowsPrograms', 'newVersions/newVersions', 'storage/heldRecords', 'storage/launcher',
-    'settings/backupsOfAnySize', 'workspace/unfinishedFolders', 'mcp/protectedPackageRunner', 'snapshot/snapshotLock']) {
+    'settings/backupsOfAnySize', 'workspace/unfinishedFolders', 'mcp/protectedPackageRunner', 'earlierFiles/earlierFiles']) {
     assert.ok(chosen.includes(`__tests__/${file}.test.ts`), file);
   }
 });

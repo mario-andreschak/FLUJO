@@ -6,7 +6,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { changedWords, type TextPart } from '@/frontend/utils/changedWords';
 import { differingLines, fieldName, valueText } from './changeWords';
 
-export const TEXT_BOX = {
+const TEXT_BOX = {
   m: 0, p: 1, borderRadius: 1, bgcolor: 'action.hover', typography: 'body2', fontFamily: 'var(--font-geist-mono), ui-monospace, monospace', fontVariantLigatures: 'none',
   whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 320, overflow: 'auto',
 } as const;

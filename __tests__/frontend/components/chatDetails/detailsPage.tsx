@@ -25,7 +25,7 @@ function responseOf(status: number, answer: unknown): Response {
   } as unknown as Response;
 }
 
-type Answer = unknown | ((sent: unknown) => unknown);
+type Answer = unknown | ((sent: unknown, asked: URLSearchParams) => unknown);
 
 /**
  * What the server says to the reads the panel does by itself. A path without an answer does not exist there. An answer
@@ -46,14 +46,14 @@ export class StandInReads {
   }
 
   readonly fetch = async (address: RequestInfo | URL, init?: RequestInit) => {
-    const { pathname } = new URL(String(address), 'http://localhost');
+    const { pathname, searchParams } = new URL(String(address), 'http://localhost');
     const key = `${init?.method ?? 'GET'} ${pathname}`;
     this.asked.push(key);
     const sent = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
     try {
       if (!(key in this.answers)) throw new StandInApiError('Not found', 404);
       const given = this.answers[key];
-      return responseOf(200, await (typeof given === 'function' ? given(sent) : given));
+      return responseOf(200, await (typeof given === 'function' ? given(sent, searchParams) : given));
     } catch (error) {
       if (error instanceof StandInApiError) return responseOf(error.status, { error: error.words });
       throw error;
