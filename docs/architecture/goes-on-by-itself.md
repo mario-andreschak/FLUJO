@@ -81,8 +81,8 @@ later, leaves that chat alone and goes on with the others.
    nothing of was lost with the last save of that chat. It ends as stopped, because the
    chat asks for a helper again.
 5. A Static step notes at which entry it stands (`staticHold`), so its calls follow the
-   same rules. A call that was cut off counts as one that did not work, and its result says
-   only that nobody knows: the step goes on with that, or ends when it shall end then.
+   same rules. A call that was cut off counts there as one that did not work. The step goes on
+   with "nobody knows" as the result, which the AI after it reads, or ends when it shall end then.
 
 **Two FLUJO that use the same data** see what the other one saved. A copy in memory that
 is older than the work of another FLUJO is dropped (`forgetOlderThan` in

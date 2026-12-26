@@ -115,17 +115,6 @@ it('reads the same when nobody is asked, and looks for itself', async () => {
   for (const known of ['nobody knows whether it finished', 'copied 1 of 3', path.join(project, 'looks.txt')]) expect(result).toContain(known);
 }, 20_000);
 
-it('gives a Static step no advice, because no AI reads it there', async () => {
-  asks = false;
-  const chat = await chatInAStep('static', 'writes');
-  chat.staticHold = { nodeId: 'work', entryIndex: 0, toolCallId: 'writes', argumentsJson: '{}' };
-  await begin(chat, 'writes');
-  await saveChat(belongsToGoneFlujo(chat));
-  expect(await askedAfterRestart(chat)).toEqual([]);
-  const result = (await loadConversationState('static'))!.messages.find(({ role }) => role === 'tool');
-  expect(result).toMatchObject({ content: 'FLUJO was closed while this call ran, so nobody knows whether it finished.', toolFailed: true });
-});
-
 it('says nothing about files when none changed, or their saved state is gone', async () => {
   const same = await chatInAStep('nothing-changed', 'writes');
   await begin(same, 'writes');
