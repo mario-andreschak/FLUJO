@@ -6,7 +6,7 @@ import { HOST_ACCESS_REQUIRED } from '@/shared/types/accountRules';
 import type { ConversationListItem, MissingThing } from '@/shared/types/chatPage';
 import { serviceNameOf } from '@/shared/types/model/serviceNames';
 
-type Ended = Pick<ConversationListItem, 'lastError' | 'recovery'>;
+type Ended = Pick<ConversationListItem, 'lastError' | 'recovery'> & Partial<Pick<ConversationListItem, 'source'>>;
 export type Asked = Pick<ConversationListItem, 'waitingFor' | 'waitingAbout' | 'waitingText' | 'status' | 'missing'> & Ended;
 
 const NOBODY = { starter: 'chat.missing.no.starter', owner: 'automations.state.waits.no.owner' } as const;
@@ -57,12 +57,13 @@ interface EndedWords {
 }
 
 /** Why the work of a chat ended before it was done. The words of the program that failed stand under "Details". */
-export function endedWords({ lastError, recovery }: Ended, { t, locale }: Pick<ReturnType<typeof useI18n>, 't' | 'locale'>): EndedWords | undefined {
+export function endedWords({ lastError, recovery, source }: Ended, { t, locale }: Pick<ReturnType<typeof useI18n>, 't' | 'locale'>): EndedWords | undefined {
   const words = (title: string, help?: string, short = title, isHelpToTryAgain = true) => ({ title, help, short, isHelpToTryAgain });
   const machine = fleetErrorWords(lastError?.fleet, t, locale);
   if (machine) return words(machine.message, machine.said, machine.message, false);
   const rest = sayRest(lastError?.code, t);
   if (rest) return words(rest);
+  if (source === 'meeting' && lastError) return words(lastError.message);
   if (recovery?.classification === 'interrupted') return words(t('chat.card.wasClosed'), undefined, t('chat.list.stoppedWithFlujo'));
   if (!lastError) return undefined;
   if (lastError.code === HOST_ACCESS_REQUIRED) return words(t('people.app.host'));
