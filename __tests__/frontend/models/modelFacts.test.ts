@@ -45,6 +45,7 @@ it('says what is missing', () => {
 });
 
 it('remembers what the last test said', () => {
-  expect(state({ ...openRouter, ApiKey: 'x' }, { tested: true })).toEqual({ kind: 'works' });
-  expect(state({ ...openRouter, ApiKey: 'x' }, { tested: false })).toEqual({ kind: 'fails' });
+  expect(state({ ...openRouter, ApiKey: 'x' }, { tested: 'works' })).toEqual({ kind: 'works' });
+  expect(state({ ...openRouter, ApiKey: 'x' }, { tested: 'noTools' })).toEqual({ kind: 'noTools' });
+  expect(state({ ...openRouter, ApiKey: 'x' }, { tested: 'fails' })).toEqual({ kind: 'fails' });
 });

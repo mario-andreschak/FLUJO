@@ -202,6 +202,7 @@ describe('a rented machine', () => {
     const volume = () => within(storage).getByRole('radio', { name: startsWith(t('fleet.storage.volume')) });
     const sizes = within(sheet).getByRole('radiogroup', { name: t('fleet.cloud.size') });
     const gpu = () => within(sizes).getByRole('radio', { name: startsWith(t('fleet.size.withGpu')) });
+    expect(sizes).not.toHaveTextContent('cpu3c');
 
     fireEvent.click(within(sizes).getAllByRole('radio')[0]);
     expect(disk()).toBeDisabled();

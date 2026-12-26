@@ -24,6 +24,7 @@ import type { MCPToolResponse } from '@/shared/types/mcp';
 import type { MCPToolParameterPresets } from '@/shared/types/mcp';
 import ToolParameterPresetsEditor from '@/frontend/components/mcp/ToolParameterPresetsEditor';
 import { extractUiResourceUri } from '@/shared/utils/mcpApps';
+import { Raw } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import {
@@ -262,17 +263,13 @@ const MCPNodeToolList: React.FC<MCPNodeToolListProps> = ({
                             <Typography variant="caption" color="text.secondary">
                               {t('flows.mcpNode.inputSchema')}
                             </Typography>
-                            <Box component="pre" sx={{ m: 0, mt: 0.5, p: 1, borderRadius: 1, bgcolor: 'background.paper', overflow: 'auto', fontSize: 12 }}>
-                              {schemaSummary(tool.inputSchema)}
-                            </Box>
+                            <Raw text={schemaSummary(tool.inputSchema)} />
                             {tool.outputSchema && (
                               <>
                                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5 }}>
                                   {t('flows.mcpNode.outputSchema')}
                                 </Typography>
-                                <Box component="pre" sx={{ m: 0, mt: 0.5, p: 1, borderRadius: 1, bgcolor: 'background.paper', overflow: 'auto', fontSize: 12 }}>
-                                  {schemaSummary(tool.outputSchema)}
-                                </Box>
+                                <Raw text={schemaSummary(tool.outputSchema)} />
                               </>
                             )}
                             {(tool.annotations || tool.execution || tool._meta) && (
@@ -280,13 +277,11 @@ const MCPNodeToolList: React.FC<MCPNodeToolListProps> = ({
                                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5 }}>
                                   {t('flows.mcpNode.protocolMetadata')}
                                 </Typography>
-                                <Box component="pre" sx={{ m: 0, mt: 0.5, p: 1, borderRadius: 1, bgcolor: 'background.paper', overflow: 'auto', fontSize: 12 }}>
-                                  {JSON.stringify({
+                                <Raw text={JSON.stringify({
                                     ...(tool.annotations ? { annotations: tool.annotations } : {}),
                                     ...(tool.execution ? { execution: tool.execution } : {}),
                                     ...(tool._meta ? { _meta: tool._meta } : {}),
-                                  }, null, 2)}
-                                </Box>
+                                  }, null, 2)} />
                               </>
                             )}
                           </Box>

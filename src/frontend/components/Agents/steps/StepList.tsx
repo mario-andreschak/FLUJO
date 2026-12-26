@@ -36,7 +36,7 @@ function ForEveryStep({ selected }: { selected?: string }) {
   if (!start) return null;
   const about = aboutStep({ ...start.data, label: '' }, new Map(), { t, formatList });
   const isSelected = selected === start.id;
-  if (!about && !isSelected) return <QuietButton changes startIcon={<AddRounded />} onClick={() => open(start.id)} sx={{ alignSelf: 'flex-start' }}>{t('agentEdit.addForEveryStep')}</QuietButton>;
+  if (!about && !isSelected) return <QuietButton changes startIcon={<AddRounded />} onClick={() => open(start.id)} sx={{ alignSelf: 'flex-start', textAlign: 'left' }}>{t('agentEdit.addForEveryStep')}</QuietButton>;
   return (
     <Card isSelected={isSelected}>
       <ItemRow roomy selected={isSelected} onSelect={() => open(start.id)} primary={<Box component="span" sx={{ fontWeight: 570 }}>{kindName('start', t)}</Box>} secondary={about && <CutText variant="body2">{about}</CutText>} />

@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import { Box, Stack, Typography } from '@mui/material';
 import Spinner from '@/frontend/components/shared/Spinner';
-import { Fold, GrowingList, QuietButton, Section } from '@/frontend/components/ui';
+import { Fold, LongList, QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { FleetMachineView, FleetRemoteResources } from '@/shared/types/fleet';
@@ -69,7 +69,7 @@ export default function WhatItHas({ machine, actions, there, onUseHere }: {
             return (
               <Fold key={title} title={t('machines.has.count', { kind: t(title), count: formatNumber(count) })}>
                 <Box sx={{ mx: -1 }}>
-                  <GrowingList items={things}>{(thing) => <li key={thing.id}>{row(thing)}</li>}</GrowingList>
+                  <LongList items={things} itemKey={({ id }) => id}>{row}</LongList>
                   {older > 0 && row({ name: t('machines.has.older', { count: formatNumber(older) }), path: allPath })}
                   {isMeetings && open.available && row({ name: t('chat.meeting.new'), path: '/meetings?new=1' })}
                 </Box>

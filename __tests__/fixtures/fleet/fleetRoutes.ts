@@ -228,7 +228,11 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
       const peer = peers.find(({ id }) => id === parts[3]);
       if (!peer) return { status: 404, body: { error: 'This agent is gone.' } };
       if (method === 'DELETE') peers = peers.filter((entry) => entry !== peer);
-      return { status: 200, body: method === 'DELETE' ? { modelsLeft: [] } : { peer } };
+      return { status: 200, body: method === 'DELETE' ? { trashId: `trash-${peer.id}`, modelsLeft: [] } : { peer } };
+    }
+    if (parts[1] === 'trash' && parts[3] === 'restore') {
+      peers = fixture.outsideAgents;
+      return { status: 200, body: { restored: true } };
     }
     if (path === '/api/factory-observatory/fleets' && method === 'POST') {
       return { status: 202, body: { fleet: record.fleet, request: { id: 'req-1', status: 'waiting', text: 'Filed; the operator takes requests about once a minute.' } } };

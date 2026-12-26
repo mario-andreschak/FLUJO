@@ -4,11 +4,6 @@ import { useEffect, useRef, useState, type MouseEvent, type SyntheticEvent } fro
 import {
   Alert,
   Box,
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   IconButton,
   Stack,
   TextField,
@@ -18,6 +13,8 @@ import {
   type Theme,
 } from '@mui/material';
 import GroupAddOutlinedIcon from '@mui/icons-material/GroupAddOutlined';
+import { useIsLookOnly } from '@/frontend/access/LookOnly';
+import { ButtonRow, MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useShownWorkspaceName } from '@/frontend/hooks/useWorkspaceNames';
 import { isMultiUserMode, type SharedItemKind } from '@/frontend/services/sharedItems';
@@ -77,6 +74,7 @@ export interface CopyToTeamButtonProps {
 
 export default function CopyToTeamButton({ kind, itemId, itemName, size = 'small', sx }: CopyToTeamButtonProps) {
   const { t } = useI18n();
+  const isLookOnly = useIsLookOnly();
   const shownWorkspace = useShownWorkspaceName();
   const [enabled, setEnabled] = useState(false);
   const [open, setOpen] = useState(false);
@@ -93,7 +91,7 @@ export default function CopyToTeamButton({ kind, itemId, itemName, size = 'small
     };
   }, []);
 
-  if (!enabled) return null;
+  if (!enabled || isLookOnly) return null;
 
   const title = t('teamCopy.title');
 
@@ -145,90 +143,80 @@ export default function CopyToTeamButton({ kind, itemId, itemName, size = 'small
           <GroupAddOutlinedIcon fontSize={size === 'small' ? 'small' : 'medium'} />
         </IconButton>
       </Tooltip>
-      <Dialog open={open} onClose={close} fullWidth maxWidth="sm" aria-labelledby={`copy-to-team-${kind}-${itemId}`}>
-        <DialogTitle id={`copy-to-team-${kind}-${itemId}`}>{t('teamCopy.dialogTitle', { name: itemName })}</DialogTitle>
-        <DialogContent>
-          <Stack spacing={2} sx={{ pt: 1 }}>
-            {step.kind === 'loading' && <Typography role="status">{t('teamCopy.loading')}</Typography>}
+      <Sheet open={open} title={t('teamCopy.dialogTitle', { name: itemName })} onClose={close}>
+        <Stack spacing={2}>
+          {step.kind === 'loading' && <Typography role="status">{t('teamCopy.loading')}</Typography>}
 
-            {(step.kind === 'choose' || step.kind === 'copying' || step.kind === 'failed') && targets.length > 0 && (
-              <>
-                <Alert severity="info">
-                  {t('teamCopy.secrets')}
-                </Alert>
-                <TextField select label={t('teamCopy.copyInto')} value={target} disabled={step.kind === 'copying'}
-                  slotProps={{ select: { native: true } }} onChange={event => setTarget(event.target.value)}>
-                  {targets.map(item => <option key={item.workspace} value={item.workspace}>{targetLabel(item, t)}</option>) }
-                </TextField>
-              </>
-            )}
-
-            {step.kind === 'choose' && targets.length === 0 && (
+          {(step.kind === 'choose' || step.kind === 'copying' || step.kind === 'failed') && targets.length > 0 && (
+            <>
               <Alert severity="info">
-                {t('teamCopy.noTargets')}
+                {t('teamCopy.secrets')}
               </Alert>
-            )}
+              <TextField select label={t('teamCopy.copyInto')} value={target} disabled={step.kind === 'copying'}
+                slotProps={{ select: { native: true } }} onChange={event => setTarget(event.target.value)}>
+                {targets.map(item => <option key={item.workspace} value={item.workspace}>{targetLabel(item, t)}</option>) }
+              </TextField>
+            </>
+          )}
 
-            {step.kind === 'failed' && (
-              <Alert severity="error" role="alert">
+          {step.kind === 'choose' && targets.length === 0 && (
+            <Alert severity="info">
+              {t('teamCopy.noTargets')}
+            </Alert>
+          )}
+
+          {step.kind === 'failed' && (
+            <Alert severity="error" role="alert">
+              <Stack spacing={1}>
+                <span>{step.message}</span>
+                {step.dependencies.length > 0 && <DependencyList items={step.dependencies} />}
+              </Stack>
+            </Alert>
+          )}
+
+          {step.kind === 'done' && (
+            <>
+              <Alert severity="success" role="status">
+                {t('teamCopy.copied', { name: step.result.copied.name, workspace: step.workspace })}
+                {kind === 'mcp-server' ? ` ${t('teamCopy.appOff')}` : null}
+              </Alert>
+              {step.result.missingValues.length > 0 && (
                 <Stack spacing={1}>
-                  <span>{step.message}</span>
-                  {step.dependencies.length > 0 && <DependencyList items={step.dependencies} />}
+                  <Typography variant="subtitle2" component="h3">{t('teamCopy.enterValues')}</Typography>
+                  <Box component="ul" sx={{ m: 0, pl: 3 }}>
+                    {step.result.missingValues.map(item => (
+                      <li key={item.field}>
+                        <Typography variant="body2"><strong>{item.field}</strong>: {item.hint}</Typography>
+                      </li>
+                    ))}
+                  </Box>
                 </Stack>
-              </Alert>
-            )}
-
-            {step.kind === 'done' && (
-              <>
-                <Alert severity="success" role="status">
-                  {t('teamCopy.copied', { name: step.result.copied.name, workspace: step.workspace })}
-                  {kind === 'mcp-server' ? ` ${t('teamCopy.appOff')}` : null}
-                </Alert>
-                {step.result.missingValues.length > 0 && (
-                  <Stack spacing={1}>
-                    <Typography variant="subtitle2" component="h3">{t('teamCopy.enterValues')}</Typography>
-                    <Box component="ul" sx={{ m: 0, pl: 3 }}>
-                      {step.result.missingValues.map(item => (
-                        <li key={item.field}>
-                          <Typography variant="body2"><strong>{item.field}</strong>: {item.hint}</Typography>
-                        </li>
-                      ))}
-                    </Box>
-                  </Stack>
-                )}
-                {step.result.missingDependencies.length > 0 && (
-                  <Stack spacing={1}>
-                    <Typography variant="subtitle2" component="h3">
-                      {t('teamCopy.missingDependencies')}
-                    </Typography>
-                    <DependencyList items={step.result.missingDependencies} />
-                  </Stack>
-                )}
-                {step.result.missingValues.length === 0 && step.result.missingDependencies.length === 0 && (
-                  <Typography variant="body2">{t('teamCopy.ready')}</Typography>
-                )}
-              </>
-            )}
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          {step.kind === 'done'
-            ? <Button onClick={close} variant="contained">{t('teamCopy.done')}</Button>
-            : (
-              <>
-                <Button onClick={close} disabled={step.kind === 'copying'}>{t('common.cancel')}</Button>
-                {step.kind === 'failed' && targets.length === 0
-                  ? <Button onClick={load}>{t('common.tryAgain')}</Button>
-                  : (
-                    <Button variant="contained" disabled={(step.kind !== 'choose' && step.kind !== 'failed') || !target}
-                      onClick={() => void copy(targets)}>
-                      {t(step.kind === 'copying' ? 'teamCopy.copying' : 'teamCopy.copy')}
-                    </Button>
-                  )}
-              </>
-            )}
-        </DialogActions>
-      </Dialog>
+              )}
+              {step.result.missingDependencies.length > 0 && (
+                <Stack spacing={1}>
+                  <Typography variant="subtitle2" component="h3">
+                    {t('teamCopy.missingDependencies')}
+                  </Typography>
+                  <DependencyList items={step.result.missingDependencies} />
+                </Stack>
+              )}
+              {step.result.missingValues.length === 0 && step.result.missingDependencies.length === 0 && (
+                <Typography variant="body2">{t('teamCopy.ready')}</Typography>
+              )}
+            </>
+          )}
+          <ButtonRow>
+            {step.kind === 'done' ? <MainButton onClick={close}>{t('teamCopy.done')}</MainButton>
+              : step.kind === 'failed' && targets.length === 0 ? <MainButton onClick={load}>{t('common.tryAgain')}</MainButton>
+              : (
+                <MainButton disabled={step.kind === 'loading' || !target} loading={step.kind === 'copying'} onClick={() => void copy(targets)}>
+                  {t(step.kind === 'copying' ? 'teamCopy.copying' : 'teamCopy.copy')}
+                </MainButton>
+              )}
+            {step.kind !== 'done' && <QuietButton onClick={close}>{t('common.cancel')}</QuietButton>}
+          </ButtonRow>
+        </Stack>
+      </Sheet>
     </Box>
   );
 }

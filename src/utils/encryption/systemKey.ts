@@ -364,7 +364,7 @@ export async function systemKeyWasSetUp(): Promise<boolean> {
   return read.kind !== 'none';
 }
 
-const BACKUP_DIRECTORY = 'before-system-key';
+export const BACKUP_DIRECTORY = 'before-system-key';
 const BACKUP_PURPOSE = 'flujo:key-file-backup:v1';
 
 async function backupKey(secret: string): Promise<string> {

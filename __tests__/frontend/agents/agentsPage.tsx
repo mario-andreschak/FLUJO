@@ -49,7 +49,7 @@ export function renderAgents({ address = '/flows', answer = async () => notFound
   const agent = (id: string) => flujo.agents.find(flow => flow.id === id);
   global.fetch = jest.fn((input: RequestInfo | URL) => answer(String(input))) as unknown as typeof fetch;
   jest.spyOn(flowService, 'listAgents').mockImplementation(async () => flujo.agents.map(rowOf));
-  jest.spyOn(flowService, 'agentUse').mockResolvedValue({ uses: [], hasOutsidePrograms: false, chats: [] });
+  jest.spyOn(flowService, 'agentUse').mockResolvedValue({ uses: [], teams: [], hasOutsidePrograms: false, chats: [] });
   jest.spyOn(flowService, 'listFlowVersions').mockResolvedValue([]);
   jest.spyOn(flowService, 'readFlow').mockImplementation(async id => agent(id) ?? null);
   jest.spyOn(flowService, 'addFlow').mockImplementation(async flow => {
