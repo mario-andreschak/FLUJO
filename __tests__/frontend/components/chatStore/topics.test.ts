@@ -82,8 +82,8 @@ describe('work beside the talk', () => {
     const server = new StandInServer();
     server.addChat({ id: 'a' });
     const page = await openWindow(server);
-    page.store.openChat('a');
     for (let part = 0; part < 3; part += 1) page.store.followWork('a', 'goal');
+    page.store.openChat('a');
     await settle();
     page.store.followWork('a', 'goal');
     await settle();

@@ -87,12 +87,14 @@ export function createChatWork({ api, asking, core, chats }: Options) {
 
   return {
     look: async (chatId: string, topic: WorkTopic) => readings.get(nameOf(chatId, topic))?.look(),
-    /** Returns what ends it. What was known stays and is shown at once the next time. */
+    /**
+     * The parts of a page say what they show before the page says which chat it opens, so the first look waits until all
+     * of them have spoken. Returns what ends it. What was known stays and is shown at once the next time. */
     follow(chatId: string, topic: WorkTopic): () => void {
       const name = nameOf(chatId, topic);
       const reading = readings.get(name) ?? createReading(chatId, topic);
       readings.set(name, reading);
-      if (!reading.followers) void reading.look();
+      if (!reading.followers) void Promise.resolve().then(reading.look);
       reading.followers += 1;
       return () => {
         reading.followers -= 1;
