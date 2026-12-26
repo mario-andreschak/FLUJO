@@ -21,6 +21,7 @@ jest.mock("@/utils/storage/backend", () => ({
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { ListPromptsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { InMemoryTransport as V2InMemoryTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport as V2StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import {
@@ -37,6 +38,8 @@ import {
   createNegotiatingTransport,
   getStdioOAuthMrtrController,
 } from "@/backend/services/mcp/negotiatingClient";
+import { listServerPrompts } from "@/backend/services/mcp/prompts";
+import { listServerResources, listServerResourceTemplates } from "@/backend/services/mcp/resources";
 import type { MCPServerConfig, MCPStdioConfig } from "@/shared/types/mcp";
 import { installTrustedHostProfile } from './fixtures/trustedHostProfile';
 import { fingerprintTrustedHostExecutable } from './fixtures/trustedHostFingerprint';
@@ -199,6 +202,26 @@ describe("v2 factories", () => {
       ["notifications/events/event", expect.objectContaining({ eventId: "e" })],
     ]);
     await client.close();
+  });
+
+  it("asks an app only for what it says it has, and writes nothing about the rest", async () => {
+    const client = createNegotiatingClient(stdio());
+    const server = new Server({ name: "srv", version: "1" }, { capabilities: { prompts: {} } });
+    server.setRequestHandler(ListPromptsRequestSchema, async () => ({ prompts: [{ name: "greet" }] }));
+    const [clientSide, serverSide] = V2InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverSide), client.connect(clientSide as never)]);
+    const written = jest.spyOn(console, "debug");
+    const asked = jest.spyOn(client, "listResources");
+    try {
+      expect(await listServerResources(client, "srv")).toEqual({ resources: [] });
+      expect(await listServerResourceTemplates(client, "srv")).toEqual({ resourceTemplates: [] });
+      expect(await listServerPrompts(client, "srv")).toEqual({ prompts: [{ name: "greet" }] });
+      expect(asked).not.toHaveBeenCalled();
+      expect(written.mock.calls.flat().join(" ")).not.toContain("does not advertise");
+    } finally {
+      written.mockRestore();
+      await client.close();
+    }
   });
 
   it("marks v2 clients and leaves v1 clients unmarked", () => {

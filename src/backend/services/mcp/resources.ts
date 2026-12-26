@@ -6,6 +6,7 @@ import { getManagedTrustedHost } from './trustedHost';
 import { approvalRefusal, valueForServer } from './valueForServer';
 import { mcpProtocolError, mcpErrorStatus } from './protocolErrors';
 import { listResourcePages, listResourceTemplatePages } from './catalogPagination';
+import { saysItHasNo } from './listCache';
 import { createLogger } from '@/utils/logger';
 import {
   MCPResource,
@@ -41,6 +42,7 @@ export async function listServerResources(
     log.warn(`Server ${serverName} not connected`);
     return { resources: [], error: 'Server not connected' };
   }
+  if (saysItHasNo(client, 'resources')) return { resources: [] };
 
   try {
     log.info(`Listing resources for server ${serverName}`);
@@ -82,6 +84,7 @@ export async function listServerResourceTemplates(
     log.warn(`Server ${serverName} not connected`);
     return { resourceTemplates: [], error: 'Server not connected' };
   }
+  if (saysItHasNo(client, 'resources')) return { resourceTemplates: [] };
 
   try {
     log.info(`Listing resource templates for server ${serverName}`);

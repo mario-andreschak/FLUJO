@@ -24,15 +24,23 @@ interface Entry { at: number; value: unknown }
 /** Keyed by the client object: a reconnect creates a new client and starts empty. */
 const entries = new WeakMap<object, Map<string, Entry>>();
 
+function whatTheServerCanDo(client: unknown): Record<string, { listChanged?: boolean } | undefined> | undefined {
+  try {
+    return (client as { getServerCapabilities?: () => Record<string, { listChanged?: boolean } | undefined> | undefined }).getServerCapabilities?.();
+  } catch {
+    return undefined;
+  }
+}
+
 /** Whether the server promised to announce changes to this list. */
 export function announcesListChanges(client: unknown, kind: McpListKind): boolean {
-  try {
-    const capabilities = (client as { getServerCapabilities?: () => Record<string, { listChanged?: boolean } | undefined> | undefined })
-      .getServerCapabilities?.();
-    return capabilities?.[kind]?.listChanged === true;
-  } catch {
-    return false;
-  }
+  return whatTheServerCanDo(client)?.[kind]?.listChanged === true;
+}
+
+/** Whether the server said what it can do, and this is not part of it. Asked all the same, it has nothing or an error to say. */
+export function saysItHasNo(client: unknown, kind: McpListKind | 'prompts'): boolean {
+  const abilities = whatTheServerCanDo(client);
+  return abilities !== undefined && !abilities[kind];
 }
 
 /**
