@@ -43,7 +43,11 @@ const MAGIC_BYTE_SIGNATURES: MagicSignature[] = [
   { bytes: ascii('8BPS'), mimeType: 'image/vnd.adobe.photoshop', ext: 'psd' },
   { bytes: [0x49, 0x49, 0x2a, 0x00], mimeType: 'image/tiff', ext: 'tiff' },
   { bytes: [0x4d, 0x4d, 0x00, 0x2a], mimeType: 'image/tiff', ext: 'tiff' },
-  { bytes: [0x42, 0x4d], mimeType: 'image/bmp', ext: 'bmp' },
+  // 'BM' alone also begins an invoice from BMW; the four reserved bytes are always zero.
+  { bytes: ascii('BM'), mimeType: 'image/bmp', ext: 'bmp', also: { offset: 6, bytes: [0, 0, 0, 0] } },
+
+  // Documents
+  { bytes: ascii('%PDF-'), mimeType: 'application/pdf', ext: 'pdf' },
 
   // Audio
   { bytes: [0x49, 0x44, 0x33], mimeType: 'audio/mpeg', ext: 'mp3' }, // ID3v2
@@ -163,6 +167,18 @@ export function mimeTypeFromExtension(filePath: string): string | null {
     flv: 'video/x-flv',
     '3gp': 'video/3gpp',
     m3u8: 'application/vnd.apple.mpegurl',
+    // Documents
+    pdf: 'application/pdf',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    odt: 'application/vnd.oasis.opendocument.text',
+    ods: 'application/vnd.oasis.opendocument.spreadsheet',
+    odp: 'application/vnd.oasis.opendocument.presentation',
+    doc: 'application/msword',
+    xls: 'application/vnd.ms-excel',
+    ppt: 'application/vnd.ms-powerpoint',
+    zip: 'application/zip',
   };
   return extensionMimeMap[ext] ?? null;
 }
@@ -181,35 +197,43 @@ export function mediaTypeFromMime(mimeType: string | null | undefined): 'image' 
 }
 
 /**
- * Comprehensive media type detection: try magic bytes first, then extension.
- * Returns { mimeType, mediaType } or null if unrecognized or file is not media.
+ * What a file is when it is no text: a picture, sound, a film, or any other
+ * file ('file') whose bytes say nothing to a reader. Its first bytes decide,
+ * then the end of its name. `null` for text.
  */
 export function detectMediaFile(
   buf: Buffer,
   filePath: string,
-): { mimeType: string; mediaType: 'image' | 'audio' | 'video' } | null {
-  // Try magic bytes first
+): { mimeType: string; mediaType: 'image' | 'audio' | 'video' | 'file' } | null {
   const fromMagic = detectMediaTypeFromMagicBytes(buf);
-  if (fromMagic) {
-    return { mimeType: fromMagic.mimeType, mediaType: fromMagic.mediaType as 'image' | 'audio' | 'video' };
-  }
+  if (fromMagic) return fromMagic;
 
-  // Fall back to file extension
-  const mimeFromExt = mimeTypeFromExtension(filePath);
-  if (mimeFromExt) {
-    const mediaType = mediaTypeFromMime(mimeFromExt);
-    if (mediaType !== 'file') {
-      return { mimeType: mimeFromExt, mediaType: mediaType as 'image' | 'audio' | 'video' };
-    }
-  }
-
-  return null;
+  const mimeType = mimeTypeFromExtension(filePath);
+  const mediaType = mediaTypeFromMime(mimeType);
+  if (mimeType && mediaType !== 'file') return { mimeType, mediaType };
+  return looksBinaryHeuristic(buf) && !utf16Of(buf) ? { mimeType: mimeType ?? 'application/octet-stream', mediaType: 'file' } : null;
 }
 
-/**
- * Check if a file is likely binary (has NUL bytes).
- * This is a legacy heuristic; `detectMediaFile()` is the primary check.
- */
+/** Windows writes some text as UTF-16, which begins with a mark. */
+function utf16Of(buf: Buffer): 'utf-16le' | 'utf-16be' | null {
+  if (buf[0] === 0xff && buf[1] === 0xfe) return 'utf-16le';
+  return buf[0] === 0xfe && buf[1] === 0xff ? 'utf-16be' : null;
+}
+
+export function decodeText(buf: Buffer): string {
+  const utf16 = utf16Of(buf);
+  return utf16 ? new TextDecoder(utf16).decode(buf) : buf.toString('utf8');
+}
+
+/** The text in the same writing as the file it belongs to. */
+export function encodeText(text: string, file: Buffer): Buffer {
+  const utf16 = utf16Of(file);
+  if (!utf16) return Buffer.from(text, 'utf8');
+  const littleEndian = Buffer.from(`\uFEFF${text}`, 'utf16le');
+  return utf16 === 'utf-16le' ? littleEndian : littleEndian.swap16();
+}
+
+/** Text has no NUL bytes. */
 export function looksBinaryHeuristic(buf: Buffer): boolean {
   const n = Math.min(buf.length, 8000);
   for (let i = 0; i < n; i++) if (buf[i] === 0) return true;

@@ -8,11 +8,9 @@ import { useReading } from '@/frontend/hooks/useReading';
 import { request } from '@/frontend/utils/request';
 import { newestMessagesInFull } from '@/shared/config/savedSettings';
 import type { ToolResultLimitSettings } from '@/shared/toolResultLimit';
-import type { SnapshotRetentionPolicy } from '@/shared/types/snapshot';
+import type { SavedFileLimits } from '@/shared/types/earlierFiles';
 import type { Settings } from '@/shared/types/storage';
 import { useSize } from './useSize';
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A number or switch somebody set before FLUJO decided it by itself. It counts until it is given back. */
 function EarlierValue({ text, forget }: { text: string; forget: () => Promise<unknown> }) {
@@ -94,22 +92,20 @@ export function EarlierAppValues() {
   );
 }
 
-/** How long and how many earlier states of files stay. */
+/** How long earlier states of files stay. */
 export function EarlierFileStateValues() {
   const { t, formatNumber } = useI18n();
   const size = useSize();
-  const { value, show } = useReading<{ policy: SnapshotRetentionPolicy | null }>('/api/snapshots?saved');
-  if (!value?.policy) return null;
-  const { enabled, automaticCleanup, maxBytes, maxAgeMs, maxCapturesPerRoot } = value.policy;
+  const { value, show } = useReading<{ limits: SavedFileLimits | null }>('/api/snapshots?saved');
+  if (!value?.limits) return null;
+  const { isTidied, most, days } = value.limits;
+  const upTo = days === undefined
+    ? t('settings.earlier.fileStatesBySize', { size: size(most) })
+    : t('settings.earlier.fileStates', { size: size(most), days: formatNumber(days) });
   return (
     <EarlierValue
-      text={enabled && automaticCleanup
-        ? t('settings.earlier.fileStates', { size: size(maxBytes), days: formatNumber(maxAgeMs / DAY_MS), count: formatNumber(maxCapturesPerRoot) })
-        : t('settings.earlier.fileStatesNeverTidied')}
-      forget={async () => {
-        await request('/api/snapshots', 'PATCH', { automatic: true });
-        show({ policy: null });
-      }}
+      text={isTidied ? upTo : t('settings.earlier.fileStatesNeverTidied')}
+      forget={async () => show(await request('/api/snapshots', 'PATCH', { automatic: true }))}
     />
   );
 }

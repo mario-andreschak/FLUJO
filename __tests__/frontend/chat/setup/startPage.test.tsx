@@ -607,6 +607,26 @@ test('a member chooses among the folders of the team, and is not offered to add 
   expect(sheet.getByRole('button', { name: 'Another folder' })).toBeTruthy();
 });
 
+test('the chooser shows that a folder is the right one, keeps hidden folders closed, and says what is meant', async () => {
+  const folder = (name: string) => ({ name, path: `/home/person/${name}` });
+  await start({ services: {
+    folder: async path => path.endsWith('Invoices')
+      ? { path, parent: '/home/person', home: '/home/person', drives: [], folders: [], files: ['R-0900.txt', 'R-1001.pdf', 'Shop.jpg'] }
+      : { path: '/home/person', parent: '/home', home: '/home/person', drives: [], folders: ['Invoices', '.cache', '.config'].map(folder), files: [] },
+  } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Folder: No folder' }));
+  expect(screen.queryByRole('button', { name: 'Whole setup' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Another folder' })).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: 'Choose a folder' }));
+  const folders = within(await screen.findByRole('group', { name: 'Choose a folder' }));
+  expect(folders.queryByRole('button', { name: '.cache' })).toBeNull();
+  fireEvent.click(folders.getByRole('button', { name: '2 hidden folders' }));
+  expect(folders.getByRole('button', { name: '.cache' })).toBeTruthy();
+  fireEvent.click(folders.getByRole('button', { name: 'Invoices' }));
+  expect(await screen.findByText('3 files: R-0900.txt, R-1001.pdf, Shop.jpg')).toBeTruthy();
+  expect(screen.queryByText('This folder is empty.')).toBeNull();
+});
+
 test('a new chat works in the separate copy that was just made, also when Git cannot be read then', async () => {
   let projects = [website];
   const page = await start({ services: {

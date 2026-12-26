@@ -16,7 +16,7 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 
 /** Every test in these folders is about programs, files, locks, starting or stopping. */
-const FOLDERS = ['__tests__/process/', '__tests__/storage/', '__tests__/newVersions/', '__tests__/snapshot/'];
+const FOLDERS = ['__tests__/process/', '__tests__/storage/', '__tests__/newVersions/', '__tests__/earlierFiles/'];
 
 /** What a test takes when it starts programs itself, or checks FLUJO's own help for programs, files and locks. */
 const IMPORTS = [

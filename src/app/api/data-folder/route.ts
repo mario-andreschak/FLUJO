@@ -1,7 +1,7 @@
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 import { dataFolder, lookInto, moveTo, sayItIsKnown, stopMoving } from '@/backend/services/dataFolder';
-import { openSnapshotFolderAtRoot } from '@/backend/services/snapshot/openSnapshotFolder';
+import { openFolder } from '@/backend/services/earlierFiles/openFolder';
 import type { HowFolder } from '@/shared/types/dataFolder';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
   const body = await readJsonBody(request);
   if (!body.ok) return body.response;
   const { folder, how, action } = (body.value ?? {}) as Record<string, unknown>;
-  if (action === 'open') await openSnapshotFolderAtRoot((await dataFolder()).folder);
+  if (action === 'open') await openFolder((await dataFolder()).folder);
   else if (action === 'stop') stopMoving();
   else if (action === 'known') await sayItIsKnown();
   else {

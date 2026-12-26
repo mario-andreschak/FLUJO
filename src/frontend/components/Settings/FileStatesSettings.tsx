@@ -4,12 +4,13 @@ import React, { useState } from 'react';
 import { Alert, Box, Typography } from '@mui/material';
 import { Question, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import type { SnapshotStatus } from '@/shared/types/snapshot';
+import type { EarlierFilesStatus } from '@/shared/types/earlierFiles';
 import WhenRead from '@/frontend/components/shared/WhenRead';
 import { useMay } from '@/frontend/access/rights';
 import { useReading } from '@/frontend/hooks/useReading';
 import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import { request } from '@/frontend/utils/request';
+import ChangedApart from './ChangedApart';
 import { EarlierFileStateValues } from './EarlierValues';
 import { useSize } from './useSize';
 
@@ -19,7 +20,7 @@ export default function FileStatesSettings() {
   const size = useSize();
   const mayUseComputer = useMay('host');
   const wordsOf = useRefusalWords();
-  const reading = useReading<SnapshotStatus>('/api/snapshots');
+  const reading = useReading<EarlierFilesStatus>('/api/snapshots');
   const status = reading.value;
   const [isAsking, setIsAsking] = useState(false);
   const [isWorking, setIsWorking] = useState(false);
@@ -48,27 +49,28 @@ export default function FileStatesSettings() {
     return t('settings.fileStates.folderOpened');
   }, t('settings.fileStates.folderFailed'));
 
-  const count = status?.usage.repositories.reduce((total, { commitCount }) => total + commitCount, 0) ?? 0;
+  const kept = status?.count ?? 0;
   return (
     <>
       <WhenRead from={reading} waiting={t('settings.fileStates.counting')}>
-        {({ usage }) => (
+        {({ count, size: bytes }) => (
           <Typography role="status">
-            {count === 0 ? t('settings.fileStates.none') : t('settings.fileStates.usage', { count: formatNumber(count), size: size(usage.onDiskBytes) })}
+            {count === 0 ? t('settings.fileStates.none') : t('settings.fileStates.usage', { count: formatNumber(count), size: size(bytes) })}
           </Typography>
         )}
       </WhenRead>
-      {status?.overBudget && <Alert severity="warning" sx={{ mt: 1 }}>{t('settings.fileStates.full')}</Alert>}
+      {status?.isFull && <Alert severity="warning" sx={{ mt: 1 }}>{t('settings.fileStates.full')}</Alert>}
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, ml: -1.5, mt: 0.5 }}>
-        {status?.localFolderAccessSupported && mayUseComputer && (
+        {status?.canOpenFolder && mayUseComputer && (
           <QuietButton disabled={isWorking} onClick={() => void openFolder()}>{t('settings.fileStates.openFolder')}</QuietButton>
         )}
-        {count > 0 && (
+        {kept > 0 && (
           <QuietButton disabled={isWorking} onClick={() => setIsAsking(true)}>{t('settings.fileStates.delete')}</QuietButton>
         )}
       </Box>
       {notice && <Alert severity={notice.severity} role={notice.severity === 'error' ? 'alert' : 'status'} sx={{ mt: 1 }}>{notice.text}</Alert>}
       <EarlierFileStateValues />
+      <ChangedApart />
       <Question
         open={isAsking}
         title={t('settings.fileStates.question')}

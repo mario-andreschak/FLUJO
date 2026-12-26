@@ -3,6 +3,7 @@ import OpenAI from 'openai';
 import type { FleetErrorText } from '@/shared/fleetModels';
 import type { AgentCapability } from '@/shared/agentPermissions';
 import { FlujoChatMessage } from '@/shared/types/chat';
+import type { ChangedFileInTalk } from '@/shared/types/earlierFiles';
 import type { NormalizedChatError } from '@/shared/types/execution/errors';
 import type { McpSkillSelection } from '@/shared/types/mcp';
 import type { ModelDispatchOutcome, ModelTurnIndexEntry } from '@/shared/types/modelTurn';
@@ -184,8 +185,6 @@ export interface RecoveryRecord {
   ownerHeartbeatAt?: number;
   /** Calls that are not safe to repeat and began without an end written down. */
   startedTools?: RecoveryToolEffect[];
-  /** The folders the step under way can change, each with the saved state it began with. */
-  folders?: Record<string, string>;
   startedAt: number;
   updatedAt: number;
   terminalAt?: number;
@@ -223,6 +222,8 @@ export type ExecutionEventType =
   | 'node:exit'
   | 'node:snapshot'
   | 'node:changed-files'
+  | 'files:changed'
+  | 'files:back'
   | 'model:start'
   | 'model:dispatch'
   | 'model:dispatch-result'
@@ -513,6 +514,19 @@ export interface NodeChangedFilesEvent extends ExecutionEventBase {
   /** Persisted unified patch for this root, when storage caps allowed it. */
   patchResourceUri?: string;
 }
+/** A call of a tool changed files. Its first ones are named here; how they were is kept (docs/architecture/earlier-files.md). */
+export interface FilesChangedEvent extends ExecutionEventBase {
+  type: 'files:changed';
+  toolCallId?: string;
+  files: ChangedFileInTalk[];
+}
+/** The person brought files back to how they were before `calls`. Taking that back in turn names `by` in its `calls`. */
+export interface FilesBackEvent extends ExecutionEventBase {
+  type: 'files:back';
+  files: string[];
+  calls: number[];
+  by: number;
+}
 export interface ModelStartEvent extends ExecutionEventBase {
   type: 'model:start';
   node?: NodeRef;
@@ -722,15 +736,8 @@ export interface ResourceWriteEvent extends ExecutionEventBase {
   name?: string;
   mimeType?: string;
   size?: number;
-  source: 'tool-result' | 'capture' | 'mcp-app' | 'tool-args' | 'snapshot';
+  source: 'tool-result' | 'capture' | 'mcp-app' | 'tool-args';
   toolCallId?: string;
-  /** Snapshot metadata used by the first-party DevCanvas diff view. */
-  snapshot?: {
-    root: string;
-    startSnapshot: string;
-    endSnapshot: string;
-    changedFiles: SnapshotChangedFile[];
-  };
 }
 export interface BreakpointHitEvent extends ExecutionEventBase {
   type: 'breakpoint:hit';
@@ -823,6 +830,8 @@ export type ExecutionEvent =
   | NodeEnterEvent
   | NodeExitEvent
   | NodeSnapshotEvent
+  | FilesChangedEvent
+  | FilesBackEvent
   | NodeChangedFilesEvent
   | ModelStartEvent
   | ModelDispatchEvent

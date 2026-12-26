@@ -16,6 +16,9 @@ import type {
   ChecklistItem, SavedFile, StepGap, TalkGap, TalkPart, TalkSlot, TalkStep, TalkTurn,
 } from './types';
 
+/** FLUJO's app for files once showed changes in a window of its own. Older chats still name it, and show the changed files themselves. */
+const OLD_WINDOW_OF_CHANGES = 'ui://devcanvas/diff';
+
 /** The loaded messages of one turn. */
 interface Stretch {
   messages: FlujoChatMessage[];
@@ -220,7 +223,7 @@ function createWork(isLive: boolean, done: number) {
     if (file) saved.set(file.name, file);
     const teamId = step.toolName.endsWith('team_start') && /"teamId"\s*:\s*"([^"]+)"/.exec(textOf(message))?.[1];
     if (teamId) addSlot({ kind: 'team', id: `team:${teamId}`, teamId });
-    if (message.ui) {
+    if (message.ui && message.ui.uri !== OLD_WINDOW_OF_CHANGES) {
       addSlot({ kind: 'app', id: `app:${message.ui.serverName}:${message.ui.uri}`, message, step });
     }
   };

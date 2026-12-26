@@ -8,6 +8,7 @@
 import { promises as fsp } from 'fs';
 import os from 'os';
 import path from 'path';
+import { pathToFileURL } from 'url';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
 jest.mock('@/backend/services/mcp/config', () => ({
@@ -225,7 +226,39 @@ describe('filesystem media detection (#365)', () => {
     const result = await filesystemCallTool('read_file', { path: filePath, pattern: 'foo' });
 
     expect(result.isError).toBe(true);
-    expect((result as any).content[0].text).toMatch(/media, not text/i);
+    expect((result as any).content[0].text).toMatch(/File is image\/png \(8 bytes\), not text/);
+  });
+
+  it.each([
+    ['invoice.pdf', '%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj', 'application/pdf'],
+    ['invoice', '%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj', 'application/pdf'],
+    ['letter.docx', 'PK\x03\x04\x14\x00\x00\x00', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+    ['model.blend', 'BLENDER-v300\x00\x00', 'application/octet-stream'],
+  ])('hands over %s as a file with its kind and size, never as text', async (name, bytes, mimeType) => {
+    const filePath = path.join(testDir, name);
+    await fsp.writeFile(filePath, bytes, 'latin1');
+
+    const [single, inBatch] = await Promise.all([
+      filesystemCallTool('read_file', { path: filePath }), filesystemCallTool('read_file', { paths: [filePath] }),
+    ]);
+
+    for (const result of [single, inBatch]) {
+      expect(result.content[0]).toEqual({ type: 'resource', resource: { uri: pathToFileURL(filePath).href, mimeType, blob: Buffer.from(bytes, 'latin1').toString('base64') } });
+      expect((result.content[1] as { text: string }).text).not.toContain(bytes.slice(0, 8));
+    }
+    expect(getStructured(single)).toMatchObject({ mimeType, size: bytes.length });
+    const lines = await filesystemCallTool('read_file', { path: filePath, from: 1, to: 2 });
+    expect(lines).toMatchObject({ isError: true, content: [{ text: expect.stringContaining(`File is ${mimeType} (${bytes.length} bytes), not text.`) }] });
+  });
+
+  it('reads text that begins like a picture, and text as Windows writes it, as text', async () => {
+    const letter = path.join(testDir, 'letter.txt');
+    await fsp.writeFile(letter, 'BMW Rechnung Nr. 7');
+    const settings = path.join(testDir, 'settings.reg');
+    await fsp.writeFile(settings, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('Zeile eins\r\nZeile zwei', 'utf16le')]));
+    expect(getStructured(await filesystemCallTool('read_file', { path: letter }))).toMatchObject({ content: 'BMW Rechnung Nr. 7' });
+    expect(getStructured(await filesystemCallTool('read_file', { path: settings }))).toMatchObject({ content: 'Zeile eins\r\nZeile zwei' });
+    expect(getStructured(await filesystemCallTool('read_file', { path: settings, pattern: 'zwei' }))).toMatchObject({ matches: [{ line: 2, text: 'Zeile zwei' }] });
   });
 
   it('rejects line range reads on media files', async () => {

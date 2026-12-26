@@ -47,7 +47,9 @@ import { watchServerLife } from './serverSignOfLife';
 import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignals';
 import { stoppedCallText, withOutput } from '@/shared/utils/stoppedCall';
 import { linkedMachineMark } from '@/backend/services/fleet/fleetCaller';
-import { watchToolCallFiles, type WatchedToolCall } from '@/backend/services/snapshot/toolCallFiles';
+import { keepFilesOfCall, type KeptCall } from '@/backend/services/earlierFiles/filesOfCall';
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { readFilesOfResult } from '@/backend/services/chatAttachments/filesOfResult';
 import { workerToolPlaces } from './workerToolPlaces';
 import { ownToolCallInFlight } from './toolCallsInFlight';
 import {
@@ -179,8 +181,12 @@ export async function callTool(
   let giveBackPlace: (() => void) | undefined;
   const serverGone = new AbortController();
   let life: ReturnType<typeof watchServerLife> | undefined;
-  let watched: WatchedToolCall | undefined;
+  let keptFiles: KeptCall | undefined;
+  let offered: ToolResponse[] | undefined;
   const ownCall = ownToolCallInFlight();
+  /** An MCP App gets the bytes it asked for. */
+  const readable = async (answer: unknown) => source === 'app' ? answer
+    : readFilesOfResult(answer as CallToolResult, { isPassedOn: source === 'relay' });
   let output = '';
 
   try {
@@ -206,8 +212,9 @@ export async function callTool(
         };
       }
 
+      offered = listed.tools;
       const access = checkToolCallVisibility(
-        listed.tools,
+        offered,
         serverName,
         toolName,
         source,
@@ -320,10 +327,10 @@ export async function callTool(
     const modernTasks = taskDecision.request && taskDecision.negotiation.generation === '2026-07-28'
       ? getTasksExtensionSession(client) : undefined;
     if (modernTaskCall && !modernTasks) throw new Error('Modern MCP Tasks session retired before submission');
-    watched = await watchToolCallFiles({
-      serverName, callerNodeId, ownerScope, chatFolder: folders.cwd, args: normalizedArgs,
-      changesNothing: async () => (await listServerTools(client, serverName, 'all')).tools
-        .find(tool => tool.name === toolName)?.annotations?.readOnlyHint === true,
+    keptFiles = await keepFilesOfCall({
+      serverName, toolName, args: normalizedArgs, conversationId: trustedConversationId, callerNodeId, ownerScope,
+      marks: async () => (offered ?? (await listServerTools(client, serverName, 'all')).tools).find(tool => tool.name === toolName)?.annotations,
+      signal,
     });
     life = watchServerLife(client, () => serverGone.abort());
     const response = modernTasks
@@ -338,7 +345,7 @@ export async function callTool(
         ).call(client, requestParams, callOptions)
       : await client.callTool(requestParams, undefined, callOptions);
     life.stop();
-    watched?.answered(response);
+    keptFiles?.answered(response);
 
     if (privateExecution) {
       await assertExecutionExtensionCurrent(executionExtensionContext);
@@ -421,13 +428,13 @@ export async function callTool(
       });
       return taskResult.data === undefined ? taskResult : {
         ...taskResult,
-        data: stampMcpAppOwnerScope(taskResult.data, ownerScope),
+        data: stampMcpAppOwnerScope(await readable(taskResult.data), ownerScope),
       };
     }
 
     return {
       success: true,
-      data: stampMcpAppOwnerScope(response, ownerScope),
+      data: stampMcpAppOwnerScope(await readable(response), ownerScope),
     };
   } catch (error) {
     life?.stop();
@@ -565,6 +572,6 @@ export async function callTool(
     };
   } finally {
     giveBackPlace?.();
-    await watched?.end();
+    await keptFiles?.end();
   }
 }
