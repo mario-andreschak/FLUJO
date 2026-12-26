@@ -117,6 +117,8 @@ export const sharedMessageRows = {
   'ui.list.show': ['Show', 'Mostrar', 'Anzeigen', 'Afficher', 'Mostra', 'Mostrar', '显示'],
   'ui.list.more': ['More for this list', 'Más para esta lista', 'Mehr für diese Liste', 'Plus pour cette liste', 'Altro per questo elenco', 'Mais para esta lista', '此列表的更多操作'],
   'ui.list.moreFor': ['More for {name}', 'Más para {name}', 'Mehr für {name}', 'Plus pour {name}', 'Altro per {name}', 'Mais para {name}', '{name} 的更多操作'],
+  'ui.list.found.one': ['{count} found', '{count} encontrado', '{count} gefunden', '{count} trouvé', '{count} trovato', '{count} encontrado', '找到 {count} 项'],
+  'ui.list.found.other': ['{count} found', '{count} encontrados', '{count} gefunden', '{count} trouvés', '{count} trovati', '{count} encontrados', '找到 {count} 项'],
   'ui.list.nothingFound': ['Nothing found.', 'No se encontró nada.', 'Nichts gefunden.', 'Rien trouvé.', 'Non è stato trovato nulla.', 'Nada encontrado.', '没有找到。'],
   'ui.list.chooseSeveral': ['Choose several', 'Elegir varios', 'Mehrere auswählen', 'En choisir plusieurs', 'Scegline più di uno', 'Escolher vários', '选择多个'],
   'ui.list.chooseAll': ['Choose all', 'Elegir todos', 'Alle auswählen', 'Tout choisir', 'Scegli tutti', 'Escolher todos', '全选'],
@@ -163,4 +165,6 @@ export const sharedMessageRows = {
   'ui.moreOptions': ['More options', 'Más opciones', 'Weitere Optionen', 'Plus d’options', 'Altre opzioni', 'Mais opções', '更多选项'],
   'ui.tryAgain': ['Try again', 'Intentar de nuevo', 'Noch einmal versuchen', 'Réessayer', 'Riprova', 'Tentar de novo', '重试'],
   'ui.undo': ['Undo', 'Deshacer', 'Rückgängig', 'Annuler', 'Annulla', 'Desfazer', '撤销'],
+  'ui.undone': ['Brought back', 'Recuperado', 'Zurückgeholt', 'Rétabli', 'Ripristinato', 'Recuperado', '已恢复'],
+  'ui.undoKey': ['Ctrl+Z', 'Ctrl+Z', 'Strg+Z', 'Ctrl+Z', 'Ctrl+Z', 'Ctrl+Z', 'Ctrl+Z'],
 } satisfies Record<string, MessageRow>;

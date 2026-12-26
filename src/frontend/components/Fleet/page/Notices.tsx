@@ -34,11 +34,15 @@ export default function Notices({ fleet, building, outsideProblem }: { fleet: Fl
   if (!overview) return null;
   return (
     <Stack spacing={1} sx={{ '&:not(:empty)': { mb: 2 } }}>
-      {isReached && problem && refreshedAt && (
-        <FleetProblemAlert dense severity="warning" problem={problem} heading={t('fleet.page.stale', { when: clock(new Date(refreshedAt).toISOString(), { formatDate }) })} onRetry={again} />
+      {isReached && (
+        <>
+          {problem && refreshedAt && (
+            <FleetProblemAlert dense severity="warning" problem={problem} heading={t('fleet.page.stale', { when: clock(new Date(refreshedAt).toISOString(), { formatDate }) })} onRetry={again} />
+          )}
+          {building.problem && <FleetProblemAlert dense severity="warning" problem={building.problem} heading={t('fleet.page.buildingUnreadable')} onRetry={building.reload} />}
+          {outsideProblem && <Alert severity="warning">{t('machines.outside.notRead')} {outsideProblem}</Alert>}
+        </>
       )}
-      {building.problem && <FleetProblemAlert dense severity="warning" problem={building.problem} heading={t('fleet.page.buildingUnreadable')} onRetry={building.reload} />}
-      {outsideProblem && <Alert severity="warning">{t('machines.outside.notRead')} {outsideProblem}</Alert>}
       <KeysNotice secrets={overview.secrets} isLinked={overview.machines.length > 0} onRetry={again} />
     </Stack>
   );

@@ -278,20 +278,22 @@
   transform: rotate(180deg);
 }
 
+/* It is there also while it is not seen: a button that goes away in the moment the focus is on its way to it loses the focus. */
 .more {
   grid-row: 1;
   grid-column: 3;
-  display: none;
+  display: grid;
   place-items: center;
   justify-self: end;
   width: 28px;
   height: 24px;
-  margin: -2px -6px -2px 8px;
+  margin: -2px -6px -2px -22px;
   padding: 0;
   border: 0;
   border-radius: 6px;
   color: var(--text-2);
   background: none;
+  opacity: 0;
   cursor: pointer;
 }
 
@@ -309,7 +311,8 @@
 .link:focus-visible ~ .more,
 .more:focus-visible,
 .menuOpen .more {
-  display: grid;
+  margin-inline-start: 8px;
+  opacity: 1;
 }
 
 .row:hover .end,
@@ -418,10 +421,10 @@
     position: absolute;
     grid-area: auto;
     inset: 0 0 0 auto;
-    display: grid;
     width: 44px;
     height: 100%;
     margin: 0;
+    opacity: 1;
   }
 
   .row:hover .end,
@@ -460,6 +463,31 @@
 .region .toOpened {
   width: 100%;
   justify-content: flex-start;
+}
+
+@media (forced-colors: active) {
+  .current,
+  .chosen {
+    color: HighlightText;
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+
+  :is(.current, .chosen) * {
+    color: inherit;
+  }
+
+  .row .link.link {
+    background: none !important;
+  }
+
+  .opened {
+    border-inline-start: 3px solid;
+  }
+
+  .dot {
+    border: 4px solid;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

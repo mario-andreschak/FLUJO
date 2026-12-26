@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import isEqual from 'lodash/isEqual';
 import ArrowDownwardRounded from '@mui/icons-material/ArrowDownwardRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -21,6 +21,7 @@ import { openWithout } from './stepGroups';
 import { createTalkScroll, messageElement, type TalkScroll } from './talkScroll';
 import { idsAround, turnsOf } from './turns';
 import { TurnView } from './TurnView';
+import { useTalkKeys } from './useTalkKeys';
 import type { ReadingColumnProps, TalkTurn } from './types';
 import styles from './ReadingColumn.module.css';
 
@@ -68,6 +69,8 @@ export function ReadingColumn(props: ReadingColumnProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const scroll = useRef<TalkScroll>(undefined);
+  const edge = useTalkKeys(content);
+  const keysId = useId();
 
   const [keepTurns] = useState(createTurnKeeper);
   const isHeld = Boolean(own?.length) && isHeldBeforeItBegan(run);
@@ -193,7 +196,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
     [loaded, hasEnd],
   );
   const news = isFollowing || lastSeen === undefined ? undefined : newMessagesAfter(loaded, lastSeen, live ? open : undefined);
-  const state = isWaiting ? 'waiting' : !live ? 'done' : stopping ? 'stopping' : run?.retryAt ? 'retry' : run?.waitsFor ?? 'working';
+  const state = live && stopping ? 'stopping' : isWaiting ? 'waiting' : !live ? 'done' : run?.retryAt ? 'retry' : run?.waitsFor ?? 'working';
   const mark = useMemo(() => firstNew && {
     messageId: firstNew,
     element: <div role="listitem" className={styles.newSince}>{t('chat.talk.newSince')}</div>,
@@ -202,8 +205,17 @@ export function ReadingColumn(props: ReadingColumnProps) {
   return (
     <TalkContext value={talk}>
       <div className={styles.column}>
+        <span id={keysId} hidden>{t('chat.talk.keys')}</span>
+        {turns.length > 0 && <span {...edge.before} />}
         <div ref={scroller} className={styles.scroller} tabIndex={-1} data-testid="talk-scroller" data-pictures>
-          <div ref={content} className={styles.content} role="list" aria-label={t('chat.talk.messages')}>
+          <div
+            ref={content}
+            className={styles.content}
+            role="list"
+            aria-label={t('chat.talk.messages')}
+            aria-describedby={keysId}
+            {...edge.keys}
+          >
             {turns.map((turn, index) => (
               <Fragment key={turn.key}>
                 {(turn.gapBefore ?? turns[index - 1]?.gapAfter) && (
@@ -231,6 +243,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
             {end && <div role="listitem" className={styles.work}>{end}</div>}
           </div>
         </div>
+        {turns.length > 0 && <span {...edge.after} />}
         {(!isFollowing || !hasEnd) && (
           <button
             type="button"

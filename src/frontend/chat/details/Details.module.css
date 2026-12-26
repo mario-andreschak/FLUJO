@@ -15,6 +15,10 @@
   min-height: 0;
 }
 
+.talk[inert] {
+  opacity: 0.5;
+}
+
 .panel {
   position: absolute;
   z-index: 2;
@@ -93,7 +97,7 @@
 .resizer:focus-visible::after {
   position: absolute;
   inset: 0 3px;
-  background: var(--accent);
+  border-left: 3px solid var(--accent);
   content: "";
 }
 

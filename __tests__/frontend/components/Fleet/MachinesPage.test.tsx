@@ -1,6 +1,7 @@
 /** The page Machines (#1888) against recorded answers of every fleet route: its list, its address and its notices. */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { rowsElsewhere } from '@/shared/chat/rowsElsewhere';
+import { FLEET_API } from '@/frontend/components/Fleet/api';
 import type { Matter } from '@/shared/types/chatPage';
 import { reach } from '@/frontend/services/reach';
 import { chatAddress } from '@/frontend/utils/chatAddresses';
@@ -255,6 +256,19 @@ describe('when the machines cannot be read again', () => {
     await act(async () => {});
     expect(screen.queryByText(/^Could not ask again/)).toBeNull();
     isReached.mockRestore();
+  });
+
+  it.each([[true, 1], [false, 0]])('says that new machines and agents of other programs could not be read only while FLUJO can be reached (%s)', async (isReached, count) => {
+    const spy = jest.spyOn(reach, 'is').mockReturnValue(isReached);
+    const gone = () => ({ status: 503, body: { error: 'gone' } });
+    answerAlways(`GET ${FLEET_API.machines}`, gone);
+    answerAlways('GET /api/a2a/peers', gone);
+    showPage();
+    await row('Home server');
+    await act(async () => {});
+    expect(screen.queryAllByText(startsWith(t('fleet.page.buildingUnreadable')))).toHaveLength(count);
+    expect(screen.queryAllByText(startsWith(t('machines.outside.notRead')))).toHaveLength(count);
+    spy.mockRestore();
   });
 
   it('asks the machines again after a copy, so what it says is current', async () => {

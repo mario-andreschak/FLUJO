@@ -23,7 +23,7 @@ export default function ComingPage({ address }: { address: Pick<URL, 'pathname' 
         <PageHead
           title={t(title)}
           description={lead && t(lead)}
-          action={search && <Box inert><HeadSearch label={t(search)} typed="" onTyped={nothing} /></Box>}
+          action={search && <Box inert><HeadSearch label={t(search)} typed="" onTyped={nothing} says={undefined} /></Box>}
         />
         <Box sx={{ mt: 3 }}><Spinner /></Box>
       </Box>

@@ -11,7 +11,7 @@ import { useAwayText } from '@/frontend/components/Fleet/useAwayText';
 import { connectionLine } from '@/frontend/components/models/page/modelFacts';
 import { connectionOf } from '@/shared/types/model/connection';
 import Spinner from '@/frontend/components/shared/Spinner';
-import { CutText, ItemRow, QuietButton } from '@/frontend/components/ui';
+import { CutText, Found, ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isTouchDevice } from '@/frontend/utils/keyboard';
 import { fleetMachineOf, fleetModelName } from '@/shared/fleetModels';
@@ -147,6 +147,8 @@ export function AnswererChooser({ meeting, onConnect, onInOrder, ...choosing }: 
     }))),
   };
   const areAllKnown = (needsAgent || (ais.value && (shared.value || shared.failure !== undefined))) && agents.value && agentsWithMemory.value;
+  const count = Object.values(fits).reduce((all, { length }) => all + length, 0);
+  const offersMore = !wanted || !count;
 
   return (
     <div className={styles.chooser}>
@@ -164,9 +166,10 @@ export function AnswererChooser({ meeting, onConnect, onInOrder, ...choosing }: 
           input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> },
         }}
       />
+      <Found search={wanted} count={areAllKnown ? count : undefined} />
       {!wanted && meeting}
-      {areAllKnown && Object.values(fits).every(({ length }) => !length) && wanted && (
-        <Typography variant="body2" color="textSecondary" role="status">{t('chat.find.nothing')}</Typography>
+      {areAllKnown && !count && wanted && (
+        <Typography variant="body2" color="textSecondary">{t('chat.find.nothing')}</Typography>
       )}
       {needsAgent ? <NeedsAgent /> : (
         <Loaded from={ais} failed={t('chat.setup.aisNotLoaded')}>
@@ -174,7 +177,7 @@ export function AnswererChooser({ meeting, onConnect, onInOrder, ...choosing }: 
             <Group
               title={t('chat.setup.ais')}
               rows={fits.ais}
-              more={<QuietButton onClick={onConnect}>{t(single.length ? 'chat.setup.connectAnother' : 'chat.connect.title')}</QuietButton>}
+              more={offersMore && <QuietButton onClick={onConnect}>{t(single.length ? 'chat.setup.connectAnother' : 'chat.connect.title')}</QuietButton>}
               {...choosing}
             />
           )}
@@ -198,7 +201,7 @@ export function AnswererChooser({ meeting, onConnect, onInOrder, ...choosing }: 
         <Group
           title={t('chat.setup.inOrder')}
           rows={fits.inOrder}
-          more={<QuietButton onClick={onInOrder}>{t('chat.setup.newOrder')}</QuietButton>}
+          more={offersMore && <QuietButton onClick={onInOrder}>{t('chat.setup.newOrder')}</QuietButton>}
           {...choosing}
         />
       )}
