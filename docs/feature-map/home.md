@@ -15,7 +15,6 @@ Start is the page of the chats before a chat is open: "What should we do?" above
 - `home-other-chats`: "Bring in your chats from Claude Code and Codex", one quiet line below the box when there are some on this computer and the person may look into its folders. It opens the panel of `talk-bring-in-chats`. Used or closed, it is gone for good.
 - `home-new-version`: one line when there is a newer FLUJO: "FLUJO 3.52.0 is there." with "What is new" (opens in place, or on GitHub when the versions say nothing to people), "Renew now" and "Later" (quiet for a week or until the next version). The first time it also says that FLUJO looks once a day, with "Turn off". While it renews the line says what happens and offers "Stop"; with a full disk it starts the new version only once everything is saved, and says what waits; if that failed, why, and "Try again" repeats the same.
 - `home-landscape`: the landscape is drawn around the start page by default. Settings → Appearance can turn it off or show it around every page.
-- `home-world`: a door to the world of the agents at the edge of the page.
 
 ## How to get to it (user POV)
 

@@ -17,6 +17,7 @@ import { readPastedSource, type PastedSource } from '@/utils/mcp/pastedSource';
 import type { SpotlightCache } from '@/utils/mcp/registry';
 import AddFailed from './AddFailed';
 import { offerFromMarket, offerOf, type AppOffer, type NewApp } from './offers';
+import { bestFor, inWords } from './recommended';
 import { useMarket } from './useMarket';
 
 async function readyMade(): Promise<AppOffer[]> {
@@ -79,10 +80,9 @@ export default function AddMenu({ onOffer, onGithub, onApps, onAi, onMyself }: {
   const ready = useReading('ready', readyMade);
   const adding = useDoing();
   const moreRef = useMoreOnScroll(market.more ?? null);
-  const lower = words.toLowerCase();
-  const readyMatches = ready.value?.filter(({ title, about, origin }) => [title, about, origin].some(part => part?.toLowerCase().includes(lower))) ?? [];
+  const readyMatches = bestFor(words, ready.value?.map(offer => inWords(offer, t)) ?? []);
   const isReady = new Set(readyMatches.map(({ id }) => id));
-  const offers = market.results.map(result => offerFromMarket(result)).filter(({ id }) => !isReady.has(id));
+  const offers = market.results.map(result => inWords(offerFromMarket(result), t)).filter(({ id }) => !isReady.has(id));
 
   const use = () => {
     if (pasted.kind === 'search') return;

@@ -109,10 +109,8 @@ export const STAGES = [
       await page.keyboard.press('Enter');
       const app = visible(page.getByRole('region', { name: NAMES.app, exact: true }));
       const showAll = app.getByRole('button', { name: /^Show all / });
-      const wakeUp = app.getByRole('button', { name: 'Show what it can do' });
       const firstTool = app.getByRole('button', { name: /^Try: / }).first();
-      await firstTool.or(wakeUp).first().waitFor({ timeout: WAIT });
-      if (await wakeUp.count()) await wakeUp.click();
+      await app.getByRole('button', { name: 'What it can do, one by one' }).click();
       await firstTool.waitFor({ timeout: WAIT });
       if (await showAll.count()) await showAll.click();
       await app.getByRole('button', { name: `Try: ${NAMES.tool}`, exact: true }).click();
