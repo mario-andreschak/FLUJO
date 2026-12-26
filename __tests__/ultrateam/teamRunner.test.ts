@@ -886,6 +886,16 @@ describe('the Ultrateam runner (#1706)', () => {
       expect(runs.ended).not.toHaveBeenCalled();
     });
 
+    it('go on when FLUJO cannot find out which program runs them, and are not started a second time beside it', async () => {
+      await start('team-t30');
+      board.during.set('testRun', async () => { throw new Error('The board could not be read.'); });
+      board.verify = (raw) => ((raw as Run).action === 'start' ? { runId: (raw as Run).runId, status: 'running' } : finishes({ ...(raw as Run), candidateId: 'part-1-v1' }));
+      board.tasks = [inVerification()];
+      accepted();
+      await until(() => board.tasks[0].status === 'accepted', 1_000);
+      expect(calls('start')).toHaveLength(1);
+    });
+
     it('without a time limit hold up only their own task', async () => {
       await start('team-t17');
       board.verify = (raw) => ((raw as Run).candidateId === 'part-2-v1' ? finishes(raw as Run) : { runId: (raw as Run).runId, status: 'running' });

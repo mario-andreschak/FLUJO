@@ -370,10 +370,13 @@ export class TeamGates {
 
   /**
    * The process that runs a test, when this FLUJO started it. After a restart the number on the board may belong to
-   * another program by now, so it is not given then.
+   * another program by now, so it is not given then. A look that fails does not end the test, which goes on all the same.
    */
   private async runnerOf(runId: string): Promise<number | undefined> {
-    const run = await this.team.testRun(runId);
+    const run = await this.team.testRun(runId).catch((error) => {
+      log.warn('Could not find out which program runs a test; FLUJO follows the test without it', { runId, error });
+      return null;
+    });
     return run?.pid && run.startedAt >= Date.now() - process.uptime() * 1_000 ? run.pid : undefined;
   }
 

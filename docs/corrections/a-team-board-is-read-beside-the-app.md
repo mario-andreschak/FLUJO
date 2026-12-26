@@ -13,6 +13,6 @@ What `BesideTeam` does not offer yet is added to flujo-factory. Opening the boar
 itself, with `FactoryWorkflow` or SQLite, holds up everybody again.
 
 Enforced by:
-- `@typescript-eslint/no-restricted-imports` for `FactoryTeam` and `FactoryWorkflow` in `eslint.config.mjs`
+- `@typescript-eslint/no-restricted-imports` for `FactoryTeam`, `FactoryWorkflow` and `node:sqlite` in `eslint.config.mjs`
 - `__tests__/ultrateam/teamLooksRealBoard.test.ts`
 - `__tests__/ultrateam/testRunOnBusyBoard.test.ts`
