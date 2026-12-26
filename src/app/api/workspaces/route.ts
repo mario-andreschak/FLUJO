@@ -13,7 +13,9 @@ import {
   type WorkspaceInfo,
 } from '@/utils/workspace';
 import { mcpService } from '@/backend/services/mcp';
+import { refusedFolder } from '@/backend/services/workspace/refusedFolder';
 import {
+  getWorkspaceLayoutError,
   getWorkspaceLayoutStatus,
   hasWorkspaceLayoutFailedRepeatedly,
   isWorkspaceLayoutRetrying,
@@ -53,6 +55,7 @@ function layoutUnavailableResponse(layoutStatus: WorkspaceLayoutStatus): NextRes
           ? 'Workspace data is being verified and migrated.'
           : 'Workspace storage is temporarily unavailable.',
         code: preparing ? 'WORKSPACE_LAYOUT_PREPARING' : 'WORKSPACE_LAYOUT_UNAVAILABLE',
+        refusedFolder: refusedFolder(getWorkspaceLayoutError()),
       },
       { status: 503, headers: { 'Retry-After': preparing ? '2' : '5' } },
     );

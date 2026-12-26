@@ -1,5 +1,6 @@
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import { DEFAULT_WORKSPACE, isValidWorkspaceName, type WorkspaceInfo } from '@/frontend/utils/workspaceSelection';
+import type { RefusedFolder } from '@/shared/types/refusedFolder';
 
 /** How long discovery keeps retrying slow or failing answers before it shows an error (AGENTS.md: resilience over refusal). */
 export const DISCOVERY_PATIENCE_MS = 60_000;
@@ -27,6 +28,8 @@ export type DiscoveryOutcome =
   | { kind: 'owner-file-unusable' }
   /** `storage`: FLUJO answered, but it could not prepare its workspace folders yet. */
   | { kind: 'unavailable'; storage?: true }
+  /** FLUJO answers, but not at this address: `itsComputer` when it opens only on the computer it runs on. */
+  | { kind: 'not-open-here'; itsComputer: boolean }
   | { kind: 'cancelled' };
 
 export interface DiscoveryOptions {
@@ -39,13 +42,15 @@ export interface DiscoveryOptions {
   onMigrating?: () => void;
   /** An answer failed; discovery keeps trying until `patienceMs` has passed without success. */
   onSlow?: () => void;
+  /** FLUJO may not write in its data folder. It goes on as soon as somebody changes that, so discovery keeps asking. */
+  onRefusedFolder?: (refused: RefusedFolder) => void;
 }
 
 export function pauseAfterFailure(failures: number): number {
   return Math.min(FIRST_PAUSE_MS * 2 ** Math.max(0, failures - 1), LONGEST_PAUSE_MS);
 }
 
-async function readPayload(response: DiscoveryResponse): Promise<{ workspaces?: WorkspaceInfo[]; person?: string; code?: unknown; error?: unknown } | null> {
+async function readPayload(response: DiscoveryResponse): Promise<{ workspaces?: WorkspaceInfo[]; person?: string; code?: unknown; error?: unknown; refusedFolder?: RefusedFolder } | null> {
   try {
     const payload: unknown = await response.json();
     return payload && typeof payload === 'object' ? payload : null;
@@ -80,6 +85,7 @@ export async function discoverWorkspaces({
   isCancelled = () => false,
   onMigrating,
   onSlow,
+  onRefusedFolder,
 }: DiscoveryOptions = {}): Promise<DiscoveryOutcome> {
   let failures = 0;
   let failingSince: number | undefined;
@@ -95,10 +101,14 @@ export async function discoverWorkspaces({
       if (response.status === 503 && payload?.code === 'ACCOUNTS_DAMAGED') return { kind: 'accounts-damaged' };
       if (response.status === 503 && payload?.code === 'SIGN_IN_NOT_SET_UP') return { kind: 'no-sign-in' };
       if (response.status === 503 && payload?.code === 'OWNER_AUTH_UNAVAILABLE') return { kind: 'owner-file-unusable' };
-      if (response.status === 503 && payload?.code === 'WORKSPACE_LAYOUT_PREPARING') {
+      if (response.status === 403 && (payload?.code === 'ONLY_ITS_COMPUTER' || payload?.code === 'ADDRESS_NOT_OPEN')) {
+        return { kind: 'not-open-here', itsComputer: payload.code === 'ONLY_ITS_COMPUTER' };
+      }
+      if (response.status === 503 && (payload?.code === 'WORKSPACE_LAYOUT_PREPARING' || payload?.refusedFolder)) {
         failures = 0;
         failingSince = undefined;
-        onMigrating?.();
+        if (payload.refusedFolder) onRefusedFolder?.(payload.refusedFolder);
+        else onMigrating?.();
         await wait(retryAfterMs(response));
         continue;
       }

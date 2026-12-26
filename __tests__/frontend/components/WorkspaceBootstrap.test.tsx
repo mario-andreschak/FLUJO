@@ -105,6 +105,17 @@ describe('WorkspaceBootstrap deep links', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 
+  it.each([
+    ['ONLY_ITS_COMPUTER', 403, {}, 'This FLUJO is only open for the computer it runs on.'],
+    ['ADDRESS_NOT_OPEN', 403, {}, 'This FLUJO does not open at this address.'],
+    ['WORKSPACE_LAYOUT_UNAVAILABLE', 503, { refusedFolder: { folder: '/app/data', command: 'the command that helps' } }, 'FLUJO may not write in its data folder /app/data.'],
+  ])('says at once what %s means', async (code, status, more, words) => {
+    Object.defineProperty(window, 'fetch', { configurable: true, writable: true, value: jest.fn().mockResolvedValue({ ok: false, status, json: async () => ({ code, ...more }) }) });
+    render(<WorkspaceBootstrap><div>never mounted</div></WorkspaceBootstrap>);
+    expect(await screen.findByRole('alert')).toHaveTextContent(words);
+    if ('refusedFolder' in more) expect(screen.getByText('the command that helps')).toBeInTheDocument();
+  });
+
   it('validates and persists a top-level workspace before mounting providers', async () => {
     window.history.replaceState(
       {},

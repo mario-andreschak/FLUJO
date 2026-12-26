@@ -148,6 +148,9 @@ function restartFailedPreparation(): Promise<unknown> | undefined {
   return getWorkspaceLayoutPreparation();
 }
 
+/** Why the last attempt failed; nothing while the next one runs or once one succeeded. */
+export const getWorkspaceLayoutError = (): unknown => global.__flujo_workspace_layout_error;
+
 /** True from the first failure until a preparation succeeds or the gate is reset. */
 export function isWorkspaceLayoutRetrying(): boolean {
   return retryState().failures > 0;

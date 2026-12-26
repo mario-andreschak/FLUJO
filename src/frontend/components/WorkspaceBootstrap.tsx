@@ -22,6 +22,7 @@ import { startAccessWatch } from '@/frontend/access/accessWatch';
 
 interface BootstrapError {
   key: TranslationKey;
+  values?: { folder: string };
   /** What helps, typed on the computer FLUJO runs on. */
   command?: string;
 }
@@ -79,6 +80,11 @@ export default function WorkspaceBootstrap({ children, fallback = null, isHeldBa
         isCancelled: () => cancelled,
         onMigrating: () => { if (!cancelled) setStatus('migrating'); },
         onSlow: () => { if (!cancelled) setStatus('slow'); },
+        onRefusedFolder: ({ folder, command }) => {
+          if (cancelled) return;
+          setError({ key: 'shell.bootstrap.refusedFolder', values: { folder }, command });
+          setStatus('error');
+        },
       });
       if (cancelled || outcome.kind === 'cancelled') return;
       if (outcome.kind === 'owner-auth' || outcome.kind === 'account-sign-in') {
@@ -92,6 +98,11 @@ export default function WorkspaceBootstrap({ children, fallback = null, isHeldBa
       }
       if (outcome.kind === 'no-sign-in' || outcome.kind === 'owner-file-unusable') {
         setError({ key: outcome.kind === 'no-sign-in' ? 'people.start.noSignIn' : 'people.start.ownerFile', command: SET_UP_SIGN_IN });
+        setStatus('error');
+        return;
+      }
+      if (outcome.kind === 'not-open-here') {
+        setError({ key: outcome.itsComputer ? 'shell.bootstrap.onlyItsComputer' : 'shell.bootstrap.notAtThisAddress' });
         setStatus('error');
         return;
       }
@@ -189,9 +200,9 @@ export default function WorkspaceBootstrap({ children, fallback = null, isHeldBa
     return (
       <div className="app-loading" role="alert">
         <div className="app-loading__content">
-          <span>{t(error.key)}</span>
+          <span>{t(error.key, error.values)}</span>
           {error.command && <code>{error.command}</code>}
-          {isHeldBack && <span>{t('people.start.onlyHere')}</span>}
+          {isHeldBack && error.key !== 'shell.bootstrap.onlyItsComputer' && <span>{t('people.start.onlyHere')}</span>}
           <button type="button" onClick={() => window.location.reload()}>{t('shell.bootstrap.retry')}</button>
         </div>
       </div>

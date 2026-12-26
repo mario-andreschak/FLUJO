@@ -2,6 +2,7 @@ const mockEnsureWorkspaceLayoutReady = jest.fn(async () => undefined);
 const mockWaitForWorkspaceLayoutRetry = jest.fn(async () => undefined);
 const mockRetrying = jest.fn(() => false);
 const mockFailedRepeatedly = jest.fn(() => false);
+const mockLayoutError = jest.fn<unknown, []>(() => undefined);
 const mockListWorkspaces = jest.fn(async () => [
   { name: 'default-workspace', color: '#6656E8', isDefault: true },
 ]);
@@ -29,6 +30,7 @@ jest.mock('@/backend/services/workspace/layoutReadiness', () => ({
   waitForWorkspaceLayoutRetry: () => mockWaitForWorkspaceLayoutRetry(),
   isWorkspaceLayoutRetrying: () => mockRetrying(),
   hasWorkspaceLayoutFailedRepeatedly: () => mockFailedRepeatedly(),
+  getWorkspaceLayoutError: () => mockLayoutError(),
 }));
 
 jest.mock('@/backend/services/mcp', () => ({
@@ -51,6 +53,7 @@ jest.mock('@/utils/workspace', () => ({
 import { DELETE, GET, PATCH, POST } from '@/app/api/workspaces/route';
 import { getWorkspaceLayoutStatus } from '@/backend/services/workspace/layoutReadiness';
 import { mcpService } from '@/backend/services/mcp';
+import { getDataDir } from '@/utils/paths';
 import { WorkspaceMutationError } from '@/utils/workspace';
 
 const mockGetWorkspaceLayoutStatus = getWorkspaceLayoutStatus as jest.MockedFunction<
@@ -124,6 +127,22 @@ describe('installation-wide workspace discovery route', () => {
     expect(response.status).toBe(503);
     await expect(response.json()).resolves.toMatchObject({ code: 'WORKSPACE_LAYOUT_UNAVAILABLE' });
     expect(mockListWorkspaces).not.toHaveBeenCalled();
+  });
+
+  it('names the data folder and what helps when FLUJO may not write there', async () => {
+    mockGetWorkspaceLayoutStatus.mockReturnValue('failed');
+    mockLayoutError.mockReturnValue(new Error('no lock', { cause: Object.assign(new Error('denied'), { code: 'EACCES' }) }));
+    const { FLUJO_CONTAINER: before } = process.env;
+    process.env.FLUJO_CONTAINER = '1';
+    try {
+      const { refusedFolder } = await (await GET()).json();
+      expect(refusedFolder).toEqual({ folder: getDataDir(), command: `docker compose exec --user root flujo chown -R node:node ${getDataDir()}` });
+      mockLayoutError.mockReturnValue(Object.assign(new Error('full'), { code: 'ENOSPC' }));
+      expect(await (await GET()).json()).not.toHaveProperty('refusedFolder');
+    } finally {
+      mockLayoutError.mockReturnValue(undefined);
+      if (before === undefined) delete process.env.FLUJO_CONTAINER; else process.env.FLUJO_CONTAINER = before;
+    }
   });
 
   it('waits for a running retry and keeps answering migrating after a single failure', async () => {

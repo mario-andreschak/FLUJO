@@ -15,6 +15,7 @@ import { createLogger } from '@/utils/logger';
 import { writeFileAtomic } from '@/utils/storage/backend';
 import { readPlainFile } from '@/utils/readPlainFile';
 import { atomicWriteWithoutLinks, assertLinkFreeFileParent } from './backupRestoreFs';
+import { refusedFolder } from './refusedFolder';
 import { snapshotStore } from '@/backend/services/snapshot/SnapshotStore';
 import {
   failWorkspaceLayoutPreparation,
@@ -960,6 +961,8 @@ export function migrateWorkspaceLayout(): Promise<WorkspaceLayoutMarker> {
       elapsed: `${((Date.now() - startedAt) / 1_000).toFixed(1)}s`,
       error: error instanceof Error ? error.message : String(error),
     }, 'error');
+    const refused = refusedFolder(error);
+    if (refused) log.error(`FLUJO may not write in its data folder ${refused.folder}. Once it may, it opens by itself.${refused.command ? ` This helps: ${refused.command}` : ''}`);
     failWorkspaceLayoutPreparation(promise, error);
     throw error;
   });
