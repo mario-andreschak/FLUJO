@@ -1,11 +1,12 @@
 import type { FleetInStepItem, FleetInStepResult, FleetInStepResultItem, FleetItemFingerprint, FleetKeptKind, FleetLeftAloneReason } from '@/shared/types/fleet';
+import type { Flow } from '@/shared/types/flow';
 import { createLogger } from '@/utils/logger';
 import { DEFAULT_WORKSPACE, runWithWorkspace } from '@/utils/workspace';
 import { noteDescriptionChanged } from './describeFreshness';
 import { FleetError, problemFrom } from './errors';
 import { actingAsPerson, linkedMachineMark, runForLinkedMachine } from './fleetCaller';
-import { fingerprintOf, isKeptKind, itemKey, losesKeys, readItem, sharedPart, unchangedSince, withKeysOf, withoutTypedHeaders, type KeptItem } from './inStepItems';
-import { changeInStep, findKept, fingerprintSalt, readInStep, receivedFrom, type Receipt } from './inStepStore';
+import { fingerprintOf, isKeptKind, losesKeys, readItem, sharedPart, unchangedSince, withFormerAppNames, withKeysOf, withoutTypedHeaders, type KeptItem } from './inStepItems';
+import { changeInStep, findKept, fingerprintSalt, itemKey, readInStep, receivedFrom, type Receipt } from './inStepStore';
 import type { FleetPrincipal } from './internalAuth';
 import { openDelivery, receiveOne, type Delivery } from './receive';
 import { inFleetQueue } from './store';
@@ -30,7 +31,8 @@ const isFingerprint = (value: unknown): boolean => {
 function checkedKind(item: FleetInStepItem): FleetKeptKind {
   const { kind } = item.item;
   if (!isKeptKind(kind)) throw FleetError.of('INVALID_REQUEST', 'This kind of item cannot be kept in step.', { detail: kind });
-  if ((item.mine !== undefined && !isFingerprint(item.mine)) || (item.theirs !== undefined && !isFingerprint(item.theirs))) {
+  if ((item.mine !== undefined && !isFingerprint(item.mine)) || (item.theirs !== undefined && !isFingerprint(item.theirs))
+      || (item.formerly !== undefined && typeof item.formerly !== 'string')) {
     throw FleetError.of('INVALID_REQUEST', 'The items to keep in step did not arrive complete.');
   }
   return kind;
@@ -69,8 +71,9 @@ function knownStates({ sent, receipt }: Arrival): FleetItemFingerprint[] {
   return [receipt?.left, receipt?.arriving, heardNothing ? undefined : sent.theirs].filter(state => state !== undefined);
 }
 
-/** The item here, also as it was before the person typed in the headers that a copy without keys leaves out. */
+/** The item here, also as it was before its apps got other names, or before the person typed in the headers that a copy without keys leaves out. */
 async function statesHere({ sent, salt }: Arrival, current: KeptItem, before: FleetItemFingerprint): Promise<FleetItemFingerprint[]> {
+  if (current.kind === 'flow') return [before, await fingerprintOf({ kind: current.kind, data: await withFormerAppNames(current.data, sent.data as Flow) }, false, salt)];
   if (current.kind !== 'mcp-server' || sent.carriesSecrets) return [before];
   return [before, await fingerprintOf({ kind: current.kind, data: await withoutTypedHeaders(current.data) }, false, salt)];
 }
@@ -105,16 +108,22 @@ interface Settled {
 async function receiveKept(delivery: Delivery, arrival: Arrival): Promise<Settled> {
   const { sent, salt, arriving } = arrival;
   const base = { item: sent.item, name: sent.name, ...(sent.neededBy ? { neededBy: sent.neededBy } : {}) };
-  const current = await readItem(sent.item);
-  if (current && sent.onlyIfMissing) return { result: { ...base, ok: true } };
+  const sameName = await readItem(sent.item);
+  if (sameName && sent.onlyIfMissing) return { result: { ...base, ok: true } };
+  const renamed = !sameName && sent.formerly ? await readItem({ kind: sent.item.kind, id: sent.formerly }) : null;
+  const current = sameName ?? renamed;
   const before = current && await fingerprintOf(current, sent.carriesSecrets, salt);
   if (current && before && unchangedSince(arriving, before)) {
     return { result: { ...base, ok: true, now: before }, item: current };
   }
   const leftAlone = await reasonToLeave(arrival, current, before);
-  if (leftAlone) return { result: { ...base, ok: true, leftAlone } };
-  const result = await receiveOne(delivery, current ? { ...sent, data: await replacing(current, sent) } : sent);
-  const after = result.ok || !current ? await readItem(sent.item) : null;
+  const comesBeside = leftAlone !== undefined && leftAlone !== 'deleted' && sent.onlyIfMissing;
+  if (leftAlone && !comesBeside) return { result: { ...base, ok: true, leftAlone } };
+  const replaced = comesBeside ? null : current;
+  const result = await receiveOne(delivery, {
+    ...sent, data: replaced ? await replacing(replaced, sent) : sent.data, formerly: replaced && replaced === renamed ? sent.formerly : undefined,
+  });
+  const after = result.ok || !replaced ? await readItem(sent.item) : null;
   if (!after) return { result };
   return { result: { ...result, stored: true, now: await fingerprintOf(after, sent.carriesSecrets, salt) }, item: after };
 }
@@ -145,11 +154,20 @@ async function receiveAll(delivery: Delivery, workspace: string): Promise<FleetI
   const salt = await fingerprintSalt();
   const receipts = receivedFrom(structuredClone(await readInStep()), peerId, workspace);
   const arrivals: Arrival[] = [];
+  const sentItems = delivery.request.items as FleetInStepItem[];
+  const formerKey = ({ item, formerly }: FleetInStepItem) => formerly === undefined ? undefined : itemKey({ ...item, id: formerly });
+  const formerKeys = new Set(sentItems.map(formerKey));
+  /** What is known of a renamed app stands under its old name, which may be the name of another app by now. */
+  const receiptOf = (sent: FleetInStepItem): Receipt | undefined => {
+    const key = itemKey(sent.item);
+    const former = formerKey(sent);
+    return (formerKeys.has(key) ? undefined : receipts[key]) ?? (former ? receipts[former] : undefined);
+  };
   const refused: FleetInStepResultItem[] = [];
-  for (const sent of delivery.request.items as FleetInStepItem[]) {
+  for (const sent of sentItems) {
     try {
       const arriving = await fingerprintOf({ kind: checkedKind(sent), data: sent.data }, sent.carriesSecrets, salt);
-      arrivals.push({ sent, salt, arriving, receipt: receipts[itemKey(sent.item)] });
+      arrivals.push({ sent, salt, arriving, receipt: receiptOf(sent) });
     } catch (error) {
       refused.push({ item: sent.item, name: sent.name, ok: false, problem: problemFrom(error) });
     }

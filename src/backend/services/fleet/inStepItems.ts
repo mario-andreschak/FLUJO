@@ -14,6 +14,7 @@ import { isShippedAgentUnedited } from '@/backend/services/flow/defaultAgent';
 import { mcpService } from '@/backend/services/mcp';
 import { shippedDescriptorForConfig } from '@/backend/services/mcp/shippedServers';
 import { modelService } from '@/backend/services/model';
+import { agentWithAppNames, appsNamedInAgent } from '@/utils/shared/appNamesInAgent';
 import { loadItem } from '@/utils/storage/backend';
 import { COPYABLE_SETTINGS } from './copyRules';
 import { shapeFlow, shapeModel, shapeServer, shapeSetting, type WithSecrets } from './copyShape';
@@ -37,7 +38,6 @@ export interface ItemContent {
 }
 
 export const isKeptKind = (kind: FleetCopyItemKind): kind is FleetKeptKind => (FLEET_KEPT_KINDS as readonly string[]).includes(kind);
-export const itemKey = (item: FleetCopyItem) => `${item.kind}:${item.id}`;
 
 const modelItem = (data: Model): KeptItem => ({ kind: 'model', item: { kind: 'model', id: data.id }, name: data.displayName || data.name, data });
 const serverItem = (data: MCPServerConfig): KeptItem => ({ kind: 'mcp-server', item: { kind: 'mcp-server', id: data.name }, name: data.name, data });
@@ -136,6 +136,13 @@ export async function withoutTypedHeaders(app: MCPServerConfig): Promise<MCPServ
   const closed = propertyOf(await sharedPart({ kind: 'mcp-server', data: app }, false), 'headers');
   if (!('headers' in app) || !isRecord(closed)) return app;
   return { ...app, headers: Object.fromEntries(Object.entries(app.headers ?? {}).filter(([name]) => propertyOf(closed[name], 'value') !== '')) };
+}
+
+/** An agent with the names its apps had before, unless `arriving` still names them so: only their new names tell it from how it was. */
+export async function withFormerAppNames(agent: Flow, arriving: Flow): Promise<Flow> {
+  const named = new Set(appsNamedInAgent(arriving));
+  const before = (await servers()).flatMap(({ name, formerNames }) => formerNames?.length ? [[name, formerNames.at(-1)!.name] as const] : []);
+  return agentWithAppNames(agent, new Map(before.filter(([, former]) => !named.has(former))));
 }
 
 function losesSecret(open: unknown, closed: unknown, arriving: unknown): boolean {

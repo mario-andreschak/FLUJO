@@ -81,20 +81,28 @@ export function CheckSignIn({ provider, action = 'chat.connect.signedInCheck', i
   );
 }
 
+/** Antigravity opens Google's page by itself when it is asked and nobody is signed in, so a press comes first. */
 export function GoogleSignIn({ onConnected }: SignInProps) {
   const { t } = useI18n();
   const { checkGoogleSignIn } = useSetupServices();
-  const checked = useReading('google', () => checkGoogleSignIn().then(
+  const [isAsked, setIsAsked] = useState(false);
+  const checked = useReading(isAsked ? 'google' : null, () => checkGoogleSignIn().then(
     (): AntigravityAccountStatus => ({ kind: 'signed_in' }),
     (error: unknown): AntigravityAccountStatus => ({ kind: 'failed', error }),
   ));
-  const status = checked.value && !checked.isReadingAgain ? checked.value : { kind: 'loading' as const };
+  const now = checked.value && !checked.isReadingAgain ? checked.value : { kind: 'loading' as const };
+  const status = isAsked ? now : { kind: 'not_asked' as const };
   const here = useSignInHere('antigravity-cli', onConnected);
   return (
     <div className={styles.sheet}>
-      <AntigravitySignInPanel status={status} onChanged={checked.readAgain} />
+      <AntigravitySignInPanel status={status} onChanged={() => (isAsked ? checked.readAgain() : setIsAsked(true))} />
       <ConnectFailed reason={here.connecting.failed} />
       {here.isMissing && <Alert severity="info">{t('chat.connect.notSignedIn')}</Alert>}
+      {!isAsked && (
+        <div className={styles.actions}>
+          <QuietButton className={styles.wayButton} loading={here.connecting.isBusy} onClick={here.use}>{t('chat.connect.signedInCheck')}</QuietButton>
+        </div>
+      )}
       {status.kind === 'signed_in' && (
         <div className={styles.actions}>
           <MainButton loading={here.connecting.isBusy} onClick={here.use}>{t('chat.connect.connect')}</MainButton>

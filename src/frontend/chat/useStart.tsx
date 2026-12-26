@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObjec
 import { Typography } from '@mui/material';
 import { useMay } from '@/frontend/access/rights';
 import { BringInLine } from '@/frontend/components/BringIn/BringInLine';
+import { ComingInLine } from '@/frontend/components/BringIn/ComingInLine';
+import { useFrame } from '@/frontend/components/ui';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { useKeyChange } from '@/frontend/hooks/useKeyedState';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -67,6 +69,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
 }): Start {
   const { t } = useI18n();
   const isInside = useBrowserValue(isInsideOtherPage, false);
+  const column = useFrame()?.column;
   const services = useSetupServices();
   const needsAgent = useNeedsAgent();
   const { changeDraft, getState } = useChatActions();
@@ -196,6 +199,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
             ))}
           </div>
         )}
+        {column && column !== 'open' && <ComingInLine />}
         {!isInside && !question && <BringInLine />}
         {!isInside && <StartNews isAsking={question !== undefined} onAsk={writeAbout} onOpenChat={onOpenChat} />}
         <SetupSheet

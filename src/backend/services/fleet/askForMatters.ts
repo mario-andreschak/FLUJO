@@ -1,5 +1,6 @@
+import groupBy from 'lodash/groupBy';
 import type { FleetLinkRecord } from '@/shared/types/fleet';
-import { chatNameOf, placeThere, type AnsweredMatter, type Matter, type MatterAnswer, type MattersAnswer } from '@/shared/types/chatPage';
+import { chatNameOf, machineInId, placeThere, type AnsweredMatter, type ChatMarks, type Matter, type MatterAnswer, type MattersAnswer } from '@/shared/types/chatPage';
 import { createLogger } from '@/utils/logger';
 import { isValidWorkspaceName } from '@/utils/workspace';
 import { fleetFetch, fleetJson } from './client';
@@ -8,7 +9,8 @@ import { recordFleetEvent, subscribeFleetEvents } from './events';
 import { readActiveLink } from './linkStore';
 import { listLinks } from './links';
 import {
-  answerRefused, ASK_EVERY_MS, forgetMachine, forgetUnlinkedMachines, isSilent, keepAnswer, keptAnswers, machineIsSilent, machineSaid, machinesThatAsk, matterEnded,
+  answerRefused, ASK_EVERY_MS, forgetMachine, forgetUnlinkedMachines, isSilent, keepAnswer, keepSeen, keptAnswers, keptSeen, machineIsSilent, machineSaid, machinesThatAsk, matterEnded,
+  seenIsKnownThere,
 } from './machineMatters';
 import { describeManaged } from './machines';
 import { ASLEEP } from './overview';
@@ -79,6 +81,20 @@ function inItsWorkspace({ workspace, ...matter }: Matter): Matter {
 const saysItCannotTell = (error: unknown): boolean => error instanceof FleetError
   && (error.problem.code === 'SCOPE_DENIED' || (error.problem.code === 'PEER_REFUSED' && /^40[34]:/.test(error.problem.detail ?? '')));
 
+/** Its marks are changed by the call a page there uses, so an older FLUJO knows it too. */
+async function sendKeptSeen(machineId: string): Promise<void> {
+  const seen = Object.entries(await keptSeen(machineId)).map(([chat, seenAt]) => ({ ...placeThere(`${machineId}~${chat}`), chat, seenAt }));
+  for (const chats of Object.values(groupBy(seen, ({ workspace }) => workspace))) {
+    const [{ workspace }] = chats;
+    const reply = await fleetFetch(machineId, `/v1/chat/conversations/marks${workspace ? `?workspace=${workspace}` : ''}`, {
+      method: 'PATCH', headers: { 'content-type': 'application/json' }, background: true,
+      body: JSON.stringify({ updates: chats.map(({ id, seenAt }) => ({ id, marks: { seenAt } })), olderFailures: true }),
+    });
+    if (reply.status >= 500 || NOT_NOW.has(reply.status)) continue;
+    await seenIsKnownThere(machineId, Object.fromEntries(chats.map(({ chat, seenAt }) => [chat, seenAt])));
+  }
+}
+
 /** Whether the machine answered. */
 async function readMatters(link: FleetLinkRecord, asked: AskedMachine, at: number): Promise<boolean> {
   const { machineId } = link;
@@ -88,6 +104,7 @@ async function readMatters(link: FleetLinkRecord, asked: AskedMachine, at: numbe
     return false;
   }
   try {
+    await sendKeptSeen(machineId);
     const { matters } = await fleetJson<MattersAnswer>(machineId, LIST_PATH, { background: true });
     if (!asked.isOutdated) await machineSaid(machineId, Array.isArray(matters) ? matters.filter(isMatter).map(inItsWorkspace) : [], at);
     return true;
@@ -219,6 +236,17 @@ export function watchMachineMatters(): () => void {
     if (state.windows > 0) return;
     for (const { timer, hasAnswers } of state.machines.values()) if (!hasAnswers) clearTimeout(timer);
   };
+}
+
+/** What a person has seen here of chats that could not finish on linked machines counts there too, as soon as the machine is asked. */
+export async function countSeenThere(updates: ReadonlyArray<{ id: string; marks: ChatMarks }>): Promise<void> {
+  const seen = updates.flatMap(({ id, marks: { seenAt } }) => seenAt === undefined ? [] : [{ machineId: machineInId(id)!, chat: id.slice(id.indexOf('~') + 1), seenAt }]);
+  await Promise.all(Object.entries(groupBy(seen, 'machineId')).map(async ([machineId, chats]) => {
+    await keepSeen(machineId, Object.fromEntries(chats.map(({ chat, seenAt }) => [chat, seenAt])));
+    if (await isSilent(machineId)) return;
+    askedMachine(machineId).isOutdated = true;
+    void ask(machineId);
+  }));
 }
 
 /** Goes on with the answers that were kept when FLUJO ended. */

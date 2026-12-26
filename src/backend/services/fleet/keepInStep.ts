@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { FleetKeptKind } from '@/shared/types/fleet';
 import { StorageKey } from '@/shared/types/storage';
+import { followServerRenames } from '@/backend/services/mcp/serverRename';
 import { createLogger } from '@/utils/logger';
 import { isLocked } from '@/utils/encryption/lockGate';
 import { onStoredChange } from '@/utils/storage/storedChanges';
@@ -11,9 +12,9 @@ import { COPYABLE_SETTINGS } from './copyRules';
 import { PASSING_PROBLEMS, problemFrom } from './errors';
 import { recordFleetEvent, subscribeFleetEvents } from './events';
 import { linkedMachineAtWork } from './fleetCaller';
-import { fingerprintOf, itemKey, readItem } from './inStepItems';
+import { fingerprintOf, readItem } from './inStepItems';
 import { compare, isDue, nextRetry, OPEN_RETRY_MS, send } from './inStepPass';
-import { changeInStep, changeKept, findKept, readInStep } from './inStepStore';
+import { changeInStep, changeKept, findKept, itemKey, readInStep } from './inStepStore';
 import { getLink, linkName } from './links';
 import { describeManaged } from './machines';
 import { forgetMachineChanges } from './machineChanges';
@@ -109,16 +110,19 @@ export function keepInStepNow(workspace: string, machineId: string): Promise<voi
 
 /** Sends what differs. Answers in how many ms it should be tried again, or null when nothing is left to do. */
 async function pass(workspace: string, machineId: string, runner: Runner): Promise<number | null> {
-  const file = await readInStep();
-  const { salt } = file;
-  const kept = findKept(file, workspace, machineId);
-  if (!kept || kept.kinds.length === 0) return null;
+  const chosen = findKept(await readInStep(), workspace, machineId);
+  if (!chosen || chosen.kinds.length === 0) return null;
   const known = await getLink(machineId);
   if (!known) {
     await forgetKept(machineId);
     return null;
   }
   if (await isLocked()) return FIRST_AWAY_RETRY_MS;
+  await followServerRenames();
+  const file = await readInStep();
+  const { salt } = file;
+  const kept = findKept(file, workspace, machineId);
+  if (!kept) return null;
   const compared = await compare(kept, salt);
   const due = compared.filter(entry => isDue(entry, Date.now()));
   if (due.length === 0) {
