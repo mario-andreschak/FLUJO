@@ -1,5 +1,5 @@
 import path from 'path';
-import { isLocalHost } from '@/shared/utils/elicitationUrl';
+import { isLocalHost } from '../shared/utils/elicitationUrl';
 
 /**
  * Central resolver for the two directories FLUJO cares about at runtime.
