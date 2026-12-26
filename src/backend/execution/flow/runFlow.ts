@@ -204,8 +204,8 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
 
   traceMark('state.loaded');
   const goesOnAfterPause = isPausedRunContinued(loadedState, userTurn);
-  if (loadedState && !goesOnAfterPause && (!input.flowDefinition || input.personaAttribution)) {
-    await takeNextSetup(effectiveConvId, loadedState, input.personaAttribution?.personaId);
+  if (loadedState && (!input.flowDefinition || input.personaAttribution)) {
+    await takeNextSetup(effectiveConvId, loadedState, input.personaAttribution?.personaId, goesOnAfterPause);
   }
   const resetPersonaPromptPrefix = await assertLoadedStateMayRun(
     loadedState, input, effectiveConvId, personaInstructionContext,

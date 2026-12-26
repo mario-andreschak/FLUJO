@@ -26,7 +26,7 @@ it('keeps Persona-owned Flow inspection separate from Persona runtime authority'
 });
 it('counts thousands of things, names those that stand near and has all of them at their place', async () => {
   jest.mocked(listInstalledPackages).mockResolvedValue(Array.from({ length: 2_000 }, (_, i) => ({
-    packageName: `package-${i}`, version: '1.2.3', installedAt: '2026-10-02T00:00:00Z',
+    packageName: `package-${i}`, version: '1.2.3', apps: [], notHere: [], installedAt: '2026-10-02T00:00:00Z',
     entityCounts: { flows: 1, models: 0, servers: 0, plannedExecutions: 0 },
   })));
   const world = await getAvatarWorldSnapshot();

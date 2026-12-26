@@ -107,8 +107,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
     // Pin the actual saved definition before the first persistence or engine
     // step. Named root runs and by-id subflow children use the same seam, so
     // later edits to the catalog cannot change an in-flight or resumed run.
-    // Loaded conversations deliberately keep their original snapshot (or its
-    // absence for legacy runs); current catalog data is not historical proof.
+    // A loaded conversation has its copy already (takeNextSetup).
     if (!input.flowDefinition) {
       try {
         resolvedFlow ??= await flowService.getFlow(resolvedFlowId)

@@ -292,5 +292,7 @@ describe('dynamic tool learning (register_tools)', () => {
     state.learnedTools = [{ server: 'disabled-srv', tools: ['anything'] }];
     const prepAfterDisable = await node.prep(state, stepParams);
     expect(prepAfterDisable.availableTools?.map((t) => t.name)).toContain(REGISTER_TOOLS_TOOL_NAME);
+    await node.prep(state, stepParams);
+    expect(state.messages.flatMap(({ missingApps = [] }) => missingApps)).toEqual([{ name: 'disabled-srv', why: 'off' }]);
   });
 });

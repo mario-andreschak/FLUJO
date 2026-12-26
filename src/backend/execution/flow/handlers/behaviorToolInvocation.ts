@@ -1,6 +1,7 @@
 import { MEMORY_UPKEEP_ROLE } from '@/shared/types/enduringAgent';
 import { createHash } from 'crypto';
 
+import { revisionWithAppNames } from '../appNamesInChat';
 import type { PersonaBehaviorComposition } from '@/shared/types/enduringAgent';
 import type { EmitFn } from '@/shared/types/execution/events';
 import { createLogger } from '@/utils/logger';
@@ -209,7 +210,7 @@ export async function executeBehaviorToolCall(
 
     const { runFlow } = await import('../runFlow');
     const result = await runFlow({
-      flowDefinition: structuredClone(durablePin.flowSnapshot),
+      flowDefinition: await revisionWithAppNames({ flowSnapshot: durablePin.flowSnapshot, createdAt: durablePin.createdAt }),
       prompt: task,
       mode: 'ephemeral',
       source: 'subflow',
