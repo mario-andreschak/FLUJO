@@ -67,7 +67,7 @@ export const STAGES = [
       if (notes.tourShown) await button(page, 'Close tour').click();
       await sendMessage(page, NAMES.question);
       const who = page.getByRole('region', { name: 'Who should answer?' });
-      await who.getByText('Another AI', { exact: true }).waitFor({ timeout: WAIT });
+      await who.getByText(/^Your message waits\./).waitFor({ timeout: WAIT });
       notes.whoShouldAnswer = (await who.innerText()).replace(/\s+/g, ' ');
     },
   },

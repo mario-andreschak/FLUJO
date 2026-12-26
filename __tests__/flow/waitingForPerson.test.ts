@@ -224,13 +224,11 @@ afterAll(() => { AsyncLocalStorage.prototype.run = run; });
 
 const globals = globalThis as unknown as Record<PropertyKey, unknown>;
 const beforeFlujo = new Set(Reflect.ownKeys(globals));
-/** Kills the FLUJO before: what is on disk is all that remains, and its runs neither go on nor write anything. */
+const timers = jest.spyOn(globalThis, 'setTimeout');
+/** With a killed FLUJO its timers are gone too: a call it waited for is not handed back to its AI later. */
 function startFlujo(): void {
-  for (const chat of flujo?.getConversationStates().values() ?? []) {
-    chat.executionAuthority = {
-      signal: new AbortController().signal, assertCurrent: () => new Promise(() => undefined), commitWhileCurrent: async () => undefined as never,
-    };
-  }
+  for (const { value } of timers.mock.results) clearTimeout(value);
+  timers.mockClear();
   for (const key of Reflect.ownKeys(globals)) if (!beforeFlujo.has(key) && /flujo/i.test(String(key))) delete globals[key];
   jest.resetModules();
   for (const context of entered) context.disable();
@@ -279,9 +277,14 @@ async function allSaved(): Promise<void> {
   await waitUntil(async () => (await Promise.all([...chats].map(isSaved))).every(Boolean)
     && flujo.getConversationPublicationDiagnostics().owners === 0 && await isAtRest(), { waitingFor: 'the chats to be saved' });
 }
-/** Kills FLUJO once all is saved. */
+/** Kills FLUJO: what is on disk is all that remains, and its runs neither go on nor write anything. */
 async function restart(): Promise<void> {
   await allSaved();
+  for (const chat of flujo.getConversationStates().values()) {
+    chat.executionAuthority = {
+      signal: new AbortController().signal, assertCurrent: () => new Promise(() => undefined), commitWhileCurrent: async () => undefined as never,
+    };
+  }
   startFlujo();
 }
 

@@ -26,7 +26,7 @@ import { createLogger } from "@/utils/logger";
 import { bindToCurrentWorkspace, DEFAULT_WORKSPACE, getCurrentWorkspace } from "@/utils/workspace";
 import { isProtectedExecutionServer } from '@/backend/execution/extensions';
 import { assertExecutionExtensionCurrent, assertExecutionServerConfig, assertExecutionToolDispatch, executionExtensionProtectedServer, executionProtectedServerConfig, type ExecutionExtensionContext } from '@/backend/execution/extensions';
-import { assertMcpIsolationDispatch, startedWithSavedSettings } from './isolation';
+import { assertMcpIsolationDispatch, leaseWithSavedSettings } from './isolation';
 import { answerWithoutServer } from './callWithoutServer';
 import { McpIsolationError } from '../security/isolatedMcp';
 import { ExecutionExtensionError } from '@/backend/execution/extensions';
@@ -1660,19 +1660,13 @@ export class MCPService {
     // call is demand, so while it runs neither the idle sweep nor LRU eviction may
     // close the server underneath it. Acquiring also connects a cold server on
     // demand, which is what makes lazy pooling transparent here.
-    let acquired = await withHarnessOutsideWork(() => this.acquireServerLease(serverName, executionExtensionContext));
-    if (acquired.lease && !protectedDispatch && !await startedWithSavedSettings(acquired.lease.client, serverName)) {
-      log.info(`callTool: ${serverName} got other settings; it starts with them before it gets this call`);
-      acquired.lease.release();
-      await this.connectServer(serverName);
-      acquired = await withHarnessOutsideWork(() => this.acquireServerLease(serverName));
-    }
-    const lease = acquired.lease;
+    const acquire = () => withHarnessOutsideWork(() => this.acquireServerLease(serverName, executionExtensionContext));
+    const { lease, error: leaseError } = protectedDispatch ? await acquire() : await leaseWithSavedSettings(serverName, acquire, () => this.connectServer(serverName));
     if (lease) {
       client = lease.client;
     } else if (!client) {
       log.warn(
-        `callTool: Lease acquisition for ${serverName} failed: ${acquired.error}`,
+        `callTool: Lease acquisition for ${serverName} failed: ${leaseError}`,
       );
     }
 

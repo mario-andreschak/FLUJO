@@ -271,9 +271,11 @@ const DROPPED_TEXT: Record<Dropped, string> = {
 const whatStarted = ({ summary, cause, kind }: Pick<TriggerFirePayload, 'summary' | 'cause' | 'kind'>) =>
   ({ triggerSummary: summary, cause: cause ?? { kind } });
 
-/** The failures a person can solve at the AI that was asked last. */
-function failureReason({ error, modelsUsed }: FlowRunResult): AutomationReason | undefined {
+/** The failures a person can solve: at an app of the agent, or at the AI that was asked last. */
+function failureReason({ error, modelsUsed, sharedState }: FlowRunResult): AutomationReason | undefined {
   const modelId = modelsUsed?.at(-1);
+  const app = sharedState?.lastError?.app;
+  if (app) return app;
   switch (normalizeChatError(error).errorClass) {
     case 'authentication': return { kind: 'ai-signed-out', ...(modelId ? { modelId } : {}) };
     case 'rate_limit': return { kind: 'ai-limit', ...(modelId ? { modelId } : {}) };

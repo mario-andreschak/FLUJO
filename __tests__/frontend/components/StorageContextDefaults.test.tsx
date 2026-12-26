@@ -42,7 +42,7 @@ describe('StorageProvider fresh-install defaults', () => {
     ) => {
       const url = String(input);
       if (url === '/api/init') return response({ success: true });
-      if (url === '/api/encryption/secure') return response({ initialized: true });
+      if (url === '/api/encryption/secure') return response({ initialized: false });
       if (url === '/api/env?includeSecrets=false') return response({ variables: {} });
       if (url.startsWith('/api/storage?')) return response({ value: null });
       if (url === '/api/storage' && init?.method === 'POST') return response({ value: JSON.parse(String(init.body)).value });
@@ -62,6 +62,8 @@ describe('StorageProvider fresh-install defaults', () => {
       expect(value.settings).toEqual({ speech: { enabled: true } });
     });
 
+    // Nothing is saved yet that a key could protect, so nobody is told to protect it with a password.
+    expect(fetchMock.mock.calls.map(([input]) => String(input))).not.toContain('/api/encryption/secure');
     const settingsWrite = fetchMock.mock.calls.find(([input, init]) => (
       String(input) === '/api/storage' && init?.method === 'POST'
     ));
