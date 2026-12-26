@@ -124,7 +124,7 @@ async function kill(child: ChildProcess): Promise<void> {
 
 function startFlujo(chats: string[]) {
   const home = path.join(folder, 'home');
-  const child = spawn(process.execPath, [path.resolve(__dirname, 'fixtures/goesOnProcess.cjs'), aiAddress, ...chats], {
+  const child = spawn(process.execPath, [...process.execArgv, path.resolve(__dirname, 'fixtures/goesOnProcess.cjs'), aiAddress, ...chats], {
     cwd: process.cwd(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     env: {
       PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, TMP: process.env.TMP, NODE_PATH: process.env.NODE_PATH,

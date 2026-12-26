@@ -3,6 +3,8 @@ import { flujoBaseUrl, flujoRequest, toolRoute, withAsker } from '../../mcp-serv
 import { MCP_SKILLS_SUPPORTED_REVISION as STANDALONE_SKILLS_REVISION } from '../../mcp-servers/flujo/src/skills';
 import { MCP_SKILLS_SUPPORTED_REVISION as HOST_SKILLS_REVISION } from '@/shared/types/mcp';
 
+jest.mock('../../mcp-servers/flujo/src/patientFetch', () => ({ patientFetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args) }));
+
 describe('standalone flujo HTTP client', () => {
   const originalBaseUrl = process.env.FLUJO_BASE_URL;
   const originalFetch = global.fetch;
@@ -113,7 +115,7 @@ describe('standalone flujo HTTP client', () => {
     })).resolves.toEqual({ content: [{ type: 'text', text: 'done' }] });
     expect(fetchMock).toHaveBeenCalledWith(
       'http://127.0.0.1:4567/api/mcp/flujo/flows',
-      expect.objectContaining({ method: 'POST', cache: 'no-store' }),
+      expect.objectContaining({ method: 'POST' }),
     );
   });
 

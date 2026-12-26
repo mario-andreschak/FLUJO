@@ -1,7 +1,6 @@
-import { request as httpRequest } from 'node:http';
-import { request as httpsRequest } from 'node:https';
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
 import { askingRun, askerHeaders, flujoBaseUrl, flujoWorkspace } from './client.js';
+import { patientFetch, type PatientFetch } from './patientFetch.js';
 
 /**
  * Fleet tools (#1890): an agent on this FLUJO can see the person's other machines, ask their agents and models,
@@ -224,39 +223,10 @@ const DEFAULT_TIMEOUT_MS = 60_000;
  */
 export const POWER_WAIT_MS = 19 * 60_000;
 
-export interface FleetAnswer { ok: boolean; status: number; text(): Promise<string> }
-export type FleetFetch = (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal: AbortSignal }) => Promise<FleetAnswer>;
-
-/**
- * One request to this FLUJO that waits for its answer as long as `signal` allows. Node's fetch stops waiting for an
- * answer after 5 minutes, and a wake or a long ask answers only when it is done.
- */
-export const patientFetch: FleetFetch = (url, init) => new Promise((resolve, reject) => {
-  const target = new URL(url);
-  const send = target.protocol === 'https:' ? httpsRequest : httpRequest;
-  const body = init.body === undefined ? undefined : Buffer.from(init.body, 'utf8');
-  const request = send(target, {
-    method: init.method,
-    headers: { ...init.headers, ...(body ? { 'content-length': String(body.length) } : {}) },
-    signal: init.signal,
-  }, (response) => {
-    const chunks: Buffer[] = [];
-    response.on('data', (chunk: Buffer) => chunks.push(chunk));
-    response.on('error', reject);
-    response.on('end', () => {
-      const status = response.statusCode ?? 0;
-      const text = Buffer.concat(chunks).toString('utf8');
-      resolve({ ok: status >= 200 && status < 300, status, text: async () => text });
-    });
-  });
-  request.on('error', reject);
-  request.end(body);
-});
-
-let fleetFetch: FleetFetch = patientFetch;
+let fleetFetch: PatientFetch = patientFetch;
 
 /** Tests answer the fleet tools' requests themselves; `undefined` puts the real requests back. */
-export function setFleetFetchForTests(fetcher: FleetFetch | undefined): void {
+export function setFleetFetchForTests(fetcher: PatientFetch | undefined): void {
   fleetFetch = fetcher ?? patientFetch;
 }
 
