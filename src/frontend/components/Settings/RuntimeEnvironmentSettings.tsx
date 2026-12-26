@@ -9,7 +9,7 @@ import { StartAgain } from '@/frontend/components/NewVersion/StartAgain';
 import { problemWith, SERVER_VALUES } from '@/shared/runtimeEnvironment';
 import { TextRow } from './SavedRow';
 import type { SectionProps } from './sections';
-import { saveStartValue, useStartValues, useValueWords } from './useStartValues';
+import { saveStartValue, USUAL_START, useStartValues, useValueWords } from './useStartValues';
 
 /** Where and how FLUJO runs. Whoever set it up on a server may need this. */
 export default function RuntimeEnvironmentSettings({ open, matches }: SectionProps) {
@@ -28,7 +28,7 @@ function Values({ matches }: Pick<SectionProps, 'matches'>) {
   const values = SERVER_VALUES.map(({ name, sensitive }) => ({ name, sensitive, help: t(`settings.start.${name}`) }));
   const found = matches ? values.filter(({ name, help }) => matches(`${name} ${help}`)) : [];
   return (
-    <WhenRead from={reading}>
+    <WhenRead from={reading} usually={USUAL_START}>
       {({ configured, active, file, isWindows, start }) => (
         <>
           <Typography color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{t('settings.runtimeEnv.help', { file })}</Typography>

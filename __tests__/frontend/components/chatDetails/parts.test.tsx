@@ -9,8 +9,8 @@ import { aWhile } from '../../chat/chatWindow';
 import { StandInApiError, standInSetup } from '../../chat/standInServer';
 import { chatWithDetails, click, doing } from './detailsPage';
 import { letTheBrowserMeasure } from '../../../helpers/browserParts';
-import { changedFile, changesOf } from '../../../helpers/changedFile';
 import { showDetails } from '../../../helpers/showDetails';
+import { changedFile, changesOf } from '../../../helpers/changedFile';
 
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));

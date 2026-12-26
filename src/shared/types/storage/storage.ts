@@ -6,6 +6,8 @@ import type { McpFolderAccess } from '@/shared/config/mcpFolderAccess';
  */
 export enum StorageKey {
   MODELS = 'models',
+  /** The keys a service said it does not know, as fingerprints. */
+  REFUSED_KEYS = 'refused_keys',
   /** Avatar presentation preference; execution remains in the existing runtimes. */
   AVATAR_WORLD = 'avatar_world',
   /** The saved OpenRouter model whose connection the World voice uses. */

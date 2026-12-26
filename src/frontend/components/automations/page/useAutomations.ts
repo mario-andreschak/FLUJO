@@ -33,8 +33,7 @@ export type AutomationChanges = Pick<PlannedExecutionPatch, 'enabled' | 'favorit
  */
 export function useAutomations() {
   const [loaded, setLoaded] = useState<Loaded>();
-  /** Why the last read did not work, for `Reason`. */
-  const [failed, setFailed] = useState<string>();
+  const [failure, setFailure] = useState<unknown>();
   const [refused, setRefused] = useState<string>();
   /** What "Pause all" or "Go on" asked for while nobody knows whether it arrived. */
   const [pauseInDoubt, setPauseInDoubt] = useState<boolean>();
@@ -50,13 +49,13 @@ export function useAutomations() {
     return plannedExecutionsService.list({ throwOnError: true }).then(({ executions, paused, goesOnAt, timezone }) => {
       if (!isCurrent()) return true;
       setLoaded({ entries: executions, paused, goesOnAt, timezone, at: serverNow() });
-      setFailed(undefined);
+      setFailure(undefined);
       setPauseInDoubt(wanted => wanted === paused ? undefined : wanted);
       return true;
     }, error => {
       if (!isCurrent()) return true;
       log.warn('Could not read the automations', error);
-      setFailed(reasonOf(error));
+      setFailure(error);
       return false;
     }).finally(() => { if (isCurrent()) isReading.current = false; });
   }, []);
@@ -122,7 +121,7 @@ export function useAutomations() {
     goesOnAt: loaded?.goesOnAt,
     at: loaded?.at ?? 0,
     timezone: loaded?.timezone,
-    failed,
+    failure,
     load,
     save,
     change,

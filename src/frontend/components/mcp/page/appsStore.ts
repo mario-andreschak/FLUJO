@@ -37,8 +37,10 @@ export class AppsStore extends ChangesStore<MCPServerConfig, AppChanges, AppProb
     return name;
   }
 
-  protected read(): Promise<MCPServerConfig[] | { error: string }> {
-    return this.service.loadServerConfigs();
+  protected async read(): Promise<MCPServerConfig[]> {
+    const loaded = await this.service.loadServerConfigs();
+    if (!Array.isArray(loaded)) throw loaded.failure;
+    return loaded;
   }
 
   protected async save(name: string, changes: AppChanges): Promise<SaveAnswer<MCPServerConfig, AppProblem>> {

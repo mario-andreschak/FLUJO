@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useEffectEvent, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
+import { useMyPeopleNews } from '@/frontend/access/PeopleNews';
 import { useGuideTarget } from '@/frontend/components/Tour/useGuideTarget';
 import { AppFrame, useFrame } from '@/frontend/components/ui';
 import { WORLD } from '@/frontend/components/ui/columnWidth';
@@ -83,7 +84,8 @@ export function FrameWithChats({ above, below, children }: ChatFrameProps) {
   const chatToMark = useOnTheWay(openedChat, chatOfAddress);
   const entryToMark = useChatStore(({ rows }) => chatToMark && (rows.get(chatToMark)?.shownAs ?? chatToMark));
   const view = useListView();
-  const waiting = useChatsThatNeedYou();
+  const people = useMyPeopleNews();
+  const waiting = useChatsThatNeedYou() + people.count;
   useWindowTitle({ pathname, openedChat, waiting });
   useAway();
   useEffect(() => rememberPage(pathname), [pathname]);
@@ -102,7 +104,7 @@ export function FrameWithChats({ above, below, children }: ChatFrameProps) {
       notices={<><Undos /><PartOfLink setFilter={view.setFilter} showNeedsYou={view.showNeedsYou} /><PagesAhead /></>}
       above={above}
       below={below}
-      column={<ChatColumn view={view} openedChat={entryToMark} addressOf={addressOf} onOpen={open} />}
+      column={<ChatColumn view={view} people={people} openedChat={entryToMark} addressOf={addressOf} onOpen={open} />}
     >
       <ChatKeys view={view} isStart={isChatPage(pathname) && openedChat === undefined} onNewChat={open} />
       <ColumnForGuide text={view.text} setText={view.setText} />

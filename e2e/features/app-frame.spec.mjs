@@ -42,6 +42,8 @@ const openColumn = async page => {
   if (!isWide(page)) await menuButton(page).click();
   await expect(places(page)).toBeVisible();
 };
+/** The chats with helpers stand in the column, so it is open on their page in a narrow window too. */
+const wayToThePages = (page, path) => isWide(page) || path === '/chain-chat' ? places(page) : menuButton(page);
 const seen = page => page.evaluate(() => ({
   title: document.title,
   mains: document.querySelectorAll('main').length,
@@ -56,12 +58,12 @@ test('every page stands in the one frame, with one title and one main part, and 
     await page.setViewportSize({ width: Math.max(320, width / zoom), height: height / zoom });
     for (const path of PAGES) {
       await open(page, path);
-      await expect(isWide(page) ? places(page) : menuButton(page), path).toBeVisible();
+      await expect(wayToThePages(page, path), path).toBeVisible();
       await expect.poll(async () => ({ path, ...await seen(page) })).toEqual(
         { path, title: expect.stringMatching(path === '/' ? /^\(1\) FLUJO$/ : /^\(1\) .*FLUJO$/), mains: 1, headings: 1, tooWide: 0 },
       );
       await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-      await expect(isWide(page) ? places(page) : menuButton(page), path).toBeInViewport({ ratio: 1 });
+      await expect(wayToThePages(page, path), path).toBeInViewport({ ratio: 1 });
     }
   }
 });

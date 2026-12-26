@@ -1,177 +1,116 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
-import { Alert, Box, Checkbox, FormControlLabel, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
-import { QuietButton } from '@/frontend/components/ui';
+import { useState } from 'react';
+import AddRounded from '@mui/icons-material/AddRounded';
+import { Box, Stack, Typography } from '@mui/material';
+import { Face, ItemRow, LongList, MoreMenu, QuietButton, SearchField, Sheet, StatusLabel, type MoreMenuItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { PASSWORD_MIN_LENGTH } from '@/shared/types/accountRules';
-import type { InstallationRole } from '@/shared/types/accounts';
-import { type PeopleList, type Person } from './types';
+import { useStateFromProp } from '@/frontend/hooks/useResetOnChange';
+import { useSearchOf } from '@/frontend/hooks/useSearchOf';
+import { useShownWorkspaceName } from '@/frontend/hooks/useWorkspaceNames';
+import { matcherOf } from '../searching';
+import AddPerson from './AddPerson';
+import { RemovePerson, RenamePerson, SetPassword, type PersonQuestionProps } from './PersonQuestions';
+import type { PeopleList, Person, TeamRow } from './types';
 import { NoticeAlert, useAccountRequest } from './useAccountRequest';
 import WaitingAutomations from './WaitingAutomations';
 
-export function PeoplePanel({ people, reload }: { people: PeopleList; reload: () => void }) {
-  const { t } = useI18n();
-  const { busy, notice, setNotice, send } = useAccountRequest();
-  const [passwordFor, setPasswordFor] = useState<string | null>(null);
-  const [newPassword, setNewPassword] = useState('');
+/** So many are found without a search. */
+const SEEN_AT_ONCE = 8;
 
+type QuestionAbout = { person: Person; Ask: (props: PersonQuestionProps) => React.JSX.Element };
+
+export default function PeoplePanel({ people, teams, reload }: { people: PeopleList; teams: readonly TeamRow[]; reload: () => void }) {
+  const { t, tp, formatList, locale } = useI18n();
+  const shownWorkspace = useShownWorkspaceName();
+  const { notice, setNotice, send } = useAccountRequest();
+  const [isAdding, setIsAdding] = useState(false);
+  const [question, setQuestion] = useState<QuestionAbout>();
+  const [removed, setRemoved] = useState<Person>();
+  const [search, setSearch] = useStateFromProp(useSearchOf('/settings').get('person') ?? '');
+  const isOnlyAdmin = ({ id }: Person) => people.users.every(({ role, disabled, ...other }) => role !== 'admin' || disabled || other.id === id);
+
+  const say = (text: string) => {
+    setIsAdding(false);
+    setQuestion(undefined);
+    setNotice({ severity: 'success', text });
+    reload();
+  };
+  const answered = (text: string) => {
+    if (question?.Ask === RemovePerson) setRemoved(question.person);
+    say(text);
+  };
   const change = async (person: Person, patch: Record<string, unknown>, done: string) => {
     const result = await send('/api/accounts/users', 'PATCH', { id: person.id, ...patch, expectedRevision: people.revision });
-    if (result?.code === 'ACCOUNTS_CHANGED') {
+    if (result?.ok) say(done);
+    else if (result?.code === 'ACCOUNTS_CHANGED') {
       setNotice({ severity: 'error', text: t('settings.users.people.changed') });
       reload();
-      return false;
-    }
-    if (!result?.ok) return false;
-    setNotice({ severity: 'success', text: done });
-    reload();
-    return true;
-  };
-  const savePassword = async (event: FormEvent<HTMLFormElement>, person: Person) => {
-    event.preventDefault();
-    if (newPassword.length < PASSWORD_MIN_LENGTH) {
-      setNotice({ severity: 'error', text: t('settings.users.passwordTooShort', { min: PASSWORD_MIN_LENGTH }) });
-      return;
-    }
-    if (await change(person, { password: newPassword }, t('settings.users.people.passwordSaved', { name: person.displayName }))) {
-      setPasswordFor(null);
-      setNewPassword('');
     }
   };
 
+  const whereabouts = (person: Person) => {
+    const teamsWhere = (state: string) => formatList(teams.filter(({ members }) => members.some(member => member.userId === person.id && member.state === state)).map(({ name }) => name));
+    const own = people.workspaces.filter(({ ownerType, ownerId }) => ownerType === 'user' && ownerId === person.id)
+      .map(workspace => shownWorkspace(workspace.shownName ?? workspace.name));
+    const [inTeams, invitedTo] = [teamsWhere('member'), teamsWhere('invited')];
+    return [
+      t(person.role === 'admin' ? 'settings.users.people.admin' : 'settings.users.people.member'),
+      inTeams && t('people.row.inTeams', { teams: inTeams }),
+      invitedTo && t('people.row.invitedTo', { teams: invitedTo }),
+      own.length > 0 && tp('people.row.own', own.length, { names: formatList(own) }),
+      person.role === 'member' && person.hostAccess && t('people.row.computer'),
+    ].filter(Boolean).join(' · ');
+  };
+
+  const actionsFor = (person: Person): MoreMenuItem[] => {
+    const { displayName: name } = person;
+    const ask = (Ask: QuestionAbout['Ask']) => () => setQuestion({ person, Ask });
+    const isMe = person.id === people.me;
+    return [
+      { key: 'rename', label: t('people.rename.action'), onSelect: ask(RenamePerson) },
+      ...(isMe ? [] : [{ key: 'password', label: t('people.password.set'), onSelect: ask(SetPassword) }]),
+      ...(person.disabled || isOnlyAdmin(person) ? [] : [person.role === 'admin'
+        ? { key: 'role', label: t('settings.users.people.makeMember'), onSelect: () => void change(person, { role: 'member' }, t('settings.users.people.nowMember', { name })) }
+        : { key: 'role', label: t('settings.users.people.makeAdmin'), onSelect: () => void change(person, { role: 'admin' }, t('settings.users.people.nowAdmin', { name })) }]),
+      ...(person.disabled || person.role === 'admin' ? [] : [person.hostAccess
+        ? { key: 'computer', label: t('settings.users.people.removeHostAccess'), onSelect: () => void change(person, { hostAccess: false }, t('settings.users.people.hostAccessRemoved', { name })) }
+        : { key: 'computer', label: t('settings.users.people.allowHostAccess'), onSelect: () => void change(person, { hostAccess: true }, t('settings.users.people.hostAccessAllowed', { name })) }]),
+      ...(isMe ? [] : [person.disabled
+        ? { key: 'off', label: t('settings.users.people.turnOn'), onSelect: () => void change(person, { disabled: false }, t('settings.users.people.turnedOn', { name })) }
+        : { key: 'off', label: t('settings.users.people.turnOff'), onSelect: () => void change(person, { disabled: true }, t('settings.users.people.turnedOff', { name })) },
+      { key: 'remove', label: t('people.remove.action'), onSelect: ask(RemovePerson) }]),
+    ];
+  };
+
+  const isSought = matcherOf(search);
+  const shown = people.users.filter(person => isSought(`${person.displayName} ${person.name} ${whereabouts(person)}`))
+    .toSorted((one, other) => one.displayName.localeCompare(other.displayName, locale));
+
   return (
-    <Stack spacing={1.5}>
+    <Stack spacing={1}>
       <Typography variant="h3" component="h3">{t('settings.users.people.title')}</Typography>
-      <Alert severity="warning">{t('settings.users.people.hostAccessWarning')}</Alert>
-      <TableContainer>
-        <Table size="small" aria-label={t('settings.users.people.title')}>
-          <TableHead>
-            <TableRow>
-              <TableCell>{t('settings.users.people.name')}</TableCell>
-              <TableCell>{t('settings.users.displayName')}</TableCell>
-              <TableCell>{t('settings.users.people.role')}</TableCell>
-              <TableCell>{t('settings.users.people.hostAccess')}</TableCell>
-              <TableCell>{t('settings.users.people.status')}</TableCell>
-              <TableCell>{t('settings.users.people.actions')}</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {people.users.map(person => (
-              <TableRow key={person.id}>
-                <TableCell>{person.id === people.me ? t('settings.users.people.you', { name: person.name }) : person.name}</TableCell>
-                <TableCell>{person.displayName}</TableCell>
-                <TableCell>{t(person.role === 'admin' ? 'settings.users.people.admin' : 'settings.users.people.member')}</TableCell>
-                <TableCell>{t(person.hostAccess ? 'settings.users.people.yes' : 'settings.users.people.no')}</TableCell>
-                <TableCell>{t(person.disabled ? 'settings.users.people.statusOff' : 'settings.users.people.statusActive')}</TableCell>
-                <TableCell>
-                  <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                    <QuietButton disabled={busy} onClick={() => void change(person, { disabled: !person.disabled },
-                      t(person.disabled ? 'settings.users.people.turnedOn' : 'settings.users.people.turnedOff', { name: person.displayName }))}>
-                      {t(person.disabled ? 'settings.users.people.turnOn' : 'settings.users.people.turnOff')}
-                    </QuietButton>
-                    <QuietButton disabled={busy} onClick={() => void change(person,
-                      { role: person.role === 'admin' ? 'member' : 'admin' },
-                      t(person.role === 'admin' ? 'settings.users.people.nowMember' : 'settings.users.people.nowAdmin', { name: person.displayName }))}>
-                      {t(person.role === 'admin' ? 'settings.users.people.makeMember' : 'settings.users.people.makeAdmin')}
-                    </QuietButton>
-                    {person.role === 'member' && (
-                      <QuietButton disabled={busy}
-                        onClick={() => void change(person, { hostAccess: !person.hostAccess },
-                          t(person.hostAccess ? 'settings.users.people.hostAccessRemoved' : 'settings.users.people.hostAccessAllowed',
-                            { name: person.displayName }))}>
-                        {t(person.hostAccess ? 'settings.users.people.removeHostAccess' : 'settings.users.people.allowHostAccess')}
-                      </QuietButton>
-                    )}
-                    <QuietButton disabled={busy} onClick={() => { setPasswordFor(person.id); setNewPassword(''); }}>
-                      {t('settings.users.people.setPassword')}
-                    </QuietButton>
-                  </Box>
-                  {passwordFor === person.id && (
-                    <Box component="form" onSubmit={event => void savePassword(event, person)}
-                      sx={{ display: 'flex', gap: 1, mt: 1, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-                      <TextField label={t('settings.users.people.newPasswordFor', { name: person.name })} type="password" size="small"
-                        autoComplete="new-password" value={newPassword} disabled={busy}
-                        helperText={t('settings.users.passwordHelp', { min: PASSWORD_MIN_LENGTH })}
-                        onChange={event => setNewPassword(event.target.value)} />
-                      <QuietButton type="submit" disabled={busy}>
-                        {t('settings.users.people.savePassword')}
-                      </QuietButton>
-                      <QuietButton disabled={busy} onClick={() => { setPasswordFor(null); setNewPassword(''); }}>
-                        {t('settings.users.cancel')}
-                      </QuietButton>
-                    </Box>
-                  )}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </TableContainer>
-      <NoticeAlert notice={notice} />
-      {people.users.filter(({ disabled }) => disabled).map(({ id, displayName }) => <WaitingAutomations key={id} person={{ id, name: displayName }} />)}
-    </Stack>
-  );
-}
-
-export function AddPersonForm({ reload }: { reload: () => void }) {
-  const { t } = useI18n();
-  const { busy, notice, setNotice, send } = useAccountRequest();
-  const [name, setName] = useState('');
-  const [displayName, setDisplayName] = useState('');
-  const [password, setPassword] = useState('');
-  const [role, setRole] = useState<InstallationRole>('member');
-  const [hostAccess, setHostAccess] = useState(false);
-
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (password.length < PASSWORD_MIN_LENGTH) {
-      setNotice({ severity: 'error', text: t('settings.users.passwordTooShort', { min: PASSWORD_MIN_LENGTH }) });
-      return;
-    }
-    const result = await send('/api/accounts/users', 'POST', {
-      name: name.trim(),
-      ...(displayName.trim() ? { displayName: displayName.trim() } : {}),
-      password,
-      role,
-      hostAccess: role === 'member' && hostAccess,
-    });
-    if (!result?.ok) return;
-    setNotice({ severity: 'success', text: t('settings.users.add.added', { name: name.trim() }) });
-    setName(''); setDisplayName(''); setPassword(''); setRole('member'); setHostAccess(false);
-    reload();
-  };
-
-  return (
-    <Stack spacing={1.5}>
-      <Typography variant="h3" component="h3">{t('settings.users.add.title')}</Typography>
-      <Box component="form" aria-label={t('settings.users.add.title')} onSubmit={submit}
-        sx={{ display: 'flex', flexDirection: 'column', gap: 2, maxWidth: 480 }}>
-        <TextField label={t('settings.users.add.name')} value={name} disabled={busy} autoComplete="off"
-          helperText={t('settings.users.nameHelp')}
-          onChange={event => setName(event.target.value)} />
-        <TextField label={t('settings.users.displayName')} value={displayName} disabled={busy}
-          helperText={t('settings.users.add.displayNameHelp')}
-          onChange={event => setDisplayName(event.target.value)} />
-        <TextField label={t('settings.users.password')} type="password" value={password} disabled={busy} autoComplete="new-password"
-          helperText={t('settings.users.add.passwordHelp', { min: PASSWORD_MIN_LENGTH })}
-          onChange={event => setPassword(event.target.value)} />
-        <TextField select label={t('settings.users.people.role')} value={role} disabled={busy} slotProps={{ select: { native: true } }}
-          onChange={event => setRole(event.target.value === 'admin' ? 'admin' : 'member')}>
-          <option value="member">{t('settings.users.people.member')}</option>
-          <option value="admin">{t('settings.users.people.admin')}</option>
-        </TextField>
-        {role === 'member' && (
-          <FormControlLabel
-            control={<Checkbox checked={hostAccess} disabled={busy} onChange={event => setHostAccess(event.target.checked)} />}
-            label={t('settings.users.add.hostAccess')}
+      <Box><QuietButton startIcon={<AddRounded />} onClick={() => setIsAdding(true)} sx={{ ml: -1 }}>{t('settings.users.add.title')}</QuietButton></Box>
+      {(search || people.users.length > SEEN_AT_ONCE) && <SearchField search={search} found={shown.length} onSearch={setSearch} sx={{ maxWidth: 480 }} />}
+      {shown.length === 0 && <Typography color="textSecondary">{t('ui.list.nothingFound')}</Typography>}
+      <LongList items={shown} itemKey={({ id }) => id} label={t('settings.users.people.title')}>
+        {person => (<>
+          <ItemRow
+            leading={<Face name={person.displayName} size={32} />}
+            primary={person.id === people.me ? t('settings.users.people.you', { name: person.displayName }) : person.displayName}
+            secondary={whereabouts(person)}
+            state={person.disabled && <StatusLabel state="paused" label={t('settings.users.people.statusOff')} />}
+            trailing={<MoreMenu label={t('people.row.more', { name: person.displayName })} items={actionsFor(person)} />}
           />
-        )}
-        <Box>
-          <QuietButton type="submit" disabled={busy}>{t('settings.users.add.submit')}</QuietButton>
-        </Box>
-      </Box>
-      <NoticeAlert notice={notice} />
+          {person.disabled && <WaitingAutomations person={{ id: person.id, name: person.displayName }} />}
+        </>)}
+      </LongList>
+      {removed && <WaitingAutomations key={removed.id} person={{ id: removed.id, name: removed.displayName }} />}
+      <NoticeAlert notice={notice} onClose={() => setNotice(null)} />
+      <Sheet open={isAdding} title={t('settings.users.add.title')} onClose={() => setIsAdding(false)}>
+        <AddPerson teams={people.teams} takenNames={people.users.map(({ name }) => name)} onAdded={say} />
+      </Sheet>
+      {question && <question.Ask person={question.person} people={people} onDone={answered} onClose={() => setQuestion(undefined)} />}
     </Stack>
   );
 }

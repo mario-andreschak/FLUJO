@@ -13,11 +13,16 @@ const PART = 16 * 1024 * 1024;
 const chooseAndRestore = (file: File) => {
   fireEvent.change(screen.getByLabelText('Choose the file'), { target: { files: [file] } });
   fireEvent.click(screen.getByRole('button', { name: 'Bring back a backup' }));
-  confirmRestore();
 };
 const confirmRestore = () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Bring it back' }));
 const later = () => act(async () => { await jest.advanceTimersByTimeAsync(1_000); });
-const shown = () => act(async () => { await jest.advanceTimersByTimeAsync(500); });
+const shown = async () => {
+  await act(async () => { await jest.advanceTimersByTimeAsync(500); });
+  for (const name of ['Your backups', 'Backups you brought back']) {
+    const list = screen.queryByRole('button', { name, expanded: false });
+    if (list) fireEvent.click(list);
+  }
+};
 
 let saved: string[];
 beforeEach(() => {
@@ -100,7 +105,7 @@ it('sends a large file in parts, goes on where it stopped, and then restores it'
   expect(parts.map(({ url }) => Number(url.searchParams.get('offset')))).toEqual([0, 2 * PART]);
   const uploadId = parts[0].url.pathname.split('/').at(-1);
   expect(server.calls.filter(({ method }) => method === 'POST')).toEqual([expect.objectContaining({
-    body: { selections: expect.arrayContaining(['flows', 'chatHistory']), from: { uploadId, fileName: 'my-backup.zip' } },
+    body: { selections: expect.arrayContaining(['flows', 'chatHistory']), from: { uploadId, fileName: 'my-backup.zip' }, look: true },
   })]);
   expect(server.received.size).toBe(1);
   expect(screen.queryByText('Sending my-backup.zip to FLUJO')).toBeNull();
@@ -145,13 +150,15 @@ it('restores a backup that is kept here without sending it, once (#1509)', async
   render(<BackupSettings />);
   await shown();
   fireEvent.click(screen.getByRole('button', { name: 'Bring it back' }));
+  await shown();
   const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: 'Bring it back' });
   fireEvent.click(confirm);
   fireEvent.click(confirm);
   await shown();
-  const started = server.calls.filter(({ method }) => method === 'POST');
-  expect(started).toHaveLength(1);
-  expect(started[0].body).toEqual({ selections: ['flows'], from: { backupId: 'b1' } });
+  expect(server.calls.filter(({ method }) => method === 'POST').map(({ url, body }) => [url.pathname, body])).toEqual([
+    ['/api/backups', { selections: ['flows'], from: { backupId: 'b1' }, look: true }],
+    ['/api/backups/started-1', { confirmed: true }],
+  ]);
   expect(screen.getByText('Bringing back flujo-backup-2026-12-24.zip')).toBeInTheDocument();
 });
 
@@ -172,8 +179,42 @@ it('says when a kept backup could not come back, and it stays', async () => {
   await shown();
   server.start = () => answer({}, 500);
   fireEvent.click(screen.getByRole('button', { name: 'Bring it back' }));
-  confirmRestore();
   await shown();
   expect(screen.getByRole('alert')).toHaveTextContent('That did not work. Check the file');
   expect(screen.getByRole('button', { name: 'Bring it back' })).toBeInTheDocument();
+});
+
+it('asks before a backup changes anything: where it is from, where it goes, what it replaces', async () => {
+  const server = serve([job()]);
+  server.preview = {
+    madeAt: Date.UTC(2026, 11, 20, 9), from: { name: 'office', title: 'Office' }, isOfAnother: true,
+    parts: [{ selection: 'chatHistory', inFile: 1120, replaced: 14 }, { selection: 'flows', inFile: 3, replaced: 0 }, { selection: 'settings', inFile: 1, replaced: 1 }],
+  };
+  render(<BackupSettings />);
+  await shown();
+  fireEvent.click(screen.getByRole('button', { name: 'Bring it back' }));
+  await shown();
+  const question = screen.getByRole('dialog');
+  for (const text of [/^This backup was made in “Office” on Dec 20, 2026/, /It goes into another workspace: “Main workspace”/, /1,120 · 14 take the place of yours/, /take the place of yours$/, /Everything else you have stays, and so do your keys\. You can undo this for 30 days\./]) {
+    expect(within(question).getAllByText(text)).not.toHaveLength(0);
+  }
+  expect(server.calls.filter(({ url }) => url.pathname === '/api/backups/started-1')).toEqual([]);
+  fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+  await shown();
+  expect(server.backups.map(({ id }) => id)).toEqual(['b1']);
+});
+
+it('puts everything back as it was, and says how much stayed', async () => {
+  const restore = { success: true, status: 'complete' as const, selectionResults: { flows: { restored: 3, failed: 0 } } };
+  const server = serve([job({ kind: 'restore', restore, undoUntil: Date.UTC(2027, 0, 24) })]);
+  render(<BackupSettings />);
+  await shown();
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Undo' }));
+  await shown();
+  expect(server.calls.find(({ method }) => method === 'POST')).toMatchObject({ body: { undo: true } });
+  server.backups = [{ ...server.backups[0], state: 'finished', undoUntil: undefined, undone: { kept: 2 } }];
+  await later();
+  expect(screen.getByText('Undone, except for 2 things you changed since.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
 });

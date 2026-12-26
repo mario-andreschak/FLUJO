@@ -5,14 +5,13 @@ import { Alert, Box, Stack } from '@mui/material';
 import { v4 as uuid } from 'uuid';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { useSetupServices } from '@/frontend/chat/setup/services';
-import { ListNotLoaded } from '@/frontend/components/shared/Loaded';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { GoneHere } from '@/frontend/components/trash/Gone';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import { useDeletion } from '@/frontend/components/trash/useDeletion';
 import { EmptyState, MainButton, PageHead, QuietButton, Reason, TabbedContent, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
+import NotRead, { MayBeOld } from '@/frontend/components/shared/NotRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useIsReached } from '@/frontend/hooks/useIsReached';
 import { useReading } from '@/frontend/hooks/useReading';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { plannedExecutionsService, type PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
@@ -46,8 +45,7 @@ export default function AutomationsPage() {
   const i18n = useI18n();
   const { t, tp } = i18n;
   const address = useAutomationAddress();
-  const { entries, paused, goesOnAt, at, timezone, failed, load, save, change, refused, forgetRefusal, setPaused, pauseInDoubt } = useAutomations();
-  const isNotRead = useIsReached() && failed !== undefined;
+  const { entries, paused, goesOnAt, at, timezone, failure, load, save, change, refused, forgetRefusal, setPaused, pauseInDoubt } = useAutomations();
   const { agents, names } = useAutomationNames(entries, timezone);
   const rest = useRest(entries, change);
   const [isTrashOpen, setIsTrashOpen] = useState(false);
@@ -124,9 +122,7 @@ export default function AutomationsPage() {
 
   const list = () => {
     if (!entries) {
-      return isNotRead
-        ? <ListNotLoaded title={t('automations.page.notRead')} reason={failed} onAgain={load} />
-        : <Spinner />;
+      return failure ? <NotRead failure={failure} onTryAgain={load} /> : <Spinner />;
     }
     if (entries.length === 0 && openId) return <GoneHere key={openId} kind="automation" id={openId} onBack={load} />;
     if (entries.length === 0) {
@@ -186,11 +182,7 @@ export default function AutomationsPage() {
                 {t(pauseInDoubt ? 'automations.page.pauseInDoubt' : 'automations.page.goOnInDoubt')}
               </Alert>
             )}
-            {isNotRead && entries && (
-              <Alert severity="warning" action={<QuietButton size="small" onClick={() => void load()}>{t('common.tryAgain')}</QuietButton>}>
-                {t('automations.page.stale')}
-              </Alert>
-            )}
+            {Boolean(failure) && entries && <MayBeOld failure={failure} onTryAgain={load} />}
             {isGone && <Alert severity="info" onClose={address.closeForm}>{t('magicLink.notFound')}</Alert>}
             <Failed reason={deletion.failed?.reason} onClose={deletion.forgetFailure}>{deletion.failed?.text}</Failed>
             <Failed reason={clearing.failed?.reason} onClose={clearing.forgetFailure}>{clearing.failed?.text}</Failed>

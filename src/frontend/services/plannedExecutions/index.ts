@@ -245,9 +245,7 @@ class PlannedExecutionsService {
   async loadRunsBetween(from: number, to: number, each: number): Promise<RunsOfAutomation[] | null> {
     try {
       const query = new URLSearchParams({ from: new Date(from).toISOString(), to: new Date(to).toISOString(), each: String(each) });
-      const response = await fetch(`/api/planned-executions/runs?${query}`);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return ((await response.json()) as { automations: RunsOfAutomation[] }).automations;
+      return (await answerOf<{ automations: RunsOfAutomation[] }>(await fetch(`/api/planned-executions/runs?${query}`))).automations;
     } catch (error) {
       log.warn('Failed to load the runs of a day', error);
       return null;

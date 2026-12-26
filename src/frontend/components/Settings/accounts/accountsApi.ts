@@ -1,8 +1,8 @@
 import { TEAM_ROLES, type TeamRole } from '@/shared/types/accountRules';
+import { RequestError } from '@/frontend/utils/request';
 import type {
   ApiResult, ApiToken, Loaded, PeopleList, Person, TeamCandidate, TeamMemberRow, TeamName, TeamRow, TeamsList,
 } from './types';
-import { RequestError } from '@/frontend/utils/request';
 
 export async function callApi(url: string, method: string, body: unknown, signal: AbortSignal): Promise<ApiResult> {
   const response = await fetch(url, {
@@ -92,27 +92,25 @@ function teamsListFrom(value: Record<string, unknown>): TeamsList | null {
   return { teams: value.teams.filter(isTeamRow), people: value.people.filter(isTeamCandidate) };
 }
 
+const refusalOf = ({ body, status }: ApiResult) => new RequestError(body, status);
+
 export async function loadAccounts(signal: AbortSignal): Promise<Loaded> {
   const session = await callApi('/api/accounts/session', 'GET', undefined, signal);
-  const loadedAt = Date.now();
-  if (session.code === 'ACCOUNTS_DAMAGED' || session.body.mode === 'damaged') {
-    return { kind: 'ready', mode: 'damaged', user: null, tokens: [], people: null, teams: null, loadedAt, problem: null };
-  }
-  if (!session.ok) return { kind: 'failed', reason: session.error };
-  if (session.body.mode !== 'on') {
-    return { kind: 'ready', mode: 'off', user: null, tokens: [], people: null, teams: null, loadedAt, problem: null };
-  }
+  const nobody = { user: null, tokens: [], people: null, teams: null, loadedAt: Date.now() };
+  if (session.code === 'ACCOUNTS_DAMAGED' || session.body.mode === 'damaged') return { mode: 'damaged', ...nobody };
+  if (!session.ok) throw refusalOf(session);
+  if (session.body.mode !== 'on') return { mode: 'off', ...nobody };
   const user = isPerson(session.body.user) ? session.body.user : null;
-  if (!user) return { kind: 'ready', mode: 'on', user: null, tokens: [], people: null, teams: null, loadedAt, problem: null };
+  if (!user) return { mode: 'on', ...nobody };
   const [tokens, people, teams] = await Promise.all([
     callApi('/api/accounts/tokens', 'GET', undefined, signal),
     user.role === 'admin' ? callApi('/api/accounts/users', 'GET', undefined, signal) : Promise.resolve(null),
     callApi('/api/accounts/teams', 'GET', undefined, signal),
   ]);
-  const problems = [tokens, people, teams].filter((result): result is ApiResult => result !== null && !result.ok);
+  const problem = [tokens, people, teams].find(result => result !== null && !result.ok);
   const peopleList = people?.ok && isPeopleList(people.body) ? people.body : null;
   return {
-    kind: 'ready',
+    ...nobody,
     mode: 'on',
     user,
     tokens: tokens.ok && Array.isArray(tokens.body.tokens) ? tokens.body.tokens.filter(isApiToken) : [],
@@ -120,7 +118,6 @@ export async function loadAccounts(signal: AbortSignal): Promise<Loaded> {
       ? { ...peopleList, teams: Array.isArray(peopleList.teams) ? peopleList.teams.filter(isTeamName) : [] }
       : null,
     teams: teams.ok ? teamsListFrom(teams.body) : null,
-    loadedAt,
-    problem: problems[0] ? { reason: problems[0].error } : null,
+    ...(problem ? { problem: refusalOf(problem) } : {}),
   };
 }

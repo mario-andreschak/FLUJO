@@ -13,6 +13,8 @@ import { SwitchRow, TextRow } from './SavedRow';
 
 const COUNTED: readonly ChangeTopic[] = ['usage'];
 
+const USUALLY: MonthSpending = { month: '', usd: 0, isForYou: true };
+
 /** "5", "5.50" and "5,50"; nothing for no amount. */
 const amountOf = (text: string): number | null => (text.trim() ? Number(text.trim().replace(',', '.')) : null);
 
@@ -22,7 +24,7 @@ export default function MonthAmountSettings() {
   const { money } = useUsageWords();
   const reading = useReading<MonthSpending>(monthSpendingAddress(), request, COUNTED);
   return (
-    <WhenRead from={reading}>
+    <WhenRead from={reading} usually={USUALLY}>
       {({ usd, amount }) => (
         <>
           <TextRow
@@ -31,7 +33,7 @@ export default function MonthAmountSettings() {
             description={`${t('settings.month.help')} ${t('settings.month.now', { sum: money(usd) })}`}
             placeholder={t('settings.month.none')}
             inputMode="decimal"
-            width={160}
+            width={180}
             stored={amount ? formatNumber(amount.usd, { useGrouping: false }) : ''}
             problemOf={(text) => {
               const wanted = amountOf(text);

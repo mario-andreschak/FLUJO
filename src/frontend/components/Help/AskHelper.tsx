@@ -1,11 +1,11 @@
 "use client";
 
 import React, { useRef, useState } from 'react';
-import { Box, TextField, Typography } from '@mui/material';
+import { Box, Typography } from '@mui/material';
 import { useRouter } from 'next/navigation';
 import { v4 as uuidv4 } from 'uuid';
 import { useChatModels } from '@/frontend/components/Chat/hooks/useChatModels';
-import { MainButton, QuietButton } from '@/frontend/components/ui';
+import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
 import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
@@ -77,7 +77,9 @@ export default function AskHelper() {
       }}
       sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 1 }}
     >
-      <TextField
+      <Field
+        isLabelHidden
+        label={t('help.ask.title')}
         multiline
         maxRows={8}
         value={question}
@@ -88,7 +90,6 @@ export default function AskHelper() {
           void ask();
         }}
         placeholder={t('help.ask.example')}
-        slotProps={{ htmlInput: { 'aria-label': t('help.ask.title') } }}
         sx={{ flex: '1 1 260px', minWidth: 0 }}
       />
       <MainButton type="submit" disabled={!question.trim() || isSending}>{t('help.ask.send')}</MainButton>

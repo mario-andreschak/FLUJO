@@ -3,6 +3,7 @@
 import type { ElicitResult } from '@modelcontextprotocol/sdk/types.js';
 import type OpenAI from 'openai';
 import { ChatWorksElsewhereError } from '@/backend/execution/flow/chatRequestError';
+import { refusalOf, type Refusal } from '@/shared/refusal';
 import { appendRawForState, messagesNotLogged } from '@/backend/execution/flow/conversationLog';
 import { isConversationExecutionLocked, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
@@ -60,7 +61,7 @@ export type AnswerOutcome =
   /** `answer` is the one that counts: this one, or with `repeat` the one given before. It is missing for a run that saves no chat. */
   | { outcome: 'answered'; conversationId: string; answer?: PendingInputAnswer; repeat?: boolean; changed?: ChangedPlaces }
   | { outcome: 'not_waiting' }
-  | { outcome: 'refused'; status: 400 | 403 | 409 | 503; error: string; code?: string };
+  | { outcome: 'refused'; status: 400 | 403 | 409 | 503 } & Refusal;
 
 const refused = (status: 400 | 409, error: string): AnswerOutcome => ({ outcome: 'refused', status, error });
 

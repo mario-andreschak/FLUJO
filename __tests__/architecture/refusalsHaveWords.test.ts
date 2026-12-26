@@ -10,6 +10,7 @@ const READ_BY_A_PROGRAM: Readonly<Record<string, string>> = {
   OPERATIONS_UNAVAILABLE: 'npm run operations:inspect',
   SNAPSHOT_FAILED: 'the program that keeps cloud workers',
   WORKER_NOT_READY: 'the program that keeps cloud workers',
+  WORKSPACE_NOT_NAMED: 'a program that calls without the name of a workspace',
   TOKEN_SCOPE_MISSING: 'a program that calls with an API token',
   execution_extension: 'a run inside another program; its pages are never open',
   original_owner_invalid_input: 'the program of the original owner',

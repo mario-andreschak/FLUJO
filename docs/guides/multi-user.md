@@ -44,6 +44,12 @@ are copied to the first admin, so scripts and MCP clients keep working.
 - Everybody changes their own password in **Settings → People** with the old
   one. That signs them out everywhere else. For a forgotten one an admin sets a
   new one there; if nobody can sign in, see the command at the end.
+- Admins see one row for each person: rename, a new password, admin or member,
+  use of the computer, turn off, or **Remove for good**. Whoever removes somebody
+  chooses where the workspaces of that person alone go: to the admin, or into the
+  trash for 30 days. Chats, agents and automations in the workspaces of teams stay.
+- When somebody else deletes the workspace of a person, that person reads who did it
+  and until when it can come back.
 - Settings show only what the person may use; in the place of the rest stands
   one sentence with who may.
 - Wrong passwords slow that name down: 1 second, then twice as long each time,
@@ -70,13 +76,16 @@ People → Teams**; the admin and the team's owners then add people.
 | Viewer | Only look; cannot change or run anything |
 
 - **Add or invite.** "Add now" puts the person in at once; "Invite" lets them
-  accept or decline first in their own Settings.
-- **Team workspaces.** A team owner (or admin) makes one with "New team
-  workspace". An admin can also give an existing workspace to a team.
+  accept or decline first. The invitation stands under "Needs you" in their left
+  column, and on the page of somebody who has no workspace yet.
+- **Team workspaces.** A team owner (or admin) makes one under "New workspace
+  for the team". An admin can also give an existing workspace to a team.
 - **Looking only.** A viewer opens every page. Fields and switches are off,
   what would change something is not offered, and one line on top says whom to
   ask. What belongs to the person alone (language,
   colours, searching and sorting) works.
+- **Delete a team.** The admin chooses who gets its workspaces, with everything
+  inside. "Undo" makes the team again.
 - **Remove someone.** They lose access at their next click, and open live views
   close within a second. Their page says that they can no longer open the
   workspace and leads to their own. What they were typing is not lost: they can
@@ -96,6 +105,14 @@ People → Teams**; the admin and the team's owners then add people.
   lists what the team still has to enter (for example its own API key) and the
   models or servers it uses that the team workspace does not have yet. A copied
   MCP server starts turned off.
+
+## Programs with an API token
+
+A program signs in with an API token of a person ("Your API tokens" in
+Settings → People). It says which workspace it means with `?workspace=NAME` in
+the address or the header `x-flujo-workspace`. When it names none, FLUJO takes
+the only workspace the person has; with several, the answer (400,
+`WORKSPACE_NOT_NAMED`) lists them.
 
 ## Host access
 

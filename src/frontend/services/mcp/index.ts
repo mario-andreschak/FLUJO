@@ -76,22 +76,22 @@ class MCPService {
   /**
    * Load server configurations from the backend
    */
-  async loadServerConfigs(): Promise<MCPServerConfig[] | { error: string }> {
+  async loadServerConfigs(): Promise<MCPServerConfig[] | { error: string; failure: unknown }> {
     try {
       const response = await fetch('/api/mcp/servers');
       const data = await response.json();
 
       if (!response.ok || (data && data.error)) {
-        const error = new RequestError(data, response.status).message;
-        log.warn('Failed to load server configs:', error);
-        return { error };
+        const failure = new RequestError(data, response.status);
+        log.warn('Failed to load server configs:', failure.words);
+        return { error: failure.message, failure };
       }
 
       // GET /api/mcp/servers returns the configs array directly.
       return data.map(namedInWords);
     } catch (error) {
       log.warn('Failed to load server configs:', error);
-      return { error: reasonOf(error) };
+      return { error: reasonOf(error), failure: error };
     }
   }
 

@@ -403,16 +403,24 @@ describe('files in a project folder', () => {
 
   describe('that a program writes after the work that started it has ended', () => {
     const terminal = (name: string, args: Record<string, unknown>) => bashCallTool(name, args, undefined, 'run:theirs');
-    const calls = async (name: string, args: Record<string, unknown> = {}) => {
-      const client = { listTools: async () => ({ tools: [] }), callTool: () => terminal(name, args) } as unknown as Client;
+    const calls = async (name: string, args: Record<string, unknown>, isDone: () => Promise<boolean>) => {
+      const answerWhenDone = async () => {
+        const answer = await terminal(name, args);
+        await waitUntil(isDone);
+        return answer;
+      };
+      const client = { listTools: async () => ({ tools: [] }), callTool: answerWhenDone } as unknown as Client;
       const answer = await callTool(client, 'files', name, args, undefined, undefined, undefined, undefined, undefined, 'run:theirs', undefined, undefined, 'theirs');
       expect(answer).toMatchObject({ success: true });
     };
+    /** The clock of a disk runs in steps, so a change right behind an answer still counts as made by the call. */
+    // eslint-disable-next-line flujo/no-fixed-sleep-in-tests -- the time between the answer and the change is what decides whose change it is; no work is waited for
+    const aMomentLater = () => new Promise(resolve => { setTimeout(resolve, 200); });
     const laterInThreeSeconds = "setTimeout(()=>fs.writeFileSync('later.txt','b'),3000)";
-    /** Writes `first.txt` at once. */
+    /** Writes `first.txt` before the call answers. */
     const startProgram = async (then = laterInThreeSeconds) => {
       getConversationStates().set('theirs', { ...newChat('theirs'), status: 'running' });
-      await asStudio(() => calls('start', { command: `node -e "const fs=require('fs');fs.writeFileSync('first.txt','a');${then}"`, cwd: folder, detached: true }));
+      await asStudio(() => calls('start', { command: `node -e "const fs=require('fs');fs.writeFileSync('first.txt','a');${then}"`, cwd: folder, detached: true }, async () => await read('first.txt') === 'a'));
       await waitUntil(async () => (await listMachineChanges()).length > 0);
       releaseRunOwnedWork('run:theirs', 'theirs', { bash: false });
     };
@@ -443,6 +451,7 @@ describe('files in a project folder', () => {
       await startProgram('setInterval(()=>{},1000)');
       const [change] = await listMachineChanges();
       expect(await filesOf(change.id)).toEqual(['first.txt']);
+      await aMomentLater();
       await write('mine.txt', 'new words\n');
       await write('chapter.txt', 'a new chapter\n');
 

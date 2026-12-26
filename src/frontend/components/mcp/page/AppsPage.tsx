@@ -5,13 +5,13 @@ import { Alert, Box, Typography } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { useAwayText } from '@/frontend/components/Fleet/useAwayText';
 import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
-import { ListNotLoaded } from '@/frontend/components/shared/Loaded';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import {
   ChosenBar, EmptyState, ListAndDetails, ListTools, MainButton, PageHead, QuietButton, Said, Sheet, UndoToast,
 } from '@/frontend/components/ui';
 import { GoneHere } from '@/frontend/components/trash/Gone';
+import NotRead from '@/frontend/components/shared/NotRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useFileDrop } from '@/frontend/hooks/useFileDrop';
 import { useUiPreference } from '@/frontend/hooks/useUiPreference';
@@ -53,7 +53,7 @@ function download(fileName: string, text: string) {
 export default function AppsPage() {
   const { t } = useI18n();
   const address = useAppAddress();
-  const { store, apps: known, statuses, starting, usage, newNames, isLoaded, loadFailed, problems, gone, change } = useApps();
+  const { store, apps: known, statuses, starting, usage, newNames, isLoaded, failure: whyNotRead, problems, gone, change } = useApps();
   const load = store.loadAll;
   useAfterMachineChangeUndone('app', load);
   const lineOf = useAppLine();
@@ -193,9 +193,7 @@ export default function AppsPage() {
           <SaveNotices apps={apps} problems={problems} onTryAgain={() => void store.saveRefusedAgain()} onForget={store.forgetRefused} />
         </Box>
         {!isLoaded ? (
-          loadFailed !== undefined
-            ? <ListNotLoaded title={t('apps.notLoaded')} reason={loadFailed} onAgain={load} />
-            : <Spinner />
+          whyNotRead ? <NotRead failure={whyNotRead} onTryAgain={load} /> : <Spinner />
         ) : apps.length === 0 && !isMissing ? <EmptyState title={t('apps.empty')} action={addButton} /> : (
           <ListAndDetails
             detailsOpen={wanted !== undefined || isMissing}

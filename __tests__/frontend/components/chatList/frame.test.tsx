@@ -67,7 +67,7 @@ describe('the column on a phone', () => {
   beforeEach(() => openBrowser({ wide: false, touch: true }));
   afterEach(() => closeBrowser());
 
-  const menu = () => screen.getByRole('button', { name: 'Open the menu, 1 chat needs you' });
+  const menu = () => screen.getByRole('button', { name: 'Open the menu, 1 thing needs you' });
 
   it('is behind the menu button, which says how many chats need you, and goes when a chat is chosen', async () => {
     await openPage(server());

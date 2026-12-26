@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useState } from 'react';
-import { Autocomplete, FormLabel, Stack, TextField, Typography } from '@mui/material';
-import { Sheet, StatusLabel } from '@/frontend/components/ui';
+import { Autocomplete, Stack, Typography } from '@mui/material';
+import { Field, Sheet, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useSavedValue } from '@/frontend/hooks/useSavedValue';
 import { dayInputValue } from '@/frontend/utils/dayInput';
@@ -34,7 +34,6 @@ function WaitsFor({ item }: { item: PersonaWorkItem }) {
   const inputId = `waits-for-${item.id}`;
   return (
     <div>
-      <FormLabel htmlFor={inputId} sx={{ display: 'block', mb: 0.75, color: 'text.primary', fontWeight: 570 }}>{t('agentPage.task.first')}</FormLabel>
       <Autocomplete
         multiple
         id={inputId}
@@ -49,11 +48,11 @@ function WaitsFor({ item }: { item: PersonaWorkItem }) {
           flush();
         }}
         renderInput={(params) => (
-          <TextField
+          <Field
             {...params}
-            error={Boolean(failure)}
-            slotProps={{ ...params.slotProps, formHelperText: { component: 'div' } }}
-            helperText={failure ? <NotSaved cause={failure} /> : t('agentPage.task.firstHelp')}
+            label={t('agentPage.task.first')}
+            error={failure ? <NotSaved cause={failure} /> : undefined}
+            help={t('agentPage.task.firstHelp')}
           />
         )}
       />

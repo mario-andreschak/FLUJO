@@ -1,10 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { Box, Checkbox, FormControlLabel, InputAdornment, Stack, TextField, Typography } from '@mui/material';
+import { Box, Checkbox, FormControlLabel, Stack, Typography } from '@mui/material';
 import SearchRounded from '@mui/icons-material/SearchRounded';
 import { ForOneself } from '@/frontend/access/LookOnly';
-import { Found, LongList, QuietButton } from '@/frontend/components/ui';
+import { Field, Found, LongList, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { MCPToolResponse } from '@/shared/types/mcp';
 import { nameOfTool, sectionOfTool } from './toolWords';
@@ -34,14 +34,13 @@ export default function ToolChoices({ tools, chosen, onChange }: {
       </Stack>
       {tools.length > LONG_LIST && (
         <ForOneself>
-          <TextField
+          <Field
+            type="search"
+            label={t('agentEdit.app.searchTools')}
             fullWidth
             size="small"
-            type="search"
             value={search}
             onChange={event => setSearch(event.target.value)}
-            placeholder={t('agentEdit.app.searchTools')}
-            slotProps={{ htmlInput: { 'aria-label': t('agentEdit.app.searchTools') }, input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> } }}
             sx={{ mb: 1.5 }}
           />
           <Found search={search} count={found.length} />

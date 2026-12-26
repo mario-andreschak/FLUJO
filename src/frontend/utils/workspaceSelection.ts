@@ -17,7 +17,7 @@ import { earlyAnswerOr } from './earlyAnswers';
  *     previous workspace's data instead of showing it under the new tab.
  */
 
-import type { WorkspaceRight } from '@/shared/types/accounts';
+import type { WorkspaceOwnerName, WorkspaceRight } from '@/shared/types/accounts';
 
 export const DEFAULT_WORKSPACE = 'default-workspace';
 export const WORKSPACE_STORAGE_KEY = 'flujo-ui:workspace';
@@ -511,4 +511,6 @@ export interface WorkspaceInfo {
   may?: readonly WorkspaceRight[];
   /** Who can give a right, by name. */
   admins?: readonly string[];
+  /** Whose it is. Left out where nobody signs in with an own account, and while it is nobody's. */
+  owner?: WorkspaceOwnerName;
 }

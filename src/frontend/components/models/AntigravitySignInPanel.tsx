@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, CircularProgress, Link, Paper, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, CircularProgress, Link, Paper, Stack, Typography } from '@mui/material';
+import { Field } from '@/frontend/components/ui';
 import LoginRoundedIcon from '@mui/icons-material/LoginRounded';
 import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded';
 import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded';
@@ -191,15 +192,14 @@ export default function AntigravitySignInPanel({ status, onChanged }: Antigravit
             {t('models.antigravitySignIn.openLink')}
           </Button>
           {link.mode === 'code' ? (
-            <TextField
+            <Field
               label={t('models.antigravitySignIn.codeLabel')}
               value={code}
               onChange={event => setCode(event.target.value)}
               autoComplete="off"
               disabled={busy === 'finishing'}
               slotProps={{ htmlInput: { spellCheck: false, maxLength: 4000 } }}
-              helperText={t('models.antigravitySignIn.browserNote')}
-              fullWidth
+              help={t('models.antigravitySignIn.browserNote')}
             />
           ) : null}
           <Typography variant="caption" color="text.secondary">

@@ -22,6 +22,7 @@ import type { StandInServer } from '../standInServer';
 import { aWhile } from '../chatWindow';
 import { choose, click, fieldOf, messageWith, openTalk, wait, withMatter, write } from './openTalk';
 import { answers, asks, calls, results, says } from './talkFixtures';
+import { showDetails } from '../../../helpers/showDetails';
 
 const mayRun = { kind: 'approval', text: 'bash__run', actions: ['approve', 'reject'] } satisfies Partial<Matter>;
 
@@ -331,7 +332,7 @@ describe('what waits for the person', () => {
       options: { error: { message: '401 bad key', errorClass: 'authentication', httpStatus: 401, details: { type: 'invalid_api_key' } }, ai: { id: 'm 1', name: 'Claude' } },
     });
     const card = screen.getByRole('region', { name: 'The AI did not accept your sign-in' });
-    expect(within(card).getByRole('link', { name: 'Open the AI' }).getAttribute('href')).toBe('/models?edit=m%201');
+    expect(within(card).getByRole('link', { name: 'Open the AI' }).getAttribute('href')).toBe('/models?edit=m%201&repair=key');
     expect(within(card).queryByText(/401 bad key/)).toBeNull();
     await click('Details');
     expect(within(card).getByText(/401 bad key/)).toBeTruthy();
@@ -837,7 +838,7 @@ describe('work that ended before it was done', () => {
   it('says why, and goes on when the person wants that, also where nobody is asked', async () => {
     const { server } = await openTalk(undefined, on => on.changeRow('chat', failed));
     const card = within(screen.getByRole('region', { name: 'The AI did not accept your sign-in' }));
-    expect(card.getByRole('link', { name: 'Open the AI' }).getAttribute('href')).toBe(`/models?edit=${server.openChat('chat', {}).setup.answerer.id}`);
+    expect(card.getByRole('link', { name: 'Open the AI' }).getAttribute('href')).toBe(`/models?edit=${server.openChat('chat', {}).setup.answerer.id}&repair=key`);
     expect(card.queryByRole('button', { name: 'Put away' })).toBeNull();
     await click('Try again');
     expect(server.row('chat')).toMatchObject({ status: 'running' });

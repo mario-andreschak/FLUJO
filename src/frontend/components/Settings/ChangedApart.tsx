@@ -17,20 +17,20 @@ export default function ChangedApart() {
   const reading = useReading<FileChanges>('/api/snapshots?apart');
   const [working, setWorking] = useState<string>();
   const [notes, setNotes] = useState<string[]>([]);
-  const [failed, setFailed] = useState<string>();
+  const [failure, setFailure] = useState<string>();
   const isEmpty = !reading.value?.files.length;
-  if (isEmpty && !reading.failure && notes.length === 0 && failed === undefined) return null;
+  if (isEmpty && !reading.failure && notes.length === 0 && failure === undefined) return null;
 
   const bringBack = async (path: string) => {
     setWorking(path);
-    setFailed(undefined);
+    setNotes([]);
+    setFailure(undefined);
     try {
       const { files } = await request<BroughtBackFiles>('/api/snapshots', 'PATCH', { bringBack: [path] });
       setNotes(backWords(files, t));
       await reading.readAgain();
     } catch (error) {
-      setNotes([]);
-      setFailed(reasonOf(error));
+      setFailure(reasonOf(error));
     } finally {
       setWorking(undefined);
     }
@@ -40,8 +40,8 @@ export default function ChangedApart() {
       <Typography component="h3" variant="subtitle1">{t('settings.fileStates.apart')}</Typography>
       <Typography variant="body2" color="textSecondary">{t('settings.fileStates.apartHelp')}</Typography>
       {notes.map(note => <Alert key={note} severity="info" sx={{ mt: 1 }}>{note}</Alert>)}
-      {failed !== undefined && <Alert severity="error" sx={{ mt: 1 }}><Reason says={t('chat.details.notDone')}>{failed}</Reason></Alert>}
-      <WhenRead from={reading}>
+      {failure !== undefined && <Alert severity="error" sx={{ mt: 1 }}><Reason says={t('chat.details.notDone')}>{failure}</Reason></Alert>}
+      <WhenRead from={reading} usually={null}>
         {({ files }) => (
           <LongList items={files} itemKey={({ path }) => path} label={t('settings.fileStates.apart')}>
             {file => (

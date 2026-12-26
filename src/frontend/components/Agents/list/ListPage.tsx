@@ -1,14 +1,14 @@
 'use client';
 
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Box, Stack, Typography } from '@mui/material';
+import { Box, Stack, Typography } from '@mui/material';
 import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
 import { nameOfModel } from '@/frontend/components/models/page/modelOrder';
-import { ListNotLoaded } from '@/frontend/components/shared/Loaded';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import { ChosenBar, EmptyState, ListAndDetails, ListTools, MainButton, PageHead, QuietButton } from '@/frontend/components/ui';
 import { GoneHere } from '@/frontend/components/trash/Gone';
+import NotRead, { MayBeOld } from '@/frontend/components/shared/NotRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import type { Model } from '@/shared/types/model';
@@ -93,7 +93,7 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
 
   const { agents, at } = list;
   const items = useMemo(() => {
-    if (!agents || (!memory.found && !memory.hasFailed)) return undefined;
+    if (!agents || (!memory.found && !memory.failure)) return undefined;
     const names = new Map(models?.map(model => [model.id, nameOfModel(model)]));
     return agentItems({
       agents,
@@ -101,7 +101,7 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
       unfinished: memory.found?.unfinished ?? [],
       nameOfAi: id => names.get(id) ?? '…',
     }).filter(({ id }) => !leaving.has(id));
-  }, [agents, memory.found, memory.hasFailed, models, leaving]);
+  }, [agents, memory.found, memory.failure, models, leaving]);
   const sections = useMemo(() => sectionsOf(findItems(items ?? [], search), view, t('agents.noAi')), [items, search, view, t]);
   const folders = useMemo(() => collectFolders(items ?? [], folderOf), [items]);
 
@@ -178,9 +178,7 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
 
   const content = () => {
     if (!items) {
-      return list.failed !== undefined && !agents
-        ? <ListNotLoaded title={t('agents.notRead')} reason={list.failed} onAgain={list.readAgain} />
-        : <Spinner />;
+      return list.failure && !agents ? <NotRead failure={list.failure} onTryAgain={list.readAgain} /> : <Spinner />;
     }
     if (items.length === 0 && !goneId) {
       return (
@@ -216,8 +214,8 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
     <>
       <PageHead title={t('agents.title')} action={items?.length !== 0 && add} />
       <Box sx={{ mt: 2, '& > .MuiAlert-root': { mb: 2 } }}>
-        {items && list.failed !== undefined && <Alert severity="warning" action={<QuietButton size="small" onClick={() => void list.readAgain()}>{t('ui.tryAgain')}</QuietButton>}>{t('agents.stale')}</Alert>}
-        {items && memory.hasFailed && <Alert severity="warning" action={<QuietButton size="small" onClick={() => void memory.readAgain()}>{t('ui.tryAgain')}</QuietButton>}>{t('agents.memoryNotRead')}</Alert>}
+        {items && Boolean(list.failure) && <MayBeOld failure={list.failure} onTryAgain={list.readAgain} />}
+        {items && Boolean(memory.failure) && <MayBeOld failure={memory.failure} onTryAgain={memory.readAgain}>{t('agents.memoryNotRead')}</MayBeOld>}
         {content()}
       </Box>
       <RecentlyDeletedDialog kind={KINDS_IN_TRASH} open={isTrashOpen} onClose={() => setTrashOpen(false)} onRestored={readAgain} />

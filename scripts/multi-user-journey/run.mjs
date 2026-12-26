@@ -82,16 +82,19 @@ export function teamStages(people) {
   const inOwn = inWorkspace(ben.name);
   const copyDialog = `Copy “${people.benFlow}” to another workspace`;
   const openAgent = [goto(inTeam('/flows')), click('link', people.flow), click('button', 'Edit', { exact: true }), waitFor('tab', 'Build')];
-  const membersOfTeam = { role: 'table', name: `Members of ${team}` };
-  const openTeam = [goto('/settings?section=users'), waitFor('region', `Team ${team}`, { exact: true })];
-  const makeBen = (role) => [{ do: 'select', label: `Role of ${ben.name} in ${team}`, option: role, within: membersOfTeam }, see(role, { within: membersOfTeam })];
+  const membersOfTeam = { role: 'list', name: `Members of ${team}` };
+  const choose = (menu, item, within) => [click('button', menu, { within }), click('menuitem', item, { exact: true })];
+  const showTeams = click('button', 'Teams', { exact: true });
+  const openTeam = [goto('/settings?section=users'), showTeams, waitFor('region', `Team ${team}`, { exact: true })];
+  const makeBen = (role) => [...choose(`More for ${ben.display}`, `Role: ${role}`, membersOfTeam), see(role, { within: membersOfTeam })];
+  const adding = { role: 'dialog', name: `Add somebody to ${team}` };
   const addBen = [
-    { do: 'select', label: `Person to add to ${team}`, option: ben.display, within: teamSection },
-    { do: 'select', label: `Role in ${team}`, option: 'Member', within: teamSection },
-    { do: 'select', label: `How to add to ${team}`, option: 'Add now', within: teamSection },
-    click('button', 'Add to team', { within: teamSection }), see(ben.display, { within: membersOfTeam }),
+    click('button', 'Add somebody…', { within: teamSection }), { do: 'select', label: 'Who', option: ben.display, within: adding },
+    click('button', 'Add to team', { within: adding }), see(ben.display, { within: membersOfTeam }),
   ];
-  const turnBen = (name) => click('button', name, { exact: true, within: { role: 'row', name: `${ben.name} ${ben.display} Member` } });
+  const everybody = { role: 'list', name: 'People' };
+  const turnBen = (name) => choose(`More for ${ben.display}`, name, everybody);
+  const removeBen = choose(`More for ${ben.display}`, 'Remove', membersOfTeam);
   const signInAgain = { exact: false, within: { role: 'dialog', name: 'Your sign-in has ended.' } };
   const LOOK_ONLY = 'You can look here. Ask an owner of the team if you want to change something.';
   const WHO_CAN_START = 'Only someone who may use the computer FLUJO runs on can do this. An admin can allow it.';
@@ -126,9 +129,9 @@ export function teamStages(people) {
       click('button', 'Turn on sign-in'), see(`Signed in as`),
     ] },
     { id: 'anna-adds-ben', who: 'anna', title: 'Anna adds Ben as a person', steps: [
-      fill('Sign-in name', ben.name), fill('Display name', ben.display), fill('Password', ben.password),
-      click('button', 'Add person'), see(`Added ${ben.name}. They can sign in now.`),
-      see(ben.name, { within: { role: 'table', name: 'People' } }),
+      click('button', 'Add a person'), fill('Name', ben.display, { exact: true }), fill('Name for signing in', ben.name), fill('Password', ben.password),
+      click('button', 'Add person', { exact: true }), see(`${ben.display} can sign in now, with the name ${ben.name}.`),
+      see(ben.display, { within: everybody }),
     ] },
     // Someone with no workspace gets a personal one at their first sign-in, so Ben signs in before he joins a team.
     { id: 'ben-signs-in', who: 'ben', title: 'Ben signs in and lands in his own new workspace', steps: [
@@ -136,11 +139,12 @@ export function teamStages(people) {
       waitFor('button', `Current workspace: ${ben.name}`),
     ] },
     { id: 'anna-makes-team', who: 'anna', title: 'Anna makes a team, adds Ben as a member and makes a team workspace', steps: [
-      fill('Team name', team), { do: 'select', label: 'First owner (optional)', option: anna.display, exactOption: false },
-      click('button', 'Make team'), waitFor('region', `Team ${team}`, { exact: true }),
+      showTeams, click('button', 'Make a team'), fill('Team name', team), { do: 'select', label: 'First owner (optional)', option: anna.display, exactOption: false },
+      click('button', 'Make team', { exact: true }), waitFor('region', `Team ${team}`, { exact: true }),
       ...addBen,
-      fill(`New workspace for ${team}`, workspace, { within: teamSection }),
-      click('button', 'Make team workspace', { within: teamSection }),
+      ...choose(`More for the team ${team}`, 'New workspace for the team…', teamSection),
+      fill('Name', workspace, { within: { role: 'dialog', name: `New workspace for ${team}` } }),
+      click('button', 'Create', { exact: true }),
       click('button', `Open ${workspace}`, { within: teamSection }),
     ] },
     { id: 'anna-builds-team-agent', who: 'anna', title: 'Anna makes an agent in the team workspace', steps: buildAgent(inTeam, people.flow, 'Keep notes for the team.') },
@@ -196,7 +200,7 @@ export function teamStages(people) {
     ] },
     { id: 'ben-is-removed-while-writing', title: 'Anna takes Ben out of the team while he writes: he can copy his text, and it is saved once he is back', turns: [
       ...writesOnASlowLine(WHILE_REMOVED),
-      ['anna', [...openTeam, click('button', `Remove ${ben.name} from ${team}`, { within: teamSection })]], lineIsFast,
+      ['anna', [...openTeam, ...removeBen]], lineIsFast,
       ['ben', [
         waitFor('heading', `You can no longer open ${workspace}.`),
         click('button', 'Copy my text'), see('Copied'), waitFor('button', 'To my workspace'),
@@ -205,9 +209,9 @@ export function teamStages(people) {
       ['ben', [{ do: 'expect-no-text', text: 'You can no longer open' }, ...isSaved(WHILE_REMOVED)]],
     ] },
     { id: 'ben-is-turned-off-while-writing', title: 'Anna turns Ben off while he writes: he signs in again on the same page, and his text is saved', turns: [
-      ...writesOnASlowLine(WHILE_OFF), ['anna', [turnBen('Turn off'), see(`Turned off ${ben.display}.`)]], lineIsFast,
+      ...writesOnASlowLine(WHILE_OFF), ['anna', [...turnBen('Turn off'), see(`Turned off ${ben.display}.`)]], lineIsFast,
       ['ben', [waitFor('heading', 'Your sign-in has ended.')]],
-      ['anna', [turnBen('Turn on'), see(`Turned on ${ben.display}.`)]],
+      ['anna', [...turnBen('Turn on'), see(`Turned on ${ben.display}.`)]],
       ['ben', [
         fill('Name', ben.name, signInAgain), fill('Password', ben.password, signInAgain), click('button', 'Sign in', { exact: true }),
         { do: 'expect-no-text', text: 'Your sign-in has ended.' }, ...isSaved(WHILE_OFF),
@@ -232,7 +236,7 @@ export function teamStages(people) {
       }],
     ] },
     { id: 'anna-removes-ben', who: 'anna', title: 'Anna removes Ben from the team; his next visit to the team workspace is refused', steps: [
-      ...openTeam, click('button', `Remove ${ben.name} from ${team}`, { within: teamSection }),
+      ...openTeam, ...removeBen,
     ] },
     { id: 'ben-is-cut-off', who: 'ben', title: 'Ben no longer reaches the team workspace', steps: [
       { do: 'goto', route: inTeam('/flows'), deadEnd: true }, see(`The workspace “${workspace}” in this link was not found`),

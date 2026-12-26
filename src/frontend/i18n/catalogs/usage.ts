@@ -5,8 +5,9 @@ export const usageMessageRows = {
   'usage.title': ['Usage', 'Consumo', 'Verbrauch', 'Consommation', 'Consumo', 'Consumo', '用量'],
   'usage.reading': ['Reading the numbers', 'Leyendo los números', 'Die Zahlen werden gelesen', 'Lecture des chiffres', 'Lettura dei numeri', 'Lendo os números', '正在读取数据'],
   'usage.reading.long': [
-    'FLUJO is adding up older days. This takes longer only the first time.', 'FLUJO está sumando días anteriores. Solo tarda más la primera vez.', 'FLUJO zählt ältere Tage zusammen. Das dauert nur beim ersten Mal länger.',
-    'FLUJO additionne des jours plus anciens. C’est plus long seulement la première fois.', 'FLUJO sta sommando i giorni più vecchi. Ci vuole più tempo solo la prima volta.', 'O FLUJO está somando dias mais antigos. Só demora mais na primeira vez.', 'FLUJO 正在汇总较早的日期。只有第一次会花更长时间。',
+    'FLUJO is taking longer than usual to answer. The numbers appear as soon as they are there.', 'FLUJO tarda más de lo normal en responder. Los números aparecen en cuanto estén.',
+    'FLUJO braucht länger als sonst für die Antwort. Die Zahlen erscheinen, sobald sie da sind.', 'FLUJO met plus de temps que d’habitude à répondre. Les chiffres apparaîtront dès qu’ils seront là.',
+    'FLUJO impiega più del solito a rispondere. I numeri compaiono appena ci sono.', 'O FLUJO está demorando mais que o normal para responder. Os números aparecem assim que chegarem.', 'FLUJO 的响应比平时慢。数据一到就会显示。',
   ],
   'usage.preparing': [
     'Some older days are not added up yet. FLUJO does that in the background. The numbers are right, and this page will open faster once that is done.', 'Algunos días anteriores todavía no están sumados. FLUJO lo hace en segundo plano. Los números son correctos y esta página se abrirá más rápido cuando termine.',
@@ -14,11 +15,7 @@ export const usageMessageRows = {
     'Alcuni giorni più vecchi non sono ancora sommati. FLUJO lo fa in background. I numeri sono corretti e questa pagina si aprirà più velocemente quando avrà finito.', 'Alguns dias mais antigos ainda não foram somados. O FLUJO faz isso em segundo plano. Os números estão corretos, e esta página abrirá mais rápido quando terminar.',
     '部分较早的日期尚未汇总，FLUJO 会在后台完成。数据是正确的，完成后此页面会打开得更快。',
   ],
-  'usage.failed': [
-    'The numbers could not be read. FLUJO keeps trying.', 'No se pudieron leer los números. FLUJO sigue intentándolo.', 'Die Zahlen konnten nicht gelesen werden. FLUJO versucht es weiter.',
-    'Les chiffres n’ont pas pu être lus. FLUJO continue d’essayer.', 'Non è stato possibile leggere i numeri. FLUJO continua a provare.', 'Não foi possível ler os números. O FLUJO continua tentando.', '无法读取数据。FLUJO 会继续尝试。',
-  ],
-  'usage.failed.old': ['Below are still the numbers from before.', 'Abajo siguen los números de antes.', 'Unten stehen noch die Zahlen von vorher.', 'Ci-dessous figurent encore les chiffres d’avant.', 'Qui sotto ci sono ancora i numeri di prima.', 'Abaixo ainda estão os números de antes.', '下面仍是之前的数据。'],
+  'usage.failed': ['The numbers could not be read.', 'No se pudieron leer los números.', 'Die Zahlen konnten nicht gelesen werden.', 'Les chiffres n’ont pas pu être lus.', 'Non è stato possibile leggere i numeri.', 'Não foi possível ler os números.', '无法读取数据。'],
   'usage.worldTime': [
     'Days are counted in world time (UTC), because this FLUJO does not know your time zone yet.', 'Los días se cuentan en hora universal (UTC), porque este FLUJO aún no conoce tu zona horaria.', 'Die Tage zählen nach Weltzeit (UTC), weil dieses FLUJO deine Zeitzone noch nicht kennt.',
     'Les jours sont comptés en temps universel (UTC), car ce FLUJO ne connaît pas encore votre fuseau horaire.', 'I giorni sono contati in tempo universale (UTC), perché questo FLUJO non conosce ancora il tuo fuso orario.', 'Os dias são contados no horário universal (UTC), porque este FLUJO ainda não conhece o seu fuso horário.', '由于此 FLUJO 尚不认识你的时区，日期按世界时间 (UTC) 计算。',

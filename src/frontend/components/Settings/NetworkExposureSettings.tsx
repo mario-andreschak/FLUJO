@@ -1,13 +1,13 @@
 "use client";
 
 import React, { useState } from 'react';
-import { Alert, Box } from '@mui/material';
+import { Alert, Box, Typography } from '@mui/material';
 import { sandboxEndpointCache } from '@/frontend/components/Chat/appViewEndpoints';
 import { StartAgain } from '@/frontend/components/NewVersion/StartAgain';
 import WhenRead from '@/frontend/components/shared/WhenRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useReading } from '@/frontend/hooks/useReading';
 import NotSaved from '@/frontend/components/shared/NotSaved';
+import { useReading, type Reading } from '@/frontend/hooks/useReading';
 import { request } from '@/frontend/utils/request';
 import type { ChangeTopic } from '@/shared/types/changes';
 import type { ExposureMode, NetworkExposure } from '@/shared/types/storage';
@@ -31,14 +31,28 @@ function reloadWholePage() {
   window.location.reload();
 }
 
+const USUALLY: NetworkExposure = {
+  active: 'localhost',
+  chosen: 'localhost',
+  acceptsAllPages: false,
+  isHeldBack: false,
+  isSignInSetUp: false,
+  isOnlyPerson: true,
+  installMode: 'npm',
+  appViewPort: 0,
+  appViewAddressSet: false,
+};
+
 /** Who can open this FLUJO: this computer, the devices at home, or everybody. */
 export default function NetworkExposureSettings({ reloadPage = reloadWholePage }: { open?: boolean; reloadPage?: () => void }) {
-  const { t } = useI18n();
   const reading = useReading<NetworkExposure>(ADDRESS, request, VERSIONS);
+  return <WhenRead from={reading} usually={USUALLY}>{(running) => <Exposure running={running} reading={reading} reloadPage={reloadPage} />}</WhenRead>;
+}
+
+function Exposure({ running, reading, reloadPage }: { running: NetworkExposure; reading: Reading<NetworkExposure>; reloadPage: () => void }) {
+  const { t } = useI18n();
   const [waiting, setWaiting] = useState<ExposureMode>();
   const [notSaved, setNotSaved] = useState<unknown>();
-  const running = reading.value;
-  if (!running) return <WhenRead from={reading}>{() => null}</WhenRead>;
   const chosen = waiting ?? running.chosen;
   const isOpen = chosen !== 'localhost';
   const needsSignIn = isOpen && !running.isSignInSetUp;
@@ -82,13 +96,13 @@ export default function NetworkExposureSettings({ reloadPage = reloadWholePage }
       {notSaved !== undefined && <NotSaved cause={notSaved} />}
       {needsSignIn && (
         <Box sx={{ mt: 1 }}>
-          <Alert severity="info" sx={{ mb: 2 }}>{t('people.reach.signInFirst')}</Alert>
+          <Typography sx={{ mb: 2 }}>{t('people.reach.signInFirst')}</Typography>
           <TurnOnForm reloadPage={() => void saveWhatWaits()} />
         </Box>
       )}
       {!needsSignIn && running.active !== chosen && <Box sx={{ mt: 1 }}><StartAgain why={t('settings.network.restartRequired')} /></Box>}
       {!waiting && isOpen && <CloseForOthers exposure={running} readAgain={reading.readAgain} />}
-      {running.installMode === 'container' && isOpen && <Alert severity="warning" sx={{ mt: 1 }}>{t('settings.network.containerPorts')}</Alert>}
+      {running.installMode === 'container' && isOpen && <Typography color="textSecondary" sx={{ mt: 1 }}>{t('settings.network.containerPorts')}</Typography>}
       {needsAppViewAddress && (
         <ServerAddressField
           name="FLUJO_MCP_APP_SANDBOX_PUBLIC_URL"

@@ -5,13 +5,10 @@ import {
   Box,
   Chip,
   Divider,
-  InputAdornment,
   Link as MuiLink,
   Paper,
-  TextField,
   Typography,
 } from '@mui/material';
-import SearchIcon from '@mui/icons-material/Search';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
 import { buildOpenApiDocument } from './openApi';
@@ -23,7 +20,7 @@ import {
   workspaceHeaderForReference,
 } from './apiEndpoints';
 import { saveAsFile } from '@/frontend/utils/saveAsFile';
-import { PageHead, QuietButton, WayUp } from '@/frontend/components/ui';
+import { Field, Found, PageHead, QuietButton, WayUp } from '@/frontend/components/ui';
 import { ADDRESSES_PAGE } from '@/frontend/components/ui/pageMargins';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import StickySearchBar from '@/frontend/components/shared/StickySearchBar';
@@ -241,21 +238,16 @@ export default function ApiReference() {
 
       <StickySearchBar mode="page" sx={{ mb: 3 }}>
         <ForOneself>
-          <TextField
+          <Field
+            type="search"
+            label={t('docs.search')}
             fullWidth
             size="small"
             inputRef={searchInputRef}
-            placeholder={t('docs.search')}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            slotProps={{ input: {
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon fontSize="small" />
-                </InputAdornment>
-              ),
-            } }}
           />
+          <Found search={query} count={filteredGroups.reduce((sum, { endpoints }) => sum + endpoints.length, 0)} />
         </ForOneself>
       </StickySearchBar>
 

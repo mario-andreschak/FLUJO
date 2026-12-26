@@ -10,6 +10,8 @@ import { saveStartValue, START_VALUES } from './useStartValues';
 
 type Values = Record<'active' | 'configured', Record<string, string>>;
 
+const USUALLY: Values = { active: {}, configured: {} };
+
 interface ServerAddressFieldProps {
   name: LiveAddressName;
   label: string;
@@ -31,7 +33,7 @@ export default function ServerAddressField({ name, label, help, placeholder, onS
   };
 
   return (
-    <WhenRead from={reading}>
+    <WhenRead from={reading} usually={USUALLY}>
       {({ active, configured }) => {
         const isFixed = isSetByAdministrator(name, active, configured);
         return (

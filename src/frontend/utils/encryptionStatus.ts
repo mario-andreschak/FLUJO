@@ -1,3 +1,4 @@
+import { answerOf } from './request';
 import { withWorkspaceUrl } from './workspaceSelection';
 
 export interface EncryptionStatus {
@@ -14,9 +15,7 @@ export interface EncryptionStatus {
 let read: { on: string; status: Promise<EncryptionStatus> } | undefined;
 
 async function ask(workspace?: string): Promise<EncryptionStatus> {
-  const response = await fetch(withWorkspaceUrl('/api/encryption/secure', workspace), { cache: 'no-store' });
-  if (!response.ok) throw new Error('Encryption status unavailable');
-  return response.json();
+  return answerOf(await fetch(withWorkspaceUrl('/api/encryption/secure', workspace), { cache: 'no-store' }));
 }
 
 export function readEncryptionStatus(workspace: string): Promise<EncryptionStatus> {

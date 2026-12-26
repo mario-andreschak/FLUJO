@@ -1888,6 +1888,22 @@ export class SchedulerService {
     return back;
   }
 
+  /** All automations as they are saved. */
+  async saved(): Promise<PlannedExecution[]> {
+    return (await this.loadFile()).executions;
+  }
+
+  /** Puts automations back as they were before a backup changed them. */
+  async putSaved(executions: readonly PlannedExecution[]): Promise<void> {
+    await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
+      const file = await this.loadFile();
+      const all = new Map([...file.executions, ...executions].map(execution => [execution.id, execution]));
+      await lock.assertOwned();
+      await this.saveFile({ ...file, executions: [...all.values()] });
+    });
+    await this.reconcile();
+  }
+
   /** The trash let go of an automation: its waiting starts, run history and trigger state go too. */
   async forgetDeleted(deleted: PlannedExecution): Promise<void> {
     if (await this.get(deleted.id)) return;

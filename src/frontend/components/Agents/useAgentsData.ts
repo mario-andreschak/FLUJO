@@ -20,14 +20,14 @@ const MINUTE_MS = 60_000;
 /** The agents with what they do now. */
 export function useAgents() {
   const [{ agents, at }, setRead] = useState<{ agents?: AgentRow[]; at: number }>({ at: 0 });
-  const [failed, setFailed] = useState<string>();
+  const [failure, setFailure] = useState<unknown>();
   const { readNow } = useFreshRead(() => flowService.listAgents(), rows => {
     setRead({ agents: rows, at: serverNow() });
-    setFailed(undefined);
-  }, error => setFailed(reasonOf(error)));
+    setFailure(undefined);
+  }, setFailure);
   useUpToDate(['agents', 'chats', 'models'], readNow);
   useInterval(() => setRead(shown => ({ ...shown, at: serverNow() })), MINUTE_MS);
-  return { agents, at, failed, readAgain: readNow };
+  return { agents, at, failure, readAgain: readNow };
 }
 
 /** The AI models of the workspace. Missing until they are read. */
@@ -71,7 +71,7 @@ const READS_APART_MS = 5_000;
 /** The agents with memory, and those somebody began to make. A person who may not see them has none. */
 export function useAgentsWithMemory() {
   const [found, setFound] = useState<FoundWithMemory>();
-  const [hasFailed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<unknown>();
   const { readNow } = useFreshRead(
     () => Promise.all([everyAgentWithMemory(), personasService.listDrafts()]).then(
       ([agents, unfinished]) => ({ agents, unfinished }),
@@ -80,9 +80,9 @@ export function useAgentsWithMemory() {
         throw error;
       },
     ),
-    news => { setFound(news); setFailed(false); },
-    () => setFailed(true),
+    news => { setFound(news); setFailure(undefined); },
+    setFailure,
   );
   useUpToDate(['personas'], readNow, { apartMs: READS_APART_MS });
-  return { found, hasFailed, readAgain: readNow };
+  return { found, failure, readAgain: readNow };
 }

@@ -50,11 +50,11 @@ export function GoneLine({ gone, goesOn, className, onBack, onChoose }: {
   const { t } = useI18n();
   const wordsOf = useGoneWords();
   return (
-    <p className={className} role="status">
+    <div className={className} role="status">
       <span>{wordsOf(gone)}{goesOn && <> {goesOn}</>}</span>
       <BringItBack gone={gone} onBack={onBack} />
       {onChoose && <QuietButton changes onClick={onChoose}>{t('gone.chooseOther')}</QuietButton>}
-    </p>
+    </div>
   );
 }
 

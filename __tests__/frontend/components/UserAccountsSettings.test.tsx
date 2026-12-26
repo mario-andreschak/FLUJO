@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import UserAccountsSettings from '@/frontend/components/Settings/UserAccountsSettings';
+import { I18nProvider } from '@/frontend/contexts/I18nContext';
+import { LOCALE_STORAGE_KEY } from '@/frontend/i18n';
 import { showDetails } from '../../helpers/showDetails';
+import UserAccountsSettings from '@/frontend/components/Settings/UserAccountsSettings';
 
 const PASSWORD = 'a long enough test password';
 const fetchMock = jest.fn();
@@ -21,7 +23,21 @@ function serve(routes: Record<string, Route>) {
 const ada = { id: 'u_ada', name: 'ada', displayName: 'Ada', role: 'admin', hostAccess: true, disabled: false, createdAt: 1 };
 const bob = { id: 'u_bob', name: 'bob', displayName: 'Bob', role: 'member', hostAccess: false, disabled: false, createdAt: 2 };
 
-beforeEach(() => { jest.clearAllMocks(); global.fetch = fetchMock; });
+const click = (name: string | RegExp, role = 'button') => fireEvent.click(screen.getByRole(role, { name }));
+const openFold = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }));
+async function fromMenuOf(name: string, action: string) {
+  fireEvent.click(await screen.findByRole('button', { name }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: action }));
+}
+async function pick(field: string | RegExp, option: string) {
+  fireEvent.mouseDown(await screen.findByRole('combobox', { name: field }));
+  fireEvent.click(await screen.findByRole('option', { name: option }));
+}
+const fillIn = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
+
+beforeEach(() => { jest.clearAllMocks(); global.fetch = fetchMock; window.history.replaceState(null, '', '/settings'); localStorage.clear(); });
 afterAll(() => { global.fetch = originalFetch; });
 
 test('while multi-user mode is off it explains the option and turns it on with the form values', async () => {
@@ -105,10 +121,10 @@ test('shows where a person is signed in, and signs one place out', async () => {
   expect(screen.queryByRole('button', { name: 'Sign out everywhere else' })).not.toBeInTheDocument();
 });
 
-test('shows the server message when turning it on is refused', async () => {
+test('says at the sign-in name why turning it on is refused', async () => {
   serve({
     'GET /api/accounts/session': () => answer(200, { mode: 'off', user: null }),
-    'POST /api/accounts/mode': () => answer(400, { error: 'Use a sign-in name of 1 to 64 lower-case letters.', code: 'sign-in-name-invalid' }),
+    'POST /api/accounts/mode': () => answer(400, { error: 'Use a sign-in name of 1 to 64 lower-case letters.', code: 'SIGN_IN_NAME_UNUSABLE' }),
   });
   const reloadPage = jest.fn();
   render(<UserAccountsSettings reloadPage={reloadPage} />);
@@ -116,7 +132,7 @@ test('shows the server message when turning it on is refused', async () => {
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: PASSWORD } });
   fireEvent.change(screen.getByLabelText('Repeat password'), { target: { value: PASSWORD } });
   fireEvent.click(screen.getByRole('button', { name: 'Turn on sign-in' }));
-  expect(await screen.findByText(/Use 1 to 64 small letters, digits, dots, dashes or underscores/)).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByLabelText('Your sign-in name')).toHaveAccessibleDescription(expect.stringContaining('Write a name for signing in, from the letters a to z and digits.')));
   expect(reloadPage).not.toHaveBeenCalled();
 });
 
@@ -136,8 +152,9 @@ test('a member sees who is signed in and their own tokens, and a new token is sh
   expect(await screen.findByText('Bob')).toBeInTheDocument();
   expect(screen.getByText(/Signed in as/)).toHaveTextContent('Signed in as Bob.');
   expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+  await openFold('Your API tokens');
   expect(screen.getByText('Laptop script')).toBeInTheDocument();
-  expect(screen.queryByRole('table', { name: 'People' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('list', { name: 'People' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Turn off sign-in for several people' })).not.toBeInTheDocument();
   expect(fetchMock).not.toHaveBeenCalledWith('/api/accounts/users', expect.anything());
 
@@ -178,66 +195,178 @@ test('everybody changes their own password with the old one', async () => {
   expect(screen.getByLabelText('Current password')).toHaveValue('');
 });
 
-test('an admin manages people and workspace owners', async () => {
-  const changes: unknown[] = [];
-  const gifts: unknown[] = [];
-  let oldTeamOwner: string | null = null;
+const cleo = { id: 'u_cleo', name: 'cleo', displayName: 'Cleo', role: 'member', hostAccess: false, disabled: true, createdAt: 3 };
+
+function serveAdmin(changes: [string, unknown][], extra: Record<string, Route> = {}) {
+  const change = (method: string): Route => (body) => { changes.push([method, body]); return answer(200, { user: bob }); };
   serve({
     'GET /api/accounts/session': () => answer(200, { mode: 'on', user: ada }),
     'GET /api/accounts/tokens': () => answer(200, { tokens: [] }),
-    'GET /api/accounts/teams': () => answer(200, { revision: 7, teams: [], people: [] }),
+    'GET /api/accounts/teams': () => answer(200, { revision: 7, people: [], teams: [salesTeam({ mayManage: true, members: [member(ada, 'owner'), member(bob, 'member', 'invited')] })] }),
     'GET /api/accounts/users': () => answer(200, {
-      revision: 7,
-      me: ada.id,
-      users: [ada, bob],
-      teams: [{ id: 't_sales', name: 'Sales' }],
+      revision: 7, me: ada.id, users: [ada, bob, cleo], teams: [{ id: 't_sales', name: 'Sales' }],
       workspaces: [
         { name: 'default-workspace', ownerType: 'user', ownerId: ada.id },
-        { name: 'old-team', ownerType: oldTeamOwner ? 'user' : null, ownerId: oldTeamOwner },
-        { name: 'sales-ws', ownerType: 'team', ownerId: 't_sales' },
+        { name: 'old-team', ownerType: null, ownerId: null },
+        { name: 'bobs', ownerType: 'user', ownerId: bob.id },
       ],
     }),
-    'PATCH /api/accounts/users': body => { changes.push(body); return answer(200, { user: bob }); },
-    'PUT /api/accounts/users': body => {
-      gifts.push(body);
-      oldTeamOwner = (body as { ownerId: string }).ownerId;
-      return answer(200, body);
-    },
+    'POST /api/accounts/users': change('POST'), 'PATCH /api/accounts/users': change('PATCH'),
+    'PUT /api/accounts/users': change('PUT'), 'DELETE /api/accounts/users': change('DELETE'),
+    ...extra,
   });
+}
+
+test('each person has one row with where they belong, and only what can work is offered', async () => {
+  serveAdmin([]);
   render(<UserAccountsSettings reloadPage={jest.fn()} />);
+  const rows = within(await screen.findByRole('list', { name: 'People' })).getAllByRole('listitem');
+  expect(rows.map(row => row.textContent)).toEqual([
+    expect.stringContaining('Ada (you)Admin · in Sales · own workspace Main workspace'),
+    expect.stringContaining('BobMember · invited to Sales · own workspace bobs'),
+    expect.stringMatching(/CleoMember.*Turned off/),
+  ]);
+  const offered = async (name: string) => {
+    click(`More for ${name}`);
+    const names = (await screen.findAllByRole('menuitem')).map(({ textContent }) => textContent);
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    return names;
+  };
+  expect(await offered('Ada')).toEqual(['Change the name…']);
+  expect(await offered('Bob')).toEqual(['Change the name…', 'Set a new password…', 'Make admin', 'Let them use the computer FLUJO runs on', 'Turn off', 'Remove for good…']);
+  expect(await offered('Cleo')).toEqual(['Change the name…', 'Set a new password…', 'Turn on', 'Remove for good…']);
+});
 
-  const people = await screen.findByRole('table', { name: 'People' });
-  expect(screen.getByText(/can run programs on the computer FLUJO runs on and read every file there/)).toBeInTheDocument();
-  const bobRow = within(people).getByText('bob').closest('tr')!;
-  expect(within(within(people).getByText('ada (you)').closest('tr')!)
-    .queryByRole('button', { name: 'Allow to use this computer' })).not.toBeInTheDocument();
+test('an admin renames a person, sets a password, and what went wrong before is forgotten once something works', async () => {
+  const changes: [string, unknown][] = [];
+  serveAdmin(changes, { 'PUT /api/accounts/users': () => answer(500, { error: 'The disk is full.' }) });
+  render(<UserAccountsSettings reloadPage={jest.fn()} />);
+  await openFold('Workspaces');
+  await pick('old-team belongs to', 'Team: Sales');
+  await showDetails();
+  expect(await screen.findByText('The disk is full.')).toBeInTheDocument();
 
-  fireEvent.click(within(bobRow).getByRole('button', { name: 'Allow to use this computer' }));
-  await waitFor(() => expect(changes).toEqual([{ id: bob.id, hostAccess: true, expectedRevision: 7 }]));
-  expect(await screen.findByText('Bob may now use this computer.')).toBeInTheDocument();
+  await fromMenuOf('More for Bob', 'Change the name…');
+  fillIn('Name', 'Robert');
+  fillIn('Name for signing in', 'Robert K');
+  click('Save');
+  expect(await screen.findByText('Robert is the name now.')).toBeInTheDocument();
+  expect(changes).toEqual([['PATCH', { id: bob.id, displayName: 'Robert', name: 'Robert K' }]]);
+  expect(screen.queryByText('The disk is full.')).not.toBeInTheDocument();
 
-  fireEvent.click(within(bobRow).getByRole('button', { name: 'Set new password' }));
-  fireEvent.change(within(bobRow).getByLabelText('New password for bob'), { target: { value: PASSWORD } });
-  fireEvent.click(within(bobRow).getByRole('button', { name: 'Save password' }));
-  await waitFor(() => expect(changes).toContainEqual({ id: bob.id, password: PASSWORD, expectedRevision: 7 }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  await fromMenuOf('More for Bob', 'Set a new password…');
+  fillIn('New password', PASSWORD);
+  click('Save password');
+  await waitFor(() => expect(changes.at(-1)).toEqual(['PATCH', { id: bob.id, password: PASSWORD }]));
+});
 
-  const workspaces = screen.getByRole('table', { name: 'Workspaces' });
-  const oldTeam = within(workspaces).getByText('old-team').closest('tr')!;
-  expect(within(oldTeam).getByText('Unassigned (admins only)')).toBeInTheDocument();
-  expect(within(within(workspaces).getByText('sales-ws').closest('tr')!).getByText('Team: Sales', { selector: 'td' })).toBeInTheDocument();
-  expect(within(oldTeam).getByRole('option', { name: 'Team: Sales' })).toBeInTheDocument();
-  fireEvent.change(within(oldTeam).getByLabelText('New owner of old-team'), { target: { value: `user:${bob.id}` } });
-  fireEvent.click(within(oldTeam).getByRole('button', { name: 'Give to' }));
-  await waitFor(() => expect(gifts).toEqual([{ workspace: 'old-team', ownerId: bob.id, ownerType: 'user' }]));
-  expect(await within(oldTeam).findByText('Bob (bob)', { selector: 'td' })).toBeInTheDocument();
+test('removing somebody asks where their own workspace goes', async () => {
+  const changes: [string, unknown][] = [];
+  serveAdmin(changes, { [`GET /api/accounts/automations?userId=${bob.id}`]: () => answer(200, { waiting: 2, canTakeOver: 2 }) });
+  render(<UserAccountsSettings reloadPage={jest.fn()} />);
+  await fromMenuOf('More for Bob', 'Remove for good…');
+  const question = await screen.findByRole('dialog', { name: 'Remove Bob for good?' });
+  expect(question).toHaveTextContent('in the workspaces of the teams stay there');
+  expect(within(question).getByRole('radiogroup', { name: 'bobs belongs to Bob alone. Where does it go?' })).toBeInTheDocument();
+  expect(within(question).getByRole('radio', { name: 'To me, with everything inside' })).toBeChecked();
+  click(/Delete it/, 'radio');
+  click('Remove');
+  expect(await screen.findByText('Bob is off the list.')).toBeInTheDocument();
+  expect(await screen.findByText(/2 automations of Bob now wait/)).toBeInTheDocument();
+  expect(changes).toEqual([['DELETE', { id: bob.id, deletesWorkspaces: true }]]);
+});
 
-  expect(screen.getByRole('button', { name: 'Add person' })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Turn off sign-in for several people' }));
+test('somebody is added by the name people call them, in a team from the start', async () => {
+  const changes: [string, unknown][] = [];
+  serveAdmin(changes);
+  render(<UserAccountsSettings reloadPage={jest.fn()} />);
+  await openFold('Add a person');
+  fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Ana Maria' } });
+  expect(screen.getByLabelText('Name for signing in')).toHaveValue('ana-maria');
+  fillIn('Password', PASSWORD);
+  await pick('Team', 'Sales');
+  click('Add person');
+  expect(await screen.findByText('Ana Maria can sign in now, with the name ana-maria.')).toBeInTheDocument();
+  expect(changes).toEqual([['POST', { name: 'ana-maria', displayName: 'Ana Maria', password: PASSWORD, role: 'member', hostAccess: false, teamId: 't_sales' }]]);
+});
+
+test('the second Kim gets a free name for signing in, and a taken one is offered with a free one', async () => {
+  const changes: [string, unknown][] = [];
+  serveAdmin(changes);
+  render(<UserAccountsSettings reloadPage={jest.fn()} />);
+  await openFold('Add a person');
+  fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Bob' } });
+  expect(screen.getByLabelText('Name for signing in')).toHaveValue('bob-2');
+  fillIn('Name for signing in', 'cleo');
+  expect(screen.getByLabelText('Name for signing in')).toHaveAccessibleDescription(expect.stringContaining('Somebody else signs in with this name.'));
+  click('Use cleo-2');
+  expect(screen.getByLabelText('Name for signing in')).toHaveValue('cleo-2');
+});
+
+test('a name without Latin letters asks for one to sign in with, in its field', async () => {
+  serveAdmin([]);
+  render(<UserAccountsSettings reloadPage={jest.fn()} />);
+  await openFold('Add a person');
+  fireEvent.change(await screen.findByLabelText('Name'), { target: { value: '王小明' } });
+  fillIn('Password', PASSWORD);
+  click('Add person');
+  expect(screen.getByLabelText('Name for signing in')).toHaveAccessibleDescription(expect.stringContaining('Write a name for signing in, from the letters a to z and digits.'));
+});
+
+test('a refused password says why in its field, in the language of the person', async () => {
+  localStorage.setItem(LOCALE_STORAGE_KEY, 'de');
+  serveAdmin([], { 'POST /api/accounts/users': () => answer(400, { error: 'This password is too easy to guess. Choose another one.', code: 'PASSWORD_TOO_EASY' }) });
+  render(<I18nProvider><UserAccountsSettings reloadPage={jest.fn()} /></I18nProvider>);
+  await openFold('Person hinzufügen');
+  fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Eva' } });
+  fillIn('Passwort', 'passwordpassword');
+  click('Person hinzufügen');
+  await waitFor(() => expect(screen.getByLabelText('Passwort')).toHaveAccessibleDescription(expect.stringContaining('Dieses Passwort ist leicht zu erraten.')));
+});
+
+test('many people stand in order and are searched, and a link opens the list at one of them', async () => {
+  const many = Array.from({ length: 30 }, (_, index) => ({ ...bob, id: `u_${index}`, name: `kim${index}`, displayName: `Kim ${30 - index}` }));
+  serveAdmin([], { 'GET /api/accounts/users': () => answer(200, { revision: 7, me: ada.id, users: [...many, ada], teams: [], workspaces: [] }) });
+  window.history.replaceState(null, '', '/settings?section=users&person=Ada');
+  render(<UserAccountsSettings reloadPage={jest.fn()} />);
+  const names = async () => within(await screen.findByRole('list', { name: 'People' })).getAllByRole('listitem').map(row => row.textContent);
+  expect(await names()).toEqual([expect.stringContaining('Ada (you)')]);
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
+  expect((await names())[0]).toContain('Ada (you)');
+  expect((await names())[1]).toContain('Kim 1');
+  const add = screen.getByRole('button', { name: 'Add a person' });
+  expect(add.compareDocumentPosition(screen.getByRole('list', { name: 'People' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test('the Main workspace stays when its owner is removed, and the question says so', async () => {
+  serveAdmin([], { 'GET /api/accounts/users': () => answer(200, {
+    revision: 7, me: ada.id, users: [ada, bob], teams: [],
+    workspaces: [{ name: 'default-workspace', ownerType: 'user', ownerId: bob.id }, { name: 'one', ownerType: 'user', ownerId: bob.id }, { name: 'two', ownerType: 'user', ownerId: bob.id }],
+  }) });
+  render(<UserAccountsSettings reloadPage={jest.fn()} />);
+  await fromMenuOf('More for Bob', 'Remove for good…');
+  const question = await screen.findByRole('dialog', { name: 'Remove Bob for good?' });
+  expect(question).toHaveTextContent('The Main workspace always stays. It goes to you, with everything inside.');
+  expect(within(question).getByRole('radio', { name: /^Delete them/ })).toBeInTheDocument();
+});
+
+test('a workspace gets its new owner with one choice, and sign-in can be turned off', async () => {
+  const changes: [string, unknown][] = [];
+  serveAdmin(changes);
+  render(<UserAccountsSettings reloadPage={jest.fn()} />);
+  await openFold('Workspaces');
+  expect(screen.getByRole('combobox', { name: 'old-team belongs to' })).toHaveTextContent('Unassigned (admins only)');
+  await pick('old-team belongs to', 'Bob');
+  await waitFor(() => expect(changes).toEqual([['PUT', { workspace: 'old-team', ownerId: bob.id, ownerType: 'user' }]]));
+  expect(await screen.findByText('old-team now belongs to Bob.')).toBeInTheDocument();
+
+  click('Turn off sign-in for several people');
   expect(screen.getByText(/Nothing is deleted. Everyone is signed out/)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Yes, turn it off' })).toBeInTheDocument();
 });
 
-const cleo = { id: 'u_cleo', name: 'cleo', displayName: 'Cleo', role: 'member', hostAccess: false, disabled: false, createdAt: 3 };
 const member = (person: { id: string; name: string; displayName: string }, role: string, state = 'member') =>
   ({ userId: person.id, name: person.name, displayName: person.displayName, role, state });
 const salesTeam = (overrides: Record<string, unknown> = {}) => ({
@@ -259,15 +388,11 @@ test('a member sees their team, its workspaces and roles in plain words, without
   render(<UserAccountsSettings reloadPage={jest.fn()} />);
 
   const team = await screen.findByRole('region', { name: 'Team Sales' });
-  expect(within(team).getByText('Your role: Member. You can change and run things.')).toBeInTheDocument();
-  expect(within(team).getByText('Workspaces of this team: sales-ws.')).toBeInTheDocument();
-  const members = within(team).getByRole('table', { name: 'Members of Sales' });
-  expect(within(members).getByText('Owner')).toBeInTheDocument();
-  expect(within(members).getByText('Ada (ada)')).toBeInTheDocument();
-  expect(within(team).queryByRole('button', { name: 'Add to team' })).not.toBeInTheDocument();
-  expect(within(team).queryByRole('button', { name: /^Remove/ })).not.toBeInTheDocument();
-  expect(within(team).queryByRole('button', { name: 'Make team workspace' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Make team' })).not.toBeInTheDocument();
+  expect(team).toHaveTextContent('Your role: Member. You can change and run things. Workspaces of this team: sales-ws.');
+  const members = within(within(team).getByRole('list', { name: 'Members of Sales' })).getAllByRole('listitem');
+  expect(members.map(row => row.textContent)).toEqual([expect.stringMatching(/AdaOwner$/), expect.stringMatching(/Bob \(you\)Member$/)]);
+  expect(within(team).queryAllByRole('button')).toHaveLength(0);
+  expect(screen.queryByRole('button', { name: 'Make a team' })).not.toBeInTheDocument();
 });
 
 test('a viewer only looks: no buttons to change the team', async () => {
@@ -275,7 +400,7 @@ test('a viewer only looks: no buttons to change the team', async () => {
   render(<UserAccountsSettings reloadPage={jest.fn()} />);
 
   const team = await screen.findByRole('region', { name: 'Team Sales' });
-  expect(within(team).getByText('Your role: Viewer. You can only look.')).toBeInTheDocument();
+  expect(team).toHaveTextContent('Your role: Viewer. You can only look.');
   expect(within(team).queryAllByRole('button')).toHaveLength(0);
   expect(within(team).queryByRole('combobox')).not.toBeInTheDocument();
 });
@@ -290,27 +415,33 @@ test('a team owner adds, invites, re-roles and removes people and makes a team w
   });
   render(<UserAccountsSettings reloadPage={jest.fn()} />);
 
-  const team = await screen.findByRole('region', { name: 'Team Sales' });
-  const people = within(team).getByLabelText('Person to add to Sales');
-  expect(within(people).getAllByRole('option').map(option => option.textContent)).toEqual(['Cleo (cleo)']);
-  fireEvent.change(within(team).getByLabelText('Role in Sales'), { target: { value: 'viewer' } });
-  fireEvent.change(within(team).getByLabelText('How to add to Sales'), { target: { value: 'invite' } });
-  fireEvent.click(within(team).getByRole('button', { name: 'Add to team' }));
+  await openFold('Teams');
+  click('Add somebody…');
+  await pick('Who', 'Cleo cleo');
+  await pick('Role', 'Viewer');
+  click('Invite (they accept first)', 'radio');
+  click('Add to team');
   await waitFor(() => expect(patches).toEqual([{ teamId: 't_sales', member: { userId: cleo.id, role: 'viewer', invite: true } }]));
-  expect(await within(team).findByText('Invited Cleo. They join once they accept.')).toBeInTheDocument();
+  expect(await screen.findByText('Invited Cleo. They join once they accept.')).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-  fireEvent.change(within(team).getByLabelText('Role of bob in Sales'), { target: { value: 'viewer' } });
+  const [, bobInTeam] = screen.getAllByRole('button', { name: 'More for Bob' });
+  fireEvent.click(bobInTeam);
+  click('Role: Viewer', 'menuitem');
   await waitFor(() => expect(patches).toContainEqual({ teamId: 't_sales', member: { userId: bob.id, role: 'viewer' } }));
 
-  fireEvent.click(within(team).getByRole('button', { name: 'Remove bob from Sales' }));
+  await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+  fireEvent.click(bobInTeam);
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove' }));
   await waitFor(() => expect(patches).toContainEqual({ teamId: 't_sales', member: { userId: bob.id, remove: true } }));
   fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
   await waitFor(() => expect(patches.at(-1)).toEqual({ teamId: 't_sales', member: { userId: bob.id, role: 'member' } }));
 
-  fireEvent.change(within(team).getByLabelText('New workspace for Sales'), { target: { value: 'sales-2' } });
-  fireEvent.click(within(team).getByRole('button', { name: 'Make team workspace' }));
+  await fromMenuOf('More for the team Sales', 'New workspace for the team…');
+  fillIn('Name', 'sales-2');
+  click('Create');
   await waitFor(() => expect(created).toEqual([{ name: 'sales-2', teamId: 't_sales' }]));
-  expect(await within(team).findByRole('button', { name: 'Open sales-2' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Open sales-2' })).toBeInTheDocument();
 });
 
 test('an invited person accepts the invitation', async () => {
@@ -329,27 +460,39 @@ test('an invited person accepts the invitation', async () => {
   expect(screen.queryByText(/You are invited to the team/)).not.toBeInTheDocument();
 });
 
-test('an admin makes a team and sees the reason when deleting one is refused', async () => {
+test('an admin makes a team, and deletes one with its workspaces in good hands until Undo', async () => {
   const posts: unknown[] = [];
-  serveTeams(ada, () => [salesTeam({ myRole: null, myState: null, mayManage: true })], [ada, bob], {
+  const deletions: unknown[] = [];
+  let teams = [salesTeam({ myRole: null, myState: null, mayManage: true })];
+  serveTeams(ada, () => teams, [ada, bob], {
     'POST /api/accounts/teams': body => { posts.push(body); return answer(201, { team: salesTeam() }); },
-    'DELETE /api/accounts/teams': () => answer(409, { error: 'This team still owns sales-ws. Give those workspaces to someone else first.' }),
+    'DELETE /api/accounts/teams': body => { deletions.push(body); teams = []; return answer(200, {}); },
     'GET /api/accounts/users': () => answer(200, { revision: 3, me: ada.id, users: [ada, bob], teams: [{ id: 't_sales', name: 'Sales' }], workspaces: [] }),
   });
   render(<UserAccountsSettings reloadPage={jest.fn()} />);
 
-  const team = await screen.findByRole('region', { name: 'Team Sales' });
-  expect(within(team).getByText('You are not in this team. As an admin you can still manage it.')).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('Team name'), { target: { value: 'Support' } });
-  fireEvent.change(screen.getByLabelText('First owner (optional)'), { target: { value: bob.id } });
-  fireEvent.click(screen.getByRole('button', { name: 'Make team' }));
+  await openFold('Teams');
+  expect(screen.getByRole('region', { name: 'Team Sales' })).toHaveTextContent('You are not in this team. As an admin you can still manage it.');
+  click('Make a team');
+  fillIn('Team name', 'Support');
+  await pick('First owner (optional)', 'Bob');
+  click('Make team');
   await waitFor(() => expect(posts).toEqual([{ name: 'Support', ownerUserId: bob.id }]));
   expect(await screen.findByText('Made the team Support.')).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-  fireEvent.click(within(team).getByRole('button', { name: 'Delete the team Sales' }));
-  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Yes, delete team' }));
-  await showDetails(team);
-  expect(within(team).getByText('This team still owns sales-ws. Give those workspaces to someone else first.')).toBeInTheDocument();
+  await fromMenuOf('More for the team Sales', 'Delete the team…');
+  expect(await screen.findByRole('dialog')).toHaveTextContent('The workspace sales-ws gets a new owner, with everything inside.');
+  expect(screen.getByRole('combobox', { name: 'New owner' })).toHaveTextContent('Ada (you)');
+  await pick('New owner', 'Bob');
+  click('Delete team');
+  await waitFor(() => expect(deletions).toEqual([{ teamId: 't_sales', workspacesTo: bob.id }]));
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Team Sales' })).not.toBeInTheDocument());
+  fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+  await waitFor(() => expect(posts.at(-1)).toEqual({ name: 'Sales', again: {
+    workspaces: ['sales-ws'],
+    members: [{ userId: ada.id, role: 'owner', state: 'member' }, { userId: bob.id, role: 'member', state: 'member' }],
+  } }));
 });
 
 test('says what waits because a person is turned off, and lets it go on for oneself', async () => {

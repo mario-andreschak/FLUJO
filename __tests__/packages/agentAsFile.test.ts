@@ -19,7 +19,7 @@ const writer: Required<Omit<Model, 'fallbackPolicy' | 'ownerCredentialBinding' |
   azureApiVersion: '2026-01-01', standInId: 'spare', provider: 'openai', adapter: 'openai', promptTemplate: 'Be kind', guidance: 'full', reasoningSchema: '{}',
   temperature: '0.5', reasoningEffort: 'high', reasoningEffortOptions: ['low', 'high'], reasoningEffortWire: 'reasoning_effort', thinkingLevel: 'high', thinkingBudget: 9,
   serviceTier: 'priority', functionCallingSchema: '{}', contextWindow: 400_000, supportsTools: true, supportedParameters: ['temperature'], inputModalities: ['text'],
-  outputModalities: ['text'], visionInputCapability: 'supported', maxTurns: 7, maxTokens: 5000, compactionThreshold: 300_000, compactionThresholdPercent: 80, folder: 'Work', favorite: true,
+  outputModalities: ['text'], visionInputCapability: 'supported', maxTurns: 7, maxTokens: 5000, compactionThreshold: 300_000, compactionThresholdPercent: 80, folder: 'Work', favorite: true, keyRefused: true,
 };
 const spare: Model = { id: 'spare', name: 'claude-haiku-5-5', displayName: 'Spare', ApiKey: '', provider: 'anthropic' };
 const both: Model = { id: 'both', name: 'policy/both', displayName: 'Either one', ApiKey: '', fallbackPolicy: { modelIds: ['writer', 'spare'], cooldownSeconds: 30 } };

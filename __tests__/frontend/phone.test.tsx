@@ -135,7 +135,7 @@ describe('in Settings', () => {
     isAway = true;
     await show();
     expect(screen.queryByRole('switch')).not.toBeInTheDocument();
-    expect(screen.getAllByText('FLUJO does not answer right now. It keeps trying.')).toHaveLength(1);
+    expect(screen.getAllByText('FLUJO ran into a problem (error 503). It keeps trying.')).toHaveLength(1);
     isAway = false;
     await goOn();
     expect(screen.getByRole('switch', { name: 'Tell me on this phone' })).toBeEnabled();
