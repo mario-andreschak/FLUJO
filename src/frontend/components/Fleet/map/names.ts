@@ -31,12 +31,11 @@ export type Side = 'below' | 'above' | 'right' | 'left';
 export interface NameOnMap { side: Side; width: number; lines: number; says?: string }
 
 interface Size { width: number; height: number }
-interface Taken { id: string; left: number; right: number; top: number; bottom: number }
+interface Taken { id: string; isDot?: boolean; left: number; right: number; top: number; bottom: number }
 
 export const NAME_LINE = 20;
 /** From here on machines have their picture and teams their members. Farther away they are dots. */
 export const ZOOM_WITH_PICTURES = 0.35;
-const ZOOM_WITH_TEAMS = 0.6;
 const ZOOM_WITH_STATES = 0.65;
 const SMALLEST_DOT = 2.5;
 const SMALLEST_OWN = 16;
@@ -83,8 +82,8 @@ function shapesOf({ name, shown, brief }: PlaceOnMap, hasState: boolean): { with
   };
 }
 
-/** Where there is not room for all: what is open, this computer, then what needs a look. */
-const importance = ({ isOpen, isThis, shown }: PlaceOnMap) => (isOpen ? 3 : isThis ? 2 : shown.state === 'failed' ? 1 : 0);
+/** Where there is not room for all: what is open, this computer, what needs a look, then machines before teams. */
+const importance = ({ isOpen, isThis, shown, machine }: PlaceOnMap) => (isOpen ? 4 : isThis ? 3 : shown.state === 'failed' ? 2 : machine ? 1 : 0);
 
 const SIDES: Side[] = ['below', 'above', 'right', 'left'];
 const SIDES_OF_TEAM_ABOVE: Side[] = ['above', 'right', 'left', 'below'];
@@ -101,7 +100,7 @@ function edgesOf(places: readonly PlaceOnMap[], zoom: number, view: Size) {
 
 /**
  * The names that fit on the map in full. None runs into another one, over a machine or team, or out of the view of the
- * whole map; what is open and this computer always have theirs.
+ * whole map; what is open and this computer always have theirs, and far away what needs a look may cover dots that do not.
  */
 export function namesThatFit(places: readonly PlaceOnMap[], zoom: number, view: Size): ReadonlyMap<string, NameOnMap> {
   const edges = edgesOf(places, zoom, view);
@@ -115,16 +114,15 @@ export function namesThatFit(places: readonly PlaceOnMap[], zoom: number, view: 
     if (inRow) inRow.push(taken);
     else rows.set(row, [taken]);
   });
-  const isFree = (own: Taken) => own.left > edges.left && own.right < edges.right && own.top > edges.top && own.bottom < edges.bottom && !rowsOf(own).some((row) => rows.get(row)?.some((taken) => taken.id !== own.id
+  const isFree = (own: Taken, coversDots = false) => own.left > edges.left && own.right < edges.right && own.top > edges.top && own.bottom < edges.bottom && !rowsOf(own).some((row) => rows.get(row)?.some((taken) => taken.id !== own.id && !(coversDots && taken.isDot)
     && taken.top < own.bottom && taken.bottom > own.top && taken.left < own.right + GAP && taken.right > own.left - GAP));
   for (const place of places) {
     const [x, y, r] = [place.x * zoom, place.y * zoom, radiusAt(place, zoom)];
-    take({ id: place.id, left: x - r, right: x + r, top: y - r, bottom: y + r });
+    take({ id: place.id, isDot: isFarAt(zoom) && importance(place) < 2, left: x - r, right: x + r, top: y - r, bottom: y + r });
   }
 
   const names = new Map<string, NameOnMap>();
-  const isWanted = (place: PlaceOnMap) => importance(place) > 0 || (!isFarAt(zoom) && (place.machine !== undefined || zoom >= ZOOM_WITH_TEAMS));
-  for (const place of places.filter(isWanted).toSorted((a, b) => importance(b) - importance(a))) {
+  for (const place of places.filter((place) => !isFarAt(zoom) || importance(place) > 1).toSorted((a, b) => importance(b) - importance(a))) {
     const [x, y, r] = [place.x * zoom, place.y * zoom, radiusAt(place, zoom)];
     const boxAt = (side: Side, { width: inner, lines }: Shape): Taken => {
       const [width, height] = [inner + PADDING * 2, lines * NAME_LINE + PADDING * 2];
@@ -135,7 +133,8 @@ export function namesThatFit(places: readonly PlaceOnMap[], zoom: number, view: 
     const { withState, alone } = shapesOf(place, place.isOpen || zoom >= ZOOM_WITH_STATES);
     const sides = place.isNameAbove ? SIDES_OF_TEAM_ABOVE : SIDES;
     const forms = [withState, alone].flatMap((shapes) => sides.flatMap((side) => shapes.map((shape) => ({ side, shape }))).toSorted((a, b) => Number(a.shape.lines > EASY_TO_READ) - Number(b.shape.lines > EASY_TO_READ)));
-    const found = forms.find(({ side, shape }) => isFree(boxAt(side, shape))) ?? (importance(place) > 1 ? forms[0] : undefined);
+    const found = forms.find(({ side, shape }) => isFree(boxAt(side, shape)))
+      ?? (importance(place) > 2 ? forms[0] : forms.find(({ side, shape }) => isFree(boxAt(side, shape), importance(place) > 1)));
     if (!found) continue;
     const { side, shape } = found;
     take(boxAt(side, shape));

@@ -21,6 +21,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
 import type { SupportedLocale } from '@/frontend/i18n/locales';
 import { ButtonRow, MainButton, QuietButton, Raw, Sheet } from '@/frontend/components/ui';
+import type { TestOutcome } from '../page/modelState';
 
 export interface ModelTestDialogProps {
   open: boolean;
@@ -83,18 +84,25 @@ const AttemptBlock = ({ title, attempt }: { title: string; attempt: ModelTestAtt
           </Typography>
         )}
         {attempt.error?.body !== undefined && (
-          <Raw text={JSON.stringify(attempt.error.body)} />
+          <Raw scrolls text={JSON.stringify(attempt.error.body)} />
         )}
       </Box>
     )}
   </Box>;
 };
 
+/** The adapter round-trip is the path agents take; older results only have the SDK check. */
+const mainOf = (result: ModelTestResult) => result.adapter ?? result.sdk;
+
+export function outcomeOf(result: ModelTestResult): TestOutcome {
+  if (!mainOf(result).ok) return 'fails';
+  return result.tool && !result.tool.ok && !result.tool.skipped ? 'noTools' : 'works';
+}
+
 const Outcome = ({ result }: { result: ModelTestResult }) => {
   const { t, locale } = useI18n();
-  // The adapter round-trip is the path agents take; older results only have the SDK check.
-  const main = result.adapter ?? result.sdk;
-  if (!main.ok) {
+  const outcome = outcomeOf(result);
+  if (outcome === 'fails') {
     const failure = firstFailure([result.adapter, result.sdk, result.axios], t, locale);
     return (
       <Alert severity="error" sx={{ mb: 2 }}>
@@ -103,8 +111,8 @@ const Outcome = ({ result }: { result: ModelTestResult }) => {
       </Alert>
     );
   }
-  const answer = main.content?.trim();
-  const toolProblem = result.tool && !result.tool.ok && !result.tool.skipped
+  const answer = mainOf(result).content?.trim();
+  const toolProblem = outcome === 'noTools'
     ? firstFailure([result.tool], t, locale)?.reason ?? t('models.test.noReason')
     : undefined;
   return (

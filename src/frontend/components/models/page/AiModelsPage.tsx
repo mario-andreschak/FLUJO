@@ -36,7 +36,7 @@ import ModelList from './ModelList';
 import ModelMenu, { type ModelActions } from './ModelMenu';
 import MoveSheet from './MoveSheet';
 import { MODEL_VIEWS, folderOf, nameOfModel, neighbourOf, placedNextTo, sectionsOf, type ModelView } from './modelOrder';
-import { useModelStates, type ModelState } from './modelState';
+import { useModelStates, type ModelState, type TestOutcome } from './modelState';
 import { useAskFlujoModels } from './useAskFlujoModels';
 import { useModelAddress } from './useModelAddress';
 import { useModelDeletion } from './useModelDeletion';
@@ -60,7 +60,7 @@ export default function AiModelsPage() {
   const { subscriptions } = useSetupServices();
   const found = useReading('found', subscriptions);
   const flows = useReading('flows', loadFlows);
-  const [tested, setTested] = useState<Record<string, boolean>>({});
+  const [tested, setTested] = useState<Record<string, TestOutcome>>({});
   const stateOf = useModelStates(found.value ?? NO_SIGN_INS, tested);
   const [focusId, setFocusId] = useState<string>();
   const onFocused = useCallback(() => setFocusId(undefined), []);
@@ -123,7 +123,7 @@ export default function AiModelsPage() {
   }, [change, models, t]);
   useAskFlujoModels({ models, search, open: wanted, onChange: changeForPerson });
 
-  const test = useModelTest(open ?? null, (id, works) => setTested(results => ({ ...results, [id]: works })));
+  const test = useModelTest(open ?? null, (id, outcome) => setTested(results => ({ ...results, [id]: outcome })));
 
   if (!isLoaded) {
     return (

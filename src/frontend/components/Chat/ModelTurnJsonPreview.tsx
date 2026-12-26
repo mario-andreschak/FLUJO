@@ -7,13 +7,13 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { modelTurnJsonPage } from './modelTurnJsonPage';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 
-export default function ModelTurnJsonPreview({ value, testId }: { value: unknown; testId?: string }) {
+export default function ModelTurnJsonPreview({ value }: { value: unknown }) {
   const { t, formatNumber } = useI18n();
   const [page, setPage] = useKeyedState(value, 0);
   const current = useMemo(() => modelTurnJsonPage(value, page), [value, page]);
   return (
     <>
-      <Box data-testid={testId} sx={{ maxHeight: '55vh', overflow: 'auto' }}><Raw text={current.text} /></Box>
+      <Raw scrolls text={current.text} />
       {(page > 0 || current.hasNext) && (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1.5, py: 0.5 }}>
           <Button disabled={page === 0} onClick={() => setPage(value => value - 1)}>{t('chat.details.ai.textBefore')}</Button>

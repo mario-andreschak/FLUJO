@@ -57,7 +57,7 @@ it('Section is a named part an address can lead to', () => {
 
 it('LongList shows a part of many rows, and moves the focus to the next row when the one in use goes away', () => {
   const list = (items: string[]) => (
-    <LongList items={items} itemKey={(item) => item} step={2} label="Notes">{(item) => <button type="button">{item}</button>}</LongList>
+    <LongList items={items} itemKey={(item) => item} first={2} label="Notes">{(item) => <button type="button">{item}</button>}</LongList>
   );
   const { rerender } = render(list(['a', 'b', 'c']));
   expect(screen.queryByRole('button', { name: 'c' })).not.toBeInTheDocument();
@@ -65,4 +65,12 @@ it('LongList shows a part of many rows, and moves the focus to the next row when
   screen.getByRole('button', { name: 'b' }).focus();
   rerender(list(['a', 'c']));
   expect(screen.getByRole('button', { name: 'c' }).closest('li')).toHaveFocus();
+});
+
+it('LongList needs one click to go on, however few rows stand there at first', () => {
+  const events = Array.from({ length: 200 }, (_, index) => `Event ${index}`);
+  render(<LongList items={events} itemKey={(item) => item} first={5} label="What happened">{(item) => item}</LongList>);
+  expect(within(screen.getByRole('list', { name: 'What happened' })).getAllByRole('listitem')).toHaveLength(5);
+  fireEvent.click(screen.getByRole('button', { name: 'Show more (195)' }));
+  expect(within(screen.getByRole('list', { name: 'What happened' })).getAllByRole('listitem').length).toBeGreaterThan(100);
 });

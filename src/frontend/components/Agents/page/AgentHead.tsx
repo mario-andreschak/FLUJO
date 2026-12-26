@@ -1,8 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { ButtonBase, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
-import { CutText, MainButton, MoreMenu, PageHead, Sheet, type MoreMenuItem } from '@/frontend/components/ui';
+import { ButtonBase, Stack, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
+import { CutText, Field, MainButton, MoreMenu, PageHead, Sheet, type MoreMenuItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { copyText } from '@/frontend/components/shared/CopyLinkButton';
 import { useTimeout } from '@/frontend/hooks/timing';
@@ -11,22 +11,30 @@ import { useAgentState } from './useAgentDocument';
 
 const COPIED_MS = 4_000;
 
-/** A text that turns into a field when somebody chooses it. An empty name keeps the old one. */
-function TextToChange({ value, label, placeholder, isRequired = false, onChange, variant }: {
-  value: string;
-  label: string;
-  placeholder?: string;
-  isRequired?: boolean;
-  onChange: (value: string) => void;
-  variant: 'h3' | 'body2';
-}) {
+/** What somebody types counts when it is finished. Where a text must be there, an empty one keeps the old one. */
+function useTyped(value: string, onChange: (value: string) => void, isRequired: boolean) {
   const [typed, setTyped] = useState<string>();
-  const isName = variant === 'h3';
   const keep = () => {
     const text = typed?.trim();
     if (text !== undefined && text !== value && (text || !isRequired)) onChange(text);
     setTyped(undefined);
   };
+  return { typed, setTyped, keep };
+}
+
+/** A text that turns into a field when somebody chooses it. */
+function TextToChange({ value, label, placeholder, isRequired = false, onChange, onAsk, variant }: {
+  value: string;
+  label: string;
+  placeholder?: string;
+  isRequired?: boolean;
+  onChange: (value: string) => void;
+  /** Where there is no room to write in this place: opens another one. */
+  onAsk?: () => void;
+  variant: 'h3' | 'body2';
+}) {
+  const { typed, setTyped, keep } = useTyped(value, onChange, isRequired);
+  const isName = variant === 'h3';
   if (typed !== undefined) {
     return (
       <TextField
@@ -49,9 +57,46 @@ function TextToChange({ value, label, placeholder, isRequired = false, onChange,
     );
   }
   return (
-    <ButtonBase onClick={() => setTyped(value)} title={label} sx={{ font: 'inherit', textAlign: 'left', minWidth: 0, borderRadius: 1, px: 0.75, mx: -0.75, minHeight: 24, '&:hover': { bgcolor: 'action.hover' } }}>
+    <ButtonBase onClick={onAsk ?? (() => setTyped(value))} title={label} sx={{ font: 'inherit', textAlign: 'left', minWidth: 0, borderRadius: 1, px: 0.75, mx: -0.75, minHeight: 24, '&:hover': { bgcolor: 'action.hover' } }}>
       <CutText lines={2} variant={variant} color={isName ? undefined : 'textSecondary'}>{value || placeholder || ''}</CutText>
     </ButtonBase>
+  );
+}
+
+/** Name and description with room to read and write both. */
+function AboutSheet({ open, name, description, onRename, onDescribe, onClose }: {
+  open: boolean;
+  name: string;
+  description: string;
+  onRename: (name: string) => void;
+  onDescribe: (description: string) => void;
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const { typed = name, setTyped, keep } = useTyped(name, onRename, true);
+  const close = () => {
+    keep();
+    onClose();
+  };
+  return (
+    <Sheet open={open} title={t('agentEdit.about')} onClose={close}>
+      <Stack spacing={2.5}>
+        <Field
+          autoFocus
+          multiline
+          label={t('agentEdit.rename')}
+          value={typed}
+          onChange={event => setTyped(event.target.value.replace(/\n/g, ' '))}
+          onBlur={keep}
+          onKeyDown={event => {
+            if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            close();
+          }}
+        />
+        <Field multiline minRows={4} label={t('agentEdit.changeDescription')} value={description} onChange={event => onDescribe(event.target.value)} />
+      </Stack>
+    </Sheet>
   );
 }
 
@@ -67,20 +112,21 @@ export default function AgentHead({ work, back, onTry, onChangeWithAi, onCheck, 
   const { t } = useI18n();
   const { agent, saving, canUndo, canRedo } = useAgentState(work);
   const [copied, setCopied] = useState<boolean>();
-  const [isDescribing, setDescribing] = useState(false);
+  const [isAboutOpen, setAboutOpen] = useState(false);
   const isPhone = useMediaQuery(useTheme().breakpoints.down('sm'), { noSsr: true });
   useTimeout(() => setCopied(undefined), copied === undefined ? null : COPIED_MS);
 
   const more: MoreMenuItem[] = [
     ...(canUndo ? [{ key: 'undo', label: t('agentEdit.undo'), onSelect: work.undo }] : []),
     ...(canRedo ? [{ key: 'redo', label: t('agentEdit.redo'), onSelect: work.redo }] : []),
-    ...(isPhone ? [{ key: 'description', label: t('agentEdit.changeDescription'), onSelect: () => setDescribing(true) }] : []),
+    ...(isPhone ? [{ key: 'about', label: t('agentEdit.about'), onSelect: () => setAboutOpen(true) }] : []),
     { key: 'change', label: t('agentEdit.changeWithAi'), onSelect: onChangeWithAi },
     { key: 'check', label: t('agentEdit.check'), onSelect: onCheck },
     { key: 'duplicate', label: t('agentEdit.duplicate'), onSelect: onDuplicate },
     { key: 'link', label: t('agentEdit.copyLink'), onSelect: () => void copyText(window.location.href).then(setCopied) },
     { key: 'delete', label: t('agentEdit.delete'), onSelect: onDelete },
   ];
+  const rename = (name: string) => work.change(current => ({ ...current, name }));
   const describe = (description: string) => work.change(({ description: _old, ...current }) => description ? { ...current, description } : current, 'description');
   const note = copied === undefined ? t(`agentEdit.saving.${saving}`) : t(copied ? 'agentEdit.linkCopied' : 'agentEdit.linkNotCopied');
 
@@ -89,7 +135,7 @@ export default function AgentHead({ work, back, onTry, onChangeWithAi, onCheck, 
       <PageHead
         back={back}
         compact
-        title={<TextToChange key={agent.id} variant="h3" isRequired value={agent.name} label={t('agentEdit.rename')} onChange={name => work.change(current => ({ ...current, name }))} />}
+        title={<TextToChange key={agent.id} variant="h3" isRequired value={agent.name} label={t('agentEdit.rename')} onChange={rename} onAsk={isPhone ? () => setAboutOpen(true) : undefined} />}
         badge={<Typography role="status" variant="body2" color={saving === 'not-saved' ? 'error' : 'textSecondary'}>{note}</Typography>}
         description={<TextToChange variant="body2" value={agent.description ?? ''} label={t('agentEdit.changeDescription')} placeholder={t('agentEdit.addDescription')} onChange={describe} />}
         action={(
@@ -99,11 +145,7 @@ export default function AgentHead({ work, back, onTry, onChangeWithAi, onCheck, 
           </>
         )}
       />
-      {isPhone && (
-        <Sheet open={isDescribing} title={t('agentEdit.changeDescription')} onClose={() => setDescribing(false)}>
-          <TextField autoFocus multiline fullWidth minRows={4} slotProps={{ htmlInput: { 'aria-label': t('agentEdit.changeDescription') } }} value={agent.description ?? ''} onChange={event => describe(event.target.value)} />
-        </Sheet>
-      )}
+      {isPhone && <AboutSheet open={isAboutOpen} name={agent.name} description={agent.description ?? ''} onRename={rename} onDescribe={describe} onClose={() => setAboutOpen(false)} />}
     </>
   );
 }

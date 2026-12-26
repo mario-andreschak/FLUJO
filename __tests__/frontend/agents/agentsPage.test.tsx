@@ -234,6 +234,28 @@ describe('the page of an agent', () => {
     await waitFor(() => expect(flujo.agents[0].name).toBe('Weekly report'), { timeout: 3_000 });
   });
 
+  it('changes name and description on a phone in a sheet with room for both', async () => {
+    const wide = window.matchMedia;
+    window.matchMedia = query => ({ ...wide?.(query), media: query, matches: /max-width/.test(query), addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList;
+    try {
+      const { flujo } = renderAgents({ agents: [report()], address: page });
+      click(await screen.findByRole('button', { name: 'Weekly report' }));
+      const sheet = within(screen.getByRole('dialog', { name: 'Name and description' }));
+      const name = sheet.getByRole('textbox', { name: 'Name of the agent' });
+      type(name, 'Monthly report');
+      type(sheet.getByRole('textbox', { name: 'What this agent does' }), 'Writes the report');
+      expect(fireEvent.keyDown(name, { key: 'Enter' })).toBe(false);
+      await waitFor(() => expect(flujo.agents[0]).toMatchObject({ name: 'Monthly report', description: 'Writes the report' }), { timeout: 3_000 });
+      click(await screen.findByRole('button', { name: 'Monthly report' }));
+      const again = within(await screen.findByRole('dialog', { name: 'Name and description' }));
+      type(again.getByRole('textbox', { name: 'Name of the agent' }), ' ');
+      click(again.getByRole('button', { name: 'Close' }));
+      expect(button('Monthly report')).toBeInTheDocument();
+    } finally {
+      window.matchMedia = wide;
+    }
+  });
+
   it('keeps what somebody else saved in the meantime', async () => {
     const { flujo } = renderAgents({ agents: [report()], address: `${page}&step=write` });
     await screen.findByRole('button', { name: 'Weekly report' });

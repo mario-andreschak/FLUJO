@@ -86,3 +86,18 @@ it('are there for this computer and the open machine also far away', () => {
   const places = placesOf(200, worker, { open: 150 });
   expect([...namesThatFit(places, 0.15, VIEW).keys()]).toEqual(['fm-150', places.find(({ isThis }) => isThis)!.id]);
 });
+
+it('are there far away for the machine that needs a look, also between many others', () => {
+  const crowd = placesOf(47, worker);
+  crowd.filter(({ machine, isThis }) => machine && !isThis).forEach(({ id }) => {
+    const places = crowd.map((place) => (place.id === id ? { ...place, shown: { state: 'failed' as const, text: 'Needs attention' } } : place));
+    const named = namesThatFit(places, 0.3, { width: 356, height: 600 });
+    expect([...named.keys()].toSorted()).toEqual([id, places.find(({ isThis }) => isThis)!.id].toSorted());
+  });
+});
+
+it('are there for teams too as soon as they are more than dots', () => {
+  const places = placesOf(3, worker);
+  const named = namesThatFit(places, 0.5, { width: 356, height: 600 });
+  expect(places.filter(({ machine }) => !machine).some(({ id }) => named.has(id))).toBe(true);
+});
