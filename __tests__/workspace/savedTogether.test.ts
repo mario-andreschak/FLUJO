@@ -7,8 +7,8 @@ import { personaIndexFile } from '@/backend/services/enduringAgents/filesOfPerso
 import { getWorkItemIndex, saveIndexedCollectionItem, type IndexedCollection, type IndexedRecord } from '@/backend/services/enduringAgents/indexing';
 import { PersonaRuntimeLockLostError, withPersonaRuntimeLock, withWorkspaceProcessSnapshot } from '@/backend/services/enduringAgents/runtimeLock';
 import { isRoomMissing } from '@/utils/diskRoom';
+import { FILES_AT_ONCE_WHEN_SOMEBODY_WAITS } from '@/utils/inParallel';
 import { deleteCollectionItem, loadCollectionItem, saveApart, saveCollectionItem, saveTogether } from '@/utils/storage/backend';
-import { FILES_AT_ONCE_WHEN_SOMEBODY_WAITS } from '@/utils/storage/folderIndex';
 import { getCurrentWorkspace, getWorkspaceDbDir } from '@/utils/workspace';
 import { forgetCachedWorkspace } from '@/utils/workspaceCaches';
 

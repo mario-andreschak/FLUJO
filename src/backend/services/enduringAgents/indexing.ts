@@ -11,6 +11,7 @@ import {
   type PersonaMailboxItem,
   type PersonaWorkItem,
 } from '@/shared/types/enduringAgent';
+import { FILES_AT_ONCE_WHEN_SOMEBODY_WAITS, inParallel } from '@/utils/inParallel';
 import { createLogger } from '@/utils/logger';
 import {
   assertSafeCollectionId,
@@ -23,7 +24,7 @@ import {
   saveTogether,
   type PersonaShardedCollection,
 } from '@/utils/storage/backend';
-import { FILES_AT_ONCE_WHEN_SOMEBODY_WAITS, inParallel, markOf } from '@/utils/storage/folderIndex';
+import { markOf } from '@/utils/storage/folderIndex';
 import { deletePersonaCopies } from '@/utils/storage/personaCopies';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { noteFileChanged } from '@/utils/unchangedAnswer';

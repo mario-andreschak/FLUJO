@@ -5,8 +5,8 @@ import { saveIndexedCollectionItems } from '@/backend/services/enduringAgents/in
 import type { PersonaFlowDispatchRecord } from '@/backend/services/enduringAgents/personaDispatcher';
 import { savePersonaWorkItem } from '@/backend/services/enduringAgents';
 import type { PersonaActivity, PersonaMailboxItem, PersonaWorkItem } from '@/shared/types/enduringAgent';
+import { inParallel } from '@/utils/inParallel';
 import { saveCollectionItem } from '@/utils/storage/backend';
-import { inParallel } from '@/utils/storage/folderIndex';
 
 export interface FinishedWork {
   at: number;

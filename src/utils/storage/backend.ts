@@ -3,6 +3,7 @@ import { constants, promises as fs, type BigIntStats } from 'fs';
 import path from 'path';
 import { randomUUID, createHash } from 'node:crypto';
 import { withConversationLogReadAdmission } from '@/backend/execution/flow/conversationLogReadAdmission';
+import { FILES_AT_ONCE_WHEN_SOMEBODY_WAITS, inParallel } from '@/utils/inParallel';
 import { readAhead } from '@/utils/readAhead';
 import { lookAtNamedFile, PlainFileReadError, readPlainFile, sameFile } from '@/utils/readPlainFile';
 import { savingInto } from '@/utils/diskRoom';
@@ -24,7 +25,6 @@ import { publishConversation, conversationJsonChunks, recordConversationSnapshot
   fenceConversationPublication, retryConversationPublication } from '@/backend/execution/flow/conversationPublication';
 import { withConversationPublicationIntent, conversationPublicationIO } from '@/backend/execution/flow/conversationPublicationIO';
 import { canonicalRealpath } from '../realpath';
-import { FILES_AT_ONCE_WHEN_SOMEBODY_WAITS, inParallel } from './folderIndex';
 import { lookAtFolderToWrite } from './folderToWrite';
 import { SharedFreshChecks } from '../sharedFreshCheck';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
