@@ -11,7 +11,8 @@ const agentsIn = (relation: AutomationMapRelation): string[] =>
  * there under its own name; the parts it is made of are none of the person's business.
  */
 export function whatStarts(map: AutomationMapResponse, nameOf: (agentId: string) => string | undefined): AutomationMapResponse {
-  const parts = new Set(map.flows.filter(({ flow, executionIds }) => flow.personaOwnership && !executionIds.length).map(({ flow }) => flow.id));
+  const waitedFor = new Set(map.relations.flatMap(relation => relation.kind === 'completion' ? [relation.producerFlowId] : []));
+  const parts = new Set(map.flows.filter(({ flow, executionIds }) => flow.personaOwnership && !executionIds.length && !waitedFor.has(flow.id)).map(({ flow }) => flow.id));
   const relations = map.relations.filter(relation => !agentsIn(relation).some(id => parts.has(id)));
   const shown = new Set([
     ...map.executions.map(({ flowId }) => flowId),

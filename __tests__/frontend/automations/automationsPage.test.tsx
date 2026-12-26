@@ -696,6 +696,16 @@ describe('the form', () => {
     expect(screen.queryByText('The agents could not be loaded.')).not.toBeInTheDocument();
   });
 
+  it('can wait for an agent with memory', async () => {
+    const start = { type: 'flow-event' as const, source: { flowId: '' }, on: ['completed' as const] };
+    const { update } = renderPage([mail({ trigger: start })], { address: '/automation/triggers?automation=mail', withMemory: [{ id: 'rosa', name: 'Rosa', lifecycleState: 'idle' }] as never });
+    await press('Edit');
+    await pick('Which agent', 'Rosa');
+    await press('Save');
+    await waitFor(() => expect(update).toHaveBeenCalledWith('mail', expect.objectContaining({ trigger: { ...start, source: { personaId: 'rosa' } } })));
+    expect(await screen.findAllByText(/Rosa is done/)).not.toHaveLength(0);
+  });
+
   it('offers an agent with memory, never its inner parts', async () => {
     const flows = [{ id: 'write', name: 'Writer' }, { id: 'core', name: 'Rosa Core', personaOwnership: { personaId: 'rosa' } }] as Flow[];
     renderPage([], { address: '/automation/triggers?add=1', readFlows: async () => flows, withMemory: [{ id: 'rosa', name: 'Rosa', lifecycleState: 'idle' }] as never });

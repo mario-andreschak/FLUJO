@@ -1594,8 +1594,10 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     // triggers can react to chat/API/manual runs. Scheduler-fired runs are
     // announced by SchedulerService.fire() instead (de-dup), and subflow stages
     // (runDepth > 0) must NOT emit or a composed flow sprays one event per stage.
+    // An agent with memory that sorts its notes after its work has not done new work.
+    const isUpkeep = input.lastWord !== undefined;
     if (
-      !getHarnessExecution() && sharedState.source !== 'schedule' &&
+      !getHarnessExecution() && !isUpkeep && sharedState.source !== 'schedule' &&
       sharedState.source !== 'trigger' &&
       sharedState.source !== 'meeting' &&
       (sharedState.runDepth ?? 0) === 0

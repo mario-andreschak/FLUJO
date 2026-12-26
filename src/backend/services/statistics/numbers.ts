@@ -107,6 +107,12 @@ export function addTally(totals: Totals, tally: Tally): void {
   }
 }
 
+export function sumOf(parts: readonly Totals[]): Totals {
+  const sum = emptyTotals();
+  for (const part of parts) addTally(sum, tallyOf(part));
+  return sum;
+}
+
 /** For each metric that occurs its numbers in all of the tallies, one after another. */
 export function numberLists(tallies: readonly Tally[]): Array<[metric: number, values: number[]]> {
   const lists = new Map<number, number[]>();

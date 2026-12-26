@@ -12,7 +12,7 @@ import { startBackendInBackground } from '@/backend/init';
 import { json } from './_helpers';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { peopleOfAutomations } from '@/backend/services/accounts/automationStarter';
-import { agentOfPart } from '@/backend/services/scheduler/wholeAgent';
+import { concernsAgentWithMemory } from '@/backend/services/scheduler/wholeAgent';
 import { isPersonaControlledPlannedExecution } from '@/shared/types/plannedExecution';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
@@ -76,7 +76,7 @@ async function POST_handler(request: NextRequest) {
     const jsonBody = await readJsonBody(request);
     if (!jsonBody.ok) return jsonBody.response;
     const body = jsonBody.value;
-    if (isPersonaControlledPlannedExecution(body) || await agentOfPart(body?.flowId)) {
+    if (await concernsAgentWithMemory(body)) {
       const notLocal = assertLocalRequest(request, { strictLoopback: true });
       if (notLocal) return notLocal;
     }

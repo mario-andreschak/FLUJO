@@ -52,6 +52,7 @@ export async function publishRunFlowEvent(
     getFlowRunEventBus().publish({
       flowId,
       flowName,
+      personaId: state.personaAttribution?.personaId,
       executionId: state.plannedExecutionId,
       runId: state.conversationId || '',
       conversationId: state.conversationId || '',
