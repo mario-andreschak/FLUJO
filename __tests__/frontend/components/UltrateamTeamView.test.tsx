@@ -228,6 +228,7 @@ describe('the team view', () => {
       fireEvent.keyDown(screen.getByLabelText('What should be done?'), { key: 'Escape' });
       expect(screen.queryByRole('form', { name: 'Add task' })).toBeNull();
       expect(onKeyDown).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Add task' })).toHaveFocus();
       expect(await open()).toHaveValue('Check the spelling');
       unmount();
       render(<UltrateamTeamView teamId={TEAM} />);
@@ -355,6 +356,22 @@ describe('the team view', () => {
       await waitFor(() => expect(sent()).toEqual([{ action: 'change-task', taskId: 'part-1', name: 'bea' }]));
       fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
       await waitFor(() => expect(sent()[1]).toEqual({ action: 'change-task', taskId: 'part-1', name: 'ana' }));
+    });
+
+    it.each(['Give to…', 'Change the text'])('brings the keyboard back to the button that opened "%s"', async (name) => {
+      await openBoard(withJob());
+      const form = () => screen.findByRole(name === 'Give to…' ? 'group' : 'form', { name });
+      const more = screen.getByRole('button', { name: 'More for Write part one' });
+      await choose('Write part one', name);
+      await waitFor(async () => expect(await form()).toContainElement(document.activeElement as HTMLElement));
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      expect(more).toHaveFocus();
+
+      fireEvent.click(screen.getByText('Write part one'));
+      const [button] = within(more.closest('li')!).getAllByRole('button', { name });
+      fireEvent.click(button);
+      fireEvent.keyDown(await form(), { key: 'Escape' });
+      expect(button).toHaveFocus();
     });
 
     it('takes a task back and brings it back', async () => {

@@ -6,6 +6,7 @@ import { Field, Fold, ItemRow, MainButton, MoreMenu, QuietButton, UndoToast, typ
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useKeptHere } from '@/frontend/hooks/useKeptHere';
 import type { Translator } from '@/frontend/i18n/core';
+import { useFocusNext } from '@/frontend/hooks/useFocusNext';
 import { closeOnEscape } from '@/frontend/utils/closeOnEscape';
 import {
   ULTRATEAM_GOAL_TASK, repeatsText, type UltrateamAction, type UltrateamTaskChange, type UltrateamView, type UltrateamViewMember, type UltrateamViewTask,
@@ -150,12 +151,13 @@ function NewOwner({ team, task, machines, onChoose, onClose }: {
   team: UltrateamView; task: UltrateamViewTask; machines: TeamMachines; onChoose: (name: string | null) => void; onClose: () => void;
 }) {
   const { t } = useI18n();
+  const [group] = useFocusNext<HTMLDivElement>(true);
   const others = team.members.filter((member) => canTakeWork(member) && member.name !== task.assignee);
   const { choices } = useModelChoices([TEAM_MACHINE, ...others.map((member) => member.machineId ?? TEAM_MACHINE)], machines);
   const aiOf = ({ outside, model, machineId }: UltrateamViewMember) => (outside ? OUTSIDE_PROGRAMS[outside]
     : model ? choices[machineId ?? TEAM_MACHINE]?.find(({ id }) => id === model)?.name ?? model : t('ultrateam.member.modelDefault'));
   return (
-    <Box role="group" aria-label={t('ultrateam.task.give')} onKeyDown={closeOnEscape(onClose)}>
+    <Box ref={group} tabIndex={-1} role="group" aria-label={t('ultrateam.task.give')} sx={{ outline: 'none' }} onKeyDown={closeOnEscape(onClose)}>
       <Typography variant="body2" sx={{ fontWeight: 570 }}>{t('ultrateam.task.give')}</Typography>
       {others.map((member) => (
         <ItemRow key={member.name} primary={member.name} secondary={`${t(`ultrateam.role.${member.role}`)} · ${aiOf(member)}`} onSelect={() => onChoose(member.name)} />
@@ -177,6 +179,7 @@ export function useTaskChanges({ team, act, busy, machines }: TaskChangesProps) 
   const [drafts = {}, keepDrafts] = useKeptHere<Partial<Record<string, Draft>>>(`team/${team.teamId}/texts`);
   const typingRef = useRef<Typing | null>(null);
   const [giving, setGiving] = useState<string | null>(null);
+  const openedWith = useRef<Partial<Record<string, HTMLElement>>>({});
   const [justChanged, setJustChanged] = useState<JustChanged[]>([]);
   const wholeJob = team.tasks.find(({ taskId }) => taskId === ULTRATEAM_GOAL_TASK);
   const isLive = isTeamLive(team);
@@ -206,14 +209,17 @@ export function useTaskChanges({ team, act, busy, machines }: TaskChangesProps) 
     if (await act({ action: 'change-task', taskId, ...back })) forget(id);
   };
 
-  const actionsOf = (task: UltrateamViewTask): Array<{ key: string; label: string; onSelect: () => void }> => {
+  /** The keyboard goes back to the button that opened the form. */
+  const putAway = (taskId: string, close: () => void) => () => { openedWith.current[taskId]?.focus(); close(); };
+
+  const actionsOf = (task: UltrateamViewTask): Array<{ key: string; label: string; onSelect: (button: HTMLElement) => void }> => {
     const { taskId, title, column } = task;
     const isWholeJob = taskId === ULTRATEAM_GOAL_TASK;
     if (isWholeJob ? !isLive || column === 'done' : !isJobOpen) return [];
     return [
-      { key: 'text', label: t('ultrateam.task.changeText'), onSelect: () => { if (!drafts[taskId] || drafts[taskId].isPutAway) startWriting(task); } },
+      { key: 'text', label: t('ultrateam.task.changeText'), onSelect: (button) => { if (!drafts[taskId] || drafts[taskId].isPutAway) { openedWith.current[taskId] = button; startWriting(task); } } },
       ...(isWholeJob || column === 'done' ? [] : [
-        { key: 'owner', label: t('ultrateam.task.give'), onSelect: () => setGiving(taskId) },
+        { key: 'owner', label: t('ultrateam.task.give'), onSelect: (button: HTMLElement) => { openedWith.current[taskId] = button; setGiving(taskId); } },
         { key: 'take-back', label: t('ultrateam.task.takeBack'), onSelect: () => { void change(task, { takenBack: true }, t('ultrateam.task.wasTakenBack', { task: title }), { takenBack: false }); } },
       ]),
     ];
@@ -237,7 +243,7 @@ export function useTaskChanges({ team, act, busy, machines }: TaskChangesProps) 
     };
     return (
       <Stack spacing={1.5} sx={{ my: 1 }}>
-        {isGiving && <NewOwner team={team} task={task} machines={machines} onClose={() => setGiving(null)} onChoose={(name) => { void giveTo(name); }} />}
+        {isGiving && <NewOwner team={team} task={task} machines={machines} onClose={putAway(taskId, () => setGiving(null))} onChoose={(name) => { void giveTo(name); }} />}
         {draft && (
           <NewText
             task={task}
@@ -247,8 +253,8 @@ export function useTaskChanges({ team, act, busy, machines }: TaskChangesProps) 
             busy={busy}
             onWrite={(written) => write(taskId, { ...draft, written })}
             onSave={(to) => { void saveText(to); }}
-            onClose={() => write(taskId, undefined)}
-            onPutAway={() => write(taskId, { ...draft, isPutAway: true })}
+            onClose={putAway(taskId, () => write(taskId, undefined))}
+            onPutAway={putAway(taskId, () => write(taskId, { ...draft, isPutAway: true }))}
           />
         )}
       </Stack>
@@ -259,7 +265,7 @@ export function useTaskChanges({ team, act, busy, machines }: TaskChangesProps) 
     <>
       {task.madeFrom && <Typography variant="body2" color="textSecondary">{t('ultrateam.task.madeFrom', { task: task.madeFrom })}</Typography>}
       <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', ml: -1 }}>
-        {actionsOf(task).map(({ key, label, onSelect }) => <QuietButton key={key} size="small" disabled={busy} onClick={onSelect}>{label}</QuietButton>)}
+        {actionsOf(task).map(({ key, label, onSelect }) => <QuietButton key={key} size="small" disabled={busy} onClick={(event) => onSelect(event.currentTarget)}>{label}</QuietButton>)}
       </Stack>
       {task.handedIn && <HandIn key={task.handedIn} teamId={team.teamId} taskId={task.taskId} place={machines.place} />}
       {task.changedAt && <Fold title={t('ultrateam.task.changes')}><History teamId={team.teamId} taskId={task.taskId} changedAt={task.changedAt} machines={machines} /></Fold>}
