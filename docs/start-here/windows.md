@@ -39,9 +39,10 @@ FLUJO says when there is a newer version and [renews itself with one
 click](new-versions.md). Setup is not needed for that. It works by hand too:
 
 Run the newest `flujo-setup.exe` (or the PowerShell command) and choose the same
-folder. Setup closes a running FLUJO, and waits and says so while something is not saved yet, installs the new release into `app\` and
+folder. Setup closes a running FLUJO, installs the new release into `app\` and
 keeps your data. It never installs an older release over a newer one; to go
-back, restore a backup into a new folder.
+back, restore a backup into a new folder. While FLUJO has something that is not
+saved yet, setup says what it is and waits for it.
 
 FLUJO installed by an earlier setup (one that built FLUJO from source) is
 switched over the same way, and its data stays where it is. Setup then removes
