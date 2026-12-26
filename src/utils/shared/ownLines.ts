@@ -4,10 +4,11 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 export const AFTER_CUT_OFF_LINE = '[FLUJO] Your previous reply reached its output limit and was cut off. '
   + 'If it was writing a tool call, that call did not run.';
 export const FOLDER_LINE = '[FLUJO] Working folder: ';
+export const FOLDER_THERE_LINE = '[FLUJO] The person chats from ';
 
 const clock = String.raw`\[FLUJO\] Sent (?:Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{4}-\d{2}-\d{2} \d{2}:\d{2} \(UTC[+-]\d{2}:\d{2}\)`;
 const literally = (text: string) => text.replace(/[.[\]]/g, String.raw`\$&`);
-const line = `(?:${clock}|${literally(FOLDER_LINE)}[^\\n]+|${literally(AFTER_CUT_OFF_LINE)})`;
+const line = `(?:${clock}|(?:${literally(FOLDER_LINE)}|${literally(FOLDER_THERE_LINE)})[^\\n]+|${literally(AFTER_CUT_OFF_LINE)})`;
 
 const CLOCK_LINE = new RegExp(`^${clock}$`);
 
@@ -45,12 +46,13 @@ export const isClockLine = (value: unknown): value is string => typeof value ===
  */
 export function withFlujoLines(
   said: OpenAI.ChatCompletionUserMessageParam['content'],
-  { clock, afterCutOff, workingFolder, agentMessage }: Pick<FlujoChatMessage, 'clock' | 'afterCutOff' | 'workingFolder' | 'agentMessage'>,
+  { clock, afterCutOff, workingFolder, folderThere, agentMessage }: Pick<FlujoChatMessage, 'clock' | 'afterCutOff' | 'workingFolder' | 'folderThere' | 'agentMessage'>,
 ): OpenAI.ChatCompletionUserMessageParam['content'] {
   const content = agentMessage?.kind === 'voice' && typeof said === 'string' ? `[${agentMessage.senderName} in the meeting]\n${said}` : said;
   const lines = [
     afterCutOff ? AFTER_CUT_OFF_LINE : undefined,
     isClockLine(clock) ? clock : undefined,
+    folderThere,
     workingFolder === undefined ? undefined : `${FOLDER_LINE}${workingFolder || 'none'}`,
   ].filter(Boolean).join('\n');
   if (!lines) return content;

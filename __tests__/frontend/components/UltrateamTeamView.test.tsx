@@ -509,6 +509,43 @@ describe('a team on another machine (#1894)', () => {
     routes[`/api/fleet/machines/${HOST}/open`] = () => ({ body: { url: 'http://m-studiopc.localhost:4200/?ticket=t1', expiresAt: '' } });
   });
 
+  it('says in one line that its machine is away and how the team stood, and then goes on by itself', async () => {
+    jest.useFakeTimers({ advanceTimers: true });
+    render(<UltrateamTeamView teamId={TEAM} machineId={HOST} />);
+    expect(await screen.findByText('Working')).toBeInTheDocument();
+    const answer = routes[fleetTeam];
+    const away = () => ({ status: 503, body: { problem: { code: 'PEER_UNREACHABLE', message: 'The machine cannot be reached.', detail: 'http://10.0.0.7:4312 ECONNREFUSED', at: '' } } });
+    const events = routes[`${fleetTeam}/events`];
+    routes[fleetTeam] = routes[`${fleetTeam}/events`] = away;
+    await act(async () => { await jest.advanceTimersByTimeAsync(4_000); });
+    const line = await screen.findByText(/^Studio PC is not reachable\. This is how it stood at /);
+    expect(screen.getAllByRole('alert')).toEqual([line.closest('[role="alert"]')]);
+    expect(screen.queryByText('Working')).toBeNull();
+    expect(screen.queryByText(/ECONNREFUSED/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    expect(await screen.findByText(/ECONNREFUSED/)).toBeInTheDocument();
+    routes[fleetTeam] = answer;
+    routes[`${fleetTeam}/events`] = events;
+    await act(async () => { await jest.advanceTimersByTimeAsync(4_000); });
+    expect(await screen.findByText('Working')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    jest.useRealTimers();
+  });
+
+  it('says how the team stood when its machine was away before the page was opened', async () => {
+    routes[fleetTeam] = routes[`${fleetTeam}/events`] = () => ({ status: 503, body: { problem: { code: 'PEER_UNREACHABLE', message: 'The machine cannot be reached.', at: '' } } });
+    render(<UltrateamTeamView teamId={TEAM} machineId={HOST} title="Guide" lastKnown={{ at: '2026-12-26T08:07:00.000Z', state: 'Not reachable', tasks: { done: 1, total: 3 } }} />);
+    expect(await screen.findByText(/^Studio PC is not reachable\. This is how it stood at /)).toBeInTheDocument();
+    expect(screen.getByText('Not reachable · 1 of 3 tasks done')).toBeInTheDocument();
+  });
+
+  it('says where the team works', async () => {
+    routes[fleetTeam] = () => ({ body: { team: teamView({ folder: { path: '/home/me/docs', name: 'docs', branch: 'main' } }) } });
+    render(<UltrateamTeamView teamId={TEAM} machineId={HOST} />);
+    expect(await screen.findByText('docs · main')).toBeInTheDocument();
+  });
+
   it('reads, changes and replays the team through the Fleet routes, and offers the machines the team\'s machine is linked to', async () => {
     render(<UltrateamTeamView teamId={TEAM} workspace="team-b" machineId={HOST} />);
     expect(await screen.findByRole('heading', { name: 'Guide team' })).toBeTruthy();

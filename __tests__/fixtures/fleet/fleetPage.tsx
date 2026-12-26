@@ -1,6 +1,7 @@
 /** The page Machines rendered against recorded answers of every fleet route, for the tests that click through it. */
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createStore } from 'zustand/vanilla';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import MachinesPage from '@/frontend/components/Fleet';
 import { FLEET_EVENT_NAME } from '@/frontend/components/Fleet/useFleetOverview';
@@ -105,23 +106,31 @@ export function installFetch(options: FleetMockOptions = {}) {
   }) as typeof fetch;
 }
 
+/** The chats change while the page is open. */
+export let chatsBecome: (chats: readonly ConversationListItem[], areChatsKnown?: boolean) => void;
+
 /** The list of chats beside the page, which reads nothing by itself here. */
-function chatsAre(chats: readonly ConversationListItem[]) {
+function chatsAre(chats: readonly ConversationListItem[], areKnown: boolean) {
   const store = createChatStore();
-  const state = { ...store.getState(), rows: new Map(chats.map((chat) => [chat.id, chat])) };
-  return { ...store, start: () => () => undefined, getState: () => state, getInitialState: () => state };
+  const begin = store.getState();
+  const stateOf = (rows: readonly ConversationListItem[], isKnown: boolean) => (
+    { ...begin, rows: new Map(rows.map((chat) => [chat.id, chat])), list: { ...begin.list, loaded: isKnown }, mattersLoaded: isKnown }
+  );
+  const played = createStore(() => stateOf(chats, areKnown));
+  chatsBecome = (next, isKnown = true) => act(() => played.setState(stateOf(next, isKnown)));
+  return { ...store, ...played, start: () => () => undefined };
 }
 
 /** Opens the page at an address such as `?machine=<id>`. `prepare` changes the recorded answers before it is read. */
-export function showPage({ at = '', prepare, chats = [], ...options }: FleetMockOptions & {
-  at?: string; prepare?: (fixture: FleetFixture) => void; chats?: readonly ConversationListItem[];
+export function showPage({ at = '', prepare, chats = [], areChatsKnown = true, ...options }: FleetMockOptions & {
+  at?: string; prepare?: (fixture: FleetFixture) => void; chats?: readonly ConversationListItem[]; areChatsKnown?: boolean;
 } = {}) {
   installFetch(options);
   prepare?.(fixture);
   window.history.replaceState(null, '', `/fleet${at}`);
   return render(
     <ThemeProvider theme={createTheme({ palette: { mode: 'dark' } })}>
-      <I18nProvider><ChatStoreProvider create={() => chatsAre(chats)}><MachinesPage /></ChatStoreProvider></I18nProvider>
+      <I18nProvider><ChatStoreProvider create={() => chatsAre(chats, areChatsKnown)}><MachinesPage /></ChatStoreProvider></I18nProvider>
     </ThemeProvider>,
   );
 }

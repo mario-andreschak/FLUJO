@@ -9,7 +9,7 @@
  * append-only. Older messages without a line are sent as they always were.
  */
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import { AFTER_CUT_OFF_LINE, FOLDER_LINE, OWN_LINES, clockLine, isClockLine, withoutOwnLines } from '@/utils/shared/ownLines';
+import { AFTER_CUT_OFF_LINE, FOLDER_LINE, FOLDER_THERE_LINE, OWN_LINES, clockLine, isClockLine, withoutOwnLines } from '@/utils/shared/ownLines';
 
 /**
  * Keeps the lines saved earlier (a client may send history without them) and writes
@@ -68,12 +68,23 @@ export function stampWorkingFolder(
   return messages;
 }
 
-/** For a model that works on another computer, where this computer's folder does not exist. */
+/** For an outside agent, which gets none of this computer's tools. */
 export function withoutWorkingFolder(messages: readonly FlujoChatMessage[]): FlujoChatMessage[] {
   return messages.map((message) => ({ ...message, workingFolder: undefined }));
 }
 
+/** For an AI on another machine: the folder is on this one, where only the tools of this one reach it. */
+export function withFolderOnMachine(messages: readonly FlujoChatMessage[], machine: string): FlujoChatMessage[] {
+  return messages.map(({ workingFolder, ...message }) => (workingFolder === undefined ? message : {
+    ...message,
+    folderThere: `${FOLDER_THERE_LINE}${machine}. ${workingFolder
+      ? `This chat works there in the folder ${workingFolder}. Only tools that run on ${machine} reach it.`
+      : 'This chat works in no folder there now.'}`,
+  }));
+}
+
 export const isFolderLine = (line: string): boolean => line.startsWith(FOLDER_LINE);
+export const isFolderThereLine = (line: string): boolean => line.startsWith(FOLDER_THERE_LINE);
 
 /** A message that arrives while a run is working (a correction, an event) gets its line when it arrives. */
 export function stampArrival(message: FlujoChatMessage, now: Date = new Date(Date.now())): FlujoChatMessage {
@@ -84,9 +95,9 @@ export function stampArrival(message: FlujoChatMessage, now: Date = new Date(Dat
 
 /**
  * A message another FLUJO sent has that FLUJO's lines in its text. They go where this FLUJO keeps its own, so the AI
- * reads the same and nobody else does. The folder is one of the other computer and is not kept.
+ * reads the same and nobody else does. The folder it worked in there is not kept: the chat here has one of its own.
  */
-export function withLinesApart<Message extends Pick<FlujoChatMessage, 'role' | 'content' | 'clock' | 'afterCutOff'>>(message: Message): Message {
+export function withLinesApart<Message extends Pick<FlujoChatMessage, 'role' | 'content' | 'clock' | 'afterCutOff' | 'folderThere'>>(message: Message): Message {
   if (message.role !== 'user') return message;
   const { content } = message;
   const text = typeof content === 'string' ? content : content?.at(-1);
@@ -94,16 +105,17 @@ export function withLinesApart<Message extends Pick<FlujoChatMessage, 'role' | '
   const lines = OWN_LINES.exec(end)?.[0].trim().split('\n');
   if (!lines) return message;
   const said = withoutOwnLines(end);
+  const folderThere = lines.find(isFolderThereLine);
   return {
     ...message,
     content: typeof content === 'string' ? said : [...content!.slice(0, -1), ...(said ? [{ type: 'text', text: said }] : [])],
     clock: message.clock ?? lines.find(isClockLine),
+    ...(folderThere ? { folderThere } : {}),
     ...(lines.includes(AFTER_CUT_OFF_LINE) ? { afterCutOff: true } : {}),
   };
 }
-
 /** The time and folder of the newest user message that has them: an isolated step's brief was sent then. */
-export function latestFlujoLines(messages: readonly FlujoChatMessage[]): Pick<FlujoChatMessage, 'clock' | 'workingFolder'> {
+export function latestFlujoLines(messages: readonly FlujoChatMessage[]): Pick<FlujoChatMessage, 'clock' | 'workingFolder' | 'folderThere'> {
   const newest = messages.findLast((message) => message.role === 'user' && isClockLine(message.clock));
-  return { clock: newest?.clock, workingFolder: newest?.workingFolder };
+  return { clock: newest?.clock, workingFolder: newest?.workingFolder, folderThere: newest?.folderThere };
 }

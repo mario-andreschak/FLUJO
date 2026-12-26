@@ -12,7 +12,11 @@ export function connectionLine(connection: Connection, { t }: Words): string {
       return connection.then
         ? t('aiModels.line.order', { first: nameOfModel(connection.first), then: nameOfModel(connection.then) })
         : t('aiModels.line.orderOne', { first: nameOfModel(connection.first) });
-    case 'machine': return connection.name ? t('aiModels.line.machine', { name: connection.name }) : t('aiModels.line.otherMachine');
+    case 'machine': {
+      const { name, payment } = connection;
+      if (!name) return t('aiModels.line.otherMachine');
+      return payment ? t(`aiModels.line.there.${payment}`, { name }) : t('aiModels.line.machine', { name });
+    }
     case 'agent': return t('models.outside.provider');
     case 'here': return t('aiModels.line.here');
     case 'ownServer': return t('aiModels.line.machine', { name: connection.name });

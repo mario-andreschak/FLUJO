@@ -11,7 +11,7 @@ import type {
 import { rhythmOf } from '@/utils/shared/cron';
 import { ownTimeZone } from '@/utils/shared/timeZone';
 
-export type Words = Pick<I18nContextValue, 't' | 'tp' | 'formatDate' | 'formatRelative'>;
+export type Words = Pick<I18nContextValue, 't' | 'tp' | 'formatDate' | 'formatRelative' | 'locale'>;
 
 /** What the ids in an automation are called. */
 export interface AutomationNames {

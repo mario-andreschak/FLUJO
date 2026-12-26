@@ -92,6 +92,7 @@ export function fleetToolDefinitions(): Tool[] {
             },
           },
           checklist: { type: 'array', items: { type: 'string' }, description: 'Steps that must be done before the team is finished (optional).' },
+          folder: { type: 'string', description: 'Full path of a project folder on that machine in which the team works. Without it the team has no folder.' },
         },
         required: ['machine', 'goal', 'members'],
         additionalProperties: false,
@@ -426,7 +427,7 @@ async function run(name: FleetToolName, args: Record<string, unknown>, signal?: 
       const machine = await resolveMachine(args.machine);
       const started = await fleetRequest<{ teamId: string; conversationId?: string }>(`/api/fleet/machines/${machine.machineId}/teams`, {
         method: 'POST',
-        body: { goal: args.goal, members: args.members, ...(args.checklist === undefined ? {} : { checklist: args.checklist }) },
+        body: { goal: args.goal, members: args.members, checklist: args.checklist, folder: args.folder },
         timeoutMs: null,
         signal,
       });

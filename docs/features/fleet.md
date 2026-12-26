@@ -1369,7 +1369,7 @@ home network, then loopback. The kind comes from `FLUJO_FLEET_KIND` (`docker`,
 
 ### Team API used across machines (#1889, #1890)
 
-- `POST /api/ultrateam` `{goal, members[{name, role, model?, effort?, machineId?, instructions?}], checklist?, title?, conversationId?}`
+- `POST /api/ultrateam` `{goal, members[{name, role, model?, effort?, machineId?, instructions?}], checklist?, title?, conversationId?, folder?}`
   starts a team without a chat command and answers `{teamId, conversationId}`
   (a new chat is created when no `conversationId` is given).
 - `PATCH /api/ultrateam/[teamId]` actions: `pause`, `resume`, `stop`,
@@ -2062,8 +2062,11 @@ default one.
   - Tools work both ways. The other machine runs the model with its own tools.
     The tools this chat offers (its tool servers, FLUJO's own tools, handoffs,
     and the tools an outside app offers, see
-    [caller tools](caller-tools.md)) travel along as `function` tools, each
-    described as running on this machine. When the model there calls one, the
+    [caller tools](caller-tools.md)) travel along as `function` tools. Each
+    says where it runs: on this machine, or on a third one, "in its app
+    “notes”" (`appsElsewhere.ts`). A line below the message says from which
+    machine the person chats and in which folder there the chat works
+    (`folderThere`); the chat on the other machine has no folder of its own. When the model there calls one, the
     run there waits and the call arrives here as a `function_call` item; this
     FLUJO runs it like any tool call of the chat (`fleetCallerTools.ts`: this
     chat's approvals, hooks, timeouts and Stop) and sends the result back as a
@@ -2221,7 +2224,8 @@ default one.
     and `withWorkspaceRoute` let such a call through only with a valid relay
     token for that machine (`checkFleetRelayRequest`), and only to the relay
     routes (models, responses and their cancel, tool servers). Unlinking a machine forgets its relay tokens, so its "use
-    here" models and tool servers stop at once.
+    here" models and tool servers stop at once. Linking the same machine again
+    (the same key, not only the same name) makes new tokens for all of them.
 - On the other machine `/mcp-proxy/[server]` lets a linked machine with
   `tools` use every enabled tool server, exposed or not, except the built-in
   FLUJO tool server, which needs `impersonate`
@@ -2237,7 +2241,8 @@ default one.
   there.
 - `POST /api/fleet/machines/[machineId]/teams` takes `FleetTeamStartRequest`
   and answers `FleetTeamStartResult` (201) through that machine's
-  `POST /api/ultrateam`.
+  `POST /api/ultrateam`. `folder` is the path of a project of that machine
+  (`GET /api/ultrateam/models` lists them); without it the team works in none.
 - `GET|PATCH /api/fleet/machines/[machineId]/teams/[teamId]` reads a team or
   sends a `FleetTeamChangeRequest` through that machine's
   `/api/ultrateam/[teamId]`: `message {text}`, `add-task`, `change-task`, `pause`, `resume`, `stop`,
@@ -2291,6 +2296,7 @@ and reads every answer with the contract types in `src/shared/types/fleet.ts`.
 | `PATCH /api/fleet/introductions` | `{ enabled }` | `FleetIntroductionsView` | #1945 |
 | `POST /api/fleet/machines/[machineId]/open` | `FleetOpenRequest` (`{}` opens the start page; `{ path }` asks for a page there: a team's chat, `/models` to sign in, `/automation/waves?view=teams` for FACTORY) | `FleetOpenResult` | #1884 |
 | `GET /api/fleet/machines/[machineId]/resources` | | `FleetRemoteResources`: models, agents, tool servers, chats, Personas and (`meetings?`) meetings, names only. Wakes a machine that sleeps when idle; with `?wake=0` a sleeping one is sent nothing and the call fails | #1884, #1912 |
+| `GET /api/fleet/linked` | | `{ machines: LinkedMachine[] }`: names, and since when one is away; asks no machine. Everybody who may use the workspace reads it, for the lists of AI models, agents and apps | |
 | `GET /api/fleet/directory` | | `{ machines: FleetDirectoryEntry[] }`; "Use here" lists the `offers` of the chosen machine | #1884 |
 | `POST /api/fleet/machines/[machineId]/use` | `FleetUseRequest` | `FleetUseResult` (201) | #1884 |
 | `GET /api/fleet/machines` | | `FleetMachinesInfo` (sizes with cost hints, creations in progress) | #1885 |
@@ -2339,7 +2345,8 @@ on any machine); the page calls the team and FACTORY routes above directly.
   for), agents of other programs.
 - The map (`map/`) is a React Flow graph whose places are links with the words of
   the list. `layout.ts` puts this computer in the middle, the others around it
-  and teams beside their machine. `map/litLinks.ts` follows the events the server
+  and teams beside their machine. `map/names.ts` finds room for the names, cuts
+  the longest and says whether all of them fit. `map/litLinks.ts` follows the events the server
   records: a call out (`toMachineId`) lights the line from this machine to the
   other, a call in (`machineId`) the same line, an introduction the way through
   here. Names keep their size however far away the map is; with reduced motion
@@ -2392,9 +2399,8 @@ on any machine); the page calls the team and FACTORY routes above directly.
   changed through FACTORY's operator; one on another machine is only shown, its
   controls stay on that machine.
 - A Fleet model's answer in a chat shows the tool steps the other machine took
-  and "Open on <machine>"; when it answered without that machine's tools the
-  chat says why once ("Fly.io 1 runs an older FLUJO; update it on the page
-  Machines to let this model use its tools."). When the run there waits for a tool
+  and "Open on <machine>"; when it had no tools at all the chat says why once and
+  leads to that machine, whose details say how it is updated. When the run there waits for a tool
   approval, the chat asks for it; while that machine cannot be reached, the chat says
   so and waits; when the run was stopped or paused there, the chat stops with the
   reason and offers to go on.

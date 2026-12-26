@@ -23,7 +23,7 @@ jest.mock('@/backend/services/mcp', () => ({ mcpService: {
 const mockFolders = new Map<string, string>();
 jest.mock('@/backend/services/projects/projectStore', () => ({
   ...jest.requireActual('@/backend/services/projects/projectStore'),
-  readChatFolder: async (chat: string, root?: string) => ({ folder: mockFolders.get(root ?? chat) }),
+  folderOfWork: async (chat: string, root?: string) => mockFolders.get(root ?? chat),
 }));
 const mockChats = new Map<string, { title: string }>();
 jest.mock('@/backend/execution/flow/conversationIndex', () => ({ openConversationIndex: async () => mockChats }));
