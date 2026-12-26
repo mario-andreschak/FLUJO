@@ -284,6 +284,20 @@
   }
 }
 
+/* Beside all the buttons there is no room for a name here. */
+@media (max-width: 351.95px), (pointer: coarse) and (max-width: 379.95px) {
+  .tools {
+    flex-wrap: wrap;
+  }
+
+  .who.who {
+    max-width: 100%;
+    flex: 1 0 100%;
+    justify-content: flex-start;
+    order: -1;
+  }
+}
+
 @media (min-width: 600px) {
   .dock[data-new] {
     max-width: 768px;
