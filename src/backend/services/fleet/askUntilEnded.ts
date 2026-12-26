@@ -52,6 +52,9 @@ const neverBegan = (error: unknown): boolean => error instanceof FleetModelError
 const isBusyThere = (error: unknown): boolean => error instanceof FleetModelError && error.text.code !== 'fleet-problem'
   && error.status !== undefined && (error.status === 429 || error.status >= 500);
 
+/** Its person has to unlock it. */
+const isLockedThere = (error: unknown): boolean => error instanceof FleetModelError && error.status === 423;
+
 async function wasHeardSince(machineId: string, since: number): Promise<boolean> {
   const link = await getLink(machineId);
   const { lastSeenAt } = link ? fleetReachability(link) : {};
@@ -82,6 +85,7 @@ export async function askUntilEnded(question: QuestionThere): Promise<FleetRespo
     const known = question.news();
     const onlyAsksAfterIt = mayHaveArrived && !question.changesNothing;
     let isThere = false;
+    let isLocked = false;
     try {
       const outcome = await question.send(id, onlyAsksAfterIt ? undefined : body, heard);
       if (outcome.ended) return outcome;
@@ -108,14 +112,15 @@ export async function askUntilEnded(question: QuestionThere): Promise<FleetRespo
         }
         continue;
       }
-      isThere = isBusyThere(error);
+      isLocked = isLockedThere(error);
+      isThere = isLocked || isBusyThere(error);
       if (!isNoAnswer(error) && !(mayHaveArrived && isThere)) throw error;
       if (!mayHaveArrived && !neverBegan(error)) mayHaveArrived = true;
       else if (!mayHaveArrived && !question.waits) throw error;
     }
     if (question.news() > known) continue;
     failures += 1;
-    if (failures > 1 && !isThere && !isAway) {
+    if (failures > 1 && (!isThere || isLocked) && !isAway) {
       isAway = true;
       question.onReachable(false);
     }

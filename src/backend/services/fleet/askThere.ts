@@ -45,13 +45,17 @@ class AskThere {
   private callAs = '';
   private answer = '';
   private conversationId: string | undefined;
+  private readonly timeout = new AbortController();
+  private readonly signal: AbortSignal;
 
   constructor(
     private readonly machine: { id: string; name: string },
     private readonly whom: () => Promise<string>,
     private readonly request: FleetAskRequest,
-    private readonly signal: AbortSignal,
+    private readonly stopped?: AbortSignal,
   ) {
+    this.signal = stopped ? AbortSignal.any([this.timeout.signal, stopped]) : this.timeout.signal;
+    this.conversationId = request.conversationId;
     const { run, toolCallId } = request.call ?? {};
     const asking = runOfOwnerScope(run);
     this.state = asking && liveRunState(asking);
@@ -61,7 +65,29 @@ class AskThere {
     this.number = this.before?.id ?? newAskNumber();
   }
 
-  async whole(): Promise<AnswerThere> {
+  /** The answer in the time the call has. When that is over, the work there goes on. */
+  async inTime(): Promise<AnswerThere> {
+    const waitMs = Math.min(LONGEST_CALL_MS, (this.request.timeoutSeconds ?? Infinity) * 1000);
+    const timer = setTimeout(() => this.timeout.abort(), waitMs);
+    try {
+      return await this.whole();
+    } catch (error) {
+      if (this.timeout.signal.aborted) {
+        throw FleetError.of('PEER_TIMEOUT', `${this.machine.name} did not answer within ${Math.round(waitMs / 1000)} seconds. It goes on working.`,
+          this.howToGoOn() ?? { action: `Look on ${this.machine.name} how far it is, or ask again without timeoutSeconds.` });
+      }
+      if (!(error instanceof FleetModelError)) throw error;
+      throw new FleetError(error.problem ?? FleetError.of('PEER_REFUSED', error.message, this.howToGoOn()).problem);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private howToGoOn(): { action: string } | undefined {
+    return this.conversationId ? { action: `To ask how it went, or to go on there, ask again with conversationId "${this.conversationId}".` } : undefined;
+  }
+
+  private async whole(): Promise<AnswerThere> {
     const { machine, signal } = this;
     const callAs = this.callAs = this.before?.callAs ?? await this.whom();
     const chat = this.state?.conversationId;
@@ -83,7 +109,7 @@ class AskThere {
       }
       return { asked: callAs, answer: this.answer, ...(this.conversationId ? { conversationId: this.conversationId } : {}) };
     } catch (error) {
-      if (signal.aborted && !isClosing() && !isOnlyAnAi(callAs)) void stopLinkedRun(machine.id, this.number);
+      if (this.stopped?.aborted && !isClosing() && !isOnlyAnAi(callAs)) void stopLinkedRun(machine.id, this.number);
       throw error;
     } finally {
       if (isAway) onReachable(true);
@@ -189,13 +215,9 @@ class AskThere {
   }
 }
 
-/** `whom` finds out whom the call means there. Fails with a FleetError that the asking AI can read. */
-export async function askThere(
-  machine: { id: string; name: string }, whom: () => Promise<string>, request: FleetAskRequest, signal: AbortSignal,
+/** `whom` finds out whom the call means there. When the caller stops, the work there stops too. Fails with a FleetError that the asking AI can read. */
+export function askThere(
+  machine: { id: string; name: string }, whom: () => Promise<string>, request: FleetAskRequest, stopped?: AbortSignal,
 ): Promise<AnswerThere> {
-  try {
-    return await new AskThere(machine, whom, request, signal).whole();
-  } catch (error) {
-    throw error instanceof FleetModelError ? new FleetError(error.problem ?? FleetError.of('PEER_REFUSED', error.message).problem) : error;
-  }
+  return new AskThere(machine, whom, request, stopped).inTime();
 }

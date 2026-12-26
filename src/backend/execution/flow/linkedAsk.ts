@@ -62,13 +62,15 @@ export function keepLinkedCall(state: SharedState, toolCallId: string, call: Lin
   return saved(state);
 }
 
-/** Nobody here waits for this run any more. That machine stops it, also when it only hears of that once it is back. */
+const NOT_NOW: ReadonlySet<number> = new Set([423, 429]);
+
+/** Nobody here waits for this run any more. That machine stops it, also when it only hears of that once it is back or unlocked. */
 export async function stopLinkedRun(machineId: string, id: string): Promise<void> {
   for (let failures = 1; ; failures += 1) {
     try {
       const answer = await fleetFetch(machineId, `/v1/responses/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
       await answer.body?.cancel();
-      if (answer.status < 500 && answer.status !== 429) return;
+      if (answer.status < 500 && !NOT_NOW.has(answer.status)) return;
     } catch (error) {
       if (!endsByItself(problemFrom(error).code)) return;
     }

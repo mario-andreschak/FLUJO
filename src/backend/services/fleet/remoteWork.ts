@@ -77,24 +77,10 @@ async function target(machineId: string, request: FleetAskRequest): Promise<stri
 
 /** `POST /api/fleet/machines/[machineId]/ask`. */
 export async function askMachine(machineId: string, request: FleetAskRequest, stopped?: AbortSignal): Promise<FleetAskResult> {
-  const link = await linked(machineId);
-  const name = linkName(link);
-  const waitMs = Math.min(LONGEST_CALL_MS, (request.timeoutSeconds ?? Infinity) * 1000);
-  const timeout = new AbortController();
-  const timer = setTimeout(() => timeout.abort(), waitMs);
-  try {
-    const signal = stopped ? AbortSignal.any([timeout.signal, stopped]) : timeout.signal;
-    const answer = await askThere({ id: machineId, name }, () => target(machineId, request), request, signal);
-    recordFleetEvent({ kind: 'rpc', toMachineId: machineId, text: `Asked ${answer.asked} on ${name}.` });
-    return { machineId, ...answer };
-  } catch (error) {
-    if (!timeout.signal.aborted) throw error;
-    throw FleetError.of('PEER_TIMEOUT', `${name} did not answer within ${Math.round(waitMs / 1000)} seconds.`, {
-      action: 'Ask again without timeoutSeconds, or check the conversation on that machine.',
-    });
-  } finally {
-    clearTimeout(timer);
-  }
+  const name = linkName(await linked(machineId));
+  const answer = await askThere({ id: machineId, name }, () => target(machineId, request), request, stopped);
+  recordFleetEvent({ kind: 'rpc', toMachineId: machineId, text: `Asked ${answer.asked} on ${name}.` });
+  return { machineId, ...answer };
 }
 
 export function validateTeamStart(value: unknown): FleetTeamStartRequest {
