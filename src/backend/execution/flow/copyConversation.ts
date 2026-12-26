@@ -44,6 +44,8 @@ interface Copy {
   title?: string;
   /** It is another version of the same chat, in which the person corrects this message. */
   corrects?: string;
+  /** The person asks that message again as it is. */
+  again?: boolean;
 }
 
 /** What the person makes out of a chat is found again by its name: "Trip", "Trip 2", "Trip 3". */
@@ -57,11 +59,11 @@ async function nextName({ title, branchOf }: Readonly<SharedState>): Promise<str
 
 type Origin = Pick<SharedState, 'title' | 'firstWordsTitle' | 'branchOf' | 'versionOf' | 'isTry' | 'beganBy'>;
 
-async function originOf(source: Readonly<SharedState>, part: readonly FlujoChatMessage[], { title, corrects }: Copy): Promise<Origin> {
+async function originOf(source: Readonly<SharedState>, part: readonly FlujoChatMessage[], { title, corrects, again }: Copy): Promise<Origin> {
   const chat = source.conversationId!;
   if (corrects) {
     const { title: sameTitle, firstWordsTitle, branchOf, versionOf, isTry, beganBy } = source;
-    return { title: sameTitle, firstWordsTitle, branchOf, isTry, beganBy, versionOf: { first: versionOf?.first ?? chat, chat, replaces: corrects } };
+    return { title: sameTitle, firstWordsTitle, branchOf, isTry, beganBy, versionOf: { first: versionOf?.first ?? chat, chat, replaces: corrects, ...(again ? { again } : {}) } };
   }
   const name = title ?? await nextName(source);
   const upTo = part.at(-1)?.id;

@@ -121,6 +121,9 @@ export type MessageAction =
   | 'copy'
   | 'edit'
   | 'go-back'
+  /** Of an own message: it gets another answer. */
+  | 'again'
+  | 'again-with'
   | 'branch'
   | 'leave-out'
   | 'take-in'

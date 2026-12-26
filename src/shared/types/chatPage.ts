@@ -137,16 +137,21 @@ export interface ConversationListItem {
 
 /**
  * One version of a chat. `corrected`: the message in it that stands in place of another one, which stands in the version it was
- * corrected in. The first version has none, and neither has one the person wrote nothing in yet.
+ * corrected in. The first version has none, and neither has one the person wrote nothing in yet. `again`: both messages are the
+ * same, and the person wanted another answer.
  */
 export interface ChatVersion {
   chat: string;
   /** Without `replaces.chat` the version the other message stood in is gone. */
-  corrected?: { message: string; replaces: { chat?: string; message: string } };
+  corrected?: { message: string; replaces: { chat?: string; message: string }; again?: true };
 }
 
-/** The versions of one message, the oldest first, each with the chat it stands in. Nothing when it was never corrected. */
-export function versionsOfMessage(versions: readonly ChatVersion[], messageId: string): Array<{ chat: string; message: string }> {
+interface MessageVersion {
+  chat: string;
+  message: string;
+}
+
+function linkedTo(versions: readonly ChatVersion[], messageId: string): MessageVersion[] {
   const corrections = versions.flatMap(({ chat, corrected }) => corrected ? [{ chat, ...corrected }] : []);
   const found = new Set([messageId]);
   for (let known = 0; known !== found.size;) {
@@ -160,6 +165,25 @@ export function versionsOfMessage(versions: readonly ChatVersion[], messageId: s
   const isCorrection = new Set(own.map(({ message }) => message));
   const first = own.find(({ replaces }) => replaces.chat !== undefined && !isCorrection.has(replaces.message))?.replaces;
   return [...(first?.chat ? [{ chat: first.chat, message: first.message }] : []), ...own.map(({ chat, message }) => ({ chat, message }))];
+}
+
+/** Where the answers to one message stand, the oldest first: each behind that message in its own chat. Nothing when it has one. */
+export const answersToMessage = (versions: readonly ChatVersion[], messageId: string): MessageVersion[] =>
+  linkedTo(versions.filter(({ corrected }) => corrected?.again), messageId);
+
+/**
+ * The versions of one message, the oldest first, each with the chat it stands in. Nothing when it was never corrected. Of a
+ * message that was asked again there is only one: `messageId` itself, or the last one of another version.
+ */
+export function versionsOfMessage(versions: readonly ChatVersion[], messageId: string): MessageVersion[] {
+  const known = new Set(answersToMessage(versions, messageId).map(({ message }) => message));
+  known.delete(messageId);
+  const all = linkedTo(versions, messageId).toReversed().filter(({ message }) => {
+    if (known.has(message)) return false;
+    answersToMessage(versions, message).forEach(same => known.add(same.message));
+    return true;
+  });
+  return all.length > 1 ? all.reverse() : [];
 }
 
 export function chatStateOf(row: ConversationListItem): ChatState {

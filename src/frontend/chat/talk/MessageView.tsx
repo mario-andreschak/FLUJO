@@ -125,6 +125,10 @@ interface MessageViewProps {
   /** Who writes it. The name stands above it where somebody else goes on, and screen readers always get it. */
   name?: string;
   isSameAsBefore?: boolean;
+  /** The own message it is the answer to. */
+  asked?: string;
+  /** Its answer is not there yet, so the way to the others stands here. */
+  isUnanswered?: boolean;
 }
 
 /** "Started by hand · Next: Mon, Dec 28, 08:00". With the date it stays true, whenever the chat is read. */
@@ -138,7 +142,7 @@ function startOf({ cause, nextRun }: AutomationMessage, i18n: Words): string {
   ].join(' · ');
 }
 
-export const MessageView = memo(function MessageView({ message, as, isOpen, own, isHeld, name, isSameAsBefore = false }: MessageViewProps) {
+export const MessageView = memo(function MessageView({ message, as, isOpen, own, isHeld, name, isSameAsBefore = false, asked, isUnanswered }: MessageViewProps) {
   const i18n = useI18n();
   const { t } = i18n;
   const { editor, meeting } = useTalk();
@@ -205,9 +209,11 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own,
       {hasActions && (
         <div className={styles.below}>
           {isMine && <Versions messageId={message.id} />}
+          {isMine && isUnanswered && <Versions messageId={message.id} areAnswers />}
+          {asked && <Versions messageId={asked} areAnswers />}
           {(isActive || menuAt) && (
             <>
-              <MessageActions message={message} isMine={isMine} menuAt={menuAt} onMenu={setMenuAt} />
+              <MessageActions message={message} isMine={isMine} asked={asked} menuAt={menuAt} onMenu={setMenuAt} />
               <time className={styles.time} dateTime={new Date(message.timestamp).toISOString()} title={when}>{time}</time>
             </>
           )}

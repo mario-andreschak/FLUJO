@@ -8,7 +8,7 @@ import { useDuration } from '@/frontend/hooks/useDuration';
 import { waitsWords } from '@/frontend/utils/workWords';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatRun } from '@/shared/types/chatPage';
-import { countOfFiles } from '@/shared/utils/talkTurns';
+import { countOfFiles, isFromPerson } from '@/shared/utils/talkTurns';
 import type { OwnMessage } from '../store';
 import { DayMark } from './DayMark';
 import { daysWithin } from './days';
@@ -118,6 +118,8 @@ export const TurnView = memo(function TurnView({
   const steps = useMemo(() => stepsOf(turn), [turn]);
   const answers = useMemo(() => answersOf(turn.parts), [turn]);
   const isWriting = open !== undefined && saysSomething(open) && !turn.parts.some(part => part.id === open.id);
+  const asked = useMemo(() => turn.messages.findLast(isFromPerson)?.id, [turn]);
+  const answer = turn.live ? undefined : turn.parts.findLast(part => part.kind === 'text' && answers.has(part.id))?.id;
   const parts: readonly TalkPart[] = isWriting ? withText(turn.parts, open, nameOfWriter(run?.answeredBy, open)) : turn.parts;
   const lastSteps = parts.findLast(part => part.kind === 'steps');
   const isBusy = isWriting || needsPerson || steps.some(step => step.state === 'working');
@@ -145,7 +147,7 @@ export const TurnView = memo(function TurnView({
           />;
     }
     const isAnswer = part.kind === 'text' && (isFolded ? !isInWork(part) : !turn.live && answers.has(part.id));
-    return <MessageView message={part.message} as={isAnswer ? 'answer' : 'words'} isOpen={part.message === open} name={part.kind === 'text' ? part.by : undefined} isSameAsBefore={!names.has(part.id)} />;
+    return <MessageView message={part.message} as={isAnswer ? 'answer' : 'words'} isOpen={part.message === open} name={part.kind === 'text' ? part.by : undefined} isSameAsBefore={!names.has(part.id)} asked={part.id === answer ? asked : undefined} />;
   };
 
   return (
@@ -153,7 +155,7 @@ export const TurnView = memo(function TurnView({
       {turn.request && (
         <>
           {mark?.messageId === turn.request.id && mark.element}
-          <MessageView message={turn.request} as="request" own={own} isHeld={run !== undefined} />
+          <MessageView message={turn.request} as="request" own={own} isHeld={run !== undefined} isUnanswered={answer === undefined} />
         </>
       )}
       {isFolded && turn.stepCount > 0 && (isOpen || !isOnlyAnswer) && (

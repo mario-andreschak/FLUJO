@@ -3,21 +3,28 @@
 import { useState } from 'react';
 import { ButtonRow, MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useChatActions, useChatStore } from '../../store/react';
+import type { Waiting } from '../../store';
+import { useChatStore } from '../../store/react';
 import { AnswererField, useAnswerers, type Answerer } from '../cards/AnswererField';
 import { Trouble } from '../Trouble';
 import { useDoing } from '../useDoing';
 import styles from './Places.module.css';
 
-/** A new chat that begins with everything up to a message. This one stays as it is. */
-export function BranchSheet({ chatId, messageId, onDone, onClose }: {
+const words = {
+  branch: { title: 'chat.talk.branch', help: 'chat.branch.help', who: 'chat.branch.who', start: 'chat.branch.start' },
+  again: { title: 'chat.talk.againWith', help: 'chat.again.help', who: 'chat.again.who', start: 'chat.talk.again' },
+} as const;
+
+/** The chat goes on in another one with everything up to a message, or the message gets another answer. Another AI may do it. */
+export function BranchSheet({ as, chatId, start, onDone, onClose }: {
+  as: keyof typeof words;
   chatId: string;
-  messageId: string;
+  /** Returns the chat that goes on. */
+  start: (options: Required<Waiting> & { answerer?: Answerer }) => Promise<string>;
   onDone: (chatId: string) => void;
   onClose: () => void;
 }) {
   const { t } = useI18n();
-  const { branchChat } = useChatActions();
   const here = useChatStore(state => state.chats.get(chatId)?.setup?.answerer.name);
   const offered = useAnswerers();
   const [answerer, setAnswerer] = useState<Answerer>();
@@ -27,12 +34,12 @@ export function BranchSheet({ chatId, messageId, onDone, onClose }: {
     onClose();
   };
   return (
-    <Sheet open title={t('chat.talk.branch')} onClose={close}>
+    <Sheet open title={t(words[as].title)} onClose={close}>
       <div className={styles.sheet}>
-        <p>{t('chat.branch.help')}</p>
+        <p>{t(words[as].help)}</p>
         <AnswererField
           offered={offered}
-          label={t('chat.branch.who')}
+          label={t(words[as].who)}
           nobody={here ? t('chat.branch.sameAs', { name: here }) : t('chat.branch.same')}
           chosen={answerer}
           onChoose={setAnswerer}
@@ -41,9 +48,9 @@ export function BranchSheet({ chatId, messageId, onDone, onClose }: {
         <ButtonRow>
           <MainButton
             disabled={isBusy}
-            onClick={() => void run(waiting => branchChat(chatId, messageId, { ...waiting, answerer }), onDone)}
+            onClick={() => void run(waiting => start({ ...waiting, answerer }), onDone)}
           >
-            {t('chat.branch.start')}
+            {t(words[as].start)}
           </MainButton>
           <QuietButton onClick={close}>{t('chat.card.cancel')}</QuietButton>
         </ButtonRow>

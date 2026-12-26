@@ -307,10 +307,10 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
     from && ('chat' in from ? chats.get(from.chat)?.title : from.machine);
   const isVersion = (id: string) => chats.versionsOf(id).length > 1;
   const versionsIn = (id: string): ChatVersion[] => chats.versionsOf(id).map(version => {
-    const { chat, replaces, message } = chats.get(version)!.versionOf ?? {};
+    const { chat, replaces, message, again } = chats.get(version)!.versionOf ?? {};
     return {
       chat: version,
-      ...(chat && replaces && message ? { corrected: { message, replaces: { message: replaces, ...(chats.get(chat) ? { chat } : {}) } } } : {}),
+      ...(chat && replaces && message ? { corrected: { message, replaces: { message: replaces, ...(chats.get(chat) ? { chat } : {}) }, ...(again ? { again } : {}) } } : {}),
     };
   });
   const branchedFrom = ({ branchOf }: ConversationSummary) => {

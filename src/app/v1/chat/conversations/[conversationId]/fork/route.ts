@@ -28,8 +28,8 @@ async function endReplaced(conversationId: string): Promise<void> {
  * Copies a chat up to a message (`head`) or from it on (`tail`) into a new chat. A run that is
  * going on is not waited for: the copy holds what the chat shows at this moment. With an `id` the copy
  * gets that one, and the same request again answers with the same copy. `corrects: true`: the copy is another version
- * of the same chat, with everything before the message, and the next message in it stands in place of that one. A run of an
- * automation and a helper have no versions: there the copy is a chat of its own.
+ * of the same chat, with everything before the message, and the next message in it stands in place of that one. With
+ * `again: true` that next one is the same message, which gets another answer. A run of an automation and a helper have no versions: there the copy is a chat of its own.
  */
 async function POST_handler(
   request: NextRequest,
@@ -41,8 +41,8 @@ async function POST_handler(
   if (notLocal) return notLocal;
 
   const { conversationId } = await params;
-  const { messageId, half = 'head', title, id, corrects } = await readJsonBodyOr(request, {}) as {
-    messageId?: unknown; half?: unknown; title?: unknown; id?: unknown; corrects?: unknown;
+  const { messageId, half = 'head', title, id, corrects, again } = await readJsonBodyOr(request, {}) as {
+    messageId?: unknown; half?: unknown; title?: unknown; id?: unknown; corrects?: unknown; again?: unknown;
   };
   if (typeof messageId !== 'string' || !messageId || (half !== 'head' && half !== 'tail')) {
     return NextResponse.json({ error: 'messageId and half ("head" or "tail") are required' }, { status: 400 });
@@ -71,6 +71,7 @@ async function POST_handler(
       id,
       title: typeof title === 'string' && title.trim() ? title.trim().slice(0, 200) : undefined,
       corrects: isVersion ? messageId : undefined,
+      again: again === true,
     },
   );
   if (isVersion) await endReplaced(conversationId);

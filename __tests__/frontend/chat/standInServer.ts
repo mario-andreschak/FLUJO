@@ -139,7 +139,7 @@ export class StandInServer {
   meetings = new Map<string, MeetingRecord>();
   notes = new Map<string, MeetingNote[]>();
   readonly wishes: Array<[chat: string, wish: MeetingWish | { rounds?: number } | { team: string }]> = [];
-  private readonly corrections = new Map<string, { chat: string; message: string }>();
+  private readonly corrections = new Map<string, Omit<NonNullable<ChatVersion['corrected']>, 'message'>>();
   private wentBack = new Map<string, { taken: FlujoChatMessage[]; head: string[]; isUndone?: true }>();
   /** While set, messages wait before the agent takes them, as when every place for work is taken. */
   isFull = false;
@@ -353,7 +353,7 @@ export class StandInServer {
     return id;
   }
 
-  correctMessage(chat: string, message: string, id: string): string {
+  correctMessage(chat: string, message: string, id: string, again?: boolean): string {
     if (this.chats.has(id)) return id;
     const { messages, setup } = this.chat(chat);
     const index = messages.findIndex(known => known.id === message);
@@ -365,16 +365,16 @@ export class StandInServer {
       return id;
     }
     this.addChat({ id, title, setup, source: 'chat', messages: before });
-    this.corrections.set(id, { chat, message });
+    this.corrections.set(id, { replaces: { chat, message }, ...(again ? { again } : {}) });
     this.tellVersions([...versions, { chat: id }], chat);
     return id;
   }
 
   /** The first message in a new version of a chat stands in place of the corrected one, and the list shows this version. */
   private noteCorrection(chat: string, message: string): void {
-    const replaces = this.corrections.get(chat);
-    if (!replaces || !this.corrections.delete(chat)) return;
-    this.tellVersions(this.row(chat).versions!.map(version => version.chat === chat ? { chat, corrected: { message, replaces } } : version), chat);
+    const correction = this.corrections.get(chat);
+    if (!correction || !this.corrections.delete(chat)) return;
+    this.tellVersions(this.row(chat).versions!.map(version => version.chat === chat ? { chat, corrected: { message, ...correction } } : version), chat);
   }
 
   private tellVersions(versions: ChatVersion[], shown: string): void {
@@ -1146,7 +1146,7 @@ export class StandInNetwork {
       undoGoBack: (id, operationId) => ask('undoGoBack', () => server.undoGoBack(id, operationId)),
       putFilesBack: (_id, _operationId, files) => ask('putFilesBack', () => server.putFilesBack(files)),
       branchChat: (id, messageId, branch) => ask('branchChat', () => server.branchChat(id, messageId, branch)),
-      correctMessage: (id, messageId, version) => ask('correctMessage', () => server.correctMessage(id, messageId, version)),
+      correctMessage: (id, messageId, version, again) => ask('correctMessage', () => server.correctMessage(id, messageId, version, again)),
       dropVersion: id => ask('dropVersion', () => server.dropVersion(id)),
       leaveOut: (id, messageId, disabled) => ask('leaveOut', () => server.leaveOut(id, messageId, disabled)),
       stopStep: (id, step) => ask('stopStep', () => { server.stoppedSteps.push([id, step]); }),

@@ -208,6 +208,36 @@ describe('a place in the talk', () => {
     expect(server.wholeList().filter(id => id === last || saidIn(id)[0] === 'First')).toEqual([last]);
   });
 
+  it('is answered again as often as the person wants, also by another AI, and arrows lead to every answer', async () => {
+    const { server, onOpenChat, showChat } = await openTalk([asks('1', 'First'), answers('2'), asks('3', 'Second'), answers('4')], on => {
+      on.answerers = [{ kind: 'ai', id: 'model-2', name: 'Gemini' }];
+    });
+    const opened = () => onOpenChat.mock.calls.at(-1)![0] as string;
+    const answer = async (id: string) => {
+      server.addMessage(opened(), answers(id));
+      server.finishRun(opened());
+      await showChat(opened());
+    };
+    await click('Answer again', await actionsOf('4'));
+    await answer('5');
+    await click('Answer again with another AI', await actionsOf('5'));
+    choose(/Who answers now/, 'Gemini');
+    await click('Answer again', within(screen.getByRole('dialog')));
+    await showChat(opened());
+    const arrows = () => within(screen.getByRole('group', { name: 'Answers to this message' }));
+    expect(arrows().getByText('3 of 3')).toBeTruthy();
+    await answer('6');
+    expect(server.openChat(opened(), {}).setup.answerer.name).toBe('Gemini');
+    expect(server.talk(opened()).messages.map(({ content }) => content)).toEqual(['First', 'Done', 'Second', 'Done']);
+    expect(screen.queryByRole('group', { name: 'Versions of this message' })).toBeNull();
+    for (const place of ['2 of 3', '1 of 3']) {
+      await click('Answer before', arrows());
+      await showChat(opened());
+      expect(arrows().getByText(place)).toBeTruthy();
+    }
+    expect(opened()).toBe('chat');
+  });
+
   it.each([
     ['stays in the chat', {}, /^The chat goes on from the changed message/, 'Shop'],
     ['in the run of an automation begins a new chat, and says so', { source: 'schedule', automation: { tell: 'always', newest: 'chat' } } as const,
