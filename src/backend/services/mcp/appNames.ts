@@ -1,8 +1,8 @@
 // What an app was called before, so that whatever still knows it by an earlier name finds it.
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { StorageKey } from '@/shared/types/storage';
-import { readTrashItems } from '@/backend/services/trash';
-import { rememberedItem } from '@/utils/storage/collectionIndex';
+import type { StoredTrashItem } from '@/backend/services/trash';
+import { collectionIndex, rememberedItem } from '@/utils/storage/collectionIndex';
 import { retiringServerConfig } from './retiringServers';
 
 type NamedApp = Pick<MCPServerConfig, 'name' | 'formerNames' | 'nameSince'>;
@@ -15,8 +15,11 @@ const savedApps = async (): Promise<NamedApp[]> =>
   Object.entries(await rememberedItem<Record<string, Omit<NamedApp, 'name'>>>(StorageKey.MCP_SERVERS, {}))
     .map(([name, { formerNames, nameSince }]) => ({ name, formerNames, nameSince }));
 
-const deletedApps = async (): Promise<NamedApp[]> =>
-  (await readTrashItems<MCPServerConfig>({ kind: 'mcp-server' })).map(({ payload }) => payload);
+const deletedApps = collectionIndex(StorageKey.TRASH, (item: StoredTrashItem<MCPServerConfig> | null): NamedApp | undefined => {
+  if (item?.kind !== 'mcp-server') return undefined;
+  const { name, formerNames, nameSince } = item.payload;
+  return { name, formerNames, nameSince };
+});
 
 /** The app that was called `name` at that time and is called something else now. */
 function renamedSince(apps: readonly NamedApp[], name: string, at: number): string | undefined {
@@ -33,11 +36,10 @@ const hadItsName = ({ formerNames, nameSince = 0 }: NamedApp, at: number): boole
  */
 export async function currentAppNames(names: Iterable<string>, at: number): Promise<Map<string, string>> {
   const saved = await savedApps();
-  let deleted: NamedApp[] | undefined;
   const changed = new Map<string, string>();
   for (const name of new Set(names)) {
     let now = renamedSince(saved, name, at);
-    if (!now && !saved.some((app) => app.name === name && hadItsName(app, at))) now = renamedSince(deleted ??= await deletedApps(), name, at);
+    if (!now && !saved.some((app) => app.name === name && hadItsName(app, at))) now = renamedSince([...(await deletedApps.checked()).values()], name, at);
     if (now && now !== name) changed.set(name, now);
   }
   return changed;

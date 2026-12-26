@@ -70,7 +70,8 @@ import { fetchPackageManifest, findNewestVersion } from './packageRegistry';
 import { compareVersions } from '../../../../bin/versions.mjs';
 import { plainMcpValues } from '@/utils/mcp/values';
 import { installRegistryServer, prepareRegistryServerRuntime } from '@/backend/services/mcp/registryInstall';
-import { addUnfinishedApp, startInstallation } from '@/backend/services/mcp/appInstallations';
+import { appNamesAsNow } from '@/backend/services/mcp/appNames';
+import { startInstallation } from '@/backend/services/mcp/appInstallations';
 import type { SharedValues } from '@/backend/utils/resolveGlobalVars';
 import { isRepositoryGone } from '@/utils/git/repositoryGone';
 import { installGithubServer, parseGithubRepositoryReference, prepareGithubServerRuntime } from '@/backend/services/mcp/githubInstall';
@@ -882,12 +883,12 @@ export async function getLastInstallSummary(packageName: string): Promise<Instal
 /** List every installed package recorded in the ledger (for the UI list). */
 export async function listInstalledPackages(): Promise<InstalledPackageInfo[]> {
   const file = await loadItem<PackageInstallsFile>(StorageKey.PACKAGE_INSTALLS, {});
-  return Object.values(file).map((record) => ({
+  return Promise.all(Object.values(file).map(async (record) => ({
     packageName: record.packageName,
     ...(record.packageId ? { packageId: record.packageId } : {}),
     version: record.version,
     installedAt: record.installedAt,
-    apps: record.entities?.servers ?? [],
+    apps: await appNamesAsNow(record.entities?.servers ?? [], Date.parse(record.installedAt)),
     notHere: (record.summary?.servers ?? [])
       .filter(({ installed, localName }) => !installed && !record.entities?.servers?.includes(localName))
       .map(({ localName: name, error: reason = '' }) => ({ name, reason })),
@@ -897,7 +898,7 @@ export async function listInstalledPackages(): Promise<InstalledPackageInfo[]> {
       servers: (record.entities?.servers ?? []).length,
       plannedExecutions: (record.entities?.plannedExecutions ?? []).length,
     },
-  }));
+  })));
 }
 
 /** The installed packages with what the registry offers now. A package the registry cannot tell about stays as it is. */
@@ -1895,11 +1896,7 @@ async function installServer(
       if (isUnfinished) await startInstallation(server.name, 'install');
       return;
     }
-    const result = await installGithubServer(input);
-    if (result.unfinished) {
-      const added = await addUnfinishedApp(result.unfinished, result.error ?? '');
-      if (!('error' in added)) Object.assign(result, { installed: true, serverName: server.name });
-    }
+    const result = await installGithubServer(input, { stays: true });
     summary.servers.push({
       localName: server.name,
       source,

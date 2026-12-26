@@ -11,26 +11,38 @@ import { McpRuntimeAuthorityRetirementError } from './connection';
 
 const log = createLogger('backend/services/mcp/serverRename');
 
+/** One that cannot follow now keeps none of the others from it. */
+async function eachByItself<Item extends { id: string }>(items: readonly Item[], follow: (item: Item) => Promise<unknown>): Promise<void> {
+  for (const item of items) {
+    await follow(item).catch((error: unknown) => {
+      if (isFence(error)) throw error;
+      log.warn('Something that uses a renamed app does not know its new name yet', { id: item.id, error });
+    });
+  }
+}
+
+const isFence = (error: unknown): boolean => error instanceof BundledFlujoWorkloadError || error instanceof McpRuntimeAuthorityRetirementError;
+
 async function renameInAgents(from: string, to: string): Promise<void> {
   const migration = await flowService.migrateMcpServerReferences(from, to);
   if (!migration.success) throw new Error(migration.error);
 }
 
 async function renameInAgentsWithMemory(from: string, to: string): Promise<void> {
-  for (const persona of await listPersonas()) {
+  await eachByItself(await listPersonas(), async (persona) => {
     if (appsOfPersona(persona, await listPersonaAppGrants(persona.id)).has(from)) await releasePersonaApp(persona.id, from, { replaceWith: to });
-  }
+  });
 }
 
-/** The automation goes on for the person who set it up, whoever renames the app. */
+/** The automation goes on for the person who set it up, whoever renames the app. Those of a deleted agent never run again. */
 const renameInAutomations = (from: string, to: string): Promise<void> => runWithoutAccountPrincipal(async () => {
   const { getSchedulerService } = await import('@/backend/services/scheduler');
   const scheduler = getSchedulerService();
-  for (const { id, trigger } of await scheduler.listConfigs()) {
-    if ((trigger.type !== 'mcp-poll' && trigger.type !== 'mcp-event') || trigger.serverName !== from) continue;
+  await eachByItself(await scheduler.listConfigs(), async ({ id, trigger, personaRetired, personaArchived }) => {
+    if ((trigger.type !== 'mcp-poll' && trigger.type !== 'mcp-event') || trigger.serverName !== from || personaRetired || personaArchived) return;
     const { error } = await scheduler.update(id, { trigger: { ...trigger, serverName: to } });
     if (error) throw new Error(error);
-  }
+  });
 });
 
 /** The app has its new name already, so what cannot follow now is only written to the log. */
@@ -38,7 +50,7 @@ export async function followServerRename(from: string, to: string): Promise<void
   renameAppInChats(from, to);
   for (const follow of [renameAppInPermissions, renameInAgents, renameInAgentsWithMemory, renameInAutomations]) {
     await follow(from, to).catch((error: unknown) => {
-      if (error instanceof BundledFlujoWorkloadError || error instanceof McpRuntimeAuthorityRetirementError) throw error;
+      if (isFence(error)) throw error;
       log.warn(`"${from}" is called "${to}" now, but not everything that uses it knows that yet`, error);
     });
   }

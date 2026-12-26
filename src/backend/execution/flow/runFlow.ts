@@ -50,7 +50,7 @@ import { waitForActiveSubflows } from './subflowCommunication';
 import { splitCallerToolCalls, callerToolCallsXml } from '@/backend/execution/flow/callerToolCalls';
 import { emitErrorOnce, emitNormalizedErrorOnce, deriveLastErrorFromLastResponse } from '@/backend/execution/flow/normalizeError';
 import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
-import { afterAnswer, takeNextSetup } from '@/backend/execution/flow/chatSetup/changeSetup';
+import { afterAnswer, takeNewestCopy, takeNextSetup } from '@/backend/execution/flow/chatSetup/changeSetup';
 import { noteWhoAnswers } from '@/backend/execution/flow/chatSetup/recordOfAnswer';
 import { releaseUnsavedRunStore, resolveStepToolResults } from './stepToolResults';
 import { StorageKey } from '@/shared/types/storage';
@@ -204,8 +204,9 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
 
   traceMark('state.loaded');
   const goesOnAfterPause = isPausedRunContinued(loadedState, userTurn);
-  if (loadedState && !goesOnAfterPause && (!input.flowDefinition || input.personaAttribution)) {
-    await takeNextSetup(effectiveConvId, loadedState, input.personaAttribution?.personaId);
+  if (loadedState && (!input.flowDefinition || input.personaAttribution)) {
+    if (!goesOnAfterPause) await takeNextSetup(effectiveConvId, loadedState, input.personaAttribution?.personaId);
+    else if (!loadedState.flowSnapshot) await takeNewestCopy(effectiveConvId, loadedState);
   }
   const resetPersonaPromptPrefix = await assertLoadedStateMayRun(
     loadedState, input, effectiveConvId, personaInstructionContext,

@@ -401,7 +401,10 @@ function withMessageIds(chat: SavedChat): SavedChat {
  * kept and nothing counts as covered, so the log fills the gap.
  */
 export async function withSavedMessages<T>(conversationId: string, value: T): Promise<T> {
-  if (value === null || typeof value !== 'object') return value;
+  return value === null || typeof value !== 'object' ? value : followAppNames(await withMessagesOf(conversationId, value));
+}
+
+async function withMessagesOf<T extends object>(conversationId: string, value: T): Promise<T> {
   let saved = value as SavedChat;
   for (;;) {
     const segments = segmentsOf(saved);
@@ -646,6 +649,6 @@ export function withConversationFile<T, R>(
   return withConversationSnapshot<T, R>(conversationId, saved => {
     const segments = segmentsOf((saved ?? {}) as SavedChat) ?? [];
     return withConversationLogReadAdmission(segments.reduce((bytes, segment) => bytes + segment.bytes, 0),
-      async () => consume(await followAppNames(await withSavedMessages(conversationId, saved))));
+      async () => consume(await withSavedMessages(conversationId, saved)));
   });
 }

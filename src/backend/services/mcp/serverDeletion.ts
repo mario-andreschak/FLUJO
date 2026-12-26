@@ -1,8 +1,8 @@
 import { mcpService } from '@/backend/services/mcp';
 import { forgetInstallation } from '@/backend/services/mcp/appInstallations';
-import { removeDownload } from '@/backend/services/mcp/downloadedFolder';
+import { needsFolder, removeDownload } from '@/backend/services/mcp/downloadedFolder';
 import { removeMcpbServerFiles } from '@/backend/services/mcp/mcpb/files';
-import { rootsOfDeletedServers } from '@/backend/services/mcp/retiringServers';
+import { deletedServersWithFiles } from '@/backend/services/mcp/retiringServers';
 import { loadServerConfigs } from '@/backend/services/mcp/config';
 import { flowService } from '@/backend/services/flow';
 import { rewriteSavedFlow } from '@/backend/services/flow/flowRewrite';
@@ -366,13 +366,14 @@ export async function deleteMcpServerAndMoveUses(
 /** Removes the files FLUJO unpacked or downloaded for a deleted app once no saved, deleted or still running app needs them. */
 export async function releaseServerFiles({ rootPath, source }: MCPServerConfig, exceptTrashId?: string): Promise<void> {
   if (!rootPath) return;
-  const foldersInUse = async () => {
+  const otherApps = async () => {
     const configs = await mcpService.loadServerConfigs();
     if (!Array.isArray(configs)) throw new Error(configs.error);
-    return [...configs.flatMap((config) => config.rootPath ?? []), ...await rootsOfDeletedServers(exceptTrashId)];
+    return [...configs, ...await deletedServersWithFiles(exceptTrashId)];
   };
-  if ((await foldersInUse()).includes(rootPath)) return;
+  const others = await otherApps();
+  if (others.some((app) => app.rootPath === rootPath)) return;
   await forgetInstallation(rootPath);
-  if (source?.type === 'mcpb') await removeMcpbServerFiles(rootPath);
-  else await removeDownload(rootPath, foldersInUse).catch((error) => log.warn('The folder of a deleted app stays', { rootPath, error }));
+  if (source?.type !== 'mcpb') await removeDownload(rootPath, otherApps).catch((error) => log.warn('The folder of a deleted app stays', { rootPath, error }));
+  else if (!(await Promise.all(others.map((app) => needsFolder(app, rootPath)))).includes(true)) await removeMcpbServerFiles(rootPath);
 }

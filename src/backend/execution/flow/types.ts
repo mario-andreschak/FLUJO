@@ -1175,7 +1175,7 @@ export interface SharedState extends DebuggerStateView {
     flowSnapshot?: Flow;
     /** The apps that cannot be used right now, as the talk says it already, and the run that tried them last. */
     missingApps?: Array<import('@/shared/types/mcp/missingApp').MissingApp & { runId?: string }>;
-    /** When this chat was saved: the names of the apps in its copy of the agent are those of that time. */
+    /** The names of the apps in this chat are those of that time. */
     appNamesAt?: number;
     /** Per-conversation generation overrides (Quick Chat composer controls). */
     modelOverrides?: ConversationModelOverrides;

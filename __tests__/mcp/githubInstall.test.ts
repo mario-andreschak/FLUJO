@@ -305,6 +305,13 @@ describe('installGithubServer', () => {
     );
   });
 
+  it('says only why it did not work, and never repeats a secret value', async () => {
+    cloneMock.mockRejectedValue(new Error('nobody answers for super-secret'));
+    expect(await installGithubServer({
+      name: 'server', repositoryUrl: 'https://github.com/acme/server.git', env: { API_TOKEN: 'super-secret' }, secretEnvNames: ['API_TOKEN'],
+    })).toEqual({ installed: false, error: 'nobody answers for [REDACTED]' });
+  });
+
   it('derives package-manager-specific commands for legacy manifests', async () => {
     mockPackageJson = {
       main: 'dist/server.js',
