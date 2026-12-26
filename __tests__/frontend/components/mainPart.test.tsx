@@ -130,6 +130,6 @@ describe('from the click to the page', () => {
     await start();
     await go('/');
     await pass(99);
-    expect(seen()).toBe('What should be done?');
+    expect(seen()).toBe('What should we do?');
   });
 });
