@@ -65,6 +65,7 @@ export const chatCardMessageRows = {
   'chat.card.alwaysAllow': ['Always allow here', 'Permitir siempre aquí', 'Hier immer erlauben', 'Toujours autoriser ici', 'Consenti sempre qui', 'Sempre permitir aqui', '在此始终允许'],
   'chat.card.dontAllow': ['Don’t allow', 'No permitir', 'Nicht erlauben', 'Ne pas autoriser', 'Non consentire', 'Não permitir', '不允许'],
   'chat.card.wordToTheAi': ['What should the AI do instead?', '¿Qué debería hacer la IA en su lugar?', 'Was soll die KI stattdessen tun?', 'Que doit faire l’IA à la place ?', 'Che cosa deve fare invece l’IA?', 'O que a IA deve fazer em vez disso?', '希望 AI 改做什么？'],
+  'chat.card.whatElse': ['What should be different?', '¿Qué debería ser diferente?', 'Was soll anders sein?', 'Qu’est-ce qui doit changer ?', 'Che cosa deve essere diverso?', 'O que deve ser diferente?', '应该改成什么样？'],
   'chat.card.wordIsOptional': ['You can leave this empty.', 'Puedes dejarlo vacío.', 'Du kannst das leer lassen.', 'Vous pouvez laisser ce champ vide.', 'Puoi lasciarlo vuoto.', 'Você pode deixar em branco.', '可以留空。'],
   'chat.card.wholeRequest': ['Show the whole request', 'Mostrar la solicitud completa', 'Ganze Anfrage anzeigen', 'Afficher la demande complète', 'Mostra la richiesta completa', 'Mostrar o pedido completo', '显示完整请求'],
 

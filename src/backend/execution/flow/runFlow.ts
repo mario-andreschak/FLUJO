@@ -87,6 +87,7 @@ import { validateFlowRunInput } from './runInputValidation';
 import { assertLoadedStateMayRun, loadRunState } from './runStateLoading';
 import { createRunStatistics, resolveRunFlowRevision } from './runStatistics';
 import { admitTurnMessages } from './runTurnAdmission';
+import { takeMessageAsAnswer } from './messageAsAnswer';
 import { routeTurnStart } from './runTurnRouting';
 import { runPreflightChecks, withFlowRunCaller } from './runPreflight';
 import { installRunInputs, isPausedRunContinued, openRunState } from './runStateSetup';
@@ -255,6 +256,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     sharedState, stateSource, input, data, effectiveConvId, storageKey, userTurn, flujodebug, admittedMessageIds, finalizeRun,
   });
   if (flowNotResolved) return flowNotResolved;
+  if (userTurn) await takeMessageAsAnswer(sharedState, input);
 
   await resolveRunFlowRevision(sharedState);
   if (!(resumingPausedLogicalRun && sharedState.answer) && !ephemeral && !input.parentRunId) await noteWhoAnswers(effectiveConvId, sharedState);

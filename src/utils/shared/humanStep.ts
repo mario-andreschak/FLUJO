@@ -122,6 +122,8 @@ export interface HumanAnswer {
   digest?: string;
   /** The typed answers (`input`) or the changed text (`edit`). */
   value?: unknown;
+  /** What should be different, in the words of the person who says no. */
+  reason?: string;
   /** Same key, same answer: the saved receipt comes back instead of a second decision. */
   idempotencyKey?: string;
 }

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { BaseNode } from '../pocketflow';
 import { createLogger } from '@/utils/logger';
 import {
+  BACK_TO_WORK_ACTION,
   ERROR_ACTION,
   FINAL_RESPONSE_ACTION,
   HUMAN_APPROVAL_ACTION,
@@ -29,7 +30,8 @@ import {
   isAcceptingOutcome,
   humanRouteOf,
 } from '@/utils/shared/humanStep';
-import { latestAnswer } from '../conversationMessages';
+import { addToolResult, latestAnswer, wordsOfPerson } from '../conversationMessages';
+import { stepBehind } from '../stepBehind';
 import { contentDigest, humanTaskCall, humanTaskDigest } from '../humanTask';
 import { syncHumanTaskEntry, updateHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex';
 
@@ -196,9 +198,12 @@ export class HumanNode extends BaseNode<HumanNodeParams, SharedState, Record<str
       : task.mode === 'approval'
         ? HUMAN_STEP_APPROVED_RESULT
         : JSON.stringify({ outcome: decision.outcome, value: decision.value });
-    sharedState.messages.push({
+    addToolResult(sharedState.messages, {
       role: 'tool', tool_call_id: task.toolCallId, content: callResult, id: randomUUID(), timestamp: Date.now(),
-    } as FlujoChatMessage);
+    });
+    if (decision.reason) {
+      sharedState.messages.push(wordsOfPerson(decision.reason));
+    }
 
     sharedState.variables ??= {};
     const result = {
@@ -206,6 +211,7 @@ export class HumanNode extends BaseNode<HumanNodeParams, SharedState, Record<str
       decisionId: decision.decisionId,
       outcome: decision.outcome,
       ...(decision.value !== undefined ? { value: decision.value } : {}),
+      ...(decision.reason ? { reason: decision.reason } : {}),
       candidateDigest: task.digest,
       ...(decision.valueDigest ? { valueDigest: decision.valueDigest } : {}),
       ...(task.mode === 'edit' && accepted ? { edited: decision.value !== task.candidate } : {}),
@@ -248,6 +254,8 @@ export class HumanNode extends BaseNode<HumanNodeParams, SharedState, Record<str
     const drawn = ordered.filter((edge) => routes[edge] === humanRouteOf(decision.outcome));
     // A connection drawn for this very answer (yes, no or timed out) is the author's choice.
     if (drawn.length > 0) return this.route(drawn, node_params, sharedState);
+
+    if (task.onReject === 'stop' && (decision.reason || decision.isMessage) && await stepBehind(sharedState)) return BACK_TO_WORK_ACTION;
 
     const choice = decision.outcome === 'timed_out' ? task.onTimeout : task.onReject;
     if (!accepted && choice === 'stop') {

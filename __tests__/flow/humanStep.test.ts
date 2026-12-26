@@ -36,6 +36,7 @@ jest.mock('@/backend/execution/flow/validateFlowForRun', () => ({
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterApproval';
 import { acquireWorkspaceRunBarrier } from '@/backend/execution/flow/runBarrier';
+import { ModelHandler } from '@/backend/execution/flow/handlers/ModelHandler';
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { stopConversationRun } from '@/backend/execution/flow/stopConversationRun';
 import { chatRunOf } from '@/backend/execution/flow/chatWork';
@@ -52,6 +53,8 @@ import { sweepHumanTasks } from '@/backend/services/humanTasks/humanTaskSweep';
 import { getPendingApproval, putPendingApproval } from '@/backend/services/scheduler/pendingApprovals';
 import { flowToolsCallTool } from '@/backend/services/mcp/flowTools';
 import { buildFlowToolNameMap } from '@/shared/utils/flowToolNaming';
+import { saveItem } from '@/utils/storage/backend';
+import { StorageKey } from '@/shared/types/storage';
 import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(30_000);
@@ -89,6 +92,18 @@ function draftReviewSend(id: string, human: HumanStepProperties, sendTemplate = 
       { id: 'to-tools', source: 'draft', target: 'tools', data: { edgeType: 'mcp' } },
     ],
   } as unknown as Flow;
+}
+
+/** Start -> Write (an AI) -> Human step -> Send -> Finish. */
+function writeReviewSend(id: string, human: HumanStepProperties, inputMode: string): Flow {
+  const definition = draftReviewSend(id, human, 'Sent.');
+  return {
+    ...definition,
+    nodes: definition.nodes.filter(({ id: step }) => step !== 'tools').map((step) => step.id !== 'draft' ? step
+      : node('draft', 'process', { boundModel: 'model-1', promptTemplate: 'Write it.', inputMode, isolatedPrompt: 'Write to Ben.' })),
+    edges: definition.edges.filter(({ target }) => target !== 'tools').map((edge) => edge.source !== 'draft' ? edge
+      : { ...edge, data: { ...edge.data, condition: { kind: 'always' } } }),
+  } as Flow;
 }
 
 describe('a Human step', () => {
@@ -367,6 +382,76 @@ describe('a Human step', () => {
       expect(decideHumanTask(stateOf('loop'), { requestId: earlier.requestId, accept: true, answer: { digest: earlier.digest }, channel: 'api' }))
         .toMatchObject({ kind: 'refused', status: 404 });
       expect(await getHumanTaskEntry(earlier.requestId)).toMatchObject({ status: 'cancelled' });
+    });
+  });
+
+  describe('a no that says what should be different', () => {
+    const readBy = (call: jest.SpyInstance, turn: number): string[] =>
+      (call.mock.calls[turn][0].wireMessages ?? call.mock.calls[turn][0].messages)
+        .filter(({ role }: { role: string }) => role === 'user' || role === 'assistant')
+        .map(({ content }: { content: unknown }) => content).filter(Boolean);
+    let write: jest.SpyInstance;
+    beforeEach(async () => {
+      await saveItem(StorageKey.MODELS, [{
+        id: 'model-1', name: 'gpt-test', displayName: 'GPT Test', provider: 'openai', ApiKey: 'test-key', contextWindow: 256_000,
+      }]);
+      let turn = 0;
+      write = jest.spyOn(ModelHandler, 'callModel').mockImplementation(async ({ messages, nodeId }) => {
+        turn += 1;
+        const content = `Draft ${turn}`;
+        return {
+          success: true,
+          value: { content, toolCalls: [], fullResponse: {} as never, messages: [...messages, { role: 'assistant', content, id: `draft-${turn}`, timestamp: Date.now(), processNodeId: nodeId }] },
+        };
+      });
+    });
+    afterEach(() => write.mockRestore());
+
+    it.each(['full-history', 'latest-message', 'isolated'])('goes back to the AI that did the work, with the words (%s)', async (inputMode) => {
+      const conversationId = `reason-${inputMode}`;
+      expect(await start(conversationId, writeReviewSend(conversationId, { mode: 'approval', prompt: 'Send?' }, inputMode))).toMatchObject({ status: 'awaiting_tool_approval' });
+      expect((await answer(conversationId, 'reject', { reason: ' Friendlier, please. ' })).outcome).toBe('ready');
+
+      expect(await resume(conversationId)).toMatchObject({ status: 'awaiting_tool_approval' });
+
+      expect(readBy(write, 1).at(-1)).toContain('Friendlier, please.');
+      if (inputMode !== 'isolated') expect(readBy(write, 1)).toContain('Draft 1');
+      expect(waitingCall(conversationId).view.candidate).toBe('Draft 2');
+      expect(resultOf(conversationId)).toMatchObject({ outcome: 'rejected', reason: 'Friendlier, please.' });
+      await answer(conversationId, 'approve');
+      expect(await resume(conversationId)).toMatchObject({ status: 'completed', outputText: 'Sent.' });
+    });
+
+    it('takes a message written while it asks as the answer, and says it once', async () => {
+      const conversationId = 'reason-message';
+      const definition = writeReviewSend(conversationId, { mode: 'approval', prompt: 'Send?' }, 'latest-message');
+      await start(conversationId, definition);
+      const { view } = waitingCall(conversationId);
+
+      const again = await start(conversationId, definition, { prompt: undefined, resumeAsNewTurn: true, messages: [{ role: 'user', content: 'Friendlier, please.' }] });
+
+      expect(again.status).toBe('awaiting_tool_approval');
+      expect(readBy(write, 1)).toEqual([expect.stringContaining('Go.'), 'Draft 1', expect.stringContaining('Friendlier, please.')]);
+      expect(await getHumanTaskEntry(view.requestId)).toMatchObject({ status: 'applied', outcome: 'rejected' });
+      expect(stateOf(conversationId).messages.filter(({ content }) => content === 'Friendlier, please.')).toHaveLength(1);
+      expect(waitingCall(conversationId).view.candidate).toBe('Draft 2');
+    });
+
+    it('takes the connection drawn for a no, and ends without words', async () => {
+      const drawn = writeReviewSend('reason-drawn', { mode: 'approval', prompt: 'Send?' }, 'full-history');
+      drawn.nodes.push(node('note', 'static', { outputTemplate: 'Noted.' }));
+      drawn.edges.push(
+        { id: 'to-note', source: 'review', target: 'note', data: { edgeType: 'standard', humanOutcome: 'rejected' } } as never,
+        { id: 'note-end', source: 'note', target: 'end', data: { edgeType: 'standard' } } as never,
+      );
+      await start('reason-drawn', drawn);
+      await answer('reason-drawn', 'reject', { reason: 'Friendlier.' });
+      expect(await resume('reason-drawn')).toMatchObject({ status: 'completed', outputText: 'Noted.' });
+
+      await start('reason-none', writeReviewSend('reason-none', { mode: 'approval', prompt: 'Send?' }, 'full-history'));
+      await answer('reason-none', 'reject');
+      expect(await resume('reason-none')).toMatchObject({ status: 'completed', outputText: 'Not approved.' });
+      expect(write).toHaveBeenCalledTimes(2);
     });
   });
 

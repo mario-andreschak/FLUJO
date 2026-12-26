@@ -865,6 +865,19 @@ describe('scopeMessagesForInput (mid-run steering injections)', () => {
     expect(out.map((m) => m.id)).toEqual(['u1', 'a-call', 't-1', 'i1']);
   });
 
+  it.each(['isolated', 'latest-message'] as const)('keeps the correction for the tool rounds that follow it (%s)', (mode) => {
+    const messages = [
+      { role: 'user', content: 'Write', id: 'u1', timestamp: 1 },
+      { role: 'assistant', content: 'Draft', id: 'a1', timestamp: 1 },
+      injected('Friendlier', 'i1'),
+      { role: 'assistant', content: '', id: 'a2', timestamp: 1, tool_calls: [{ id: 'c1', type: 'function', function: { name: 'read', arguments: '{}' } }] },
+      { role: 'tool', content: 'ok', tool_call_id: 'c1', id: 't1', timestamp: 1 },
+    ] as FlujoChatMessage[];
+
+    expect(scopeMessagesForInput(messages, mode, 'Write to Ben').map(({ id }) => id))
+      .toEqual(mode === 'isolated' ? ['isolated-input', 'i1', 'a2', 't1'] : ['u1', 'a1', 'i1', 'a2', 't1']);
+  });
+
   it('strips the internal `injected` flag at the provider boundary', () => {
     const out = toApiMessages([injected('correction', 'i1')]);
 

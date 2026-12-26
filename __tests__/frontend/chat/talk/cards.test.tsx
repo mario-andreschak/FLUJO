@@ -238,6 +238,17 @@ describe('what waits for the person', () => {
     expect(given()).toEqual({ action: 'submit', digest: 'd1', value: 'Dear Anna' });
   });
 
+  it('asks with the no to a step what should be different, and sends these words', async () => {
+    const { given } = await withMatter({
+      kind: 'task', title: 'Check the letter', text: 'Is it right?', actions: ['approve', 'reject'], takesReason: true,
+      options: { requestId: 'r', nodeId: 'n', mode: 'approval', title: '', prompt: '', candidate: 'Dear Ben', digest: 'd1' },
+    });
+    await click('Reject');
+    write('What should be different?', 'Friendlier');
+    await click('Reject');
+    expect(given()).toEqual({ action: 'reject', reason: 'Friendlier' });
+  });
+
   it('says what an error means and what the person can do', async () => {
     const { given } = await withMatter({
       kind: 'decision', text: 'Failed', actions: ['retry'],

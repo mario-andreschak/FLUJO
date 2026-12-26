@@ -29,6 +29,13 @@ export type TurnStartRouting = {
  */
 export async function routeTurnStart(routing: TurnStartRouting): Promise<void> {
   const { sharedState, effectiveConvId, userTurn, stateSource, ephemeral, processNodeId, resumingAfterError, messagesBeforeTurn } = routing;
+  if (userTurn && sharedState.humanTask?.decision) {
+    // The person has answered this step, so the run goes on right there.
+    sharedState.currentNodeId = sharedState.humanTask.nodeId;
+    if (sharedState.flowId) FlowExecutor.clearFlowCache(sharedState.flowId);
+    return;
+  }
+
   // --- Direct a new user turn to its intended node (one-time, at turn start) ---
   if (userTurn && stateSource !== 'new' && !processNodeId) {
     const lastMsg = sharedState.messages.length > 0

@@ -3,7 +3,8 @@ import { Flow as PocketFlow, BaseNode } from '../pocketflow';
 import { flowService } from '@/backend/services/flow';
 import { FlowConverter } from '../FlowConverter';
 import { createLogger } from '@/utils/logger';
-import { ExecResult, IMPLICIT_SUBFLOW_RETURN_ACTION, PrepResult, ProcessNodePrepResult, SharedState } from '../types';
+import { BACK_TO_WORK_ACTION, ExecResult, IMPLICIT_SUBFLOW_RETURN_ACTION, PrepResult, ProcessNodePrepResult, SharedState } from '../types';
+import { stepBehind } from '../stepBehind';
 import { EmitFn } from '@/shared/types/execution/events';
 import { answererIsMissing } from '../chatSetup/types';
 import { FlowEngine, ResolvedNode, RunNodeResult, HandoffResolution } from './FlowEngine';
@@ -256,6 +257,14 @@ export class PocketflowEngine implements FlowEngine {
         targetNodeId: pending.callerNodeId,
         targetNodeType: 'process',
       };
+    }
+
+    if (action === BACK_TO_WORK_ACTION) {
+      const targetNodeId = await stepBehind(sharedState);
+      const target = targetNodeId ? await this.findNodeById(pocketFlow, targetNodeId) : null;
+      return target
+        ? { isSuccessorEdge: true, targetNodeId: targetNodeId!, targetNodeType: target.node_params?.type }
+        : { isSuccessorEdge: false, targetNodeId: null };
     }
 
     if (!currentNode || !currentNode.successors.has(action)) {
