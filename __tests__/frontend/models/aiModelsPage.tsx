@@ -9,6 +9,7 @@ import { trashService } from '@/frontend/services/trash';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
 import { WORKSPACE_STORAGE_KEY } from '@/frontend/utils/workspaceSelection';
 import type { Flow } from '@/shared/types/flow';
+import { thisComputer } from '../chat/setup/standInServices';
 import { installChangeStream } from '../../helpers/changeStream';
 import type { Model } from '@/shared/types/model';
 import { changedModel, movedBefore } from '@/shared/types/model/changes';
@@ -51,7 +52,7 @@ export function renderPage(saved: Model[], { address = '/models', agents = [], s
   });
   jest.spyOn(flowService, 'loadFlows').mockImplementation(async () => flujo.agents);
   window.history.replaceState(null, '', address);
-  const services = { ...createSetupServices(), subscriptions: async () => [], ...setup };
+  const services = { ...createSetupServices(), subscriptions: async () => [], computer: async () => thisComputer, ...setup };
   const page = () => (
     <I18nProvider>
       <ThemeProvider theme={createAppTheme('light')}>

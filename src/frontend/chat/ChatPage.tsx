@@ -18,6 +18,7 @@ import { ChatWithDetails } from './ChatWithDetails';
 import { ChoicesOfBox } from './ChoicesOfBox';
 import { useDetails, type DetailsPart } from './details/place';
 import { FolderNote } from './setup/FolderNote';
+import { CountingNotice } from './setup/Notices';
 import { SetupSheetOfChat } from './setup/lazily';
 import type { SetupPlace } from './setup/SetupSheet';
 import { useSetupOfChat } from './setup/useSetup';
@@ -145,6 +146,7 @@ function Page({ place: { chatId, messageId, details: wish }, noneConnected, setu
         </div>
       )}
       <div ref={offerToastPlace} className={styles.messages} />
+      {state === 'done' && <div className={styles.notice}><CountingNotice /></div>}
       {inHand?.setup.folder && (
         <FolderNote
           className={styles.problem}

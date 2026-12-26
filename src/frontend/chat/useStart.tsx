@@ -8,7 +8,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isInsideOtherPage } from '@/frontend/utils/insideOtherPage';
 import { AboutMeeting } from './AboutMeeting';
 import { isMeeting, isSomebody, type Answerer } from './setup/answerers';
-import type { Connection } from './setup/ConnectPages';
+import type { ConnectPlace } from './setup/ConnectSheet';
 import { NeedsAgent, useNeedsAgent } from './setup/NeedsAgent';
 import { useSetupServices } from './setup/services';
 import { ConnectSheet, SetupSheet } from './setup/lazily';
@@ -71,7 +71,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
   const nobodyYet = !hasAnswerer && !isLooking;
   const found = useReading(isShown && nobodyYet ? 'subscriptions' : null, services.subscriptions);
   const [question, setQuestion] = useState<'before writing' | 'before sending'>();
-  const [connectAt, setConnectAt] = useState<Connection | 'menu'>();
+  const [connectAt, setConnectAt] = useState<ConnectPlace>();
   const [setupAt, setSetupAt] = useState<SetupPlace>();
   /** What the person asked for as soon as somebody can answer. A message that waits for it goes out as it was sent. */
   const next = useRef<{ act: keyof BoxHandle; words?: string }>(undefined);
@@ -98,8 +98,9 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
     else if (isQuestionSettled) box.current?.focus();
   }, [isShown, hasAnswerer, isLooking, question, connectAt, box, getState, changeDraft]);
 
-  const use = (who: Answerer, act: keyof BoxHandle) => {
-    next.current = { act };
+  const isSending = question === 'before sending';
+  const use = (who: Answerer) => {
+    next.current = { act: isSending ? 'send' : 'focus' };
     setQuestion(undefined);
     setConnectAt(undefined);
     void change({ answerer: who });
@@ -139,7 +140,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
     above: <h1 className={styles.title}>{t('chat.start.title')}</h1>,
     below: (
       <div className={styles.below}>
-        {question === 'before sending' && isLooking && (
+        {isSending && isLooking && (
           <Typography role="status" color="textSecondary" className={styles.waits}>{t('chat.start.sendsSoon')}</Typography>
         )}
         {question && nobodyYet && (
@@ -147,8 +148,8 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
             {needsAgent ? <NeedsAgent /> : (
               <WhoShouldAnswer
                 found={found}
-                isSending={question === 'before sending'}
-                onUse={who => use(who, question === 'before sending' ? 'send' : 'focus')}
+                isSending={isSending}
+                onUse={use}
                 onConnect={setConnectAt}
               />
             )}
@@ -170,7 +171,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
             ))}
           </div>
         )}
-        {!isInside && <StartNews onAsk={writeAbout} onOpenChat={onOpenChat} />}
+        {!isInside && <StartNews isAsking={question !== undefined} onAsk={writeAbout} onOpenChat={onOpenChat} />}
         <SetupSheet
           inHand={inHand}
           at={setupAt}
@@ -184,7 +185,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
             },
           }}
         />
-        <ConnectSheet at={connectAt} onClose={() => setConnectAt(undefined)} onConnected={who => use(who, 'focus')} />
+        <ConnectSheet at={connectAt} isSending={isSending} onClose={() => setConnectAt(undefined)} onConnected={use} />
       </div>
     ),
   };

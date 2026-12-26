@@ -114,6 +114,7 @@ import {
 } from '@/utils/storage/backend';
 import { createLogger } from '@/utils/logger';
 import { waitWhileProgressing, type ProgressWaitOutcome } from '@/utils/progressWait';
+import { shortTurn } from '@/utils/shortTurn';
 import {
   getCurrentWorkspace,
   runWithWorkspace,
@@ -786,9 +787,12 @@ async function listDispatchRecords(
       ENDURING_AGENT_COLLECTIONS.flowDispatches,
       await concerns(),
     );
-    return entries
-      .map(({ id, item }) => parseDispatchRecord(id, item, workspaceId))
-      .sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id));
+    const records: PersonaFlowDispatchRecord[] = [];
+    for (const { id, item } of entries) {
+      await shortTurn();
+      records.push(parseDispatchRecord(id, item, workspaceId));
+    }
+    return records.sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id));
   });
 }
 
@@ -1110,10 +1114,14 @@ export class PersonaFlowDispatcher {
   }
 
   /** `isWanted` leaves out dispatches unopened, so what comes back may still hold others than the wanted ones. */
-  async list(personaId?: string, isWanted: Parameters<typeof dispatchesWhere>[0] = () => true): Promise<PersonaFlowDispatchRecord[]> {
+  async list(
+    personaId?: string,
+    isWanted: Parameters<typeof dispatchesWhere>[0] = () => true,
+    options?: Parameters<typeof dispatchesWhere>[1],
+  ): Promise<PersonaFlowDispatchRecord[]> {
     if (personaId !== undefined) EnduringAgentIdSchema.parse(personaId);
     const records = await listDispatchRecords(this.workspaceId, () => dispatchesWhere(
-      (facts) => (personaId === undefined || facts.personaId === personaId) && isWanted(facts),
+      (facts) => (personaId === undefined || facts.personaId === personaId) && isWanted(facts), options,
     ));
     return personaId === undefined
       ? records
@@ -1522,6 +1530,15 @@ export class PersonaFlowDispatcher {
         lastError: undefined,
         updatedAt: now,
       });
+    }));
+  }
+
+  /** The mailbox can hand work out before the one who put it there has noted its place, also when FLUJO ended in between. */
+  private notePlaceInMailbox(record: PersonaFlowDispatchRecord, mailboxItemId: string): Promise<PersonaFlowDispatchRecord> {
+    return this.inWorkspace(() => withPersonaRuntimeLock(record.personaId, async () => {
+      const latest = (await this.get(record.id)) ?? record;
+      if (latest.mailboxItemId || isTerminalDispatch(latest.state)) return latest;
+      return this.save({ ...latest, mailboxItemId, updatedAt: Math.max(runtimeClock.now(), latest.updatedAt) });
     }));
   }
 
@@ -2609,6 +2626,7 @@ export class PersonaFlowDispatcher {
       if (!payloadRef) throw new Error('Mailbox item has no payloadRef.');
       record = await this.get(payloadRef) as PersonaFlowDispatchRecord;
       if (!record) throw new Error('Dispatch payload does not exist.');
+      if (!record.mailboxItemId) record = await this.notePlaceInMailbox(record, claim.mailboxItem.id);
       if (!record.flowInput) throw new Error('Dispatch payload has no Flow input.');
     } catch (error) {
       await this.failClaimWithoutPayload(claim, error);
@@ -3170,6 +3188,7 @@ export class PersonaFlowDispatcher {
             record.personaId,
             coreAppRefs,
             structuredClone(revision.flowSnapshot),
+            record.startedAt,
           ));
       const originalInput = {
         personaId: record.personaId, activityId: claim.activity.id, dispatchId: record.id,

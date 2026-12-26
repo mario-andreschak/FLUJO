@@ -251,7 +251,7 @@ async function removeServerConfig(serverName: string): Promise<{ success: boolea
   }
 }
 
-/** What needs another app once this one is gone, by name. Steps and Personas work without it. */
+/** What needs another app once this one is gone, by name. A step without it says so itself; Personas work without it. */
 export function needingAnotherApp(usage: McpServerUsage): string[] {
   return usage.uses.flatMap(({ place }) => (place.kind === 'automation' ? [place.automationName] : []));
 }
@@ -278,9 +278,9 @@ async function moveServerToTrash(
 }
 
 /**
- * Moves an app to the trash. Without a plan nothing else changes: steps and
- * Personas that use the app work without it, automations that wait for it say
- * that they need another one, and all of them have it again as soon as the app
+ * Moves an app to the trash. Without a plan nothing else changes: steps
+ * that use the app and automations that wait for it say that they need another
+ * one, Personas work without it, and all of them have it again as soon as the app
  * is restored. With a plan the person's choices are carried out first.
  */
 export async function deleteMcpServerAndMoveUses(

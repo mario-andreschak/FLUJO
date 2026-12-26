@@ -109,6 +109,19 @@ export async function synchronizeCodexAuth(home: string): Promise<void> {
   } satisfies AuthSource), guard);
 }
 
+/**
+ * The folder of the login FLUJO uses, so where a new one has to go. Throws when Codex there is set to keep it in the
+ * key store of the computer, where FLUJO cannot use it.
+ */
+export async function codexLoginHome(): Promise<string> {
+  const managed = path.join(getWorkspaceDataDir(), 'db', 'codex-runtime');
+  const isManaged = await fs.stat(managed).then(() => true, () => false);
+  if (isManaged && (await authSource(managed))?.source === 'workspace') return managed;
+  const home = userCodexHome();
+  await assertFileBackedHostAuth(home);
+  return home;
+}
+
 export function isChatGptAuthCache(content: Buffer): boolean {
   try {
     const auth = JSON.parse(content.toString('utf8'));

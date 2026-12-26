@@ -138,5 +138,5 @@ export interface ConversationOverview {
   /** Issue #383: COMPACT error projection (message/code/class only, no
    *  redacted provider details/stack) so the sidebar's bulk listing stays
    *  small. Present when status === 'error'. */
-  lastError?: { message: string; code?: string; errorClass?: NormalizedChatError['errorClass'] };
+  lastError?: Pick<NormalizedChatError, 'message' | 'code' | 'errorClass' | 'app'>;
 }

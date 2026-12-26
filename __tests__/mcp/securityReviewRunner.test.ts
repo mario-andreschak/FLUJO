@@ -1,7 +1,10 @@
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 const spawnMock = jest.fn();
-jest.mock('node:child_process', () => ({ spawn: (...args: unknown[]) => spawnMock(...args) }));
+jest.mock('node:child_process', () => ({
+  ...jest.requireActual<typeof import('node:child_process')>('node:child_process'),
+  spawn: (...args: unknown[]) => spawnMock(...args),
+}));
 import { waitUntil } from '../helpers/waitFor';
 import { prepareSourceScanner, sourceScannerState } from '@/backend/services/mcp/securityReview/preparation';
 import { runSkillSpector, scannerSourceArchive, ScannerUnavailableError } from '@/backend/services/mcp/securityReview/runner';

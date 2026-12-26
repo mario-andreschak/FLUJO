@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createLogger } from '@/utils/logger';
-import { theOneMeant } from '@/shared/apiNames';
+import { closestNamesHint, theOneMeant } from '@/shared/apiNames';
 import type { Flow } from '@/shared/types/flow';
 import { flowsMeantBy } from '@/shared/types/flow/apiName';
 import type { Model } from '@/shared/types/model';
@@ -157,7 +157,10 @@ async function prepareHelper(request: HelperRequest, parent: SharedState, childC
   const toolSets = request.toolSets?.length ? [...new Set(request.toolSets)] : undefined;
   if (request.flow) {
     const saved = await findSavedAgent(request.flow);
-    if (!saved) return { error: `There is no saved agent called "${request.flow}".` };
+    if (!saved) {
+      const names = (await flowService.loadFlows()).map(({ name }) => name);
+      return { error: `There is no saved agent called "${request.flow}".${closestNamesHint(request.flow, names)}` };
+    }
     const firstModel = saved.nodes.find((node) => node.type === 'process')?.data?.properties?.boundModel as string | undefined;
     const label = request.label?.trim() || saved.name || 'Helper';
     if (!toolSets) return { flowId: saved.id, model: resolveHelperModel(firstModel, models), label };

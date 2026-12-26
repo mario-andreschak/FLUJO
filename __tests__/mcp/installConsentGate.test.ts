@@ -38,6 +38,10 @@ jest.mock('@/backend/services/flow/assistedAuthoring', () => ({
   checkFlowPlausibility: jest.fn(),
 }));
 
+jest.mock('@/backend/services/flow', () => ({ flowService: { getFlow: async (id: string) => ({ id, name: 'Reporter' }), loadFlows: async () => [] } }));
+
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import type { SharedState } from '@/backend/execution/flow/types';
 import { authoringCallTool } from '@/backend/services/mcp/flowAuthoringTools';
 import { DEFAULT_MCP_AUTO_INSTALL_SETTINGS } from '@/utils/mcp/autoInstallConsent';
 
@@ -122,7 +126,7 @@ describe('install_mcp_server consent gate', () => {
     const body = payload(result);
 
     expect(body.installed).toBe(true);
-    expect(updateServerConfigMock).toHaveBeenCalledTimes(1);
+    expect(updateServerConfigMock).toHaveBeenCalledWith('web-search', expect.objectContaining({ command: 'npx' }));
     // resolve-only audit + post-install audit.
     expect(appendInstallAuditMock).toHaveBeenCalledTimes(2);
   });
@@ -133,7 +137,25 @@ describe('install_mcp_server consent gate', () => {
     const body = payload(result);
     expect(body.installed).toBe(true);
     expect(body.consentRequired).toBeUndefined();
-    expect(updateServerConfigMock).toHaveBeenCalledTimes(1);
+    expect(updateServerConfigMock).toHaveBeenCalledWith('web-search', expect.objectContaining({ command: 'npx' }));
+  });
+
+  it('notes on the app which agent added it, in which chat and what for, but not on an app that was there before', async () => {
+    loadAutoInstallSettingsMock.mockResolvedValue({ ...DEFAULT_MCP_AUTO_INSTALL_SETTINGS });
+    getConversationStates().set('chat', { conversationId: 'chat', flowId: 'agent', logicalRunId: 'run-1' } as unknown as SharedState);
+    try {
+      const install = () => authoringCallTool('install_mcp_server', { name: 'ai.example/web-search', reason: 'To look up prices.' }, 'run:run-1');
+      await install();
+      const note = [expect.any(String), { installedByItself: { at: expect.any(String), agent: 'Reporter', chat: 'chat', why: 'To look up prices.' } }];
+      expect(updateServerConfigMock).toHaveBeenLastCalledWith(...note);
+
+      updateServerConfigMock.mockClear();
+      loadServerConfigsMock.mockResolvedValue([{ name: 'web-search', transport: 'stdio', command: 'npx', args: ['-y', '@example/web-search@1.0.0'] }]);
+      await install();
+      expect(updateServerConfigMock).not.toHaveBeenCalled();
+    } finally {
+      getConversationStates().clear();
+    }
   });
 
   it('applies the same preview, consent, and audit gate to a raw npx source', async () => {

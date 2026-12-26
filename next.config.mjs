@@ -58,6 +58,21 @@ function bringStartInFewFiles(config) {
 
 const WORDS_LOADER = path.join(__dirname, 'scripts/words-of-a-language.cjs');
 
+/**
+ * Next builds what runs at the start (src/instrumentation.ts) apart from the pages and routes, so the first request after a
+ * start loaded all of FLUJO's code a second time and nobody got an answer for half a second (#2119). Built like the routes, the
+ * start has loaded it for them.
+ */
+function shareCodeWithTheStart(config) {
+  const { entry } = config;
+  config.entry = async () => {
+    const entries = await entry();
+    const routes = Object.entries(entries).find(([name]) => /^app[\\/].*[\\/]route$/.test(name))?.[1];
+    if (entries.instrumentation && routes) entries.instrumentation.layer = routes.layer;
+    return entries;
+  };
+}
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // Allow a local build to be prepared without replacing a running server's assets.
@@ -202,7 +217,8 @@ const nextConfig = {
     // in memory itself.
     config.cache = false;
     if (dev) keepDevelopmentSmall(config, isServer);
-    else if (!isServer) bringStartInFewFiles(config);
+    else if (isServer) shareCodeWithTheStart(config);
+    else bringStartInFewFiles(config);
 
     // Only apply these settings in development mode
     if (dev && !isServer) {

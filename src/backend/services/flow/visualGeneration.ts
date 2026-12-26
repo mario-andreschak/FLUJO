@@ -41,6 +41,7 @@ import {
 import { flowService } from './index';
 import { searchRegistry, installRegistryServer } from '@/backend/services/mcp/registryInstall';
 import { loadAutoInstallSettings, appendInstallAudit } from '@/backend/services/mcp/autoInstall';
+import { noteInstalledByItself } from '@/backend/services/mcp/installedByItself';
 import { decideInstallConsent, planToAuditEntry } from '@/utils/mcp/autoInstallConsent';
 
 const log = createLogger('backend/services/flow/visualGeneration');
@@ -860,6 +861,7 @@ async function executeAction(
     if (result.plan) {
       await appendInstallAudit(planToAuditEntry(result.plan, 'generator', decision, result.installed, result.error));
     }
+    await noteInstalledByItself(result, state.description);
     if (result.installed && result.serverName) {
       const installed: InstalledServerInfo = {
         name: result.serverName,

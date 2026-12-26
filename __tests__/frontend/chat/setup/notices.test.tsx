@@ -1,7 +1,7 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import '@testing-library/jest-dom';
 import { screen } from '@testing-library/react';
-import { Notices } from '@/frontend/chat/setup/Notices';
+import { CountingNotice, Notices } from '@/frontend/chat/setup/Notices';
 import type { SetupServices } from '@/frontend/chat/setup/services';
 import { showPart } from './setupPage';
 
@@ -19,9 +19,14 @@ test('says nothing when nothing is to say', async () => {
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
+test('does not tell about the counting before the first chat', async () => {
+  await show({});
+  expect(screen.queryByText(/FLUJO counts/)).not.toBeInTheDocument();
+});
+
 test.each([true, false])('tells about the counting and a new version only without a tour (%s)', async isTourOpen => {
   mockIsTourOpen = isTourOpen;
-  await show({});
+  await showPart(<><CountingNotice /><Notices /></>);
   expect(screen.queryAllByText(/FLUJO counts/)).toHaveLength(isTourOpen ? 0 : 1);
   expect(screen.queryAllByText(/FLUJO 9 is there/)).toHaveLength(isTourOpen ? 0 : 1);
 });

@@ -83,8 +83,9 @@ export function pushStepNotice(
   kind: FlujoNoticeKind,
   content: string,
   nodeId = state.currentNodeId,
+  facts?: Pick<FlujoChatMessage, 'missingApps'>,
 ): FlujoChatMessage {
-  const message = flujoControlMessage(kind, content, nodeId);
+  const message = { ...flujoControlMessage(kind, content, nodeId), ...facts };
   state.messages.push(message);
   countStepNotice(state, kind, nodeId);
   return message;

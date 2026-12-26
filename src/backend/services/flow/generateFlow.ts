@@ -45,6 +45,7 @@ import { validateFlow, FlowValidationResult } from '@/utils/shared/flowValidatio
 import { FLOWSPEC_DOC } from '@/utils/shared/flowSpecDoc';
 import { searchRegistry, installRegistryServer } from '@/backend/services/mcp/registryInstall';
 import { loadAutoInstallSettings, appendInstallAudit } from '@/backend/services/mcp/autoInstall';
+import { noteInstalledByItself } from '@/backend/services/mcp/installedByItself';
 import { decideInstallConsent, planToAuditEntry } from '@/utils/mcp/autoInstallConsent';
 import { gatherGenerationContext, mergeIssues, GenerationContext } from './generationContext';
 import {
@@ -238,6 +239,8 @@ interface ToolLoopState {
   installedServers: InstalledServerInfo[];
   /** True once an install happened → the building-block context must be re-gathered. */
   contextDirty: boolean;
+  /** What the person asked for. */
+  description: string;
 }
 
 async function executeGeneratorTool(
@@ -281,6 +284,7 @@ async function executeGeneratorTool(
         planToAuditEntry(result.plan, 'generator', decision, result.installed, result.error)
       );
     }
+    await noteInstalledByItself(result, state.description);
     if (result.installed && result.serverName) {
       state.contextDirty = true;
       state.installedServers.push({
@@ -445,7 +449,7 @@ export async function generateFlow(input: GenerateFlowInput): Promise<GenerateFl
   let context: GenerationContext = await gatherGenerationContext(model.contextWindow);
   const adapter = getCompletionAdapter(model);
   const tools = generatorTools(allowInstall);
-  const state: ToolLoopState = { installedServers: [], contextDirty: false };
+  const state: ToolLoopState = { installedServers: [], contextDirty: false, description };
 
   const maxRepairs = Math.min(
     typeof input.maxRepairs === 'number' && input.maxRepairs >= 0 ? input.maxRepairs : DEFAULT_MAX_REPAIRS,
@@ -725,7 +729,7 @@ export async function improveFlow(input: ImproveFlowInput): Promise<GenerateFlow
   let context: GenerationContext = await gatherGenerationContext(model.contextWindow);
   const adapter = getCompletionAdapter(model);
   const tools = generatorTools(allowInstall);
-  const state: ToolLoopState = { installedServers: [], contextDirty: false };
+  const state: ToolLoopState = { installedServers: [], contextDirty: false, description };
   const maxRepairs = Math.min(
     typeof input.maxRepairs === 'number' && input.maxRepairs >= 0 ? input.maxRepairs : DEFAULT_MAX_REPAIRS,
     MAX_REPAIRS_CAP
@@ -818,7 +822,7 @@ export async function improveFlow(input: ImproveFlowInput): Promise<GenerateFlow
       continue;
     }
     // The improved flow IS the flow being edited: keep its id, and keep its name if the
-    // model dropped it (a nameless spec would otherwise sanitize to "generated_flow").
+    // model dropped it (a nameless spec would otherwise be called "New agent").
     compiled.flow.id = flow.id;
     if (typeof spec.name !== 'string' || !spec.name.trim()) compiled.flow.name = flow.name;
     // New nodes the model added without explicit modes get the generated-flow defaults;

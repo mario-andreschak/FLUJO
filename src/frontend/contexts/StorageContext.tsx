@@ -79,31 +79,6 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [settings, setSettings] = useState<Settings>(createDefaultSettings);
 
   // Define encryption-related functions first
-  const isEncryptionInitialized = useCallback(async (): Promise<boolean> => {
-    log.debug('isEncryptionInitialized: Entering method');
-    try {
-      const response = await fetch('/api/encryption/secure', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          action: 'check_initialized'
-        }),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to check encryption status');
-      }
-
-      const data = await response.json();
-      return data.initialized === true;
-    } catch (error) {
-      log.warn('isEncryptionInitialized: Failed to check encryption status:', error);
-      return false;
-    }
-  }, []);
-
   const setKey = useCallback(async (key: string) => {
     log.debug('setKey: Entering method');
     try {
@@ -269,23 +244,9 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return () => window.removeEventListener(ENCRYPTION_UNLOCKED_EVENT, onUnlocked);
   }, [loadSettings]);
 
-  const prepareEncryption = useCallback(async () => {
-    if (await isEncryptionInitialized()) return;
-    await fetch('/api/encryption/secure', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        action: 'initialize_default'
-      }),
-    });
-  }, [isEncryptionInitialized]);
-
   useEffect(() => {
     const loadGlobalEnvVars = async () => {
       try {
-        await prepareEncryption();
         const response = await fetch('/api/env?includeSecrets=false');
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const { variables = {} } = await response.json();
@@ -301,7 +262,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
     void makeSureFlujoStarts();
     void loadData();
-  }, [prepareEncryption, loadSettings]);
+  }, [loadSettings]);
 
   const setGlobalEnvVars = useCallback(async (
     vars: Record<string, { value: string, metadata: { isSecret: boolean } } | string>,
@@ -309,8 +270,6 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
   ) => {
     log.debug('setGlobalEnvVars: Entering method');
     try {
-      await prepareEncryption();
-
       // Use the server-side API to securely store environment variables
       await changeSharedValues({ action: 'setAll', variables: vars, remove: removed, renames });
 
@@ -345,7 +304,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
       log.error('setGlobalEnvVars: Error setting environment variables:', error);
       throw error;
     }
-  }, [prepareEncryption]);
+  }, []);
 
   const earlierSaves = useRef<Promise<unknown>>(Promise.resolve());
   const updateSettings = useCallback((change: (current: Settings) => Settings) => {
