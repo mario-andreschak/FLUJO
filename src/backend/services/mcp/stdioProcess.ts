@@ -82,7 +82,9 @@ export function attachWholeServerEnd(transport: StdioTransport): void {
   const start = transport.start.bind(transport);
   const close = transport.close.bind(transport);
   const currentChild = () => (transport as { _process?: ChildProcess })._process;
+  let closed = false;
   transport.start = async () => {
+    if (closed) throw new Error('The connection was closed before its program started.');
     const startedAt = Date.now();
     await start();
     const child = currentChild();
@@ -93,6 +95,7 @@ export function attachWholeServerEnd(transport: StdioTransport): void {
     child.stdout?.once('data', () => { void tree?.look(); });
   };
   transport.close = async () => {
+    closed = true;
     const child = currentChild();
     if (child) await endStdioServer(child, SDK_PATIENCE);
     await close();

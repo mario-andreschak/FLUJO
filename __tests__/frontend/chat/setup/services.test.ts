@@ -1,12 +1,13 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import { createSetupServices } from '@/frontend/chat/setup/services';
+import { readEncryptionStatus } from '@/frontend/utils/encryptionStatus';
 
 type Answers = Record<string, () => unknown>;
 
 /** The server of FLUJO as far as these requests need it. A way without an answer is a lost connection. */
 const answerWith = (answers: Answers) => {
   global.fetch = jest.fn(async (url: string) => {
-    const answer = answers[url]?.();
+    const answer = (answers[url] ?? answers[url.split('?')[0]])?.();
     if (answer === undefined) throw new TypeError('Failed to fetch');
     return { ok: true, status: 200, headers: new Map([['content-type', 'application/json']]), json: async () => answer };
   }) as unknown as typeof fetch;
@@ -72,6 +73,23 @@ test.each([
 ])('whether the saved keys need a password of the person: %s, real keys: %s', async (protection, holdsKeys, needsOne) => {
   answerWith({ '/api/encryption/secure': () => ({ initialized: true, locked: false, protection, ...(holdsKeys && { holdsKeys }) }) });
   expect(await createSetupServices().keysHaveNoPassword()).toBe(needsOne);
+});
+
+test('the page asks once whether FLUJO is locked and has a password, and again later or on another page', async () => {
+  const services = createSetupServices();
+  const lock = { initialized: true, locked: false, protection: 'legacy-default', holdsKeys: true };
+  answerWith({ '/api/encryption/secure': () => lock });
+  await readEncryptionStatus('default-workspace');
+  expect(await services.keysHaveNoPassword()).toBe(true);
+  expect(fetch).toHaveBeenCalledTimes(1);
+
+  answerWith({ '/api/encryption/secure': () => ({ ...lock, protection: 'passphrase' }) });
+  expect(await services.keysHaveNoPassword()).toBe(false);
+
+  await readEncryptionStatus('default-workspace');
+  window.history.pushState(null, '', '/another-page');
+  answerWith({ '/api/encryption/secure': () => lock });
+  expect(await services.keysHaveNoPassword()).toBe(true);
 });
 
 test('an agent that was renamed elsewhere has its new name', async () => {

@@ -117,12 +117,15 @@ export async function devicesOf(user: AccountUser, request: Request, now = Date.
     .sort((a, b) => Number(b.isThis) - Number(a.isThis) || b.usedAt - a.usedAt);
 }
 
-/** Sign a person out on one device. Returns the digest of what the browser there holds, or `undefined` when it was signed out already. */
-export async function endDevice(userId: string, id: string): Promise<string | undefined> {
-  const isIt = (session: AccountSession) => session.userId === userId && session.id === id;
-  const ended = (await loadSessions()).sessions.find(isIt);
-  if (ended) await mutateSessions(current => ({ ...current, sessions: current.sessions.filter(session => !isIt(session)) }));
-  return ended?.digest;
+/** Sign a person out on one device, or on all but the one that asks. Returns the digests of what the browsers there hold. */
+export async function endDevices(userId: string, which: { id: string } | { otherThan: Request }): Promise<string[]> {
+  const here = 'otherThan' in which ? readSessionToken(which.otherThan) : null;
+  const hereDigest = here && tokenDigest(here);
+  const isIt = (session: AccountSession) => session.userId === userId
+    && ('id' in which ? session.id === which.id : session.digest !== hereDigest);
+  const ended = (await loadSessions()).sessions.filter(isIt);
+  if (ended.length) await mutateSessions(current => ({ ...current, sessions: current.sessions.filter(session => !isIt(session)) }));
+  return ended.map(({ digest }) => digest);
 }
 
 /** End every session of one person (rights taken away, or the password changed). Their generation already refuses them; this tidies the file. */

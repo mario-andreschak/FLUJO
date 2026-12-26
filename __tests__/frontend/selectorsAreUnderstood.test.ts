@@ -20,3 +20,13 @@ it.each(globSync('**/*.css', { cwd: src }))('%s has no :has() inside :has()', (f
   const nested = [...css.matchAll(/:has(?=\()/g)].map(({ index }) => inside(css, index + 4)).filter((part) => part.includes(':has('));
   expect(nested).toEqual([]);
 });
+
+/** The browser looks at the style of the whole list again for each line that comes when a rule begins with "anything, and then". */
+it('no rule is for whatever comes after anything', () => {
+  const found = globSync('**/*.{css,tsx,ts}', { cwd: src }).flatMap((file) => {
+    const text = readFileSync(path.join(src, file), 'utf8');
+    const selectors = file.endsWith('.css') ? text : (text.match(/(['"`])&[^'"`\n]*\1/g) ?? []).join('\n');
+    return (selectors.match(/(?:^|[\s>+~,{}])\*[ \t]*[+~][^\n]*/gm) ?? []).map((rule) => `${file}: ${rule.trim()}`);
+  });
+  expect(found).toEqual([]);
+});

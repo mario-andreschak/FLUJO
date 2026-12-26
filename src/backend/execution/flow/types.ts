@@ -1761,6 +1761,8 @@ export interface ErrorDetails {
     code?: string;
     param?: string;
     status?: number;
+    /** Whether it ends without anybody doing something, when the error itself knows. */
+    transient?: boolean;
     stack?: string;
     /** Why a model of another machine could not answer, for the person's language (#1967). */
     fleet?: import('@/shared/fleetModels').FleetErrorText;

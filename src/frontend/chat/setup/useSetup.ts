@@ -6,7 +6,7 @@ import maxBy from 'lodash/maxBy';
 import omit from 'lodash/omit';
 import { useGone } from '@/frontend/hooks/useGone';
 import { useKeyChange } from '@/frontend/hooks/useKeyedState';
-import { chatTimeOf, type ChatSetup, type ConversationListItem } from '@/shared/types/chatPage';
+import { chatTimeOf, hasNoChatHere, type ChatSetup, type ConversationListItem } from '@/shared/types/chatPage';
 import type { GoneKind, MissingInChat } from '@/shared/types/gone';
 import { NEW_CHAT, problemId, type ChatProblem } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
@@ -96,8 +96,8 @@ const GONE_KIND: Record<Answerer['kind'], GoneKind | undefined> = { ai: 'ai', ch
 
 /** The chat this person started or used last. */
 const lastOwnChat = (rows: Iterable<ConversationListItem>) => maxBy(
-  [...rows].filter(({ source, parentConversationId, deletedAt }) =>
-    !parentConversationId && !deletedAt && (!source || source === 'chat')),
+  [...rows].filter(({ id, source, parentConversationId, deletedAt }) =>
+    !hasNoChatHere(id) && !parentConversationId && !deletedAt && (!source || source === 'chat')),
   chatTimeOf,
 );
 

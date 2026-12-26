@@ -34,7 +34,7 @@ const TAKEN_BACK_BY_ONE_MESSAGE = 10;
 
 const short = (name: string): string => [...name].length > LONGEST_NAME ? `${[...name].slice(0, LONGEST_NAME - 1).join('')}…` : name;
 
-/** Something that was deleted on another machine may have no name any more. */
+/** Something that was deleted may have no name any more. */
 const nameOf = ({ title }: PhoneNews): string => short(title) || 'FLUJO';
 
 const addressOf = (origin: string, { chat, automation, workspace }: PhoneNews): string =>
