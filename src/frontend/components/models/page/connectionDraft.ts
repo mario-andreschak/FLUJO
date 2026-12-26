@@ -3,7 +3,7 @@ import type { Model } from '@/shared/types/model';
 import type { ModelChanges } from '@/shared/types/model/changes';
 import { sameKeyDestination, type KeyDestination } from '@/shared/types/model/keyDestination';
 import { PROVIDER_PROFILES, getProviderProfile, resolveModelAdapter, supportsLocalModelAuth } from '@/shared/types/model/provider';
-import { connectionOf } from './modelFacts';
+import { connectionOf } from '@/shared/types/model/connection';
 
 type ConnectionFields = Pick<Model, 'provider' | 'adapter' | 'baseUrl' | 'azureApiVersion' | 'name'>;
 
