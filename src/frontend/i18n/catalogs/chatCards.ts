@@ -139,7 +139,6 @@ export const chatCardMessageRows = {
   'chat.card.moreFiles.one': ['Show {count} more file', 'Mostrar {count} archivo más', '{count} weitere Datei anzeigen', 'Afficher {count} fichier de plus', 'Mostra un altro file', 'Mostrar mais {count} arquivo', '再显示 {count} 个文件'],
   'chat.card.moreFiles.other': ['Show {count} more files', 'Mostrar {count} archivos más', '{count} weitere Dateien anzeigen', 'Afficher {count} fichiers de plus', 'Mostra altri {count} file', 'Mostrar mais {count} arquivos', '再显示 {count} 个文件'],
   'chat.card.savedFiles': ['Files saved with this chat', 'Archivos guardados con este chat', 'Mit diesem Chat gespeicherte Dateien', 'Fichiers enregistrés avec ce chat', 'File salvati con questa chat', 'Arquivos salvos com este chat', '随此聊天保存的文件'],
-  'chat.card.enlarge': ['Show in full size', 'Ver a tamaño completo', 'Groß anzeigen', 'Afficher en grand', 'Mostra a schermo intero', 'Ver em tamanho grande', '全屏查看'],
   'chat.card.download': ['Download', 'Descargar', 'Herunterladen', 'Télécharger', 'Scarica', 'Baixar', '下载'],
 
   'chat.card.workflow': ['Workflow: {name}', 'Flujo de trabajo: {name}', 'Workflow: {name}', 'Workflow : {name}', 'Workflow: {name}', 'Fluxo de trabalho: {name}', '工作流：{name}'],

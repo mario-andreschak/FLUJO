@@ -136,10 +136,8 @@ export function useAgentsAddress() {
     become: (agent: string) => {
       const { sheet } = stepsBack();
       const show = () => replace({ agent, isPage: true }, NO_STEPS);
-      if (sheet > 1) {
-        window.addEventListener('popstate', show, { once: true });
-        stepBack(sheet - 1);
-      } else show();
+      if (stepBack(Math.max(0, sheet - 1), true)) window.addEventListener('popstate', show, { once: true });
+      else show();
     },
   };
 }

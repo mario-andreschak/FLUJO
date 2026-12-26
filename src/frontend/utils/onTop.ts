@@ -10,6 +10,8 @@ import { v4 as uuid } from 'uuid';
 interface Place {
   row: string;
   depth: number;
+  /** How many steps of layers each step of the page before this one had, the newest last. */
+  under?: number[];
 }
 
 interface Layer {
@@ -82,13 +84,27 @@ export function layOnTop(close: () => void): () => void {
   return () => closed(layer);
 }
 
-/** Goes back this many steps of the page itself, however much lies or lay over it. */
-export function stepBack(steps = 1): void {
+/**
+ * Goes back this many steps of the page itself, however much lies or lay over it, and with `isBare` also below what lay
+ * over the one it comes to. Tells whether there was anything to go back.
+ */
+export function stepBack(steps = 1, isBare = false): boolean {
+  const { depth = 0, under = [] } = here() ?? {};
+  const passed = under.slice(Math.max(0, under.length - steps + (isBare ? 0 : 1)));
+  const all = passed.reduce((sum, layersThere) => sum + layersThere, steps + depth);
+  if (all === 0) return false;
   clearTimeout(timer);
   closing = [];
-  window.history.go(-steps - (here()?.depth ?? 0));
+  window.history.go(-all);
   last = undefined;
+  return true;
 }
+
+/** What a new step of the page has to know about the ones before it. */
+export const nextPlace = (): Record<string, Place> => {
+  const place = here();
+  return place ? { [NAME]: { row: uuid(), depth: 0, under: [...(place.under ?? []), place.depth] } } : {};
+};
 
 /** What a step of the page keeps when its address changes. */
 export const placeOnTop = (): Record<string, Place> => {

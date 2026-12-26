@@ -86,7 +86,7 @@ export default function AppAbilities({ app, state, status, tool, onTool }: {
               action={t('apps.look')}
               {...list('view')}
               items={value.views.map(({ uri, name: title, description }) => ({
-                id: `view ${uri}`, name: title, about: description, body: () => <AppView serverName={app.name} uri={uri} />,
+                id: `view ${uri}`, name: title, about: description, body: () => <AppView serverName={app.name} name={title} uri={uri} />,
               }))}
             />
           )}

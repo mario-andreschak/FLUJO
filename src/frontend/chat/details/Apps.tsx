@@ -79,7 +79,8 @@ function AppView({ chatId, app, isShown, onClose, onRegisterTeardown }: {
   );
 }
 
-const nameOf = ({ serverName, toolName }: OpenedApp) => toolName ? `${serverName}: ${toolName}` : serverName;
+const nameIn = (apps: readonly OpenedApp[]) => ({ serverName, toolName }: OpenedApp) =>
+  toolName && apps.filter(other => other.serverName === serverName).length > 1 ? `${serverName}: ${toolName}` : serverName;
 
 /** App views that are opened large. All of them stay alive while one is shown, so nothing in them is lost. */
 export default function Apps({ chatId }: Pick<PartProps, 'chatId'>) {
@@ -109,7 +110,7 @@ export default function Apps({ chatId }: Pick<PartProps, 'chatId'>) {
             onChange={event => showApp(event.target.value)}
             className={styles.choice}
           >
-            {apps.map(app => <MenuItem key={appKey(app)} value={appKey(app)}>{nameOf(app)}</MenuItem>)}
+            {apps.map(app => <MenuItem key={appKey(app)} value={appKey(app)}>{nameIn(apps)(app)}</MenuItem>)}
           </TextField>
         )}
         {shown && <QuietButton size="small" onClick={() => void close(appKey(shown))}>{t('chat.details.apps.close')}</QuietButton>}
