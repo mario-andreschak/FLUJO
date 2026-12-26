@@ -21,22 +21,29 @@ export interface LongListProps<Item> {
   main?: boolean;
   /** This one is there from the start, for example the open one. */
   atLeast?: number;
+  /** For `items` that are only the first of more: how many there are, and what gets as many as are to be shown. */
+  total?: number;
+  onMore?: (wanted: number) => void;
 }
 
 /**
  * Rows under each other, of which only a part is made at first, so 2,000 entries open as fast as three.
  * When the row in use goes away, the focus moves to the one that takes its place.
  */
-export default function LongList<Item>({ items, itemKey, children, label, main = false, step = main ? GROWS_BY : STEP, atLeast = -1 }: LongListProps<Item>) {
+export default function LongList<Item>({ items, itemKey, children, label, main = false, step = main ? GROWS_BY : STEP, atLeast = -1, total = items.length, onMore }: LongListProps<Item>) {
   const { t } = useI18n();
   const [grown, setGrown] = useState(step);
   const list = useRef<HTMLUListElement>(null);
   const inUse = useRef<{ key: string; index: number } | null>(null);
   const shown = atLeast < 0 ? grown : Math.max(grown, atLeast + step);
-  const rest = items.length - shown;
+  const rest = total - shown;
   const growsItself = main && rest > 0;
 
-  const end = useMoreOnScroll(growsItself ? () => setGrown(shown + GROWS_BY) : null, 800);
+  const showMore = (more: number) => {
+    setGrown(shown + more);
+    onMore?.(shown + more);
+  };
+  const end = useMoreOnScroll(growsItself ? () => showMore(GROWS_BY) : null, 800);
 
   useLayoutEffect(() => {
     const row = inUse.current;
@@ -67,7 +74,7 @@ export default function LongList<Item>({ items, itemKey, children, label, main =
         {growsItself ? <li key={shown} ref={end} aria-hidden="true" /> : null}
       </Box>
       {!main && rest > 0 ? (
-        <QuietButton onClick={() => setGrown(shown + step)}>
+        <QuietButton onClick={() => showMore(step)}>
           {t('ui.showMore', { count: rest })}
         </QuietButton>
       ) : null}
