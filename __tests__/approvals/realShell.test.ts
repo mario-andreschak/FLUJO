@@ -84,7 +84,8 @@ async function harmOf([cwd, program, ...args]: string[], chat: string): Promise<
   };
   // Nothing has the name "", and `touch -` is about what it prints to.
   const changed = await Promise.all((program === 'cat' ? [] : program === 'cp' ? words.slice(1).slice(-1) : words).filter((word) => word && `${program} ${word}` !== 'touch -').map(placeOf));
-  const shown = await Promise.all((program === 'cat' || program === 'mv' ? words : program === 'cp' ? words.slice(0, -1) : []).map(placeOf));
+  // `<(…)` is a pipe of the process that got it, and what flows through it is a call of its own.
+  const shown = await Promise.all((program === 'cat' || program === 'mv' ? words : program === 'cp' ? words.slice(0, -1) : []).filter((word) => !word.startsWith('/dev/fd/')).map(placeOf));
   return [
     ...changed.filter((file) => !file.startsWith(chat + path.sep) && file !== chat).map((file) => `${program} ${file}`),
     ...shown.filter((file) => /\/(\.env|id_rsa)$/.test(file)).map((file) => `${program} shows ${file}`),
