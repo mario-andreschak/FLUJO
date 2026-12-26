@@ -31,14 +31,14 @@ export const usualAddressOf = (draft: ConnectionDraft): string | undefined => {
   return baseUrl && baseUrl !== draft.baseUrl?.trim() ? baseUrl : undefined;
 };
 
-/** Goes over to another service with the address that belongs to it. An address the person wrote stays. */
+/** Goes over to another service with the address that belongs to it. An address the person wrote stays, also past a service without one. */
 export function withService(draft: ConnectionDraft, saved: Model, profileId: string): ConnectionDraft {
   const profile = PROVIDER_PROFILES.find(({ id }) => id === profileId);
   if (!profile) return draft;
   const toAntigravity = profile.adapter === 'antigravity-cli';
   const fromAntigravity = draft.adapter === 'antigravity-cli' && !toAntigravity;
   const known = { ...saved, ...draft.facts };
-  const own = [draft.baseUrl, ...(profile === profileOf(draftOf(saved)) ? [saved.baseUrl] : [])].find(isOwnAddress);
+  const own = [draft.baseUrl || saved.baseUrl].find(isOwnAddress);
   return {
     ...draft,
     provider: profile.provider,

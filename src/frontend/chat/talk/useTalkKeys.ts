@@ -94,7 +94,7 @@ export function useTalkKeys(talk: RefObject<HTMLElement | null>) {
     if (key === 'ArrowUp' || key === 'ArrowDown') {
       const places = placesIn(currentTarget);
       go(places[places.indexOf(place) + (key === 'ArrowUp' ? -1 : 1)]);
-    } else if ((key === 'ArrowLeft' || key === 'ArrowRight') && place.matches('[data-message]') && target.scrollWidth <= target.clientWidth) {
+    } else if ((key === 'ArrowLeft' || key === 'ArrowRight') && place.matches('[data-message]') && (target === place || target.scrollWidth <= target.clientWidth)) {
       const controls = [place, ...controlsIn(place)];
       go(controls[controls.indexOf(target) + (key === 'ArrowLeft' ? -1 : 1)]);
     }
