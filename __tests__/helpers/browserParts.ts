@@ -5,6 +5,10 @@ export function letTheBrowserMeasure() {
     unobserve() {}
     disconnect() {}
   };
+  global.PerformanceObserver = class {
+    observe() {}
+    disconnect() {}
+  } as never;
   window.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as never;
   global.CSS = { escape: (text: string) => text } as typeof CSS;
   Element.prototype.scrollIntoView = jest.fn();
@@ -18,3 +22,12 @@ export const wordsOf = (blob: Blob) => new Promise<string>((resolve, reject) => 
   reader.onerror = () => reject(reader.error);
   reader.readAsText(blob);
 });
+
+/** An answer of the server, as `fetch` gives it. */
+export const answerOf = (body: unknown, status = 200) => ({
+  ok: status < 400,
+  status,
+  headers: new Headers({ 'Content-Type': 'application/json' }),
+  json: async () => body,
+  text: async () => JSON.stringify(body),
+}) as Response;

@@ -1,9 +1,10 @@
 import { Box } from '@mui/material';
 import PhonePage from '@/frontend/phone/PhonePage';
+import { WIDE_PAGE } from '@/frontend/components/ui/pageMargins';
 
 export default function Phone() {
   return (
-    <Box sx={{ p: { xs: 2, md: 3, lg: 4 } }}>
+    <Box sx={WIDE_PAGE}>
       <PhonePage />
     </Box>
   );

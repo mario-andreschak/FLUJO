@@ -6,6 +6,7 @@ import Spinner from '@/frontend/components/shared/Spinner';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { RecentlyDeletedDialog, TrashUndoToast } from '@/frontend/components/trash/TrashActions';
 import { Field, ItemRow, LongList, PageHead, QuietButton, Section, StatusLabel } from '@/frontend/components/ui';
+import { IMPROVE_PAGE } from '@/frontend/components/ui/pageMargins';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import NewTest from './NewTest';
 import ProblemNote from './ProblemNote';
@@ -21,7 +22,7 @@ export default function ImproveAgents(step: Partial<ImprovedStep>) {
   const isWholePage = !step.nodeId;
 
   return (
-    <Stack spacing={4} sx={{ maxWidth: 860, ...(isWholePage ? { mx: 'auto', px: { xs: 2, md: 3 }, py: 3 } : {}) }}>
+    <Stack spacing={4} sx={isWholePage ? IMPROVE_PAGE : { maxWidth: IMPROVE_PAGE.maxWidth }}>
       {isWholePage && <PageHead title={t('harness.title')} description={t('harness.description')} />}
       {tests.problem && <ProblemNote problem={tests.problem} onClose={tests.closeProblem} />}
       {tests.loading ? <Spinner /> : !isWholePage && !tests.option ? <Typography color="textSecondary">{t('harness.stepNotReady')}</Typography> : <TestsOfStep tests={tests} isWholePage={isWholePage} />}

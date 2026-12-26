@@ -13,7 +13,7 @@
  * so there is no model/network call; flowService.getFlow returns the graph the
  * drive-forward logic inspects.
  */
-import { translate } from '@/frontend/i18n';
+import { translate } from '@/frontend/i18n/messages';
 import { problemReportLine } from '@/frontend/utils/ticketText';
 import type { SharedState } from '@/backend/execution/flow/types';
 

@@ -7,7 +7,7 @@ import type { EventStreamHandlers } from '@/frontend/services/chat';
 jest.mock('@/frontend/services/chat', () => ({ chatService: { getConversation: jest.fn(), createConversation: jest.fn(), synthesizeQuickChat: jest.fn(), subscribeToEvents: jest.fn(), cancel: jest.fn() } }));
 jest.mock('@/frontend/services/mcp', () => ({ mcpService: { loadServerConfigs: jest.fn() } }));
 jest.mock('@/frontend/contexts/I18nContext', () => {
-  const { translate } = jest.requireActual('@/frontend/i18n/core');
+  const { translate } = jest.requireActual('@/frontend/i18n/messages');
   const t = (key: string, values?: Record<string, string | number>) => translate('es', key, values);
   return { useI18n: () => ({ t }) };
 });

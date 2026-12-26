@@ -1,6 +1,12 @@
 import { act, renderHook } from '@testing-library/react';
 import { useWorkspaces } from '@/frontend/hooks/useWorkspaces';
 
+it('shows the list the start has read without asking for it again', () => {
+  global.fetch = jest.fn();
+  renderHook(() => useWorkspaces());
+  expect(global.fetch).not.toHaveBeenCalled();
+});
+
 const answerWith = (workspace: object) => ({ ok: true, json: async () => ({ workspaces: [workspace] }) }) as Response;
 
 it('shows both changes when a name and the folders are saved at once and the first answer comes last', async () => {

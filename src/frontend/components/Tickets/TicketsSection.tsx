@@ -10,13 +10,15 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { useOnReturn } from '@/frontend/hooks/useOnReturn';
 import { useReading, type Reading } from '@/frontend/hooks/useReading';
+import { lazyOptional } from '@/frontend/lazy';
 import { ticketService } from '@/frontend/services/ticket';
 import { trashService } from '@/frontend/services/trash';
 import { deletedTicketsName } from '@/frontend/utils/ticketText';
 import type { Ticket } from '@/shared/types/ticket';
 import { createLogger } from '@/utils/logger';
-import { AllTicketsDialog } from './AllTicketsDialog';
 import { TicketCard, type TicketCardProps } from './TicketCard';
+
+const AllTicketsDialog = lazyOptional(() => import('./AllTicketsDialog').then(dialog => dialog.AllTicketsDialog), { name: 'AllTicketsDialog' });
 
 const log = createLogger('frontend/components/Tickets/TicketsSection');
 

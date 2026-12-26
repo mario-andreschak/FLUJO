@@ -113,7 +113,12 @@ interface PiecePolicy {
   retryDelayMs: RetryPolicy;
 }
 
-function createLazyPiece<P extends object>(load: PieceLoader<P>, policy: PiecePolicy): ComponentType<P> {
+export type LazyPiece<P> = ComponentType<P> & {
+  /** Fetches the file of the piece before it is shown, for what is to appear together with it. */
+  bring: () => Promise<true>;
+};
+
+function createLazyPiece<P extends object>(load: PieceLoader<P>, policy: PiecePolicy): LazyPiece<P> {
   const chunk = createPieceChunk(load);
   function LazyPiece(props: P) {
     const hydrated = useHydrated();
@@ -132,6 +137,7 @@ function createLazyPiece<P extends object>(load: PieceLoader<P>, policy: PiecePo
     );
   }
   LazyPiece.displayName = `LazyPiece(${policy.name})`;
+  LazyPiece.bring = () => chunk.read().then(() => true as const);
   return LazyPiece;
 }
 
@@ -148,7 +154,7 @@ export interface OptionalPieceOptions {
  * so the rest of the screen keeps working and the piece comes back without a page reload.
  * It takes no children: a piece that wraps the screen is essential.
  */
-export function lazyOptional<P extends object & { children?: never }>(load: PieceLoader<P>, options: OptionalPieceOptions): ComponentType<P> {
+export function lazyOptional<P extends object & { children?: never }>(load: PieceLoader<P>, options: OptionalPieceOptions): LazyPiece<P> {
   return createLazyPiece(load, {
     name: options.name,
     fallback: options.fallback ?? (() => null),

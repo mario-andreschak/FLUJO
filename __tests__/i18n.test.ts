@@ -1,4 +1,5 @@
-import { formatDate, formatNumber, translate, translatePlural } from '@/frontend/i18n/core';
+import { formatDate, formatNumber } from '@/frontend/i18n/core';
+import { translate, translatePlural } from '@/frontend/i18n/messages';
 import { catalogs } from './helpers/catalogs';
 import { localizeFlowIssue } from '@/frontend/i18n/flowValidation';
 import { workspaceMessageRows } from '@/frontend/i18n/catalogs/workspace';

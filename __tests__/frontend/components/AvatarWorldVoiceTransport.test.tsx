@@ -18,7 +18,7 @@ jest.mock('@/frontend/components/AvatarWorld/WorldLink', () => ({ __esModule: tr
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: ReactNode }) => <>{children}</> }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => {} }));
 jest.mock('@/frontend/contexts/I18nContext', () => {
-  const { translate } = jest.requireActual('@/frontend/i18n/core');
+  const { translate } = jest.requireActual('@/frontend/i18n/messages');
   const t = (key: string, values?: Record<string, string | number>) => translate('en', key, values);
   const setLocale = jest.fn();
   return { useI18n: () => ({ locale: 'en', setLocale, t }) };

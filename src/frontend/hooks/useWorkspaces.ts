@@ -27,7 +27,7 @@ import {
  * `selected` is seeded synchronously from the tab-local active workspace (which
  * itself comes from a deep link or persisted preference), so the correct tab is
  * active on the first paint and hydration doesn't flash the default. The list
- * starts as this window knows it, so names do not change under the reader.
+ * is the one this window knows. Read it again with `refresh` where it opens.
  */
 export function useWorkspaces(): {
   workspaces: WorkspaceInfo[];
@@ -57,7 +57,6 @@ export function useWorkspaces(): {
       /* keep the list this window knows; navigation must never break on this */
     }
   }, []);
-  useEffect(() => { void refresh(); }, [refresh]);
 
   // Another tab/component may change the selection; stay in sync.
   useEffect(() => onWorkspaceChanged(setSelected), []);

@@ -4,13 +4,18 @@ import React from 'react';
 import { QuietButton, SettingRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTheme, type LandscapeMode, type ThemeMode } from '@/frontend/contexts/ThemeContext';
+import { useDebouncedValue } from '@/frontend/hooks/timing';
 import { useShownWork, type ShownWork } from '@/frontend/hooks/useShownWork';
 import { SUPPORTED_LOCALES, type SupportedLocale } from '@/frontend/i18n';
 import { ChoiceRow } from './SavedRow';
 
+const LONG_MS = 1_000;
+
 export default function AppearanceSettings() {
   const { mode, landscapeMode, setMode, setLandscapeMode } = useTheme();
-  const { locale, setLocale, t } = useI18n();
+  const { locale, chosenLocale, setLocale, t } = useI18n();
+  const isComing = locale !== chosenLocale;
+  const isLongComing = useDebouncedValue(isComing, LONG_MS) && isComing;
   const [shownWork, saveShownWork] = useShownWork();
   return (
     <>
@@ -52,7 +57,8 @@ export default function AppearanceSettings() {
       <ChoiceRow<SupportedLocale>
         name="language"
         label={t('language.title')}
-        stored={locale}
+        description={isLongComing ? t('language.coming') : undefined}
+        stored={chosenLocale}
         save={async (value) => setLocale(value)}
         options={SUPPORTED_LOCALES.map(({ code, nativeName }) => ({ value: code, label: nativeName }))}
       />

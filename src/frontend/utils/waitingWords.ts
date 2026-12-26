@@ -2,7 +2,7 @@ import { fleetErrorWords } from '@/frontend/components/Chat/fleetTexts';
 import type { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
 import { sayRest } from '@/frontend/utils/meetingWords';
-import { HOST_ACCESS_REQUIRED } from '@/shared/types/accounts';
+import { HOST_ACCESS_REQUIRED } from '@/shared/types/accountRules';
 import type { ConversationListItem, MissingThing } from '@/shared/types/chatPage';
 import { serviceNameOf } from '@/shared/types/model/serviceNames';
 

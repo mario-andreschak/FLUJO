@@ -1,6 +1,6 @@
 'use client';
 
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { Alert, Box } from '@mui/material';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -26,7 +26,9 @@ export default function WorkspaceElsewhereNotice() {
 
 function ElsewhereNotice({ next }: { next: string }) {
   const { t } = useI18n();
-  const nameOf = useWorkspaceNames(useWorkspaces().workspaces);
+  const { workspaces, refresh } = useWorkspaces();
+  const nameOf = useWorkspaceNames(workspaces);
+  useEffect(() => { void refresh(); }, [refresh, next]);
   return (
     <Alert severity="info" sx={{ borderRadius: 0 }}>
       {t('shell.workspaceElsewhere.body', { current: nameOf(getSelectedWorkspace()), next: nameOf(next) })}

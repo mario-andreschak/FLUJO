@@ -7,7 +7,7 @@ import { Fold, Question, QuietButton } from '@/frontend/components/ui';
 import { accessWatch } from '@/frontend/access/accessWatch';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReading } from '@/frontend/hooks/useReading';
-import { PASSWORD_MIN_LENGTH } from '@/shared/types/accounts';
+import { PASSWORD_MIN_LENGTH } from '@/shared/types/accountRules';
 import type { ExposureMode } from '@/shared/types/storage';
 import { type Person } from './types';
 import { NoticeAlert, useAccountRequest } from './useAccountRequest';

@@ -6,7 +6,7 @@ import { differingLines, fieldName } from '@/frontend/components/MachineChanges/
 import { refreshMachineChanges, useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
 import { eventLine } from '@/frontend/components/Fleet/problemWords';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
-import { translate } from '@/frontend/i18n/core';
+import { translate } from '@/frontend/i18n/messages';
 import type { FleetEvent, MachineChangeDetail, MachineChangeView } from '@/shared/types/fleet';
 
 const change = (extra: Partial<MachineChangeView> = {}): MachineChangeView => ({
