@@ -16,11 +16,12 @@ async function POST_handler(request: Request) {
   if (refused) return refused;
   const body = await readJsonBody(request);
   if (!body.ok) return body.response;
-  const { window, agoMs, left } = body.value;
-  if (typeof window !== 'string' || window.length > 64 || typeof agoMs !== 'number' || !(agoMs >= 0) || typeof left !== 'boolean') {
+  const { window, agoMs, left, cleared } = body.value;
+  if (typeof window !== 'string' || window.length > 64 || typeof agoMs !== 'number' || !(agoMs >= 0) || typeof left !== 'boolean'
+    || (cleared !== undefined && typeof cleared !== 'string')) {
     return NextResponse.json({ error: 'Say which window it is, how long ago it was used, and whether it was left.' }, { status: 400 });
   }
-  noteUse(personNow(), window, { agoMs, left });
+  noteUse(personNow(), window, { agoMs, left, cleared });
   return new Response(null, { status: 204 });
 }
 

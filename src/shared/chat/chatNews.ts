@@ -14,7 +14,7 @@ const PERSONAL = new Set<ConversationListItem['source']>([undefined, null, 'chat
 /** What there is to tell about this chat as long as the person has not seen it. */
 export function newsOf(row: ConversationListItem): ChatNews | undefined {
   const state = chatStateOf(row);
-  if (row.parentConversationId || state === 'working' || state === 'paused' || !isUnread(row)) return undefined;
+  if (!isInChatList(row, {}) || state === 'working' || state === 'paused' || !isUnread(row)) return undefined;
   if (state === 'done' && !PERSONAL.has(row.source)) return undefined;
   return { chat: row.id, title: row.title, state, at: chatNewsAt(row), ...(state === 'needs-you' ? { asks: row } : {}) };
 }

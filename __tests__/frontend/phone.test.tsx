@@ -1,7 +1,12 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
+import '@testing-library/jest-dom';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import NotificationSettings from '@/frontend/components/Settings/NotificationSettings';
+import PhonePage from '@/frontend/phone/PhonePage';
 import { offlinePage } from '@/frontend/phone/offlinePage';
+import { installChangeStream } from '../helpers/changeStream';
 import { isOnHomeScreen, nameOfPhone, phoneKind } from '@/frontend/phone/thisPhone';
-import { phoneState, renew, turnOff, turnOn } from '@/frontend/phone/messages';
+import { phoneState, renew, savedPhone, turnOff, turnOn } from '@/frontend/phone/messages';
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 Version/26.0 Mobile/15E148 Safari/604.1';
 const PIXEL = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/150.0.0.0 Mobile Safari/537.36';
@@ -17,13 +22,19 @@ let subscription: { key: string; endpoint: string } | null;
 let listed: string[];
 let serverKey: string;
 let asked: string[];
+let isAway: boolean;
+let choices: Record<string, unknown>;
+let others: Record<string, unknown>;
 
 beforeEach(() => {
   localStorage.clear();
+  installChangeStream();
   subscription = null;
   listed = [];
   serverKey = KEY;
   asked = [];
+  isAway = false;
+  others = {};
   window.matchMedia = ((query: string) => ({ matches: false, media: query })) as never;
   Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
   Object.assign(window, { PushManager: class {}, Notification: { permission: 'granted', requestPermission: async () => 'granted' } });
@@ -42,9 +53,15 @@ beforeEach(() => {
   } };
   browser({ userAgent: PIXEL, maxTouchPoints: 5, standalone: undefined,
     serviceWorker: { register: async () => registration, ready: Promise.resolve(registration), getRegistration: async () => registration } });
-  globalThis.fetch = (async (address: string, { method = 'GET' }: RequestInit = {}) => {
+  globalThis.fetch = (async (address: string, { method = 'GET', body }: RequestInit = {}) => {
     asked.push(method);
-    if (method === 'PUT') listed = ['phone'];
+    if (isAway) return { ok: false, status: 503, json: async () => ({ error: 'In English' }) };
+    const other = Object.keys(others).find((start) => address.startsWith(start));
+    if (other) return { ok: true, json: async () => others[other] };
+    if (method === 'PUT') {
+      listed = ['phone'];
+      choices = JSON.parse(String(body)).choices;
+    }
     if (method === 'DELETE') listed = [];
     return { ok: true, json: async () => method === 'PUT' ? { id: 'phone' } : { publicKey: serverKey, phones: listed.map((id) => ({ id })) } };
   }) as never;
@@ -98,6 +115,104 @@ it('stays off when it was turned off elsewhere, and comes back when FLUJO has ne
   serverKey = OTHER_KEY;
   await renew('en');
   expect([phoneState(), listed, subscription?.key]).toEqual(['on', ['phone'], OTHER_KEY]);
+});
+
+describe('in Settings', () => {
+  const show = async () => {
+    render(<NotificationSettings />);
+    await act(async () => undefined);
+  };
+  const press = (name: string) => act(async () => { fireEvent.click(screen.getByRole('switch', { name })); });
+  const goOn = () => act(async () => { await jest.advanceTimersByTimeAsync(5_000); });
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => {
+    cleanup();
+    jest.useRealTimers();
+  });
+
+  it('says why the switch is not there yet while FLUJO does not answer', async () => {
+    isAway = true;
+    await show();
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+    expect(screen.getAllByText('FLUJO does not answer right now. It keeps trying.')).toHaveLength(1);
+    isAway = false;
+    await goOn();
+    expect(screen.getByRole('switch', { name: 'Tell me on this phone' })).toBeEnabled();
+  });
+
+  it('keeps trying until FLUJO has a choice, says so meanwhile, and never blames the browser', async () => {
+    await show();
+    await press('Tell me on this phone');
+    expect(screen.getByRole('switch', { name: 'Tell me on this phone' })).toBeChecked();
+    isAway = true;
+    await press('Without the name of the chat');
+    expect(screen.getByText('Not saved yet. FLUJO keeps trying.')).toBeInTheDocument();
+    expect([savedPhone().withoutName, choices.withoutName]).toEqual([false, false]);
+    isAway = false;
+    await goOn();
+    expect([savedPhone().withoutName, choices.withoutName]).toEqual([true, true]);
+    expect(screen.queryByText('Not saved yet. FLUJO keeps trying.')).not.toBeInTheDocument();
+
+    isAway = true;
+    await press('Tell me on this phone');
+    expect(screen.getByText('Not saved yet. FLUJO keeps trying.')).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent('could not be turned on');
+    isAway = false;
+    await goOn();
+    expect([phoneState(), listed, subscription]).toEqual(['off', [], null]);
+  });
+
+  it('says what the browser said when it refuses', async () => {
+    await show();
+    const { ready } = navigator.serviceWorker;
+    Object.assign((await ready).pushManager, { subscribe: async () => { throw new Error('push service error'); } });
+    await press('Tell me on this phone');
+    expect(screen.getByRole('alert')).toHaveTextContent('The browser says: push service error');
+    expect(screen.getByRole('switch', { name: 'Tell me on this phone' })).not.toBeChecked();
+  });
+});
+
+describe('the way to the phone', () => {
+  const show = async () => {
+    browser({ userAgent: 'Mozilla/5.0 (Windows NT 10.0)', maxTouchPoints: 0 });
+    render(<PhonePage />);
+    await act(async () => undefined);
+  };
+  const home = { address: 'http://192.168.1.20:4200', isSecure: false };
+  const secure = { address: 'https://flujo.example.com', isSecure: true };
+
+  it.each([
+    [home, 'Messages come only when this address begins with https.', 1],
+    [secure, 'For messages turn on “Tell me on this phone” under Settings > Notifications and sound.', 0],
+  ])('names the switch for messages only where it works (%j)', async (address, words, guides) => {
+    others = { '/api/phones/way-in': { isOpen: true, addresses: [address] } };
+    await show();
+    expect(screen.getAllByText(words, { exact: false })).toHaveLength(2);
+    expect(screen.queryAllByRole('heading', { name: 'For messages: a secure address' })).toHaveLength(guides);
+  });
+
+  const waitsForStart = (canStartAgain: boolean) => ({
+    '/api/phones/way-in': { isOpen: false, addresses: [] },
+    '/api/network-exposure': { chosen: 'network', active: 'localhost', isSignInSetUp: true, installMode: 'npm' },
+    '/api/update': { currentVersion: '3.52.0', canStartAgain, working: 0, stopping: 0 },
+  });
+
+  it('starts FLUJO again by itself', async () => {
+    others = waitsForStart(true);
+    await show();
+    asked = [];
+    others['/api/update'] = { currentVersion: '3.52.0', canStartAgain: true, renewal: { version: '3.52.0', isBack: false, step: 'restarting' } };
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Start FLUJO again now' })); });
+    expect(asked).toContain('POST');
+    expect(screen.getByText('FLUJO starts again, as 3.52.0. This page comes back by itself.')).toBeInTheDocument();
+  });
+
+  it('says how to do it where nothing starts FLUJO again', async () => {
+    others = waitsForStart(false);
+    await show();
+    expect(screen.queryByRole('button', { name: 'Start FLUJO again now' })).not.toBeInTheDocument();
+    expect(screen.getByText(/Closing this page is not enough/)).toBeInTheDocument();
+  });
 });
 
 it('keeps a page for the time FLUJO cannot be reached that needs nothing else and shows every text as text', () => {

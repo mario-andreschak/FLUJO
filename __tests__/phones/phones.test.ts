@@ -18,6 +18,7 @@ import { fleetSavesSettled, installState } from '@/backend/services/fleet/store'
 import { forgetPhonesOf, noteUse, phonesView, registerPhone, removePhone, startPhones, tryPhone } from '@/backend/services/phones';
 import { wordsFor } from '@/app/phone/wordsForPhones';
 import { readPhones } from '@/backend/services/phones/phones';
+import { nextFor } from '@/backend/services/phones/whatToTell';
 import { EVERYBODY } from '@/backend/services/phones/whoHears';
 import type { PhoneChoices } from '@/shared/types/phones';
 import type { StorageKey } from '@/shared/types/storage';
@@ -93,7 +94,7 @@ it('tells about what is new with the name and the state only, and opens that cha
   const [{ to, message, headers }] = sent;
   expect(to).toBe(GOOGLE);
   expect(message).toEqual({
-    web_push: 8030, mutable: true, waiting: 1,
+    web_push: 8030, waiting: 1,
     notification: {
       title: 'Chat a', body: 'Needs you', tag: 'default-workspace/a', silent: false, app_badge: '1',
       navigate: 'https://flujo.example/chat?workspace=default-workspace&conversation=a',
@@ -112,7 +113,7 @@ it('takes the message back when the answer was given elsewhere, but never from a
   await until(2);
   await chat('a', { status: 'running' });
   await until(3);
-  expect(sent[2]).toMatchObject({ to: GOOGLE, message: { web_push: 8030, mutable: true, close: 'default-workspace/a', waiting: 0 } });
+  expect(sent[2]).toMatchObject({ to: GOOGLE, message: { web_push: 8030, close: ['default-workspace/a'], waiting: 0 } });
   await asks('b');
   await until(5);
   expect(sentTo(APPLE).map(({ notification }) => notification?.title)).toEqual(['Chat a', 'Chat b']);
@@ -147,16 +148,61 @@ it('tells nothing about a chat somebody saw, and waits while somebody uses FLUJO
   expect(sentTo(GOOGLE)).toHaveLength(1);
 }, 30_000);
 
-it('leaves out what came while the person used FLUJO, unless they want that told too', async () => {
+it('tells what came while the person used FLUJO and did not look at it, once they are gone', async () => {
   await register();
-  await register(APPLE, { always: true });
   await firstLook();
-  await asks('a');
+  noteUse(EVERYBODY, 'window', { agoMs: 0, left: false });
+  await Promise.all([asks('elsewhere'), asks('looked')]);
+  await seen('looked');
   noteUse(EVERYBODY, 'window', { agoMs: 0, left: true });
   await until(1);
-  await waitUntil(async () => (await readPhones()).every(({ told }) => 'default-workspace/a' in told), { waitingFor: 'both phones to know it' });
-  expect(sent.map(({ to }) => to)).toEqual([APPLE]);
+  expect(texts()).toEqual(['Chat elsewhere: Needs you']);
 }, 30_000);
+
+it('takes nothing back from a phone that cleared its messages itself', async () => {
+  const id = await register();
+  await firstLook();
+  await asks('a');
+  await until(1);
+  noteUse('somebody-else', 'window', { agoMs: 0, left: true, cleared: id });
+  noteUse(EVERYBODY, 'window', { agoMs: 0, left: true, cleared: id });
+  await waitUntil(async () => Object.keys((await readPhones())[0].shown).length === 0, { waitingFor: 'the phone to be clear' });
+  await chat('a', { status: 'running' });
+  await asks('b');
+  await until(2);
+  expect(sent[1].message).toMatchObject({ waiting: 1, notification: { title: 'Chat b' } });
+  expect(sent[1].message).not.toHaveProperty('close');
+}, 30_000);
+
+describe('what a phone is told next', () => {
+  const words = { state: { 'needs-you': 'Needs you', done: 'Finished', failed: 'Could not go on' }, several: (count: number) => `${count} chats`, trial: '' };
+  const phone = {
+    id: 'p', address: '', origin: 'https://flujo.example', name: 'Pixel', since: 0, choices: usual, owner: open, from: 0,
+    told: { 'w/a': 1, 'w/b': 1, 'w/c': 1 }, shown: { 'w/a': ['w/a'], 'w/b': ['w/b'], 'w/c': ['w/c'] },
+  };
+  const about = (chat: string, at: number) => ({ key: `w/${chat}`, chat, title: chat, workspace: 'w', state: 'needs-you' as const, at });
+  const now = (...news: ReturnType<typeof about>[]) => ({ news, newestAt: 5, waiting: news.length });
+
+  it('takes several messages back with one, and only once the person stopped using FLUJO', () => {
+    expect(nextFor(phone, now(about('c', 1)), 200, words, 100)).toEqual({ again: 200 });
+    expect(nextFor(phone, now(about('c', 1)), 100, words, 100).tell).toMatchObject({
+      message: { close: ['w/a', 'w/b'], waiting: 1 }, after: { shown: { 'w/c': ['w/c'] } },
+    });
+  });
+
+  it('takes messages back together with the next one', () => {
+    const { tell } = nextFor(phone, now(about('c', 1), about('d', 5)), 0, words, 100);
+    expect(tell).toMatchObject({
+      message: { notification: { tag: 'w/d' }, close: ['w/a', 'w/b'] }, after: { shown: { 'w/c': ['w/c'], 'w/d': ['w/d'] } },
+    });
+    expect(tell!.topic).toBe('w/d w/a w/b');
+  });
+
+  it('hears of new things although a clock was wrong once', () => {
+    const { from: _new, ...fresh } = phone;
+    expect(nextFor(fresh, { ...now(about('z', 9_000)), newestAt: 9_000 }, 0, words, 100)).toMatchObject({ changes: { from: 100, told: { 'w/z': 9_000 } } });
+  });
+});
 
 it('tries again without internet and when the maker is busy, forgets what is no longer true, and repeats nothing after a restart', async () => {
   await register();
@@ -255,4 +301,15 @@ it('ends with the session that turned it on', async () => {
   await register(APPLE);
   await forgetPhonesOf(({ session }) => session === 'mine');
   expect((await phonesView(EVERYBODY)).phones).toHaveLength(1);
+}, 30_000);
+
+it('lets a person sign out while the list of phones cannot be changed, and takes the phone off later', async () => {
+  await registerPhone({ address: { endpoint: GOOGLE, keys }, name: 'Pixel', choices: usual }, 'https://flujo.example', { ...open, session: 'mine' });
+  let isBroken = true;
+  await forgetPhonesOf(({ session }) => {
+    if (isBroken) throw new Error('The disk is full.');
+    return session === 'mine';
+  });
+  isBroken = false;
+  await waitUntil(async () => (await phonesView(EVERYBODY)).phones.length === 0, { waitingFor: 'the phone to be forgotten', timeoutMs: 15_000 });
 }, 30_000);

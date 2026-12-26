@@ -48,12 +48,11 @@ export interface WayIn {
 
 /**
  * What reaches the script of the page on a phone. The names are those of "declarative web push", so that an iPhone
- * shows it also when the script cannot run. Without `notification` it only takes back what was shown under `close`.
+ * shows it by itself. `close` names the messages that go away; without `notification` that is all it does.
  */
 export interface PhoneMessage {
   web_push: 8030;
-  mutable: true;
   notification?: { title: string; body: string; navigate: string; tag: string; silent: boolean; app_badge: string };
-  close?: string;
+  close?: string[];
   waiting: number;
 }

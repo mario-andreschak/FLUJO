@@ -49,7 +49,7 @@ async function deliver(page: Page, worker: Worker) {
   return async (...messages: { waiting: number; [name: string]: unknown }[]) => {
     for (const message of messages) {
       numbers.push(message.waiting);
-      await devtools.send('ServiceWorker.deliverPushMessage', { origin: flujo.baseURL, registrationId, data: JSON.stringify({ web_push: 8030, mutable: true, ...message }) });
+      await devtools.send('ServiceWorker.deliverPushMessage', { origin: flujo.baseURL, registrationId, data: JSON.stringify({ web_push: 8030, ...message }) });
     }
     await expect.poll(() => worker.evaluate('self.numbers')).toEqual(numbers);
   };
@@ -107,10 +107,11 @@ test('a message is shown, replaced, taken back, and a touch opens its chat', asy
 
   await send(
     { notification: { ...note, tag: 'default/c' }, waiting: 2 },
-    { close: 'default/c', waiting: 1 },
+    { close: ['default/c'], waiting: 1 },
     { notification: { ...note, tag: 'default/d' }, waiting: 1 },
+    { notification: { ...note, tag: 'default/e' }, close: ['default/d'], waiting: 1 },
   );
-  expect((await shown(page)).map(({ tag }) => tag)).toEqual(['default/d']);
+  expect((await shown(page)).map(({ tag }) => tag)).toEqual(['default/e']);
 });
 
 test('while FLUJO cannot be reached the phone says so, and goes on by itself', async ({ page, context }) => {

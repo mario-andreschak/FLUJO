@@ -2,14 +2,6 @@ import type { PhoneMessage } from '@/shared/types/phones';
 import type { NewsNow, PhoneNews } from './personNews';
 import type { Phone } from './phones';
 
-/** Somebody at a window of FLUJO, as far as the windows said it. */
-export interface Use {
-  /** When they last touched it. */
-  usedAt: number;
-  /** Until when they count as being there. */
-  until: number;
-}
-
 export interface PhoneWords {
   state: Record<PhoneNews['state'], string>;
   several: (count: number) => string;
@@ -18,7 +10,8 @@ export interface PhoneWords {
 
 export interface ToTell {
   message: PhoneMessage;
-  tag: string;
+  /** What it is about. A message about the same takes the place of one that did not reach the phone yet. */
+  topic: string;
   isUrgent: boolean;
   /** What the phone knows once its maker has the message. */
   after: Pick<Phone, 'told' | 'shown'>;
@@ -34,9 +27,10 @@ export type Knows = Pick<Phone, 'from' | 'told' | 'shown'>;
 /** The one message about several chats. */
 export const SEVERAL = 'several';
 const OLD_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
-const NAMES_IN_ONE_MESSAGE = 4;
 /** A message has room for 4 kB. */
+const NAMES_IN_ONE_MESSAGE = 4;
 const LONGEST_NAME = 100;
+const TAKEN_BACK_BY_ONE_MESSAGE = 10;
 
 const short = (name: string): string => [...name].length > LONGEST_NAME ? `${[...name].slice(0, LONGEST_NAME - 1).join('')}…` : name;
 
@@ -51,17 +45,17 @@ const changed = ({ from, told, shown }: Phone, change: Partial<Knows>): Next => 
 const withTold = (told: Phone['told'], news: readonly PhoneNews[]): Phone['told'] =>
   ({ ...told, ...Object.fromEntries(news.map(({ key, at }) => [key, at])) });
 
-function without<T>(record: Record<string, T>, key: string): Record<string, T> {
-  const { [key]: _gone, ...rest } = record;
-  return rest;
-}
+const without = <T>(record: Record<string, T>, keys: readonly string[]): Record<string, T> =>
+  Object.fromEntries(Object.entries(record).filter(([key]) => !keys.includes(key)));
 
 /** A chat of this FLUJO stands behind its workspace; one on a linked machine does not. */
 const isHere = (key: string): boolean => key.includes('/');
 
 /** When a phone asks for messages, everything that is in the chats already is old for it. */
-const begin = (phone: Phone, now: NewsNow): Next =>
-  changed(phone, { from: now.newestAt, told: withTold(phone.told, now.news.filter(({ isElsewhere }) => isElsewhere)) });
+const begin = (phone: Phone, now: NewsNow, time: number): Next => changed(phone, {
+  from: Math.min(now.newestAt, time),
+  told: withTold(phone.told, now.news.filter(({ at, isElsewhere }) => isElsewhere || at > time)),
+});
 
 /** What was told long ago and is no news any more need not be known one by one. */
 function forgetOld(phone: Phone, now: NewsNow, time: number): Next {
@@ -76,6 +70,12 @@ function forgetOld(phone: Phone, now: NewsNow, time: number): Next {
   });
 }
 
+/** The messages on the phone about things that were settled meanwhile. */
+function settledOn({ shown }: Phone, now: NewsNow): string[] {
+  const current = new Set(now.news.map(({ key }) => key));
+  return Object.keys(shown).filter((tag) => !shown[tag].some((key) => current.has(key)));
+}
+
 function tellNews(phone: Phone, now: NewsNow, fresh: PhoneNews[], words: PhoneWords): Next {
   const stillShown = new Set(phone.shown[SEVERAL]);
   const together = fresh.length === 1 ? fresh
@@ -87,48 +87,49 @@ function tellNews(phone: Phone, now: NewsNow, fresh: PhoneNews[], words: PhoneWo
   const lines = together.slice(0, NAMES_IN_ONE_MESSAGE).map(({ title, state }) => `${short(title)}: ${words.state[state]}`);
   const more = together.length - lines.length;
   const body = isOne ? words.state[first.state] : withoutName ? '' : [...lines, ...(more ? [`+${more}`] : [])].join('\n');
+  const close = settledOn(phone, now).filter((settled) => settled !== tag).slice(0, TAKEN_BACK_BY_ONE_MESSAGE);
   const title = !isOne ? words.several(together.length) : withoutName ? 'FLUJO' : short(first.title);
   return {
     tell: {
-      tag,
+      topic: [tag, ...close].join(' '),
       isUrgent: true,
       message: {
         web_push: 8030,
-        mutable: true,
         notification: {
           title, body, tag, silent: !sound, app_badge: String(now.waiting),
           navigate: isOne ? addressOf(phone.origin, first) : `${phone.origin}/chat`,
         },
+        ...(close.length ? { close } : {}),
         waiting: now.waiting,
       },
-      after: { told: withTold(phone.told, fresh), shown: { ...phone.shown, [tag]: together.map(({ key }) => key) } },
+      after: { told: withTold(phone.told, fresh), shown: { ...without(phone.shown, close), [tag]: together.map(({ key }) => key) } },
     },
   };
 }
 
-/** The message about something that was settled meanwhile goes away. */
-function takeBack(phone: Phone, now: NewsNow): Next | undefined {
-  const current = new Set(now.news.map(({ key }) => key));
-  const settled = Object.keys(phone.shown).filter((tag) => !phone.shown[tag].some((key) => current.has(key)));
-  if (!settled.length) return undefined;
-  if (phone.mustAlwaysShow) return changed(phone, { shown: settled.reduce(without, phone.shown) });
-  const [tag] = settled;
+/** Several go away with one message: Android allows only a few a day that show nothing. */
+function takeBack(phone: Phone, now: NewsNow, settled: readonly string[]): Next {
+  if (phone.mustAlwaysShow) return changed(phone, { shown: without(phone.shown, settled) });
+  const close = settled.slice(0, TAKEN_BACK_BY_ONE_MESSAGE);
   return {
     tell: {
-      tag, isUrgent: false,
-      message: { web_push: 8030, mutable: true, close: tag, waiting: now.waiting },
-      after: { told: phone.told, shown: without(phone.shown, tag) },
+      topic: close.join(' '), isUrgent: false,
+      message: { web_push: 8030, close, waiting: now.waiting },
+      after: { told: phone.told, shown: without(phone.shown, close) },
     },
   };
 }
 
-/** The next thing to do for a phone, from what is true now. It never looks at what was planned before. */
-export function nextFor(phone: Phone, now: NewsNow, use: Use, words: PhoneWords, time: number): Next {
-  if (phone.from === undefined) return begin(phone, now);
+/**
+ * The next thing to do for a phone, from what is true now. It never looks at what was planned before. `usedUntil`: until
+ * when the person counts as using FLUJO; what they have not looked at by then is told.
+ */
+export function nextFor(phone: Phone, now: NewsNow, usedUntil: number, words: PhoneWords, time: number): Next {
+  if (phone.from === undefined) return begin(phone, now, time);
   const news = now.news.filter(isNewFor(phone));
-  const mayComeNow = phone.choices.always || use.until <= time;
-  const knows = phone.choices.always ? [] : news.filter(({ at, isElsewhere }) => !isElsewhere && at <= use.usedAt);
-  if (knows.length) return changed(phone, { told: withTold(phone.told, knows) });
-  if (news.length && mayComeNow) return tellNews(phone, now, news, words);
-  return takeBack(phone, now) ?? { ...forgetOld(phone, now, time), ...(news.length ? { again: use.until } : {}) };
+  const settled = settledOn(phone, now);
+  const isUsed = usedUntil > time;
+  if (news.length && (phone.choices.always || !isUsed)) return tellNews(phone, now, news, words);
+  if (settled.length && !isUsed) return takeBack(phone, now, settled);
+  return { ...forgetOld(phone, now, time), ...(news.length || settled.length ? { again: usedUntil } : {}) };
 }

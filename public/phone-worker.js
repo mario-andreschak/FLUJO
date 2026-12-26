@@ -9,13 +9,14 @@ const count = async (waiting) => {
   await self.navigator.setAppBadge?.(waiting)?.catch(() => undefined);
 };
 
-async function tell({ notification, close, waiting }) {
+async function tell({ notification, close = [], waiting }) {
   if (notification) {
     const { title, body, tag, silent, navigate } = notification;
     await self.registration.showNotification(title, {
       body, tag, silent, renotify: true, icon: '/icons/app-192.png', badge: '/icons/message-96.png', data: navigate,
     });
-  } else await closeShown(close);
+  }
+  for (const tag of close) await closeShown(tag);
   await count(waiting);
 }
 
@@ -60,5 +61,5 @@ self.addEventListener('notificationclick', (event) => {
   if (address.origin === self.location.origin) event.waitUntil(open(address.href));
 });
 self.addEventListener('fetch', (event) => {
-  if (event.request.mode === 'navigate') event.respondWith(openPage(event.request));
+  if (event.request.mode === 'navigate' && event.request.destination === 'document') event.respondWith(openPage(event.request));
 });

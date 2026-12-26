@@ -8,13 +8,18 @@ FLUJO keeps running on your computer. The phone only shows it, so the computer h
 ## Put it on the home screen
 
 1. On the computer, open **Phone** in the menu. When only this computer opens FLUJO, the button there opens it for the
-   home network. People then have to sign in, and FLUJO asks you to set that up first.
+   home network. People then have to sign in, and FLUJO asks you to set that up first. After that it has to start again
+   once; a button does that too. Chats that are working go on afterwards.
 2. Point the camera of the phone at the square and sign in.
 3. iPhone and iPad: in Safari tap **Share**, then **Add to Home Screen**. Android: in Chrome tap the three dots, then
    **Add to Home screen**.
 
-Nothing of FLUJO is stored on the phone but one page: it says that FLUJO cannot be reached, tries again and goes on by
-itself. After an update the phone shows the new version the next time you open it.
+The icon always opens the address it was made at. If you also want messages, set up [a secure address](#a-secure-address)
+first. If you did it the other way round, open the new address on the phone, sign in there, put FLUJO on the home screen
+from there and remove the old icon.
+
+Nothing of FLUJO is stored on the phone but one page, and that only at a secure address: it says that FLUJO cannot be
+reached, tries again and goes on by itself. After an update the phone shows the new version the next time you open it.
 
 ## Messages
 
@@ -24,9 +29,14 @@ touch the switch.
 - You hear "Needs you", "Finished" and "Could not go on" with the name of the chat, never what was said in it. The name
   can be left out as well.
 - A touch opens the chat. Several at once become one message. The number on the icon is what waits for you.
-- FLUJO tells you nothing about a chat you have looked at, on whatever device, and waits while you are using it.
-- When somebody answered elsewhere, the message goes away on Android. Apple does not let a program take a message back,
-  so on an iPhone it goes when you open FLUJO.
+- FLUJO tells you nothing about a chat you have looked at, on whatever device. While you are using FLUJO it waits; what
+  you have not looked at by then it tells you as soon as you are gone.
+- When somebody answered elsewhere, the message goes away on Android, at the latest when you stop using FLUJO there.
+  Apple does not let a program take a message back, so on an iPhone it goes when you open FLUJO.
+- Chrome on Android lets a program take messages back only a few times a day. FLUJO therefore takes several back at once,
+  or together with the next message. When it was too often, Chrome shows a message of its own, that the page was updated
+  in the background. It means nothing and goes when you open FLUJO.
+- A choice that could not be saved yet, such as **Without the name of the chat**, says so and is tried again.
 - With several people each one hears only of their own chats. Signing out on the phone ends its messages.
 - Every phone stands in the same place in Settings, on all your devices, with **Try it** and **Turn off**.
 
@@ -50,7 +60,8 @@ With [Tailscale](https://tailscale.com/download), which is free for personal use
 3. On the computer, run `tailscale serve --bg 4200` (or the port your FLUJO uses). It prints an address such as
    `https://my-computer.my-network.ts.net`. Only your own devices reach it. Do not use `tailscale funnel`: that one is
    for everybody.
-4. Open that address on the computer, then **Phone** in the menu: the square now holds it.
+4. Open that address on the computer, then **Phone** in the menu: the square now holds it. Put FLUJO on the home screen
+   of the phone from there.
 
 Views of apps need a second address: `tailscale serve --bg --https=4201 4201`.
 

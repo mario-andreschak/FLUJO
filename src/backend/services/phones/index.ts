@@ -12,7 +12,7 @@ import { handToMaker, mustAlwaysShow, type Handed } from './maker';
 import { PersonNews, type NewsNow } from './personNews';
 import { changePhone, changePhones, openAddress, readPhones, removePhones, sealAddress, senderKeys, viewOf, type Phone } from './phones';
 import { digestOf } from './seal';
-import { nextFor, type PhoneWords, type ToTell, type Use } from './whatToTell';
+import { nextFor, type PhoneWords, type ToTell } from './whatToTell';
 import { hearingOf, personOf, type Hearing, type PhoneOwner } from './whoHears';
 
 /**
@@ -32,13 +32,11 @@ const LONGEST_WISH_MS = 24 * 60 * 60_000;
 const USE_LASTS_MS = 2 * 60_000;
 type WordsFor = (language: string) => Promise<PhoneWords>;
 
-const NOBODY: Use = { usedAt: 0, until: 0 };
-
 interface Running {
   people: Map<string, PersonNews>;
   now: Map<string, NewsNow>;
-  /** By person and window. */
-  uses: Map<string, Map<string, Use>>;
+  /** By person and window: until when somebody counts as using it. */
+  uses: Map<string, Map<string, number>>;
   pauses: Map<string, { ms: number; until: number }>;
   turns: Map<string, Promise<unknown>>;
   /** When the next look is due, and its timer. */
@@ -73,10 +71,7 @@ function lookAt(at: number): void {
 
 const lookSoon = (): void => lookAt(Date.now() + GATHER_MS);
 
-function usedBy(person: string): Use {
-  const uses = [...running().uses.get(person)?.values() ?? []];
-  return { usedAt: Math.max(0, ...uses.map(({ usedAt }) => usedAt)), until: Math.max(0, ...uses.map(({ until }) => until)) };
-}
+const usedUntil = (person: string): number => Math.max(0, ...running().uses.get(person)?.values() ?? []);
 
 function pauseAfter(phone: string, afterMs: number | undefined): number {
   const { pauses } = running();
@@ -86,19 +81,19 @@ function pauseAfter(phone: string, afterMs: number | undefined): number {
   return until;
 }
 
-async function hand(phone: Phone, message: PhoneMessage, tag: string, isUrgent: boolean): Promise<Handed> {
+async function hand(phone: Phone, message: PhoneMessage, topic: string, isUrgent: boolean): Promise<Handed> {
   const { endpoint, keys } = await openAddress(phone);
   return handToMaker(endpoint, keys, await senderKeys(), {
-    text: JSON.stringify(message), topic: digestOf(`${phone.id} ${tag}`).slice(0, 32), isUrgent,
+    text: JSON.stringify(message), topic: digestOf(`${phone.id} ${topic}`).slice(0, 32), isUrgent,
   });
 }
 
 const tellPages = (): void => tellChangeEverywhere('phones');
 
 /** Returns whether the phone may be told more. */
-async function tell(phone: Phone, { message, tag, isUrgent, after }: ToTell): Promise<boolean> {
+async function tell(phone: Phone, { message, topic, isUrgent, after }: ToTell): Promise<boolean> {
   const { pauses } = running();
-  const handed = await hand(phone, message, tag, isUrgent);
+  const handed = await hand(phone, message, topic, isUrgent);
   if (handed.state === 'gone') {
     await removePhones(({ id }) => id === phone.id);
     log.info('A phone does not want messages any more. It is taken off the list.');
@@ -128,7 +123,7 @@ async function bringUpToDate(id: string): Promise<void> {
     if (!phone || !known) return;
     const pause = pauses.get(id);
     if (pause && pause.until > Date.now()) return lookAt(pause.until);
-    const next = nextFor(phone, known, usedBy(personOf(phone.owner)), await wordsOf(phone), Date.now());
+    const next = nextFor(phone, known, usedUntil(personOf(phone.owner)), await wordsOf(phone), Date.now());
     if (next.tell) {
       if (!await tell(phone, next.tell)) return;
     } else if (next.changes) await changePhone(id, (saved) => ({ ...saved, ...next.changes }));
@@ -140,12 +135,13 @@ async function bringUpToDate(id: string): Promise<void> {
 /** Two phones of a person hear the same, unless one was set up where they may see more. */
 const newsKeyOf = ({ account, sees }: PhoneOwner): string => JSON.stringify([account?.userId, sees.personas, sees.machines]);
 
-async function newsFor(key: string, hearing: Hearing): Promise<NewsNow> {
+async function takeInNews(key: string, hearing: Hearing): Promise<void> {
   const { people, now } = running();
   if (!people.has(key)) people.set(key, new PersonNews());
   const news = await people.get(key)!.look(hearing);
+  const before = now.get(key);
   now.set(key, news);
-  return news;
+  if (news.waiting !== before?.waiting) tellPages();
 }
 
 async function lookNow(): Promise<void> {
@@ -163,7 +159,7 @@ async function lookNow(): Promise<void> {
     const key = newsKeyOf(owner);
     if (heard.has(key)) continue;
     heard.add(key);
-    await newsFor(key, hearing);
+    await takeInNews(key, hearing);
   }
   for (const key of state.people.keys()) {
     if (heard.has(key)) continue;
@@ -232,15 +228,15 @@ const isOf = (person: string) => ({ owner }: Phone): boolean => personOf(owner) 
 
 export const publicKey = async (): Promise<string> => (await senderKeys()).publicKey;
 
-const waitingFor = (owner: PhoneOwner): Promise<number | undefined> => inTurn(async () => {
-  const hearing = await hearingOf(owner);
-  return hearing && (await newsFor(newsKeyOf(owner), hearing)).waiting;
-});
-
 export async function phonesView(person: string): Promise<PhonesView> {
   const phones = (await readPhones()).filter(isOf(person));
-  return { phones: phones.map(viewOf), ...(phones.length ? { waiting: await waitingFor(phones[0].owner) } : {}) };
+  const waiting = phones.length ? running().now.get(newsKeyOf(phones[0].owner))?.waiting : undefined;
+  return { phones: phones.map(viewOf), ...(waiting === undefined ? {} : { waiting }) };
 }
+
+/** The secure addresses at which the phones of this person open FLUJO already. */
+export const secureOriginsOf = async (person: string): Promise<string[]> =>
+  [...new Set((await readPhones()).filter(isOf(person)).map(({ origin }) => origin))].filter((origin) => origin.startsWith('https:'));
 
 /** Whether a phone says again what is known of it already. */
 const saysTheSame = (known: Phone, next: Omit<Phone, 'address'>): boolean =>
@@ -276,10 +272,15 @@ export async function removePhone(id: string, person: string): Promise<void> {
   tellPages();
 }
 
-/** Signing out in a browser ends the messages to it. */
+/** Signing out in a browser ends the messages to it. A disk that takes nothing right now does not hold up the signing out. */
 export async function forgetPhonesOf(isSignedOut: (owner: PhoneOwner) => boolean): Promise<void> {
-  await removePhones(({ owner }) => isSignedOut(owner));
-  tellPages();
+  try {
+    await removePhones(({ owner }) => isSignedOut(owner));
+    tellPages();
+  } catch (error) {
+    log.warn('The phone of somebody who signed out is still on the list. FLUJO tries again.', error);
+    setTimeout(() => void forgetPhonesOf(isSignedOut), FIRST_PAUSE_MS).unref?.();
+  }
 }
 
 /** Shows on the phone how a message looks. Returns undefined when there is no such phone. */
@@ -289,7 +290,7 @@ export async function tryPhone(id: string, person: string): Promise<Handed | und
   const { trial } = await wordsOf(phone);
   const waiting = running().now.get(newsKeyOf(phone.owner))?.waiting ?? 0;
   const handed = await hand(phone, {
-    web_push: 8030, mutable: true, waiting,
+    web_push: 8030, waiting,
     notification: {
       title: 'FLUJO', body: trial, tag: 'trial', silent: !phone.choices.sound, app_badge: String(waiting), navigate: `${phone.origin}/`,
     },
@@ -300,14 +301,19 @@ export async function tryPhone(id: string, person: string): Promise<Handed | und
   return handed;
 }
 
-/** A window says that somebody used it `agoMs` ago, or that they left it. */
-export function noteUse(person: string, window: string, { agoMs, left }: { agoMs: number; left: boolean }): void {
-  const { uses } = running();
+/** A window says that somebody used it `agoMs` ago, or that they left it. `cleared`: the phone it is on shows no messages any more. */
+export function noteUse(person: string, window: string, { agoMs, left, cleared }: { agoMs: number; left: boolean; cleared?: string }): void {
+  const { uses, turns } = running();
   const now = Date.now();
-  const windows = uses.get(person) ?? new Map<string, Use>();
+  const windows = uses.get(person) ?? new Map<string, number>();
   uses.set(person, windows);
-  for (const [name, { until }] of windows) if (until < now - USE_LASTS_MS) windows.delete(name);
-  const usedAt = now - agoMs;
-  windows.set(window, { usedAt, until: left ? now : usedAt + USE_LASTS_MS });
+  for (const [name, until] of windows) if (until < now) windows.delete(name);
+  windows.set(window, left ? now : now - agoMs + USE_LASTS_MS);
+  if (cleared) {
+    const isIt = (phone: Phone) => phone.id === cleared && isOf(person)(phone) && Object.keys(phone.shown).length > 0;
+    void oneAfterTheOther(turns, cleared, () => changePhones((phones) => phones.some(isIt)
+      ? phones.map((phone) => isIt(phone) ? { ...phone, shown: {} } : phone) : phones))
+      .catch((error) => log.debug('What a phone shows could not be noted; its old messages are taken back once more', error));
+  }
   lookSoon();
 }

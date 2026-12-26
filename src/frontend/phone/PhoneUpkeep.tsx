@@ -11,7 +11,7 @@ import { request } from '@/frontend/utils/request';
 import type { ChangeTopic } from '@/shared/types/changes';
 import type { PhonesView } from '@/shared/types/phones';
 import { createLogger } from '@/utils/logger';
-import { PHONES, phoneWorker, renew, useThisPhone } from './messages';
+import { PHONES, phoneWorker, renew, savedPhone, useThisPhone } from './messages';
 import { offlinePage, type OfflineLook } from './offlinePage';
 import { isOnHomeScreen, isPhone } from './thisPhone';
 
@@ -26,13 +26,13 @@ function sayUse(): () => void {
   const window = uuid();
   const again = createLater();
   let wasHere = false;
-  const say = (left: boolean) => {
-    const body = JSON.stringify({ window, agoMs: Math.max(0, Date.now() - lastTouchAt()), left });
+  const say = (left: boolean, cleared?: string) => {
+    const body = JSON.stringify({ window, agoMs: Math.max(0, Date.now() - lastTouchAt()), left, cleared });
     fetch(`${PHONES}/here`, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body }).catch(noteFailure);
   };
   const look = () => {
     const isHere = isPersonHere();
-    if (isHere || wasHere) say(!isHere);
+    if (isHere || wasHere) say(!isHere, isHere && !wasHere ? savedPhone().id : undefined);
     wasHere = isHere;
     if (isHere) again(look, SAY_AGAIN_MS);
     else again.cancel();
@@ -62,7 +62,7 @@ export default function PhoneUpkeep() {
   const { locale, t } = useI18n();
   const shownAsWaiting = useFrame()?.waiting ?? 0;
   const [phones, setPhones] = useState<PhonesView>();
-  useUpToDate(TOPICS, async () => setPhones(await request<PhonesView>(PHONES)), { of: shownAsWaiting });
+  useUpToDate(TOPICS, async () => setPhones(await request<PhonesView>(PHONES)));
   const hasPhones = Boolean(phones?.phones.length);
   const { id } = useThisPhone();
   const isListed = phones?.phones.some((phone) => phone.id === id);

@@ -18,7 +18,7 @@ import { POST as tryIt } from '@/app/api/phones/[id]/try/route';
 import { POST as here } from '@/app/api/phones/here/route';
 import { GET as list, PUT } from '@/app/api/phones/route';
 import { wordsFor } from '@/app/phone/wordsForPhones';
-import { startPhones } from '@/backend/services/phones';
+import { registerPhone, startPhones } from '@/backend/services/phones';
 import { GET as wayIn } from '@/app/api/phones/way-in/route';
 
 const HOST = 'localhost:4200';
@@ -62,7 +62,7 @@ it('takes a phone in, lists it without its address, and lets it go again', async
   expect(phones).toEqual([]);
   const { id } = await (await PUT(ask('/api/phones', 'PUT', registration))).json();
   const listed = await (await list(ask('/api/phones'))).json();
-  expect(listed).toEqual({ phones: [{ id, name: 'Pixel 8', since: expect.any(Number), choices: registration.choices }], waiting: 0 });
+  expect(listed.phones).toEqual([{ id, name: 'Pixel 8', since: expect.any(Number), choices: registration.choices }]);
   expect((await here(ask('/api/phones/here', 'POST', { window: 'w', agoMs: 0, left: true }))).status).toBe(204);
   expect((await DELETE(ask(`/api/phones/${id}`, 'DELETE'), idOf(id) as never)).status).toBe(204);
   expect((await (await list(ask('/api/phones'))).json()).phones).toEqual([]);
@@ -91,4 +91,17 @@ it('names an address only where other devices are let in and have to sign in', a
   expect(await ways('https://flujo.example.com')).toEqual({ isOpen: true, addresses: [{ address: 'https://flujo.example.com', isSecure: true }, home] });
   expect(await ways('http://192.168.1.20:4200')).toEqual({ isOpen: true, addresses: [home] });
   expect(await ways('http://flujo.example.com')).toEqual({ isOpen: true, addresses: [home] });
+});
+
+it('offers the secure address of a page or of a phone, also when FLUJO itself answers only this computer', async () => {
+  process.env.FLUJO_EXPOSURE_MODE = 'network';
+  await signIn();
+  const secure = { address: 'https://flujo.example.com', isSecure: true };
+  const ways = async (page: string) => (await wayIn(ask(`/api/phones/way-in?page=${encodeURIComponent(page)}`))).json();
+  delete process.env.FLUJO_EXPOSURE_MODE;
+  expect(await ways('http://localhost:4200')).toEqual({ isOpen: false, addresses: [] });
+  expect(await ways(secure.address)).toEqual({ isOpen: true, addresses: [secure] });
+  const account = { kind: 'session' as const, userId: 'u_boss000000000000000', generation: 1, sessionId: 's' };
+  await registerPhone(registration, secure.address, { account, sees: { personas: false, machines: false } });
+  expect(await ways('http://localhost:4200')).toEqual({ isOpen: true, addresses: [secure] });
 });

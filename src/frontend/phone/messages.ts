@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from 'react';
-import { followNotificationPreferences, notificationPreferences, tellPreferencesChanged } from '@/frontend/notifications/preferences';
+import {
+  followNotificationPreferences, notificationPreferences, saveNotificationPreferences, tellPreferencesChanged,
+} from '@/frontend/notifications/preferences';
 import { readUiPreference, writeUiPreference } from '@/frontend/hooks/useUiPreference';
 import { request } from '@/frontend/utils/request';
 import type { PhoneChoices, PhoneRegistration, PhonesView } from '@/shared/types/phones';
@@ -63,6 +65,9 @@ async function subscriptionFor(publicKey: string): Promise<PushSubscription> {
   return pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
 }
 
+/** The browser of the phone said no, not FLUJO. */
+export class BrowserRefusal extends Error {}
+
 function choicesNow(language: string): PhoneChoices {
   const { sound, always } = notificationPreferences();
   return { language, sound, always, withoutName: savedPhone().withoutName };
@@ -77,21 +82,30 @@ function inTurn(task: () => Promise<void>): Promise<void> {
   return done;
 }
 
-/** Says to FLUJO where this phone is told, and how. */
-async function register(publicKey: string, language: string): Promise<void> {
-  const { endpoint, keys } = (await subscriptionFor(publicKey)).toJSON() as PhoneRegistration['address'];
-  const registration: PhoneRegistration = {
-    address: { endpoint, keys }, name: await nameOfPhone(), choices: choicesNow(language), before: savedPhone().id,
-  };
-  savePhone({ id: (await request<{ id: string }>(PHONES, 'PUT', registration)).id });
+/** Says to FLUJO where this phone is told, and how. The page shows a choice as made once FLUJO has it. */
+async function register(publicKey: string, language: string, change: Partial<PhoneChoices> = {}): Promise<void> {
+  const subscription = await subscriptionFor(publicKey).catch((cause) => {
+    throw new BrowserRefusal(cause instanceof Error ? cause.message : String(cause));
+  });
+  const { endpoint, keys } = subscription.toJSON() as PhoneRegistration['address'];
+  const choices = { ...choicesNow(language), ...change };
+  const registration: PhoneRegistration = { address: { endpoint, keys }, name: await nameOfPhone(), choices, before: savedPhone().id };
+  const { id } = await request<{ id: string }>(PHONES, 'PUT', registration);
+  const { sound, always, withoutName } = choices;
+  saveNotificationPreferences({ sound, always });
+  savePhone({ id, withoutName });
 }
 
-/** Has to run in the touch itself: only then the browser asks the person. */
-export async function turnOn(publicKey: string, language: string): Promise<void> {
-  const answer = await Notification.requestPermission();
-  if (answer === 'granted') await inTurn(() => register(publicKey, language));
+/** Has to run in the touch itself: only then the browser asks the person. Returns whether they allowed it. */
+export async function turnOn(publicKey: string, language: string): Promise<boolean> {
+  const isAllowed = await Notification.requestPermission() === 'granted';
+  if (isAllowed) await inTurn(() => register(publicKey, language));
   tellPreferencesChanged();
+  return isAllowed;
 }
+
+export const choose = (change: Partial<PhoneChoices>, publicKey: string, language: string): Promise<void> =>
+  inTurn(() => register(publicKey, language, change));
 
 async function forget(): Promise<void> {
   savePhone({ id: undefined });
@@ -99,12 +113,13 @@ async function forget(): Promise<void> {
   await (await registration?.pushManager.getSubscription())?.unsubscribe();
 }
 
-export const turnOff = (id: string): Promise<void> => inTurn(async () => {
-  await request(`${PHONES}/${id}`, 'DELETE');
-  if (savedPhone().id === id) await forget();
+/** Another phone of the person, or without an id this one. */
+export const turnOff = (id?: string): Promise<void> => inTurn(async () => {
+  const phone = id ?? savedPhone().id;
+  if (!phone) return;
+  await request(`${PHONES}/${phone}`, 'DELETE');
+  if (savedPhone().id === phone) await forget();
 });
-
-export const changeWithoutName = (withoutName: boolean): void => savePhone({ withoutName });
 
 /**
  * On opening FLUJO: takes over what changed on this phone, such as a new address from its maker. A phone that was
