@@ -1,5 +1,7 @@
 import os from 'os';
 import { execFile } from 'child_process';
+import { statfs } from 'fs/promises';
+import type { LocalAiOffer } from '@/shared/types/model/localAis';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('backend/services/ollama/capability');
@@ -13,33 +15,66 @@ export interface GpuInfo {
 
 export interface HardwareCapability {
   totalRamBytes: number;
+  freeDiskBytes: number | null;
   cpuCores: number;
   platform: NodeJS.Platform;
   arch: string;
   gpu: GpuInfo | null;
-  /** A model name sized for this hardware (see {@link suggestModel}). */
-  suggestedModel: string;
+  /** The best one that fits this hardware (see {@link suggestModel}), or null when none does. */
+  suggestedModel: string | null;
+  offers: LocalAiOffer[];
+  leastRamBytes: number;
 }
 
-const GB = 1024 * 1024 * 1024;
+/**
+ * Official models of ollama.com/library that hold at least 200,000 tokens and can use apps, the best first. Memory is
+ * the download plus what 200,000 tokens take: layers with full attention x key/value heads x head size x 4 bytes, from
+ * the configuration its maker published.
+ */
+const LIBRARY = [
+  { model: 'qwen4:35b-a3b', name: 'Qwen4 35B', download: 37, memory: 41 },
+  { model: 'qwen3.8:27b', name: 'Qwen3.8 27B', download: 18, memory: 31 },
+  { model: 'nemotron-3.5-lightning:30b', name: 'Nemotron 3.5 Lightning 30B', download: 19, memory: 21 },
+  { model: 'qwen3.5:9b', name: 'Qwen3.5 9B', download: 6.6, memory: 13.2 },
+  { model: 'qwen3.5:4b', name: 'Qwen3.5 4B', download: 3.3, memory: 9.9 },
+  { model: 'qwen3.5:2b', name: 'Qwen3.5 2B', download: 2.7, memory: 5.2 },
+].map(({ model, name, download, memory }) => ({ model, name, downloadBytes: download * 1e9, memoryBytes: memory * 1e9 }));
+
+/** The rest is for the computer itself and what else is open on it. */
+const SHARE_OF_RAM = 3 / 4;
+
+export const leastRamBytes = Math.min(...LIBRARY.map(({ memoryBytes }) => memoryBytes)) / SHARE_OF_RAM;
 
 /**
- * Pick an Ollama model sized to the available memory. Pure so it can be tested.
- *
- * The binding constraint is the memory the model must fit in: a discrete GPU's
- * VRAM when present, otherwise system RAM (Apple Silicon reports its unified
- * memory as VRAM, which is why it flows through the same `vramBytes` path).
- * Thresholds are deliberately conservative — a suggestion, not a guarantee.
+ * One or two AIs for this much memory: the best that answers quickly, because it fits the graphics card, and the best
+ * that fits at all. Where both are the same one, the next smaller one comes second.
  */
-export function suggestModel(input: { totalRamBytes: number; vramBytes?: number | null }): string {
-  const ramGB = input.totalRamBytes / GB;
-  const vramGB = input.vramBytes && input.vramBytes > 0 ? input.vramBytes / GB : 0;
-  const effGB = vramGB > 0 ? vramGB : ramGB;
+export function offersFor({ totalRamBytes, gpu }: { totalRamBytes: number; gpu: GpuInfo | null }): LocalAiOffer[] {
+  const forEverything = totalRamBytes * SHARE_OF_RAM;
+  const quick = gpu?.vendor === 'apple' ? forEverything : gpu?.vramBytes ?? 0;
+  const fitting = LIBRARY
+    .filter(({ memoryBytes }) => memoryBytes <= Math.max(forEverything, quick))
+    .map(ai => ({ ...ai, isQuick: ai.memoryBytes <= quick }));
+  const best = fitting.find(({ isQuick }) => isQuick) ?? fitting[0];
+  if (!best) return [];
+  const second = fitting[0] === best ? fitting[1] : fitting[0];
+  return second ? [best, second] : [best];
+}
 
-  if (effGB < 8) return 'llama3.2:1b';
-  if (effGB < 16) return 'llama3.2:3b';
-  if (effGB < 32) return 'qwen2.5:7b';
-  return 'qwen2.5:14b';
+/** The name of the best one for this memory, or null when none fits. */
+export function suggestModel({ totalRamBytes, vramBytes }: { totalRamBytes: number; vramBytes?: number | null }): string | null {
+  const gpu = vramBytes ? { vendor: 'nvidia' as const, vramBytes } : null;
+  return offersFor({ totalRamBytes, gpu })[0]?.model ?? null;
+}
+
+/** The room where Ollama keeps its models. */
+async function freeDiskBytes(): Promise<number | null> {
+  const places = [process.env.OLLAMA_MODELS, os.homedir()].filter(place => place !== undefined);
+  for (const place of places) {
+    const disk = await statfs(place).catch(() => null);
+    if (disk) return disk.bavail * disk.bsize;
+  }
+  return null;
 }
 
 /**
@@ -82,18 +117,21 @@ async function detectGpu(): Promise<GpuInfo | null> {
   return nvidia ? { vendor: 'nvidia', vramBytes: nvidia } : null;
 }
 
-/** Probe the local hardware and derive a suggested model. */
+/** Probe the local hardware and derive what fits it. */
 export async function probeCapability(): Promise<HardwareCapability> {
   const totalRamBytes = os.totalmem();
-  const cpuCores = os.cpus().length;
-  const gpu = await detectGpu();
+  const [gpu, disk] = await Promise.all([detectGpu(), freeDiskBytes()]);
+  const offers = offersFor({ totalRamBytes, gpu });
 
   return {
     totalRamBytes,
-    cpuCores,
+    freeDiskBytes: disk,
+    cpuCores: os.cpus().length,
     platform: os.platform(),
     arch: os.arch(),
     gpu,
-    suggestedModel: suggestModel({ totalRamBytes, vramBytes: gpu?.vramBytes }),
+    suggestedModel: offers[0]?.model ?? null,
+    offers,
+    leastRamBytes,
   };
 }

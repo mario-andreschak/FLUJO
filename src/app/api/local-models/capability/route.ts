@@ -1,8 +1,9 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { createLogger } from '@/utils/logger';
-import { getOllamaUrl, isLocalModelsEnabled } from '@/utils/paths';
+import { getOllamaUrl, isLocalModelsEnabled, isOllamaHere } from '@/utils/paths';
 import { probeCapability } from '@/backend/services/ollama/capability';
 import { isReachable, listTags, listWholeContextModels } from '@/backend/services/ollama';
+import { loadingNow } from '@/backend/services/ollama/loading';
 
 const log = createLogger('app/api/local-models/capability/route');
 
@@ -14,8 +15,7 @@ export const runtime = 'nodejs';
  * GET /api/local-models/capability
  *
  * Reports whether local models (Ollama) are available and what model suits this
- * machine, so the onboarding can offer a one-click "download & use" for a local
- * model. Read-only and secret-free, so it is intentionally NOT behind the
+ * machine, so that connecting an AI can offer to load one with a click. Read-only and secret-free, so it is intentionally NOT behind the
  * encryption unlock gate — it can run on first launch before encryption is set up.
  */
 async function GET_handler(_request: Request) {
@@ -33,9 +33,11 @@ async function GET_handler(_request: Request) {
         enabled: reachable || isLocalModelsEnabled(),
         ollamaReachable: reachable,
         ollamaUrl: getOllamaUrl(),
+        isOllamaHere: isOllamaHere(),
         ...capability,
         installedModels,
         wholeContext,
+        loading: loadingNow(),
       }),
       { status: 200, headers: { 'Content-Type': 'application/json' } }
     );

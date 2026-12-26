@@ -1,8 +1,8 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { Stack, Typography } from '@mui/material';
-import { QuietButton } from '@/frontend/components/ui';
+import { Fold, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
 import { mcpAppsEnabled, mcpSkillsEnabled } from '@/shared/utils/mcpClientFeatures';
@@ -28,10 +28,10 @@ export default function AppAbilities({ app, state, status, tool, onTool }: {
   onTool: (name: string | undefined) => void;
 }) {
   const { t } = useI18n();
-  const titleId = useId();
-  const [isWanted, setIsWanted] = useState(false);
+  const [isUnfolded, setIsUnfolded] = useState(false);
+  const isWanted = isUnfolded || tool !== undefined;
   const [open, setOpen] = useState<string>();
-  const isAsked = state?.kind === 'works' || (state?.kind === 'sleeps' && (isWanted || tool !== undefined));
+  const isAsked = isWanted && (state?.kind === 'works' || state?.kind === 'sleeps');
   const name = isAsked ? app.name : null;
   const { value: known, readAgain } = useAbilities(name, `${status?.toolCount} ${status?.resourceListVersion}`);
   const skills = useAppSkills(isAsked && mcpSkillsEnabled(app) ? app.name : null);
@@ -44,95 +44,93 @@ export default function AppAbilities({ app, state, status, tool, onTool }: {
     && !value.tools.length && !value.views.length && !value.files.length && !value.patterns.length && !value.prompts.length;
 
   return (
-    <Stack component="section" aria-labelledby={titleId} spacing={2} sx={{ alignItems: 'stretch' }}>
-      <Typography id={titleId} component="h3" sx={{ fontWeight: 600 }}>{t('apps.abilities')}</Typography>
-      {!isAsked && !value && !isOff && (
-        <QuietButton sx={{ alignSelf: 'flex-start' }} onClick={() => setIsWanted(true)}>{t('apps.abilities.show')}</QuietButton>
-      )}
-      {isOff && <Typography color="textSecondary">{t('apps.abilities.off')}</Typography>}
-      {isAsked && !value && <Typography role="status" color="textSecondary" sx={{ minHeight: roomFor(status?.toolCount ?? 0) }}>{t('common.loading')}</Typography>}
-      {value?.failed && (
-        <div role="alert">
-          <Typography color="textSecondary">{t('apps.abilities.failed')}</Typography>
-          <PlainText>{value.failed}</PlainText>
-          <QuietButton onClick={readAgain}>{t('common.tryAgain')}</QuietButton>
-        </div>
-      )}
-      {isNothing && <Typography color="textSecondary">{t('apps.abilities.none')}</Typography>}
-      {value && (
-        <>
-          <AbilityList
-            title={t('apps.tools')}
-            action={t('apps.tool.try')}
-            openId={tool?.name}
-            onOpen={onTool}
-            items={value.tools.map(item => ({
-              id: item.name,
-              name: item.title ?? item.annotations?.title ?? item.name,
-              about: item.description,
-              body: () => (
-                <ToolTry
-                  key={JSON.stringify(tool?.arguments)}
-                  serverName={app.name}
-                  tool={item}
-                  prefilled={tool?.name === item.name ? tool.arguments : undefined}
-                />
-              ),
-            }))}
-          />
-          {mcpAppsEnabled(app) && (
+    <Fold title={t('apps.abilities')} open={isWanted} onToggle={open => { setIsUnfolded(open); if (!open && tool) onTool(undefined); }}>
+      <Stack spacing={2}>
+        {isOff && <Typography color="textSecondary">{t('apps.abilities.off')}</Typography>}
+        {isAsked && !value && <Typography role="status" color="textSecondary" sx={{ minHeight: roomFor(status?.toolCount ?? 0) }}>{t('common.loading')}</Typography>}
+        {value?.failed && (
+          <div role="alert">
+            <Typography color="textSecondary">{t('apps.abilities.failed')}</Typography>
+            <PlainText>{value.failed}</PlainText>
+            <QuietButton onClick={readAgain}>{t('common.tryAgain')}</QuietButton>
+          </div>
+        )}
+        {isNothing && <Typography color="textSecondary">{t('apps.abilities.none')}</Typography>}
+        {value && (
+          <>
             <AbilityList
-              title={t('apps.views')}
-              action={t('apps.look')}
-              {...list('view')}
-              items={value.views.map(({ uri, name: title, description }) => ({
-                id: `view ${uri}`, name: title, about: description, body: () => <AppView serverName={app.name} uri={uri} />,
+              title={t('apps.tools')}
+              action={t('apps.tool.try')}
+              openId={tool?.name}
+              onOpen={onTool}
+              items={value.tools.map(item => ({
+                id: item.name,
+                name: item.title ?? item.annotations?.title ?? item.name,
+                about: item.description,
+                body: () => (
+                  <ToolTry
+                    key={JSON.stringify(tool?.arguments)}
+                    serverName={app.name}
+                    tool={item}
+                    prefilled={tool?.name === item.name ? tool.arguments : undefined}
+                  />
+                ),
               }))}
             />
-          )}
-          <AbilityList
-            title={t('apps.files')}
-            action={t('apps.look')}
-            {...list('file')}
-            items={[
-              ...value.files.map(({ uri, name: title, description }) => ({
-                id: `file ${uri}`, name: title || uri, about: description || uri, body: () => <AppFile serverName={app.name} uri={uri} />,
-              })),
-              ...value.patterns.map(({ uriTemplate, name: title }) => ({ id: `file ${uriTemplate}`, name: title || uriTemplate, about: uriTemplate })),
-            ]}
-          />
-          <AbilityList
-            title={t('apps.prompts')}
-            action={t('apps.look')}
-            {...list('prompt')}
-            items={value.prompts.map(prompt => ({
-              id: `prompt ${prompt.name}`,
-              name: prompt.title ?? prompt.name,
-              about: prompt.description,
-              body: () => <AppPrompt serverName={app.name} prompt={prompt} />,
-            }))}
-          />
-        </>
-      )}
-      <AbilityList
-        title={t('apps.skills')}
-        action={t('apps.look')}
-        {...list('skill')}
-        items={skills.skills.map(entry => ({
-          id: `skill ${entry.uri}`,
-          name: entry.frontmatter.name,
-          about: entry.frontmatter.description,
-          body: () => (
-            <AppSkill
-              hasChat={skills.hasChat}
-              isInChat={skills.isInChat(entry)}
-              cannotCheck={skills.cannotCheck(entry)}
-              onLoad={() => skills.load(entry)}
+            {mcpAppsEnabled(app) && (
+              <AbilityList
+                title={t('apps.views')}
+                action={t('apps.look')}
+                {...list('view')}
+                items={value.views.map(({ uri, name: title, description }) => ({
+                  id: `view ${uri}`, name: title, about: description, body: () => <AppView serverName={app.name} uri={uri} />,
+                }))}
+              />
+            )}
+            <AbilityList
+              title={t('apps.files')}
+              action={t('apps.look')}
+              {...list('file')}
+              items={[
+                ...value.files.map(({ uri, name: title, description }) => ({
+                  id: `file ${uri}`, name: title || uri, about: description || uri, body: () => <AppFile serverName={app.name} uri={uri} />,
+                })),
+                ...value.patterns.map(({ uriTemplate, name: title }) => ({ id: `file ${uriTemplate}`, name: title || uriTemplate, about: uriTemplate })),
+              ]}
             />
-          ),
-        }))}
-      />
-      {skills.failed && <Typography role="alert" color="textSecondary">{t('apps.skills.failed')} {skills.failed}</Typography>}
-    </Stack>
+            <AbilityList
+              title={t('apps.prompts')}
+              action={t('apps.look')}
+              {...list('prompt')}
+              items={value.prompts.map(prompt => ({
+                id: `prompt ${prompt.name}`,
+                name: prompt.title ?? prompt.name,
+                about: prompt.description,
+                body: () => <AppPrompt serverName={app.name} prompt={prompt} />,
+              }))}
+            />
+          </>
+        )}
+        <AbilityList
+          title={t('apps.skills')}
+          action={t('apps.look')}
+          {...list('skill')}
+          items={skills.skills.map(entry => ({
+            id: `skill ${entry.uri}`,
+            name: entry.frontmatter.name,
+            about: entry.frontmatter.description,
+            body: () => (
+              <AppSkill
+                hasChat={skills.hasChat}
+                isInChat={skills.isInChat(entry)}
+                cannotCheck={skills.cannotCheck(entry)}
+                onLoad={() => skills.load(entry)}
+              />
+            ),
+          }))}
+        />
+        {skills.failed && <Typography role="alert" color="textSecondary">{t('apps.skills.failed')} {skills.failed}</Typography>}
+      </Stack>
+    </Fold>
   );
 }

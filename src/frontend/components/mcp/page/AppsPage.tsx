@@ -13,6 +13,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useUiPreference } from '@/frontend/hooks/useUiPreference';
 import { isMcpbFileName } from '@/frontend/services/mcp/bundles';
 import { rowAfter } from '@/frontend/utils/rowAfter';
+import { shippedAppOf } from '@/frontend/utils/shippedApps';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import type { AppInstallation } from '@/shared/types/mcp/appInstallation';
 import { getMcpFormat, MCP_FORMATS, type McpFormatId } from '@/utils/mcp/mcpFormats';
@@ -93,7 +94,8 @@ export default function AppsPage() {
   // What is open beside the list stays open, with what was typed into it, while a new state, a new name or a search moves its row.
   const [last, setLast] = useState<{ name?: string; nextName?: string; visit: number }>({ visit: 0 });
   const lastOpened = appNamed(last.name, apps, newNames);
-  const opened = wanted ?? lastOpened ?? appNamed(last.nextName, apps, newNames) ?? shown[0];
+  const opened = wanted ?? lastOpened ?? appNamed(last.nextName, apps, newNames)
+    ?? shown.find(app => shippedAppOf(app) === 'filesystem') ?? shown[0];
   const nextName = rowAfter(shown, app => app === opened)?.name;
   if (opened?.name !== last.name || nextName !== last.nextName) setLast({ name: opened?.name, nextName, visit: opened === lastOpened ? last.visit : last.visit + 1 });
   const { openApp } = address;

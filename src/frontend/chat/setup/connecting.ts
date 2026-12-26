@@ -8,6 +8,7 @@ import { readNdjsonStream } from '@/frontend/utils/ndjsonReader';
 import type { Model } from '@/shared/types/model';
 import { DEFAULT_FALLBACK_TRIGGERS } from '@/shared/types/model/fallbackPolicy';
 import type { ChatGptSignInNow, ChatGptSignInWay } from '@/shared/types/model/chatGptSignIn';
+import type { LocalAiCapability, LocalAiLoading } from '@/shared/types/model/localAis';
 import { isKeyService, type KeyCheck } from '@/shared/types/model/keyCheck';
 import { sameKeyDestination } from '@/shared/types/model/keyDestination';
 import { isOwnerCredentialBoundModel } from '@/shared/types/model/model';
@@ -20,6 +21,7 @@ import {
   type SubscriptionModelSuggestion,
   type SubscriptionProvider,
 } from '@/shared/types/model/subscriptions';
+import type { CommandStreamEvent } from '@/shared/types/streaming';
 import { nameOfAi } from './answerers';
 import { signInToChatGpt } from './signInToChatGpt';
 import { jsonOf, post } from './http';
@@ -32,7 +34,9 @@ export interface KeyValues {
 
 /** The computer FLUJO runs on, which is not always the one the browser runs on. */
 export interface SetupComputer {
-  /** FLUJO can install Claude Code there with one click. */
+  /** What its programs call its system, such as `win32`. */
+  platform: string;
+  /** FLUJO can install a program there with one click. */
   canInstall: boolean;
   hasClaude: boolean;
   isContainer: boolean;
@@ -44,15 +48,10 @@ export interface SetupComputer {
   maySignIn: boolean;
 }
 
-/** What a person knows of it who may not use it. */
-const OF_OTHERS: SetupComputer = { canInstall: false, hasClaude: false, isContainer: false, mayUsePrograms: false, maySignIn: false };
+type InstalledProgram = 'claude' | 'ollama';
 
-export interface LocalAis {
-  /** The program that runs AIs on this computer answers. */
-  isRunning: boolean;
-  /** Installed here and able to hold the whole context FLUJO works with. */
-  names: string[];
-}
+/** What a person knows of it who may not use it. */
+const OF_OTHERS: SetupComputer = { platform: '', canInstall: false, hasClaude: false, isContainer: false, mayUsePrograms: false, maySignIn: false };
 
 /** Ways to connect an AI. Each returns the AI that answers from then on. */
 export interface Connecting {
@@ -70,9 +69,14 @@ export interface Connecting {
   computer(): Promise<SetupComputer>;
   /** It can take minutes. Asked again meanwhile, it waits for the one that runs. */
   installClaude(): Promise<void>;
+  installOllama(): Promise<void>;
   /** Resolves when Antigravity on this computer is signed in to Google. */
   checkGoogleSignIn(): Promise<void>;
-  localAis(): Promise<LocalAis>;
+  localAis(): Promise<LocalAiCapability>;
+  /** Loads an AI in Ollama, or joins the loading that runs. It goes on when `signal` ends the waiting. */
+  loadLocal(name: string, onNow: (now: Omit<LocalAiLoading, 'model'>) => void, signal: AbortSignal): Promise<void>;
+  /** Ollama keeps what has arrived. */
+  stopLocal(name: string): Promise<void>;
   connectLocal(name: string): Promise<Model>;
   /** An AI of several: the first one answers, the next one steps in when it cannot. Made once, however often it is asked for. */
   connectInOrder(models: readonly Model[]): Promise<Model>;
@@ -123,12 +127,13 @@ async function saveAll(wanted: readonly Model[]): Promise<Model> {
   return connected[0];
 }
 
-async function installClaude(): Promise<void> {
-  const answer = await fetch('/api/setup/ai-cli', post({ tool: 'claude' }));
+/** Waits for the end of what FLUJO does there. */
+async function untilDone(answer: Response, onEvent: (event: CommandStreamEvent) => void = () => undefined): Promise<void> {
   if (!answer.ok) await jsonOf(answer);
   let result: { success: boolean; error?: string } = { success: false };
   await readNdjsonStream(answer, event => {
     if (event.type === 'result') result = event;
+    else onEvent(event);
   });
   if (!result.success) throw new Error(result.error);
 }
@@ -171,7 +176,12 @@ export function signingInAgain(ai: Model): Pick<Connecting, 'connectSubscription
 }
 
 export function createConnecting(): Connecting {
-  let installing: Promise<void> | undefined;
+  const installing = new Map<InstalledProgram, Promise<void>>();
+  const install = (tool: InstalledProgram) => {
+    const running = installing.get(tool) ?? fetch('/api/setup/ai-cli', post({ tool })).then(answer => untilDone(answer)).finally(() => installing.delete(tool));
+    installing.set(tool, running);
+    return running;
+  };
   let saving: Promise<void> | undefined;
   const save = (connection: readonly Model[]) => {
     const saved = Promise.resolve(saving).then(() => saveAll(connection));
@@ -214,7 +224,8 @@ export function createConnecting(): Connecting {
 
     async computer() {
       if (!mayNow('host')) return OF_OTHERS;
-      const { oneClickInstall, installMode, codex, claude, access } = await jsonOf<{
+      const { platform, oneClickInstall, installMode, codex, claude, access } = await jsonOf<{
+        platform: string;
         oneClickInstall: boolean;
         installMode: string;
         codex: { loginCommand?: string };
@@ -222,6 +233,7 @@ export function createConnecting(): Connecting {
         access: { programs: boolean; signIn: boolean };
       }>(await fetch('/api/setup/ai-cli', { cache: 'no-store' }));
       return {
+        platform,
         canInstall: oneClickInstall,
         hasClaude: claude.installed,
         isContainer: installMode === 'container',
@@ -231,20 +243,25 @@ export function createConnecting(): Connecting {
       };
     },
 
-    installClaude() {
-      installing ??= installClaude().finally(() => { installing = undefined; });
-      return installing;
-    },
+    installClaude: () => install('claude'),
+    installOllama: () => install('ollama'),
 
     async checkGoogleSignIn() {
       await modelService.fetchProviderModels('', '', undefined, undefined, 'antigravity-cli', true);
     },
 
     async localAis() {
-      const { ollamaReachable, wholeContext } = await jsonOf<{ ollamaReachable: boolean; wholeContext: string[] }>(
-        await fetch('/api/local-models/capability', { cache: 'no-store' }),
-      );
-      return { isRunning: ollamaReachable, names: wholeContext };
+      return jsonOf<LocalAiCapability>(await fetch('/api/local-models/capability', { cache: 'no-store' }));
+    },
+
+    async loadLocal(name, onNow, signal) {
+      await untilDone(await fetch('/api/local-models/pull', { ...post({ model: name }), signal }), event => {
+        if (event.type === 'progress') onNow(event);
+      });
+    },
+
+    async stopLocal(name) {
+      await jsonOf(await fetch('/api/local-models/pull', { ...post({ model: name }), method: 'DELETE' }));
     },
 
     async connectLocal(name) {

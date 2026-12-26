@@ -1,90 +1,97 @@
 'use client';
 
-import { use, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Typography } from '@mui/material';
 import { Field, Fold, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { TranslationKey } from '@/frontend/i18n/messages';
 import { Loaded } from '@/frontend/components/shared/Loaded';
-import { useIsVisible } from '@/frontend/hooks/useIsVisible';
 import { useReading } from '@/frontend/hooks/useReading';
-import { createAsking } from '../store/asking';
 import { answererOfAi } from './answerers';
 import type { SetupComputer } from './connecting';
 import { useSetupServices } from './services';
-import { IsPageOnTop } from './sheetPages';
 import { CheckSignIn, Command, ConnectFailed, type SignInProps } from './SignInPages';
 import { useDoing } from './useDoing';
+import { useLooking } from './useLooking';
 import styles from './Setup.module.css';
 
-const HOW_TO_INSTALL = 'https://code.claude.com/docs/en/setup';
-const { pause } = createAsking();
+const installCommands: Record<string, string> = { win32: 'irm https://claude.ai/install.ps1 | iex' };
+const INSTALL_COMMAND = 'curl -fsSL https://claude.ai/install.sh | bash';
+const openTerminal: Record<string, TranslationKey> = {
+  win32: 'chat.connect.openTerminal.win32',
+  darwin: 'chat.connect.openTerminal.darwin',
+};
 
-type ClaudeHere = Pick<SetupComputer, 'hasClaude' | 'canInstall'>;
+type ClaudeHere = Pick<SetupComputer, 'hasClaude' | 'canInstall' | 'platform'>;
 
 /**
- * Looks while the person can see the page whether Claude Code is signed in, which stays unknown until the first answer.
- * Goes on by itself when somebody signs in meanwhile. A sign-in that was there before is only found: the person may have
- * come for another one.
+ * Looks whether Claude Code is signed in, which stays unknown until the first answer. Goes on by itself when somebody
+ * signs in meanwhile. A sign-in that was there before is only found: the person may have come for another one.
  */
 function useNoticedSignIn(onConnected: SignInProps['onConnected']): boolean | undefined {
   const { isSignedIn, connectSubscription } = useSetupServices();
-  const isWindowVisible = useIsVisible();
-  const isVisible = use(IsPageOnTop) && isWindowVisible;
   const [isFound, setIsFound] = useState<boolean>();
   const wasMissing = useRef(false);
-  const connected = useEffectEvent(onConnected);
-  useEffect(() => {
-    if (!isVisible) return undefined;
-    const gone = new AbortController();
-    const { signal } = gone;
-    const look = async () => {
-      while (!signal.aborted) {
-        const found = await isSignedIn('claude-subscription').catch(() => undefined);
-        const ai = found && wasMissing.current ? await connectSubscription('claude-subscription').catch(() => undefined) : undefined;
-        if (signal.aborted) return;
-        if (ai) {
-          connected(answererOfAi(ai));
-          return;
-        }
-        if (found === false) wasMissing.current = true;
-        setIsFound(before => found ?? before ?? false);
-        await pause(2, signal);
-      }
-    };
-    void look();
-    return () => gone.abort();
-  }, [isVisible, isSignedIn, connectSubscription]);
+  useLooking(true, async signal => {
+    const found = await isSignedIn('claude-subscription').catch(() => undefined);
+    const ai = found && wasMissing.current ? await connectSubscription('claude-subscription').catch(() => undefined) : undefined;
+    if (signal.aborted) return true;
+    if (ai) {
+      onConnected(answererOfAi(ai));
+      return true;
+    }
+    if (found === false) wasMissing.current = true;
+    setIsFound(before => found ?? before ?? false);
+    return false;
+  });
   return isFound;
 }
 
-function Install({ canInstall, onInstalled }: { canInstall: boolean; onInstalled: () => void }) {
+function Install({ onInstalled }: { onInstalled: () => void }) {
   const { t } = useI18n();
   const { installClaude } = useSetupServices();
   const installing = useDoing();
   return (
     <>
-      <Typography>{t('chat.connect.claudeMissing')}</Typography>
-      <div>
-        {canInstall
-          ? <MainButton loading={installing.isBusy} onClick={() => void installing.run(installClaude, onInstalled)}>{t('chat.connect.installClaude')}</MainButton>
-          : <MainButton href={HOW_TO_INSTALL} target="_blank" rel="noreferrer">{t('chat.connect.installClaude')}</MainButton>}
-      </div>
+      <MainButton loading={installing.isBusy} onClick={() => void installing.run(installClaude, onInstalled)}>{t('chat.connect.installClaude')}</MainButton>
       <ConnectFailed reason={installing.failed} />
     </>
   );
 }
 
-/** The command that signs in, after Claude Code itself where that is missing. */
-function SignInSteps({ hasClaude, canInstall, onConnected }: ClaudeHere & Pick<SignInProps, 'onConnected'>) {
+/** Every step to a sign-in with Claude Code, from a computer that does not have it yet. */
+function SignInSteps({ hasClaude, canInstall, platform, onConnected }: ClaudeHere & Pick<SignInProps, 'onConnected'>) {
   const { t } = useI18n();
+  const { computer } = useSetupServices();
   const [isInstalled, setIsInstalled] = useState(false);
   const isMissing = !hasClaude && !isInstalled;
+  useLooking(isMissing, async signal => {
+    const now = await computer();
+    if (now.hasClaude && !signal.aborted) setIsInstalled(true);
+    return now.hasClaude;
+  });
   return (
     <>
-      {isMissing && <Install canInstall={canInstall} onInstalled={() => setIsInstalled(true)} />}
-      {isInstalled && <Typography role="status">{t('chat.connect.claudeInstalled')}</Typography>}
-      <Typography>{t('chat.connect.claudeSignIn')}</Typography>
-      <Command command="claude auth login" />
+      <ol className={styles.steps}>
+        {!hasClaude && canInstall && (
+          <li>{isInstalled ? <span role="status">{t('chat.connect.claudeInstalled')}</span> : <Install onInstalled={() => setIsInstalled(true)} />}</li>
+        )}
+        <li>{t(openTerminal[platform] ?? 'chat.connect.openTerminal.linux')}</li>
+        {!hasClaude && !canInstall && (
+          <li>
+            {isInstalled ? <span role="status">{t('chat.connect.claudeInstalled')}</span> : (
+              <>
+                <span>{t('chat.connect.claudeInstallCommand')}</span>
+                <Command command={installCommands[platform] ?? INSTALL_COMMAND} />
+              </>
+            )}
+          </li>
+        )}
+        <li>
+          <span>{t('chat.connect.claudeSignIn')}</span>
+          <Command command="claude auth login" />
+        </li>
+      </ol>
       <CheckSignIn provider="claude-subscription" isMain={!isMissing} onConnected={onConnected} />
     </>
   );
@@ -94,9 +101,10 @@ function SignInHere({ isAgain, onConnected, ...claudeHere }: SignInProps & Claud
   const { t } = useI18n();
   const isFound = useNoticedSignIn(onConnected);
   const isUsable = isFound && !isAgain;
+  const { hasClaude } = claudeHere;
   return (
     <>
-      <Typography>{t('chat.connect.claudeHere')}</Typography>
+      <Typography>{t(hasClaude ? 'chat.connect.claudeHere' : 'chat.connect.claudeMissing')}</Typography>
       {isFound === undefined && !isAgain ? <Typography role="status" color="textSecondary">{t('chat.connect.looking')}</Typography>
         : isUsable ? (
           <>
@@ -164,14 +172,25 @@ export function ClaudeSignIn({ isAgain, onWithKey, onConnected }: SignInProps & 
   const computer = useReading('computer', useSetupServices().computer);
   return (
     <Loaded from={computer} failed={t('chat.connect.failed')}>
-      {({ maySignIn, isContainer, hasClaude, canInstall }) => (
-        <div className={styles.sheet}>
-          {maySignIn && !isContainer
-            ? <SignInHere {...{ isAgain, onConnected, hasClaude, canInstall }} />
-            : <WithToken isMain onConnected={onConnected} />}
-          {onWithKey && <div><QuietButton className={styles.flush} onClick={onWithKey}>{t('chat.connect.claudeWithKey')}</QuietButton></div>}
-        </div>
-      )}
+      {({ maySignIn, isContainer, ...claudeHere }) => {
+        const isHere = maySignIn && !isContainer;
+        const isKeyEasier = onWithKey && isHere && !claudeHere.hasClaude && !isAgain;
+        return (
+          <div className={styles.sheet}>
+            {isKeyEasier && (
+              <>
+                <Typography>{t('chat.connect.claudeKeyFirst')}</Typography>
+                <div className={styles.actions}><MainButton onClick={onWithKey}>{t('chat.connect.claudeTakeKey')}</MainButton></div>
+                <Typography component="h3" className={styles.label}>{t('chat.connect.claudeWithPlan')}</Typography>
+              </>
+            )}
+            {isHere
+              ? <SignInHere {...{ isAgain, onConnected, ...claudeHere }} />
+              : <WithToken isMain onConnected={onConnected} />}
+            {onWithKey && !isKeyEasier && <div><QuietButton className={styles.flush} onClick={onWithKey}>{t('chat.connect.claudeWithKey')}</QuietButton></div>}
+          </div>
+        );
+      }}
     </Loaded>
   );
 }

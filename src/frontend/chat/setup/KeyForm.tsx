@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { FormControlLabel, Link, Switch } from '@mui/material';
 import type { GuidedConnectionKind } from '@/frontend/components/models/connectionWizardCatalog';
-import { Field, MainButton } from '@/frontend/components/ui';
+import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { answererOfAi, type Answerer } from './answerers';
@@ -42,12 +42,17 @@ const keyConnections: Record<KeyServiceName, KeyConnection> = {
 
 const isHttps = (address: string) => URL.canParse(address) && new URL(address).protocol === 'https:';
 
-export function KeyForm({ service, onConnected }: { service: KeyServiceName; onConnected: (answerer: Answerer) => void }) {
+export function KeyForm({ service, isFree = false, onConnected }: {
+  service: KeyServiceName;
+  /** Leads step by step to the AIs that cost nothing. */
+  isFree?: boolean;
+  onConnected: (answerer: Answerer) => void;
+}) {
   const { t } = useI18n();
   const { connectWithKey } = useSetupServices();
   const { kind, free, keys, label } = keyConnections[service];
   const [apiKey, setApiKey] = useState('');
-  const [onlyFree, setOnlyFree] = useState(false);
+  const [onlyFree, setOnlyFree] = useState(isFree);
   const [azureEndpoint, setAzureEndpoint] = useState('');
   const [azureDeployment, setAzureDeployment] = useState('');
   const [isAsked, setIsAsked] = useState(false);
@@ -80,7 +85,16 @@ export function KeyForm({ service, onConnected }: { service: KeyServiceName; onC
         });
       }}
     >
-      <Link href={keys} target="_blank" rel="noreferrer">{t('chat.connect.getKey', { name: new URL(keys).hostname })}</Link>
+      {isFree ? (
+        <ol className={styles.steps}>
+          <li>
+            <span>{t('chat.connect.free.account')}</span>
+            <QuietButton className={styles.wayButton} href={keys} target="_blank" rel="noreferrer">{t('chat.connect.free.openPage')}</QuietButton>
+          </li>
+          <li>{t('chat.connect.free.makeKey')}</li>
+          <li>{t('chat.connect.free.paste')}</li>
+        </ol>
+      ) : <Link href={keys} target="_blank" rel="noreferrer">{t('chat.connect.getKey', { name: new URL(keys).hostname })}</Link>}
       {isAzure && (
         <>
           <Field
@@ -108,7 +122,7 @@ export function KeyForm({ service, onConnected }: { service: KeyServiceName; onC
         value={apiKey}
         onChange={event => setApiKey(event.target.value)}
       />
-      {free && (
+      {free && !isFree && (
         <FormControlLabel
           control={<Switch checked={onlyFree} onChange={(_, isOn) => setOnlyFree(isOn)} />}
           label={t('chat.connect.onlyFree')}
