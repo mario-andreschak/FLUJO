@@ -5,7 +5,7 @@ import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import KeyList from '@/frontend/components/shared/KeyList';
 import { Sheet, useFrame } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { isInField, isShortcut } from '@/frontend/utils/keyboard';
+import { fieldOf, isShortcut } from '@/frontend/utils/keyboard';
 import { MESSAGE_FIELD } from '@/frontend/utils/messageField';
 import { CHAT_SEARCH, type ListView } from './list';
 
@@ -30,7 +30,7 @@ export function ChatKeys({ view: { text, setText }, isStart, onNewChat }: { view
     const at = document.activeElement?.id;
     const act = isShortcut(event, 'o', true) && !isLookOnly && !(isStart && at === MESSAGE_FIELD) ? onNewChat
       : isShortcut(event, 'k') && at !== CHAT_SEARCH ? search
-        : isShortcut(event, '/') || (event.key === '?' && !event.ctrlKey && !event.metaKey && !event.altKey && !isInField(event.target)) ? () => setIsOpen(true)
+        : isShortcut(event, '/') || (event.key === '?' && !event.ctrlKey && !event.metaKey && !event.altKey && !fieldOf(event.target)) ? () => setIsOpen(true)
           : undefined;
     if (!act) return;
     event.preventDefault();

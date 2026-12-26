@@ -1,5 +1,5 @@
 import { useEffect, type RefObject } from 'react';
-import { isInField } from '@/frontend/utils/keyboard';
+import { fieldOf } from '@/frontend/utils/keyboard';
 import { MESSAGE_FIELD } from '@/frontend/utils/messageField';
 import { useChatActions } from './store/react';
 
@@ -12,7 +12,7 @@ export function useEscapeStops(chatId: string | undefined, page: RefObject<HTMLE
       const { target } = event;
       if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || event.isComposing || !(target instanceof HTMLElement)) return;
       const isHere = target === document.body || page.current?.contains(target);
-      if (!isHere || (isInField(target) && target.id !== MESSAGE_FIELD)) return;
+      if (!isHere || (fieldOf(target) && target.id !== MESSAGE_FIELD)) return;
       const chat = getState().chats.get(chatId);
       if (!chat?.run || chat.stopping) return;
       event.preventDefault();
