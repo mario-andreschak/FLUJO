@@ -4,19 +4,21 @@ import { useMemo, useState } from 'react';
 import { Alert, Box, Stack, Typography } from '@mui/material';
 import { Field, Fold, MainButton, QuietButton, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { closeOnEscape } from '@/frontend/utils/closeOnEscape';
 import type { UltrateamModelChoice, UltrateamView, UltrateamViewMember } from '@/shared/types/ultrateam';
 import OpenMemberChat, { machineOf } from './OpenMemberChat';
 import Seat, { type SeatValue } from './Seat';
-import { MEMBER_STATES, isTeamLive, lastErrorWords } from './teamText';
+import { MEMBER_STATES, isTeamLive, lastErrorWords, memberState } from './teamText';
 import { TEAM_MACHINE, useModelChoices } from './useModelChoices';
 import type { Act, TeamMachines } from './useTeam';
 
 interface MembersProps { team: UltrateamView; act: Act; busy: boolean; machines: TeamMachines }
 
-function MemberTitle({ member, machines }: { member: UltrateamViewMember; machines: TeamMachines }) {
+function MemberTitle({ team, member, machines }: { team: UltrateamView; member: UltrateamViewMember; machines: TeamMachines }) {
   const { t } = useI18n();
-  const state = MEMBER_STATES[member.state];
-  const word = t(`ultrateam.member.${member.state}`);
+  const now = memberState(team, member);
+  const state = MEMBER_STATES[now];
+  const word = t(`ultrateam.member.${now}`);
   return (
     <Box component="span" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
       {member.name}
@@ -44,7 +46,7 @@ function Member({ team, member, choices, machines, act, busy }: MembersProps & {
   };
   return (
     <Box component="li" aria-label={name} data-member={name}>
-      <Fold defaultOpen={member.state === 'failed'} title={<MemberTitle member={member} machines={machines} />}>
+      <Fold defaultOpen={member.state === 'failed'} title={<MemberTitle team={team} member={member} machines={machines} />}>
         <Stack spacing={1.5} sx={{ pl: 3 }}>
           {lastError && <Alert severity={member.state === 'failed' ? 'error' : 'warning'}>{lastErrorWords(member, machineOf(member, machines), t)}</Alert>}
           <Typography variant="body2" color="textSecondary">{numbers}</Typography>
@@ -93,7 +95,7 @@ function AddBuilder({ choices, machines, act, busy, onMachine, onClose }: Omit<M
     if (isAdded) onClose();
   };
   return (
-    <Stack component="form" aria-label={t('ultrateam.member.addTitle')} spacing={1.5} onSubmit={(event) => { event.preventDefault(); void add(); }}>
+    <Stack component="form" aria-label={t('ultrateam.member.addTitle')} spacing={1.5} onKeyDown={closeOnEscape(onClose)} onSubmit={(event) => { event.preventDefault(); void add(); }}>
       <Field autoFocus size="small" label={t('ultrateam.member.name')} help={t('ultrateam.member.addHint')} value={name} onChange={(event) => setName(event.target.value)} />
       <Seat
         value={seat}

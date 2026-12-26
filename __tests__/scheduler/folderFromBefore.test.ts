@@ -23,7 +23,7 @@ it('automations of an older FLUJO keep the folder their runs worked in, not the 
     old, { ...old, id: 'never-ran' }, { ...old, id: 'chosen', workFolder: last },
   ] });
   await bindChatProject('first-run', reports);
-  await appendRunRecords('worked', ['first-run', 'run-without-a-tool'].map(conversationId => ({ runId: conversationId, conversationId, firedAt: at, status: 'success', triggerSummary: '' }) satisfies RunRecord));
+  await appendRunRecords('worked', ['first-run', 'run-without-a-tool'].map(conversationId => ({ runId: conversationId, conversationId, firedAt: at, status: 'completed', triggerSummary: '' }) satisfies RunRecord));
 
   await getSchedulerService().start();
   const folderOf = async (id: string) => (await getSchedulerService().get(id))?.workFolder;

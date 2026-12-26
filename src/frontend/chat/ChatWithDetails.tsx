@@ -10,6 +10,7 @@ import { DetailsProvider, type DetailsPart } from './details/place';
 import type { TalkForDetails, WorkTurn } from './details/types';
 import { NEW_CHAT, problemId } from './store';
 import { useChatActions, useChatStore } from './store/react';
+import { HeldCard } from './talk/lazily';
 import { textOf } from './talk/messageContent';
 import { GoBackSheet } from './talk/places/GoBackSheet';
 import { stepsOf, turnsOf } from './talk/turns';
@@ -72,6 +73,7 @@ export function ChatWithDetails({ chatId, startsAt, renderTalk, openSetup, follo
     renderGoBack: (message, onClose) => chatId !== undefined && (
       <GoBackSheet chatId={chatId} message={message} isMine={isFromPerson(message)} onClose={onClose} onDone={onClose} />
     ),
+    renderHeld: held => <HeldCard chatId={held} />,
     createWorkReader,
     openSetup,
     followUp,

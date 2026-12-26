@@ -6,10 +6,12 @@ import { v4 as uuidv4 } from 'uuid';
 import { Alert } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { useSetupServices } from '@/frontend/chat/setup/services';
+import { useFileDrop } from '@/frontend/hooks/useFileDrop';
 import { useReading } from '@/frontend/hooks/useReading';
 import { agentHref } from '@/frontend/components/AgentWithMemory/agentPlace';
 import AddModelSheet from '@/frontend/components/models/page/AddModelSheet';
 import { PackageWizard } from '@/frontend/components/Packages/lazily';
+import { packageInFile, type PackageToInstall } from '@/frontend/components/Packages/packageToInstall';
 import { DeletedMessage, RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import { useDeletedNotices } from '@/frontend/components/trash/useDeletedNotices';
 import { useDeletion } from '@/frontend/components/trash/useDeletion';
@@ -63,6 +65,8 @@ export default function AgentsPage() {
   const { messageOf } = useDeletedNotices();
   const [isConnecting, setConnecting] = useState(false);
   const [changing, setChanging] = useState<string[]>();
+  const [toInstall, setToInstall] = useState<PackageToInstall>();
+  const isFileOver = useFileDrop(([file]) => { if (file && !opened) void packageInFile(file).then(setToInstall); }) && !navigation.isPage;
   const [sharing, setSharing] = useState<string[]>();
   const [trash, setTrash] = useState<{ kind: string; onRestored: () => void }>();
   const [undos, setUndos] = useState<Undo[]>([]);
@@ -138,6 +142,7 @@ export default function AgentsPage() {
   return (
     <>
       <Failed reason={failure?.reason} onClose={() => { setFailed(undefined); deletion.forgetFailure(); }}>{failure?.text}</Failed>
+      {isFileOver && <Alert severity="info" sx={{ position: 'sticky', top: 'var(--page-top)', zIndex: 2, mb: 2 }}>{t('agents.new.file.drop')}</Alert>}
       {ready && (
         <Alert severity="success" onClose={() => setReady(undefined)} sx={{ mb: 2 }}>
           {t('agents.new.ready', { name: ready.name })}{' '}
@@ -186,6 +191,8 @@ export default function AgentsPage() {
         apps={apps.apps ?? []}
         unfinished={memory.found?.unfinished}
         isAway={isConnecting || trash !== undefined}
+        toInstall={toInstall}
+        onInstall={setToInstall}
         onConnectAi={() => setConnecting(true)}
         onChanged={() => { void readAgain(); void ais.readAgain(); void apps.readAgain(); }}
         onReady={(id, name) => setReady({ id, name })}

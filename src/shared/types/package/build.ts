@@ -22,6 +22,26 @@ export interface AutoAddedRef {
   reason: string;
 }
 
+/** What a person should know about the package. The page says it in their language. */
+export type PackageNote =
+  /** Something uses a part that was deleted. */
+  | { kind: 'gone'; type: PackageEntityType; usedBy: string }
+  /** The package names the app but does not bring it. */
+  | { kind: 'app-stays'; name: string; why: 'only-here' | 'by-hand' | 'other-machine' }
+  /** An AI that answers only here: whoever installs the package chooses one of theirs. */
+  | { kind: 'ai-stays'; name: string }
+  /** A text that looks private and is still in the package. */
+  | { kind: 'private-left'; text: string };
+
+/** A setting that cannot be in a package, by the part it belongs to. */
+export interface PackageProblem {
+  /** Absent when it is about the package itself. */
+  part?: { type: PackageEntityType; name: string };
+  kind: 'private-name' | 'key-inside' | 'setting';
+  /** The setting, for `kind: 'setting'`. */
+  setting?: string;
+}
+
 /** Result of walking a selection to its full dependency closure. */
 export interface ResolvedSelection {
   flowIds: string[];
@@ -29,8 +49,7 @@ export interface ResolvedSelection {
   mcpServerNames: string[];
   plannedExecutionIds: string[];
   autoAdded: AutoAddedRef[];
-  /** Non-fatal advisories (missing referenced entity, circular subflow, …). */
-  warnings: string[];
+  notes: PackageNote[];
 }
 
 /** Package metadata gathered by the wizard's "Metadata" step. */
@@ -50,8 +69,7 @@ export interface BuildManifestResult {
   json?: string;
   package?: FlujoPackage;
   resolved: ResolvedSelection;
-  /** Fatal problems that prevented a build (e.g. a local-only MCP server). */
-  errors: string[];
-  /** Non-fatal advisories (unused secret, missing referenced entity, …). */
-  warnings: string[];
+  /** Why there is no package. */
+  problems: PackageProblem[];
+  notes: PackageNote[];
 }

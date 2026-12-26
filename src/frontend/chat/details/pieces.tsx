@@ -59,11 +59,12 @@ export function Mark({ state }: { state: MarkState }) {
   );
 }
 
-/** How long something takes. While it goes on, it counts. */
+/** How long something takes. While it goes on, it counts. What took no second says nothing. */
 export function Took({ from, to }: { from: number; to?: number }) {
   const duration = useDuration();
   const now = useServerNow(to === undefined ? 1000 : null);
-  return <span className={styles.took}>{duration(Math.max(0, (to ?? now) - from))}</span>;
+  const took = Math.max(0, (to ?? now) - from);
+  return to !== undefined && took < 1000 ? null : <span className={styles.took}>{duration(took)}</span>;
 }
 
 /** One thing with a line under it. Pressing it opens it in the panel. */

@@ -12,9 +12,17 @@ export const TEAM_STATES: Record<UltrateamView['status'], StatusState> = {
   working: 'working', finished: 'done', paused: 'paused', stopped: 'paused', failed: 'failed',
 };
 
+type MemberState = UltrateamViewMember['state'] | 'paused' | 'finishing';
+
+/** In a paused team nobody waits for work, and who still works ends the step they are at. */
+export function memberState(team: Pick<UltrateamView, 'status'>, { state }: Pick<UltrateamViewMember, 'state'>): MemberState {
+  if (team.status !== 'paused') return state;
+  return state === 'working' ? 'finishing' : state === 'waiting' ? 'paused' : state;
+}
+
 /** Missing for a member that has nothing to do now. */
-export const MEMBER_STATES: Partial<Record<UltrateamViewMember['state'], StatusState>> = {
-  working: 'working', done: 'done', failed: 'failed', stopped: 'paused',
+export const MEMBER_STATES: Partial<Record<MemberState, StatusState>> = {
+  working: 'working', finishing: 'working', done: 'done', failed: 'failed', stopped: 'paused', paused: 'paused',
 };
 
 export const TEST_STATES: Record<NonNullable<UltrateamViewTask['tests']>, StatusState | undefined> = {
@@ -32,6 +40,14 @@ export function lastErrorWords({ lastError = '', lastProblem }: UltrateamViewMem
   if (lastProblem === 'DISK_FULL') return t('ultrateam.member.diskFull', { machine });
   return lastProblem ? `${machineProblem(lastProblem, machine, t)} ${t('ultrateam.member.triesAgain')}` : t('ultrateam.member.lastError', { error: lastError });
 }
+
+/** How many of the tasks are done: the same words wherever a team is shown. */
+export function tasksDoneText({ tasks }: Pick<UltrateamView, 'tasks'>, t: Translator): string | undefined {
+  return tasks.length ? t('chat.card.tasksDone', { done: tasks.filter(({ column }) => column === 'done').length, count: tasks.length }) : undefined;
+}
+
+/** Go on takes up a team that was paused, and one that was stopped. */
+export const canGoOn = ({ status }: Pick<UltrateamView, 'status'>): boolean => status === 'paused' || status === 'stopped';
 
 export const isTeamLive = ({ status }: Pick<UltrateamView, 'status'>): boolean => status === 'working' || status === 'paused';
 
