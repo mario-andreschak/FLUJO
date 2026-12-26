@@ -113,8 +113,7 @@ describe('an automation', () => {
     const { GET } = await import('@/app/api/planned-executions/route');
     const listed = (await (await GET(new Request('http://localhost/api/planned-executions', { headers: { host: 'localhost' } }))).json())
       .executions.find(({ execution }: { execution: { id: string } }) => execution.id === made.id);
-    const problem = { kind: 'app-missing', app: 'bash', agentId };
-    expect(listed.appProblem).toEqual(problem);
+    expect(listed.appProblem).toEqual({ kind: 'app-missing', app: 'bash', agentId });
     const { record } = await getSchedulerService().runNow(made.id);
     expect(record).toMatchObject({ status: 'completed' });
   });

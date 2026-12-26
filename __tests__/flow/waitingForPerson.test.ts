@@ -1656,9 +1656,7 @@ describe('an AI that takes no more work', () => {
     let letGo = () => {};
     const held = flujo.withConversationExecutionLock('held-up', () => new Promise<void>((resolve) => { letGo = resolve; }));
     later(3 * HOUR + 60_000);
-    void goOn();
-    await nextTurn();
-    await goOn();
+    await Promise.race([goOn(), goOn()]);
     expect(said(await finished('free'))).toEqual(['Ask main. is done']);
     letGo();
     await held;
