@@ -1,7 +1,6 @@
 import { isHandoffToolName } from '@/shared/utils/handoffNaming';
 import { isConversationDurabilityError, isConversationDurabilityCode } from '@/backend/execution/flow/conversationPublicationError';
 import { getConversationStates } from '../conversationStateRegistry';
-import { whenBack } from '@/backend/services/fleet/whenBack';
 import { isCancelledByAncestry } from '../cancellation';
 import { traceSpan } from '../turnTrace';
 import { createLogger } from '@/utils/logger';
@@ -37,7 +36,7 @@ import { modelService } from '@/backend/services/model';
 import type { ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
 import { hydrateRunResourceMedia } from '@/backend/services/model/mediaHandoff';
 import { loadCallModel, loadCallModelFacts } from './callModel';
-import { fleetErrorOf, leftToStandIn, mayLeaveToStandIn, tellAboutRetry } from './providerRecovery';
+import { leftToStandIn, mayLeaveToStandIn, tellAboutRetry, whenItsMachineIsBack } from './providerRecovery';
 import { runTakesOverWait } from '../whenToAskAgain';
 import { resolveEffectiveMaxTurns } from './maxTurns';
 import { internalOutputCap, resolveOutputCap } from './maxTokens';
@@ -1337,9 +1336,8 @@ export class ModelHandler {
           tellAboutRetry(opts, plan, attemptResult.error, { attempt: nextAttempt, waitingSince: retryWaitingSince });
 
           const waited = await waitForRetryWindow(plan.delayMs, {
-            signal: abortController.signal,
+            signal: abortController.signal, wake: whenItsMachineIsBack(attemptResult.error),
             shouldAbort: () => runWaits() || Boolean(opts?.shouldAbort?.()),
-            wake: whenBack(fleetErrorOf(attemptResult.error)?.machineId),
           });
           if (waited === 'aborted') {
             if (!abortController.signal.aborted && runWaits()) return attemptResult;

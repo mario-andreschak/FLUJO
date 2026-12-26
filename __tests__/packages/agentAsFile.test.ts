@@ -80,8 +80,7 @@ it('works in the other FLUJO with the AIs, their stand-ins, and an automation th
   expect(installed.allowedModels).toEqual([first.id, second.id]);
 
   const [automation] = (await getSchedulerService().list()).map((entry) => 'execution' in entry ? entry.execution as PlannedExecution : entry as PlannedExecution);
-  expect(automation).not.toHaveProperty('workFolder');
-  expect(automation).toMatchObject({ enabled: false, tell: 'never', flowId: installed.id, aiGate: { modelId: second.id }, trigger: { source: { flowId: installed.id } } });
+  expect(automation).toMatchObject({ workFolder: null, enabled: false, tell: 'never', flowId: installed.id, aiGate: { modelId: second.id }, trigger: { source: { flowId: installed.id } } });
 });
 
 it('names what a newer FLUJO wrote and this one does not know, and installs the rest', async () => {
