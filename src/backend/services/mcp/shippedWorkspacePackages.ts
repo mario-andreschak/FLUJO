@@ -6,6 +6,7 @@ import * as nodeModule from 'node:module';
 import { SHIPPED_MCP_SERVERS, shippedMcpAppRoot } from './shippedServers';
 import { inspectBundledMcpDependencyGraph } from '../security/bundledMcpDependencyGraph';
 import { consentDiagnosticStage } from '../security/bundledConsentDiagnostic';
+import { getRuntimeProcessIdentity, isRuntimeProcessIdentityAlive, type RuntimeProcessIdentity } from '@/backend/services/enduringAgents/runtimeLock';
 import { createLogger } from '@/utils/logger';
 import { fileErrorCode, removeWithRetry, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { canonicalRealpath } from '@/utils/realpath';
@@ -575,21 +576,12 @@ async function refreshUnchangedCopy(destination: string, source: string, appRoot
   }
 }
 
-function processIsAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return fileErrorCode(error) === 'EPERM';
-  }
-}
-
-/** The holder refreshes its lock this often, so a lock left by a crash goes stale even when its process number lives on. */
+/** The holder refreshes its lock this often, so a lock left by a crash goes stale even when nobody can tell whose it is. */
 const UPDATE_LOCK_REFRESH_MS = 5_000;
 const UPDATE_LOCK_STALE_MS = 30_000;
 const UPDATE_LOCK_WAIT_MS = 2 * 60_000;
 
-interface LockOwner { pid?: number; at?: number; id?: string }
+interface LockOwner extends Partial<RuntimeProcessIdentity> { at?: number; id?: string }
 
 const lockOwnerFile = (lock: string) => path.join(lock, 'owner.json');
 
@@ -597,7 +589,7 @@ const lockOwnerFile = (lock: string) => path.join(lock, 'owner.json');
 async function writeLockOwner(lock: string, id: string): Promise<void> {
   const pending = path.join(lock, `.owner-${randomUUID()}.json`);
   try {
-    await fs.writeFile(pending, JSON.stringify({ pid: process.pid, at: Date.now(), id } satisfies LockOwner), { flag: 'wx' });
+    await fs.writeFile(pending, JSON.stringify({ ...await getRuntimeProcessIdentity(), at: Date.now(), id } satisfies LockOwner), { flag: 'wx' });
     await fs.rename(pending, lockOwnerFile(lock));
   } finally {
     await fs.rm(pending, { force: true });
@@ -634,7 +626,8 @@ async function tryUpdateLock(lock: string): Promise<string | undefined> {
     if (code !== 'EEXIST') throw error;
     const owner = await readLockOwner(lock);
     const since = owner?.at ?? (await optionalStat(lockOwnerFile(lock)))?.mtimeMs ?? (await optionalStat(lock))?.mtimeMs ?? 0;
-    const held = Date.now() - since < UPDATE_LOCK_STALE_MS && (owner?.pid === undefined || processIsAlive(owner.pid));
+    const { pid } = owner ?? {};
+    const held = Date.now() - since < UPDATE_LOCK_STALE_MS && (pid === undefined || await isRuntimeProcessIdentityAlive({ ...owner, pid }));
     if (held) return undefined;
     const stale = `${lock}-stale-${randomUUID()}`;
     try { await fs.rename(lock, stale); } catch { return undefined; }

@@ -86,6 +86,15 @@ export const appsAddMessageRows = {
   'apps.bundle.details': ['What is in it', 'Qué contiene', 'Was darin ist', 'Ce qu’il contient', 'Cosa contiene', 'O que há nele', '其中的内容'],
   'apps.bundle.wrongPath': ['This does not exist on the computer of FLUJO, or the app may not use it.', 'Esto no existe en el equipo de FLUJO, o la app no puede usarlo.', 'Das gibt es auf dem Rechner von FLUJO nicht, oder die App darf es nicht benutzen.', 'Ceci n’existe pas sur l’ordinateur de FLUJO, ou l’application ne peut pas l’utiliser.', 'Questo non esiste sul computer di FLUJO, oppure l’app non può usarlo.', 'Isto não existe no computador do FLUJO, ou o app não pode usá-lo.', 'FLUJO 所在的计算机上没有此项，或应用不能使用它。'],
   'apps.bundle.wrongValue': ['The app needs something else here.', 'La app necesita otra cosa aquí.', 'Hier braucht die App etwas anderes.', 'L’application attend autre chose ici.', 'Qui l’app ha bisogno di altro.', 'O app precisa de outra coisa aqui.', '应用在这里需要其他内容。'],
+  'apps.bundle.needsFile': [
+    'This app came from a bundle file, and its program is not on this computer. Choose the file again, or drop it on this page.',
+    'Esta app vino de un archivo de paquete y su programa no está en este equipo. Elige el archivo de nuevo o suéltalo en esta página.',
+    'Diese App kam aus einer Paketdatei, und ihr Programm ist nicht auf diesem Computer. Wähle die Datei noch einmal aus oder lege sie auf dieser Seite ab.',
+    'Cette application vient d’un fichier de paquet, et son programme n’est pas sur cet ordinateur. Choisissez à nouveau le fichier ou déposez-le sur cette page.',
+    'Questa app viene da un file di pacchetto e il suo programma non è su questo computer. Scegli di nuovo il file o trascinalo su questa pagina.',
+    'Este app veio de um arquivo de pacote, e o programa dele não está neste computador. Escolha o arquivo de novo ou solte-o nesta página.',
+    '此应用来自安装包文件，它的程序不在这台电脑上。请重新选择该文件，或把它拖放到此页面。',
+  ],
   'apps.bundle.source': [
     'It came from a bundle file, version {version}. To update it, drop the newer file on this page.', 'Vino de un archivo de paquete, versión {version}. Para actualizarla, suelta el archivo más nuevo en esta página.', 'Sie kam aus einer Paketdatei, Version {version}. Zum Aktualisieren legst du die neuere Datei auf dieser Seite ab.',
     'Elle vient d’un fichier de paquet, version {version}. Pour la mettre à jour, déposez le fichier plus récent sur cette page.', 'Viene da un file di pacchetto, versione {version}. Per aggiornarla, trascina il file più recente su questa pagina.', 'Veio de um arquivo de pacote, versão {version}. Para atualizar, solte o arquivo mais novo nesta página.', '它来自安装包文件，版本 {version}。要更新，请把较新的文件拖放到此页面。',
