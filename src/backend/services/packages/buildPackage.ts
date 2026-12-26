@@ -611,8 +611,7 @@ export function buildManifestFromEntities(
     .filter((f): f is Flow => Boolean(f));
   const plannedExecutionsRaw = resolved.plannedExecutionIds
     .map((id) => peById.get(id))
-    .filter((p): p is PlannedExecution => Boolean(p))
-    .map(({ workFolder: _ofThisComputer, ...execution }) => execution);
+    .filter((p): p is PlannedExecution => Boolean(p));
 
   // Apply user-accepted content-secret substitutions (issue #195), if any. This
   // deep-clones the entities (inputs untouched) and adds one required
