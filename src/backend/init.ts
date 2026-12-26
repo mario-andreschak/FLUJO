@@ -124,6 +124,8 @@ declare global {
 const SHUTDOWN_TIMEOUT_MS = 20_000;
 /** What of it a disk that does not answer may take, so that there is time left to end the tools. */
 const LAST_SAVE_MS = 5_000;
+/** Windows ends every program of a closed window after five seconds; the launcher needs the rest of them. */
+const CLOSED_WINDOW_SAVE_MS = 3_000;
 
 /**
  * Tear down process-owned background services (issue #413).
@@ -203,12 +205,13 @@ function stopFlujo(reason: string, code = 0): void {
 }
 
 /**
- * Windows ends every program of a window five seconds after it was closed. So FLUJO only saves, and its launcher ends the
- * tools with all they started as soon as FLUJO is gone (bin/server-stop.mjs).
+ * With the little time a closed window leaves, FLUJO only saves. It does not end with 0, so its launcher ends the tools with
+ * all they started as soon as FLUJO is gone (bin/server-stop.mjs).
  */
 function closeWithItsWindow(): void {
   log.info('The window was closed; saving');
-  void Promise.allSettled([saveOnceMore(), saveActivity(), saveIndexesNow()]).then(() => process.exit(0));
+  const saved = Promise.allSettled([saveOnceMore(), saveActivity(), saveIndexesNow()]);
+  void Promise.race([saved, new Promise(resolve => setTimeout(resolve, CLOSED_WINDOW_SAVE_MS))]).then(() => process.exit(1));
 }
 
 /** Ends this FLUJO the ordinary way; its launcher starts it again, as the version chosen by then (bin/keeper.mjs). */

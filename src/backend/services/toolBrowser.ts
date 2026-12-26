@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { AppStatus } from '@/shared/types/mcp/appStatus';
+import type { BrowserFetch } from '@/shared/types/mcp/appStatus';
 import { createLogger } from '@/utils/logger';
 import { runToEnd } from '@/utils/process/runToEnd';
 import { tellChangeEverywhere } from '@/utils/workspaceChanges';
@@ -12,12 +12,18 @@ const log = createLogger('backend/services/toolBrowser');
 const FIRST_WAIT_MS = 60_000;
 const LONGEST_WAIT_MS = 10 * 60_000;
 
-const browser = ((globalThis as { __flujoToolBrowser?: { fetch?: AppStatus['browserFetch'] } }).__flujoToolBrowser ??= {});
+const browser = ((globalThis as { __flujoToolBrowser?: { fetch?: BrowserFetch } }).__flujoToolBrowser ??= {});
+
+/** What the installer calls the causes a person can do something about (classifyBrowserInstallFailure). */
+const CAUSES: Record<string, BrowserFetch | undefined> = {
+  DNS: 'offline', TIMEOUT: 'offline', PROXY_AUTH: 'proxy', TLS_TRUST: 'certificate', FILESYSTEM: 'disk',
+};
+const causeIn = (output: string) => CAUSES[/ failed \((\w+), exit/.exec(output)?.[1] ?? ''] ?? 'failed';
 
 /** Whether the browser of the browser app is fetched right now, or could not be fetched yet. */
 export const toolBrowserFetch = () => browser.fetch;
 
-function tell(fetch: AppStatus['browserFetch']): void {
+function tell(fetch?: BrowserFetch): void {
   if (browser.fetch === fetch) return;
   browser.fetch = fetch;
   tellChangeEverywhere('servers');
@@ -43,7 +49,7 @@ export async function fetchToolBrowser(): Promise<void> {
     const { code, output } = await run();
     if (code === 0) break;
     log.warn('The browser of the browser app could not be fetched yet', output.trim());
-    tell('failed');
+    tell(causeIn(output));
     await sleep(wait, undefined, { ref: false });
   }
   tell(undefined);

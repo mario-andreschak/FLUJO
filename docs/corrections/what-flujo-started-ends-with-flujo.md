@@ -3,7 +3,8 @@
 Closing the console window on Windows gives FLUJO five seconds, and a killed or
 crashed FLUJO gets none. Both left commands running that nobody saw any more.
 Everything FLUJO starts therefore inherits a mark in its environment. The
-launcher, or else the next start, ends what carries it.
+launcher, or else the next start, ends what carries it. The launcher does so
+whenever the server did not end with 0: an end that leaves tools at work must not.
 
 Start programs with FLUJO's own environment. A program that gets one built from
 nothing also needs `endsWithFlujo()`.

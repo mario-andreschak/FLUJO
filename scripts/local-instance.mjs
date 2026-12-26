@@ -4,6 +4,7 @@ import os from 'node:os';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { notedPort, processRuns } from '../bin/running-notes.mjs';
 
 const runFile = promisify(execFile);
 const storageStages = new Set(['windows-lookup', 'windows-read', 'windows-owner', 'windows-write', 'windows-verify',
@@ -323,11 +324,6 @@ export async function prepareLocalInstance({ env = process.env, args = [], appRo
 const instanceOriginPattern = /^http:\/\/(127\.0\.0\.1|\[::1\]):[1-9][0-9]{0,4}$/;
 const samePath = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
 
-function processRuns(pid) {
-  try { process.kill(pid, 0); return true; }
-  catch (error) { return error.code === 'EPERM'; }
-}
-
 async function readInstanceRecords(directory) {
   let names;
   try { names = await fs.readdir(directory); }
@@ -375,7 +371,7 @@ async function provesInstance(record, request) {
   return (await ask(`${record.origin}/api/cloud/instance?nonce=${nonce}`, request))?.proof === expected.proof;
 }
 
-/** A FLUJO opened to the network publishes no record, but says on its port where its tool servers live. */
+/** A FLUJO from before the notes, opened to the network, still says on its port where its tool servers live. */
 async function servesDataRoot(port, dataRoot, request) {
   const folder = (await ask(`http://127.0.0.1:${port}/api/cwd`, request))?.mcpServersDir;
   if (typeof folder !== 'string') return false;
@@ -386,7 +382,7 @@ async function servesDataRoot(port, dataRoot, request) {
 /**
  * The FLUJO that already serves this data folder, or null. Its record alone proves nothing, because a killed process
  * leaves one behind: it must answer a fresh challenge. One that still runs but does not answer yet may be starting, so
- * it gets `waitMs`.
+ * it gets `waitMs`. One opened to the network has no record, only its note in the data folder.
  * @param {{ dataRoot: string, port?: string, env?: Record<string, string | undefined>, request?: typeof fetch, waitMs?: number, runs?: (pid: number) => boolean }} options
  */
 export async function findLocalInstance({ dataRoot, port, env = process.env, request = fetch, waitMs = 15_000, runs = processRuns }) {
@@ -397,7 +393,11 @@ export async function findLocalInstance({ dataRoot, port, env = process.env, req
     const proven = await Promise.all(running.map((record) => provesInstance(record, request)));
     const found = running[proven.indexOf(true)];
     if (found) return { port: new URL(found.origin).port };
-    if (!running.length || Date.now() >= until) return port && await servesDataRoot(port, wanted, request) ? { port } : null;
+    if (!running.length || Date.now() >= until) {
+      const noted = await notedPort(wanted, runs);
+      if (noted) return { port: noted };
+      return port && await servesDataRoot(port, wanted, request) ? { port } : null;
+    }
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
 }

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import process from 'node:process';
 import { endProgramsOf } from './end-programs.mjs';
 import { endWindowsListings, groupOf, OWN_MARK, ProcessTree } from './process-tree.mjs';
+import { removeNote } from './running-notes.mjs';
 import { languageOfComputer, terminalText } from './terminal-texts.mjs';
 import { START_AGAIN } from './versions.mjs';
 
@@ -19,29 +20,32 @@ const SIGNALS = /** @type {const} */ (['SIGINT', 'SIGTERM', 'SIGHUP']);
  */
 export const withLauncher = () => ({ FLUJO_LAUNCHER: String(process.pid), [OWN_MARK]: randomUUID() });
 
-/** What cannot be ended now is tried again at the next start (src/backend/ownPrograms.ts). @param {string | undefined} run */
-async function endLeft(run) {
-  if (run) await endProgramsOf([run], { groups: [await groupOf(process.pid)] }).catch(() => false);
+/** What cannot be ended now is tried again at the next start (src/backend/ownPrograms.ts). @param {string | undefined} run @param {string} [dataRoot] */
+async function endLeft(run, dataRoot) {
+  if (!run) return;
+  const isNothingLeft = await endProgramsOf([run], { groups: [await groupOf(process.pid)] }).catch(() => false);
+  if (isNothingLeft && dataRoot) await removeNote(dataRoot, run);
 }
 
 /**
  * Passes every way to end a launcher on to the server it started. A server that needs longer than `graceMs` is ended
  * with everything it started. While something is not saved yet, the first Ctrl+C only says so: FLUJO closes once it is saved, and at
  * once with the next Ctrl+C. Every other way to end it, such as the computer shutting down, does not wait.
- * A server that ended without being asked could not end its programs, so they are ended here. Neither can one whose window
- * was closed: Windows gives it no time for that.
+ * A server that was not asked or does not end with 0 could not end its programs, so they are ended here. That is also one
+ * whose window was closed, before or after Ctrl+C: Windows gives it no time for that.
  *
  * @param {import('node:child_process').ChildProcess} child
  * @param {{
  *   startedAt: number,
  *   run?: string,
+ *   dataRoot?: string,
  *   hearsMessages: boolean,
  *   onStop: () => void,
  *   parent?: NodeJS.Process,
  *   graceMs?: number,
- * }} options `startedAt` is a time right before the server started, `run` the number that marks its programs. `hearsMessages`: whoever started the launcher tells it over the message channel when to end.
+ * }} options `startedAt` is a time right before the server started, `run` the number that marks its programs, `dataRoot` the folder with its note. `hearsMessages`: whoever started the launcher tells it over the message channel when to end.
  */
-export function stopServerWithLauncher(child, { startedAt, run, hearsMessages, onStop, parent = process, graceMs = STOP_GRACE_MS }) {
+export function stopServerWithLauncher(child, { startedAt, run, dataRoot, hearsMessages, onStop, parent = process, graceMs = STOP_GRACE_MS }) {
   const tree = child.pid ? new ProcessTree(child.pid, { startedAt }) : undefined;
   /** @type {NodeJS.Signals | undefined} */
   let askedBy;
@@ -50,11 +54,10 @@ export function stopServerWithLauncher(child, { startedAt, run, hearsMessages, o
   /** @type {Promise<void> | undefined} */
   let ending;
   let wasAsked = false;
-  const isWindowClosed = () => askedBy === 'SIGHUP' && parent.platform === 'win32';
   child.once('exit', (code) => {
     tree?.rootHasEnded();
     clearTimeout(patience);
-    if ((!wasAsked || isWindowClosed()) && code !== START_AGAIN) ending = endLeft(run);
+    if (code !== START_AGAIN && (code !== 0 || !wasAsked)) ending = Promise.resolve(ending).then(() => endLeft(run, dataRoot));
   });
 
   function stop() {
@@ -68,7 +71,7 @@ export function stopServerWithLauncher(child, { startedAt, run, hearsMessages, o
     if (patience) return;
     // What runs now stays known when the program that started it ends.
     void tree?.look();
-    patience = setTimeout(() => { ending = tree?.kill().then(() => endLeft(run)); }, graceMs);
+    patience = setTimeout(() => { ending = tree?.kill(); }, graceMs);
   }
 
   /** @type {string[] | undefined} */

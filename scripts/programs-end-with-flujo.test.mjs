@@ -38,18 +38,23 @@ if (process.platform === 'win32') {
   spawn('sh', ['-c', 'node hold.cjs second &'], quiet);
   spawn(process.execPath, ['hold.cjs', 'window'], { ...quiet, detached: true });
 }`,
+  // Told to end it says so and is busy, as with a slow tool.
   'server.mjs': `
 import { spawn } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { OWN_MARK } from '${bin}process-tree.mjs';
+import { noteOf, notesFolder } from '${bin}running-notes.mjs';
+mkdirSync(notesFolder('.'));
+writeFileSync(noteOf('.', process.env[OWN_MARK]), '{}');
 spawn(process.execPath, ['tool.cjs', 'tool'], { stdio: ['pipe', 'ignore', 'inherit'], windowsHide: true });
-process.on('message', () => process.exit());`,
+for (const asked of ['message', 'SIGTERM']) process.on(asked, () => writeFileSync('is-closing', ''));`,
   'launcher.mjs': `
 import { spawn } from 'node:child_process';
 import { OWN_MARK } from '${bin}process-tree.mjs';
 import { stopServerWithLauncher, withLauncher } from '${bin}server-stop.mjs';
 const launched = withLauncher();
 const child = spawn(process.execPath, ['server.mjs'], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'], env: { ...process.env, ...launched } });
-const stopping = stopServerWithLauncher(child, { startedAt: Date.now(), run: launched[OWN_MARK], hearsMessages: true, onStop: () => {} });
-process.on('message', () => process.emit('SIGHUP', 'SIGHUP'));
+const stopping = stopServerWithLauncher(child, { startedAt: Date.now(), run: launched[OWN_MARK], dataRoot: '.', hearsMessages: true, onStop: () => {} });
 child.once('exit', async () => { await stopping.ended(); process.exit(); });
 process.send({ server: child.pid });`,
 };
@@ -67,7 +72,7 @@ async function atWork() {
       pids[name] = Number(await fs.readFile(path.join(folder, `${name}.pid`), 'utf8').catch(() => 0));
     }
   }
-  return { launcher, pids };
+  return { folder, launcher, pids };
 }
 
 const running = (pids) => Object.keys(pids).filter((name) => isRunning(pids[name]));
@@ -85,6 +90,7 @@ it('a killed server leaves only what stands apart from it, and another FLUJO wor
   process.kill(killed.pids.server, 'SIGKILL');
   await ended;
   assert.deepEqual(running(killed.pids), ['window']);
+  assert.deepEqual(await fs.readdir(path.join(killed.folder, 'running')), [], 'the next start has nothing left to look for');
   assert.deepEqual(running(other.pids), ['server', 'tool', 'second', 'window']);
 
   const otherEnded = once(other.launcher, 'exit');
@@ -92,10 +98,12 @@ it('a killed server leaves only what stands apart from it, and another FLUJO wor
   await otherEnded;
 });
 
-it('a server whose window is closed only has to end itself', { skip: !onWindows && 'Only Windows ends every program of a closed window at once.' }, async () => {
-  const { launcher, pids } = await atWork();
+it('a server that is cut off after Ctrl+C, as by closing the window, leaves nothing either', async () => {
+  const { folder, launcher, pids } = await atWork();
   const ended = once(launcher, 'exit');
-  launcher.send('the window is closed');
+  launcher.send({ type: 'flujo:stop', signal: 'SIGINT' });
+  while (!await fs.stat(path.join(folder, 'is-closing')).catch(() => undefined)) await delay(50);
+  process.kill(pids.server, 'SIGKILL');
   await ended;
   assert.deepEqual(running(pids), ['window']);
 });

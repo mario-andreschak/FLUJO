@@ -156,8 +156,8 @@ function endAs({ code, signal }, parent = process) {
  * Forward native launcher shutdown and remove only this launch's registration.
  * `startAgain` starts the version the server asked for when it ended, and says how that one ended.
  */
-export function forwardNextShutdown(child, instance, registered, { startedAt = Date.now(), run, parent = process, graceMs, startAgain } = {}) {
-  const stopping = stopServerWithLauncher(child, { startedAt, run, hearsMessages: isKept(), onStop: instance.cleanup, parent, graceMs });
+export function forwardNextShutdown(child, instance, registered, { startedAt = Date.now(), run, dataRoot, parent = process, graceMs, startAgain } = {}) {
+  const stopping = stopServerWithLauncher(child, { startedAt, run, dataRoot, hearsMessages: isKept(), onStop: instance.cleanup, parent, graceMs });
   parent.once('exit', instance.cleanup);
   child.on('exit', async (code, signal) => {
     await registered;
@@ -252,7 +252,9 @@ async function launchNext(passthroughArgs) {
   const registered = instance.register(child.pid).catch(() => {
     console.error('[FLUJO] Could not register private local instance discovery.');
   });
-  forwardNextShutdown(child, instance, registered, { startedAt, run: launched?.[OWN_MARK], startAgain: keeper?.keep });
+  forwardNextShutdown(child, instance, registered, {
+    startedAt, run: launched?.[OWN_MARK], dataRoot: path.resolve(process.env.FLUJO_DATA_DIR?.trim() || process.cwd()), startAgain: keeper?.keep,
+  });
 
   child.on('error', error => {
     console.error('[FLUJO] Failed to launch next:', error);

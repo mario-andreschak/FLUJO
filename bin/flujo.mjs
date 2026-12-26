@@ -37,7 +37,7 @@ import nextEnv from '@next/env';
 import { bootstrapDirectory, defaultDataDirectory, loadBootstrapEnvironment } from '../scripts/bootstrap-directory.mjs';
 import { LinkToNowhereError, prepareRealFolder } from '../scripts/canonical-data-root.mjs';
 import { isKept, keep } from './keeper.mjs';
-import { canListen, launcherPort, nextFreePort } from './launcher-port.mjs';
+import { isPortFree, launcherPort, nextFreePort } from './launcher-port.mjs';
 import { OWN_MARK } from './process-tree.mjs';
 import { stopServerWithLauncher, withLauncher } from './server-stop.mjs';
 import { terminalText } from './terminal-texts.mjs';
@@ -178,7 +178,7 @@ const tellDesktop = (message) => new Promise((resolve) => {
   if (!process.connected) resolve();
   else process.send(message, () => resolve());
 });
-if (desktop || !await canListen(port)) {
+if (desktop || !await isPortFree(port)) {
   const running = await findLocalInstance({ dataRoot: process.env.FLUJO_DATA_DIR, port });
   if (running) {
     const url = `http://localhost:${running.port}`;
@@ -254,7 +254,7 @@ process.once('exit', instance.cleanup);
 
 let openerTimer;
 const stopping = stopServerWithLauncher(child, {
-  startedAt, run: launched[OWN_MARK], hearsMessages: desktop || kept,
+  startedAt, run: launched[OWN_MARK], dataRoot: process.env.FLUJO_DATA_DIR, hearsMessages: desktop || kept,
   onStop: () => { instance.cleanup(); clearTimeout(openerTimer); },
 });
 if (desktop) {

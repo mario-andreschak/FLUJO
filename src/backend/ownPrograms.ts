@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { groupOf, OWN_MARK } from '../../bin/process-tree.mjs';
+import { notedRuns, noteOf, notesFolder, removeNote, type RunningNote } from '../../bin/running-notes.mjs';
 import { hasLauncher } from '@/backend/launcher';
 import { shippedMcpAppRoot } from '@/backend/services/mcp/shippedServers';
 import {
@@ -20,14 +21,11 @@ import { writeFileAtomic } from '@/utils/storage/backend';
 
 const log = createLogger('backend/ownPrograms');
 
-interface Running {
+interface Running extends RunningNote {
   owner: RuntimeProcessIdentity;
-  group?: number;
 }
 
 const host = globalThis as typeof globalThis & { __flujoOwnPrograms?: Promise<void> };
-const notes = () => path.join(getDataDir(), 'running');
-const noteOf = (run: string) => path.join(notes(), `${run}.json`);
 const ownRun = () => process.env[OWN_MARK]!;
 
 async function endProgramsOf(runs: string[], groups: Array<number | undefined>): Promise<boolean> {
@@ -37,17 +35,21 @@ async function endProgramsOf(runs: string[], groups: Array<number | undefined>):
   return code === 0;
 }
 
+/** A note that a power cut damaged says nothing, and belongs to a FLUJO that is gone. */
+function readNote(text: string): Running | undefined {
+  try {
+    const note = JSON.parse(text) as Running | null;
+    return Number.isSafeInteger(note?.owner?.pid) ? note! : undefined;
+  } catch { return undefined; }
+}
+
 async function leftBehind(): Promise<Array<Partial<Running> & { run: string }>> {
-  const files = (await fs.readdir(notes()).catch((): string[] => [])).filter(file => file.endsWith('.json'));
-  const all = await Promise.all(files.map(async file => {
-    const run = path.parse(file).name;
+  const all = await Promise.all((await notedRuns(getDataDir())).map(async run => {
     try {
-      const running = JSON.parse(await fs.readFile(path.join(notes(), file), 'utf8')) as Running;
-      return await isRuntimeProcessIdentityAlive(running.owner) ? [] : [{ ...running, run }];
+      const running = readNote(await fs.readFile(noteOf(getDataDir(), run), 'utf8'));
+      return running && await isRuntimeProcessIdentityAlive(running.owner) ? [] : [{ ...running, run }];
     } catch (error) {
-      // A note that a power cut damaged belongs to a FLUJO that is gone.
-      if (error instanceof SyntaxError) return [{ run }];
-      log.warn('A note about an earlier FLUJO could not be read', { file, error });
+      log.warn('A note about an earlier FLUJO could not be read', { run, error });
       return [];
     }
   }));
@@ -58,10 +60,12 @@ async function begin(): Promise<void> {
   if (!hasLauncher() || !process.env[OWN_MARK]) process.env[OWN_MARK] = randomUUID();
   const left = await leftBehind();
   if (left.length && await endProgramsOf(left.map(({ run }) => run), left.map(({ group }) => group))) {
-    await Promise.all(left.map(({ run }) => fs.rm(noteOf(run), { force: true })));
+    await Promise.all(left.map(({ run }) => removeNote(getDataDir(), run)));
   }
-  await fs.mkdir(notes(), { recursive: true });
-  await writeFileAtomic(noteOf(ownRun()), JSON.stringify({ owner: await getRuntimeProcessIdentity(), group: await groupOf(process.pid) } satisfies Running));
+  await fs.mkdir(notesFolder(getDataDir()), { recursive: true });
+  await writeFileAtomic(noteOf(getDataDir(), ownRun()), JSON.stringify({
+    owner: await getRuntimeProcessIdentity(), group: await groupOf(process.pid), port: process.env.PORT,
+  } satisfies Running));
 }
 
 /** Before anything goes on or starts: ends what earlier FLUJOs left at work. */
@@ -70,4 +74,4 @@ export function beginOwnPrograms(): Promise<void> {
 }
 
 /** Everything of this FLUJO ended in the usual way. */
-export const ownProgramsEnded = () => fs.rm(noteOf(ownRun()), { force: true }).catch(() => undefined);
+export const ownProgramsEnded = () => removeNote(getDataDir(), ownRun());

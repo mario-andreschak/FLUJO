@@ -20,7 +20,7 @@ The first start takes a few minutes, because npm downloads FLUJO first (about
 window then says where to open FLUJO and where your data is. While you already
 work, FLUJO gets the browser for its browser app in the background (about 200 MB,
 once); the page Apps shows it at that app. `FLUJO_SKIP_PATCHRIGHT_DOWNLOAD=1`
-leaves it out. If a start says that another program uses the port, use the free
+leaves it out. When the download does not work, that line says why. If a start says that another program uses the port, use the free
 one it names.
 
 Leave the window open while you use FLUJO. Ctrl+C or closing the window ends it

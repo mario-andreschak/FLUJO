@@ -889,6 +889,7 @@ export async function resolveStdioLaunch(
   options?: Pick<TransportCreationOptions, 'isolateRuntimeHome'>,
 ): Promise<StdioLaunch> {
   const launch = await resolveProgramLaunch(config, options);
+  Object.assign(launch.env, endsWithFlujo());
   if (!config.http) return launch;
   return {
     ...launch,
@@ -1063,7 +1064,6 @@ async function resolveProgramLaunch(
   transformedEnv.FLUJO_PARENT_DATA_DIR = parentDataDir;
   transformedEnv.FLUJO_DATA_DIR = workspaceDataDir;
   transformedEnv.FLUJO_WORKSPACE = getCurrentWorkspace();
-  Object.assign(transformedEnv, endsWithFlujo());
   if (shippedDescriptor?.defaultName === 'browser') {
     // Package installation happens before the child's private HOME/cache is
     // created. Existing records may therefore have no explicit browser-binary

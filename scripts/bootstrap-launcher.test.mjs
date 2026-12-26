@@ -22,7 +22,7 @@ function fixture(t) {
     rmSync(root, { recursive: true, force: true });
   });
   const app = path.join(root, 'package');
-  for (const relative of ['bin/flujo.mjs', 'bin/launcher-port.mjs', 'bin/process-tree.mjs', 'bin/server-stop.mjs', 'bin/end-programs.mjs', 'bin/quiet-next.mjs', 'bin/terminal-texts.mjs', 'bin/node-runtime.mjs', 'bin/keeper.mjs', 'bin/versions.mjs',
+  for (const relative of ['bin/flujo.mjs', 'bin/launcher-port.mjs', 'bin/process-tree.mjs', 'bin/server-stop.mjs', 'bin/end-programs.mjs', 'bin/running-notes.mjs', 'bin/quiet-next.mjs', 'bin/terminal-texts.mjs', 'bin/node-runtime.mjs', 'bin/keeper.mjs', 'bin/versions.mjs',
     'bin/app-node-runtime-preflight.mjs', 'bin/node-runtime-update.mjs', 'bin/node-heap.mjs',
     'bin/node-runtime-preflight.mjs', 'scripts/bootstrap-directory.mjs', 'scripts/launch-next.mjs',
     'scripts/local-instance.mjs', 'scripts/exposure-mode.mjs', 'scripts/canonical-data-root.mjs']) {
@@ -290,20 +290,28 @@ function startForDesktop(t) {
   };
 }
 
-test('a start in a terminal says that another program holds the port, and which one is free', async (t) => {
-  const other = createServer((socket) => socket.destroy());
-  await new Promise((resolve) => other.listen(0, '127.0.0.1', resolve));
-  t.after(() => other.close());
-  const { port } = other.address();
-  const f = fixture(t);
-  const { code, stdout, stderr } = await promisify(execFile)(process.execPath, ['bin/flujo.mjs', '--port', String(port)], { cwd: f.app, env: f.env, windowsHide: true })
-    .catch((error) => error);
-  assert.equal(code, 1);
-  assert.equal(stdout, '');
-  const free = Number(/\d+$/.exec(stderr.trim())[0]);
-  assert.ok(free > port, stderr);
-  assert.equal(stderr.trim(), terminalText('portTaken', { port, free }));
-});
+for (const host of ['127.0.0.1', '0.0.0.0']) {
+  test(`a start in a terminal says what holds the port on ${host}: this FLUJO, or another program and which port is free`, async (t) => {
+    const other = createServer((socket) => socket.destroy());
+    await new Promise((resolve) => other.listen(0, host, resolve));
+    t.after(() => other.close());
+    const { port } = other.address();
+    const f = fixture(t);
+    const start = () => promisify(execFile)(process.execPath, ['bin/flujo.mjs', '--port', String(port)], { cwd: f.app, env: f.env, windowsHide: true })
+      .catch((error) => error);
+    const { code, stdout, stderr } = await start();
+    assert.equal(code, 1);
+    assert.equal(stdout, '');
+    const free = Number(/\d+$/.exec(stderr.trim())[0]);
+    assert.ok(free > port, stderr);
+    assert.equal(stderr.trim(), terminalText('portTaken', { port, free }));
+
+    const notes = path.join(f.env.FLUJO_DATA_DIR, 'running');
+    mkdirSync(notes, { recursive: true });
+    writeFileSync(path.join(notes, 'run.json'), JSON.stringify({ owner: { pid: process.pid }, port: String(port) }));
+    assert.equal((await start()).stdout.trim(), terminalText('alreadyRuns', { url: `http://localhost:${port}` }));
+  });
+}
 
 test('the desktop app gets a free port when another program holds the usual one, and a clean stop', async (t) => {
   const other = createServer((socket) => socket.destroy());

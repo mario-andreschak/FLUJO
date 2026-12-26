@@ -2,24 +2,27 @@
 import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { newFolder } from '@/utils/newFolder';
 import { waitUntil } from '../helpers/waitFor';
 
-const SETTINGS = ['FLUJO_APP_ROOT', 'FLUJO_SKIP_PATCHRIGHT_DOWNLOAD', 'FLUJO_BROWSER_EXECUTABLE_PATH'] as const;
+const SETTINGS = ['NODE_OPTIONS', 'FLUJO_APP_ROOT', 'FLUJO_SKIP_PATCHRIGHT_DOWNLOAD', 'FLUJO_BROWSER_EXECUTABLE_PATH'] as const;
 const before = SETTINGS.map(name => [name, process.env[name]] as const);
 let app: string;
 
 /** An installer that writes down what it is asked, and waits until the test lets it go on. */
 const INSTALLER = `
-import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { runBrowserInstall } from '${pathToFileURL(path.resolve('mcp-servers/browser/scripts/install-browser.mjs')).href}';
 const asked = process.argv[2] ?? 'install';
 appendFileSync('asked.txt', asked + '\\n');
+writeFileSync('node-options.txt', process.env.NODE_OPTIONS ?? '');
 if (asked === '--is-there') process.exit(existsSync('there') ? 0 : 1);
 while (!existsSync('go-on')) await new Promise(resolve => setTimeout(resolve, 20));
-if (existsSync('offline')) process.exit(1);
+if (existsSync('failure')) process.exit(runBrowserInstall({ spawn: () => ({ status: 1, stderr: readFileSync('failure', 'utf8') }) }).exitCode);
 writeFileSync('there', '');
 `;
-const say = (name: string) => fs.writeFile(path.join(app, name), '');
+const say = (name: string, text = '') => fs.writeFile(path.join(app, name), text);
 const asked = async () => (await fs.readFile(path.join(app, 'asked.txt'), 'utf8').catch(() => '')).split('\n').filter(Boolean);
 
 beforeEach(async () => {
@@ -53,11 +56,24 @@ it('fetches the browser once and says so while it does', async () => {
   expect(await asked()).toEqual(['--is-there', 'install', '--is-there']);
 });
 
-it('says that the browser could not be fetched yet', async () => {
-  await say('offline');
+it.each([
+  ['getaddrinfo ENOTFOUND cdn.example', 'offline'],
+  ['Proxy responded with 407', 'proxy'],
+  ['self-signed certificate in certificate chain', 'certificate'],
+  ['ENOSPC: no space left on device', 'disk'],
+  ['something else', 'failed'],
+] as const)('says why the browser could not be fetched yet: %s', async (output, reason) => {
+  await say('failure', output);
   await say('go-on');
   const { state } = await start();
-  await waitUntil(() => state() === 'failed', { waitingFor: 'the failure to be told' });
+  await waitUntil(() => state() === reason, { waitingFor: 'the failure to be told' });
+});
+
+it('trusts the certificates of this computer when FLUJO does, and gets no other switch of FLUJO', async () => {
+  process.env.NODE_OPTIONS = '--max-old-space-size=4096 --use-system-ca';
+  await say('there');
+  await (await start()).done;
+  expect(await fs.readFile(path.join(app, 'node-options.txt'), 'utf8')).toBe('--use-system-ca');
 });
 
 it.each([['FLUJO_SKIP_PATCHRIGHT_DOWNLOAD', '1'], ['FLUJO_BROWSER_EXECUTABLE_PATH', '/usr/bin/chromium']] as const)('fetches nothing with %s', async (name, value) => {

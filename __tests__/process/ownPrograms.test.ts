@@ -64,6 +64,8 @@ it('ends at the next start what a killed FLUJO left at work, and nothing of a FL
   const group = await groupOf(process.pid);
   await leaveNote('run-killed', JSON.stringify({ owner, group }));
   await leaveNote('run-damaged', '{"owner":');
+  await leaveNote('run-empty', 'null');
+  await leaveNote('run-without-owner', '{}');
   await leaveNote('run-other', JSON.stringify({ owner: await getRuntimeProcessIdentity(), group }));
 
   const { run } = await start();
