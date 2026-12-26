@@ -1,3 +1,4 @@
+import { isHandoffToolName } from '@/shared/utils/handoffNaming';
 import OpenAI from 'openai';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { PROVENANCE_PREVIEW_LENGTH } from '@/shared/types/execution/modelInput';
@@ -266,10 +267,6 @@ export function collapseNodeOutputs(
 // un-stall the receiving model. No longer produced; also stripped from the wire
 // defensively (old conversations may still contain it).
 const HANDOFF_CONTINUE_MESSAGE = 'The handoff was successful. Continue';
-
-function isHandoffToolName(name: string): boolean {
-  return name === 'handoff' || name.startsWith('handoff_to_');
-}
 
 /**
  * Assemble a node's conversation history: drop any pre-existing system messages,

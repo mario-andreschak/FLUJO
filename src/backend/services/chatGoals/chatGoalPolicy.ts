@@ -3,6 +3,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { type ChatGoal, type ChatGoalPauseReason } from '@/shared/types/chatGoal';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { classifyRecoveryFailure } from '@/backend/execution/flow/recoveryCheckpoint';
+import { isHandoffToolName } from '@/shared/utils/handoffNaming';
 import { isFromPerson } from '@/shared/utils/talkTurns';
 
 export const GOAL_ACHIEVED_LINE = 'GOAL ACHIEVED';
@@ -35,6 +36,7 @@ export interface ChatTurnReview {
   goalTurnSeen: boolean;
   /** The goal turn FLUJO started is in the chat. */
   pendingTurnLanded: boolean;
+  /** Passing the work on to the next step is not a tool. */
   usedTools: boolean;
   verdict?: GoalVerdict;
   note?: string;
@@ -117,13 +119,21 @@ export function reviewChatTurn(messages: readonly FlujoChatMessage[], goal: Chat
   const fresh = messages.slice(start);
   const lastReply = [...fresh].reverse().find((message) => message.role === 'assistant' && messageText(message).trim());
   const parsed = lastReply ? parseGoalVerdict(messageText(lastReply)) : undefined;
+  const passedOn = new Set<string>();
+  let usedTools = false;
+  for (const message of fresh) {
+    if (message.role === 'tool' && !passedOn.has(message.tool_call_id)) usedTools = true;
+    for (const call of message.role === 'assistant' ? message.tool_calls ?? [] : []) {
+      if (call.type === 'function' && isHandoffToolName(call.function.name)) passedOn.add(call.id);
+      else usedTools = true;
+    }
+  }
   return {
     lastMessageId: messages.at(-1)?.id,
     personWrote: fresh.some(isPersonMessage),
     goalTurnSeen: fresh.some((message) => message.goalTurn?.goalId === goal.id),
     pendingTurnLanded: !goal.turn || messages.some((message) => message.id === goal.turn!.messageId),
-    usedTools: fresh.some((message) => message.role === 'tool'
-      || (message.role === 'assistant' && (message.tool_calls?.length ?? 0) > 0)),
+    usedTools,
     verdict: parsed?.verdict,
     note: parsed ? shorten(parsed.rest, NOTE_LIMIT) : undefined,
     answerFingerprint: parsed?.rest.replace(/\s+/g, ' ').trim() || undefined,

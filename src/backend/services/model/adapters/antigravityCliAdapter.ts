@@ -1,3 +1,4 @@
+import { isHandoffToolName } from '@/shared/utils/handoffNaming';
 import { refusalText } from '@/backend/services/approvals/refusalText';
 import { setTimeout as delay } from 'node:timers/promises';
 import OpenAI from 'openai';
@@ -77,10 +78,6 @@ function buildReadableName(server: string, tool: string, used: Set<string>): str
   }
   used.add(name);
   return name;
-}
-
-function isHandoffName(name: string): boolean {
-  return name.startsWith('handoff_to_') || name === 'handoff';
 }
 
 function antigravityBridgeResult(result: CallToolResult): CallToolResult {
@@ -303,13 +300,13 @@ export class AntigravityCliAdapter implements CompletionAdapter {
     // mcpService; handoff tools record the handoff; caller-defined local tools
     // dispatch to their executor. Every other tool belongs to whoever asked and
     // goes to them through clientToolRelay.
-    const usedNames = new Set((tools ?? []).filter(tool => isHandoffName(tool.function.name) || localToolExecutors?.[tool.function.name]
+    const usedNames = new Set((tools ?? []).filter(tool => isHandoffToolName(tool.function.name) || localToolExecutors?.[tool.function.name]
       || callerNames.has(tool.function.name)).map(tool => tool.function.name));
     const unguardedBridgeTools: BridgeTool[] = (tools ?? [])
       .filter(t => t.type === 'function')
       .map((t): BridgeTool => {
         const fnName = t.function.name;
-        const handoff = isHandoffName(fnName);
+        const handoff = isHandoffToolName(fnName);
         const decoded = toolNameMap?.[fnName];
         const localExec = localToolExecutors?.[fnName];
         const inputSchema = t.function.parameters as Record<string, unknown> | undefined;
@@ -623,7 +620,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
           if (finalizingPlainHandoff) rejectedPostHandoffTool = true;
           return endedToolResult();
         }
-        if (handoffCalls.length && !isHandoffName(tool.name)) {
+        if (handoffCalls.length && !isHandoffToolName(tool.name)) {
           endSpawning = true;
           stopTurn();
           return endedToolResult();

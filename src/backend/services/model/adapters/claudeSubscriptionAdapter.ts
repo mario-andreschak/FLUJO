@@ -1,3 +1,4 @@
+import { isHandoffToolName } from '@/shared/utils/handoffNaming';
 import { refusalText } from '@/backend/services/approvals/refusalText';
 import type { ToolDecision } from '@/shared/types/approval';
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
@@ -219,10 +220,6 @@ function buildReadableName(server: string, tool: string, used: Set<string>): str
   }
   used.add(name);
   return name;
-}
-
-function isHandoffName(name: string): boolean {
-  return name.startsWith('handoff_to_') || name === 'handoff';
 }
 
 /**
@@ -769,7 +766,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
       .filter(t => t.type === 'function')
       .map(t => {
         const fnName = t.function.name;
-        const handoff = isHandoffName(fnName);
+        const handoff = isHandoffToolName(fnName);
         const decoded = toolNameMap?.[fnName];
         const localExec = localToolExecutors?.[fnName];
 
@@ -1257,7 +1254,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           abortController.signal.throwIfAborted();
           if (!prior) {
             nativePermissionBindings.set(opts.toolUseID, binding);
-            if (isHandoffName(readableName)) pendingToolCalls.set(opts.toolUseID, binding);
+            if (isHandoffToolName(readableName)) pendingToolCalls.set(opts.toolUseID, binding);
           }
           if (shouldEndAgenticTurn?.()) {
             return {
@@ -1267,7 +1264,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           }
           // Handoffs are materialized once at the routing boundary below. Every
           // executable tool, however, becomes visible before approval/execution.
-          if (!isHandoffName(readableName) && !recordedToolCallIds.has(opts.toolUseID)) {
+          if (!isHandoffToolName(readableName) && !recordedToolCallIds.has(opts.toolUseID)) {
             recordToolCall(
               {
                 id: opts.toolUseID,
@@ -1836,7 +1833,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
               if (block?.type === 'tool_use' && typeof (block as { name?: unknown }).name === 'string') {
                 const rawName = (block as { name: string }).name;
                 const bare = rawName.includes('__') ? rawName.slice(rawName.lastIndexOf('__') + 2) : rawName;
-                if (isHandoffName(bare)) {
+                if (isHandoffToolName(bare)) {
                   turnHandoffUses++;
                   const useId = (block as { id?: unknown }).id;
                   if (typeof useId === 'string') readHandoffUseIds.add(useId);

@@ -1,4 +1,5 @@
 // Runs one model turn's tool calls: approval, MCP and internal tools, subflows, results in call order.
+import { isHandoffToolName } from '@/shared/utils/handoffNaming';
 import { harnessAnswersTool, noteHarnessToolRun, replayHarnessTool } from '@/backend/services/harness/executionScope';
 import { createHash } from 'node:crypto';
 import { assertExecutionModelTool, ExecutionExtensionError } from '@/backend/execution/extensions';
@@ -174,7 +175,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
     const LOCAL_GROUP = '__local__';
     const groupKeyForCall = (tc: OpenAI.ChatCompletionMessageFunctionToolCall): string => {
       const toolName = tc.function.name;
-      if (toolName.startsWith('handoff_to_') || toolName === 'handoff') return LOCAL_GROUP;
+      if (isHandoffToolName(toolName)) return LOCAL_GROUP;
       if (isMCPResourceToolName(toolName)) return LOCAL_GROUP;
       if (isRunResourceToolName(toolName)) return LOCAL_GROUP;
       if (isQuestionToolName(toolName)) return LOCAL_GROUP;
@@ -319,7 +320,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
         }
 
         // Check if it's a handoff tool
-        if (name.startsWith('handoff_to_') || name === 'handoff') {
+        if (isHandoffToolName(name)) {
           const refusal = input.refusedHandoffs?.[id];
           if (refusal) {
             emit?.({ type: 'tool:result', toolCallId: id, name, result: refusal, isError: true });
@@ -1216,7 +1217,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
         if (runId) {
           const cancelled = Boolean(signal?.aborted || input.shouldAbort?.() || /\bcancel(?:led|ed|ation)\b/i.test(content));
           const failed = processed[callIndex]?.exitCode === 1;
-          const kind = name.startsWith('handoff_to_') || name === 'handoff'
+          const kind = isHandoffToolName(name)
             ? 'handoff' as const
             : isRunResourceToolName(name) || isMCPResourceToolName(name)
               ? 'resource' as const
