@@ -9,6 +9,11 @@
   outline: none;
 }
 
+.slate-editor [data-slate-placeholder] {
+  color: var(--text-3);
+  opacity: 1 !important;
+}
+
 .global-reference-editor.bare,
 .global-reference-editor.bare .global-reference-editable {
   height: 100%;
