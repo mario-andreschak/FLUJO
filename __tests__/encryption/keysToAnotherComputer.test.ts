@@ -4,12 +4,12 @@ import { POST as openFile } from '@/app/api/credential-transfer/restore/route';
 import { POST as turnOnPeople } from '@/app/api/accounts/mode/route';
 import { loadAccountsState } from '@/backend/services/accounts/store';
 import { loadServerConfigs } from '@/backend/services/mcp/config';
-import { createShippedServerConfig, SHIPPED_MCP_SERVERS } from '@/backend/services/mcp/shippedServers';
+import { createShippedServerConfig, runtimeEnvironmentKeys, SHIPPED_MCP_SERVERS } from '@/backend/services/mcp/shippedServers';
 import { exportCredentialTransfer } from '@/backend/services/workspace/credentialTransfer';
 import { StorageKey } from '@/shared/types/storage';
 import { openRecipientTransfer, sealRecipientTransfer } from '@/utils/encryption/recipientTransfer';
 import { authenticate } from '@/utils/encryption/secure';
-import { saveItem } from '@/utils/storage/backend';
+import { loadItem, saveItem } from '@/utils/storage/backend';
 import { getWorkspaceDir, runWithWorkspace } from '@/utils/workspace';
 import { useTemporaryDataDir } from '../accounts/helpers';
 
@@ -49,6 +49,16 @@ const appsOf = (workspace: string) => runWithWorkspace(workspace, async () => {
   const apps = await loadServerConfigs();
   if (!Array.isArray(apps)) throw new Error(apps.error);
   return apps.map(({ name, disabled }) => [name, disabled]);
+});
+
+it('leaves the folders of this computer out of the apps every new workspace has', async () => {
+  const own = { transport: 'stdio', command: 'node', args: [], disabled: false, env: { PLAYWRIGHT_BROWSERS_PATH: '/mine' } };
+  await runWithWorkspace('default-workspace', () => saveItem(StorageKey.MCP_SERVERS, { ...shippedApps, own }));
+  expect((await open(await save('default-workspace'))).status).toBe(200);
+  const apps = await runWithWorkspace('arrived', () => loadItem<Record<string, { env: Record<string, unknown> }>>(StorageKey.MCP_SERVERS, {}));
+  expect(Object.keys(shippedApps).flatMap(name => Object.keys(apps[name].env).filter(key => runtimeEnvironmentKeys.has(key)))).toEqual([]);
+  expect(apps.browser.env.FLUJO_BROWSER_ALLOW_PRIVATE_HOSTS).toBeDefined();
+  expect(apps.own.env.PLAYWRIGHT_BROWSERS_PATH).toBeDefined();
 });
 
 it('brings the apps every new workspace has to another workspace and back', async () => {

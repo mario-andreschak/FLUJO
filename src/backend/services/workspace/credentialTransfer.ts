@@ -1,5 +1,8 @@
 import { promises as fs, constants } from 'node:fs';
 import path from 'node:path';
+import omit from 'lodash/omit';
+import { runtimeEnvironmentKeys, shippedDescriptorForConfig } from '@/backend/services/mcp/shippedServers';
+import type { MCPStdioConfig } from '@/shared/types/mcp';
 import { CREDENTIAL_STORES, StorageKey } from '@/shared/types/storage';
 import { readPlainFile } from '@/utils/readPlainFile';
 import { getDataDir } from '@/utils/paths';
@@ -158,7 +161,9 @@ export async function restoreCredentialTransfer(envelope: Uint8Array, transferPa
     if (key === StorageKey.MCP_SERVERS && data && typeof data === 'object') {
       for (const server of Object.values(data)) {
         if (!server || typeof server !== 'object' || Array.isArray(server)) throw new RecipientTransferError();
-        (server as Record<string, unknown>).disabled = true;
+        const app = server as MCPStdioConfig;
+        app.disabled = true;
+        if (shippedDescriptorForConfig(app)) app.env = omit(app.env, [...runtimeEnvironmentKeys]);
       }
     }
     prepared.set(`${key}.json`, Buffer.from(JSON.stringify(data)));
