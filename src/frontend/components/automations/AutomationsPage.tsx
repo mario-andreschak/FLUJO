@@ -44,7 +44,7 @@ export default function AutomationsPage() {
   const { t, tp } = i18n;
   const address = useAutomationAddress();
   const { entries, paused, at, timezone, folder, failed, load, save, change, refused, forgetRefusal, setPaused, pauseInDoubt } = useAutomations();
-  const notRead = useIsReached() ? failed : undefined;
+  const isNotRead = useIsReached() && failed !== undefined;
   const { agents, names } = useAutomationNames(entries, timezone);
   const [isTrashOpen, setIsTrashOpen] = useState(false);
   /** The id the next new automation gets, so its form can show its address before it is saved. */
@@ -117,8 +117,8 @@ export default function AutomationsPage() {
 
   const list = () => {
     if (!entries) {
-      return notRead !== undefined
-        ? <ListNotLoaded title={t('automations.page.notRead')} reason={notRead} onAgain={load} />
+      return isNotRead
+        ? <ListNotLoaded title={t('automations.page.notRead')} reason={failed} onAgain={load} />
         : <Spinner />;
     }
     if (entries.length === 0) {
@@ -173,7 +173,7 @@ export default function AutomationsPage() {
                 {t(pauseInDoubt ? 'automations.page.pauseInDoubt' : 'automations.page.goOnInDoubt')}
               </Alert>
             )}
-            {notRead !== undefined && entries && (
+            {isNotRead && entries && (
               <Alert severity="warning" action={<QuietButton size="small" onClick={() => void load()}>{t('common.tryAgain')}</QuietButton>}>
                 {t('automations.page.stale')}
               </Alert>

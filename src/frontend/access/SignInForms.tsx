@@ -6,7 +6,7 @@ import Trans from '@/frontend/components/shared/Trans';
 import { Field, Fold, MainButton, Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { forgetWhatHasNoPerson } from '@/frontend/utils/leftBehind';
-import { reasonOf, reasonText, request, RequestError } from '@/frontend/utils/request';
+import { reasonOf, request, RequestError } from '@/frontend/utils/request';
 
 const SET_NEW_PASSWORD = 'node bin/flujo.mjs users reset-password <name>';
 
@@ -27,10 +27,10 @@ async function isKept(address: string): Promise<boolean> {
   }
 }
 
-function useSigningIn(address: string, signIn: () => Promise<unknown>, onSignedIn: FormProps['onSignedIn'], reasonFor: (cause: RequestError) => string, forget: () => void) {
+function useSigningIn(address: string, signIn: () => Promise<unknown>, onSignedIn: FormProps['onSignedIn'], wordsFor: (cause: unknown) => ReactNode, forget: () => void) {
   const { t } = useI18n();
   const [isBusy, setIsBusy] = useState(false);
-  const [problem, setProblem] = useState<string>();
+  const [problem, setProblem] = useState<ReactNode>();
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (isBusy) return;
@@ -40,15 +40,15 @@ function useSigningIn(address: string, signIn: () => Promise<unknown>, onSignedI
       await signIn();
       forget();
       if (await isKept(address)) await onSignedIn();
-      else setProblem(reasonText(t('people.signIn.notKept')));
+      else setProblem(t('people.signIn.notKept'));
     } catch (cause) {
       forget();
-      setProblem(cause instanceof RequestError ? reasonFor(cause) : reasonText(t('signIn.owner.unreachable')));
+      setProblem(wordsFor(cause));
     } finally {
       setIsBusy(false);
     }
   };
-  return { isBusy, problem: problem && <Reason>{problem}</Reason>, submit };
+  return { isBusy, problem, submit };
 }
 
 function SignInButton({ isBusy }: { isBusy: boolean }) {
@@ -64,7 +64,7 @@ export function AccountSignIn({ onSignedIn, children }: FormProps) {
     '/api/accounts/session',
     () => request('/api/accounts/session', 'POST', { name, password }),
     () => { forgetWhatHasNoPerson(); return onSignedIn(); },
-    reasonOf,
+    (cause) => <Reason>{reasonOf(cause)}</Reason>,
     () => setPassword(''),
   );
   return (
@@ -95,9 +95,11 @@ export function OwnerSignIn({ onSignedIn }: FormProps) {
     () => fetch('/api/owner/session', { method: 'POST', credentials: 'same-origin', headers: { Authorization: `Bearer ${key}` } })
       .then((answer) => { if (!answer.ok) throw new RequestError('', answer.status); }),
     onSignedIn,
-    ({ status }) => reasonText(t(status === 403
-      ? 'signIn.owner.notAuthorized'
-      : status === 401 ? 'signIn.owner.invalid' : 'signIn.owner.unavailable')),
+    (cause) => {
+      if (!(cause instanceof RequestError)) return t('signIn.owner.unreachable');
+      if (cause.status === 403) return t('signIn.owner.notAuthorized');
+      return t(cause.status === 401 ? 'signIn.owner.invalid' : 'signIn.owner.unavailable');
+    },
     () => setKey(''),
   );
   return (
