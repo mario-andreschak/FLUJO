@@ -72,6 +72,7 @@ test('private password changes remain available alongside optional retirement mi
   expect(await screen.findByText('settings.encryption.statusCustom')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'settings.encryption.changeAction' })).toBeInTheDocument();
   expect(screen.getByText('settings.migration.title')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'settings.migration.preflight' })).not.toBeInTheDocument();
   expect(screen.queryByText('settings.encryption.migrationRequired')).not.toBeInTheDocument();
 });
 
