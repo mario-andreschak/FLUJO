@@ -14,6 +14,7 @@ export const FLUJO_NOTICE_KINDS = [
   'empty_reply_retry',
   'empty_reply_nudge',
   'restarted',
+  'brought_back',
   'late_result',
   'broken_off',
   'missing_app',

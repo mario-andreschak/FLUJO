@@ -25,7 +25,7 @@ import { nextTurn, waitUntil } from './waitFor';
 
 type Tools = Array<{ name: string; args: Record<string, unknown> }>;
 type Said = string | Tools | { refusal: string };
-interface Asked { text: string; answer: (said: Said) => void }
+interface Asked { text: string; answer: (said: Said) => void; begin: (words: string) => void }
 
 /** The AI behind the agents of the test. */
 export class PlayedAi {
@@ -46,6 +46,12 @@ export class PlayedAi {
   }
 
   isThinkingAbout(text: string): boolean { return this.open.some(asked => asked.text.includes(text)); }
+
+  /** The AI writes these words and thinks on. */
+  async begin(text: string, words: string): Promise<void> {
+    await waitUntil(() => this.isThinkingAbout(text), { waitingFor: `the AI to be asked about ${text}` });
+    this.open.find(one => one.text.includes(text))!.begin(words);
+  }
 
   async goOn(text: string, said: Said = 'Done.'): Promise<void> {
     await waitUntil(() => this.isThinkingAbout(text), { waitingFor: `the AI to be asked about ${text}` });
@@ -70,9 +76,19 @@ export class PlayedAi {
       const refusal = this.refusesWith;
       this.refusesWith = undefined;
       answer({ refusal });
-    } else if (this.thinks) this.open.push({ text, answer });
-    else answer('Done.');
+    } else if (this.thinks) {
+      const asked: Asked = { text, answer, begin: words => write(response, { role: 'assistant', content: words }) };
+      this.open.push(asked);
+      response.on('close', () => { this.open = this.open.filter(one => one !== asked); });
+    } else answer('Done.');
   }
+}
+
+const PLAYED = { id: 'answer', created: 1, model: 'played' };
+
+function write(response: ServerResponse, delta: unknown, finish: string | null = null): void {
+  if (!response.headersSent) response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+  response.write(`data: ${JSON.stringify({ ...PLAYED, object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
 }
 
 function speak(response: ServerResponse, streamed: boolean, said: string | Tools, turn: number): void {
@@ -80,17 +96,15 @@ function speak(response: ServerResponse, streamed: boolean, said: string | Tools
     id: `call_${turn}_${index}`, index, type: 'function', function: { name, arguments: JSON.stringify(args) },
   }));
   const message = { role: 'assistant', content: calls ? null : said, ...(calls ? { tool_calls: calls } : {}) };
-  const answer = { id: 'answer', created: 1, model: 'played' };
   const reason = calls ? 'tool_calls' : 'stop';
   if (!streamed) {
     response.writeHead(200, { 'Content-Type': 'application/json' });
-    response.end(JSON.stringify({ ...answer, object: 'chat.completion', choices: [{ index: 0, finish_reason: reason, message }] }));
+    response.end(JSON.stringify({ ...PLAYED, object: 'chat.completion', choices: [{ index: 0, finish_reason: reason, message }] }));
     return;
   }
-  const part = (delta: unknown, finish: string | null) =>
-    `data: ${JSON.stringify({ ...answer, object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
-  response.writeHead(200, { 'Content-Type': 'text/event-stream' });
-  response.end(`${part(message, null)}${part({}, reason)}data: [DONE]\n\n`);
+  write(response, message);
+  write(response, {}, reason);
+  response.end('data: [DONE]\n\n');
 }
 
 async function textOf(stream: AsyncIterable<unknown>): Promise<string> {

@@ -77,6 +77,7 @@ import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignal
 import { registerCancellableRun } from '@/backend/execution/flow/cancellationCoordinator';
 import { withWorkspaceRunAdmission } from '@/backend/execution/flow/runTurn';
 import { answerFromHandoffArguments, lacksFinishAnswer, markNoAnswer, NO_ANSWER_TEXT } from '@/backend/execution/flow/finishAnswer';
+import { dropPendingInputs } from './pendingInputs';
 import type { FlowRunInput, FlowRunMessageInput, FlowRunResult, FlowRunStatus } from './runFlowContract';
 import { publishRunFlowEvent } from './runFlowEvents';
 import { unattendedDriveForward, type UnattendedProgress } from './unattendedDriveForward';
@@ -1586,6 +1587,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   // Existing status values remain unchanged for backward compatibility.
   try {
     if (sharedState.isCancelled) {
+      dropPendingInputs(sharedState);
       await commitRecoveryTransition(storageKey, sharedState, 'cancelled', {
         failure: whyCancelled(input.abortSignal, abortGuard.wasCancelledByAncestor()),
         cancellationRequestedAt: sharedState.recovery?.cancellationRequestedAt ?? Date.now(),

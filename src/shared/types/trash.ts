@@ -13,7 +13,7 @@ export interface TrashEntry {
   parentId?: string;
   /** What it belonged to and is listed under, like the agent whose task this was. */
   ownerId?: string;
-  /** `more`: how many others were deleted together with the one the label names. `automations`: how many rest until it is back. `starts`: how many starts of it were cleared. */
+  /** `more`: how many others were deleted together with the one the label names. `automations`: how many rest until it is back. `starts`: how many starts of it were cleared. `stoppedChats`: in how many chats its work ended. */
   counts?: Record<string, number>;
 }
 
@@ -22,6 +22,8 @@ export interface DeletedSummary {
   trashId: string;
   /** Chats at work that finish with the copy they started with. */
   runningChats: number;
+  /** Chats in which its work ended. What stood there stays. */
+  stoppedChats?: number;
   /** How many places need another agent or app before they work again. */
   needsReplacement: number;
   /** The names of the first few of them. */
