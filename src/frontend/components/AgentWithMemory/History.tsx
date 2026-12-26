@@ -24,7 +24,7 @@ function Chats({ chats: { count, shown }, onMore }: Pick<PersonaHistory, 'chats'
   return (
     <Section title={t('agentPage.chats')} anchor="chats">
       {count === 0 ? <Typography color="textSecondary">{t('agentPage.noChats')}</Typography> : (
-        <LongList items={shown} total={count} onMore={onMore} itemKey={(chat) => chat.conversationId} step={FIRST_CHATS}>
+        <LongList items={shown} total={count} onMore={onMore} itemKey={(chat) => chat.conversationId} first={FIRST_CHATS}>
           {(chat) => {
             const { state, key } = OUTCOME_STATUS[chat.active && chat.outcome === 'completed' ? 'working' : chat.outcome];
             return (
