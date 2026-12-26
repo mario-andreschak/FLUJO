@@ -3,15 +3,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Box,
-  FormControl,
   FormControlLabel,
-  InputLabel,
+  FormLabel,
   MenuItem,
-  Select,
   Switch,
-  TextField,
   Typography,
 } from '@mui/material';
+import { Field } from '@/frontend/components/ui';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import GlobalReferenceEditor from './GlobalReferenceEditor';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -148,34 +146,28 @@ const SchemaParamsForm = ({ schema, values, onChange, onValidityChange, size = '
         if (enumOptions.length > 0) {
           const current = currentValue;
           return (
-            <FormControl key={key} size={size} fullWidth>
-              <InputLabel id={`schema-param-${key}`}>{label}</InputLabel>
-              <Select
-                labelId={`schema-param-${key}`}
-                label={label}
-                value={enumOptions.includes(current as string | number) ? current as string | number : ''}
-                onChange={(e) => setValue(key, e.target.value)}
-              >
-                {enumOptions.map((option) => (
-                  <MenuItem key={String(option)} value={option}>
-                    {String(option)}
-                  </MenuItem>
-                ))}
-              </Select>
-              {description && (
-                <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, mx: 1.75 }}>
-                  {description}
-                </Typography>
-              )}
-            </FormControl>
+            <Field
+              key={key}
+              select
+              size={size}
+              label={label}
+              help={description}
+              value={enumOptions.includes(current as string | number) ? current as string | number : ''}
+              onChange={(e) => setValue(key, e.target.value)}
+            >
+              {enumOptions.map((option) => (
+                <MenuItem key={String(option)} value={option}>
+                  {String(option)}
+                </MenuItem>
+              ))}
+            </Field>
           );
         }
 
         if (prop.type === 'number' || prop.type === 'integer') {
           return (
-            <TextField
+            <Field
               key={key}
-              fullWidth
               size={size}
               type="number"
               label={label}
@@ -189,7 +181,7 @@ const SchemaParamsForm = ({ schema, values, onChange, onValidityChange, size = '
                 const parsed = prop.type === 'integer' ? parseInt(raw, 10) : parseFloat(raw);
                 setValue(key, Number.isNaN(parsed) ? undefined : parsed);
               }}
-              helperText={description}
+              help={description}
             />
           );
         }
@@ -199,16 +191,15 @@ const SchemaParamsForm = ({ schema, values, onChange, onValidityChange, size = '
           const errorKey = jsonDraftError(prop.type, draft);
           const parseError = errorKey ? t(errorKey) : null;
           return (
-            <TextField
+            <Field
               key={key}
-              fullWidth
               size={size}
               multiline
               minRows={2}
               label={t(prop.type === 'array' ? 'schemaParams.list' : 'schemaParams.object', { name: label })}
               value={draft}
-              error={!!parseError}
-              helperText={parseError ?? description}
+              error={parseError}
+              help={description}
               onChange={(e) => {
                 const text = e.target.value;
                 const nextDrafts = { ...drafts, [key]: text };
@@ -232,9 +223,7 @@ const SchemaParamsForm = ({ schema, values, onChange, onValidityChange, size = '
 
         return (
           <Box key={key}>
-            <Typography variant="body2" component="label" sx={{ display: 'block', mb: 0.5 }}>
-              {label}
-            </Typography>
+            <FormLabel component="span" sx={{ display: 'block', mb: 0.75, color: 'text.primary', fontWeight: 570, overflowWrap: 'anywhere' }}>{label}</FormLabel>
             <GlobalReferenceEditor
               value={currentValue !== undefined ? String(currentValue) : ''}
               onChange={(nextValue) => setValue(key, nextValue === '' ? undefined : nextValue)}
