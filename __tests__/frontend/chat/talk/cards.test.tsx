@@ -943,7 +943,7 @@ describe('work that goes on step by step', () => {
 
 describe('a team of this chat', () => {
   const team = (status: UltrateamView['status']): UltrateamView => ({
-    teamId: 't-1', conversationId: 'chat', title: 'Guide team', goal: 'Write a guide', status, createdAt: 1, messages: [], ...(status === 'stopped' ? { finishedAt: Date.now() } : {}),
+    teamId: 't-1', conversationId: 'chat', title: 'Guide team', goal: 'Write a guide', status, createdAt: 1, ...(status === 'stopped' ? { finishedAt: Date.now() } : {}),
     members: [{ name: 'boss', role: 'lead', state: 'working', childConversationId: 'c-boss', turns: 1, unread: 0 }],
     tasks: ['done', 'doing'].map((column, index) => ({ taskId: `${index}`, title: 'Part', reviewer: 'rita', status: 'x', column: column as 'done' | 'doing' })),
   });

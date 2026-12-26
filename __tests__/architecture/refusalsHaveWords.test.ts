@@ -78,7 +78,10 @@ describe('a page can tell the person every reason FLUJO names', () => {
     const server = [...files, ...sourceFiles(path.join(root, 'src/shared'))]
       .filter((file) => !file.endsWith('problemCodes.ts'))
       .map((file) => fs.readFileSync(file, 'utf8')).join('\n');
-    expect(PROBLEM_CODES.filter((code) => !server.includes(`'${code}'`))).toEqual([]);
+    const beginnings = [...new Set([...server.matchAll(/refusal\(`([\w-]+-)\$\{/g)].map(([, beginning]) => beginning))];
+    const isGiven = (code: string) => server.includes(`'${code}'`)
+      || beginnings.some((beginning) => code.startsWith(beginning) && server.includes(`'${code.slice(beginning.length)}'`));
+    expect(PROBLEM_CODES.filter((code) => !isGiven(code))).toEqual([]);
   });
 
   it('keeps no code in the list for programs that nobody answers', () => {
