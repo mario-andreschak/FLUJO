@@ -25,7 +25,7 @@ function Problem({ chats, problem, onDismiss }: { chats: readonly string[]; prob
       {detailed && <p>{problem.detail}</p>}
       <div>
         {problem.detail && !detailed && (
-          <QuietButton size="small" onClick={() => setDetailed(true)}>{t('chat.list.details')}</QuietButton>
+          <QuietButton size="small" onClick={() => setDetailed(true)}>{t('chat.page.errorDetails')}</QuietButton>
         )}
         <QuietButton size="small" onClick={onDismiss}>{t('ui.close')}</QuietButton>
       </div>

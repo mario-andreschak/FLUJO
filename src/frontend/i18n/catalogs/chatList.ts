@@ -146,7 +146,6 @@ export const chatListMessageRows = {
   'chat.list.chosen.other': ['{count} chosen', '{count} elegidos', '{count} ausgewählt', '{count} choisis', '{count} scelte', '{count} escolhidos', '已选 {count} 个'],
   'chat.list.chooseAll': ['Choose all', 'Elegir todos', 'Alle auswählen', 'Tout choisir', 'Scegli tutte', 'Escolher todos', '全选'],
   'chat.list.endChoosing': ['Stop choosing', 'Dejar de elegir', 'Auswahl beenden', 'Terminer le choix', 'Termina la scelta', 'Encerrar a escolha', '结束选择'],
-  'chat.list.details': ['Details', 'Detalles', 'Einzelheiten', 'Détails', 'Dettagli', 'Detalhes', '详细信息'],
 
   'chat.list.copying': ['Duplicating', 'Duplicando', 'Wird dupliziert', 'Duplication en cours', 'Duplicazione in corso', 'Duplicando', '正在复制'],
   'chat.page.nothingToCopy': ['This chat has no messages yet, so there is nothing to duplicate.', 'Este chat aún no tiene mensajes, así que no hay nada que duplicar.', 'Dieser Chat hat noch keine Nachrichten, es gibt also nichts zu duplizieren.', 'Ce chat n’a pas encore de messages, il n’y a donc rien à dupliquer.', 'Questa chat non ha ancora messaggi, quindi non c’è nulla da duplicare.', 'Este chat ainda não tem mensagens, então não há nada para duplicar.', '此聊天还没有消息，没有可复制的内容。'],

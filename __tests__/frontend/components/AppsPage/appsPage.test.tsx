@@ -1,5 +1,6 @@
 import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { mcpService } from '@/frontend/services/mcp';
 import { namedInWords } from '@/frontend/utils/shippedApps';
 import type { AppInstallation } from '@/shared/types/mcp/appInstallation';
@@ -332,7 +333,7 @@ it('says which agent added an app by itself, when and what for', async () => {
   ], { address: '/mcp?app=prices' });
   expect(await screen.findByText(/The agent “Reporter” added this app by itself on December 24, 2026/)).toBeInTheDocument();
   expect(screen.getByText('Reason: To look up prices.')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Open the chat it worked in' })).toHaveAttribute('href', '/chat?conversation=chat-1');
+  expect(screen.getByRole('link', { name: 'Open the chat it worked in' })).toHaveAttribute('href', chatAddress('chat-1'));
 });
 
 it('switches an app off at once and saves it by itself', async () => {
