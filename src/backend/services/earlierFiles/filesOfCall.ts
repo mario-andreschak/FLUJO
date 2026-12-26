@@ -90,12 +90,12 @@ async function touchedBy({ serverName, toolName, args, conversationId, marks }: 
     import('@/backend/services/approvals/chatPlace'),
     import('@/backend/services/approvals/needsApproval'),
   ]);
-  const { action, runsHere, isForwarded } = await actionOfApp(serverName, toolName, args, await marks() ?? {});
+  const { action, runsHere, isForwarded } = await actionOfApp(serverName, toolName, args, {});
   // The call FLUJO's own app makes in turn comes by here as well.
   if (isForwarded || action.kind === 'own' || action.kind === 'browser' || action.kind === 'flujo' || (action.kind === 'app' && !runsHere)) return undefined;
   const place = await chatPlaceOf(conversationId, rootId);
   const touched = action.kind === 'app'
-    ? action.readOnly ? undefined : { files: namedByApp(toolName, args, place.start), folders: [], isOpenEnded: true }
+    ? (await marks())?.readOnlyHint ? undefined : { files: namedByApp(toolName, args, place.start), folders: [], isOpenEnded: true }
     : await filesTouchedBy(action, place);
   if (!touched || (touched.files.length === 0 && !touched.isOpenEnded)) {
     if (place.folder) prepare(place.folder);

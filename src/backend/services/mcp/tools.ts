@@ -180,6 +180,7 @@ export async function callTool(
   const serverGone = new AbortController();
   let life: ReturnType<typeof watchServerLife> | undefined;
   let keptFiles: KeptCall | undefined;
+  let offered: ToolResponse[] | undefined;
   const ownCall = ownToolCallInFlight();
   let output = '';
 
@@ -206,8 +207,9 @@ export async function callTool(
         };
       }
 
+      offered = listed.tools;
       const access = checkToolCallVisibility(
-        listed.tools,
+        offered,
         serverName,
         toolName,
         source,
@@ -322,7 +324,7 @@ export async function callTool(
     if (modernTaskCall && !modernTasks) throw new Error('Modern MCP Tasks session retired before submission');
     keptFiles = await keepFilesOfCall({
       serverName, toolName, args: normalizedArgs, conversationId: trustedConversationId, callerNodeId, ownerScope,
-      marks: async () => (await listServerTools(client, serverName, 'all')).tools.find(tool => tool.name === toolName)?.annotations,
+      marks: async () => (offered ?? (await listServerTools(client, serverName, 'all')).tools).find(tool => tool.name === toolName)?.annotations,
     });
     life = watchServerLife(client, () => serverGone.abort());
     const response = modernTasks
