@@ -10,9 +10,12 @@ import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { terminalText } from '../bin/terminal-texts.mjs';
+import { unusedPort } from './packaged-acceptance/targets.mjs';
 
 // FLUJO names the real place of its data, and the temporary folder of macOS is a link.
 const temporaryRoot = realpathSync.native(os.tmpdir());
+/** The launcher looks whether its port is free, so a fixed one fails as soon as anything else on this computer has it. */
+const PORT = String(await unusedPort());
 const repository = fileURLToPath(new URL('../', import.meta.url));
 function fixture(t) {
   const root = mkdtempSync(path.join(temporaryRoot, 'flujo-bootstrap-launcher-'));
@@ -63,9 +66,9 @@ function fixture(t) {
   Object.assign(env, { HOME: home, USERPROFILE: home, TEMP: root, TMP: root, NODE_ENV: 'production',
     FLUJO_BOOTSTRAP_DIR: selected, FLUJO_DATA_DIR: path.join(root, 'data'),
     FLUJO_LOCAL_INSTANCE_DIR: path.join(root, 'instances'), FLUJO_EXPOSURE_MODE: 'localhost' });
-  function run(entry, cliArgs = ['--no-open', '--port', '43550']) {
+  function run(entry, cliArgs = ['--no-open', '--port', PORT]) {
     const args = entry === 'npm' ? ['bin/flujo.mjs', ...cliArgs]
-      : ['scripts/launch-next.mjs', 'start', '-p', '43550'];
+      : ['scripts/launch-next.mjs', 'start', '-p', PORT];
     return spawnSync(process.execPath, args, { cwd: app, env, encoding: 'utf8', windowsHide: true,
       timeout: 30_000, maxBuffer: 1024 * 1024 });
   }
@@ -115,11 +118,11 @@ for (const cliArgs of [['--port'], ['--port=bad']]) {
   });
 }
 
-for (const cliArgs of [['-p', '43550'], ['--port=43550']]) {
-  test(`npm retains documented port syntax ${cliArgs.join(' ')}`, t => {
+for (const cliArgs of [['-p', PORT], [`--port=${PORT}`]]) {
+  test(`npm retains documented port syntax ${cliArgs[0].split('=')[0]}`, t => {
     const f = fixture(t);
     const child = witness(f.run('npm', [...cliArgs, '--no-open']));
-    assert.ok(child.args.includes('43550'));
+    assert.ok(child.args.includes(PORT));
   });
 }
 
@@ -245,7 +248,7 @@ test('a FLUJO started through a link finds the one that already works with the s
     process.on('message', () => process.exit());
     process.on('disconnect', () => process.exit());
   `);
-  const start = (environment) => spawn(process.execPath, ['bin/flujo.mjs', '--no-open', '--port', '43554'], {
+  const start = (environment) => spawn(process.execPath, ['bin/flujo.mjs', '--no-open', '--port', PORT], {
     cwd: f.app, env: { ...f.env, FLUJO_DESKTOP: '1', ...environment }, stdio: ['ignore', 'pipe', 'inherit', 'ipc'], windowsHide: true,
   });
   const isRegistered = () => existsSync(f.env.FLUJO_LOCAL_INSTANCE_DIR) && readdirSync(f.env.FLUJO_LOCAL_INSTANCE_DIR).some((name) => name.endsWith('.json'));
@@ -260,7 +263,7 @@ test('a FLUJO started through a link finds the one that already works with the s
   t.after(() => { second.kill('SIGKILL'); });
   const [message] = await once(second, 'message');
   assert.deepEqual(message, { type: 'flujo:running', url: starting.url });
-  const inTerminal = await promisify(execFile)(process.execPath, ['bin/flujo.mjs', '--port', '43554'], { cwd: f.app, env: { ...f.env, FLUJO_DATA_DIR: link }, windowsHide: true });
+  const inTerminal = await promisify(execFile)(process.execPath, ['bin/flujo.mjs', '--port', PORT], { cwd: f.app, env: { ...f.env, FLUJO_DATA_DIR: link }, windowsHide: true });
   assert.equal(inTerminal.stdout.trim(), terminalText('alreadyRuns', { url: starting.url }));
   const ended = once(first, 'exit');
   first.send({ type: 'flujo:stop' });
@@ -330,7 +333,7 @@ test('the desktop app gets a free port when another program holds the usual one,
 });
 
 test('FLUJO stops cleanly when the desktop app is gone', async (t) => {
-  const { launcher, closed, output } = await startForDesktop(t)(43551);
+  const { launcher, closed, output } = await startForDesktop(t)(PORT);
   launcher.disconnect();
   assert.deepEqual(await closed, [0, null]);
   assert.match(output(), /SERVER_TOLD to end/);
@@ -350,7 +353,7 @@ test('a tool that needs longer than ten seconds to close still saves its work, a
     tool.once('exit', () => process.exit());
     tool.stdout.once('data', () => console.log('STARTED'));
   `);
-  const launcher = spawn(process.execPath, ['bin/flujo.mjs', '--no-open', '--port', '43553'], {
+  const launcher = spawn(process.execPath, ['bin/flujo.mjs', '--no-open', '--port', PORT], {
     cwd: f.app, env: f.env, stdio: ['ignore', 'pipe', 'inherit'],
   });
   let output = '';
@@ -364,7 +367,7 @@ test('a tool that needs longer than ten seconds to close still saves its work, a
   assert.ok(existsSync(saved));
 });
 
-for (const entry of ['bin/flujo.mjs --no-open --port 43552', 'scripts/launch-next.mjs start -p 43552']) {
+for (const entry of [`bin/flujo.mjs --no-open --port ${PORT}`, `scripts/launch-next.mjs start -p ${PORT}`]) {
   test(`${entry.split(' ')[0]} ends a server that does not react with the tools it started and their programs`, async (t) => {
     const f = fixture(t);
     const stop = path.join(f.app, 'bin/server-stop.mjs');
@@ -400,7 +403,7 @@ for (const entry of ['bin/flujo.mjs --no-open --port 43552', 'scripts/launch-nex
   });
 }
 
-for (const entry of ['bin/flujo.mjs --no-open --port 43552', 'scripts/launch-next.mjs start -p 43552']) {
+for (const entry of [`bin/flujo.mjs --no-open --port ${PORT}`, `scripts/launch-next.mjs start -p ${PORT}`]) {
   const name = entry.split(' ')[0];
 
   /** A FLUJO with a chat the disk does not take. `press` is Ctrl+C the way the keeper passes it on. */
