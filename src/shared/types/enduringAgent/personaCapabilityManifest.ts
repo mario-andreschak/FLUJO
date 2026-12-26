@@ -175,6 +175,7 @@ export const PERSONA_CAPABILITY_MANIFEST = [
     backendEndpoints: [
       'GET /v1/personas/[personaId]/memories',
       'POST /v1/personas/[personaId]/memories',
+      'GET /v1/personas/[personaId]/memories/copies',
       'GET /v1/personas/[personaId]/memories/[memoryId]',
       'DELETE /v1/personas/[personaId]/memories/[memoryId]',
       'POST /v1/personas/[personaId]/memories/[memoryId]/resolve-conflict',
