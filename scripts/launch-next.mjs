@@ -159,9 +159,13 @@ export function forwardNextShutdown(child, instance, registered, { startedAt = D
   });
 }
 
-/** Nothing stays in a container that could start FLUJO again, so its launcher becomes a new one. */
-const beginAnew = (givenEnvironment) => process.execve?.(process.execPath, [process.execPath, ...process.execArgv, ...process.argv.slice(1)], givenEnvironment)
-  ?? { code: START_AGAIN, signal: null };
+/** On Windows Node has `execve` too, but it only throws there. */
+export const CAN_BEGIN_ANEW = process.platform !== 'win32' && typeof process.execve === 'function';
+
+/** Nothing stays in a container that could start FLUJO again, so its launcher becomes a new one, or asks for a new start where it cannot. */
+const beginAnew = (givenEnvironment) => CAN_BEGIN_ANEW
+  ? process.execve(process.execPath, [process.execPath, ...process.execArgv, ...process.argv.slice(1)], givenEnvironment)
+  : { code: START_AGAIN, signal: null };
 
 /** The keeper of a Git copy that was built and started with `npm start`, with a port of its own at most. */
 function keeperOf(args, givenEnvironment, where, dataRoot) {
