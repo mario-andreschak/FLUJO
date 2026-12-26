@@ -13,6 +13,7 @@ import type { NormalizedChatError } from './execution/errors';
 import type { ExecutionEvent, QuestionPrompt, RecoveryRecord, TodoEventItem } from './execution/events';
 import type { StepSentence } from '../utils/stepLineOf';
 import type { MeetingPlan } from './meeting';
+import type { AutomationTell } from './plannedExecution';
 
 export type ChatState = 'needs-you' | 'working' | 'paused' | 'done' | 'failed';
 /** `note`: the agent is done and wants to remember something; the person keeps it or not. */
@@ -32,6 +33,23 @@ export type ChatActivity = string | StepSentence & { startedAt?: number };
 export const END_REASON = ['message', 'code', 'errorClass', 'httpStatus', 'providerType', 'provider', 'app', 'fleet'] as const;
 export type EndReason = Pick<NormalizedChatError, typeof END_REASON[number]>;
 
+/** The chat is a run of an automation. All its runs together have one row in the list, that of the newest. */
+export interface RunInList {
+  tell: AutomationTell;
+  /** The chat with the newest answer, this one or a later one. */
+  newest: string;
+  /** The run that is at work now, when this is the newest answer until it is done. */
+  atWork?: string;
+  /** It starts more than once a day. */
+  isFrequent?: true;
+  /** The beginning of what this run came to. */
+  answer?: string;
+  /** It came to an end, but something was not right. */
+  hasTrouble?: true;
+  /** A person went on here. */
+  hasPerson?: true;
+}
+
 export interface ConversationListItem {
   id: string;
   title: string;
@@ -45,6 +63,7 @@ export interface ConversationListItem {
   recovery?: RecoveryRecord;
   source?: 'chat' | 'api' | 'schedule' | 'subflow' | 'meeting' | null;
   plannedExecutionId?: string | null;
+  automation?: RunInList;
   parentConversationId?: string | null;
   rootConversationId?: string | null;
   sessionKey?: string;
@@ -113,13 +132,20 @@ export function isUnread(row: ConversationListItem): boolean {
   return chatNewsAt(row) > (row.seenAt ?? 0);
 }
 
-export type ChatGroup = 'needs-you' | 'working' | 'pinned' | 'others';
-const groupRank: Record<ChatGroup, number> = { 'needs-you': 0, working: 1, pinned: 2, others: 3 };
+export type ChatGroup = 'needs-you' | 'working' | 'pinned' | 'automations' | 'others';
+const groupRank: Record<ChatGroup, number> = { 'needs-you': 0, working: 1, pinned: 2, automations: 3, others: 4 };
 
-/** A question stands under "Needs you" until it is answered, a chat that could not finish until somebody has seen that. */
+/** The one row that stands for an automation. */
+export const isAutomationRow = ({ id, automation }: ConversationListItem): boolean => automation?.newest === id;
+
+/**
+ * A question stands under "Needs you" until it is answered, a chat that could not finish until somebody has seen that. An
+ * automation keeps its place while it works.
+ */
 export function chatGroupOf(row: ConversationListItem): ChatGroup {
   const state = chatStateOf(row);
   if (state === 'needs-you' || row.waitingFor === 'note' || isNewFailure(row)) return 'needs-you';
+  if (isAutomationRow(row)) return row.pinned ? 'pinned' : 'automations';
   if (state === 'working' || state === 'paused') return 'working';
   return row.pinned ? 'pinned' : 'others';
 }
@@ -157,13 +183,22 @@ export function sourceOf(row: ConversationListItem): NonNullable<ConversationLis
 const placeInGroup = (row: ConversationListItem): number =>
   row.waitingFor === 'note' ? 2 : Number(['failed', 'paused'].includes(chatStateOf(row)));
 
+/** Those that seldom start stand first, the newest answer on top. The others have fixed places, or the list would never stand still. */
+function compareAutomations(left: ConversationListItem, right: ConversationListItem): number {
+  const isFrequent = (row: ConversationListItem) => Number(row.automation?.isFrequent ?? false);
+  const byRhythm = isFrequent(left) - isFrequent(right);
+  if (byRhythm !== 0) return byRhythm;
+  if (!isFrequent(left)) return chatTimeOf(right) - chatTimeOf(left);
+  return left.title === right.title ? 0 : left.title < right.title ? -1 : 1;
+}
+
 function compareInGroup(group: ChatGroup, left: ConversationListItem, right: ConversationListItem): number {
   if (group === 'needs-you' || group === 'working') {
     const byKind = placeInGroup(left) - placeInGroup(right);
     if (byKind !== 0) return byKind;
   }
   const timeOf = group === 'needs-you' ? (row: ConversationListItem) => chatNewsAt(row) || row.updatedAt : chatTimeOf;
-  const byTime = timeOf(right) - timeOf(left);
+  const byTime = group === 'automations' ? compareAutomations(left, right) : timeOf(right) - timeOf(left);
   if (byTime !== 0) return byTime;
   if (left.id === right.id) return 0;
   return left.id < right.id ? -1 : 1;
@@ -177,7 +212,7 @@ export function compareChats(left: ConversationListItem, right: ConversationList
 
 /** Many chats in that order, by group. The group of each is worked out once. */
 export function groupChats(rows: readonly ConversationListItem[]): Record<ChatGroup, ConversationListItem[]> {
-  const groups: Record<ChatGroup, ConversationListItem[]> = { 'needs-you': [], working: [], pinned: [], others: [] };
+  const groups: Record<ChatGroup, ConversationListItem[]> = { 'needs-you': [], working: [], pinned: [], automations: [], others: [] };
   for (const row of rows) groups[chatGroupOf(row)].push(row);
   for (const [group, own] of Object.entries(groups)) own.sort((left, right) => compareInGroup(group as ChatGroup, left, right));
   return groups;
@@ -200,6 +235,19 @@ export interface ChatListQuery {
 /** What the chats have that a list can be filtered by. `name` is what a person reads. */
 export type ChatFilterChoices = Record<'agent' | 'ai' | 'folder' | 'machine', Array<{ value: string; name: string }>>;
 
+/**
+ * An automation has one row, and it is there as far as the person wants to hear of it. An earlier run has its own only
+ * while it needs the person, while nobody has seen that it failed, or when a person went on in it.
+ */
+function isShownRun(row: ConversationListItem, isWhole: boolean): boolean {
+  const { automation } = row;
+  if (!automation || automation.hasPerson || row.pinned || row.waitingFor === 'note' || chatStateOf(row) === 'needs-you') return true;
+  if (isWhole) return isAutomationRow(row);
+  if (automation.tell === 'never') return false;
+  if (!isAutomationRow(row)) return isNewFailure(row);
+  return automation.tell === 'always' || automation.hasTrouble === true || chatStateOf(row) === 'failed';
+}
+
 /** Which chats a list holds. Shared, so that a changed chat enters and leaves a list without asking the server. */
 export function isInChatList(row: ConversationListItem, query: ChatListQuery): boolean {
   if (row.parentConversationId || row.isMemoryUpkeep) return false;
@@ -207,6 +255,7 @@ export function isInChatList(row: ConversationListItem, query: ChatListQuery): b
   if ((view === 'deleted') !== (row.deletedAt !== undefined)) return false;
   if (view === 'active' && row.archivedAt !== undefined) return false;
   if (view === 'archived' && row.archivedAt === undefined) return false;
+  if (view !== 'deleted' && !isShownRun(row, view !== 'active')) return false;
   if (query.state !== undefined && (query.state === 'needs-you' ? chatGroupOf(row) : chatStateOf(row)) !== query.state) return false;
   if (query.source !== undefined && sourceOf(row) !== query.source) return false;
   if (query.agent !== undefined && row.agentName !== query.agent) return false;
@@ -242,10 +291,11 @@ export interface SavedAgentAnswer {
 }
 
 export interface ChatListAnswer {
-  /** All chats of these two groups stand in the first answer, however many there are. `rows` holds the others. */
+  /** All chats of these groups stand in the first answer, however many there are. `rows` holds the others. */
   groups: {
     needsYou: ConversationListItem[];
     working: ConversationListItem[];
+    automations: ConversationListItem[];
   };
   rows: ConversationListItem[];
   /** Not in this list, but known to the first page of it: archived chats that wait for the person, and do so quietly. */

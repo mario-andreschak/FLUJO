@@ -22,6 +22,8 @@ import {
   MCP_EVENT_DELIVERY_MODES,
   mcpEventDelivery,
   mcpEventSource,
+  AUTOMATION_TELLS,
+  tellOf,
   validateAutomationAiGate,
   withoutLegacyAiGate,
   withStartRestrictions,
@@ -1449,6 +1451,7 @@ export class SchedulerService {
     const now = new Date().toISOString();
     const execution = omitUndefinedPersonaTargetFields({
       ...normalizedInput,
+      tell: normalizedInput.tell ?? (normalizedInput.saveConversations === undefined ? 'always' : tellOf(normalizedInput)),
       // Treat a blank folder as "unfiled" and keep folder names tidy at the
       // persistence boundary, regardless of whether the caller is the UI/API.
       folder: input.folder?.trim() || undefined,
@@ -1793,6 +1796,9 @@ export class SchedulerService {
     }
     if (!input.name?.trim()) {
       return 'A name is required';
+    }
+    if (input.tell !== undefined && !AUTOMATION_TELLS.includes(input.tell)) {
+      return `When it tells its answer must be one of: ${AUTOMATION_TELLS.join(', ')}`;
     }
     if (input.folder !== undefined && typeof input.folder !== 'string') {
       return 'Folder must be text';
@@ -3052,7 +3058,7 @@ export class SchedulerService {
           };
       const approval = await this.approvalOf(execution);
       const mode: 'conversation' | 'ephemeral' =
-        execution.saveConversations || approval.onApprovalRequired === 'pause' ? 'conversation' : 'ephemeral';
+        tellOf(execution) !== 'never' || approval.onApprovalRequired === 'pause' ? 'conversation' : 'ephemeral';
       const flowInput = {
         prompt: this.composePrompt(execution.prompt, payload, runInfo),
         mode,
@@ -3614,7 +3620,7 @@ export class SchedulerService {
           };
       const approval = await this.approvalOf(execution);
       const mode: 'conversation' | 'ephemeral' =
-        execution.saveConversations || approval.onApprovalRequired === 'pause' ? 'conversation' : 'ephemeral';
+        tellOf(execution) !== 'never' || approval.onApprovalRequired === 'pause' ? 'conversation' : 'ephemeral';
       const flowInput = {
         prompt: this.composePrompt(execution.prompt, payload, runInfo),
         mode,
@@ -4047,6 +4053,8 @@ export class SchedulerService {
       return candidate;
     }
     const record = persisted.record;
+    void this.inWorkspace(async () => (await import('./chatsOfEarlierRuns')).letGoOfEarlierRuns(execution))
+      .catch(error => log.warn(`The chats of the earlier runs of "${execution.name}" stay until its next run:`, error));
 
     if (stable) {
       // Drain even when this retry found an already-terminal row: a prior

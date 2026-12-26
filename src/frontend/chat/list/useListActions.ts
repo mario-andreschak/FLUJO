@@ -5,7 +5,9 @@ import { copyText } from '@/frontend/components/shared/CopyLinkButton';
 import { useI18n, type I18nContextValue } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { getSelectedWorkspace, workspacePageUrl } from '@/frontend/utils/workspaceSelection';
+import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
 import type { ChatListQuery } from '@/shared/types/chatPage';
+import type { AutomationTell } from '@/shared/types/plannedExecution';
 import { chatsWhereSaid, putAway } from '../store';
 import { useChatActions } from '../store/react';
 
@@ -137,6 +139,17 @@ export function useListActions(place: ListPlace, onDone: (ids: readonly string[]
         if (copy === undefined || window.location.href !== address) return;
         done([copy]);
         latest.current.onOpen(copy);
+      },
+      async tell(id: string, tell: AutomationTell) {
+        const { plannedExecutionId: automation, automation: run } = store.getState().rows.get(id) ?? {};
+        if (!automation || !run || run.tell === tell) return;
+        const change = store.offerUndo({
+          says: ({ t }) => t(`automations.tell.${tell}`),
+          undo: () => void plannedExecutionsService.update(automation, { tell: run.tell }),
+        });
+        done([id]);
+        const { success } = await plannedExecutionsService.update(automation, { tell });
+        if (!success) change({ says: ({ t }) => t('automations.tell.notSaved'), undo: () => void this.tell(id, tell) });
       },
       copyLink: (id: string) => copyText(workspacePageUrl(
         getSelectedWorkspace(),

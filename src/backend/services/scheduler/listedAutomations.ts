@@ -1,0 +1,100 @@
+// What the chat list has to know of each automation: whether it is to tell, and what its last run came to.
+import isEqual from 'lodash/isEqual';
+import { touchRunsInIndex } from '@/backend/execution/flow/conversationIndex';
+import { startsOften, tellOf, type AutomationTell, type PlannedExecution, type PlannedExecutionsFile, type RunRecord } from '@/shared/types/plannedExecution';
+import { StorageKey } from '@/shared/types/storage';
+import { plainLineOf } from '@/shared/utils/lineOf';
+import { loadItem } from '@/utils/storage/backend';
+import { onStoredChange } from '@/utils/storage/storedChanges';
+import { getCurrentWorkspace, runWithWorkspace } from '@/utils/workspace';
+import { automationOfRuns, loadRunRecords } from './runHistory';
+
+export interface ListedAutomation {
+  tell: AutomationTell;
+  isFrequent?: true;
+  last?: { chat: string; answer?: string; hasTrouble?: true };
+}
+
+interface Listed {
+  automations: Map<string, ListedAutomation>;
+  saved: Map<string, PlannedExecution>;
+  runs: Map<string, RunRecord[]>;
+  loading?: Promise<void>;
+}
+
+const host = globalThis as typeof globalThis & { __flujoListedAutomations?: Map<string, Listed> };
+const everyWorkspace = host.__flujoListedAutomations ??= followAutomations();
+
+/** Something was not right, although the run may have come to an end. */
+export const hasTrouble = ({ status, stalled, problemReports }: RunRecord): boolean =>
+  status === 'error' || status === 'capped' || status === 'needs_approval' || stalled === true || Boolean(problemReports?.length);
+
+function listed(execution: PlannedExecution, runs: readonly RunRecord[]): ListedAutomation {
+  const last = runs.findLast(({ conversationId }) => conversationId);
+  const answer = last && plainLineOf(last.outputText);
+  return {
+    tell: tellOf(execution),
+    ...(startsOften(execution.trigger, runs) ? { isFrequent: true } : {}),
+    ...(last ? { last: { chat: last.conversationId, ...(answer ? { answer } : {}), ...(hasTrouble(last) ? { hasTrouble: true } : {}) } } : {}),
+  };
+}
+
+/** Two runs are enough to know how often it starts. */
+const newest = (runs: readonly RunRecord[]) => runs.filter(({ conversationId }) => conversationId).slice(-2);
+
+function update({ automations, saved, runs }: Listed, id: string): void {
+  const execution = saved.get(id);
+  const before = automations.get(id);
+  const now = execution && listed(execution, runs.get(id) ?? []);
+  if (isEqual(before, now)) return;
+  if (now) automations.set(id, now);
+  else automations.delete(id);
+  touchRunsInIndex(id, before?.tell !== now?.tell);
+}
+
+function keep(known: Listed, executions: readonly PlannedExecution[]): void {
+  const ids = new Set([...known.saved.keys(), ...executions.map(({ id }) => id)]);
+  known.saved = new Map(executions.map(execution => [execution.id, execution]));
+  ids.forEach(id => update(known, id));
+}
+
+function followAutomations(): Map<string, Listed> {
+  const known = new Map<string, Listed>();
+  onStoredChange(({ workspace, collection, value }) => {
+    const listedHere = known.get(workspace);
+    if (!listedHere) return;
+    runWithWorkspace(workspace, () => {
+      const automation = automationOfRuns(collection);
+      if (automation !== undefined) {
+        listedHere.runs.set(automation, newest((value as RunRecord[] | undefined) ?? []));
+        update(listedHere, automation);
+      } else if (collection === StorageKey.PLANNED_EXECUTIONS) {
+        keep(listedHere, (value as PlannedExecutionsFile | undefined)?.executions ?? []);
+      }
+    });
+  });
+  return known;
+}
+
+async function readAll(known: Listed): Promise<void> {
+  const { executions = [] } = await loadItem<Partial<PlannedExecutionsFile>>(StorageKey.PLANNED_EXECUTIONS, {});
+  await Promise.all(executions.map(async ({ id }) => {
+    const runs = await loadRunRecords(id);
+    if (!known.runs.has(id)) known.runs.set(id, newest(runs));
+  }));
+  if (!known.saved.size) keep(known, executions);
+}
+
+/** From here on what the list says of the automations is known without asking the disk again. */
+export async function openListedAutomations(): Promise<void> {
+  const workspace = getCurrentWorkspace();
+  let known = everyWorkspace.get(workspace);
+  if (!known) everyWorkspace.set(workspace, known = { automations: new Map(), saved: new Map(), runs: new Map() });
+  await (known.loading ??= readAll(known).catch(error => {
+    everyWorkspace.delete(workspace);
+    throw error;
+  }));
+}
+
+/** What `openListedAutomations` knows now. Missing for one that was deleted. */
+export const listedAutomation = (id: string): ListedAutomation | undefined => everyWorkspace.get(getCurrentWorkspace())?.automations.get(id);

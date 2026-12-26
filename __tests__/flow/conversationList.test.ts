@@ -9,7 +9,7 @@ let server: ChatServer;
 const everything = { limit: 1_000 };
 const rows = async (query = {}, personas = true) => {
   const { groups, rows: others } = await server.list.readChatList(query, everything, personas);
-  return [...groups.needsYou, ...groups.working, ...others];
+  return [...groups.needsYou, ...groups.working, ...groups.automations, ...others];
 };
 const row = async (id: string) => (await rows({ view: 'all' })).find(item => item.id === id) as ConversationListItem;
 const works = (id: string, state = {}) => {

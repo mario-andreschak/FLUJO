@@ -1,6 +1,7 @@
 import type { AppProblem } from '@/shared/types/execution/errors';
 import type { UsageTotals } from '@/shared/types/execution/events';
 import type { WorkerRecoveryStatus } from './workerRecovery';
+import { isAtMostDaily } from '@/utils/shared/cron';
 
 /**
  * Planned Executions (#10): flows that run headlessly on triggers.
@@ -285,6 +286,28 @@ export function withStartRestrictions<T extends Partial<PlannedExecution>>(input
   };
 }
 
+/** A run as the page shows it. */
+export interface ShownRun extends RunRecord {
+  /** Its chat is still there. */
+  hasChat?: true;
+}
+
+export const AUTOMATION_TELLS = ['always', 'problems', 'never'] as const;
+export type AutomationTell = typeof AUTOMATION_TELLS[number];
+
+/** An automation of an older version goes on as the person had it: its runs were chats, or it told nothing. */
+export const tellOf = ({ tell, saveConversations }: Pick<PlannedExecution, 'tell' | 'saveConversations'>): AutomationTell =>
+  tell ?? (saveConversations ? 'always' : 'never');
+
+const DAY_MS = 24 * 60 * 60_000;
+
+/** More than once a day: by its times, or by its last two runs when something else starts it. */
+export function startsOften(trigger: TriggerConfig, runs: readonly Pick<RunRecord, 'firedAt'>[]): boolean {
+  if (trigger.type === 'schedule') return !isAtMostDaily(trigger.cron);
+  const [before, last] = runs.slice(-2);
+  return last !== undefined && Date.parse(last.firedAt) - Date.parse(before.firedAt) < DAY_MS;
+}
+
 export interface PlannedExecution {
   id: string;
   /**
@@ -332,9 +355,11 @@ export interface PlannedExecution {
    * context block, so the prompt should describe what to DO with that context.
    */
   prompt: string;
+  /** When its answers show up in the chat list and on the phone. Missing on automations of older versions: see `tellOf`. */
+  tell?: AutomationTell;
   /**
-   * When true, runs persist as normal conversations (visible in the chat
-   * sidebar, deep-linkable). Default false = ephemeral + run history only.
+   * What `tell` was before. When true, FLUJO keeps the chat of every run, also of
+   * one that starts often and that nobody looked at.
    */
   saveConversations?: boolean;
   /**
@@ -489,7 +514,7 @@ export interface RunRecord {
   runId: string;
   /** Planned-execution generation that owns this durable Persona run. */
   executionGenerationId?: string;
-  /** Conversation id of the run (ephemeral unless saveConversations). */
+  /** Conversation id of the run. An automation that never tells keeps no chat. */
   conversationId: string;
   firedAt: string;
   finishedAt?: string;

@@ -5,6 +5,7 @@ import { TicketsSection, useOpenTickets } from '@/frontend/components/Tickets/Ti
 import { MainThingIsElsewhere, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useOptionalTheme } from '@/frontend/contexts/ThemeContext';
+import { NewAnswers } from './NewAnswers';
 import { Notices } from './setup/Notices';
 import { problemId, type ChatPageState } from './store';
 import { useChatStore } from './store/react';
@@ -38,6 +39,7 @@ export function StartNews({ isAsking, onAsk, onOpenChat }: {
         <WhatGoesOn onOpenChat={onOpenChat} />
       </MainThingIsElsewhere>
       <div className={styles.notices}><TicketsSection tickets={tickets} onAsk={onAsk} /></div>
+      <NewAnswers onOpenChat={onOpenChat} />
       {landscapeMode !== 'off' && <QuietButton href="/world">{t('settings.worldOpen')}</QuietButton>}
       {!isAsking && <div className={styles.notices}><Notices /></div>}
     </>

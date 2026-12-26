@@ -6,7 +6,7 @@ import { LevelChooser } from '@/frontend/chat/setup/LevelChooser';
 import { Field, Fold } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Flow } from '@/frontend/types/flow/flow';
-import type { OverlapStrategy } from '@/shared/types/plannedExecution';
+import { AUTOMATION_TELLS, type AutomationTell, type OverlapStrategy } from '@/shared/types/plannedExecution';
 import Condition from '../start/Condition';
 import type { AutomationDraft } from './automationDraft';
 
@@ -38,7 +38,7 @@ function Choice({ label, help, checked, onChange }: { label: string; help: strin
 /** What most automations never need. The defaults lose no start. */
 export default function RulesPart({ draft, onChange, flows }: RulesPartProps) {
   const { t } = useI18n();
-  const { condition, overlapStrategy, startRestriction, superExclusive, emergency, nonExclusiveBehavior, saveConversations, approvalPolicy } = draft;
+  const { condition, overlapStrategy, startRestriction, superExclusive, emergency, nonExclusiveBehavior, tell, approvalPolicy } = draft;
   const isAlone = startRestriction === 'exclusive';
   return (
     <Stack spacing={0.5}>
@@ -48,6 +48,16 @@ export default function RulesPart({ draft, onChange, flows }: RulesPartProps) {
       <Fold title={t('chat.box.level')} defaultOpen={approvalPolicy !== 'auto'}>
         {approvalPolicy === 'fail' && <Typography variant="body2" sx={{ mb: 1 }}>{t('automations.form.endsWhenAsking')}</Typography>}
         <LevelChooser level={LEVELS[approvalPolicy]} onChange={level => onChange({ approvalPolicy: POLICIES[level] })} />
+      </Fold>
+      <Fold title={t('automations.tell.title')} defaultOpen={tell !== 'always'}>
+        <RadioGroup
+          aria-label={t('automations.tell.title')}
+          value={tell}
+          onChange={(_event, value) => onChange({ tell: value as AutomationTell })}
+        >
+          {AUTOMATION_TELLS.map(item => <FormControlLabel key={item} value={item} control={<Radio />} label={t(`automations.tell.${item}`)} />)}
+        </RadioGroup>
+        <Typography variant="body2" color="textSecondary">{t('automations.tell.help')}</Typography>
       </Fold>
       <Fold title={t('automations.form.fold.overlap')} defaultOpen={overlapStrategy !== 'queue'}>
         <RadioGroup
@@ -89,14 +99,6 @@ export default function RulesPart({ draft, onChange, flows }: RulesPartProps) {
             onChange={checked => onChange({ emergency: checked })}
           />
         </Stack>
-      </Fold>
-      <Fold title={t('automations.form.fold.chat')} defaultOpen={saveConversations}>
-        <Choice
-          label={t('automations.form.keepChat')}
-          help={t('automations.form.keepChatHelp')}
-          checked={saveConversations}
-          onChange={checked => onChange({ saveConversations: checked })}
-        />
       </Fold>
     </Stack>
   );

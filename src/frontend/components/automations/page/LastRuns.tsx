@@ -6,7 +6,7 @@ import { ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
 import { dayAndTime, sentence } from '@/frontend/utils/automationText';
-import type { PlannedExecution, RunRecord } from '@/shared/types/plannedExecution';
+import type { PlannedExecution, ShownRun } from '@/shared/types/plannedExecution';
 import { runState } from './automationState';
 import RunSheet, { useRunFacts } from './RunSheet';
 import type { PageNames } from './useAutomationNames';
@@ -16,12 +16,12 @@ const MORE = 10;
 
 interface Runs {
   /** Newest first. */
-  shown: RunRecord[];
+  shown: ShownRun[];
   /** Where the runs before these begin, or null at the first run ever. */
   older: number | null;
 }
 
-function RunRow({ record, at, names, onSelect }: { record: RunRecord; at: number; names: PageNames; onSelect: () => void }) {
+function RunRow({ record, at, names, onSelect }: { record: ShownRun; at: number; names: PageNames; onSelect: () => void }) {
   const i18n = useI18n();
   const { durationOf } = useRunFacts();
   const { state, text, detail } = runState(record, i18n, names);
@@ -56,7 +56,7 @@ export default function LastRuns({ execution, lastRunId, at, names, onRunAgain }
   const [runs, setRuns] = useState<Runs>();
   const [isFailed, setIsFailed] = useState(false);
   const [count, setCount] = useState(AT_FIRST);
-  const [openRun, setOpenRun] = useState<RunRecord>();
+  const [openRun, setOpenRun] = useState<ShownRun>();
   const { id } = execution;
 
   const read = useCallback(() => plannedExecutionsService.loadRuns(id).then(answer => {
@@ -104,7 +104,6 @@ export default function LastRuns({ execution, lastRunId, at, names, onRunAgain }
       )}
       <RunSheet
         record={openRun}
-        execution={execution}
         at={at}
         names={names}
         onClose={() => setOpenRun(undefined)}

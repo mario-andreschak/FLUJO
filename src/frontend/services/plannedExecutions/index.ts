@@ -3,6 +3,7 @@ import {
   PlannedExecution,
   PlannedExecutionStatus,
   RunRecord,
+  ShownRun,
 } from '@/shared/types/plannedExecution';
 import type { AppProblem } from '@/shared/types/execution/errors';
 import { createLogger } from '@/utils/logger';
@@ -239,7 +240,7 @@ class PlannedExecutionsService {
   }
 
   /** Oldest first. `older` asks for the runs before these; null at the first run ever. */
-  async loadRuns(id: string, before?: number): Promise<{ runs: RunRecord[]; older: number | null } | null> {
+  async loadRuns(id: string, before?: number): Promise<{ runs: ShownRun[]; older: number | null } | null> {
     try {
       const response = await fetch(`/api/planned-executions/${id}/runs${before === undefined ? '' : `?before=${before}`}`);
       if (!response.ok) {

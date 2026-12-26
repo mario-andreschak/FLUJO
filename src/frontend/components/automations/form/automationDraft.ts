@@ -7,9 +7,11 @@ import type { PlannedExecutionInput, PlannedExecutionPatch } from '@/frontend/se
 import {
   automationAiGate,
   mcpEventSource,
+  tellOf,
   validateAutomationAiGate,
   withoutLegacyAiGate,
   type AutomationAiGate,
+  type AutomationTell,
   type OverlapStrategy,
   type PlannedExecution,
   type StartRestriction,
@@ -28,7 +30,7 @@ export interface AutomationDraft {
   personaId?: string;
   behaviorSlotKey?: string;
   prompt: string;
-  saveConversations: boolean;
+  tell: AutomationTell;
   approvalPolicy: NonNullable<PlannedExecution['approvalPolicy']>;
   overlapStrategy: OverlapStrategy;
   startRestriction: StartRestriction;
@@ -63,7 +65,7 @@ export function draftOf(execution?: PlannedExecution, timezone?: string): Automa
     personaId: execution?.personaId,
     behaviorSlotKey: execution?.behaviorSlotKey,
     prompt: execution?.prompt ?? '',
-    saveConversations: execution?.saveConversations === true,
+    tell: execution ? tellOf(execution) : 'always',
     approvalPolicy: execution?.approvalPolicy ?? 'auto',
     // "Only one at a time" says the same as every overlap rule except side by side.
     overlapStrategy: startRestriction === 'singleton' && overlapStrategy === 'parallel' ? 'queue' : overlapStrategy,

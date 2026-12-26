@@ -91,6 +91,10 @@ export function chatFolderOf(binding: ChatProjectBinding): NonNullable<Conversat
   return { path: binding.path, name: path.basename(binding.project), ...(branch ? { branch } : {}) };
 }
 
+/** A run of an automation, and not a helper of one. */
+export const isRunOfAutomation = ({ source, plannedExecutionId, parentConversationId }: Pick<ConversationSummary, 'source' | 'plannedExecutionId' | 'parentConversationId'>): boolean =>
+  Boolean(plannedExecutionId) && (source === 'schedule' || source === 'trigger' || (!source && !parentConversationId));
+
 function isAutomation(state: SharedState): boolean {
   return state.source === 'schedule'
     || (!state.source && Boolean(state.plannedExecutionId) && !state.parentConversationId);
@@ -111,9 +115,10 @@ export function conversationSidebarTitle(
   return (isNamedByPrompt && state.statisticsPlannedExecutionName?.trim()) || state.title || fallbackTitle;
 }
 
-/** The chat this one stands under: the one that asked for it, or the meeting it takes part in. */
-export const chatAboveOf = ({ parentConversationId, meetingParticipant }: Pick<SharedState, 'parentConversationId' | 'meetingParticipant'>): string | undefined =>
-  parentConversationId ?? meetingParticipant?.belongsTo ?? meetingParticipant?.meetingId;
+/** The chat this one stands under: the one that asked for it, or the meeting it takes part in. An automation stands on its own, whatever started it. */
+export const chatAboveOf = (state: Pick<SharedState, 'parentConversationId' | 'meetingParticipant' | 'source' | 'plannedExecutionId'>): string | undefined =>
+  isRunOfAutomation(state) ? undefined
+    : state.parentConversationId ?? state.meetingParticipant?.belongsTo ?? state.meetingParticipant?.meetingId;
 
 export function summarizeConversation(state: SharedState, fallbackId: string): ConversationSummary {
   const agentName = state.flowSnapshot?.name ?? state.statisticsFlowName;
@@ -128,6 +133,7 @@ export function summarizeConversation(state: SharedState, fallbackId: string): C
     updatedAt: state.updatedAt || 0,
     ...(state.lastUserMessageAt !== undefined ? { lastUserMessageAt: state.lastUserMessageAt } : {}),
     ...(state.plannedExecutionId !== undefined ? { plannedExecutionId: state.plannedExecutionId } : {}),
+    ...(isRunOfAutomation(state) && state.unattended === false ? { hasPerson: true as const } : {}),
     ...(chatAboveOf(state) !== undefined ? { parentConversationId: chatAboveOf(state) } : {}),
     ...(state.rootConversationId !== undefined ? { rootConversationId: state.rootConversationId } : {}),
     ...(state.subflowLane?.sessionKey ? { sessionKey: state.subflowLane.sessionKey } : {}),
