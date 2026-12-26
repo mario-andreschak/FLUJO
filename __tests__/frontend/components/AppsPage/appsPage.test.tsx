@@ -221,7 +221,9 @@ it('says at the name why it was not taken, and shows the name the app has', asyn
   const name = screen.getByRole('textbox', { name: 'Name' });
   type(name, 'post');
   fireEvent.blur(name);
-  await waitFor(() => expect(name).toHaveAccessibleDescription('Not saved: The disk is full.'));
+  await waitFor(() => expect(name).toHaveAccessibleDescription(/^Not saved\./));
+  await showDetails();
+  expect(name).toHaveAccessibleDescription(/The disk is full\./);
   expect(name).toHaveValue('mail');
 });
 

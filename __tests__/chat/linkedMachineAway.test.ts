@@ -204,6 +204,19 @@ it('stops the run there when the person stops while the machine is away', async 
   expect(line.stopped).toEqual([line.asked[0].id]);
 });
 
+it('stops the run there also when FLUJO is closed before the machine is back', async () => {
+  await ask('evening');
+  line.goOut();
+  await saysItWaits('evening');
+  await server.api().stopChat('evening', { run: (await open('evening')).run!.id, messages: [] });
+  await waitUntil(async () => (await open('evening')).run === undefined, { waitingFor: 'the end here' });
+  await server.restart();
+  expect(line.stopped).toEqual([]);
+  line.isOut = false;
+  await waitUntil(() => line.stopped.length > 0, { waitingFor: 'the machine to hear of it' });
+  expect(line.stopped).toEqual([line.asked[0].id]);
+});
+
 it('goes on with another AI at once when the person chooses one meanwhile', async () => {
   await ask('other');
   line.goOut();
