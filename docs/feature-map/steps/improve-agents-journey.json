@@ -4,7 +4,7 @@
   { "do": "shot", "out": "improve-agents/examples.png" },
   { "do": "click", "role": "button", "name": "Start the test", "exact": true, "settle": false },
   { "do": "expect-text", "text": "A better version was found.", "timeout": 180000 },
-  { "do": "expect-text", "text": "It was checked on new examples: 1." },
+  { "do": "expect-text", "text": "Checked on new examples: 1. It was worse in none of them." },
   { "do": "shot", "out": "improve-agents/result.png" },
   { "do": "aria", "out": "improve-agents/result.yml" },
   { "do": "click", "role": "button", "name": "Use the better version", "exact": true },
