@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkConditionalSteps, checkFeatureMap, checkStepFiles, findPages, pageRoutes, parseEntry, SECTIONS } from './check-feature-map.mjs';
+import { checkConditionalSteps, checkFeatureMap, checkStepFiles, checkStepWords, findPages, pageRoutes, parseEntry, SECTIONS } from './check-feature-map.mjs';
+import { englishTexts } from './step-words.mjs';
 
 const entry = (title, routes, sections = SECTIONS) => [
   `# ${title}`,
@@ -88,5 +89,28 @@ test('"when" and "requires" asides are caught too, and the fix names the "(needs
     const [problem] = checkConditionalSteps([{ name: 'waves.md', content: drivingEntry(`- **Look** (${aside}): open the page.`) }]);
     assert.ok(problem.includes(`"(${aside})"`), problem);
     assert.match(problem, /Start the parentheses with "needs"/);
+  }
+});
+
+test('a step that looks for words FLUJO does not say any more is named', () => {
+  const catalog = `
+  'proof.after': ['Checked on new examples: {count}. It was worse in none of them.', 'Comprobada: {count}.'],
+  'box.more': ["More for {name}", 'Más de {name}'],
+  'box.dont': ['Don\\'t ask', 'No preguntar'],
+`;
+  const says = { texts: englishTexts(catalog), code: "const SAMPLE = 'Weather package';" };
+  const words = (...steps) => checkStepWords(['some.json'], () => steps, says);
+  assert.deepEqual(words(
+    { do: 'expect-text', text: 'Checked on new examples: 1.' },
+    { do: 'click', role: 'button', name: 'More for Weather package' },
+    { do: 'click', role: 'radio', name: "Don't ask" },
+    { do: 'fill', label: 'Weather', value: 'Rain today' },
+    { do: 'expect-text', text: 'Rain today' },
+    { do: 'expect-text', text: 'The tool answered', isNotOneText: true },
+  ), []);
+  for (const text of ['It was checked on new examples: 1.', 'More for Unknown thing', 'Comprobada: 1.']) {
+    const [problem, ...others] = words({ do: 'shot', out: 'a.png' }, { do: 'expect-text', text });
+    assert.ok(problem.startsWith(`docs/feature-map/steps/some.json, step 2: FLUJO nowhere says "${text}".`), problem);
+    assert.deepEqual(others, []);
   }
 });

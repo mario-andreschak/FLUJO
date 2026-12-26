@@ -1,6 +1,6 @@
 [
   { "do": "fill", "label": "Search the directory", "value": "weather" },
-  { "do": "expect-no-text", "text": "Sample package 01" },
+  { "do": "expect-no-text", "text": "Sample package 01", "isNotOneText": true },
   { "do": "click", "role": "button", "name": "Weather package" },
   { "do": "expect-text", "text": "You can leave a field empty and fill it in later.", "within": { "role": "dialog", "name": "Install Weather package" } },
   { "do": "shot", "out": "packages/missing.png" },
