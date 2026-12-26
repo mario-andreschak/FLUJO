@@ -147,7 +147,7 @@ describe('two editors save the same flow', () => {
     await changeMember(ids.team, { userId: ids.ben, remove: true }, { ...people.anna });
     const response = await save('ben', { name: 'after removal' }, 'f1000');
     expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({ error: 'Unknown workspace: sales-ws' });
+    expect(await response.json()).toEqual({ error: 'Unknown workspace: sales-ws', code: 'UNKNOWN_WORKSPACE' });
     await changeMember(ids.team, { userId: ids.ben, role: 'member' }, { ...people.anna });
   });
 

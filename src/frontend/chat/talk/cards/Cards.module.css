@@ -24,6 +24,26 @@
   background: none;
 }
 
+.oneLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.oneLine .title {
+  color: var(--text-3);
+  font-size: 13.5px;
+  font-weight: 400;
+}
+
+.oneLine .buttons {
+  margin: 0;
+}
+
 .title {
   margin: 0;
   color: var(--text);

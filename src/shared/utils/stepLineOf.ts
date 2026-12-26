@@ -131,14 +131,18 @@ function first(given: Arguments, ...names: string[]): string | undefined {
   return names.map(name => given.get(name)).find(value => value !== undefined);
 }
 
-/** As the person knows the file: inside the folder of the chat by its path, elsewhere by its name. */
-function shortPath(path: string, folder: string | undefined): string {
+function wholePath(path: string, folder: string | undefined): string {
   const plain = path.replaceAll('\\', '/').replace(/^file:\/+(?=[A-Za-z]:|\/)/, '');
   const base = folder?.replaceAll('\\', '/').replace(/\/+$/, '');
   if (base && plain.toLowerCase().startsWith(`${base.toLowerCase()}/`)) return plain.slice(base.length + 1);
-  if (base && plain.toLowerCase() === base.toLowerCase()) return base.split('/').at(-1)!;
-  const absolute = /^([A-Za-z]:|\/|[a-z][a-z\d+.-]*:\/\/)/.test(plain);
-  return absolute ? plain.split('/').filter(Boolean).at(-1) ?? plain : plain.replace(/^\.\//, '');
+  return plain.replace(/^\.\//, '');
+}
+
+/** As the person knows the file: inside the folder of the chat by its path, elsewhere by its name. */
+function shortPath(path: string, folder: string | undefined): string {
+  const whole = wholePath(path, folder);
+  const isAbsolute = /^([A-Za-z]:|\/|[a-z][a-z\d+.-]*:\/\/)/.test(whole);
+  return isAbsolute ? whole.split('/').filter(Boolean).at(-1) ?? whole : whole;
 }
 
 function shortCommand(command: string): string | undefined {
@@ -155,6 +159,15 @@ function shortAddress(address: string): string {
     return address;
   }
 }
+
+interface Words {
+  path(path: string, folder: string | undefined): string;
+  command(command: string): string | undefined;
+  address(address: string): string;
+}
+
+const short: Words = { path: shortPath, command: shortCommand, address: shortAddress };
+const whole: Words = { path: wholePath, command: command => command, address: address => address };
 
 function plain(name: string): string {
   return snake(name).replaceAll('_', ' ').trim();
@@ -185,18 +198,14 @@ function withTarget(
   return target ? { key: named, values: { [value]: target } } : { key: unnamed };
 }
 
-/**
- * The plain sentence of one step of the work, whoever did it: Claude, Codex, Antigravity and FLUJO's own tools name
- * their tools differently. The talk, the list and the details all say it with this sentence.
- */
-export function stepLineOf(facts: StepFacts, folder?: string): StepSentence {
+function sentenceOf(facts: StepFacts, folder: string | undefined, words: Words): StepSentence {
   const { tool, app } = toolAndAppOf(facts);
   const name = snake(tool);
   const given = argumentsOf(facts.arguments);
 
   if (forwarders.has(name)) {
     const inner = forwarded(facts, given);
-    if (inner && !forwarders.has(snake(inner.toolName))) return stepLineOf(inner, folder);
+    if (inner && !forwarders.has(snake(inner.toolName))) return sentenceOf(inner, folder, words);
   }
   if (name.startsWith(HANDOFF_TOOL_PREFIX)) {
     return { key: 'chat.step.wentOn', values: { step: plain(name.slice(HANDOFF_TOOL_PREFIX.length)) } };
@@ -212,7 +221,7 @@ export function stepLineOf(facts: StepFacts, folder?: string): StepSentence {
     given, 'path', 'file_path', 'absolute_path', 'target_file', 'notebook_path', 'file', 'uri', 'source',
     'directory_path', 'directory', 'dir_path',
   );
-  const path = pathGiven && shortPath(pathGiven, folder);
+  const path = pathGiven && words.path(pathGiven, folder);
   const query = first(given, 'query', 'pattern', 'content', 'name_pattern', 'search_text', 'q');
 
   switch (kind) {
@@ -224,14 +233,14 @@ export function stepLineOf(facts: StepFacts, folder?: string): StepSentence {
       const patch = first(given, 'patch', 'input');
       const patched = [...(patch?.matchAll(/^\*\*\* (?:Update|Add|Delete) File: (.+)$/gm) ?? [])];
       return patched.length === 1
-        ? { key: 'chat.step.changed', values: { target: shortPath(patched[0][1].trim(), folder) } }
+        ? { key: 'chat.step.changed', values: { target: words.path(patched[0][1].trim(), folder) } }
         : withTarget(path, 'chat.step.changed', 'chat.step.changedFiles');
     }
     case 'delete':
       return withTarget(path, 'chat.step.deleted', 'chat.step.deletedFiles');
     case 'run': {
       const command = first(given, 'command', 'cmd', 'command_line', 'script', 'input');
-      return withTarget(command && shortCommand(command), 'chat.step.ran', 'chat.step.ranCommand', 'command');
+      return withTarget(command && words.command(command), 'chat.step.ran', 'chat.step.ranCommand', 'command');
     }
     case 'wait':
       return { key: 'chat.step.waited' };
@@ -247,7 +256,7 @@ export function stepLineOf(facts: StepFacts, folder?: string): StepSentence {
       return withTarget(query, 'chat.step.searchedWebFor', 'chat.step.searchedWeb', 'query');
     case 'page': {
       const address = first(given, 'url', 'uri', 'address');
-      return withTarget(address && shortAddress(address), 'chat.step.opened', 'chat.step.openedPage');
+      return withTarget(address && words.address(address), 'chat.step.opened', 'chat.step.openedPage');
     }
     case 'todo':
       return { key: 'chat.step.todo' };
@@ -271,3 +280,12 @@ export function stepLineOf(facts: StepFacts, folder?: string): StepSentence {
         : tool === facts.toolName ? { key: 'chat.step.usedTool' } : { key: 'chat.step.used', values: { tool: plain(tool) } };
   }
 }
+
+/**
+ * The plain sentence of one step of the work, whoever did it: Claude, Codex, Antigravity and FLUJO's own tools name
+ * their tools differently. The talk, the list and the details all say it with this sentence.
+ */
+export const stepLineOf = (facts: StepFacts, folder?: string): StepSentence => sentenceOf(facts, folder, short);
+
+/** The same sentence with all of the path, the command or the address: two files can have the same name. */
+export const wholeStepLineOf = (facts: StepFacts, folder?: string): StepSentence => sentenceOf(facts, folder, whole);

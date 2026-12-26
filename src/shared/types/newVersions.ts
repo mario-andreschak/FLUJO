@@ -38,9 +38,11 @@ export interface VersionNews {
   isLater: boolean;
   /** FLUJO can renew itself; otherwise `command` does it. */
   canRenew: boolean;
+  /** Whatever started FLUJO starts it again when it is asked to. */
+  canStartAgain: boolean;
   command?: string;
   /**
-   * `isBack`: this leads to the version before, not to a newer one. `saving`: FLUJO starts again once everything is saved, and
+   * Also while the same version starts again. `isBack`: this leads to the version before, not to a newer one. `saving`: FLUJO starts again once everything is saved, and
    * `problem` says why something is not.
    */
   renewal?: { version: string; isBack: boolean } & ({ step: 'fetching' | 'restarting' } | { step: 'saving'; problem: SaveProblem });
@@ -57,4 +59,4 @@ export interface VersionNews {
   build: string;
 }
 
-export type VersionAction = 'look' | 'renew' | 'stop' | 'later' | 'back' | 'say';
+export type VersionAction = 'look' | 'renew' | 'stop' | 'later' | 'back' | 'say' | 'startAgain';

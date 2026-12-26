@@ -29,7 +29,7 @@ const makeApp = async (name: string, changes: Partial<MCPServerConfig> = {}) => 
   await fs.copyFile(path.resolve('__tests__/mcp/fixtures/classicStdioServer.mjs'), program);
   expect(await flujo.withApps((apps) => apps.updateServerConfig(name, {
     name, transport: 'stdio', command: process.execPath, args: [program], rootPath: folder, env: { ECHO: `answer of ${name}` }, disabled: false, ...changes,
-  } as never))).toMatchObject({ name });
+  } as never, { add: true }))).toMatchObject({ name });
 };
 
 beforeAll(async () => { flujo = await RealChatServer.start(); });

@@ -2,12 +2,13 @@
 
 import React, { useState } from 'react';
 import { Alert, Box, Typography } from '@mui/material';
-import { Question, QuietButton } from '@/frontend/components/ui';
+import { Question, QuietButton, Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { SnapshotStatus } from '@/shared/types/snapshot';
 import WhenRead from '@/frontend/components/shared/WhenRead';
+import { useMay } from '@/frontend/access/rights';
 import { useReading } from '@/frontend/hooks/useReading';
-import { request } from '@/frontend/utils/request';
+import { reasonOf, request } from '@/frontend/utils/request';
 import { EarlierFileStateValues } from './EarlierValues';
 import { useSize } from './useSize';
 
@@ -15,11 +16,12 @@ import { useSize } from './useSize';
 export default function FileStatesSettings() {
   const { t, formatNumber } = useI18n();
   const size = useSize();
+  const mayUseComputer = useMay('host');
   const reading = useReading<SnapshotStatus>('/api/snapshots');
   const status = reading.value;
   const [isAsking, setIsAsking] = useState(false);
   const [isWorking, setIsWorking] = useState(false);
-  const [notice, setNotice] = useState<{ severity: 'success' | 'error'; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ severity: 'success' | 'error'; text: React.ReactNode } | null>(null);
 
   const run = async (work: () => Promise<string>, failed: string) => {
     setIsWorking(true);
@@ -27,8 +29,8 @@ export default function FileStatesSettings() {
     try {
       setNotice({ severity: 'success', text: await work() });
       await reading.readAgain();
-    } catch {
-      setNotice({ severity: 'error', text: failed });
+    } catch (error) {
+      setNotice({ severity: 'error', text: <Reason says={failed}>{reasonOf(error)}</Reason> });
     } finally {
       setIsWorking(false);
     }
@@ -56,7 +58,7 @@ export default function FileStatesSettings() {
       </WhenRead>
       {status?.overBudget && <Alert severity="warning" sx={{ mt: 1 }}>{t('settings.fileStates.full')}</Alert>}
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, ml: -1.5, mt: 0.5 }}>
-        {status?.localFolderAccessSupported && (
+        {status?.localFolderAccessSupported && mayUseComputer && (
           <QuietButton disabled={isWorking} onClick={() => void openFolder()}>{t('settings.fileStates.openFolder')}</QuietButton>
         )}
         {count > 0 && (

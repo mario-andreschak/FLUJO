@@ -217,7 +217,7 @@ describe('what is changed here', () => {
   });
 
   it('loses there what it lost here, and an app stays switched on or off as it is there', async () => {
-    await on(desk, () => mcpService.updateServerConfig('search', app({ folder: 'Web', headers: { 'X-Team': 'red' } } as Partial<MCPServerConfig>)));
+    await on(desk, () => mcpService.updateServerConfig('search', app({ folder: 'Web', headers: { 'X-Team': 'red' } } as Partial<MCPServerConfig>), { add: true }));
     await choose({ kinds: ['mcp-server'] });
     await on(laptop, async () => {
       const stored = await loadItem<Record<string, MCPServerConfig>>(StorageKey.MCP_SERVERS, {});
@@ -451,11 +451,11 @@ describe('keys', () => {
   it('of something that was there before stay, whether this machine has another key or none', async () => {
     await on(laptop, async () => {
       await modelService.addModel(model({ ApiKey: 'sk-laptop' }));
-      await mcpService.updateServerConfig('search', app({ env: { SEARCH_TOKEN: { value: 'mine', metadata: { isSecret: true } } } }));
+      await mcpService.updateServerConfig('search', app({ env: { SEARCH_TOKEN: { value: 'mine', metadata: { isSecret: true } } } }), { add: true });
     });
     await on(desk, async () => {
       await modelService.addModel(model());
-      await mcpService.updateServerConfig('search', app({ env: { SEARCH_TOKEN: { value: '', metadata: { isSecret: true } } } }));
+      await mcpService.updateServerConfig('search', app({ env: { SEARCH_TOKEN: { value: '', metadata: { isSecret: true } } } }), { add: true });
     });
     await choose({ kinds: ['model', 'mcp-server'], withKeys: true });
     expect(await keyThere()).toBe('sk-laptop');
@@ -483,7 +483,7 @@ describe('keys', () => {
     const open = async (value?: { value: string }) => value && decryptApiKey(value.value);
     return { url: 'serverUrl' in stored ? stored.serverUrl : '', token: await open(stored.env.SEARCH_TOKEN as { value: string }), header: await open(stored.headers?.Authorization) };
   });
-  const saveApp = (extra: Partial<MCPServerConfig>) => mcpService.updateServerConfig('search', app(extra));
+  const saveApp = (extra: Partial<MCPServerConfig>) => mcpService.updateServerConfig('search', app(extra), { add: true });
   const byHand = (kind: 'model' | 'mcp-server', id: string, replace = false) => on(desk, () =>
     copyToMachine(mockLaptop, { items: [{ kind, id }], withSecrets: false, ...(replace ? { replace } : {}) }));
 
@@ -709,8 +709,8 @@ describe('what cannot be stored there', () => {
   const localApp = { name: 'search', transport: 'stdio', command: 'uvx', args: ['search'], disabled: true, rootPath: '', env: {} } as unknown as MCPServerConfig;
 
   it('is told once, also when an agent needs it, and the choice to replace it stays', async () => {
-    await on(laptop, () => mcpService.updateServerConfig('search', { ...localApp, command: 'node' } as Partial<MCPServerConfig>));
-    await on(desk, () => mcpService.updateServerConfig('search', localApp));
+    await on(laptop, () => mcpService.updateServerConfig('search', { ...localApp, command: 'node' } as Partial<MCPServerConfig>, { add: true }));
+    await on(desk, () => mcpService.updateServerConfig('search', localApp, { add: true }));
     await choose({ kinds: ['mcp-server'] });
     expect((await view()).leftAlone).toMatchObject([{ why: 'different' }]);
 

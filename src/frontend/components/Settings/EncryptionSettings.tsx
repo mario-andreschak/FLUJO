@@ -4,6 +4,7 @@ import React from 'react';
 import { Alert, Typography } from '@mui/material';
 import WhenRead from '@/frontend/components/shared/WhenRead';
 import { Fold } from '@/frontend/components/ui';
+import Needs from '@/frontend/access/Needs';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReading } from '@/frontend/hooks/useReading';
 import { request } from '@/frontend/utils/request';
@@ -23,7 +24,7 @@ interface Status {
 }
 
 async function readStatus(address: string): Promise<Status> {
-  const answer = await request<Record<string, unknown>>(address, 'POST', { action: 'status' });
+  const answer = await request<Record<string, unknown>>(address);
   const protection = PROTECTIONS.find((known) => known === answer.protection);
   if (typeof answer.initialized !== 'boolean' || !protection) throw new Error('Encryption status unavailable');
   return {
@@ -61,19 +62,19 @@ function Protected({ initialized, protection, locked, lostKeys, systemKey, open 
       {protection === 'uninitialized' && (
         <>
           <Typography color="textSecondary">{t('settings.encryption.newHelp')}</Typography>
-          <SetPasswordForm />
+          <Needs right="admin"><SetPasswordForm /></Needs>
         </>
       )}
       {protection === 'passphrase' && (
         <>
           <Typography color="textSecondary">{t('settings.encryption.lostPassword')}</Typography>
-          <Fold title={t('settings.encryption.changeTitle')} defaultOpen={open}><ChangePasswordForm /></Fold>
+          <Fold title={t('settings.encryption.changeTitle')} defaultOpen={open}><Needs right="admin"><ChangePasswordForm /></Needs></Fold>
         </>
       )}
       {initialized && (
         <Fold title={t('settings.migration.title')} defaultOpen={open}>
           {protection === 'os-store' && <Typography color="textSecondary" sx={{ mb: 1 }}>{t('settings.systemKey.passwordInstead')}</Typography>}
-          <CredentialMigrationSettings />
+          <Needs right="admin"><CredentialMigrationSettings /></Needs>
         </Fold>
       )}
     </>

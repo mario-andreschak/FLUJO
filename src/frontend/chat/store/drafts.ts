@@ -4,7 +4,7 @@ import { v4 as uuid } from 'uuid';
 import type { FileReference } from '@/shared/types/chatPage';
 import { detailOf, type Asking } from './asking';
 import type { Core } from './core';
-import type { DeviceStorage } from './deviceStorage';
+import type { DeviceStorage, LeftDrafts } from './deviceStorage';
 import { withNames, withWords } from './mentions';
 import { isEmptyDraft, type ChatDraft, type DraftFile, type WrittenBefore } from './state';
 import type { Uploads } from './uploads';
@@ -28,17 +28,35 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
   const drafts = new Map<string, ChatDraft>();
   const writing = new Set<string>();
   const unsaved = new Set<string>();
+  const beingWritten = new Set<ChatDraft>();
   const heardBeforeReading: ChatDraft[] = [];
   let savedOnesAreRead = false;
+  let hasLeft = false;
 
   const keep = (draft: ChatDraft) => {
     drafts.set(draft.chat, draft);
     core.setLocal({ drafts: new Map([...drafts].filter(([, kept]) => !isEmptyDraft(kept))) });
   };
 
-  const write = (chat: string) => {
+  const leaveUnwritten = () => {
+    const unwritten = [...drafts.values()].filter(draft => !isEmptyDraft(draft) && (unsaved.has(draft.chat) || beingWritten.has(draft)));
+    hasLeft = unwritten.length > 0;
+    device.leaveDrafts(hasLeft ? { drafts: unwritten, beforeReading: !savedOnesAreRead } : undefined);
+  };
+
+  const write = async (chat: string) => {
+    const draft = drafts.get(chat)!;
     unsaved.delete(chat);
-    return device.putDraft(drafts.get(chat)!, uploads.bytes);
+    beingWritten.add(draft);
+    try {
+      await device.putDraft(draft, uploads.bytes);
+    } catch (error) {
+      unsaved.add(chat);
+      throw error;
+    } finally {
+      beingWritten.delete(draft);
+      if (hasLeft) leaveUnwritten();
+    }
   };
 
   const save = async (chat: string) => {
@@ -158,15 +176,20 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
       const commands = drafts.get(chat)?.commands;
       unsaved.delete(chat);
       keep({ chat, text: '', files: [], commands, updatedAt: at });
+      if (hasLeft) leaveUnwritten();
       if (commands?.length) change(chat, {});
       return at;
     },
     /**
      * What was in the boxes last time, or what another window wrote into them meanwhile. Something typed here before
-     * it was read stands behind it.
+     * it was read stands behind it, and so does what an earlier page left that ended before it was read there.
      */
-    takeSaved(saved: readonly ChatDraft[]) {
+    takeSaved(saved: readonly ChatDraft[], left: readonly LeftDrafts[]) {
+      const [unread, known] = partition(left, ({ beforeReading }) => beforeReading)
+        .map(pages => pages.flatMap(page => page.drafts));
+      for (const draft of unread) putInFront(draft.chat, { ...draft, words: withCommands(draft) });
       savedOnesAreRead = true;
+      heardBeforeReading.push(...known);
       const newest = new Map(saved.map(draft => [draft.chat, draft]));
       for (const draft of heardBeforeReading.splice(0)) if (isNewerThan(draft, newest.get(draft.chat))) newest.set(draft.chat, draft);
       for (const draft of newest.values()) {
@@ -174,6 +197,7 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
         if (draft.commands?.length || drafts.has(chat)) putInFront(chat, { ...draft, words: withCommands(draft) });
         else {
           keep(draft);
+          if (known.includes(draft)) unsaved.add(chat);
           for (const file of draft.files) uploads.bring(file).catch(() => undefined);
         }
       }
@@ -184,10 +208,14 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
       if (!savedOnesAreRead) heardBeforeReading.push(draft);
       else if (isNewerThan(draft, drafts.get(draft.chat))) keep(draft);
     },
-    /** Writes what is not on the device yet, without waiting for a write under way. */
+    /**
+     * The page may go away: what is not on the device yet is written without waiting for a write under way. A write that
+     * is cut off, or that this page cannot begin yet, is left for the next page.
+     */
     flush() {
+      leaveUnwritten();
       if (!savedOnesAreRead) return;
-      for (const chat of [...unsaved]) write(chat).catch(() => unsaved.add(chat));
+      for (const chat of [...unsaved]) write(chat).catch(() => undefined);
     },
   };
 }

@@ -7,6 +7,7 @@ import {
   type PlannedExecutionPatch,
   type SaveAnswer,
 } from '@/frontend/services/plannedExecutions';
+import { serverNow } from '@/frontend/services/serverClock';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('frontend/components/automations/page/useAutomations');
@@ -44,7 +45,7 @@ export function useAutomations() {
     isReading.current = true;
     return plannedExecutionsService.list({ throwOnError: true }).then(({ executions, paused, timezone }) => {
       if (!isCurrent()) return true;
-      setLoaded({ entries: executions, paused, timezone, at: Date.now() });
+      setLoaded({ entries: executions, paused, timezone, at: serverNow() });
       setIsStale(false);
       setPauseInDoubt(wanted => wanted === paused ? undefined : wanted);
       return true;
@@ -58,7 +59,7 @@ export function useAutomations() {
 
   useEffect(() => () => { lastRead.current += 1; }, []);
   useUpToDate(['automations'], () => isReading.current ? false : load());
-  useInterval(() => setLoaded(shown => shown && { ...shown, at: Date.now() }), MINUTE);
+  useInterval(() => setLoaded(shown => shown && { ...shown, at: serverNow() }), MINUTE);
 
   const write = async <Answer>(send: () => Promise<Answer>): Promise<Answer> => {
     writes.current += 1;

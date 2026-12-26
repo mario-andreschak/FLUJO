@@ -28,8 +28,8 @@ export default function Tasks({ section }: { section?: string }) {
   const tasks = detail.presentation.tasks.filter((task) => !hasEnded(task) && !items.get(task.id)?.goal);
   const ended = detail.presentation.tasks.filter(hasEnded);
   const selected = section ? items.get(section) : undefined;
-  const newTask = <QuietButton onClick={() => setAdding('task')}>{t('agentPage.task.new')}</QuietButton>;
-  const newGoal = <QuietButton onClick={() => setAdding('goal')}>{t(goals.length > 0 ? 'agentPage.goal.another' : 'agentPage.goal.give')}</QuietButton>;
+  const newTask = <QuietButton changes onClick={() => setAdding('task')}>{t('agentPage.task.new')}</QuietButton>;
+  const newGoal = <QuietButton changes onClick={() => setAdding('goal')}>{t(goals.length > 0 ? 'agentPage.goal.another' : 'agentPage.goal.give')}</QuietButton>;
   const deleted = <RecentlyDeletedMenu kind="persona-task" ownerId={agentId} onRestored={reload} />;
   const row = (task: PersonaTaskSummary) => {
     const item = items.get(task.id);

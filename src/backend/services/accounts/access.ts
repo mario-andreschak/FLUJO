@@ -301,6 +301,29 @@ export function decideBackgroundAccess(accounts: AccountsFile | null, workspace:
   return allow(grant);
 }
 
+/** The people whose rights background work has: whoever set it up, else the owner of the workspace (of a team, its owners). */
+export function peopleBehind(accounts: AccountsFile, workspace: string, actor: BackgroundActor): readonly AccountUser[] {
+  const owner = Object.prototype.hasOwnProperty.call(accounts.workspaces, workspace) ? accounts.workspaces[workspace] : undefined;
+  const ids = actor.startedBy !== undefined ? [actor.startedBy]
+    : owner?.ownerType === 'user' ? [owner.ownerId]
+      : accounts.teams.find(team => team.id === owner?.ownerId)?.members
+        .filter(member => member.state === 'member' && member.role === 'owner').map(member => member.userId) ?? [];
+  return accounts.users.filter(user => ids.includes(user.id) && !user.disabled);
+}
+
+/** May background work call this route? With the rights of the people behind it, never more. */
+export function decideBackgroundRouteAccess(accounts: AccountsFile, actor: BackgroundActor, workspace: string,
+  route: Pick<RouteAccessRequest, 'kind' | 'workspaceAction'>, now: number): AccessDecision {
+  const decision = decideBackgroundAccess(accounts, workspace, actor, now);
+  if (!decision.allowed) return decision;
+  const people = peopleBehind(accounts, workspace, actor);
+  if (route.kind === 'workspace' || route.kind === 'host') {
+    if (!people.some(person => workspaceActions(accounts, person, workspace).includes(route.workspaceAction))) return deny('workspace-admin-required');
+    return route.kind === 'workspace' || people.some(hasHostAccess) ? decision : deny('host-access-required');
+  }
+  return people.some(person => person.role === 'admin') ? allow('installation-admin') : deny('admin-required');
+}
+
 /**
  * The person the computer's own AI sign-ins belong to in multi-user mode, such
  * as the Google sign-in of its Antigravity CLI: the first person, the admin

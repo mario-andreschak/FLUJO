@@ -4,7 +4,17 @@ import React from 'react';
 import { Switch } from '@mui/material';
 import { SettingRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
+import { useReading } from '@/frontend/hooks/useReading';
+import { PHONES, PHONES_WITH_KEY } from '@/frontend/phone/messages';
+import { PhoneList, TellThisPhone } from '@/frontend/phone/PhoneMessages';
+import { isPhone } from '@/frontend/phone/thisPhone';
 import { askForNotifications, saveNotificationPreferences, useNotificationPreferences } from '@/frontend/notifications/preferences';
+import { request } from '@/frontend/utils/request';
+import type { ChangeTopic } from '@/shared/types/changes';
+import type { PhonesView } from '@/shared/types/phones';
+
+const TOPICS: readonly ChangeTopic[] = ['phones'];
 
 const EXPLANATIONS = {
   granted: 'settings.notifications.help',
@@ -13,7 +23,7 @@ const EXPLANATIONS = {
   unavailable: 'settings.notifications.unavailable',
 } as const;
 
-export default function NotificationSettings() {
+function TellThisComputer() {
   const { t } = useI18n();
   const { permission, wanted, always, sound } = useNotificationPreferences();
   const isAllowed = permission === 'granted';
@@ -51,6 +61,17 @@ export default function NotificationSettings() {
           </SettingRow>
         </>
       )}
+    </>
+  );
+}
+
+export default function NotificationSettings() {
+  const isOnPhone = useBrowserValue(isPhone, false);
+  const phones = useReading<PhonesView>(isOnPhone ? PHONES_WITH_KEY : PHONES, request, TOPICS);
+  return (
+    <>
+      {isOnPhone ? <TellThisPhone phones={phones} /> : <TellThisComputer />}
+      {(phones.value || !isOnPhone) && <PhoneList phones={phones} />}
     </>
   );
 }

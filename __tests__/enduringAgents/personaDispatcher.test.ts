@@ -1193,6 +1193,46 @@ describe('Persona Flow dispatcher', () => {
     expect(again.map(({ maintenancePlan }) => maintenancePlan!.read!.done)).toEqual([first, ...rest].map(({ maintenancePlan }) => maintenancePlan!.read!.done));
   });
 
+  it('begins waiting work soon after another FLUJO let go of the agent, and does not try while it is held', async () => {
+    const workspaceId = workspace('held-elsewhere');
+    const harness = makeHarness(workspaceId);
+    await saveTestPersona(workspaceId);
+    const { lease } = harness.makeClaim('work_of_the_other');
+    const saveLease = (status: PersonaLease['status']) => runWithWorkspace(workspaceId, () => saveCollectionItem(
+      ENDURING_AGENT_COLLECTIONS.leases, lease.personaId, { ...lease, status, ...(status === 'released' ? { releasedAt: Date.now() } : {}) },
+    ));
+    await saveLease('active');
+    const claim = harness.dependencies.claimNextPersonaActivity as jest.Mock;
+    const claimFree = claim.getMockImplementation()!;
+    claim.mockImplementation(async () => {
+      throw Object.assign(new Error('Held by another FLUJO.'), { code: 'PERSONA_BUSY', expiresAt: lease.expiresAt });
+    });
+    const system = getPersonaFilesystemClock();
+    const looks: Array<() => void> = [];
+    _setPersonaRuntimeClockForTests({
+      ...system,
+      setTimer: (fn, ms) => {
+        if (ms > 1_005) return system.setTimer(fn, ms);
+        looks.push(fn);
+        return { clear: () => undefined, unref: () => undefined };
+      },
+    });
+    try {
+      const { dispatch } = await harness.dispatcher.submit(dispatchInput(lease.personaId, 'held'));
+      await waitUntil(() => looks.length === 1, { waitingFor: 'the first look to be planned' });
+      looks[0]();
+      await waitUntil(() => looks.length === 2, { waitingFor: 'the next look to be planned' });
+      expect(claim).toHaveBeenCalledTimes(1);
+
+      await saveLease('released');
+      claim.mockImplementation(claimFree);
+      looks[1]();
+      await waitForDispatch(harness.dispatcher, dispatch.id, (record) => record?.state === 'completed');
+    } finally {
+      _setPersonaRuntimeClockForTests(undefined);
+    }
+  });
+
   it('tries again by itself after a pause when the AI was away', async () => {
     const workspaceId = workspace('memory-upkeep-retry');
     const harness = makeHarness(workspaceId, { enableMemoryMaintenance: true });

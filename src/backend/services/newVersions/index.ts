@@ -15,7 +15,7 @@ import { runWithWorkspace } from '@/utils/workspace';
 import { tellChangeEverywhere } from '@/utils/workspaceChanges';
 import { fetchBeside, folderFor, removeVersions, removeVersionsExcept } from './fetchBeside';
 import {
-  installationKind, installedBuild, isKeptByLauncher, mayLook, placeOf, RENEW_BY_HAND, runningBuild, runningVersion,
+  canStartAgain, installationKind, installedBuild, isKeptByLauncher, mayLook, placeOf, RENEW_BY_HAND, runningBuild, runningVersion,
 } from './installation';
 import { findNewest } from './newest';
 import { allowPrograms, endPrograms, RenewalFailure, untilEnded } from './programs';
@@ -104,6 +104,7 @@ export async function versionNews(): Promise<VersionNews> {
     newest,
     isLater: Boolean(newest) && isLater(saved, newest!.version),
     canRenew: Boolean(newest) && canRenewItself(saved),
+    canStartAgain: canStartAgain(),
     command: RENEW_BY_HAND[kind],
     renewal: runtime.renewal,
     ...await chatsAtWork(),
@@ -147,21 +148,29 @@ async function lookOnceADay(): Promise<void> {
   await lookForNewest().catch(error => log.debug('Could not look for a newer version; trying again later', error));
 }
 
+type Shown = { version: string; isBack: boolean };
+type Once = (start: () => void) => void;
+
 /**
- * Ends the work of this FLUJO the ordinary way, when `once` says so. Its launcher then starts the version chosen here. What is
+ * Ends the work of this FLUJO the ordinary way, when `once` says so. Its launcher then starts the version chosen by then. What is
  * not saved yet would be lost with it, so it waits for that first.
  */
-async function startVersion(version: Version, isNew: { patienceMs: number; isBack: boolean }, once: (start: () => void) => void = start => start()): Promise<void> {
-  const shown = { version: version.version, isBack: isNew.isBack };
+async function endAndStart(shown: Shown, choose: () => Promise<void>, once: Once = start => start()): Promise<void> {
   await everythingSaved({ stillWaiting: ([{ problem }]) => show({ ...shown, step: 'saving', problem }), signal: untilEnded() });
-  await writeChoice(getDataDir(), { installed: installedBuild(), use: version, other: runningVersion(), isNew });
+  await choose();
   show({ ...shown, step: 'restarting' });
   const { startAgain } = await import('@/backend/init');
   once(startAgain);
 }
 
+const startVersion = (version: Version, isNew: { patienceMs: number; isBack: boolean }, once?: Once): Promise<void> => endAndStart(
+  { version: version.version, isBack: isNew.isBack },
+  () => writeChoice(getDataDir(), { installed: installedBuild(), use: version, other: runningVersion(), isNew }),
+  once,
+);
+
 /** Whatever fails, this FLUJO goes on and says why. */
-async function goOn({ version, isBack }: { version: string; isBack: boolean }, error: unknown): Promise<void> {
+async function goOn({ version, isBack }: Shown, error: unknown): Promise<void> {
   const { reason, message } = RenewalFailure.from(error);
   log.warn(`FLUJO ${version} is not started (${reason}); ${runningVersion().version} goes on`, message);
   await change(saved => ({ ...saved, renewal: undefined, problem: reason === 'stopped' ? undefined : { version, reason, detail: message, isBack } }));
@@ -197,24 +206,35 @@ export async function stopFetching(): Promise<void> {
   if (runtime.renewal && runtime.renewal.step !== 'restarting') endPrograms(new RenewalFailure('stopped', ''));
 }
 
+/** `onceAnswered` waits until the page has its answer: a FLUJO that has just started ends faster than that. */
+async function endWith(shown: Shown, end: (once?: Once) => Promise<void>, onceAnswered: Once): Promise<void> {
+  const hasToWait = allWaitingSaves().length > 0;
+  const ending = end(hasToWait ? undefined : onceAnswered).catch(error => {
+    allowPrograms();
+    return goOn(shown, error);
+  });
+  if (!hasToWait) await ending;
+}
+
+/** Starts the same version again, so that what was chosen for the next start counts. */
+export async function startAnew(onceAnswered: Once): Promise<void> {
+  if (!canStartAgain() || runtime.renewal) return;
+  const shown = { version: runningVersion().version, isBack: false };
+  await endWith(shown, once => endAndStart(shown, async () => undefined, once), onceAnswered);
+}
+
 /**
  * Starts the version before again; the one left stays quiet, a newer one is said again. A version whose files were replaced
- * since is fetched again, and so is the one npx holds: its next start would replace it. `onceAnswered` waits until the page
- * has its answer: a FLUJO that has just started ends faster than that.
+ * since is fetched again, and so is the one npx holds: its next start would replace it.
  */
-export async function goBack(onceAnswered: (start: () => void) => void): Promise<void> {
+export async function goBack(onceAnswered: Once): Promise<void> {
   const { other, installed } = await readChoice(getDataDir()) ?? {};
   if (!other || !isKeptByLauncher() || runtime.renewal) return;
   const later = { version: runningVersion().version };
   if (!other.place && (installationKind() === 'npx' || installed !== installedBuild())) return fetchAndStart({ version: other.version, notes: [] }, true, later);
   await change(saved => ({ ...saved, saysNew: saved.saysNew ?? true, problem: undefined, later }));
-  const hasToWait = allWaitingSaves().length > 0;
-  const starting = startVersion(other, { patienceMs: LEAST_PATIENCE_MS, isBack: true }, hasToWait ? undefined : onceAnswered)
-    .catch(error => {
-      allowPrograms();
-      return goOn({ version: other.version, isBack: true }, error);
-    });
-  if (!hasToWait) await starting;
+  const isNew = { patienceMs: LEAST_PATIENCE_MS, isBack: true };
+  await endWith({ version: other.version, isBack: true }, once => startVersion(other, isNew, once), onceAnswered);
 }
 
 export const sayLater = () => change(({ problem, ...saved }) => {

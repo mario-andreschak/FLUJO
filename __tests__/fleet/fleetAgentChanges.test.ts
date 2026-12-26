@@ -217,7 +217,7 @@ describe('fleet_remove', () => {
     editor.nodes.push({ id: 'h', type: 'subflow', position: { x: 0, y: 0 }, data: { label: 'Help', type: 'subflow', properties: { subflowId: 'writer' } } });
     editor.nodes.push({ id: 'm', type: 'mcp', position: { x: 0, y: 0 }, data: { label: 'Search', type: 'mcp', properties: { boundServer: 'search' } } });
     await flowService.saveFlow(editor);
-    await mcpService.updateServerConfig('search', { name: 'search', transport: 'streamable', serverUrl: 'https://search.example/mcp', disabled: true, rootPath: '', env: {} } as unknown as MCPServerConfig);
+    await mcpService.updateServerConfig('search', { name: 'search', transport: 'streamable', serverUrl: 'https://search.example/mcp', disabled: true, rootPath: '', env: {} } as unknown as MCPServerConfig, { add: true });
   }));
 
   it('deletes an agent, a model and an app that are in use, names what uses them, and taking it back brings all of it back', async () => {

@@ -63,8 +63,8 @@ export default function TeamDetails({ team, page, factoryTree, onProblem, onShow
   }
   const chat = conversationId && chatPath(conversationId, workspace);
   const more: MoreMenuItem[] = [
-    ...(chat ? [{ key: 'chat', label: t('fleet.swarm.openChat'), ...(isHere ? { href: chat } : { onSelect: () => { void openThere(chat); } }) }] : []),
-    ...(onShowOnMap ? [{ key: 'map', label: t('machines.showOnMap'), onSelect: onShowOnMap }] : []),
+    ...(chat ? [{ key: 'chat', label: t('fleet.swarm.openChat'), ...(isHere ? { href: chat } : { onSelect: () => { void openThere(chat); }, onlyLooks: true }) }] : []),
+    ...(onShowOnMap ? [{ key: 'map', label: t('machines.showOnMap'), onSelect: onShowOnMap, onlyLooks: true }] : []),
   ];
   const stop = (pause: () => Promise<boolean>) => {
     const url = isHere ? FLEET_API.team(swarmId, workspace) : FLEET_API.machineTeam(machineId, swarmId, workspace);

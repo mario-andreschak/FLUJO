@@ -278,8 +278,7 @@ export async function startEnabledServers(
     }
 
     // Mark every enabled server as "connecting" up front so the MCP page shows a
-    // spinner for all of them while the sweep runs. connectServer() clears each
-    // entry as its attempt settles.
+    // spinner for all of them while the sweep runs.
     enabledServers.forEach((config) =>
       host.connectingServers().add(config.name),
     );
@@ -306,6 +305,7 @@ export async function startEnabledServers(
           log.error(`Failed to start server ${config.name}:`, error);
           // Swallow so one failure doesn't abort the others.
         });
+        host.connectingServers().delete(config.name);
       },
     );
   } finally {

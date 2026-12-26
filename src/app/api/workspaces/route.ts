@@ -36,6 +36,7 @@ import { AccountsDamagedError } from '@/backend/services/accounts/store';
 import { forgetKeptWorkspace } from '@/backend/services/fleet/keepInStep';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
 import { refusalOf } from '@/shared/refusal';
+import type { WorkspaceRight } from '@/shared/types/accounts';
 
 // FLUJO_INSTALLATION_WIDE_ROUTE: discovers and manages workspace namespaces.
 
@@ -139,7 +140,7 @@ async function signedInPerson(request: Request | undefined): Promise<SignedIn | 
 }
 
 /** Only the workspaces this person may open. Unknown and forbidden names look the same. */
-async function visibleWorkspaces(request: Request | undefined, person: SignedIn | null): Promise<WorkspaceInfo[]> {
+async function visibleWorkspaces(request: Request | undefined, person: SignedIn | null): Promise<(WorkspaceInfo & { may?: WorkspaceRight[] })[]> {
   const workspaces = await listWorkspaces();
   if (!person) return workspaces;
   const current = await signedInPerson(request);
@@ -147,7 +148,13 @@ async function visibleWorkspaces(request: Request | undefined, person: SignedIn 
   const entries = listAccessibleWorkspaces(current.accounts, current.principal, workspaces.map(workspace => workspace.name), Date.now());
   if (!Array.isArray(entries)) return [];
   const allowed = new Set(entries.map(entry => entry.workspace));
-  return workspaces.filter(workspace => allowed.has(workspace.name));
+  const elsewhere: WorkspaceRight[] = [
+    ...(hasHostAccess(current.user) ? ['host' as const] : []),
+    ...(current.user.role === 'admin' ? ['installation' as const] : []),
+  ];
+  return workspaces.filter(workspace => allowed.has(workspace.name)).map(workspace => ({
+    ...workspace, may: [...workspaceActions(current.accounts, current.user, workspace.name), ...elsewhere],
+  }));
 }
 
 /** In multi-user mode, renaming, deleting and changing folders need the workspace `admin` action; folders also need host access. */
@@ -175,6 +182,7 @@ export async function GET(request: Request = new Request('http://localhost/api/w
     return NextResponse.json({
       workspaces,
       defaultWorkspace: DEFAULT_WORKSPACE,
+      ...(person ? { person: person.user.id } : {}),
     });
   } catch (error) {
     log.error('Failed to list workspaces', error);

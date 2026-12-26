@@ -1,5 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import AccessEnded from '@/frontend/access/AccessEnded';
+import { startAccessWatch } from '@/frontend/access/accessWatch';
 import WorkspaceBootstrap from '@/frontend/components/WorkspaceBootstrap';
 import WorkspaceElsewhereNotice from '@/frontend/components/WorkspaceElsewhereNotice';
 import { useWorkspaces } from '@/frontend/hooks/useWorkspaces';
@@ -138,16 +140,20 @@ describe('another tab switching workspace (#1552)', () => {
     expect(navigationAttempts).toEqual([]);
   });
 
-  it('moves a tab whose workspace was deleted to the one the other tabs use, not to the default', async () => {
+  it('tells a tab whose workspace is gone, and leads to the one the other tabs use', async () => {
     otherTabSwitchesTo('team-b');
     const fetchMock = jest.fn().mockResolvedValue({
       ok: true, status: 200, json: async () => ({ workspaces: [{ name: 'default-workspace', color: '#000', isDefault: true, roots: [] }, { name: 'team-b', color: '#111', isDefault: false, roots: [] }] }),
     });
     Object.defineProperty(window, 'fetch', { configurable: true, writable: true, value: fetchMock });
 
+    startAccessWatch(undefined);
+    render(<AccessEnded />);
     renderHook(() => useWorkspaces());
 
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(await screen.findByRole('heading', { name: 'You can no longer open team-a.' })).toBeInTheDocument();
+    expect(navigationAttempts).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'To my workspace' }));
     expect(window.localStorage.getItem(WORKSPACE_STORAGE_KEY)).toBe('team-b');
     expect(navigationAttempts).toHaveLength(1);
   });

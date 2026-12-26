@@ -4,13 +4,20 @@ Use **Settings → Privacy and access → Who can open FLUJO** to choose one dep
 
 - **This computer only** (Localhost, the default) — only this computer; both listeners bind loopback.
 - **Devices in this network** (Local Network) — listen on all interfaces and accept private LAN addresses
-  and this machine's hostnames.
+  and this machine's hostnames. People sign in with their own names and passwords.
 - **The internet** (Public) — accept any hostname. This setting controls exposure, not owner
   authentication or user isolation; use it only behind authenticating HTTPS
   controls. Public/shared release acceptance remains open.
 
 The one setting controls the UI, API, OpenAI/MCP endpoints, Host/Origin guard,
 and MCP Apps sandbox binding together. Restart FLUJO after changing it.
+
+The two wider choices need a sign-in, and Settings asks for it in the same place.
+When nobody could sign in as FLUJO starts (no sign-in, damaged accounts, an owner
+file without a valid credential), it opens on its own computer only, whatever was
+chosen, and says so on every page. In a container FLUJO cannot tell its own
+computer from others: there it answers nobody until somebody can sign in, and the
+page names the command: `node bin/flujo.mjs users init <name>`.
 
 The [owner access source contract](../../docs/security/owner-access-v1.md) describes
 an opt-in native API bearer policy. It retains anonymous localhost behavior when

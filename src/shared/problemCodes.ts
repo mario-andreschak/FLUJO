@@ -1,12 +1,13 @@
 /** Every reason FLUJO names when it says no. The row `problem.<code>` of the catalogs tells it to the person. */
 export const PROBLEM_CODES = [
   'ADMIN_REQUIRED', 'HOST_ACCESS_REQUIRED', 'WORKSPACE_ADMIN_REQUIRED', 'TEAM_VIEW_ONLY', 'start-value', 'value-gone',
-  'ACCOUNT_SIGN_IN_REQUIRED', 'OWNER_INACTIVE', 'NOT_LOCAL', 'chat-works-elsewhere', 'message-already-read',
+  'ACCOUNT_SIGN_IN_REQUIRED', 'OWNER_INACTIVE', 'THIS_COMPUTER_ONLY', 'chat-works-elsewhere', 'message-already-read',
   'quick_chat_disabled', 'no_other_ai', 'protected', 'agent-name-needed', 'ai-connection-changed', 'MULTI_USER_OFF',
-  'ACCOUNTS_CHANGED', 'SIGN_IN_BUSY', 'SIGN_IN_FAILED', 'SIGN_IN_SLOWED', 'ACCOUNT_DISABLED', 'sign-in-name-invalid',
+  'ACCOUNTS_CHANGED', 'SIGN_IN_BUSY', 'SIGN_IN_FAILED', 'SIGN_IN_SLOWED', 'ACCOUNT_DISABLED', 'ACCOUNTS_DAMAGED',
+  'sign-in-name-invalid',
   'sign-in-name-taken', 'display-name-long', 'password-short', 'password-long', 'password-easy', 'last-admin',
   'person-gone', 'person-off', 'people-group-gone', 'people-group-owner-needed', 'people-group-owns',
-  'token-needs-permission', 'WORKSPACE_NAME_REQUIRED', 'WORKSPACE_ALREADY_EXISTS', 'WORKSPACE_NOT_FOUND',
+  'token-needs-permission', 'WORKSPACE_NAME_REQUIRED', 'WORKSPACE_ALREADY_EXISTS', 'WORKSPACE_NOT_FOUND', 'UNKNOWN_WORKSPACE',
   'DEFAULT_WORKSPACE_PROTECTED', 'WORKSPACE_INVALID_ROOTS', 'folder-not-here', 'folder-not-allowed', 'DIRTY_WORKTREE',
   'INVALID_BRANCH', 'NOT_A_REPOSITORY', 'WORKTREE_EXISTS', 'NOT_A_WORKTREE', 'backup-gone', 'choose-something',
   'file-gone', 'OPTIONS_CHANGED', 'FLOW_DELETE_REFUSED', 'MCP_SERVER_DELETE_REFUSED', 'PACKAGE_UNINSTALL_REFUSED',

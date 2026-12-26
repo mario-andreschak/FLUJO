@@ -19,6 +19,7 @@ import { mcpAppsEnabled } from '@/shared/utils/mcpClientFeatures';
 import { getHarnessExecution, harnessResourceSnapshot, withHarnessOutsideWork } from '@/backend/services/harness/executionScope';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } from '../security/bundledFlujoWorkload';
 import { executionApprovalFailure } from './executionApproval';
+import { executionRefusal, startRefusal } from './startRefusal';
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { v4 as uuidv4 } from "uuid";
@@ -70,6 +71,7 @@ import {
   type AcquireResult,
 } from "./mcpLeasePool";
 import { serverConfigInUse } from "./retiringServers";
+import { ByApp, connectionName } from "./connectionNames";
 import { disconnectAllServers, type DisconnectAllResult } from "./disconnectAll";
 import { currentServerName } from "./appNames";
 import { observeHostRequests } from "./runtimeActivity";
@@ -181,7 +183,7 @@ export class MCPService {
   // preserves the cross-module-instance sharing the global maps exist for, and
   // keeps every existing caller (and test that pokes global.__mcp_clients
   // directly) behaving byte-for-byte as it did before workspaces existed.
-  private stderrLogsBase: Map<string, string[]> = new Map(); // Store stderr logs for each server
+  private stderrLogsBase: Map<string, string[]> = new ByApp(); // Store stderr logs for each server
   private get stderrLogs(): Map<string, string[]> {
     return scopedRegistry("stderrLogs", this.stderrLogsBase);
   }
@@ -198,15 +200,15 @@ export class MCPService {
   }
   // De-dupes concurrent connectServer() calls for the same server (see connectServer below).
   private inFlightConnectsBase: Map<string, Promise<MCPServiceResponse>> =
-    new Map();
+    new ByApp();
   private get inFlightConnects(): Map<string, Promise<MCPServiceResponse>> {
     return scopedRegistry("inFlightConnects", this.inFlightConnectsBase);
   }
-  private connectionRetryTimersBase: Map<string, NodeJS.Timeout> = new Map(); // Track retry timers for each server
+  private connectionRetryTimersBase: Map<string, NodeJS.Timeout> = new ByApp(); // Track retry timers for each server
   private get connectionRetryTimers(): Map<string, NodeJS.Timeout> {
     return scopedRegistry("connectionRetryTimers", this.connectionRetryTimersBase);
   }
-  private connectionRetryAttemptsBase: Map<string, number> = new Map(); // Track retry attempts for each server
+  private connectionRetryAttemptsBase: Map<string, number> = new ByApp(); // Track retry attempts for each server
   private get connectionRetryAttempts(): Map<string, number> {
     return scopedRegistry("connectionRetryAttempts", this.connectionRetryAttemptsBase);
   }
@@ -217,13 +219,6 @@ export class MCPService {
   private resourceListVersionBase: Map<string, number> = new AppStates();
   private get resourceListVersion(): Map<string, number> {
     return scopedRegistry("resourceListVersion", this.resourceListVersionBase);
-  }
-  // Per-server set of URIs that have received a notifications/resources/updated notification
-  // (sent by servers that support resources/subscribe, registered via subscribeToResource).
-  // ResourceHandler checks this before re-reading a bound resource node.
-  private pendingResourceUpdatesBase: Map<string, Set<string>> = new Map();
-  private get pendingResourceUpdates(): Map<string, Set<string>> {
-    return scopedRegistry("pendingResourceUpdates", this.pendingResourceUpdatesBase);
   }
 
   // Connected clients per server name. Global-backed (see __mcp_clients) so EVERY
@@ -303,19 +298,11 @@ export class MCPService {
     log.debug(`onResourceListChanged: server=${serverName} version=${prev + 1}`);
   }
 
-  private onResourceUpdated(serverName: string, uri: string): void {
-    const set =
-      this.pendingResourceUpdates.get(serverName) ?? new Set<string>();
-    set.add(uri);
-    this.pendingResourceUpdates.set(serverName, set);
-    log.debug(`onResourceUpdated: server=${serverName} uri=${uri}`);
-  }
-
   /** The service members the server notification handlers use. */
   private notificationHost(): ServerNotificationsHost {
     return {
       onResourceListChanged: (name) => this.onResourceListChanged(name),
-      onResourceUpdated: (name, uri) => this.onResourceUpdated(name, uri),
+      onResourceUpdated: (name, uri) => log.debug(`onResourceUpdated: server=${name} uri=${uri}`),
       getClient: (name) => this.getClient(name),
       clients: () => this.clients,
     };
@@ -336,10 +323,7 @@ export class MCPService {
    * Best-effort: silently skipped if the server doesn't advertise `resources.subscribe`
    * capability, or if no live client exists.
    *
-   * Called from ResourceHandler after successfully reading a bound resource node so that
-   * subsequent `notifications/resources/updated` events for that URI are tracked in
-   * `pendingResourceUpdates` — useful for long-running flows where the resource may
-   * update between steps.
+   * Called from ResourceHandler after successfully reading a bound resource node.
    */
   async subscribeToResource(serverName: string, uri: string): Promise<void> {
     if (getHarnessExecution()) return;
@@ -409,12 +393,12 @@ export class MCPService {
    * call's toolNameMap entry.
    */
   setToolSchemaHash(serverName: string, toolName: string, hash: string): void {
-    this.toolSchemaHashes.set(`${serverName}\0${toolName}`, hash);
+    this.toolSchemaHashes.set(`${connectionName(serverName)}\0${toolName}`, hash);
   }
 
   /** Issue #255: current advertised input-schema hash for (server, tool), if known. */
   getToolSchemaHash(serverName: string, toolName: string): string | undefined {
-    return this.toolSchemaHashes.get(`${serverName}\0${toolName}`);
+    return this.toolSchemaHashes.get(`${connectionName(serverName)}\0${toolName}`);
   }
 
   /** The live client of a server; a closed one is removed and reported as missing. */
@@ -520,19 +504,8 @@ export class MCPService {
     const serverName =
       typeof configOrName === "string" ? configOrName : configOrName.name;
 
-    try {
-      if (executionExtensionContext) {
-        await assertExecutionExtensionCurrent(executionExtensionContext);
-        if (serverName !== executionExtensionProtectedServer(executionExtensionContext)) {
-          throw new ExecutionExtensionError('execution_mcp_server_forbidden');
-        }
-      } else if (isProtectedExecutionServer(serverName)) {
-        throw new ExecutionExtensionError('trusted_execution_context_required');
-      }
-    } catch (error) {
-      return { success: false, error: error instanceof ExecutionExtensionError ? error.code : 'execution_authorization_unavailable',
-        statusCode: error instanceof ExecutionExtensionError ? error.status : 503, errorType: 'execution-authorization' };
-    }
+    const unauthorized = await executionRefusal(serverName, executionExtensionContext);
+    if (unauthorized) return unauthorized;
     await assertBundledFlujoWorkloadEffectCurrent();
     try { await settleMcpRuntimeAuthorityRetirement(serverName); }
     catch (error) {
@@ -543,6 +516,10 @@ export class MCPService {
 
     const updating = await stillUpdating(async () => typeof configOrName === 'string' ? this.getServerConfig(serverName) : configOrName);
     if (updating) return updating;
+    if (!this.getClient(serverName)) {
+      const refusal = await startRefusal(typeof configOrName === 'string' ? await this.getServerConfig(serverName) : configOrName);
+      if (refusal) return refusal;
+    }
 
     // Issue #413: de-duplication and teardown ordering now live in the
     // process-wide lifecycle coordinator rather than in this instance's map.
@@ -1423,6 +1400,9 @@ export class MCPService {
       const current = this.getClient(serverName);
       if (current !== expectedClient) return current ? { success: true } : this.connectServer(serverName);
       if (!unused && staysWhileInUse(serverName, await this.getServerConfig(serverName))) return { success: true };
+    } else {
+      const refusal = await startRefusal(await this.getServerConfig(serverName));
+      if (refusal) return refusal;
     }
     log.info(
       `forceReconnect: Forcing fresh connection for server ${serverName}`,

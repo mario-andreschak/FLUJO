@@ -9,11 +9,14 @@ import { plannedExecutionsService } from '@/frontend/services/plannedExecutions'
 import { rolesService } from '@/frontend/services/roles';
 import { trashService } from '@/frontend/services/trash';
 import type { PersonaCreationDraftPayload } from '@/shared/types/enduringAgent';
+import type { WorkspaceRight } from '@/shared/types/accounts';
 import type { Flow } from '@/shared/types/flow';
 import type { TrashEntry } from '@/shared/types/trash';
 import { installChangeStream } from '../../helpers/changeStream';
 import { startAfresh } from '../models/aiModelsPage';
 import type { navigationOfTheWindow } from '../navigationOfTheWindow';
+import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
+import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import { addHelper } from '@/frontend/components/Agents/steps/stepEdits';
 import { ai, answered, app, notFound, renderAgents, template } from './agentsPage';
 import { agentOf, simpleAgent, step } from './testAgent';
@@ -220,6 +223,38 @@ describe('the list', () => {
   });
 });
 
+describe('for somebody who may only look', () => {
+  const allow = (may?: WorkspaceRight[]) => act(() => knownWorkspaces.set([{ name: getSelectedWorkspace(), color: '#6656E8', isDefault: false, roots: [], may }]));
+  beforeEach(() => allow(['read']));
+  afterEach(() => allow());
+  const namesOf = (role: string) => screen.queryAllByRole(role).filter(element => !(element as HTMLButtonElement).disabled)
+    .map(element => element.getAttribute('aria-label') ?? element.textContent);
+
+  it.each([['the list', ''], ['the map', '&view=map']])('an agent can be read on %s, and nothing on its page changes it', async (_where, view) => {
+    const { saveChanges } = renderAgents({
+      agents: [addHelper(steps(), 'write', { id: 'mail', name: 'Read my mail' })], apps: [app('calendar')], address: `/flows?flow=report&mode=edit&step=write${view}`,
+    });
+    const instructions = await screen.findByLabelText('What should it do?');
+    expect(instructions).toHaveTextContent('Write it.');
+    expect(instructions).not.toHaveAttribute('contenteditable', 'true');
+    screen.getAllByRole('textbox').filter(field => field !== instructions).forEach(field => expect(field).toBeDisabled());
+    expect(namesOf('button').filter(name => /^(Add|Remove|Tidy|Weekly report|Try it)/.test(name ?? ''))).toEqual([]);
+    expect(namesOf('button').filter(name => /^More for/.test(name ?? ''))).toEqual(['More for Weekly report']);
+    click(button('More for Weekly report'));
+    expect(namesOf('menuitem')).toEqual(['Check it', 'Copy link']);
+    fireEvent.keyDown(document.body, { key: 'Delete' });
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+    expect(saveChanges).not.toHaveBeenCalled();
+  });
+
+  it('the list of agents offers only what looks', async () => {
+    renderAgents({ agents: [report()] });
+    click(await screen.findByRole('button', { name: 'More for Weekly report' }));
+    expect(namesOf('menuitem')).toEqual(['Share or copy', 'Copy link']);
+    expect(screen.getByRole('searchbox')).toBeEnabled();
+  });
+});
+
 describe('the page of an agent', () => {
   const page = '/flows?flow=report&mode=edit';
 
@@ -391,6 +426,24 @@ describe('the page of an agent', () => {
     expect(screen.getByText(/^Back to the version of/)).toBeInTheDocument();
     click(button(/^Undo/));
     await waitFor(() => expect(nameOf(flujo.agents[0])).toBe('Twenty minutes of work'), { timeout: 3_000 });
+  });
+
+  it('says who changed the same at the same time, and takes mine back', async () => {
+    const { flujo } = renderAgents({ agents: [report()], address: page });
+    click(await screen.findByRole('button', { name: 'Weekly report' }));
+    const field = screen.getByRole('textbox', { name: 'Name of the agent' });
+    fireEvent.change(field, { target: { value: 'Mine' } });
+    fireEvent.blur(field);
+    await waitFor(() => expect(flujo.agents[0].name).toBe('Mine'), { timeout: 3_000 });
+    flujo.agents = [{ ...flujo.agents[0], name: 'Theirs', updatedAt: 5 }];
+    jest.spyOn(flowService, 'listFlowVersions').mockResolvedValue([
+      { versionId: 'v', savedAt: 5, madeAt: 4, name: 'Mine', nodeCount: 3, edgeCount: 2, replaced: { places: [['name']], by: 'Mia' } },
+    ]);
+    act(() => stream.changed('agents'));
+    expect(await screen.findByText('Mia changed the same: Name. Yours is kept under Versions.', undefined, { timeout: 5_000 })).toBeInTheDocument();
+    click(button('Take mine'));
+    await waitFor(() => expect(flujo.agents[0].name).toBe('Mine'), { timeout: 3_000 });
+    expect(screen.queryByText(/changed the same/)).not.toBeInTheDocument();
   });
 
   it('says when a version is the same as the agent is now', async () => {

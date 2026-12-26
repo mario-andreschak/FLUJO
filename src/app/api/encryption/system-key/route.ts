@@ -20,7 +20,7 @@ function json(value: unknown, status = 200) {
  * owner keeps it somewhere safe, so Settings stops asking.
  */
 async function POST_handler(request: NextRequest) {
-  const notLocal = assertLocalRequest(request, { strictLoopback: true });
+  const notLocal = assertLocalRequest(request, { strictLoopback: true, thisComputerOnly: true });
   if (notLocal) return notLocal;
   const locked = await assertUnlocked();
   if (locked) return locked;

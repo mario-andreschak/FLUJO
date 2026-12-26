@@ -10,6 +10,7 @@ import { bindExecutionModelStepOrdinals } from '@/backend/execution/flow/modelSt
 import { syncHumanTaskEntry, updateHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex';
 import { dropWaitingChildSteps } from '@/backend/services/humanTasks/dropHumanTask';
 import { releaseWaitingSubflows } from './subflowHumanWait';
+import { noteOwnChat } from './conversationMarks';
 import { continueAnsweredChat } from './pendingInputs';
 import { SharedState, isUnattendedFlowInvocation } from '@/backend/execution/flow/types';
 import { DEFAULT_CONVERSATION_TITLE } from '@/utils/shared/conversationTitle';
@@ -174,6 +175,7 @@ export async function installRunInputs(installation: RunInputInstallation): Prom
     sharedState, input, effectiveConvId, flujodebug, userTurn, ephemeral, requireApproval,
     resumingPausedLogicalRun, resetPersonaPromptPrefix, personaInstructionContext, personaCoreAppRefs,
   } = installation;
+  if (!ephemeral && !sharedState.parentConversationId) void noteOwnChat(effectiveConvId);
   if (personaInstructionContext && resetPersonaPromptPrefix) {
     // Same-Activity approval/debug/crash resumes never enter this branch.
     installPersonaActivitySnapshot(sharedState, input.flowDefinition!, flujodebug);

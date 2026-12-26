@@ -1,31 +1,22 @@
-import { getExposureMode } from '@/utils/http/exposureMode';
-import { isOwnerBootstrapAvailable } from './ownerBootstrap';
+import { loadAccountsState } from '@/backend/services/accounts/store';
 import { readOwnerPolicy } from './ownerPolicy';
 
-const recovery = 'Owner authentication is required for Network/Public exposure. '
-  + 'Restart with FLUJO_EXPOSURE_MODE=localhost, configure a private FLUJO_OWNER_AUTH_FILE '
-  + 'with an active owner credential, then enable broader exposure.';
-const configuredRecovery = 'Owner authentication is required, but the configured policy is unavailable or has no active credential. '
-  + 'Restore or repair the matching private owner policy at FLUJO_OWNER_AUTH_FILE with a current active owner credential, then restart. '
-  + 'Changing network exposure does not repair configured owner authority.';
-
-/** Run before startup initialization; exposure and worker authority stay distinct. */
-export async function assertOwnerStartup(now = Date.now()): Promise<void> {
-  if (process.env.FLUJO_WORKER_MODE === '1') {
-    if (!process.env.FLUJO_SNAPSHOT_CONTROL_TOKEN?.trim()) {
-      throw new Error('Worker startup requires FLUJO_SNAPSHOT_CONTROL_TOKEN. Configure the dedicated worker bearer before restarting.');
-    }
-    return;
+/** A worker answers only its own bearer, so one without it could do nothing. */
+export function assertWorkerStartup(): void {
+  if (process.env.FLUJO_WORKER_MODE === '1' && !process.env.FLUJO_SNAPSHOT_CONTROL_TOKEN?.trim()) {
+    throw new Error('Worker startup requires FLUJO_SNAPSHOT_CONTROL_TOKEN. Configure the dedicated worker bearer before restarting.');
   }
-  const configured = process.env.FLUJO_OWNER_AUTH_FILE;
-  if (configured === undefined && getExposureMode() === 'localhost') return;
+}
+
+/** Whether people sign in here, so that FLUJO may be opened from other computers. */
+export async function isSignInSetUp(now = Date.now()): Promise<boolean> {
+  if ((await loadAccountsState()).mode === 'on') return true;
+  const file = process.env.FLUJO_OWNER_AUTH_FILE?.trim();
+  if (!file) return false;
   try {
-    if (configured === undefined || !Number.isSafeInteger(now) || now < 0) throw new Error('Missing owner authority');
-    const policy = await readOwnerPolicy(configured.trim());
-    if (!policy.credentials.some(record => record.revokedAt === null
-      && record.issuedAt <= now && record.expiresAt > now)) throw new Error('Inactive owner authority');
+    const { credentials } = await readOwnerPolicy(file);
+    return credentials.some(({ revokedAt, issuedAt, expiresAt }) => revokedAt === null && issuedAt <= now && expiresAt > now);
   } catch {
-    if (await isOwnerBootstrapAvailable(now)) return;
-    throw new Error(configured === undefined ? recovery : configuredRecovery);
+    return false;
   }
 }

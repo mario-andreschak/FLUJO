@@ -8,9 +8,10 @@
  *
  * `buildBugReportContext` is pure + synchronous (fully unit-testable in node).
  * `collectBugReportContext` is the browser-side collector that gathers the safe inputs
- * (app version + install mode from GET /api/update) and delegates to the pure builder.
+ * (app version, and how FLUJO was installed for who may read GET /api/update) and delegates to the pure builder.
  */
 
+import { mayNow } from '@/frontend/access/rights';
 import { SafeBugContext } from '@/shared/types/bugReport';
 
 export interface BugReportContextInput {
@@ -97,12 +98,12 @@ export function rememberPage(pathname: string): void {
  * feeds the pure builder. Any fetch failure degrades gracefully to 'unknown'.
  */
 export async function collectBugReportContext(): Promise<SafeBugContext> {
-  let appVersion = 'unknown';
+  let appVersion: string = (await import('../../../package.json')).default.version;
   let installMode = 'unknown';
 
   try {
-    const res = await fetch('/api/update');
-    if (res.ok) {
+    const res = mayNow('installation') ? await fetch('/api/update') : undefined;
+    if (res?.ok) {
       const data = await res.json();
       if (data && typeof data === 'object') {
         appVersion = typeof data.currentVersion === 'string' ? data.currentVersion : appVersion;

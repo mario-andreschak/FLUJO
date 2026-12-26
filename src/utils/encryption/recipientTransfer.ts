@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, pbkdf2, randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
+import type { TransferProblem } from '@/shared/types/credentialTransfer';
 import { DEFAULT_PASSWORD, KDF_ITERATIONS } from './format';
 
 const derive = promisify(pbkdf2);
@@ -8,7 +9,7 @@ const HEADER_BYTES = 8 + 16 + 12 + 4;
 const TAG_BYTES = 16;
 
 export class RecipientTransferError extends Error {
-  constructor() { super('Invalid transfer or recipient passphrase.'); this.name = 'RecipientTransferError'; }
+  constructor(readonly problem?: TransferProblem) { super('Invalid transfer or recipient passphrase.'); this.name = 'RecipientTransferError'; }
 }
 
 function validatePassphrase(passphrase: string) {
@@ -36,11 +37,11 @@ export async function sealRecipientTransfer(plaintext: Uint8Array, passphrase: s
 /** Authenticate the complete header and payload before returning any plaintext. */
 export async function openRecipientTransfer(envelope: Uint8Array, passphrase: string): Promise<Buffer> {
   validatePassphrase(passphrase);
-  if (envelope.byteLength < HEADER_BYTES + TAG_BYTES + 1) throw new RecipientTransferError();
+  if (envelope.byteLength < HEADER_BYTES + TAG_BYTES + 1) throw new RecipientTransferError('other-file');
   const bytes = Buffer.from(envelope);
   const header = bytes.subarray(0, HEADER_BYTES);
   if (!header.subarray(0, 8).equals(MAGIC)
-      || header.readUInt32BE(36) !== bytes.length - HEADER_BYTES - TAG_BYTES) throw new RecipientTransferError();
+      || header.readUInt32BE(36) !== bytes.length - HEADER_BYTES - TAG_BYTES) throw new RecipientTransferError('other-file');
   const key = await derive(passphrase, header.subarray(8, 24), KDF_ITERATIONS, 32, 'sha256');
   let provisional: Buffer | undefined;
   try {
@@ -50,6 +51,6 @@ export async function openRecipientTransfer(envelope: Uint8Array, passphrase: st
     provisional = cipher.update(bytes.subarray(HEADER_BYTES, -TAG_BYTES));
     const final = cipher.final();
     return Buffer.concat([provisional, final]);
-  } catch { throw new RecipientTransferError(); }
+  } catch { throw new RecipientTransferError('wrong-password'); }
   finally { provisional?.fill(0); key.fill(0); bytes.fill(0); }
 }

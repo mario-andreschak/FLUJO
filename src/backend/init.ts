@@ -299,6 +299,11 @@ const resumeAppInstallations = () => sweepEveryWorkspace('app installation', asy
   return resumeInterruptedInstallations();
 });
 
+const followAppRenames = () => sweepEveryWorkspace('app rename', async () => {
+  const { followServerRenames } = await import('@/backend/services/mcp/serverRename');
+  return followServerRenames();
+});
+
 function armRetentionSweep(): void {
   // Human steps (#1095): a deadline must hold even when nobody looks, and a saved answer
   // must not be lost when FLUJO stopped before the run went on. Once now, then every minute.
@@ -354,7 +359,10 @@ function armRetentionSweep(): void {
   }
   // An update or installation of an app goes on after a restart, right before the apps start.
   if (!global.__flujo_app_installation_cron) {
-    global.__flujo_app_installation_cron = new Cron('* * * * *', { unref: true }, () => { void resumeAppInstallations(); });
+    global.__flujo_app_installation_cron = new Cron('* * * * *', { unref: true }, () => {
+      void resumeAppInstallations();
+      void followAppRenames();
+    });
     log.info('Armed app installation sweep (every minute)');
   }
   // Ultracode workflows (#1706): a run FLUJO was running when it stopped goes on by
@@ -714,6 +722,7 @@ function startSecretDependentServices(): Promise<void> {
 
       // Their files may be changed only halfway: such an app starts when it is finished.
       await resumeAppInstallations();
+      await followAppRenames();
 
       // startEnabledServers() never rejects in practice (it catches per-server
       // failures) and always clears the startup flag in its own finally, so we

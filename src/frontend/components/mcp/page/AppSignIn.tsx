@@ -43,7 +43,7 @@ export default function AppSignIn({ app, state, authorization, ...rest }: {
         <MainButton loading={isBusy} onClick={signIn}>{t(isAgain ? 'apps.signIn.again' : 'apps.signIn')}</MainButton>
       )}
       <Failed reason={failed}>{t('apps.signIn.failed')}</Failed>
-      {isSignedIn && !page && <QuietButton loading={isBusy && !isNeeded} onClick={signOut}>{t('apps.signOut')}</QuietButton>}
+      {isSignedIn && !page && <QuietButton changes loading={isBusy && !isNeeded} onClick={signOut}>{t('apps.signOut')}</QuietButton>}
     </Stack>
   );
 }

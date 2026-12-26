@@ -5,7 +5,7 @@ import { createLocalInstanceProof } from '../../../../../scripts/local-instance.
 export const runtime = 'nodejs';
 
 export function GET(request: Request): Response {
-  const forbidden = assertLocalRequest(request, { strictLoopback: true });
+  const forbidden = assertLocalRequest(request, { strictLoopback: true, thisComputerOnly: true });
   if (forbidden) return forbidden;
   const headers = { 'Cache-Control': 'no-store' };
   const nonce = new URL(request.url).searchParams.get('nonce');

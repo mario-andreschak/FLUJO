@@ -39,7 +39,7 @@ export default function TemplateDetails({ template, appName, onUse, onUseWithMem
     <Stack spacing={2.5}>
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
         <MainButton loading={using.isBusy} onClick={() => void using.run(onUse)}>{t('agents.templates.use')}</MainButton>
-        <QuietButton onClick={onUseWithMemory}>{t('agents.templates.useWithMemory')}</QuietButton>
+        <QuietButton changes onClick={onUseWithMemory}>{t('agents.templates.useWithMemory')}</QuietButton>
         <MoreMenu
           label={t('ui.list.moreFor', { name: template.name })}
           items={[
@@ -68,7 +68,7 @@ export default function TemplateDetails({ template, appName, onUse, onUseWithMem
                   primary={t('agents.templates.version', { version })}
                   secondary={<CutText lines={3} variant="body2">{prompt}</CutText>}
                   trailing={current ? <Typography variant="body2" color="textSecondary">{t('agents.templates.now')}</Typography> : (
-                    <QuietButton size="small" onClick={() => void doing.run(
+                    <QuietButton changes size="small" onClick={() => void doing.run(
                       () => rolesService.rollback(template.id, { sourceVersionId: id }),
                       () => { onChanged(); void versions.readAgain(); },
                     )}>{t('agentEdit.versions.use')}</QuietButton>

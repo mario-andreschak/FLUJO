@@ -3,6 +3,8 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { MessageBoxHandle } from '@/frontend/chat/box/MessageBox';
 import type { WorkflowRunView } from '@/shared/types/workflow';
 import { rememberSetup } from '@/frontend/chat/setup/lastSetup';
+import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
+import type { WorkspaceRight } from '@/shared/types/accounts';
 import { StandInDevice } from '../../chat/standInServer';
 import { answerRequests, completeWindow, messageField, openBox, openedChat, option, user } from './boxWindow';
 
@@ -69,6 +71,28 @@ describe('what is chosen below the text', () => {
     await switchTo('b');
     await user.type('At once');
     expect(await screen.findByRole('button', { name: 'When it is sent: Now' })).toBeInTheDocument();
+  });
+});
+
+describe('a person who may only look', () => {
+  const mayNow = (may?: WorkspaceRight[]) => act(() => (
+    knownWorkspaces.set([{ name: 'default-workspace', color: '#6656E8', isDefault: true, roots: [], may }])
+  ));
+  afterEach(() => mayNow());
+
+  it('has nothing to write in, keeps what was typed readable, and goes on writing once they may again', async () => {
+    await openBox({ server: openedChat(), chat: 'a' });
+    mayNow(['read']);
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    mayNow(['read', 'edit', 'run']);
+    await user.type('Half a sentence');
+    mayNow(['read']);
+    expect(messageField()).toHaveValue('Half a sentence');
+    expect(messageField()).toHaveAttribute('readonly');
+    expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
+    mayNow(['read', 'edit', 'run']);
+    expect(messageField()).not.toHaveAttribute('readonly');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
   });
 });
 

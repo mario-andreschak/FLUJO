@@ -8,6 +8,7 @@ import type { Flow, FlowNode } from '@/shared/types/flow';
 const collections: Record<string, Record<string, unknown>> = {};
 const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 jest.mock('@/utils/storage/backend', () => ({
+  loadItem: async (_key: string, fallback: unknown) => fallback,
   loadItemForBackup: jest.fn(async (_key: string, fallback: unknown) => fallback),
   saveCollectionItem: jest.fn(async (c: string, id: string, value: unknown) => { (collections[c] ??= {})[id] = copy(value); }),
   loadCollectionItem: jest.fn(async (c: string, id: string, fallback: unknown) => copy(collections[c]?.[id] ?? fallback)),

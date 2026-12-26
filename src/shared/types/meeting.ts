@@ -54,6 +54,8 @@ export interface MeetingA2AParticipantTarget {
 export interface MeetingChatOrigin {
   conversationId: string;
   upToMessageId?: string;
+  /** The last message of the chat when the person let it go on again. The guests also read what came since they were asked. */
+  wentOnToMessageId?: string;
   ask?: string;
   /** The person put the finished second opinion away, so the chat no longer shows its line. */
   putAway?: true;

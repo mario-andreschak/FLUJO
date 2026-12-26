@@ -21,7 +21,7 @@ import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEven
 import { askQuestions, isAllowed } from '@/backend/execution/flow/handlers/runQuestionTool';
 import { askingChatOf } from '@/backend/execution/flow/pendingInputs';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
-import { calledFromOutside } from '@/backend/services/accounts/outsideCaller';
+import { calledFromAnotherComputer } from '@/backend/services/accounts/outsideCaller';
 import { isBuiltInFlujoServer, linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { toolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
@@ -216,7 +216,7 @@ export async function permissionRefusal(
   const fixed = administratorChoice(capability);
   if (fixed) return fixed === 'on' ? null : 'The administrator turned the browser off for this FLUJO.';
   if (capability === 'screen') {
-    if (calledFromOutside() || linkedMachineCaller()) return SCREEN_REFUSALS['reachable-from-outside'];
+    if (calledFromAnotherComputer() || linkedMachineCaller()) return SCREEN_REFUSALS['reachable-from-outside'];
     const unavailable = screenUnavailable();
     if (unavailable) return SCREEN_REFUSALS[unavailable];
   }

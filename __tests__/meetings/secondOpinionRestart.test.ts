@@ -206,6 +206,59 @@ describe('a guest that was answering', () => {
   }, 60_000);
 });
 
+describe('a guest that is asked again after the chat went on', () => {
+  const LONG = 'x'.repeat(400_000);
+  async function writes(...texts: string[]): Promise<void> {
+    const chat = (await loadConversationState(CHAT))!;
+    chat.messages.push(...texts.map((content) => ({ id: `u-${content.slice(0, 20)}`, role: 'user', content, timestamp: 5 }) as FlujoChatMessage));
+    await persistConversationState(`conversations/${CHAT}` as StorageKey, chat);
+  }
+  const lastSent = () => sent[sent.length - 1];
+  const timesSaid = (text: string) => lastSent().split(text).length - 1;
+
+  it.each([['AI', MODEL], ['agent', AGENT]])('reads what was written since, once, when it is an %s', async (_kind, guest) => {
+    const id = await ask([guest]);
+    await waitUntil(() => sent.length === 1);
+    await writes('We changed to canary.');
+    await meetingEngine.cancel(id);
+    await waitUntil(() => !meetingEngine.isRunning(id));
+    await meetingEngine.resume(id);
+    await waitUntil(() => sent.length === 2);
+    expect([QUESTION, 'We changed to canary.', 'went on'].map(timesSaid)).toEqual([1, 1, 1]);
+
+    await writes('And now it rains.');
+    await meetingEngine.cancel(id);
+    await waitUntil(() => !meetingEngine.isRunning(id));
+    answers = true;
+    await meetingEngine.resume(id);
+    expect(await isOver(id, meetingEngine)).toBe('completed');
+    expect([QUESTION, 'We changed to canary.', 'And now it rains.', 'went on'].map(timesSaid)).toEqual([1, 1, 1, 2]);
+    expect(await answersInTheChat()).toEqual([expect.stringContaining('Blue-green.')]);
+  }, 60_000);
+
+  it('reads as much as its AI can hold, is told what is missing, and does not get its own answer as news', async () => {
+    answers = true;
+    const id = await ask([MODEL]);
+    expect(await isOver(id, meetingEngine)).toBe('completed');
+    await waitUntil(async () => (await answersInTheChat()).length === 1);
+    await writes('First we rest.', LONG, 'Then we go.');
+    await meetingEngine.resume(id);
+    expect(await isOver(id, meetingEngine)).toBe('completed');
+    expect(['First we rest.', 'Then we go.', LONG, '[1 messages in between are left out', '[Second opinion from'].map(timesSaid)).toEqual([1, 1, 0, 1, 0]);
+  }, 60_000);
+
+  it('is asked the same question when nothing was written since', async () => {
+    const id = await ask([MODEL]);
+    await waitUntil(() => sent.length === 1);
+    await meetingEngine.cancel(id);
+    await waitUntil(() => !meetingEngine.isRunning(id));
+    answers = true;
+    await meetingEngine.resume(id);
+    expect(await isOver(id, meetingEngine)).toBe('completed');
+    expect([QUESTION, 'went on'].map(timesSaid)).toEqual([1, 0]);
+  }, 60_000);
+});
+
 describe('a guest that starts from another chat', () => {
   it.each([['AI', MODEL], ['agent', AGENT]])('has what was said there when it is an %s, also when it joins later, and the chat stays as it is', async (_kind, guest) => {
     answers = true;

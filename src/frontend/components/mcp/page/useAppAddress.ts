@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { usePageAddress, type AddressChanges } from '@/frontend/hooks/usePageAddress';
+import { useFragmentOf } from '@/frontend/hooks/useSearchOf';
 
 /** What a link or the way to add an app opens in the sheet. */
 const ADD_PAGES = ['menu', 'ai', 'myself'] as const;
@@ -23,7 +24,8 @@ function argumentsIn(text: string | null): Record<string, unknown> {
 }
 
 /**
- * What is open stands in the address: `?server=<name>` an app, `&tool=<name>&args=<json>` one of its tools ready to try,
+ * What is open stands in the address: `?server=<name>` an app, `&tool=<name>&args=<json>` one of its tools ready to try
+ * (from a chat behind the `#`, because arguments can be longer than an address a server takes),
  * `?add=…` a way to add one above it. Back closes the upper one.
  */
 export function useAppAddress() {
@@ -33,7 +35,8 @@ export function useAppAddress() {
   const go = (changes: AddressChanges) => (openName !== undefined || add !== null ? exchange : open)(changes);
   const onlyApp = (name: string) => ({ ...NO_APP, server: name, add: null });
   const toolName = params.get('tool');
-  const toolArguments = params.get('args');
+  const fragment = useFragmentOf('/mcp');
+  const toolArguments = params.get('args') ?? fragment.get('args');
   const tool = useMemo<ToolToTry | undefined>(
     () => toolName ? { name: toolName, arguments: argumentsIn(toolArguments) } : undefined,
     [toolName, toolArguments],

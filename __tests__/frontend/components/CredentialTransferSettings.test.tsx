@@ -82,3 +82,16 @@ test('workspace changes cancel a request, clear credentials and discard a late c
   await waitFor(() => expect(screen.getByRole('button', { name: 'Save the file' })).toBeDisabled());
   expect(URL.createObjectURL).not.toHaveBeenCalled();
 });
+
+test.each([
+  [400, 'too-old', /older than 24 hours/],
+  [400, 'name-taken', /already a workspace with this name/],
+  [403, undefined, /only on the computer FLUJO runs on/],
+  [400, 'something new', /That did not work/],
+])('says why a file does not open (%s %s)', async (status, code, words) => {
+  fetchMock.mockResolvedValue({ ok: false, status, json: async () => ({ error: 'technical words', code }) });
+  render(<CredentialTransferSettings />); prepare();
+  fireEvent.click(screen.getByRole('button', { name: 'Save the file' }));
+  expect(await screen.findByText(words)).toBeInTheDocument();
+  expect(screen.queryByText(/technical words/)).not.toBeInTheDocument();
+});

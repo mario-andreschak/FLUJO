@@ -411,7 +411,7 @@ it('lets a fresh bundled server wait for owner approval with a clear reason', as
     expect(report.reason.action).toContain('FLUJO_OWNER_AUTH_FILE');
     expect(JSON.stringify(result)).not.toContain(path.basename(mockWorkspace));
     // Preparation is kept, so the owner can review the worker's own launch.
-    expect(updateConfig).toHaveBeenCalledWith(config.name, expect.objectContaining({ name: config.name, disabled: false }));
+    expect(updateConfig).toHaveBeenCalledWith(config.name, expect.objectContaining({ name: config.name, disabled: false }), { add: true });
   } finally {
     for (const [name, value] of saved) if (value === undefined) delete process.env[name]; else process.env[name] = value;
   }

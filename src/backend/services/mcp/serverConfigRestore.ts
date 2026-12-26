@@ -7,6 +7,7 @@ import { mayStartHostProgram } from '../accounts/hostAccess';
 import { mergeRestoredVariables } from '@/backend/services/workspace/backupExport';
 import type { SharedValues } from '@/backend/utils/resolveGlobalVars';
 import { appsKeepingSharedValues, launchChangeRefused } from './launchChange';
+import { settleNames } from './connectionNames';
 import { withServerConfigTurn } from './serverConfigTurn';
 
 type StoredApps = Record<string, unknown>;
@@ -24,9 +25,13 @@ const asConfig = (name: string, stored: unknown) =>
  */
 export function restoreServerConfigs(data: unknown): Promise<{ keptAsIs: string[] }> {
   return withServerConfigTurn(async () => {
+    const save = async (apps: unknown) => {
+      await saveItem(StorageKey.MCP_SERVERS, apps);
+      if (isStoredApps(apps)) settleNames(new Set(Object.keys(apps)));
+    };
     const keptAsIs: string[] = [];
     if (!isStoredApps(data) || await mayStartHostProgram()) {
-      await saveItem(StorageKey.MCP_SERVERS, data);
+      await save(data);
       return { keptAsIs };
     }
     const saved = await loadItem<StoredApps>(StorageKey.MCP_SERVERS, {});
@@ -41,7 +46,7 @@ export function restoreServerConfigs(data: unknown): Promise<{ keptAsIs: string[
       keptAsIs.push(name);
       if (now !== undefined) next.push([name, now]);
     }
-    await saveItem(StorageKey.MCP_SERVERS, Object.fromEntries(next));
+    await save(Object.fromEntries(next));
     return { keptAsIs };
   });
 }

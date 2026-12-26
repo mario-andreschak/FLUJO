@@ -32,8 +32,8 @@ export default function AutomationMenu({ execution, folders, onChange, onDuplica
           { key: 'star', label: t(execution.favorite ? 'ui.list.unstar' : 'ui.list.star'), onSelect: () => onChange({ favorite: !execution.favorite }) },
           { key: 'folder', label: t('ui.list.folder'), onSelect: () => setFolderAt(place.current) },
           { key: 'duplicate', label: t('ui.list.duplicate'), onSelect: onDuplicate },
-          { key: 'map', label: t('automations.page.showOnMap'), onSelect: onShowOnMap },
-          { key: 'link', label: t('magicLink.copy'), onSelect: () => void copyText(magicLinkUrl({ kind: 'automation', id: execution.id })) },
+          { key: 'map', label: t('automations.page.showOnMap'), onSelect: onShowOnMap, onlyLooks: true },
+          { key: 'link', label: t('magicLink.copy'), onSelect: () => void copyText(magicLinkUrl({ kind: 'automation', id: execution.id })), onlyLooks: true },
           { key: 'delete', label: t('ui.list.delete'), onSelect: onDelete },
         ]}
       />

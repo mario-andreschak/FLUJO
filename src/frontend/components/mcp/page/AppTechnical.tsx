@@ -55,7 +55,7 @@ export default function AppTechnical({ app, needsClient, onChange, onSave }: {
       {launch && (
         <Alert
           severity="info"
-          action={byFlujo && <QuietButton onClick={() => void letFlujoStart(byFlujo)}>{t('apps.launch.letFlujo')}</QuietButton>}
+          action={byFlujo && <QuietButton changes onClick={() => void letFlujoStart(byFlujo)}>{t('apps.launch.letFlujo')}</QuietButton>}
         >
           {t('apps.launch.byHand', { command: [launch.command, ...launch.args ?? []].join(' ') })}
         </Alert>

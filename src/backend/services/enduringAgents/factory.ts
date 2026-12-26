@@ -1,3 +1,4 @@
+import { appNamesAsNow } from '@/backend/services/mcp/appNames';
 import { createHash } from 'crypto';
 import { z } from 'zod';
 
@@ -683,7 +684,7 @@ async function provisionPersona(
       ? roleVersion.suggestedApps.map((app) => app.mcpServerName)
       : roleVersion.capabilityRequirements?.preferredMcpServers ?? [];
     const initialAppRefs = await resolveAvailablePersonaAppRefs(
-      input.appRefs ?? roleSuggestedAppRefs,
+      input.appRefs ?? await appNamesAsNow(roleSuggestedAppRefs, roleVersion.createdAt),
     );
     await Promise.all(initialAppRefs.map((mcpServerName) => createPersonaAppGrant(
       PersonaAppGrantSchema.parse({

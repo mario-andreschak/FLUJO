@@ -37,6 +37,9 @@ export function runningBuild(): string {
 /** The launcher starts FLUJO again when it is asked to, as the version chosen by then (bin/keeper.mjs). */
 export const isKeptByLauncher = () => process.env.FLUJO_KEPT === '1' && typeof process.send === 'function';
 
+/** The desktop app starts a FLUJO that ended by itself again too, though never another version. */
+export const canStartAgain = () => isKeptByLauncher() || (installationKind() === 'desktop' && typeof process.send === 'function');
+
 export const installedBuild = () => process.env.FLUJO_INSTALLED_BUILD ?? '';
 
 /**

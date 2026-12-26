@@ -9,6 +9,7 @@ import { EmptyState, MainButton, QuietButton, Reason, TabbedContent } from '@/fr
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useEditLease } from '@/frontend/hooks/useEditLease';
 import { trashService } from '@/frontend/services/trash';
+import { reasonOf } from '@/frontend/utils/request';
 import type { AgentRow } from '@/shared/types/agents';
 import { DeletedMessage } from '@/frontend/components/trash/TrashActions';
 import { AgentEditorContext, type AgentEditor } from '../steps/editor';
@@ -21,6 +22,7 @@ import BuildTab, { ViewChoice } from './BuildTab';
 import ChangeWithAi from './ChangeWithAi';
 import CheckAgent from './CheckAgent';
 import ImproveTab from './ImproveTab';
+import PutAsideNote from './PutAsideNote';
 import ShareTab from './ShareTab';
 import TryPanel from './TryPanel';
 import { useAgentState, useOpenedAgent } from './useAgentDocument';
@@ -150,7 +152,8 @@ function OpenedAgent({ id, work, navigation, agents, owner, ais, apps, onConnect
           />
           <div aria-live="polite">
             {others.length > 0 && <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>{t('agentEdit.alsoChanging', { names: formatList(others.map(({ name }) => name)) })}</Typography>}
-            {refused && <Alert severity="error" sx={{ mt: 1.5 }}><Reason says={t('agentEdit.refused')}>{refused}</Reason></Alert>}
+            <PutAsideNote work={work} apps={apps.apps} />
+            {refused && <Alert severity="error" sx={{ mt: 1.5 }}><Reason says={t('agentEdit.refused')}>{reasonOf(refused)}</Reason></Alert>}
             {isGone && <Alert severity="warning" sx={{ mt: 1.5 }} action={<BringBack id={id} onBack={() => void work.flush()} />}>{t('agentEdit.gone')}</Alert>}
           </div>
           <Box sx={{ mt: 2 }}>

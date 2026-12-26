@@ -1,11 +1,13 @@
 import type { Flow, FlowNode } from '@/shared/types/flow';
+import { placesThatDiffer } from './flowPlaces';
 import { isSame } from './mergeFlows';
 
 export interface FlowDifference {
   /** Names of steps, in the order they stand in the agent. */
   added: string[];
   removed: string[];
-  changed: string[];
+  /** What was changed in a step, each value with the way to it (`properties.promptTemplate`). */
+  changed: { step: string; values: string[] }[];
   /** The agent got another name or description. */
   renamed: boolean;
   /** Steps follow each other in another way. */
@@ -25,9 +27,10 @@ export function flowDifference(before: Flow, after: Flow): FlowDifference {
   const isAdded = (node: FlowNode) => !earlier.has(node.id);
   const added = after.nodes.filter(isAdded);
   const removed = before.nodes.filter(node => !later.has(node.id));
-  const changed = after.nodes.filter(node => {
+  const changed = after.nodes.flatMap(node => {
     const old = earlier.get(node.id);
-    return old && !isSame(contentOf(old), contentOf(node));
+    const values = old ? placesThatDiffer(contentOf(old), contentOf(node)).map(place => place.join('.')) : [];
+    return values.length > 0 ? [{ step: nameOf(node), values }] : [];
   });
   const stays = (flow: Flow): Flow => ({
     ...flow, edges: flow.edges.filter(edge => [edge.source, edge.target].every(id => earlier.has(id) && later.has(id))),
@@ -35,7 +38,7 @@ export function flowDifference(before: Flow, after: Flow): FlowDifference {
   return {
     added: added.map(nameOf),
     removed: removed.map(nameOf),
-    changed: changed.map(nameOf),
+    changed,
     renamed: before.name !== after.name || (before.description ?? '') !== (after.description ?? ''),
     reconnected: !isSame(connectionsOf(stays(before)), connectionsOf(stays(after))),
   };

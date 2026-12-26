@@ -24,3 +24,8 @@ export function offerToastPlace(element: HTMLElement | null) {
 export function useToastPlace(): HTMLElement | null {
   return useSyncExternalStore(watch, () => places.at(-1) ?? document.body, () => null);
 }
+
+/** The end of the sheet that is open. A sheet keeps the keyboard and screen readers inside, so what lies above it stands there. */
+export function useOpenSheet(): HTMLElement | null {
+  return useSyncExternalStore(watch, () => places.findLast((place) => place.closest('[aria-modal]')) ?? null, () => null);
+}

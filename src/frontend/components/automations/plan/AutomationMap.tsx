@@ -14,6 +14,7 @@ import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
 import { followedFrom } from './followed';
 import { buildSimpleMap, buildStepsMap, type IsShown, type MapGraph, type MapMode } from './mapGraph';
 import { MapActions, MapAgentFrameNode, MapAgentNode, MapPackageNode, MapRelationAnchorNode, MapTriggerNode, type MapActionsValue } from './MapNodes';
+import { ForOneself } from '@/frontend/access/LookOnly';
 
 const NODE_TYPES = {
   ...agentNodeTypes,
@@ -140,15 +141,17 @@ export default function AutomationMap({ filter, openId, ...drawing }: Automation
           {followed ? t('automations.map.following', { name: followed.name }) : t('automations.map.help')}
           {followed && <QuietButton size="small" onClick={letGo}>{t('automations.map.showAll')}</QuietButton>}
         </Typography>
-        <TextField
-          select
-          size="small"
-          value={MODES.includes(mode) ? mode : 'simple'}
-          onChange={({ target }) => setMode(target.value as MapMode)}
-          slotProps={{ htmlInput: { 'aria-label': t('automations.map.detail') } }}
-        >
-          {MODES.map(item => <MenuItem key={item} value={item}>{t(`automations.map.mode.${item}`)}</MenuItem>)}
-        </TextField>
+        <ForOneself>
+          <TextField
+            select
+            size="small"
+            value={MODES.includes(mode) ? mode : 'simple'}
+            onChange={({ target }) => setMode(target.value as MapMode)}
+            slotProps={{ htmlInput: { 'aria-label': t('automations.map.detail') } }}
+          >
+            {MODES.map(item => <MenuItem key={item} value={item}>{t(`automations.map.mode.${item}`)}</MenuItem>)}
+          </TextField>
+        </ForOneself>
         {filter}
       </Stack>
       <Box

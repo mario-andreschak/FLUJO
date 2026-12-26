@@ -3,7 +3,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import FirstOwnerPairing from '@/frontend/components/FirstOwnerPairing';
 import { I18nProvider, useI18n } from '@/frontend/contexts/I18nContext';
+import { forgetWhatHasNoPerson } from '@/frontend/utils/leftBehind';
 import { useRouter } from 'next/navigation';
+import { Reason } from '@/frontend/components/ui';
+import { RequestError } from '@/frontend/utils/request';
 
 /** `off` shows the owner credential page, also while the check is still running; `on` and `damaged` belong to multi-user mode. */
 type AccountMode = 'off' | 'on' | 'damaged';
@@ -125,10 +128,10 @@ function OwnerLogin() {
         body: JSON.stringify({ name, password }),
       });
       if (!current()) return;
-      if (response.ok) { router.replace(returnDestination()); router.refresh(); return; }
+      if (response.ok) { forgetWhatHasNoPerson(); router.replace(returnDestination()); router.refresh(); return; }
       const body = await readBody(response);
       if (!current()) return;
-      setMessage(typeof body.error === 'string' && body.error ? body.error : t('signIn.owner.account.failed'));
+      setMessage(new RequestError(body, response.status).message);
     } catch { if (current()) setMessage(t('signIn.owner.account.unreachable')); }
     finally {
       if (captured === generation.current) { setPassword(''); setBusy(false); requestRef.current = null; }
@@ -153,7 +156,7 @@ function OwnerLogin() {
   if (mode === 'damaged') {
     return <main className="mx-auto max-w-md p-8">
       <h1 className="mb-4 text-2xl font-semibold">{t('signIn.owner.account.title')}</h1>
-      <p role="alert">{t('signIn.owner.account.damaged')}</p>
+      <p role="alert">{t('problem.ACCOUNTS_DAMAGED')}</p>
     </main>;
   }
 
@@ -177,7 +180,7 @@ function OwnerLogin() {
       <button type="button" disabled={busy} onClick={accountSignOut} className="mt-4 rounded border px-4 py-2">
         {t('signIn.owner.signOut')}
       </button>
-      {message && <p role="status" className="mt-4">{message}</p>}
+      {message && <div role="status" className="mt-4"><Reason>{message}</Reason></div>}
     </main>;
   }
 
@@ -192,7 +195,7 @@ function OwnerLogin() {
       <button type="submit" disabled={busy} className="rounded border px-4 py-2">{t('signIn.owner.submit')}</button>
     </form>
     <button type="button" disabled={busy} onClick={logout} className="mt-4 rounded border px-4 py-2">{t('signIn.owner.signOut')}</button>
-    {message && <p role="status" className="mt-4">{message}</p>}
+    {message && <div role="status" className="mt-4"><Reason>{message}</Reason></div>}
     <FirstOwnerPairing />
   </main>;
 }

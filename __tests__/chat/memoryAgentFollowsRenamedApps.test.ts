@@ -13,7 +13,7 @@ const callOf = (name: string) => [{
 }];
 const add = async (name: string, says: string) => expect(await apps().updateServerConfig(name, {
   name, transport: 'stdio', command: process.execPath, args: [path.resolve('__tests__/mcp/fixtures/classicStdioServer.mjs')], env: { ECHO: says }, disabled: false,
-} as never)).toMatchObject({ name });
+} as never, { add: true })).toMatchObject({ name });
 const answers = (text: string) => waitUntil(async () => (await jim.open()).messages.at(-1)?.content === text, { waitingFor: `the answer "${text}"` });
 const give = async (app: string) => {
   const granted = await fetch(`/v1/personas/${jim.setup.answerer.id}/app-grants`, {

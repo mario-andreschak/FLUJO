@@ -9,6 +9,7 @@ import { themeColors } from '@/frontend/utils/paletteTokens';
 import { Typography } from '@mui/material';
 import { ThemeProvider as MuiThemeProvider } from '@mui/material/styles';
 import { ThemeProvider, useTheme } from '@/frontend/contexts/ThemeContext';
+import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import { loadItem, saveItem, StorageKey } from '@/utils/storage';
 
 jest.mock('@/utils/storage', () => ({
@@ -161,6 +162,23 @@ describe('ThemeProvider appearance behavior', () => {
     expect(screen.getByText('light/light')).toBeInTheDocument();
     expect(window.localStorage.getItem('flujo-theme')).toBe('light');
     await waitFor(() => expect(mockedSaveItem).toHaveBeenCalledWith(StorageKey.THEME, 'light'));
+  });
+
+  it('keeps colors and landscape on this device where several people sign in, also for one who may only look', async () => {
+    const own = { name: 'default-workspace', color: '#6656E8', isDefault: true, roots: [] };
+    knownWorkspaces.set([{ ...own, may: ['read'] }]);
+    const page = () => render(<ThemeProvider><ThemeProbe /></ThemeProvider>);
+    const { unmount } = page();
+    await screen.findByText('true/start');
+    fireEvent.click(screen.getByRole('button', { name: 'Use light' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide landscape' }));
+    unmount();
+    page();
+    expect(await screen.findByText('true/off')).toBeInTheDocument();
+    expect(screen.getByText('light/light')).toBeInTheDocument();
+    expect(mockedLoadItem).not.toHaveBeenCalled();
+    expect(mockedSaveItem).not.toHaveBeenCalled();
+    act(() => knownWorkspaces.set([own]));
   });
 
   it('keeps the colors remembered on this device when the saved choice cannot be read', async () => {

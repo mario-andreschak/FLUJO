@@ -10,7 +10,8 @@ import { useMatter } from './matterCards';
 
 /** FLUJO itself asks whether the agent may do something. One click answers it. */
 export function PermitCard({ matter }: { matter: Matter }) {
-  const { t } = useI18n();
+  const i18n = useI18n();
+  const { t } = i18n;
   const { from, problem, answer } = useMatter(matter);
   const [{ permission, skill, options }] = matter.options as MatterOptions['question'];
   const say = (words: string) => () => answer({ action: 'answer', answers: [[words]] });
@@ -18,7 +19,7 @@ export function PermitCard({ matter }: { matter: Matter }) {
   return (
     <AskCard
       from={from}
-      title={waitingWords({ waitingAbout: { permission, skill } }, t)!}
+      title={waitingWords({ waitingAbout: { permission, skill } }, i18n)!}
       why={permission
         ? t(`chat.permission.${permission}Help`)
         : [skill?.description, t('chat.card.aboutSkills')].filter(Boolean).join(' ')}

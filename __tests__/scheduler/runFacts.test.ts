@@ -78,8 +78,9 @@ it('saves why a start was skipped while a run was going', async () => {
 it.each([
   ['authentication_error', { kind: 'ai-signed-out', modelId: 'model-b' }],
   ['rate_limit_exceeded', { kind: 'ai-limit', modelId: 'model-b' }],
+  ['HOST_ACCESS_REQUIRED', { kind: 'host-only' }],
   ['api_error', undefined],
-])('saves which AI has to be looked at when a run fails with %s', async (code, reason) => {
+])('saves what has to be done when a run fails with %s', async (code, reason) => {
   runFlow.mockResolvedValue({
     ...COMPLETED, status: 'error', modelsUsed: ['model-a', 'model-b'],
     error: { message: 'Model execution failed', statusCode: 500, details: { message: 'no', code } },

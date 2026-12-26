@@ -99,6 +99,14 @@ export async function loadRunState(
   return { loadedState, stateSource };
 }
 
+/** The meeting this chat takes part in, while it is not over. Only that meeting goes on with the chat. */
+export async function activeMeetingOf(state: SharedState | undefined): Promise<string | undefined> {
+  if (!state?.meetingParticipant) return undefined;
+  const { getMeeting } = await import('@/backend/services/meetings/store');
+  const { id, status } = await getMeeting(state.meetingParticipant.meetingId) ?? {};
+  return status === 'completed' || status === 'cancelled' || status === 'error' ? undefined : id;
+}
+
 /**
  * Refuses to continue a loaded conversation the run may not touch: an
  * anonymized Persona archive, a participant reserved by an active meeting,
@@ -122,20 +130,8 @@ export async function assertLoadedStateMayRun(
   // chat/API run must not mutate their memory while their owning meeting can
   // still schedule another turn. The shared execution lease above makes this
   // check race-free with an in-flight participant turn.
-  if (loadedState?.meetingParticipant && input.source !== 'meeting') {
-    const { getMeeting } = await import('@/backend/services/meetings/store');
-    const owner = await getMeeting(loadedState.meetingParticipant.meetingId);
-    if (
-      owner
-      && owner.status !== 'completed'
-      && owner.status !== 'cancelled'
-      && owner.status !== 'error'
-    ) {
-      throw new Error(
-        `Conversation ${effectiveConvId} is reserved by active meeting ${owner.id}.`,
-      );
-    }
-  }
+  const owner = input.source === 'meeting' ? undefined : await activeMeetingOf(loadedState);
+  if (owner) throw new Error(`Conversation ${effectiveConvId} is reserved by active meeting ${owner}.`);
 
   const loadedInstructionContext = loadedState?.personaInstructionContext
     ? PersonaInstructionContextSchema.parse(loadedState.personaInstructionContext)

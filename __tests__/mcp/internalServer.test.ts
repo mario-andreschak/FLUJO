@@ -3,6 +3,7 @@
 jest.mock('@/utils/storage/backend', () => ({
   loadItem: jest.fn(),
   saveItem: jest.fn(),
+  runInWriteChain: (_key: string, task: () => Promise<unknown>) => task(),
 }));
 
 jest.mock('@/utils/logger', () => {

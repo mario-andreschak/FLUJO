@@ -200,7 +200,7 @@ describe('an app', () => {
   };
 
   it('gets its name, address and headers back after their work renamed and pointed it elsewhere', inWorkspace(async () => {
-    await mcpService.updateServerConfig('search', app());
+    await mcpService.updateServerConfig('search', app(), { add: true });
     await asStudio(() => mcpService.updateServerConfig('search', {
       name: 'find', serverUrl: 'https://other.example/mcp', headers: { Authorization: { value: 'Bearer theirs', metadata: { isSecret: true } } },
     } as unknown as Partial<MCPServerConfig>));
@@ -222,19 +222,19 @@ describe('an app', () => {
   }));
 
   it('keeps the note when FLUJO only renews its sign-in', inWorkspace(async () => {
-    await mcpService.updateServerConfig('search', app());
+    await mcpService.updateServerConfig('search', app(), { add: true });
     await asStudio(() => mcpService.updateServerConfig('search', { serverUrl: 'https://other.example/mcp' } as Partial<MCPServerConfig>));
     await mcpService.updateServerConfig('search', { oauthTokens: { access_token: 'renewed', token_type: 'Bearer' } } as Partial<MCPServerConfig>);
     expect(await listMachineChanges()).toHaveLength(1);
   }));
 
   it('comes back after their work deleted it, and goes away after their work added it', inWorkspace(async () => {
-    await mcpService.updateServerConfig('search', app());
+    await mcpService.updateServerConfig('search', app(), { add: true });
     await asStudio(() => mcpService.deleteServerConfig('search'));
     await undoMachineChange((await listMachineChanges())[0].id);
     expect(await stored('search')).toMatchObject({ serverUrl: 'https://search.example/mcp', disabled: true });
 
-    await asStudio(() => mcpService.updateServerConfig('extra', app({ name: 'extra' })));
+    await asStudio(() => mcpService.updateServerConfig('extra', app({ name: 'extra' }), { add: true }));
     const [added] = await listMachineChanges();
     expect(added).toMatchObject({ what: 'added', itemId: 'extra' });
     await undoMachineChange(added.id);
@@ -291,7 +291,7 @@ describe('files in a project folder', () => {
     await mcpService.updateServerConfig('files', {
       name: 'files', transport: 'streamable', serverUrl: 'https://files.example.test/mcp', disabled: false, rootPath: '',
       hostPathAccess: { environmentRootVariables: ['FLUJO_FS_ROOTS'], snapshots: true },
-    } as unknown as Partial<MCPServerConfig>);
+    } as unknown as Partial<MCPServerConfig>, { add: true });
     await task();
   });
 

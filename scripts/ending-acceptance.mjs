@@ -117,6 +117,7 @@ const AGENT = {
 };
 
 const CONSOLE_API = `
+$env:PSModulePath = "$PSHOME\\Modules"
 $ErrorActionPreference = 'Stop'
 Add-Type -Namespace Flujo -Name Console -MemberDefinition @'
 [DllImport("kernel32.dll", SetLastError = true)] public static extern bool FreeConsole();

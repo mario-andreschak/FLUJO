@@ -29,12 +29,12 @@ it('asks the browser only when the person turns it on, then offers the sound', a
   expect(screen.queryByRole('switch', { name: 'With a sound' })).not.toBeInTheDocument();
 });
 
-it('offers nothing in browsers on Android, which show no notifications of a page', () => {
+it('offers on a phone the messages to the phone instead, because its browser shows no notifications of a page', () => {
   browserWith('default');
   const agent = jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 16; Pixel 9) Chrome/143.0 Mobile Safari/537.36');
   render(<NotificationSettings />);
-  expect(chats()).toBeDisabled();
-  expect(screen.getByText(/Browsers on Android do not show them/)).toBeInTheDocument();
+  expect(screen.getByRole('switch', { name: 'Tell me on this phone' })).toBeInTheDocument();
+  expect(screen.queryByRole('switch', { name: 'When a chat needs you or is finished' })).not.toBeInTheDocument();
   agent.mockRestore();
 });
 

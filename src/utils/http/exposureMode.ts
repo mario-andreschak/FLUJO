@@ -15,6 +15,7 @@ export type { ExposureMode } from '@/shared/types/storage';
 
 export const DEFAULT_EXPOSURE_MODE: ExposureMode = 'localhost';
 export const EXPOSURE_MODE_ENV = 'FLUJO_EXPOSURE_MODE';
+export const EXPOSURE_HELD_BACK_ENV = 'FLUJO_EXPOSURE_HELD_BACK';
 
 export function isExposureMode(value: unknown): value is ExposureMode {
   return typeof value === 'string' && EXPOSURE_MODES.includes(value as ExposureMode);
@@ -40,6 +41,12 @@ export function inferLegacyExposureMode(
       .some(entry => entry.trim().length > 0 && entry.trim() !== '.')
   ) return 'network';
   return undefined;
+}
+
+/** What the person chose, while FLUJO opened on this computer only because nobody could sign in when it started. */
+export function getHeldBackExposure(): ExposureMode | undefined {
+  const heldBack = process.env[EXPOSURE_HELD_BACK_ENV];
+  return isExposureMode(heldBack) ? heldBack : undefined;
 }
 
 export function getExposureMode(

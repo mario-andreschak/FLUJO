@@ -8,7 +8,7 @@ import {
   type ConversationListItem,
   type Matter,
 } from '@/shared/types/chatPage';
-import { rowsElsewhere } from './elsewhere';
+import { rowsElsewhere } from '@/shared/chat/rowsElsewhere';
 import { findMessage } from './messagePages';
 import {
   problemId,

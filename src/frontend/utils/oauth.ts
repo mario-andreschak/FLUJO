@@ -21,7 +21,8 @@ export function reserveOAuthPopup(windowName: string): Window {
 }
 
 /**
- * Open OAuth popup window and handle the authentication flow
+ * Open OAuth popup window and handle the authentication flow. Resolves with nothing when the person closed the window:
+ * from the home screen of a phone that is also how they come back after signing in, so whoever asked looks again.
  */
 export function openOAuthPopup(options: OAuthPopupOptions): Promise<unknown> {
   const {
@@ -86,7 +87,7 @@ export function openOAuthPopup(options: OAuthPopupOptions): Promise<unknown> {
           stopMonitoring();
           log.info('OAuth popup was closed by user');
           onClose?.();
-          reject(new Error('OAuth popup was closed by user'));
+          resolve(undefined);
           return;
         }
 
@@ -141,7 +142,7 @@ export function openOAuthPopup(options: OAuthPopupOptions): Promise<unknown> {
       if (popup.closed) {
         log.info('OAuth popup was closed by user');
         onClose?.();
-        reject(new Error('OAuth popup was closed by user'));
+        resolve(undefined);
       } else {
         popup.close();
         const error = 'OAuth authentication timed out';

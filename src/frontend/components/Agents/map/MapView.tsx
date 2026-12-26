@@ -7,6 +7,7 @@ import {
   type Edge, type OnConnectEnd,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
+import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { QuietButton, type MoreMenuItem } from '@/frontend/components/ui';
 import { CanvasControls } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/components/CanvasControls';
 import { MapEditingContext, type MapEditing, type Side } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/mapEditing';
@@ -58,6 +59,7 @@ export default function MapView({ shown }: { shown?: string }) {
 function TheMap({ shown }: { shown?: string }) {
   const { t, formatList } = useI18n();
   const theme = useTheme();
+  const isLookOnly = useIsLookOnly();
   const isSmall = useMediaQuery(theme.breakpoints.down('sm'), { noSsr: true });
   const { agent, change, changeWithUndo, open, models, apps, agents } = useAgentEditor();
   const actionsFor = useStepActions();
@@ -122,10 +124,10 @@ function TheMap({ shown }: { shown?: string }) {
   }), [t]);
   const onMap = useMemo((): MapEditing => ({
     textOf,
-    canAddFrom: id => !hasItsOnlyWay(agent, id),
+    canAddFrom: id => !isLookOnly && !hasItsOnlyWay(agent, id),
     addFrom: (...asked) => doing.current.addFrom(...asked),
-    bend: (...asked) => doing.current.bend(...asked),
-  }), [agent, textOf, doing]);
+    bend: isLookOnly ? undefined : (...asked) => doing.current.bend(...asked),
+  }), [agent, textOf, doing, isLookOnly]);
 
   const onConnectEnd: OnConnectEnd = (event, { fromNode, fromHandle, toHandle }) => {
     if (!fromNode || !fromHandle?.id || !shouldOpenNodePicker({
@@ -198,6 +200,8 @@ function TheMap({ shown }: { shown?: string }) {
           connectionMode={ConnectionMode.Loose}
           connectionRadius={isSmall ? 44 : 30}
           connectOnClick={false}
+          nodesDraggable={!isLookOnly}
+          nodesConnectable={!isLookOnly}
           isValidConnection={connection => isConnectionAllowed({
             source: connection.source, target: connection.target, sourceHandle: connection.sourceHandle ?? null, targetHandle: connection.targetHandle ?? null,
           }, agent.nodes, agent.edges)}
@@ -209,7 +213,7 @@ function TheMap({ shown }: { shown?: string }) {
           }}
           onConnectEnd={onConnectEnd}
           onDelete={({ nodes, edges }) => remove(nodes.map(({ id }) => id), edges.map(({ id }) => id))}
-          deleteKeyCode={['Backspace', 'Delete']}
+          deleteKeyCode={isLookOnly ? null : ['Backspace', 'Delete']}
           onNodeClick={(_event, node) => open(node.id)}
           onEdgeClick={(_event, edge) => open(edge.id)}
           onPaneClick={() => open(undefined)}
@@ -230,7 +234,7 @@ function TheMap({ shown }: { shown?: string }) {
           <Panel position="top-left">
             <Box sx={{ display: 'flex', flexWrap: 'wrap', bgcolor: 'background.paper', borderRadius: 1 }}>
               <AddStep place={shown && agent.nodes.some(({ id, data }) => id === shown && !['mcp', 'resource', 'finish', 'trigger'].includes(data.type)) ? { after: shown } : undefined} />
-              <QuietButton onClick={() => {
+              <QuietButton changes onClick={() => {
                 change(current => ({ ...current, nodes: computeAutoLayout(current.nodes, current.edges) }));
                 onNextFrame(() => void fitView(ALL_OF_IT));
               }}>{t('agentEdit.tidyUp')}</QuietButton>

@@ -5,6 +5,7 @@ import { DEFAULT_WORKSPACE, getCurrentWorkspace } from "@/utils/workspace";
 import { MCPServiceResponse } from "@/shared/types/mcp";
 import { isClientConnectionClosed } from "@/utils/mcp/utils";
 import { createLogger } from "@/utils/logger";
+import { ByApp, connectionName } from "./connectionNames";
 import { tellChange, ToldMap, ToldSet } from "@/utils/workspaceChanges";
 
 const log = createLogger("backend/services/mcp/serviceRegistries");
@@ -14,6 +15,11 @@ export class AppStates<Value> extends ToldMap<Value> {
   constructor() {
     super("servers");
   }
+
+  get(name: string): Value | undefined { return super.get(connectionName(name)); }
+  has(name: string): boolean { return super.has(connectionName(name)); }
+  set(name: string, value: Value): this { return super.set(connectionName(name), value); }
+  delete(name: string): boolean { return super.delete(connectionName(name)); }
 }
 
 /** The names of the apps that are in one state. */
@@ -21,6 +27,10 @@ class AppNames extends ToldSet {
   constructor() {
     super("servers");
   }
+
+  has(name: string): boolean { return super.has(connectionName(name)); }
+  add(name: string): this { return super.add(connectionName(name)); }
+  delete(name: string): boolean { return super.delete(connectionName(name)); }
 }
 
 // MCP connection state must be PROCESS-global, never per module instance: Next.js
@@ -85,10 +95,10 @@ if (typeof global.__mcp_starting_up === "undefined") {
   global.__mcp_starting_up = true;
 }
 if (typeof global.__mcp_active_transports === "undefined") {
-  global.__mcp_active_transports = new Map<string, Transport>();
+  global.__mcp_active_transports = new ByApp<Transport>();
 }
 if (typeof global.__mcp_client_generation === "undefined") {
-  global.__mcp_client_generation = new Map<string, number>();
+  global.__mcp_client_generation = new ByApp<number>();
 }
 if (typeof global.__mcp_tool_schema_hash === "undefined") {
   global.__mcp_tool_schema_hash = new Map<string, string>();

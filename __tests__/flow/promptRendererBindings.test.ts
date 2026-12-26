@@ -35,6 +35,8 @@ jest.mock('@/backend/services/mcp', () => ({
   },
 }));
 
+jest.mock('@/backend/services/mcp/appNames', () => ({ currentServerName: async (asked: string) => (asked === 'papers' ? 'files' : asked) }));
+
 import { promptRenderer } from '@/backend/utils/PromptRenderer';
 import { FLUJO_SYSTEM_SECTIONS_SLOT, fillFlujoSystemSections } from '@/shared/utils/flujoSystemPrompt';
 
@@ -82,6 +84,14 @@ describe('PromptRenderer binding resolution', () => {
     expect(result).toContain('FILE BODY');
     expect(result).toContain('[Resource file:///a.txt (from files)]');
     expect(result).not.toContain('${resource:'); // pill was consumed
+    expect(readResourceMock).toHaveBeenCalledWith('files', 'file:///a.txt');
+  });
+
+  it('reads a file from its app when that has another name now', async () => {
+    getFlowMock.mockResolvedValue(flowWith('${resource:papers__file:///a.txt}'));
+    readResourceMock.mockResolvedValue({ success: true, data: { contents: [{ uri: 'file:///a.txt', text: 'FILE BODY' }] } });
+
+    expect(await promptRenderer.renderPrompt('flow-1', 'node-1')).toContain('FILE BODY');
     expect(readResourceMock).toHaveBeenCalledWith('files', 'file:///a.txt');
   });
 

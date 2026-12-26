@@ -351,6 +351,55 @@ it('has the same messages in the thread as the chat shows, and the same ones as 
   expect(await placesIn('mixed')).toEqual(shown.filter(isFromPerson).map(({ id }) => id));
 });
 
+describe.each(waysToSearch)('a chat much larger than the memory of the thread, %s', (_way, prepare) => {
+  const filler = 'x'.repeat(1_000_000);
+  const PARTS = 60;
+  beforeEach(() => {
+    prepare();
+    mockWorkers.limits = { maxOldGenerationSizeMb: 48 };
+  });
+  const long = (id: string) => Array.from({ length: PARTS }, (_, at) => says(`${id}-${at}`, `Part ${at} ${filler}${at === PARTS - 1 ? ' walrus' : ''}`));
+  const isFoundAtItsEnd = async (id: string) => {
+    expect(await found('walrus')).toEqual([id]);
+    expect(await placesIn(id, 'walrus')).toEqual([`${id}-${PARTS - 1}`]);
+    expect(await placesIn(id, `"Part 7 "`)).toEqual([`${id}-7`]);
+    expect(await placesIn(id)).toEqual(Array.from({ length: PARTS }, (_, at) => `${id}-${PARTS - 1 - at}`));
+    expect(mockWorkers.started).toHaveLength(1);
+  };
+
+  it('is read to its end when an older FLUJO saved it in one file', async () => {
+    const file = conversationStateFile('old');
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, JSON.stringify({ ...chat('old'), messages: long('old') }));
+    await isFoundAtItsEnd('old');
+  }, 60_000);
+
+  it('is read to its end when only the log has it', async () => {
+    const state = chat('logged');
+    await addAndSave(state, [says('first', 'Hello')]);
+    const lines = long('logged').map(message => JSON.stringify({ type: 'message', message }));
+    const again = long('logged').map((message, at) => JSON.stringify({ type: 'message', message, rewrite: { id: 'r', left: PARTS - 1 - at } }));
+    await fs.appendFile(path.join(conversationSearchFiles().folders.logs, 'logged.jsonl'), [...lines, ...again, ''].join('\n'));
+    expect(await found('walrus')).toEqual(['logged']);
+    expect(await placesIn('logged', 'walrus')).toEqual([`logged-${PARTS - 1}`]);
+    expect(mockWorkers.started).toHaveLength(1);
+  }, 60_000);
+
+  it('is named when one message alone is too large, and everything else in it is found', async () => {
+    await addChat('before', ['The first walrus']);
+    await addChat('huge', [`The largest walrus ${'x'.repeat(20_000_000)}`, 'A small seal'], { title: 'The huge one' });
+    await addChat('after', ['The last walrus']);
+    expect(await search('walrus')).toMatchObject({
+      hits: [{ chat: { id: 'after' } }, { chat: { id: 'before' } }], unread: [{ id: 'huge', title: 'The huge one' }],
+    });
+    expect((await search('seal')).hits.map(hit => hit.chat.id)).toEqual(['huge']);
+    expect(await search('seal')).not.toHaveProperty('unread');
+    await closeConversationSearch();
+    expect(await search('walrus')).toHaveProperty('unread');
+    expect(mockWorkers.started).toHaveLength(2);
+  }, 60_000);
+});
+
 describe('the index', () => {
   const file = () => conversationSearchFiles().database;
   const isThere = () => fs.stat(file()).then(() => true, () => false);
@@ -557,16 +606,6 @@ describe('the index', () => {
     await closeConversationSearch();
     expect(await rows('SELECT count(*) AS chats, count(DISTINCT id) AS ids FROM chat')).toEqual([{ chats: 30, ids: 30 }]);
     expect(await rows('PRAGMA integrity_check')).toEqual([{ integrity_check: 'ok' }]);
-  });
-
-  it('leaves out a chat that needs more memory than the thread has, and has all others', async () => {
-    mockWorkers.limits = { maxOldGenerationSizeMb: 48 };
-    await addChat('before', ['The first walrus']);
-    await addChat('huge', [`The largest walrus ${'x'.repeat(20_000_000)}`]);
-    await addChat('after', ['The last walrus']);
-    expect(await found('walrus')).toEqual(['after', 'before']);
-    expect(await placesIn('huge', 'walrus')).toEqual([]);
-    expect(mockWorkers.started).toHaveLength(1);
   });
 
   it('goes on in a new thread when its thread died', async () => {

@@ -124,7 +124,7 @@ export default function HowItWorks({ opened, onShown }: { opened?: string; onSho
           secondary={core ? secondary(core) : t('agentPage.setup.agentMissing')}
           trailing={(
             <>
-              <QuietButton size="small" onClick={() => setPicking({ kind: 'steps' })}>{t('agentPage.change')}</QuietButton>
+              <QuietButton changes size="small" onClick={() => setPicking({ kind: 'steps' })}>{t('agentPage.change')}</QuietButton>
               <MoreMenu
                 label={t('agentPage.more', { name: t('agentPage.setup.steps') })}
                 items={core ? [...links(core), ...back(core, { kind: 'steps' })] : []}
@@ -137,7 +137,7 @@ export default function HowItWorks({ opened, onShown }: { opened?: string; onSho
         title={t('agentPage.abilities')}
         description={t('agentPage.setup.abilitiesHelp')}
         anchor="abilities"
-        action={<QuietButton onClick={() => setPicking({ kind: 'new' })}>{t('agentPage.setup.addAbility')}</QuietButton>}
+        action={<QuietButton changes onClick={() => setPicking({ kind: 'new' })}>{t('agentPage.setup.addAbility')}</QuietButton>}
       >
         {abilities.length > 0
           ? <LongList items={abilities} itemKey={({ ref }) => ref}>{abilityRow}</LongList>

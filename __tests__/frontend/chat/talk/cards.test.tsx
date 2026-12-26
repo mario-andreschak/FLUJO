@@ -255,6 +255,17 @@ describe('what waits for the person', () => {
     expect(given()).toEqual({ action: 'retry' });
   });
 
+  it('sends nobody to another AI, or to try again, for what only others may start', async () => {
+    await withMatter({
+      kind: 'decision', text: 'Failed', actions: ['retry'],
+      options: { error: { message: 'raw words', code: 'HOST_ACCESS_REQUIRED', errorClass: 'authorization' } },
+    });
+    const card = screen.getByRole('region', { name: /^Only people who may use the computer FLUJO runs on can start this/ });
+    expect(within(card).getAllByRole('button').map(button => button.textContent)).toEqual(['Details', 'Try again']);
+    expect(within(card).queryByRole('link')).toBeNull();
+    expect(within(card).queryByText(/Try again\./)).toBeNull();
+  });
+
   it('asks for a helper by its name, not by the name of a tool', async () => {
     const asks = { tool: 'call_subflow_k_che', reason: 'every' as const, helper: 'Köche' };
     await withMatter({
@@ -635,7 +646,9 @@ describe('work that ended before it was done', () => {
     expect(screen.getAllByRole('region', { name: 'The AI did not accept your sign-in' })).toHaveLength(1);
     await click('Put away');
     expect(server.row('chat')).toMatchObject({ status: 'completed', recovery: { classification: 'cancelled' } });
-    expect(screen.getByRole('region', { name: 'Stopped' })).toBeTruthy();
+    const stopped = screen.getByRole('region', { name: 'Stopped' });
+    expect(within(stopped).getByRole('button', { name: 'Go on' })).toBeTruthy();
+    expect(stopped.matches('[data-asks]')).toBe(false);
   });
 
   it.each([
