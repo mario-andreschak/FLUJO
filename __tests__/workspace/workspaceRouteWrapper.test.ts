@@ -39,7 +39,7 @@ describe('withWorkspaceRoute compatibility', () => {
   beforeEach(() => {
     mockEnsureWorkspaceLayoutReady.mockReset().mockResolvedValue(undefined);
     mockEnsureWorkspaceDirs.mockReset().mockResolvedValue(undefined);
-    mockOpenEarlierFilesFolder.mockReset().mockResolvedValue(undefined);
+    mockOpenFolder.mockReset().mockResolvedValue(undefined);
   });
 
   it('normalizes a missing request before parsing and invoking the handler', async () => {

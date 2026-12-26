@@ -10,6 +10,8 @@ import path from 'node:path';
 import { NextRequest } from 'next/server';
 import { GET as contentOf } from '@/app/v1/chat/conversations/[conversationId]/files/content/route';
 import { GET, POST } from '@/app/v1/chat/conversations/[conversationId]/files/route';
+import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { shownMessages } from '@/backend/execution/flow/shownMessages';
 import type { FileChanges } from '@/shared/types/earlierFiles';
 import { chatInFolder, startApps, type ChatInFolder } from '../helpers/chatInFolder';
 import { keepLogsNextToChats } from '../helpers/chatOnDisk';
@@ -50,7 +52,7 @@ it('serves a file the chat changed and no other one', async () => {
 
 it('brings back the files a request names, and refuses one that names none', async () => {
   const send = (body: unknown) => POST(asks('', { method: 'POST', body: JSON.stringify(body) }), of());
-  for (const body of [{}, { paths: [] }, { paths: [1] }, { paths: [chat.at('Notiz.txt')], calls: [] }, { paths: [chat.at('Notiz.txt')], calls: ['x'] }]) {
+  for (const body of [{}, { paths: [] }, { paths: [1] }, { paths: [chat.at('Notiz.txt')], calls: [] }, { paths: [chat.at('Notiz.txt')], calls: ['x'] }, { calls: [] }]) {
     expect((await send(body)).status).toBe(400);
   }
   expect(await chat.read('Notiz.txt')).toBe('neu ü\n');
@@ -58,5 +60,14 @@ it('brings back the files a request names, and refuses one that names none', asy
   expect(files).toEqual([{ path: chat.at('Notiz.txt'), shown: 'Notiz.txt', outcome: 'back' }]);
   expect(await chat.read('Notiz.txt')).toBe('alt\n');
   await send({ paths: [chat.at('Notiz.txt')], calls: [id] });
+  expect(await chat.read('Notiz.txt')).toBe('neu ü\n');
+});
+
+it('brings back all of a call without naming its files', async () => {
+  await chat.calls('filesystem', 'move', { source: 'Notiz.txt', destination: 'Alt.txt' });
+  const files = shownMessages((await loadConversationState(chat.id))!).flatMap(({ changedFiles }) => changedFiles ?? []);
+  const answer = await POST(asks('', { method: 'POST', body: JSON.stringify({ calls: [files.at(-1)!.call] }) }), of());
+  expect(answer.status).toBe(200);
+  expect(await chat.read('Alt.txt')).toBeUndefined();
   expect(await chat.read('Notiz.txt')).toBe('neu ü\n');
 });
