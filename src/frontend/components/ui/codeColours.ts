@@ -1,7 +1,7 @@
 import { textIn } from '@/frontend/utils/textIn';
 import './codeColours.css';
 
-const SLASHES = String.raw`\/\/.*|\/\*[^]*?(?:\*\/|$)`;
+const SLASHES = String.raw`\/\/.*|\/\*[^]*?(?:\*\/|(?![^]))`;
 const HASH = String.raw`(?<![\w$])#.*`;
 const TEXTS = String.raw`"(?:\\[^]|[^"\\\n])*"|'(?:\\[^]|[^'\\\n])*'`;
 const WORDS = 'abstract and as assert async await break case catch class const continue def default defer del do elif else end enum '
@@ -20,12 +20,12 @@ const LOOKS: readonly Look[] = [
   // An apostrophe also names a lifetime there.
   { names: 'rs rust', comment: SLASHES, texts: String.raw`"(?:\\[^]|[^"\\])*"|'(?:\\.[^']*|[^'\\])'`, words: WORDS },
   { names: 'bash sh shell zsh fish powershell ps1 dockerfile docker makefile make perl py python r rb ruby elixir',
-    comment: HASH, texts: String.raw`"""[^]*?(?:"""|$)|'''[^]*?(?:'''|$)|${TEXTS}`, words: WORDS },
+    comment: HASH, texts: String.raw`"""[^]*?(?:"""|(?![^]))|'''[^]*?(?:'''|(?![^]))|${TEXTS}`, words: WORDS },
   { names: 'conf ini toml yaml yml', comment: String.raw`${HASH}|^\s*;.*`, texts: TEXTS, words: 'false no null off on true yes' },
   { names: 'json json5 jsonc jsonl', comment: SLASHES, texts: TEXTS, words: 'false null true' },
-  { names: 'sql psql mysql postgresql sqlite', comment: String.raw`--.*|\/\*[^]*?(?:\*\/|$)`, texts: TEXTS, words: SQL_WORDS, anyCase: true },
-  { names: 'html svg vue xml', comment: '<!--[^]*?(?:-->|$)', texts: String.raw`(?<==)"[^"]*"|(?<==)'[^']*'`, words: '' },
-  { names: 'css less scss', comment: String.raw`\/\*[^]*?(?:\*\/|$)`, texts: TEXTS, words: '' },
+  { names: 'sql psql mysql postgresql sqlite', comment: String.raw`--.*|\/\*[^]*?(?:\*\/|(?![^]))`, texts: TEXTS, words: SQL_WORDS, anyCase: true },
+  { names: 'html svg vue xml', comment: '<!--[^]*?(?:-->|(?![^]))', texts: String.raw`(?<==)"[^"]*"|(?<==)'[^']*'`, words: '' },
+  { names: 'css less scss', comment: String.raw`\/\*[^]*?(?:\*\/|(?![^]))`, texts: TEXTS, words: '' },
 ];
 
 const KINDS = ['comment', 'text', 'word', 'number'] as const;

@@ -941,11 +941,14 @@ export class StandInServer {
     return { list: this.listVersion, chat: this.chat(chatId).seq };
   }
 
-  private page({ messages }: ServerChat, { before, after, around, limit = 60 }: MessagePageQuery): MessagePage {
+  private page({ messages }: ServerChat, { before, after, around, from, limit = 60 }: MessagePageQuery): MessagePage {
     const place = (id: string | undefined) => messages.findIndex(message => message.id === id);
     let start = Math.max(0, messages.length - limit);
     let end = messages.length;
-    if (place(before) >= 0) {
+    if (from !== undefined) {
+      start = from;
+      end = Math.min(messages.length, start + limit);
+    } else if (place(before) >= 0) {
       end = place(before);
       start = Math.max(0, end - limit);
     } else if (place(after) >= 0) {

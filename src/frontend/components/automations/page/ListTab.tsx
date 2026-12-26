@@ -110,7 +110,7 @@ export default function ListTab({ entries, at, names, address, onChange, onDelet
           />
           {sections.length === 0 && <Typography color="textSecondary" sx={{ px: 2, py: 3 }}>{t('ui.list.nothingFound')}</Typography>}
           <AutomationList
-            key={`${view}:${search}`}
+            key={view}
             sections={sections}
             at={at}
             names={names}

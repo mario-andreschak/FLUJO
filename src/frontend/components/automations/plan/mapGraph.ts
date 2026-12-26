@@ -1,4 +1,4 @@
-import type { Edge, Node, Position } from '@xyflow/react';
+import type { Edge, Node, NodeHandle, Position } from '@xyflow/react';
 import type { FlowNode } from '@/frontend/types/flow/flow';
 import type { NamedApps } from '@/frontend/components/Agents/steps/stepWords';
 import type {
@@ -230,7 +230,19 @@ function simpleRelationEndpoints(relation: AutomationMapRelation): [string, stri
   return [sourceFlowId, targetFlowId];
 }
 
-type Side = 'left' | 'right' | 'top' | 'bottom';
+const SIDES = [
+  ['left', 0, SIMPLE_CARD_HEIGHT / 2],
+  ['right', SIMPLE_CARD_WIDTH, SIMPLE_CARD_HEIGHT / 2],
+  ['top', SIMPLE_CARD_WIDTH / 2, 0],
+  ['bottom', SIMPLE_CARD_WIDTH / 2, SIMPLE_CARD_HEIGHT],
+] as const;
+type Side = typeof SIDES[number][0];
+
+/** Where lines meet a card. The map makes only what is in view once it knows this and the size without measuring. */
+const CARD_HANDLES = SIDES.flatMap(([side, x, y]): NodeHandle[] => [
+  { id: `relation-in-${side}`, type: 'target', position: side as Position, x, y },
+  { id: `relation-out-${side}`, type: 'source', position: side as Position, x, y },
+]);
 
 /** Whether a straight line between two agents would run behind another one. */
 function hidesBehind(agents: Node[], { position: from }: Node, { position: to }: Node): boolean {
@@ -288,6 +300,9 @@ export function buildSimpleMap(
         dimmed: !anyActive,
       } satisfies MapPackageData,
       style: { width, height, zIndex: -10 },
+      initialWidth: width,
+      initialHeight: height,
+      handles: [],
       selectable: false,
       draggable: false,
     });
@@ -319,6 +334,9 @@ export function buildSimpleMap(
           highlighted: followed !== undefined && !dimmed,
         } satisfies MapAgentData,
         style: { width: SIMPLE_CARD_WIDTH, height: SIMPLE_CARD_HEIGHT, zIndex: 5 },
+        initialWidth: SIMPLE_CARD_WIDTH,
+        initialHeight: SIMPLE_CARD_HEIGHT,
+        handles: CARD_HANDLES,
         draggable: false,
       });
     });

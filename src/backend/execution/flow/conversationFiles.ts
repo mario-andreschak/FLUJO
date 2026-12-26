@@ -476,7 +476,10 @@ function pageRange(totalCount: number, query: ConversationMessagePageQuery, anch
     start = Math.max(0, Math.min(start, totalCount - count));
     return [start, start + count];
   }
-  if (query.from !== undefined) return [query.from, Math.min(totalCount, query.from + query.limit)];
+  if (query.from !== undefined) {
+    const start = Math.min(query.from, totalCount);
+    return [start, Math.min(totalCount, start + query.limit)];
+  }
   return [Math.max(0, totalCount - query.limit), totalCount];
 }
 

@@ -42,6 +42,8 @@ export interface MessagePageQuery {
   after?: string;
   /** When this message is not there any more, the newest page is the answer. */
   around?: string;
+  /** The place of the first message, counted from 0. */
+  from?: number;
   limit?: number;
 }
 

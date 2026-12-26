@@ -129,6 +129,7 @@ function Page({ place: { chatId, messageId, details: wish }, setupAt, onSetup: s
           chatId={chatId}
           onOpen={onOpen}
           onFind={() => talk?.find()}
+          onToBeginning={() => talk?.goToBeginning()}
           onOpenSetup={setSetupAt}
           onNotExported={setNotExported}
         />

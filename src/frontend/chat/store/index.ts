@@ -313,6 +313,7 @@ export function createChatStore(
     listen: chats.listen,
     readBefore: chats.readBefore,
     readAfter: chats.readAfter,
+    readFirst: chats.readFirst,
     readNewest: chats.readNewest,
     readAround: chats.readAround,
     letGo: chats.letGo,

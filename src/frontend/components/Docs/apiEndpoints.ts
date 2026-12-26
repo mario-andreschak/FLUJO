@@ -345,6 +345,7 @@ const CURATED_GROUPS: ApiGroup[] = [
           { name: 'before', type: 'string', description: 'Message id: the messages before it.' },
           { name: 'after', type: 'string', description: 'Message id: the messages after it. Use only one of before, after and around.' },
           { name: 'around', type: 'string', description: 'Message id: a page with that message in it.' },
+          { name: 'from', type: 'number', description: 'The place of the first message, counted from 0: from=0 is the beginning.' },
           { name: 'limit', type: 'number', description: 'How many messages (200 when omitted).' },
         ],
         response: '{ messages, before?, after?, seq, totalCount, startIndex, endIndex, hasMoreBefore, hasMoreAfter, openMessage? } · 400 · 404 unknown conversation. before and after are set when there are more messages on that side. For a message that is gone you get the newest page. openMessage is the text a model is writing right now.',
