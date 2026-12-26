@@ -181,7 +181,7 @@ describe('workspace-authored Roles', () => {
         id: 'configured', name: 'configured-model', displayName: 'Configured model', provider: 'openai',
       }]);
       expect(await getPersonaCreationReadiness(input)).toEqual({
-        state: 'ready', issues: [], models: ['Configured model'],
+        state: 'ready', issues: [], models: ['Configured model'], mainModelId: 'configured',
       });
       expect(await listPersonas()).toEqual([]);
       const bundle = await createPersonaFromRole({ name: 'Frederik' });

@@ -16,8 +16,11 @@ export default function AiStepForm({ step }: { step: FlowNode }) {
   const { t } = useI18n();
   const { agent, apps, change, open } = useAgentEditor();
   const ways = ownWaysOf(agent, step);
+  /** FLUJO wrote the text of a step inside an agent with memory. */
+  const isInner = agent.personaOwnership !== undefined;
   return (
     <Stack spacing={2.5}>
+      {isInner && <ModelField step={step} />}
       <InstructionsField
         step={step}
         label={t('agentEdit.instructions')}
@@ -31,7 +34,7 @@ export default function AiStepForm({ step }: { step: FlowNode }) {
           {ways.map(({ id, to, words }) => <ItemRow key={id} primary={words} secondary={stepName(to, t, apps)} onSelect={() => open(id)} />)}
         </Box>
       )}
-      <ModelField step={step} />
+      {!isInner && <ModelField step={step} />}
       <StepApps step={step} />
       <StepHelpers step={step} />
       <StepFiles step={step} />

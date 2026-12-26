@@ -37,6 +37,7 @@ import {
   buildReinforcedMemoryItem,
   findConfirmedSameNote,
   memoryStatementKey,
+  oneSpelling,
 } from './memoryDeduplication';
 import { MEMORY_DEDUP_SETTINGS, scoreMemoryCandidate } from './memoryRanking';
 import { findNotes, termsOf } from './memorySearch';
@@ -84,7 +85,12 @@ export interface MemoryMutationOptions extends PersonaDomainMutationOptions {
   reviewed?: boolean;
   /** Keep the note apart from one that says the same (used by correctMemory which has explicit supersede semantics). */
   skipNearDuplicateMerge?: boolean;
+  /** An agent saves it, and FLUJO found that the person wrote these words and wanted them remembered. */
+  isInWordsOfPerson?: boolean;
 }
+
+/** What an agent notes by itself counts only once the person keeps it. */
+const isSuggestion = ({ executionAuthority, isInWordsOfPerson }: MemoryMutationOptions) => Boolean(executionAuthority) && !isInWordsOfPerson;
 
 export interface MemorySearchQuery {
   query?: string;
@@ -256,9 +262,9 @@ async function createMemoryWithinMutation(
   activityId?: string,
 ): Promise<MemoryItem> {
   const now = Date.now();
-  const invokedByFlow = Boolean(options.executionAuthority);
-  const trust: MemoryTrust = invokedByFlow ? 'model_inference' : input.trust;
-  const status: 'candidate' | 'active' = invokedByFlow ? 'candidate' : input.status ?? 'candidate';
+  const suggested = isSuggestion(options);
+  const trust: MemoryTrust = suggested ? 'model_inference' : input.trust;
+  const status: 'candidate' | 'active' = suggested ? 'candidate' : input.status ?? 'candidate';
   const refs = [...input.sourceRefs];
 
   if (activityId && !refs.some((ref) => ref.kind === 'activity' && ref.id === activityId)) {
@@ -277,7 +283,7 @@ async function createMemoryWithinMutation(
     importance: input.importance,
     sourceRefs: normalizeMemorySourceRefs(refs, {
       now,
-      producer: invokedByFlow ? 'persona-flow-proposal' : undefined,
+      producer: suggested ? 'persona-flow-proposal' : undefined,
       digestMaterial: input.content,
     }),
     trust,
@@ -393,6 +399,25 @@ export async function storeMemoryCandidate(
     assertPersonaMayChangeMemory(persona, options);
     return createMemoryWithinMutation(parsed, options, activity?.id);
   });
+}
+
+/** The person asked for it, so it counts at once: instead of the note it replaces, or of the same one that waits for them. */
+export async function rememberWordsOfPerson(
+  personaId: string,
+  content: string,
+  noteId: string | undefined,
+  about: Pick<CreateMemoryItemInput, 'kind' | 'scope' | 'importance' | 'sourceRefs'>,
+  options: PersonaDomainMutationOptions,
+): Promise<MemoryItem> {
+  const inTheirWords = { ...options, isInWordsOfPerson: true };
+  const same = oneSpelling(content);
+  const replaced = noteId
+    ?? (await listNotesInUse(personaId)).find((note) => note.status === 'candidate' && oneSpelling(note.content) === same)?.id;
+  if (replaced) {
+    const { importance, sourceRefs } = about;
+    return correctMemory(personaId, replaced, { content, confidence: 1, importance, sourceRefs }, inTheirWords);
+  }
+  return storeMemoryCandidate({ ...about, personaId, content, confidence: 1, trust: 'explicit_user', status: 'active' }, inTheirWords);
 }
 
 /** The notes that count, and those the person has not decided on yet. */
@@ -786,17 +811,17 @@ async function replaceMemoryWithinMutation(
   text: CorrectMemoryInput,
   options: MemoryMutationOptions,
 ): Promise<MemoryItem> {
-  const invokedByFlow = Boolean(options.executionAuthority);
+  const suggested = isSuggestion(options);
   const correction = await createMemoryWithinMutation({
     personaId: original.personaId,
     kind: original.kind,
     scope: original.scope,
-    status: invokedByFlow ? 'candidate' : 'active',
+    status: suggested ? 'candidate' : 'active',
     content: text.content,
     confidence: text.confidence ?? original.confidence,
     importance: text.importance ?? original.importance,
     sourceRefs: text.sourceRefs,
-    trust: invokedByFlow ? 'model_inference' : 'explicit_user',
+    trust: suggested ? 'model_inference' : 'explicit_user',
     ...(text.validFrom !== undefined ? { validFrom: text.validFrom } : {}),
     ...(text.validUntil !== undefined ? { validUntil: text.validUntil } : {}),
     supersedes: [original.id],
@@ -876,6 +901,7 @@ export async function correctMemory(
         { currentUpdatedAt: known.updatedAt },
       );
     }
+    if (options.isInWordsOfPerson) return replaceMemoryWithinMutation(context, known, parsed, options);
     const now = Date.now();
     const suggestion = known.status === 'candidate' ? known
       : (await listMemoryItems(personaId, { statuses: ['candidate'] })).find(({ supersedes }) => supersedes?.includes(known.id));

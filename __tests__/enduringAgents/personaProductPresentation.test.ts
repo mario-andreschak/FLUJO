@@ -67,7 +67,8 @@ describe('Persona product Task ordering', () => {
     ['partial', undefined, false, 'completed'],
     ['blocked', 'transient', true, 'completed'],
     ['failed', undefined, true, 'completed'],
-    ['unknown', undefined, true, 'completed'],
+    ['unknown', 'transient', true, 'completed'],
+    ['unknown', undefined, true, 'error'],
     ['partial', 'approval', true, 'completed'],
     ['partial', 'transient', true, 'completed'],
     ['partial', undefined, true, 'error'],
@@ -85,6 +86,17 @@ describe('Persona product Task ordering', () => {
     const presentation = projectPersonaPresentation(bundle);
     expect(presentation.history[0].outcome).toBe('needs_attention');
     expect(presentation.conversations[0].outcome).toBe('needs_attention');
+  });
+
+  it('calls answered work done when the agent reported no problem', () => {
+    const presentation = projectPersonaPresentation({
+      persona: { id: 'persona_queue' }, workItems: [], mailboxItems: [],
+      activities: [{
+        id: 'answered', personaId: 'persona_queue', kind: 'interactive_chat', status: 'completed', source: { kind: 'chat' },
+        conversationId: 'chat', createdAt: 20, completedAt: 30, outcome: { resolution: 'unknown', decisionSource: 'engine' },
+      }],
+    } as unknown as Parameters<typeof projectPersonaPresentation>[0]);
+    expect([presentation.history[0].outcome, presentation.conversations[0].outcome]).toEqual(['completed', 'completed']);
   });
 
   it.each(['missing', 'another-persona'])('does not infer goal progress through a %s parent', (parent) => {

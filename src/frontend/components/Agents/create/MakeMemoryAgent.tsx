@@ -1,16 +1,19 @@
 'use client';
 
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { MenuItem, Stack, Typography } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
 import { Loaded } from '@/frontend/components/shared/Loaded';
-import type { Reading } from '@/frontend/hooks/useReading';
+import AiField from '@/frontend/components/Agents/AiField';
+import { aisOfAgent, changeAiOfAgent } from '@/frontend/components/AgentWithMemory/agentAis';
+import { useReading, type Reading } from '@/frontend/hooks/useReading';
 import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { personasService } from '@/frontend/services/personas';
 import { rolesService } from '@/frontend/services/roles';
 import type { PersonaCreationDraftPayload, PublicRole } from '@/shared/types/enduringAgent';
+import type { Model } from '@/shared/types/model';
 
 /** Stands for the template "Helper", which is saved together with the first agent made from it. */
 const HELPER = 'helper';
@@ -21,8 +24,8 @@ export interface MakeMemoryAgentProps {
   payload: PersonaCreationDraftPayload;
   isSaved: boolean;
   templates: Reading<PublicRole[]>;
-  /** Missing until it is known. */
-  hasAi: boolean | undefined;
+  /** Missing until they are known. */
+  models: readonly Model[] | undefined;
   appName: (server: string) => string;
   onChange: (changes: Partial<PersonaCreationDraftPayload>) => void;
   onConnectAi: () => void;
@@ -32,12 +35,21 @@ export interface MakeMemoryAgentProps {
   onMade: (id: string) => void;
 }
 
+/** Without a choice it is the AI of the template. */
+function AiOfNewAgent({ template, models, chosen, onPick }: { template: string | undefined; models: readonly Model[]; chosen: Model | undefined; onPick: (model: Model) => void }) {
+  const { t } = useI18n();
+  const { value: ready } = useReading(template ? `ai of ${template}` : null, () => personasService.creationReadiness(template!), ['models']);
+  return <AiField label={t('agentEdit.model')} models={models} value={chosen?.id ?? (template ? ready?.mainModelId : models[0].id)} onPick={onPick} />;
+}
+
 /** A name, what it is there for and a template are enough. Everything else is changed later, in its Setup. */
-export default function MakeMemoryAgent({ payload, isSaved, templates, hasAi, appName, onChange, onConnectAi, onTemplates, settle, onMade }: MakeMemoryAgentProps) {
+export default function MakeMemoryAgent({ payload, isSaved, templates, models, appName, onChange, onConnectAi, onTemplates, settle, onMade }: MakeMemoryAgentProps) {
   const { t, formatList } = useI18n();
   const doing = useDoing();
   const { name, mission } = payload;
   const helper = useRef<PublicRole>(undefined);
+  const hasAi = models && models.length > 0;
+  const [ai, setAi] = useState<Model>();
 
   const savedHelper = async () => helper.current ??= await rolesService.create({ name: t('agents.memory.helper'), prompt: t('agents.memory.helper.prompt') });
   const make = (choices: readonly PublicRole[]) => doing.run(async () => {
@@ -56,6 +68,10 @@ export default function MakeMemoryAgent({ payload, isSaved, templates, hasAi, ap
       ...(payload.avatarUrl.trim() ? { presentation: { avatarUrl: payload.avatarUrl.trim() } } : {}),
       ...(memories.length ? { initialMemories: memories.map(content => ({ content })) } : {}),
     });
+    if (ai && models) {
+      const [main] = aisOfAgent(await personasService.getComposition(persona.id), models).keys();
+      if (main !== undefined && main !== ai.id) await changeAiOfAgent(persona.id, main, ai, models);
+    }
     return persona.id;
   }, onMade);
 
@@ -79,6 +95,7 @@ export default function MakeMemoryAgent({ payload, isSaved, templates, hasAi, ap
               </div>
               <QuietButton size="small" onClick={onTemplates}>{t('agents.templates')}</QuietButton>
             </Stack>
+            {hasAi && <AiOfNewAgent template={chosen === HELPER ? undefined : chosen} models={models} chosen={ai} onPick={setAi} />}
             {apps.length > 0 && <Typography variant="body2" color="textSecondary">{t('agents.memory.apps', { apps: formatList(apps.map(appName)) })}</Typography>}
             {hasAi === false && (
               <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>

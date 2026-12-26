@@ -1,7 +1,9 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import { KEPT_NOTE } from '@/shared/types/enduringAgent/personaMemoryGateway';
 import { stepLineOf } from '@/shared/utils/stepLineOf';
 import { answeredOf } from './cards/answered';
 import { checklistOf } from './checklist';
+import { textOf } from './messageContent';
 import type { ChecklistItem, TalkHelper, TalkStep } from './types';
 
 function readHelpers({ content }: FlujoChatMessage): TalkHelper[] {
@@ -43,6 +45,16 @@ function readOnce<Rest extends unknown[], Found>(read: (message: FlujoChatMessag
   };
 }
 
+function readKeptNote(message: FlujoChatMessage): { id: string; personaId: string } | undefined {
+  try {
+    const { outcome, memory } = JSON.parse(textOf(message)) as { outcome?: string; memory?: { id: string; personaId: string } };
+    return outcome === KEPT_NOTE && memory ? { id: memory.id, personaId: memory.personaId } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export const keptNoteIn = readOnce(readKeptNote);
 export const helpersIn = readOnce(readHelpers);
 export const checklistIn = readOnce(readChecklist);
 export const answeredIn = readOnce((_result, step: TalkStep) => answeredOf(step));

@@ -9,6 +9,8 @@ import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/co
 import { contradictions, earlierTexts, noteGroups } from '@/backend/services/enduringAgents/noteGroups';
 import { PersonaFlowDispatchRecordSchema } from '@/backend/services/enduringAgents/personaFlowDispatchSchema';
 import { readPersonaNotes } from '@/backend/services/enduringAgents/personaNotes';
+import { persistConversationAtRest } from '@/backend/execution/flow/persistConversationState';
+import type { SharedState } from '@/backend/execution/flow/types';
 import { readPersonaHistory, readPersonaPage } from '@/backend/services/enduringAgents/personaPage';
 import { resultsOf } from '@/backend/services/enduringAgents/personaResults';
 import type { MemoryItem, PersonaNoteGroup, PersonaNotes } from '@/shared/types/enduringAgent';
@@ -202,3 +204,10 @@ it('lists what a note said before, each text once', () => {
   ];
   expect(ids(earlierTexts(notes[3], byId(notes)))).toEqual(['3']);
 });
+
+it('calls a chat in the history by its title', fresh(async () => {
+  await agentWithWork();
+  const [{ conversationId }] = (await readPersonaHistory('ada', { chats: 1, entries: 0 }))!.chats.shown;
+  await persistConversationAtRest(conversationId, { conversationId, title: 'Flour for Monday', status: 'completed', messages: [], trackingInfo: { executionId: 'x', startTime: 1, nodeExecutionTracker: [] } } as unknown as SharedState);
+  expect((await readPersonaHistory('ada', { chats: 1, entries: 0 }))!.chats.shown).toEqual([expect.objectContaining({ conversationId, title: 'Flour for Monday' })]);
+}));

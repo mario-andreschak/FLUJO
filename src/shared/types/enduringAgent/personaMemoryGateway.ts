@@ -7,5 +7,8 @@
  */
 export const PERSONA_MEMORY_GATEWAY_SERVER = 'flujo.persona-memory';
 
+/** The answer to `remember` when the person asked for it, so the note counts already. */
+export const KEPT_NOTE = 'kept';
+
 /** Deterministic maintenance-only operation; never offered to a model. */
 export const PERSONA_MEMORY_MAINTENANCE_COMMIT_TOOL = 'validate_and_commit_candidates';

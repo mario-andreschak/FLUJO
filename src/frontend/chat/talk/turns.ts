@@ -10,7 +10,7 @@ import { HUMAN_STEP_REJECTED_RESULT } from '@/utils/shared/humanStep';
 import { isSummary, mediaOf, savedFileOf, saysSomething, textOf } from './messageContent';
 import { nameOfWriter } from './speaker';
 import { groupSteps, idToOpen } from './stepGroups';
-import { answeredIn, checklistIn, helpersIn, toolOf } from './toolMessages';
+import { answeredIn, checklistIn, helpersIn, keptNoteIn, toolOf } from './toolMessages';
 import type {
   ChecklistItem, SavedFile, StepGap, TalkGap, TalkPart, TalkSlot, TalkStep, TalkTurn,
 } from './types';
@@ -218,6 +218,8 @@ function createWork(isLive: boolean, done: number) {
     if (file) saved.set(file.name, file);
     const teamId = step.toolName.endsWith('team_start') && /"teamId"\s*:\s*"([^"]+)"/.exec(textOf(message))?.[1];
     if (teamId) addSlot({ kind: 'team', id: `team:${teamId}`, teamId });
+    const note = step.toolName.endsWith('remember') && keptNoteIn(textOf(message));
+    if (note) addSlot({ kind: 'kept-note', id: `kept-note:${note.id}`, note });
     if (message.ui) {
       addSlot({ kind: 'app', id: `app:${message.ui.serverName}:${message.ui.uri}`, message, step });
     }
