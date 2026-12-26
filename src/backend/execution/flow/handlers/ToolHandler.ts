@@ -12,7 +12,7 @@ import { serverConfigInUse } from '@/backend/services/mcp/retiringServers';
 import { untilAppIsReady } from '@/backend/services/mcp/untilAppIsReady';
 import { ToolDefinition } from '../types';
 import { encodeToolName, hashSchema } from './toolNamespace';
-import { isAwayForLonger, isBackSoon } from './isBackSoon';
+import { isBackSoon } from './isBackSoon';
 import { buildMCPResourceTools } from './mcpResourceTools';
 import { buildMcpSkillTools } from './mcpSkillTools';
 import { extractUiResourceUri } from '@/shared/utils/mcpApps';
@@ -54,13 +54,13 @@ export interface SanitizedToolSchema extends OpenAI.FunctionParameters {
   allOf?: SanitizedToolSchema[];
 }
 
-/** Why an app cannot be used, as far as that is known without starting it. */
-async function missingWithoutStart(name: string, config: MCPServerConfig | undefined, isListKnown: boolean, tried: readonly MissingApp[] = []): Promise<MissingApp | undefined> {
+/** Why an app cannot be used, as far as that is known without starting it. A try to reach a computer that is away takes many seconds. */
+async function missingWithoutStart(name: string, config: MCPServerConfig | undefined, isListKnown: boolean, work: MCPNodeProcessingInput): Promise<MissingApp | undefined> {
   if (!config) return isListKnown ? { name, why: 'not_here' } : undefined;
   if (config.disabled) return { name, why: 'off' };
   const { away } = await mcpService.getServerStatus(name);
-  const before = tried.find((app) => app.name === name && ['broken', 'values', 'sign_in', 'away'].includes(app.why))
-    ?? (away && isAwayForLonger(away) ? { name, why: 'away' as const, away } : undefined);
+  const before = work.triedApps?.find((app) => app.name === name && ['broken', 'values', 'sign_in', 'away'].includes(app.why))
+    ?? (away?.code === 'PEER_UNREACHABLE' && !await isBackSoon(name, work) ? { name, why: 'away' as const, away } : undefined);
   if (!before || mcpService.getClient(name)) return undefined;
   void mcpService.connectServer(name).catch((error: unknown) => log.debug(`${name} still does not start`, error));
   return before;
@@ -299,7 +299,7 @@ export class ToolHandler {
           const serverConfig = serverConfigInUse(serverConfigs ?? [], boundServer);
 
           const goesOnWithout = !input.executionExtensionContext && !isProtectedExecutionServer(boundServer);
-          const missing = goesOnWithout && await missingWithoutStart(boundServer, serverConfig, serverConfigs !== undefined, input.triedApps);
+          const missing = goesOnWithout && await missingWithoutStart(boundServer, serverConfig, serverConfigs !== undefined, input);
           if (missing) {
             missingApps.push(missing);
             continue;

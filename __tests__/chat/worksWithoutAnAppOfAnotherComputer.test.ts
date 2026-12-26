@@ -145,7 +145,7 @@ describe.each(WAYS)('while the laptop %s', (_, answer, code, more = {}) => {
   });
 });
 
-it('does not try for long to reach a laptop that has been away, and has its app in the step after it is back unnoticed', async () => {
+it('does not try for long to reach a laptop that has been away, and has its app again when it is back unnoticed', async () => {
   refusal = refusedWith('PEER_UNREACHABLE');
   await send('begin', withAgent());
   await flujo.ai.goOn('begin', 'All done.');
@@ -155,7 +155,10 @@ it('does not try for long to reach a laptop that has been away, and has its app 
   await heard('and again');
   expect(JSON.stringify(flujo.ai.told.at(-1))).toContain('All done.');
   await waitUntil(async () => (await status()).status === 'connected', { waitingFor: 'the app to start beside the work' });
-  await flujo.ai.goOn('and again', [{ name: encodeToolName(), args: {} }]);
+  await flujo.ai.goOn('and again', 'Done again.');
+  await waitUntil(async () => (await talk()).some(({ content }) => content === 'Done again.'), { waitingFor: 'the answer' });
+  await send('once more', withAgent());
+  await flujo.ai.goOn('once more', [{ name: encodeToolName(), args: {} }]);
   await heard('answer of the laptop');
 });
 

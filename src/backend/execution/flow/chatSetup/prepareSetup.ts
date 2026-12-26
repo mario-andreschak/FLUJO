@@ -44,10 +44,11 @@ async function appsForChat(wanted: Apps, chat: Chat): Promise<{ apps: Apps; tool
   const apps = wanted.filter(({ server }) => connected.has(server));
   const tools: Record<string, string[] | undefined> = {};
   await Promise.all(apps.map(async ({ server, tools: picked }) => {
-    const listed = picked ? undefined : await mcpService.listServerTools(server);
-    if (!listed?.error) tools[server] = picked ?? listed!.tools.map(({ name }) => name);
-    else if (!had.has(server) && (await mcpService.getServerStatus(server)).away) tools[server] = undefined;
-    else if (!had.has(server)) throw new ChatSetupError(`The app "${server}" does not answer: ${listed.error}`, 503, 'app_not_reached');
+    const isAway = async () => Boolean((await mcpService.getServerStatus(server)).away);
+    const listed = picked || await isAway() ? undefined : await mcpService.listServerTools(server);
+    if (picked || (listed && !listed.error)) tools[server] = picked ?? listed!.tools.map(({ name }) => name);
+    else if (!had.has(server) && await isAway()) tools[server] = undefined;
+    else if (!had.has(server)) throw new ChatSetupError(`The app "${server}" does not answer: ${listed?.error}`, 503, 'app_not_reached');
     else if (inCopy.has(server)) tools[server] = inCopy.get(server)!;
   }));
   return { apps, tools };
