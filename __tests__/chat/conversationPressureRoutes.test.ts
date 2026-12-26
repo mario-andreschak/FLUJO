@@ -18,7 +18,7 @@ jest.mock('@/backend/execution/flow/conversationSummaryStore', () => ({}));
 jest.mock('@/backend/execution/flow/conversationIndex', () => ({
   openConversationIndex: async () => ({ get: () => undefined, helpersOf: () => [], ids: () => [] }),
 }));
-jest.mock('@/backend/execution/flow/conversationTrash', () => ({ moveConversationToTrash: jest.fn() }));
+jest.mock('@/backend/execution/flow/conversationTrash', () => ({ moveConversationToTrash: jest.fn(), undoFailedDeletion: async (id: string) => unmarkConversationDeleted(id) }));
 jest.mock('@/backend/services/flow', () => ({ flowService: {} }));
 jest.mock('@/backend/services/enduringAgents', () => ({}));
 

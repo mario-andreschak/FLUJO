@@ -16,6 +16,7 @@ import { reach } from '@/frontend/services/reach';
 import { installChangeStream } from '../../helpers/changeStream';
 import { entry, minutesAgo, NOW, run } from './automations';
 import { flows, navigationOfTheWindow, renderPage, rowNames, rowOf } from './automationsPage';
+import { recentlyDeleted } from '../../helpers/missingThings';
 
 // These ship ESM, which Jest cannot load. The browser checks show real Markdown.
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
@@ -119,8 +120,22 @@ describe('the list', () => {
   });
 
   it('says that an address leads to an automation that is gone', async () => {
-    renderPage([mail()], { address: '/automation/triggers?automation=gone' });
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    recentlyDeleted.push({ kind: 'automation', id: 'gone', name: 'Old news', trashId: 'trash-gone' });
+    const { flujo } = renderPage([mail()], { address: '/automation/triggers?automation=gone' });
+    expect(await screen.findByRole('heading', { name: '“Old news” was deleted.' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Morning mail' })).not.toBeInTheDocument();
+    flujo.trash.set('trash-gone', entry('gone', { name: 'Old news' }));
+    await press('Bring it back');
+    expect(await screen.findByRole('heading', { name: 'Old news' })).toBeInTheDocument();
+  });
+
+  it('opens the automation that Undo brings back', async () => {
+    renderPage([mail(), report()], { address: '/automation/triggers?automation=report' });
+    await press('More for Weekly report');
+    click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    expect(await screen.findByRole('heading', { name: 'Morning mail' })).toBeInTheDocument();
+    await press('Undo');
+    expect(await screen.findByRole('heading', { name: 'Weekly report' })).toBeInTheDocument();
   });
 
   it('chooses everything the list shows at once', async () => {
@@ -492,10 +507,10 @@ describe('the form', () => {
     list.mockImplementation(() => new Promise(resolve => { answer = resolve; }));
     await press('Save');
     await waitFor(() => expect(window.location.search).toMatch(/^\?automation=/));
-    expect(screen.queryByText(/no longer exists/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/does not exist any more/)).not.toBeInTheDocument();
     expect(rowOf('Writer')).toBeInTheDocument();
     await act(async () => answer({ paused: false, executions: [mail()] }));
-    expect(await screen.findByText(/no longer exists/)).toBeInTheDocument();
+    expect(await screen.findByText(/does not exist any more/)).toBeInTheDocument();
   });
 
   it('says that there is nothing to copy when the automation is gone', async () => {

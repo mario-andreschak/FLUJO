@@ -20,6 +20,15 @@ export async function learnRunOwner(): Promise<RunOwner> {
   return globalThis.__flujoRunOwner ??= await getRuntimeProcessIdentity();
 }
 
+/** Nobody works on the run of a chat that was in the trash. Whoever brings it back goes on with it. */
+const FROM_TRASH: OwnerMark = { ownerId: 'from-trash' };
+
+export function markFromTrash(recovery: RecoveryRecord): void {
+  Object.assign(recovery, FROM_TRASH, { owner: undefined });
+}
+
+export const isFromTrash = (mark: OwnerMark | undefined): boolean => mark?.ownerId === FROM_TRASH.ownerId;
+
 export type OwnerMark = Pick<RecoveryRecord, 'ownerId' | 'owner'>;
 
 export function ownMark(): OwnerMark {

@@ -7,7 +7,7 @@ thousands of finished chats, teams and workflows and with several open windows. 
 
 `GET /v1/chat/stream` is the stream on which pages hear what is new. `changes=only` says which parts of the workspace
 changed, for example `personas` or `automations`; `changes=too` says it next to the words of the chat list. The words
-never carry the content: a page then reads its part again. A sign of life every 15 seconds is all that is sent at rest.
+never carry the content: a page then reads its part again. A sign of life every two seconds is all that is sent at rest.
 
 - The parts are listed in `src/shared/types/changes.ts`. `utils/workspaceChanges.ts` knows which stored things belong to
   which part, so an ordinary save needs no extra call. What is not saved, such as the state of a run, says `tellChange`.
@@ -15,9 +15,13 @@ never carry the content: a page then reads its part again. A sign of life every 
   and longer pauses, and at once when FLUJO is back or its password was typed. `useUpToDate([], read)` reads once, but
   does not give up. A hidden window has no stream. When it is seen again, the first word
   says for how long each part has been the same, and only parts that changed meanwhile are read.
-- All windows of a browser share one such connection, because a browser allows only six to one address. The window that
-  holds a lock has it and passes the words on (`src/frontend/services/changeConnection.ts`); when it closes, the next one
-  takes over. Without HTTPS a browser has no locks away from `localhost`; then the windows agree among themselves
+- All windows of a browser share one connection, because a browser allows only six to one address. It carries everything
+  they want to hear: what changed, the chat list, each opened chat and what happens on the linked machines. The window
+  that holds a lock has it. The others tell it what they want and how far their copies are, and it passes each word to
+  whom it is for (`src/frontend/services/oneStream.ts`). When something is asked that the connection does not say yet, the
+  new one is opened first and the old one closed once the new one speaks. When the window with the connection closes, the
+  next one takes over and asks everybody again; when it does not answer, a window opens a connection of its own.
+  Without HTTPS a browser has no locks away from `localhost`; then the windows agree among themselves
   (`src/frontend/utils/windowLock.ts`): one that waits asks every five seconds whether the holder still answers.
 - When the stream breaks or is silent for two signs of life, the window tries again with longer and longer pauses and
   lets its pages read with every try, so they stay right without it.

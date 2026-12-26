@@ -12,6 +12,7 @@ import Door from './Door';
 import SignInAsSomebodyElse from './SignInAsSomebodyElse';
 import { AccountSignIn, OwnerSignIn } from './SignInForms';
 import type { NotInYet } from './useWayIn';
+import WaysOutOfDeleted from './WaysOutOfDeleted';
 
 const SET_UP_SIGN_IN = 'node bin/flujo.mjs users init <name>';
 
@@ -21,6 +22,11 @@ const PROBLEMS: Readonly<Record<'unavailable' | 'accounts-damaged' | 'no-sign-in
   'no-sign-in': { words: 'people.start.noSignIn', command: SET_UP_SIGN_IN },
   'owner-file-unusable': { words: 'people.start.ownerFile', command: SET_UP_SIGN_IN },
 };
+
+function leaveTo(workspace: string) {
+  setSelectedWorkspace(workspace);
+  window.location.assign(workspaceLinkRecoveryUrl(workspace));
+}
 
 /** What the person sees as long as FLUJO cannot open: the way to sign in, or what is the matter. */
 export default function WaitingRoom({ notInYet, isHeldBack = false, lookAgain }: { notInYet: NotInYet; isHeldBack?: boolean; lookAgain: () => void }) {
@@ -42,13 +48,17 @@ export default function WaitingRoom({ notInYet, isHeldBack = false, lookAgain }:
       return <Door isNews title={t('shell.bootstrap.noWorkspace')}><Box><SignInAsSomebodyElse onSignedOut={lookAgain} /></Box></Door>;
     case 'link-not-found': {
       const { name, open } = notInYet;
-      const openInstead = () => {
-        setSelectedWorkspace(open);
-        window.location.assign(workspaceLinkRecoveryUrl(open));
-      };
       return (
         <Door isNews title={name ? t('shell.workspaceNotFound.named', { name }) : t('shell.workspaceNotFound.unnamed')}>
-          <Box><MainButton onClick={openInstead}>{t('shell.workspaceNotFound.open', { name: open })}</MainButton></Box>
+          <Box><MainButton onClick={() => leaveTo(open)}>{t('shell.workspaceNotFound.open', { name: open })}</MainButton></Box>
+        </Door>
+      );
+    }
+    case 'workspace-deleted': {
+      const { gone, open } = notInYet;
+      return (
+        <Door isNews title={t('workspace.gone', { name: gone.name })}>
+          <WaysOutOfDeleted gone={gone} next={open} onBack={lookAgain} onLeave={() => leaveTo(open!)} />
         </Door>
       );
     }

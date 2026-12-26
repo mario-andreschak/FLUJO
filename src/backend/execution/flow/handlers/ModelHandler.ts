@@ -418,12 +418,12 @@ export class ModelHandler {
         });
       },
     }).catch(async error => {
-      try { await finishLiveProjection(); }
+      try { await finishLiveProjection(shouldAbort?.()); }
       catch (cleanupError) { log.warn('Failed to drain live projection after a model failure', { cleanupError }); }
       throw error;
     });
 
-    try { await finishLiveProjection(); }
+    try { await finishLiveProjection(!response.success && shouldAbort?.()); }
     catch (error) {
       if (response.success) throw error;
       log.warn('Live projection failed while retaining the primary model failure', { error });

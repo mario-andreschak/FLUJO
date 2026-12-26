@@ -22,6 +22,7 @@ import {
 } from './conversationIndex';
 import { flushConversationLogForRead } from './conversationLog';
 import { forgetConversationMarks } from './conversationMarks';
+import { getConversationStates } from './conversationStateRegistry';
 import { isConversationPublicationError, publishConversation } from './conversationPublication';
 import { inModelTurnQueue } from './modelTurnArchive';
 import { summarizeConversation } from './summarizeConversation';
@@ -227,13 +228,28 @@ async function putBack(record: TrashRecord, trash: Trash): Promise<void> {
   trash.records.delete(record.folder);
 }
 
-/** It was deleted while it worked or waited for its AI, and does not go on by itself when it is back. */
-async function bringBackToRest(id: string): Promise<void> {
+/** What was asked in it is asked again, and what was in the middle of its work goes on. The caller holds the lock of the chat. */
+async function pickUp(id: string): Promise<void> {
   const chat = await loadConversationFile<SharedState | undefined>(id, undefined);
   if (!chat) return;
-  const [{ bringToRest }, { persistConversationAtRest }] = await Promise.all([import('./interruptedRun'), import('./persistConversationState')]);
-  await bringToRest(chat);
+  const [{ bringToRest, goesOnFromTrash }, { persistConversationAtRest }, { recordWaitingHumanTask }] = await Promise.all([
+    import('./interruptedRun'), import('./persistConversationState'), import('@/backend/services/humanTasks/humanTaskIndex')]);
+  if (!goesOnFromTrash(chat)) await bringToRest(chat);
   await persistConversationAtRest(id, chat);
+  await recordWaitingHumanTask(chat, id, chat.pendingToolCalls?.map(call => call.id) ?? []);
+}
+
+/** A deletion that did not succeed leaves its chat as it was: it goes on. */
+export async function undoFailedDeletion(id: string): Promise<void> {
+  unmarkConversationDeleted(id);
+  await withConversationExecutionLock(id, async () => { if (!getConversationStates().has(id)) await pickUp(id); });
+  await goOnWithWork([id]);
+}
+
+async function goOnWithWork(ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  const { goOnWith } = await import('@/backend/services/pendingInputs/goOnAfterRestart');
+  for (const id of ids) await goOnWith(id);
 }
 
 /**
@@ -258,19 +274,30 @@ export async function restoreConversations(
       if (deleted.get(helper)!.deletedAt === deleted.get(id)!.deletedAt) back.add(helper);
     }
   }
+  const cutOff: string[] = [];
   for (const id of back) {
     await withConversationExecutionLock(id, async () => {
       const { deletedAt, summary } = deleted.get(id)!;
       const record = trash.records.get(`${deletedAt}-${id}`);
       if (record) await putBack(record, trash);
       unmarkConversationDeleted(id);
-      if (summary.status === 'running' || summary.owesResult) await bringBackToRest(id);
+      const isUnderWay = summary.status === 'running' || summary.status === 'awaiting_tool_approval';
+      if (isUnderWay || summary.owesResult) await pickUp(id);
       else await refreshConversationInIndex(id, summary);
+      if (isUnderWay) cutOff.push(id);
     });
   }
+  await goOnWithWork(cutOff);
   for (const id of ids) if (!deleted.has(id)) unmarkConversationDeleted(id);
   const chats = await openConversationIndex();
   return ids.filter(id => { const chat = chats.get(id); return chat && mayRestore(chat); });
+}
+
+/** The chats that were deleted from one moment on, until another. */
+export async function restoreConversationsDeletedSince(from: number, until = Infinity): Promise<void> {
+  await listConversationSummaries();
+  const deleted = await deletedConversations();
+  await restoreConversations([...deleted].filter(([, { deletedAt }]) => deletedAt >= from && deletedAt <= until).map(([id]) => id), () => true);
 }
 
 /**

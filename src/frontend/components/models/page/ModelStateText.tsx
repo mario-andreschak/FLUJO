@@ -8,7 +8,7 @@ export default function ModelStateText({ state }: { state: ModelState }) {
   const textOf = useStateText();
   return (
     <div>
-      <Typography component="span" variant="body2" color={isBroken(state) ? 'error' : state.kind === 'usedUp' ? 'textPrimary' : 'textSecondary'} sx={{ display: 'block', fontWeight: state.kind === 'usedUp' ? 570 : undefined }}>
+      <Typography component="span" variant="body2" color={isBroken(state) || state.kind === 'noMachine' ? 'error' : state.kind === 'usedUp' ? 'textPrimary' : 'textSecondary'} sx={{ display: 'block', fontWeight: state.kind === 'usedUp' ? 570 : undefined }}>
         {textOf(state)}
       </Typography>
       {state.kind === 'left' && (

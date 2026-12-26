@@ -12,6 +12,7 @@ export const ticketsMessageRows = {
   'tickets.section.empty': ['No open tickets', 'No hay tickets abiertos', 'Keine offenen Tickets', 'Aucun ticket ouvert', 'Nessun ticket aperto', 'Nenhum ticket aberto', '没有未处理的工单'],
   'tickets.dialog.title': ['Agent tickets', 'Tickets de agentes', 'Agenten-Tickets', 'Tickets des agents', 'Ticket degli agenti', 'Tickets de agentes', '智能体工单'],
   'tickets.dialog.empty': ['No tickets match your filters', 'Ningún ticket coincide con tus filtros', 'Keine Tickets entsprechen deinen Filtern', 'Aucun ticket ne correspond à vos filtres', 'Nessun ticket corrisponde ai filtri', 'Nenhum ticket corresponde aos seus filtros', '没有符合筛选条件的工单'],
+  'tickets.dialog.none': ['No tickets yet', 'Aún no hay tickets', 'Noch keine Tickets', 'Pas encore de tickets', 'Ancora nessun ticket', 'Ainda não há tickets', '还没有工单'],
   'tickets.action.openChat': ['Open chat', 'Abrir chat', 'Chat öffnen', 'Ouvrir le chat', 'Apri la chat', 'Abrir chat', '打开聊天'],
   'tickets.search.placeholder': ['Search tickets', 'Buscar tickets', 'Tickets durchsuchen', 'Rechercher des tickets', 'Cerca ticket', 'Pesquisar tickets', '搜索工单'],
   'tickets.filter.all': ['All', 'Todos', 'Alle', 'Tous', 'Tutti', 'Todos', '全部'],

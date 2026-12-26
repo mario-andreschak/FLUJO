@@ -24,18 +24,19 @@ const log = createLogger('frontend/components/Tickets/TicketsSection');
 
 interface OpenTickets {
   newest?: Ticket;
+  /** Of all tickets, also those that are done: so many are in the list that opens. */
   total: number;
   hasDeleted: boolean;
 }
 
 async function readOpenTickets(): Promise<OpenTickets> {
-  const page = await ticketService.listTickets({ status: 'open', limit: 1 });
+  const [page, all] = await Promise.all([ticketService.listTickets({ status: 'open', limit: 1 }), ticketService.listTickets({ limit: 1 })]);
   const items = Array.isArray(page?.items) ? page.items : [];
   const deleted = await trashService.list('ticket').catch((error) => {
     log.warn('Failed to look for deleted tickets', error);
     return [];
   });
-  return { newest: items[0], total: Number.isFinite(page?.total) ? page.total : items.length, hasDeleted: deleted.length > 0 };
+  return { newest: items[0], total: Number.isFinite(all?.total) ? all.total : items.length, hasDeleted: deleted.length > 0 };
 }
 
 /** Read until there is an answer, and again whenever the person comes back to the page. */

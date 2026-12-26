@@ -23,7 +23,7 @@ The shapes that the page and the server share are in `src/shared/types/chatPage.
 | `PATCH /v1/chat/conversations/marks` | Pins, archives or marks chats as seen. A mark that is not named stays; `null` takes it away. Chats of linked machines can be marked as seen too; the answer then has the number of the open matters (`at.matters`). |
 | `POST /v1/chat/conversations/delete` | Deletes the chats with these ids, or all chats of a list. For the list of deleted chats it empties the trash. |
 | `POST /v1/chat/conversations/restore` | Brings deleted chats back. |
-| `GET /v1/chat/stream` | Tells one window what changes in the list. With `changes=too` it also says which other parts of the workspace changed, with `changes=only` just that: [A FLUJO at rest does nothing](./quiet-at-rest.md). |
+| `GET /v1/chat/stream` | Tells the windows of a browser what changes in the list and in the chats they show (`chat` and `from`, once for each). With `fleet` it also says what happens on the linked machines. With `changes=too` it also says which other parts of the workspace changed, with `changes=only` just that: [A FLUJO at rest does nothing](./quiet-at-rest.md). |
 
 A filter that is not understood is refused, never ignored: the same reading of a filter decides what is deleted.
 

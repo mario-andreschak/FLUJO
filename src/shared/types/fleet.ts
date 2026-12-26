@@ -319,6 +319,12 @@ export interface FleetLinkRecord {
   /** The relay that passed calls on to this machine last time, when `lastRoute` is `relay`. */
   lastRelayVia?: string;
   revokedAt?: string;
+  /**
+   * Of a removed link: which of the two machines disconnected the other one, and what the link was before. That machine
+   * can connect it again without an invitation. `peerTold`: the other one heard of it, so it has to agree; while it has
+   * not answered yet, the link is not removed any more and this is still here.
+   */
+  ended?: Pick<FleetLinkRecord, 'scopesGranted' | 'scopesHeld' | 'introducedBy'> & { by: 'here' | 'there'; peerTold: boolean };
   managed?: FleetProviderMachineRef;
   /** Names of copied logins this machine is the home of (Codex login roaming). */
   loginHomes?: string[];

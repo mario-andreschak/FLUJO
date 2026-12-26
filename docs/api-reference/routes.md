@@ -72,6 +72,8 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/fleet/invites` | POST | [source](../../src/app/api/fleet/invites/route.ts) | |
 | `/api/fleet/linked` | GET | [source](../../src/app/api/fleet/linked/route.ts) | |
 | `/api/fleet/links` | GET, POST | [source](../../src/app/api/fleet/links/route.ts) | |
+| `/api/fleet/links/deleted` | GET | [source](../../src/app/api/fleet/links/deleted/route.ts) | |
+| `/api/fleet/links/deleted/{machineId}` | DELETE, POST | [source](../../src/app/api/fleet/links/deleted/[machineId]/route.ts) | |
 | `/api/fleet/links/preview` | POST | [source](../../src/app/api/fleet/links/preview/route.ts) | |
 | `/api/fleet/links/{machineId}` | DELETE, PATCH | [source](../../src/app/api/fleet/links/[machineId]/route.ts) | |
 | `/api/fleet/local/describe` | GET | [source](../../src/app/api/fleet/local/describe/route.ts) | |
@@ -189,6 +191,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/mcp/test-connection` | POST | [source](../../src/app/api/mcp/test-connection/route.ts) | |
 | `/api/mcp/test-connection/stream` | POST | [source](../../src/app/api/mcp/test-connection/stream/route.ts) | `POST /api/mcp/installations` adds the app and `GET /api/mcp/servers/{name}/installation` shows what it writes meanwhile. |
 | `/api/mcp/usage` | GET | [source](../../src/app/api/mcp/usage/route.ts) | |
+| `/api/missing` | GET | [source](../../src/app/api/missing/route.ts) | |
 | `/api/model` | GET, POST | [source](../../src/app/api/model/route.ts) | |
 | `/api/model/allowance` | GET, POST | [source](../../src/app/api/model/allowance/route.ts) | |
 | `/api/model/antigravity/sign-in` | POST | [source](../../src/app/api/model/antigravity/sign-in/route.ts) | |
@@ -291,6 +294,8 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/worker/status` | GET | [source](../../src/app/api/worker/status/route.ts) | |
 | `/api/workflow-commands` | DELETE, GET | [source](../../src/app/api/workflow-commands/route.ts) | |
 | `/api/workspaces` | DELETE, GET, PATCH, POST | [source](../../src/app/api/workspaces/route.ts) | |
+| `/api/workspaces/deleted` | GET | [source](../../src/app/api/workspaces/deleted/route.ts) | |
+| `/api/workspaces/deleted/{name}` | DELETE, GET, POST | [source](../../src/app/api/workspaces/deleted/[name]/route.ts) | |
 | `/mcp-flows` | DELETE, GET, POST | [source](../../src/app/mcp-flows/route.ts) | |
 | `/mcp-proxy/{server}` | DELETE, GET, POST | [source](../../src/app/mcp-proxy/[server]/route.ts) | |
 | `/v1/a2a` | GET, OPTIONS, POST | [source](../../src/app/v1/a2a/route.ts) | |

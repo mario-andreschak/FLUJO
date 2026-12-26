@@ -28,6 +28,7 @@ function Page() {
 
 async function openPage(): Promise<void> {
   render(<Page />);
+  await act(async () => undefined);
   await act(async () => { stream.open()[0].hello({}, SIGN_OF_LIFE_MS); });
 }
 

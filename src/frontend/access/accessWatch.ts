@@ -4,12 +4,14 @@ import { onCameBack, tryAtOnce } from '@/frontend/services/changes';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import { discoverWorkspaces, pauseAfterFailure } from '@/frontend/utils/workspaceDiscovery';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
+import type { GoneWorkspace } from '@/shared/types/gone';
+import { deletedWorkspace } from './goneWorkspace';
 import { mayNow } from './rights';
 
 /** Why this page shows nothing any more: nobody is signed in, or the person may not open the workspace. */
 export type AccessEnd =
   | { why: 'sign-in' }
-  | { why: 'workspace'; others: ReadonlySet<string> };
+  | { why: 'workspace'; others: ReadonlySet<string>; deleted?: GoneWorkspace };
 
 const WORKSPACES = '/api/workspaces';
 
@@ -41,7 +43,8 @@ async function readAccess(): Promise<void> {
     if (answer.kind === 'account-sign-in') return tell({ why: 'sign-in' });
     if (answer.kind === 'ready') {
       if (answer.person !== person) return window.location.reload();
-      return tell(answer.names.has(getSelectedWorkspace()) ? undefined : { why: 'workspace', others: answer.names });
+      if (answer.names.has(getSelectedWorkspace())) return tell(undefined);
+      return tell({ why: 'workspace', others: answer.names, deleted: await deletedWorkspace(getSelectedWorkspace()) });
     }
     if (waiting.size === 0) return;
     await pause(pauseAfterFailure(failures));

@@ -19,7 +19,7 @@ import { flowService } from '@/backend/services/flow';
 import { diskSpaceToKeepFree } from '@/backend/services/storageCare/diskSpace';
 import type { ChatFindAnswer, ChatSearchAnswer } from '@/shared/types/chatPage';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import { deleteWorkspace } from '@/backend/services/workspace/workspaceDeletion';
+import { deleteWorkspace, deleteWorkspaceForGood } from '@/backend/services/workspace/workspaceDeletion';
 import { plainText } from '@/shared/utils/searchWords';
 import { belongsToTalk, isFromPerson } from '@/shared/utils/talkTurns';
 import { createWorkspace, getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
@@ -635,7 +635,7 @@ describe('the index', () => {
     expect(await found('penguins')).toHaveLength(30);
   });
 
-  it('lets go of a workspace that is deleted, and never makes its folder again', async () => {
+  it('lets go of a workspace that is deleted for good, and never makes its folder again', async () => {
     await createWorkspace('first');
     await runWithWorkspace('first', async () => {
       keepLogsNextToChats();
@@ -643,6 +643,7 @@ describe('the index', () => {
       expect(await found('walrus')).toEqual(['one']);
     });
     await deleteWorkspace('first');
+    await deleteWorkspaceForGood('first');
     expect(mockWorkers.started.map(({ threadId }) => threadId)).toEqual([-1]);
     await runWithWorkspace('first', async () => {
       const searchAgain = await pauseConversationSearch();
