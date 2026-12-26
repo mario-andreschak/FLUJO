@@ -77,6 +77,7 @@ const MULTI_USER = 'npm run journey:multi-user';
 const PERSONA_PROGRAMS = 'node --test scripts/persona-browser-acceptance/environment.test.mjs scripts/persona-goal-acceptance/terminal-fixture.test.mjs';
 const DRIVE_HOME = '${{ runner.temp }}/flujo-drive';
 const TOOL_APPROVAL = 'npm run journey:tool-approval';
+const FILES_COME_BACK = 'npm run journey:files';
 
 /**
  * The first-use journey (#572) walks the production build of the run on desktop and
@@ -85,7 +86,7 @@ const TOOL_APPROVAL = 'npm run journey:tool-approval';
  * On the same build, an app view must show in a chat opened through a signed-in
  * front door (#1336), the tool result size limit is checked in the browser (#1226),
  * and so is when a chat asks before a tool runs (#1284), which replaced eleven steps a person
- * used to click through.
+ * used to click through, and that what an AI did to a folder comes back.
  */
 export function assertFirstUseJourneyJob(workflow) {
   const job = workflow?.jobs?.['first-use-journey'];
@@ -117,6 +118,10 @@ export function assertFirstUseJourneyJob(workflow) {
     throw new Error('The broad qualification must check tool approvals in the browser '
       + `(${TOOL_APPROVAL}) after the production build, with nothing optional, and keep its screenshots and report even when it fails. `
       + 'Add the step to the first-use journey job instead of checking approvals by hand.');
+  }
+  if (at(FILES_COME_BACK) <= build || !kept.some(line => line.endsWith('/flujo-drive/evidence/files-journey/'))) {
+    throw new Error('The broad qualification must bring back what an AI did to a folder in the browser '
+      + `(${FILES_COME_BACK}) after the production build, with nothing optional, and keep its screenshots and report even when it fails.`);
   }
 }
 

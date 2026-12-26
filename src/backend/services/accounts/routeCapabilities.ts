@@ -338,6 +338,8 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/chat/conversations/[conversationId]/disabled-messages': 'workspace',
   '/v1/chat/conversations/[conversationId]/edit-state': 'workspace',
   '/v1/chat/conversations/[conversationId]/events': 'workspace',
+  '/v1/chat/conversations/[conversationId]/files': 'workspace', // the files the chat changed; brings them back
+  '/v1/chat/conversations/[conversationId]/files/content': 'workspace', // only files the chat changed
   '/v1/chat/conversations/[conversationId]/flow': 'workspace',
   '/v1/chat/conversations/[conversationId]/fork': 'workspace',
   '/v1/chat/conversations/[conversationId]/goal': 'workspace',

@@ -4,7 +4,8 @@ import type { AskedKind } from '@/shared/types/approval';
 import { asFile, isPosix, readShellLine, turnsOf, type LinePart, type PlainCommand, type ShellGrammar, type Word } from './shellLine';
 
 export type Effect =
-  | { kind: 'delete' | 'change' | 'read'; path: Word }
+  /** `isMoved`: it gets another name or place, and what is in it stays as it is. `isTarget`: that name or place. `isDeep`: also in the folders below. */
+  | { kind: 'delete' | 'change' | 'read'; path: Word; isMoved?: true; isTarget?: true; isDeep?: true }
   /** Shows that something is there, not what is in it. */
   | { kind: 'names'; path: Word }
   /** Goes to one of these folders. */
@@ -94,6 +95,8 @@ const pointsAt = ({ args, grammar }: Pick<Call, 'args' | 'grammar'>): Effect[] =
 
 const change = (paths: Word[]): Effect[] => paths.map((path) => ({ kind: 'change', path }));
 const remove = (paths: Word[]): Effect[] => paths.map((path) => ({ kind: 'delete', path }));
+/** What `find` found lies in the folders below too. */
+const deep = (effects: Effect[]): Effect[] => effects.map((effect) => effect.kind === 'delete' || effect.kind === 'change' ? { ...effect, isDeep: true } : effect);
 const read = (paths: Word[]): Effect[] => paths.map((path) => ({ kind: 'read', path }));
 
 /** What nobody can read before it runs. */
@@ -122,7 +125,10 @@ const rewrites: Rule = ({ args }) => [...read(everyValue(args)), ...change(every
 
 const removesAll: Rule = (call) => {
   const paths = call.grammar === 'cmd' ? call.args.filter((word) => !word?.startsWith('/')) : everyValue(call.args, '-Include -Exclude -Filter -ErrorAction -EA');
-  return paths.length === 0 && call.fed ? [runsUnknown(call)] : remove(paths);
+  if (paths.length === 0 && call.fed) return [runsUnknown(call)];
+  // Other than in bash, `*` also finds what begins with a dot.
+  const histories = isPosix(call.grammar) ? [] : paths.flatMap((word) => word && /(^|[\\/])\*$/.test(word) ? [`${word.slice(0, -1)}.git`] : []);
+  return remove([...paths, ...histories]);
 };
 
 const COPY_OPTIONS = setOf('-Path -LiteralPath -Destination -Recurse -Force -Include -Exclude -Filter -Container -PassThru -ErrorAction -EA -t --target-directory');
@@ -139,7 +145,18 @@ const copies: Rule = (call) => {
 
 const moves: Rule = (call) => {
   const paths = [...everyValue(call.args, '-S --suffix').filter((word) => call.grammar !== 'cmd' || !word?.startsWith('/')), ...valuesOf(call.args, '-t')];
-  return call.fed && paths.length === 0 ? [runsUnknown(call)] : [...read(paths), ...change(paths.map(asFile))];
+  if (call.fed && paths.length === 0) return [runsUnknown(call)];
+  const named = valuesOf(call.args, '-t --target-directory -Destination -NewName');
+  const isRename = /^ren/.test(call.program) || call.program === 'rni';
+  // On Linux `rename` takes what to replace in the names, and then only files.
+  const targets = named.length > 0 || (isRename && isPosix(call.grammar)) ? named : paths.slice(1).slice(-1);
+  const moved = paths.filter((path) => !targets.includes(path));
+  // A new name counts from the folder the file lies in.
+  const besides = isRename ? moved.flatMap((path) => targets.flatMap((target) => path && target && /[\\/]/.test(path) && !/[\\/]/.test(target) ? [path.replace(/[^\\/]*$/, '') + target] : [])) : [];
+  return [
+    ...read(paths), ...change(moved.map(asFile)).map((effect) => ({ ...effect, isMoved: true }) as Effect),
+    ...change([...targets, ...besides].map(asFile)).map((effect) => ({ ...effect, isTarget: true }) as Effect),
+  ];
 };
 
 /** A link inside the folder that points out of it would hide what the next command changes or reads. */
@@ -377,6 +394,7 @@ function gitCommand(call: Call, sub: string, args: Word[]): Effect[] {
     ...(sub === 'clone' || (GIT_TALKS.has(sub) && (names.some((name) => /:\/\/|@.*:/.test(name ?? '')) || /^[\w.-]+:/.test(names[0] ?? ''))) ? [{ kind: 'downloads' } as const] : []),
   ];
   if (sub === 'clone') return [...files, ...change(names.slice(1))];
+  if (sub === 'clean' && !hasOption(args, '--dry-run') && !hasLetter(args, 'n')) return [...files, ...(names.length > 0 ? remove(names) : remove(['./*']))];
   if (sub === 'worktree') return ['add', 'move', 'remove'].includes(names[0] ?? '') ? [...files, ...(names[0] === 'remove' ? remove(names.slice(1)) : change(names.slice(1, 2)))] : files;
   if (['init', 'mv', 'rm', 'bundle'].includes(sub)) return [...files, ...change(sub === 'bundle' ? names.slice(1, 2) : names)];
   return files;
@@ -478,16 +496,15 @@ const find: Rule = (call) => {
   const { args } = call;
   if (args.includes(undefined)) return [runsUnknown(call)];
   const words = args as string[];
-  const roots = rootsOf(words);
   const found = foundBy(words);
   const written = valuesOf(args, '-fprint -fprint0 -fls -fprintf');
-  const effects = [...change(written), ...(words.includes('-delete') ? roots.map((path): Effect => ({ kind: 'delete', path: `${path}/*` })) : [])];
+  const effects = [...change(written), ...(words.includes('-delete') ? deep(remove(found)) : [])];
   for (let at = 0; at < words.length; at++) {
     if (!/^-(exec|execdir|ok|okdir)$/.test(words[at])) continue;
     const end = words.findIndex((word, index) => index > at && (word === ';' || word === '+'));
     if (end < 0 || words.includes('-L') || words.includes('-follow')) return [runsUnknown(call)];
     const inner = words.slice(at + 1, end);
-    effects.push(...found.flatMap((file) => programEffects({ ...call, fed: undefined }, inner.map((word) => word === '{}' ? file : word.includes('{}') ? undefined : word))));
+    effects.push(...found.flatMap((file) => deep(programEffects({ ...call, fed: undefined }, inner.map((word) => word === '{}' ? file : word.includes('{}') ? undefined : word)))));
     at = end;
   }
   return effects;
@@ -500,9 +517,15 @@ const xargs: Rule = (call) => {
   }
   const inner = call.args.slice(index).map((word) => word?.includes('{}') ? undefined : word);
   const effects = inner.length > 0 ? programEffects({ ...call, fed: undefined }, [...inner, undefined]) : [];
+  // Without it a name with a space in it is taken for two others.
+  const areNamesWhole = call.args.slice(0, index).some((word) => /^(-0|--null)$/.test(word ?? ''));
   return [
     ...read(valuesOf(call.args.slice(0, index), '-a --arg-file')),
-    ...effects.flatMap((effect) => effect.kind === 'read' && effect.path === undefined && call.found ? read(call.found) : [effect]),
+    ...effects.flatMap((effect) => {
+      if (!call.found || !('path' in effect) || effect.path !== undefined) return [effect];
+      if (effect.kind === 'read') return read(call.found);
+      return areNamesWhole && (effect.kind === 'delete' || effect.kind === 'change') ? deep(call.found.map((path) => ({ ...effect, path }))) : [effect];
+    }),
   ];
 };
 

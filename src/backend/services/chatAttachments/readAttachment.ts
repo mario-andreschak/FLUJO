@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs';
 import type { Attachment } from '@/shared/chatAttachments/apiContent';
 import { classifyAttachment, looksLikeText } from '@/shared/chatAttachments/formats';
 import { currentChatAttachmentLimits } from './limits';
-import { readFileForMessage } from './prepare';
+import { readFileForMessage, type ReadAttachment } from './prepare';
 
 export interface FileOnServer {
   id: string;
@@ -32,13 +32,25 @@ export async function isTextFile(path: string): Promise<boolean> {
   }
 }
 
-/** What the AI gets of a file. A file it cannot get anything of becomes a note, never an error. */
-export async function readAttachment({ id, name, mimeType, path, size }: FileOnServer): Promise<ReadFileOnServer> {
-  const limits = await currentChatAttachmentLimits();
-  const { family, format, language, mimeType: type } = classifyAttachment(name, mimeType);
+/** A file with what was read of it. */
+export function attachmentOf({ id, name, mimeType, size }: Omit<FileOnServer, 'path'>, read?: Exclude<ReadAttachment, { kind: 'pdf' }>): Attachment {
+  const { format, language, mimeType: type } = classifyAttachment(name, mimeType);
   const attachment: Attachment = {
     id, type: 'document', content: '', originalName: name, mimeType: type, size, format, ...(language ? { language } : {}),
   };
+  switch (read?.kind) {
+    case 'text': return { ...attachment, content: read.text, note: read.note };
+    case 'image': return { ...attachment, type: 'image', content: read.dataUrl, mimeType: read.mimeType, note: read.note };
+    default: return read ? { ...attachment, note: read.note } : attachment;
+  }
+}
+
+/** What the AI gets of a file. A file it cannot get anything of becomes a note, never an error. */
+export async function readAttachment({ path, ...file }: FileOnServer): Promise<ReadFileOnServer> {
+  const { name, mimeType, size } = file;
+  const limits = await currentChatAttachmentLimits();
+  const { family, mimeType: type } = classifyAttachment(name, mimeType);
+  const attachment = attachmentOf(file);
   const fitsMessage = size <= limits.maxInlineBytes;
   if (family === 'audio' || family === 'video') {
     if (!fitsMessage) {
@@ -50,12 +62,6 @@ export async function readAttachment({ id, name, mimeType, path, size }: FileOnS
     return { attachment: { ...attachment, type: 'image', content: dataUrl(type, await fs.readFile(path)), note: { code: 'image' } }, needsFile: false };
   }
   const { read, ...more } = await readFileForMessage({ path, size }, { name, mimeType, limits });
-  switch (read.kind) {
-    case 'text': return { ...more, attachment: { ...attachment, content: read.text, note: read.note } };
-    case 'image': return { ...more, attachment: { ...attachment, type: 'image', content: read.dataUrl, mimeType: read.mimeType, note: read.note } };
-    case 'pdf': return {
-      ...more, attachment: { ...attachment, content: dataUrl('application/pdf', await fs.readFile(path)), mimeType: 'application/pdf', note: read.note },
-    };
-    default: return { ...more, attachment: { ...attachment, note: read.note } };
-  }
+  if (read.kind !== 'pdf') return { ...more, attachment: attachmentOf(file, read) };
+  return { ...more, attachment: { ...attachment, content: dataUrl('application/pdf', await fs.readFile(path)), mimeType: 'application/pdf', note: read.note } };
 }

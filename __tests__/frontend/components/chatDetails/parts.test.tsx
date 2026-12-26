@@ -3,11 +3,13 @@ import type { DetailsPart } from '@/frontend/chat/details/place';
 import { chatService } from '@/frontend/services/chat';
 import type { ModelTurnInspection } from '@/frontend/services/chat/modelTurnInspection';
 import type { ChatHelper } from '@/shared/types/chatPage';
+import type { FileChanges, FileStep } from '@/shared/types/earlierFiles';
 import { ULTRATEAM_GOAL_TASK, type UltrateamView } from '@/shared/types/ultrateam';
 import { aWhile } from '../../chat/chatWindow';
 import { StandInApiError, standInSetup } from '../../chat/standInServer';
 import { chatWithDetails, click, doing } from './detailsPage';
 import { letTheBrowserMeasure } from '../../../helpers/browserParts';
+import { changedFile, changesOf } from '../../../helpers/changedFile';
 
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
@@ -402,61 +404,101 @@ describe('The chats that belong together', () => {
   });
 });
 
-const patch = `diff --git a/app/page.tsx b/app/page.tsx
---- a/app/page.tsx
-+++ b/app/page.tsx
-@@ -1,2 +1,2 @@
- one
--two
-+three
-`;
 const resource = (id: string, facts: object) => ({
-  id, conversationId: 'a', uri: `flujo://run/a/${id}`, kind: 'text', mimeType: 'text/x-patch', size: 10, encoding: 'utf8', createdAt: 2, readBy: [],
-  producedBy: { source: 'snapshot', nodeName: 'Work' }, ...facts,
+  id, conversationId: 'a', uri: `flujo://run/a/${id}`, kind: 'text', mimeType: 'text/plain', size: 10, encoding: 'utf8', createdAt: 2, readBy: [],
+  producedBy: { source: 'capture', nodeName: 'Work' }, ...facts,
 });
 
 describe('Files', () => {
-  it('shows what was changed with its differences, what was made, and what is no longer kept', async () => {
+  const price = changedFile('app/page.tsx', { added: 1, removed: 1 });
+  const step = (id: number, facts: Partial<FileStep> = {}): FileStep => ({ id, at: id, kind: 'changed', node: 'Work', isBack: false, added: 0, removed: 0, lines: [], ...facts });
+
+  it('lists every file the work changed and what was made, and says when commands may have changed more', async () => {
     await openedAt('files', ({ reads }) => {
+      reads.give('files', changesOf([price, changedFile('docs/old.md', { kind: 'deleted', isThere: false })], { isElsewhere: true, goesOn: true }));
       reads.give('resources', { resources: [
-        resource('p', {}),
-        resource('swept', { createdAt: 1 }),
         resource('report', { name: 'report.md', mimeType: 'text/markdown', size: 2_000, producedBy: { source: 'capture' } }),
         resource('answer', { name: 'long answer', producedBy: { source: 'tool-result' } }),
         resource('bad', { name: 'A trap', kind: 'link', origin: { uri: 'javascript:alert(1)' }, producedBy: { source: 'mcp-link' } }),
       ] });
-      reads.give('resources/p/content', patch);
     });
-    expect(await screen.findByRole('region', { name: 'Changed files · 1' })).toBeVisible();
-    expect(screen.getByText('The differences of 1 older step are no longer kept.')).toBeVisible();
+    const changed = await waitFor(() => section('Changed files · 2'));
+    expect(changed.getByRole('button', { name: 'page.tsx app' })).toBeVisible();
+    expect(changed.getByText('1 lines added, 1 lines removed')).toBeInTheDocument();
+    expect(changed.getByRole('button', { name: /old\.md.*Deleted · docs/ })).toBeVisible();
+    expect(changed.getByText(/^Commands may have changed other files too\./)).toBeVisible();
+    expect(changed.getByText('A program is still running and may change more files.')).toBeVisible();
     const made = section('Made for you · 2');
     expect(made.getAllByRole('link')).toHaveLength(1);
     expect(made.getByRole('link', { name: /report\.md/ }).getAttribute('href')).toContain('/a/resources/report/content');
     expect(screen.queryByText('long answer')).toBeNull();
+  });
 
+  it('never says that no file was changed when it cannot know', async () => {
+    await openedAt('files', ({ reads }) => {
+      reads.give('files', changesOf([], { isElsewhere: true }));
+      reads.give('resources', { resources: [] });
+    });
+    const changed = await waitFor(() => section('Changed files · 0'));
+    expect(changed.getByText(/^FLUJO saw no changed file/)).toBeVisible();
+    expect(screen.queryByText('No file was changed in this chat.')).toBeNull();
+  });
+
+  it.each<[string, Partial<FileChanges>, RegExp]>([
+    ['everything was taken back', { asBefore: [price] }, /^All files are as they were before\.$/],
+    ['it keeps nothing of what the talk names', { isForgotten: true }, /^Files were changed in this chat, but FLUJO keeps nothing about them here/],
+    ['there was none', {}, /^No file was changed in this chat\.$/],
+  ])('says it in the list when %s', async (_when, facts, words) => {
+    await openedAt('files', ({ reads }) => {
+      reads.give('files', changesOf([], facts));
+      reads.give('resources', { resources: [] });
+    });
+    expect((await waitFor(() => section('Changed files · 0'))).getByText(words)).toBeVisible();
+  });
+
+  it('shows what each step changed in a file, brings it back, and takes that back again', async () => {
+    let isBack = false;
+    const asked: unknown[] = [];
+    await openedAt('files', ({ reads }) => {
+      reads.give('resources', { resources: [] });
+      reads.give('POST files', (sent: { paths: string[]; calls?: number[] }) => {
+        asked.push(sent);
+        isBack = !sent.calls;
+        return { id: 9, files: [{ path: price.path, shown: price.shown, outcome: 'back' }] };
+      });
+      reads.give('files', (_sent: unknown, asks: URLSearchParams) => asks.get('path') === price.path
+        ? { steps: [
+            step(2, { added: 1, removed: 1, lines: [{ kind: 'same', text: 'one', number: 1 }, { kind: 'removed', text: 'two', number: 2 }, { kind: 'added', text: 'three', number: 2 }] }),
+            step(1, { kind: 'new', noLines: 'large' }),
+          ] }
+        : isBack ? changesOf([], { asBefore: [price] }) : changesOf([price]));
+    });
     await press(/page\.tsx/);
     const differences = await screen.findByRole('group', { name: 'Differences' });
     expect(differences.textContent).toContain('three');
     expect(within(differences).getByText('Removed:')).toBeInTheDocument();
+    expect(screen.getByText('This file is too long to show its differences here.')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Open' }).getAttribute('href')).toContain(`/a/files/content?path=${encodeURIComponent(price.path)}`);
+
+    await press('Undo');
+    expect(await screen.findByText('This file is as it was before.')).toBeVisible();
+    await press('Redo');
+    expect(await screen.findByRole('button', { name: 'Undo' })).toBeVisible();
+    expect(asked).toEqual([{ paths: [price.path] }, { calls: [9] }]);
   });
 
-  it('keeps what is shown and the keyboard while more steps are read', async () => {
-    const patches = slowly(() => patch);
+  it('says when the person had changed the file since, and where the earlier one lies', async () => {
+    const mine = { ...price, isChangedSince: true };
     await openedAt('files', ({ reads }) => {
-      reads.give('resources', { resources: Array.from({ length: 45 }, (_, index) => resource(`r${index}`, { createdAt: index })) });
-      for (let index = 0; index < 45; index += 1) reads.give(`resources/r${index}/content`, patches.answers);
+      reads.give('resources', { resources: [] });
+      reads.give('POST files', { id: 9, files: [{ path: mine.path, shown: mine.shown, outcome: 'beside', beside: 'app/page (2026-12-26 14.30).tsx' }] });
+      reads.give('files', { ...changesOf([mine]), steps: [] });
     });
-    const files = await waitFor(() => section('Changed files · 1'));
-    patches.isSlow = true;
-    const more = files.getByRole('button', { name: 'Show more (15)' });
-    await doing(() => more.focus());
-    await click(more);
-    expect(files.getByRole('button', { name: /page\.tsx/ })).toBeVisible();
-    expect(document.activeElement).toBe(more);
-    expect(more.getAttribute('aria-disabled')).toBe('true');
-    await doing(() => patches.release());
-    expect(more.isConnected).toBe(false);
-    expect(files.getByRole('button', { name: /page\.tsx/ })).toHaveFocus();
+    await press(/page\.tsx/);
+    expect(await screen.findByText('Changed again since then, not by this work.')).toBeVisible();
+    await press('Undo');
+    expect(await screen.findByText(/How it was before now lies next to it: app\/page \(2026-12-26 14\.30\)\.tsx/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Redo' })).toBeNull();
   });
 
   it('finds an earlier message of the person to go back to, however long the work behind it is', async () => {
@@ -464,6 +506,7 @@ describe('Files', () => {
       server.addMessage('a', { id: 'asked', role: 'user', content: 'Make it blue' });
       for (let index = 0; index < 200; index += 1) server.addMessage('a', { id: `step-${index}` });
       reads.give('resources', { resources: [] });
+      reads.give('files', changesOf([]));
     });
     const goBack = await waitFor(() => section('Go back'));
     expect(goBack.queryByText('Make it blue')).toBeNull();
@@ -480,6 +523,7 @@ describe('Files', () => {
       server.addMessage('a', { id: 'asked', role: 'user', content: 'Make it blue' });
       server.startRun('a');
       reads.give('resources', { resources: [] });
+      reads.give('files', changesOf([]));
     });
     const goBack = await waitFor(() => section('Go back'));
     await click(goBack.getAllByRole('button', { name: 'Go back to here' })[0]);
@@ -666,6 +710,7 @@ describe('a part that gets no answer', () => {
   it('says so, keeps trying, and shows the answer as soon as it comes', async () => {
     let isThere = false;
     const chat = chatWithDetails();
+    chat.reads.give('files', changesOf([]));
     chat.reads.give('resources', () => {
       if (!isThere) throw new Error('No connection');
       return { resources: [] };

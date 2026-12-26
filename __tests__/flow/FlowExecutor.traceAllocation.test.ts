@@ -4,26 +4,15 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import type { FlowEngine, ResolvedNode } from '@/backend/execution/flow/engine/FlowEngine';
 import { ERROR_ACTION, type SharedState } from '@/backend/execution/flow/types';
 import type { EmitFn } from '@/shared/types/execution/events';
-import {
-  captureBefore, captureAfterAndEmit, type SnapshotContext,
-} from '@/backend/services/snapshot/snapshotHook';
 
 jest.mock('lodash/cloneDeep', () => ({
   __esModule: true,
   default: jest.fn(jest.requireActual<typeof import('lodash/cloneDeep')>('lodash/cloneDeep')),
 }));
-jest.mock('@/backend/services/snapshot/snapshotHook', () => ({
-  captureBefore: jest.fn(),
-  captureAfterAndEmit: jest.fn(),
-}));
 
 const executor = FlowExecutor as unknown as { engine: FlowEngine };
 const originalEngine = executor.engine;
 const node: ResolvedNode = { id: 'process', type: 'process', name: 'Process', handle: {} };
-const snapshot: SnapshotContext = {
-  roots: ['fixture-root'], start: new Map([['fixture-root', 'before-sha']]),
-  rootServers: new Map([['fixture-root', ['fixture-server']]]),
-};
 
 function state(debugMode: boolean): SharedState {
   return {
@@ -46,8 +35,6 @@ function state(debugMode: boolean): SharedState {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  jest.mocked(captureBefore).mockResolvedValue(snapshot);
-  jest.mocked(captureAfterAndEmit).mockResolvedValue(undefined);
 });
 afterEach(() => {
   executor.engine = originalEngine;
@@ -79,9 +66,6 @@ it.each(modes)('allocates state snapshots only when tracing is $name', async ({ 
 
   const result = await FlowExecutor.executeStep(shared, emit);
   expect(result).toEqual({ sharedState: shared, action: 'NEXT', stepName: 'Process' });
-  // Filesystem snapshots are independent of debugger snapshots and still run.
-  expect(captureBefore).toHaveBeenCalledWith(node, shared, emit);
-  expect(captureAfterAndEmit).toHaveBeenCalledWith(node, snapshot, shared, emit);
   expect(cloneDeep).toHaveBeenCalledTimes(tracing ? 2 : 0);
   if (!tracing) {
     expect(shared.executionTrace).toBeUndefined();
@@ -121,9 +105,6 @@ it.each(modes)('preserves error details and requested error traces when tracing 
   expect(result.action).toBe(ERROR_ACTION);
   expect(shared.lastResponse).toMatchObject({ success: false, error: error.message,
     errorDetails: { message: error.message, status: 400, code: 'bad_request' } });
-  expect(captureBefore).toHaveBeenCalledWith(node, shared, emit);
-  // Node failure already skipped the after-filesystem hook before this change.
-  expect(captureAfterAndEmit).not.toHaveBeenCalled();
   expect(cloneDeep).toHaveBeenCalledTimes(tracing ? 2 : 0);
   if (!tracing) {
     expect(shared.executionTrace).toBeUndefined();

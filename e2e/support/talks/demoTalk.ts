@@ -2,6 +2,7 @@ import { seenPartOf } from '@/shared/utils/talkTurns';
 import type { TalkApi } from '@/frontend/chat/api';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { hitsIn } from '@/frontend/chat/talk/places/findWords';
+import { changedFile } from '../../../__tests__/helpers/changedFile';
 import type { DemoChat } from './demoServer';
 
 interface DemoTalk {
@@ -22,13 +23,11 @@ export function createDemoTalk(chat: DemoChat, { total, messageAt, setHidden, se
     },
     async previewGoBack(_, messageId) {
       return {
-        messageId, previewId: messageId, truncated: false, fileRestoreAvailable: true,
+        messageId, previewId: messageId, isElsewhere: false,
         seen: seenPartOf(messages().slice(messages().findIndex(({ id }) => id === messageId))),
         files: [
-          { path: 'src/shop/prices.json', status: 'M' }, { path: 'src/shop/overview.tsx', status: 'A' },
-          { path: 'src/shop/old-prices.json', status: 'D' },
+          changedFile('src/shop/prices.json'), changedFile('src/shop/overview.tsx', { kind: 'new' }), changedFile('src/shop/old-prices.json', { kind: 'deleted' }),
         ],
-        diff: '--- src/shop/prices.json\n-  "coffee": 4.20\n+  "coffee": 4.90',
       };
     },
     async goBack(_, messageId) {

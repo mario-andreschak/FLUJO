@@ -1,5 +1,6 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { MessagePage, TurnBegin, TurnPart } from '@/shared/types/chatPage';
+import type { ChangedFileInTalk, TurnFile } from '@/shared/types/earlierFiles';
 
 export function isFromPerson({ role, agentMessage, triggerEvent, goalTurn, flujoNotice, meetingEvent }: FlujoChatMessage): boolean {
   return role === 'user' && !agentMessage && !triggerEvent && !goalTurn && !flujoNotice && !meetingEvent;
@@ -40,8 +41,41 @@ export function seenPartOf(messages: readonly FlujoChatMessage[]): SeenPart {
   return seen;
 }
 
-export function withFiles(files: TurnBegin['files'], changed: TurnBegin['files'] | undefined): TurnBegin['files'] {
-  return changed?.length ? [...new Map([...files, ...changed].map(file => [file.path, file])).values()] : files;
+const isKind = ({ status }: { status: string }, letter: string) => status.startsWith(letter);
+
+/** A new file that was changed again is still new, and one that is gone again was never there. */
+function together(earlier: TurnFile | undefined, later: TurnFile): TurnFile | undefined {
+  if (!earlier || (earlier.back !== undefined && later.back === undefined)) return later;
+  if (earlier.back === undefined && later.back !== undefined) return earlier;
+  const { from: _from, ...both } = { ...later, calls: [...earlier.calls ?? [], ...later.calls ?? []] };
+  if (isKind(earlier, 'A')) return isKind(later, 'D') ? undefined : { ...both, status: 'A' };
+  if (isKind(earlier, 'D') && isKind(later, 'A')) return { ...both, status: 'M' };
+  const from = isKind(earlier, 'R') ? earlier.from : later.from;
+  return { ...both, status: isKind(earlier, 'R') && isKind(later, 'M') ? earlier.status : later.status, ...(from ? { from } : {}) };
+}
+
+const othersIn = ({ others }: TurnFile) => others && others.back === undefined ? others.count : 0;
+
+/** How many files were changed, without those the person took back. */
+export const countOfFiles = (files: readonly TurnFile[]): number =>
+  files.reduce((count, file) => count + (file.back === undefined ? 1 : 0) + othersIn(file), 0);
+
+const asTurnFile = ({ call, ...change }: ChangedFileInTalk & TurnFile): TurnFile => (call === undefined ? change : { ...change, calls: [call] });
+
+/** What changes made of files that others in the same turn had changed before. */
+export function withFiles(files: TurnFile[], changed: readonly (ChangedFileInTalk | TurnFile)[] | undefined): TurnFile[] {
+  if (!changed?.length) return files;
+  const all = new Map(files.map(file => [file.path, file]));
+  for (const change of changed.map(asTurnFile)) {
+    const before = isKind(change, 'R') && change.from ? change.from : change.path;
+    const earlier = all.get(before) ?? all.get(change.path);
+    const now = together(earlier, change);
+    const others = (earlier ? othersIn(earlier) : 0) + othersIn(change);
+    all.delete(before);
+    if (now) all.set(now.path, others > 0 ? { ...now, others: { count: others } } : now);
+    else all.delete(change.path);
+  }
+  return [...all.values()];
 }
 
 export function turnBeginningWith({ id, timestamp }: FlujoChatMessage): TurnBegin {

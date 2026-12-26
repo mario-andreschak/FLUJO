@@ -1,10 +1,8 @@
 const openFolderMock = jest.fn();
 const assertUnlockedMock = jest.fn();
 
-jest.mock('@/backend/services/snapshot/SnapshotStore', () => ({
-  snapshotStore: {
-    openFolder: (...args: unknown[]) => openFolderMock(...args),
-  },
+jest.mock('@/backend/services/earlierFiles/openFolder', () => ({
+  openFolder: (...args: unknown[]) => openFolderMock(...args),
 }));
 
 jest.mock('@/utils/encryption/lockGate', () => ({
@@ -18,6 +16,7 @@ jest.mock('@/app/api/_workspace', () => ({
 }));
 
 import { POST } from '@/app/api/snapshots/open-folder/route';
+import { earlierFilesFolder } from '@/backend/services/earlierFiles/earlierFilesWorker';
 import { makeLocalRequest } from '../utils/localRequest';
 
 describe('POST /api/snapshots/open-folder', () => {
@@ -30,7 +29,7 @@ describe('POST /api/snapshots/open-folder', () => {
   it.each([
     { origin: null },
     { origin: 'http://localhost:4200' },
-  ])('opens the active workspace snapshot root for a local request', async ({ origin }) => {
+  ])('opens the folder of the active workspace for a local request', async ({ origin }) => {
     const response = await POST(makeLocalRequest({
       url: 'http://localhost:4200/api/snapshots/open-folder',
       origin,
@@ -39,7 +38,7 @@ describe('POST /api/snapshots/open-folder', () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
-    expect(openFolderMock).toHaveBeenCalledWith();
+    expect(openFolderMock).toHaveBeenCalledWith(earlierFilesFolder());
   });
 
   it.each([
@@ -73,7 +72,7 @@ describe('POST /api/snapshots/open-folder', () => {
     const body = await response.json();
 
     expect(response.status).toBe(500);
-    expect(body).toEqual({ error: 'Unable to open snapshot folder' });
+    expect(body).toEqual({ error: 'The folder could not be opened' });
     expect(JSON.stringify(body)).not.toContain('private');
     expect(JSON.stringify(body)).not.toContain('launcher failed');
   });

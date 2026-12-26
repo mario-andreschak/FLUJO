@@ -13,6 +13,11 @@ end of the result, plus a link (`flujo://run/...`). It reads the rest with the
 finds the part it needs with `search_text`, which returns short excerpts of a
 stored result with their line numbers and character ranges.
 
+A file in a result is not counted as text. A document (PDF, Word, Excel,
+PowerPoint, a ZIP file) that a tool hands over is read as if you had added it to
+a message: the AI gets its text, or pictures of its pages for a scan. That text
+counts like any other. A file that is no text is named with its kind and size.
+
 ## Where to find it
 
 **Settings → Running and limits → What the AI gets to read → Shorten long

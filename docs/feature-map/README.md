@@ -160,6 +160,18 @@ the production build and removes it afterwards. Evidence lands in
 `tool-approval-journey/`. The steps are listed in [Chats](talk.md)
 (`talk-tool-approval`).
 
+## Files journey
+
+`npm run journey:files` checks that what an AI does to a folder comes back, the way a
+person sees it: with a local stand-in AI and an ordinary folder without git, the AI
+writes, overwrites, moves and deletes files, one of them with a command, without a
+question. One file comes back from "Details", "Files", FLUJO is started again, and
+"Go back to here" brings back the rest. A file changed since stays with the earlier one
+beside it, a PDF reads as its text, and a file FLUJO cannot keep asks before it is gone
+for good. It always starts its own FLUJO from the production build and removes it
+afterwards. Evidence lands in `files-journey/`. The steps are listed in
+[Chats](talk.md) (`talk-places`).
+
 ## Human step journey
 
 `npm run journey:human-step` checks a step that waits for a person (#1095) the

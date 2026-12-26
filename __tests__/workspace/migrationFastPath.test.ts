@@ -1,7 +1,10 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { snapshotStore } from '@/backend/services/snapshot/SnapshotStore';
+import * as earlierFiles from '@/backend/services/earlierFiles/earlierFilesWorker';
+
+jest.mock('@/backend/services/earlierFiles/earlierFilesWorker', () => ({ __esModule: true, ...jest.requireActual('@/backend/services/earlierFiles/earlierFilesWorker') }));
+
 import {
   _resetWorkspaceMigrationState,
   _workspaceMigrationPathsForTests,
@@ -60,11 +63,11 @@ describe('direct workspace migration startup behavior', () => {
     expect(marker).not.toHaveProperty('manifestDigest');
   });
 
-  it('releases the layout lock when snapshot admission fails before migration starts', async () => {
-    const admission = jest.spyOn(snapshotStore, 'withMigrationAccess')
-      .mockRejectedValueOnce(new Error('Snapshot admission failed'));
+  it('releases the layout lock when the earlier files cannot be closed before migration starts', async () => {
+    const admission = jest.spyOn(earlierFiles, 'withoutEarlierFiles')
+      .mockRejectedValueOnce(new Error('The earlier files stay open'));
     try {
-      await expect(migrateWorkspaceLayout()).rejects.toThrow('Snapshot admission failed');
+      await expect(migrateWorkspaceLayout()).rejects.toThrow('The earlier files stay open');
       await expect(fs.lstat(_workspaceMigrationPathsForTests().lock))
         .rejects.toMatchObject({ code: 'ENOENT' });
     } finally {
@@ -145,7 +148,7 @@ describe('direct workspace migration startup behavior', () => {
 
   it('says once in the terminal why the folders cannot be opened, and goes on trying', async () => {
     const said = jest.spyOn(console, 'error').mockImplementation(() => undefined);
-    const admission = jest.spyOn(snapshotStore, 'withMigrationAccess')
+    const admission = jest.spyOn(earlierFiles, 'withoutEarlierFiles')
       .mockRejectedValue(Object.assign(new Error(`EROFS: read-only file system, open '${root}'`), { code: 'EROFS' }));
     try {
       await expect(migrateWorkspaceLayout()).rejects.toThrow('EROFS');

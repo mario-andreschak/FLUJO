@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import { decodeToolName, type ToolNameMap } from '@/backend/execution/flow/handlers/toolNamespace';
 import { isShippedBrowser } from '@/backend/services/agentPermissions';
+import { fleetAddressKind } from '@/backend/services/fleet/addressKinds';
 import { canonicalJson } from '@/backend/services/fleet/encoding';
 import { isBuiltInFlujoServer } from '@/backend/services/fleet/fleetCaller';
 import { mcpService } from '@/backend/services/mcp';
@@ -26,6 +27,8 @@ export interface KnownAction {
   action: ToolAction;
   /** Called through FLUJO's own app: it does not start in the chat's folder then. */
   isForwarded?: true;
+  /** It is a program on this computer, so it can change files here. */
+  runsHere?: true;
   /** What an app of somebody else says its tool is, and how FLUJO starts the app. `undefined` when it does not answer. */
   definitionNow?: () => Promise<string | undefined>;
 }
@@ -41,6 +44,11 @@ function kindOf(config: MCPServerConfig | undefined): ToolAction['kind'] {
   return isBuiltInFlujoServer(config) ? 'flujo' : 'app';
 }
 
+const addressOf = (config: MCPServerConfig): string => 'websocketUrl' in config ? config.websocketUrl : 'serverUrl' in config ? config.serverUrl : '';
+
+/** FLUJO starts it, or it was started here and FLUJO reaches it by an address of this computer. */
+const runsHere = (config: MCPServerConfig): boolean => config.transport === 'stdio' || fleetAddressKind(addressOf(config)) === 'loopback';
+
 /** How FLUJO names the tools of apps. One it does not know any more is no tool of its own. */
 const NAME_OF_AN_APP_TOOL = /^mcp_|_-_-_/;
 
@@ -54,7 +62,7 @@ async function definitionOf(app: string, tool: string, config: MCPServerConfig |
   const { transport, isolation, source } = config;
   const starts = 'command' in config
     ? { command: config.command, args: config.args, cwd: config.cwd, env: Object.keys(config.env ?? {}) }
-    : { url: 'websocketUrl' in config ? config.websocketUrl : config.serverUrl };
+    : { url: addressOf(config) };
   return createHash('sha256').update(canonicalJson({ name, description, inputSchema, annotations, transport, isolation, source, starts })).digest('base64url');
 }
 
@@ -76,6 +84,7 @@ export async function actionOfApp(
       ...(annotations?.readOnlyHint === true ? { readOnly: true } : {}),
       ...(annotations?.destructiveHint === true ? { destructive: true } : {}),
     },
+    ...(config && runsHere(config) ? { runsHere: true as const } : {}),
     ...(kind === 'app' ? { definitionNow: () => definitionOf(app, tool, config) } : {}),
   };
 }

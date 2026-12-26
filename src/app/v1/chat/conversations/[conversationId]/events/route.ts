@@ -129,8 +129,7 @@ async function GET_handler(
             || event.type === 'model:dispatch-result' || event.type === 'model:delta'
             || event.type === 'model:end' || event.type === 'message'
             || event.type === 'message:removed' || event.type === 'node:snapshot'
-            || event.type === 'node:changed-files' || event.type === 'tool:result'
-            || (event.type === 'resource:write' && Boolean(event.snapshot))
+            || event.type === 'node:changed-files' || event.type === 'files:changed' || event.type === 'tool:result'
           )) continue;
           send(event);
           if (session.closed) return;
