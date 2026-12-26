@@ -1,3 +1,4 @@
+import { namedInWords, type NamedApp } from '@/frontend/utils/shippedApps';
 import { useEffect, useState } from 'react';
 import { distinctNames } from '@/utils/shared/distinctNames';
 import type { FleetCopyItem } from '@/shared/types/fleet';
@@ -122,7 +123,7 @@ async function loadLocalItems(): Promise<LocalItems> {
     }),
     tools: (servers ?? []).filter(isRecord).flatMap((server) => {
       const name = text(server.name);
-      return name ? [{ item: { kind: 'mcp-server' as const, id: name }, label: text(server.shownName) ?? name }] : [];
+      return name ? [{ item: { kind: 'mcp-server' as const, id: name }, label: namedInWords({ ...server, name } as NamedApp).shownName || name }] : [];
     }),
     logins,
     settings: (settings ?? []).map((key) => ({ item: { kind: 'setting' as const, id: key }, label: key, labelKey: SETTING_LABELS[key] })),

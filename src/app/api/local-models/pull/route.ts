@@ -1,84 +1,53 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { NextRequest } from 'next/server';
-import { createLogger } from '@/utils/logger';
+import { NextRequest, NextResponse } from 'next/server';
 import { createNdjsonStreamResponse } from '@/backend/utils/ndjsonStream';
-import { pull, formatPullProgress } from '@/backend/services/ollama';
+import { formatPullProgress } from '@/backend/services/ollama';
+import { loadLocalAi, stopLoading } from '@/backend/services/ollama/loading';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
-const log = createLogger('app/api/local-models/pull/route');
-
-// Node runtime: streams from a localhost Ollama server via fetch + web streams.
 export const runtime = 'nodejs';
 
-// Ollama model refs look like `family:tag` / `namespace/family:tag`. Allow only
-// the characters those use, so a model name can never smuggle anything odd into
-// the pull request. Length-bounded to keep it a model name, not a payload.
-const MODEL_RE = /^[a-zA-Z0-9._:\/-]{1,200}$/;
+const MODEL_NAME = /^[a-zA-Z0-9._:/-]{1,200}$/;
+
+async function modelOf(request: NextRequest): Promise<string | Response> {
+  const body = await readJsonBody(request);
+  if (!body.ok) return body.response;
+  const { model } = (body.value ?? {}) as { model?: unknown };
+  const name = typeof model === 'string' ? model.trim() : '';
+  return MODEL_NAME.test(name) ? name : NextResponse.json({ error: 'Missing or invalid model name' }, { status: 400 });
+}
 
 /**
- * POST /api/local-models/pull
- *
- * Body: `{ "model": "llama3.2:3b" }`. Streams the download progress as NDJSON
- * {@link import('@/shared/types/streaming').CommandStreamEvent}s — the same
- * envelope (and therefore the same frontend console) as the MCP install/build
- * streams — so the onboarding can show a live progress bar.
- *
- * Not unlock-gated: pulling a model touches no secrets and may run during first
- * launch before encryption is configured. Registering the pulled model as a FLUJO
- * model (POST /api/model) is what carries the unlock requirement.
+ * POST /api/local-models/pull { model } loads an AI in Ollama and streams how far it is as NDJSON
+ * {@link import('@/shared/types/streaming').CommandStreamEvent}s. The loading goes on when the reader leaves, and asking
+ * again joins it. It touches no secrets, so it needs no unlocked FLUJO.
  */
 async function POST_handler(request: NextRequest) {
-  let model: string;
-  try {
-    const jsonBody = await readJsonBody(request);
-    if (!jsonBody.ok) return jsonBody.response;
-    const body = jsonBody.value as { model?: unknown };
-    model = typeof body.model === 'string' ? body.model.trim() : '';
-  } catch (error) {
-    log.error('Failed to parse request body', error);
-    return new Response(JSON.stringify({ error: 'Invalid JSON body' }), {
-      status: 400,
-      headers: { 'Content-Type': 'application/json' },
-    });
-  }
+  const model = await modelOf(request);
+  if (typeof model !== 'string') return model;
 
-  if (!MODEL_RE.test(model)) {
-    return new Response(JSON.stringify({ error: 'Missing or invalid model name' }), {
-      status: 400,
-      headers: { 'Content-Type': 'application/json' },
-    });
-  }
+  return createNdjsonStreamResponse(async (emit, signal) => {
+    emit({ type: 'status', phase: 'running', message: `Pulling ${model}…` });
+    try {
+      await loadLocalAi(model, ({ loadedBytes, totalBytes }, line) => {
+        emit(line.error ? { type: 'stderr', data: line.error } : { type: 'stdout', data: formatPullProgress(line) });
+        if (totalBytes) emit({ type: 'progress', loadedBytes, totalBytes });
+      }, signal);
+    } catch (error) {
+      emit({ type: 'result', success: false, error: error instanceof Error ? error.message : String(error) });
+      return;
+    }
+    emit({ type: 'result', success: true, commandOutput: `Pulled ${model}` });
+  }, { signal: request.signal });
+}
 
-  return createNdjsonStreamResponse(
-    async (emit, signal) => {
-      emit({ type: 'status', phase: 'running', message: `Pulling ${model}…` });
-
-      let streamError: string | undefined;
-      let succeeded = false;
-      await pull(
-        model,
-        (progress) => {
-          if (progress.error) {
-            streamError = progress.error;
-            emit({ type: 'stderr', data: progress.error });
-            return;
-          }
-          if (progress.status === 'success') succeeded = true;
-          emit({ type: 'stdout', data: formatPullProgress(progress) });
-        },
-        signal
-      );
-
-      if (!streamError && !succeeded) streamError = 'Ollama pull ended without a success status';
-
-      emit(
-        streamError
-          ? { type: 'result', success: false, error: streamError }
-          : { type: 'result', success: true, commandOutput: `Pulled ${model}` }
-      );
-    },
-    { signal: request.signal }
-  );
+/** DELETE /api/local-models/pull { model } stops the loading. Ollama keeps what has arrived for the next time. */
+async function DELETE_handler(request: NextRequest) {
+  const model = await modelOf(request);
+  if (typeof model !== 'string') return model;
+  stopLoading(model);
+  return NextResponse.json({ success: true });
 }
 
 export const POST = withWorkspaceRoute(POST_handler);
+export const DELETE = withWorkspaceRoute(DELETE_handler);

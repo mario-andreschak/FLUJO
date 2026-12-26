@@ -10,6 +10,7 @@
   { "do": "expect-text", "text": "version 1.1.0" },
   { "do": "expect-no-text", "text": "Update to 1.1.0" },
   { "do": "goto", "route": "/mcp?server=weather" },
+  { "do": "click", "role": "button", "name": "What it can do, one by one", "exact": true, "within": { "role": "region", "name": "weather", "exact": true } },
   { "do": "expect-text", "text": "forecast", "within": { "role": "region", "name": "weather", "exact": true }, "timeout": 120000 },
   { "do": "shot", "out": "packages/updated-app.png" },
   { "do": "goto", "route": "/packages" },

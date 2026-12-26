@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { useReading } from '@/frontend/hooks/useReading';
 import { viewsIn, type McpDiscoveredApp } from '@/frontend/components/mcp/useMcpAppsDiscovery';
 import { mcpService } from '@/frontend/services/mcp';
+import { isToolVisibleTo } from '@/shared/utils/toolAudience';
 import type { MCPPrompt, MCPResource, MCPResourceTemplate, MCPToolResponse } from '@/shared/types/mcp';
 
 export interface Abilities {
+  /** The ones an AI can use, as many as the list of apps says. */
   tools: MCPToolResponse[];
   views: McpDiscoveredApp[];
   files: MCPResource[];
@@ -20,13 +22,14 @@ async function ask(name: string): Promise<Abilities> {
   mcpService.clearToolsCache(name);
   mcpService.clearCapabilitiesCache(name);
   const listed = await mcpService.listServerTools(name);
-  const tools = listed.tools ?? [];
+  const all = listed.tools ?? [];
+  const tools = all.filter(tool => isToolVisibleTo(tool, 'model'));
   if (listed.error) return { tools, views: [], files: [], patterns: [], prompts: [], failed: listed.error };
   const [{ resources, resourceTemplates, error: filesFailed }, { prompts, error: promptsFailed }] = await Promise.all([
     mcpService.listServerResources(name),
     mcpService.listServerPrompts(name),
   ]);
-  const views = viewsIn(name, resources, tools);
+  const views = viewsIn(name, resources, all);
   const isView = new Set(views.map(({ uri }) => uri));
   return {
     tools,
