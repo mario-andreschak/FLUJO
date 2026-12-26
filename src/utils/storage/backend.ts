@@ -5,6 +5,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { withConversationLogReadAdmission } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { readAhead } from '@/utils/readAhead';
 import { lookAtNamedFile, PlainFileReadError, readPlainFile, sameFile } from '@/utils/readPlainFile';
+import { savingInto } from '@/utils/diskRoom';
 import { isNotThere, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { noteFileChanged, noteFileOfAnswer } from '@/utils/unchangedAnswer';
 import { assertLocksOf, folderMemoryOf, lockedFilesOf, pieceHere, readUnderLock, withPiece, type FileToSave, type Piece } from './lockedFiles';
@@ -206,10 +207,10 @@ export async function writeFileAtomic(filePath: string, content: string | Iterab
   };
   const io = <T>(task: () => Promise<T>) => snapshot ? conversationPublicationIO(task) : task();
   await assertCredentialStoreReady(filePath);
-  return withWorkspaceMutation(async () => {
+  const dirPath = path.dirname(filePath);
+  return savingInto(dirPath, () => withWorkspaceMutation(async () => {
     await assertCredentialStoreReady(filePath);
     await authority(() => assertWorkspaceMutationOwned());
-    const dirPath = path.dirname(filePath);
     await authority(() => assertBundledFlujoWorkloadEffectCurrent());
     if (assertCurrent) {
       await authority(() => assertCurrent());
@@ -361,7 +362,7 @@ export async function writeFileAtomic(filePath: string, content: string | Iterab
     } finally {
       noteFileChanged(filePath);
     }
-  });
+  }), typeof content === 'string' ? () => Buffer.byteLength(content) : undefined);
 }
 
 /** The folder of a Persona inside its collection: neither of them may be a link. */

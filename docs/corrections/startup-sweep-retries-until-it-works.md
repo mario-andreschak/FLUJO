@@ -4,10 +4,13 @@ In development, loading the backend at startup could hit a code file that a
 parallel compile was still rewriting. FLUJO logged "workspace initialization
 failed" once and gave up for good: no MCP servers, no automations, servers
 stuck on "starting up" until a restart (#1642). The startup now tries again
-after 1 s, doubling the wait up to 30 s. The contributor guide walkthrough and
-`flujo-drive launch` fail when the page answers but the workspaces never start.
+after 1 s, doubling the wait up to a minute. The contributor guide walkthrough and
+`flujo-drive launch` fail when the page answers but the workspaces never start. One
+workspace that cannot start, for example on a full disk, is tried again by itself in
+the same way and keeps no other one waiting.
 
 Enforced by:
+- `__tests__/backend/initGating.test.ts`
 - `__tests__/backend/instrumentationStartupRetry.test.ts`
 - `scripts/flujo-drive.test.mjs`
 - `hasStarted` in `scripts/flujo-drive.mjs`
