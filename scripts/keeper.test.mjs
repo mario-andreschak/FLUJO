@@ -55,9 +55,9 @@ async function startKeeper({ how, isDiskFull = false, environment = {} } = {}) {
   await fs.writeFile(path.join(root, 'keeper.mjs'), `
     import { keep } from ${JSON.stringify(KEEPER)};
     const { code } = await keep(${JSON.stringify({
-      dataRoot: root, port: String(port), opensPage: false,
-      installed: { version: '1.0.0', build: 'one', by: 'npm', command: [path.join(root, 'installed.mjs'), '--port', String(port)] },
-    }).slice(0, -1)}, environment: process.env });
+      opensPage: false,
+      installed: { version: '1.0.0', build: 'one', by: 'npm', command: [path.join(root, 'installed.mjs')] },
+    }).slice(0, -1)}, environment: process.env, where: async () => (${JSON.stringify({ dataRoot: root, port: String(port) })}) });
     process.exit(code);
   `);
   output = '';

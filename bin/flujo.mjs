@@ -39,6 +39,7 @@ import { LinkToNowhereError, prepareRealFolder } from '../scripts/canonical-data
 import { isKept, keep } from './keeper.mjs';
 import { isPortFree, launcherPort, nextFreePort } from './launcher-port.mjs';
 import { OWN_MARK } from './process-tree.mjs';
+import { loadSaved, leaveOutWhatFailed, whereToStart } from './start-values.mjs';
 import { stopServerWithLauncher, withLauncher } from './server-stop.mjs';
 import { terminalText } from './terminal-texts.mjs';
 import { installedVersion, readJson, START_AGAIN, versionToStart } from './versions.mjs';
@@ -52,18 +53,19 @@ const argv = process.argv.slice(2);
 /** Before any settings file is read: a version started later reads them itself, as they are then. */
 const givenEnvironment = { ...process.env };
 
-/** Every link to the folder is followed once, here, so that the same folder is always the same FLUJO. */
-async function folderFor(purpose, directory) {
-  try { return prepareRealFolder(directory); }
-  catch (error) {
-    if (!(error instanceof LinkToNowhereError)) console.error(`[FLUJO] Could not create ${purpose} ${directory}:`, error);
-    else {
-      console.error(`[FLUJO] ${error.message}`);
-      const { link, target } = error;
-      await new Promise((resolve) => { if (process.connected) process.send({ type: 'flujo:linkToNowhere', link, target }, resolve); else resolve(); });
-    }
-    return process.exit(1);
+async function endWithoutFolder(purpose, error) {
+  if (!(error instanceof LinkToNowhereError)) console.error(`[FLUJO] Could not open ${purpose}:`, error);
+  else {
+    console.error(`[FLUJO] ${error.message}`);
+    const { link, target } = error;
+    await new Promise((resolve) => { if (process.connected) process.send({ type: 'flujo:linkToNowhere', link, target }, resolve); else resolve(); });
   }
+  return process.exit(1);
+}
+
+async function prepareSettingsFolder(directory) {
+  try { prepareRealFolder(directory); }
+  catch (error) { await endWithoutFolder(`the settings folder ${directory}`, error); }
 }
 
 // Where data lives when FLUJO_DATA_DIR is not set: ~/.flujo, or the folder an
@@ -79,8 +81,8 @@ catch (error) {
 // never starts the server. See scripts/accounts-cli.mjs.
 if (argv[0] === 'users') {
   const usersBootstrapRoot = bootstrapDirectory(path.join(os.homedir(), '.flujo'));
-  await folderFor('the settings folder', usersBootstrapRoot);
-  loadBootstrapEnvironment(usersBootstrapRoot, false, nextEnv.loadEnvConfig);
+  await prepareSettingsFolder(usersBootstrapRoot);
+  loadSaved({ directory: usersBootstrapRoot, load: () => loadBootstrapEnvironment(usersBootstrapRoot, false, nextEnv.loadEnvConfig), given: givenEnvironment });
   const { runAccountsCli } = await import(pathToFileURL(path.join(packageRoot, 'scripts', 'accounts-cli.mjs')).href);
   process.exit(await runAccountsCli(argv.slice(1), {
     defaultDataDir: process.env.FLUJO_DATA_DIR?.trim() || defaultDataDir,
@@ -111,38 +113,34 @@ for (let index = 0; index < argv.length; index += 1) {
 // stack from the stable writable bootstrap directory before reading port/data
 // settings, so launcher-level variables work exactly like server-level ones.
 const bootstrapRoot = bootstrapDirectory(path.join(os.homedir(), '.flujo'));
-await folderFor('the settings folder', bootstrapRoot);
-loadBootstrapEnvironment(bootstrapRoot, false, nextEnv.loadEnvConfig);
-
-// --- args -----------------------------------------------------------------
-function readPort() {
-  const idx = argv.findIndex((a) => a === '--port' || a === '-p');
-  if (idx !== -1 && argv[idx + 1]) {
-    return argv[idx + 1];
-  }
-  const eq = argv.find((a) => a.startsWith('--port='));
-  if (eq) {
-    return eq.slice('--port='.length);
-  }
-  return process.env.FLUJO_PORT || '4200';
-}
-let port;
-try { port = launcherPort(readPort()); }
-catch { invalidPort(); }
-
-// --- data dir --------------------------------------------------------------
-// Default writable data location for a packaged install. A git checkout keeps
-// data in the repo; the npm package keeps it outside the package (in the
-// user's home, or the installer's folder) so upgrades never touch it.
-if (!process.env.FLUJO_DATA_DIR || process.env.FLUJO_DATA_DIR.trim().length === 0) {
-  process.env.FLUJO_DATA_DIR = defaultDataDir;
-}
-process.env.FLUJO_DATA_DIR = await folderFor('the data folder', process.env.FLUJO_DATA_DIR);
+await prepareSettingsFolder(bootstrapRoot);
 
 const { prepareLocalInstance, findLocalInstance, withLocalInstanceHostname, privateStorageFailureStage } = await import(pathToFileURL(path.join(packageRoot, 'scripts', 'local-instance.mjs')).href);
 
+function portArgument() {
+  const index = argv.findIndex((argument) => argument === '--port' || argument === '-p');
+  return index === -1 ? argv.find((argument) => argument.startsWith('--port='))?.slice('--port='.length) : argv[index + 1];
+}
+
 const desktop = process.env.FLUJO_DESKTOP === '1' && typeof process.send === 'function';
 const kept = !desktop && isKept();
+
+const loadSettings = () => loadBootstrapEnvironment(bootstrapRoot, false, (directory, dev) => nextEnv.loadEnvConfig(directory, dev, undefined, true));
+
+// The npm package keeps its data outside the package, so upgrades never touch it. A keeper has asked already and tells the place.
+const where = () => whereToStart({
+  directory: bootstrapRoot, load: loadSettings, given: givenEnvironment, givenPort: portArgument(), usualFolder: defaultDataDir,
+  isRunning: (dataRoot) => findLocalInstance({ dataRoot }),
+});
+let place;
+try { place = await where(); }
+catch (error) { await endWithoutFolder(`the data folder ${process.env.FLUJO_DATA_DIR || defaultDataDir}`, error); }
+const start = kept && givenEnvironment.FLUJO_START ? JSON.parse(givenEnvironment.FLUJO_START) : place.start;
+const whatWorks = await leaveOutWhatFailed({ directory: bootstrapRoot, given: givenEnvironment });
+let { port } = place;
+try { port = launcherPort(port); }
+catch { invalidPort(); }
+process.env.FLUJO_DATA_DIR = place.dataRoot;
 
 /** Ends as the FLUJO it stands for: on Mac and Linux with the same signal, on Windows with a number. */
 function endAs({ code, signal }) {
@@ -165,12 +163,12 @@ async function installedBy() {
 let startAgain;
 if (!desktop && !kept) {
   const installed = {
-    ...installedVersion(packageRoot), ...await installedBy(), command: [fileURLToPath(import.meta.url), '--port', port, '--no-open'],
+    ...installedVersion(packageRoot), ...await installedBy(), command: [fileURLToPath(import.meta.url), '--no-open'],
   };
   const toldByKeeper = { FLUJO_KEPT: '1', FLUJO_INSTALLED_BY: installed.by, FLUJO_INSTALLED_BUILD: installed.build };
   Object.assign(process.env, toldByKeeper);
   const dataRoot = process.env.FLUJO_DATA_DIR;
-  startAgain = (opensPage) => keep({ dataRoot, installed, environment: { ...givenEnvironment, ...toldByKeeper }, port, opensPage });
+  startAgain = (opensPage) => keep({ where, installed, environment: { ...givenEnvironment, ...toldByKeeper }, opensPage });
   if ((await versionToStart({ dataRoot, installed })).version.place) await endAs(await startAgain(!noOpen));
 }
 
@@ -202,6 +200,9 @@ else process.env.FLUJO_NPM = '1';
 // Keep install-specific paths runtime-only. Built-in MCP configs persist a portable
 // `npx --no-install` command and resolve it from this root when each child starts.
 process.env.FLUJO_APP_ROOT = packageRoot;
+const leftOut = [...start.leftOut, ...whatWorks.leftOut];
+for (const { name, value } of leftOut) console.warn(terminalText('leftOut', { name, value }));
+process.env.FLUJO_START = JSON.stringify({ ...start, port, leftOut });
 if (!process.env.FLUJO_BASE_URL || process.env.FLUJO_BASE_URL.trim().length === 0) {
   process.env.FLUJO_BASE_URL = `http://127.0.0.1:${port}`;
 }
@@ -273,8 +274,9 @@ child.on('exit', async (code, signal) => {
   clearTimeout(openerTimer);
   await stopping.ended();
   const askedBy = stopping.askedBy();
-  if (startAgain && code === START_AGAIN && !askedBy) await endAs(await startAgain(false));
-  else await endAs({ code, signal: askedBy ?? signal });
+  const isStartedAgain = code === START_AGAIN || (!stopping.wasAsked() && await whatWorks.noteFailure().catch(() => false));
+  if (!isStartedAgain || askedBy) await endAs({ code, signal: askedBy ?? signal });
+  else await endAs(startAgain ? await startAgain(false) : { code: START_AGAIN, signal: null });
 });
 
 // --- browser auto-open (best-effort) ---------------------------------------

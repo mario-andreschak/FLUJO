@@ -55,6 +55,7 @@ const EncryptionAuthDialog = lazyOptional(() => import('./EncryptionAuthDialog')
 const TourOverlay = lazyOptional(() => import('./Tour/TourOverlay'), { name: 'TourOverlay' });
 const StorageNotice = lazyOptional(() => import('./StorageNotice'), { name: 'StorageNotice' });
 const HeldBackNotice = lazyOptional(() => import('./HeldBackNotice'), { name: 'HeldBackNotice' });
+const LeftOutNotice = lazyOptional(() => import('./LeftOutNotice'), { name: 'LeftOutNotice' });
 const RenewedNotice = lazyOptional(() => import('./NewVersion/RenewedNotice'), { name: 'RenewedNotice' });
 const NotReachedNotice = lazyOptional(() => import('./NotReachedNotice'), { name: 'NotReachedNotice' });
 const WorkspaceElsewhereNotice = lazyOptional(() => import('./WorkspaceElsewhereNotice'), { name: 'WorkspaceElsewhereNotice' });
@@ -125,9 +126,11 @@ interface AppWrapperProps {
   phoneHost?: boolean;
   /** Other computers were meant to open FLUJO, but nobody could sign in when it started. */
   isHeldBack?: boolean;
+  /** FLUJO had to start without something chosen in Settings. */
+  hasLeftOut?: boolean;
 }
 
-export default function AppWrapper({ children, phoneHost = false, isHeldBack = false }: AppWrapperProps) {
+export default function AppWrapper({ children, phoneHost = false, isHeldBack = false, hasLeftOut = false }: AppWrapperProps) {
   const pathname = usePathname();
   useMovedPresses();
   // Sign-in must render before workspace/storage providers make protected requests.
@@ -144,7 +147,7 @@ export default function AppWrapper({ children, phoneHost = false, isHeldBack = f
                 <AllowanceProvider>
                 <AskFlujoProvider>
                   <TourProvider>
-                    <LocalizedAppShell isHeldBack={isHeldBack}>
+                    <LocalizedAppShell isHeldBack={isHeldBack} hasLeftOut={hasLeftOut}>
                       {children}
                     </LocalizedAppShell>
                   </TourProvider>
@@ -160,7 +163,7 @@ export default function AppWrapper({ children, phoneHost = false, isHeldBack = f
   );
 }
 
-function LocalizedAppShell({ children, isHeldBack }: { children: React.ReactNode; isHeldBack: boolean }) {
+function LocalizedAppShell({ children, isHeldBack, hasLeftOut }: { children: React.ReactNode; isHeldBack: boolean; hasLeftOut: boolean }) {
   const { t } = useI18n();
   const isAlone = useBrowserValue(isInsideOtherPage, false);
   const pathname = usePathname();
@@ -199,6 +202,7 @@ function LocalizedAppShell({ children, isHeldBack }: { children: React.ReactNode
               <NotReachedNotice />
               <LookOnlyNotice />
               {isHeldBack && <HeldBackNotice />}
+              {hasLeftOut && <LeftOutNotice />}
               <StorageNotice />
               <RenewedNotice />
               <WorkspaceElsewhereNotice />

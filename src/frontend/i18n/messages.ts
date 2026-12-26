@@ -58,6 +58,7 @@ import { machinesMessageRows } from './catalogs/machines';
 import { machineChangeMessageRows } from './catalogs/machineChanges';
 import { fleetReachMessageRows } from './catalogs/fleetReach';
 import { phoneMessageRows } from './catalogs/phone';
+import { startMessageRows } from './catalogs/start';
 import { usageMessageRows } from './catalogs/usage';
 import type { MessageRow } from './schema';
 
@@ -187,6 +188,7 @@ export const messageRows = {
   ...fleetProblemMessageRows,
   ...fleetReachMessageRows,
   ...phoneMessageRows,
+  ...startMessageRows,
   ...fleetIntroductionMessageRows,
   ...machineChangeMessageRows,
   ...fleetInStepMessageRows,

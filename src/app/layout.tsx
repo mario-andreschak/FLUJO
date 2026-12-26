@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
 import "./living-watershed.css";
+import { theStart } from '@/backend/services/theStart';
 import { getHeldBackExposure } from '@/utils/http/exposureMode';
 import { createLogger } from '@/utils/logger';
 import AppWrapper from "@/frontend/components/AppWrapper";
@@ -75,7 +76,7 @@ export default async function RootLayout({
       </head>
       <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
         <title>FLUJO</title>
-        <AppWrapper phoneHost={process.env.FLUJO_AVATAR_PHONE_HOST === '1'} isHeldBack={getHeldBackExposure() !== undefined}>
+        <AppWrapper phoneHost={process.env.FLUJO_AVATAR_PHONE_HOST === '1'} isHeldBack={getHeldBackExposure() !== undefined} hasLeftOut={theStart().leftOut.length > 0}>
           {children}
         </AppWrapper>
       </body>

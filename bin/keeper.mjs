@@ -46,15 +46,14 @@ async function nodeFor(launcher) {
  * A choice that cannot be saved counts all the same: which FLUJO runs never depends on the disk taking it.
  *
  * @param {{
- *   dataRoot: string,
+ *   where: () => Promise<{ dataRoot: string, port: string, start?: import('./start-values.mjs').Start }>,
  *   installed: import('./versions.mjs').Installed & { command: string[] },
  *   environment: NodeJS.ProcessEnv,
- *   port: string,
  *   opensPage: boolean,
- * }} options `installed.command` is what Node.js runs for the installed version.
+ * }} options `where` is asked before every start, because the person can choose another place meanwhile. `installed.command` is what Node.js runs for the installed version.
  * @returns {Promise<{ code: number | null, signal: NodeJS.Signals | null }>} how the last one ended
  */
-export async function keep({ dataRoot, installed, environment, port, opensPage }) {
+export async function keep({ where, installed, environment, opensPage }) {
   /** @type {import('node:child_process').ChildProcess | undefined} */
   let running;
   /** @type {NodeJS.Signals | undefined} */
@@ -68,7 +67,7 @@ export async function keep({ dataRoot, installed, environment, port, opensPage }
   }
   function askToStop(/** @type {NodeJS.Signals | undefined} */ signal = undefined) { if (running?.connected) running.send({ type: 'flujo:stop', signal }, () => {}); }
 
-  async function save(/** @type {import('./versions.mjs').Choice} */ choice) {
+  async function save(/** @type {string} */ dataRoot, /** @type {import('./versions.mjs').Choice} */ choice) {
     await writeChoice(dataRoot, choice).catch((error) => {
       console.error(`[FLUJO] FLUJO runs, but which version starts next could not be saved: ${error.message}`);
     });
@@ -77,18 +76,17 @@ export async function keep({ dataRoot, installed, environment, port, opensPage }
   /** @type {import('./versions.mjs').Choice | undefined} */
   let chosenHere;
   for (let isFirst = true; ; isFirst = false) {
+    const { dataRoot, port, start } = await where();
     const { choice, version } = await versionToStart({ dataRoot, installed, choice: chosenHere });
     chosenHere = undefined;
     const patienceMs = choice?.isNew?.patienceMs;
     const launcher = version.place ? launcherOf(dataRoot, version.place) : undefined;
-    const command = launcher
-      ? [launcher, '--port', port, ...(isFirst && opensPage ? [] : ['--no-open'])]
-      : installed.command;
+    const command = [...(launcher ? [launcher, ...(isFirst && opensPage ? [] : ['--no-open'])] : installed.command), '--port', port];
     const node = launcher ? await nodeFor(launcher) : process.execPath;
     if (stopSignal) return { code: null, signal: stopSignal };
     const child = spawn(node, command, {
       stdio: ['inherit', 'inherit', patienceMs ? 'pipe' : 'inherit', 'ipc'],
-      env: { ...environment, FLUJO_DATA_DIR: dataRoot },
+      env: { ...environment, FLUJO_DATA_DIR: dataRoot, ...(start && { FLUJO_START: JSON.stringify(start) }) },
     });
     running = child;
     let said = '';
@@ -116,7 +114,7 @@ export async function keep({ dataRoot, installed, environment, port, opensPage }
       }
       const hasStarted = answer.hasStarted || end?.code === START_AGAIN;
       const now = await readChoice(dataRoot) ?? choice;
-      if (hasStarted && now?.isNew && now.use.place === version.place) await save({ ...now, isNew: undefined });
+      if (hasStarted && now?.isNew && now.use.place === version.place) await save(dataRoot, { ...now, isNew: undefined });
       if (!hasStarted && !stopSignal && now?.other) {
         if (!end) {
           said = [said, answer.error].filter(Boolean).join('\n') || `No answer for ${Math.round(patienceMs / 60_000)} minutes.`;
@@ -132,7 +130,7 @@ export async function keep({ dataRoot, installed, environment, port, opensPage }
             installed: now.installed, use: now.other, other: isBack ? now.use : undefined,
             failed: { version: version.version, detail: said.trim(), isBack },
           };
-          await save(chosenHere);
+          await save(dataRoot, chosenHere);
           continue;
         }
       }
