@@ -10,6 +10,13 @@ const when = (trigger: TriggerConfig, words = english) => whenText(trigger, word
 describe('what starts an automation', () => {
   it.each<[TriggerConfig, string, string]>([
     [{ type: 'schedule', cron: '0 8 * * 1' }, 'Every Monday at 8:00 AM', 'Jeden Montag um 08:00'],
+    [{ type: 'schedule', cron: '0 8 * * 1,4' }, 'Every Monday and Thursday at 8:00 AM', 'Jeden Montag und Donnerstag um 08:00'],
+    [{ type: 'schedule', cron: '0 8 * * 1', everyWeeks: { count: 2, from: '2027-01-04' } }, 'Every 2 weeks on Monday at 8:00 AM', 'Alle 2 Wochen am Montag um 08:00'],
+    [{ type: 'schedule', cron: '0 8 5 * *' }, 'On day 5 of every month at 8:00 AM', 'Am 5. jedes Monats um 08:00'],
+    [{ type: 'schedule', cron: '0 8 L * *' }, 'On the last day of every month at 8:00 AM', 'Am letzten Tag jedes Monats um 08:00'],
+    [{ type: 'schedule', cron: '0 8 * * 1#1' }, 'On the first Monday of every month at 8:00 AM', 'Am ersten Montag jedes Monats um 08:00'],
+    [{ type: 'schedule', cron: '0 8 24 12 *' }, 'Every year on December 24 at 8:00 AM', 'Jedes Jahr am 24. Dezember um 08:00'],
+    [{ type: 'schedule', cron: '2027-01-04T08:00:00' }, 'Once, on Jan 4, 2027 at 8:00 AM', 'Einmal, am 04.01.2027 um 08:00'],
     [{ type: 'schedule', cron: '*/15 * * * *' }, 'Every 15 minutes', 'Alle 15 Minuten'],
     [{ type: 'schedule', cron: '5 4 1-7 * 2' }, 'By its own schedule: 5 4 1-7 * 2', 'Nach eigenem Zeitplan: 5 4 1-7 * 2'],
     [{ type: 'file-watch', path: 'C:\\Mail\\Invoices', events: ['add'] }, 'When a file appears in Invoices', 'Wenn eine Datei in Invoices erscheint'],
@@ -74,7 +81,7 @@ describe('why something did not happen', () => {
   });
 
   it('says why its chat ended in the words of the chat, or with the last line the program said', () => {
-    const say = (why: Extract<AutomationReason, { kind: 'chat-ended' }>['why']) => reasonOf({ kind: 'chat-ended', why }, english, names).text;
+    const say = (error: Extract<AutomationReason, { kind: 'ended' }>['error']) => reasonOf({ kind: 'ended', error }, english, names).text;
     expect(say({ message: 'x', errorClass: 'network' })).toBe('The AI could not be reached');
     expect(say({ message: 'x', httpStatus: 402, provider: 'openrouter' })).toBe('No credit left at OpenRouter');
     expect(say({ message: 'Traceback\nThe page has no table' })).toBe('The page has no table');

@@ -93,7 +93,7 @@ interface TurnViewProps {
 }
 
 /** Cards that need nobody are lines of a list. */
-const lines = new Set<TalkSlot['kind']>(['answered', 'workflow', 'team', 'checklist', 'summary', 'stand-in']);
+const lines = new Set<TalkSlot['kind']>(['answered', 'workflow', 'team', 'checklist', 'summary', 'stand-in', 'kept-note']);
 
 function isLine(part: TalkPart): boolean {
   return part.kind === 'slot' && lines.has(part.slot.kind);

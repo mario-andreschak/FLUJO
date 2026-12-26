@@ -9,10 +9,11 @@ export async function runsNow(runs: readonly Pick<RunNow, 'runId' | 'since' | 'c
   const chats = await openConversationIndex();
   return runs.map(run => {
     const work = run.conversationId && chatRunOf(run.conversationId);
+    const chat = run.conversationId && chats.get(run.conversationId);
     return {
       ...run,
-      ...(run.conversationId && chats.get(run.conversationId) ? { hasChat: true as const } : {}),
-      ...(work ? { waits: pick(work, 'retryAt', 'there', 'waitsFor', 'app', 'automation') } : {}),
+      ...(chat ? { hasChat: true as const } : {}),
+      ...(work ? { waits: pick(work, 'retryAt', 'there', 'waitsFor', 'app', 'automation') } : chat && chat.resumesAt !== undefined ? { waits: { retryAt: chat.resumesAt } } : {}),
     };
   }).toSorted((a, b) => b.since.localeCompare(a.since));
 }

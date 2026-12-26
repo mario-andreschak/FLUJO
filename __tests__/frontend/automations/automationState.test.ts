@@ -1,4 +1,8 @@
 import { automationState, runState } from '@/frontend/components/automations/page/automationState';
+import { agentPlace } from '@/frontend/components/AgentWithMemory/agentPlace';
+import { rightAfter } from '@/shared/types/plannedExecution';
+import { endedWords, sayEnded } from '@/frontend/utils/waitingWords';
+import type { EndReason } from '@/shared/types/chatPage';
 import { entry, minutesAgo, names, NOW, run, wordsIn } from './automations';
 
 const english = wordsIn('en');
@@ -6,7 +10,50 @@ const stateOf = (...args: Parameters<typeof entry>) => automationState(entry(...
 
 describe('what the list says about an automation', () => {
   it('says the next start and how it went last time', () => {
-    expect(stateOf('a', {}, { lastRun: run('1'), status: { nextRun: minutesAgo(-20 * 60) } })).toEqual({ text: expect.stringMatching(/^Next: tomorrow /), detail: 'Last: done, 3 hours ago' });
+    expect(stateOf('a', {}, { lastRun: run('1'), status: { nextRun: minutesAgo(-20 * 60) } })).toEqual({ text: expect.stringMatching(/^Next: tomorrow /), last: 'Last: done, 3 hours ago' });
+  });
+
+  it('says which start is left out, and how long it is paused', () => {
+    const monday = { type: 'schedule', cron: '0 9 * * *', timezone: 'UTC' } as const;
+    const status = { armed: false, notArmedReason: 'paused-until' as never, nextRun: '2026-12-26T09:00:00.000Z' };
+    expect(stateOf('a', { trigger: monday, pausedUntil: rightAfter('2026-12-25T09:00:00.000Z') }, { status })).toEqual({ text: expect.stringMatching(/^Next: Sat.* · tomorrow .* left out$/) });
+    expect(stateOf('a', { trigger: monday, pausedUntil: '2026-12-25T21:00:00.000Z' }, { status })).toEqual({
+      state: 'paused', text: expect.stringMatching(/^Paused until tomorrow /), next: expect.stringMatching(/^Next: Sat/),
+    });
+  });
+
+  it('says the next start beside a failure', () => {
+    const lastRun = run('1', { status: 'error', finishedAt: minutesAgo(7 * 24 * 60) });
+    expect(stateOf('a', {}, { lastRun, status: { nextRun: minutesAgo(-20 * 60) } })).toMatchObject({ text: 'Failed 7 days ago', next: expect.stringMatching(/^Next: tomorrow /) });
+  });
+
+  it.each([
+    { message: 'x', httpStatus: 402, provider: 'openai', errorClass: 'provider' },
+    { message: 'x', errorClass: 'authentication' },
+    { message: 'x', errorClass: 'context_limit' },
+    { message: 'x' },
+  ] as EndReason[])('says about a failure what the chat says: %j', error => {
+    const ended = endedWords({ lastError: error }, english)!;
+    const shown = stateOf('a', {}, { lastRun: run('1', { status: 'error', reason: { kind: 'ended', error } }) });
+    expect(shown.detail).toBe([sayEnded(ended), ended.help].filter(Boolean).join(' · '));
+    expect(shown.canTryAgain ?? false).toBe(ended.isHelpToTryAgain);
+  });
+
+  it('offers another AI where the automation has its AI', () => {
+    const lastRun = run('1', { status: 'error', reason: { kind: 'ended', error: { message: 'x', httpStatus: 402, provider: 'openai' } as EndReason } });
+    const hrefOf = (more: Parameters<typeof entry>[1]) => stateOf('a', more, { lastRun }).fix;
+    expect(hrefOf({})).toMatchObject({ label: 'Use another AI', href: '/flows?flow=research' });
+    expect(agentPlace(new URL(hrefOf({ personaId: 'jim' })!.href!, 'http://flujo').searchParams)).toEqual({ tab: 'setup' });
+    expect(hrefOf({ modelId: 'm1' })?.href).toBeUndefined();
+  });
+
+  it('asks the person as long as one of its runs does, whatever happened to later starts', () => {
+    const now = [{ runId: '1', since: minutesAgo(60), conversationId: 'c1', asks: true as const }];
+    const lastRun = run('2', { status: 'skipped', reason: { kind: 'waits-for-answer' } });
+    expect(stateOf('a', {}, { now, lastRun, status: { waitingStarts: 3 } })).toMatchObject({
+      state: 'needs-you', detail: 'It asks before it goes on · 3 starts are waiting', fix: { href: '/chat?conversation=c1' },
+    });
+    expect(stateOf('a', { enabled: false }, { now, lastRun }).text).toBe('Switched off');
   });
 
   it('says what it waits for when no time starts it', () => {
@@ -26,20 +73,20 @@ describe('what the list says about an automation', () => {
 
   it('says it cannot start when its app is signed out, but not when only one start was given up', () => {
     const status = { lastTriggerError: 'raw text' };
-    expect(stateOf('a', {}, { status: { ...status, startProblem: { kind: 'app-signed-out', app: 'gmail' } } })).toMatchObject({ text: 'Cannot start', detail: 'Gmail is signed out', technical: 'raw text' });
-    expect(stateOf('a', {}, { lastRun: run('1'), status: { ...status, startProblem: { kind: 'gave-up', tries: 3 } } })).toMatchObject({ text: 'It failed 3 times and now waits for the next change', detail: 'Last: done, 3 hours ago' });
+    expect(stateOf('a', {}, { status: { ...status, startProblem: { kind: 'app-signed-out', app: 'gmail' } } })).toMatchObject({ text: 'Gmail is signed out', technical: 'raw text' });
+    expect(stateOf('a', {}, { lastRun: run('1'), status: { ...status, startProblem: { kind: 'gave-up', tries: 3 } } })).toMatchObject({ text: 'It failed 3 times and now waits for the next change', last: 'Last: done, 3 hours ago' });
   });
 
   it('says which app its agent lacks and where to choose another, also while it is switched off', () => {
     const appProblem = { kind: 'app-missing' as const, app: 'gmail', agentId: 'a1' };
     const fix = { label: 'Choose another app', href: '/flows?flow=a1' };
     expect(stateOf('a', { enabled: false }, { appProblem })).toEqual({ text: 'Switched off', detail: 'The app Gmail is missing', fix });
-    expect(stateOf('a', {}, { appProblem, status: { nextRun: minutesAgo(-20 * 60) } })).toMatchObject({ state: 'failed', text: expect.stringMatching(/^Next: /), detail: 'The app Gmail is missing', fix });
+    expect(stateOf('a', {}, { appProblem, status: { nextRun: minutesAgo(-20 * 60) } })).toMatchObject({ state: 'failed', text: 'The app Gmail is missing', next: expect.stringMatching(/^Next: /), fix });
   });
 
   it('sends nobody to a healthy setting when a start failed for another reason', () => {
     const shown = stateOf('a', {}, { lastRun: run('1'), status: { lastTriggerError: 'ENOSPC', startProblem: { kind: 'tries-again' } } });
-    expect(shown).toEqual({ state: 'failed', text: 'A start could not begin. FLUJO tries again by itself', detail: 'Last: done, 3 hours ago', technical: 'ENOSPC' });
+    expect(shown).toEqual({ state: 'failed', text: 'A start could not begin. FLUJO tries again by itself', last: 'Last: done, 3 hours ago', technical: 'ENOSPC' });
   });
 
   it('is calm about connecting again, about being switched off and about the pause', () => {
@@ -65,7 +112,7 @@ describe('what the list says about an automation', () => {
   it('leads to the chat where it waits for an answer, and says so when nobody could answer', () => {
     const asked = { status: 'needs_approval' as const, conversationId: 'c1' };
     expect(stateOf('a', {}, { lastRun: run('1', asked) })).toMatchObject({ state: 'needs-you', fix: { label: 'Open the chat', href: '/chat?conversation=c1' } });
-    expect(stateOf('a', { enabled: false }, { lastRun: run('1', asked) }).detail).toBe('Last: waits for your answer, 3 hours ago');
+    expect(stateOf('a', { enabled: false }, { lastRun: run('1', asked) }).last).toBe('Last: waits for your answer, 3 hours ago');
     const ended = stateOf('a', {}, { lastRun: run('1', { ...asked, reason: { kind: 'had-to-ask' } }) });
     expect(ended).toMatchObject({ state: 'failed', text: 'Failed 3 hours ago', detail: expect.stringMatching(/nobody can answer/) });
     expect(ended.fix).toBeUndefined();

@@ -175,7 +175,7 @@ export default function NewAgentSheet(props: NewAgentSheetProps) {
         payload={now.payload}
         isSaved={work.isSaved}
         templates={templates}
-        hasAi={models && models.length > 0}
+        models={models}
         appName={appName}
         onChange={work.change}
         onConnectAi={onConnectAi}

@@ -27,6 +27,9 @@ jest.mock('@/backend/services/ticket', () => ({
     createTicket: jest.fn(),
   },
 }));
+jest.mock('@/backend/services/enduringAgents/store', () => ({
+  ...jest.requireActual('@/backend/services/enduringAgents/store'), listPersonas: jest.fn(async () => []),
+}));
 jest.mock('@/backend/services/scheduler', () => {
   const list = jest.fn();
   const runNow = jest.fn();
@@ -108,6 +111,7 @@ jest.mock('@/utils/workspace', () => {
   };
 });
 
+import { listPersonas } from '@/backend/services/enduringAgents/store';
 import { promises as fsp } from 'fs';
 import os from 'os';
 import path from 'path';
@@ -350,6 +354,13 @@ describe('list_flows', () => {
     flows.loadFlows.mockResolvedValue([{ id: 'flow-1', name: 'Alpha', nodes: [] }]);
     const payload = JSON.parse(text(await internalCallTool(makeService(), 'list_flows', {})));
     expect(payload[0]).not.toHaveProperty('description');
+  });
+
+  it('says which ones are only a part of an agent with memory', async () => {
+    jest.mocked(listPersonas).mockResolvedValueOnce([{ id: 'mia', name: 'Mia' }] as never);
+    flows.loadFlows.mockResolvedValue([{ id: 'flow-1', name: 'Alpha', nodes: [] }, { id: 'mia-core', name: 'Mia_Core', nodes: [], personaOwnership: { personaId: 'mia', kind: 'core' } }]);
+    const listed = JSON.parse(text(await internalCallTool(makeService(), 'list_flows', {})));
+    expect(listed).toEqual([{ id: 'flow-1', name: 'Alpha', nodeCount: 0 }, { id: 'mia-core', name: 'Mia_Core', innerPartOf: 'Mia', nodeCount: 0 }]);
   });
 
   it('returns an empty array when there are no flows', async () => {
@@ -1136,7 +1147,43 @@ describe('planned executions', () => {
     ]);
   });
 
+  const planned = (id: string, name: string, more = {}) => ({
+    execution: { id, name, enabled: true, flowId: 'f1', prompt: `Do ${id}`, trigger: { type: 'schedule', cron: '0 9 * * *', timezone: 'Europe/Berlin' }, ...more }, status: { armed: true }, lastRun: null,
+  });
+
+  it('says when each one starts, on which clock, and the message when only one is asked for', async () => {
+    jest.useFakeTimers({ now: Date.parse('2027-01-03T12:00:00Z') });
+    try {
+      scheduler.list.mockResolvedValue([planned('a', 'Morning mail'), planned('b', 'Weekly report', { pausedUntil: '2027-01-04T08:00:01Z' })]);
+      const all = JSON.parse(text(await internalCallTool(makeService(), 'list_planned_executions', {})));
+      expect(all).toEqual([
+        expect.objectContaining({ id: 'a', cron: '0 9 * * *', timezone: 'Europe/Berlin', nextStart: '2027-01-04 09:00:00 (Europe/Berlin)' }),
+        expect.objectContaining({ id: 'b', nextStart: '2027-01-05 09:00:00 (Europe/Berlin)', pausedUntil: '2027-01-04T08:00:01Z' }),
+      ]);
+      expect(JSON.stringify(all)).not.toContain('Do a');
+      expect(JSON.parse(text(await internalCallTool(makeService(), 'list_planned_executions', { query: 'Morning' })))).toEqual([expect.objectContaining({ prompt: 'Do a' })]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it.each(['run_planned_execution', 'update_planned_execution', 'delete_planned_execution', 'clear_waiting_starts'])('%s takes a name, and asks which one when two have it', async tool => {
+    scheduler.list.mockResolvedValue([planned('a', 'Morning mail'), planned('b', 'Report'), planned('c', 'Report')]);
+    const answer = await internalCallTool(makeService(), tool, { execution: 'Report', enabled: false });
+    expect(answer.isError).toBe(true);
+    expect(text(answer)).toMatch(/id b.*id c/);
+    expect(text(await internalCallTool(makeService(), tool, { execution: 'Morning male', enabled: false }))).toContain('Morning mail');
+  });
+
+  it('starts one by its name', async () => {
+    scheduler.list.mockResolvedValue([planned('a', 'Morning mail')]);
+    scheduler.runNow.mockResolvedValue({ record: { runId: 'r1', status: 'completed', firedAt: 't' } });
+    await internalCallTool(makeService(), 'run_planned_execution', { execution: 'morning mail' });
+    expect(scheduler.runNow).toHaveBeenCalledWith('a');
+  });
+
   it('run_planned_execution returns the run record', async () => {
+    scheduler.list.mockResolvedValue([planned('pe1', 'Nightly')]);
     scheduler.runNow.mockResolvedValue({
       record: { runId: 'r1', status: 'completed', firedAt: 't', outputText: 'out' },
     });

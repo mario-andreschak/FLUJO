@@ -13,6 +13,7 @@ const addDiscardedUsage = (totals: UsageTotals, emit: EmitFn, msg: FlujoChatMess
     target.promptTokens += discarded.promptTokens;
     target.completionTokens += discarded.completionTokens;
     target.totalTokens += discarded.totalTokens;
+    target.costUsd += discarded.costUsd ?? 0;
     if (discarded.cacheReadTokens) target.cacheReadTokens = (target.cacheReadTokens ?? 0) + discarded.cacheReadTokens;
     if (discarded.cacheWriteTokens) target.cacheWriteTokens = (target.cacheWriteTokens ?? 0) + discarded.cacheWriteTokens;
   }
@@ -23,7 +24,7 @@ const addDiscardedUsage = (totals: UsageTotals, emit: EmitFn, msg: FlujoChatMess
     promptTokens: discarded.promptTokens,
     completionTokens: discarded.completionTokens,
     totalTokens: discarded.totalTokens,
-    costUsd: 0,
+    costUsd: discarded.costUsd ?? 0,
     ...(discarded.cacheReadTokens ? { cacheReadTokens: discarded.cacheReadTokens } : {}),
     ...(discarded.cacheWriteTokens ? { cacheWriteTokens: discarded.cacheWriteTokens } : {}),
   });
@@ -62,6 +63,7 @@ export const accumulateUsage = (sharedState: SharedState, emit: EmitFn, msg: Flu
   totals.promptTokens += msg.usage.promptTokens;
   totals.completionTokens += msg.usage.completionTokens;
   totals.totalTokens += msg.usage.totalTokens;
+  totals.costUsd += msg.usage.costUsd ?? 0;
   // Cache RE-READ tokens are a subset of promptTokens; track them separately so
   // the UI can show the honest "fresh (+cached)" split (#87). Guard with ?? 0
   // so state persisted before #87 (no cacheReadTokens) doesn't produce NaN.
@@ -74,6 +76,7 @@ export const accumulateUsage = (sharedState: SharedState, emit: EmitFn, msg: Flu
   node.promptTokens += msg.usage.promptTokens;
   node.completionTokens += msg.usage.completionTokens;
   node.totalTokens += msg.usage.totalTokens;
+  node.costUsd += msg.usage.costUsd ?? 0;
   if (msgCacheRead) node.cacheReadTokens = (node.cacheReadTokens ?? 0) + msgCacheRead;
   if (msgCacheWrite) node.cacheWriteTokens = (node.cacheWriteTokens ?? 0) + msgCacheWrite;
   totals.byNode[nodeKey] = node;
@@ -83,7 +86,7 @@ export const accumulateUsage = (sharedState: SharedState, emit: EmitFn, msg: Flu
     promptTokens: msg.usage.promptTokens,
     completionTokens: msg.usage.completionTokens,
     totalTokens: msg.usage.totalTokens,
-    costUsd: 0,
+    costUsd: msg.usage.costUsd ?? 0,
     ...(msgCacheRead ? { cacheReadTokens: msgCacheRead } : {}),
     ...(msgCacheWrite ? { cacheWriteTokens: msgCacheWrite } : {}),
   });

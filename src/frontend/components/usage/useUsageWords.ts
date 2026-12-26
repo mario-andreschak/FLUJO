@@ -44,7 +44,7 @@ export function useUsageWords() {
     share: (value: number | undefined) => (value === undefined ? nothing : formatNumber(value, {
       style: 'percent', maximumFractionDigits: value > 0.99 && value < 1 ? 1 : 0,
     })),
-    duration: (milliseconds: number) => inUnit(milliseconds, DURATION_UNITS, 'millisecond'),
+    duration: (milliseconds: number | undefined) => (milliseconds === undefined ? nothing : inUnit(milliseconds, DURATION_UNITS, 'millisecond')),
     size: (bytes: number) => inUnit(bytes, SIZE_UNITS, 'byte'),
     money: (usd: number) => (usd > 0 && usd < CENT ? t('usage.cost.below', { sum: dollars(CENT) }) : dollars(usd)),
     tokens: (usage: StatisticsUsageTotals) => (isNotReported(usage) ? t('usage.notReported') : words.short(usage.totalTokens)),
@@ -53,7 +53,7 @@ export function useUsageWords() {
       if (billing === 'local') return t('usage.cost.nothing');
       if (cost) return words.money(cost.usd);
       if (billing === 'api' && paidBy) return t('usage.cost.paidBy', { name: paidBy });
-      return billing === 'api' ? t('usage.notReported') : nothing;
+      return nothing;
     },
   };
   return words;

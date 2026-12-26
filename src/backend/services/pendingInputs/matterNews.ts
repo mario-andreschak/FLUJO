@@ -1,5 +1,6 @@
 import { followAccounts } from '@/backend/services/accounts/store';
 import { watchConversationIndex } from '@/backend/execution/flow/conversationIndex';
+import { openChats, rowMaker } from '@/backend/execution/flow/conversationList';
 import { loadConversationMarks, markOf, newestMarks, type PersonMarks } from '@/backend/execution/flow/conversationMarks';
 import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
 import { isMachineId } from '@/backend/services/fleet/identity';
@@ -295,8 +296,12 @@ export async function listOpenMatters(viewer: MatterViewer): Promise<MattersAnsw
 export async function listMattersOfEveryWorkspace(viewer: MatterViewer): Promise<MattersAnswer> {
   const lists = await Promise.all((await listKnownWorkspaceNames()).map(workspace => runWithWorkspace(workspace, async () => {
     try {
-      const [open, failed] = await Promise.all([listOpenMatters(viewer), failedAutomations(viewer.personas)]);
-      const matters = [...open.matters, ...failed];
+      const [open, failed, chats, marks] = await Promise.all([
+        listOpenMatters(viewer), failedAutomations(viewer.personas), openChats(viewer.personas), loadConversationMarks(),
+      ]);
+      const rowOf = rowMaker(chats, marks);
+      const isQuiet = ({ chat }: Matter) => chats.get(chat) !== undefined && rowOf(chat).automation?.isQuiet === true;
+      const matters = [...open.matters.filter(matter => !isQuiet(matter)), ...failed];
       return workspace === DEFAULT_WORKSPACE ? matters : matters.map(matter => ({ ...matter, workspace }));
     } catch (error) {
       log.warn('Could not list what waits for a person in a workspace', { workspace, error });

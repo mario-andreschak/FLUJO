@@ -16,6 +16,7 @@ import { useNumbers } from './useNumbers';
 import { useNumbersColumns, type NumbersColumn, type NumbersColumnName } from './useNumbersColumns';
 import { useOpenPages, type NumbersPage } from './useOpenPages';
 import { useOwnWords, useRowNames } from './useRowNames';
+import { useUsageWords } from './useUsageWords';
 
 /** Too narrow for its columns: every row becomes a small block with the name of each number before it. */
 const narrowerThan = (columns: number) => `@container (max-width: ${180 + columns * 100}px)`;
@@ -32,7 +33,8 @@ export interface NumbersTableProps extends NumbersPage {
   /** Heads the column with the names. */
   nameLabel: string;
   columns: readonly NumbersColumnName[];
-  hrefOf: (row: StatisticsRankingRow) => string;
+  /** Without it the names lead nowhere. */
+  hrefOf?: (row: StatisticsRankingRow) => string;
   /** More rows of the same question. Give the table a `key` for each question, so rows of another one never stay. */
   read: (page: WantedPage, signal?: AbortSignal) => Promise<NumbersPage>;
   /** Shows only the rows with these words in their name. */
@@ -72,15 +74,18 @@ function FoundRows({ words, ...table }: { words: string } & Omit<NumbersTablePro
 }
 
 function Rows({
-  kind, label, nameLabel, columns, hrefOf, rows, nextCursor, read, sort, onSort, empty = 'usage.table.empty',
+  kind, label, nameLabel, columns: wanted, hrefOf, rows, nextCursor, read, sort, onSort, empty = 'usage.table.empty',
 }: Omit<NumbersTableProps, 'search'> & { empty?: 'usage.table.empty' | 'usage.table.notFound' }) {
   const { t } = useI18n();
+  const { nothing } = useUsageWords();
   const all: Record<NumbersColumnName, NumbersColumn> = useNumbersColumns();
   const page = usePathname();
   const place = useKeptPlace(kind);
   const { rows: shown, pages, hasMore, hasFailed, isReading, showMore } = useOpenPages({ rows, nextCursor }, cursor => read({ cursor }), place.pages);
   const table = useReturnTo(place.kept, !isReading);
   const names = useRowNames()(kind, shown);
+  // A column that says nothing about any row only makes people look for what is missing.
+  const columns = wanted.filter(name => name !== 'cost' || shown.some(row => all.cost.text(row) !== nothing));
   const headOf = (field: StatisticsSortField | undefined, text: string) => {
     if (!field || !onSort) return text;
     const isSorted = sort?.field === field;
@@ -125,11 +130,11 @@ function Rows({
         </TableHead>
         <TableBody role="rowgroup">
           {shown.map((row) => {
-            const href = hrefOf(row);
+            const href = hrefOf?.(row);
             return (
               <TableRow key={row.id} role="row">
                 <TableCell component="th" scope="row" role="rowheader">
-                  <TextLink
+                  {href ? <TextLink
                     component={Link}
                     href={href}
                     scroll={href.split('?')[0] !== page}
@@ -140,7 +145,7 @@ function Rows({
                     sx={{ display: 'inline-block', minWidth: 140, py: 0.25 }}
                   >
                     {names.get(row.id)}
-                  </TextLink>
+                  </TextLink> : names.get(row.id)}
                 </TableCell>
                 {columns.map((name) => (
                   <TableCell key={name} role="cell" align="right" data-label={all[name].label}>{all[name].text(row)}</TableCell>

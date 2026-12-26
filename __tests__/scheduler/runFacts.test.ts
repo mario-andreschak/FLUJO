@@ -76,10 +76,10 @@ it('saves why a start was skipped while a run was going', async () => {
 });
 
 it.each([
-  ['authentication_error', { kind: 'ai-signed-out', modelId: 'model-b' }],
-  ['rate_limit_exceeded', { kind: 'ai-limit', modelId: 'model-b' }],
+  ['authentication_error', { kind: 'ended', modelId: 'model-b', error: expect.objectContaining({ errorClass: 'authentication' }) }],
+  ['insufficient_quota', { kind: 'ended', modelId: 'model-b', error: expect.objectContaining({ code: 'insufficient_quota' }) }],
   ['HOST_ACCESS_REQUIRED', { kind: 'host-only' }],
-  ['api_error', { kind: 'chat-ended', why: { message: 'Model execution failed', code: 'api_error', errorClass: 'provider' } }],
+  ['api_error', { kind: 'ended', modelId: 'model-b', error: expect.objectContaining({ message: 'Model execution failed' }) }],
 ])('saves what has to be done when a run fails with %s', async (code, reason) => {
   runFlow.mockResolvedValue({
     ...COMPLETED, status: 'error', modelsUsed: ['model-a', 'model-b'],
@@ -162,7 +162,7 @@ describe('a change to an automation with rules from before', () => {
     const file = store.get('planned_executions') as { executions: PlannedExecution[] };
     store.set('planned_executions', { ...file, executions: [{ ...file.executions[0], ...saved }] });
     const before = (await scheduler.get(id))!;
-    const { personaId: _personaId, behaviorSlotKey: _behaviorSlotKey, modelId: _modelId, given: _given, ...patch } = changesOf({ ...draftOf(before), ...changes }, before.name, before);
+    const { personaId: _personaId, behaviorSlotKey: _behaviorSlotKey, modelId: _modelId, given: _given, pausedUntil: _pausedUntil, ...patch } = changesOf({ ...draftOf(before), ...changes }, before.name, before);
     return scheduler.update(id, patch);
   };
   const poll = { type: 'mcp-poll' as const, serverName: 'gmail', toolName: 'list', args: {}, cron: '*/5 * * * *' };

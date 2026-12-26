@@ -11,7 +11,7 @@ import {
 } from '@/shared/types/statistics';
 import { createLogger } from '@/utils/logger';
 import { loadItem, writeFileAtomic } from '@/utils/storage/backend';
-import { getCurrentWorkspace } from '@/utils/workspace';
+import { getCurrentWorkspace, runWithWorkspace } from '@/utils/workspace';
 import { tellChange } from '@/utils/workspaceChanges';
 import { eventsOf, forgetPersonaInTotals, packFinishedDays } from './days';
 import {
@@ -102,6 +102,8 @@ export function appendStatisticsEvent(event: StatisticsEvent): Promise<void> {
       await add();
     });
     tellChange('usage', workspace);
+    if (sanitized.type !== 'model.attempt' || !sanitized.usage?.reportedCostUsd) return;
+    void import('./monthAmount').then(({ lookAtMonthAmount }) => runWithWorkspace(workspace, lookAtMonthAmount));
   });
 }
 

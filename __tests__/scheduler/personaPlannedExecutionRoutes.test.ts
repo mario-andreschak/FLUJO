@@ -44,6 +44,7 @@ jest.mock('@/backend/services/scheduler', () => ({
     queueRunNow: (...args: unknown[]) => queueRunNowMock(...args),
     list: (...args: unknown[]) => listMock(...args),
     isPaused: (...args: unknown[]) => isPausedMock(...args),
+    goesOnAt: () => undefined,
     setPaused: (...args: unknown[]) => setPausedMock(...args),
   }),
 }));

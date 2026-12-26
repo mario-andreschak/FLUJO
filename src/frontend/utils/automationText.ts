@@ -9,10 +9,11 @@ import type {
   RunRecord,
   TriggerConfig,
 } from '@/shared/types/plannedExecution';
-import { rhythmOf } from '@/utils/shared/cron';
+import { rhythmOf, type DayOfMonth } from '@/utils/shared/cron';
+import type { Timetable } from '@/utils/shared/timetable';
 import { ownTimeZone } from '@/utils/shared/timeZone';
 
-export type Words = Pick<I18nContextValue, 't' | 'tp' | 'formatDate' | 'formatRelative' | 'locale'>;
+export type Words = Pick<I18nContextValue, 't' | 'tp' | 'locale' | 'formatDate' | 'formatRelative' | 'formatList'>;
 
 /** What the ids in an automation are called. */
 export interface AutomationNames {
@@ -25,13 +26,19 @@ export interface AutomationNames {
 
 export interface Fix {
   label: string;
+  /** Another AI is chosen where the agent has its AI. */
+  otherAi?: true;
   /** Where it is solved. Missing when it is solved in the automation itself. */
   href?: string;
 }
 
 export interface Reason {
   text: string;
+  /** What helps. */
+  help?: string;
   fix?: Fix;
+  /** The same work can simply be tried once more. */
+  canTryAgain?: boolean;
 }
 
 const MINUTE = 60_000;
@@ -73,7 +80,16 @@ export function ownZoneIfNot(timezone: string | undefined): string | undefined {
   return timezone && own !== Intl.DateTimeFormat(undefined, { timeZone: timezone }).resolvedOptions().timeZone ? own : undefined;
 }
 
-export function rhythmText(pattern: string, words: Words, timezone?: string): string {
+/** Where "the first" of a weekday has another ending. */
+const FEMININE_DAYS: Partial<Record<Words['locale'], readonly number[]>> = { it: [0], pt: [1, 2, 3, 4, 5] };
+
+function dayOfMonthText(on: DayOfMonth, words: Words): string {
+  if (typeof on !== 'object') return on === 'last' ? words.t('automations.when.lastDay') : words.t('automations.when.dayNumber', { day: on });
+  const ending = FEMININE_DAYS[words.locale]?.includes(on.weekday) ? 'f' : 'm';
+  return words.t(`automations.when.nth.${on.nth}.${ending}`, { day: weekdayName(on.weekday, words) });
+}
+
+export function rhythmText({ cron: pattern, timezone, everyWeeks }: Timetable, words: Words): string {
   const { t, tp } = words;
   const rhythm = rhythmOf(pattern);
   const time = (at: string) => {
@@ -83,9 +99,16 @@ export function rhythmText(pattern: string, words: Words, timezone?: string): st
   const say = () => {
     if (!rhythm) return t('automations.when.pattern', { pattern });
     if ('count' in rhythm) return tp(`automations.when.${rhythm.every}`, rhythm.count);
-    if (rhythm.every === 'week') return t('automations.when.week', { day: weekdayName(rhythm.on, words), time: time(rhythm.at) });
-    if (rhythm.every === 'month') return t('automations.when.month', { day: rhythm.on, time: time(rhythm.at) });
-    return t(`automations.when.${rhythm.every}`, { time: time(rhythm.at) });
+    switch (rhythm.every) {
+      case 'week': {
+        const day = words.formatList(rhythm.on.map(on => weekdayName(on, words)));
+        return everyWeeks && everyWeeks.count > 1 ? tp('automations.when.weeks', everyWeeks.count, { day, time: time(rhythm.at) }) : t('automations.when.week', { day, time: time(rhythm.at) });
+      }
+      case 'month': return t('automations.when.month', { day: dayOfMonthText(rhythm.on, words), time: time(rhythm.at) });
+      case 'year': return t('automations.when.year', { day: words.formatDate(new Date(2000, rhythm.month - 1, rhythm.day), { day: 'numeric', month: 'long' }), time: time(rhythm.at) });
+      case 'once': return t('automations.when.once', { day: words.formatDate(new Date(`${rhythm.on}T00:00`), { dateStyle: 'medium' }), time: time(rhythm.at) });
+      default: return t(`automations.when.${rhythm.every}`, { time: time(rhythm.at) });
+    }
   };
   return timezone && ownZoneIfNot(timezone) ? t('automations.when.zone', { when: say(), zone: timezone }) : say();
 }
@@ -110,7 +133,7 @@ function otherAgentText({ source, on = [] }: FlowEventTriggerConfig, { t }: Pick
 export function whenText(trigger: TriggerConfig, words: Words, names: AutomationNames): string {
   const { t } = words;
   switch (trigger.type) {
-    case 'schedule': return rhythmText(trigger.cron, words, trigger.timezone ?? names.timezone);
+    case 'schedule': return rhythmText({ ...trigger, timezone: trigger.timezone ?? names.timezone }, words);
     case 'webhook': return t('automations.when.called');
     case 'file-watch': {
       const only: FileWatchEvent = trigger.events.length === 1 ? trigger.events[0] : 'change';
@@ -169,7 +192,7 @@ function appChangeText({ from = '', found = 'change' }: RunCause, count: number,
 export type AppTrouble = 'app-off' | 'app-signed-out' | 'app-silent';
 
 /** Why an app cannot be asked, with the way to the app. */
-export function appReason(problem: AppTrouble, id: string, app: string, t: Words['t']): { text: string; fix: Required<Fix> } {
+export function appReason(problem: AppTrouble, id: string, app: string, t: Words['t']): { text: string; fix: Required<Pick<Fix, 'label' | 'href'>> } {
   return {
     text: t(`automations.reason.${problem}`, { app }),
     fix: { label: t('automations.fix.app', { app }), href: magicLinkPath({ kind: 'mcp-server', id }) },
@@ -180,13 +203,21 @@ export function appReason(problem: AppTrouble, id: string, app: string, t: Words
 export function reasonOf(reason: AutomationReason, { t, tp, locale }: Pick<Words, 't' | 'tp' | 'locale'>, names: AutomationNames): Reason {
   const change: Fix = { label: t('automations.fix.edit') };
   switch (reason.kind) {
+    case 'ended': {
+      const ended = endedWords({ lastError: reason.error }, { t, locale })!;
+      const isSignIn = ['authentication', 'authorization', 'configuration'].includes(reason.error.errorClass ?? '');
+      return {
+        text: sayEnded(ended), help: ended.help, canTryAgain: ended.isHelpToTryAgain,
+        fix: isSignIn ? { label: t('chat.card.openAi'), href: reason.modelId ? magicLinkPath({ kind: 'model', id: reason.modelId }) : '/models' }
+          : { label: t('chat.card.useOtherAi'), otherAi: true },
+      };
+    }
     case 'ai-signed-out':
     case 'ai-limit': return {
       text: t(`automations.reason.${reason.kind}`),
       fix: reason.modelId ? { label: t('automations.fix.ai'), href: magicLinkPath({ kind: 'model', id: reason.modelId }) }
         : reason.kind === 'ai-limit' ? { label: t('automations.fix.usage'), href: '/statistics' } : { label: t('automations.fix.ai'), href: '/models' },
     };
-    case 'chat-ended': return { text: sayEnded(endedWords({ lastError: reason.why }, { t, locale })!) };
     case 'app-missing': return {
       text: t('automations.reason.app-missing', { app: names.app(reason.app) }),
       fix: { label: t('automations.fix.otherApp'), ...(reason.agentId ? { href: magicLinkPath({ kind: 'flow', id: reason.agentId }) } : {}) },

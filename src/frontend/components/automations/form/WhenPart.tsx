@@ -31,8 +31,7 @@ function StartSettings({ trigger: saved, onChange, flows, automationId, isSaved,
   switch (trigger.type) {
     case 'schedule': return (
       <HowOften
-        cron={trigger.cron}
-        timezone={trigger.timezone}
+        timetable={trigger}
         onChange={next => onChange({ ...trigger, ...next })}
         catchUp={catchesUp(trigger)}
         onCatchUpChange={catchUp => onChange({ ...trigger, catchUp })}
