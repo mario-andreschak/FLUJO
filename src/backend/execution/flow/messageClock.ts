@@ -10,7 +10,6 @@
  */
 import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import { sameAtStart } from './conversationMessages';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const CLOCK_LINE = /^\[FLUJO\] Sent (Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{4}-\d{2}-\d{2} \d{2}:\d{2} \(UTC[+-]\d{2}:\d{2}\)$/;
@@ -72,7 +71,8 @@ export function stampWorkingFolder(
   folder: string | undefined,
 ): FlujoChatMessage[] {
   const last = messages.length - 1;
-  const unchanged = Math.min(sameAtStart(messages, previous), last);
+  const changed = messages.findIndex((message, index) => message !== previous[index]);
+  const unchanged = changed < 0 ? last : changed;
   const told = new Map(previous.slice(unchanged).map((message) => [message.id, message.workingFolder]));
   const lost = folder === undefined && previous.some((message) => message.workingFolder) ? '' : undefined;
   for (let index = Math.max(0, unchanged); index <= last; index++) {
