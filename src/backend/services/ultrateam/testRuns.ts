@@ -3,12 +3,15 @@ import { FactoryWorkflow, contentDigest, type VerificationGate, type Verificatio
 
 /** What FLUJO, as the board's supervisor, reads and writes about test runs that FACTORY's own tools do not offer. */
 
+/** The board is written beside this thread and locked for moments. A look that failed then would count as a lost run, and the test would run twice. */
+const BOARD_IS_BUSY_MS = 10_000;
+
 /**
  * The process that runs a test, when this FLUJO started it. After a restart the number on the board may belong to
  * another program by now, so it is not given then.
  */
 export function runnerOf(database: string, runId: string): number | undefined {
-  const board = new DatabaseSync(database, { readOnly: true });
+  const board = new DatabaseSync(database, { readOnly: true, timeout: BOARD_IS_BUSY_MS });
   let body: unknown;
   try { body = board.prepare('SELECT body FROM workflow_runs WHERE id=?').get(runId)?.body; } finally { board.close(); }
   const run = typeof body === 'string' ? JSON.parse(body) as { pid?: number | null; startedAt: number } : undefined;
