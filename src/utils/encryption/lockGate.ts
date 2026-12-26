@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { currentAccountPrincipal } from '@/backend/services/accounts/context';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
 
 /**
@@ -56,8 +57,12 @@ export async function isLocked(): Promise<boolean> {
  *
  *   const locked = await assertUnlocked();       // openai:true for /v1 routes
  *   if (locked) return locked;
+ *
+ * `toRead` is for reading chats and names, which hold no keys: a person who signed in reads them while the keys are
+ * locked. Where nobody signs in, the lock is the only door, so it stays closed.
  */
-export async function assertUnlocked(opts?: { openai?: boolean }): Promise<NextResponse | null> {
+export async function assertUnlocked(opts?: { openai?: boolean; toRead?: boolean }): Promise<NextResponse | null> {
+  if (opts?.toRead && currentAccountPrincipal()) return null;
   if (await isLocked()) {
     return opts?.openai ? openAiLockedResponse() : lockedResponse();
   }

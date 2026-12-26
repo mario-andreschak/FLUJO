@@ -5,6 +5,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 /** What a FLUJO ends with when it wants to be started again, as the version `start.json` names. */
 export const START_AGAIN = 75;
 
+/** What a launcher ends with whose server did not start with a chosen value: the next try leaves that value out. */
+export const TRY_AGAIN = 76;
+
 /**
  * A FLUJO that can be started. `place` is where it lies in the versions folder; the installed one has none.
  * @typedef {{ version: string, place?: string }} Version

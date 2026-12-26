@@ -39,6 +39,8 @@ const EncryptionAuthDialog = lazyOptional(() => import(/* webpackChunkName: "bes
 const TourOverlay = lazyOptional(() => import(/* webpackChunkName: "beside" */ './Tour/TourOverlay'), { name: 'TourOverlay' });
 const StorageNotice = lazyOptional(() => import(/* webpackChunkName: "beside" */ './StorageNotice'), { name: 'StorageNotice' });
 const HeldBackNotice = lazyOptional(() => import(/* webpackChunkName: "beside" */ './HeldBackNotice'), { name: 'HeldBackNotice' });
+const LeftOutNotice = lazyOptional(() => import(/* webpackChunkName: "beside" */ './LeftOutNotice'), { name: 'LeftOutNotice' });
+const OtherFolderNotice = lazyOptional(() => import(/* webpackChunkName: "beside" */ './OtherFolderNotice'), { name: 'OtherFolderNotice' });
 const RenewedNotice = lazyOptional(() => import(/* webpackChunkName: "beside" */ './NewVersion/RenewedNotice'), { name: 'RenewedNotice' });
 const NotReachedNotice = lazyOptional(() => import(/* webpackChunkName: "beside" */ './NotReachedNotice'), { name: 'NotReachedNotice' });
 const WorkspaceElsewhereNotice = lazyOptional(() => import(/* webpackChunkName: "beside" */ './WorkspaceElsewhereNotice'), { name: 'WorkspaceElsewhereNotice' });
@@ -109,9 +111,11 @@ interface AppWrapperProps {
   phoneHost?: boolean;
   /** Other computers were meant to open FLUJO, but nobody could sign in when it started. */
   isHeldBack?: boolean;
+  /** FLUJO started without something chosen in Settings, or with another folder for the data. */
+  hasStartNews?: boolean;
 }
 
-export default function AppWrapper({ children, phoneHost = false, isHeldBack = false }: AppWrapperProps) {
+export default function AppWrapper({ children, phoneHost = false, isHeldBack = false, hasStartNews = false }: AppWrapperProps) {
   const pathname = usePathname();
   useMovedPresses();
   // Sign-in must render before workspace/storage providers make protected requests.
@@ -128,7 +132,7 @@ export default function AppWrapper({ children, phoneHost = false, isHeldBack = f
                 <AllowanceProvider>
                 <AskFlujoProvider>
                   <TourProvider>
-                    <LocalizedAppShell isHeldBack={isHeldBack}>
+                    <LocalizedAppShell isHeldBack={isHeldBack} hasStartNews={hasStartNews}>
                       {children}
                     </LocalizedAppShell>
                   </TourProvider>
@@ -144,7 +148,7 @@ export default function AppWrapper({ children, phoneHost = false, isHeldBack = f
   );
 }
 
-function LocalizedAppShell({ children, isHeldBack }: { children: React.ReactNode; isHeldBack: boolean }) {
+function LocalizedAppShell({ children, isHeldBack, hasStartNews }: { children: React.ReactNode; isHeldBack: boolean; hasStartNews: boolean }) {
   const { t } = useI18n();
   const isAlone = useBrowserValue(isInsideOtherPage, false);
   const pathname = usePathname();
@@ -193,8 +197,11 @@ function LocalizedAppShell({ children, isHeldBack }: { children: React.ReactNode
           above={(
             <>
               <NotReachedNotice />
+              <EncryptionAuthDialog />
               <LookOnlyNotice />
               {isHeldBack && <HeldBackNotice />}
+              {hasStartNews && <LeftOutNotice />}
+              {hasStartNews && <OtherFolderNotice />}
               <StorageNotice />
               <RenewedNotice />
               <WorkspaceElsewhereNotice />
@@ -204,7 +211,6 @@ function LocalizedAppShell({ children, isHeldBack }: { children: React.ReactNode
         >
           {!isWorld && <LivingWorldGate />}
           {page}
-          <EncryptionAuthDialog />
           <UsageSignal />
           <ChatNotifier />
           <PhoneUpkeep />
