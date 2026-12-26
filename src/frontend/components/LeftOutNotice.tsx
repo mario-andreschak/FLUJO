@@ -33,7 +33,7 @@ export default function LeftOutNotice() {
   const whyNotSaved = useNotSavedWords();
   const [failure, setFailure] = useState<unknown>();
   return values?.start.leftOut.map((left) => (
-    <Alert key={left.name} severity="warning" sx={{ borderRadius: 0, overflowWrap: 'anywhere' }}>
+    <Alert key={left.name} severity="warning" sx={{ borderRadius: 0, overflowWrap: 'anywhere', '& .MuiAlert-message': { overflow: 'visible' } }}>
       {wordsOf(left, values)}
       {failure !== undefined && <Typography role="alert" color="error">{whyNotSaved(failure)}</Typography>}
       <Stack direction="row" sx={{ flexWrap: 'wrap', ml: -1.5 }}>
