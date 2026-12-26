@@ -89,15 +89,15 @@ test('a message is shown, replaced, taken back, and a touch opens its chat', asy
     return work.length;
   })()`);
   expect(await touch('https://somewhere-else.example/')).toBe(0);
-  await expect.poll(() => shown(page)).toEqual([]);
-  await send({ web_push: 8030, mutable: true, notification: note, waiting: 1 });
-  await expect.poll(() => shown(page)).toHaveLength(1);
+  await send({ web_push: 8030, mutable: true, notification: { ...note, tag: 'default/b' }, waiting: 1 });
+  await expect.poll(() => shown(page)).toMatchObject([{ tag: 'default/b' }]);
   expect(await touch(note.navigate)).toBe(1);
   await expect(page).toHaveURL(/\/settings\?section=chatNotes$/);
 
-  await send({ web_push: 8030, mutable: true, notification: note, waiting: 1 });
-  await send({ web_push: 8030, mutable: true, close: note.tag, waiting: 0 });
-  await expect.poll(() => shown(page)).toEqual([]);
+  await send({ web_push: 8030, mutable: true, notification: { ...note, tag: 'default/c' }, waiting: 2 });
+  await send({ web_push: 8030, mutable: true, close: 'default/c', waiting: 1 });
+  await send({ web_push: 8030, mutable: true, notification: { ...note, tag: 'default/d' }, waiting: 1 });
+  await expect.poll(async () => (await shown(page)).map(({ tag }) => tag)).toEqual(['default/d']);
 });
 
 test('while FLUJO cannot be reached the phone says so, and goes on by itself', async ({ page, context }) => {
