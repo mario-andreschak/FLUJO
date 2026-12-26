@@ -8,6 +8,7 @@ import MonitorRounded from '@mui/icons-material/MonitorRounded';
 import PersonOutlineRounded from '@mui/icons-material/PersonOutlineRounded';
 import SettingsOutlined from '@mui/icons-material/SettingsOutlined';
 import type { TranslationKey } from '@/frontend/i18n';
+import type { WorkspaceRight } from '@/shared/types/accounts';
 
 interface Page {
   name: TranslationKey;
@@ -20,6 +21,8 @@ export interface Place extends Page {
   icon: ElementType;
   /** What the tour points at. */
   tour: string;
+  /** Only people with this right can open it. */
+  needs?: WorkspaceRight;
 }
 
 export const places: Place[] = [
@@ -39,7 +42,7 @@ export const places: Place[] = [
   },
   { name: 'frame.apps', path: '/mcp', icon: DashboardCustomizeOutlined, tour: 'nav-mcp' },
   { name: 'frame.models', path: '/models', icon: AutoAwesomeOutlined, tour: 'nav-models' },
-  { name: 'frame.machines', path: '/fleet', icon: MonitorRounded, tour: 'nav-fleet' },
+  { name: 'frame.machines', path: '/fleet', icon: MonitorRounded, tour: 'nav-fleet', needs: 'installation' },
 ];
 
 export const morePlaces: Place[] = [

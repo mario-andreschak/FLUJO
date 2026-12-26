@@ -15,11 +15,19 @@ import {
 } from '@/frontend/utils/workspaceSelection';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { migrateLegacyBrowserWorkspaceContent } from '@/frontend/utils/workspaceContentKeys';
+import type { FolderProblem } from '@/shared/folderProblemTexts';
 import { discoverWorkspaces, fallbackWorkspace } from '@/frontend/utils/workspaceDiscovery';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import AppLoading from './AppLoading';
+import { startAccessWatch } from '@/frontend/access/accessWatch';
 
-type BootstrapError = { key: TranslationKey } | { text: string };
+interface BootstrapError {
+  key: TranslationKey;
+  /** What helps, typed on the computer FLUJO runs on. */
+  command?: string;
+}
+
+const SET_UP_SIGN_IN = 'node bin/flujo.mjs users init <name>';
 
 /** A link named a workspace this person cannot open; `open` is where to go instead. */
 interface LinkNotFound {
@@ -41,6 +49,8 @@ function linkWorkspaceName(request: WorkspacePageRequest): string | null {
 interface WorkspaceBootstrapProps {
   children: React.ReactNode;
   fallback?: React.ReactNode;
+  /** FLUJO opens on this computer only, because nobody could sign in when it started. */
+  isHeldBack?: boolean;
 }
 
 /**
@@ -51,15 +61,16 @@ interface WorkspaceBootstrapProps {
  * validated and persisted before providers mount, so linked content cannot open
  * in a stale tab selection even when browser storage is unavailable.
  */
-export default function WorkspaceBootstrap({ children, fallback = null }: WorkspaceBootstrapProps) {
+export default function WorkspaceBootstrap({ children, fallback = null, isHeldBack = false }: WorkspaceBootstrapProps) {
   initializeWorkspaceSelection();
   migrateLegacyBrowserWorkspaceContent();
   const { t } = useI18n();
   const pageRequestOnMount = useRef(readWorkspacePageRequest());
   const [status, setStatus] = useState<
-    'loading' | 'slow' | 'migrating' | 'disk-full' | 'ready' | 'error' | 'owner-auth' | 'account-sign-in' | 'no-workspace' | 'link-not-found'
+    'loading' | 'slow' | 'migrating' | 'folders' | 'ready' | 'error' | 'owner-auth' | 'account-sign-in' | 'no-workspace' | 'link-not-found'
   >('loading');
   const [linkNotFound, setLinkNotFound] = useState<LinkNotFound | null>(null);
+  const [folderProblem, setFolderProblem] = useState<FolderProblem>();
   const [error, setError] = useState<BootstrapError>({ key: 'shell.bootstrap.noAnswer' });
 
   useEffect(() => {
@@ -69,7 +80,11 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
       const outcome = await discoverWorkspaces({
         isCancelled: () => cancelled,
         onMigrating: () => { if (!cancelled) setStatus('migrating'); },
-        onDiskFull: () => { if (!cancelled) setStatus('disk-full'); },
+        onFolderProblem: (problem) => {
+          if (cancelled) return;
+          setFolderProblem(problem);
+          setStatus('folders');
+        },
         onSlow: () => { if (!cancelled) setStatus('slow'); },
       });
       if (cancelled || outcome.kind === 'cancelled') return;
@@ -78,16 +93,18 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
         return;
       }
       if (outcome.kind === 'accounts-damaged') {
-        setError(outcome.message ? { text: outcome.message } : { key: 'signIn.owner.account.damaged' });
+        setError({ key: 'signIn.owner.account.damaged' });
+        setStatus('error');
+        return;
+      }
+      if (outcome.kind === 'no-sign-in' || outcome.kind === 'owner-file-unusable') {
+        setError({ key: outcome.kind === 'no-sign-in' ? 'people.start.noSignIn' : 'people.start.ownerFile', command: SET_UP_SIGN_IN });
         setStatus('error');
         return;
       }
       // Data providers stay unmounted until discovery succeeds, so they never
       // fall back to a guessed workspace or fire a storm of 404s.
       if (outcome.kind === 'unavailable') {
-        if (outcome.storage) {
-          setError({ key: 'shell.bootstrap.storage' });
-        }
         setStatus('error');
         return;
       }
@@ -119,6 +136,7 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
       if (pageRequest.kind === 'valid') {
         rememberLinkWorkspace(requested);
       }
+      startAccessWatch(outcome.person);
       setStatus('ready');
     })();
 
@@ -134,8 +152,14 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
   if (status === 'migrating') {
     return <AppLoading message="shell.bootstrap.migrating" urgent />;
   }
-  if (status === 'disk-full') {
-    return <AppLoading message="shell.bootstrap.diskFull" urgent />;
+  if (status === 'folders') {
+    return <div className="app-loading" role="alert">
+      <div className="app-loading__content">
+        <span>{folderProblem ? t(`folders.${folderProblem.kind}`, { folder: folderProblem.folder }) : t('folders.unknown')}</span>
+        <span>{t('folders.goesOn')}</span>
+        {folderProblem && <details><summary>{t('ui.details')}</summary>{folderProblem.reason}</details>}
+      </div>
+    </div>;
   }
   if (status === 'owner-auth' || status === 'account-sign-in') {
     const returnTo = window.location.pathname + window.location.search + window.location.hash;
@@ -178,7 +202,9 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
     return (
       <div className="app-loading" role="alert">
         <div className="app-loading__content">
-          <span>{'text' in error ? error.text : t(error.key)}</span>
+          <span>{t(error.key)}</span>
+          {error.command && <code>{error.command}</code>}
+          {isHeldBack && <span>{t('people.start.onlyHere')}</span>}
           <button type="button" onClick={() => window.location.reload()}>{t('shell.bootstrap.retry')}</button>
         </div>
       </div>

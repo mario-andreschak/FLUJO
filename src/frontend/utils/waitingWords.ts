@@ -1,6 +1,7 @@
 import { fleetErrorTitle } from '@/frontend/components/Chat/fleetTexts';
 import type { Translator } from '@/frontend/i18n/core';
 import type { ConversationListItem, Matter, MatterOptions } from '@/shared/types/chatPage';
+import { HOST_ACCESS_REQUIRED } from '@/shared/types/accounts';
 import { lineOf } from '@/shared/utils/lineOf';
 
 type Ended = Pick<ConversationListItem, 'lastError' | 'recovery'>;
@@ -25,6 +26,7 @@ export function endedWords({ lastError, recovery }: Ended, t: Translator): strin
   const machine = fleetErrorTitle(lastError?.fleet, t);
   if (machine) return machine;
   if (recovery?.classification === 'interrupted') return t('chat.card.wasClosed');
+  if (lastError?.code === HOST_ACCESS_REQUIRED) return t('people.app.host');
   if (lastError?.app) return t(`automations.reason.${lastError.app.kind}`, { app: lastError.app.app });
   return lastError && t(`chat.card.error.${lastError.errorClass ?? 'unknown'}`);
 }
@@ -35,6 +37,7 @@ export function waitingWords(asked: Asked, t: Translator): string | undefined {
   if (waitingAbout?.permission) return t(`chat.permission.${waitingAbout.permission}`);
   if (waitingAbout?.skill) return t('chat.card.wantsSkill', { name: waitingAbout.skill.name });
   if (waitingFor === 'decision') return endedWords(asked, t) ?? t('chat.card.cutOff');
+  if (waitingFor === 'note' && waitingText) return t('chat.list.wantsToRemember', { text: waitingText });
   if (waitingAbout?.helper) return t('chat.list.wantsHelper', { helper: waitingAbout.helper });
   if (waitingFor !== 'approval' || !waitingText) return waitingText;
   return t('chat.list.wants', { tool: waitingText.replaceAll(/_+/g, ' ') });

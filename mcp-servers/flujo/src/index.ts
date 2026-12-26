@@ -13,7 +13,7 @@ import {
   type ListToolsResult,
   type ReadResourceResult,
 } from '@modelcontextprotocol/sdk/types.js';
-import { fleetToolsEnabled, flujoRequest } from './client.js';
+import { fleetToolsEnabled, flujoRequest, withAsker } from './client.js';
 import { fleetToolDefinitions } from './fleetTools.js';
 import { a2aToolDefinitions } from './a2aTools.js';
 import { answerToolCall } from './toolCall.js';
@@ -44,29 +44,27 @@ const server = new Server(
   },
 );
 
-server.setRequestHandler(ListToolsRequestSchema, async () => {
-  const listed = await flujoRequest<ListToolsResult>('listTools');
+server.setRequestHandler(ListToolsRequestSchema, async (request) => {
+  const listed = await withAsker(request.params?._meta, () => flujoRequest<ListToolsResult>('listTools'));
   return fleetToolsEnabled()
     ? { ...listed, tools: [...listed.tools, ...fleetToolDefinitions(), ...a2aToolDefinitions()] }
     : listed;
 });
 server.setRequestHandler(CallToolRequestSchema, async (request, { signal }) => answerToolCall(request.params, signal));
-server.setRequestHandler(ListResourcesRequestSchema, async (request) =>
-  flujoRequest<ListResourcesResult>('listResources', { cursor: request.params?.cursor }),
+server.setRequestHandler(ListResourcesRequestSchema, async ({ params }) =>
+  withAsker(params?._meta, () => flujoRequest<ListResourcesResult>('listResources', { cursor: params?.cursor })),
 );
-server.setRequestHandler(ListResourceTemplatesRequestSchema, async () =>
-  flujoRequest<ListResourceTemplatesResult>('listResourceTemplates'),
+server.setRequestHandler(ListResourceTemplatesRequestSchema, async ({ params }) =>
+  withAsker(params?._meta, () => flujoRequest<ListResourceTemplatesResult>('listResourceTemplates')),
 );
-server.setRequestHandler(ReadResourceRequestSchema, async (request) =>
-  flujoRequest<ReadResourceResult>('readResource', { uri: request.params.uri }),
+server.setRequestHandler(ReadResourceRequestSchema, async ({ params }) =>
+  withAsker(params._meta, () => flujoRequest<ReadResourceResult>('readResource', { uri: params.uri })),
 );
-server.setRequestHandler(McpListSkillsRequestSchema, async (request) =>
-  flujoRequest<StandaloneListSkillsResult>('listSkills', { cursor: request.params?.cursor }),
+server.setRequestHandler(McpListSkillsRequestSchema, async ({ params }) =>
+  withAsker(params?._meta, () => flujoRequest<StandaloneListSkillsResult>('listSkills', { cursor: params?.cursor })),
 );
-server.setRequestHandler(McpGetSkillRequestSchema, async (request) =>
-  flujoRequest<StandaloneGetSkillResult>('getSkill', {
-    skillUri: request.params.uri,
-  }),
+server.setRequestHandler(McpGetSkillRequestSchema, async ({ params }) =>
+  withAsker(params._meta, () => flujoRequest<StandaloneGetSkillResult>('getSkill', { skillUri: params.uri })),
 );
 
 const transport = new StdioServerTransport();

@@ -13,7 +13,7 @@ export function isStorageError(error: unknown): boolean {
   return code !== undefined && code !== 'ENAMETOOLONG' && code !== 'EINVAL';
 }
 
-function saveProblem(error: unknown): SaveProblem {
+export function storageProblem(error: unknown): SaveProblem {
   if (isDiskFull(error)) return 'full';
   const code = diskErrorCode(error) ?? '';
   if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') return 'permission';
@@ -98,7 +98,7 @@ export async function saveUntilStored<T>(
       sleep: pause,
       onRetry: error => {
         if (!waiting.has(entry)) log.warn('Could not store something yet; trying again until it is stored', { kind: options.kind, id: options.id, error });
-        const problem = saveProblem(error);
+        const problem = storageProblem(error);
         const known = waiting.get(entry)?.problem === problem;
         waiting.set(entry, { kind: options.kind, id: options.id, problem, workspace });
         if (!known) tellChange('saving');

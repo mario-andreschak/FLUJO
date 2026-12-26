@@ -83,6 +83,8 @@ jest.mock('@/backend/execution/flow/persistConversationState', () => ({
 }));
 jest.mock('@/utils/storage/backend', () => ({
   loadItem: jest.fn(async () => undefined),
+  migrateArrayFileToCollection: jest.fn(async () => undefined),
+  loadCollectionItem: jest.fn(async () => undefined),
   listCollectionItems: jest.fn(async () => []),
   assertSafeCollectionId: (id: string) => {
     if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) {

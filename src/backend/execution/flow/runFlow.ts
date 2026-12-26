@@ -9,6 +9,7 @@ import {
   runWithExecutionConversationAccess,
   assertExecutionExtensionCurrent,
 } from '@/backend/execution/extensions';
+import { isStorageError } from '@/utils/durableSave';
 import { createLogger } from '@/utils/logger';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
@@ -32,8 +33,7 @@ import {
   warmConversationSequence,
   flushConversationLog,
 } from '@/backend/execution/flow/conversationLog';
-import { isConversationSequenceSafetyError, type ConversationSequenceSafetyError } from './conversationLogSequence';
-import { isConversationPublicationError, type ConversationPublicationError } from './conversationPublication';
+import { isConversationDurabilityFailure, type ConversationDurabilityFailure } from './conversationDurabilityFailure';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { recordWaitingHumanTask } from '@/backend/services/humanTasks/humanTaskIndex';
 import { EmitFn } from '@/shared/types/execution/events';
@@ -307,9 +307,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   const nodeTurnCounts = new Map<string, number>();
 
   // --- Execution event emission (live progress + debugger) ---
-  const isConversationDurabilityFailure = (error: unknown): error is ConversationSequenceSafetyError | ConversationPublicationError =>
-    isConversationSequenceSafetyError(error) || isConversationPublicationError(error);
-  let sequenceFailure: ConversationSequenceSafetyError | ConversationPublicationError | undefined;
+  let sequenceFailure: ConversationDurabilityFailure | undefined;
   let sequenceErrorCleanup = false;
   let lastEmissionAdmitted = false;
   let errorEventAdmitted = false;
@@ -1673,7 +1671,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   // succeed, so recovery reuses its receipt rather than dispatching new children.
   if (finalStatus === 'completed' || finalStatus === 'capped') acknowledgeSubflowContinuation(sharedState, sharedState.currentNodeId);
   let finalSnapshotPersisted = false;
-  let finalSnapshotFailure: ConversationSequenceSafetyError | ConversationPublicationError | undefined;
+  let finalSnapshotFailure: ConversationDurabilityFailure | undefined;
   try {
     sharedState.updatedAt = Date.now();
     traceMark('terminal.events');
@@ -1683,7 +1681,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     log.debug(`Saved final state for conversation ${effectiveConvId} before returning.`);
   } catch (error) {
     log.error(`Failed to save final state for conversation ${effectiveConvId}:`, error);
-    if (isConversationDurabilityFailure(error)) finalSnapshotFailure = error;
+    if (isConversationDurabilityFailure(error) && !isStorageError(error)) finalSnapshotFailure = error;
   }
   // A conversation deleted mid-run must not be resurrected: the persist above is
   // already refused by the tombstone; drop the in-memory state too instead of

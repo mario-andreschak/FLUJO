@@ -118,16 +118,17 @@ describe('multi-user mode is opt-in', () => {
 
   it('signs in and out with a name and password, slowing down wrong guesses', async () => {
     await modeRoute(request('POST', '/api/accounts/mode', {}, { enabled: true, name: 'anna', password: PASSWORD }));
-    const wrong = await signInRoute(request('POST', '/api/accounts/session', {}, { name: 'anna', password: 'not the right passphrase' }));
-    expect(wrong.status).toBe(401);
-    expect(wrong.headers.get('retry-after')).toBe('1');
-    const tooSoon = await signInRoute(request('POST', '/api/accounts/session', {}, { name: 'anna', password: PASSWORD }));
-    expect(tooSoon.status).toBe(429);
-    expect(await tooSoon.json()).toMatchObject({ code: 'SIGN_IN_SLOWED' });
-    // The one-second slowdown is the behaviour under test: move the clock past it instead of waiting.
-    const realNow = Date.now.bind(Date);
-    const clock = jest.spyOn(Date, 'now').mockImplementation(() => realNow() + 1_100);
+    // The one-second slowdown is the behaviour under test: the clock stands still until the test moves it past it.
+    let now = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
     try {
+      const wrong = await signInRoute(request('POST', '/api/accounts/session', {}, { name: 'anna', password: 'not the right passphrase' }));
+      expect(wrong.status).toBe(401);
+      expect(wrong.headers.get('retry-after')).toBe('1');
+      const tooSoon = await signInRoute(request('POST', '/api/accounts/session', {}, { name: 'anna', password: PASSWORD }));
+      expect(tooSoon.status).toBe(429);
+      expect(await tooSoon.json()).toMatchObject({ code: 'SIGN_IN_SLOWED' });
+      now += 1_100;
       const right = await signInRoute(request('POST', '/api/accounts/session', {}, { name: 'ANNA', password: PASSWORD }));
       expect(right.status).toBe(200);
       expect(right.headers.get('set-cookie')).toMatch(/HttpOnly; SameSite=Lax; Max-Age=28800/);

@@ -8,6 +8,7 @@ import {
 import { isSecretEnvVar } from '@/utils/shared/common';
 import { changeSharedValues } from '@/frontend/services/sharedValues';
 import { createLogger } from '@/utils/logger';
+import { mayNow } from '@/frontend/access/rights';
 import { Settings } from '@/shared/types/storage/storage';
 import { createDefaultSettings } from '@/shared/config/defaultSettings';
 import {
@@ -212,7 +213,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
       const data = await response.json();
       const loadedSettings = data.value ?? defaultSettings;
-      if (data.value == null) {
+      if (data.value == null && mayNow('edit')) {
         // Persist fresh-install defaults so backend-only feature checks see the
         // same values as the settings UI. Existing settings are never merged or
         // rewritten here, preserving every prior explicit choice.

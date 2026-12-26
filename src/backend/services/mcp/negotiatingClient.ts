@@ -42,6 +42,7 @@ import { rejectRepeatedToolCursors } from "./toolDiscovery";
 import { McpIsolationError } from '../security/isolatedMcp';
 import { attachMcpIsolation } from './isolation';
 import { attachTrustedHost, trustedHostBrokerEnvironment } from './trustedHost';
+import { attachRunSigns } from '@/backend/services/accounts/runSign';
 import { attachLocalHostLaunch } from './localHost';
 import { fetchFromThere } from './appsThere';
 import { machineOfAppRelayUrl } from '@/shared/fleetModels';
@@ -397,6 +398,7 @@ export async function createNegotiatingTransport(
     else if (config.trustedHost) await attachTrustedHost(transport, config, retireRuntimeAuthority, workload);
     else {
       attachShippedWorkspaceReadiness(transport, config, cwd);
+      attachRunSigns(transport, config);
       attachLocalHostLaunch(transport, config, { isolateRuntimeHome: options?.isolateRuntimeHome === true });
     }
   } catch (error) {

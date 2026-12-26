@@ -37,6 +37,7 @@ export const ticketsMessageRows = {
   'tickets.label.problemReport': ['Reported problem', 'Problema informado', 'Gemeldetes Problem', 'Problème signalé', 'Problema segnalato', 'Problema relatado', '报告的问题'],
   'tickets.label.savedValues': ['Saved values', 'Valores guardados', 'Gespeicherte Werte', 'Valeurs enregistrées', 'Valori salvati', 'Valores salvos', '已保存的值'],
   'tickets.label.waitingMessages': ['Waiting messages', 'Mensajes en espera', 'Wartende Nachrichten', 'Messages en attente', 'Messaggi in attesa', 'Mensagens em espera', '等待中的消息'],
+  'tickets.label.ownerAccounts': ['Owner accounts', 'Cuentas de propietario', 'Besitzerkonten', 'Comptes de propriétaire', 'Account proprietario', 'Contas de proprietário', '所有者账户'],
   'tickets.problem.title': ['Problem in {agent}', 'Problema en {agent}', 'Problem in {agent}', 'Problème dans {agent}', 'Problema in {agent}', 'Problema em {agent}', '{agent} 出现问题'],
   'tickets.problem.titleUnnamed': [
     'Problem in a run nobody was watching',
@@ -66,6 +67,16 @@ export const ticketsMessageRows = {
     'Il file con i messaggi in attesa in una chat era danneggiato. FLUJO lo ha messo da parte e la chat continua. Apri la chat e invia di nuovo ciò che manca. Il file danneggiato è conservato qui: {file}',
     'O arquivo com as mensagens que esperavam em um chat estava danificado. O FLUJO o separou e o chat continua. Abra o chat e envie de novo o que faltar lá. O arquivo danificado está guardado aqui: {file}',
     '保存某个聊天中等待消息的文件已损坏。FLUJO 已将其移到一旁，聊天可以继续。请打开该聊天，重新发送其中缺少的内容。损坏的文件保存在此处：{file}',
+  ],
+  'tickets.ownerAccounts.title': ['Owner accounts could not be read', 'No se pudieron leer las cuentas de propietario', 'Besitzerkonten konnten nicht gelesen werden', 'Impossible de lire les comptes de propriétaire', 'Impossibile leggere gli account proprietario', 'Não foi possível ler as contas de proprietário', '无法读取所有者账户'],
+  'tickets.ownerAccounts.message': [
+    'The file with the owner accounts was damaged. FLUJO moved it aside and goes on. Tasks that work with an owner account stop until you set it up again: connect its AI model again, then give the task its permission again. The damaged file is kept here: {file}',
+    'El archivo con las cuentas de propietario estaba dañado. FLUJO lo apartó y sigue funcionando. Las tareas que trabajan con una cuenta de propietario se detienen hasta que la configures de nuevo: vuelve a conectar su modelo de IA y vuelve a dar el permiso a la tarea. El archivo dañado se conserva aquí: {file}',
+    'Die Datei mit den Besitzerkonten war beschädigt. FLUJO hat sie beiseitegelegt und läuft weiter. Aufgaben, die mit einem Besitzerkonto arbeiten, bleiben stehen, bis du es neu einrichtest: Verbinde sein KI-Modell neu und gib der Aufgabe dann wieder ihre Erlaubnis. Die beschädigte Datei liegt hier: {file}',
+    'Le fichier contenant les comptes de propriétaire était endommagé. FLUJO l’a mis de côté et continue. Les tâches qui travaillent avec un compte de propriétaire s’arrêtent jusqu’à ce que vous le configuriez à nouveau : reconnectez son modèle d’IA, puis redonnez son autorisation à la tâche. Le fichier endommagé est conservé ici : {file}',
+    'Il file con gli account proprietario era danneggiato. FLUJO lo ha messo da parte e continua. Le attività che lavorano con un account proprietario si fermano finché non lo configuri di nuovo: ricollega il suo modello di IA, poi ridai il permesso all’attività. Il file danneggiato è conservato qui: {file}',
+    'O arquivo com as contas de proprietário estava danificado. O FLUJO o separou e continua. As tarefas que trabalham com uma conta de proprietário param até você configurá-la de novo: conecte de novo o modelo de IA dela e dê de novo a permissão à tarefa. O arquivo danificado está guardado aqui: {file}',
+    '保存所有者账户的文件已损坏。FLUJO 已将其移到一旁并继续运行。使用所有者账户的任务会停止，直到你重新设置它：重新连接其 AI 模型，然后重新给任务授权。损坏的文件保存在此处：{file}',
   ],
   'tickets.savedValues.title': ['Saved values could not be read', 'No se pudieron leer los valores guardados', 'Gespeicherte Werte konnten nicht gelesen werden', 'Impossible de lire les valeurs enregistrées', 'Impossibile leggere i valori salvati', 'Não foi possível ler os valores salvos', '无法读取已保存的值'],
   'tickets.savedValues.message': [

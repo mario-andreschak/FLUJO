@@ -1,4 +1,5 @@
 import type { MCPServerConfig } from '@/shared/types/mcp';
+import { HOST_ACCESS_REQUIRED } from '@/shared/types/accounts';
 import { isInstalling, type AppInstallation } from '@/shared/types/mcp/appInstallation';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
 import type { AppAway } from '@/shared/types/mcp/missingApp';
@@ -38,6 +39,9 @@ export function stateOf(app: AppConfig, status: AppStatus | undefined, isStartin
     default: return { kind: 'broken', reason: status.message, output: status.stderrOutput, errorCode: status.errorCode, away: status.away };
   }
 }
+
+/** It does not run, and the person may not start programs on the computer of FLUJO. */
+export const isForOthersToStart = (state: AppState | undefined): boolean => state?.kind === 'broken' && state.errorCode === HOST_ACCESS_REQUIRED;
 
 /** The person has something to do before the app works. */
 export const isInTrouble = (state: AppState | undefined): boolean =>

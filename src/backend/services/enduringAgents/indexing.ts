@@ -27,6 +27,7 @@ import { shortTurn } from '@/utils/shortTurn';
 import { FILES_AT_ONCE_WHEN_SOMEBODY_WAITS, inParallel, markOf } from '@/utils/storage/folderIndex';
 import { deletePersonaCopies } from '@/utils/storage/personaCopies';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { noteFileChanged, noteFileOfAnswer } from '@/utils/unchangedAnswer';
 import { getWorkspaceDbDir, workspaceCacheKey } from '@/utils/workspace';
 import { registerWorkspaceCache } from '@/utils/workspaceCaches';
 
@@ -253,7 +254,7 @@ function generationPath(config: Config, personaId: string): string {
   return path.join(indexFolder(config), `${personaId}.generation.json`);
 }
 function removeFile(file: string): Promise<void> {
-  return retryTransientFileOperation(() => fs.rm(file, { recursive: true, force: true }), { label: 'persona-index-remove' });
+  return retryTransientFileOperation(() => fs.rm(file, { recursive: true, force: true }), { label: 'persona-index-remove' }).finally(() => noteFileChanged(file));
 }
 function chainKey(config: Config, personaId: string): string {
   return `persona-index/${config.collection}/${personaId}`;
@@ -268,6 +269,7 @@ function sortedEntries<T extends IndexEntry>(entries: readonly T[]): T[] {
 /** Every use of an index starts here, so none is used before `splitSharedIndex` is through. */
 async function loadGeneration(config: Config, personaId: string): Promise<CollectionGeneration | null> {
   await sharedIndexSplit(config);
+  noteFileOfAnswer(generationPath(config, personaId));
   try {
     const value = JSON.parse(await fs.readFile(generationPath(config, personaId), 'utf8')) as unknown;
     const data = objectEntry(value);
@@ -353,6 +355,7 @@ async function indexFingerprint(
   config: Config,
   personaId: string,
 ): Promise<{ mtimeMs: number; sizeBytes: number } | null> {
+  noteFileOfAnswer(indexPath(config, personaId));
   try {
     const stats = await fs.stat(indexPath(config, personaId));
     return { mtimeMs: stats.mtimeMs, sizeBytes: stats.size };

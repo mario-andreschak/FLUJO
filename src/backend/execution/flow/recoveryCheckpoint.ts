@@ -17,7 +17,7 @@ import { PASSING_PROBLEMS } from '@/backend/services/fleet/errors';
 import type { RunRecord, SharedState, ToolAnnotations } from './types';
 import { appendRawForState, flushConversationLog, messagesNotLogged } from './conversationLog';
 import { persistConversationState } from './persistConversationState';
-import { saveChatLater } from './saveChatLater';
+import { saveChatLater, saveWhileAnswering } from './saveChatLater';
 import { mayDeferConversationSave } from './lowLatencySaves';
 import { offeredToolName } from './handlers/toolNamespace';
 import { mayRunOwnToolAgain } from './ownToolEffects';
@@ -194,7 +194,7 @@ async function persistRecoveryEvent(
       await publication(() => appendRawForState(state, [...messagesNotLogged(state), raw]));
     }
     if (durability !== 'durable') return;
-    await publication(() => persistConversationState(storageKey, state));
+    await publication(() => saveWhileAnswering(storageKey, state));
   });
 }
 

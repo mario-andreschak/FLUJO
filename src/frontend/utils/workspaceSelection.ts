@@ -17,6 +17,8 @@
  *     previous workspace's data instead of showing it under the new tab.
  */
 
+import type { WorkspaceRight } from '@/shared/types/accounts';
+
 export const DEFAULT_WORKSPACE = 'default-workspace';
 export const WORKSPACE_STORAGE_KEY = 'flujo-ui:workspace';
 export const WORKSPACE_CHANGED_EVENT = 'flujo:workspace-changed';
@@ -505,4 +507,6 @@ export interface WorkspaceInfo {
   roots: string[];
   /** The project new chats start in. */
   activeProject?: string;
+  /** What the person may do here. Left out where nobody signs in with an own account. */
+  may?: readonly WorkspaceRight[];
 }

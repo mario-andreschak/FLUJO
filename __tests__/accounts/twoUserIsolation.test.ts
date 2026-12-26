@@ -100,7 +100,7 @@ describe('two people cannot reach each other\'s workspaces', () => {
 
   async function expectNotFoundLikeUnknown(response: Response, workspace: string) {
     expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({ error: `Unknown workspace: ${workspace}` });
+    expect(await response.json()).toEqual({ error: `Unknown workspace: ${workspace}`, code: 'UNKNOWN_WORKSPACE' });
   }
 
   it.each(MATRIX)('%s: %s %s answers 404 for the other person (query, header, API token)', async (_action, method, route) => {
@@ -129,8 +129,8 @@ describe('two people cannot reach each other\'s workspaces', () => {
     const guessed = await wrapped(request('GET', select('/api/flow', 'anna-ws'), { cookie: benCookie }));
     const unknown = await wrapped(request('GET', select('/api/flow', 'ghost-ws'), { cookie: benCookie }));
     expect(guessed.status).toBe(unknown.status);
-    expect(await guessed.json()).toEqual({ error: 'Unknown workspace: anna-ws' });
-    expect(await unknown.json()).toEqual({ error: 'Unknown workspace: ghost-ws' });
+    expect(await guessed.json()).toEqual({ error: 'Unknown workspace: anna-ws', code: 'UNKNOWN_WORKSPACE' });
+    expect(await unknown.json()).toEqual({ error: 'Unknown workspace: ghost-ws', code: 'UNKNOWN_WORKSPACE' });
     expect([...guessed.headers.keys()].sort()).toEqual([...unknown.headers.keys()].sort());
   });
 

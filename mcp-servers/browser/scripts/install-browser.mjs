@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -11,6 +11,13 @@ const TRUTHY = new Set(['1', 'true', 'yes', 'on']);
 function browserCli() {
   const require = createRequire(import.meta.url);
   return join(dirname(require.resolve('patchright/package.json')), 'cli.js');
+}
+
+/** Patchright names the folders of the browser and marks each one when everything is in it. */
+export function isBrowserThere({ spawn = spawnSync, env = process.env } = {}) {
+  const { stdout } = spawn(process.execPath, [browserCli(), 'install', 'chromium', '--dry-run'], { env, encoding: 'utf8', windowsHide: true });
+  const folders = [...String(stdout).matchAll(/^\s*Install location:\s+(.+?)\s*$/gm)].map(([, folder]) => folder);
+  return folders.length > 0 && folders.every((folder) => existsSync(join(folder, 'INSTALLATION_COMPLETE')));
 }
 
 export function installBrowserDependencies({ spawn = spawnSync, env = process.env } = {}) {
@@ -191,6 +198,8 @@ async function main() {
   try {
     if (process.argv[2] === '--install-deps') {
       process.exitCode = installBrowserDependencies();
+    } else if (process.argv[2] === '--is-there') {
+      process.exitCode = isBrowserThere() ? 0 : 1;
     } else if (process.argv[2] === '--verify') {
       await verifyBrowser();
       process.stderr.write('[FLUJO installer] Managed Chromium launch and rendering verified.\n');

@@ -103,6 +103,34 @@ test('a member sees who is signed in and their own tokens, and a new token is sh
   expect(screen.queryByDisplayValue('flo_v1_synthetic-test-token')).not.toBeInTheDocument();
 });
 
+test('everybody changes their own password with the old one', async () => {
+  const change = jest.fn<ReturnType<Route>, [unknown]>(() => answer(401, { error: 'The name or password is not right.', code: 'SIGN_IN_FAILED' }));
+  serve({
+    'GET /api/accounts/session': () => answer(200, { mode: 'on', user: bob }),
+    'GET /api/accounts/tokens': () => answer(200, { tokens: [] }),
+    'GET /api/accounts/teams': () => answer(200, {
+      revision: 1, people: [],
+      teams: [{ id: 't_sales', name: 'Sales', mayManage: false, myRole: 'member', myState: 'member', members: [], workspaces: ['default-workspace'], shownWorkspaces: ['default-workspace'] }],
+    }),
+    'PATCH /api/accounts/session': change,
+  });
+  render(<UserAccountsSettings reloadPage={jest.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Change the password' }));
+  expect(screen.getByText(/Main workspace/)).toBeInTheDocument();
+  const fill = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  fill('Current password', 'the old one');
+  fill('New password', PASSWORD);
+  fill('Repeat password', PASSWORD);
+  fireEvent.click(screen.getByRole('button', { name: 'Change password' }));
+  expect(await screen.findByText('The current password is not right.')).toBeInTheDocument();
+
+  change.mockReturnValue(answer(200, { user: bob }));
+  fireEvent.click(screen.getByRole('button', { name: 'Change password' }));
+  expect(await screen.findByText('The new password counts now. You stay signed in here.')).toBeInTheDocument();
+  expect(change).toHaveBeenLastCalledWith({ oldPassword: 'the old one', password: PASSWORD });
+  expect(screen.getByLabelText('Current password')).toHaveValue('');
+});
+
 test('an admin manages people and workspace owners', async () => {
   const changes: unknown[] = [];
   const gifts: unknown[] = [];

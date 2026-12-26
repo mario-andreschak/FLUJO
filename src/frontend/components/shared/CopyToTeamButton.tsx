@@ -13,8 +13,10 @@ import {
   type Theme,
 } from '@mui/material';
 import GroupAddOutlinedIcon from '@mui/icons-material/GroupAddOutlined';
+import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { ButtonRow, MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useShownWorkspaceName } from '@/frontend/hooks/useWorkspaceNames';
 import { isMultiUserMode, type SharedItemKind } from '@/frontend/services/sharedItems';
 import { copyToWorkspace, listCopyTargets, type CopyDependency, type CopyResult, type CopyTarget } from '@/frontend/services/teamCopy';
 import type { Translator } from '@/frontend/i18n/core';
@@ -36,7 +38,7 @@ type Step =
   | { kind: 'loading' }
   | { kind: 'choose'; targets: CopyTarget[] }
   | { kind: 'copying'; targets: CopyTarget[] }
-  | { kind: 'done'; result: CopyResult }
+  | { kind: 'done'; result: CopyResult; workspace: string }
   | { kind: 'failed'; message: string; dependencies: readonly CopyDependency[]; targets: CopyTarget[] };
 
 function targetLabel(target: CopyTarget, t: Translator): string {
@@ -72,6 +74,8 @@ export interface CopyToTeamButtonProps {
 
 export default function CopyToTeamButton({ kind, itemId, itemName, size = 'small', sx }: CopyToTeamButtonProps) {
   const { t } = useI18n();
+  const isLookOnly = useIsLookOnly();
+  const shownWorkspace = useShownWorkspaceName();
   const [enabled, setEnabled] = useState(false);
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<Step>({ kind: 'loading' });
@@ -87,7 +91,7 @@ export default function CopyToTeamButton({ kind, itemId, itemName, size = 'small
     };
   }, []);
 
-  if (!enabled) return null;
+  if (!enabled || isLookOnly) return null;
 
   const title = t('teamCopy.title');
 
@@ -99,7 +103,7 @@ export default function CopyToTeamButton({ kind, itemId, itemName, size = 'small
     listCopyTargets(controller.signal)
       .then(targets => {
         if (controller.signal.aborted) return;
-        const list = targets ?? [];
+        const list = (targets ?? []).map(item => ({ ...item, shownName: shownWorkspace(item.shownName) }));
         setTarget(current => list.some(item => item.workspace === current) ? current : list[0]?.workspace ?? '');
         setStep({ kind: 'choose', targets: list });
       })
@@ -124,7 +128,7 @@ export default function CopyToTeamButton({ kind, itemId, itemName, size = 'small
     if (!target) return;
     setStep({ kind: 'copying', targets });
     const answer = await copyToWorkspace(kind, itemId, target);
-    if (answer.ok) setStep({ kind: 'done', result: answer.result });
+    if (answer.ok) setStep({ kind: 'done', result: answer.result, workspace: targets.find(({ workspace }) => workspace === target)!.shownName });
     else setStep({ kind: 'failed', message: answer.hostAccessRequired ? t('mcp.server.hostAccessNeeded', { name: itemName }) : answer.error, dependencies: answer.missingDependencies, targets });
   };
 
@@ -173,7 +177,7 @@ export default function CopyToTeamButton({ kind, itemId, itemName, size = 'small
           {step.kind === 'done' && (
             <>
               <Alert severity="success" role="status">
-                {t('teamCopy.copied', { name: step.result.copied.name, workspace: step.result.targetWorkspace })}
+                {t('teamCopy.copied', { name: step.result.copied.name, workspace: step.workspace })}
                 {kind === 'mcp-server' ? ` ${t('teamCopy.appOff')}` : null}
               </Alert>
               {step.result.missingValues.length > 0 && (

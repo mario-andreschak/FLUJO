@@ -29,6 +29,17 @@ describe('what waits for the person', () => {
     expect(screen.queryByRole('radio')).toBeNull();
   });
 
+  it('shows what an agent wants to remember, and the person keeps it or not', async () => {
+    const note = { kind: 'note', text: 'The mill delivers on Wednesdays.', actions: ['keep', 'drop'], options: { agent: 'Mira', instead: 'The mill delivers on Tuesdays.' } } as const;
+    const { given } = await withMatter({ ...note, actions: [...note.actions] });
+    const card = screen.getByRole('region', { name: 'Mira wants to remember:' });
+    expect(within(card).getByText('The mill delivers on Wednesdays.')).toBeTruthy();
+    expect(within(card).getByText('Instead of: The mill delivers on Tuesdays.')).toBeTruthy();
+    expect(within(card).getByRole('button', { name: 'Don\'t keep' })).toBeTruthy();
+    await click('Keep');
+    expect(given()).toEqual({ action: 'keep' });
+  });
+
   it('takes several choices of several questions, and says each of them once', async () => {
     const { given } = await withMatter({
       text: 'Which?\nHow?',
@@ -242,6 +253,17 @@ describe('what waits for the person', () => {
     expect(within(card).getByRole('button', { name: 'Copied' })).toBeTruthy();
     await click('Try again');
     expect(given()).toEqual({ action: 'retry' });
+  });
+
+  it('sends nobody to another AI, or to try again, for what only others may start', async () => {
+    await withMatter({
+      kind: 'decision', text: 'Failed', actions: ['retry'],
+      options: { error: { message: 'raw words', code: 'HOST_ACCESS_REQUIRED', errorClass: 'authorization' } },
+    });
+    const card = screen.getByRole('region', { name: /^Only people who may use the computer FLUJO runs on can start this/ });
+    expect(within(card).getAllByRole('button').map(button => button.textContent)).toEqual(['Details', 'Try again']);
+    expect(within(card).queryByRole('link')).toBeNull();
+    expect(within(card).queryByText(/Try again\./)).toBeNull();
   });
 
   it('asks for a helper by its name, not by the name of a tool', async () => {

@@ -3,7 +3,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { mcpRefusalText } from '@/frontend/utils/mcpRefusalText';
 import { findStartupFailureHint } from '@/utils/mcp/startupFailureHint';
-import { addressOf, type AppConfig, type AppState } from './appFacts';
+import { addressOf, isForOthersToStart, type AppConfig, type AppState } from './appFacts';
 
 /** What the ways to reach an app say, the first match counts. */
 const AT_AN_ADDRESS: readonly [RegExp, TranslationKey][] = [
@@ -36,6 +36,6 @@ export function useWhyBroken() {
   };
   return (app: AppConfig, state: Extract<AppState, { kind: 'broken' }>): { text: string; wrote: string } => ({
     text: sentence(app, state),
-    wrote: [...new Set([state.output, state.errorCode === 'stopped' || state.away ? undefined : state.reason])].filter(Boolean).join('\n'),
+    wrote: [...new Set([state.output, state.errorCode === 'stopped' || state.away || isForOthersToStart(state) ? undefined : state.reason])].filter(Boolean).join('\n'),
   });
 }

@@ -11,13 +11,12 @@
  * tried again after a short pause that grows with each failure, both in the
  * background and by the next request that arrives once the pause is over.
  */
-import { isDiskFull } from '@/utils/transientFileRetry';
 import { startupChanged, waitForStartup, type StartupWait } from './startupWait';
 
 /** Pause before the first retry of a failed preparation; doubles per failure. */
 const FIRST_RETRY_DELAY_MS = 1_000;
-/** Longest pause between retries. Each retry still runs; only the gap stops growing. */
-const MAX_RETRY_DELAY_MS = 60_000;
+/** Longest pause between retries. A page that opens meanwhile waits for the next one, and so does whoever just repaired the folder. */
+const MAX_RETRY_DELAY_MS = 5_000;
 
 type RestartPreparation = () => Promise<unknown>;
 
@@ -164,9 +163,6 @@ export function hasWorkspaceLayoutFailedRepeatedly(): boolean {
   return retryState().failures >= 2;
 }
 
-/** The last preparation failed because the disk is full, and none has succeeded since. */
-export const isWorkspaceLayoutWithoutRoom = (): boolean => isDiskFull(global.__flujo_workspace_layout_error);
-
 /**
  * Wait until the next attempt of a failed preparation has succeeded or failed
  * again, starting it as soon as it is due. Ends at the deadline even while the
@@ -182,7 +178,8 @@ export async function waitForWorkspaceLayoutRetry(wait: StartupWait): Promise<vo
   }, wait);
 }
 
-function layoutFailure(): unknown {
+/** Why the last attempt failed. */
+export function workspaceLayoutFailure(): unknown {
   return global.__flujo_workspace_layout_error ?? new Error('Workspace layout preparation failed.');
 }
 
@@ -206,7 +203,7 @@ export async function waitForWorkspaceLayoutReady(wait?: StartupWait): Promise<v
       const nextAttempt = () => getWorkspaceLayoutPreparation() !== undefined
         || getWorkspaceLayoutStatus() !== 'failed'
         || retryIsDue();
-      if (!wait || !retryState().restart || !(await waitForStartup(nextAttempt, wait))) throw layoutFailure();
+      if (!wait || !retryState().restart || !(await waitForStartup(nextAttempt, wait))) throw workspaceLayoutFailure();
       continue;
     }
     try {

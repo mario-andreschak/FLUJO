@@ -1,5 +1,6 @@
 import isEqual from 'lodash/isEqual';
 import { v4 as uuid } from 'uuid';
+import { mayNow } from '@/frontend/access/rights';
 import { buildGuidedModels, type GuidedConnectionKind } from '@/frontend/components/models/connectionWizardCatalog';
 import { flowService } from '@/frontend/services/flow';
 import { modelService } from '@/frontend/services/model';
@@ -42,6 +43,9 @@ export interface SetupComputer {
   /** They may work with the sign-in there, and this person may sign in. */
   maySignIn: boolean;
 }
+
+/** What a person knows of it who may not use it. */
+const OF_OTHERS: SetupComputer = { canInstall: false, hasClaude: false, isContainer: false, mayUsePrograms: false, maySignIn: false };
 
 export interface LocalAis {
   /** The program that runs AIs on this computer answers. */
@@ -209,6 +213,7 @@ export function createConnecting(): Connecting {
     },
 
     async computer() {
+      if (!mayNow('host')) return OF_OTHERS;
       const { oneClickInstall, installMode, codex, claude, access } = await jsonOf<{
         oneClickInstall: boolean;
         installMode: string;

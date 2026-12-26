@@ -1,5 +1,6 @@
 import { render } from '@testing-library/react';
 import { ThemeProvider } from '@mui/material/styles';
+import LookOnly from '@/frontend/access/LookOnly';
 import AgentsPage from '@/frontend/components/Agents/AgentsPage';
 import { SetupServicesContext, createSetupServices } from '@/frontend/chat/setup/services';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
@@ -80,7 +81,7 @@ export function renderAgents({ address = '/flows', answer = async () => notFound
   const page = render(
     <I18nProvider>
       <ThemeProvider theme={createAppTheme('light')}>
-        <SetupServicesContext.Provider value={{ ...createSetupServices(), subscriptions: async () => [] }}><AgentsPage /></SetupServicesContext.Provider>
+        <SetupServicesContext.Provider value={{ ...createSetupServices(), subscriptions: async () => [] }}><LookOnly><AgentsPage /></LookOnly></SetupServicesContext.Provider>
       </ThemeProvider>
     </I18nProvider>,
   );

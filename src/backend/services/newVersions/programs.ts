@@ -1,20 +1,27 @@
 import path from 'node:path';
 import { createMcpInstallerEnvironment } from '@/backend/services/mcp/installerEnvironment';
+import { resolvePlaywrightBrowsersPath } from '@/backend/services/mcp/shippedServers';
 import type { RenewalProblem } from '@/shared/types/newVersions';
 import { npmCli } from '@/utils/process/npmCli';
 import { runToEnd } from '@/utils/process/runToEnd';
 
 /** How this person's npm and Git reach the network. */
-const NETWORK_VARIABLES = /^(?:https?_proxy|all_proxy|no_proxy|node_extra_ca_certs|ssl_cert_(?:file|dir)|git_ssl_cainfo|npm_config_(?:registry|userconfig|globalconfig|cache|cafile|proxy|https_proxy|noproxy))$/i;
+const NETWORK_VARIABLES = /^(?:https?_proxy|all_proxy|no_proxy|node_extra_ca_certs|ssl_cert_(?:file|dir)|git_ssl_cainfo|npm_config_(?:registry|userconfig|globalconfig|cache|cafile|proxy|https_proxy|noproxy)|playwright_download_(?:host|connection_timeout))$/i;
+
+/** Node.js then accepts the certificates this computer trusts, such as those of a company that looks into encrypted traffic (scripts/launch-next.mjs). */
+const TRUST_OF_COMPUTER = '--use-system-ca';
 
 /** Keeps FLUJO's keys and settings away from what npm and Git run. */
 export function programEnvironment(node = process.execPath): NodeJS.ProcessEnv {
   const network = Object.entries(process.env).filter(([name]) => NETWORK_VARIABLES.test(name));
   const environment = createMcpInstallerEnvironment();
+  const trustsComputer = process.env.NODE_OPTIONS?.includes(TRUST_OF_COMPUTER);
   return {
     ...environment, ...Object.fromEntries(network),
     PATH: [path.dirname(node), environment.PATH].join(path.delimiter),
+    ...(trustsComputer && { NODE_OPTIONS: TRUST_OF_COMPUTER }),
     GIT_TERMINAL_PROMPT: '0',
+    PLAYWRIGHT_BROWSERS_PATH: resolvePlaywrightBrowsersPath(),
     // The browser of the browser tool is fetched on its own: without it, the new version still works.
     FLUJO_SKIP_PATCHRIGHT_DOWNLOAD: '1',
   };

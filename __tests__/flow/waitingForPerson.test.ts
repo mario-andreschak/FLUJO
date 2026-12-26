@@ -24,6 +24,8 @@ import type { OpenAntigravitySessionOptions } from '@/backend/services/model/ada
 import type { BridgeTool } from '@/backend/services/model/adapters/codexToolBridge';
 import { endTurn, fakeAntigravityLease } from '../model/fixtures/antigravityFakeLease';
 import { goneProcess } from '../helpers/goneProcess';
+import { packagesStayLoaded } from '../helpers/packagesStayLoaded';
+import { pausesAreOverAtOnce } from '../helpers/shortPauses';
 import { nextTurn, waitUntil } from '../helpers/waitFor';
 
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => undefined }));
@@ -231,6 +233,7 @@ function startFlujo(): void {
   for (const { value } of timers.mock.results) clearTimeout(value);
   timers.mockClear();
   for (const key of Reflect.ownKeys(globals)) if (!beforeFlujo.has(key) && /flujo/i.test(String(key))) delete globals[key];
+  packagesStayLoaded();
   jest.resetModules();
   for (const context of entered) context.disable();
   entered.clear();
@@ -303,7 +306,7 @@ let requests: Array<{ step: string; messages: WireMessage[] }>;
 /** `isRepeat`: the client of the provider sends a refused request again at once, before FLUJO hears of the refusal. */
 function reply(response: ServerResponse, isRepeat: boolean, body: { stream?: boolean; messages: WireMessage[] }): void {
   const text = JSON.stringify(body.messages);
-  const step = Object.keys(script).find((prompt) => text.includes(prompt))!;
+  const [step, turns] = Object.entries(script).find(([prompt]) => text.includes(prompt))!;
   if (!isRepeat) requests.push({ step, messages: body.messages });
   if (step === thinksAbout) return;
   const refusal = refusals[requests.length];
@@ -314,7 +317,7 @@ function reply(response: ServerResponse, isRepeat: boolean, body: { stream?: boo
     return;
   }
   const turn = body.messages.filter((message) => message.role === 'assistant' && message.tool_calls?.length).length;
-  const planned = script[step][turn] ?? `${step} is done`;
+  const planned = turns.at(turn) ?? `${step} is done`;
   const now = typeof planned === 'function' ? planned(text) : planned;
   const calls = Array.isArray(now) ? now.map((call, index) => ({
     id: `${step.replace(/\W/g, '')}_${turn}_${index}`, index, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args ?? {}) },
@@ -1597,6 +1600,7 @@ describe('an AI that takes no more work', () => {
     await flujo.goOnAfterRestart({ full: true });
   };
   beforeEach(() => { globals.__flujoRunOwner = goneProcess(1); });
+  beforeEach(() => pausesAreOverAtOnce());
   beforeEach(() => { script = { 'Ask main.': [[{ name: flujo.encodeToolName('srv', 'send_it') }]], 'Ask other.': [] }; });
 
   /** The tool of the first turn has run when the AI refuses. */

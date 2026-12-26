@@ -17,11 +17,12 @@ import {
   getWorkspaceLayoutStatus,
   hasWorkspaceLayoutFailedRepeatedly,
   isWorkspaceLayoutRetrying,
-  isWorkspaceLayoutWithoutRoom,
   waitForWorkspaceLayoutReady,
   waitForWorkspaceLayoutRetry,
+  workspaceLayoutFailure,
   type WorkspaceLayoutStatus,
 } from '@/backend/services/workspace/layoutReadiness';
+import { folderProblem } from '@/backend/services/workspace/folderProblem';
 import { startupWaitFor } from '@/backend/services/workspace/startupWait';
 import { deleteWorkspace } from '@/backend/services/workspace/workspaceDeletion';
 import {
@@ -34,6 +35,7 @@ import { recordWorkspaceCreated, recordWorkspaceDeleted } from '@/backend/servic
 import { AccountsDamagedError } from '@/backend/services/accounts/store';
 import { forgetKeptWorkspace } from '@/backend/services/fleet/keepInStep';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import type { WorkspaceRight } from '@/shared/types/accounts';
 
 // FLUJO_INSTALLATION_WIDE_ROUTE: discovers and manages workspace namespaces.
 
@@ -44,11 +46,8 @@ const log = createLogger('app/api/workspaces');
  * in a row have failed. From then until one succeeds, anything but ready is
  * "unavailable", and a preparation that never heals ends on that screen.
  */
-function layoutUnavailableResponse(layoutStatus: WorkspaceLayoutStatus): NextResponse | null {
+async function layoutUnavailableResponse(request: Request, layoutStatus: WorkspaceLayoutStatus): Promise<NextResponse | null> {
   if (layoutStatus !== 'ready') {
-    if (isWorkspaceLayoutWithoutRoom()) {
-      return NextResponse.json({ error: 'The disk of this computer is full.', code: 'DISK_FULL' }, { status: 503, headers: { 'Retry-After': '5' } });
-    }
     const preparing = layoutStatus === 'preparing' && !hasWorkspaceLayoutFailedRepeatedly();
     return NextResponse.json(
       {
@@ -56,6 +55,7 @@ function layoutUnavailableResponse(layoutStatus: WorkspaceLayoutStatus): NextRes
           ? 'Workspace data is being verified and migrated.'
           : 'Workspace storage is temporarily unavailable.',
         code: preparing ? 'WORKSPACE_LAYOUT_PREPARING' : 'WORKSPACE_LAYOUT_UNAVAILABLE',
+        ...(!preparing && await mayKnowFolders(request) ? { problem: folderProblem(workspaceLayoutFailure()) } : {}),
       },
       { status: 503, headers: { 'Retry-After': preparing ? '2' : '5' } },
     );
@@ -63,14 +63,17 @@ function layoutUnavailableResponse(layoutStatus: WorkspaceLayoutStatus): NextRes
   return null;
 }
 
+/** Where the data lies on this computer is not for somebody who has not signed in. */
+const mayKnowFolders = (request: Request) => signedInPerson(request).then(person => !(person instanceof Response), () => false);
+
 async function waitForLayout(request: Request): Promise<NextResponse | null> {
   let layoutStatus = getWorkspaceLayoutStatus();
   if (layoutStatus === 'failed' || (layoutStatus === 'preparing' && isWorkspaceLayoutRetrying())) {
     // A failed preparation is tried again (#1452): wait for that attempt.
-    await waitForWorkspaceLayoutRetry(isWorkspaceLayoutWithoutRoom() ? { deadline: Date.now() } : startupWaitFor(request));
+    await waitForWorkspaceLayoutRetry(startupWaitFor(request));
     layoutStatus = getWorkspaceLayoutStatus();
   }
-  const unavailable = layoutUnavailableResponse(layoutStatus);
+  const unavailable = await layoutUnavailableResponse(request, layoutStatus);
   if (unavailable) return unavailable;
   try {
     await waitForWorkspaceLayoutReady();
@@ -136,7 +139,7 @@ async function signedInPerson(request: Request | undefined): Promise<SignedIn | 
 }
 
 /** Only the workspaces this person may open. Unknown and forbidden names look the same. */
-async function visibleWorkspaces(request: Request | undefined, person: SignedIn | null): Promise<WorkspaceInfo[]> {
+async function visibleWorkspaces(request: Request | undefined, person: SignedIn | null): Promise<(WorkspaceInfo & { may?: WorkspaceRight[] })[]> {
   const workspaces = await listWorkspaces();
   if (!person) return workspaces;
   const current = await signedInPerson(request);
@@ -144,7 +147,13 @@ async function visibleWorkspaces(request: Request | undefined, person: SignedIn 
   const entries = listAccessibleWorkspaces(current.accounts, current.principal, workspaces.map(workspace => workspace.name), Date.now());
   if (!Array.isArray(entries)) return [];
   const allowed = new Set(entries.map(entry => entry.workspace));
-  return workspaces.filter(workspace => allowed.has(workspace.name));
+  const elsewhere: WorkspaceRight[] = [
+    ...(hasHostAccess(current.user) ? ['host' as const] : []),
+    ...(current.user.role === 'admin' ? ['installation' as const] : []),
+  ];
+  return workspaces.filter(workspace => allowed.has(workspace.name)).map(workspace => ({
+    ...workspace, may: [...workspaceActions(current.accounts, current.user, workspace.name), ...elsewhere],
+  }));
 }
 
 /** In multi-user mode, renaming, deleting and changing folders need the workspace `admin` action; folders also need host access. */
@@ -172,6 +181,7 @@ export async function GET(request: Request = new Request('http://localhost/api/w
     return NextResponse.json({
       workspaces,
       defaultWorkspace: DEFAULT_WORKSPACE,
+      ...(person ? { person: person.user.id } : {}),
     });
   } catch (error) {
     log.error('Failed to list workspaces', error);

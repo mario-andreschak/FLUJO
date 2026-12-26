@@ -132,7 +132,7 @@ describe('copy route with multi-user mode on', () => {
   ])('answers %s exactly like an unknown workspace', async (_case, person, from, target) => {
     const response = await POST(request('POST', from, cookies[person], { kind: 'model', id: 'm1', targetWorkspace: target }));
     expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({ error: `Unknown workspace: ${target}` });
+    expect(await response.json()).toEqual({ error: `Unknown workspace: ${target}`, code: 'UNKNOWN_WORKSPACE' });
     expect(copySharedItem).not.toHaveBeenCalled();
   });
 

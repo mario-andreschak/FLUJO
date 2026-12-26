@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import WorkspaceBootstrap from '@/frontend/components/WorkspaceBootstrap';
 import WorkspaceMenu from '@/frontend/components/WorkspaceMenu';
 import {
@@ -86,23 +86,23 @@ describe('WorkspaceBootstrap deep links', () => {
     expect(screen.queryByText('never mounted')).not.toBeInTheDocument();
   });
 
-  it('says the workspace folders are not ready, not that FLUJO is silent, when storage stays unavailable (#1452)', async () => {
+  it('says why FLUJO cannot open its folders, and opens by itself once it can', async () => {
     jest.useFakeTimers();
+    const problem = { kind: 'permission', folder: '/app/data', reason: "EACCES: permission denied, mkdir '/app/data/workspaces'" };
     const fetchMock = jest.fn().mockResolvedValue({
-      ok: false,
-      status: 503,
-      json: async () => ({ code: 'WORKSPACE_LAYOUT_UNAVAILABLE' }),
+      ok: false, status: 503, headers: { get: () => '5' }, json: async () => ({ code: 'WORKSPACE_LAYOUT_UNAVAILABLE', problem }),
     });
     Object.defineProperty(window, 'fetch', { configurable: true, writable: true, value: fetchMock });
 
-    render(<WorkspaceBootstrap><div>never mounted</div></WorkspaceBootstrap>);
+    render(<WorkspaceBootstrap><div>opened</div></WorkspaceBootstrap>);
+    await act(async () => { await jest.advanceTimersByTimeAsync(120_000); });
+    expect(screen.getByRole('alert')).toHaveTextContent('FLUJO may not write in its data folder /app/data.');
+    fireEvent.click(screen.getByText('Details'));
+    expect(screen.getByRole('alert')).toHaveTextContent(problem.reason);
 
-    await act(async () => {
-      await jest.advanceTimersByTimeAsync(70_000);
-    });
-    expect(screen.getByRole('alert')).toHaveTextContent('cannot open its workspace folders yet');
-    expect(screen.getByRole('alert')).not.toHaveTextContent('did not answer');
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ workspaces: [{ name: 'default-workspace' }] }) });
+    await act(async () => { await jest.advanceTimersByTimeAsync(5_000); });
+    expect(screen.getByText('opened')).toBeInTheDocument();
   });
 
   it('validates and persists a top-level workspace before mounting providers', async () => {
@@ -282,9 +282,22 @@ describe('WorkspaceBootstrap deep links', () => {
     });
     Object.defineProperty(window, 'fetch', { configurable: true, writable: true, value: fetchMock });
     render(<WorkspaceBootstrap><div>never mounted</div></WorkspaceBootstrap>);
-    expect(await screen.findByRole('alert')).toHaveTextContent('accounts file is damaged');
+    expect(await screen.findByRole('alert')).toHaveTextContent('accounts file on the server is damaged');
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['SIGN_IN_NOT_SET_UP', 'no sign-in is set up'],
+    ['OWNER_AUTH_UNAVAILABLE', 'Nobody can sign in'],
+  ])('says what to do when nobody can sign in (%s), and that FLUJO opens on its computer only', async (code, words) => {
+    const fetchMock = jest.fn().mockResolvedValue({ ok: false, status: 503, json: async () => ({ code }) });
+    Object.defineProperty(window, 'fetch', { configurable: true, writable: true, value: fetchMock });
+    render(<WorkspaceBootstrap isHeldBack><div>never mounted</div></WorkspaceBootstrap>);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(words);
+    expect(alert).toHaveTextContent('node bin/flujo.mjs users init <name>');
+    expect(alert).toHaveTextContent('Until then, only the computer FLUJO runs on can open it.');
   });
 
   it('switches to the first listed workspace when this person does not have the default one (#574)', async () => {
