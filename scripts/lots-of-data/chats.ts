@@ -5,11 +5,13 @@ import { persistConversationState } from '@/backend/execution/flow/persistConver
 import { eventsOfShownMessages } from '@/backend/execution/flow/shownMessages';
 import { changeConversationMarks } from '@/backend/execution/flow/conversationMarks';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
+import { humanTaskDigest } from '@/backend/execution/flow/humanTask';
 import { putHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex';
 import { writeChatProjectRecord } from '@/backend/services/projects/chatProjectBindings';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { RecoveryClassification, RecoveryRecord } from '@/shared/types/execution/events';
 import type { Flow } from '@/shared/types/flow';
+import type { PlannedExecution } from '@/shared/types/plannedExecution';
 import type { StorageKey } from '@/shared/types/storage';
 import { Dice, atMoment } from './repeatable';
 import type { Size } from './sizes';
@@ -109,14 +111,15 @@ const waitsForApproval: Ending = (state, dice) => {
 
 const waitsForAnswer: Ending = (state, dice) => {
   const call: ToolCalls[number] = { id: `call_${uuid(dice).replaceAll('-', '')}`, type: 'function', function: { name: 'human_step', arguments: '{}' } };
+  const task: NonNullable<SharedState['humanTask']> = {
+    requestId: uuid(dice), toolCallId: call.id, nodeId: state.currentNodeId ?? 'process', mode: 'approval', title: 'Please check', prompt: sentencesOf(2, dice),
+    candidate: answerOf(dice), format: 'text', outputVariable: 'answer', onReject: 'stop', onTimeout: 'stop', digest: '',
+    createdAt: new Date(state.updatedAt).toISOString(), expiresAt: new Date(state.updatedAt + 400 * DAY).toISOString(),
+  };
   return {
     status: 'awaiting_tool_approval', pendingToolCalls: [call], recovery: recoveryOf(state, 'paused'),
     messages: [...state.messages, { id: uuid(dice), timestamp: state.updatedAt, role: 'assistant', content: null, tool_calls: [call], processNodeId: state.currentNodeId }],
-    humanTask: {
-      requestId: uuid(dice), toolCallId: call.id, nodeId: state.currentNodeId ?? 'process', mode: 'approval', title: 'Please check', prompt: sentencesOf(2, dice),
-      candidate: answerOf(dice), format: 'text', outputVariable: 'answer', onReject: 'stop', onTimeout: 'stop', digest: uuid(dice),
-      createdAt: new Date(state.updatedAt).toISOString(), expiresAt: new Date(state.updatedAt + 400 * DAY).toISOString(),
-    },
+    humanTask: { ...task, digest: humanTaskDigest(task) },
   };
 };
 
@@ -133,6 +136,15 @@ const endings: Ending[] = [
   state => ({ status: 'paused_debug', debugMode: true, recovery: recoveryOf(state, 'paused') }),
 ];
 
+/** What goes wrong while nobody looks: three automations that fail every time, and a few chats. */
+const NIGHT: Array<{ automation?: number; error?: NonNullable<SharedState['lastError']> }> = [
+  { automation: 0, error: { message: 'Server broken-3 not found', code: 'static_mcp_service_error', app: { kind: 'app-silent', app: 'broken-3' } } },
+  { automation: 1, error: { message: 'Insufficient credits', httpStatus: 402, provider: 'openrouter', errorClass: 'provider' } },
+  { automation: 0, error: { message: 'MCP error -32001: Request timed out', code: 'static_mcp_timeout', app: { kind: 'app-silent', app: 'broken-3' }, errorClass: 'timeout' } },
+  { automation: 2 },
+  { error: { message: 'fetch failed', errorClass: 'network' } },
+];
+
 export const LONGEST_CHAT_WORDS = { first: 'This is the very first message.', once: 'Zebrafinkenfutter' };
 
 const SOURCES = ['chat', 'api', 'schedule', 'meeting', 'trigger', 'mcp'] as const;
@@ -144,6 +156,7 @@ export interface ChatPlan {
   today: number;
   agents: Flow[];
   projects: string[];
+  automations: PlannedExecution[];
 }
 
 /** Runs `make` for every index, many at once: each chat is its own file. */
@@ -233,13 +246,30 @@ export class ChatSeeder {
     await helper('1.1.1', below);
   }
 
+  /** The newest failure is one of a chat, so that Start has both kinds. */
+  private async night(): Promise<string[]> {
+    const { size, today, automations } = this.plan;
+    return Promise.all(Array.from({ length: size.failedOverNight }, (_, index) => {
+      const { automation, error } = NIGHT[(NIGHT.length - 1 + index) % NIGHT.length];
+      return this.chat(`night-${index}`, undefined, today - 10 * MINUTE - Math.round(index * 9 * 60 * MINUTE / size.failedOverNight), 2, state => ({
+        status: 'error', source: 'chat',
+        ...(automation === undefined ? {} : {
+          source: 'schedule', plannedExecutionId: automations[automation].id, statisticsPlannedExecutionName: automations[automation].name,
+        }),
+        lastError: error, lastResponse: { success: false, error: error?.message ?? 'Execution was interrupted before it reached a terminal boundary.' },
+        recovery: recoveryOf(state, error ? 'retryable_failure' : 'interrupted', { terminalAt: state.updatedAt }),
+      }));
+    }));
+  }
+
   /** Every chat but those of meetings and those that work right now. Returns the ids of the special ones by their name. */
   async all(): Promise<Record<string, string>> {
     const { size, seed, today } = this.plan;
     const special = await this.special();
     await forEach(size.chatsWithHelpers, index => this.family(index));
 
-    const plain = size.chats - size.chatsWithHelpers - Object.keys(special).length;
+    const failedNow = await this.night();
+    const plain = size.chats - size.chatsWithHelpers - Object.keys(special).length - failedNow.length;
     const ids: string[] = Array.from({ length: plain });
     await forEach(plain, async index => {
       const dice = new Dice(seed, 'plain', index);
@@ -258,6 +288,7 @@ export class ChatSeeder {
       .filter((_, index) => index % step === 1).map(id => ({ id, marks }));
     await changeConversationMarks([
       ...ids.map(id => ({ id, marks: { seenAt: today } })),
+      ...failedNow.map(id => ({ id, marks: { seenAt: 0 } })),
       ...every(9, { seenAt: 0 }),
       ...every(10, { archivedAt: today - DAY }),
       ...settled.filter((_, index) => index % 400 === 2 || index === 3).map(id => ({ id, marks: { pinned: true } })),

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { chatsOf } from './listEntries';
 import type { ListLayout, PlacedRow } from './listLayout';
 import type { RowAction } from './rowActions';
 import type { Choosing } from './useChoosing';
@@ -11,9 +12,10 @@ interface Options {
   reachable?: string;
   /** Whether the focus is in the list or in something the list has opened. */
   hasFocus: React.RefObject<boolean>;
-  showRow: (row: PlacedRow) => void;
+  showRow: (row: PlacedRow) => boolean;
   choosing: Choosing;
-  toggleHelpers: (chatId: string, open: boolean) => void;
+  /** Opens or closes a row: its helpers, or the chats it stands for. */
+  openRow: (id: string, open: boolean) => void;
   /** The new row to be reached, before it gets the focus. */
   onMove: (chatId: string) => void;
   actionsOf: (chatIds: readonly string[]) => ReadonlySet<RowAction>;
@@ -32,7 +34,7 @@ const steps: Record<string, (place: number, page: number, last: number) => numbe
 };
 
 function rowElement(list: HTMLElement | null, chatId: string): HTMLElement | null {
-  return list?.querySelector<HTMLElement>(`[data-chat="${CSS.escape(chatId)}"] a`) ?? null;
+  return list?.querySelector<HTMLElement>(`[data-chat="${CSS.escape(chatId)}"] [data-row]`) ?? null;
 }
 
 /** The list with the keyboard: one stop for the Tab key, the arrows go through the rows. */
@@ -60,7 +62,7 @@ export function useRowKeys(options: Options) {
   };
   const moveTo = (row: PlacedRow | undefined) => {
     goTo(row);
-    choosing.setStart(row?.id);
+    choosing.setStart(row && chatsOf(row)[0]);
   };
 
   return (event: React.KeyboardEvent) => {
@@ -82,23 +84,25 @@ export function useRowKeys(options: Options) {
         if (!event.shiftKey) moveTo(rows[place]);
         else {
           goTo(rows[place]);
-          if (!rows[place].helper) choosing.chooseUpTo(rows[place].id, row.id);
+          if (!rows[place].helper) choosing.chooseUpTo(chatsOf(rows[place]), chatsOf(row)[0]);
         }
       });
     } else if (event.key === 'ArrowRight' && row.twoLines) {
-      takes(() => options.toggleHelpers(row.id, true));
+      takes(() => options.openRow(row.id, true));
     } else if (event.key === 'ArrowLeft') {
-      takes(() => row.helper ? moveTo(layout.byId.get(row.helper.parent)) : options.toggleHelpers(row.id, false));
-    } else if (event.key === ' ' && target.matches('a') && !row.helper) {
-      takes(() => choosing.toggle(row.id));
+      const above = row.helper?.parent ?? row.runOf;
+      takes(() => above === undefined ? options.openRow(row.id, false) : moveTo(layout.byId.get(above)));
+    } else if (event.key === ' ' && target.matches('[data-row]') && !row.helper && row.all === undefined) {
+      takes(() => choosing.toggle(chatsOf(row)));
     } else if (event.key.toLowerCase() === 'a' && (event.ctrlKey || event.metaKey)) {
       takes(options.onChooseAll);
     } else if (event.key === 'Escape' && choosing.isChoosing) {
       takes(choosing.end);
-    } else if (event.key === 'F2' && options.actionsOf([row.id]).has('rename')) {
+    } else if (event.key === 'F2' && options.actionsOf(chatsOf(row)).has('rename')) {
       takes(() => options.onRename(row.id));
     } else if (!event.repeat && (event.key === 'Delete' || (event.key === 'Backspace' && event.metaKey))) {
-      const ids = choosing.chosen.has(row.id) ? [...choosing.chosen] : [row.id];
+      const own = chatsOf(row);
+      const ids = own.some(id => choosing.chosen.has(id)) ? [...choosing.chosen] : own;
       if (options.actionsOf(ids).has('delete')) takes(() => options.onDelete(ids));
     }
   };

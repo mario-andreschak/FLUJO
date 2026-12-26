@@ -6,7 +6,7 @@ import { useI18n, type I18nContextValue } from '@/frontend/contexts/I18nContext'
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { getSelectedWorkspace, workspacePageUrl } from '@/frontend/utils/workspaceSelection';
 import type { ChatListQuery } from '@/shared/types/chatPage';
-import { chatsWhereSaid } from '../store';
+import { chatsWhereSaid, putAway } from '../store';
 import { useChatActions } from '../store/react';
 
 /** More chats than this are asked about before they are deleted. Fewer go at once, with Undo. */
@@ -78,6 +78,21 @@ export function useListActions(place: ListPlace, onDone: (ids: readonly string[]
           undo: () => void store.markChats(ids, { archivedAt: null }),
         });
         if ((await answer).length) change();
+      },
+      putAway(ids: readonly string[]) {
+        putAway(store, ids);
+        done(ids);
+      },
+      async retry(ids: readonly string[]) {
+        const { refused, takeBack } = store.beginAgain(ids);
+        done(ids);
+        const offer = (begun: readonly string[]) => ({
+          says: ({ tp }: Pick<I18nContextValue, 'tp'>) => tp('chat.list.tryAgain', begun.length),
+          undo: () => takeBack(begun),
+        });
+        const change = store.offerUndo(offer(ids));
+        const begun = difference(ids, await refused);
+        if (begun.length < ids.length) change(begun.length ? offer(begun) : undefined);
       },
       unarchive(ids: readonly string[]) {
         void store.markChats(ids, { archivedAt: null });

@@ -148,7 +148,8 @@ import {
   startBackendInBackground,
 } from '@/backend/init';
 import { waitUntil } from '../helpers/waitFor';
-import { DEFAULT_WORKSPACE, ensureWorkspaceDirs, getCurrentWorkspace, runWithWorkspace } from '@/utils/workspace';
+import { DEFAULT_WORKSPACE, ensureWorkspaceDirs, getCurrentWorkspace, getWorkspaceDir, runWithWorkspace, workspaceExists } from '@/utils/workspace';
+import { promises as fs } from 'node:fs';
 import { assertWorkerRequestReady, getWorkerBootstrapStatus, setWorkerBootstrapStatus } from '@/backend/services/workspace/workerMode';
 import { workerMcpServerReport } from '@/backend/services/workspace/workerMcpReason';
 import { startApprovedWorkerServer, stopWorkerMcpRecheck } from '@/backend/services/workspace/workerMcpServers';
@@ -448,6 +449,50 @@ describe('backend init startup gating (#78)', () => {
     expect(startEnabledServersMock).toHaveBeenCalledTimes(2);
     expect(startPersonaFlowDispatcherMock).toHaveBeenCalledTimes(2);
     expect(schedulerStartMock).toHaveBeenCalledTimes(2);
+  });
+
+  describe('a workspace that cannot start yet', () => {
+    const armed: string[] = [];
+    const failsIn = (workspace: string, times: number) => {
+      let left = times;
+      verifyStorageMock.mockImplementation(async () => {
+        if (getCurrentWorkspace() === workspace && left-- > 0) throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+      });
+    };
+    const whileTimePasses = async (condition: () => boolean) => {
+      while (!condition()) {
+        await new Promise(resolve => setImmediate(resolve));
+        await jest.advanceTimersByTimeAsync(100);
+      }
+    };
+    beforeEach(async () => {
+      await ensureWorkspaceDirs('research');
+      jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+      jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      armed.length = 0;
+      schedulerStartMock.mockImplementation(async () => { armed.push(getCurrentWorkspace()); });
+    });
+    afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
+
+    it('starts by itself once it can, without anybody opening its page', async () => {
+      failsIn(DEFAULT_WORKSPACE, 2);
+      void ensureAllWorkspacesInitialized();
+      await whileTimePasses(() => armed.length === 2);
+      expect(armed).toEqual(['research', DEFAULT_WORKSPACE]);
+    });
+
+    it('keeps no other one waiting while it goes on failing, and is let go when it is deleted', async () => {
+      failsIn('research', Infinity);
+      let done = false;
+      void ensureAllWorkspacesInitialized().then(() => { done = true; });
+      await whileTimePasses(() => verifyStorageMock.mock.calls.length >= 5);
+      expect(armed).toEqual([DEFAULT_WORKSPACE]);
+      expect(done).toBe(false);
+
+      await fs.rm(getWorkspaceDir('research'), { recursive: true, force: true });
+      await whileTimePasses(() => done);
+      expect(await workspaceExists('research')).toBe(false);
+    });
   });
 
   it('starts only the default workspace\'s tool servers at boot; another starts its own when opened, once', async () => {

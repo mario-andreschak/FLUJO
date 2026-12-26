@@ -78,7 +78,7 @@ describe('why something did not happen', () => {
   });
 
   it('sends a problem without a reason to the app it is about', () => {
-    expect(unknownProblemOf({ type: 'mcp-poll', serverName: 'gmail', toolName: 'list', args: {}, evaluate: { mode: 'on-change' } }, english, names)).toMatchObject({ text: 'Gmail does not answer', fix: { label: 'Open Gmail' } });
+    expect(unknownProblemOf({ type: 'mcp-poll', serverName: 'gmail', toolName: 'list', args: {}, evaluate: { mode: 'on-change' } }, english, names)).toMatchObject({ text: 'App Gmail does not answer', fix: { label: 'Open Gmail' } });
   });
 });
 

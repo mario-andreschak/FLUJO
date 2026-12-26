@@ -12,6 +12,8 @@ export function groupNameOf(
   switch (group.kind) {
     case 'needs-you': return t('chat.list.group.needsYou');
     case 'working': return t('chat.list.group.working');
+    case 'paused': return t('chat.list.state.paused');
+    case 'working-and-paused': return t('chat.list.group.workingAndPaused');
     case 'pinned': return t('chat.list.group.pinned');
     case 'said': return t('chat.list.group.said');
     case 'today': return t('chat.talk.today');
