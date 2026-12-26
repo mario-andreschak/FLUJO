@@ -154,6 +154,7 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own,
       data-message={message.id}
       className={[
         styles.message, isMine || isAsked ? styles.mine : styles[isVoice ? 'voice' : as === 'request' ? 'said' : as],
+        isAsked ? styles.asked : '',
         message.disabled ? styles.leftOut : '',
       ].join(' ')}
       onPointerEnter={comeWithMouse}

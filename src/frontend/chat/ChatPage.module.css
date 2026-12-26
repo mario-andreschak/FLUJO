@@ -159,7 +159,7 @@
 .question:not(:empty) {
   width: 100%;
   max-width: 768px;
-  max-height: 60%;
+  max-height: 75%;
   flex: none;
   margin: 0 auto;
   padding: 0 24px 12px;
