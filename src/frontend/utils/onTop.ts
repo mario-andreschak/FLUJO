@@ -24,6 +24,8 @@ const CLOSES_WITHIN_MS = 400;
 
 const layers: Layer[] = [];
 let last: Place | undefined;
+/** Addresses that were exchanged while something lay over the page, by row: the steps below still have the one from before. */
+const exchanged = new Map<string, { address: string; state: Record<string, unknown> }>();
 /** What Back closes at this moment. */
 let closing: Layer[] = [];
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -44,6 +46,8 @@ function haveSteps(): void {
 function onStep(): void {
   const from = last;
   const place = last = here();
+  const now = place && exchanged.get(place.row);
+  if (now) window.history.replaceState({ ...now.state, [NAME]: place }, '', now.address);
   if (!from || !place || from.row !== place.row || from.depth === place.depth) return;
   if (place.depth > from.depth) {
     haveSteps();
@@ -76,7 +80,7 @@ export function layOnTop(close: () => void): () => void {
   if (!isListening) {
     isListening = true;
     last = here();
-    window.addEventListener('popstate', onStep);
+    window.addEventListener('popstate', onStep, { capture: true });
   }
   const layer = { close };
   layers.push(layer);
@@ -106,8 +110,10 @@ export const nextPlace = (): Record<string, Place> => {
   return place ? { [NAME]: { row: uuid(), depth: 0, under: [...(place.under ?? []), place.depth] } } : {};
 };
 
-/** What a step of the page keeps when its address changes. */
-export const placeOnTop = (): Record<string, Place> => {
+/** The page has another address from now on, without a step. */
+export function exchangeAddress(address: string, state: Record<string, unknown>): void {
   const place = here();
-  return place ? { [NAME]: place } : {};
-};
+  window.history.replaceState(place ? { ...state, [NAME]: place } : state, '', address);
+  if (place && place.depth > 0) exchanged.set(place.row, { address, state });
+  else if (place) exchanged.delete(place.row);
+}

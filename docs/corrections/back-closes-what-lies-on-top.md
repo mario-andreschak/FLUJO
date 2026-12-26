@@ -4,6 +4,8 @@ On a phone Back left the chat although only the menu, Details, a choice or a
 question lay over it. Every menu, choice, question and sheet of MUI now has a
 step of its own through the theme (`modalDefaults`), so Back does what Escape
 does. What FLUJO lays over a page without MUI calls `useOnTop`. Going back from
-code uses `stepBack`, which knows these steps; `history.back()` does not.
+code uses `stepBack`, which knows these steps; `history.back()` does not. An
+address exchanged while a sheet is open also counts for the steps below it, so
+Back never opens the sheet again.
 
 Enforced by: `__tests__/frontend/components/backCloses.test.tsx`

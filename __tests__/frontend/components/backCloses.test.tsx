@@ -12,12 +12,17 @@ jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams
 
 const theme = createAppTheme('light');
 const show = (page: ReactNode) => render(<I18nProvider><ThemeProvider theme={theme}>{page}</ThemeProvider></I18nProvider>);
-const pause = (ms: number) => act(() => new Promise<void>(resolve => { setTimeout(resolve, ms); }));
+/** The browser goes a step after a while, and tells it. */
+const aStep = () => new Promise<void>(resolve => { window.addEventListener('popstate', () => resolve(), { once: true }); });
 const back = async () => {
-  await act(async () => { window.history.back(); });
-  await pause(60);
+  await act(async () => {
+    const gone = aStep();
+    window.history.back();
+    await gone;
+  });
 };
 const address = () => window.location.pathname + window.location.search;
+const at = (wanted: string) => waitFor(() => expect(address()).toBe(wanted));
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 
 function Chat({ asksFirst = false }: { asksFirst?: boolean }) {
@@ -59,9 +64,9 @@ it('closes one after the other, and then leaves the page', async () => {
   expect(screen.getByRole('dialog', { name: 'Setup' })).toBeInTheDocument();
   await back();
   await isGone('dialog');
-  expect(address()).toBe('/chat');
+  await at('/chat');
   await back();
-  expect(address()).toBe('/before');
+  await at('/before');
 });
 
 it('closes the choices of a field', async () => {
@@ -70,7 +75,7 @@ it('closes the choices of a field', async () => {
   await screen.findByRole('listbox');
   await back();
   await isGone('listbox');
-  expect(address()).toBe('/chat');
+  await at('/chat');
 });
 
 it('leaves at the first press when everything was closed in another way', async () => {
@@ -81,19 +86,19 @@ it('leaves at the first press when everything was closed in another way', async 
   fireEvent.click(await screen.findByRole('button', { name: 'Forget' }));
   await isGone('dialog');
   await back();
-  expect(address()).toBe('/before');
+  await at('/before');
 });
 
 it('comes back from a page chosen in the menu to the page with the menu', async () => {
   show(<Chat />);
   press('More');
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Agents' }));
-  expect(address()).toBe('/agents');
+  await at('/agents');
   await isGone('menu');
   await back();
-  expect(address()).toBe('/chat');
+  await at('/chat');
   await back();
-  expect(address()).toBe('/before');
+  await at('/before');
 });
 
 it('keeps what asks first, and Back answers the question', async () => {
@@ -103,11 +108,11 @@ it('keeps what asks first, and Back answers the question', async () => {
   await screen.findByRole('dialog', { name: 'Setup' });
   await back();
   await screen.findByRole('dialog', { name: 'Forget it?' });
-  await pause(500);
+  await act(async () => { await aStep(); });
   await back();
   await isGone('dialog', 'Forget it?');
   expect(screen.getByRole('dialog', { name: 'Setup' })).toBeInTheDocument();
-  expect(address()).toBe('/chat');
+  await at('/chat');
 });
 
 function List() {
@@ -122,15 +127,45 @@ function List() {
 
 it.each([
   ['Back', back],
-  ['its own button', async () => { press('Close'); await pause(60); }],
+  ['its own button', async () => { press('Close'); }],
 ])('goes one step when what is open stands in the address too, with %s', async (_how, closeIt) => {
   show(<List />);
   press('Add');
   await screen.findByRole('dialog');
-  expect(address()).toBe('/chat?add=1');
+  await at('/chat?add=1');
   await closeIt();
   await isGone('dialog');
-  expect(address()).toBe('/chat');
+  await at('/chat');
   await back();
-  expect(address()).toBe('/before');
+  await at('/before');
+});
+
+function Apps() {
+  const { params, open, exchange, close } = usePageAddress('/chat');
+  const [isView, setIsView] = useState(false);
+  return (
+    <>
+      <button onClick={() => open({ add: '1' })}>Add</button>
+      <button onClick={() => setIsView(true)}>Open it</button>
+      <Sheet open={params.has('add')} title="Add an app" onClose={() => close({ add: null })}>
+        <button onClick={() => exchange({ add: null, server: 'shop' })}>Take this one</button>
+      </Sheet>
+      <Sheet open={isView} title="Shopping list" onClose={() => setIsView(false)}>Milk</Sheet>
+    </>
+  );
+}
+
+it('stays with what was opened out of a sheet, and never goes back to the sheet', async () => {
+  show(<Apps />);
+  press('Add');
+  fireEvent.click(await screen.findByRole('button', { name: 'Take this one' }));
+  await isGone('dialog');
+  press('Open it');
+  await screen.findByRole('dialog', { name: 'Shopping list' });
+  await back();
+  await isGone('dialog');
+  await at('/chat?server=shop');
+  await back();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  await at('/chat');
 });
