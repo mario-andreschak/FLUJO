@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Box, Checkbox, FormControlLabel, InputAdornment, Stack, TextField, Typography } from '@mui/material';
 import SearchRounded from '@mui/icons-material/SearchRounded';
 import { ForOneself } from '@/frontend/access/LookOnly';
-import { LongList, QuietButton } from '@/frontend/components/ui';
+import { Found, LongList, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { MCPToolResponse } from '@/shared/types/mcp';
 import { getMCPToolDisplayName, getMCPToolSection } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Modals/mcpToolPresentation';
@@ -44,6 +44,7 @@ export default function ToolChoices({ tools, chosen, onChange }: {
             slotProps={{ htmlInput: { 'aria-label': t('agentEdit.app.searchTools') }, input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> } }}
             sx={{ mb: 1.5 }}
           />
+          <Found search={search} count={found.length} />
         </ForOneself>
       )}
       <Stack spacing={2}>

@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { Alert, AlertTitle, Box, Checkbox, FormControlLabel, Stack, Typography } from '@mui/material';
 import { Loaded } from '@/frontend/components/shared/Loaded';
-import { Field, Fold, LongList, QuietButton } from '@/frontend/components/ui';
+import { Field, Fold, Found, LongList, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { ImportedMetadata } from '@/shared/types/package/package.import';
 import { PART_KINDS, PART_NAMES, PART_TITLES, SEARCH_FROM, type Part, type PartKind } from './packageParts';
@@ -21,6 +21,7 @@ function PartList({ title, parts, chosen, onToggle }: { title: string; parts: Pa
   return (
     <Fold title={chosen.length > 0 ? `${title} (${formatNumber(chosen.length)})` : title} defaultOpen={chosen.length > 0}>
       {parts.length > SEARCH_FROM && <Field type="search" label={t('ui.list.search')} value={search} onChange={event => setSearch(event.target.value)} />}
+      <Found search={search} count={shown.length} />
       {shown.length === 0 && <Typography color="textSecondary">{t('ui.list.nothingFound')}</Typography>}
       <LongList key={words} items={shown} itemKey={({ id }) => id} label={title}>
         {({ id, label }) => (
