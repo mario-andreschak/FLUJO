@@ -446,6 +446,8 @@ export class RealChatServer {
     await waitUntil(() => this.busy === 0, { waitingFor: 'the requests under way to end' });
     for (let turn = 0; turn < 20; turn += 1) await nextTurn();
     this.killed.push(this.server);
+    this.server.close();
+    this.way.breakAll();
     this.ai.forgetOpen();
     await this.life.end();
     await this.removeLocks();

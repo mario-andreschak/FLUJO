@@ -17,9 +17,11 @@ const LONGEST_WAIT_OF_A_RUN_MS = 5 * 60_000;
  * Work of a meeting, of another program or in the debugger goes on there, or not at all. The upkeep of a memory ends, so
  * that it does not keep its agent from the person, and is begun again later.
  */
-export function isLedElsewhere(state: SharedState): boolean {
+export const isLedElsewhere = (state: SharedState): boolean => state.modelCaller === 'outside-app' || isBoundElsewhere(state);
+
+export function isBoundElsewhere(state: SharedState): boolean {
   return Boolean(state.debugMode || state.personaArchived || state.executionExtensionOwned || state.meetingParticipant || state.meetingRoom)
-    || Boolean(state.executionAuthority?.commitPersonaMemoryMaintenance) || state.modelCaller === 'outside-app' || isWorkerMode();
+    || Boolean(state.executionAuthority?.commitPersonaMemoryMaintenance) || isWorkerMode();
 }
 
 /** The person chose another AI for this work while it goes on. */

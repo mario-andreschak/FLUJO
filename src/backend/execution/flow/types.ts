@@ -1397,6 +1397,8 @@ export interface SharedState extends DebuggerStateView {
     pendingInputAnswers?: import('./pendingInputs').PendingInputAnswer[];
     // The helper chat behind an open call of this chat, so that the call goes on with that chat after a restart.
     helperCalls?: Record<string, string>;
+    // Open calls of tools of the linked machine that asked for this run. After a restart it gets them again.
+    askersCalls?: string[];
     // The agents that hear what this chat came to when it has ended.
     resultFor?: import('./bringResult').ResultReceiver[];
     // How often the AI of the current step gave no answer in a row, and since when.
