@@ -137,12 +137,25 @@ it('gives the notes that are shown with those that contradict them, and finds wo
   expect(await readPersonaNotes('nobody', { show: SHOW })).toBeNull();
 }));
 
+async function damage(damaged: MemoryItem) {
+  const { content: _content, ...withoutText } = damaged;
+  await fs.writeFile(path.join(getWorkspaceDbDir(), ENDURING_AGENT_COLLECTIONS.memoryItems, 'ada', `${damaged.id}.json`), JSON.stringify(withoutText));
+  forgetCachedWorkspace(getCurrentWorkspace());
+}
+
+it('counts the suggestions to look at like the page of the notes does, without one that cannot be read', fresh(async () => {
+  await createPersonaFromRole({ id: 'ada', name: 'Ada' });
+  const suggestion = (id: string) => note(id, { status: 'candidate', trust: 'model_inference' });
+  await saveMemoryItems('ada', ['a', 'b', 'c'].map(suggestion));
+  await damage(suggestion('b'));
+  expect((await readPersonaPage('ada', { endedTasks: 0 }))!.memory.toLookAt).toBe(2);
+  expect((await readPersonaNotes('ada', { show: SHOW }))!.groups.look.count).toBe(2);
+}));
+
 it('leaves out a note that cannot be read, also of the count, and shows the next one instead', fresh(async () => {
   await createPersonaFromRole({ id: 'ada', name: 'Ada' });
   await saveMemoryItems('ada', ['a', 'b', 'c', 'd'].map((id, index) => note(id, { updatedAt: 9 - index })));
-  const { content: _content, ...withoutText } = note('b', { updatedAt: 8 });
-  await fs.writeFile(path.join(getWorkspaceDbDir(), ENDURING_AGENT_COLLECTIONS.memoryItems, 'ada', 'b.json'), JSON.stringify(withoutText));
-  forgetCachedWorkspace(getCurrentWorkspace());
+  await damage(note('b', { updatedAt: 8 }));
   for (const [remembered, query, shown] of [[2, '', ['a', 'c']], [Number.MAX_SAFE_INTEGER, '', ['a', 'c', 'd']], [2, 'text', ['a', 'c']]] as const) {
     const notes = await readPersonaNotes('ada', { query, show: { ...SHOW, remembered } });
     expect(notes).toMatchObject({ total: 3, groups: { remembered: { count: 3 } } });
