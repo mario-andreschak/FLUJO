@@ -19,6 +19,7 @@ import { ModelTestAttempt, ModelTestResult } from '@/shared/types/model/response
 import { fleetErrorWords } from '@/frontend/components/Chat/fleetTexts';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
+import { antigravityRunSays } from '../antigravityProblemText';
 import { ButtonRow, MainButton, QuietButton, Raw, Reason, Sheet } from '@/frontend/components/ui';
 import { toldReason } from '@/frontend/utils/request';
 import type { TestOutcome } from '../page/modelState';
@@ -33,6 +34,8 @@ export interface ModelTestDialogProps {
   onRetry: () => void;
 }
 
+const saysWhy = (error: NonNullable<ModelTestAttempt['error']>, t: Translator) => toldReason(error) ?? antigravityRunSays(error, t);
+
 /** Why the first check that got no answer failed; `own` when FLUJO says it in the person's language. */
 function firstFailure(
   attempts: Array<ModelTestAttempt | undefined>, t: Translator,
@@ -40,7 +43,7 @@ function firstFailure(
   const error = attempts.find(attempt => attempt?.error)?.error;
   const words = fleetErrorWords(error?.fleet, t);
   if (words) return { reason: [words.message, words.said].filter(Boolean).join(' '), own: true };
-  const told = toldReason(error);
+  const told = error && saysWhy(error, t);
   if (told) return { reason: told, own: true };
   const reason = error?.message?.trim();
   return reason ? { reason } : undefined;
@@ -65,7 +68,7 @@ const AttemptBlock = ({ title, attempt }: { title: string; attempt: ModelTestAtt
     </Box>
 
     {attempt.skipped ? (
-      <Typography variant="body2" color="text.secondary" sx={{ pl: 3 }}>{toldReason(attempt.error) ?? attempt.content}</Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ pl: 3 }}>{(attempt.error && saysWhy(attempt.error, t)) ?? attempt.content}</Typography>
     ) : attempt.ok ? (
       <Typography variant="body2" color="text.secondary" sx={{ pl: 3 }}>
         {t('models.test.response', { response: attempt.content ? `"${attempt.content}"` : t('models.test.empty') })}
