@@ -136,6 +136,7 @@ describe('direct workspace migration startup behavior', () => {
   });
 
   it('writes one line at the first start, where there is nothing to move', async () => {
+    process.env.FLUJO_MIGRATION_VERBOSE = '1';
     await fs.mkdir(path.join(root, 'db'));
     await fs.mkdir(path.join(root, 'mcp-servers'));
     const info = jest.spyOn(console, 'info').mockImplementation(() => undefined);
@@ -148,6 +149,7 @@ describe('direct workspace migration startup behavior', () => {
         '[FLUJO] Start FLUJO in the browser: [http://localhost:4310](http://localhost:4310)',
       ]);
     } finally {
+      delete process.env.FLUJO_MIGRATION_VERBOSE;
       info.mockRestore();
     }
   });

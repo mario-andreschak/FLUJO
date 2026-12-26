@@ -37,11 +37,12 @@ export async function makeAgentWithMemory(address) {
 /** The status of the answer to each thing only the person at this computer may do. */
 export async function askAsOwner(address, agent, headers = {}) {
   const chat = randomUUID();
+  const participants = ['Mia', 'Mia again'].map((name) => ({ personaId: agent, name }));
   const asked = {
-    chat: [`/v1/chat/conversations/${chat}/messages`, { method: 'POST', body: { clientId: randomUUID(), text: 'Hello Mia', when: 'now', setup: { answerer: { kind: 'memory', id: agent } } } }],
-    meeting: ['/v1/meetings', { method: 'POST', body: { title: 'Books', openingPrompt: 'Which book next?', participants: [{ personaId: agent, name: 'Mia' }] } }],
+    chat: [`/v1/chat/conversations/${chat}/messages`, { method: 'POST', body: { clientId: randomUUID(), text: 'Hello Mia', when: 'now', setup: { answerer: { kind: 'memory', id: agent }, apps: [], level: 'ask' } } }],
+    meeting: ['/v1/meetings', { method: 'POST', body: { title: 'Books', openingPrompt: 'Which book next?', participants } }],
     machines: ['/api/fleet', {}],
-    backupOfAgents: ['/api/persona-recovery', { method: 'POST', headers: { 'x-persona-recovery-action': 'capture' }, body: {} }],
+    backupOfAgents: ['/api/persona-recovery?workspace=default-workspace', { method: 'POST', headers: { 'x-persona-recovery-action': 'capture' }, body: {} }],
   };
   const answers = {};
   for (const [name, [route, options]] of Object.entries(asked)) {

@@ -853,7 +853,8 @@ async function runDirectMigration(): Promise<WorkspaceLayoutMarker> {
         });
         continue;
       }
-      migrationConsole('commit entry started', {
+      const isEmpty = stat.isDirectory() && (await fs.readdir(candidate.source).catch(() => ['unreadable'])).length === 0;
+      if (!isEmpty) migrationConsole('commit entry started', {
         subtree: candidate.subtree,
         outcome: 'moved',
         strategy: 'direct rename/merge',
@@ -864,7 +865,6 @@ async function runDirectMigration(): Promise<WorkspaceLayoutMarker> {
       // lossless recursive merge below.
       const preserveMcpContainer = candidate.subtree === 'mcp-servers'
         && path.basename(candidate.source).toLowerCase() === 'mcp-servers';
-      const isEmpty = stat.isDirectory() && (await fs.readdir(candidate.source).catch(() => ['unreadable'])).length === 0;
       const outcome = await moveMerge(
         candidate.source,
         candidate.destination,
@@ -874,7 +874,8 @@ async function runDirectMigration(): Promise<WorkspaceLayoutMarker> {
       if (outcome) {
         moved.add(candidate.subtree);
         if (outcome === 'merged') merged.add(candidate.subtree);
-        if (!isEmpty) narration.push({
+        if (isEmpty) continue;
+        narration.push({
           status: outcome === 'merged' ? 'MERGED' : 'MOVED',
           subject: candidate.subtree,
           source: candidate.source,
