@@ -36,7 +36,7 @@ export async function saveWorkflowAsAgent(record: WorkflowRunRecord, name?: stri
       if (!listed.error) serverTools[server.name] = listed.tools.map((tool) => tool.name);
     }
   }
-  const agentName = (name?.trim() || record.meta.name).slice(0, 160);
+  const agentName = name?.trim() || record.meta.name;
   const compiled = compileFlowSpec({
     name: agentName,
     nodes: [

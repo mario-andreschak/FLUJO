@@ -181,7 +181,7 @@ describe('receiveItems', () => {
   it('stores agents in the default workspace and renames one whose name is taken', async () => {
     store.flows = [{ id: 'mine', name: 'Writer' }];
     const result = await receiveItems(principal('manage'), { items: [transfer('flow', 'writer', { id: 'writer', name: 'Writer', nodes: [], edges: [] })] });
-    expect(result.results[0]).toMatchObject({ ok: true, name: 'Writer from Laptop' });
+    expect(result.results[0]).toMatchObject({ ok: true, name: 'Writer (from Laptop)' });
     expect(store.workspaces).toEqual(['default-workspace']);
   });
 

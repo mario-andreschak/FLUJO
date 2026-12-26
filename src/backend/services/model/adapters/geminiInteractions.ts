@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Interactions } from '@google/genai';
 import type OpenAI from 'openai';
 import type { ModelProviderMetadata, FlujoFunctionToolCall } from '@/shared/types/openai';
+import { isGemini4 } from '@/shared/types/model/modelGenerations';
 import { mediaTypeFromMime } from '@/shared/types/model/media';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import type { CompletionInput, CompletionResult } from './types';
@@ -90,7 +91,7 @@ export async function interactionRequest(input: CompletionInput): Promise<Intera
     ...await toInteractionInput(messages, model.name, signal),
     store: false,
     generation_config: {
-      ...(temperature !== undefined && !/^gemini-4/i.test(model.name) ? { temperature } : {}),
+      ...(temperature !== undefined && !isGemini4(model.name.replace(/^models\//, '')) ? { temperature } : {}),
       ...(maxTokens !== undefined ? { max_output_tokens: maxTokens } : {}),
       ...(model.thinkingLevel ? { thinking_level: model.thinkingLevel } : {}),
     },

@@ -1,5 +1,5 @@
 import { mcpService } from '@/frontend/services/mcp';
-import type { AppProblem } from '@/frontend/utils/automationText';
+import type { AppTrouble } from '@/frontend/utils/automationText';
 
 export interface App {
   name: string;
@@ -14,13 +14,13 @@ export async function readApps(): Promise<App[]> {
 }
 
 /** Why an app cannot be asked. `null` when nothing speaks against it. */
-export async function problemOf({ name, disabled }: App): Promise<AppProblem | null> {
+export async function problemOf({ name, disabled }: App): Promise<AppTrouble | null> {
   if (disabled) return 'app-off';
   const { status } = await mcpService.getServerStatus(name) as { status?: string };
   if (status === 'requires_authentication') return 'app-signed-out';
   return status === 'error' || status === 'requires_approval' ? 'app-silent' : null;
 }
 
-export async function problemsOf(apps: readonly App[]): Promise<Map<string, AppProblem | null>> {
+export async function problemsOf(apps: readonly App[]): Promise<Map<string, AppTrouble | null>> {
   return new Map(await Promise.all(apps.map(async app => [app.name, await problemOf(app).catch(() => null)] as const)));
 }
