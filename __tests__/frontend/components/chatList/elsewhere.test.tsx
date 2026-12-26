@@ -53,6 +53,11 @@ describe('a chat on a linked machine that waits for the person', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Trip' })).toBeInTheDocument();
   });
 
+  it('does not stand there when somebody tries an agent on that machine', async () => {
+    await openWithTrip(studio, { isTry: true });
+    expect(Object.values(shownGroups()).flat()).toEqual(['Shop']);
+  });
+
   it('says its question first, also when somebody has seen before that it could not finish', async () => {
     const server = serverWith({ id: 'Shop' });
     const failure = { kind: 'decision', text: 'x', askedAt: hoursAgo(3), seenAt: hoursAgo(2), options: { error: { message: 'x' } } } as const;

@@ -16,6 +16,48 @@ const FIELD_KEYS: Readonly<Record<string, TranslationKey>> = {
   command: 'machineChange.field.command', args: 'machineChange.field.arguments', rootPath: 'machineChange.field.folder',
   disabled: 'machineChange.field.off', folder: 'machineChange.field.folder',
   value: 'machineChange.field.value',
+  maxTurns: 'agentEdit.maxTurns',
+  maxTokens: 'agentEdit.maxTokens',
+  requireApprovalForWrites: 'agentEdit.askFirst',
+  allowQuestion: 'agentEdit.mayAsk',
+  enableTodoTool: 'agentEdit.checklist',
+  toolLoading: 'agentEdit.toolLoading',
+  codeMode: 'agentEdit.scripts',
+  toolResultLimit: 'agentEdit.resultSize',
+  isolatedPrompt: 'agentEdit.input.ownText',
+  allowCallerPrompt: 'agentEdit.input.callerMay',
+  toolTimeout: 'agentEdit.app.timeout',
+  toolParameterPresets: 'agentEdit.app.presets',
+  rules: 'agentEdit.fixed.rules',
+  decisionVariable: 'agentEdit.fixed.decision',
+  injectOnce: 'agentEdit.fixed.once',
+  outputTemplate: 'agentEdit.fixed.output',
+  sessionScope: 'agentEdit.helper.memory',
+  sessionKey: 'agentEdit.helper.key',
+  sessionInputMode: 'agentEdit.helper.earlier',
+  sessionTurnCap: 'agentEdit.helper.turns',
+  concurrencyLimit: 'agentEdit.helper.atOnce',
+  saveConversation: 'agentEdit.helper.saves',
+  excludeModelPrompt: 'agentEdit.parts.model',
+  excludeStartNodePrompt: 'agentEdit.parts.start',
+  systemPromptPolicy: 'agentEdit.parts.fresh',
+  timeoutMinutes: 'flows.human.waitFor',
+  mode: 'flows.human.modeLabel',
+  fields: 'flows.human.fieldsTitle',
+  captureVariable: 'agentEdit.saved.title',
+  captureResource: 'agentEdit.saved.title',
+  captureKv: 'agentEdit.saved.title',
+  outputVariable: 'agentEdit.saved.title',
+  payloadTemplate: 'agentEdit.signal.text',
+  ultracode: 'agentEdit.workflows',
+  onReject: 'flows.human.onReject',
+  inputMode: 'agentEdit.input',
+  outputMode: 'agentEdit.output',
+};
+const VALUE_KEYS: Readonly<Record<string, Readonly<Record<string, TranslationKey>>>> = {
+  inputMode: { 'full-history': 'agentEdit.input.all', 'latest-message': 'agentEdit.input.latest', isolated: 'agentEdit.input.own' },
+  outputMode: { 'full-conversation': 'agentEdit.output.all', 'latest-message': 'agentEdit.output.answer', steps: 'agentEdit.output.all', 'final-only': 'agentEdit.output.answer' },
+  mode: { approval: 'flows.human.mode.approval', input: 'flows.human.mode.input', edit: 'flows.human.mode.edit' },
 };
 const WRAPPERS: ReadonlySet<string> = new Set(['properties', 'value']);
 
@@ -31,8 +73,10 @@ export function fieldName(field: string, t: Translator): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export function valueText(value: string | null, t: Translator): string {
+export function valueText(value: string | null, t: Translator, field = ''): string {
   if (value === null || value === '') return t('machineChange.empty');
+  const words = VALUE_KEYS[field.split('.').at(-1) ?? '']?.[value];
+  if (words) return t(words);
   if (value === 'true') return t('common.yes');
   return value === 'false' ? t('common.no') : value;
 }

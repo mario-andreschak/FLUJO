@@ -300,9 +300,12 @@ function workOf(
   const addGapsAt = (index: number) =>
     gaps.filter(({ at }) => at === index).forEach(work.addGap);
   let by: AnsweredBy | undefined;
+  let standIn: FlujoChatMessage['standIn'];
   messages.forEach((message, index) => {
     by = message.answeredBy ?? (gaps.some(({ at }) => at === index) ? undefined : by);
     addGapsAt(index);
+    if (message.standIn && !isEqual(message.standIn, standIn)) work.addSlot({ kind: 'stand-in', id: `${message.id}:stand-in`, standIn: message.standIn });
+    if (message.role === 'assistant') standIn = message.standIn;
     if (message.setupChange) work.addSlot({ kind: 'setup', id: message.id, change: message.setupChange });
     else if (message.meetingEvent) work.addSlot({ kind: 'meeting', id: message.id, news: message.meetingEvent });
     else if (message.role === 'assistant') work.addAnswer(message, nameOfWriter(by, message));

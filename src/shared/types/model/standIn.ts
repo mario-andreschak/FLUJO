@@ -13,6 +13,22 @@ export function validateStandIn(model: Model, models: readonly Model[]): string 
 }
 
 /**
+ * Who answers when `model` cannot, one after the other: its stand-in, then the stand-in of that one. `isCircle` when the
+ * last one leads back to one that was asked already.
+ */
+export function standInsOf(model: Model, models: readonly Model[], allowed?: readonly string[]): { standIns: Model[]; isCircle: boolean } {
+  const standIns: Model[] = [];
+  for (let next = model.standInId; next !== undefined;) {
+    if (next === model.id || standIns.some(({ id }) => id === next)) return { standIns, isCircle: true };
+    const standIn = models.find(({ id }) => id === next && (!allowed || allowed.includes(id)));
+    if (!standIn || isOwnerCredentialBoundModel(standIn)) break;
+    standIns.push(standIn);
+    next = standIn.standInId;
+  }
+  return { standIns, isCircle: false };
+}
+
+/**
  * The AI that answers while `isAway` says which ones cannot: `model` itself, else its stand-in,
  * else the stand-in of that one. Undefined when none of them can.
  */
@@ -22,14 +38,5 @@ export function modelNotAway(
   isAway: (candidate: Model) => boolean,
   allowed?: readonly string[],
 ): Model | undefined {
-  const asked = new Set<string>();
-  let candidate: Model | undefined = model;
-  while (candidate && !asked.has(candidate.id)) {
-    if (!isAway(candidate)) return candidate;
-    asked.add(candidate.id);
-    const next: string | undefined = candidate.standInId;
-    candidate = models.find(({ id }) => id === next && (!allowed || allowed.includes(id)));
-    if (candidate && isOwnerCredentialBoundModel(candidate)) return undefined;
-  }
-  return undefined;
+  return [model, ...standInsOf(model, models, allowed).standIns].find(candidate => !isAway(candidate));
 }

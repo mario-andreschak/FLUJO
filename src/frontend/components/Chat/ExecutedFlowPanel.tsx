@@ -7,6 +7,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ReactFlow, useNodesState, useEdgesState, Node, Edge, ReactFlowProvider } from '@xyflow/react';
 import { Flow } from '@/shared/types/flow';
 import { createLogger } from '@/utils/logger';
+import ReadableView from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/components/ReadableView';
 import { nodeTypes, edgeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes';
 import { NamesContext, useNames } from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomNodes/names';
 import { useTimeout } from '@/frontend/hooks/timing';
@@ -114,7 +115,6 @@ const ExecutedFlowPanel: React.FC<ExecutedFlowPanelProps> = ({
               onEdgesChange={onEdgesChange}
               nodeTypes={nodeTypes}
               edgeTypes={edgeTypes}
-              fitView
               attributionPosition="bottom-right"
               nodesDraggable={false}
               nodesConnectable={false}
@@ -124,7 +124,9 @@ const ExecutedFlowPanel: React.FC<ExecutedFlowPanelProps> = ({
               zoomOnScroll
               zoomOnPinch
               zoomOnDoubleClick={false}
-            />
+            >
+              <ReadableView focus={workingNodeId ?? executedNodeIds.at(-1)} />
+            </ReactFlow>
           </ReactFlowProvider></NamesContext>
         )}
       </Box>

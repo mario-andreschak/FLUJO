@@ -28,6 +28,8 @@ export interface ModelCatalogAdmission {
   readonly guidance?: ResolvedGuidance;
   /** Another AI can answer when this one cannot; the next admission names it. */
   readonly hasStandIn?: boolean;
+  /** The AI that should answer: the chosen one, or the first of a choice. */
+  readonly asked?: { readonly id: string; readonly name: string };
 }
 
 function freezeSnapshot<T>(value: T): T {
@@ -74,6 +76,12 @@ export async function answeringModel(modelId: string, models: readonly Model[], 
   return model && (modelNotAway(model, models, isAway, run.allowedModels) ?? model);
 }
 
+async function askedModel(id: string, models: readonly Model[]): Promise<Model | undefined> {
+  const chosen = models.find(model => model.id === id) ?? await deletedModel(id);
+  const [first] = (chosen?.fallbackPolicy?.modelIds ?? []).flatMap(member => models.find(model => model.id === member) ?? []);
+  return first ?? chosen;
+}
+
 /**
  * Read the model before any prompt, resource or app work of the step. With `run`, work whose model was deleted goes on,
  * see `answeringModel`.
@@ -90,9 +98,11 @@ export async function admitCatalogModel(modelId: string, run?: ModelRun): Promis
   const hasStandIn = Boolean(run && modelNotAway(stored, models, cannotAnswer, run.allowedModels));
   const comparison = getHarnessExecution()?.comparison?.guidance;
   const memberIds = stored.fallbackPolicy?.modelIds;
+  const asked = await askedModel(modelId, models);
   return freezeSnapshot(structuredClone({
     model: materializeFallbackPolicy(stored, models),
     ...(hasStandIn ? { hasStandIn } : {}),
+    ...(asked ? { asked: { id: asked.id, name: asked.displayName || asked.name } } : {}),
     ...(memberIds ? { policyMembers: models.filter(model => memberIds.includes(model.id)) } : {}),
     guidance: comparison
       ? { level: comparison, reason: { kind: 'comparison' as const } }
