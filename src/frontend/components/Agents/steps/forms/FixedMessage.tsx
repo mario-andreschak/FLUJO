@@ -34,7 +34,7 @@ export default function FixedMessage({ entry, onChange, onRemove }: {
         {files.map(({ id, originalName, type }) => (
           <Chip key={id} label={originalName || type} onDelete={() => onRemove(originalName || type, ({ attachments = [] }) => ({ attachments: attachments.filter(file => file.id !== id) }))} sx={{ height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal', overflowWrap: 'anywhere' } }} />
         ))}
-        <QuietButton onClick={() => picker.current?.click()}>{t('agentEdit.fixed.attach')}</QuietButton>
+        <QuietButton changes onClick={() => picker.current?.click()}>{t('agentEdit.fixed.attach')}</QuietButton>
         <input ref={picker} type="file" hidden multiple aria-label={t('agentEdit.fixed.attach')} onChange={event => {
           const picked = [...event.target.files ?? []];
           event.target.value = '';

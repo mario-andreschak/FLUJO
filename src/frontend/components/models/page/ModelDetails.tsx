@@ -101,7 +101,7 @@ export default function ModelDetails(props: ModelDetailsProps) {
           {isBroken(state) && (
             <Typography variant="body2" color="error">
               {stateText(state)}{' '}
-              <QuietButton size="small" onClick={props.onRepair}>{t(`aiModels.repair.${state.kind}`)}</QuietButton>
+              <QuietButton changes size="small" onClick={props.onRepair}>{t(`aiModels.repair.${state.kind}`)}</QuietButton>
             </Typography>
           )}
           <div aria-live="polite">
@@ -137,7 +137,7 @@ export default function ModelDetails(props: ModelDetailsProps) {
                 <Typography component="h4" sx={{ fontWeight: 570 }}>{t('aiModels.abilities')}</Typography>
                 <Abilities model={model} />
                 <Typography variant="body2" color="textSecondary">{t(`aiModels.cost.${connection.kind}`)}</Typography>
-                <QuietButton onClick={props.onTest}>{t('aiModels.do.test')}</QuietButton>
+                <QuietButton changes onClick={props.onTest}>{t('aiModels.do.test')}</QuietButton>
               </div>
               <MoreSettings model={model} capabilities={capabilities} onChange={onChange} />
               <Typography variant="body2" color="textSecondary">{t('common.programName', { name: modelApiName(model) })}</Typography>

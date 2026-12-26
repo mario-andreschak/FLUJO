@@ -49,6 +49,27 @@ export async function openEveryPage({ page, baseUrl, inWorkspace, pages = PAGES,
   if (problems.length) throw new Error(problems.join(' · '));
 }
 
+const CHANGES = ['textbox', 'spinbutton', 'combobox', 'checkbox', 'switch', 'radio', 'slider'];
+/** Chooses which entries of a list are shown. */
+const LOOKS = 'Show';
+
+/** Opens pages with one thing on them, each with a text that tells it is there, and throws every field this person could still change. */
+export async function seeThatFieldsAreOff({ page, baseUrl, inWorkspace, pages }) {
+  const problems = [];
+  for (const [route, text] of pages) {
+    await runStep(page, { do: 'goto', route: inWorkspace(route) }, baseUrl, nothing);
+    await runStep(page, { do: 'expect-text', text }, baseUrl, nothing);
+    for (const role of CHANGES) {
+      const open = page.locator('main').getByRole(role, { disabled: false }).filter({ visible: true });
+      const names = await open.evaluateAll((fields) => fields
+        .filter((field) => field.getAttribute('aria-readonly') !== 'true')
+        .map((field) => field.getAttribute('aria-label') ?? field.labels?.[0]?.textContent ?? field.outerHTML.slice(0, 100)));
+      problems.push(...names.filter((name) => name !== LOOKS).map((name) => `${route}: "${name}" can be changed`));
+    }
+  }
+  if (problems.length) throw new Error(problems.join(' · '));
+}
+
 /** What ends the visit, and the big tutorial, which then stands in front of every page until it is done. */
 const STOPS_THE_WALK = /^(Sign out|Turn off sign-in|Start$)/;
 const SETTLES_MS = 700;

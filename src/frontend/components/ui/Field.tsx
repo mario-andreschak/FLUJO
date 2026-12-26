@@ -29,7 +29,7 @@ export default function Field({ label, help, error, id, slotProps, disabled, ...
       <TextField
         fullWidth
         {...props}
-        disabled={disabled || isLookOnly}
+        disabled={disabled || (isLookOnly && props.type !== 'search')}
         id={inputId}
         error={Boolean(error)}
         helperText={help || error ? (

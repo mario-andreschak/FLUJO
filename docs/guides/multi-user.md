@@ -62,8 +62,9 @@ People → Teams**; the admin and the team's owners then add people.
   accept or decline first in their own Settings.
 - **Team workspaces.** A team owner (or admin) makes one with "New team
   workspace". An admin can also give an existing workspace to a team.
-- **Looking only.** A viewer opens every page. Fields and switches are off, and
-  one line on top says whom to ask. What belongs to the person alone (language,
+- **Looking only.** A viewer opens every page. Fields and switches are off,
+  what would change something is not offered, and one line on top says whom to
+  ask. What belongs to the person alone (language,
   colours, searching and sorting) works.
 - **Remove someone.** They lose access at their next click, and open live views
   close within a second. Their page says that they can no longer open the

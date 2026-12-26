@@ -12,8 +12,8 @@ export default function InterruptedActions({ task }: { task: Pick<PersonaTaskSum
   const { control } = useTaskActions();
   return (
     <>
-      <QuietButton size="small" onClick={() => void control(task, 'retry')}>{t('agentPage.goOn')}</QuietButton>
-      <QuietButton size="small" onClick={() => void control(task, 'restart')}>{t('agentPage.startAgain')}</QuietButton>
+      <QuietButton changes size="small" onClick={() => void control(task, 'retry')}>{t('agentPage.goOn')}</QuietButton>
+      <QuietButton changes size="small" onClick={() => void control(task, 'restart')}>{t('agentPage.startAgain')}</QuietButton>
     </>
   );
 }

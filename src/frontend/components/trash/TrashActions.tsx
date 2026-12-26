@@ -17,6 +17,7 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
+import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import UndoToast from '@/frontend/components/ui/UndoToast';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
@@ -129,6 +130,7 @@ const listDeleted = async (kinds: string, ownerId?: string) => {
 
 function DeletedItems({ kinds, ownerId, onRestored }: Omit<Deleted, 'kind'> & { kinds: string }) {
   const { t, formatDate } = useI18n();
+  const isLookOnly = useIsLookOnly();
   const [items, setItems] = useState<TrashEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -187,12 +189,12 @@ function DeletedItems({ kinds, ownerId, onRestored }: Omit<Deleted, 'kind'> & { 
               </Typography>
             </Box>
             <Box>
-              <Button disabled={busy} onClick={() => void attempt('trash.restoreFailed', () => trashService.restore(item.id))}>
+              <Button disabled={busy || isLookOnly} onClick={() => void attempt('trash.restoreFailed', () => trashService.restore(item.id))}>
                 {t('trash.restore')}
               </Button>
               <Button
                 color="error"
-                disabled={busy}
+                disabled={busy || isLookOnly}
                 onClick={() => void attempt('trash.deleteFailed', () => trashService.deleteForGood(item.id))}
               >
                 {t('trash.deleteForGood')}

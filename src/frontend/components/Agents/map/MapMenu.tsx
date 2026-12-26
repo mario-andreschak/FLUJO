@@ -1,7 +1,7 @@
 'use client';
 
 import { Menu, MenuItem, Typography } from '@mui/material';
-import type { MoreMenuItem } from '@/frontend/components/ui';
+import { useOffered, type MoreMenuItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { NodeType } from '@/shared/types/flow';
 
@@ -10,7 +10,8 @@ export interface MapPoint { x: number; y: number }
 export type FollowingKind = Exclude<NodeType, 'start' | 'trigger'>;
 
 /** A menu at a place of the map: the actions of what is there, or the kinds of step that can follow. */
-export default function MapMenu({ at, label, items, onClose }: { at: MapPoint | undefined; label: string; items: readonly MoreMenuItem[]; onClose: () => void }) {
+export default function MapMenu({ at, label, items: all, onClose }: { at: MapPoint | undefined; label: string; items: readonly MoreMenuItem[]; onClose: () => void }) {
+  const items = useOffered(all);
   return (
     <Menu open={at !== undefined && items.length > 0} onClose={onClose} anchorReference="anchorPosition" anchorPosition={at && { left: at.x, top: at.y }} slotProps={{ list: { 'aria-label': label }, paper: { sx: { maxWidth: 'min(360px, calc(100vw - 32px))' } } }}>
       {items.map(item => (

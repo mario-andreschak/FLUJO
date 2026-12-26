@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { AnswerError, flowService } from '@/frontend/services/flow';
-import { useMay } from '@/frontend/access/rights';
+import { mayNow, useMay } from '@/frontend/access/rights';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import { AgentDocument, AgentGone, AgentRefused, type SaveEdit } from './agentDocument';
@@ -30,7 +30,7 @@ async function openDocument(workspace: string, id: string): Promise<AgentDocumen
     return known;
   }
   if (!agent) return null;
-  const made = new AgentDocument(agent, saveIn(workspace));
+  const made = new AgentDocument(agent, saveIn(workspace), () => mayNow('edit'));
   documents.set(key, made);
   return made;
 }

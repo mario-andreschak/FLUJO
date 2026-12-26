@@ -19,7 +19,7 @@ export default function StuckNote() {
     <Alert
       severity="warning"
       action={canRepair ? (
-        <QuietButton onClick={() => void act(() => personasService.recoverRuntime(detail.persona.id))}>{t('agentPage.stuck.repair')}</QuietButton>
+        <QuietButton changes onClick={() => void act(() => personasService.recoverRuntime(detail.persona.id))}>{t('agentPage.stuck.repair')}</QuietButton>
       ) : undefined}
     >
       <Typography>{t('agentPage.stuck.text')}</Typography>

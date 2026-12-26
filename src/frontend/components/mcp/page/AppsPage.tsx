@@ -198,9 +198,9 @@ export default function AppsPage() {
                   more={[
                     { key: 'several', label: t('ui.list.chooseSeveral'), onSelect: () => choose(new Set()) },
                     { key: 'import', label: t('apps.import'), onSelect: () => picker.current?.click() },
-                    ...MCP_FORMATS.map(({ id, label }) => ({ key: id, label: t('apps.export', { program: label }), onSelect: () => exportApps(id) })),
-                    { key: 'computer', label: t('apps.computer'), onSelect: () => setIsComputerOpen(true) },
-                    { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: () => setIsTrashOpen(true) },
+                    ...MCP_FORMATS.map(({ id, label }) => ({ key: id, label: t('apps.export', { program: label }), onSelect: () => exportApps(id), onlyLooks: true })),
+                    { key: 'computer', label: t('apps.computer'), onSelect: () => setIsComputerOpen(true), onlyLooks: true },
+                    { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: () => setIsTrashOpen(true), onlyLooks: true },
                   ]}
                 />
                 <input

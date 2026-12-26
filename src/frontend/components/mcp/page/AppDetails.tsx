@@ -110,7 +110,7 @@ export default function AppDetails({ app, status, state, line, usedBy, tool, men
       {state?.kind === 'broken' && <AppTrouble app={app} state={state} onRestart={act.onRestart} onSave={act.onSave} />}
       <InstallationNews name={app.name} installation={installation} onInstall={() => act.onInstall('install')} onEnd={act.onEndInstallation} />
       {(state?.kind === 'startUnknown' || state?.kind === 'noAddress') && (
-        <QuietButton onClick={() => setWantsForm(true)} sx={{ alignSelf: 'flex-start' }}>{t(state.kind === 'noAddress' ? 'apps.enterAddress' : 'apps.repository.myself')}</QuietButton>
+        <QuietButton changes onClick={() => setWantsForm(true)} sx={{ alignSelf: 'flex-start' }}>{t(state.kind === 'noAddress' ? 'apps.enterAddress' : 'apps.repository.myself')}</QuietButton>
       )}
       {!goesOn && !installation?.needsInstall && <AppUpdate updating={updating} onUpdate={() => act.onInstall('update')} />}
       <AppAbilities app={app} state={state} status={status} tool={tool} onTool={act.onTool} />

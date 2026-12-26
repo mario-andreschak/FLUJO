@@ -1,8 +1,9 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Switch, TextField } from '@mui/material';
 import LookOnly, { ForOneself, LookOnlyNotice } from '@/frontend/access/LookOnly';
 import Needs from '@/frontend/access/Needs';
-import { MainButton, Sidebar } from '@/frontend/components/ui';
+import GlobalReferenceEditor from '@/frontend/components/shared/GlobalReferenceEditor';
+import { Field, MainButton, MoreMenu, QuietButton, Sidebar } from '@/frontend/components/ui';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import type { WorkspaceRight } from '@/shared/types/accounts';
 
@@ -18,6 +19,15 @@ const page = (
     <Switch slotProps={{ input: { 'aria-label': 'Is on' } }} />
     <MainButton>Save</MainButton>
     <MainButton href="/chat">Open</MainButton>
+    <GlobalReferenceEditor ariaLabel="Instructions" value="Write it." onChange={() => undefined} />
+    <Field type="search" label="Find" />
+    <QuietButton changes>Add</QuietButton>
+    <QuietButton>Compare</QuietButton>
+    <MoreMenu label="More" items={[
+      { key: 'link', label: 'Copy link', onSelect: () => undefined, onlyLooks: true },
+      { key: 'delete', label: 'Delete', onSelect: () => undefined },
+      { key: 'tests', label: 'All tests', href: '/harness' },
+    ]} />
     <ForOneself><TextField label="Search" /></ForOneself>
     <Needs right="admin"><button>Make a backup</button></Needs>
     <Needs right="admin" isShown><TextField label="Folders" /></Needs>
@@ -35,6 +45,13 @@ it('shows a person who may only look everything, with fields and switches off an
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   expect(screen.getByRole('link', { name: 'Open' })).toBeEnabled();
   expect(screen.getByLabelText('Search')).toBeEnabled();
+  expect(screen.getByLabelText('Find')).toBeEnabled();
+  expect(screen.getByLabelText('Instructions')).toHaveAttribute('contenteditable', 'false');
+  expect(screen.getByLabelText('Instructions')).toHaveAttribute('aria-readonly', 'true');
+  expect(screen.queryByRole('button', { name: 'Add' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Compare' })).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: 'More' }));
+  expect(screen.getAllByRole('menuitem').map(({ textContent }) => textContent)).toEqual(['Copy link', 'All tests']);
 });
 
 it('puts the sentence who may in the place of what only an admin of the workspace may do', () => {
