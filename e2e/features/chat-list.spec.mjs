@@ -222,7 +222,8 @@ test('a deleted chat leaves the person in the box of a new one, and one key brin
   await page.keyboard.press('ControlOrMeta+z');
   await openList(page);
   await expect(row).toBeVisible();
-  await change('chat-5', 'Chat 5');
+  // The row is back at once, the chat on the server a moment later.
+  await expect(() => change('chat-5', 'Chat 5')).toPass();
 });
 
 test('the search finds a chat far below, and the arrows open it', async ({ page }) => {
