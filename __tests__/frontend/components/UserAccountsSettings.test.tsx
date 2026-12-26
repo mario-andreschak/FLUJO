@@ -68,7 +68,8 @@ test('the owner of a FLUJO without accounts signs out here', async () => {
   });
   render(<UserAccountsSettings reloadPage={jest.fn()} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
-  expect(await screen.findByText('Owner authentication is unavailable.')).toBeInTheDocument();
+  fireEvent.click(await screen.findByRole('button', { name: 'Details' }));
+  expect(screen.getByText('Owner authentication is unavailable.')).toBeInTheDocument();
   expect(signOut).toHaveBeenCalledTimes(1);
 });
 

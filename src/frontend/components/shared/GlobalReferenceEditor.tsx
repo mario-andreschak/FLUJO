@@ -60,7 +60,6 @@ import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import './PromptBuilder/promptBuilder.css';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import type { Translator } from '@/frontend/i18n/core';
 import { pageWords } from '@/frontend/i18n/pageWords';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useDebouncedValue, useLater } from '@/frontend/hooks/timing';

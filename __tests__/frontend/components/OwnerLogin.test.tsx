@@ -96,7 +96,7 @@ test('exchanges a transient credential, clears it and goes on without browser st
 test.each([
   [401, 'wrong, too old or was taken back'],
   [403, 'does not count here'],
-  [503, 'unavailable'],
+  [503, 'does not work right now'],
 ])('says why the owner does not get in (%s), without server diagnostics or the credential', async (status, words) => {
   serve(OWNER_NEEDED, () => answer(status, { error: 'synthetic-private-path-or-secret' }));
   render(<OwnerLoginPage />);

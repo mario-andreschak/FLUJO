@@ -306,7 +306,7 @@ class FlowService {
   /** How somebody tried this agent, and what a step was given in its last runs. */
   async agentTries(flowId: string, step?: string): Promise<AgentTries> {
     const asked = step ? `?${new URLSearchParams({ step })}` : '';
-    return readAnswer(await fetch(`/api/flow/${encodeURIComponent(flowId)}/tries${asked}`));
+    return answerOf(await fetch(`/api/flow/${encodeURIComponent(flowId)}/tries${asked}`));
   }
 
   /** The agent as it is saved now, or nothing when it was deleted. */

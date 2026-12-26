@@ -15,7 +15,7 @@ describe('WorkspaceBootstrap deep links', () => {
     Object.defineProperty(window, 'fetch', { configurable: true, writable: true, value: fetchMock });
     render(<WorkspaceBootstrap><div>private data mounted</div></WorkspaceBootstrap>);
     expect(await screen.findByRole('heading', { name: 'Owner sign in' })).toBeInTheDocument();
-    expect(screen.getByLabelText(/^Owner credential/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Access code of the owner/)).toBeInTheDocument();
     expect(window.location.pathname).toBe('/chat');
     expect(screen.queryByText('private data mounted')).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
