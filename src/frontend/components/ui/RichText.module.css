@@ -1,10 +1,16 @@
 .text {
+  --gap: 12px;
+
   overflow-wrap: anywhere;
 }
 
 .block + .block,
 .section + .section {
-  margin-top: 12px;
+  margin-top: var(--gap);
+}
+
+.follows {
+  height: calc(var(--lines) * 1lh + var(--gaps) * var(--gap));
 }
 
 .oneOfMany {

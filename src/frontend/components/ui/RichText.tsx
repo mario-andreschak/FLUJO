@@ -1,6 +1,7 @@
 'use client';
 
-import { memo, startTransition, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, startTransition, useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import sumBy from 'lodash/sumBy';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { MARKDOWN_LINK_COMPONENTS } from '@/frontend/components/shared/MarkdownLink';
@@ -11,6 +12,9 @@ import { sectionsOf, type TextSection } from './textSections';
 import styles from './RichText.module.css';
 
 const plugins = [remarkGfm];
+
+/** Together they are longer than any window. */
+const SECTIONS_AT_ONCE = 3;
 
 const codeIn: NonNullable<Components['pre']> = ({ node, children }) => {
   const [code] = node?.children ?? [];
@@ -98,13 +102,17 @@ const Section = memo(function Section({ text, lines, isInCode, wholeCode, isOneO
 
 /**
  * Markdown, finished or still being written, of any length. Blocks that are finished stay as they are, and of a long
- * text only what is near the window is read and drawn.
+ * text only what is near the window is read and drawn. Its end is there at once, the rest follows between two frames.
  */
 export const RichText = memo(function RichText({ text }: { text: string }) {
   const sections = useMemo(() => sectionsOf(text), [text]);
+  const from = useDeferredValue(0, Math.max(0, sections.length - SECTIONS_AT_ONCE));
   return (
     <div className={styles.text}>
-      {sections.map((section, at) => (
+      {from > 0 && (
+        <div className={`${styles.section} ${styles.follows}`} style={{ '--lines': sumBy(sections.slice(0, from), 'lines'), '--gaps': from - 1 } as CSSProperties} />
+      )}
+      {sections.map((section, at) => at >= from && (
         <Section key={at} {...section} isOneOfMany={sections.length > 1} isLast={at === sections.length - 1} />
       ))}
     </div>

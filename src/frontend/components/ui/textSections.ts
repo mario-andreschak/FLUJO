@@ -69,7 +69,7 @@ function tableHead(section: string, next: string): string {
 export function sectionsOf(text: string): TextSection[] {
   const isLong = text.length > 2 * LETTERS;
   const codes = isLong ? codesIn(text) : [];
-  const targets = isLong ? text.match(LINK_TARGET)?.join('\n') : undefined;
+  const targets = isLong && text.includes(']:') ? text.match(LINK_TARGET)?.join('\n') : undefined;
   const sections: TextSection[] = [];
   let from = 0;
   let begins = '';
