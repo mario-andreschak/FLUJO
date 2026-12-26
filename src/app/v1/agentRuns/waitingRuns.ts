@@ -184,31 +184,25 @@ export async function followAskedRun(input: {
   conversationId: string;
   model: string;
   fleet: FleetAgentRun;
-  ingress: ChatIngressPermit;
+  signal?: AbortSignal;
   ask: KeptAsk;
   options: ChatRunOptions;
 }): Promise<Response | null> {
-  const { conversationId } = input;
-  const owner = claimChatIngress(input.ingress);
+  const { conversationId, ask, signal } = input;
+  const admission = await reserveCompletionStreamWhenAvailable(conversationId, { deadline: Date.now() + chatAdmissionWaitMs(), signal });
+  if (!admission) return completionStreamCapacityResponse();
+  let following = false;
   try {
-    const admission = await reserveCompletionStreamWhenAvailable(conversationId,
-      { deadline: Date.now() + chatAdmissionWaitMs(), signal: input.ingress.signal });
-    if (!admission) return completionStreamCapacityResponse();
-    let following = false;
-    try {
-      const left = await whenTakenUp(conversationId, input.ask, input.ingress.signal);
-      if (!left) return null;
-      continueAnsweredChat(rootOf(left, await loadWaitingParents(left)));
-      const state = await whenTakenUp(conversationId, input.ask, input.ingress.signal);
-      if (!state) return null;
-      if (!FlowExecutor.conversationStates.has(conversationId)) FlowExecutor.conversationStates.set(conversationId, state);
-      following = true;
-      return createStreamingResponse(input.model, conversationId, undefined, executionEventBus.currentSeq(conversationId),
-        admission, undefined, undefined, input.fleet, undefined, { ...input.options, callerTools: true, isKept: true, since: input.ask });
-    } finally {
-      if (!following) admission.release();
-    }
+    const left = await whenTakenUp(conversationId, ask, signal);
+    if (!left) return null;
+    continueAnsweredChat(rootOf(left, await loadWaitingParents(left)));
+    const state = await whenTakenUp(conversationId, ask, signal);
+    if (!state) return null;
+    if (!FlowExecutor.conversationStates.has(conversationId)) FlowExecutor.conversationStates.set(conversationId, state);
+    following = true;
+    return createStreamingResponse(input.model, conversationId, undefined, executionEventBus.currentSeq(conversationId),
+      admission, undefined, undefined, input.fleet, undefined, { ...input.options, callerTools: true, isKept: true, since: ask });
   } finally {
-    owner.release();
+    if (!following) admission.release();
   }
 }

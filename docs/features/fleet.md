@@ -2236,9 +2236,10 @@ default one.
   answers `FleetAskResult`. It asks the named agent or model (by name or
   `callAs`), else the machine's default agent, through that machine's
   `/v1/chat/completions` without streaming, and waits as long as that
-  machine works, or `timeoutSeconds` when given. Question and answer may have
-  any length. `conversationId` continues the same conversation
-  there.
+  machine works, or `timeoutSeconds` when given: then the call ends, the work
+  there goes on, and the message names the conversation to ask in later. Only a
+  Stop here stops it there too. Question and answer may have any length.
+  `conversationId` continues the same conversation there.
 - `POST /api/fleet/machines/[machineId]/teams` takes `FleetTeamStartRequest`
   and answers `FleetTeamStartResult` (201) through that machine's
   `POST /api/ultrateam`. `folder` is the path of a project of that machine
