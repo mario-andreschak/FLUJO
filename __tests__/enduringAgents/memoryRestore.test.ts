@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 
 import { DELETE as reopenRoute, POST as decideRoute } from '@/app/v1/personas/[personaId]/memories/[memoryId]/resolve-conflict/route';
+import { GET as copiesRoute } from '@/app/v1/personas/[personaId]/memories/copies/route';
 import { POST as restoreRoute } from '@/app/v1/personas/[personaId]/memories/[memoryId]/restore/route';
 import { GET as readSettings, PATCH as changeSettings } from '@/app/v1/personas/memory-settings/route';
 import { claimNextPersonaActivity, enqueuePersonaMailboxItem } from '@/backend/services/enduringAgents';
@@ -187,3 +188,17 @@ describe('confirming by itself what came up in several chats', () => {
     expect((await changeSettings(request('memory-settings', 'PATCH', { autoPromoteEnabled: 'yes' }))).status).toBe(400);
   }));
 });
+
+it('names the notes that say the same, the one that says the most first, and leaves out forgotten ones', () => withPersona(async (personaId) => {
+  const short = await known(personaId, 'Hollmann Mill delivers flour.');
+  const full = await known(personaId, 'Hollmann Mill delivers flour on Tuesdays.');
+  await known(personaId, 'The bakery has three ovens.');
+  const copies = async (id: string) => {
+    const response = await copiesRoute(request(`${id}/memories/copies`, 'GET'), { params: Promise.resolve({ personaId: id }) });
+    return { status: response.status, body: await response.json() };
+  };
+  expect(await copies(personaId)).toEqual({ status: 200, body: { groups: [[full.id, short.id]] } });
+  await forgetMemory(personaId, short.id);
+  expect(await copies(personaId)).toEqual({ status: 200, body: { groups: [] } });
+  expect((await copies('persona_nobody')).status).toBe(404);
+}));
