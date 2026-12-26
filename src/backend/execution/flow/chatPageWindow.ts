@@ -106,9 +106,9 @@ export async function followChatPage(
     ...(chat === undefined ? {} : { chat: await followChat(chat, from, session) }),
   };
   const positions = (): Positions => Object.fromEntries(Object.entries(parts).map(([name, part]) => [name, part.position]));
-  say(session, { type: 'hello', data: { life: serverLife, build: runningBuild(), pingEvery: PING_EVERY_MS, from: positions() } });
+  say(session, { type: 'hello', data: { life: serverLife, build: runningBuild(), pingEvery: PING_EVERY_MS, now: Date.now(), from: positions() } });
   Object.values(parts).forEach(part => part.begin());
-  const ping = () => say(session, { type: 'ping', data: { from: positions() } });
+  const ping = () => say(session, { type: 'ping', data: { now: Date.now(), from: positions() } });
   ping();
   const pings = setInterval(ping, PING_EVERY_MS);
   session.onCleanup(() => clearInterval(pings));

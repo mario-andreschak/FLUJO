@@ -3,7 +3,7 @@ import { meetingEventBus } from '@/backend/services/meetings/MeetingEventBus';
 import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import { getMeeting, isPersonaScopedMeeting, listMeetings } from '@/backend/services/meetings/store';
 import type { MeetingOrigin } from '@/shared/types/conversationSummary';
-import type { MeetingEvent, MeetingParticipant, MeetingRecord } from '@/shared/types/meeting';
+import type { MeetingEvent, MeetingParticipant, MeetingRecord, MeetingRestCode } from '@/shared/types/meeting';
 import type { StorageKey } from '@/shared/types/storage';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
 import { createLogger } from '@/utils/logger';
@@ -85,9 +85,10 @@ function comeToRest(room: SharedState, { status, error, errorCode }: Pick<Meetin
     setRecoveryTransition(room, 'cancelled');
     return;
   }
-  const lastError = { ...normalizeChatError(new Error(error ?? 'The meeting waits until you let it go on.')), ...(errorCode ? { code: errorCode } : {}) };
+  const code = errorCode ?? (error ? undefined : 'rests' satisfies MeetingRestCode);
+  const lastError = { ...normalizeChatError(new Error(error ?? 'The meeting waits until you let it go on.')), ...(code ? { code } : {}) };
   Object.assign(room, { lastError, lastResponse: { success: false, error: lastError.message } });
-  setRecoveryTransition(room, 'interrupted');
+  setRecoveryTransition(room, status === 'error' ? 'retryable_failure' : 'interrupted');
 }
 
 const RESTS: Partial<Record<MeetingEvent['type'], MeetingRecord['status']>> = {

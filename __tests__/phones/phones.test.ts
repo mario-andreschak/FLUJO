@@ -198,6 +198,11 @@ describe('what a phone is told next', () => {
     expect(tell!.topic).toBe('w/d w/a w/b');
   });
 
+  it('is told by FLUJO about something deleted that has no name any more', () => {
+    const { tell } = nextFor({ ...phone, shown: {} }, now({ ...about('d', 5), title: '' }), 0, words, 100);
+    expect(tell).toMatchObject({ message: { notification: { title: 'FLUJO', body: 'Needs you' } } });
+  });
+
   it('hears of new things although a clock was wrong once', () => {
     const { from: _new, ...fresh } = phone;
     expect(nextFor(fresh, { ...now(about('z', 9_000)), newestAt: 9_000 }, 0, words, 100)).toMatchObject({ changes: { from: 100, told: { 'w/z': 9_000 } } });

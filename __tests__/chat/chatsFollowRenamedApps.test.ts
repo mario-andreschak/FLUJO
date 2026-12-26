@@ -21,7 +21,7 @@ const callOf = (name: string) => [{ name: names().encodeToolName(name, 'echo'), 
 
 const add = async (name: string, says: string) => expect(await flujo.withApps((apps) => apps.updateServerConfig(name, {
   name, transport: 'stdio', command: process.execPath, args: [path.resolve('__tests__/mcp/fixtures/classicStdioServer.mjs')], env: { ECHO: says }, disabled: false,
-} as never))).toMatchObject({ name });
+} as never, { add: true }))).toMatchObject({ name });
 const rename = async (from: string, to: string) => expect(await flujo.withApps((apps) => apps.updateServerConfig(from, { name: to }))).toMatchObject({ name: to });
 
 const node = (id: string, type: string, properties: object = {}) => ({ id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } });
@@ -78,6 +78,33 @@ it('goes on with it when it gets another name while the chat works', async () =>
   await waitUntil(() => flujo.ai.told.at(-1)!.split(`answer of ${app}`).length === 3, { waitingFor: 'the second answer of the app' });
   await flujo.ai.goOn(`answer of ${app}`, 'Both came.');
   await isAnswered('Both came.');
+});
+
+it.each(['running', 'restarted'])('calls it in a step that was written with the old name (%s)', async (kind) => {
+  const id = setup.answerer.id;
+  const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+  const call = { kind: 'toolCall', toolName: 'echo', serverName: app, argumentsJson: '{}', executionMode: 'real', onError: 'fail' };
+  expect(await flowService.saveFlow({
+    id, name: id,
+    nodes: [
+      node('start', 'start'), node('call', 'static', { entries: [call] }), node('work', 'process', { boundModel: 'played', promptTemplate: 'You help.' }),
+      node('tools', 'mcp', { boundServer: app, enabledTools: ['echo'] }),
+    ],
+    edges: [
+      { id: 'start-call', source: 'start', target: 'call', data: { edgeType: 'standard' } },
+      { id: 'call-work', source: 'call', target: 'work', data: { edgeType: 'standard' } },
+      { id: 'tools-call', source: 'tools', target: 'call', data: { edgeType: 'mcp' } },
+    ],
+  } as unknown as Flow)).toMatchObject({ success: true });
+  const answersOfApp = () => flujo.ai.told.at(-1)!.split(`answer of ${app}`).length - 1;
+  await hasTalked();
+  expect(answersOfApp()).toBe(1);
+  await rename(app, `${app} new`);
+  if (kind === 'restarted') await flujo.restart();
+  await send('again');
+  await flujo.ai.goOn('again', 'Good.');
+  await isAnswered('Good.');
+  expect(answersOfApp()).toBe(2);
 });
 
 it('ends its work with it when it gets another name and is deleted then', async () => {
@@ -174,6 +201,14 @@ it('does not give the new app by the old name what was allowed for the renamed o
   await rename(app, `${app} new`);
   expect((await permissionsFor({ app, tool: 'echo', place })).permissions).toEqual([]);
   expect((await permissionsFor({ app: `${app} new`, tool: 'echo', place })).permissions).toHaveLength(1);
+});
+
+it('is the app of its agent under the last of two names that came at once', async () => {
+  const changed = await Promise.all(['one', 'two'].map((name) => flujo.withApps((apps) => apps.updateServerConfig(app, { name: `${app} ${name}` }))));
+  expect(changed).toMatchObject([{ name: `${app} one` }, { name: `${app} two` }]);
+  const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+  const agent = await flowService.getFlow(setup.answerer.id);
+  expect(agent?.nodes.find(({ id }) => id === 'tools')?.data.properties?.boundServer).toBe(`${app} two`);
 });
 
 it('is the app of an automation under its new name, also of one that is switched off', async () => {

@@ -1415,6 +1415,8 @@ export interface SharedState extends DebuggerStateView {
     isCancelled?: boolean;
     /** The last answer of a person to the end of the work here. Sent again, it changes nothing. */
     answerToEnd?: string;
+    /** Why the work had ended before the person let it begin again, for when they take that back. */
+    endBefore?: Pick<SharedState, 'lastError' | 'lastResponse' | 'recovery'>;
     // --- Added fields for UI listing ---
     title: string;
     /** The title FLUJO made from the first message. While it is still the title, the AI that answers may name the chat. */

@@ -2,7 +2,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { StorageKey } from '../../shared/types/storage';
+import { StorageKey, type Settings } from '../../shared/types/storage';
 import { createLogger } from '@/utils/logger';
 
 // Create a logger instance for this file
@@ -90,29 +90,34 @@ export class StorageSaveError extends Error {
   }
 }
 
-export const saveItem = async <T,>(key: StorageKey, value: T): Promise<void> => {
-  log.verbose('saveItem: Entering method'); // Changed to verbose
+async function post<Answer>(body: unknown): Promise<Answer> {
   try {
     const response = await fetch('/api/storage', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
-        key,
-        value,
-      }),
+      body: JSON.stringify(body),
     });
 
     if (!response.ok) {
       const { code } = await response.json().catch(() => ({})) as { code?: string };
       throw new StorageSaveError(response.status, code);
     }
+    return await response.json();
   } catch (error) {
     log.error('Error saving to storage:', error);
     throw error;
   }
+}
+
+export const saveItem = async <T,>(key: StorageKey, value: T): Promise<void> => {
+  await post({ key, value });
 };
+
+/** Saves what is different between `base` and `value`. What others saved meanwhile stays; gives back what is saved now. */
+export const saveSettingsChange = async (base: Settings, value: Settings): Promise<Settings> =>
+  (await post<{ value: Settings }>({ key: StorageKey.SPEECH_SETTINGS, base, value })).value;
 
 export const loadItem = async <T,>(key: StorageKey, defaultValue: T): Promise<T> => {
   log.verbose('loadItem: Entering method'); // Changed to verbose

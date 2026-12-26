@@ -11,7 +11,11 @@ agree on what is shown. How the server keeps its side is in
 
 - `src/shared/types/chatPage.ts`: requests, answers and stream words, and the
   one order of the chat list (`compareChats`, `isInChatList`), used by the
-  server to cut pages and by the page to place a changed chat.
+  server to cut pages and by the page to place a changed chat. `chatGroupOf`
+  alone says which chats need the person: the group, its number, the window
+  title, the menu button of a phone, Start and the filter all ask it. A failure
+  needs the person until its news were seen (`isNewFailure`); a question until
+  it is answered.
 - `src/frontend/chat/api`: typed requests and the one stream of a window.
 - `src/frontend/chat/store`: what the page knows. Plain TypeScript, no React.
   `store/react.tsx` connects it with React parts.
@@ -46,7 +50,9 @@ The first word of a stream, `hello`, says from which numbers the stream goes on.
 These are the numbers the page asked for, or the present ones when the page had
 none or the server cannot say the missed words again. Every `ping` says up to
 which numbers everything was said. A copy that is behind them is read again, so
-a word that got lost anywhere is made good with the next ping.
+a word that got lost anywhere is made good with the next ping. `hello` and every
+`ping` also say the server's time (`now`): the page counts how long something
+takes with it, because the clock of a phone can be wrong.
 
 `hello` also names the server's life. Numbers that the server had given but not
 saved before a restart can be given again for something else, so with another
@@ -60,7 +66,8 @@ A window has one stream for the list, the matters and the opened chat, on every
 page. A browser allows only a few open connections to one server, so windows that
 nobody looks at let go of theirs. One of them for each workspace keeps it (it
 holds a lock of the browser, `flujo-keeps-watch-over-chats`) and tells the news.
-When it closes, the browser hands the lock to the next one. Chats that were opened before stay in memory (ten, more on machines with much memory),
+When it closes, the browser hands the lock to the next one. Without HTTPS the windows
+agree on it among themselves (`utils/windowLock.ts`). Chats that were opened before stay in memory (ten, more on machines with much memory),
 are shown at once when the person comes back, and catch up from their number.
 
 Every error of the stream, and silence for two pings, ends it. It is opened
@@ -236,6 +243,26 @@ the list every chat and every opened helper keeps its place (`heldEntries`,
 pointer leaves, when the person writes somewhere or goes to another window, and
 when an action was done with a chat.
 
+A row can stand for several chats: `troubleOf` names what fails again and again,
+and `entriesOf` makes one row of all with the same name in the same group.
+`foldedEntries` then leaves out what is too much for the groups on top. Only what
+is shown is folded: counts, "choose all" and "Put away everything that failed" go
+by the whole list. "Put away" in the list and on Start sets the mark `seenAt` of
+each chat, for this person, so "Undo" takes the mark back and nothing about the
+chat itself has changed. "Put away" on the card inside a chat ends the question
+for everybody. "Try again" lets the chats begin again; its "Undo" is the answer
+`take-back`: the work stops and the chat ends again for the reason it had before
+(`endBefore` in its state). `canTryAgain` says for which chats there is a "Try
+again": not for a meeting, which goes on in its own way.
+
+A chat that is opened comes into view once. What happens to its row afterwards
+moves nothing, so a person can open one failure after the other.
+
+A chat of a linked machine has no row on this machine's server. What was seen of
+it here is kept in the same marks under its id (`PATCH
+/v1/chat/conversations/marks` takes it), and stands in its matter as `seenAt`
+(`matterNews.ts`); the page makes its row from that.
+
 The rows of helpers are not in the list. They come when a person opens the helpers
 of a chat (`helpersOf`) and stand among the other rows of the state, so that a
 row, its menu and "Stop" know a helper the same way as a chat.
@@ -290,9 +317,16 @@ chat would share its pages, and each would let go of what the other one shows.
 Every change of a box is written to IndexedDB at once, one write at a time, and
 compared by time inside the transaction, so of two windows the newest wins. The
 bytes of a file are stored once and stay until no draft and no message on its
-way has the file. Drafts, unsent messages and reading places belong to one
-workspace and, with sign-in for several people, to one person. A slow device
+way has the file. Drafts, unsent messages, reading places and what somebody
+opened in a talk belong to one workspace and, with sign-in for several people, to one person. A slow device
 does not hold up the page: after a second the chat opens at its end.
+
+A page that goes away cannot finish such a write, and one that just opened may not
+have read the device yet. `flush()` therefore leaves what is not written in
+`localStorage` (`utils/leftBehind.ts`), which happens at once. The next page takes it:
+the newest draft wins, and words typed before the old draft was read stand behind it.
+When it was not known yet who used the page, only a sign-in on this browser takes
+the words away, so nobody else gets them.
 
 Beside text, names and files a draft keeps the skills chosen for the next message,
 with their names, and, for a new chat, what the person chose of who answers, folder

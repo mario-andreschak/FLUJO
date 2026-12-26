@@ -52,6 +52,7 @@ import {
 import { migrateEnduringAgentDirectoryShards } from '@/backend/services/enduringAgents/directoryShardingMigration';
 import { expireMcpRemoteTasks } from '@/backend/services/mcp/remoteTaskStore';
 import { resumeRemoteMcpTasks } from '@/backend/services/mcp/remoteTaskResume';
+import { untilItWorks } from '@/backend/startup';
 import { migrateWorkspaceLayout } from '@/backend/services/workspace/migration';
 import { endPrograms } from '@/backend/services/newVersions/programs';
 import { isWorkerMode, setWorkerBootstrapStatus } from '@/backend/services/workspace/workerMode';
@@ -63,6 +64,7 @@ import {
   listKnownWorkspaceNames,
   listWorkspaces,
   runWithWorkspace,
+  workspaceExists,
 } from '@/utils/workspace';
 
 const log = createLogger('backend/init');
@@ -299,6 +301,11 @@ const resumeAppInstallations = () => sweepEveryWorkspace('app installation', asy
   return resumeInterruptedInstallations();
 });
 
+const followAppRenames = () => sweepEveryWorkspace('app rename', async () => {
+  const { followServerRenames } = await import('@/backend/services/mcp/serverRename');
+  return followServerRenames();
+});
+
 function armRetentionSweep(): void {
   // Human steps (#1095): a deadline must hold even when nobody looks, and a saved answer
   // must not be lost when FLUJO stopped before the run went on. Once now, then every minute.
@@ -354,7 +361,10 @@ function armRetentionSweep(): void {
   }
   // An update or installation of an app goes on after a restart, right before the apps start.
   if (!global.__flujo_app_installation_cron) {
-    global.__flujo_app_installation_cron = new Cron('* * * * *', { unref: true }, () => { void resumeAppInstallations(); });
+    global.__flujo_app_installation_cron = new Cron('* * * * *', { unref: true }, () => {
+      void resumeAppInstallations();
+      void followAppRenames();
+    });
     log.info('Armed app installation sweep (every minute)');
   }
   // Ultracode workflows (#1706): a run FLUJO was running when it stopped goes on by
@@ -562,9 +572,11 @@ export function ensureWorkspaceInitialized(workspace: string): Promise<void> {
  *
  * Automations are workspace-owned background work, so waiting until a user
  * opens a tab would leave schedules and webhooks in inactive workspaces
- * unarmed. Workspaces are initialized sequentially to avoid a startup stampede;
- * a broken workspace is logged and isolated from the others. Failure of the
- * installation-wide layout barrier or workspace enumeration still rejects.
+ * unarmed. Workspaces are initialized one after the other to avoid a startup
+ * stampede; one that cannot start yet (a full disk, for example) is tried again
+ * by itself while the others go on, and this resolves once all of them run.
+ * Failure of the installation-wide layout barrier or workspace enumeration
+ * still rejects.
  * Only the default workspace starts its tool servers here; the others start
  * theirs when opened or first used (workspaceToolServerStart.ts).
  */
@@ -580,13 +592,19 @@ export async function ensureAllWorkspacesInitialized(): Promise<void> {
   }
   const workspaces = await listWorkspaces();
   startToolServersOnFirstUse(workspaces.map(workspace => workspace.name));
-  for (const workspace of workspaces) {
-    try {
-      await ensureWorkspaceInitialized(workspace.name);
-    } catch (error) {
-      log.error(`Initialization failed for workspace ${workspace.name}`, error);
-    }
+  const starting: Promise<void>[] = [];
+  for (const { name } of workspaces) {
+    await new Promise<void>(tried => {
+      starting.push(untilItWorks(`workspace ${name}`, async () => {
+        try {
+          if (name === DEFAULT_WORKSPACE || await workspaceExists(name)) await ensureWorkspaceInitialized(name);
+        } finally {
+          tried();
+        }
+      }));
+    });
   }
+  await Promise.all(starting);
 }
 
 async function runInitialization(): Promise<void> {
@@ -714,6 +732,7 @@ function startSecretDependentServices(): Promise<void> {
 
       // Their files may be changed only halfway: such an app starts when it is finished.
       await resumeAppInstallations();
+      await followAppRenames();
 
       // startEnabledServers() never rejects in practice (it catches per-server
       // failures) and always clears the startup flag in its own finally, so we

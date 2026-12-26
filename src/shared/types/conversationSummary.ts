@@ -5,10 +5,11 @@ import type { FlowInvocationSource } from './execution/invocation';
 
 /**
  * Persisted conversation-list sidecar version, shared by its writer and recovery.
- * Version 13 says which chats are the memory upkeep of an agent. Sidecars of
- * other versions are shown until their chat has been read again.
+ * Version 14 says more about why a chat ended, and which chats are the memory
+ * upkeep of an agent. Sidecars of other versions are shown until their chat has
+ * been read again.
  */
-export const CONVERSATION_SUMMARY_VERSION = 13;
+export const CONVERSATION_SUMMARY_VERSION = 14;
 
 export type ConversationStatus = ChatRunStatus;
 

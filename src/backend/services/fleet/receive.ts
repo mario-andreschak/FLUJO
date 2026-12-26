@@ -210,7 +210,7 @@ async function storeServer(transfer: FleetTransferItem): Promise<Outcome> {
     if ('oauthClientSecret' in existing) config.oauthClientSecret ??= '';
   }
   if (missing.length > 0) config.disabled = true;
-  const result = await mcpService.updateServerConfig(config.name, config);
+  const result = await mcpService.updateServerConfig(config.name, config, { add: true });
   if ('error' in result) {
     throw FleetError.of('INVALID_REQUEST', 'This app could not be saved there.', { detail: String(result.error) });
   }

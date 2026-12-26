@@ -5,7 +5,7 @@ import { Box, LinearProgress, Stack, Typography } from '@mui/material';
 import { Fold, LongList, Question, QuietButton, StatusLabel, type StatusState } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
-import { workspacePageUrl } from '@/frontend/utils/workspaceSelection';
+import { withWorkspaceUrl, workspacePageUrl } from '@/frontend/utils/workspaceSelection';
 import { isAtWork, type BackupJob, type LeftOut, type LeftOutReason } from '@/shared/types/backup';
 import { RESTORE_PARTS } from './BackupParts';
 import { saveBackup, type SendingFile } from './useBackups';
@@ -73,7 +73,7 @@ interface BackupJobsProps {
 
 /** What is being saved or restored, how far it is, and the backups that are kept here. */
 export default function BackupJobs({ backups, file, onReview, onRestore, onSendAgain, onAsk }: BackupJobsProps) {
-  const { t, formatDate, formatList, formatNumber } = useI18n();
+  const { t, tp, formatDate, formatList, formatNumber } = useI18n();
   const size = useSize();
   const [toRemove, setToRemove] = useState<BackupJob | null>(null);
   const [asking, setAsking] = useState(false);
@@ -94,6 +94,9 @@ export default function BackupJobs({ backups, file, onReview, onRestore, onSendA
     const [restoreState, text] = RESTORED[restore?.status ?? 'failed'];
     return [restoreState, t(text)];
   };
+
+  const reasonOf = ({ selection, reason }: LeftOut): TranslationKey =>
+    reason === 'agent-memory' && selection === 'automations' ? 'settings.backup.leftOut.agentAutomations' : REASONS[reason];
 
   const nameOf = ({ selection, name, chat, count }: LeftOut) => {
     if (count !== undefined) return formatNumber(count);
@@ -126,6 +129,9 @@ export default function BackupJobs({ backups, file, onReview, onRestore, onSendA
             {isKept && <QuietButton onClick={() => onRestore?.(backup)}>{t('settings.backup.restoreAction')}</QuietButton>}
             {state === 'review' && <QuietButton onClick={() => onReview?.(backup)}>{t('settings.personaRecovery.inspect')}</QuietButton>}
             {agents && state === 'finished' && <QuietButton href={workspacePageUrl(agents.destination)}>{t('settings.personaRecovery.open')}</QuietButton>}
+            {state === 'finished' && !!restore?.selectionResults?.automations?.restored && (
+              <QuietButton href={withWorkspaceUrl('/automation/triggers')}>{t('settings.backup.openAutomations')}</QuietButton>
+            )}
             {mayTryAgain && <QuietButton onClick={() => onAsk('POST', backup)}>{t('common.tryAgain')}</QuietButton>}
             <QuietButton onClick={() => { if (isKept) { setToRemove(backup); setAsking(true); } else onAsk('DELETE', backup); }}>
               {t(atWork ? 'settings.backup.stop' : 'settings.backup.remove')}
@@ -133,12 +139,18 @@ export default function BackupJobs({ backups, file, onReview, onRestore, onSendA
           </>
         )}
       >
+        {state === 'finished' && !!restore?.automations?.switchedOff && (
+          <Typography sx={{ my: 1 }}>{tp('settings.backup.switchedOff', restore.automations.switchedOff)}</Typography>
+        )}
+        {state === 'finished' && !!restore?.automations?.newAddress && (
+          <Typography sx={{ my: 1 }}>{tp('settings.backup.newAddress', restore.automations.newAddress)}</Typography>
+        )}
         {leftOut.length > 0 && !atWork && (
           <Fold title={t(kind === 'backup' ? 'settings.backup.leftOut.backup' : 'settings.backup.leftOut.restore')}>
             <LongList items={leftOut} itemKey={leftOutKey}>
               {entry => (
                 <Typography variant="body2" sx={{ py: 0.5, overflowWrap: 'anywhere' }}>
-                  {t(REASONS[entry.reason], { name: nameOf(entry) })}
+                  {t(reasonOf(entry), { name: nameOf(entry) })}
                 </Typography>
               )}
             </LongList>

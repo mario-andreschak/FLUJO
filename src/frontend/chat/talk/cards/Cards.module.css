@@ -14,14 +14,47 @@
   background: var(--wait-soft);
 }
 
-.failed {
-  border-color: color-mix(in srgb, var(--bad) 40%, var(--bad-soft));
-  background: var(--bad-soft);
-}
-
+.failed,
 .plain {
   border-color: var(--line);
   background: none;
+}
+
+.failed {
+  border-inline-start: 3px solid var(--bad);
+}
+
+.failed > .title {
+  display: flex;
+  gap: 8px;
+}
+
+.failed > .title svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 1.5px;
+  color: var(--bad);
+}
+
+.oneLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.oneLine .title {
+  color: var(--text-3);
+  font-size: 13.5px;
+  font-weight: 400;
+}
+
+.oneLine .buttons {
+  margin: 0;
 }
 
 .title {

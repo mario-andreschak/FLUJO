@@ -1,4 +1,5 @@
 import omit from 'lodash/omit';
+import { serverNow } from '@/frontend/services/serverClock';
 import { beginningAgain } from '@/shared/chatRun';
 import { chatOfEnd, type ConversationListItem, type MatterAnswer } from '@/shared/types/chatPage';
 import type { OwnChange } from './core';
@@ -19,7 +20,7 @@ export function afterAnswerToEnd(matterId: string, { action, id = '' }: MatterAn
   if (chat === undefined) return undefined;
   const chats = new Set([chat]);
   if (action !== 'retry') return { chats, row: row => row && isPutAway(row) };
-  const run = beginningAgain(id, Date.now());
+  const run = beginningAgain(id, serverNow());
   return {
     chats,
     row: row => !row || row.run ? row : { ...goesOn(row), run: run.id },

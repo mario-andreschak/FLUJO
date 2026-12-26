@@ -11,8 +11,8 @@ import PriorityHighRounded from '@mui/icons-material/PriorityHighRounded';
 import RemoveRounded from '@mui/icons-material/RemoveRounded';
 import { CutText, QuietButton, Raw } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useInterval } from '@/frontend/hooks/timing';
 import { useDuration } from '@/frontend/hooks/useDuration';
+import { useServerNow } from '@/frontend/services/serverClock';
 import { isGone } from '../store/asking';
 import type { ProgressSection } from './place';
 import type { ServerCopy } from './useServerCopy';
@@ -62,8 +62,7 @@ export function Mark({ state }: { state: MarkState }) {
 /** How long something takes. While it goes on, it counts. */
 export function Took({ from, to }: { from: number; to?: number }) {
   const duration = useDuration();
-  const [now, setNow] = useState(() => Date.now());
-  useInterval(() => setNow(Date.now()), to === undefined ? 1000 : null);
+  const now = useServerNow(to === undefined ? 1000 : null);
   return <span className={styles.took}>{duration(Math.max(0, (to ?? now) - from))}</span>;
 }
 

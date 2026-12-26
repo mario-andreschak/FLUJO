@@ -1,6 +1,7 @@
 import omit from 'lodash/omit';
 import { v4 as uuid } from 'uuid';
 import type { ChatPageApi, MessagePatch } from '@/frontend/chat/api';
+import { byServerClock } from '@/frontend/services/serverClock';
 import type { McpAppModelContext, McpAppModelContextMap } from '@/shared/types/chat';
 import type { ChangeAnswer, ChatSetup, ConversationListItem, FileReference, SendMessage } from '@/shared/types/chatPage';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
@@ -143,7 +144,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
         when,
         to,
         into,
-        acceptedAt: createdAt,
+        acceptedAt: byServerClock(createdAt),
         ...(refused ? { state: 'failed', problem: refused } : { state: 'sending' }),
       },
       change: {

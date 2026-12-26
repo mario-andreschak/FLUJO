@@ -47,12 +47,12 @@ export async function seed(request: SeedRequest, log: (line: string) => void): P
   const agents = await step('Agents', () => seedAgents(plan, models, apps));
   const standIns = await step('Agents to try out', () => seedStandInAgents(plan, models, apps[0]));
   const personas = await step('Agents with memory', () => seedPersonas(plan));
-  await step('Automations', () => seedAutomations(plan, agents, apps));
+  const automations = await step('Automations', () => seedAutomations(plan, agents, apps));
   await step('Tickets', () => seedTickets(plan));
   const [longestMeeting] = await step('Meetings', () => seedMeetings(plan, agents, personas));
   await step('Machines', () => seedMachines(plan));
   await step('Usage', () => seedUsage(plan, agents, models));
-  const chats = await step('Chats', () => new ChatSeeder({ ...plan, agents, projects }).all());
+  const chats = await step('Chats', () => new ChatSeeder({ ...plan, agents, projects, automations }).all());
   await step('A deleted agent', () => flowService.deleteFlow(agents[agents.length - 1].id));
   await step('Automations go on', () => getSchedulerService().setPaused(false));
   await step('The small lists of what is saved', () => openCollectionIndexes().then(saveIndexesNow));

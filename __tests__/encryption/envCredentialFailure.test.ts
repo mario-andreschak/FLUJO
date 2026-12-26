@@ -5,9 +5,10 @@ const store = new Map<string, unknown>();
 const mockEncrypt = jest.fn<Promise<string | null>, [string]>();
 const mockInitialized = jest.fn<Promise<boolean>, []>();
 const mockInitialize = jest.fn<Promise<boolean>, []>();
+const mockSave = jest.fn(async (key: string, value: unknown) => { store.set(key, value); });
 jest.mock('@/utils/storage/backend', () => ({
-  saveItem: jest.fn(async (key: string, value: unknown) => { store.set(key, value); }),
-  loadItem: jest.fn(async (key: string, fallback: unknown) => store.get(key) ?? fallback),
+  loadItem: async (key: string, fallback: unknown) => store.get(key) ?? fallback,
+  inItemTurn: async (key: string, task: (save: (value: unknown) => Promise<void>) => unknown) => task(value => mockSave(key, value)),
 }));
 jest.mock('@/utils/encryption/secure', () => ({
   encryptWithPassword: (...args: [string]) => mockEncrypt(...args),
@@ -17,7 +18,6 @@ jest.mock('@/utils/encryption/secure', () => ({
 }));
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => null }));
 
-import { saveItem } from '@/utils/storage/backend';
 import { POST } from '@/app/api/env/route';
 
 const previous = {
@@ -62,7 +62,7 @@ describe.each<Action>(['set', 'setAll'])('%s environment variables', (action) =>
     const body = await response.json();
     expect(body.error).toContain('no variables were saved');
     expect(JSON.stringify(body)).not.toContain(fakeSecret);
-    expect(saveItem).not.toHaveBeenCalled();
+    expect(mockSave).not.toHaveBeenCalled();
     expect(store.get(StorageKey.GLOBAL_ENV_VARS)).toEqual(previous);
     expect(JSON.stringify(store.get(StorageKey.GLOBAL_ENV_VARS))).not.toContain('encrypted_failed:');
   });
@@ -74,14 +74,14 @@ describe.each<Action>(['set', 'setAll'])('%s environment variables', (action) =>
     const response = await POST(request(action));
     expect(response.status).toBe(500);
     expect(mockEncrypt).not.toHaveBeenCalled();
-    expect(saveItem).not.toHaveBeenCalled();
+    expect(mockSave).not.toHaveBeenCalled();
     expect(store.get(StorageKey.GLOBAL_ENV_VARS)).toEqual(previous);
   });
 
   it('persists encrypted values only after all requested secrets succeed', async () => {
     const response = await POST(request(action));
     expect(response.status).toBe(200);
-    expect(saveItem).toHaveBeenCalledTimes(1);
+    expect(mockSave).toHaveBeenCalledTimes(1);
     expect(store.get(StorageKey.GLOBAL_ENV_VARS)).toMatchObject({
       API_TOKEN: { value: 'encrypted:v2:authenticated-ciphertext', metadata: { isSecret: true } },
     });

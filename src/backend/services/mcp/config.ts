@@ -6,6 +6,8 @@ import { StorageKey } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
 import { EnvVarValue, MCPLaunchSpec, MCPServerConfig, MCPServerSource, MCPStdioConfig, MCPWebSocketConfig, MCPServiceResponse, MCPSSEConfig, MCPStreamableConfig } from '@/shared/types/mcp';
 import { getWorkspaceDataDir, remapLegacyDefaultWorkspaceReference } from '@/utils/workspace';
+import { withNamesLeft } from './appNames';
+import { namesOfSameApp, settleNames } from './connectionNames';
 import { holdsServerConfigTurn, withServerConfigTurn, type ServerConfigTurn } from './serverConfigTurn';
 import { assertMcpTransport, McpTransportError, storedMcpTransport } from './transportAdmission';
 
@@ -98,11 +100,12 @@ type StoredServerConfig = Partial<MCPServerConfig> & Record<string, unknown>;
 /** The record of one server, without reading the file of all servers again. */
 async function storedServer(name: string): Promise<Record<string, StoredServerConfig>> {
   const saved = await rememberedItem<Record<string, StoredServerConfig>>(StorageKey.MCP_SERVERS, {});
-  return Object.hasOwn(saved, name) ? { [name]: structuredClone(saved[name]) } : {};
+  return Object.fromEntries(namesOfSameApp(name).filter((one) => Object.hasOwn(saved, one)).map((one) => [one, structuredClone(saved[one])]));
 }
 
 /**
- * Load MCP server configurations from storage: all of them, or the one called `only`.
+ * Load MCP server configurations from storage: all of them, or the one called `only`, under
+ * whichever of its names it is saved.
  */
 export async function loadServerConfigs(only?: string): Promise<MCPServerConfig[] | MCPServiceResponse> {
   log.debug('Entering loadServerConfigs method');
@@ -364,10 +367,12 @@ export async function saveConfig(configs: Map<string, MCPServerConfig>, turn: Se
     for (const config of configs.values()) assertMcpTransport(config);
     const mcpServers = Object.fromEntries(
       // Return each entry with the server name as the key
-      Array.from(configs.entries()).map(([name, config]) => [name, toStoredConfig(config)])
+      Array.from(configs.entries()).map(([name, config]) =>
+        [name, toStoredConfig(withNamesLeft(config, former => former.name !== name && configs.has(former.name)))])
     );
 
     await saveItem(StorageKey.MCP_SERVERS, mcpServers);
+    settleNames(new Set(configs.keys()));
     return { success: true };
   } catch (error) {
     if (error instanceof McpTransportError) {

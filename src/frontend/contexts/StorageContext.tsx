@@ -1,13 +1,10 @@
 "use client";
 
 import React, { createContext, useContext, useCallback, useState, useEffect, useRef } from 'react';
-import {
-  saveItem,
-  StorageKey,
-} from '@/utils/storage';
-import { isSecretEnvVar } from '@/utils/shared/common';
-import { changeSharedValues } from '@/frontend/services/sharedValues';
+import { saveSettingsChange, StorageKey } from '@/utils/storage';
+import { changeSharedValues, ValuesChanged } from '@/frontend/services/sharedValues';
 import { createLogger } from '@/utils/logger';
+import type { ShownValue, ShownValues, ValuesChangedMeanwhile } from '@/shared/types/storage/globalValues';
 import { mayNow } from '@/frontend/access/rights';
 import { Settings } from '@/shared/types/storage/storage';
 import { createDefaultSettings } from '@/shared/config/defaultSettings';
@@ -19,19 +16,21 @@ import {
 // Create a logger instance for this file
 const log = createLogger('frontend/contexts/StorageContext');
 
+export interface GlobalEnvChanges {
+  removed?: string[];
+  /** A new name with the one it was stored under, so a masked secret keeps its stored value; the old name stays. */
+  renames?: Record<string, string>;
+  /** Values the person has seen since the page loaded them, so their change counts over these. */
+  seen?: ValuesChangedMeanwhile['current'];
+}
+
 interface StorageContextType {
   setKey: (key: string) => Promise<void>;
   changeKey: (oldKey: string, newKey: string) => Promise<boolean>;
   verifyKey: (key: string) => Promise<boolean>;
-  globalEnvVars: Record<string, { value: string, metadata: { isSecret: boolean } }>;
-  /**
-   * Saves `vars` and removes `changes.removed` in one write. `changes.renames` maps a new name to the
-   * name it was stored under, so a masked secret keeps its stored value; the old name stays stored.
-   */
-  setGlobalEnvVars: (
-    vars: Record<string, { value: string, metadata: { isSecret: boolean } } | string>,
-    changes?: { removed?: string[]; renames?: Record<string, string> },
-  ) => Promise<void>;
+  globalEnvVars: ShownValues;
+  /** Saves `vars`, which holds only what the person changed, and removes `changes.removed`, all in one write. */
+  setGlobalEnvVars: (vars: Record<string, ShownValue>, changes?: GlobalEnvChanges) => Promise<void>;
   isLoading: boolean; // Loading state
   settings: Settings; // Application settings
   /**
@@ -60,7 +59,7 @@ const StorageContext = createContext<StorageContextType>({
   setKey: async () => {},
   changeKey: async () => false,
   verifyKey: async () => false,
-  globalEnvVars: {} as Record<string, { value: string, metadata: { isSecret: boolean } }>,
+  globalEnvVars: {},
   setGlobalEnvVars: async () => {},
   isLoading: true,
   settings: createDefaultSettings(),
@@ -76,7 +75,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // Track whether settings were genuinely read from storage (vs. the locked
   // 423 fallback to defaults). See StorageContextType.settingsHydrated.
   const [settingsHydrated, setSettingsHydrated] = useState(false);
-  const [globalEnvVars, setGlobalEnvVarsState] = useState<Record<string, { value: string, metadata: { isSecret: boolean } }>>({});
+  const [globalEnvVars, setGlobalEnvVarsState] = useState<ShownValues>({});
   const [settings, setSettings] = useState<Settings>(createDefaultSettings);
 
   // Define encryption-related functions first
@@ -212,13 +211,9 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
         return undefined;
       }
       const data = await response.json();
-      const loadedSettings = data.value ?? defaultSettings;
-      if (data.value == null && mayNow('edit')) {
-        // Persist fresh-install defaults so backend-only feature checks see the
-        // same values as the settings UI. Existing settings are never merged or
-        // rewritten here, preserving every prior explicit choice.
-        await saveItem(StorageKey.SPEECH_SETTINGS, defaultSettings);
-      }
+      // Persist fresh-install defaults so backend-only feature checks see the
+      // same values as the settings UI. Settings saved by now stay as they are.
+      const loadedSettings = data.value ?? (mayNow('edit') ? await saveSettingsChange(defaultSettings, defaultSettings) : defaultSettings);
       log.debug('Loaded settings from storage', { settings: loadedSettings });
       setSettings(loadedSettings);
       setSettingsHydrated(true);
@@ -279,46 +274,25 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, [loadSettings]);
 
   const setGlobalEnvVars = useCallback(async (
-    vars: Record<string, { value: string, metadata: { isSecret: boolean } } | string>,
-    { removed = [], renames = {} }: { removed?: string[]; renames?: Record<string, string> } = {},
+    vars: Record<string, ShownValue>,
+    { removed = [], renames = {}, seen = {} }: GlobalEnvChanges = {},
   ) => {
     log.debug('setGlobalEnvVars: Entering method');
     try {
       // Use the server-side API to securely store environment variables
-      await changeSharedValues({ action: 'setAll', variables: vars, remove: removed, renames });
-
-      // Secrets show as asterisks. Variables left out of `vars` (unchanged secrets) stay as they were.
-      const displayVars: Record<string, { value: string, metadata: { isSecret: boolean } }> = {};
-      for (const [key, varData] of Object.entries(vars)) {
-        // Handle both string values (old format) and object values (new format)
-        const value = typeof varData === 'object' && varData !== null && 'value' in varData
-          ? varData.value
-          : varData as string;
-          
-        const metadata = typeof varData === 'object' && varData !== null && 'metadata' in varData
-          ? varData.metadata
-          : { isSecret: isSecretEnvVar(key) };
-        
-        if (metadata.isSecret) {
-          displayVars[key] = { value: '********', metadata };
-        } else {
-          displayVars[key] = { value, metadata };
-        }
-      }
-      
-      setGlobalEnvVarsState((previous) => {
-        const next = { ...previous };
-        for (const key of removed) if (!(key in vars)) delete next[key];
-        for (const [newKey, oldKey] of Object.entries(renames)) {
-          if (previous[oldKey]) next[newKey] = previous[oldKey];
-        }
-        return { ...next, ...displayVars };
-      });
+      setGlobalEnvVarsState(await changeSharedValues({
+        action: 'setAll',
+        variables: vars,
+        remove: removed,
+        renames,
+        seen: Object.fromEntries([...Object.keys(vars), ...removed]
+          .map((name) => [name, (Object.hasOwn(seen, name) ? seen[name] : globalEnvVars[name])?.revision ?? null])),
+      }));
     } catch (error) {
-      log.error('setGlobalEnvVars: Error setting environment variables:', error);
+      if (!(error instanceof ValuesChanged)) log.error('setGlobalEnvVars: Error setting environment variables:', error);
       throw error;
     }
-  }, []);
+  }, [globalEnvVars]);
 
   const earlierSaves = useRef<Promise<unknown>>(Promise.resolve());
   const updateSettings = useCallback((change: (current: Settings) => Settings) => {
@@ -326,9 +300,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const saved = await loadSettings();
       if (!saved) throw new Error('The saved settings could not be read');
       const changed = change(saved);
-      if (changed === saved) return;
-      await saveItem(StorageKey.SPEECH_SETTINGS, changed);
-      setSettings(changed);
+      if (changed !== saved) setSettings(await saveSettingsChange(saved, changed));
     });
     earlierSaves.current = save.catch(() => undefined);
     return save;

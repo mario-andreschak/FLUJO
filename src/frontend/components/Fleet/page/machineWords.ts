@@ -1,6 +1,7 @@
 import type { StatusState } from '@/frontend/components/ui';
 import type { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
+import { serverNow } from '@/frontend/services/serverClock';
 import type { FleetAddressKind, FleetMachineView, FleetToldAction } from '@/shared/types/fleet';
 import { STEP_LABELS } from '../cloudSteps';
 import { isBuilding } from '../creations';
@@ -25,7 +26,7 @@ export function systemName(platform: string | undefined): string | undefined {
   return Object.hasOwn(SYSTEM_NAMES, system) ? SYSTEM_NAMES[system] : platform;
 }
 
-const isToday = (at: Date) => at.toDateString() === new Date().toDateString();
+const isToday = (at: Date) => at.toDateString() === new Date(serverNow()).toDateString();
 
 /** "18:02", with the day when it was not today. */
 export function clock(iso: string, { formatDate }: Pick<Words, 'formatDate'>): string {

@@ -13,6 +13,8 @@ import { createHash } from 'crypto';
 import { runMayWaitForPerson } from '@/backend/services/approvals/permissions';
 import { saveItem, loadItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
+import type { AutomationsBack } from '@/shared/types/backup';
+import { redactBackupCredentials } from '@/backend/services/workspace/backupExport';
 import {
   AutomationProblem,
   type AutomationReason,
@@ -49,10 +51,11 @@ import {
 } from './triggers/schedule';
 import { armFileWatch } from './triggers/fileWatch';
 import { armMcpPoll } from './triggers/mcpPoll';
-import { armMcpEvent, mcpEventDeliveryUrl, mcpEventSubscriptionKey, newMcpEventSecret } from './triggers/mcpEvent';
+import { armMcpEvent, mcpEventDeliveryUrl, mcpEventFingerprint, mcpEventSubscriptionKey, newMcpEventSecret } from './triggers/mcpEvent';
 import { armClaudeChannel } from './triggers/claudeChannel';
 import { armMcpEventStream } from './triggers/mcpEventStream';
 import { armMcpEventPoll } from './triggers/mcpEventPoll';
+import { appNamesAsNow } from '@/backend/services/mcp/appNames';
 import type { McpEventOccurrence } from '@/backend/services/mcp/serverEvents';
 import type { McpEventStreamHandlers } from '@/backend/services/mcp/serverEventStream';
 import { subscribeInboundEvents } from '@/backend/services/mcp/inboundEvents';
@@ -160,6 +163,12 @@ function hasOwn(value: object, field: PropertyKey): boolean {
   return Object.prototype.hasOwnProperty.call(value, field);
 }
 
+const appOf = ({ trigger }: PlannedExecution): string | undefined =>
+  trigger.type === 'mcp-poll' || trigger.type === 'mcp-event' ? trigger.serverName : undefined;
+
+const withApp = (execution: PlannedExecution, serverName: string): PlannedExecution =>
+  ({ ...execution, trigger: { ...execution.trigger, serverName } as PlannedExecution['trigger'], updatedAt: new Date().toISOString() });
+
 function runtimeConfiguration(execution: PlannedExecution): string {
   const config: Partial<PlannedExecution> = { ...execution };
   delete config.folder;
@@ -209,6 +218,14 @@ function omitUndefinedPersonaTargetFields(
     delete execution.behaviorSlotKey;
   }
   return execution;
+}
+
+/** A trigger of a backup, which holds no keys, with those the same automation has here. */
+function withKeysOf<Trigger extends PlannedExecution['trigger']>(known: Trigger | undefined, archived: Trigger): Trigger {
+  if (known?.type !== archived.type) return archived;
+  if (isEqual(redactBackupCredentials(known), archived)) return known;
+  const { token, secret } = known as { token?: string; secret?: string };
+  return { ...(token ? { token } : {}), ...(secret ? { secret } : {}), ...archived };
 }
 
 export interface PlannedExecutionListEntry {
@@ -1544,6 +1561,25 @@ export class SchedulerService {
     return { execution: merged };
   }
 
+  /** The app that automations wait for has another name. What they saw of it already stays seen. */
+  async renameApp(from: string, to: string): Promise<void> {
+    const renamed = await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
+      const file = await this.loadFile();
+      const changed = new Map(file.executions.filter(execution => appOf(execution) === from).map(execution => [execution, withApp(execution, to)]));
+      if (changed.size > 0) {
+        await lock.assertOwned();
+        await this.saveFile({ ...file, executions: file.executions.map(execution => changed.get(execution) ?? execution) });
+      }
+      return { changed, all: file.executions.map(execution => changed.get(execution) ?? execution) };
+    });
+    for (const { id, trigger } of renamed.all) {
+      if (trigger.type !== 'mcp-event' || trigger.serverName !== to) continue;
+      const [before, after] = [mcpEventFingerprint({ ...trigger, serverName: from }), mcpEventFingerprint(trigger)];
+      await updateExecutionState(id, state => state.eventCursorFor === before ? { ...state, eventCursorFor: after } : state);
+    }
+    for (const now of renamed.changed.values()) await this.reconcileCommitted(now);
+  }
+
   /** Moves an automation to the trash. What runs goes on; what waits keeps its place until the automation is back. */
   async delete(id: string, trashParentId?: string): Promise<{ success: boolean; error?: string; undoId?: string }> {
     const undoId = await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
@@ -1572,7 +1608,12 @@ export class SchedulerService {
   }
 
   /** Brings a deleted automation back. A new one under the same id keeps it; the old one then gets its own. */
-  async restore(deleted: PlannedExecution): Promise<void> {
+  async restore(deleted: PlannedExecution, at: number): Promise<void> {
+    const app = appOf(deleted);
+    if (app) {
+      const [now] = await appNamesAsNow([app], at);
+      if (now !== app) deleted = withApp(deleted, now);
+    }
     const restored = await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
       const file = await this.loadFile();
       const taken = file.executions.some((execution) => execution.id === deleted.id);
@@ -1582,6 +1623,52 @@ export class SchedulerService {
       return execution;
     });
     await this.reconcileCommitted(restored);
+  }
+
+  /**
+   * Automations of a backup, for the person who brings them back. One with the same id is replaced and keeps its keys.
+   * Only one that is on here, or was when it was deleted here, is on again: any other may still run on the computer
+   * the backup comes from.
+   */
+  async bringBack(archived: readonly unknown[]): Promise<AutomationsBack & { count: number; refused: string[] }> {
+    const back = { count: 0, refused: [] as string[], switchedOff: 0, newAddress: 0 };
+    const deleted = await readTrashItems<PlannedExecution>({ kind: 'automation' });
+    await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
+      const file = await this.loadFile();
+      const executions = new Map(file.executions.map(execution => [execution.id, execution]));
+      const added: string[] = [];
+      for (const entry of archived) {
+        const saved = withAutomationStarter(entry) as PlannedExecution;
+        const id = newRecordId(saved?.id);
+        const current = id.ok ? executions.get(id.id) : undefined;
+        const known = current ?? deleted.find(({ itemId }) => itemId === saved?.id)?.payload;
+        const refusal = !id.ok ? id.error
+          : isPersonaControlledPlannedExecution(saved) || isPersonaControlledPlannedExecution(current) ? 'It belongs to an agent with memory'
+            : this.validateRestrictionFields(saved) ?? this.validateInput(saved);
+        if (!id.ok || refusal) {
+          log.warn('An automation of a backup was not brought back', { id: saved?.id, refusal });
+          back.refused.push(typeof saved?.name === 'string' ? saved.name : '');
+          continue;
+        }
+        const trigger = withKeysOf(known?.trigger, saved.trigger);
+        const enabled = saved.enabled && known?.enabled === true;
+        const now = new Date().toISOString();
+        if (saved.enabled && !enabled) back.switchedOff += 1;
+        if (trigger.type === 'webhook' && !trigger.token) back.newAddress += 1;
+        if (!current) added.push(id.id);
+        executions.set(id.id, {
+          ...withStartRestrictions(saved), id: id.id, trigger: this.normalizeTrigger(trigger), enabled,
+          generationId: current ? this.executionGenerationId(current) : uuidv4(),
+          createdAt: current?.createdAt ?? saved.createdAt ?? now, updatedAt: now,
+        });
+        back.count += 1;
+      }
+      await lock.assertOwned();
+      await this.saveFile({ ...file, executions: [...executions.values()] });
+      for (const id of added) await restorePersonaSchedulerExecution(id);
+    });
+    await this.reconcile();
+    return back;
   }
 
   /** The trash let go of an automation: its waiting starts, run history and trigger state go too. */

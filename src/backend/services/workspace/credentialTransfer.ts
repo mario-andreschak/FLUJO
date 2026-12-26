@@ -1,5 +1,8 @@
 import { promises as fs, constants } from 'node:fs';
 import path from 'node:path';
+import omit from 'lodash/omit';
+import { runtimeEnvironmentKeys, shippedDescriptorForConfig } from '@/backend/services/mcp/shippedServers';
+import type { MCPStdioConfig } from '@/shared/types/mcp';
 import { CREDENTIAL_STORES, StorageKey } from '@/shared/types/storage';
 import { readPlainFile } from '@/utils/readPlainFile';
 import { getDataDir } from '@/utils/paths';
@@ -49,7 +52,7 @@ export async function transformCredentialValues(value: unknown, callback: Transf
   }
   const secretValue = credential || !!(record.metadata && typeof record.metadata === 'object'
     && (record.metadata as Record<string, unknown>).isSecret);
-  const result: Record<string, unknown> = {};
+  const result: [string, unknown][] = [];
   for (const [name, item] of Object.entries(record)) {
     const normalized = name.replace(/[_-]/g, '').toLowerCase();
     const isMap = normalized === 'env' || normalized === 'headers';
@@ -64,9 +67,9 @@ export async function transformCredentialValues(value: unknown, callback: Transf
           : { ...(mapped as Record<string, unknown>), metadata: { isSecret: true } } : mapped];
       })))
       : await transformCredentialValues(item, callback, secretFields.has(normalized) || (name === 'value' && secretValue), depth + 1, normalizeMaps, oauth);
-    Object.defineProperty(result, name, { value: mapped, enumerable: true });
+    result.push([name, mapped]);
   }
-  return result;
+  return Object.fromEntries(result);
 }
 
 async function sourceValue(value: string, credential: boolean): Promise<unknown> {
@@ -75,7 +78,7 @@ async function sourceValue(value: string, credential: boolean): Promise<unknown>
     : value.startsWith('v2:') || /^[a-f0-9]{32}:[A-Za-z0-9+/]+={0,2}$/.test(value) ? value : undefined;
   if (ciphertext === undefined) return credential && value ? { $flujoCredential: 1, plaintext: value } : value;
   const plaintext = await decryptWithPassword(ciphertext);
-  if (plaintext === null) throw new RecipientTransferError();
+  if (plaintext === null) throw new RecipientTransferError('unreadable-key');
   return { $flujoCredential: 1, plaintext };
 }
 
@@ -96,7 +99,7 @@ export async function exportCredentialTransfer(passphrase: string): Promise<Buff
         const record = validateCredentialRecord(key, JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
         const oauth: OAuthCredentialTransform = async (kind, stored) => oauthTransferTag(kind,
           await readSourceOAuthValue(kind, stored, getCurrentWorkspace(), async ciphertext => {
-            const value = await decryptWithPassword(ciphertext); if (value === null) throw new RecipientTransferError(); return value;
+            const value = await decryptWithPassword(ciphertext); if (value === null) throw new RecipientTransferError('unreadable-key'); return value;
           }), getCurrentWorkspace());
         records[key] = await transformCredentialValues(record, sourceValue, false, 0, false, key === StorageKey.MCP_SERVERS ? oauth : undefined);
       }
@@ -110,7 +113,11 @@ export async function exportCredentialTransfer(passphrase: string): Promise<Buff
 }
 
 export async function restoreCredentialTransfer(envelope: Uint8Array, transferPassphrase: string,
-  workspace: string, localPassphrase: string, options: { signal?: AbortSignal; checkpoint?: (step: string) => Promise<void> } = {}): Promise<string> {
+  workspace: string, localPassphrase: string, options: {
+    signal?: AbortSignal; checkpoint?: (step: string) => Promise<void>;
+    /** Runs once the name is known to be free, right before anybody can see the workspace. */
+    beforePublish?: (name: string) => Promise<void>;
+  } = {}): Promise<string> {
   const name = assertValidWorkspaceName(workspace);
   if (typeof localPassphrase !== 'string' || localPassphrase.length < 12
       || Buffer.byteLength(localPassphrase) > 1024 || localPassphrase === DEFAULT_PASSWORD || localPassphrase === transferPassphrase) throw new RecipientTransferError();
@@ -120,9 +127,11 @@ export async function restoreCredentialTransfer(envelope: Uint8Array, transferPa
   finally { plaintext.fill(0); }
   const now = Date.now();
   if (!payload || payload.version !== 1 || !Number.isSafeInteger(payload.createdAt) || !Number.isSafeInteger(payload.expiresAt)
-      || payload.createdAt > now + 60_000 || payload.expiresAt <= now || payload.expiresAt - payload.createdAt !== LIFETIME_MS
+      || payload.expiresAt - payload.createdAt !== LIFETIME_MS
       || !payload.records || typeof payload.records !== 'object' || Array.isArray(payload.records)
-      || Object.keys(payload.records).some(key => !(CREDENTIAL_STORES as readonly string[]).includes(key))) throw new RecipientTransferError();
+      || Object.keys(payload.records).some(key => !(CREDENTIAL_STORES as readonly string[]).includes(key))) throw new RecipientTransferError('other-file');
+  if (payload.createdAt > now + 60_000) throw new RecipientTransferError('other-clock');
+  if (payload.expiresAt <= now) throw new RecipientTransferError('too-old');
   const ring = newKeyring();
   const metadata = await wrapKeyring(ring, 'user', localPassphrase, 'passphrase');
   const prepared = new Map<string, Buffer>();
@@ -152,7 +161,9 @@ export async function restoreCredentialTransfer(envelope: Uint8Array, transferPa
     if (key === StorageKey.MCP_SERVERS && data && typeof data === 'object') {
       for (const server of Object.values(data)) {
         if (!server || typeof server !== 'object' || Array.isArray(server)) throw new RecipientTransferError();
-        (server as Record<string, unknown>).disabled = true;
+        const app = server as MCPStdioConfig;
+        app.disabled = true;
+        if (shippedDescriptorForConfig(app)) app.env = omit(app.env, [...runtimeEnvironmentKeys]);
       }
     }
     prepared.set(`${key}.json`, Buffer.from(JSON.stringify(data)));
@@ -183,8 +194,9 @@ export async function restoreCredentialTransfer(envelope: Uint8Array, transferPa
       if (currentRoot.dev !== rootIdentity.dev || currentRoot.ino !== rootIdentity.ino
           || currentStage.dev !== stageIdentity.dev || currentStage.ino !== stageIdentity.ino || currentStage.isSymbolicLink()) throw new RecipientTransferError();
       await options.checkpoint?.('before_publish');
-      if ((await fs.readdir(root)).some(entry => entry.toLowerCase() === name.toLowerCase())) throw new RecipientTransferError();
+      if ((await fs.readdir(root)).some(entry => entry.toLowerCase() === name.toLowerCase())) throw new RecipientTransferError('name-taken');
       options.signal?.throwIfAborted();
+      await options.beforePublish?.(name);
       await fs.rename(staging, getWorkspaceDir(name));
       published = true;
       if (process.platform !== 'win32') {

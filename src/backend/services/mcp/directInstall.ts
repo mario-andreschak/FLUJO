@@ -603,7 +603,7 @@ export async function installResolvedDirectMcp(
     });
     if (!result.installed) return { ...result, plan: resolved.plan };
   } else {
-    const saved = await mcpService.updateServerConfig(resolved.plan.serverName, resolved.config ?? {});
+    const saved = await mcpService.updateServerConfig(resolved.plan.serverName, resolved.config ?? {}, { add: true });
     if (!Array.isArray(saved) && saved && 'success' in saved && saved.success === false) {
       return { installed: false, plan: resolved.plan, error: saved.error ?? 'Saving the MCP server failed.' };
     }

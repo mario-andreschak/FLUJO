@@ -34,6 +34,9 @@ const TAKEN_BACK_BY_ONE_MESSAGE = 10;
 
 const short = (name: string): string => [...name].length > LONGEST_NAME ? `${[...name].slice(0, LONGEST_NAME - 1).join('')}…` : name;
 
+/** Something that was deleted on another machine may have no name any more. */
+const nameOf = ({ title }: PhoneNews): string => short(title) || 'FLUJO';
+
 const addressOf = (origin: string, { chat, workspace }: PhoneNews): string =>
   `${origin}/chat?${new URLSearchParams({ workspace, conversation: chat })}`;
 
@@ -84,11 +87,11 @@ function tellNews(phone: Phone, now: NewsNow, fresh: PhoneNews[], words: PhoneWo
   const isOne = together.length === 1;
   const tag = isOne ? first.key : SEVERAL;
   const { withoutName, sound } = phone.choices;
-  const lines = together.slice(0, NAMES_IN_ONE_MESSAGE).map(({ title, state }) => `${short(title)}: ${words.state[state]}`);
+  const lines = together.slice(0, NAMES_IN_ONE_MESSAGE).map((news) => `${nameOf(news)}: ${words.state[news.state]}`);
   const more = together.length - lines.length;
   const body = isOne ? words.state[first.state] : withoutName ? '' : [...lines, ...(more ? [`+${more}`] : [])].join('\n');
   const close = settledOn(phone, now).filter((settled) => settled !== tag).slice(0, TAKEN_BACK_BY_ONE_MESSAGE);
-  const title = !isOne ? words.several(together.length) : withoutName ? 'FLUJO' : short(first.title);
+  const title = !isOne ? words.several(together.length) : withoutName ? 'FLUJO' : nameOf(first);
   return {
     tell: {
       topic: [tag, ...close].join(' '),

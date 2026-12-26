@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import TourRows from '@/frontend/components/Help/TourRows';
 import TourOverlay from '@/frontend/components/Tour/TourOverlay';
+import Sheet from '@/frontend/components/ui/Sheet';
 import { TourProvider } from '@/frontend/contexts/TourContext';
 import { createDefaultSettings } from '@/shared/config/defaultSettings';
 
@@ -55,6 +56,20 @@ it('starts in Help and opens the page of each step', async () => {
   next();
   await waitFor(() => expect(window.location.pathname).toBe('/models'));
   expect(screen.getByRole('button', { name: 'Next' })).toBeInTheDocument();
+});
+
+it('can be gone on with by keyboard and screen reader while a panel is open over the page', async () => {
+  const page = (isOpen: boolean) => <><App /><Sheet side="left" open={isOpen} title="Column" onClose={() => {}}>Places</Sheet></>;
+  window.history.replaceState({}, '', '/docs');
+  const { rerender } = render(page(false));
+  fireEvent.click(screen.getByRole('button', { name: 'Start the tour' }));
+  await screen.findByText('Your AI models are always here');
+  rerender(page(true));
+  const button = screen.getByRole('button', { name: 'Next' });
+  act(() => button.focus());
+  expect(button).toHaveFocus();
+  next();
+  await waitFor(() => expect(window.location.pathname).toBe('/models'));
 });
 
 it('ends when the person uses the control it points at, and does not pull them back', async () => {

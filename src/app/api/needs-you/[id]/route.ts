@@ -72,6 +72,8 @@ async function answerOnMachine(machineId: string, id: string, answer: MatterAnsw
  *             or "reject" with an optional { "reason" }: a word to the AI
  *   decision: "retry" (the work that ended goes on) or "put-away" (it stays as it is), with an
  *             optional { "id" } you make: the same answer sent again then changes nothing
+ *   missing:  "replace" with { "value": the id of one of its `others` }, "bring-back" (while it is in
+ *             "Recently deleted") or "let-rest" (what needs it stays as it is and nothing asks about it)
  *   task:     "approve" | "submit" with { "digest", "value"? }, or "reject" | "decline"
  * The answer is saved before this replies; the chat goes on by itself. The first answer
  * counts and is the one in the reply; `by` names the machine it was given on, when that is

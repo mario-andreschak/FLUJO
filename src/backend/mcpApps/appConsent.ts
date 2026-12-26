@@ -1,5 +1,5 @@
 import { StorageKey } from '@/shared/types/storage';
-import { loadItem, saveItem } from '@/utils/storage/backend';
+import { inItemTurn, loadItem } from '@/utils/storage/backend';
 import { SHIPPED_MCP_SERVERS } from '@/backend/services/mcp/shippedServers';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { Settings } from '@/shared/types/storage';
@@ -127,23 +127,39 @@ export async function listMcpAppConsents(): Promise<McpAppConsentEntry[]> {
     .sort((left, right) => right.updatedAt - left.updatedAt);
 }
 
+const changeStore = (change: (store: McpAppConsentStore) => void): Promise<void> => inItemTurn(StorageKey.MCP_APP_CONSENT, async (save) => {
+  const store = await loadStore();
+  change(store);
+  await save(store);
+});
+
 export async function setMcpAppConsent(
   serverName: string,
   uri: string,
   decision: McpAppConsentDecision,
   conversationId?: string,
 ): Promise<void> {
-  const store = await loadStore();
-  store[mcpAppConsentKey(serverName, uri)] = {
-    decision,
-    ...(decision === 'allow-once' && conversationId ? { grantedFor: conversationId } : {}),
-    updatedAt: Date.now(),
-  };
-  await saveItem(StorageKey.MCP_APP_CONSENT, store);
+  await changeStore((store) => {
+    store[mcpAppConsentKey(serverName, uri)] = {
+      decision,
+      ...(decision === 'allow-once' && conversationId ? { grantedFor: conversationId } : {}),
+      updatedAt: Date.now(),
+    };
+  });
 }
 
 export async function clearMcpAppConsent(serverName: string, uri: string): Promise<void> {
-  const store = await loadStore();
-  delete store[mcpAppConsentKey(serverName, uri)];
-  await saveItem(StorageKey.MCP_APP_CONSENT, store);
+  await changeStore((store) => { delete store[mcpAppConsentKey(serverName, uri)]; });
+}
+
+export async function renameAppInConsents(from: string, to: string): Promise<void> {
+  const given = (await listMcpAppConsents()).filter(({ serverName }) => serverName === from);
+  if (given.length === 0) return;
+  await changeStore((store) => {
+    for (const { uri } of given) {
+      const decided = store[mcpAppConsentKey(from, uri)];
+      if (decided) store[mcpAppConsentKey(to, uri)] = decided;
+      delete store[mcpAppConsentKey(from, uri)];
+    }
+  });
 }

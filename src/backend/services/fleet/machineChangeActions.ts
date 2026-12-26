@@ -213,7 +213,7 @@ async function undoApp(change: MachineChange): Promise<void> {
   if (current?.headers && !before.headers) update.headers = {};
   // A sign-in renews itself, so the one stored now is the one that works for the same address.
   if (current && current.serverUrl === before.serverUrl) for (const field of MCP_SIGN_IN_FIELDS) delete (update as Record<string, unknown>)[field];
-  const saved = await mcpService.updateServerConfig(current ? change.itemId : before.name, update);
+  const saved = await mcpService.updateServerConfig(current ? change.itemId : before.name, update, { add: !current });
   if ('error' in saved) throw refused(`The app "${change.name}"`, String(saved.error));
 }
 

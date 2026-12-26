@@ -105,6 +105,17 @@ it('sends a large file in parts, goes on where it stopped, and then restores it'
   expect(screen.queryByText('Sending my-backup.zip to FLUJO')).toBeNull();
 });
 
+it('says that automations came back switched off, and leads to them', async () => {
+  serve([job({ kind: 'restore', restore: {
+    success: true, status: 'complete', automations: { switchedOff: 2, newAddress: 1 }, selectionResults: { automations: { restored: 3, failed: 0 } },
+  } })]);
+  render(<BackupSettings />);
+  await shown();
+  expect(screen.getByText(/^2 automations are switched off, so that they do not run on two computers at once\./)).toBeInTheDocument();
+  expect(screen.getByText(/^1 automation has a new web address/)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Open the automations' })).toHaveAttribute('href', expect.stringContaining('/automation/triggers'));
+});
+
 it('restores a backup that is kept here without sending it, once (#1509)', async () => {
   const server = serve([job()]);
   render(<BackupSettings />);

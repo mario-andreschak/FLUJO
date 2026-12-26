@@ -12,10 +12,11 @@ import { saveConfig } from "./config";
 import { noteItemSave } from "@/backend/services/fleet/machineChanges";
 import { withServerConfigTurn, type ServerConfigTurn } from "./serverConfigTurn";
 import { mayRunBeside, pinServer, retireServer, unpinServer } from "./mcpLeasePool";
-import { formerNamesOf } from "./appNames";
-import { forgetRetiringServer } from "./retiringServers";
-import { ALWAYS_ON_PIN, peekRuntime } from "./lifecycleCoordinator";
-import { moveToolCount } from "./toolCounts";
+import { appCalled, formerNamesOf, namesStillUsed } from "./appNames";
+import { forgetRetiringServer, retiringServerConfig } from "./retiringServers";
+import { ALWAYS_ON_PIN, forgetRuntime, peekRuntime } from "./lifecycleCoordinator";
+import { connectionGoesOnAs, connectionName, forgetName, isSameApp, laterNames } from "./connectionNames";
+import { getManagedTrustedHost } from "./trustedHost";
 import {
   hasMaskedStoredHeaders,
   hasStoredSecretHeaders,
@@ -48,10 +49,12 @@ export type ServerConfigUpdateHost = {
 };
 
 /**
- * `createOnly`: refuse a name already in use (409) instead of changing that server.
+ * A change is for a server that is there; only these add one.
+ * `add`: add the server when none has this name.
+ * `createOnly`: the same, but refuse a name already in use (409) instead of changing that server.
  * `addBeside`: always add a server; when its name is in use, it gets a free `name-2` and keeps the person's name as `givenName`.
  */
-export type UpdateServerConfigOptions = { readonly createOnly?: boolean; readonly addBeside?: boolean };
+export type UpdateServerConfigOptions = { readonly add?: boolean; readonly createOnly?: boolean; readonly addBeside?: boolean };
 
 /** Agents and other programs address a server by `name`, so that one stays unique while people name servers as they like. */
 function freeNames(asked: string, others: readonly MCPServerConfig[]): Pick<MCPServerConfig, 'name' | 'givenName'> {
@@ -87,51 +90,34 @@ export async function updateServerConfig(
   }
   log.debug(`updateServerConfig: Entering method for server ${serverName}`);
 
+  await leaveNameToAnotherApp(updates.name ?? serverName);
+
   const saved = await withServerConfigTurn(turn => saveUpdate(host, serverName, updates, options, turn));
   if (!('updatedConfig' in saved)) return saved;
-  const { config, updatedConfig, isRename, effectiveRootsChanged } = saved;
+  serverName = saved.config.name;
+  const { config, updatedConfig, isRename, effectiveRootsChanged, startsAgainWithNewName } = saved;
   forgetRetiringServer(updatedConfig.name);
 
   // Remote and Registry package servers have no clone step, so create their
   // managed root explicitly. A failure here must never block the config update.
   await host.ensureManagedServerRootDir(updatedConfig);
 
-  if (isRename) await (await import('./serverRename')).followServerRename(serverName, updatedConfig.name);
+  if (isRename) await (await import('./serverRename')).followServerRenames();
 
-  // Handle connection state based on config changes.
-  if (isRename) {
-    // The server now lives under a new name. Tear down everything still keyed by the
-    // OLD name — the live client (and its child process), retry timers, captured
-    // stderr and the last connection error — so the rename doesn't leak a dangling
-    // process or surface stale status under the old name. Then drive the connection
-    // under the NEW name. One that is just starting does so under the old name too.
-    const wasRunning = host.clients().has(serverName) || peekRuntime(serverName)?.connectPromise !== undefined;
+  if (isRename && startsAgainWithNewName) {
+    // Approvals of protected, isolated and trusted apps are given to a name, so such an app begins again under the new one.
+    // FLUJO itself starts it when the person renaming it may not.
+    const wasRunning = host.clients().has(updatedConfig.name) || peekRuntime(updatedConfig.name)?.connectPromise !== undefined;
     if (wasRunning) {
-      const disconnected = await host.disconnectServer(serverName, { afterRunningCalls: mayRunBeside(serverName, config) });
+      const disconnected = await host.disconnectServer(updatedConfig.name, { afterRunningCalls: mayRunBeside(serverName, config) });
       if (!disconnected.success && disconnected.errorType === 'mcp-authority-retirement') {
         throw new McpRuntimeAuthorityRetirementError([], 'MCP authority retirement remains uncertain.');
       }
-    } else {
-      host.clearRetryTimer(serverName);
-      host.connectionRetryAttempts().delete(serverName);
     }
-    const startsAgain = wasRunning || needsStart(updates);
-    const moveState = <State>(states: Map<string, State>) => {
-      const state = states.get(serverName);
-      states.delete(serverName);
-      if (state !== undefined && !startsAgain) states.set(updatedConfig.name, state);
-    };
-    moveState(host.stderrLogs());
-    moveState(host.lastConnectionError());
-    moveState(host.approvalFailures());
-    moveToolCount(serverName, updatedConfig.name);
-
     const reconnect = () => host.handleConnectionStateChange(updatedConfig.name, updatedConfig);
-    // A rename changes nothing about what a running local app starts, so FLUJO itself starts it again
-    // when the person renaming it may not.
     const startedByFlujo = wasRunning && updatedConfig.transport === 'stdio' && !(await mayStartHostProgram());
-    if (startsAgain) await (startedByFlujo ? runWithoutAccountPrincipal(reconnect) : reconnect());
-  } else if (host.getClient(updatedConfig.name) || needsStart(updates)) {
+    if (wasRunning || needsStart(updates)) await (startedByFlujo ? runWithoutAccountPrincipal(reconnect) : reconnect());
+  } else if (!Object.keys(updates).every((field) => field === 'name') && (host.getClient(updatedConfig.name) || needsStart(updates))) {
     await host.handleConnectionStateChange(updatedConfig.name, updatedConfig);
   }
 
@@ -153,7 +139,28 @@ export async function updateServerConfig(
   return updatedConfig;
 }
 
-type SavedUpdate = { config: MCPServerConfig; updatedConfig: MCPServerConfig; isRename: boolean; effectiveRootsChanged: boolean };
+/** Whatever still uses the name follows the app that had it, before another app can get it. */
+async function leaveNameToAnotherApp(name: string): Promise<void> {
+  if ((await namesStillUsed()).some(({ from }) => from === name)) await (await import('./serverRename')).followServerRenames();
+}
+
+type SavedUpdate = { config: MCPServerConfig; updatedConfig: MCPServerConfig; isRename: boolean; effectiveRootsChanged: boolean; startsAgainWithNewName: boolean };
+
+/** Another app may still run that began under this name. It closes after its calls, so that nobody takes one for the other. */
+async function freeForAnotherApp(host: ServerConfigUpdateHost, name: string): Promise<void> {
+  const stillCalledSo = connectionName(name) === name ? laterNames(name).at(-1) : undefined;
+  if (stillCalledSo) {
+    const isAlwaysOn = peekRuntime(name)?.pins.has(ALWAYS_ON_PIN);
+    await host.disconnectServer(stillCalledSo, { afterRunningCalls: true });
+    forgetRuntime(name);
+    laterNames(name).forEach(forgetName);
+    if (isAlwaysOn) {
+      pinServer(stillCalledSo, ALWAYS_ON_PIN);
+      void host.connectServer(stillCalledSo);
+    }
+  }
+  forgetName(name);
+}
 
 /** Read the app list, apply this update and save it, all in one turn so no other save is lost. */
 async function saveUpdate(
@@ -183,7 +190,13 @@ async function saveUpdate(
     Object.assign(updates, freeNames(updates.name, configs));
     serverName = updates.name;
   }
-  let config = configs.find((c) => c.name === serverName);
+  const mayAdd = Boolean(options.add || options.createOnly || options.addBeside);
+  let config = mayAdd ? configs.find((c) => c.name === serverName) : appCalled(configs, serverName);
+  if (config && config.name !== serverName) {
+    // It was renamed since. Only a third name in this change is a new one.
+    if (updates.name === serverName) delete updates.name;
+    serverName = config.name;
+  }
   const isNew = !config;
   if (options.createOnly && config) {
     return { success: false, error: `Server "${serverName}" already exists`, statusCode: 409 };
@@ -200,9 +213,9 @@ async function saveUpdate(
     typeof updates.name === "string" &&
     updates.name !== serverName;
 
-  if (isRename) Object.assign(updates, freeNames(updates.name!, configs.filter(c => c !== config)), { formerNames: formerNamesOf(config!) });
+  if (isRename) Object.assign(updates, freeNames(updates.name!, configs.filter(c => c !== config)), { formerNames: formerNamesOf(config!, { until: Date.now(), stillUsed: true }) });
 
-  if (!config && updates.name) {
+  if (!config && updates.name && mayAdd) {
     // New HTTP servers must not inherit the stdio launch surface.
     log.info(
       `updateServerConfig: Creating new server config for ${updates.name}`,
@@ -225,9 +238,8 @@ async function saveUpdate(
     config = created;
   } else if (!config) {
     log.warn(`updateServerConfig: Server ${serverName} not found`);
-    return { success: false, error: `Server ${serverName} not found` };
+    return { success: false, error: `Server ${serverName} not found`, statusCode: 404 };
   }
-  if (!config) return { success: false, error: `Server ${serverName} not found` };
 
   // Partial edits also inherit old headers when the field is omitted. Neither that
   // inheritance nor a masked-header restore may move saved secrets to a new endpoint.
@@ -293,11 +305,16 @@ async function saveUpdate(
 
   // Save all configs to storage
   await assertBundledFlujoWorkloadEffectCurrent();
+  if (isNew || (isRename && !isSameApp(serverName, updatedConfig.name))) await freeForAnotherApp(host, updatedConfig.name);
+  const startsAgainWithNewName = isRename && (!mayRunBeside(serverName, config) || config.trustedHost !== undefined
+    || getManagedTrustedHost(host.getClient(serverName)?.transport) !== undefined);
+  if (isRename) connectionGoesOnAs(serverName, updatedConfig.name);
   const saveResult = await saveConfig(
     new Map(configs.map((c) => [c.name, c])),
     turn,
   );
   if (!saveResult.success) {
+    if (isRename) forgetName(updatedConfig.name);
     log.warn(
       `updateServerConfig: Failed to save config for ${serverName}:`,
       saveResult.error,
@@ -309,7 +326,7 @@ async function saveUpdate(
     ...(isRename ? { renamedFrom: serverName } : {}),
   });
 
-  return { config, updatedConfig, isRename, effectiveRootsChanged };
+  return { config, updatedConfig, isRename, effectiveRootsChanged, startsAgainWithNewName };
 }
 
 /**
@@ -439,6 +456,7 @@ export async function removeServerConfig(host: ServerConfigUpdateHost, serverNam
 
 /** Brings a deleted app back. An app that has its name by now keeps it; the old one then gets another. */
 export async function restoreServerConfig(host: ServerConfigUpdateHost, deleted: MCPServerConfig): Promise<string> {
+  await leaveNameToAnotherApp(deleted.name);
   const restored = await withServerConfigTurn(async (turn) => {
     const configs = await host.loadServerConfigs();
     if (!Array.isArray(configs)) throw new Error(configs.error);
@@ -446,8 +464,9 @@ export async function restoreServerConfig(host: ServerConfigUpdateHost, deleted:
     const inItsPlace = name === deleted.name ? undefined : configs.find((config) => config.name === deleted.name);
     const config = {
       ...deleted, name, ...(givenName ? { givenName } : {}),
-      ...(name === deleted.name ? {} : { formerNames: formerNamesOf(deleted, inItsPlace?.nameSince) }),
+      ...(name === deleted.name ? {} : { formerNames: formerNamesOf(deleted, { until: inItsPlace?.nameSince ?? Date.now() }) }),
     };
+    if (!retiringServerConfig(name)) await freeForAnotherApp(host, name);
     const saved = await saveConfig(new Map([...configs, config].map((c) => [c.name, c])), turn);
     if (!saved.success) throw new Error(saved.error);
     await noteItemSave('app', { itemId: name, name, before: null, after: config });

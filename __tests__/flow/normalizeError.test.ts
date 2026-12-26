@@ -29,6 +29,13 @@ describe('normalizeChatError', () => {
     expect(normalizeChatError(Object.assign(new Error(errorMessage), { details: errorDetails }))).toMatchObject({ code: 'quota', fleet });
   });
 
+  it('names the app that did not answer and the service of the AI, and only services it knows', () => {
+    const named = (details: object) => normalizeChatError(Object.assign(new Error('no'), { details }));
+    expect(named({ code: 'static_mcp_timeout', app: { kind: 'app-silent', app: 'broken-3' } })).toMatchObject({ app: { kind: 'app-silent', app: 'broken-3' } });
+    expect(named({ status: 402, provider: 'openrouter' })).toMatchObject({ httpStatus: 402, provider: 'openrouter' });
+    expect(named({ provider: 'somebody' })).not.toHaveProperty('provider');
+  });
+
   it('maps provider details (status/code/type/retryAfter) and classifies rate_limit', () => {
     const err = Object.assign(new Error('429 Provider returned error'), {
       details: {

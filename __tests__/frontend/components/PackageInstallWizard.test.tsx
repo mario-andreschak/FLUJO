@@ -120,7 +120,7 @@ describe('PackageInstallWizard', () => {
     const previousFetch = global.fetch;
     global.fetch = jest.fn(async (url: string, init: RequestInit) => {
       order.push([url, JSON.parse(String(init.body)).variables]);
-      return { ok: true };
+      return { ok: true, json: async () => ({}) };
     }) as unknown as typeof fetch;
     try {
       const value = (name: string, isSecret: boolean) => ({ name, isSecret, present: false, required: true, usedBy: [] });

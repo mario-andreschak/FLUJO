@@ -23,8 +23,11 @@ import type { ListActions } from './useListActions';
 const COPIED_IS_SEEN_MS = 900;
 
 export interface RowMenuPlace {
-  /** The chat it was opened at. */
+  /** The row it was opened at. */
   id: string;
+  /** The chats of a row that stands for several, and what it is called. */
+  runs?: readonly string[];
+  name?: string;
   anchor: Element | { left: number; top: number };
 }
 
@@ -55,9 +58,12 @@ export function RowMenu({ place, rows, actions, onRename, onClose, before = [] }
 
   const ids = rows.map(row => row.id);
   const single = rows.length === 1 ? rows[0] : undefined;
+  const name = place.name ?? single?.title;
   const can = actionsFor(rows);
 
   const all: Array<MenuEntry & { key: RowAction }> = [
+    { key: 'put-away', name: t('chat.card.putAway'), icon: <CheckRounded />, act: () => actions.putAway(ids) },
+    { key: 'retry', name: t('chat.talk.tryAgain'), icon: <ActionIcon.Retry />, act: () => actions.retry(ids) },
     { key: 'restore', name: t('chat.list.restore'), icon: <ActionIcon.Reset />, act: () => actions.restore(ids) },
     { key: 'rename', name: t('chat.list.rename'), icon: <ActionIcon.Edit />, act: () => onRename(ids[0]) },
     { key: 'pin', name: t('chat.list.pin'), icon: <PushPinOutlined />, act: () => actions.pin(ids, true) },
@@ -99,12 +105,12 @@ export function RowMenu({ place, rows, actions, onRename, onClose, before = [] }
         event.preventDefault();
         onClose();
       }}
-      slotProps={{ list: { dense: true, 'aria-label': single?.title }, paper: { sx: { maxWidth: 'min(320px, 100%)' } } }}
+      slotProps={{ list: { dense: true, 'aria-label': name }, paper: { sx: { maxWidth: 'min(320px, 100%)' } } }}
       {...position}
     >
-      {single && isTouched && (
+      {name && isTouched && (
         <Typography component="li" role="presentation" sx={{ px: 2, py: 0.75, fontWeight: 600, overflowWrap: 'anywhere' }}>
-          {single.title}
+          {name}
         </Typography>
       )}
       {before.map(item)}

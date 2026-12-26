@@ -579,7 +579,7 @@ describe('SchedulerService', () => {
     expect(readRuns(execution!.id)).toHaveLength(1);
     expect(scheduler.getStatus(execution!).armed).toBe(false);
 
-    await expect(restoreTrashItem<PlannedExecution>(result.undoId!, deleted => scheduler.restore(deleted)))
+    await expect(restoreTrashItem<PlannedExecution>(result.undoId!, (deleted, { deletedAt }) => scheduler.restore(deleted, deletedAt)))
       .resolves.toMatchObject({ kind: 'automation', itemId: execution!.id });
     expect((await scheduler.get(execution!.id))?.name).toBe(execution!.name);
     expect(readRuns(execution!.id)).toHaveLength(1);

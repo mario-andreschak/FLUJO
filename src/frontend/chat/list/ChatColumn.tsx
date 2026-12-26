@@ -32,18 +32,19 @@ export function ChatColumn({ view, ...place }: ChatColumnProps) {
   const [menu, setMenu] = useState<RowMenuPlace>();
   const [renaming, setRenaming] = useState<string>();
   const focus = useListFocus();
-  const isAtWork = useChatStore(({ list: { order }, rows }) => [menu?.id, renaming]
+  const isAtWork = useChatStore(({ list: { order }, rows }) => [menu?.runs?.[0] ?? menu?.id, renaming]
     .some(id => id !== undefined && (order.includes(id) || rows.get(id)?.parentConversationId)));
-  const shown = useShownChats(view, pointer.isHere || isAtWork);
-  if (renaming !== undefined && !shown.ids.includes(renaming)) setRenaming(undefined);
-  const choosing = useChoosing(shown.ids);
+  const shown = useShownChats(view, pointer.isHere || isAtWork, place.openedChat);
+  if (renaming !== undefined && !shown.known.includes(renaming)) setRenaming(undefined);
+  const choosing = useChoosing(shown.ids, shown.known);
   const { actions, question } = useListActions(place, ids => {
     pointer.letGo();
     if (ids.some(id => choosing.chosen.has(id))) choosing.end();
   });
   const menuRows = useChatStore(state => {
     if (!menu) return [];
-    const ids = choosing.chosen.has(menu.id) ? [...choosing.chosen] : [menu.id];
+    const own = menu.runs ?? [menu.id];
+    const ids = own.some(id => choosing.chosen.has(id)) ? [...choosing.chosen] : own;
     return ids.flatMap(id => state.rows.get(id) ?? []);
   });
   if (menu && !menuRows.length) setMenu(undefined);
@@ -116,6 +117,13 @@ export function ChatColumn({ view, ...place }: ChatColumnProps) {
               onRename={setRenaming}
               onRenamed={onRenamed}
               onDelete={actions.delete}
+              sought={view.sought}
+              onFound={view.onFound}
+              onOpenGroup={(key, isOpen) => {
+                pointer.letGo();
+                view.openGroup(key, isOpen);
+              }}
+              onPutAway={actions.putAway}
               onChooseAll={() => void actions.everyChat().then(choosing.chooseAll)}
               loadAll={view.by !== 'day'}
               hasFocus={focus.isHere}

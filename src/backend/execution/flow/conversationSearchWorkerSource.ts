@@ -21,6 +21,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { setImmediate: nextTurn, setTimeout: sleep } = require('node:timers/promises');
 const { getHeapStatistics } = require('node:v8');
+const { constants } = require('node:buffer');
 
 const { folders, database } = workerData;
 const TRY_AGAIN_MS = 60000;
@@ -112,12 +113,12 @@ const isFromPerson = message => message.role === 'user' && !message.agentMessage
   && !message.goalTurn && !message.flujoNotice;
 
 /** What stands in the talk and has words. The steps of helpers stand in the chats of the helpers. */
-function entriesOf(messages, start) {
-  return messages.flatMap((message, index) => {
+function entriesOf(said) {
+  return [...said.values()].flatMap(({ place, message }) => {
     if (typeof message?.role !== 'string' || message.role === 'system' || message.depth > 0) return [];
     const text = textOf(message), at = Math.trunc(message.timestamp);
     return text ? [{
-      id: String(message.id ?? start + index), place: start + index, role: message.role,
+      id: String(message.id ?? place), place, role: message.role,
       own: isFromPerson(message) ? 1 : 0, at: Number.isSafeInteger(at) ? at : 0, text,
     }] : [];
   });
@@ -142,32 +143,174 @@ function open(file) {
   throw Object.assign(new Error('This is not a file.'), { code: 'ENOENT' });
 }
 
-/** A thread that has no memory left takes all of FLUJO with it. What is read at once is in memory several times: as text, as messages and as words. */
-function checkFits(bytes) {
-  if (bytes > getHeapStatistics().heap_size_limit / 8) throw new Error('This chat is too large to be searched on this machine.');
+const CHUNK = 1024 * 1024;
+/** So much of a chat is in memory at once, or one message where that is larger. */
+const PIECE = 4 * CHUNK;
+
+async function* chunksOf(handle, from = 0, to = fs.fstatSync(handle).size) {
+  for (let at = from; at < to;) {
+    const chunk = Buffer.allocUnsafe(Math.min(CHUNK, to - at));
+    const length = fs.readSync(handle, chunk, 0, chunk.length, at);
+    if (length === 0) return;
+    yield { at, bytes: chunk.subarray(0, length), share: (at + length - from) / (to - from) };
+    at += length;
+    await nextTurn();
+  }
 }
 
-function readText(file) {
-  return orNothing(() => {
-    const handle = open(file);
-    try {
-      checkFits(fs.fstatSync(handle).size);
-      return fs.readFileSync(handle, 'utf8');
-    } finally { fs.closeSync(handle); }
-  });
+/**
+ * Collects the bytes of one message, and answers without a text when it is too large. A thread that has no memory
+ * left takes all of FLUJO with it, and a message is in memory several times: as bytes, as text, as JSON and as words.
+ */
+function collector() {
+  const most = Math.min(getHeapStatistics().heap_size_limit / 8, constants.MAX_STRING_LENGTH);
+  let pieces = [], size = 0;
+  return {
+    add(bytes) {
+      size += bytes.length;
+      if (size > most) pieces = [];
+      else pieces.push(bytes);
+    },
+    take() {
+      const taken = { size, text: size > most ? undefined : Buffer.concat(pieces).toString() };
+      pieces = [];
+      size = 0;
+      return taken;
+    },
+  };
+}
+
+/** The lines of a log, those of one chunk at a time. */
+async function* linesOf(handle, from, to) {
+  const line = collector();
+  let begin = from;
+  for await (const { at, bytes, share } of chunksOf(handle, from, to)) {
+    const lines = [];
+    let start = 0;
+    for (let stop; (stop = bytes.indexOf(10, start)) >= 0; start = stop + 1) {
+      line.add(bytes.subarray(start, stop));
+      lines.push({ ...line.take(), begin, end: at + stop + 1 });
+      begin = at + stop + 1;
+    }
+    line.add(bytes.subarray(start));
+    yield { lines, share };
+  }
+  yield { lines: [{ ...line.take(), begin }], share: 1 };
+}
+
+const QUOTE = 34, COMMA = 44, COLON = 58, BACKSLASH = 92, LIST = 91, LIST_END = 93, OBJECT = 123, OBJECT_END = 125;
+
+/**
+ * The messages in a JSON file, those of one chunk at a time: the file is a list of them, or an object with a list named
+ * "messages". Of an object also the values of these other names. Throws a SyntaxError when the file is damaged.
+ */
+async function* valuesIn(handle, names = []) {
+  const value = collector();
+  let depth = 0, level = 1, name, isObject = false, isText = false, isEscaped = false, isWanted = true, isWhole = false;
+  for await (const { bytes, share } of chunksOf(handle)) {
+    const values = [];
+    let start = 0;
+    const keep = end => {
+      if (isWanted && depth >= level) value.add(bytes.subarray(start, end));
+      start = end;
+    };
+    const finish = at => {
+      keep(at);
+      start = at + 1;
+      const taken = value.take();
+      if (isWanted && taken.text?.trim() !== '') values.push({ name, ...taken });
+      if (level === 1 && isObject) { name = undefined; isWanted = true; }
+    };
+    for (let at = 0; at < bytes.length; at++) {
+      const sign = bytes[at];
+      if (isText) {
+        if (isEscaped) isEscaped = false;
+        else if (sign === BACKSLASH) isEscaped = true;
+        else if (sign === QUOTE) isText = false;
+      } else if (sign === QUOTE) isText = true;
+      else if (sign === LIST || sign === OBJECT) {
+        if (depth === 0) {
+          isObject = sign === OBJECT;
+          start = at + 1;
+        } else if (depth === 1 && isObject && name === 'messages' && sign === LIST) {
+          level = 2;
+          isWanted = true;
+          start = at + 1;
+        }
+        depth++;
+      } else if (sign === LIST_END || sign === OBJECT_END) {
+        if (depth === level) {
+          finish(at);
+          if (level === 2) { level = 1; isWanted = false; }
+          else isWhole = true;
+        }
+        depth--;
+      } else if (depth === level && sign === COMMA) finish(at);
+      else if (depth === 1 && level === 1 && isObject && sign === COLON) {
+        keep(at);
+        start = at + 1;
+        name = JSON.parse(value.take().text ?? '""');
+        isWanted = names.includes(name);
+      }
+    }
+    keep(bytes.length);
+    yield { values, share };
+  }
+  if (!isWhole) throw new SyntaxError('This file does not go on to its end.');
+}
+
+/** Some messages of a part: "said" has them by id with their places, "removed" the ids of those that were taken back. */
+const newPiece = () => ({ said: new Map(), removed: new Set(), size: 0, isCut: false });
+
+/** A part whose file is gone or damaged. */
+class Lost extends Error {}
+
+async function* messagesIn(file, next) {
+  const handle = orNothing(() => open(file));
+  if (handle === undefined) throw new Lost();
+  let piece = newPiece();
+  try {
+    for await (const { values, share } of valuesIn(handle)) {
+      for (const { text, size } of values) {
+        if (text === undefined) piece.isCut = true;
+        else {
+          const message = JSON.parse(text);
+          piece.said.set(message?.id ?? next, { place: next, message });
+        }
+        next++;
+        piece.size += size;
+        if (piece.size < PIECE) continue;
+        yield { ...piece, next, share };
+        piece = newPiece();
+      }
+    }
+  } catch (error) {
+    if (error instanceof SyntaxError) throw new Lost();
+    throw error;
+  } finally { fs.closeSync(handle); }
+  yield { ...piece, next, share: 1 };
+}
+
+/** What a line of a log tells, if it is about messages. Nothing when the line is damaged or too large. */
+function eventOf({ text }) {
+  if (text === undefined) return undefined;
+  if (!text.includes('"type":"message') && !text.includes('"rewrite":')) return {};
+  try { return JSON.parse(text); } catch { return undefined; }
 }
 
 /**
  * What a log tells from this position on: messages, and which ones were taken back. A rewrite that a crash cut short
  * is left out. Behind "end" everything has to be read again: a line or a rewrite may not be finished yet.
  */
-async function readLog(id, from) {
-  const said = new Map(), removed = new Set(), repeated = new Map();
-  let rewrite = [], end = from;
-  const accept = ({ type, message, messageId, fromChat, depth }) => {
+async function* readLog(id, from, next) {
+  const repeated = new Map();
+  let piece = newPiece(), end = from, rewrite;
+  const accept = (line, event = {}) => {
+    const { type, message, messageId, fromChat, depth } = event;
+    if (line.text === undefined) piece.isCut = true;
     if (type === 'message:removed' && fromChat) {
-      said.delete(messageId);
-      removed.add(messageId);
+      piece.said.delete(messageId);
+      piece.removed.add(messageId);
     }
     if (type !== 'message' || !message?.id || message.role === 'system') return;
     let own = message.id;
@@ -176,72 +319,115 @@ async function readLog(id, from) {
       repeated.set(own, times);
       if (times > 1) own += '_legacy_' + times;
     }
-    said.set(own, { ...message, id: own, depth });
+    piece.said.set(own, { place: piece.said.get(own)?.place ?? next++, message: { ...message, id: own, depth } });
+    piece.size += line.size;
   };
-  const take = line => {
-    let event = {};
-    if (line.includes('"type":"message') || line.includes('"rewrite":')) {
-      try { event = JSON.parse(line); } catch { return; }
-    }
-    if (rewrite[0]?.rewrite.id !== event.rewrite?.id) rewrite = [];
-    if (!event.rewrite) { accept(event); return; }
-    rewrite.push(event);
-    if (event.rewrite.left > 0) return;
-    rewrite.forEach(accept);
-    rewrite = [];
+  const taken = share => {
+    const full = { ...piece, next, end, share };
+    piece = newPiece();
+    return full;
   };
   const handle = orNothing(() => open(path.join(folders.logs, id + '.jsonl')));
   if (handle !== undefined) {
     try {
-      checkFits(fs.fstatSync(handle).size - from);
-      const chunk = Buffer.allocUnsafe(1024 * 1024);
-      let begin = [];
-      for (let at = from, length; (length = fs.readSync(handle, chunk, 0, chunk.length, at)) > 0; at += length) {
-        const bytes = chunk.subarray(0, length);
-        let start = 0;
-        for (let stop; (stop = bytes.indexOf(10, start)) >= 0; start = stop + 1) {
-          take(Buffer.concat([...begin, bytes.subarray(start, stop)]).toString());
-          begin = [];
-          if (rewrite.length === 0) end = at + stop + 1;
+      for await (const { lines, share } of linesOf(handle, from)) {
+        for (const line of lines) {
+          const event = eventOf(line);
+          if (event && rewrite?.id !== event.rewrite?.id) rewrite = undefined;
+          if (event?.rewrite) {
+            rewrite ??= { id: event.rewrite.id, begin: line.begin };
+            if (event.rewrite.left > 0) continue;
+            for await (const again of linesOf(handle, rewrite.begin, line.end)) {
+              for (const accepted of again.lines) {
+                accept(accepted, eventOf(accepted));
+                if (piece.size >= PIECE) yield taken(share);
+              }
+            }
+            rewrite = undefined;
+          } else accept(line, event);
+          if (!rewrite) end = line.end ?? end;
+          if (piece.size >= PIECE) yield taken(share);
         }
-        begin.push(Buffer.from(bytes.subarray(start)));
-        await nextTurn();
       }
-      take(Buffer.concat(begin).toString());
     } finally { fs.closeSync(handle); }
   }
-  return { messages: [...said.values()], removed: [...removed], end };
+  yield taken(1);
 }
 
-/** The saved messages in their order, and between them what only the log knows. */
-function inOneTalk(logged, given) {
-  const places = new Map(given.map((message, index) => [message.id, index]));
-  const talk = [];
-  let next = 0;
-  for (const message of logged) {
-    const place = places.get(message.id);
-    if (place === undefined) talk.push(message);
-    else while (next <= place) talk.push(given[next++]);
+const stateFileOf = id => path.join(folders.states, id + '.json');
+
+/** The messages of a chat that lies in one file, and between them what only the log knows. */
+async function* readInOneFile(id) {
+  const places = new Map();
+  let next = 0, piece = newPiece();
+  const handle = orNothing(() => open(stateFileOf(id)));
+  if (handle !== undefined) {
+    try {
+      for await (const { values, share } of valuesIn(handle)) {
+        for (const { name, text, size } of values) {
+          if (name !== 'messages') continue;
+          const place = next++;
+          if (text === undefined) piece.isCut = true;
+          else {
+            const saved = JSON.parse(text);
+            const message = saved?.id ? saved : { ...saved, id: 'message-' + next };
+            places.set(message.id, place);
+            piece.said.set(message.id, { place, message });
+          }
+          piece.size += size;
+          if (piece.size < PIECE) continue;
+          yield { ...piece, next, share: share / 2 };
+          piece = newPiece();
+        }
+      }
+    } catch (error) {
+      // The log has the messages of a damaged file too.
+      if (!(error instanceof SyntaxError)) throw error;
+    } finally { fs.closeSync(handle); }
   }
-  return [...talk, ...given.slice(next)];
+  yield { ...piece, next, share: 1 / 2 };
+  let before = -1, between = 1;
+  for await (const logged of readLog(id, 0, 0)) {
+    const said = new Map();
+    for (const [messageId, { message, place }] of logged.said) {
+      const saved = places.get(messageId);
+      if (saved !== undefined) {
+        if (saved > before) { before = saved; between = 1; }
+      } else said.set(messageId, { message, place: next === 0 ? place : before + 1 - 1 / ++between });
+    }
+    const removed = new Set([...logged.removed].filter(messageId => !places.has(messageId)));
+    yield { ...logged, said, removed, next: next === 0 ? logged.next : next, share: (1 + logged.share) / 2 };
+  }
 }
 
 /** How the files of a chat look now. Another mark means that something was said, changed or taken back. */
 function markOf(id) {
-  const state = orNothing(() => fs.statSync(path.join(folders.states, id + '.json')));
+  const state = orNothing(() => fs.statSync(stateFileOf(id)));
   const logSize = orNothing(() => fs.statSync(path.join(folders.logs, id + '.jsonl')))?.size ?? 0;
   return state && { text: [state.mtimeMs, state.size, logSize].join(' '), state: state.mtimeMs + ' ' + state.size, logSize };
 }
 
-function messagesIn(file) {
-  const text = readText(file);
-  try { return text && listOf(JSON.parse(text)); } catch { return undefined; }
+/** Which files a chat has its messages in, or nothing when all of them stand in the file of the chat. */
+async function segmentsOf(handle) {
+  const told = {};
+  try {
+    for await (const { values } of valuesIn(handle, ['messageSegments', 'coveredLogPosition'])) {
+      for (const { name, text } of values) {
+        if (name === 'messages') return undefined;
+        told[name] = JSON.parse(text);
+      }
+    }
+  } catch (error) {
+    if (error instanceof SyntaxError) return undefined;
+    throw error;
+  }
+  return Array.isArray(told.messageSegments) ? told : undefined;
 }
 
 /**
  * The files of a saved chat, as parts from the oldest to the newest. A part with other messages has
  * another name. Only a part with a "logSize" grows while it keeps its name: it goes on in the log, and what was read
- * of it says where. What was lost of the message files can still stand in the log.
+ * of it says where. What was lost of the message files can still stand in the log. Each part is read in pieces.
  */
 function filesOf(id) {
   const lost = new Set();
@@ -254,57 +440,64 @@ function filesOf(id) {
       return now?.text;
     },
     lose(name) { lost.add(name); },
-    parts() {
-      const text = readText(path.join(folders.states, id + '.json'));
-      if (text === undefined) return undefined;
-      let saved;
-      try { saved = JSON.parse(text); } catch { /* the log has the messages of a damaged file too */ }
-      const messages = listOf(saved?.messages).map((message, index) => message?.id ? message : { ...message, id: 'message-' + (index + 1) });
-      if (!Array.isArray(saved?.messageSegments) || messages.length > 0) {
+    async parts() {
+      const handle = orNothing(() => open(stateFileOf(id)));
+      if (handle === undefined) return undefined;
+      let segments;
+      try { segments = await segmentsOf(handle); } finally { fs.closeSync(handle); }
+      if (!segments) {
         return [{
           name: 'all ' + mark.state, start: 0, logSize: mark.logSize,
-          async read(from) {
-            const log = await readLog(id, from ?? 0);
-            return from === undefined ? { ...log, messages: inOneTalk(log.messages, messages) } : log;
-          },
+          read: (from, next) => from === undefined ? readInOneFile(id) : readLog(id, from, next),
         }];
       }
       let start = 0;
-      const parts = saved.messageSegments.map(({ file, count }) => {
-        const part = {
-          name: file, start,
-          async read() {
-            const messages = messagesIn(path.join(folders.messages, id, file));
-            return messages && { messages, removed: [] };
-          },
-        };
+      const parts = segments.messageSegments.map(({ file, count }) => {
+        const part = { name: file, start, read: (_from, next) => messagesIn(path.join(folders.messages, id, file), next) };
         start += count;
         return part;
       }).filter(({ name }) => !lost.has(name));
-      const covered = lost.size > 0 ? 0 : saved.coveredLogPosition?.offset ?? 0;
+      const covered = lost.size > 0 ? 0 : segments.coveredLogPosition?.offset ?? 0;
       if (mark.logSize > covered) {
-        parts.push({ name: 'log ' + covered, start, logSize: mark.logSize, read: (from = covered) => readLog(id, from) });
+        parts.push({ name: 'log ' + covered, start, logSize: mark.logSize, read: (from = covered, next) => readLog(id, from, next) });
       }
       return parts;
     },
   };
 }
 
-/** What was said in a chat, some messages at a time, the newest first. */
-async function* readChat(id) {
+/** What "pick" finds in a chat, one part of it at a time, in each the newest first. "onCut": a message was too large to be read. */
+async function* readChat(id, pick, onCut = () => undefined) {
   const files = filesOf(id), told = new Set();
   for (;;) {
-    const parts = files.mark() && files.parts();
+    const parts = files.mark() && await files.parts();
     if (!parts) return;
     let isWhole = true;
     for (const part of parts.toReversed()) {
-      const piece = await part.read();
-      if (!piece) { files.lose(part.name); isWhole = false; break; }
-      const entries = entriesOf(piece.messages, part.start).filter(entry => !told.has(entry.id));
-      for (const entry of entries) told.add(entry.id);
-      for (const messageId of piece.removed) told.add(messageId);
-      yield entries.reverse();
-      await nextTurn();
+      const found = new Map(), own = new Set();
+      try {
+        for await (const { said, removed, isCut } of part.read(undefined, part.start)) {
+          if (isCut) onCut();
+          for (const messageId of removed) {
+            own.add(messageId);
+            found.delete(messageId);
+          }
+          for (const entry of entriesOf(said)) {
+            if (told.has(entry.id)) continue;
+            own.add(entry.id);
+            const hit = pick(entry);
+            if (hit) found.set(entry.id, { place: found.get(entry.id)?.place ?? entry.place, hit });
+            else found.delete(entry.id);
+          }
+        }
+      } catch (error) {
+        if (!(error instanceof Lost)) throw error;
+        files.lose(part.name);
+        isWhole = false;
+        break;
+      }
+      for (const messageId of own) told.add(messageId);
+      yield [...found.values()].sort((left, right) => right.place - left.place).map(({ hit }) => hit);
     }
     if (isWhole) return;
   }
@@ -312,13 +505,14 @@ async function* readChat(id) {
 
 // ---------------------------------------------------------------- the index
 
-const VERSION = 1;
+const VERSION = 2;
 const SCHEMA = [
   'BEGIN IMMEDIATE',
   // A number is never given again: another FLUJO that uses this folder may still know it.
   'CREATE TABLE chat(number INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, mark TEXT)',
   // A part without a name does not have all of its messages. Of one that grows: the place of its next message, and how far its log was read.
-  'CREATE TABLE part(number INTEGER PRIMARY KEY, chat INTEGER NOT NULL, name TEXT, start INTEGER NOT NULL, next INTEGER, read INTEGER)',
+  // Of one that is cut a message was too large to be read.
+  'CREATE TABLE part(number INTEGER PRIMARY KEY, chat INTEGER NOT NULL, name TEXT, start INTEGER NOT NULL, next INTEGER, read INTEGER, cut INTEGER NOT NULL DEFAULT 0)',
   'CREATE INDEX part_of_chat ON part(chat)',
   // The key is the time of the message, or the next free one, so the newest are found first without sorting.
   'CREATE TABLE message(key INTEGER PRIMARY KEY, chat INTEGER NOT NULL, part INTEGER NOT NULL, place INTEGER NOT NULL,'
@@ -594,7 +788,7 @@ async function look(id, between) {
       known.set(id, { ...there, isCurrent: true });
       return;
     }
-    const parts = mark && files.parts();
+    const parts = mark && await files.parts();
     if (!parts) known.delete(id);
     if (!parts && !there) return;
     const taken = take(id, inIndex);
@@ -636,28 +830,36 @@ async function readInto(id, { number: chatNumber, inChat: inIndex }, { files, ma
       });
     }
     if (!there || there.read < part.logSize) {
-      const piece = await part.read(there?.read);
-      if (!piece) { files.lose(part.name); return false; }
-      const next = there ? there.next + moved : part.start;
-      const entries = entriesOf(piece.messages, next).filter(entry => !told.has(entry.id));
-      for (const entry of entries) told.add(entry.id);
-      for (const messageId of piece.removed) told.add(messageId);
       const number = there?.number
         ?? Number(inIndex(() => sql('INSERT INTO part(chat, start) VALUES(?, ?)').run(chat.number, part.start)).lastInsertRowid);
       live.add(number);
-      for (let at = 0; at < piece.removed.length; at += ROWS_AT_ONCE) {
-        inIndex(() => removeMessagesOf(chat.number, piece.removed.slice(at, at + ROWS_AT_ONCE)));
-        await between();
+      const own = new Set();
+      let last, isCut = false;
+      try {
+        for await (last of part.read(there?.read, there ? there.next + moved : part.start)) {
+          const removed = [...last.removed].filter(messageId => !told.has(messageId));
+          const entries = entriesOf(last.said).filter(entry => !told.has(entry.id));
+          for (const messageId of last.removed) own.add(messageId);
+          for (const entry of entries) own.add(entry.id);
+          isCut ||= last.isCut;
+          for (let at = 0; at < removed.length; at += ROWS_AT_ONCE) {
+            inIndex(() => removeMessagesOf(chat.number, removed.slice(at, at + ROWS_AT_ONCE)));
+            await between();
+          }
+          for (const step of stepsOf(entries)) {
+            inIndex(() => addMessages(chat.number, number, step, live));
+            await between();
+          }
+          progress.set(id, (done + last.share) / parts.length);
+        }
+      } catch (error) {
+        if (!(error instanceof Lost)) throw error;
+        files.lose(part.name);
+        return false;
       }
-      let added = 0;
-      for (const step of stepsOf(entries)) {
-        inIndex(() => addMessages(chat.number, number, step, live));
-        added += step.length;
-        progress.set(id, (done + added / entries.length) / parts.length);
-        await between();
-      }
-      inIndex(() => sql('UPDATE part SET name=?, next=?, read=? WHERE number=?')
-        .run(part.name, next + piece.messages.length, piece.end ?? null, number));
+      for (const messageId of own) told.add(messageId);
+      inIndex(() => sql('UPDATE part SET name=?, next=?, read=?, cut=max(cut, ?) WHERE number=?')
+        .run(part.name, last.next, last.end ?? null, isCut ? 1 : 0, number));
     }
     progress.set(id, ++done / parts.length);
   }
@@ -751,6 +953,11 @@ async function findChats({ words, chats, after, limit, isWhole }, isCancelled) {
   let reader;
   try {
     reader = openReader();
+    const unread = new Set(ids.filter(id => waits.has(id)));
+    for (const { chat } of reader.prepare('SELECT DISTINCT chat FROM part WHERE cut=1').all()) {
+      if (wanted.has(chat)) unread.add(wanted.get(chat).id);
+    }
+    const more = { ...indexed, ...(unread.size > 0 ? { unread: [...unread] } : {}) };
     const messageOf = reader.prepare('SELECT id, role, at, text FROM message WHERE key=?');
     const places = filter
       ? reader.prepare('SELECT message.key, message.chat FROM ' + filter.table + ' AS found JOIN message ON message.key=found.rowid WHERE '
@@ -761,14 +968,14 @@ async function findChats({ words, chats, after, limit, isWhole }, isCancelled) {
       if (db !== index) throw new NoIndex();
       for (let row = 0; row < ROWS_AT_ONCE; row++) {
         const { done, value } = places.next();
-        if (done || found.size === chats.length) return { hits, ...indexed };
+        if (done || found.size === chats.length) return { hits, ...more };
         const { id, group } = wanted.get(value.chat) ?? {};
         if (id === undefined || found.has(group)) continue;
         const message = messageOf.get(value.key);
         if (!holds(message.text, words)) continue;
         found.add(group);
         if (value.key >= (after?.key ?? Infinity)) continue;
-        if (hits.push({ chat: id, ...hitOf(message, words) }) === limit) return { hits, next: { chat: chats[group][0], key: value.key }, ...indexed };
+        if (hits.push({ chat: id, ...hitOf(message, words) }) === limit) return { hits, next: { chat: chats[group][0], key: value.key }, ...more };
       }
       await nextTurn();
     }
@@ -783,40 +990,44 @@ async function findChats({ words, chats, after, limit, isWhole }, isCancelled) {
 
 /** The same without an index: every chat is read until enough of them have the words. */
 async function readChatsFor({ words, chats, after, limit }, isCancelled) {
-  const hits = [];
+  const hits = [], unread = new Set();
+  const more = () => unread.size > 0 ? { unread: [...unread] } : {};
+  const pick = message => {
+    if (isCancelled()) throw new Cancelled();
+    return holds(message.text, words) && hitOf(message, words);
+  };
   for (const ids of chats.slice(chats.findIndex(([id]) => id === after?.chat) + 1)) {
     let newest;
     for (const id of ids) {
       try {
-        for await (const entries of readChat(id)) {
-          if (isCancelled()) throw new Cancelled();
-          const message = entries.find(({ text }) => holds(text, words));
-          if (!message) continue;
-          if (!newest || newest.at < message.at) newest = { chat: id, ...hitOf(message, words) };
+        for await (const [hit] of readChat(id, pick, () => unread.add(id))) {
+          if (!hit) continue;
+          if (!newest || newest.at < hit.at) newest = { chat: id, ...hit };
           break;
         }
       } catch (error) {
         if (error instanceof Cancelled) throw error;
+        unread.add(id);
         parentPort.postMessage({ type: 'trouble', text: id + ': ' + error.message });
       }
     }
-    if (newest && hits.push(newest) === limit) return { hits, next: { chat: ids[0] } };
+    if (newest && hits.push(newest) === limit) return { hits, next: { chat: ids[0] }, ...more() };
   }
-  return { hits };
+  return { hits, ...more() };
 }
 
 /** All places in one chat, the newest first, as the finished answer. Without words: what the person said. */
 async function findPlaces({ words, chat: id }, isCancelled) {
   const hits = [];
   const answer = more => new Uint8Array(Buffer.from('{"hits":[' + hits.join(',') + ']' + more + '}'));
-  const add = message => { if (words.length === 0 ? message.own : holds(message.text, words)) hits.push(JSON.stringify(hitOf(message, words))); };
+  const pick = message => {
+    if (isCancelled()) throw new Cancelled();
+    return (words.length === 0 ? message.own : holds(message.text, words)) && JSON.stringify(hitOf(message, words));
+  };
   changed.add(id);
   await catchUp();
   if (!openIndex()) {
-    for await (const entries of readChat(id)) {
-      if (isCancelled()) throw new Cancelled();
-      entries.forEach(add);
-    }
+    for await (const found of readChat(id, pick)) for (const hit of found) hits.push(hit);
     return answer('');
   }
   const chat = known.get(id), filter = filterOf(words), inIndex = inThisIndex();
@@ -830,7 +1041,8 @@ async function findPlaces({ words, chat: id }, isCancelled) {
     inIndex(() => {
       for (const { key } of keys.slice(at, at + ROWS_AT_ONCE)) {
         const message = sql('SELECT id, role, own, at, text FROM message WHERE key=? AND chat=?').get(key, chat.number);
-        if (message) add(message);
+        const hit = message && pick(message);
+        if (hit) hits.push(hit);
       }
     });
     await nextTurn();

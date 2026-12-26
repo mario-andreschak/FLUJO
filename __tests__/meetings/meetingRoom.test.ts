@@ -10,7 +10,7 @@ import omit from 'lodash/omit';
 import type { FlowRunInput, FlowRunResult } from '@/backend/execution/flow/runFlow';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { ChatSetup } from '@/shared/types/chatPage';
+import { matterOfEnd, type ChatSetup } from '@/shared/types/chatPage';
 import type { MeetingEvent, MeetingPlan, MeetingToolAction } from '@/shared/types/meeting';
 
 interface Turn { name: string; heard: string; said: number }
@@ -56,6 +56,7 @@ import { bringToRoom } from '@/backend/execution/meeting/room/meetingRoom';
 import { flowService } from '@/backend/services/flow';
 import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import { getMeeting, saveMeeting } from '@/backend/services/meetings/store';
+import { answerMatter } from '@/backend/services/pendingInputs/openMatters';
 import { goOnAfterRestart } from '@/backend/services/pendingInputs/goOnAfterRestart';
 import { getWorkspaceDbDir } from '@/utils/workspace';
 import { goneProcess } from '../helpers/goneProcess';
@@ -507,6 +508,26 @@ describe('a meeting that goes on after it was stopped', () => {
     };
     await goOn(chat);
     expect((await roomOf(chat)).messages.flatMap(({ meetingEvent }) => (meetingEvent?.type === 'participant:error' ? [meetingEvent.error] : []))).toEqual(['no key', 'no money']);
+  });
+
+  it('says in the list why it could not finish, and nobody can start it as if it was a chat', async () => {
+    const chat = newChat();
+    answer = () => { throw new Error('no money'); };
+    await send(chat, 'first', 'Which name?', { setup: setupWith(plan(['Ada', 'Ben'])) });
+    await isOver(chat);
+    const failed = { status: 'error', lastError: { code: 'all-failed' }, recovery: { classification: 'retryable_failure' } };
+    expect(await roomOf(chat)).toMatchObject(failed);
+    for (const action of ['retry', 'put-away']) expect(await answerMatter(matterOfEnd(chat), { action }, true)).toBeUndefined();
+    expect(await roomOf(chat)).toMatchObject(failed);
+  });
+
+  it('rests, without an error, until the person lets it go on', async () => {
+    const chat = newChat();
+    await send(chat, 'first', 'Which name?', { setup: setupWith(plan(['Ada', 'Ben'])) });
+    await isOver(chat);
+    await saveMeeting({ ...(await getMeeting(chat))!, status: 'paused' });
+    await bringToRoom(chat);
+    expect(await roomOf(chat)).toMatchObject({ status: 'error', lastError: { code: 'rests' } });
   });
 
   it('finishes the same round when it is stopped and goes on twice', async () => {

@@ -34,11 +34,18 @@ export function answererOfLink(params: URLSearchParams): Answerer | undefined {
   return ai ? { kind: 'ai', id: ai, name: '' } : undefined;
 }
 
-/** The meetings among all chats: the list shows them, beside the page for a new chat. */
+/** A part of the chats: the list shows it, beside the page for a new chat. */
 const LIST_OF = 'list';
 const MEETINGS = 'meetings';
-export const ALL_MEETINGS = `${START}?${new URLSearchParams({ [LIST_OF]: MEETINGS })}`;
-export const isLinkToMeetings = (params: URLSearchParams): boolean => params.get(LIST_OF) === MEETINGS;
+const NEEDS_YOU = 'needs-you';
+const FAILED = 'failed';
+const listOf = (part: string) => `${START}?${new URLSearchParams({ [LIST_OF]: part })}`;
+export const ALL_MEETINGS = listOf(MEETINGS);
+export const CHATS_THAT_NEED_YOU = listOf(NEEDS_YOU);
+/** They stand in the same group, behind the questions. */
+export const CHATS_THAT_FAILED = listOf(FAILED);
+export const listOfLink = (params: URLSearchParams) =>
+  ([MEETINGS, NEEDS_YOU, FAILED] as const).find(part => part === params.get(LIST_OF));
 
 const WITH_MEETING = 'meeting';
 /** Where a meeting is set up. An agent with memory takes part in it already. */

@@ -8,11 +8,12 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { allowanceLevel, currentAllowanceWindows, isAllowanceOutdated, isSubscriptionAllowance, tightestLimit, type ModelAllowance } from '@/shared/types/model/allowance';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { useAllowanceWords } from '@/frontend/components/shared/allowanceWords';
+import { serverNow } from '@/frontend/services/serverClock';
 
 const LEVEL_COLOURS = { ok: 'success', low: 'warning', critical: 'error' } as const;
 
 /** Account groups are alternatives, not additive balances. Never average their percentages. */
-export function groupAllowances(rows: ModelAllowance[], now = Date.now()): ModelAllowance[] {
+export function groupAllowances(rows: ModelAllowance[], now = serverNow()): ModelAllowance[] {
   const groups = new Map<string, ModelAllowance>();
   for (const row of rows) {
     const key = `${row.provider}:${row.accountGroup ?? row.modelId}`;

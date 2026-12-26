@@ -1,4 +1,5 @@
 import type { Flow } from '@/shared/types/flow';
+import { isWritten, placesThatDiffer, valueAt, withValueAt, type FlowPlace } from '@/shared/utils/flowPlaces';
 import { isSame, mergeFlows } from '@/shared/utils/mergeFlows';
 
 const TYPING_PAUSE_MS = 600;
@@ -13,8 +14,21 @@ interface Change {
   at: number;
 }
 
+/** Not remembered as written: a step somebody deleted stays when another still works on it. */
+const isWholeStep = (place: FlowPlace) => place[0] === 'nodes' && place.length === 2;
+
+/** What this person wrote at one place, as it was saved. */
+export interface Written {
+  place: FlowPlace;
+  value: unknown;
+  /** The state of the agent it was saved with. */
+  savedWith: number;
+}
+
 export interface AgentState {
   agent: Flow;
+  /** Where others have put something else instead of what this person wrote. */
+  putAside: Written[];
   saving: 'saved' | 'saving' | 'not-saved';
   /** The server does not take the agent as it is, so trying again as it is does not help. */
   refused?: Error;
@@ -42,11 +56,14 @@ export class AgentDocument {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private underWay: Promise<void> | undefined;
   private keepsVersion = false;
+  private written = new Map<string, Written>();
+  /** What others saved is known here, but this page still has something else at the same place. */
+  private isAhead = false;
 
   /** `mayChange`: whether the person may change it at this moment. What they changed before is still saved. */
   constructor(agent: Flow, private readonly save: SaveEdit, private readonly mayChange: () => boolean) {
     this.stored = agent;
-    this.state = { agent, saving: 'saved', isGone: false, canUndo: false, canRedo: false };
+    this.state = { agent, putAside: [], saving: 'saved', isGone: false, canUndo: false, canRedo: false };
   }
 
   subscribe = (listener: () => void) => {
@@ -101,7 +118,7 @@ export class AgentDocument {
     }
     const base = this.stored;
     const mine = this.state.agent;
-    if (isSame(base, mine)) {
+    if (isSame(base, mine) && !this.isAhead) {
       this.update({ saving: 'saved', refused: undefined });
       return;
     }
@@ -116,9 +133,7 @@ export class AgentDocument {
       return;
     }
     if ((theirs.updatedAt ?? 0) < (this.stored.updatedAt ?? 0)) return;
-    const { flow } = mergeFlows(this.stored, this.state.agent, theirs);
-    this.stored = theirs;
-    this.update({ agent: isSame(flow, this.state.agent) ? this.state.agent : flow, isGone: false });
+    this.update({ ...this.joined(this.stored, theirs), isGone: false });
   };
 
   wasDeleted = () => this.update({ isGone: true });
@@ -130,16 +145,35 @@ export class AgentDocument {
     this.show(mergeFlows(change.after, change.before, this.state.agent).flow);
   }
 
+  /**
+   * What is on the page, changed since `base`, together with what the server has now. Where both changed the same, the
+   * page keeps its own and still remembers the value from before, so that the next save says so to the server.
+   */
+  private joined(base: Flow, saved: Flow): Pick<AgentState, 'agent' | 'putAside'> {
+    const { agent } = this.state;
+    const { flow, replaced } = mergeFlows(base, agent, saved);
+    this.stored = replaced.reduce((known, place) => withValueAt(known, place, valueAt(base, place)), saved);
+    this.isAhead = replaced.length > 0;
+    if (isSame(flow, agent)) return { agent, putAside: this.state.putAside };
+    const putAside = [...this.written.values()].filter(({ place, value }) => {
+      const now = valueAt(flow, place);
+      return !isSame(now, value) && !isSame(now, valueAt(agent, place));
+    });
+    return { agent: flow, putAside };
+  }
+
   private async send(base: Flow, mine: Flow) {
     const { keepsVersion } = this;
     this.keepsVersion = false;
     this.update({ saving: 'saving' });
     try {
       const saved = await this.save(base, mine, keepsVersion);
-      const { flow } = mergeFlows(mine, this.state.agent, saved);
-      this.stored = saved;
-      const isDone = isSame(saved, flow);
-      this.update({ agent: flow, saving: isDone ? 'saved' : 'saving', refused: undefined, isGone: false });
+      for (const place of placesThatDiffer(base, mine).filter(place => isWritten(place) && !isWholeStep(place))) {
+        this.written.set(JSON.stringify(place), { place, value: valueAt(saved, place), savedWith: saved.updatedAt ?? 0 });
+      }
+      const joined = this.joined(mine, saved);
+      const isDone = isSame(saved, joined.agent);
+      this.update({ ...joined, saving: isDone ? 'saved' : 'saving', refused: undefined, isGone: false });
       if (!isDone) this.saveIn(TYPING_PAUSE_MS);
     } catch (error) {
       this.keepsVersion ||= keepsVersion;

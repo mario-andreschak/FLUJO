@@ -1,3 +1,4 @@
+import groupBy from 'lodash/groupBy';
 import isEqual from 'lodash/isEqual';
 import { useMemo, useState } from 'react';
 import { QuietButton, useFrame } from '@/frontend/components/ui';
@@ -11,14 +12,14 @@ import type { ListView } from './listView';
 import { sourceName } from './rowFacts';
 import styles from './ListHead.module.css';
 
-const ofTheList = ['list', 'rename', 'marks', 'delete', 'restore', 'copy', 'stop', 'helpers'] satisfies ProblemAbout[];
+const ofTheList = ['list', 'rename', 'marks', 'delete', 'restore', 'copy', 'stop', 'again', 'helpers'] satisfies ProblemAbout[];
 
-function Problem({ chat, problem, onDismiss }: { chat?: string; problem: ChatProblem; onDismiss: () => void }) {
-  const { t } = useI18n();
+function Problem({ chats, problem, onDismiss }: { chats: readonly string[]; problem: ChatProblem; onDismiss: () => void }) {
+  const { t, tp } = useI18n();
   const [detailed, setDetailed] = useState(false);
   return (
     <div className={styles.problem} role="alert">
-      {chat && <strong>{chat}</strong>}
+      {chats.length > 0 && <strong>{chats.length > 1 ? tp('chat.list.thisMany', chats.length) : chats[0]}</strong>}
       <p>{t(problem.key as TranslationKey)}</p>
       {detailed && <p>{problem.detail}</p>}
       <div>
@@ -31,7 +32,7 @@ function Problem({ chat, problem, onDismiss }: { chat?: string; problem: ChatPro
   );
 }
 
-/** What did not work, with the name of the chat it is about. */
+/** What did not work, with the name of the chat it is about. The same trouble of several chats is said once. */
 export function ListProblems() {
   const { dismissProblem } = useChatActions();
   const problems = useChatStore(state => state.problems);
@@ -42,12 +43,12 @@ export function ListProblems() {
   if (!shown.length) return null;
   return (
     <div className={styles.problems}>
-      {shown.map(({ about, id, problem }) => (
+      {Object.entries(groupBy(shown, ({ about, problem: { key, detail } }) => `${about} ${key} ${detail}`)).map(([key, same]) => (
         <Problem
-          key={`${about} ${id}`}
-          chat={id && rows.get(id)?.title}
-          problem={problem}
-          onDismiss={() => dismissProblem(about, id)}
+          key={key}
+          chats={same.flatMap(({ id }) => id && rows.get(id)?.title || [])}
+          problem={same[0].problem}
+          onDismiss={() => { for (const { about, id } of same) dismissProblem(about, id); }}
         />
       ))}
     </div>
@@ -56,7 +57,7 @@ export function ListProblems() {
 
 /** Above the chats: which ones they are, when these are not all. */
 export function FoundNote({ view }: { view: ListView }) {
-  const { t, tp, formatNumber } = useI18n();
+  const { t, tp, formatList, formatNumber } = useI18n();
   const frame = useFrame();
   const list = useChatStore(state => state.list);
   const said = useChatStore(state => state.said);
@@ -79,6 +80,9 @@ export function FoundNote({ view }: { view: ListView }) {
           )}
           {source === 'meeting' && (
             <QuietButton size="small" href={newMeeting()} onClick={frame?.done}>{t('chat.meeting.new')}</QuietButton>
+          )}
+          {!!said?.unread.length && (
+            <span>{t('chat.list.notAllRead', { chats: formatList(said.unread.map(({ title }) => title)) })}</span>
           )}
         </div>
       )}

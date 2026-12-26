@@ -16,6 +16,8 @@ export enum StorageKey {
   SCHEDULER_STARTS = 'scheduler-starts',
   /** Deleted things that can still be brought back, one file each. */
   TRASH = 'trash',
+  /** Deleted things that something still needs, although the person said that it may rest: which places rest, by thing. */
+  MISSING_THINGS_AT_REST = 'missing_things_at_rest',
   CHAT_HISTORY = 'history',
   THEME = 'theme',
   // The Modern theme's animated landscape is an independent, default-on

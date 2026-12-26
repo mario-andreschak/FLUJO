@@ -23,6 +23,7 @@ import { matterOfEnd, noteOfMatter, type Matter, type MatterAnswer, type MatterO
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { createLogger } from '@/utils/logger';
 import { answerEndedChat } from './endedChat';
+import { answerMissing, isAboutMissing } from './missingThings';
 import { answerPendingInput, type AnswerOutcome, type PersonAnswer } from './answerPendingInput';
 import { loadWaitingParents, rootOf } from './continueChat';
 import { decideNote, noteMatters, openWaitingNotes, waitingNotesByChat } from './waitingNotes';
@@ -281,6 +282,10 @@ export async function answerMatter(
 ): Promise<{ input: AnswerOutcome } | { task: HumanTaskAnswerResult } | undefined> {
   const [conversationId, inputId] = [id.slice(0, id.indexOf('~')), id.slice(id.indexOf('~') + 1)];
   if (!conversationId || !inputId) return { input: { outcome: 'not_waiting' } };
+  if (isAboutMissing(id)) {
+    const input = await answerMissing(id, answer, fromThisComputer);
+    return input && { input };
+  }
   const state = await loadConversationState(conversationId, { throwOnReadError: true });
   const noteId = noteOfMatter(id);
   if (!fromThisComputer && (state ? isPersonaOwnedConversationState(state) : noteId !== undefined || liveInputs(conversationId).length > 0)) {

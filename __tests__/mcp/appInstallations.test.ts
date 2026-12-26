@@ -413,7 +413,7 @@ it.each([
 
 it('leaves the files of a deleted app while another one starts a program in there', async () => {
   await installed();
-  await mcpService.updateServerConfig('other', { name: 'other', transport: 'stdio', command: 'node', args: [folder('app.js')], disabled: true } as never);
+  await mcpService.updateServerConfig('other', { name: 'other', transport: 'stdio', command: 'node', args: [folder('app.js')], disabled: true } as never, { add: true });
   await deleteTrashItemForGood((await remove()).id);
   expect(await isThere('app.js')).toBe(true);
 }, 90_000);
@@ -434,7 +434,7 @@ it('leaves a folder outside its own, and removes an empty one inside', async () 
   await fs.mkdir(outside);
   await fs.mkdir(folder('..', 'empty'), { recursive: true });
   for (const [name, rootPath] of [['outside', outside], ['empty', 'mcp-servers/empty']]) {
-    await mcpService.updateServerConfig(name, { name, transport: 'stdio', command: 'node', args: ['-e', '0'], rootPath, disabled: true } as never);
+    await mcpService.updateServerConfig(name, { name, transport: 'stdio', command: 'node', args: ['-e', '0'], rootPath, disabled: true } as never, { add: true });
     await deleteTrashItemForGood((await remove(name)).id);
   }
   expect(await fs.readdir(outside)).toEqual([]);
