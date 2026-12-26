@@ -171,6 +171,17 @@ it('leaves the open app open while a new state, a search or a new name moves its
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
+it('says at the name why it was not taken, and shows the name the app has', async () => {
+  const { update } = renderPage([app('mail')], { address: '/mcp?server=mail' });
+  await heading('mail');
+  update.mockResolvedValueOnce({ success: false, error: 'The disk is full.', isRefused: true, isGone: false, hostAccessRequired: false });
+  const name = screen.getByRole('textbox', { name: 'Name' });
+  type(name, 'post');
+  fireEvent.blur(name);
+  await waitFor(() => expect(name).toHaveAccessibleDescription('Not saved: The disk is full.'));
+  expect(name).toHaveValue('mail');
+});
+
 describe('while a new name is being saved', () => {
   async function renaming() {
     const page = renderPage([app('mail', { env: { REGION: 'eu' } }), app('search')], { address: '/mcp?server=mail' });

@@ -129,10 +129,6 @@ export default function AppsPage() {
     void deletion.remove(apps.filter(({ name }) => names.includes(name)));
   };
   const saveTogether = async (name: string, changes: AppChanges) => (await store.saveTogether(name, changes)).problem;
-  const rename = async (name: string, wantedName: string) => {
-    const problem = await saveTogether(name, { name: wantedName });
-    if (problem) setFailed({ text: t('apps.notSaved'), reason: problem.needsHostAccess ? NEEDS_HOST_ACCESS : problem.message });
-  };
   const switchAll = (names: readonly string[], isOn: boolean) => {
     names.forEach(name => store.change(name, { disabled: !isOn }));
     void store.flush();
@@ -258,7 +254,7 @@ export default function AppsPage() {
                 onSwitch={isOn => switchAll([opened.name], isOn)}
                 onChange={changes => change(opened.name, changes)}
                 onSave={changes => saveTogether(opened.name, changes)}
-                onRename={name => void rename(opened.name, name)}
+                onRename={name => saveTogether(opened.name, { name })}
                 onRestart={() => void restart(opened.name)}
                 onInstall={kind => void install(opened.name, kind)}
                 onChooseFile={() => picker.current?.click()}
