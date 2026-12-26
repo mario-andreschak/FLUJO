@@ -20,6 +20,8 @@ jest.mock('next/navigation', () => {
     useRouter: () => get().useRouter(), usePathname: () => get().usePathname(), useSearchParams: () => get().useSearchParams(),
   };
 });
+jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
+jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 jest.mock('@/frontend/contexts/AskFlujoContext', () => ({ useAskFlujoPage: jest.fn() }));
 
 beforeAll(() => {
@@ -34,7 +36,7 @@ it.each<[string, string, ComponentType]>([
   ['apps', '/mcp', AppsPage],
   ['AI models', '/models', AiModelsPage],
 ])('the page of the %s says why it has no list, and asks again', async (_name, address, Page) => {
-  const refused = { ok: false, status: 403, json: async () => ({ error: 'Host access is required.', code: 'HOST_ACCESS_REQUIRED' }) };
+  const refused = { ok: false, status: 403, headers: { get: () => 'application/json' }, json: async () => ({ error: 'Host access is required.', code: 'HOST_ACCESS_REQUIRED' }) };
   const answer = jest.fn(async () => refused);
   global.fetch = answer as unknown as typeof fetch;
   window.history.replaceState(null, '', address);

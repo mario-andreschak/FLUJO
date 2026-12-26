@@ -67,8 +67,8 @@ export function sayAsked(asked: Asked, i18n: I18n): string {
   const { t } = i18n;
   const text = waitingWords(asked, i18n);
   if (!text) return t('chat.list.asksYou');
-  const isQuestion = !asked.missing && !['approval', 'note', 'decision'].includes(asked.waitingFor ?? '');
-  return isQuestion ? t('chat.list.asks', { text }) : text;
+  const isWhole = asked.waitingFor === 'approval' || asked.waitingFor === 'note' || asked.missing || (asked.waitingFor === 'decision' && endedWords(asked, i18n));
+  return isWhole ? text : t('chat.list.asks', { text });
 }
 
 /** Why a chat could not finish, in a few words. `whole`: as a sentence. */

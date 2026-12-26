@@ -1,4 +1,4 @@
-import { hasTwoLines, secondLineOf, signOf, timeOf } from '@/frontend/chat/list/rowFacts';
+import { hasTwoLines, sayAsked, secondLineOf, signOf, timeOf } from '@/frontend/chat/list/rowFacts';
 import { startOfDay } from '@/frontend/chat/store/timeWords';
 import { groupNameOf } from '@/frontend/chat/list/groupName';
 import { formatDate, formatNumber } from '@/frontend/i18n';
@@ -59,6 +59,13 @@ describe('what a row says', () => {
     expect(hasTwoLines(chat(more), nothing)).toBe(true);
     expect(say(more)).toBe(line);
     expect(signOf(chat(more))).toBe(sign);
+  });
+
+  it('calls only a question a question where it stands without its row', () => {
+    const words = i18n('en');
+    const lastError = { message: 'Subflow node has no flow selected.', code: 'step-without-agent' };
+    expect(sayAsked({ status: 'error', waitingFor: 'decision', waitingText: 'x', lastError }, words)).toMatch(/^A step of this agent should call a helper/);
+    expect(sayAsked({ status: 'running', waitingFor: 'decision', waitingText: 'x' }, words)).toBe('Asks: FLUJO was closed while this ran. Did it happen?');
   });
 
   it('says why a chat could not finish in a few words, and as a whole sentence to whoever wants it', () => {
