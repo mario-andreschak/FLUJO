@@ -268,6 +268,9 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
    */
   workingFolder?: string;
 
+  /** The line that says where the chat works for an AI on another machine than the chat. Sent like `clock`. */
+  folderThere?: string;
+
   /**
    * The reply before this message stopped at its output limit. The model is told
    * so with this message, since a tool call that reply was writing never ran.

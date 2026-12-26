@@ -11,10 +11,11 @@ jest.mock('@/backend/services/fleet/patientFetch', () => ({ patientFetch: jest.f
 jest.mock('@/backend/services/fleet/localOrigin', () => ({ localOrigin: () => 'http://127.0.0.1:4321' }));
 jest.mock('@/backend/services/fleet/links', () => ({
   getLink: jest.fn(),
+  listLinks: jest.fn(async () => []),
   linkName: (link: { localName?: string; card: { name: string }; machineId: string }) => link.localName || link.card.name || link.machineId,
 }));
-jest.mock('@/backend/services/fleet/identity', () => ({ getThisMachine: async () => ({ card: { name: 'Laptop' } }) }));
-jest.mock('@/backend/services/mcp', () => ({ mcpService: { callTool: jest.fn() } }));
+jest.mock('@/backend/services/fleet/identity', () => ({ nameOfThisMachine: async () => 'Laptop' }));
+jest.mock('@/backend/services/mcp', () => ({ mcpService: { callTool: jest.fn(), loadServerConfigs: jest.fn(async () => []) } }));
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -24,6 +25,7 @@ import type { Model } from '@/shared/types/model';
 import type { FleetAgentMark } from '@/shared/fleetModels';
 import { FLEET_CALLER_TOOLS_SINCE, FLEET_STEP_RESULT_CHARS } from '@/shared/fleetModels';
 import { fleetAgentStep } from '@/app/v1/agentRuns/fleetRun';
+import { withLinesInFields } from '@/backend/execution/flow/messageClock';
 import { prepareProviderWire } from '@/backend/execution/flow/handlers/providerWire';
 import { shapeCompletionError } from '@/backend/execution/flow/handlers/providerErrorShape';
 import { normalizeChatError } from '@/backend/execution/flow/normalizeError';
@@ -31,9 +33,10 @@ import { classifyRecoveryFailure } from '@/backend/execution/flow/recoveryCheckp
 import { tellWorkingFolder } from '@/backend/execution/flow/workingFolder';
 import { addProject, bindChatProject } from '@/backend/services/projects/projectStore';
 import { patientFetch } from '@/backend/services/fleet/patientFetch';
-import { getLink } from '@/backend/services/fleet/links';
+import { getLink, listLinks } from '@/backend/services/fleet/links';
 import { mcpService } from '@/backend/services/mcp';
 import { FleetAdapter, fleetHistory } from '@/backend/services/model/adapters/fleetAdapter';
+import { encodeToolName } from '@/shared/utils/toolNameForAi';
 import { FleetModelError } from '@/backend/services/model/adapters/fleetModelError';
 import { getCompletionAdapter } from '@/backend/services/model/adapters';
 import type { CompletionInput } from '@/backend/services/model/adapters/types';
@@ -157,7 +160,7 @@ describe('what is sent', () => {
       model: 'model-Claude Haiku',
       stream: true,
       metadata: { fleetAgent: 'true', requireApproval: 'false' },
-      tools: [{ type: 'function', name: 'local_tool', description: 'Reads the marker here. Runs on Laptop, the machine the person chats from.', parameters: { type: 'object', properties: {} } }],
+      tools: [{ type: 'function', name: 'local_tool', description: 'Reads the marker here.', parameters: { type: 'object', properties: {} } }],
       parallel_tool_calls: true,
       input: [
         { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'What is in marker.txt?' }] },
@@ -167,7 +170,48 @@ describe('what is sent', () => {
     });
   });
 
-  it('names the folder of the chat only with the tools that run here, never as a folder of the other machine', async () => {
+  it('says which app of which machine each tool is, also when three machines have the same app', async () => {
+    const THREE = 'm_threeethreeethreeethreeeth';
+    const app = (name: string, url: string) => ({ name, transport: 'streamable', serverUrl: url });
+    const relay = (machine: string) => `http://127.0.0.1:4321/api/fleet/machines/${machine}/mcp/notes`;
+    jest.mocked(mcpService.loadServerConfigs).mockResolvedValue([
+      app('notes', 'http://127.0.0.1:9000/mcp'), app('notes-studio', relay(TWO)), app('notes-old', relay(THREE)),
+    ] as never);
+    jest.mocked(listLinks).mockResolvedValue([{ machineId: TWO, card: { name: 'Studio PC' } }, { machineId: THREE, card: { name: 'Old PC' } }] as never);
+    jest.mocked(mcpService.callTool).mockResolvedValue({ success: true, data: { content: [{ type: 'text', text: 'written' }] } } as never);
+    const servers = ['notes', 'notes-studio', 'notes-old'];
+    const toolNameMap = Object.fromEntries(servers.map(server => [encodeToolName(server, 'note'), { server, tool: 'note' }]));
+    const offered = Object.keys(toolNameMap).map((name): OpenAI.ChatCompletionFunctionTool => (
+      { type: 'function', function: { name, description: 'Writes a line.', parameters: { type: 'object', properties: {} } } }));
+
+    const wire = await prepareProviderWire('fleet', fleetModel(), [{ id: 'u1', timestamp: 1, role: 'user', content: 'Write it on Old PC.' }], offered, { toolNameMap } as never);
+    if (!('apiMessages' in wire)) throw new Error('No wire');
+    machineAnswers(
+      { chunks: callsBack({ id: 'call_flujo_9', name: 'notes-old_note', arguments: '{"text":"eggs"}' }), mark: { conversationId: 'b-1' } },
+      { chunks: [delta('ok'), ended('completed'), '[DONE]'], mark: { conversationId: 'b-1' } },
+    );
+    const asked: string[] = [];
+    const { result } = await run(fleetModel(), { messages: wire.apiMessages, tools: wire.sanitizedTools, toolNameMap,
+      requestToolApproval: async call => { asked.push(call.name); return { approved: true }; } });
+
+    expect((sent(0).tools as Array<{ name: string; description: string }>).map(({ name, description }) => [name, description])).toEqual([
+      ['notes_note', 'Writes a line. Runs on Laptop, the machine the person chats from.'],
+      ['notes-studio_note', 'Writes a line. Runs on Studio PC, in its app "notes".'],
+      ['notes-old_note', 'Writes a line. Runs on Old PC, in its app "notes".'],
+    ]);
+    expect(asked).toEqual([encodeToolName('notes-old', 'note')]);
+    expect(jest.mocked(mcpService.callTool).mock.calls[0].slice(0, 2)).toEqual(['notes-old', 'note']);
+    expect(result.transcript![0].mcpToolCalls).toEqual({ call_flujo_9: { serverName: 'notes-old', toolName: 'note' } });
+
+    const forOwnAi = await prepareProviderWire('own', { id: 'own', name: 'own', provider: 'openai', adapter: 'openai' } as Model,
+      [{ id: 'u1', timestamp: 1, role: 'user', content: 'Hi' }], offered, { toolNameMap } as never);
+    if (!('apiMessages' in forOwnAi)) throw new Error('No wire');
+    expect(forOwnAi.sanitizedTools?.map(tool => tool.function.description)).toEqual([
+      'Writes a line.', 'Writes a line. Runs on Studio PC, in its app "notes".', 'Writes a line. Runs on Old PC, in its app "notes".',
+    ]);
+  });
+
+  it('says in which folder of this machine the chat works, and the other machine keeps that apart from what the person wrote', async () => {
     const folder = await addProject(await fs.mkdtemp(path.join(process.env.FLUJO_DATA_DIR!, 'folder-')));
     await bindChatProject('fleet-in-folder', folder);
     const [question] = await tellWorkingFolder([{ id: 'u1', timestamp: 1, role: 'user', content: 'Tidy up.' }], 'fleet-in-folder');
@@ -175,15 +219,12 @@ describe('what is sent', () => {
     const wire = await prepareProviderWire('fleet', fleetModel(), [question], undefined, undefined);
     if (!('apiMessages' in wire)) throw new Error('No wire');
 
-    const done: There = { chunks: [delta('Done.'), ended('completed'), '[DONE]'], mark: {} };
-    machineAnswers(done, done);
+    machineAnswers({ chunks: [delta('Done.'), ended('completed'), '[DONE]'], mark: {} });
     await run(fleetModel(), { messages: wire.apiMessages, conversationId: 'fleet-in-folder' });
-    expect(sent(0).input).toEqual([{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Tidy up.' }] }]);
-    await run(fleetModel(), { messages: wire.apiMessages, conversationId: 'fleet-in-folder',
-      tools: [localTool], localToolExecutors: { local_tool: async () => ({ content: [] }) } });
-    expect(sent(1).input).toEqual(sent(0).input);
-    expect(sent(1).tools).toEqual([expect.objectContaining({
-      description: `Reads the marker here. Runs on Laptop, the machine the person chats from. The chat's folder there is ${folder}.` })]);
+    const folderThere = `[FLUJO] The person chats from Laptop. This chat works there in the folder ${folder}. Only tools that run on Laptop reach it.`;
+    const text = `Tidy up.\n\n${folderThere}`;
+    expect(sent(0).input).toEqual([{ type: 'message', role: 'user', content: [{ type: 'input_text', text }] }]);
+    expect(withLinesInFields({ role: 'user', content: text })).toEqual({ role: 'user', content: 'Tidy up.', folderThere });
   });
 
   it('never speaks Chat Completions', async () => {

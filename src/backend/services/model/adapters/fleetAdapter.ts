@@ -21,7 +21,6 @@ import {
 } from '@/shared/fleetModels';
 import { approvalLevelNow } from '@/backend/execution/flow/approvalSetting';
 import { ToolApprovalUnavailableError } from '@/backend/execution/flow/toolApprovalGate';
-import { folderToTell } from '@/backend/execution/flow/workingFolder';
 import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 import { localOrigin } from '@/backend/services/fleet/localOrigin';
 import { patientFetch } from '@/backend/services/fleet/patientFetch';
@@ -29,6 +28,7 @@ import { assertEveryToolCanRun, runCallerTool } from './fleetCallerTools';
 import { FleetModelError } from './fleetModelError';
 import { readFleetResponse, type FleetApprovalRequest, type FleetFunctionCall, type FleetResponseOutcome } from './fleetResponsesClient';
 import { modelCallerOf } from './modelCaller';
+import { buildProviderToolNameTranslation, translateToolsForProvider } from './providerToolNames';
 import { createRecordedAt } from './recordedAt';
 import { observeSdkRequest, type CompletionAdapter, type CompletionInput, type CompletionResult } from './types';
 
@@ -119,33 +119,20 @@ export function fleetInput(messages: readonly WireMessage[], ephemeralTailCount 
     : { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: textOf(message.content) }] }));
 }
 
-/**
- * The tools this chat offers, as Responses function tools whose description says where they run. The chat's folder
- * is on this machine, so it is named only there: in the chat's text it would pass for a folder of the other machine.
- */
-export function fleetTools(tools: CompletionInput['tools'], hereName: string, folder?: string): Json[] {
-  const place = `Runs on ${hereName}, the machine the person chats from.${folder ? ` The chat's folder there is ${folder}.` : ''}`;
-  return (tools ?? []).filter(tool => tool.type === 'function').map(tool => ({
+/** The tools this chat offers, as Responses function tools. */
+function fleetTools(tools: CompletionInput['tools']): Json[] {
+  return (tools ?? []).filter(tool => tool.type === 'function').map(({ function: { name, description, parameters } }) => ({
     type: 'function',
-    name: tool.function.name,
-    description: `${tool.function.description ? `${tool.function.description.trim()} ` : ''}${place}`,
-    parameters: tool.function.parameters ?? { type: 'object', properties: {} },
+    name,
+    ...(description ? { description } : {}),
+    parameters: parameters ?? { type: 'object', properties: {} },
   }));
-}
-
-async function folderHere(conversationId: string | undefined): Promise<string | undefined> {
-  return conversationId ? folderToTell(conversationId).catch(() => undefined) : undefined;
 }
 
 async function machineNameOf(machineId: string): Promise<{ name: string; flujoVersion?: string } | null> {
   const { getLink, linkName } = await import('@/backend/services/fleet/links');
   const link = await getLink(machineId);
   return link ? { name: linkName(link), flujoVersion: link.card?.flujoVersion } : null;
-}
-
-async function thisMachineName(): Promise<string> {
-  const { getThisMachine } = await import('@/backend/services/fleet/identity');
-  return (await getThisMachine().then(signed => signed.card.name).catch(() => '')) || 'this FLUJO';
 }
 
 interface Refusal {
@@ -353,7 +340,8 @@ export class FleetAdapter implements CompletionAdapter {
     }
     assertEveryToolCanRun(input);
     const machineName = machine.name;
-    const tools = input.tools?.length ? fleetTools(input.tools, await thisMachineName(), await folderHere(input.conversationId)) : [];
+    const toolNames = buildProviderToolNameTranslation(input.tools, input.toolNameMap);
+    const tools = fleetTools(translateToolsForProvider(input.tools, toolNames));
     const base: Json = {
       model: model.fleet?.callAs ?? model.name,
       ...(tools.length ? { tools, parallel_tool_calls: true } : {}),
@@ -416,7 +404,8 @@ export class FleetAdapter implements CompletionAdapter {
         if (!outcome.ended) break;
         if (outcome.functionCalls.length) {
           waitingThere = outcome.responseId;
-          const outputs = await this.runCallerCalls(input, turn, outcome.functionCalls, handoffs, signal);
+          const calls = outcome.functionCalls.map(call => ({ ...call, name: toolNames.providerToCanonical.get(call.name) ?? call.name }));
+          const outputs = await this.runCallerCalls(input, turn, calls, handoffs, signal);
           turnItems.push(...outcome.functionCalls.map(call => ({ type: 'function_call', call_id: call.callId, name: call.name, arguments: call.arguments })), ...outputs);
           outcome = await continueWith(outcome.responseId, outputs, [...history, ...turnItems]);
           continue;

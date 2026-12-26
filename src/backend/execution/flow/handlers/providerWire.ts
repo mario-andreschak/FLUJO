@@ -6,7 +6,7 @@ import { FlujoChatMessage } from '@/shared/types/chat';
 import { Result } from '../errors';
 import { createModelError } from '../errorFactory';
 import { toApiMessages } from '../buildNodeContext';
-import { withoutWorkingFolder } from '../messageClock';
+import { withFolderOnMachine, withoutWorkingFolder } from '../messageClock';
 import { compactForWire, couldCompact } from './compactForWire';
 import {
   emergencyRefitMessages,
@@ -44,6 +44,8 @@ import {
 } from '@/backend/services/runResources';
 import { parseDataUrl } from '@/backend/services/model/adapters/messageUtils';
 import { commitFlowDurableMutation, rethrowFlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
+import { nameOfThisMachine } from '@/backend/services/fleet/identity';
+import { sayWhereToolsRun } from '@/backend/services/fleet/appsElsewhere';
 import { archiveContextForRefit } from './archiveContextForRefit';
 import { historyWireAging, toolDescriptionCap } from './modelHandlerSettings';
 import {
@@ -128,8 +130,10 @@ export async function prepareProviderWire(
     : messagesWithMaterializedMedia;
   const projectedSourceIndexes: Array<number | undefined> = [];
   const routeAdapter = resolveModelAdapter(model.provider, model.adapter);
+  const thisMachine = routeAdapter === 'fleet' ? await nameOfThisMachine() : undefined;
   const projectedMessages = toApiMessages(
-    worksOnAnotherComputer(routeAdapter) ? withoutWorkingFolder(wireInputMessages) : wireInputMessages,
+    thisMachine ? withFolderOnMachine(wireInputMessages, thisMachine)
+      : worksOnAnotherComputer(routeAdapter) ? withoutWorkingFolder(wireInputMessages) : wireInputMessages,
     routeAdapter === 'gemini', projectedSourceIndexes, routeAdapter !== 'a2a',
   );
   // Antigravity CLI rejects unsupported attachments explicitly in its preflight.
@@ -451,6 +455,8 @@ export async function prepareProviderWire(
       ...apiMessages, { role: 'user', content: 'flujo://run/image/original' },
     ], sanitizedTools);
   }
+  sanitizedTools &&= await sayWhereToolsRun(sanitizedTools, opts?.toolNameMap,
+    thisMachine && `Runs on ${thisMachine}, the machine the person chats from.`);
   const prepareImages = async (wire: OpenAI.ChatCompletionMessageParam[], maxImageTokens?: number) => {
     // The CLI owns its text-only attachment rejection. Do not decode an
     // unsupported image before that authoritative preflight can run.
