@@ -4,6 +4,7 @@ import fs from 'fs/promises';
 import { AsyncLocalStorage } from 'async_hooks';
 import { randomUUID } from 'crypto';
 import { fileURLToPath, pathToFileURL } from 'url';
+import { StorageKey } from '@/shared/types/storage';
 import { getDataDir } from './paths';
 import { replaceFileWithRetry, retryTransientFileOperation } from './transientFileRetry';
 import { SharedFreshChecks } from './sharedFreshCheck';
@@ -557,6 +558,24 @@ export async function listKnownWorkspaceNames(): Promise<string[]> {
 
 /** Stands in the folder of a workspace that was deleted, and its time says when. The folder stays where it is, so nothing that still uses it is in the way. */
 const DELETED_MARK = '.deleted';
+/** The time of the mark once nobody may bring the workspace back any more. */
+export const RETENTION_ENDED = 0;
+
+/**
+ * FLUJO up to 3.51 does not know the mark and shows the workspace again. It writes this file in every workspace it opens
+ * that has none. So the file goes with the deletion, and where it is back, people went on in the workspace.
+ */
+const signOfEarlierFlujo = (workspace: string) =>
+  path.join(getWorkspaceDir(workspace), 'db', `${StorageKey.MCP_SHIPPED_BASH_REPAIR_MIGRATION_V8}.json`);
+
+/** When an earlier FLUJO opened this deleted workspace first. */
+export async function openedByEarlierFlujoAt(workspace: string): Promise<number | undefined> {
+  return (await fs.stat(signOfEarlierFlujo(workspace)).catch(() => undefined))?.mtimeMs;
+}
+
+export async function forgetEarlierFlujo(workspace: string): Promise<void> {
+  await fs.rm(signOfEarlierFlujo(workspace), { force: true });
+}
 
 /** When this workspace was deleted. `undefined`: it was not, or it is not there at all. */
 export async function workspaceDeletedAt(workspace: string): Promise<number | undefined> {
@@ -764,15 +783,24 @@ const goneNames = (globalThis as typeof globalThis & { __flujo_gone_workspaces?:
 /** Leaves room for `-2`, `-3`, … within the 64 characters a folder name may have. */
 const WORKSPACE_FOLDER_NAME_LENGTH = 56;
 
+/** The folder for a new workspace that people call `wanted`. A deleted one of this name still has its own. */
+export async function freeWorkspaceFolder(wanted: string): Promise<string> {
+  const root = await ensureWorkspacesRoot();
+  const taken = new Set([DEFAULT_WORKSPACE, ...await fs.readdir(root), ...goneNames].map(name => name.toLowerCase()));
+  const base = isValidWorkspaceName(wanted) ? wanted : workspaceFolderName(wanted);
+  const free = (candidate: string) => !taken.has(candidate.toLowerCase());
+  return free(base) ? base : freeName(workspaceFolderName(base), candidate => !free(candidate));
+}
+
+/** What the file `WORKSPACE_METADATA_FILE` of a new workspace says when its folder is called `folder`. */
+export const newWorkspaceMetadata = (folder: string, title: string): string =>
+  JSON.stringify({ roots: [], ...(folder === title ? {} : { title }) });
+
 /** Create a workspace a person named. Any name works, also one that another workspace has. */
 export async function createNamedWorkspace(title: unknown): Promise<WorkspaceInfo> {
   const wanted = assertWorkspaceTitle(title);
   return withWorkspaceNamespaceMutation(async () => {
-    const root = await ensureWorkspacesRoot();
-    const taken = new Set([DEFAULT_WORKSPACE, ...await fs.readdir(root), ...goneNames].map(name => name.toLowerCase()));
-    const base = isValidWorkspaceName(wanted) ? wanted : workspaceFolderName(wanted);
-    const free = (candidate: string) => !taken.has(candidate.toLowerCase());
-    const name = free(base) ? base : freeName(workspaceFolderName(base), candidate => !free(candidate));
+    const name = await freeWorkspaceFolder(wanted);
     const created = await createWorkspaceWithinNamespaceLock(name);
     return name === wanted ? created : writeWorkspaceTitle(name, wanted);
   });
@@ -874,6 +902,7 @@ export async function markWorkspaceDeleted(workspace: string, at = Date.now()): 
   await withWorkspaceNamespaceMutation(async () => {
     const mark = await deletedMark(workspace);
     if (await workspaceDeletedAt(workspace) !== undefined) return;
+    await forgetEarlierFlujo(workspace);
     await fs.writeFile(mark, '');
     await fs.utimes(mark, at / 1000, at / 1000);
   });
@@ -886,18 +915,14 @@ export async function unmarkWorkspaceDeleted(workspace: string): Promise<void> {
 
 /** Its time under "Recently deleted" is over, also when its folder cannot be removed yet. */
 export async function endWorkspaceRetention(workspace: string): Promise<void> {
-  await fs.utimes(await deletedMark(workspace), 0, 0);
-}
-
-/** Removes a deleted workspace with all of its data. */
-export async function removeWorkspace(workspace: string): Promise<void> {
-  return withWorkspaceNamespaceMutation(() => removeWorkspaceWithinNamespaceLock(workspace));
+  await fs.utimes(await deletedMark(workspace), RETENTION_ENDED, RETENTION_ENDED);
 }
 
 /** A just-stopped MCP server or the indexer can still hold a file in the tree: about 1.5 s in total. */
 const WORKSPACE_DELETE_RETRY_DELAYS_MS: readonly number[] = Object.freeze([100, 200, 400, 800]);
 
-async function removeWorkspaceWithinNamespaceLock(workspace: string): Promise<void> {
+/** Removes a deleted workspace with all of its data. Nobody else wants its folder: it is deleted, and its name is not used again. */
+export async function removeWorkspace(workspace: string): Promise<void> {
   const mark = await deletedMark(workspace);
   const dir = path.dirname(mark);
   if (await workspaceDeletedAt(workspace) === undefined) throw new Error(`Workspace ${JSON.stringify(workspace)} is not deleted.`);

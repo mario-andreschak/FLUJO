@@ -78,6 +78,9 @@ const begin = async (chat: string) => {
   await flujo.ai.begin(`letter ${chat}`, words);
   await waitUntil(async () => JSON.stringify(await open(chat)).includes(words), { waitingFor: 'the first words in the chat' });
 };
+/** What was asked of the workspace so far is done. */
+const atRest = () => waitUntil(() => (globalThis as unknown as { __flujoRestingWorkspaces: { line: Map<string, unknown> } }).__flujoRestingWorkspaces.line.size === 0,
+  { waitingFor: 'the workspace to be at rest' });
 const isLeftAlone = (chat: string) => waitUntil(() => !flujo.ai.isThinkingAbout(`letter ${chat}`), { waitingFor: 'the AI to be left alone' });
 /** FLUJO saves them every few seconds, so one that is killed starts with lists from before. */
 const saveLists = () => Promise.all([...(globalThis as unknown as { __flujoUnsavedIndexes: Set<{ save(): Promise<void> }> }).__flujoUnsavedIndexes].map(list => list.save()));
@@ -142,8 +145,48 @@ it('goes by itself once its time is over, and not before', async () => {
   const [{ expiresAt }] = await listed();
   await deletion().clearExpiredWorkspaces(expiresAt - 1);
   await expect(fs.access(folder())).resolves.toBeUndefined();
-  await deletion().clearExpiredWorkspaces(expiresAt);
+  await deletion().clearExpiredWorkspaces(expiresAt + DAY_MS);
   await expect(fs.access(folder())).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+const deletedLongAgo = async () => {
+  await remove();
+  await atRest();
+  const longAgo = Date.now() / 1000 - 31 * 86_400;
+  await fs.utimes(folder('.deleted'), longAgo, longAgo);
+};
+
+it('is a workspace like any other again when an earlier FLUJO, which does not know that it was deleted, had it open', async () => {
+  await deletedLongAgo();
+  await fs.writeFile(folder('userdata', 'note.txt'), 'written there');
+  await workspaces().runWithWorkspace(side, () =>
+    flujo.part<typeof import('@/backend/services/mcp/shippedServerMigration')>('backend/services/mcp/shippedServerMigration').migrateShippedMcpServers());
+  await deletion().clearExpiredWorkspaces();
+  expect(await names()).toContain(side);
+  expect(await fs.readFile(folder('userdata', 'note.txt'), 'utf8')).toBe('written there');
+});
+
+it('stays for 30 days after the last thing that was written in it', async () => {
+  await deletedLongAgo();
+  await fs.writeFile(folder('userdata', 'note.txt'), 'written later');
+  await deletion().clearExpiredWorkspaces();
+  expect(await fs.readFile(folder('userdata', 'note.txt'), 'utf8')).toBe('written later');
+  await deletion().clearExpiredWorkspaces(Date.now() + 31 * DAY_MS);
+  await expect(fs.access(folder())).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it('is deleted when it is deleted again while "Undo" still waits, and comes back whole after that', async () => {
+  await begin('again');
+  await remove();
+  const undone = bringBack();
+  await remove();
+  await undone;
+  await atRest();
+  expect(await names()).not.toContain(side);
+  await isLeftAlone('again');
+  await bringBack();
+  expect(await names()).toContain(side);
+  await goesOn();
 });
 
 it('is deleted although an app does not close, and although a program holds a file of it', async () => {
@@ -161,6 +204,7 @@ it('is deleted although an app does not close, and although a program holds a fi
   });
   expect((await removeForGood()).status).toBe(200);
   expect(await listed()).toEqual([]);
+  expect((await bringBack()).status).toBe(404);
   expect(await names()).not.toContain(side);
   jest.mocked(fs.rm).mockRestore();
   await deletion().clearExpiredWorkspaces();

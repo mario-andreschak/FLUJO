@@ -2,6 +2,8 @@
  * "Undo" brings a chat back as it stood when it was deleted: the words of its answer, what it asked, and its work.
  * An agent with memory that is deleted while it answers leaves its words in the chat, and nothing stays at work.
  */
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import type { TrashEntry } from '@/shared/types/trash';
 import { chatWithJim } from '../helpers/chatWithJim';
 import { realSetup } from '../helpers/realChatServer';
@@ -99,4 +101,18 @@ it.each(['answers', 'asks'])('an agent with memory that %s when it is deleted le
   jim.flujo.ai.finishAll();
   await jim.flujo.rest();
   expect((await talk()).at(-1)).toBe('Done.');
+});
+
+it('a damaged record of what an agent with memory has to do keeps no deleted chat from going for good', async () => {
+  const damaged = path.join(process.env.FLUJO_DATA_DIR!, 'workspaces', 'default-workspace', 'db', 'persona-flow-dispatches', 'damaged.json');
+  await fs.mkdir(path.dirname(damaged), { recursive: true });
+  await begin('damaged-record', 'an agent');
+  jim.flujo.ai.finishAll();
+  await jim.isDone();
+  await fs.writeFile(damaged, '{ half');
+  await jim.flujo.api().deleteChats([jim.chat]);
+  const trash = jim.flujo.part<typeof import('@/backend/execution/flow/conversationTrash')>('backend/execution/flow/conversationTrash');
+  await trash.emptyConversationTrash(() => true);
+  expect((await trash.deletedConversations()).size).toBe(0);
+  await fs.rm(damaged);
 });
