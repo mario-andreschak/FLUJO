@@ -64,15 +64,6 @@ export default function SpeechRecognitionSettings() {
         stored={speech.enabled !== false}
         save={(enabled) => save({ enabled })}
       />
-      {models && models.length > 1 && speech.enabled !== false && (
-        <ChoiceRow
-          name="speech-model"
-          label={t('settings.speech.transcriptionModel')}
-          stored={chosen?.id ?? ''}
-          save={(transcriptionModelId) => save({ transcriptionModelId })}
-          options={[...distinctModelNames(models)].map(([value, label]) => ({ value, label }))}
-        />
-      )}
       {speech.enabled !== false && (
         <ChoiceRow
           name="speech-language"
@@ -80,6 +71,15 @@ export default function SpeechRecognitionSettings() {
           stored={speech.language ?? BY_ITSELF}
           save={(language) => save({ language: language || undefined })}
           options={[{ value: BY_ITSELF, label: t('settings.speech.autoLanguage') }, ...languages]}
+        />
+      )}
+      {models && models.length > 1 && speech.enabled !== false && (
+        <ChoiceRow
+          name="speech-model"
+          label={t('settings.speech.transcriptionModel')}
+          stored={chosen?.id ?? ''}
+          save={(transcriptionModelId) => save({ transcriptionModelId })}
+          options={[...distinctModelNames(models)].map(([value, label]) => ({ value, label }))}
         />
       )}
     </>

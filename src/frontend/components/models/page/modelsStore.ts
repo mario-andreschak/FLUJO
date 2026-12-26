@@ -19,8 +19,8 @@ export class ModelsStore extends ChangesStore<Model, ModelChanges> {
     return id;
   }
 
-  protected read(): Promise<Model[] | { error: string }> {
-    return this.service.readModels().catch((error: unknown) => ({ error: reasonOf(error) }));
+  protected read(): Promise<Model[]> {
+    return this.service.readModels();
   }
 
   protected async save(id: string, changes: ModelChanges): Promise<SaveAnswer<Model>> {

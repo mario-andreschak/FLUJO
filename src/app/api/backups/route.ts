@@ -33,6 +33,8 @@ async function sourceOf(from: unknown): Promise<BackupSource | undefined> {
 /**
  * POST /api/backups
  * Body: { selections } makes a backup. { selections, from: { uploadId, fileName } | { backupId } } restores one.
+ * With `look: true` a restore waits in the state "review" and tells in `preview` what is in the file and what it
+ * replaces, until POST /api/backups/{backupId}.
  * The selection "agents", the agents with memory, stands alone. To restore them, `destination` names a workspace,
  * a new one or one that gets what it misses; the job then waits in the state "review" for POST /api/backups/{backupId}.
  * Answers at once with 202; the work goes on by itself, also after a restart.
@@ -42,7 +44,7 @@ async function POST_handler(request: NextRequest) {
   if (refused) return refused;
   const body = await readJsonBody(request);
   if (!body.ok) return body.response;
-  const { selections: wanted, from, destination } = body.value;
+  const { selections: wanted, from, destination, look } = body.value;
   const isOfAgents = Array.isArray(wanted) && wanted.includes(AGENTS_SELECTION);
   if (isOfAgents) {
     const refusedForAgents = agentsBackupRefused(request);
@@ -55,7 +57,7 @@ async function POST_handler(request: NextRequest) {
   const source = from ? await sourceOf(from) : undefined;
   if (from && !source) return NextResponse.json(refusal('backup-gone', 'This backup is not there any more.'), { status: 404, headers: NO_STORE });
   try {
-    return NextResponse.json({ backup: await startBackup(selections, source, destination) }, { status: 202, headers: NO_STORE });
+    return NextResponse.json({ backup: await startBackup(selections, source, { destination, isLookedAt: look === true }) }, { status: 202, headers: NO_STORE });
   } catch (error) {
     if (!isDiskFull(error)) throw error;
     return NextResponse.json({ error: 'There is not enough free space on the disk.' }, { status: 507, headers: NO_STORE });

@@ -4,16 +4,15 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
   Box,
-  Button,
   Chip,
   CircularProgress,
   Divider,
   Stack,
   Tab,
   Tabs,
-  TextField,
   Typography,
 } from '@mui/material';
+import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { registryService } from '@/frontend/services/registry';
 import type { RegistryAccountStatus, RegistryOAuthProvider } from '@/shared/types/registry';
@@ -236,9 +235,9 @@ export default function RegistryAccountSettings({ onSignInResult }: RegistryAcco
             )}
           </Stack>
           <Box>
-            <Button variant="outlined" onClick={handleLogout} disabled={busy}>
+            <QuietButton onClick={handleLogout} disabled={busy}>
               {t('packages.account.logout')}
-            </Button>
+            </QuietButton>
           </Box>
         </Stack>
       ) : pendingConfirmation ? (
@@ -250,12 +249,12 @@ export default function RegistryAccountSettings({ onSignInResult }: RegistryAcco
             />
           </Alert>
           <Stack direction="row" spacing={1}>
-            <Button variant="outlined" onClick={handleResend} disabled={busy}>
+            <QuietButton onClick={handleResend} disabled={busy}>
               {t('packages.account.resend')}
-            </Button>
-            <Button onClick={handleLogout} disabled={busy}>
+            </QuietButton>
+            <QuietButton onClick={handleLogout} disabled={busy}>
               {t('packages.account.different')}
-            </Button>
+            </QuietButton>
           </Stack>
         </Stack>
       ) : (
@@ -264,59 +263,49 @@ export default function RegistryAccountSettings({ onSignInResult }: RegistryAcco
             <Tab value="login" label={t('packages.account.login')} />
             <Tab value="signup" label={t('packages.account.signup')} />
           </Tabs>
-          <TextField
+          <Field
             label={t('packages.account.email')}
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            fullWidth
             autoComplete="username"
           />
-          <TextField
+          <Field
             label={t('packages.account.password')}
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            fullWidth
             autoComplete={tab === 'signup' ? 'new-password' : 'current-password'}
           />
           {tab === 'signup' && (
-            <TextField
+            <Field
               label={t('packages.account.handle')}
               value={handle}
               onChange={(e) => setHandle(e.target.value)}
-              fullWidth
               autoComplete="username"
-              helperText={t('packages.account.handleHelp')}
+              help={t('packages.account.handleHelp')}
             />
           )}
           <Box>
-            <Button
-              variant="contained"
+            <MainButton
               onClick={handleAuth}
               disabled={busy || !email.trim() || !password || (tab === 'signup' && !handle.trim())}
             >
               {tab === 'signup' ? t('packages.account.signup') : t('packages.account.login')}
-            </Button>
+            </MainButton>
           </Box>
           {tab === 'login' && (
             <Box>
-              <Button
-                variant="text"
-                size="small"
-                onClick={handleForgotPassword}
-                disabled={busy}
-                sx={{ textTransform: 'none', px: 0 }}
-              >
+              <QuietButton onClick={handleForgotPassword} disabled={busy} sx={{ ml: -1.5 }}>
                 {t('packages.account.forgot')}
-              </Button>
+              </QuietButton>
             </Box>
           )}
           <Divider>{t('packages.account.or')}</Divider>
           <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }} useFlexGap>
-            <Button variant="outlined" onClick={() => handleOAuth('github')} disabled={busy}>
+            <QuietButton onClick={() => handleOAuth('github')} disabled={busy}>
               {t('packages.account.github')}
-            </Button>
+            </QuietButton>
           </Stack>
         </Stack>
       )}
@@ -330,20 +319,21 @@ export default function RegistryAccountSettings({ onSignInResult }: RegistryAcco
         {t('packages.account.defaultUrl', { url: defaultUrl })}
       </Typography>
       <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap" }} useFlexGap>
-        <TextField
+        <Field
+          isLabelHidden
+          label={t('packages.account.registryUrl')}
           size="small"
           placeholder={defaultUrl}
           value={baseUrl}
           onChange={(e) => setBaseUrl(e.target.value)}
           disabled={isLookOnly || setByAdministrator}
-          helperText={setByAdministrator ? t('settings.setByAdministrator') : undefined}
-          slotProps={{ htmlInput: { 'aria-label': t('packages.account.registryUrl') } }}
+          help={setByAdministrator ? t('settings.setByAdministrator') : undefined}
           sx={{ minWidth: { sm: 320 }, width: { xs: '100%', sm: 'auto' } }}
         />
         {!setByAdministrator && (
-          <Button variant="outlined" onClick={handleSaveSettings} disabled={isLookOnly || busy}>
+          <QuietButton onClick={handleSaveSettings} disabled={isLookOnly || busy}>
             {t('packages.account.save')}
-          </Button>
+          </QuietButton>
         )}
       </Stack>
     </Box>

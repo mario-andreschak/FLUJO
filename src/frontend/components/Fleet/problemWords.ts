@@ -124,6 +124,12 @@ function keysLine(keys: NonNullable<FleetEvent['keys']>, workspace: string | und
   return workspace ? t('fleet.activity.inWorkspace', { workspace, text }) : text;
 }
 
+/** What happened and what to do about it, in one line. */
+export function saidBy(problem: FleetProblem, t: Translator, locale: SupportedLocale): string {
+  const { title, action } = problemWords(problem, t, locale);
+  return action ? `${title} ${action}` : title;
+}
+
 /** An activity line in the person's language; the server's own English line stays available as `own`. */
 export function eventLine(event: FleetEvent, name: string | null, t: Translator, locale: SupportedLocale, stepLabel: (step: NonNullable<FleetEvent['step']>) => string): string {
   if (locale === 'en') return event.text;

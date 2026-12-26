@@ -102,7 +102,10 @@ it('holds the addresses of AIs and the start of apps, and none of their keys', a
 
 it('holds no key that is part of an address or of what starts an app, whatever the key looks like', async () => {
   const hex = () => randomBytes(16).toString('hex');
+  const digits = () => hex().replace(/[a-f]/g, letter => String(parseInt(letter, 16) - 9));
   const kinds = [
+    [digits, (key: string) => ({ transport: 'streamable', serverUrl: `https://mcp.example/fc-${key}/mcp` })],
+    [digits, (key: string) => ({ transport: 'stdio', command: 'mail', args: ['serve', key] })],
     [hex, (key: string) => ({ transport: 'streamable', serverUrl: `https://mcp.firecrawl.dev/fc-${key}/v2/mcp` })],
     [randomUUID, (key: string) => ({ transport: 'streamable', serverUrl: `https://mcp.example/${key}/sse` })],
     [hex, (key: string) => ({ transport: 'streamable', serverUrl: `https://mcp.example/#${key}` })],

@@ -9,6 +9,7 @@ import { setSelectedWorkspace, workspaceLinkRecoveryUrl } from '@/frontend/utils
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import Door from './Door';
+import { PeopleNewsRows, usePeopleNews } from './PeopleNews';
 import SignInAsSomebodyElse from './SignInAsSomebodyElse';
 import { AccountSignIn, OwnerSignIn } from './SignInForms';
 import type { NotInYet } from './useWayIn';
@@ -28,6 +29,19 @@ function leaveTo(workspace: string) {
   window.location.assign(workspaceLinkRecoveryUrl(workspace));
 }
 
+/** An invitation may be the way in. */
+function NoWorkspace({ lookAgain }: { lookAgain: () => void }) {
+  const { t } = useI18n();
+  const people = usePeopleNews(true);
+  return (
+    <Door isNews title={t('shell.bootstrap.noWorkspace')}>
+      <Typography>{t('shell.bootstrap.noWorkspace.whoHelps')}</Typography>
+      <PeopleNewsRows {...people} onJoined={lookAgain} />
+      <Box><SignInAsSomebodyElse onSignedOut={lookAgain} /></Box>
+    </Door>
+  );
+}
+
 /** What the person sees as long as FLUJO cannot open: the way to sign in, or what is the matter. */
 export default function WaitingRoom({ notInYet, isHeldBack = false, lookAgain }: { notInYet: NotInYet; isHeldBack?: boolean; lookAgain: () => void }) {
   const { t } = useI18n();
@@ -45,7 +59,7 @@ export default function WaitingRoom({ notInYet, isHeldBack = false, lookAgain }:
         </Door>
       );
     case 'no-workspace':
-      return <Door isNews title={t('shell.bootstrap.noWorkspace')}><Box><SignInAsSomebodyElse onSignedOut={lookAgain} /></Box></Door>;
+      return <NoWorkspace lookAgain={lookAgain} />;
     case 'link-not-found': {
       const { name, open } = notInYet;
       return (

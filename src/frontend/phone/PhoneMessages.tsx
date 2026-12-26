@@ -33,7 +33,7 @@ export function TellThisPhone({ phones }: { phones: Reading<PhonesView> }) {
   const isPossible = isOn || state === 'off';
 
   if (isPossible && !publicKey) {
-    return <SettingRow label={t('phone.tell')} description={t(WORDS[state])}>{() => <WhenRead from={phones}>{() => null}</WhenRead>}</SettingRow>;
+    return <SettingRow label={t('phone.tell')} description={t(WORDS[state])}>{() => <WhenRead from={phones} usually={null}>{() => null}</WhenRead>}</SettingRow>;
   }
   const change = async (wanted: boolean) => {
     setBrowserSays(undefined);
@@ -143,7 +143,7 @@ export function PhoneList({ phones }: { phones: Reading<PhonesView> }) {
   return (
     <>
       <Typography component="h3" variant="h3" sx={{ mt: 3, mb: 0.5 }}>{t('phone.list')}</Typography>
-      <WhenRead from={phones}>
+      <WhenRead from={phones} usually={null}>
         {(known) => <Box>{known.phones.map((phone) => <PhoneRow key={phone.id} phone={phone} isThis={phone.id === id} />)}</Box>}
       </WhenRead>
     </>

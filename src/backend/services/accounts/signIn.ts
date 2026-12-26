@@ -1,4 +1,5 @@
 import { USER_NAME_PATTERN, PASSWORD_MAX_LENGTH, type AccountSession, type AccountUser } from '@/shared/types/accounts';
+import { signInNameFrom } from '@/shared/types/accountRules';
 import { createLogger } from '@/utils/logger';
 import { hashPassword, verifyPassword, verifyUnknownUser } from './passwords';
 import { recordFailedSignIn, recordSuccessfulSignIn, signInWaitMs } from './signInThrottle';
@@ -40,7 +41,7 @@ interface SignedIn { token: string; session: AccountSession; user: AccountUser }
  * the answer does not reveal which names exist.
  */
 async function personWith(rawName: unknown, rawPassword: unknown, now: number): Promise<AccountUser> {
-  const name = typeof rawName === 'string' ? rawName.trim().toLowerCase() : '';
+  const name = typeof rawName === 'string' ? signInNameFrom(rawName) : '';
   const password = typeof rawPassword === 'string' ? rawPassword : '';
   const state = await loadAccountsState();
   if (state.mode !== 'on') throw new SignInError(409, 'MULTI_USER_OFF', 'Sign-in with a name and password is not turned on here.');

@@ -7,10 +7,11 @@ import {
   Box, Link as TextLink, Table, TableBody, TableCell, TableHead, TableRow, TableSortLabel, Typography,
 } from '@mui/material';
 import { Found, QuietButton } from '@/frontend/components/ui';
+import { MayBeOld } from '@/frontend/components/shared/NotRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDebouncedValue } from '@/frontend/hooks/timing';
 import type { StatisticsDimension, StatisticsRankingRow, StatisticsSort, StatisticsSortField } from '@/shared/types/statistics';
-import { ReadingBar, ReadingFailed } from './Reading';
+import { ReadingBar } from './Reading';
 import { useKeptPlace, useReturnTo } from './useKeptPlace';
 import { useNumbers } from './useNumbers';
 import { useNumbersColumns, type NumbersColumn, type NumbersColumnName } from './useNumbersColumns';
@@ -54,12 +55,12 @@ function FoundRows({ words, ...table }: { words: string } & Omit<NumbersTablePro
   const ownWords = useOwnWords()[table.kind] ?? {};
   const alsoCalled = Object.keys(ownWords).filter(id => ownWords[id].toLowerCase().includes(words.toLowerCase()));
   const search = [words, ...alsoCalled];
-  const { shown, isWaiting, hasFailed, isOld, again } = useNumbers(search, (wanted, signal) => table.read({ search: wanted }, signal));
+  const { shown, isWaiting, failure, again } = useNumbers(search, (wanted, signal) => table.read({ search: wanted }, signal));
   return (
     <div aria-busy={isWaiting}>
       <ReadingBar isReading={isWaiting} />
-      <Found search={words} where={table.label} count={isWaiting || hasFailed ? undefined : shown?.answer.rows.length} />
-      {hasFailed && <ReadingFailed isOld={isOld} onRetry={again} />}
+      <Found search={words} where={table.label} count={isWaiting || failure ? undefined : shown?.answer.rows.length} />
+      {Boolean(failure) && <MayBeOld failure={failure} onTryAgain={again} />}
       {shown && (
         <Rows
           key={shown.question.join('\n')}

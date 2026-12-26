@@ -140,15 +140,15 @@ function onlyOneCharacter(value: string): boolean {
  */
 export function passwordProblem(password: string, names: readonly string[] = []): Refusal<ProblemCode> | null {
   if (typeof password !== 'string' || password.length < PASSWORD_MIN_LENGTH) {
-    return refusal('password-short', `Use at least ${PASSWORD_MIN_LENGTH} characters. A few ordinary words in a row work well.`, { count: PASSWORD_MIN_LENGTH });
+    return refusal('PASSWORD_TOO_SHORT', `Use at least ${PASSWORD_MIN_LENGTH} characters. A few ordinary words in a row work well.`, { count: PASSWORD_MIN_LENGTH });
   }
-  if (password.length > PASSWORD_MAX_LENGTH) return refusal('password-long', `Use at most ${PASSWORD_MAX_LENGTH} characters.`, { count: PASSWORD_MAX_LENGTH });
+  if (password.length > PASSWORD_MAX_LENGTH) return refusal('PASSWORD_TOO_LONG', `Use at most ${PASSWORD_MAX_LENGTH} characters.`, { count: PASSWORD_MAX_LENGTH });
   const folded = password.toLowerCase();
-  if (COMMON_PASSWORDS.has(folded) || onlyOneCharacter(folded)) return refusal('password-easy', 'This password is too easy to guess. Choose another one.');
+  if (COMMON_PASSWORDS.has(folded) || onlyOneCharacter(folded)) return refusal('PASSWORD_TOO_EASY', 'This password is too easy to guess. Choose another one.');
   for (const name of names) {
     const own = name.trim().toLowerCase();
     if (own.length >= 3 && folded.includes(own) && folded.replaceAll(own, '').length < PASSWORD_MIN_LENGTH / 2) {
-      return refusal('password-easy', 'The password must not be mostly your own name.');
+      return refusal('PASSWORD_IS_NAME', 'The password must not be mostly your own name.');
     }
   }
   return null;

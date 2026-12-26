@@ -14,8 +14,8 @@ export interface ChangesView<Item, Problem extends SaveProblem = SaveProblem> {
   /** With what the person changed, saved already or not. */
   items: readonly Item[];
   isLoaded: boolean;
-  /** Why the list could not be read, for `Reason`. */
-  loadFailed?: string;
+  /** Why the last read did not work. */
+  failure?: unknown;
   problems: Readonly<Record<string, Problem>>;
   /** Somebody deleted this one elsewhere while it was changed here. */
   gone?: Item;
@@ -65,7 +65,7 @@ export abstract class ChangesStore<Item, Changes extends object, Problem extends
   }
 
   protected abstract idOf(item: Item): string;
-  protected abstract read(): Promise<Item[] | { error: string }>;
+  protected abstract read(): Promise<Item[]>;
   protected abstract save(id: string, changes: Changes): Promise<SaveAnswer<Item, Problem>>;
   /** The list with a change that is not saved yet. */
   protected abstract withChanges(items: readonly Item[], id: string, changes: Changes): Item[];
@@ -101,18 +101,17 @@ export abstract class ChangesStore<Item, Changes extends object, Problem extends
   }
 
   load = async (): Promise<boolean> => {
-    let loaded: Item[] | { error: string };
     let savesBefore: number;
-    do {
-      savesBefore = this.saves;
-      loaded = await this.read();
-    } while (savesBefore !== this.saves);
-    if ('error' in loaded) {
-      this.show({ loadFailed: loaded.error });
+    try {
+      do {
+        savesBefore = this.saves;
+        this.saved = await this.read();
+      } while (savesBefore !== this.saves);
+    } catch (failure) {
+      this.show({ failure });
       return false;
     }
-    this.saved = loaded;
-    this.show({ isLoaded: true, loadFailed: undefined });
+    this.show({ isLoaded: true, failure: undefined });
     return true;
   };
 

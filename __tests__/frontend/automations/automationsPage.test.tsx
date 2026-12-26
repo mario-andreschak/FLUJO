@@ -729,7 +729,7 @@ describe('the form', () => {
 
   it('does not say that no app is connected when the apps could not be read', async () => {
     renderPage([mail({ trigger: { type: 'mcp-event', serverName: '', eventName: '', secret: '' } })], { address: '/automation/triggers?edit=mail' });
-    jest.spyOn(mcpService, 'loadServerConfigs').mockResolvedValue({ error: 'gone' });
+    jest.spyOn(mcpService, 'loadServerConfigs').mockResolvedValue({ error: 'gone', failure: new Error('gone') });
     expect(await screen.findByText('The apps could not be loaded.')).toBeInTheDocument();
     expect(screen.queryByText(/No app is connected/)).not.toBeInTheDocument();
   });

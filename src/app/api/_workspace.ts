@@ -106,8 +106,8 @@ export function parseWorkspaceParam(request: Request): string {
  * 404 for a well-formed name that has no directory on disk — a request must
  * never bring a workspace into existence as a side effect.
  */
-export async function resolveWorkspace(request: Request): Promise<string> {
-  const workspace = parseWorkspaceParam(request);
+export async function resolveWorkspace(request: Request, meant?: string): Promise<string> {
+  const workspace = meant ?? parseWorkspaceParam(request);
   try {
     // Do not let a request observe the legacy root while startup is still
     // migrating it. Concurrent callers share the migration's in-flight promise,
@@ -150,10 +150,11 @@ function errorResponse(error: WorkspaceRequestError): Response {
 export async function withWorkspace<T>(
   request: Request,
   handler: (workspace: string) => Promise<T>,
+  meant?: string,
 ): Promise<T | Response> {
   let workspace: string;
   try {
-    workspace = await resolveWorkspace(request);
+    workspace = await resolveWorkspace(request, meant);
   } catch (error) {
     if (error instanceof WorkspaceRequestError) return errorResponse(error);
     throw error;
@@ -250,6 +251,7 @@ export function withWorkspaceRoute<A extends unknown[]>(
     let ownerAuthorization: OwnerRequestAuthorization | undefined;
     let accountPrincipal: AccountPrincipal | null | undefined;
     let background: BackgroundActor | undefined;
+    let meant: string | undefined;
     let fleetCall = false;
     let fleetPeer = declaredPeer;
     let relayCall = false;
@@ -283,7 +285,7 @@ export function withWorkspaceRoute<A extends unknown[]>(
       // off the gate answers `off` and the owner checks below run unchanged.
       const accountGate = await gateAccountRequest(transportRequest);
       if (accountGate.kind === 'denied') return accountGate.response;
-      if (accountGate.kind === 'allowed') ({ principal: accountPrincipal, background } = accountGate);
+      if (accountGate.kind === 'allowed') ({ principal: accountPrincipal, background, meant } = accountGate);
       else {
         const denied = isWorkerMode()
           ? assertSnapshotBearer(transportRequest)
@@ -311,7 +313,7 @@ export function withWorkspaceRoute<A extends unknown[]>(
           return withOriginalOwnerHistoryAccess(admittedRequest, run);
         }
         return run();
-      });
+      }, meant);
       if (fleetCall && selected instanceof Response) {
         return bindAccountStream(selected, transportRequest, transportRequest.signal,
           async () => (await checkFleetPrincipal(transportRequest)).kind === 'fleet');

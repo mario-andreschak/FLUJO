@@ -44,7 +44,7 @@ afterEach(() => {
 
 it.each([[true, 1], [false, 0]])('says that the AIs could not be read only while FLUJO can be reached (%s)', async (isReached, count) => {
   jest.spyOn(reach, 'is').mockReturnValue(isReached);
-  renderPage([], { readModels: () => Promise.reject(new Error('No answer')) });
+  renderPage([], { readModels: async () => { throw new Error('gone'); } });
   await act(async () => {});
   expect(screen.queryAllByRole('button', { name: 'Try again' })).toHaveLength(count);
 });

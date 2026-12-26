@@ -41,7 +41,7 @@ export default function ChangedApart() {
       <Typography variant="body2" color="textSecondary">{t('settings.fileStates.apartHelp')}</Typography>
       {notes.map(note => <Alert key={note} severity="info" sx={{ mt: 1 }}>{note}</Alert>)}
       {failure !== undefined && <Alert severity="error" sx={{ mt: 1 }}><Reason says={t('chat.details.notDone')}>{failure}</Reason></Alert>}
-      <WhenRead from={reading}>
+      <WhenRead from={reading} usually={null}>
         {({ files }) => (
           <LongList items={files} itemKey={({ path }) => path} label={t('settings.fileStates.apart')}>
             {file => (

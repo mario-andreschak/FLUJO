@@ -1,24 +1,21 @@
 'use client';
 
-import SearchIcon from '@mui/icons-material/Search';
 import {
   Alert,
   Button,
   Checkbox,
   FormControl,
   FormControlLabel,
-  InputAdornment,
   MenuItem,
   Select,
   Stack,
-  TextField,
   ToggleButton,
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { QuietButton, Sheet } from '@/frontend/components/ui';
+import { Field, Found, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ticketService } from '@/frontend/services/ticket';
 import { createLogger } from '@/utils/logger';
@@ -203,20 +200,15 @@ export function AllTicketsDialog({ open, initialLabel, onAsk, onClose, onChanged
 
           <ForOneself>
             <Stack sx={{ gap: 1 }}>
-              <TextField
+              <Field
+                type="search"
+                label={t('tickets.search.placeholder')}
                 size="small"
                 sx={{ flex: 1 }}
-                placeholder={t('tickets.search.placeholder')}
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                slotProps={{ htmlInput: { 'aria-label': t('tickets.search.placeholder') }, input: {
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <SearchIcon fontSize="small" />
-                    </InputAdornment>
-                  ),
-                } }}
               />
+              <Found search={search} count={total} />
               <ToggleButtonGroup
                 size="small"
                 exclusive

@@ -39,6 +39,7 @@ export function openBrowser({ wide = true, touch = false } = {}) {
   window.localStorage.clear();
   window.history.replaceState(null, '', '/');
   letTheBrowserMeasure();
+  global.fetch = jest.fn(async () => ({ ok: false, status: 404, json: async () => ({}) }) as Response);
   restoreMedia = stubMatchMedia(query =>
     (query.includes('min-width: 1000px') && wide) || (query.includes('coarse') && touch));
 }
@@ -74,7 +75,7 @@ export async function openPage(server: StandInServer, { device = new StandInDevi
 
 /** What stands in the list, from top to bottom: every heading with the names of its chats. */
 export function shownGroups(): Record<string, string[]> {
-  return Object.fromEntries([...document.querySelectorAll('section section')].map(section => [
+  return Object.fromEntries([...document.querySelectorAll('section section:not([aria-labelledby="chat-list-also"])')].map(section => [
     section.querySelector('h3')!.textContent,
     [...section.querySelectorAll('[data-part="title"]')].map(title => title.textContent),
   ]));

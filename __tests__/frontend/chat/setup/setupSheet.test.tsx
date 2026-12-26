@@ -423,7 +423,7 @@ test('an Ollama on another machine is found through its address', async () => {
   fireEvent.click(await sheet.findByRole('button', { name: 'Connect another AI' }));
   fireEvent.click(sheet.getByRole('button', { name: /^An AI that runs here/ }));
   fireEvent.click(await sheet.findByRole('button', { name: 'Ollama runs on another computer' }));
-  const field = await sheet.findByLabelText('Address of Ollama');
+  const field = await sheet.findByRole('textbox', { name: 'Address of Ollama' });
   fireEvent.change(field, { target: { value: 'http://box:11434' } });
   fireEvent.blur(field);
   expect(await sheet.findByText('there')).toBeTruthy();
