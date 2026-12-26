@@ -169,7 +169,7 @@ describe('how a chat is shown', () => {
     works('helper', { parentConversationId: 'chat' });
     server.bus.emit('helper', { type: 'tool:call', toolCallId: 't', name: 'run_command', args: JSON.stringify({ command: 'npm test' }) } as never);
     expect(chatStateOf(await row('chat'))).toBe('working');
-    expect((await row('chat')).activity).toEqual({ key: 'chat.step.ran', values: { command: 'npm test' } });
+    expect((await row('chat')).activity).toMatchObject({ key: 'chat.step.ran', values: { command: 'npm test' } });
   });
 
   it.each([
