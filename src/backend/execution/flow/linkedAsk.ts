@@ -6,8 +6,7 @@ import { fleetFetch } from '@/backend/services/fleet/client';
 import { endsByItself, problemFrom } from '@/backend/services/fleet/errors';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { StorageKey } from '@/shared/types/storage';
-import { persistConversationState } from './persistConversationState';
-import { savedNowOrLater } from './saveChatLater';
+import { saveWhileAnswering } from './saveChatLater';
 import type { SharedState } from './types';
 
 export interface LinkedAsk {
@@ -50,7 +49,7 @@ export function openLinkedAsk(state: SharedState | undefined): LinkedAsk | undef
 }
 
 const saved = (state: SharedState): Promise<void> =>
-  savedNowOrLater(state.conversationId, persistConversationState(`conversations/${state.conversationId}` as StorageKey, state));
+  saveWhileAnswering(`conversations/${state.conversationId}` as StorageKey, state);
 
 /** The number is on disk before that machine hears of it. */
 export function keepLinkedAsk(state: SharedState, ask: LinkedAsk): Promise<void> {

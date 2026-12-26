@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { CallStopped } from '@/shared/utils/stoppedCall';
 import type { FlujoChatMessage, McpAppModelContextMap } from '@/shared/types/chat';
 import { loadChatGoal } from '@/backend/services/chatGoals/chatGoalStore';
 import { runForAutomationStarter } from '@/backend/services/accounts/context';
@@ -6,7 +7,6 @@ import { limitedMachine, runForLinkedMachine } from '@/backend/services/fleet/fl
 import { endWaitsForNewMessage } from '@/backend/services/pendingInputs/openMatters';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { chatAdmissionWaitMs } from '@/utils/http/chatIngress';
-import { CallStopped } from '@/shared/utils/stoppedCall';
 import { abortable } from '@/utils/abortable';
 import { createLogger } from '@/utils/logger';
 import { DamagedFileError } from '@/utils/storage/backend';

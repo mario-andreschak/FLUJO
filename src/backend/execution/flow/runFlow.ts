@@ -21,7 +21,9 @@ import {
   markTerminal as markConversationTerminal,
   noteWrite as noteConversationWrite,
 } from '@/backend/execution/flow/conversationStateCache';
-import { ownerScopeForRun } from '@/backend/services/mcp/ownerScope';
+import {
+  ownerScopeForRun,
+} from '@/backend/services/mcp/ownerScope';
 import { releaseRunOwnedWork } from '@/backend/execution/flow/runOwnedWork';
 import {
   reconcileConversationLog,
@@ -29,6 +31,7 @@ import {
   appendRawForState,
   prepareConversationSequence,
   warmConversationSequence,
+  flushConversationLog,
 } from '@/backend/execution/flow/conversationLog';
 import { isConversationDurabilityFailure, type ConversationDurabilityFailure } from './conversationDurabilityFailure';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
@@ -64,12 +67,11 @@ import {
   classifyRecoveryFailure,
   commitRecoveryCheckpoint,
   commitRecoveryTransition,
-  noteToolCalls,
+  commitToolCheckpoint,
   markDanglingToolEffectsUnknown,
   persistRunSnapshot,
   setRecoveryTransition,
 } from '@/backend/execution/flow/recoveryCheckpoint';
-import { loggedNowOrLater, savedNowOrLater } from '@/backend/execution/flow/saveChatLater';
 import { acknowledgeSubflowContinuation } from '@/backend/execution/flow/subflowRecovery';
 import { normalizeSessionKey } from '@/backend/execution/flow/sessionManagement';
 import { hydrateLazyToolPayloads } from '@/backend/execution/flow/lazyToolPayloads';
@@ -420,7 +422,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   const record: RunRecord = {
     messages: emitNewMessages,
     toolCalls: (calls, phase, options) =>
-      noteToolCalls(storageKey, sharedState, calls, phase, recoveryEmit, { ...options, giveMessages: emitNewMessages }).catch((error) => {
+      commitToolCheckpoint(storageKey, sharedState, calls, phase, recoveryEmit, { ...options, giveMessages: emitNewMessages }).catch((error) => {
         // A tool that failed stays the primary outcome; the save at the end of the run writes down that its effect is unknown.
         if (phase !== 'unknown' || !isConversationDurabilityFailure(error)) throw error;
         sequenceFailure ??= error;
@@ -512,7 +514,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
       log.verbose(`Saved state before pausing for approval for conv ${effectiveConvId}`);
     } catch (error) {
       log.error(`Failed to save state before pausing for approval for conv ${effectiveConvId}:`, error);
-      const humanTask = isStorageError(error) ? undefined : sharedState.humanTask;
+      const humanTask = sharedState.humanTask;
       if (humanTask && heldCalls.some((call) => call.id === humanTask.toolCallId)) {
         // A Human step promises a wait that survives a restart. One that was not
         // saved cannot keep that promise, so say so instead of seeming to wait.
@@ -534,7 +536,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     // terminal cleanup as execution failures before any provider dispatch.
     traceMark('run.start');
     emit({ type: 'run:start', flowId: sharedState.flowId });
-    await savedNowOrLater(effectiveConvId, commitRecoveryTransition(storageKey, sharedState, 'running', {}, recoveryEmit));
+    await commitRecoveryTransition(storageKey, sharedState, 'running', {}, recoveryEmit);
     traceMark('loop.start');
     if (!preflightError) {
       while (true) {
@@ -775,13 +777,13 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         // save; tool checkpoints never wait (see RecoveryDurability).
         const checkpointNodeId = await FlowExecutor.peekNextNodeId(sharedState)
           ?? sharedState.currentNodeId;
-        await savedNowOrLater(effectiveConvId, commitRecoveryCheckpoint(storageKey, sharedState, {
+        await commitRecoveryCheckpoint(storageKey, sharedState, {
           phase: 'node:before',
           nodeId: checkpointNodeId,
           safe: true,
           durability: 'untilNextSave',
           ...handedOver,
-        }, recoveryEmit));
+        }, recoveryEmit);
         handedOver = {};
         const variablesBeforeStep = { ...sharedState.variables };
         const assistantMessageIdBeforeStep = [...sharedState.messages].reverse().find(
@@ -798,14 +800,14 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
           break;
         }
         if (currentAction !== ERROR_ACTION) {
-          await savedNowOrLater(effectiveConvId, commitRecoveryCheckpoint(storageKey, sharedState, {
+          await commitRecoveryCheckpoint(storageKey, sharedState, {
             phase: 'node:after',
             nodeId: checkpointNodeId,
             safe: true,
             action: currentAction,
             remembers: variablesSince(variablesBeforeStep, sharedState),
             durability: 'untilNextSave',
-          }, recoveryEmit));
+          }, recoveryEmit);
         }
         sharedState.updatedAt = Date.now();
 
@@ -1572,10 +1574,9 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
       if (accepted.type === 'message' && accepted.message.id) emittedMessageIds.add(accepted.message.id);
     });
     if (!sequenceFailure) terminalEmit(event);
-    if (!sharedState.ephemeral) await loggedNowOrLater(effectiveConvId);
+    if (!sharedState.ephemeral) await flushConversationLog(effectiveConvId);
   };
-  const recordEnd = (...[classification, options]: [Parameters<typeof commitRecoveryTransition>[2], Parameters<typeof commitRecoveryTransition>[3]?]) =>
-    savedNowOrLater(effectiveConvId, commitRecoveryTransition(storageKey, sharedState, classification, options, input.emit ? undefined : publishTerminalEvent));
+  const terminalRecoveryEmit = input.emit ? undefined : publishTerminalEvent;
   if (finalStatus === 'error' && sharedState.lastError && !errorEventAdmitted && !sharedState.isCancelled) {
     try {
       await publishTerminalEvent({ type: 'error', message: sharedState.lastError.message, error: sharedState.lastError,
@@ -1589,22 +1590,24 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     if (sharedState.isCancelled) {
       const byAncestor = abortGuard.wasCancelledByAncestor();
       answerStoppedCalls(sharedState, byAncestor || runtimeAbortSignal?.aborted ? runtimeAbortSignal?.reason : new CallStopped('person'));
-      await recordEnd('cancelled', {
+      await commitRecoveryTransition(storageKey, sharedState, 'cancelled', {
         failure: whyCancelled(input.abortSignal, byAncestor),
         cancellationRequestedAt: sharedState.recovery?.cancellationRequestedAt ?? Date.now(),
-      });
-    } else if (finalStatus === 'completed' || finalStatus === 'capped') {
+      }, terminalRecoveryEmit);
+    } else if (finalStatus === 'completed') {
       // The final save below writes it; markConversationTerminal retries that save.
-      await recordEnd(finalStatus, { durability: 'untilNextSave' });
+      await commitRecoveryTransition(storageKey, sharedState, 'completed', { durability: 'untilNextSave' }, terminalRecoveryEmit);
+    } else if (finalStatus === 'capped') {
+      await commitRecoveryTransition(storageKey, sharedState, 'capped', { durability: 'untilNextSave' }, terminalRecoveryEmit);
     } else if (finalStatus === 'awaiting_tool_approval' || finalStatus === 'paused_debug') {
-      await recordEnd('paused');
+      await commitRecoveryTransition(storageKey, sharedState, 'paused', {}, terminalRecoveryEmit);
     } else if (finalStatus === 'error') {
       const classified = classifyRecoveryFailure(sharedState.lastResponse);
-      await recordEnd(classified.classification, {
+      await commitRecoveryTransition(storageKey, sharedState, classified.classification, {
         failure: classified.failure,
         retryAfterAt: classified.retryAfterAt,
         manualActionRequired: classified.failure.category === 'tool_failure' || sharedState.recovery?.manualActionRequired,
-      });
+      }, terminalRecoveryEmit);
     }
   } catch (error) {
     // Preserve an existing execution error, or report a late safety failure,
@@ -1680,7 +1683,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     log.debug(`Saved final state for conversation ${effectiveConvId} before returning.`);
   } catch (error) {
     log.error(`Failed to save final state for conversation ${effectiveConvId}:`, error);
-    if (isConversationDurabilityFailure(error)) finalSnapshotFailure = error;
+    if (isConversationDurabilityFailure(error) && !isStorageError(error)) finalSnapshotFailure = error;
   }
   // A conversation deleted mid-run must not be resurrected: the persist above is
   // already refused by the tombstone; drop the in-memory state too instead of

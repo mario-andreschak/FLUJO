@@ -67,7 +67,6 @@ import { extractAssistantMedia } from '@/backend/services/model/adapters/message
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { archiveModelDispatch, updateModelDispatchOutcome } from '@/backend/execution/flow/modelTurnArchive';
 import { flushConversationLog } from '@/backend/execution/flow/conversationLog';
-import { loggedNowOrLater } from '../saveChatLater';
 import {
   assertFlowExecutionCurrent,
   commitFlowDurableMutation,
@@ -937,7 +936,7 @@ export class ModelHandler {
                         type: 'model:dispatch',
                         turn: entry,
                       });
-                      await (nativeReceipt ? flushConversationLog : loggedNowOrLater)(opts!.conversationId!);
+                      await flushConversationLog(opts!.conversationId!);
                       if (nativeReceipt) {
                         nativeReceipt = await submitNativeInvocation(nativeReceipt);
                         await opts!.nativeBrokerAuthority!.assertCurrent();
@@ -963,7 +962,10 @@ export class ModelHandler {
                   }
                 : undefined,
               onSdkRequestResult: (nativeReceipt || (opts?.archiveModelTurns && opts.conversationId))
-                ? async ({ dispatchId, outcome }: { dispatchId: string; outcome: 'completed' | 'error' | 'cancelled' }): Promise<void> => {
+                ? async ({ dispatchId, outcome }: {
+                    dispatchId: string;
+                    outcome: 'completed' | 'error' | 'cancelled';
+                  }): Promise<void> => {
                     try {
                       // Claude certifies stream closure through its dedicated
                       // notification after query close and owned process exit.
@@ -982,7 +984,7 @@ export class ModelHandler {
                         dispatchId,
                         outcome,
                       });
-                      await (nativeReceipt ? flushConversationLog : loggedNowOrLater)(opts!.conversationId!);
+                      await flushConversationLog(opts!.conversationId!);
                     } catch (error) {
                       if (nativeReceipt || isConversationDurabilityError(error)) throw error;
                       rethrowFlowExecutionAuthorityError(error);

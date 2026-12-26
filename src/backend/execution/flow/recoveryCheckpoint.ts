@@ -26,9 +26,6 @@ import { markOwnRun } from './runOwner';
 import { withCheckpoint } from './recoveryRecord';
 import { parseRetryAfterMs } from './retryAfter';
 import { traceSpan } from './turnTrace';
-import { combineAbortSignals } from './combineAbortSignals';
-import { registerToolCall, releaseToolCall } from './toolCancelRegistry';
-import { isStorageError, saveUntilStored } from '@/utils/durableSave';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('backend/execution/flow/recoveryCheckpoint');
@@ -322,33 +319,6 @@ export async function commitToolCheckpoint(
     remembers,
   }, emit);
   return true;
-}
-
-/**
- * What a run writes down about its tools. With a full disk a tool that changes something starts once that is written
- * down: after a crash nothing else says that it ran. Everything else goes on, and the chat is saved once there is room.
- */
-export async function noteToolCalls(...[storageKey, state, toolCalls, phase, emit, options]: Parameters<typeof commitToolCheckpoint>): Promise<boolean> {
-  try {
-    return await commitToolCheckpoint(storageKey, state, toolCalls, phase, emit, options);
-  } catch (error) {
-    if (!isStorageError(error)) throw error;
-    if (phase !== 'before') {
-      saveChatLater(state.conversationId, error);
-      return true;
-    }
-    const chat = state.conversationId ?? state.logicalRunId ?? '';
-    const waitId = `note_${randomUUID()}`;
-    const { signal } = registerToolCall(chat, waitId);
-    try {
-      return await saveUntilStored(
-        () => commitToolCheckpoint(storageKey, state, toolCalls, phase, emit, { ...options, durability: 'durable' }),
-        { kind: 'chat', id: chat, signal: combineAbortSignals(state.abortSignal, signal), afterFailure: error },
-      );
-    } finally {
-      releaseToolCall(chat, waitId);
-    }
-  }
 }
 
 export function setRecoveryTransition(

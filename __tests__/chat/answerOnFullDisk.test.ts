@@ -65,24 +65,19 @@ it('a page gets the whole answer although nothing of it can be saved, and hears 
   expect(await said('answer')).toEqual(['about answer', 'The whole answer.']);
 });
 
-const askThePerson = [{ name: 'question', args: { questions: [{ prompt: 'Which colour?', options: ['Blue', 'Red'] }] } }];
-const waitsForTheDisk = (chat: string) => waitUntil(() => saving().waitingSaves().some(({ id }) => id === chat), { waitingFor: 'the notice' });
+describe('Stop ends', () => {
+  it('an answer', async () => {
+    await askWithFullDisk('stopped');
+    await stop('stopped');
+    expect(await said('stopped')).toEqual(['about stopped']);
+  });
 
-it('a tool starts once the disk took a note of it', async () => {
-  await askWithFullDisk('tool');
-  await server.ai.goOn('about tool', askThePerson);
-  await waitsForTheDisk('tool');
-  expect((await api.openChat('tool', {})).run).toBeDefined();
-  expect((await api.needsYou()).matters).toEqual([]);
-  makeRoom();
-  await waitUntil(async () => (await api.needsYou()).matters.length === 1, { waitingFor: 'the question' });
-  await stop('tool');
-});
-
-it('Stop ends an answer that waits for the disk', async () => {
-  await askWithFullDisk('stopped');
-  await server.ai.goOn('about stopped', askThePerson);
-  await waitsForTheDisk('stopped');
-  await stop('stopped');
-  expect((await said('stopped')).at(-1)).toContain("Tool 'question' call was cancelled. The person stopped it.");
+  it('a chat that waits for the person', async () => {
+    await askWithFullDisk('asked');
+    await server.ai.goOn('about asked', [{ name: 'question', args: { questions: [{ prompt: 'Which colour?', options: ['Blue', 'Red'] }] } }]);
+    await waitUntil(async () => (await api.needsYou()).matters.length === 1, { waitingFor: 'the question' });
+    await stop('asked');
+    expect((await said('asked')).at(-1)).toContain('The person stopped it.');
+    expect((await api.needsYou()).matters).toEqual([]);
+  });
 });

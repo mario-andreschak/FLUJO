@@ -104,7 +104,6 @@ export async function stopConversationRun(
   endedBy: 'stop' | 'new-message' = 'stop',
 ): Promise<'stopped' | 'save_failed'> {
   const storageKey = `conversations/${conversationId}` as StorageKey;
-  const savesItselfAtItsEnd = sharedState.status === 'running' && isConversationExecutionLocked(conversationId);
   const held = endedBy === 'stop' ? holdMessages(conversationId) : undefined;
   // Stop also holds the chat's goal (#1225), so FLUJO starts no new goal turn.
   // The person's next message lets it go on.
@@ -179,11 +178,11 @@ export async function stopConversationRun(
   // 4. Save updated state (both memory and storage)
   getConversationStates().set(conversationId, sharedState); // Update memory map
   try {
-    await persistConversationState(storageKey, sharedState); // Save to storage (trace stripped)
+    await savedNowOrLater(conversationId, persistConversationState(storageKey, sharedState)); // Save to storage (trace stripped)
     log.info(`Saved updated state after setting cancel flag`, { requestId, conversationId });
   } catch (saveError) {
     log.error(`Failed to save cancelled state`, { requestId, conversationId, saveError });
-    if (!savesItselfAtItsEnd) return 'save_failed';
+    return 'save_failed';
   }
 
   // 4a. A parked run emits no events on its own, so broadcast the terminal

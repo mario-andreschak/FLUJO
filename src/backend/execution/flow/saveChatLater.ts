@@ -7,7 +7,6 @@ import { hasRegisteredRun } from './cancellationCoordinator';
 import { changeAtRest } from './conversationChange';
 import { forgetLinesNotSaved, saveLinesNotSaved } from './conversationLog';
 import { isConversationExecutionLocked, outsideConversationExecutionLock, withConversationExecutionLock } from './conversationExecutionLock';
-import { flushConversationLog } from './conversationLog';
 import { getConversationStates } from './conversationStateRegistry';
 import { isFlowExecutionAuthorityError } from './executionAuthority';
 import { persistConversationState } from './persistConversationState';
@@ -68,6 +67,16 @@ export function saveChatLater(conversationId: string | undefined, failure: unkno
     .catch(error => log.error(`Chat ${conversationId} could not be saved`, error)));
 }
 
+/** What the person wants of a chat counts at once. A disk that does not take it gets it once there is room. */
+export async function savedNowOrLater(conversationId: string, saving: Promise<unknown>): Promise<void> {
+  try {
+    await saving;
+  } catch (error) {
+    if (!isStorageError(error)) throw error;
+    saveChatLater(conversationId, error);
+  }
+}
+
 /** This answer is written now, or its run ends. */
 export const isAnswering = ({ conversationId }: SharedState): boolean =>
   conversationId !== undefined && hasRegisteredRun(conversationId);
@@ -82,15 +91,3 @@ export async function saveWhileAnswering(key: StorageKey, state: SharedState): P
     saveChatLater(state.conversationId, error);
   }
 }
-
-/** An answer goes on when the disk is full: what it could not save is saved once there is room. */
-export async function savedNowOrLater(conversationId: string | undefined, saving: Promise<unknown>): Promise<void> {
-  try {
-    await saving;
-  } catch (error) {
-    if (!isStorageError(error)) throw error;
-    saveChatLater(conversationId, error);
-  }
-}
-
-export const loggedNowOrLater = (conversationId: string): Promise<void> => savedNowOrLater(conversationId, flushConversationLog(conversationId));
