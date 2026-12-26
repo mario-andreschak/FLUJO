@@ -1,14 +1,16 @@
 // Bringing the app list, and the values apps share, back from a backup.
 import isEqual from 'lodash/isEqual';
+import mapValues from 'lodash/mapValues';
+import pick from 'lodash/pick';
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
-import type { MCPServerConfig } from '@/shared/types/mcp';
+import type { EnvVarValue, MCPServerConfig } from '@/shared/types/mcp';
 import { mergeRestoredVariables } from '@/backend/services/workspace/backupExport';
 import { readTrashItems } from '@/backend/services/trash';
 import type { SharedValues } from '@/backend/utils/resolveGlobalVars';
 import { createLogger } from '@/utils/logger';
-import { missingStart } from '@/utils/mcp/values';
-import { currentAppNames, withFreeName } from './appNames';
+import { missingStart, plainMcpValues } from '@/utils/mcp/values';
+import { currentAppNames, namedAt, withFreeName } from './appNames';
 import { appsKeepingSharedValues, launchChangeRefused } from './launchChange';
 import { settleNames } from './connectionNames';
 import { repairBuiltInApps } from './shippedServerMigration';
@@ -24,12 +26,28 @@ const isStoredApp = (value: unknown): value is StoredApp =>
 const asConfig = (name: string, stored: StoredApp) => ({ transport: 'stdio', ...stored, name }) as MCPServerConfig;
 
 /** How a person arranged an app. The rest of an app that is here, above all its keys, no backup knows better. */
-const ARRANGED = ['description', 'folder', 'favorite', 'disabled', 'alwaysOn', 'maxConcurrency'];
+const ARRANGED = ['folder', 'favorite', 'disabled', 'alwaysOn', 'maxConcurrency'];
 
+/** What starts, or answers. A key belongs to this and to nothing else. */
+const START = ['command', 'args', 'serverUrl', 'websocketUrl'];
+const startsTheSame = (one: object, other: object) => isEqual(pick(one, START), pick(other, START));
+
+type Values = Record<string, EnvVarValue>;
+
+/** What was entered here stays. What is empty here comes from the backup, if it still belongs to the same program or address. */
 function together(known: MCPServerConfig, archived: StoredApp): StoredApp {
   const { name: _name, ...app } = known;
   void _name;
-  return { ...app, ...(missingStart(known) ? archived : Object.fromEntries(Object.entries(archived).filter(([field]) => ARRANGED.includes(field)))) };
+  const isWithoutStart = missingStart(known) !== undefined;
+  const all: StoredApp = { ...app, ...(isWithoutStart ? archived : pick(archived, ARRANGED)) };
+  if (!isWithoutStart && !startsTheSame(known, archived)) return all;
+  for (const place of ['env', 'headers']) {
+    const [here, then] = [app, archived].map(from => (from as Record<string, unknown>)[place] as Values | undefined);
+    if (!here) continue;
+    const [entered, given] = [here, then].map(plainMcpValues);
+    all[place] = { ...(isWithoutStart ? then : {}), ...mapValues(here, (value, name) => entered[name] || !given[name] ? value : then![name]) };
+  }
+  return all;
 }
 
 /**
@@ -49,7 +67,10 @@ export async function restoreServerConfigs(data: unknown, madeAt: number): Promi
       if (!isStoredApp(entry)) continue;
       const { signedIn: _signedIn, ...then } = entry;
       void _signedIn;
-      const isNameOfAnother = !now.has(nameThen) && renamed.has(nameThen);
+      const inItsPlace = saved.get(nameThen);
+      const isAnotherSince = inItsPlace !== undefined && namedAt(asConfig(nameThen, inItsPlace)) > madeAt
+        && !missingStart(asConfig(nameThen, then)) && !startsTheSame(inItsPlace, then);
+      const isNameOfAnother = !now.has(nameThen) && (renamed.has(nameThen) || isAnotherSince);
       const { name, ...archived } = isNameOfAnother ? withFreeName(asConfig(nameThen, then), others()) : { ...then, name: now.get(nameThen) ?? nameThen };
       const stored = saved.get(name);
       const here = stored && asConfig(name, stored);

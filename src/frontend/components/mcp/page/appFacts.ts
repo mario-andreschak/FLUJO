@@ -11,7 +11,7 @@ export type AppState =
   | { kind: 'works' | 'sleeps' | 'starting' | 'off' | 'startUnknown' | 'noAddress' }
   /** Without a step it waits until others are finished. */
   | { kind: 'installing'; step?: AppInstallation['step'] }
-  | { kind: 'notInstalled'; isUpdate: boolean; hasFailed: boolean; isGone?: boolean }
+  | { kind: 'notInstalled'; isUpdate: boolean; hasFailed: boolean; isGone?: boolean; needsFile?: boolean }
   | { kind: 'signIn'; isAgain: boolean }
   | { kind: 'needsValues'; names: string[] }
   | { kind: 'broken'; reason?: string; output?: string; errorCode?: string };
@@ -21,7 +21,8 @@ export function stateOf(app: AppConfig, status: AppStatus | undefined, isStartin
   const installation = status?.installation;
   if (installation && isInstalling(installation)) return { kind: 'installing', step: installation.state === 'waiting' ? undefined : installation.step };
   if (installation?.needsInstall) {
-    return { kind: 'notInstalled', isUpdate: installation.kind === 'update', hasFailed: installation.state === 'failed', isGone: installation.isGone };
+    const { kind, state, isGone, needsFile } = installation;
+    return { kind: 'notInstalled', isUpdate: kind === 'update', hasFailed: state === 'failed', isGone, needsFile };
   }
   if (app.disabled) return { kind: 'off' };
   const missing = missingStart(app);

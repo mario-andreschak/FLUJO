@@ -43,9 +43,10 @@ export function evenWrites(file: FileHandle) {
 }
 
 export async function writeEvenly(file: FileHandle, chunks: AsyncIterable<Buffer>): Promise<void> {
-  const { wrote } = evenWrites(file);
+  const { wrote, save } = evenWrites(file);
   for await (const chunk of chunks) {
     await file.writeFile(chunk);
     await wrote(chunk.length);
   }
+  await save();
 }

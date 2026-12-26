@@ -5,6 +5,9 @@ app, also the built-in ones. What comes back is put together with what is here, 
 key, an address or a sign-in. An app that has another name since keeps it, and the agents and automations of the backup
 come back with that name; another app that got the old name is never mixed with it.
 
+Older backups hold keys, encrypted. While FLUJO is locked nobody knows whether they open here, so they stay as they are.
+A backup brings no programs: an app from GitHub or a bundle whose folder is not here says that it is not installed.
+
 Enforced by:
 - `__tests__/settings/backupKeepsWhatWorks.test.ts`
 - `__tests__/settings/everythingInABackup.test.ts`
@@ -12,3 +15,4 @@ Enforced by:
 - `restoreModels` in `src/backend/services/model/restoredModels.ts`
 - `restoreServerConfigs` in `src/backend/services/mcp/serverConfigRestore.ts`
 - `stillNeeded` in `src/backend/services/backups/stillNeeded.ts`
+- `lacksItsFiles` in `src/backend/services/mcp/appInstallations.ts`

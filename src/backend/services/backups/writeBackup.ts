@@ -31,6 +31,8 @@ export interface BackupRun {
   /** May hold what was written before an interruption. That is not written again. */
   zip: ZipWriter;
   selections: readonly string[];
+  /** When the backup began. What changes from then on is newer than the backup. */
+  since?: number;
   /** What was left out before the interruption. */
   leftOut?: readonly LeftOut[];
   signal?: AbortSignal;
@@ -53,7 +55,7 @@ const isText = ({ kind, name = '', mimeType }: RunResourceEntry) => kind === 'te
 export class NothingToBackUpError extends Error {}
 
 /** Writes what a person chose, one chat and one file at a time, so the size of the workspace does not matter. */
-export async function writeBackup({ zip, selections, leftOut: before = [], signal, onProgress, onEntry, whileCopying }: BackupRun) {
+export async function writeBackup({ zip, selections, since = Date.now(), leftOut: before = [], signal, onProgress, onEntry, whileCopying }: BackupRun) {
   const leftOut = new LeftOutList(before);
   const written = new Set<string>();
   const unlessStopped = (error: unknown) => { if (signal?.aborted || isDiskFull(error)) throw error; };
@@ -211,7 +213,7 @@ export async function writeBackup({ zip, selections, leftOut: before = [], signa
     chatTitles,
     leftOut: leftOut.entries,
     version: BACKUP_VERSION,
-    timestamp: new Date().toISOString(),
+    timestamp: new Date(since).toISOString(),
     selections,
     credentials: 'omitted',
     omittedSelections: ['encryptionKey', 'mcpServersFolder'],

@@ -49,6 +49,8 @@ export interface AppDetailsProps {
   onRestart: () => void;
   /** FLUJO updates or installs the app. */
   onInstall: (kind: Installation['kind']) => void;
+  /** The person gives FLUJO the bundle file of the app again. */
+  onChooseFile: () => void;
   onEndInstallation: () => void;
   onLook: () => void;
   onComputer: () => void;
@@ -108,7 +110,7 @@ export default function AppDetails({ app, status, state, line, usedBy, tool, men
         onNeedsClient={() => setNeedsClient(true)}
       />
       {state?.kind === 'broken' && <AppTrouble app={app} state={state} onRestart={act.onRestart} onSave={act.onSave} />}
-      <InstallationNews name={app.name} installation={installation} onInstall={() => act.onInstall('install')} onEnd={act.onEndInstallation} />
+      <InstallationNews name={app.name} installation={installation} onInstall={() => act.onInstall('install')} onChooseFile={act.onChooseFile} onEnd={act.onEndInstallation} />
       {(state?.kind === 'startUnknown' || state?.kind === 'noAddress') && (
         <QuietButton changes onClick={() => setWantsForm(true)} sx={{ alignSelf: 'flex-start' }}>{t(state.kind === 'noAddress' ? 'apps.enterAddress' : 'apps.repository.myself')}</QuietButton>
       )}

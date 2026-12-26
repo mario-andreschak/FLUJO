@@ -1,5 +1,5 @@
 import type { FileHandle } from 'node:fs/promises';
-import { evenWrites } from '@/backend/utils/evenWrites';
+import { evenWrites, writeEvenly } from '@/backend/utils/evenWrites';
 import { aSave } from '@/utils/savesUnderWay';
 
 const MB = 1024 ** 2;
@@ -72,4 +72,14 @@ it('tells that the disk is full instead of losing it', async () => {
   await even.wrote(2 * MB);
   await expect(even.wrote(2 * MB)).rejects.toMatchObject({ code: 'ENOSPC' });
   await expect(even.save()).rejects.toMatchObject({ code: 'ENOSPC' });
+});
+
+it('fails when a portion did not reach the disk, also when what comes after it does', async () => {
+  let saves = 0;
+  const file = {
+    writeFile: async () => undefined,
+    datasync: async () => { if (saves++ === 0) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' }); },
+  } as unknown as FileHandle;
+  const chunks = async function* () { yield Buffer.alloc(MB); };
+  await expect(writeEvenly(file, chunks())).rejects.toMatchObject({ code: 'ENOSPC' });
 });

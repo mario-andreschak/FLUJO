@@ -8,12 +8,16 @@ import { saveItem } from '@/utils/storage/backend';
 import { withModelCatalogEdit, type DeletedModel } from './catalogAdmission';
 import { loadStoredModels, withStoredModelIds } from './storedModels';
 
-/** A backup has no keys, so an AI known here keeps its own. One that uses another service by now stays as it is. */
+/**
+ * A backup has no keys, so an AI known here keeps its own. One that uses another service by now stays as it is, and one
+ * without address and key gets both back.
+ */
 function together(known: Model, archived: Model): Model {
-  if (!sameKeyDestination(known, { ...archived, baseUrl: archived.baseUrl ?? known.baseUrl })) return known;
+  const here = known.baseUrl || known.ApiKey ? known : { ...known, baseUrl: archived.baseUrl };
+  if (!sameKeyDestination(here, { ...archived, baseUrl: archived.baseUrl ?? here.baseUrl })) return known;
   const { ownerCredentialBinding: _binding, ...rest } = archived;
   void _binding;
-  const { ApiKey, baseUrl, ownerCredentialBinding } = known;
+  const { ApiKey, baseUrl, ownerCredentialBinding } = here;
   return { ...rest, ...(ApiKey ? { ApiKey } : {}), ...(baseUrl ? { baseUrl } : {}), ...(ownerCredentialBinding ? { ownerCredentialBinding } : {}) };
 }
 

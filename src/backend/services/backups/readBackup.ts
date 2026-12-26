@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import mapValues from 'lodash/mapValues';
 import { writeEvenly } from '@/backend/utils/evenWrites';
 import { readZipMembers, zipMemberChunks, type StoredZipMember, type ZipInput } from '@/backend/utils/zip/zipReader';
 import { unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
@@ -16,6 +17,7 @@ import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { agentAsNow } from '@/backend/services/mcp/appNames';
 import { restoreServerConfigs, restoredSharedValues } from '@/backend/services/mcp/serverConfigRestore';
 import { decryptApiKey } from '@/backend/services/model/encryption';
+import { askingForWhatIsGone } from '@/backend/services/workspace/backupExport';
 import { restoreModels } from '@/backend/services/model/restoredModels';
 import { restoreRunResourceEntries, restoreRunResourceFile, runResourceFiles } from '@/backend/services/runResources';
 import { restoreFolderFromZipLinkSafe } from '@/backend/services/workspace/backupRestoreFs';
@@ -27,6 +29,7 @@ import type { Model } from '@/shared/types/model';
 import type { Flow } from '@/shared/types/flow';
 import { RUN_RESOURCE_SCHEME, type RunResourceEntry } from '@/shared/types/runResources';
 import { StorageKey, type Settings } from '@/shared/types/storage';
+import { isEncryptionLocked } from '@/utils/encryption/secure';
 import { findStoredCiphertext } from '@/utils/encryption/storedCiphertext';
 import { createLogger } from '@/utils/logger';
 import { inItemTurn, loadItem, saveItem } from '@/utils/storage/backend';
@@ -128,12 +131,22 @@ function onTopOf(here: unknown, archived: unknown): unknown {
   return { ...here, ...Object.fromEntries(Object.entries(archived).map(([name, value]) => [name, onTopOf(here[name], value)])) };
 }
 
-/** Older backups hold keys, encrypted. One that cannot be opened here is no key. */
-async function withoutLockedKeys(value: unknown): Promise<unknown> {
+async function withoutLostKeys(value: unknown): Promise<unknown> {
   if (typeof value === 'string') return value.startsWith('encrypted:') && await decryptApiKey(value) === null ? '' : value;
-  if (Array.isArray(value)) return Promise.all(value.map(withoutLockedKeys));
+  if (Array.isArray(value)) return Promise.all(value.map(withoutLostKeys));
   if (!isRecord(value)) return value;
-  return Object.fromEntries(await Promise.all(Object.entries(value).map(async ([name, item]) => [name, await withoutLockedKeys(item)] as const)));
+  return Object.fromEntries(await Promise.all(Object.entries(value).map(async ([name, item]) => [name, await withoutLostKeys(item)] as const)));
+}
+
+/**
+ * Older backups hold keys, encrypted. One that nothing here opens is no key, and an app asks for it again. While FLUJO
+ * is locked nobody knows that: the keys come back as they are and work once the password is entered.
+ */
+async function withKeysOfHere(key: StorageKey, stored: unknown): Promise<unknown> {
+  if (key === StorageKey.ENCRYPTION_KEY || await isEncryptionLocked()) return stored;
+  const known = await withoutLostKeys(stored);
+  if (key !== StorageKey.MCP_SERVERS || !isRecord(stored) || !isRecord(known)) return known;
+  return mapValues(known, (app, name) => isRecord(app) ? askingForWhatIsGone(stored[name] as object, app) : app);
 }
 
 async function readJson(input: ZipInput, member: StoredZipMember): Promise<unknown> {
@@ -147,10 +160,11 @@ async function titleInFrontOfDamage(input: ZipInput, member: StoredZipMember): P
   const inPieces = { range: async function* (start: number, length: number) {
     for await (const bytes of input.range(start, length)) for (let from = 0; from < bytes.length; from += 64) yield bytes.subarray(from, from + 64);
   } };
+  const decoder = new TextDecoder();
   let text = '';
   try {
     for await (const chunk of zipMemberChunks(inPieces, member)) {
-      text += chunk.toString('utf8');
+      text += decoder.decode(chunk, { stream: true });
       const title = /"title":\s*("(?:[^"\\]|\\.)+")/.exec(text)?.[1];
       if (title) return JSON.parse(title) as string;
       if (text.length > TITLE_WITHIN) return undefined;
@@ -280,7 +294,9 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
       await saveItem(key, await historyBesideAgentMemory(data, newId));
     } else if (key === StorageKey.MODELS) {
       if (!Array.isArray(data)) throw new Error('Invalid AI models');
-      await restoreModels(data as Model[]);
+      const models = data.filter(isRecord);
+      result.failed += data.length - models.length;
+      await restoreModels(models as Partial<Model>[] as Model[]);
     } else if (key === StorageKey.GLOBAL_ENV_VARS) {
       const keptAsIs = await inItemTurn(key, async save => {
         const back = await restoredSharedValues(await loadItem(key, {}), data);
@@ -304,9 +320,9 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
       if (!member) continue;
       signal?.throwIfAborted();
       try {
-        const data = await withoutLockedKeys(await readJson(input, member));
-        archived[key] = data;
+        const data = await withKeysOfHere(key, await readJson(input, member));
         if (!done.has(member.name)) await restored(member.name, selection, await restoreStored(selection, key, data));
+        archived[key] = data;
       } catch (error) { failed(selection, '', error); }
       passed(member);
     }
@@ -382,10 +398,7 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
         try {
           await fs.mkdir(path.dirname(unpackTo), { recursive: true });
           const file = await fs.open(unpackTo, 'w', 0o600);
-          try {
-            await writeEvenly(file, counted());
-            await file.datasync();
-          } finally { await file.close(); }
+          try { await writeEvenly(file, counted()); } finally { await file.close(); }
           await restoreRunResourceFile(target, here.get(entry.id) ?? entry, unpackTo);
         } catch (error) {
           shown(-unpacked);

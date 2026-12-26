@@ -1,3 +1,4 @@
+import { randomBytes, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import JSZip from 'jszip';
@@ -6,11 +7,13 @@ import { POST as makeBackup } from '@/app/api/backup/route';
 import { POST as bringBack } from '@/app/api/restore/route';
 import { migrateShippedMcpServers } from '@/backend/services/mcp/shippedServerMigration';
 import { SHIPPED_MCP_SERVERS } from '@/backend/services/mcp/shippedServers';
-import { encryptApiKey } from '@/backend/services/model/encryption';
+import { mcpService } from '@/backend/services/mcp';
+import { decryptApiKey, encryptApiKey } from '@/backend/services/model/encryption';
 import { putInTrash } from '@/backend/services/trash';
 import { ORDINARY_BACKUP_SELECTIONS } from '@/backend/services/workspace/backupExport';
 import type { RestoreResponse } from '@/shared/types/backup';
 import { StorageKey } from '@/shared/types/storage';
+import { authenticate, initializeEncryption } from '@/utils/encryption/secure';
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { getWorkspaceDataDir, getWorkspaceDir, runWithWorkspace } from '@/utils/workspace';
 import { useTemporaryDataDir } from '../accounts/helpers';
@@ -43,10 +46,10 @@ async function backup(): Promise<ArrayBuffer> {
   expect(response.status).toBe(200);
   return response.arrayBuffer();
 }
-async function restore(file: ArrayBuffer, workspace: string): Promise<RestoreResponse> {
+async function restore(file: ArrayBuffer, workspace: string, selections: readonly string[] = ORDINARY_BACKUP_SELECTIONS): Promise<RestoreResponse> {
   const form = new FormData();
   form.set('file', new Blob([file]), 'backup.zip');
-  form.set('selections', JSON.stringify(ORDINARY_BACKUP_SELECTIONS));
+  form.set('selections', JSON.stringify(selections));
   return (await bringBack(new NextRequest(at('/api/restore', workspace), { method: 'POST', headers: { host: 'localhost:4200' }, body: form }))).json();
 }
 const models = (workspace: string) => runWithWorkspace(workspace, () => loadItem<Array<Record<string, unknown>>>(StorageKey.MODELS, []));
@@ -95,6 +98,45 @@ it('holds the addresses of AIs and the start of apps, and none of their keys', a
   expect(saved.github).toMatchObject({ command: 'npx', args: ['-y', '@modelcontextprotocol/server-github'], env: { GITHUB_HOST: plain('github.example.com') }, requiredValues: ['GITHUB_TOKEN'] });
   expect(saved.notes).toMatchObject({ serverUrl: 'https://notes.example/mcp', signedIn: true });
   for (const [app, field] of [['odd', 'command'], ['odd', 'args'], ['door', 'serverUrl'], ['bash', 'command'], ['bash', 'cwd']]) expect(saved[app]).not.toHaveProperty(field);
+});
+
+it('holds no key that is part of an address or of what starts an app, whatever the key looks like', async () => {
+  const hex = () => randomBytes(16).toString('hex');
+  const kinds = [
+    [hex, (key: string) => ({ transport: 'streamable', serverUrl: `https://mcp.firecrawl.dev/fc-${key}/v2/mcp` })],
+    [randomUUID, (key: string) => ({ transport: 'streamable', serverUrl: `https://mcp.example/${key}/sse` })],
+    [hex, (key: string) => ({ transport: 'streamable', serverUrl: `https://mcp.example/#${key}` })],
+    [() => randomBytes(24).toString('base64'), (key: string) => ({ transport: 'stdio', command: 'npx', args: ['mcp-remote', 'https://mcp.example', '--header', `Authorization: Basic ${key}`] })],
+    [hex, (key: string) => ({ transport: 'stdio', command: 'mail', args: ['serve', key] })],
+    [() => randomBytes(15).toString('hex').toUpperCase(), (key: string) => ({ transport: 'streamable', serverUrl: 'http://127.0.0.1:8080/mcp', launch: { command: 'mail', args: [key] } })],
+    [() => `ghp_${randomBytes(27).toString('hex').slice(0, 36)}`, (key: string) => ({
+      transport: 'stdio', command: 'node', args: ['index.js'], _installCommand: `git clone https://${key}@github.com/me/private.git && npm ci`, _buildCommand: `curl -H "X-Api-Key: ${key}" https://files.example`,
+    })],
+  ] as const;
+  const keys: string[] = [];
+  const made = kinds.flatMap(([makeKey, appWith]) => Array.from({ length: 200 }, () => {
+    const key = makeKey();
+    keys.push(key);
+    return appWith(key);
+  }));
+  const harmless = {
+    remote: { transport: 'stdio', command: 'npx', args: ['mcp-remote', 'https://mcp.example', '--header', 'Authorization:${AUTH_HEADER}', '--header', 'X-Api-Key: ${global:MAIL}'] },
+    image: { transport: 'stdio', command: 'docker', args: ['run', '-i', `mcp/time@sha256:${hex()}${hex()}`] },
+    commit: { transport: 'stdio', command: 'uvx', args: ['--from', `git+https://github.com/acme/mail@${hex()}abcdef12`, 'mail'] },
+    folder: { transport: 'stdio', command: 'node', args: ['C:\\Users\\Ada\\MyNotesOf2025AndLater\\modelcontextprotocol\\index.js'], _installCommand: 'npm ci && npm run build' },
+  };
+  await runWithWorkspace(HERE, async () => {
+    await saveItem(StorageKey.MCP_SERVERS, { ...Object.fromEntries(made.map((app, index) => [`app-${index}`, app])), ...harmless });
+    await saveItem(StorageKey.MODELS, Array.from({ length: 200 }, (_, index) => {
+      const key = hex();
+      keys.push(key);
+      return { id: `ai-${index}`, name: 'ai', provider: 'openai', ApiKey: '', baseUrl: `https://ai.example/${key}/v1` };
+    }));
+  });
+  const zip = await JSZip.loadAsync(await backup());
+  const [ais, apps] = await Promise.all([StorageKey.MODELS, StorageKey.MCP_SERVERS].map(key => zip.file(`storage/${key}.json`)!.async('string')));
+  expect(keys.filter(key => (ais + apps).includes(key))).toEqual([]);
+  expect(JSON.parse(apps)).toMatchObject(harmless);
 });
 
 it('changes nothing that works when it comes back where it was made', async () => {
@@ -199,4 +241,118 @@ it('gives the built-in apps back at the next start to somebody who lost them thi
     await migrateShippedMcpServers();
     expect((await loadItem<Stored>(StorageKey.MCP_SERVERS, {})).bash).toEqual({ transport: 'stdio', disabled: false });
   });
+});
+
+describe('a backup of an older FLUJO that holds the keys, behind a password', () => {
+  const WITH_KEY = ['encryptionKey', ...ORDINARY_BACKUP_SELECTIONS];
+  const file = async () => {
+    await runWithWorkspace(HERE, async () => {
+      await initializeEncryption('a password');
+      await authenticate('a password');
+    });
+    await use();
+    const zip = new JSZip();
+    zip.file('backup-info.json', JSON.stringify({ version: '1.1', timestamp: new Date().toISOString(), selections: WITH_KEY }));
+    for (const key of [StorageKey.ENCRYPTION_KEY, StorageKey.MODELS, StorageKey.MCP_SERVERS, StorageKey.GLOBAL_ENV_VARS]) {
+      zip.file(`storage/${key}.json`, JSON.stringify(await runWithWorkspace(HERE, () => loadItem(key, null))));
+    }
+    return zip.generateAsync({ type: 'arraybuffer' });
+  };
+  const keysThere = () => runWithWorkspace(EMPTY, async () => {
+    const [[router], { github }, { MISTRAL }] = [await models(EMPTY), await apps(EMPTY), await loadItem<Stored>(StorageKey.GLOBAL_ENV_VARS, {})];
+    const token = (github.env as Stored).GITHUB_TOKEN;
+    return Promise.all([router.ApiKey, token.value, MISTRAL.value].map(key => decryptApiKey(key as string)));
+  });
+  const needsKey = (answer: RestoreResponse) => answer.stillNeeded?.filter(({ what }) => what === 'key').map(({ name }) => name) ?? [];
+
+  it('brings them back, and they work once the password is entered', async () => {
+    expect(needsKey(await restore(await file(), EMPTY, WITH_KEY))).toEqual([]);
+    expect(await runWithWorkspace(EMPTY, () => authenticate('a password'))).toBeTruthy();
+    expect(await keysThere()).toEqual([KEY, KEY, KEY]);
+  });
+
+  it('names what lost its key when nothing here opens them, and gives each back with the key of the file later', async () => {
+    const older = await file();
+    expect(needsKey(await restore(older, EMPTY))).toEqual(['GPT', 'github', 'MISTRAL']);
+    expect(needsKey(await restore(older, EMPTY, WITH_KEY))).toEqual([]);
+    await runWithWorkspace(EMPTY, () => authenticate('a password'));
+    expect(await keysThere()).toEqual([KEY, KEY, KEY]);
+  });
+});
+
+it('goes on after an entry that is broken, and names the rest', async () => {
+  const zip = await JSZip.loadAsync(await olderBackup());
+  for (const [key, broken] of [[StorageKey.MODELS, (list: unknown[]) => [null, ...list]], [StorageKey.MCP_SERVERS, (list: object) => ({ broken: null, ...list })]] as const) {
+    const name = `storage/${key}.json`;
+    zip.file(name, JSON.stringify(broken(JSON.parse(await zip.file(name)!.async('string')))));
+  }
+  const answer = await restore(await zip.generateAsync({ type: 'arraybuffer' }), EMPTY);
+  expect(answer.selectionResults).toMatchObject({ models: { restored: 1, failed: 1 }, mcpServers: { restored: 1 } });
+  expect(answer.stillNeeded?.map(({ name }) => name)).toEqual(['GPT', 'At home', 'github', 'notes']);
+});
+
+it('fills only what is empty here, and only where the key belongs', async () => {
+  const app = (more: object) => ({ transport: 'stdio', command: 'npx', args: ['mail'], disabled: false, rootPath: '', ...more });
+  const older = new JSZip();
+  older.file('backup-info.json', JSON.stringify({ version: '1.1', timestamp: new Date().toISOString() }));
+  older.file(`storage/${StorageKey.MCP_SERVERS}.json`, JSON.stringify({
+    same: app({ env: { KEY: 'then', PLACE: 'then', GONE: 'then' } }), moved: app({ env: { KEY: 'then' } }), startless: app({ env: { KEY: '', PLACE: 'then' } }),
+  }));
+  older.file(`storage/${StorageKey.MODELS}.json`, JSON.stringify([{ id: 'home', name: 'qwen', provider: 'ollama', baseUrl: 'http://192.168.1.20:11434/v1' }]));
+  await runWithWorkspace(EMPTY, async () => {
+    await saveItem(StorageKey.MCP_SERVERS, {
+      same: app({ env: { KEY: '', PLACE: 'now' } }), moved: app({ args: ['other'], env: { KEY: '' } }), startless: app({ command: undefined, args: undefined, env: { KEY: 'now' } }),
+    });
+    await saveItem(StorageKey.MODELS, [{ id: 'home', name: 'qwen', provider: 'ollama', ApiKey: '' }]);
+  });
+  await restore(await older.generateAsync({ type: 'arraybuffer' }), EMPTY);
+  expect(await apps(EMPTY)).toMatchObject({
+    same: { env: { KEY: 'then', PLACE: 'now' } }, moved: { args: ['other'], env: { KEY: '' } }, startless: { command: 'npx', env: { KEY: 'now', PLACE: 'then' } },
+  });
+  expect((await apps(EMPTY)).same.env).not.toHaveProperty('GONE');
+  expect(await models(EMPTY)).toMatchObject([{ baseUrl: 'http://192.168.1.20:11434/v1' }]);
+});
+
+it('brings an app back beside another one that has its name since', async () => {
+  const add = (command: string) => mcpService.updateServerConfig('mail', { name: 'mail', transport: 'stdio', command, args: [], disabled: true }, { add: true });
+  await runWithWorkspace(HERE, () => add('mail-then'));
+  const file = await backup();
+  await runWithWorkspace(HERE, async () => {
+    const { mail: _mail, ...others } = await apps(HERE);
+    void _mail;
+    await saveItem(StorageKey.MCP_SERVERS, others);
+    await add('mail-now');
+  });
+  for (let times = 0; times < 2; times += 1) {
+    await restore(file, HERE);
+    const there = await apps(HERE);
+    expect([there.mail.command, there['mail-2'].command, there['mail-3']]).toEqual(['mail-now', 'mail-then', undefined]);
+  }
+});
+
+it('says which apps have to be installed again, because a backup brings no programs', async () => {
+  const github = { type: 'github', repositoryUrl: 'https://github.com/acme/notes' };
+  await runWithWorkspace(HERE, async () => {
+    const files = path.join(getWorkspaceDataDir(), 'mcp-servers');
+    await fs.mkdir(path.join(files, 'mcpb', 'hello'), { recursive: true });
+    for (const folder of ['acme-notes', 'acme-mail']) await fs.mkdir(path.join(files, folder), { recursive: true });
+    const app = (more: object) => ({ transport: 'stdio', command: 'node', args: ['index.js'], disabled: false, env: {}, ...more });
+    await saveItem(StorageKey.MCP_SERVERS, {
+      notes: app({ rootPath: 'mcp-servers/acme-notes', source: github }),
+      mail: app({ rootPath: path.join(files, 'acme-mail'), args: [path.join(files, 'acme-mail', 'index.js')], env: { MAIL_KEY: secret('mail-key') }, source: github }),
+      hello: app({
+        rootPath: path.join(files, 'mcpb', 'hello'), args: [path.join(files, 'mcpb', 'hello', 'server.js')], env: { TOKEN: secret('hello-key') },
+        source: { type: 'mcpb', bundleName: 'hello', version: '1.0.0', digest: 'a'.repeat(64) },
+      }),
+      fetched: app({ command: 'npx', args: ['-y', 'fetched'], rootPath: 'mcp-servers/fetched', source: { type: 'registry', registryName: 'io.github/fetched' } }),
+    });
+  });
+  const file = await backup();
+  expect((await restore(file, HERE)).stillNeeded).toBeUndefined();
+  expect((await restore(file, EMPTY)).stillNeeded).toEqual(['notes', 'mail', 'hello'].map(name => ({ selection: 'mcpServers', name, what: 'files' })));
+  const there = await apps(EMPTY);
+  expect(there.notes).toMatchObject({ command: 'node', args: ['index.js'], rootPath: 'mcp-servers/acme-notes', source: github });
+  expect(there.mail).toMatchObject({ rootPath: 'mcp-servers/acme-mail', source: github });
+  expect(there.hello).toEqual({ transport: 'stdio', disabled: false, source: { type: 'mcpb', bundleName: 'hello', version: '1.0.0', digest: 'a'.repeat(64) } });
+  expect(JSON.stringify(there)).not.toContain(HERE);
 });

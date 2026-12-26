@@ -1,4 +1,5 @@
 import type { AppInBackup } from '@/backend/services/workspace/backupExport';
+import { lacksItsFiles } from '@/backend/services/mcp/appInstallations';
 import { currentAppNames } from '@/backend/services/mcp/appNames';
 import { shownAppNames } from '@/backend/services/fleet/shownServerName';
 import { loadStoredModels, withStoredModelIds } from '@/backend/services/model/storedModels';
@@ -32,14 +33,14 @@ async function ofModels(archived: Model[]): Promise<StillNeeded[]> {
 async function ofApps(archived: Record<string, AppInBackup>, madeAt: number): Promise<StillNeeded[]> {
   const saved = await loadItem<Record<string, MCPServerConfig>>(StorageKey.MCP_SERVERS, {});
   const [now, shown] = await Promise.all([currentAppNames(Object.keys(archived), madeAt), shownAppNames()]);
-  return Object.entries(archived).flatMap(([nameThen, { signedIn }]) => {
+  return (await Promise.all(Object.entries(archived).filter(([, app]) => isRecord(app)).map(async ([nameThen, { signedIn }]): Promise<StillNeeded[]> => {
     const name = now.get(nameThen) ?? nameThen;
     if (!Object.hasOwn(saved, name) || saved[name].disabled) return [];
     const app = { ...saved[name], transport: saved[name].transport ?? 'stdio' } as MCPServerConfig;
-    const what = missingStart(app) ?? (missingRequiredValues(app).length > 0 ? 'key'
+    const what = await lacksItsFiles(app) ? 'files' : missingStart(app) ?? (missingRequiredValues(app).length > 0 ? 'key'
       : signedIn && !(app as MCPStreamableConfig).oauthTokens ? 'sign-in' : undefined);
     return what ? [{ selection: 'mcpServers', name: shown.get(name) ?? name, what }] : [];
-  });
+  }))).flat();
 }
 
 async function ofValues(archived: object): Promise<StillNeeded[]> {
@@ -52,7 +53,7 @@ async function ofValues(archived: object): Promise<StillNeeded[]> {
 export async function stillNeeded(archived: Readonly<Partial<Record<StorageKey, unknown>>>, madeAt: number): Promise<StillNeeded[]> {
   const { [StorageKey.MODELS]: models, [StorageKey.MCP_SERVERS]: apps, [StorageKey.GLOBAL_ENV_VARS]: values } = archived;
   return (await Promise.all([
-    Array.isArray(models) ? ofModels(models) : [],
+    Array.isArray(models) ? ofModels(models.filter(isRecord) as Partial<Model>[] as Model[]) : [],
     isRecord(apps) ? ofApps(apps as Record<string, AppInBackup>, madeAt) : [],
     isRecord(values) ? ofValues(values) : [],
   ])).flat();

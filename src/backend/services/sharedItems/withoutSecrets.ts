@@ -31,8 +31,8 @@ export const MCP_FIELDS = {
   rootPath: 'drop',
   env: 'scrub',
   requiredValues: 'copy',
-  _buildCommand: 'copy',
-  _installCommand: 'copy',
+  _buildCommand: 'scrub',
+  _installCommand: 'scrub',
   source: 'scrub',
   installedByItself: 'drop',
   icons: 'copy',
@@ -116,13 +116,27 @@ export function pick<T extends object>(item: T, rules: Readonly<Record<string, F
   return out;
 }
 
-const LOGIN_IN_ADDRESS = /\b[a-z][a-z0-9+.-]*:\/\/[^/\s@]*:[^/\s@]+@/i;
+/** `https://<key>@github.com` is a login too. */
+const LOGIN_IN_ADDRESS = /\b(?:https?:\/\/[^/?#\s@]+|[a-z][a-z0-9+.-]*:\/\/[^/\s@]*:[^/\s@]+)@/i;
+const LOGIN_IN_HEADER = /\bauthorization["']?\s*[:=]\s*["']?(?:(?:basic|bearer|token)\s+)?(?!(?:basic|bearer|token)\b)[^\s"']/i;
+const UUID = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/i;
+/** `${global:NAME}` and `${NAME}` name a value. Which version of a program runs is not secret. */
+const NOT_SECRET = /\$\{[^}]*\}|\bsha(?:256|512)[:-][\w+/=]+|(?<=\bgit\S*[@#])[0-9a-f]{40}\b/gi;
+
+/** Letters and digits as only chance mixes them. In names people make, a capital begins a word and a number or two stand between them. */
+function isRandomWord(word: string): boolean {
+  if (word.length < 16 || !/\d/.test(word) || !/[a-z]/i.test(word)) return false;
+  return /^[0-9a-f]+$/i.test(word) || (word.match(/\d(?=[A-Za-z])|[A-Za-z](?=\d)|[a-z](?=[A-Z](?![a-z]))/g) ?? []).length >= 4;
+}
 
 /** A key, a password or a login is somewhere in this text, whatever the text is for. */
-function looksSecret(text: string): boolean {
-  return isEncryptedValue(text) || LOGIN_IN_ADDRESS.test(text)
+function looksSecret(given: string): boolean {
+  if (isEncryptedValue(given)) return true;
+  const text = given.replace(NOT_SECRET, '');
+  return LOGIN_IN_ADDRESS.test(text) || LOGIN_IN_HEADER.test(text) || UUID.test(text)
     || detectHeuristicSecrets([{ location: '', text }]).some(({ kind }) => kind === 'token' || kind === 'url-cred')
-    || text.split(/[^A-Za-z0-9_-]+/).some(word => looksLikeToken(word));
+    || text.split(/[^A-Za-z0-9_-]+/).some(word => looksLikeToken(word))
+    || text.split(/[^A-Za-z0-9]+/).some(isRandomWord);
 }
 
 /** `--api-key` and `GITHUB_TOKEN` are, `--max-tokens 2000` is not. */
@@ -174,8 +188,9 @@ export function scrubUrl(value: unknown, label: string, missing: Missing): unkno
       changed = true;
     }
   }
-  if (looksSecret(url.pathname)) {
-    url.pathname = '';
+  for (const part of ['pathname', 'hash'] as const) {
+    if (!looksSecret(url[part])) continue;
+    url[part] = '';
     changed = true;
   }
   if (!changed) return value;
@@ -253,14 +268,14 @@ function scrubArgs(args: unknown, label: string, privateFolder: string | undefin
   return out;
 }
 
-function scrubCommand(command: unknown, privateFolder: string | undefined, missing: Missing): unknown {
+function scrubCommand(command: unknown, privateFolder: string | undefined, missing: Missing, label = 'Program to start'): unknown {
   if (typeof command !== 'string') return command;
   if (looksSecret(command)) {
-    missing.add('Program to start');
+    missing.add(label);
     return '';
   }
   if (!privateFolder || !insideFolder(command, privateFolder)) return command;
-  missing.add('Program to start (a folder in your own workspace)',
+  missing.add(`${label} (a folder in your own workspace)`,
     'This program lives in your own workspace folder, which the team cannot use. Install the server in the team workspace instead.');
   return '';
 }
@@ -276,6 +291,8 @@ export function appWithoutSecrets(app: MCPServerConfig, missing: Missing, privat
         if (typeof value === 'string' && value) missing.add('OAuth client secret');
         return undefined;
       case 'command': return scrubCommand(value, privateFolder, missing);
+      case '_installCommand': return scrubCommand(value, undefined, missing, 'Command that installs it');
+      case '_buildCommand': return scrubCommand(value, undefined, missing, 'Command that builds it');
       case 'args': return scrubArgs(value, 'Program argument', privateFolder, missing);
       case 'source': {
         const source = value as MCPServerConfig['source'];

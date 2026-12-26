@@ -106,7 +106,7 @@ async function makeBackup(job: StoredJob, signal: AbortSignal): Promise<void> {
   const target = await openResumableZip(archive, journal);
   try {
     const { leftOut, ...result } = await writeBackup({
-      zip: target.zip, selections: job.selections, leftOut: job.leftOut, signal, onProgress: noteProgress(job),
+      zip: target.zip, selections: job.selections, since: job.createdAt, leftOut: job.leftOut, signal, onProgress: noteProgress(job),
       onEntry: leftOutSoFar => {
         job.leftOut = leftOutSoFar;
         return progress(target.keep);

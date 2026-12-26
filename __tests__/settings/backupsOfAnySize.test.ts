@@ -483,13 +483,13 @@ describe('backups of any size', () => {
     const name = `storage/conversations/${id}.json`;
     const older = new JSZip();
     older.file('backup-info.json', JSON.stringify({ version: '1.1', timestamp: new Date().toISOString(), selections: ['chatHistory'] }));
-    older.file(name, JSON.stringify({ conversationId: id, title: 'Two "weeks" in Rome', messages: [{ ...says('m-1'), content: randomBytes(200_000).toString('base64') }] }));
+    older.file(name, JSON.stringify({ conversationId: id, title: '在罗马的“两周”，和朋友们一起看遍所有的喷泉、广场与教堂', messages: [{ ...says('m-1'), content: randomBytes(200_000).toString('base64') }] }));
     const bytes = await older.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
     bytes.fill(0, bytes.indexOf(name) + 100_000, bytes.indexOf(name) + 100_200);
     const uploadId = randomUUID();
     await receiveUpload(uploadId, new Blob([Uint8Array.from(bytes)]).stream());
     const restored = await finished((await start({ selections: ['chatHistory'], from: { uploadId, fileName: 'older.zip' } })).id);
-    expect(restored.leftOut).toEqual([{ selection: 'chatHistory', name: 'Two "weeks" in Rome', reason: 'unreadable' }]);
+    expect(restored.leftOut).toEqual([{ selection: 'chatHistory', name: '在罗马的“两周”，和朋友们一起看遍所有的喷泉、广场与教堂', reason: 'unreadable' }]);
   });
 
   it('leaves a backup to the other FLUJO on this data folder that works on it, until that one is gone', async () => {

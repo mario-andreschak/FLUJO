@@ -127,12 +127,12 @@ it('says "Everything is back" only when it is so, else what needs the person by 
 
   serve([job({ id: 'a', kind: 'restore', restore: { ...restore, stillNeeded: [
     { selection: 'models', name: 'GPT', what: 'key' }, { selection: 'models', name: 'Mistral', what: 'key' },
-    { selection: 'mcpServers', name: 'github', what: 'key' }, { selection: 'mcpServers', name: 'notes', what: 'sign-in' },
+    { selection: 'mcpServers', name: 'mail', what: 'files' }, { selection: 'mcpServers', name: 'github', what: 'key' }, { selection: 'mcpServers', name: 'notes', what: 'sign-in' },
   ] } })]);
   render(<BackupSettings />);
   await shown();
   expect(screen.queryByText(/^Everything is back\./)).toBeNull();
-  for (const text of ['AI models that need their key again: GPT and Mistral', 'Apps that need their key again: github', 'Apps where you sign in again: notes']) {
+  for (const text of ['AI models that need their key again: GPT and Mistral', 'Apps to install again: mail', 'Apps that need their key again: github', 'Apps where you sign in again: notes']) {
     expect(screen.getByText(text)).toBeInTheDocument();
   }
   expect(screen.getByRole('link', { name: 'Open the AI models' })).toHaveAttribute('href', expect.stringContaining('/models'));

@@ -1,10 +1,14 @@
+import path from 'node:path';
 import isEqual from 'lodash/isEqual';
+import pick from 'lodash/pick';
+import { isInside } from '@/backend/services/mcp/internal/confinement';
 import { runtimeEnvironmentKeys, shippedDescriptorForConfig, shippedServerEnv } from '@/backend/services/mcp/shippedServers';
 import { isGlobalReference } from '@/backend/services/sharedItems/secrets';
 import { appWithoutSecrets, Missing, scrubUrl } from '@/backend/services/sharedItems/withoutSecrets';
 import type { MCPServerConfig, MCPStdioConfig, MCPStreamableConfig } from '@/shared/types/mcp';
 import type { Model } from '@/shared/types/model';
 import { plainMcpValues } from '@/utils/mcp/values';
+import { getWorkspaceDataDir } from '@/utils/workspace';
 
 /** Ordinary exports omit credential stores and executable server files. */
 export const ORDINARY_BACKUP_SELECTIONS = ['models', 'mcpServers', 'flows', 'automations', 'chatHistory', 'settings', 'globalEnvVars'] as const;
@@ -90,24 +94,41 @@ const OWN_FIELDS = [
   'rootPath', 'cwd', 'roots', 'hostPathAccess', 'runtimeHomeMode', 'isolation', 'exposeAsMcpServer',
 ] as const satisfies readonly (keyof MCPStdioConfig)[];
 
-const only = (entry: object, fields: readonly string[]): Record<string, unknown> =>
-  Object.fromEntries(Object.entries(entry).filter(([key]) => fields.includes(key)));
-
 type AppFields = Partial<Omit<MCPStdioConfig, 'transport'> & Omit<MCPStreamableConfig, 'transport'>>;
 
 /** An app in a backup. `signedIn` says that it was signed in, which stays out of the file. */
 export type AppInBackup = Partial<MCPServerConfig> & { signedIn?: true };
 
+/** The app asks for each value it had `before` and has no more. */
+export function askingForWhatIsGone<App extends object>(before: object, app: App): App {
+  const [had, has] = [before as AppFields, app as AppFields].map(({ headers, env }) => ({ ...plainMcpValues(headers), ...plainMcpValues(env) }));
+  const gone = Object.keys(has).filter(name => had[name] && !has[name]);
+  return gone.length > 0 ? { ...app, requiredValues: [...new Set([...(app as AppFields).requiredValues ?? [], ...gone])] } : app;
+}
+
+/** A folder of this workspace, as every workspace can have it. */
+function asInAnyWorkspace(folder: string): string {
+  const workspace = getWorkspaceDataDir();
+  return path.isAbsolute(folder) && isInside(workspace, folder) ? path.relative(workspace, folder).split(path.sep).join('/') : folder;
+}
+
 /**
  * An app without its secrets. What it starts with, and its address, come along whole or not at all: with a part of it
- * something else would start. FLUJO knows itself how its own apps start.
+ * something else would start. FLUJO knows itself how its own apps start, finds it out again for one it downloads again,
+ * and reads it, with what to ask the person, from the file of a bundle.
  */
 function appForBackup(entry: unknown): AppInBackup {
   const app = asRecord(entry) as AppFields;
-  const clean = { ...only(app, OWN_FIELDS), ...appWithoutSecrets(app as MCPServerConfig, new Missing()) } as Record<string, unknown> & AppFields;
-  for (const whole of [['command', 'args'], ['serverUrl'], ['websocketUrl']]) {
-    if (!isEqual(only(clean, whole), only(app, whole))) for (const field of whole) delete clean[field];
+  const isBroughtAgain = app.source?.type === 'github' || app.source?.type === 'mcpb';
+  const clean = {
+    ...pick(app, OWN_FIELDS), ...appWithoutSecrets(app as MCPServerConfig, new Missing(), isBroughtAgain ? getWorkspaceDataDir() : undefined),
+  } as Record<string, unknown> & AppFields;
+  for (const whole of [['command', 'args'], ['serverUrl'], ['websocketUrl'], ['launch.command', 'launch.args']]) {
+    if (!isEqual(pick(clean, whole), pick(app, whole))) for (const field of whole) delete clean[field.split('.')[0]];
   }
+  if (app.launch?.cwd && clean.launch) clean.launch.cwd = app.launch.cwd;
+  for (const place of ['rootPath', 'cwd'] as const) if (clean[place]) clean[place] = asInAnyWorkspace(clean[place]);
+  if (app.source?.type === 'mcpb') for (const field of ['command', 'args', 'rootPath', 'env']) delete clean[field];
   const builtIn = shippedDescriptorForConfig(app as MCPStdioConfig);
   if (builtIn) {
     for (const field of ['command', 'args', 'cwd', 'rootPath', 'icons']) delete clean[field];
@@ -115,14 +136,7 @@ function appForBackup(entry: unknown): AppInBackup {
     const given = plainMcpValues(app.env);
     clean.env = Object.fromEntries(Object.entries(clean.env ?? {}).filter(([name]) => !runtimeEnvironmentKeys.has(name) && given[name] !== own[name]));
   }
-  const given = { ...plainMcpValues(app.headers), ...plainMcpValues(app.env) };
-  const left = { ...plainMcpValues(clean.headers), ...plainMcpValues(clean.env) };
-  const askedFor = new Set([...app.requiredValues ?? [], ...Object.keys(left).filter(name => given[name] && !left[name])]);
-  return {
-    ...clean,
-    ...(askedFor.size > 0 ? { requiredValues: [...askedFor] } : {}),
-    ...(app.oauthTokens ? { signedIn: true } : {}),
-  } as AppInBackup;
+  return { ...askingForWhatIsGone(app, clean), ...(app.oauthTokens ? { signedIn: true } : {}) } as AppInBackup;
 }
 
 export function ordinaryBackupData(selection: string, value: unknown): unknown {

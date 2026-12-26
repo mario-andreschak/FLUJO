@@ -21,8 +21,8 @@ export type StillNeeded = {
   name: string;
 } & (
   | { selection: 'models'; what: 'key' | 'address' | 'sign-in' }
-  /** `start`: FLUJO does not know how the app starts. */
-  | { selection: 'mcpServers'; what: 'key' | 'address' | 'start' | 'sign-in' }
+  /** `start`: FLUJO does not know how the app starts. `files`: the program of the app is not on this computer. */
+  | { selection: 'mcpServers'; what: 'files' | 'key' | 'address' | 'start' | 'sign-in' }
   | { selection: 'globalEnvVars'; what: 'key' }
 );
 
