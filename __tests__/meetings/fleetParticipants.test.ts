@@ -47,11 +47,13 @@ jest.mock('@/backend/services/mcp/ownerScope', () => ({
 }));
 
 import type { CreateMeetingParticipantInput, MeetingEvent } from '@/shared/types/meeting';
-import { FLEET_ASK_METADATA, FLEET_ASK_NOT_KNOWN, type FleetAgentStatus } from '@/shared/fleetModels';
+import type { RawExecutionEvent } from '@/shared/types/execution/events';
+import { FLEET_ASK_METADATA, FLEET_ASK_NOT_KNOWN, FLEET_UNREACHABLE_STATUS, type FleetAgentStatus } from '@/shared/fleetModels';
 import { waitUntil } from '../helpers/waitFor';
 import { meetingEngine } from '@/backend/execution/meeting';
 import { meetingForApi } from '@/backend/execution/meeting/participantTargets';
 import { withLivenessChecks } from '@/backend/execution/meeting/remoteAndModelParticipants';
+import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { isConversationExecutionLocked } from '@/backend/execution/flow/conversationExecutionLock';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { getMeeting } from '@/backend/services/meetings/store';
@@ -362,6 +364,18 @@ describe('a machine that shows nothing for a long time', () => {
     expect(signal().aborted).toBe(false);
     finish('Back again.');
     await expect(turn).resolves.toBe('Back again.');
+  });
+
+  it('counts as away until it is said to be back, also while FLUJO asks it again and again', async () => {
+    const { turn, finish, reachable } = quietTurn(async () => true);
+    const says = (event: RawExecutionEvent) => executionEventBus.emit('c-quiet', event);
+    says({ type: 'model:status', kind: FLEET_UNREACHABLE_STATUS, state: 'waiting' });
+    says({ type: 'model:dispatch-result', dispatchId: 'again', outcome: 'error' });
+    expect(reachable()).toEqual([false]);
+    says({ type: 'model:status', kind: FLEET_UNREACHABLE_STATUS, state: 'back' });
+    expect(reachable()).toEqual([false, true]);
+    finish('Back again.');
+    await turn;
   });
 
   it('is left out of a meeting that others wait in, with what to do next', async () => {

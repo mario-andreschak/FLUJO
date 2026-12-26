@@ -56,21 +56,24 @@ export function MeetingNow({ chatId, onShow }: { chatId: string; onShow: (target
     <section className={styles.now} aria-label={t('chat.meeting.now')}>
       {isStopping || !speakers.length
         ? <p className={styles.speaker}><Working />{waitsForSomebody ? sayWhyItRests(meeting, t) : t(isStopping ? 'chat.talk.stopping' : 'chat.meeting.goingOn')}</p>
-        : speakers.map(({ id, helperChat = '', helperName = '', said, retryAt }) => (
-          <button
-            key={id}
-            type="button"
-            className={styles.speaker}
-            onClick={() => onShow({ kind: 'chat', id: helperChat, title: helperName })}
-          >
-            <Face name={helperName} picture={meeting?.participants.find(({ name }) => name === helperName)?.picture} size={24} />
-            <b>{helperName}</b>
-            <CutText className={styles.words}>
-              {retryAt ? t('chat.talk.retry', { time: changeTime(retryAt, formatDate) }) : said ?? t('chat.talk.thinking')}
-            </CutText>
-            <Working />
-          </button>
-        ))}
+        : speakers.map(({ id, helperChat = '', helperName = '', said, retryAt }) => {
+          const { picture, unreachable } = meeting?.participants.find(({ name }) => name === helperName) ?? {};
+          return (
+            <button
+              key={id}
+              type="button"
+              className={styles.speaker}
+              onClick={() => onShow({ kind: 'chat', id: helperChat, title: helperName })}
+            >
+              <Face name={helperName} picture={picture} size={24} />
+              <b>{helperName}</b>
+              <CutText className={styles.words}>
+                {retryAt ? t('chat.talk.retry', { time: changeTime(retryAt, formatDate) }) : unreachable ? t('chat.meeting.notReached') : said ?? t('chat.talk.thinking')}
+              </CutText>
+              <Working />
+            </button>
+          );
+        })}
       {!isStopping && next.length > 0 && <p className={styles.small}>{t('chat.meeting.next', { names: formatList(next) })}</p>}
       {waitsForSomebody && <WorkButtons actions={[{ name: 'chat.meeting.somebodyElse', run: () => onShow({ kind: 'people' }) }]} />}
     </section>
