@@ -104,7 +104,7 @@ function expectFile(folder, name, wanted) {
 
 /** Sends a message and waits for the answer. FLUJO must not ask anything on the way. */
 async function letWork(page, said) {
-  const answers = page.getByText(/^Done\. The last answer was:/).filter({ visible: true });
+  const answers = page.getByRole('list', { name: 'Messages' }).getByText(/^Done\. The last answer was:/).filter({ visible: true });
   const before = await answers.count();
   await sendMessage(page, said);
   const asks = page.locator('[data-asks]').filter({ visible: true });
@@ -217,7 +217,9 @@ export const STAGES = [
     title: 'What the person changed since stays, and the earlier file is put beside it',
     async run({ page, folder }) {
       await letWork(page, SAID.again);
-      const mine = `${OLD_INVOICE.replace('open', 'paid')}He called on Monday.\n`;
+      const paid = OLD_INVOICE.replace('open', 'paid');
+      expectFile(folder, 'R-1002 Schulz.txt', paid);
+      const mine = `${paid}He called on Monday.\n`;
       writeFileSync(path.join(folder, 'R-1002 Schulz.txt'), mine);
       const card = page.getByRole('list', { name: '1 file changed' }).filter({ visible: true }).last();
       await card.getByRole('button', { name: 'Undo', exact: true }).click({ timeout: WAIT });
