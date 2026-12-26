@@ -43,6 +43,8 @@ export interface SetupComputer {
   /** The command that signs in to Claude Code, as a terminal there finds it. */
   claudeLogin: string;
   isContainer: boolean;
+  /** The address of another computer where somebody said Ollama runs. */
+  ollamaElsewhere?: string;
   /** Where the sign-in needs another command than usual. */
   codexLogin?: string;
   /** AIs may run through programs of that computer, such as Claude Code. */
@@ -228,13 +230,14 @@ export function createConnecting(): Connecting {
 
     async computer() {
       if (!mayNow('host')) return OF_OTHERS;
-      const { platform, oneClickInstall, installMode, codex, claude, access } = await jsonOf<{
+      const { platform, oneClickInstall, installMode, codex, claude, access, ollamaElsewhere } = await jsonOf<{
         platform: string;
         oneClickInstall: boolean;
         installMode: string;
         codex: { loginCommand?: string };
         claude: { installed: boolean; loginCommand: string };
         access: { programs: boolean; signIn: boolean };
+        ollamaElsewhere?: string;
       }>(await fetch('/api/setup/ai-cli', { cache: 'no-store' }));
       return {
         platform,
@@ -242,6 +245,7 @@ export function createConnecting(): Connecting {
         hasClaude: claude.installed,
         claudeLogin: claude.loginCommand,
         isContainer: installMode === 'container',
+        ollamaElsewhere,
         codexLogin: codex.loginCommand,
         mayUsePrograms: access.programs,
         maySignIn: access.signIn,

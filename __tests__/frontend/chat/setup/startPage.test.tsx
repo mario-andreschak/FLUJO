@@ -14,6 +14,7 @@ import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import { ticketService } from '@/frontend/services/ticket';
 import { matterOfMissing, type ChatSetup } from '@/shared/types/chatPage';
 import type { Model } from '@/shared/types/model';
+import type { LocalAiCapability } from '@/shared/types/model/localAis';
 import { completeWindow } from '../../components/chatBox/boxWindow';
 import { heldAnswer, showPart, tryAgainNow } from './setupPage';
 import { localAisNow, thisComputer } from './standInServices';
@@ -299,6 +300,29 @@ test('an AI of another computer is not called one of this computer', async () =>
   const ways = within(await question());
   expect(await ways.findByText('Ready in Ollama at http://192.168.1.20:11434. Costs nothing.')).toBeTruthy();
   expect(ways.queryByText(/this computer/)).toBeNull();
+});
+
+test('an Ollama on a computer that is off holds up nothing and is named with its address', async () => {
+  const ollamaUrl = 'http://192.168.1.20:11434';
+  const off = heldAnswer<LocalAiCapability>();
+  await start({ isNew: true, services: {
+    subscriptions: async () => [],
+    computer: async () => ({ ...thisComputer, ollamaElsewhere: ollamaUrl }),
+    localAis: () => off.answer,
+  } });
+  write('Hello');
+  send();
+  const ways = within(await question());
+  expect(await ways.findByRole('button', { name: 'ChatGPT: Sign in' })).toBeTruthy();
+  expect(ways.getByText(`Looking for Ollama at ${ollamaUrl}…`)).toBeTruthy();
+  const order = () => ways.getAllByRole('button').map(({ textContent }) => textContent);
+  const before = order();
+  await off.give(localAisNow({ ollamaReachable: false, isOllamaHere: false, ollamaUrl }));
+  expect(await ways.findByText(`Ollama does not answer at ${ollamaUrl}.`)).toBeTruthy();
+  expect(order()).toEqual(before);
+  expect(ways.queryByRole('button', { name: /^An AI that runs here/ })).toBeNull();
+  fireEvent.click(ways.getByRole('button', { name: 'Ollama: Set up' }));
+  expect(await screen.findByText(/^Ollama does not answer at .* Start it there, or change the address below\.$/)).toBeTruthy();
 });
 
 test('Claude without its program says so before the click', async () => {

@@ -234,20 +234,24 @@ export function LocalAis({ onOpenFree, onConnected }: {
   const { t } = useI18n();
   const { localAis, computer: readComputer } = useSetupServices();
   const loaded = useReading('local', localAis);
-  const { value: computer } = useReading('computer', readComputer);
+  const { value: computer, readAgain: readComputerAgain } = useReading('computer', readComputer);
+  const local = loaded.value;
+  const address = local?.ollamaUrl ?? computer?.ollamaElsewhere;
   const [looks, setLooks] = useState(0);
   const lookAgain = async () => {
-    await loaded.readAgain();
+    await Promise.all([loaded.readAgain(), readComputerAgain()]);
     setLooks(times => times + 1);
   };
-  useLooking(loaded.value !== undefined && !loaded.value.wholeContext.length, async signal => {
+  useLooking(local !== undefined && !local.wholeContext.length, async signal => {
     const next = await localAis();
     if (!signal.aborted) loaded.show(next);
     return false;
   });
   return (
     <div className={styles.chooser}>
-      <Loaded from={loaded} failed={t('chat.connect.localNotLoaded')}>
+      {!local && loaded.failure === undefined && address ? (
+        <Typography role="status" color="textSecondary">{t('chat.connect.lookingAt', { address })}</Typography>
+      ) : <Loaded from={loaded} failed={t('chat.connect.localNotLoaded')}>
         {local => (
           <>
             <Typography color="textSecondary">
@@ -258,21 +262,23 @@ export function LocalAis({ onOpenFree, onConnected }: {
             <QuietButton className={styles.flush} onClick={lookAgain}>
               {t(loaded.isReadingAgain ? 'common.loading' : 'chat.connect.lookAgain')}
             </QuietButton>
-            <Fold
-              title={t('chat.connect.local.elsewhere')}
-              defaultOpen={!local.wholeContext.length && (!local.isOllamaHere || Boolean(computer?.isContainer && !local.ollamaReachable))}
-            >
-              <ServerAddressField
-                name="FLUJO_OLLAMA_URL"
-                label={t('models.wizard.ollamaAddress')}
-                help={t('models.wizard.ollamaAddressHelp')}
-                placeholder={computer?.isContainer ? local.ollamaUrl : 'http://localhost:11434'}
-                onSaved={lookAgain}
-              />
-            </Fold>
           </>
         )}
-      </Loaded>
+      </Loaded>}
+      {address !== undefined && (
+        <Fold
+          title={t('chat.connect.local.elsewhere')}
+          defaultOpen={!local || (!local.wholeContext.length && (!local.isOllamaHere || Boolean(computer?.isContainer && !local.ollamaReachable)))}
+        >
+          <ServerAddressField
+            name="FLUJO_OLLAMA_URL"
+            label={t('models.wizard.ollamaAddress')}
+            help={t('models.wizard.ollamaAddressHelp')}
+            placeholder={computer?.isContainer ? address : 'http://localhost:11434'}
+            onSaved={lookAgain}
+          />
+        </Fold>
+      )}
     </div>
   );
 }

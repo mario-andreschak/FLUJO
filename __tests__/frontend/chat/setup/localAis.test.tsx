@@ -148,6 +148,17 @@ test('an Ollama on another computer is named by its address, and nothing is load
   expect(await button('Ollama runs on another computer')).toHaveAttribute('aria-expanded', 'true');
 });
 
+test('the address of a computer that does not answer can be changed while FLUJO still looks there', async () => {
+  const off = heldAnswer<LocalAiCapability>();
+  await open({}, { computer: async () => ({ ...thisComputer, ollamaElsewhere: 'http://box:11434' }), localAis: () => off.answer });
+  expect(await screen.findByText('Looking for Ollama at http://box:11434…')).toBeInTheDocument();
+  expect(await button('Ollama runs on another computer')).toHaveAttribute('aria-expanded', 'true');
+  const field = await screen.findByRole('textbox', { hidden: true });
+  await off.give(localAisNow({ ollamaReachable: false, isOllamaHere: false, ollamaUrl: 'http://box:11434' }));
+  expect(await screen.findByText(/^Ollama does not answer at http:\/\/box:11434\./)).toBeInTheDocument();
+  expect(screen.getByRole('textbox', { hidden: true })).toBe(field);
+});
+
 test('somebody who pays for no AI is led to a key step by step, and the free AIs are chosen', async () => {
   const connectWithKey = jest.fn(async () => small);
   await showPart(<ConnectSheet at="free" isSending={false} onClose={jest.fn()} onConnected={jest.fn()} />, { services: { connectWithKey } });
