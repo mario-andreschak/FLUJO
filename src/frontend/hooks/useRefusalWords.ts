@@ -9,6 +9,7 @@ const WORDS: Readonly<Record<string, TranslationKey>> = {
   WORKSPACE_ADMIN_REQUIRED: 'refused.workspace',
   TEAM_VIEW_ONLY: 'refused.viewOnly',
   THIS_COMPUTER_ONLY: 'refused.thisComputer',
+  COMPUTER_UNKNOWN: 'refused.computerUnknown',
   SIGN_IN_FAILED: 'people.signIn.wrong',
   SIGN_IN_SLOWED: 'people.signIn.slowed',
   ACCOUNT_DISABLED: 'people.signIn.off',

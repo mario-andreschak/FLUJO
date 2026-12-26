@@ -43,9 +43,10 @@ export function planClaudeReply(body) {
 
 /**
  * A stand-in for Anthropic's Messages API. Claude Code reaches it through ANTHROPIC_BASE_URL with
- * FLUJO's subscription token unchanged; `requests` records when each model request arrived.
+ * FLUJO's subscription token unchanged; `requests` records when each model request arrived. One that is `silent` lets
+ * every request wait for ever.
  */
-export async function startClaudeStandIn({ port = 0, host = '127.0.0.1', clock = () => performance.now() } = {}) {
+export async function startClaudeStandIn({ port = 0, host = '127.0.0.1', clock = () => performance.now(), silent = false } = {}) {
   const requests = [];
   const standIn = await startAnthropicStandIn({
     port, host, requireCredential: false,
@@ -54,6 +55,7 @@ export async function startClaudeStandIn({ port = 0, host = '127.0.0.1', clock =
       const block = planClaudeReply(body);
       requests.push({ arrival: clock(), model: body.model, stream: body.stream === true, oauth: record.oauth,
         tools: (body.tools ?? []).length, answer: block.type });
+      if (silent) return new Promise(() => {});
       return { blocks: [block], usage: { output_tokens: 8 } };
     },
   });

@@ -2,16 +2,16 @@ import type { MCPServerConfig } from '@/shared/types/mcp';
 import { HOST_ACCESS_REQUIRED } from '@/shared/types/accounts';
 import { isInstalling, type AppInstallation } from '@/shared/types/mcp/appInstallation';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
-import { missingRequiredValues } from '@/utils/mcp/values';
+import { missingRequiredValues, missingStart } from '@/utils/mcp/values';
 
 export type AppConfig = MCPServerConfig;
 
 /** How one app is doing, as a person sees it. */
 export type AppState =
-  | { kind: 'works' | 'sleeps' | 'starting' | 'off' | 'startUnknown' }
+  | { kind: 'works' | 'sleeps' | 'starting' | 'off' | 'startUnknown' | 'noAddress' }
   /** Without a step it waits until others are finished. */
   | { kind: 'installing'; step?: AppInstallation['step'] }
-  | { kind: 'notInstalled'; isUpdate: boolean; hasFailed: boolean; isGone?: boolean }
+  | { kind: 'notInstalled'; isUpdate: boolean; hasFailed: boolean; isGone?: boolean; needsFile?: boolean }
   | { kind: 'signIn'; isAgain: boolean }
   | { kind: 'needsValues'; names: string[] }
   | { kind: 'broken'; reason?: string; output?: string; errorCode?: string };
@@ -21,10 +21,12 @@ export function stateOf(app: AppConfig, status: AppStatus | undefined, isStartin
   const installation = status?.installation;
   if (installation && isInstalling(installation)) return { kind: 'installing', step: installation.state === 'waiting' ? undefined : installation.step };
   if (installation?.needsInstall) {
-    return { kind: 'notInstalled', isUpdate: installation.kind === 'update', hasFailed: installation.state === 'failed', isGone: installation.isGone };
+    const { kind, state, isGone, needsFile } = installation;
+    return { kind: 'notInstalled', isUpdate: kind === 'update', hasFailed: state === 'failed', isGone, needsFile };
   }
   if (app.disabled) return { kind: 'off' };
-  if (app.transport === 'stdio' && app.source?.type === 'github' && !app.command?.trim() && !('launch' in app)) return { kind: 'startUnknown' };
+  const missing = missingStart(app);
+  if (missing) return { kind: missing === 'start' ? 'startUnknown' : 'noAddress' };
   if (isStarting) return { kind: 'starting' };
   if (!status) return undefined;
   switch (status.status) {
@@ -44,7 +46,7 @@ export const isForOthersToStart = (state: AppState | undefined): boolean => stat
 
 /** The person has something to do before the app works. */
 export const isInTrouble = (state: AppState | undefined): boolean =>
-  state !== undefined && ['signIn', 'needsValues', 'broken', 'notInstalled', 'startUnknown'].includes(state.kind);
+  state !== undefined && ['signIn', 'needsValues', 'broken', 'notInstalled', 'startUnknown', 'noAddress'].includes(state.kind);
 
 export const nameOfApp = (app: Pick<AppConfig, 'name' | 'shownName'>): string => app.shownName || app.name;
 

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { zstdCompress, zstdDecompress } from 'node:zlib';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
+import { aSave } from '@/utils/savesUnderWay';
 import { fileErrorCode, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import {
   CHECKED,
@@ -250,7 +251,7 @@ export class ModelTurnStore {
       // An empty line keeps what is no whole frame, like the rest of a write that a power cut ended, from being taken for one.
       const frame = Buffer.concat([Buffer.from(before > read ? '\n' : ''), encodeFrame(content, texts)]);
       await handle.appendFile(frame);
-      if (pieces.size || turns) await handle.datasync();
+      if (pieces.size || turns) await aSave(() => handle.datasync());
       packingLooks.delete(this.directory);
       const end = before + frame.length;
       this.known.add({ file, content, at: end - texts.length, length: texts.length });
