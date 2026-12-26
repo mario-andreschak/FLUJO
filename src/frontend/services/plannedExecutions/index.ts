@@ -4,6 +4,7 @@ import {
   PlannedExecutionStatus,
   RunRecord,
 } from '@/shared/types/plannedExecution';
+import type { AppProblem } from '@/shared/types/execution/errors';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('frontend/services/plannedExecutions');
@@ -35,6 +36,8 @@ export interface PlannedExecutionListEntry extends PeopleOfAutomation {
   lastRun: RunRecord | null;
   /** Its agent or its app was deleted, so it needs another one. */
   missing?: 'agent' | 'app';
+  /** Its agent, or a helper of it, has an app that is gone or switched off. */
+  appProblem?: AppProblem;
 }
 
 export interface PlannedExecutionListResponse {

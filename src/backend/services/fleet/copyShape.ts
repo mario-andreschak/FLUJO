@@ -81,7 +81,7 @@ function shapeAddressLogin(address: string, withSecrets: WithSecrets, leftOut: N
 
 /** Fields that only make sense on this machine, or hold a live sign-in. */
 const MCP_LOCAL_ONLY = [
-  'rootPath', 'cwd', 'stderr', 'hostPathAccess', 'exposeAsMcpServer', 'roots', 'runtimeHomeMode', 'isolation',
+  'rootPath', 'cwd', 'stderr', 'hostPathAccess', 'exposeAsMcpServer', 'installedByItself', 'roots', 'runtimeHomeMode', 'isolation',
   'trustedHost', 'authProvider', 'eventSourceInit', 'requestInit', 'fetch', 'sessionId', 'oauthClientInformation',
   'oauthTokens', 'oauthCodeVerifier', 'oauthState', 'oauthStateWorkspace', 'oauthStateCreatedAt',
   'oauthStateDiscovery', 'authorizationUrl',

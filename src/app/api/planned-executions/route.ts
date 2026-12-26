@@ -3,6 +3,9 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { getSchedulerService } from '@/backend/services/scheduler';
+import { flowService } from '@/backend/services/flow';
+import { appProblemOf } from '@/backend/services/flow/appsAgentsNeed';
+import { mcpService } from '@/backend/services/mcp';
 import { missingTargets } from '@/backend/services/scheduler/missingTargets';
 import { OWN_ZONE } from '@/backend/services/scheduler/ownZone';
 import { startBackendInBackground } from '@/backend/init';
@@ -17,12 +20,13 @@ const log = createLogger('app/api/planned-executions/route');
 /**
  * GET /api/planned-executions
  * List all planned executions with live trigger status and last run.
- * Response: { paused, timezone, executions: [{ execution, status, lastRun, runsFor?, needsStarter?, mayNotRun?, missing? }] }
+ * Response: { paused, timezone, executions: [{ execution, status, lastRun, runsFor?, needsStarter?, mayNotRun?, missing?, appProblem? }] }
  * With several people, `runsFor` is the name of the person whose rights it has.
  * `needsStarter` marks an automation of a team that nobody is recorded for:
  * it still acts for the team's owners until somebody takes it over. `mayNotRun`
  * says that its person may not run things here now, so its starts wait. `missing`
- * (`agent` or `app`) marks one whose agent or app was deleted. While FLUJO is
+ * (`agent` or `app`) marks one whose agent or app was deleted, and `appProblem`
+ * one whose agent has an app that is gone or switched off. While FLUJO is
  * starting, the answer has `status.notArmedReason` `starting`; the page hears when that changes.
  */
 async function GET_handler(request: Request) {
@@ -36,7 +40,11 @@ async function GET_handler(request: Request) {
     const ownWork = all.filter(entry => !isPersonaControlledPlannedExecution(entry.execution));
     const entries = ownWork.length < all.length && assertLocalRequest(request, { strictLoopback: true }) ? ownWork : all;
     if (entries === all) startBackendInBackground();
-    const missing = await missingTargets(entries.map(({ execution }) => execution));
+    const [missing, flows, apps] = await Promise.all([
+      missingTargets(entries.map(({ execution }) => execution)), flowService.loadFlows(), mcpService.loadServerConfigs(),
+    ]);
+    const appProblem = ({ execution }: typeof entries[number]) =>
+      isPersonaControlledPlannedExecution(execution) || !Array.isArray(apps) ? undefined : appProblemOf(execution.flowId, flows, apps);
     return json({
       paused,
       timezone: OWN_ZONE,
@@ -44,6 +52,7 @@ async function GET_handler(request: Request) {
         ...entry,
         ...(entry.execution.personaRetired || entry.execution.personaArchived ? {} : peopleOf(entry.execution.startedBy)),
         ...(missing.has(entry.execution.id) ? { missing: missing.get(entry.execution.id) } : {}),
+        appProblem: appProblem(entry),
       })),
     }, 200);
   } catch (error) {

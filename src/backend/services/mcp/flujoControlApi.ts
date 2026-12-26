@@ -126,6 +126,7 @@ export async function handleFlujoToolRequest(
       (body.args ?? {}) as Record<string, unknown>,
       'host',
       typeof body.run === 'string' ? body.run : undefined,
+      request.signal,
     );
     await assertBundledFlujoWorkloadAction(typeof body.name === 'string' ? body.name : '', request.method, request.nextUrl.pathname, body.args ?? {});
     return json(result, 200);

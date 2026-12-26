@@ -219,7 +219,7 @@ describe('protected Process preparation has no foreign MCP effects', () => {
       boundServer: 'protected-fixture', enabledTools: [], enabledResources: [], roots: ['C:/workspace'],
     } }] as never;
     const roots = jest.spyOn(mcpService, 'setNodeRoots').mockImplementation(() => undefined);
-    jest.spyOn(mcpService, 'loadServerConfigs').mockResolvedValue([]);
+    jest.spyOn(mcpService, 'loadServerConfigs').mockResolvedValue([{ name: 'protected-fixture', transport: 'stdio' }] as never);
     jest.spyOn(mcpService, 'connectServer').mockResolvedValue({ success: true } as never);
     jest.spyOn(mcpService, 'listServerTools').mockResolvedValue({ tools: [] } as never);
 

@@ -560,7 +560,12 @@ export interface ModelEndEvent extends ExecutionEventBase {
   messageId?: string;
   discard?: boolean;
 }
-export interface ToolCallEvent extends ExecutionEventBase {
+/** The tool as its app calls it, and the app. `name` is what the AI calls it. */
+interface ToolOfApp {
+  tool?: string;
+  app?: string;
+}
+export interface ToolCallEvent extends ExecutionEventBase, ToolOfApp {
   type: 'tool:call';
   node?: NodeRef;
   toolCallId: string;
@@ -588,7 +593,7 @@ export interface ToolOutputEvent extends ExecutionEventBase {
   toolCallId: string;
   output: string;
 }
-export interface ToolResultEvent extends ExecutionEventBase {
+export interface ToolResultEvent extends ExecutionEventBase, ToolOfApp {
   type: 'tool:result';
   node?: NodeRef;
   toolCallId: string;
