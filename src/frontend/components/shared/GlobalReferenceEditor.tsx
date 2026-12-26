@@ -921,7 +921,7 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
           px: bare ? 0 : 1.5,
           py: bare ? 0 : 1,
           bgcolor: disabled ? 'action.disabledBackground' : 'background.paper',
-          '&:focus-within': bare ? {} : { borderColor: 'primary.main', outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
+          '&:focus-within': bare ? {} : { borderColor: 'primary.main', outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2, '& [role="textbox"]': { outline: 'none' } },
         }}
       >
         <Slate editor={editor} initialValue={initialValue} onChange={handleChange}>
@@ -1028,7 +1028,7 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
                     '&:hover': { bgcolor: 'action.hover' },
                   }}
                 >
-                  <Typography component="div" sx={{ fontFamily: 'monospace', fontSize: 14 }}>
+                  <Typography component="div" variant="body2" sx={{ fontFamily: 'monospace' }}>
                     {item.label}
                   </Typography>
                   <Typography variant="caption" color="text.secondary" sx={{ wordBreak: 'break-all' }}>

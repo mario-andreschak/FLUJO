@@ -152,12 +152,6 @@
   line-height: 20px;
 }
 
-.buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
 .editor {
   display: grid;
   gap: 12px;

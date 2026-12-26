@@ -82,7 +82,7 @@ const ExecutedFlowPanel: React.FC<ExecutedFlowPanelProps> = ({
 
   const displayNodes = useMemo(() => nodes.map((node: Node) => {
     const isWorking = node.id === workingNodeId;
-    const { main, light } = isWorking ? theme.palette.primary : theme.palette.success;
+    const { main } = isWorking ? theme.palette.primary : theme.palette.success;
     const isOnTheWay = isWorking || executedSet.has(node.id);
     return {
       ...node,
@@ -90,7 +90,6 @@ const ExecutedFlowPanel: React.FC<ExecutedFlowPanelProps> = ({
         ...node.style,
         opacity: isOnTheWay ? 1 : 0.4,
         border: isOnTheWay ? `2px solid ${main}` : `1px solid ${theme.palette.divider}`,
-        boxShadow: isOnTheWay ? `0 0 8px ${light}` : undefined,
       },
     };
   }), [nodes, executedSet, workingNodeId, theme]);

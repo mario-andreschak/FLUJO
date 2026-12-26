@@ -6,7 +6,6 @@ import { Box, MenuItem, Stack, TextField, Typography, useMediaQuery } from '@mui
 import { useTheme } from '@mui/material/styles';
 import { edgeTypes as agentEdgeTypes, nodeTypes as agentNodeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes';
 import { NamesContext, useNames } from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomNodes/names';
-import { stepName } from '@/frontend/components/Agents/steps/stepWords';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDebouncedCallback } from '@/frontend/hooks/timing';
@@ -68,7 +67,7 @@ function Drawing({ map, isShown, mode, followedId, onFollow, whenOf }: Omit<Auto
     relationCompletedOrError: t('automations.map.always'),
     relationSubflow: t('automations.map.helper'),
     relationParallelSubflow: t('automations.map.helpers'),
-    nameOf: step => stepName(step, t, names.apps),
+    appNames: names.apps,
   }), [mode, map, followed, isShown, t, tp, names]);
   const actions = useMemo<MapActionsValue>(() => ({
     followedId,

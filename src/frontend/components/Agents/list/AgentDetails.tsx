@@ -10,21 +10,33 @@ import { Fold, ItemRow, LongList, MainButton, QuietButton, Section, StatusLabel 
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { flowService } from '@/frontend/services/flow';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
-import type { AgentRow } from '@/shared/types/agents';
+import type { AgentRow, AgentUse } from '@/shared/types/agents';
 import { chatStateOf, chatTimeOf, type ConversationListItem } from '@/shared/types/chatPage';
-import type { FlowUse } from '@/shared/types/flow/flowUsage';
+import type { FlowAutomationRole, FlowUse } from '@/shared/types/flow/flowUsage';
 import { agentPageAddress } from '../useAgentsAddress';
 
 const readUse = (id: string) => flowService.agentUse(id);
 
-const placeOf = ({ place }: FlowUse) => {
+interface Place {
+  key: string;
+  name: string;
+  href: string;
+  as: 'team' | FlowAutomationRole | Exclude<FlowUse['place']['kind'], 'automation'>;
+}
+
+const placeOf = ({ key, place }: FlowUse): Place => {
   switch (place.kind) {
     case 'persona-core':
-    case 'persona-behavior': return { name: place.personaName, href: `/personas/${encodeURIComponent(place.personaId)}?area=setup` };
-    case 'automation': return { name: place.automationName, href: `/automation/triggers?automation=${encodeURIComponent(place.executionId)}` };
-    case 'subflow': return { name: place.flowName, href: magicLinkPath({ kind: 'flow', id: place.flowId }) };
+    case 'persona-behavior': return { key, as: place.kind, name: place.personaName, href: `/personas/${encodeURIComponent(place.personaId)}?area=setup` };
+    case 'automation': return { key, as: place.role, name: place.automationName, href: `/automation/triggers?automation=${encodeURIComponent(place.executionId)}` };
+    case 'subflow': return { key, as: place.kind, name: place.flowName, href: magicLinkPath({ kind: 'flow', id: place.flowId }) };
   }
 };
+
+const placesOf = ({ uses, teams }: Pick<AgentUse, 'uses' | 'teams'>): Place[] => [
+  ...uses.map(placeOf),
+  ...teams.map(({ teamId, name, conversationId }): Place => ({ key: teamId, as: 'team', name, href: magicLinkPath({ kind: 'conversation', id: conversationId }) })),
+];
 
 function ChatNow({ chat, at }: { chat: ConversationListItem; at: number }) {
   const { t, localeInfo: { languageTag } } = useI18n();
@@ -68,15 +80,12 @@ export default function AgentDetails({ row, at, menu, onChat, onEdit }: {
         </Box>
       </Stack>
       <Loaded from={use} failed={t('agents.useNotRead')}>
-        {({ uses, hasOutsidePrograms, chats }) => (
+        {({ hasOutsidePrograms, chats, ...used }) => (
           <>
             <Section title={t('agents.usedBy')}>
-              {uses.length === 0 && !hasOutsidePrograms && <Typography color="textSecondary">{t('agents.usedBy.nothing')}</Typography>}
-              <LongList items={uses} itemKey={({ key }) => key} step={5}>
-                {item => {
-                  const { name, href } = placeOf(item);
-                  return <ItemRow href={href} primary={name} secondary={t(`agents.use.${item.place.kind === 'automation' ? item.place.role : item.place.kind}`)} />;
-                }}
+              {placesOf(used).length === 0 && !hasOutsidePrograms && <Typography color="textSecondary">{t('agents.usedBy.nothing')}</Typography>}
+              <LongList items={placesOf(used)} itemKey={({ key }) => key} step={5}>
+                {({ name, href, as }) => <ItemRow href={href} primary={name} secondary={t(`agents.use.${as}`)} />}
               </LongList>
               {hasOutsidePrograms && <ItemRow href={agentPageAddress(row.id, { tab: 'share' })} primary={t('agents.usedBy.programs')} secondary={t('agents.use.program')} />}
             </Section>

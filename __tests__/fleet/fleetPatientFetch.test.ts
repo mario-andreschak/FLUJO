@@ -16,7 +16,7 @@ jest.mock('@/backend/services/fleet/patientFetch', () => ({
 }));
 
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
+import net, { type AddressInfo } from 'node:net';
 import { Agent, fetch as undiciFetch } from 'undici';
 import type { FleetLinkRecord } from '@/shared/types/fleet';
 import { fleetFetch } from '@/backend/services/fleet/client';
@@ -80,6 +80,31 @@ describe('the patient transport', () => {
     expect(response.headers.getSetCookie()).toEqual(['a=1', 'b=2']);
     expect(await response.text()).toBe('first second');
     expect(real.PATIENT_TIMEOUTS).toEqual({ headersTimeout: 0, bodyTimeout: 0 });
+  }, 20_000);
+
+  it('gives up soon where no computer takes the connection, but not on one whose FLUJO is slow to agree on the encryption', async () => {
+    const busy = net.createServer();
+    await new Promise<void>(resolve => busy.listen(0, '127.0.0.1', resolve));
+    const taken = new Promise<net.Socket>(resolve => busy.once('connection', resolve));
+    const connect = net.connect;
+    const nobody = new net.Socket();
+    jest.spyOn(net, 'connect').mockImplementation(((options: net.TcpNetConnectOpts) => (options.host === '10.255.255.1' ? nobody : connect(options))) as typeof net.connect);
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate', 'Date', 'performance'] });
+    try {
+      const settled: string[] = [];
+      const ask = (name: string, address: string) => real.patientFetch(address).then(() => settled.push(name), (error: Error) => settled.push(`${name}: ${(error.cause as { code?: string }).code}`));
+      const asked = [ask('nobody', 'http://10.255.255.1:4210/'), ask('busy', `https://127.0.0.1:${(busy.address() as AddressInfo).port}/`)];
+      const socket = await taken;
+      await jest.advanceTimersByTimeAsync(real.CONNECT_MS);
+      await asked[0];
+      expect(settled).toEqual(['nobody: UND_ERR_CONNECT_TIMEOUT']);
+      socket.destroy();
+      await asked[1];
+    } finally {
+      jest.useRealTimers();
+      jest.mocked(net.connect).mockRestore();
+      busy.close();
+    }
   }, 20_000);
 });
 

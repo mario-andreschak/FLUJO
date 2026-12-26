@@ -12,7 +12,7 @@ import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChange
 import { useModelTest } from '@/frontend/components/models/list/useModelTest';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
-import { EmptyState, ListAndDetails, MainButton, PageHead, QuietButton, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
+import { EmptyState, ListAndDetails, ListTools, MainButton, PageHead, QuietButton, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { useUiPreference } from '@/frontend/hooks/useUiPreference';
@@ -28,7 +28,7 @@ import { collectFolders } from '@/utils/shared/cardGrouping';
 import { modelUsage } from '@/utils/shared/whereUsed';
 import AddModelSheet, { isSignInOf } from './AddModelSheet';
 import type { ConnectionDraft } from './connectionDraft';
-import { ChosenBar, ListTools } from './ListTools';
+import ChosenModels from './ChosenModels';
 import MakeAgentDialog from './MakeAgentDialog';
 import ModelDetails, { type Repairing } from './ModelDetails';
 import { connectionLine, connectionOf } from './modelFacts';
@@ -233,9 +233,12 @@ export default function AiModelsPage() {
                   search={search}
                   onSearch={setSearch}
                   view={view}
+                  views={MODEL_VIEWS.map(key => ({ key, label: t(`aiModels.view.${key}`) }))}
                   onView={setView}
-                  onChooseSeveral={() => setChosen(new Set())}
-                  onRecentlyDeleted={() => setIsTrashOpen(true)}
+                  more={[
+                    { key: 'several', label: t('ui.list.chooseSeveral'), onSelect: () => setChosen(new Set()) },
+                    { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: () => setIsTrashOpen(true) },
+                  ]}
                 />
                 {sections.length === 0 && <Typography color="textSecondary" sx={{ px: 2, py: 3 }}>{t('aiModels.nothingFound')}</Typography>}
                 <ModelList
@@ -255,7 +258,7 @@ export default function AiModelsPage() {
                   onMove={(model, changes) => void move(model, changes)}
                 />
                 {chosen && (
-                  <ChosenBar
+                  <ChosenModels
                     count={chosen.size}
                     folders={folders}
                     areStarred={chosenModels.every(({ favorite }) => favorite)}

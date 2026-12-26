@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, type KeyboardEvent } from 'react';
-import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
+import { ButtonRow, Field, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isPartOfWord, isSendKey } from '@/frontend/utils/keyboard';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -60,10 +60,10 @@ export function MessageEditor({ chatId, message, onDone, onClose }: {
         onKeyDown={onKeyDown}
       />
       <Trouble problem={problem} />
-      <div className={styles.buttons}>
+      <ButtonRow>
         <MainButton disabled={isBusy} onClick={send}>{t('chat.card.send')}</MainButton>
         <QuietButton onClick={close}>{t('chat.card.cancel')}</QuietButton>
-      </div>
+      </ButtonRow>
     </div>
   );
 }

@@ -3,6 +3,7 @@
 import { createContext, memo, useContext, type ReactNode } from 'react';
 import { Box, ButtonBase, Stack, Typography } from '@mui/material';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
+import { stepName } from '@/frontend/components/Agents/steps/stepWords';
 import { CutText } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { AutomationMapExecution } from '@/shared/types/waves/automationMap';
@@ -71,9 +72,10 @@ export const MapAgentFrameNode = memo(function MapAgentFrameNode({ data }: NodeP
 
 export const MapAgentNode = memo(function MapAgentNode({ data }: NodeProps<Node<MapAgentData>>) {
   const { t, tp } = useI18n();
-  const { name, description, executions, stepLabels, signalTopics, subflowCount, dimmed, highlighted } = data;
+  const { name, description, executions, steps, appNames, signalTopics, subflowCount, dimmed, highlighted } = data;
   const more = executions.length - STARTS_SHOWN;
-  const steps = [...stepLabels.slice(0, STEPS_SHOWN), ...(stepLabels.length > STEPS_SHOWN ? ['…'] : [])].join(' → ');
+  const way = [...steps.slice(0, STEPS_SHOWN).map(step => stepName(step, t, appNames)), ...(steps.length > STEPS_SHOWN ? ['…'] : [])].join(' → ');
+  const linesLeft = Math.max(0, STARTS_SHOWN - Math.max(1, executions.length)) + (more > 0 ? 0 : 1) + (description ? 0 : 1);
   const then = [...signalTopics.map(topic => t('automations.map.signal', { topic })), ...(subflowCount ? [tp('automations.map.helperCount', subflowCount)] : [])];
   return (
     <>
@@ -96,7 +98,7 @@ export const MapAgentNode = memo(function MapAgentNode({ data }: NodeProps<Node<
           {executions.slice(0, STARTS_SHOWN).map(execution => <Start key={execution.executionId} execution={execution} />)}
           {more > 0 && <Typography variant="body2" color="textSecondary">{tp('automations.map.moreStarts', more)}</Typography>}
         </Line>
-        {steps && <Line label={t('automations.map.steps')}><CutText variant="body2">{steps}</CutText></Line>}
+        {way && <Line label={t('automations.map.steps')}><CutText variant="body2" lines={1 + linesLeft}>{way}</CutText></Line>}
         {then.length > 0 && <Line label={t('automations.map.then')}><CutText variant="body2">{then.join(' · ')}</CutText></Line>}
       </Stack>
     </>

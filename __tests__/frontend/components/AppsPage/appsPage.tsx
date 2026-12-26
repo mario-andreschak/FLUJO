@@ -59,7 +59,8 @@ export function renderPage(saved: MCPServerConfig[], { address = '/mcp', statuse
   };
 }
 
-export const rows = () => screen.getAllByRole('listitem').flatMap(item => item.dataset.appName ? within(item).getAllByRole('link') : []);
-export const rowNames = () => screen.getAllByRole('listitem').flatMap(item => item.dataset.appName ?? []);
+const appRows = () => [...document.querySelectorAll<HTMLElement>('[data-app-name]')];
+export const rows = () => appRows().flatMap(item => within(item).getAllByRole('link'));
+export const rowNames = () => appRows().map(item => item.dataset.appName);
 /** The rows while several are chosen. */
-export const boxes = () => screen.getAllByRole('listitem').flatMap(item => item.dataset.appName ? within(item).getAllByRole('checkbox')[0] : []);
+export const boxes = () => appRows().map(item => within(item).getAllByRole('checkbox')[0]);

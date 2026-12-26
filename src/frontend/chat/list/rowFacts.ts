@@ -42,11 +42,12 @@ function stateFact(row: ConversationListItem, state: ChatState): RowFact | undef
   }
 }
 
+/** The machine comes first: the line is cut at its end, and what is asked can be long. */
 function factsOf(row: ConversationListItem, worthSaying: WorthSaying): RowFact[] {
   const state = stateFact(row, chatStateOf(row));
   return [
-    ...(state ? [state] : []),
     ...(row.elsewhere ? [{ kind: row.elsewhere.isAnswered ? 'answered' : 'elsewhere', machine: row.elsewhere } as const] : []),
+    ...(state ? [state] : []),
     ...(row.from ? [{ kind: 'from', name: row.from } as const] : []),
     ...(worthSaying.archived && row.archivedAt !== undefined ? [{ kind: 'archived' } as const] : []),
     ...(worthSaying.folder && row.folder ? [{ kind: 'folder', name: row.folder.name } as const] : []),

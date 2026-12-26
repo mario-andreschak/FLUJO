@@ -1,5 +1,6 @@
 import type { Edge, Node, Position } from '@xyflow/react';
 import type { FlowNode } from '@/frontend/types/flow/flow';
+import type { NamedApps } from '@/frontend/components/Agents/steps/stepWords';
 import type {
   AutomationMapEndpoint,
   AutomationMapExecution,
@@ -47,7 +48,8 @@ export interface MapAgentData extends Record<string, unknown> {
   description?: string;
   packageNames: string[];
   executions: AutomationMapExecution[];
-  stepLabels: string[];
+  steps: FlowNode[];
+  appNames?: NamedApps;
   signalTopics: string[];
   subflowCount: number;
   dimmed: boolean;
@@ -80,7 +82,8 @@ export interface MapGraphCopy {
   relationCompletedOrError?: string;
   relationSubflow?: string;
   relationParallelSubflow?: string;
-  nameOf?: (step: FlowNode) => string;
+  /** What each app is called today. */
+  appNames?: NamedApps;
 }
 
 /** Whether what belongs to these packages is shown. */
@@ -189,12 +192,9 @@ export function relationLabel(relation: AutomationMapRelation, copy: MapGraphCop
   return copy.relationCompletedOrError ?? 'completed / error';
 }
 
-function processLabels(entry: AutomationMapFlow, { nameOf }: MapGraphCopy): string[] {
-  return entry.flow.nodes
-    .filter((node) => node.type === 'process' || node.type === 'static' || node.type === 'human' || node.type === 'mcp' || node.type === 'resource')
-    .map((node) => nameOf?.(node) ?? String(node.data?.label || node.data?.description || node.type || 'Step'))
-    .filter(Boolean);
-}
+const NAMED_ON_A_CARD = new Set(['process', 'static', 'human', 'mcp', 'resource']);
+
+const stepsOf = ({ flow }: AutomationMapFlow): FlowNode[] => flow.nodes.filter(({ type }) => type !== undefined && NAMED_ON_A_CARD.has(type));
 
 function signalTopicsForFlow(data: AutomationMapResponse, flowId: string): string[] {
   return [...new Set(
@@ -285,7 +285,8 @@ export function buildSimpleMap(
           description: entry.flow.description,
           packageNames: entry.packageNames,
           executions: flowExecutions(data, entry),
-          stepLabels: processLabels(entry, copy),
+          steps: stepsOf(entry),
+            appNames: copy.appNames,
           signalTopics: signalTopicsForFlow(data, entry.flow.id),
           subflowCount: outgoingSubflows(data, entry.flow.id),
           dimmed,

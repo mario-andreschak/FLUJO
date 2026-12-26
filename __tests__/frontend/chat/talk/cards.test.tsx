@@ -672,7 +672,7 @@ describe('work that ended before it was done', () => {
   it('says that it waits when FLUJO has no room for the work', async () => {
     const { server } = await openTalk(undefined, on => { asksItself(on); on.isFull = true; });
     await click('Try again');
-    const words = 'FLUJO has a lot to do right now. This chat goes on as soon as there is room.';
+    const words = 'FLUJO has a lot to do right now. This chat goes on as soon as there is room, or when you stop another one.';
     expect(inTalk().getByText(words)).toBeTruthy();
     expect(screen.queryByRole('region', { name: /sign-in/ })).toBeNull();
     server.startRun('chat');
