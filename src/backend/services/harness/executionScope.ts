@@ -56,6 +56,8 @@ export interface HarnessExecutionScope {
   signal: AbortSignal;
   asked?: HarnessAsked;
   earlier?: HarnessEarlierAnswers;
+  /** When this try began. One that goes on after a wait tells its agents the same time, so it asks the same questions. */
+  begunAt?: Date;
   /** How often this try asked the same. */
   repeats?: Map<string, number>;
   /** Set for a comparison run, which has no recordings: tools of apps and helpers answer from the case or say they did not run. */
