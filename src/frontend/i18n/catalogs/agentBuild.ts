@@ -55,7 +55,27 @@ const tryMessageRows = {
   'agentBuild.standIn': ['{other} could not answer, so {name} did.', '{other} no pudo responder, así que respondió {name}.', '{other} konnte nicht antworten, deshalb hat {name} geantwortet.', '{other} n’a pas pu répondre, {name} l’a fait.', '{other} non ha potuto rispondere, quindi ha risposto {name}.', '{other} não conseguiu responder, então {name} respondeu.', '{other} 无法回答，因此由 {name} 回答。'],
 } satisfies Record<string, MessageRow>;
 
+const refsMessageRows = {
+  'agentBuild.refs.saved': ['Saved answers', 'Respuestas guardadas', 'Gespeicherte Antworten', 'Réponses enregistrées', 'Risposte salvate', 'Respostas salvas', '已保存的回答'],
+  'agentBuild.refs.savedBy': ['Saved by “{name}”', 'La guarda «{name}»', 'Gespeichert von „{name}“', 'Enregistrée par « {name} »', 'Salvata da «{name}»', 'Salva por “{name}”', '由“{name}”保存'],
+  'agentBuild.refs.more': ['More', 'Más', 'Mehr', 'Plus', 'Altro', 'Mais', '更多'],
+  'agentBuild.refs.technical': ['Facts about the run, AIs, agents and chats', 'Datos de la ejecución, IA, agentes y chats', 'Angaben zum Lauf, KIs, Agenten und Chats', 'Infos sur l’exécution, IA, agents et discussions', 'Dati sull’esecuzione, IA, agenti e chat', 'Dados da execução, IAs, agentes e chats', '运行信息、AI、智能体和聊天'],
+  'agentBuild.refs.technical.about': ['Only for special cases', 'Solo para casos especiales', 'Nur für besondere Fälle', 'Seulement pour des cas particuliers', 'Solo per casi particolari', 'Só para casos especiais', '仅用于特殊情况'],
+  'agentBuild.refs.run': ['This run', 'Esta ejecución', 'Dieser Lauf', 'Cette exécution', 'Questa esecuzione', 'Esta execução', '本次运行'],
+  'agentBuild.refs.steps': ['Steps of this agent', 'Pasos de este agente', 'Schritte dieses Agenten', 'Étapes de cet agent', 'Passi di questo agente', 'Passos deste agente', '此智能体的步骤'],
+  'agentBuild.refs.ais': ['AIs', 'IA', 'KIs', 'IA', 'IA', 'IAs', 'AI'],
+  'agentBuild.refs.current.conversation': ['This chat', 'Este chat', 'Dieser Chat', 'Cette discussion', 'Questa chat', 'Este chat', '此聊天'],
+  'agentBuild.refs.current.flows': ['This agent', 'Este agente', 'Dieser Agent', 'Cet agent', 'Questo agente', 'Este agente', '此智能体'],
+  'agentBuild.refs.current.node': ['This step', 'Este paso', 'Dieser Schritt', 'Cette étape', 'Questo passo', 'Este passo', '此步骤'],
+  'agentBuild.refs.current.model': ['The AI of this step', 'La IA de este paso', 'Die KI dieses Schritts', 'L’IA de cette étape', 'L’IA di questo passo', 'A IA deste passo', '此步骤的 AI'],
+  'agentBuild.refs.current.app': ['The app in use', 'La app en uso', 'Die benutzte App', 'L’app utilisée', 'L’app in uso', 'O app em uso', '正在使用的应用'],
+  'agentBuild.refs.current.time': ['The time now', 'La hora actual', 'Die Uhrzeit', 'L’heure actuelle', 'L’ora attuale', 'A hora atual', '当前时间'],
+  'agentBuild.refs.current.date': ['Today’s date', 'La fecha de hoy', 'Das Datum von heute', 'La date du jour', 'La data di oggi', 'A data de hoje', '今天的日期'],
+  'agentBuild.refs.current.folder': ['The folder of this agent', 'La carpeta de este agente', 'Der Ordner dieses Agenten', 'Le dossier de cet agent', 'La cartella di questo agente', 'A pasta deste agente', '此智能体的文件夹'],
+} satisfies Record<string, MessageRow>;
+
 export const agentBuildMessageRows = {
+  ...refsMessageRows,
   ...tryMessageRows,
   ...waysMessageRows,
   ...checkMessageRows,

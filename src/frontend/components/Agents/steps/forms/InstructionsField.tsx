@@ -6,9 +6,10 @@ import GlobalReferenceEditor from '@/frontend/components/shared/GlobalReferenceE
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlowNode } from '@/shared/types/flow';
 import { promptHandoffsForNode } from '@/utils/shared/handoffPrompt';
-import { createPromptReferenceSuggestion } from '@/utils/shared/promptRefs';
+import { createPromptReferenceSuggestion, promptRefLabel } from '@/utils/shared/promptRefs';
 import { appLabel, useAgentEditor } from '../editor';
-import { appsOf } from '../stepEdits';
+import { keptAnswers } from '../keptAnswers';
+import { appsOf, filesOf } from '../stepEdits';
 import { stepName } from '../stepWords';
 
 /** A text for an AI, with tools and saved values as words that keep working when something is renamed. */
@@ -33,7 +34,10 @@ export default function InstructionsField({ step, label, help, value, onChange, 
   }), ...promptHandoffsForNode(agent, step.id).flatMap(({ targetId, toolName }) => {
     const target = agent.nodes.find(({ id }) => id === targetId);
     return target ? [createPromptReferenceSuggestion({ kind: 'tool', server: 'handoff', name: toolName }, stepName(target, t, apps), t('agentEdit.way.next'))] : [];
-  })] : [], [agent, apps, step, t]);
+  }), ...filesOf(agent, step.id).flatMap(({ data: { properties = {} } }) => typeof properties.boundServer === 'string' && typeof properties.uri === 'string'
+    ? [createPromptReferenceSuggestion({ kind: 'resource', server: properties.boundServer, name: properties.uri }, properties.uri.split('/').at(-1) || properties.uri, properties.uri)] : []),
+  ...keptAnswers(agent, step.id).map(({ step: keeper, ref }) =>
+    createPromptReferenceSuggestion(ref, promptRefLabel(ref), t('agentBuild.refs.savedBy', { name: stepName(keeper, t, apps) })))] : [], [agent, apps, step, t]);
 
   return (
     <Box sx={{ minWidth: 0 }}>
@@ -43,6 +47,7 @@ export default function InstructionsField({ step, label, help, value, onChange, 
         onChange={onChange}
         suggestions={suggestions}
         enhancedHitlist
+        opensWithSlash
         placeholder={placeholder}
         minRows={minRows}
         ariaLabel={label}

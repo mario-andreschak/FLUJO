@@ -1,17 +1,27 @@
 "use client";
 
+import partition from 'lodash/partition';
+import uniqBy from 'lodash/uniqBy';
 import { distinctFlowNames, distinctModelNames } from '@/utils/shared/distinctNames';
 import { mcpAppsEnabled } from '@/shared/utils/mcpClientFeatures';
 import React, {
   forwardRef,
   useCallback,
   useEffect,
+  useId,
   useImperativeHandle,
   useMemo,
   useRef,
   useState,
 } from 'react';
 import { Box, Paper, Typography } from '@mui/material';
+import { OptionList, optionId } from '@/frontend/components/ui/OptionList';
+import { isFound, type Option } from '@/frontend/components/ui/options';
+import { useOptionKeys } from '@/frontend/components/ui/useOptionKeys';
+import type { Translator } from '@/frontend/i18n';
+import { shownServerName } from '@/frontend/utils/shownServerName';
+import { compareNames } from '@/utils/shared/compareNames';
+import { placeOfGroup, referenceGroup } from './referenceOptions';
 import {
   BaseEditor,
   type NodeEntry,
@@ -82,6 +92,8 @@ export interface GlobalReferenceEditorProps {
   containerSx?: Record<string, unknown>;
   onKeyDown?: (event: React.KeyboardEvent<HTMLDivElement>) => void;
   onPaste?: (event: React.ClipboardEvent<HTMLDivElement>) => void;
+  /** A `/` opens the list as well. Not for fields whose value may begin with one, like the path of a file. */
+  opensWithSlash?: boolean;
   /** Load the cross-application entity/file hitlist in addition to local refs. */
   enhancedHitlist?: boolean;
   /** Direction in which the completion hitlist opens relative to the editor. */
@@ -130,7 +142,6 @@ type AtCompletion = GlobalCompletion;
 interface ActiveCompletion extends GlobalCompletion {
   range: Range;
   mode: 'at' | 'global';
-  items: PromptReferenceSuggestion[];
 }
 
 export function findGlobalCompletion(text: string, offset = text.length): GlobalCompletion | null {
@@ -140,91 +151,51 @@ export function findGlobalCompletion(text: string, offset = text.length): Global
   return { query: match[1], start: match.index, end: offset };
 }
 
-/** Detect an ordinary-text `@query` immediately before the caret. */
-export function findAtCompletion(text: string, offset = text.length): AtCompletion | null {
+/** What is typed behind an `@`, or behind a `/` where the field takes that too, right before the caret. */
+export function findAtCompletion(text: string, offset = text.length, withSlash = false): AtCompletion | null {
   const prefix = text.slice(0, offset);
-  const match = prefix.match(/(?:^|\s)(@@?)([^\s@{}]*)$/);
+  const match = prefix.match(withSlash ? /(?:^|\s)(?:(@@?)([^\s@{}]*)|\/([^\s@{}/]*))$/ : /(?:^|\s)(@@?)([^\s@{}]*)$/);
   if (!match || match.index === undefined) return null;
   // @current.* is execution-time substitution, never an entity search.
   if (match[1] === '@' && match[2].startsWith('current.')) return null;
-  const atOffset = match.index + (match[0].startsWith('@') ? 0 : 1);
-  return { query: `${match[1] === '@@' ? '@' : ''}${match[2]}`, start: atOffset, end: offset };
+  const start = match.index + (/^\s/.test(match[0]) ? 1 : 0);
+  return { query: match[1] ? `${match[1].slice(1)}${match[2]}` : match[3], start, end: offset };
 }
 
 type HitlistScope = 'all' | 'conversation' | 'flow' | 'node' | 'model' | 'app' | 'file' | 'folder';
 
 export function parseHitlistQuery(query: string): { scope: HitlistScope; query: string; field?: DynamicReferenceField } {
   if (query.startsWith('@')) return { scope: 'file', query: query.slice(1) };
-  const long = /^(conversation|flows?|node|model|app|file|folder)(?:\.(id|name|created|updated))?(?::(.*))?$/.exec(query);
+  const long = /^(conversation|flows?|node|model|app|file|folder)(?=[.:])(?:\.(id|name|created|updated))?(?::(.*))?$/.exec(query);
   if (long) return { scope: long[1] === 'flows' ? 'flow' : long[1] as HitlistScope,
     query: long[3] ?? '', ...(long[2] ? { field: long[2] as DynamicReferenceField } : {}) };
   const prefix: Record<string, HitlistScope> = { c: 'conversation', f: 'flow', m: 'model', a: 'app' };
-  const shortcut = /^([cfma])(?::(.*))?$/i.exec(query);
-  if (shortcut) return { scope: prefix[shortcut[1].toLocaleLowerCase()], query: shortcut[2] ?? '' };
-  // Partial/full command names must not lose their first letter to a shortcut.
-  if (['current', 'conversation', 'flow', 'flows', 'node', 'model', 'app', 'time', 'date', 'folder', 'file']
-    .some(name => name.startsWith(query) || query.startsWith(`${name}.`))) return { scope: 'all', query };
-  const scope = prefix[query[0]?.toLocaleLowerCase()];
-  return scope ? { scope, query: query.slice(1).replace(/^:/, '') } : { scope: 'all', query };
+  const shortcut = /^([cfma]):(.*)$/i.exec(query);
+  if (shortcut) return { scope: prefix[shortcut[1].toLocaleLowerCase()], query: shortcut[2] };
+  return { scope: 'all', query };
 }
 
-function fuzzyScore(haystack: string, needle: string): number | null {
-  const text = haystack.toLocaleLowerCase();
-  const query = needle.trim().toLocaleLowerCase();
-  if (!query) return 0;
-  const contiguous = text.indexOf(query);
-  if (contiguous >= 0) return contiguous;
-  let at = 0;
-  let score = 100;
-  for (const char of query) {
-    const found = text.indexOf(char, at);
-    if (found < 0) return null;
-    score += found - at;
-    at = found + 1;
-  }
-  return score;
-}
-
+/** What fits to the words that were typed, group by group. Names that begin with them come first. */
 export function filterReferenceSuggestions(
   suggestions: PromptReferenceSuggestion[],
   query: string,
 ): PromptReferenceSuggestion[] {
-  const seen = new Set<string>();
-  return suggestions
-    .map((item) => ({
-      item,
-      score: fuzzyScore(`${item.label} ${item.name} ${item.server} ${item.description ?? ''} ${item.searchText ?? ''}`, query),
-    }))
-    .filter(({ item, score }) => {
-      if (score === null) return false;
-      if (seen.has(item.value)) return false;
-      seen.add(item.value);
-      return true;
-    })
-    .sort((a, b) => {
-      const kindOrder: Record<PromptRefKind, number> = { tool: 0, resource: 1, global: 2, runres: 3, mention: 4 };
-      return Number(b.item.category === 'builtin') - Number(a.item.category === 'builtin')
-        || (a.score ?? 0) - (b.score ?? 0)
-        || kindOrder[a.item.kind] - kindOrder[b.item.kind]
-        || a.item.label.localeCompare(b.item.label);
-    })
-    .map(({ item }) => item);
+  const typed = query.trim().toLocaleLowerCase();
+  const distance = ({ label }: PromptReferenceSuggestion) => {
+    const at = label.toLocaleLowerCase().indexOf(typed);
+    return at < 0 ? 2 : Math.min(at, 1);
+  };
+  return uniqBy(suggestions, 'value')
+    .filter(({ label, name, server, description, searchText }) => isFound(typed, label, name, server, description, searchText))
+    .sort((one, other) => placeOfGroup(one) - placeOfGroup(other) || distance(one) - distance(other)
+      || compareNames(one.label, other.label));
 }
 
-const builtInMentionSuggestions = [
-  ['conversation', 'Current conversation'],
-  ['flows', 'Current flow'],
-  ['node', 'Current node'],
-  ['model', 'Current model'],
-  ['app', 'Current MCP app/server'],
-  ['time', 'Current local time'],
-  ['date', 'Current local date'],
-  ['folder', 'Current flow folder'],
-] as const;
+const currentReferences = ['conversation', 'flows', 'node', 'model', 'app', 'time', 'date', 'folder'] as const;
 
-const currentReferenceSuggestions: PromptReferenceSuggestion[] = builtInMentionSuggestions.map(([kind, description]) => ({
-  kind: 'mention', server: '', name: encodeCurrentReference(kind), label: encodeCurrentReference(kind),
-  value: encodeCurrentReference(kind), description, category: 'builtin',
+const currentReferenceSuggestions = (t: Translator): PromptReferenceSuggestion[] => currentReferences.map(kind => ({
+  kind: 'mention', server: '', name: encodeCurrentReference(kind), label: t(`agentBuild.refs.current.${kind}`),
+  value: encodeCurrentReference(kind), description: encodeCurrentReference(kind), category: 'builtin',
 }));
 
 function selectHitlistSuggestions(suggestions: PromptReferenceSuggestion[], query: string): PromptReferenceSuggestion[] {
@@ -293,7 +264,7 @@ async function loadEnhancedHitlist(): Promise<{ suggestions: PromptReferenceSugg
       name: flow.id,
       label: flowNames.get(flow.id)!,
       value: encodeDynamicReference('flows', flow.id),
-      description: flow.description || flow.id,
+      description: flow.description,
       category: 'flow' as const,
     })),
     ...models.map((model) => ({
@@ -302,16 +273,15 @@ async function loadEnhancedHitlist(): Promise<{ suggestions: PromptReferenceSugg
       name: model.id,
       label: modelNames.get(model.id)!,
       value: encodeDynamicReference('model', model.id),
-      description: model.description || model.id,
+      description: model.description,
       category: 'model' as const,
     })),
     ...configs.map((config) => ({
       kind: 'mention' as const,
       server: config.name,
       name: config.name,
-      label: config.name,
+      label: config.shownName || config.name,
       value: encodeDynamicReference('app', config.name),
-      description: 'MCP server',
       category: 'mcpserver' as const,
     })),
     ...discoveredApps.map((app) => ({
@@ -320,7 +290,7 @@ async function loadEnhancedHitlist(): Promise<{ suggestions: PromptReferenceSugg
       name: app.uri,
       label: app.name,
       value: encodeDynamicReference('app', app.uri),
-      description: app.description || `${app.serverName} · ${app.uri}`,
+      description: app.description || shownServerName(configs, app.serverName),
       searchText: app.serverName,
       category: 'app' as const,
     })),
@@ -330,7 +300,6 @@ async function loadEnhancedHitlist(): Promise<{ suggestions: PromptReferenceSugg
       name: conversation.id,
       label: conversation.title,
       value: encodeDynamicReference('conversation', conversation.id),
-      description: conversation.id,
       category: 'conversation' as const,
     })),
   ];
@@ -533,6 +502,7 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
   containerSx,
   onKeyDown,
   onPaste,
+  opensWithSlash = false,
   enhancedHitlist = false,
   hitlistPlacement = 'bottom',
   workspaceRoots,
@@ -544,7 +514,7 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
   const editor = useMemo(() => withHistory(withReferencePills(withReact(createEditor()))), []);
   const initialValue = useMemo(() => deserializeReferenceValue(value || ''), []);
   const [completionState, setActiveCompletion] = useState<ActiveCompletion | null>(null);
-  const [highlightedValue, setHighlightedValue] = useState<string | null>(null);
+  const [openedPlace, setOpenedPlace] = useState<string>();
   const applyingExternalValue = useRef(false);
   const [enhancedSuggestions, setEnhancedSuggestions] = useState<PromptReferenceSuggestion[]>([]);
   const [configuredRoots, setConfiguredRoots] = useState<string[]>([]);
@@ -570,33 +540,22 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
       { kind: 'global', server: '', name },
       name,
     ));
-    return filterReferenceSuggestions([...(enhancedHitlist ? currentReferenceSuggestions : []),
+    return filterReferenceSuggestions([...(enhancedHitlist ? currentReferenceSuggestions(t) : []),
       ...(suggestions ?? []), ...globals, ...enhancedSuggestions, ...pickedSuggestions], '');
-  }, [enhancedHitlist, enhancedSuggestions, globalNames, suggestions, pickedSuggestions]);
+  }, [enhancedHitlist, enhancedSuggestions, globalNames, suggestions, pickedSuggestions, t]);
   const validatedValues = useMemo(
     () => suggestions ? new Set(pickerSuggestions.map((item) => item.value)) : null,
     [pickerSuggestions, suggestions],
   );
 
-  // An open picker shows the cached entities and the remote content/file results
-  // as they arrive, and drops stale remote matches when a later query has none,
-  // without requiring another editor keystroke.
-  const activeCompletion = useMemo(() => {
-    if (!completionState) return null;
-    const parsed = parseHitlistQuery(completionState.query);
-    const remote = completionState.mode === 'at'
-      && (parsed.scope === 'conversation' || parsed.scope === 'file' || parsed.scope === 'folder')
-      ? asyncSuggestions
-      : [];
-    const items = completionState.mode === 'at'
-      ? selectHitlistSuggestions([...pickerSuggestions, ...remote], completionState.query)
-      : filterReferenceSuggestions(pickerSuggestions.filter(item => item.kind === 'global'), completionState.query);
-    const unchanged = completionState.items.length === items.length
-      && completionState.items.every((item, index) => item.value === items[index]?.value);
-    return unchanged ? completionState : { ...completionState, items };
-  }, [asyncSuggestions, completionState, pickerSuggestions]);
-  // Results that arrive later reorder the list; the highlight stays on its entry.
-  const activeIndex = Math.max(0, activeCompletion?.items.findIndex(item => item.value === highlightedValue) ?? 0);
+  const activeCompletion = completionState;
+  const parsedQuery = useMemo(() => activeCompletion?.mode === 'at' ? parseHitlistQuery(activeCompletion.query) : null, [activeCompletion]);
+  const found = useMemo(() => {
+    if (!activeCompletion) return [];
+    return parsedQuery
+      ? selectHitlistSuggestions([...pickerSuggestions, ...asyncSuggestions], activeCompletion.query)
+      : filterReferenceSuggestions(pickerSuggestions.filter(item => item.kind === 'global'), activeCompletion.query);
+  }, [activeCompletion, asyncSuggestions, parsedQuery, pickerSuggestions]);
 
   const updateCompletion = useCallback(() => {
     if (!editor.selection || !Range.isCollapsed(editor.selection)) {
@@ -609,32 +568,28 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
       setActiveCompletion(null);
       return;
     }
-    const atCompletion = findAtCompletion(node.text, point.offset);
+    const atCompletion = findAtCompletion(node.text, point.offset, opensWithSlash);
     const globalCompletion = findGlobalCompletion(node.text, point.offset);
     const completion = atCompletion ?? globalCompletion;
     if (!completion) {
       setActiveCompletion(null);
       return;
     }
-    const mode = atCompletion ? 'at' : 'global';
-    const items = mode === 'at' ? selectHitlistSuggestions(pickerSuggestions, completion.query)
-      : filterReferenceSuggestions(pickerSuggestions.filter(item => item.kind === 'global'), completion.query);
-    setHighlightedValue(null);
     setActiveCompletion({
       ...completion,
-      mode,
-      items,
+      mode: atCompletion ? 'at' : 'global',
       range: {
         anchor: { path: point.path, offset: completion.start },
         focus: point,
       },
     });
-  }, [editor, pickerSuggestions]);
+  }, [editor, opensWithSlash]);
 
-  const remoteQuery = enhancedHitlist && activeCompletion?.mode === 'at' ? parseHitlistQuery(activeCompletion.query) : null;
-  const remoteSearchApplies = Boolean(remoteQuery
-    && (remoteQuery.scope === 'conversation' || remoteQuery.scope === 'file' || remoteQuery.scope === 'folder')
-    && remoteQuery.query.trim());
+  const remoteQuery = enhancedHitlist ? parsedQuery : null;
+  const remoteScope = remoteQuery?.scope;
+  const roots = workspaceRoots?.length ? workspaceRoots : configuredRoots;
+  const remoteSearchApplies = Boolean(remoteQuery?.query.trim())
+    && (remoteScope === 'conversation' || remoteScope === 'file' || remoteScope === 'folder' || (remoteScope === 'all' && roots.length > 0));
   useResetOnChange(remoteSearchApplies, (applies) => {
     if (applies) return;
     setAsyncSuggestions([]);
@@ -656,7 +611,6 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
           name: chat.id,
           label: chat.title,
           value: encodeDynamicReference('conversation', chat.id),
-          description: chat.id,
           // The backend matched this query against names and message content. Preserve
           // that match when the shared fuzzy filter ranks the returned rows.
           searchText: parsed.query,
@@ -670,7 +624,6 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
         leaving.abort();
       };
     }
-    const roots = workspaceRoots?.length ? workspaceRoots : configuredRoots;
     const params = new URLSearchParams({ q: parsed.query });
     if (parsed.scope === 'folder') params.set('only', 'folders');
     if (roots.length > 0) params.set('roots', JSON.stringify(roots));
@@ -711,6 +664,28 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
     setActiveCompletion(null);
     ReactEditor.focus(editor);
   }, [activeCompletion, editor]);
+
+  const place = activeCompletion && `${activeCompletion.range.anchor.path}:${activeCompletion.start}`;
+  const isTechnicalOpen = place !== null && (place === openedPlace || (parsedQuery !== null && parsedQuery.scope !== 'all'));
+  const [technical, plain] = partition(found, item => referenceGroup(item).isTechnical);
+  const asOption = (item: PromptReferenceSuggestion): Option => ({
+    id: item.value,
+    name: item.label,
+    note: item.description,
+    icon: referenceGroup(item).icon,
+    group: t(referenceGroup(item).name),
+    pick: () => chooseSuggestion(item),
+  });
+  const options = [
+    ...plain.map(asOption),
+    ...isTechnicalOpen ? technical.map(asOption) : technical.length > 0 ? [{
+      id: 'technical', name: t('agentBuild.refs.technical'), note: t('agentBuild.refs.technical.about'), group: t('agentBuild.refs.more'), isGuess: true,
+      pick: () => setOpenedPlace(place ?? undefined),
+    }] : [],
+  ];
+  const { index: activeIndex, mark, onKey } = useOptionKeys(options, activeCompletion ? `${place} ${activeCompletion.query}` : undefined);
+  const hitlistId = useId();
+  const isListOpen = activeCompletion !== null && (options.length > 0 || fileSearch === 'searching');
 
   // ReactEditor.focus throws when the editor is not (yet) attached to the DOM, which
   // callers should never have to care about.
@@ -815,22 +790,8 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
         }
       }
     }
-    if (activeCompletion) {
-      if (event.key === 'ArrowDown' && activeCompletion.items.length > 0) {
-        event.preventDefault();
-        setHighlightedValue(activeCompletion.items[(activeIndex + 1) % activeCompletion.items.length].value);
-        return;
-      }
-      if (event.key === 'ArrowUp' && activeCompletion.items.length > 0) {
-        event.preventDefault();
-        setHighlightedValue(activeCompletion.items.at(activeIndex - 1)!.value);
-        return;
-      }
-      if ((event.key === 'Enter' || event.key === 'Tab') && activeCompletion.items[activeIndex]) {
-        event.preventDefault();
-        chooseSuggestion(activeCompletion.items[activeIndex]);
-        return;
-      }
+    if (isListOpen) {
+      if (onKey(event)) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
@@ -869,22 +830,15 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
         return candidate?.kind === dynamic.kind && candidate.target === dynamic.target;
       }) : undefined;
       const label = selected && dynamic
-        ? `@${dynamic.kind === 'flows' ? 'flow' : dynamic.kind}[${selected.label}].${dynamic.field}`
-        : reference.server === 'handoff' ? pickerSuggestions.find(({ value }) => value === serialized)?.label : undefined;
+        ? dynamic.field === 'id' ? selected.label : `@${dynamic.kind === 'flows' ? 'flow' : dynamic.kind}[${selected.label}].${dynamic.field}`
+        : reference.server === 'handoff' || reference.kind === 'resource' ? pickerSuggestions.find(({ value }) => value === serialized)?.label : undefined;
       return (
         <span {...attributes} className="tool-reference-wrapper">
           <ReferencePill
             element={reference}
             disabled={disabled}
             label={label}
-            invalid={validatedValues !== null && !validatedValues.has(serialized)
-              && !(reference.kind === 'mention' && (() => {
-                const parsed = parseDynamicReference(serialized);
-                return parsed && (!parsed.target || pickerSuggestions.some(item => {
-                  const allowed = parseDynamicReference(item.value);
-                  return allowed?.kind === parsed.kind && allowed.target === parsed.target;
-                }));
-              })())}
+            invalid={validatedValues !== null && !validatedValues.has(serialized) && !['mention', 'var', 'kv'].includes(reference.kind)}
           />
           {children}
         </span>
@@ -936,8 +890,8 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
             readOnly={disabled}
             autoFocus={autoFocus}
             aria-label={ariaLabel}
-            aria-controls={ariaControls}
-            aria-activedescendant={ariaActiveDescendant}
+            aria-controls={isListOpen ? hitlistId : ariaControls}
+            aria-activedescendant={isListOpen && options[activeIndex] ? optionId(hitlistId, activeIndex) : ariaActiveDescendant}
             data-tour={dataTour}
             role="textbox"
             aria-readonly={disabled || undefined}
@@ -954,11 +908,9 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
           />
         </Slate>
       </Box>
-      {activeCompletion && (
+      {isListOpen && (
         <Paper
-          elevation={8}
-          role="listbox"
-          aria-label={activeCompletion.mode === 'at' ? t('references.available') : t('references.globals')}
+          variant="outlined"
           sx={{
             position: 'absolute',
             zIndex: 1500,
@@ -967,83 +919,16 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
               : { top: '100%', mt: 0.5 }),
             left: 0,
             right: 0,
-            maxHeight: 240,
+            p: 0.75,
+            borderRadius: 1.5,
+            bgcolor: 'var(--raised)',
+            maxHeight: 'min(360px, 45dvh)',
             overflowY: 'auto',
           }}
         >
-          {activeCompletion.items.length === 0 ? (
-            <Box sx={{ px: 1.5, py: 1.25 }}>
-              <Typography variant="body2" color="text.secondary">
-                {fileSearch === 'searching' ? t('references.searching') : t('references.none')}
-              </Typography>
-            </Box>
-          ) : activeCompletion.items.map((item, index) => {
-            const groupKey = item.category || item.kind;
-            const previousGroupKey = activeCompletion.items[index - 1]?.category || activeCompletion.items[index - 1]?.kind;
-            const groupLabel = item.category === 'conversation' ? t('references.group.conversations')
-              : item.category === 'flow' ? t('references.group.agents')
-              : item.category === 'node' ? t('references.group.steps')
-              : item.category === 'model' ? t('references.group.models')
-                  : item.category === 'mcpserver' ? t('references.group.mcpServers')
-                    : item.category === 'app' ? t('references.group.apps')
-                    : item.category === 'file' || item.category === 'folder' ? t('references.group.files')
-                      : item.category === 'builtin' ? t('references.group.currentContext')
-                        : item.kind === 'tool'
-              ? t('references.tools')
-              : item.kind === 'resource'
-                ? t('references.resources')
-                : item.kind === 'global'
-                  ? t('references.globals')
-                  : t('references.temporaryData');
-            return (
-              <React.Fragment key={item.value}>
-                {groupKey !== previousGroupKey && (
-                  <Typography
-                    component="div"
-                    variant="overline"
-                    sx={{ px: 1.5, pt: index === 0 ? 0.75 : 1.25, color: 'text.secondary' }}
-                  >
-                    {groupLabel}
-                  </Typography>
-                )}
-                <Box
-                  component="button"
-                  type="button"
-                  tabIndex={-1}
-                  role="option"
-                  aria-selected={index === activeIndex}
-                  onMouseDown={(event) => {
-                    event.preventDefault();
-                  }}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    chooseSuggestion(item);
-                  }}
-                  sx={{
-                    display: 'block',
-                    width: '100%',
-                    border: 0,
-                    textAlign: 'left',
-                    color: 'inherit',
-                    px: 1.5,
-                    py: 1,
-                    cursor: 'pointer',
-                    bgcolor: index === activeIndex ? 'action.selected' : 'background.paper',
-                    '&:hover': { bgcolor: 'action.hover' },
-                  }}
-                >
-                  <Typography component="div" variant="body2" sx={{ fontFamily: 'monospace' }}>
-                    {item.label}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary" sx={{ wordBreak: 'break-all' }}>
-                    {item.description || item.value}
-                  </Typography>
-                </Box>
-              </React.Fragment>
-            );
-          })}
-          {activeCompletion.items.length > 0 && fileSearch && (
-            <Typography component="div" variant="caption" color="text.secondary" sx={{ px: 1.5, py: 1 }}>
+          <OptionList id={hitlistId} label={t('references.available')} options={options} marked={activeIndex} onMark={mark} />
+          {fileSearch && (
+            <Typography role="status" variant="body2" color="textSecondary" sx={{ px: 1.25, py: 1 }}>
               {fileSearch === 'searching' ? t('references.searching') : t('references.moreFiles')}
             </Typography>
           )}

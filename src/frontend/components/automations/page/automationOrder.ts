@@ -1,6 +1,7 @@
 import type { PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
 import type { TriggerType } from '@/shared/types/plannedExecution';
 import { groupItems } from '@/utils/shared/cardGrouping';
+import { compareNames } from '@/utils/shared/compareNames';
 
 /** One choice for what the list shows and how it is grouped. */
 export const LIST_VIEWS = ['all', 'name', 'recent', 'newest', 'state', 'start'] as const;
@@ -24,8 +25,7 @@ export function stateGroupOf({ execution, status, lastRun, missing, appProblem }
   return appProblem || status.lastTriggerError || lastRun?.status === 'error' || lastRun?.status === 'needs_approval' ? 'problem' : 'on';
 }
 
-const byText = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
-const byName = (a: PlannedExecutionListEntry, b: PlannedExecutionListEntry) => byText(a.execution.name, b.execution.name);
+const byName = (a: PlannedExecutionListEntry, b: PlannedExecutionListEntry) => compareNames(a.execution.name, b.execution.name);
 const time = (at: string | undefined) => Date.parse(at ?? '') || 0;
 
 const groupsOf = (entries: PlannedExecutionListEntry[], keyOf: (entry: PlannedExecutionListEntry) => string) =>
@@ -37,7 +37,7 @@ function inFolders(entries: PlannedExecutionListEntry[]): AutomationSection[] {
   const loose = starredFirst.filter(entry => !folderOf(entry));
   const folders = groupsOf(starredFirst.filter(folderOf), folderOf)
     .map(({ label, items }) => ({ title: label, entries: items }))
-    .sort((a, b) => byText(a.title, b.title));
+    .sort((a, b) => compareNames(a.title, b.title));
   return [...(loose.length ? [{ entries: loose }] : []), ...folders];
 }
 
@@ -58,6 +58,6 @@ export function sectionsOf(
       .filter(({ entries: found }) => found.length);
     case 'start': return groupsOf(sorted, ({ execution }) => execution.trigger.type)
       .map(({ key, items }) => ({ title: startName(key as TriggerType), entries: items }))
-      .sort((a, b) => byText(a.title, b.title));
+      .sort((a, b) => compareNames(a.title, b.title));
   }
 }
