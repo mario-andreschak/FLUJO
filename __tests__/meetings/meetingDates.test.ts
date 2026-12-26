@@ -76,6 +76,7 @@ const ways: Record<'completed' | 'cancelled' | 'error', () => Promise<string>> =
     let asked = false;
     const id = await begin((signal) => new Promise((_resolve, reject) => {
       asked = true;
+      signal!.throwIfAborted();
       signal!.addEventListener('abort', () => reject(new Error('stopped')));
     }));
     const over = meetingEngine.runToCompletion(id);
