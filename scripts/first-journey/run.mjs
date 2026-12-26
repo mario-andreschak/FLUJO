@@ -105,7 +105,7 @@ export const STAGES = [
     async run({ page, baseUrl, log }) {
       await openNavigationTo(page, routeUrl(baseUrl, 'mcp'), log);
       // Open the app from its row with the keyboard, the way a keyboard or screen-reader user must.
-      await visible(page.getByRole('main').getByRole('link', { name: NAMES.app })).focus();
+      await visible(page.getByRole('main').getByRole('link', { name: new RegExp(`^${NAMES.app} `) })).focus();
       await page.keyboard.press('Enter');
       const app = visible(page.getByRole('region', { name: NAMES.app, exact: true }));
       const showAll = app.getByRole('button', { name: /^Show all / });
@@ -170,7 +170,7 @@ export const STAGES = [
     title: 'Expose the app and use it from an outside MCP client',
     async run({ page, baseUrl, log, notes }) {
       await openNavigationTo(page, routeUrl(baseUrl, 'mcp'), log);
-      await visible(page.getByRole('main').getByRole('link', { name: NAMES.app })).click();
+      await visible(page.getByRole('main').getByRole('link', { name: new RegExp(`^${NAMES.app} `) })).click();
       const app = visible(page.getByRole('region', { name: NAMES.app, exact: true }));
       await app.getByRole('button', { name: 'Others may use it' }).click();
       await app.getByRole('switch', { name: 'Let programs outside FLUJO use it' }).check();

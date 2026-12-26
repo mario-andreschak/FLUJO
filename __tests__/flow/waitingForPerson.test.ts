@@ -780,6 +780,63 @@ describe('a helper that asks', () => {
     expect(requests.map(({ step }) => step)).toEqual(['Ask helper.', 'Ask helper.']);
   });
 
+  describe('and got its answer, but FLUJO was killed before its chat was told', () => {
+    const MAIN_AND_HELPER = ['Ask main.', 'Ask helper.', 'Ask helper.', 'Ask main.'];
+    const chatWithAnsweredHelper = async (id: string) => {
+      helperFlow();
+      void start(id, chatFlow(id, 'Ask main.', {
+        nodes: [node('helper_step', 'subflow', { subflowId: 'helper', name: 'helper_step' })], edges: [edge('work', 'helper_step')],
+      }));
+      const [open] = await matters();
+      await restart();
+      const helper = (await savedChat(open.helper!))!;
+      flujo.settlePendingInput(helper, open.id.split('~')[1], { action: 'answer', toolResult: 'The person says "Red"' });
+      await flujo.saveChats([helper]);
+      return helper;
+    };
+    const goOn = () => flujo.goOnAfterRestart({ full: false });
+    const isDoneOnce = async (id: string, helperId: string) => {
+      const done = await finished(id);
+      expect(resultOf(done, 'Askmain_0_0')).toEqual([expect.stringContaining('The helper took red.')]);
+      expect(resultOf((await savedChat(helperId))!, 'Askhelper_0_0')).toEqual([expect.stringContaining('"Red"')]);
+      expect(requests.map(({ step }) => step)).toEqual(MAIN_AND_HELPER);
+      expect(await matters(0)).toEqual([]);
+    };
+    beforeEach(() => { globals.__flujoRunOwner = goneProcess(1); });
+
+    it('goes on with its chat after the restart, once', async () => {
+      const helper = await chatWithAnsweredHelper('untold');
+      globals.__flujoRunOwner = goneProcess(2);
+      await flujo.goOnAfterRestart({ full: true });
+      await isDoneOnce('untold', helper.conversationId!);
+    });
+
+    it('does its work only in the FLUJO that has its chat', async () => {
+      const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+      try {
+        const helper = await chatWithAnsweredHelper('in-the-other');
+        const chat = (await savedChat('in-the-other'))!;
+        Object.assign(chat, { status: 'running', pendingInputs: undefined });
+        Object.assign(chat.recovery!, { ownerId: 'the-other', owner: { ...goneProcess(3), pid: other.pid! }, updatedAt: Date.now() });
+        await flujo.saveChats([chat]);
+        flujo.getConversationStates().clear();
+        globals.__flujoRunOwner = goneProcess(2);
+        await flujo.goOnAfterRestart({ full: true });
+        await goOn();
+        await allSaved();
+        expect(requests).toHaveLength(2);
+        expect((await savedChat(helper.conversationId!))!.recovery!.ownerId).toBe(helper.recovery!.ownerId);
+        const ended = once(other, 'exit');
+        other.kill();
+        await ended;
+        await goOn();
+        await isDoneOnce('in-the-other', helper.conversationId!);
+      } finally {
+        other.kill();
+      }
+    });
+  });
+
   it('ends when the person takes its part out of the chat', async () => {
     helperFlow();
     const id = 'tool-helper-taken-out';

@@ -48,7 +48,7 @@ async function navigate(page, name, log) {
 
 /** Opens the files app from its row; its details are the answer. */
 async function openApp(page) {
-  await visible(page.getByRole('main').getByRole('link', { name: NAMES.app })).click();
+  await visible(page.getByRole('main').getByRole('link', { name: new RegExp(`^${NAMES.app} `) })).click();
   const app = visible(page.getByRole('region', { name: NAMES.app, exact: true }));
   await app.waitFor({ timeout: WAIT });
   return app;

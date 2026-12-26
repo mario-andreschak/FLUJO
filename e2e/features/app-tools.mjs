@@ -10,8 +10,8 @@ export async function openApp(page, name) {
 }
 
 /** All tools of an app, in the order it lists them. `words` is what the buttons of the page say. */
-export async function toolsOf(app, words = { unfold: /^What it can do/, showAll: /^Show all /, open: 'Try' }) {
-  const fold = app.getByRole('button', { name: words.unfold });
+export async function toolsOf(app, words = { unfold: 'What it can do, one by one', showAll: /^Show all /, open: 'Try' }) {
+  const fold = app.getByRole('button', { name: words.unfold, exact: true });
   if (await fold.getAttribute('aria-expanded') === 'false') await fold.click();
   const showAll = app.getByRole('button', { name: words.showAll });
   const tries = app.getByRole('button', { name: new RegExp(`^${words.open}[:：]`) });
