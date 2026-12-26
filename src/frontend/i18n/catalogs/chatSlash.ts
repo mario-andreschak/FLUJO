@@ -40,7 +40,7 @@ export const chatSlashMessageRows = {
   'chat.slash.status.loading': ['loading', 'cargando', 'wird geladen', 'chargement', 'caricamento', 'carregando', '正在加载'],
   'chat.slash.status.running': ['working on a reply', 'trabajando en una respuesta', 'arbeitet an einer Antwort', 'travaille sur une réponse', 'sta lavorando a una risposta', 'trabalhando em uma resposta', '正在生成回复'],
   'chat.slash.status.approval': ['waiting for your approval', 'esperando tu aprobación', 'wartet auf deine Genehmigung', 'attend votre approbation', 'in attesa della tua approvazione', 'aguardando sua aprovação', '等待你的批准'],
-  'chat.slash.status.debugger': ['paused in the debugger', 'en pausa en el depurador', 'im Debugger pausiert', 'en pause dans le débogueur', 'in pausa nel debugger', 'pausado no depurador', '已在调试器中暂停'],
+  'chat.slash.status.debugger': ['paused before the next step', 'en pausa antes del siguiente paso', 'vor dem nächsten Schritt angehalten', 'en pause avant l’étape suivante', 'in pausa prima del passaggio successivo', 'pausado antes da próxima etapa', '已在下一步之前暂停'],
   'chat.slash.status.agent': ['Agent: {name}', 'Agente: {name}', 'Agent: {name}', 'Agent : {name}', 'Agente: {name}', 'Agente: {name}', '智能体：{name}'],
   'chat.slash.status.persona': ['Agent with memory: {name}', 'Agente con memoria: {name}', 'Agent mit Gedächtnis: {name}', 'Agent avec mémoire : {name}', 'Agente con memoria: {name}', 'Agente com memória: {name}', '有记忆的智能体：{name}'],
   'chat.slash.status.node': ['Next step: {node}', 'Siguiente paso: {node}', 'Nächster Schritt: {node}', 'Étape suivante : {node}', 'Passaggio successivo: {node}', 'Próxima etapa: {node}', '下一步：{node}'],

@@ -1,6 +1,7 @@
 import type { TeamEvent } from 'flujo-factory/team';
 import type { UltrateamView, UltrateamViewMessage } from '@/shared/types/ultrateam';
 import { listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
+import { addHandIn } from './handIn';
 import { addTaskChanges } from './taskChanges';
 import { readUltrateamSummaryView } from './teamFleetSummary';
 import { busyUltrateamMembers, recentUltrateamEvents, runningTestsState, withUltrateamBoard } from './teamRunner';
@@ -14,12 +15,15 @@ import type { UltrateamRecord } from './teamStore';
 
 const MESSAGES_SHOWN = 50;
 
-/** `changesOf` names a task to show with everything that was changed about it. */
+/** `changesOf` names a task to show with everything that was changed about it, and with what was handed in for it. */
 export async function viewUltrateam(record: UltrateamRecord, changesOf?: string): Promise<UltrateamView> {
   const view = await withUltrateamBoard(record.teamId, async (team) => {
     const { view } = await readUltrateamSummaryView(record, team, busyUltrateamMembers(record.teamId), runningTestsState);
-    if (changesOf) await addTaskChanges(view, record, team, changesOf);
-    return view;
+    if (changesOf) {
+      await addTaskChanges(view, record, team, changesOf);
+      await addHandIn(view, team, changesOf);
+    }
+    return { view, events: await recentUltrateamEvents(record.teamId, team) };
   });
   return { ...view, waitingCalls: listPendingToolCalls(record.conversationId).map((call) => call.id) };
 }

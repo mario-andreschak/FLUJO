@@ -193,7 +193,7 @@ export const STAGES = [
     id: 'team-works',
     title: 'The team finishes: part two is sent back and fixed, and the builders message each other',
     async run({ page, baseUrl, log, notes }) {
-      await seeText(teamView(page), 'Done: the reviewer accepted the whole job');
+      await seeText(teamView(page), 'Finished');
       const url = new URL(page.url());
       const conversationId = url.searchParams.get('conversation');
       if (!conversationId) throw new Error(`The chat has no conversation id in its address: ${page.url()}`);

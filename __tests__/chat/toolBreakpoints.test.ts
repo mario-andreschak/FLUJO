@@ -286,14 +286,7 @@ describe('tool breakpoints pause a normal (non-single-step) run', () => {
     expect(conversationStates.get(CONV_ID)).toMatchObject({
       status: 'paused_debug',
       currentNodeId: 'finish',
-      debugBoundary: {
-        operation: 'handoff',
-        phase: 'after',
-        nodeId: PROCESS,
-        targetNodeId: 'finish',
-        edgeId: 'process->finish',
-        nextOperation: 'node',
-      },
+      debugBoundary: { operation: 'node', phase: 'before', nodeId: 'finish', edgeId: 'process->finish' },
     });
   });
 

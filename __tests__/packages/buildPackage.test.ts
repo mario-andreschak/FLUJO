@@ -13,7 +13,7 @@ import {
   previewPackageSecrets,
   resolveDependencies,
   toSecretName,
-  validateMcpSelection,
+  packMcpServers,
   type PackageEntities,
 } from '@/backend/services/packages/buildPackage';
 import type { Flow, FlowNode } from '@/shared/types/flow';
@@ -28,7 +28,7 @@ function subflowNode(childFlowId: string): FlowNode {
     id: `n-sub-${childFlowId}`,
     type: 'subflow',
     position: { x: 0, y: 0 },
-    data: { type: 'subflow', properties: { flowId: childFlowId } },
+    data: { type: 'subflow', properties: { subflowId: childFlowId } },
   } as unknown as FlowNode;
 }
 
@@ -37,7 +37,7 @@ function processNode(modelId: string): FlowNode {
     id: `n-proc-${modelId}`,
     type: 'process',
     position: { x: 0, y: 0 },
-    data: { type: 'process', properties: { modelId } },
+    data: { type: 'process', properties: { boundModel: modelId } },
   } as unknown as FlowNode;
 }
 
@@ -125,7 +125,7 @@ describe('resolveDependencies', () => {
     models: [model('m1', 'Model One'), model('m2', 'Model Two')],
     mcpServers: [registryServer('web')],
     plannedExecutions: [
-      { id: 'pe1', name: 'Nightly', flowId: 'root', enabled: true } as unknown as PlannedExecution,
+      { id: 'pe1', name: 'Nightly', flowId: 'root', enabled: true, trigger: { type: 'manual' } } as unknown as PlannedExecution,
     ],
   });
 
@@ -156,7 +156,7 @@ describe('resolveDependencies', () => {
     expect(res.flowIds.sort()).toEqual(['a', 'b']);
   });
 
-  it('records a warning for a missing referenced entity instead of throwing', () => {
+  it('says who uses what is gone, and leaves only that out', () => {
     const partial: PackageEntities = {
       flows: [flow('root', 'Root', [subflowNode('ghost'), processNode('missing')])],
       models: [],
@@ -164,23 +164,16 @@ describe('resolveDependencies', () => {
       plannedExecutions: [],
     };
     const res = resolveDependencies({ flowIds: ['root'] }, partial);
-    expect(res.warnings.join(' ')).toMatch(/ghost/);
-    expect(res.warnings.join(' ')).toMatch(/missing/);
+    expect(res.flowIds).toEqual(['root']);
+    expect(res.notes).toEqual([{ kind: 'gone', type: 'flow', usedBy: 'Root' }, { kind: 'gone', type: 'model', usedBy: 'Root' }]);
   });
 });
 
-// --- validateMcpSelection + mapInstallOrigin --------------------------------
+// --- packMcpServers + mapInstallOrigin --------------------------------------
 
-describe('validateMcpSelection', () => {
-  it('hard-aborts a local-only server', () => {
-    const { packaged, errors } = validateMcpSelection(['loc'], [localServer('loc')]);
-    expect(packaged).toHaveLength(0);
-    expect(errors.join(' ')).toMatch(/local server/i);
-  });
-
+describe('packMcpServers', () => {
   it('packages a non-local server by reference with env DECLARATIONS only', () => {
-    const { packaged, errors } = validateMcpSelection(['web'], [registryServer('web', secretEnv())]);
-    expect(errors).toHaveLength(0);
+    const packaged = packMcpServers(['web'], [registryServer('web', secretEnv())]);
     expect(packaged).toHaveLength(1);
     const server = packaged[0];
     expect(server.installOrigin.sourceType).toBe('registry');
@@ -203,12 +196,11 @@ describe('validateMcpSelection', () => {
       'X-Client': 'desktop',
     });
 
-    const { packaged, errors } = validateMcpSelection(
+    const packaged = packMcpServers(
       ['env-web', 'header-web'],
       [envServer, headerServer],
     );
 
-    expect(errors).toEqual([]);
     expect(packaged[0].envDeclarations).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: 'API_KEY', isSecret: true }),
       expect.objectContaining({ name: 'PUBLIC_ORIGIN', isSecret: false }),
@@ -223,7 +215,7 @@ describe('validateMcpSelection', () => {
   });
 
   it('honours explicit non-secret metadata even when the legacy key heuristic would match', () => {
-    const { packaged } = validateMcpSelection(
+    const packaged = packMcpServers(
       ['web'],
       [registryServer('web', {
         API_KEY: { value: 'intentionally-public', metadata: { isSecret: false } },
@@ -233,11 +225,6 @@ describe('validateMcpSelection', () => {
     expect(packaged[0].envDeclarations).toContainEqual(
       expect.objectContaining({ name: 'API_KEY', isSecret: false }),
     );
-  });
-
-  it('reports a missing server', () => {
-    const { errors } = validateMcpSelection(['nope'], []);
-    expect(errors.join(' ')).toMatch(/not found/i);
   });
 });
 
@@ -293,7 +280,7 @@ describe('toSecretName', () => {
 
 describe('deriveMcpSecrets', () => {
   it('declares one secret per secret env declaration and binds a secretRef', () => {
-    const { packaged } = validateMcpSelection(['web'], [registryServer('web', secretEnv())]);
+    const packaged = packMcpServers(['web'], [registryServer('web', secretEnv())]);
     const secrets = deriveMcpSecrets(packaged);
     expect(secrets).toHaveLength(1);
     const decl = packaged[0].envDeclarations.find((d) => d.name === 'API_TOKEN');
@@ -305,7 +292,7 @@ describe('deriveMcpSecrets', () => {
       registryServer('env-web', { API_KEY: 'legacy-env-secret' }),
       registryHttpServer('header-web', { Authorization: 'legacy-header-secret' }),
     ];
-    const { packaged } = validateMcpSelection(['env-web', 'header-web'], servers);
+    const packaged = packMcpServers(['env-web', 'header-web'], servers);
     const secrets = deriveMcpSecrets(packaged);
 
     expect(secrets).toEqual(expect.arrayContaining([
@@ -315,7 +302,7 @@ describe('deriveMcpSecrets', () => {
   });
 
   it('does not create a second secret prompt for a secret global binding', () => {
-    const { packaged } = validateMcpSelection(
+    const packaged = packMcpServers(
       ['web'],
       [registryServer('web', {
         GITHUB_TOKEN: {
@@ -433,7 +420,7 @@ describe('buildManifestFromEntities', () => {
     const result = buildManifestFromEntities(resolved, ents, metadata);
 
     expect(result.ok).toBe(true);
-    expect(result.errors).toEqual([]);
+    expect(result.problems).toEqual([]);
     expect(result.package!.models[0]).toEqual(expect.objectContaining({
       supportsTools: false,
       supportedParameters: ['temperature', 'response_format'],
@@ -468,7 +455,7 @@ describe('buildManifestFromEntities', () => {
     const resolved = resolveDependencies({ flowIds: ['f'] }, ents);
     const result = buildManifestFromEntities(resolved, ents, metadata);
 
-    expect(result.errors).toEqual([]);
+    expect(result.problems).toEqual([]);
     expect(result.ok).toBe(true);
     expect(result.package!.secrets).toEqual([]);
     expect(result.package!.globals).toEqual([
@@ -519,7 +506,7 @@ describe('buildManifestFromEntities', () => {
       ['PATH_REPO'],
     );
 
-    expect(result.errors).toEqual([]);
+    expect(result.problems).toEqual([]);
     expect(result.ok).toBe(true);
     expect(result.package!.secrets).toEqual([
       expect.objectContaining({ name: 'PATH_REPO', required: true }),
@@ -660,16 +647,12 @@ describe('buildManifestFromEntities', () => {
     ]);
   });
 
-  it('fails the build when a local-only MCP server is included', () => {
-    const ents: PackageEntities = {
-      flows: [],
-      models: [],
-      mcpServers: [localServer('loc')],
-      plannedExecutions: [],
-    };
-    const resolved = resolveDependencies({ mcpServerNames: ['loc'] }, ents);
-    const result = buildManifestFromEntities(resolved, ents, metadata);
-    expect(result.ok).toBe(false);
-    expect(result.errors.join(' ')).toMatch(/local server/i);
+  it('leaves an app that is only here out of the package and says so, and the agent keeps its name', () => {
+    const root = flow('root', 'Root', [mcpNode('loc')]);
+    const ents: PackageEntities = { flows: [root], models: [], mcpServers: [localServer('loc')], plannedExecutions: [] };
+    const result = buildManifestFromEntities(resolveDependencies({ flowIds: ['root'] }, ents), ents, metadata);
+    expect(result).toMatchObject({ ok: true, notes: [{ kind: 'app-stays', name: 'loc', why: 'only-here' }] });
+    expect(result.package!.mcpServers).toEqual([]);
+    expect(JSON.stringify(result.package!.flows)).toContain('"boundServer":"loc"');
   });
 });

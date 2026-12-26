@@ -79,7 +79,7 @@ describe('ReadingColumn', () => {
   it('folds finished work into one line that opens it', () => {
     const { onUnfold, change } = show({});
     expect(screen.queryByText('I run the tests.')).toBeNull();
-    const line = screen.getByRole('button', { name: /1 step · 1 file changed/ });
+    const line = screen.getByRole('button', { name: /1 action · 1 file changed/ });
     expect(line.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(line);
     expect(onUnfold).toHaveBeenCalledWith('1', true);
@@ -110,13 +110,13 @@ describe('ReadingColumn', () => {
   it('shows only the answer, or the work at once, to whoever wants that', () => {
     const { onUnfold, change } = show({ shownWork: 'answer' });
     expect(screen.getByText('All is well')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /1 step/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /1 action/ })).toBeNull();
     change({ unfolded: new Set(['1']) });
     expect(screen.getByText('Ran npm test')).toBeTruthy();
 
     change({ shownWork: 'everything' });
     expect(screen.getByText('Ran npm test')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /1 step/, expanded: true }));
+    fireEvent.click(screen.getByRole('button', { name: /1 action/, expanded: true }));
     expect(onUnfold).toHaveBeenLastCalledWith('closed:1', true);
     change({ shownWork: 'everything', unfolded: new Set(['closed:1']) });
     expect(screen.queryByText('Ran npm test')).toBeNull();
@@ -147,7 +147,6 @@ describe('ReadingColumn', () => {
   it.each<[NonNullable<ChatRun['waitsFor']>, string]>([
     ['app', 'Mail is being updated. The chat goes on by itself when that is done.'],
     ['memory', 'FLUJO has too little free memory right now. This chat goes on by itself as soon as there is room, or when you stop another one.'],
-    ['test', 'Paused before the next step. You let it go on in “Details” under “Test”.'],
   ])('says what holds the work (%s)', (waitsFor, says) => {
     show({ pages: pagesOf([asks('1')]), run: { id: 'r', startedAt: 1000, steps: [], waitsFor, app: 'Mail' } });
     expect(screen.getAllByText(says)).not.toHaveLength(0);
@@ -186,7 +185,7 @@ describe('ReadingColumn', () => {
       pages: pagesOf([asks('1'), calls('2', 'a', 'show_map'), results('3', 'a', 'ok', view), calls('4', 'b'), results('5', 'b'), answers('6')]),
       renderSlot: slot => <p>{`card ${slot.kind}`}</p>,
     });
-    expect(screen.getByRole('button', { name: /2 steps/ }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByRole('button', { name: /2 actions/ }).getAttribute('aria-expanded')).toBe('false');
     expect(screen.getByText('card app')).toBeTruthy();
   });
 
@@ -273,7 +272,7 @@ describe('ReadingColumn', () => {
     expect(within(turn).queryByText('Sending')).toBeNull();
     expect(within(turn).getByRole('button', { name: 'Take back' })).toBeTruthy();
     expect(screen.getAllByText(/Nightly backup/)).toHaveLength(1);
-    expect(screen.getByRole('button', { name: /1 step · 1 file changed/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /1 action · 1 file changed/ })).toBeTruthy();
     change({ own: [own('waiting')], run: undefined });
     expect(within(turn).getByText('Sending')).toBeTruthy();
   });

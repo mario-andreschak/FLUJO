@@ -70,6 +70,7 @@ export const chatListMessageRows = {
   'chat.list.archivedMark': ['Archived', 'Archivado', 'Archiviert', 'Archivé', 'Archiviata', 'Arquivado', '已归档'],
   'chat.list.helpers.one': ['{count} helper', '{count} ayudante', '{count} Helfer', '{count} assistant', '{count} aiutante', '{count} ajudante', '{count} 个助手'],
   'chat.list.helpers.other': ['{count} helpers', '{count} ayudantes', '{count} Helfer', '{count} assistants', '{count} aiutanti', '{count} ajudantes', '{count} 个助手'],
+  'chat.list.team': ['AI team: {done} of {count} tasks done', 'Equipo de IA: {done} de {count} tareas hechas', 'KI-Team: {done} von {count} Aufgaben erledigt', 'Équipe d’IA : {done} tâches sur {count} terminées', 'Team di IA: {done} attività su {count} completate', 'Equipe de IA: {done} de {count} tarefas feitas', 'AI 团队：{count} 项任务中 {done} 项已完成'],
   'chat.list.members.one': ['{count} takes part', '{count} participa', '{count} dabei', '{count} participant', '{count} partecipa', '{count} participa', '{count} 位参加者'],
   'chat.list.members.other': ['{count} take part', '{count} participan', '{count} dabei', '{count} participants', '{count} partecipano', '{count} participam', '{count} 位参加者'],
   'chat.list.showMembers': ['Show who takes part in {name}', 'Mostrar quién participa en {name}', 'Zeigen, wer bei {name} dabei ist', 'Afficher qui participe à {name}', 'Mostra chi partecipa a {name}', 'Mostrar quem participa de {name}', '显示“{name}”的参加者'],

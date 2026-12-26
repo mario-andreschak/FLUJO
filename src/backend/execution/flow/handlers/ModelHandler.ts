@@ -1311,12 +1311,12 @@ export class ModelHandler {
           discardedUsage.note(attemptResult);
           if (!attemptResult.success && !model.fallbackPolicy) attemptResult.error.details = { provider: model.provider, ...attemptResult.error.details };
           if (attemptResult.success || isConversationDurabilityCode(attemptResult.error.code)) return attemptResult;
-          if (singlePhysicalAttempt || getHarnessExecution()) return attemptResult;
+          const test = getHarnessExecution();
+          if (singlePhysicalAttempt || (test && !test.asked)) return attemptResult;
 
-          if (abortController.signal.aborted || opts?.shouldAbort?.()) return attemptResult;
-          if (opts?.nativeBrokerAuthority || attemptProducedOutput) return attemptResult;
+          if (abortController.signal.aborted || opts?.shouldAbort?.() || opts?.nativeBrokerAuthority || attemptProducedOutput) return attemptResult;
           const left = leftToStandIn(model, opts, attemptResult.error);
-          if (left) return left;
+          if (left || test) return left ?? attemptResult;
           const plan = planAutomaticRetry(attemptResult.error, { retriesUsed: automaticRetryAttempts });
           const runWaits = () => plan !== undefined && opts?.leaveToStandIn === true && runTakesOverWait(opts.conversationId, plan);
           if (!plan || runWaits()) return attemptResult;

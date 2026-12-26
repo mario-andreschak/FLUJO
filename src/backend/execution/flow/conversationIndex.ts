@@ -42,7 +42,9 @@ interface ConversationIndex {
   /** The runs of each automation that have a chat. */
   runs: Map<string, RunsOfAutomation & Record<'all' | 'atWork', Set<string>>>;
   /** The last step of a running chat. It is gone when the run ends or the server stops. */
-  activity: Map<string, { says: ChatActivity; toolCallId: string }>;
+  activity: Map<string, { says: ChatActivity; toolCallId?: string }>;
+  /** The step an agent with several steps is at. */
+  steps: Map<string, string>;
   /** The number of the last change of each chat. */
   changedAt: Map<string, number>;
   firstVersion: number;
@@ -87,7 +89,7 @@ function currentIndex(): ConversationIndex {
         remove: id => remove(created, id),
         take: (id, summary, file) => remember(created, id, summary, file),
       }),
-      helpers: new Map(), runs: new Map(), activity: new Map(), changedAt: new Map(),
+      helpers: new Map(), runs: new Map(), activity: new Map(), steps: new Map(), changedAt: new Map(),
       firstVersion: version, version, listeners: new Set(),
       loaded: false, compareAgainAt: 0, hasUnread: false,
     };
@@ -158,12 +160,16 @@ function store(index: ConversationIndex, id: string, summary: ConversationSummar
   changed(index, id);
 }
 
+function forgetActivity({ activity, steps }: ConversationIndex, id: string): void {
+  for (const known of [activity, steps]) known.delete(id);
+}
+
 function remove(index: ConversationIndex, id: string): void {
   const summary = index.summaries.entries.get(id);
   if (!summary) return;
   setSummary(index, id, undefined);
   index.summaries.saveSoon();
-  index.activity.delete(id);
+  forgetActivity(index, id);
   const parent = parentOf(summary);
   for (const other of [id, ...(parent ? [parent] : []), ...(index.helpers.get(id) ?? [])]) changed(index, other);
 }
@@ -439,14 +445,24 @@ function take(index: ConversationIndex, news: ConversationNews): void {
     const summary = index.summaries.entries.get(id);
     if (summary) index.summaries.entries.set(id, { ...summary, ...fields });
   };
-  const does = (says: ChatActivity, toolCallId: string) => {
+  const does = (says: ChatActivity, toolCallId?: string) => {
     if (isEqual(says, index.activity.get(id)?.says)) return;
     index.activity.set(id, { says, toolCallId });
     changed(index, id);
   };
+  const thinks = () => does(index.steps.get(id) ?? { key: 'chat.step.thought' });
   switch (news.type) {
     case 'model:start':
       if (news.model) patch({ ai: news.model });
+      break;
+    case 'node:enter': {
+      const { nodeName, nodeType } = news.node;
+      if (nodeName && nodeType !== 'finish' && index.summaries.entries.get(id)?.agentName) index.steps.set(id, nodeName);
+      thinks();
+      break;
+    }
+    case 'tool:result':
+      if (index.activity.get(id)?.toolCallId === news.toolCallId) thinks();
       break;
     case 'tool:call': {
       const folder = index.summaries.entries.get(id)?.folder?.path;
@@ -460,18 +476,13 @@ function take(index: ConversationIndex, news: ConversationNews): void {
       if (text) does(text, news.toolCallId);
       break;
     }
-    case 'tool:result': {
-      const { says, toolCallId } = index.activity.get(id) ?? {};
-      if (says && typeof says !== 'string' && toolCallId === news.toolCallId) does(omit(says, 'startedAt'), toolCallId);
-      break;
-    }
     case 'run:start':
       patch({ finishedAt: undefined, lastError: undefined, waitingFor: undefined, waitingSince: undefined, waitingText: undefined, waitingAbout: undefined, resumesAt: undefined });
       changed(index, id);
       break;
     case 'run:done':
     case 'run:paused':
-      index.activity.delete(id);
+      forgetActivity(index, id);
       changed(index, id);
       break;
     case 'run:held':
@@ -484,6 +495,7 @@ function take(index: ConversationIndex, news: ConversationNews): void {
     case 'run:elicitation_cancelled':
     case 'recovery:transition':
     case 'recovery:retry':
+    case 'team:moved':
     case 'approval:answered': changed(index, id); break;
     case 'folder:changed':
       void folderOf(index, id).then(folder => {

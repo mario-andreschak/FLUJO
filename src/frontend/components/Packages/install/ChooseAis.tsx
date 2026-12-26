@@ -13,10 +13,10 @@ export default function ChooseAis({ inside: { models, installedModels }, install
   return (
     <Section title={t('packages.install.chooseModels')} description={t('packages.install.chooseModelsHelp')}>
       <Stack spacing={2}>
-        {models.map(({ id, displayName }) => (
-          <Field key={id} select label={t('packages.install.insteadOf', { name: displayName })} value={aiFor(id)} onChange={event => chooseAi(id, event.target.value)} slotProps={{ select: { displayEmpty: true } }}>
+        {models.map(({ id, displayName, onlyThere }) => (
+          <Field key={id} select help={onlyThere && t('packages.install.onlyThere')} label={t('packages.install.insteadOf', { name: displayName })} value={aiFor(id)} onChange={event => chooseAi(id, event.target.value)} slotProps={{ select: { displayEmpty: true } }}>
             {installedModels.map(ai => <MenuItem key={ai.id} value={ai.id}>{ai.displayName}</MenuItem>)}
-            <MenuItem value="">{t('packages.install.createNew', { name: displayName })}</MenuItem>
+            {!onlyThere && <MenuItem value="">{t('packages.install.createNew', { name: displayName })}</MenuItem>}
           </Field>
         ))}
       </Stack>

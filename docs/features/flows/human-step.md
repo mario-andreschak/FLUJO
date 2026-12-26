@@ -11,7 +11,7 @@ so it survives a restart of FLUJO.
 
 | Kind | What the person does | What the next step gets |
 |---|---|---|
-| **Approve** | Says yes or no. | Whether it was approved. |
+| **Approve** | Says yes, or no with a word about what should be different. | Whether it was approved. |
 | **Fill in** | Answers a few questions (short or long text, a number, yes or no, pick one, pick several). | The answers, one per question. |
 | **Review and edit** | Sees a result, can change it, then sends it on or turns it down. | The changed text (the original is kept too). |
 
@@ -24,7 +24,8 @@ so it survives a restart of FLUJO.
    accepted, not the first draft.
 4. **Finish.**
 
-If the person says no, the flow stops with a short message and nothing is sent.
+If the person says no, the flow stops with a short message and nothing is sent. If
+they also say what should be different, the AI writes the reply again and asks again.
 
 ## Add a Human step
 
@@ -62,7 +63,14 @@ question is empty.
 A step has a deadline only if you set a wait time. When it runs out, the step counts
 as **timed out**. A time-out never counts as a yes.
 
-By default a no or a time-out **stops the run** with a message. You can write your
+A no can say **what should be different**, in the field that opens with **Reject**. The
+AI that did the work gets these words, does it again, and the step asks again.
+
+A **message in the chat** while the question is open goes to that AI too, but it is
+neither a yes nor a no, whatever it says. The step asks again afterwards. To agree,
+press **Approve**.
+
+Without such words, a no **stops the run** with a message, and so does a time-out. You can write your
 own message for each, or keep the default ("Not approved." and "Nobody answered in
 time.").
 
@@ -92,7 +100,8 @@ The list shows such ways under the step, each with what it stands for.
   ```
 
   Use `submit` with `"value": { ... }` for Fill in, or with the changed text for
-  Review and edit. `reject` or `decline` turns it down and needs no digest. The
+  Review and edit. `reject` or `decline` turns it down and needs no digest; add
+  `"reason": "<what should be different>"` to let the AI do it again. The
   digest makes sure a yes only counts for exactly what the person saw: if the
   content changed in the meantime, the answer is refused. Sending the same answer
   twice is safe; you get the first receipt back.

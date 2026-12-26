@@ -30,6 +30,14 @@ describe('what a row says', () => {
     expect(say({ status: 'running' })).toBe('');
   });
 
+  it('counts the tasks of its AI team, at work and paused', () => {
+    const team = { isPaused: false, done: 2, total: 4 };
+    expect(say({ team })).toBe('AI team: 2 of 4 tasks done');
+    expect(signOf(chat({ team }))).toBe('working');
+    expect(say({ team: { ...team, isPaused: true } })).toBe('Paused · AI team: 2 of 4 tasks done');
+    expect(say({ team, activity: 'Writer' }, nothing, 'de')).toBe('Writer · KI-Team: 2 von 4 Aufgaben erledigt');
+  });
+
   it.each([
     [{ waitingFor: 'question', waitingText: 'Which one?' }, 'Asks: Which one?', 'question'],
     [{ waitingFor: 'question', waitingText: 'English', waitingAbout: { permission: 'screen' } }, 'Asks: This agent wants to see your screen.', 'question'],
