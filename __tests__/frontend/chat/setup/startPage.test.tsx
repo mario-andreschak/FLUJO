@@ -264,7 +264,8 @@ test('Claude without its program says so before the click', async () => {
 });
 
 test('nothing else wants an answer while a message waits for its first AI', async () => {
-  await start({ isNew: true, services: { keysHaveNoPassword: async () => true } });
+  const installation = { globalEnvVars: {}, settings: {}, settingsHydrated: true } as Installation;
+  await start({ isNew: true, installation, services: { keysHaveNoPassword: async () => true } });
   expect(await screen.findByText(/^Your saved keys have no password yet/)).toBeTruthy();
   write('Hello');
   send();

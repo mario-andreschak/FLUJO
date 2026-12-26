@@ -3,9 +3,10 @@
 import { Alert } from '@mui/material';
 import { useMay } from '@/frontend/access/rights';
 import NewVersionNotice from '@/frontend/components/NewVersion/NewVersionNotice';
-import { QuietButton } from '@/frontend/components/ui';
+import { ButtonRow, QuietButton } from '@/frontend/components/ui';
 import UsageSignalNotice from '@/frontend/components/UsageSignalNotice';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useStorage } from '@/frontend/contexts/StorageContext';
 import { useTour } from '@/frontend/contexts/TourContext';
 import { useChatStore } from '../store/react';
 import { useSetupServices } from './services';
@@ -27,16 +28,22 @@ export function Notices() {
   const { t } = useI18n();
   const showsNews = useShowsNews();
   const maySetPassword = useMay('admin');
+  const { settings, settingsHydrated, updateSettings } = useStorage();
+  const isWanted = maySetPassword && settingsHydrated && settings.noPasswordLine !== 'gone';
   const hasChats = useChatStore(({ rows }) => rows.size > 0);
   const services = useSetupServices();
-  const keysHaveNoPassword = useReading('password', services.keysHaveNoPassword).value;
+  const keysHaveNoPassword = useReading(isWanted ? 'password' : null, services.keysHaveNoPassword).value;
 
   return (
     <>
       {hasChats && <CountingNotice />}
-      {maySetPassword && keysHaveNoPassword && (
-        <Alert severity="warning" action={<QuietButton href="/settings?section=encryption">{t('chat.start.setPassword')}</QuietButton>}>
+      {isWanted && keysHaveNoPassword && (
+        <Alert severity="warning">
           {t('chat.start.noPassword')}
+          <ButtonRow>
+            <QuietButton href="/settings?section=encryption">{t('chat.start.setPassword')}</QuietButton>
+            <QuietButton onClick={() => { void updateSettings(now => ({ ...now, noPasswordLine: 'gone' })); }}>{t('chat.start.keepWithoutPassword')}</QuietButton>
+          </ButtonRow>
         </Alert>
       )}
       {showsNews && <NewVersionNotice />}

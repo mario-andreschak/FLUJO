@@ -391,6 +391,13 @@ export async function migrateCredentials(options: CredentialMigrationOptions, ex
     return applyJournal(journal, false, options, operation);
   }, { signal: options.signal });
 }
+/** Locks every saved key anew with this password, where the one every FLUJO starts with had them until now. */
+export async function replaceDefaultPassword(password: string): Promise<void> {
+  const options = { recoveryPassphrase: password };
+  const { planToken } = await preflightCredentialMigration(options);
+  await migrateCredentials(options, planToken);
+}
+
 export async function recoverCredentialMigration(options: CredentialMigrationOptions, rollback = false) {
   validateOptions(options);
   const capturedOptions = { ...options };

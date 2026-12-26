@@ -44,6 +44,7 @@ export default function EncryptionSettings({ open }: { open: boolean }) {
 
 function Protected({ initialized, protection, locked, lostKeys, systemKey, open }: Status & { open: boolean }) {
   const { t } = useI18n();
+  const isDefault = protection === 'legacy-default';
   const store = t(STORE_NAME_KEYS[systemKey?.keptIn ?? systemKey?.available ?? 'windows']);
   const names: Readonly<Record<Protection, string>> = {
     uninitialized: t('settings.encryption.statusNone'),
@@ -65,6 +66,7 @@ function Protected({ initialized, protection, locked, lostKeys, systemKey, open 
           <Needs right="admin"><SetPasswordForm /></Needs>
         </>
       )}
+      {isDefault && <Needs right="admin"><SetPasswordForm locksSavedKeys /></Needs>}
       {protection === 'passphrase' && (
         <>
           <Typography color="textSecondary">{t('settings.encryption.lostPassword')}</Typography>
@@ -72,7 +74,7 @@ function Protected({ initialized, protection, locked, lostKeys, systemKey, open 
         </>
       )}
       {initialized && (
-        <Fold title={t('settings.migration.title')} defaultOpen={open}>
+        <Fold title={t(isDefault ? 'settings.encryption.more' : 'settings.migration.title')} defaultOpen={open && !isDefault}>
           {protection === 'os-store' && <Typography color="textSecondary" sx={{ mb: 1 }}>{t('settings.systemKey.passwordInstead')}</Typography>}
           <Needs right="admin"><CredentialMigrationSettings /></Needs>
         </Fold>
