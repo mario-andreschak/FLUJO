@@ -70,7 +70,7 @@ function inOwnWords(error: unknown, name: string): FleetError {
   const unknownThere = (problem.code === 'PEER_REFUSED' && problem.detail?.startsWith('404'))
     || (problem.code === 'SCOPE_DENIED' && problem.detail?.includes('"impersonate"'));
   return unknownThere
-    ? FleetError.of('VERSION_MISMATCH', `${name} runs an older FLUJO that cannot be kept up to date yet.`, { action: `Update FLUJO on ${name}.` })
+    ? FleetError.of('VERSION_MISMATCH', `${name} runs an older FLUJO that cannot be kept up to date yet.`, { action: `Update FLUJO on ${name}.`, refusal: { code: 'older-flujo-in-step', values: { name } } })
     : new FleetError(problem);
 }
 

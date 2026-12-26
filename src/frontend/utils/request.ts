@@ -16,7 +16,7 @@ const firstText = (...values: unknown[]) => values.find((value): value is string
 function reasonIn(answer: unknown): Answer {
   if (!isRecord(answer)) return { error: answer };
   const inner = [answer.problem, answer.error].find(isRecord);
-  return inner ? { ...answer, ...inner, error: undefined } : answer;
+  return inner ? { ...answer, ...inner, ...(isRecord(inner.refusal) && inner.refusal), error: undefined } : answer;
 }
 
 const codeIn = ({ code, errorCode }: Answer) => firstText(code, errorCode);

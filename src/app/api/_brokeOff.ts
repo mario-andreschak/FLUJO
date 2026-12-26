@@ -1,4 +1,4 @@
-import { isDiskFull } from '@/backend/services/backups/layout';
+import { isDiskFull } from '@/utils/transientFileRetry';
 import { refusal, refusalOf } from '@/shared/refusal';
 
 /** The answer when something broke off. What passes by itself says so; everything else keeps the words of the route. */

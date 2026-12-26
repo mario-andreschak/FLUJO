@@ -1,3 +1,4 @@
+import { isProblemCode } from '@/shared/problemCodes';
 import type { FleetErrorCode, FleetProblem } from '@/shared/types/fleet';
 import type { Translator } from '@/frontend/i18n/core';
 import { fetchAndKeep } from '@/frontend/utils/fetchAndKeep';
@@ -98,6 +99,7 @@ export function asProblem(value: unknown): FleetProblem | null {
     ...(typeof value.detail === 'string' ? { detail: value.detail } : {}),
     ...(typeof value.action === 'string' ? { action: value.action } : {}),
     ...(typeof value.href === 'string' ? { href: value.href } : {}),
+    ...(isRecord(value.refusal) && isProblemCode(value.refusal.code) ? { refusal: value.refusal as FleetProblem['refusal'] } : {}),
   };
 }
 

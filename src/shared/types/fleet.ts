@@ -2,6 +2,8 @@
  * Fleet: shapes shared by the fleet service, its routes and the Fleet page.
  * Design: docs/features/fleet.md.
  */
+import type { ProblemCode } from '../problemCodes';
+import type { ProblemValues } from '../refusal';
 
 export const FLEET_PROTOCOL_VERSION = 1 as const;
 
@@ -112,6 +114,8 @@ export interface FleetProblem {
    * carries keys or logins. The relay still passes other calls on, so the caller does not leave it out.
    */
   needsEncryptedRoute?: boolean;
+  /** Why exactly, where FLUJO has a sentence for it. */
+  refusal?: { code: ProblemCode; values?: ProblemValues };
   /** CLOCK_SKEW: how far the clock of the machine that says so is ahead of the caller's; below zero, behind it. */
   clockAheadMs?: number;
   at: string;

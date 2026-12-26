@@ -31,7 +31,7 @@ export const PROBLEM_CODES = [
   'agents-in-a-circle', 'step-leads-nowhere',
   'goal-over', 'goal-not-running', 'PERSONA_WORK_ITEM_BLOCKED', 'PERSONA_WORK_ITEM_NOT_ACTIONABLE',
   'PERSONA_GOAL_CONTROL_PENDING', 'PERSONA_LEARNING_DISABLED', 'STARTER_LOST_ACCESS', 'SIGN_IN_NOT_SET_UP',
-  'name_collision', 'persona_unavailable',
+  'name_collision', 'persona_unavailable', 'older-flujo-teams', 'older-flujo-in-step', 'older-flujo-delete',
 ] as const;
 
 export type ProblemCode = typeof PROBLEM_CODES[number];
