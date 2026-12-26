@@ -443,6 +443,8 @@ export type AutomationReason =
   | { kind: 'condition-limit'; limit: number }
   | { kind: 'chain-limit'; limit: number }
   | { kind: 'person-may-not' }
+  /** An app of the agent does not run, and the person of the automation may not start it. */
+  | { kind: 'host-only' }
   | { kind: 'agent-gone' }
   | { kind: 'had-to-ask' }
   | { kind: 'ai-signed-out'; modelId?: string }

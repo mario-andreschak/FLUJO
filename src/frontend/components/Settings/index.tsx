@@ -11,7 +11,9 @@ import { useSearchOf, writeAddress } from '@/frontend/hooks/useSearchOf';
 import { appNameOf, APPS, type App } from './AppsKeptReadySettings';
 import { addressOf, GroupList, GroupSelect } from './GroupChoice';
 import { matcherOf } from './searching';
-import { ELSEWHERE, GROUPS, placeOf, SECTIONS, type GroupId } from './sections';
+import { ELSEWHERE, GROUPS, placeOf, SECTIONS, type GroupId, type SettingsSection } from './sections';
+import { ForOneself } from '@/frontend/access/LookOnly';
+import Needs from '@/frontend/access/Needs';
 
 const BESIDE = '@container (min-width: 760px)';
 
@@ -33,9 +35,29 @@ function useFound(query: string) {
   }, [apps, query, t]);
 }
 
+function Allowed({ isPersonal, needs, children }: Pick<SettingsSection, 'isPersonal' | 'needs'> & { children: React.ReactElement }) {
+  if (isPersonal) return <ForOneself>{children}</ForOneself>;
+  return needs ? <Needs right={needs}>{children}</Needs> : children;
+}
+
 export default function Settings() {
   const [known] = useState(() => new Map<string, unknown>());
   return <KnownAnswers value={known}><Groups /></KnownAnswers>;
+}
+
+const LEAVES = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const;
+
+/** Scrolls to the section and stays there while the ones above it are still being read, until the person does something. */
+function stayAt(section: HTMLElement): () => void {
+  const reading = new ResizeObserver(() => section.scrollIntoView());
+  const leave = () => {
+    reading.disconnect();
+    LEAVES.forEach((act) => window.removeEventListener(act, leave));
+  };
+  LEAVES.forEach((act) => window.addEventListener(act, leave, { passive: true }));
+  if (section.parentElement) reading.observe(section.parentElement);
+  section.scrollIntoView();
+  return leave;
 }
 
 function Groups() {
@@ -52,8 +74,9 @@ function Groups() {
   useEffect(() => {
     if (!addressed || isLoading) return;
     const section = document.getElementById(addressed);
-    section?.focus({ preventScroll: true });
-    section?.scrollIntoView();
+    if (!section) return;
+    section.focus({ preventScroll: true });
+    return stayAt(section);
   }, [addressed, isLoading]);
 
   const choose = (next: GroupId) => {
@@ -67,18 +90,20 @@ function Groups() {
       <PageHead
         title={t('settings.title')}
         action={(
-          <TextField
-            type="search"
-            value={typed}
-            onChange={({ target }) => setTyped(target.value)}
-            onKeyDown={({ key }) => { if (key === 'Escape') setTyped(''); }}
-            placeholder={t('settings.search')}
-            slotProps={{
-              htmlInput: { 'aria-label': t('settings.search') },
-              input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> },
-            }}
-            sx={{ width: { xs: 'calc(100vw - 32px)', sm: 240 }, maxWidth: '100%' }}
-          />
+          <ForOneself>
+            <TextField
+              type="search"
+              value={typed}
+              onChange={({ target }) => setTyped(target.value)}
+              onKeyDown={({ key }) => { if (key === 'Escape') setTyped(''); }}
+              placeholder={t('settings.search')}
+              slotProps={{
+                htmlInput: { 'aria-label': t('settings.search') },
+                input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> },
+              }}
+              sx={{ width: { xs: 'calc(100vw - 32px)', sm: 240 }, maxWidth: '100%' }}
+            />
+          </ForOneself>
         )}
       />
       <Box sx={{ display: 'grid', gap: 2.5, mt: 2.5, minWidth: 0, [BESIDE]: { gridTemplateColumns: '208px minmax(0, 1fr)', gap: 0 } }}>
@@ -90,9 +115,11 @@ function Groups() {
           <Typography role="status" color="textSecondary" sx={isLoading || (shown.length > 0 && isSearching) ? undefined : { position: 'absolute', clipPath: 'inset(50%)' }}>
             {isLoading ? t('common.loading') : isSearching ? tp('settings.search.found', shown.length) : ''}
           </Typography>
-          {!isLoading && shown.map(({ id, title, description, Component }) => (
+          {!isLoading && shown.map(({ id, title, description, Component, isPersonal, needs }) => (
             <Section key={id} title={t(title)} description={description && t(description)} anchor={id}>
-              <Component open={isSearching || id === addressed} matches={isSearching ? found.matches : undefined} />
+              <Allowed isPersonal={isPersonal} needs={needs}>
+                <Component open={isSearching || id === addressed} matches={isSearching ? found.matches : undefined} />
+              </Allowed>
             </Section>
           ))}
           {elsewhere.length > 0 && (

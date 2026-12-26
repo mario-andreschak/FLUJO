@@ -6,9 +6,13 @@
 //     and two browser steps (sign in; open the other person's workspace link).
 //  2. Two browsers at once, through the screens only: Anna turns on sign-in and adds Ben; Ben signs
 //     in and gets his own workspace; Anna makes a team with a team workspace and an agent in it; both open the agent and see that the
-//     other is there too; both change it and both changes stay; the change history names both and restores Ben's version; Ben copies his own agent
-//     into the team; Anna removes Ben from the team and his next visit is refused; Anna turns
-//     sign-in off again. Run `npm run build` first.
+//     other is there too; both change it and both changes stay; the change history names both
+//     and restores Ben's version; Ben copies his own agent
+//     into the team and asks FLUJO in a chat what is in it; he presses every button his pages offer
+//     and none ends in a refusal. While he is writing, Anna makes him a viewer, takes him out of the
+//     team and turns him off: he reads what happened, and his text is saved once he may again. As a
+//     viewer he opens every page and no window, red line or refused request meets him. Anna removes
+//     Ben and his next visit is refused; Anna turns sign-in off again. Run `npm run build` first.
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -17,6 +21,9 @@ import { checkMultiUser } from '../check-multi-user.mjs';
 import { EVIDENCE_DIR, loadChromium, parseArgs, parseViewport, runStep, save } from '../flujo-drive.mjs';
 import { SAVED, newAgentSteps } from '../first-journey/build-agent.mjs';
 import { startProductionFlujo } from '../first-journey/production.mjs';
+import { STUB_FINAL_PREFIX, startStubModel } from '../first-journey/stub-model.mjs';
+import { appAgent, stubModelConfig } from '../feature-steps/setups.mjs';
+import { openEveryPage, pressWhatIsOffered } from './looking.mjs';
 
 const EVIDENCE = 'multi-user';
 const WAIT = 120_000;
@@ -39,6 +46,7 @@ export function journeyPeople(suffix = randomBytes(3).toString('hex')) {
     workspace: `check-team-${suffix}`,
     flow: 'Team notes',
     benFlow: 'Ben notes',
+    asker: 'Ask FLUJO',
   };
 }
 
@@ -52,7 +60,16 @@ const BEN_TEXT = 'Notes for the whole team.';
 const BEN_TASK = 'Ben: keep notes for the weekly meeting.';
 const ANNA_TASK = 'Anna: keep notes for the planning day.';
 const ANNA_AGAIN = 'Anna: keep notes for every meeting.';
+const WHILE_VIEWER = 'Ben: written while Anna made him a viewer.';
+const WHILE_REMOVED = 'Ben: written while Anna took him out of the team.';
+const WHILE_OFF = 'Ben: written while Anna turned him off.';
 const instructions = (text) => fill('What should it do?', text);
+
+/** Saves something as the person whose browser this is, the way the pages do. */
+export const saveAs = (page, route, body) => page.evaluate(async ([url, sent]) => {
+  const answer = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(sent) });
+  if (!answer.ok) throw new Error(`POST ${url} answered ${answer.status}: ${(await answer.text()).slice(0, 300)}`);
+}, [route, body]);
 
 /** Each stage acts in one person's browser and checks what that person sees. */
 export function teamStages(people) {
@@ -63,6 +80,41 @@ export function teamStages(people) {
   const inOwn = inWorkspace(ben.name);
   const copyDialog = `Copy “${people.benFlow}” to another workspace`;
   const openAgent = [goto(inTeam('/flows')), click('link', people.flow), click('button', 'Edit', { exact: true }), waitFor('tab', 'Build')];
+  const membersOfTeam = { role: 'table', name: `Members of ${team}` };
+  const openTeam = [goto('/settings?section=users'), waitFor('region', `Team ${team}`, { exact: true })];
+  const makeBen = (role) => [{ do: 'select', label: `Role of ${ben.name} in ${team}`, option: role, within: membersOfTeam }, see(role, { within: membersOfTeam })];
+  const addBen = [
+    { do: 'select', label: `Person to add to ${team}`, option: ben.display, within: teamSection },
+    { do: 'select', label: `Role in ${team}`, option: 'Member', within: teamSection },
+    { do: 'select', label: `How to add to ${team}`, option: 'Add now', within: teamSection },
+    click('button', 'Add to team', { within: teamSection }), see(ben.display, { within: membersOfTeam }),
+  ];
+  const turnBen = (name) => click('button', name, { exact: true, within: { role: 'row', name: `${ben.name} ${ben.display} Member` } });
+  const signInAgain = { exact: false, within: { role: 'dialog', name: 'Your sign-in has ended.' } };
+  const LOOK_ONLY = 'You can look here. Ask an owner of the team if you want to change something.';
+  const WHO_CAN_START = 'Only people who may use the computer FLUJO runs on can start this app. An admin can allow it.';
+  const askFlujo = (place) => [
+    goto(place('/flows')), click('link', people.asker), click('button', 'Chat', { exact: true }), waitFor('button', `Who answers: ${people.asker}`),
+    fill('Message', 'Please use list_flows'), click('button', 'Send', { exact: true }),
+  ];
+  const makeAsker = (place) => async ({ page, stub }) => {
+    await saveAs(page, place('/api/model'), stubModelConfig(stub));
+    await saveAs(page, place('/api/flow'), appAgent('ask-flujo', people.asker, 'flujo', ['list_flows']));
+  };
+  const isSaved = (text) => [SAVED, goto(inTeam('/flows')), click('link', people.flow), click('button', 'Edit', { exact: true }), waitFor('tab', 'Build'), see(text)];
+  const onTheWay = [];
+  const writesOnASlowLine = (text) => [
+    ['ben', openAgent],
+    ['ben', ({ page }) => page.route('**/*', async (route) => {
+      if (route.request().method() !== 'GET') await new Promise((arrive) => onTheWay.push(arrive));
+      await route.continue();
+    })],
+    ['ben', [instructions(text)]],
+  ];
+  const lineIsFast = ['ben', async ({ page }) => {
+    onTheWay.splice(0).forEach((arrive) => arrive());
+    await page.unrouteAll({ behavior: 'wait' });
+  }];
   const buildAgent = (inPlace, name, text) => [goto(inPlace('/flows?new=agent')), ...newAgentSteps({ name, instructions: text })];
   return [
     { id: 'anna-turns-on-sign-in', who: 'anna', title: 'Anna turns on sign-in for several people in Settings', steps: [
@@ -83,11 +135,7 @@ export function teamStages(people) {
     { id: 'anna-makes-team', who: 'anna', title: 'Anna makes a team, adds Ben as a member and makes a team workspace', steps: [
       fill('Team name', team), { do: 'select', label: 'First owner (optional)', option: anna.display, exactOption: false },
       click('button', 'Make team'), waitFor('region', `Team ${team}`, { exact: true }),
-      { do: 'select', label: `Person to add to ${team}`, option: ben.display, within: teamSection },
-      { do: 'select', label: `Role in ${team}`, option: 'Member', within: teamSection },
-      { do: 'select', label: `How to add to ${team}`, option: 'Add now', within: teamSection },
-      click('button', 'Add to team', { within: teamSection }),
-      see(ben.display, { within: { role: 'table', name: `Members of ${team}` } }),
+      ...addBen,
       fill(`New workspace for ${team}`, workspace, { within: teamSection }),
       click('button', 'Make team workspace', { within: teamSection }),
       click('button', `Open ${workspace}`, { within: teamSection }),
@@ -96,19 +144,17 @@ export function teamStages(people) {
     { id: 'ben-opens-team-workspace', who: 'ben', title: 'Ben opens the team workspace and finds Anna’s agent', steps: [
       goto(inTeam('/flows')), waitFor('link', people.flow),
     ] },
-    { id: 'both-open-the-agent', who: 'both', title: 'Both open the agent and each sees the other is editing it', steps: {
-      before: openAgent,
-      ben: [...openAgent, see(`Also here: ${anna.display}.`)],
-      anna: [see(`Also here: ${ben.display}.`, { timeout: 60_000 })],
-    } },
-    { id: 'both-change-it', who: 'both', title: 'Ben says what it does, Anna writes its instructions: both changes are in the agent', steps: {
-      ben: [click('button', 'Add what this agent does'), fill('What this agent does', BEN_TEXT), { do: 'press', key: 'Enter' }, SAVED],
-      anna: [instructions(ANNA_TASK), SAVED, ...openAgent, see(BEN_TEXT), see(ANNA_TASK)],
-    } },
-    { id: 'same-text', who: 'both', title: 'Both write the same field: the newest text counts, the earlier one stays under Versions', steps: {
-      ben: [...openAgent, instructions(BEN_TASK), SAVED],
-      anna: [...openAgent, see(BEN_TASK), instructions(ANNA_AGAIN), SAVED],
-    } },
+    { id: 'both-open-the-agent', title: 'Both open the agent and each sees the other is editing it', turns: [
+      ['anna', openAgent], ['ben', [...openAgent, see(`Also here: ${anna.display}.`)]], ['anna', [see(`Also here: ${ben.display}.`)]],
+    ] },
+    { id: 'both-change-it', title: 'Ben says what it does, Anna writes its instructions: both changes are in the agent', turns: [
+      ['ben', [click('button', 'Add what this agent does'), fill('What this agent does', BEN_TEXT), { do: 'press', key: 'Enter' }, SAVED]],
+      ['anna', [instructions(ANNA_TASK), SAVED, ...openAgent, see(BEN_TEXT), see(ANNA_TASK)]],
+    ] },
+    { id: 'same-text', title: 'Both write the same field: the newest text counts, the earlier one stays under Versions', turns: [
+      ['ben', [...openAgent, instructions(BEN_TASK), SAVED]],
+      ['anna', [...openAgent, see(BEN_TASK), instructions(ANNA_AGAIN), SAVED]],
+    ] },
     { id: 'history-and-restore', who: 'anna', title: 'Versions names both, and Ben’s version comes back', steps: [
       click('tab', 'Versions'), see(`, ${anna.display}`), see(`, ${ben.display}`),
       // Newest first: Anna's text is in use, and Ben's is the first one that can come back.
@@ -127,9 +173,49 @@ export function teamStages(people) {
       click('button', 'Done', { exact: true, within: { role: 'dialog', name: copyDialog } }),
       goto(inTeam('/flows')), waitFor('link', people.benFlow),
     ] },
+    // Nobody with host access was ever in Ben's own workspace, so none of its apps run. In the team's they do since Anna made it.
+    { id: 'ben-reads-who-can-start-flujo', title: 'In his own workspace Ben may not start the app FLUJO: the chat and the page of the apps say who can', turns: [
+      ['ben', makeAsker(inOwn)],
+      ['ben', [...askFlujo(inOwn), waitFor('region', WHO_CAN_START), goto(inOwn('/mcp')), see(WHO_CAN_START, { within: { role: 'region', name: 'Does not start' } })]],
+    ] },
+    { id: 'ben-asks-flujo', title: 'In the team workspace, where the app runs, FLUJO tells Ben what is in it', turns: [
+      ['anna', makeAsker(inTeam)],
+      ['ben', [...askFlujo(inTeam), see(STUB_FINAL_PREFIX, { timeout: WAIT }), see(people.benFlow)]],
+    ] },
+    { id: 'ben-presses-what-is-offered', title: 'Ben presses every button his pages offer: none ends in a refusal', turns: [
+      ['ben', ({ page, baseUrl, log }) => pressWhatIsOffered({ page, baseUrl, inWorkspace: inTeam, log })],
+    ] },
+    { id: 'ben-becomes-a-viewer-while-writing', title: 'Anna makes Ben a viewer while he writes: he reads that he may look, and his text is saved once he is a member again', turns: [
+      ...writesOnASlowLine(WHILE_VIEWER), ['anna', [...openTeam, ...makeBen('Viewer')]], lineIsFast,
+      ['ben', [see(LOOK_ONLY), see(WHILE_VIEWER)]],
+      ['anna', makeBen('Member')],
+      ['ben', [{ do: 'expect-no-text', text: LOOK_ONLY }, ...isSaved(WHILE_VIEWER)]],
+    ] },
+    { id: 'ben-is-removed-while-writing', title: 'Anna takes Ben out of the team while he writes: he can copy his text, and it is saved once he is back', turns: [
+      ...writesOnASlowLine(WHILE_REMOVED),
+      ['anna', [...openTeam, click('button', `Remove ${ben.name} from ${team}`, { within: teamSection })]], lineIsFast,
+      ['ben', [
+        waitFor('heading', `You can no longer open ${workspace}.`),
+        click('button', 'Copy my text'), see('Copied'), waitFor('button', 'To my workspace'),
+      ]],
+      ['anna', addBen],
+      ['ben', [{ do: 'expect-no-text', text: 'You can no longer open' }, ...isSaved(WHILE_REMOVED)]],
+    ] },
+    { id: 'ben-is-turned-off-while-writing', title: 'Anna turns Ben off while he writes: he signs in again on the same page, and his text is saved', turns: [
+      ...writesOnASlowLine(WHILE_OFF), ['anna', [turnBen('Turn off'), see(`Turned off ${ben.display}.`)]], lineIsFast,
+      ['ben', [waitFor('heading', 'Your sign-in has ended.')]],
+      ['anna', [turnBen('Turn on'), see(`Turned on ${ben.display}.`)]],
+      ['ben', [
+        fill('Name', ben.name, signInAgain), fill('Password', ben.password, signInAgain), click('button', 'Sign in', { exact: true }),
+        { do: 'expect-no-text', text: 'Your sign-in has ended.' }, ...isSaved(WHILE_OFF),
+      ]],
+    ] },
+    { id: 'ben-looks-at-every-page', title: 'As a viewer Ben opens every page: no window, no red line, no refused request', turns: [
+      ['anna', makeBen('Viewer')],
+      ['ben', ({ page, baseUrl }) => openEveryPage({ page, baseUrl, inWorkspace: inTeam, lineOnTop: LOOK_ONLY })],
+    ] },
     { id: 'anna-removes-ben', who: 'anna', title: 'Anna removes Ben from the team; his next visit to the team workspace is refused', steps: [
-      goto('/settings?section=users'), waitFor('region', `Team ${team}`, { exact: true }),
-      click('button', `Remove ${ben.name} from ${team}`, { within: teamSection }),
+      ...openTeam, click('button', `Remove ${ben.name} from ${team}`, { within: teamSection }),
     ] },
     { id: 'ben-is-cut-off', who: 'ben', title: 'Ben no longer reaches the team workspace', steps: [
       { do: 'goto', route: inTeam('/flows'), deadEnd: true }, see(`The workspace “${workspace}” in this link was not found`),
@@ -150,6 +236,10 @@ async function newPerson(browser, viewport, report, who) {
   return { context, page };
 }
 
+const NAMES = { anna: 'Anna', ben: 'Ben' };
+/** Who does what in a stage, one after the other: a list of steps, or a function that gets the person's page. */
+export const turnsOf = ({ who, steps, turns = [[who, steps]] }) => turns;
+
 async function runSteps(page, steps, baseUrl, where) {
   for (const [index, step] of steps.entries()) {
     try {
@@ -163,18 +253,19 @@ async function runSteps(page, steps, baseUrl, where) {
 /** The team journey in two browsers on one fresh FLUJO. */
 export async function runTeamJourney({ baseUrl, viewport, log, report, people = journeyPeople() }) {
   const browser = await loadChromium();
+  const stub = await startStubModel();
   try {
     const persons = { anna: await newPerson(browser, viewport, report, 'Anna'), ben: await newPerson(browser, viewport, report, 'Ben') };
     for (const stage of teamStages(people)) {
       const started = Date.now();
       try {
-        if (stage.who === 'both') {
-          const { before = [], ben, anna } = stage.steps;
-          await runSteps(persons.anna.page, before, baseUrl, 'Anna');
-          await runSteps(persons.ben.page, ben, baseUrl, 'Ben');
-          await runSteps(persons.anna.page, anna, baseUrl, 'Anna');
-        } else await runSteps(persons[stage.who].page, stage.steps, baseUrl, stage.who === 'anna' ? 'Anna' : 'Ben');
-        for (const who of stage.who === 'both' ? ['anna', 'ben'] : [stage.who]) {
+        const turns = turnsOf(stage);
+        for (const [who, does] of turns) {
+          const { page } = persons[who];
+          if (typeof does === 'function') await does({ page, baseUrl, stub, log });
+          else await runSteps(page, does, baseUrl, NAMES[who]);
+        }
+        for (const who of new Set(turns.map(([name]) => name))) {
           await save(persons[who].page, 'shot', path.join(EVIDENCE, 'team', `${stage.id}-${who}.png`), () => {});
           await save(persons[who].page, 'aria', path.join(EVIDENCE, 'team', `${stage.id}-${who}.yml`), () => {});
         }
@@ -192,6 +283,7 @@ export async function runTeamJourney({ baseUrl, viewport, log, report, people = 
     }
     return true;
   } finally {
+    await stub.close();
     await browser.close();
   }
 }

@@ -55,6 +55,10 @@ export interface SettingsSection {
   /** The same in names that no language changes. */
   names?: readonly string[];
   Component: ComponentType<SectionProps>;
+  /** What it changes belongs to the person alone, so everybody may. */
+  isPersonal?: true;
+  /** Without this right nothing in it can be read. */
+  needs?: 'admin' | 'host' | 'installation';
 }
 
 export const SECTIONS: readonly SettingsSection[] = [
@@ -64,6 +68,7 @@ export const SECTIONS: readonly SettingsSection[] = [
     title: 'settings.section.theme',
     words: ['settings.theme.aria', 'settings.theme.dark', 'settings.theme.landscape', 'settings.shownWork', 'language.title', 'settings.words.appearance'],
     Component: AppearanceSettings,
+    isPersonal: true,
   },
   {
     id: 'updates',
@@ -71,6 +76,7 @@ export const SECTIONS: readonly SettingsSection[] = [
     title: 'settings.section.updates',
     words: ['settings.version.say', 'settings.version.before', 'newVersion.renew', 'settings.words.updates'],
     Component: UpdateSettings,
+    needs: 'installation',
   },
   {
     id: 'chatNotes',
@@ -78,6 +84,7 @@ export const SECTIONS: readonly SettingsSection[] = [
     title: 'settings.section.notifications',
     words: ['settings.notifications.chats', 'settings.notifications.sound', 'settings.words.chatNotes'],
     Component: NotificationSettings,
+    isPersonal: true,
   },
   {
     id: 'speech',
@@ -107,6 +114,7 @@ export const SECTIONS: readonly SettingsSection[] = [
     title: 'settings.section.network',
     words: ['settings.network.aria', 'settings.network.localNetwork', 'settings.network.public', 'settings.network.appViewAddress', 'settings.words.network'],
     Component: NetworkExposureSettings,
+    needs: 'installation',
   },
   {
     id: 'encryption',
@@ -121,6 +129,7 @@ export const SECTIONS: readonly SettingsSection[] = [
     title: 'settings.section.privacy',
     words: ['settings.privacy.shareLabel', 'settings.privacy.shareDescription', 'settings.words.privacy'],
     Component: UsageSignalSettings,
+    needs: 'installation',
   },
   {
     id: 'storageUsage',
@@ -144,6 +153,7 @@ export const SECTIONS: readonly SettingsSection[] = [
     title: 'settings.backup.create',
     words: ['settings.backup.title', 'settings.words.backup'],
     Component: CreateBackupSettings,
+    needs: 'admin',
   },
   {
     id: 'restore',
@@ -151,6 +161,7 @@ export const SECTIONS: readonly SettingsSection[] = [
     title: 'settings.backup.restore',
     words: ['settings.backup.title', 'settings.backup.selectFile', 'settings.words.restore'],
     Component: RestoreBackupSettings,
+    needs: 'admin',
   },
   {
     id: 'transfer',
@@ -159,6 +170,7 @@ export const SECTIONS: readonly SettingsSection[] = [
     description: 'settings.section.transferHelp',
     words: ['settings.credentialTransfer.title', 'settings.personaRecovery.title', 'settings.words.transfer'],
     Component: TransferSettings,
+    needs: 'admin',
   },
   {
     id: 'users',
@@ -166,6 +178,7 @@ export const SECTIONS: readonly SettingsSection[] = [
     title: 'settings.section.users',
     words: ['settings.users.people.title', 'settings.users.teams.title', 'settings.users.tokens.title', 'settings.users.password', 'settings.words.users'],
     Component: UserAccountsSettings,
+    isPersonal: true,
   },
   {
     id: 'afterRestart',
@@ -180,6 +193,7 @@ export const SECTIONS: readonly SettingsSection[] = [
     title: 'settings.section.keepAwake',
     words: ['settings.keepAwake.label', 'settings.words.keepAwake'],
     Component: KeepAwakeSettings,
+    needs: 'installation',
   },
   {
     id: 'agentCapacity',
@@ -188,6 +202,7 @@ export const SECTIONS: readonly SettingsSection[] = [
     description: 'settings.section.agentCapacityDescription',
     words: ['settings.agentCapacity.workflowSize', 'settings.agentCapacity.maxRuns', 'settings.agentCapacity.maxHelpers', 'settings.words.agentCapacity'],
     Component: AgentCapacitySettings,
+    needs: 'installation',
   },
   {
     id: 'mcpStartup',
@@ -210,6 +225,7 @@ export const SECTIONS: readonly SettingsSection[] = [
     title: 'settings.section.ultrateam',
     words: ['ultrateam.settings.allow', 'ultrateam.fleet.connection', 'settings.words.ultrateam'],
     Component: UltrateamSettings,
+    needs: 'host',
   },
   {
     id: 'globalEnv',
@@ -226,6 +242,7 @@ export const SECTIONS: readonly SettingsSection[] = [
     words: ['settings.runtimeEnv.open', 'settings.words.runtimeEnv', ...RUNTIME_ENVIRONMENT_DEFINITIONS.map(({ name }) => `settings.start.${name}` as const)],
     names: RUNTIME_ENVIRONMENT_DEFINITIONS.map(({ name }) => name),
     Component: RuntimeEnvironmentSettings,
+    needs: 'installation',
   },
 ];
 

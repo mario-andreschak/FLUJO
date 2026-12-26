@@ -6,7 +6,9 @@ import { Question, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { SnapshotStatus } from '@/shared/types/snapshot';
 import WhenRead from '@/frontend/components/shared/WhenRead';
+import { useMay } from '@/frontend/access/rights';
 import { useReading } from '@/frontend/hooks/useReading';
+import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import { request } from '@/frontend/utils/request';
 import { EarlierFileStateValues } from './EarlierValues';
 import { useSize } from './useSize';
@@ -15,6 +17,8 @@ import { useSize } from './useSize';
 export default function FileStatesSettings() {
   const { t, formatNumber } = useI18n();
   const size = useSize();
+  const mayUseComputer = useMay('host');
+  const wordsOf = useRefusalWords();
   const reading = useReading<SnapshotStatus>('/api/snapshots');
   const status = reading.value;
   const [isAsking, setIsAsking] = useState(false);
@@ -27,8 +31,8 @@ export default function FileStatesSettings() {
     try {
       setNotice({ severity: 'success', text: await work() });
       await reading.readAgain();
-    } catch {
-      setNotice({ severity: 'error', text: failed });
+    } catch (error) {
+      setNotice({ severity: 'error', text: wordsOf(error, failed) });
     } finally {
       setIsWorking(false);
     }
@@ -56,7 +60,7 @@ export default function FileStatesSettings() {
       </WhenRead>
       {status?.overBudget && <Alert severity="warning" sx={{ mt: 1 }}>{t('settings.fileStates.full')}</Alert>}
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, ml: -1.5, mt: 0.5 }}>
-        {status?.localFolderAccessSupported && (
+        {status?.localFolderAccessSupported && mayUseComputer && (
           <QuietButton disabled={isWorking} onClick={() => void openFolder()}>{t('settings.fileStates.openFolder')}</QuietButton>
         )}
         {count > 0 && (

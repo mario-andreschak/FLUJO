@@ -32,14 +32,16 @@ function expect(condition, message) {
 
 export const STUB_MODEL = Object.freeze({ id: 'feature-steps-model', displayName: 'Local stand-in AI' });
 
+export const stubModelConfig = (stub) => ({
+  id: STUB_MODEL.id, name: STUB_MODEL_ID, displayName: STUB_MODEL.displayName, provider: 'openai', adapter: 'openai',
+  ApiKey: 'stand-in-key-not-a-secret', baseUrl: stub.url,
+});
+
 /** Connects the local stand-in model, as "AI models" would; the built-in FLUJO agent adopts the first one. */
 export async function connectStubModel({ baseUrl, stub }) {
   const models = await api(baseUrl, '/api/model');
   if ((Array.isArray(models) ? models : models?.models ?? []).some((model) => model.id === STUB_MODEL.id)) return;
-  await api(baseUrl, '/api/model', {
-    id: STUB_MODEL.id, name: STUB_MODEL_ID, displayName: STUB_MODEL.displayName, provider: 'openai', adapter: 'openai',
-    ApiKey: 'stand-in-key-not-a-secret', baseUrl: stub.url,
-  });
+  await api(baseUrl, '/api/model', stubModelConfig(stub));
 }
 
 const node = (id, type, properties = {}, label = `${type} step`) => ({ id, type, position: { x: 0, y: 0 }, data: { type, label, properties } });

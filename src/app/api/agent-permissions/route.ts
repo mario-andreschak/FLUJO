@@ -27,7 +27,8 @@ async function PUT_handler(request: Request) {
     || !Array.isArray(agents) || !agents.every(agent => typeof agent === 'string')) {
     return Response.json({ error: 'capability, everyone and agents are needed.' }, { status: 400 });
   }
-  const notLocal = assertLocalRequest(request, { strictLoopback: capability === 'screen' && (everyone || agents.length > 0) });
+  const notLocal = assertLocalRequest(request, capability === 'screen' && (everyone || agents.length > 0)
+    ? { strictLoopback: true, thisComputerOnly: true } : {});
   if (notLocal) return notLocal;
   if (administratorChoice(capability)) return Response.json({ error: 'set-by-administrator' }, { status: 409 });
   await setAgentPermission(capability, { everyone, agents });

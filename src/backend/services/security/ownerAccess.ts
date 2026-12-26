@@ -4,7 +4,8 @@ import {
 import { ownerPolicyRevision as revision, readOwnerPolicy } from './ownerPolicy';
 import { ownerBrowserRequestAllowed, resolveOwnerSession, type OwnerSessionPrincipal } from './ownerSession';
 import { isOwnerBootstrapRequest } from './ownerBootstrap';
-import { getExposureMode } from '../../../utils/http/exposureMode';
+import { getExposureMode, getHeldBackExposure } from '../../../utils/http/exposureMode';
+import { hasUntrustedForwarding } from '../../../utils/http/localRequest';
 
 export { MAX_OWNER_POLICY_BYTES } from './ownerPolicy';
 
@@ -93,6 +94,19 @@ function unavailable(): Response {
   });
 }
 
+/** FLUJO can be reached from elsewhere, but nobody has set up a sign-in, so it answers nobody. */
+function signInNotSetUp(): Response {
+  return Response.json({
+    error: 'Other computers can reach this FLUJO, but no sign-in is set up. Run "node bin/flujo.mjs users init <name>" on the computer it runs on.',
+    code: 'SIGN_IN_NOT_SET_UP',
+  }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+}
+
+/** A FLUJO that was meant for others may stand behind a server that passes them on, so a request that was passed on counts as theirs. */
+function opensWithoutSignIn(request: Request): boolean {
+  return getExposureMode() === 'localhost' && !(getHeldBackExposure() && hasUntrustedForwarding(request));
+}
+
 function unauthorized(): Response {
   return Response.json({ error: 'Unauthorized' }, {
     status: 401, headers: { 'WWW-Authenticate': 'Bearer', 'Cache-Control': 'no-store' },
@@ -166,7 +180,7 @@ export async function assertOwnerRequest(request: Request): Promise<Response | n
   if (await isOwnerBootstrapRequest(request)) return null;
   const configured = process.env.FLUJO_OWNER_AUTH_FILE;
   // Explicitly configured-but-empty is an error, not anonymous fallback.
-  if (configured === undefined) return getExposureMode() === 'localhost' ? null : unavailable();
+  if (configured === undefined) return opensWithoutSignIn(request) ? null : signInNotSetUp();
   let policy;
   try {
     policy = await readOwnerPolicy(configured.trim());

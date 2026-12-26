@@ -244,6 +244,17 @@ describe('what waits for the person', () => {
     expect(given()).toEqual({ action: 'retry' });
   });
 
+  it('sends nobody to another AI, or to try again, for an app that only others may start', async () => {
+    await withMatter({
+      kind: 'decision', text: 'Failed', actions: ['retry'],
+      options: { error: { message: 'raw words', code: 'HOST_ACCESS_REQUIRED', errorClass: 'authorization' } },
+    });
+    const card = screen.getByRole('region', { name: /^Only people who may use the computer FLUJO runs on can start this app/ });
+    expect(within(card).getAllByRole('button').map(button => button.textContent)).toEqual(['Details', 'Try again']);
+    expect(within(card).queryByRole('link')).toBeNull();
+    expect(within(card).queryByText(/Try again\./)).toBeNull();
+  });
+
   it('asks for a helper by its name, not by the name of a tool', async () => {
     const asks = { tool: 'call_subflow_k_che', reason: 'every' as const, helper: 'Köche' };
     await withMatter({
