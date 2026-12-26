@@ -27,6 +27,8 @@ export interface Agents {
   ais?: readonly Model[];
   withMemory?: readonly Persona[];
   isFailed: boolean;
+  /** Somebody may still be missing here. */
+  isLooking: boolean;
   readAgain: () => void;
 }
 
@@ -64,6 +66,7 @@ export function useAutomationNames(entries: readonly PlannedExecutionListEntry[]
     flows: useMemo(() => flows && agentsToChoose(flows), [flows]),
     ais,
     withMemory,
+    isLooking: [flowList, memoryList, ...(needsAgent ? [] : [aiList])].some(({ value, failure }) => !value && failure === undefined),
     isFailed: Boolean(flowList.failure || memoryList.failure || aiList.failure),
     readAgain: () => { void aiList.readAgain(); void flowList.readAgain(); void memoryList.readAgain(); },
   };

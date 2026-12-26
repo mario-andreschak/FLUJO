@@ -62,7 +62,7 @@ export function useOpenedChat({ onMeeting }: { onMeeting: (meeting: MeetingOfLin
   useEffect(() => {
     if (automation === null) return undefined;
     const left = new AbortController();
-    ask(() => findAnswerOf(automation), { signal: left.signal }).then(chat => { if (chat) becomes(chat.id); }, () => undefined);
+    ask(() => findAnswerOf(automation), { signal: left.signal }).then(chatId => { if (chatId !== undefined) becomes(chatId); }, () => undefined);
     return () => left.abort();
   }, [automation, ask, findAnswerOf, becomes]);
 

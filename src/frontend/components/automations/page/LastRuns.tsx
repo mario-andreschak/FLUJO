@@ -7,6 +7,8 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
 import { dayAndTime, sentence } from '@/frontend/utils/automationText';
 import type { PlannedExecution, RunNow, ShownRun } from '@/shared/types/plannedExecution';
+import { withoutHelperNotes } from '@/shared/utils/helperResult';
+import { plainLineOf } from '@/shared/utils/lineOf';
 import { runState } from './automationState';
 import RunningRuns from './RunningRuns';
 import RunSheet, { useRunFacts } from './RunSheet';
@@ -27,6 +29,7 @@ function RunRow({ record, at, names, onSelect }: { record: ShownRun; at: number;
   const { durationOf } = useRunFacts();
   const { state, text, detail } = runState(record, i18n, names);
   const problems = record.problemReports?.length ?? 0;
+  const answer = plainLineOf(withoutHelperNotes(record.outputText ?? ''));
   const facts = [
     text,
     state === 'done' ? durationOf(record) : detail,
@@ -38,6 +41,7 @@ function RunRow({ record, at, names, onSelect }: { record: ShownRun; at: number;
       <ItemRow
         onSelect={onSelect}
         primary={sentence(dayAndTime(record.firedAt, at, i18n))}
+        secondary={answer && <Box component="span" sx={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{answer}</Box>}
         state={<Typography component="span" variant="body2" color={state === 'failed' ? 'error' : 'textSecondary'} sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{facts}</Typography>}
       />
     </Box>

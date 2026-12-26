@@ -10,6 +10,7 @@ import TechnicalText from '../page/TechnicalText';
 import type { Agents } from '../page/useAutomationNames';
 import RunsWhileOpen from '../RunsWhileOpen';
 import { changesOf, inputOf, missingIn, patchOf, suggestedName, type AutomationDraft } from './automationDraft';
+import GivenPart from './GivenPart';
 import RulesPart from './RulesPart';
 import { useMemoryAgent } from './useMemoryAgent';
 import WhatPart, { doneBy, useFirstWorker, useWorkerChoices, workerOf } from './WhatPart';
@@ -51,14 +52,14 @@ export default function AutomationForm({ work, agents, onWork, onSaved, onCancel
   const whatPart = useRef<HTMLDivElement>(null);
   const known = agents.flows ?? NO_FLOWS;
   const choices = useWorkerChoices(agents);
-  const first = useFirstWorker(choices);
+  const first = useFirstWorker(choices, agents);
   const started = !work.isSaved && first && !workerOf(filledIn) ? { ...filledIn, ...doneBy(first, filledIn) } : filledIn;
   const memoryAgent = useMemoryAgent(started.personaId);
   const skill = memoryAgent.skills?.find(({ key }) => key === started.behaviorSlotKey);
   const draft = memoryAgent.skills ? { ...started, flowId: skill?.isReady ? skill.flowId : '' } : started;
   const agent = choices.find(({ id }) => id === workerOf(draft)?.id)?.name;
   const name = draft.name.trim() || suggestedName(draft, agent) || t(`automations.form.when.${draft.trigger.type}`);
-  const isAskingSkills = Boolean(draft.personaId) && !memoryAgent.skills && !memoryAgent.isFailed;
+  const isAsking = workerOf(draft) ? Boolean(draft.personaId) && !memoryAgent.skills && !memoryAgent.isFailed : agents.isLooking;
   const missing = missingIn(draft);
 
   const change = (changes: Partial<AutomationDraft>) => {
@@ -98,6 +99,7 @@ export default function AutomationForm({ work, agents, onWork, onSaved, onCancel
       <div ref={whatPart}>
         <WhatPart draft={draft} onChange={change} choices={choices} agents={agents} memoryAgent={memoryAgent} isMissing={isAsked && missing === 'agent'} />
       </div>
+      {!draft.personaId && <GivenPart draft={draft} onChange={change} />}
       <WherePart draft={draft} onChange={change} />
       <RulesPart draft={draft} onChange={change} flows={known} />
       <Field label={t('automations.form.name')} placeholder={name} help={t('automations.form.nameHelp')} value={draft.name} onChange={({ target }) => change({ name: target.value })} />
@@ -109,7 +111,7 @@ export default function AutomationForm({ work, agents, onWork, onSaved, onCancel
         </Alert>
       )}
       <Stack direction="row" spacing={1}>
-        <MainButton type="submit" loading={isSaving || isAskingSkills}>{t('automations.form.save')}</MainButton>
+        <MainButton type="submit" loading={isSaving || isAsking}>{t('automations.form.save')}</MainButton>
         <QuietButton onClick={onCancel}>{t('common.cancel')}</QuietButton>
       </Stack>
     </Stack>

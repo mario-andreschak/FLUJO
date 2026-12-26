@@ -5,7 +5,7 @@ import minBy from 'lodash/minBy';
 import pick from 'lodash/pick';
 import { exposeExecutionConversationInList } from '@/backend/execution/extensions';
 import { listAllPendingQuestions } from '@/backend/services/questionRegistry';
-import { listedAutomation, openListedAutomations, type ListedAutomation } from '@/backend/services/scheduler/listedAutomations';
+import { isAutomationGone, listedAutomation, openListedAutomations, type ListedAutomation } from '@/backend/services/scheduler/listedAutomations';
 import { openWaitingNotes, suggestedAt, waitingNotesByChat } from '@/backend/services/pendingInputs/waitingNotes';
 import { listAllPendingElicitations, listPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
 import {
@@ -232,17 +232,19 @@ function shownSource(source: ConversationSummary['source']): ConversationListIte
 interface RunOf {
   automation: ListedAutomation | undefined;
   newest: string;
+  isGone: boolean;
   /** The run that is at work while this one has the newest answer. */
   atWork: string | undefined;
   isPinned: boolean;
 }
 
-function runInList(id: string, { hasPerson }: ConversationSummary, { automation, newest, atWork }: RunOf): RunInList {
+function runInList(id: string, { hasPerson }: ConversationSummary, { automation, newest, atWork, isGone }: RunOf): RunInList {
   const { tell = 'always', isFrequent, last } = automation ?? {};
   const { answer, hasTrouble } = last?.chat === id ? last : {};
   return {
     tell, newest,
     ...(atWork ? { atWork } : {}),
+    ...(isGone ? { isGone } : {}),
     ...(isFrequent ? { isFrequent } : {}),
     ...(answer ? { answer } : {}),
     ...(hasTrouble ? { hasTrouble } : {}),
@@ -273,7 +275,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
     const automation = summary.plannedExecutionId!;
     const { newest = id, atWork = [] } = chats.runsOf(automation) ?? {};
     return {
-      automation: listedAutomation(automation), newest,
+      automation: listedAutomation(automation), newest, isGone: isAutomationGone(automation),
       atWork: newest === id ? [...atWork].findLast(run => run !== id) : undefined,
       isPinned: Boolean((newest === id && marks.marks[markOfAutomation(automation)]?.pinned) || marks.marks[id]?.pinned),
     };
@@ -471,7 +473,7 @@ const CHOICES = {
   source: ['chat', 'api', 'schedule', 'subflow', 'meeting'],
   only: ['with-helpers'],
 } as const;
-const TEXTS = ['agent', 'ai', 'folder', 'machine', 'q'];
+const TEXTS = ['agent', 'ai', 'folder', 'machine', 'automation', 'q'];
 const TIMES = ['from', 'to'];
 
 /** One reading of a filter for the list and for deleting: what is not understood is refused, never left out. */

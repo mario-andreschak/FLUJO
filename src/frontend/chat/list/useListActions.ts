@@ -10,6 +10,7 @@ import type { ChatListQuery } from '@/shared/types/chatPage';
 import type { AutomationTell } from '@/shared/types/plannedExecution';
 import { chatsWhereSaid, putAway } from '../store';
 import { useChatActions } from '../store/react';
+import type { ChangeOffer } from '../store/undo';
 
 /** More chats than this are asked about before they are deleted. Fewer go at once, with Undo. */
 const WITHOUT_QUESTION = 10;
@@ -141,15 +142,16 @@ export function useListActions(place: ListPlace, onDone: (ids: readonly string[]
         latest.current.onOpen(copy);
       },
       async tell(id: string, tell: AutomationTell) {
-        const { plannedExecutionId: automation, automation: run } = store.getState().rows.get(id) ?? {};
-        if (!automation || !run || run.tell === tell) return;
-        const change = store.offerUndo({
-          says: ({ t }) => t(`automations.tell.${tell}`),
-          undo: () => void plannedExecutionsService.update(automation, { tell: run.tell }),
-        });
+        const { title: name, plannedExecutionId: automation, automation: run } = store.getState().rows.get(id) ?? {};
+        if (!name || !automation || !run || run.tell === tell) return;
+        const save = async (next: AutomationTell, say: ChangeOffer, again: () => void) => {
+          const { success } = await plannedExecutionsService.update(automation, { tell: next });
+          if (!success) say({ says: ({ t }) => t('automations.tell.notSaved'), undo: again });
+        };
+        const undo = () => void save(run.tell, problem => { if (problem) store.offerUndo(problem); }, undo);
+        const change = store.offerUndo({ says: ({ t }) => t(`automations.tell.now.${tell}`, { name }), undo });
         done([id]);
-        const { success } = await plannedExecutionsService.update(automation, { tell });
-        if (!success) change({ says: ({ t }) => t('automations.tell.notSaved'), undo: () => void this.tell(id, tell) });
+        await save(tell, change, () => void this.tell(id, tell));
       },
       copyLink: (id: string) => copyText(workspacePageUrl(
         getSelectedWorkspace(),
