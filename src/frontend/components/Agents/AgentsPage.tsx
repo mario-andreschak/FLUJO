@@ -9,7 +9,7 @@ import { useSetupServices } from '@/frontend/chat/setup/services';
 import { useReading } from '@/frontend/hooks/useReading';
 import { agentHref } from '@/frontend/components/AgentWithMemory/agentPlace';
 import AddModelSheet from '@/frontend/components/models/page/AddModelSheet';
-import PackageWizard from '@/frontend/components/Packages/PackageWizard';
+import { PackageWizard } from '@/frontend/components/Packages/lazily';
 import { DeletedMessage, RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import { useDeletedNotices } from '@/frontend/components/trash/useDeletedNotices';
 import { useDeletion } from '@/frontend/components/trash/useDeletion';
@@ -144,6 +144,7 @@ export default function AgentsPage() {
           <QuietButton size="small" onClick={() => { setReady(undefined); navigation.open({ agent: ready.id, isPage: true }); }}>{t('agents.new.show')}</QuietButton>
         </Alert>
       )}
+      {sharing && <PackageWizard flowIds={sharing} onClose={() => setSharing(undefined)} />}
       {opened && (
         <AgentPage
           key={opened}
@@ -204,7 +205,6 @@ export default function AgentsPage() {
         onSignedIn={connected}
       />
       {changing && rows.length > 0 && <ChangeAiSheet agents={rows} models={ais.models ?? []} onClose={() => setChanging(undefined)} onChanged={aiChanged} />}
-      {sharing && <PackageWizard flowIds={sharing} onClose={() => setSharing(undefined)} />}
       {trash && <RecentlyDeletedDialog open kind={trash.kind} onClose={() => setTrash(undefined)} onRestored={async () => { trash.onRestored(); await readAgain(); }} />}
       <UndoToast
         items={[...deletion.toasts, ...undos.map(({ id, message, run }) => ({ id, message, onUndo: () => { dismiss(id); void attempt(run, t('trash.restoreFailed')); } }))]}

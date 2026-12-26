@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useLayoutEffect, useState } from 'react';
+import React, { memo, useLayoutEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Tooltip, useMediaQuery } from '@mui/material';
@@ -10,7 +10,10 @@ import CloseRounded from '@mui/icons-material/CloseRounded';
 import { useMyRights } from '@/frontend/access/rights';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
+import { useOnTheWay } from '@/frontend/hooks/useOnTheWay';
+import { usePageAhead } from '@/frontend/hooks/usePagesAhead';
 import { isOnHomeScreen } from '@/frontend/phone/thisPhone';
+import { START } from '@/frontend/utils/chatAddresses';
 import { useFrame, WaitingBadge } from './AppFrame';
 import { isAt, morePlaces, places, type Place } from './places';
 import styles from './Sidebar.module.css';
@@ -38,42 +41,51 @@ export function useGoing() {
   return (event: React.MouseEvent) => { if (isPlainClick(event)) frame?.done(); };
 }
 
-function PlaceLinks({ of, className, iconsOnly, onIcons }: {
-  of: Place[];
-  className: string;
+interface LooksOfPlaces {
   /** Without words, which then show on hover and focus. */
   iconsOnly: boolean;
   onIcons: boolean;
+}
+
+const PlaceLink = memo(function PlaceLink({ place: { icon: Icon, tour, name: key, path, isForOthers }, isHere, iconsOnly, onIcons }: LooksOfPlaces & {
+  place: Place;
+  isHere: boolean;
 }) {
   const { t } = useI18n();
   const going = useGoing();
-  const pathname = usePathname();
+  const fetchAhead = usePageAhead();
+  const name = t(key);
+  const isIcon = iconsOnly || isForOthers;
+  return (
+    <Tooltip title={isIcon ? name : ''} placement={iconsOnly ? 'right' : 'top'}>
+      <Link
+        href={path}
+        prefetch={false}
+        className={styles.place}
+        data-tour={tour}
+        aria-current={isHere ? 'page' : undefined}
+        aria-label={isIcon ? name : undefined}
+        onClick={going}
+        onPointerEnter={() => fetchAhead(path)}
+        onFocus={() => fetchAhead(path)}
+      >
+        {(onIcons || isIcon) && <Icon aria-hidden />}
+        {!isIcon && <span>{name}</span>}
+      </Link>
+    </Tooltip>
+  );
+});
+
+const pathnameOf = ({ pathname }: URL) => pathname;
+
+function PlaceLinks({ of, className, ...looks }: LooksOfPlaces & { of: Place[]; className: string }) {
+  const pathname = useOnTheWay(usePathname(), pathnameOf);
   const rights = useMyRights();
   const isThere = useBrowserValue(isOnHomeScreen, false);
+  const isShown = ({ needs, isForOthers }: Place) => (!needs || !rights || rights.includes(needs)) && !(isForOthers && isThere);
   return (
     <ul className={className}>
-      {of.filter(({ needs, isForOthers }) => (!needs || !rights || rights.includes(needs)) && !(isForOthers && isThere)).map(({ icon: Icon, tour, isForOthers, ...place }) => {
-        const name = t(place.name);
-        const isIcon = iconsOnly || isForOthers;
-        return (
-          <li key={place.path}>
-            <Tooltip title={isIcon ? name : ''} placement={iconsOnly ? 'right' : 'top'}>
-              <Link
-                href={place.path}
-                prefetch
-                className={styles.place}
-                data-tour={tour}
-                aria-current={isAt(place, pathname) ? 'page' : undefined}
-                aria-label={isIcon ? name : undefined}
-                onClick={going}
-              >
-                {(onIcons || isIcon) && <Icon aria-hidden />}
-                {!isIcon && <span>{name}</span>}
-              </Link>
-            </Tooltip>
-          </li>
-        );
-      })}
+      {of.filter(isShown).map(place => <li key={place.path}><PlaceLink place={place} isHere={isAt(place, pathname)} {...looks} /></li>)}
     </ul>
   );
 }
@@ -91,13 +103,12 @@ export interface SidebarProps {
   below?: React.ReactNode;
 }
 
-const START = '/';
-
 /** What stands in the column at the left: where one is, the pages of FLUJO and the chats. */
 export default function Sidebar({ workspace, head, isSearching, children, below }: SidebarProps) {
   const { t, tp } = useI18n();
   const frame = useFrame();
   const going = useGoing();
+  const fetchAhead = usePageAhead();
   const scrollsAll = useMediaQuery(LITTLE_ROOM, { noSsr: true });
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   const narrow = frame?.column === 'narrow';
@@ -129,7 +140,15 @@ export default function Sidebar({ workspace, head, isSearching, children, below 
   );
   const brand = (name: string) => (
     <Tooltip title={narrow ? t('frame.start') : ''} placement="right">
-      <Link href={START} prefetch className={styles.brand} aria-label={t('frame.start')} onClick={going}>
+      <Link
+        href={START}
+        prefetch={false}
+        className={styles.brand}
+        aria-label={t('frame.start')}
+        onClick={going}
+        onPointerEnter={() => fetchAhead(START)}
+        onFocus={() => fetchAhead(START)}
+      >
         {name}
       </Link>
     </Tooltip>

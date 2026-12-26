@@ -14,9 +14,9 @@ import { detailOf, isRefusal, statusOf, type Asking } from './asking';
 import type { Core, LoadedList } from './core';
 import type { DeviceStorage } from './deviceStorage';
 import { createNumberedCopy } from './numberedCopy';
+import { PAGE_SIZE } from './pageSize';
 import { createSaid } from './said';
 
-const PAGE_SIZE = 60;
 /** The server is asked for a search when the person stops typing for a moment. */
 const TYPING_PAUSE_MS = 150;
 

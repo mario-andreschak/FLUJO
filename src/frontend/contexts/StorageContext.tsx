@@ -240,37 +240,24 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return () => window.removeEventListener(ENCRYPTION_UNLOCKED_EVENT, onUnlocked);
   }, [loadSettings]);
 
-  // Load initial models and global env vars after hydration
   useEffect(() => {
-    const loadData = async () => {
-      log.debug('loadData: Entering method');
+    const loadGlobalEnvVars = async () => {
       try {
-        void makeSureFlujoStarts();
-        
-        // Load environment variables from the server-side API
-        // We don't include secrets in the UI for security
         const response = await fetch('/api/env?includeSecrets=false');
-        if (response.ok) {
-          const data = await response.json();
-          log.debug('Loaded environment variables', { count: Object.keys(data.variables || {}).length });
-          setGlobalEnvVarsState(data.variables || {});
-        } else {
-          log.error('loadData: Failed to load environment variables');
-          setGlobalEnvVarsState({});
-        }
-        
-        // Load application settings (speech + update). Uses a dedicated helper
-        // that distinguishes a real read from the locked 423 fallback.
-        await loadSettings();
-        
-        setIsHydrated(true);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const { variables = {} } = await response.json();
+        setGlobalEnvVarsState(variables);
       } catch (error) {
-        log.error('loadData: Error loading data:', error);
-        setIsHydrated(true); // Still set hydrated to true to avoid blocking the UI
+        log.error('Failed to load environment variables:', error);
       }
     };
-    
-    loadData();
+    const loadData = async () => {
+      await Promise.all([loadGlobalEnvVars(), loadSettings()]);
+      setIsHydrated(true);
+    };
+
+    void makeSureFlujoStarts();
+    void loadData();
   }, [loadSettings]);
 
   const setGlobalEnvVars = useCallback(async (

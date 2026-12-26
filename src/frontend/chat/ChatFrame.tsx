@@ -5,10 +5,13 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useGuideTarget } from '@/frontend/components/Tour/useGuideTarget';
 import { AppFrame, useFrame } from '@/frontend/components/ui';
 import { WORLD } from '@/frontend/components/ui/columnWidth';
+import { PAGES_AHEAD } from '@/frontend/components/ui/places';
+import { useOnTheWay } from '@/frontend/hooks/useOnTheWay';
 import { useOpenedChatId } from '@/frontend/hooks/useOpenedChatId';
+import { usePagesAhead } from '@/frontend/hooks/usePagesAhead';
 import { useSearchOf, writeAddress } from '@/frontend/hooks/useSearchOf';
 import { rememberPage } from '@/frontend/utils/bugReportContext';
-import { CHAT_PAGES, chatAddress, isChatPage, listOfLink } from '@/frontend/utils/chatAddresses';
+import { CHAT_PAGES, chatAddress, chatOfAddress, isChatPage, listOfLink } from '@/frontend/utils/chatAddresses';
 import { ChatColumn, useChatsThatNeedYou, useListView, type ListView } from './list';
 import { ChatStoreProvider } from './store/react';
 import { Undos } from './Undos';
@@ -39,6 +42,11 @@ function PartOfLink({ setFilter, showNeedsYou }: Pick<ListView, 'setFilter' | 's
   return null;
 }
 
+function PagesAhead() {
+  usePagesAhead(PAGES_AHEAD);
+  return null;
+}
+
 /** While the guide points at something in the column, the column stands there open and without a search. */
 function ColumnForGuide({ text, setText }: Pick<ListView, 'text' | 'setText'>) {
   const frame = useFrame();
@@ -65,6 +73,7 @@ export function FrameWithChats({ above, below, children }: ChatFrameProps) {
   const router = useRouter();
   const pathname = usePathname();
   const openedChat = useOpenedChatId();
+  const chatToMark = useOnTheWay(openedChat, chatOfAddress);
   const view = useListView();
   const waiting = useChatsThatNeedYou();
   useWindowTitle({ pathname, openedChat, waiting });
@@ -81,10 +90,10 @@ export function FrameWithChats({ above, below, children }: ChatFrameProps) {
     <AppFrame
       waiting={waiting}
       isWorld={pathname === WORLD}
-      notices={<><Undos /><PartOfLink setFilter={view.setFilter} showNeedsYou={view.showNeedsYou} /></>}
+      notices={<><Undos /><PartOfLink setFilter={view.setFilter} showNeedsYou={view.showNeedsYou} /><PagesAhead /></>}
       above={above}
       below={below}
-      column={<ChatColumn view={view} openedChat={openedChat} addressOf={addressOf} onOpen={open} />}
+      column={<ChatColumn view={view} openedChat={chatToMark} addressOf={addressOf} onOpen={open} />}
     >
       <ColumnForGuide text={view.text} setText={view.setText} />
       {children}

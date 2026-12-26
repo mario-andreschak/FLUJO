@@ -11,7 +11,7 @@ import {
 } from '@mui/material';
 import { Field } from '@/frontend/components/ui';
 import { useStorage } from '@/frontend/contexts/StorageContext';
-import GlobalReferenceEditor from './GlobalReferenceEditor';
+import { GlobalReferenceEditor } from './lazyEditors';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 
 const asRecord = (value: unknown): Record<string, unknown> | undefined => (

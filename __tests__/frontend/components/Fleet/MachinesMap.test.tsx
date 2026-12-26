@@ -12,7 +12,7 @@ async function showMap(options: Parameters<typeof showPage>[0] = {}) {
 it('is one tab beside the list and keeps its address', async () => {
   showPage();
   await row('This computer');
-  fireEvent.click(screen.getByRole('tab', { name: t('machines.page.tab.map') }));
+  await act(async () => { fireEvent.click(screen.getByRole('tab', { name: t('machines.page.tab.map') })); });
   expect(await screen.findByRole('region', { name: t('fleet.map.label') })).toBeInTheDocument();
   expect(openedAt()).toBe('?view=map');
   fireEvent.click(screen.getByRole('tab', { name: t('machines.page.tab.list') }));

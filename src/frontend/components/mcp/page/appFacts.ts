@@ -1,5 +1,5 @@
 import type { MCPServerConfig } from '@/shared/types/mcp';
-import { HOST_ACCESS_REQUIRED } from '@/shared/types/accounts';
+import { HOST_ACCESS_REQUIRED } from '@/shared/types/accountRules';
 import { isInstalling, type AppInstallation } from '@/shared/types/mcp/appInstallation';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
 import type { AppAway } from '@/shared/types/mcp/missingApp';

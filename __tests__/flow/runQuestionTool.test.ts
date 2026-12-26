@@ -28,7 +28,7 @@ import {
   listAllPendingQuestions,
   clearPendingQuestions,
 } from '@/backend/services/questionRegistry';
-import { translate } from '@/frontend/i18n';
+import { translate } from '@/frontend/i18n/messages';
 import { problemReportLine } from '@/frontend/utils/ticketText';
 import type { RawExecutionEvent } from '@/shared/types/execution/events';
 import { isUnattendedFlowInvocation, type SharedState } from '@/backend/execution/flow/types';

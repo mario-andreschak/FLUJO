@@ -2,9 +2,9 @@ import { isInChatList, type ChatListQuery, type ConversationListItem } from '@/s
 import type { ChatPageApi } from '@/frontend/chat/api';
 import type { Asking } from './asking';
 import type { Core } from './core';
+import { PAGE_SIZE } from './pageSize';
 import type { ChatPageState, SaidInChats, SaidPlace } from './state';
 
-const PAGE_SIZE = 60;
 /** The server is asked again so long after an answer that did not have all chats yet. */
 const LOOK_AGAIN_MS = 1_000;
 

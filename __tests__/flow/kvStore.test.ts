@@ -19,7 +19,7 @@ import {
   _clearKvStoreSettingsCache,
 } from '@/backend/services/kvStore';
 import { ticketService } from '@/backend/services/ticket';
-import { translate } from '@/frontend/i18n';
+import { translate } from '@/frontend/i18n/messages';
 import { ticketEventText } from '@/frontend/utils/ticketText';
 import { writeFileAtomic } from '@/utils/storage/backend';
 import { getCurrentWorkspace } from '@/utils/workspace';

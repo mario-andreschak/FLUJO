@@ -5,6 +5,7 @@ import { buildGuidedModels, type GuidedConnectionKind } from '@/frontend/compone
 import { flowService } from '@/frontend/services/flow';
 import { modelService } from '@/frontend/services/model';
 import { readNdjsonStream } from '@/frontend/utils/ndjsonReader';
+import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
 import { DEFAULT_FALLBACK_TRIGGERS } from '@/shared/types/model/fallbackPolicy';
 import type { ChatGptSignInNow, ChatGptSignInWay } from '@/shared/types/model/chatGptSignIn';
@@ -181,13 +182,14 @@ export function createConnecting(): Connecting {
   return {
     async ais() {
       let models: Model[];
+      let agents: Flow[];
       let before: typeof saving;
       do {
         before = saving;
         await before;
-        models = await allModels();
+        [models, agents] = await Promise.all([allModels(), flowService.loadFlows({ refresh: true })]);
       } while (saving !== before);
-      const first = answersNewChats(models, newChatAiOf(await flowService.loadFlows({ refresh: true })));
+      const first = answersNewChats(models, newChatAiOf(agents));
       return models.filter(model => canAnswerChats(model, models)).sort((left, right) => Number(right === first) - Number(left === first));
     },
 

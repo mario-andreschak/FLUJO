@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import PersonaRecoverySettings from '@/frontend/components/Settings/PersonaRecoverySettings';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
-import { formatDate, translate } from '@/frontend/i18n/core';
+import { formatDate } from '@/frontend/i18n/core';
+import { translate } from '@/frontend/i18n/messages';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import { LOCALE_STORAGE_KEY, SUPPORTED_LOCALES } from '@/frontend/i18n/locales';
 import type { PersonaRecoveryRestorePreview } from '@/shared/types/personaRecovery';

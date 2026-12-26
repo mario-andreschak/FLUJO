@@ -5,11 +5,13 @@ import { Alert, MenuItem, TextField } from '@mui/material';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { EmptyState, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import AutomationMap from './AutomationMap';
+import { lazyEssential } from '@/frontend/lazy';
 import DayPlan from './DayPlan';
 import type { IsShown } from './mapGraph';
 import { useAutomationMap } from './useAutomationMap';
 import { ForOneself } from '@/frontend/access/LookOnly';
+
+const AutomationMap = lazyEssential(() => import('./AutomationMap'), { name: 'AutomationMap', loading: () => <Spinner /> });
 
 const ALL = 'all';
 const OWN = 'own';

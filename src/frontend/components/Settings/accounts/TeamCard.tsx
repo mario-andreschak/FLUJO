@@ -5,7 +5,7 @@ import { Box, Stack, Table, TableBody, TableCell, TableContainer, TableHead, Tab
 import { Question, QuietButton, UndoToast } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useShownWorkspaceName } from '@/frontend/hooks/useWorkspaceNames';
-import { TEAM_ROLES, type TeamRole } from '@/shared/types/accounts';
+import { TEAM_ROLES, type TeamRole } from '@/shared/types/accountRules';
 import { createdFolder, isTeamRole } from './accountsApi';
 import { TEAM_ROLE_WORDS, type ApiResult, type Notice, type TeamCandidate, type TeamMemberRow, type TeamRow } from './types';
 import { NoticeAlert, useAccountRequest } from './useAccountRequest';

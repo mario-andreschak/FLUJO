@@ -18,7 +18,8 @@ import { ChoicesOfBox } from './ChoicesOfBox';
 import { useDetails, type DetailsPart } from './details/place';
 import { FolderNote } from './setup/FolderNote';
 import { CountingNotice } from './setup/Notices';
-import { SetupSheetOfChat, type SetupPlace } from './setup/SetupSheet';
+import { SetupSheetOfChat } from './setup/lazily';
+import type { SetupPlace } from './setup/SetupSheet';
 import { useSetupOfChat } from './setup/useSetup';
 import { NEW_CHAT, problemId, stateOfChat } from './store';
 import { useChatActions, useChatStore } from './store/react';
@@ -89,7 +90,7 @@ function Page({ place: { chatId, messageId, details: wish }, noneConnected, setu
   const { t } = useI18n();
   const isStart = chatId === undefined;
   const box = useRef<MessageBoxHandle>(null);
-  const talk = useRef<ChatTalkHandle>(null);
+  const [talk, setTalk] = useState<ChatTalkHandle | null>(null);
   const { open: openDetails } = useDetails();
   const [notExported, setNotExported] = useKeyedState(chatId, false);
   const start = useStart({ isShown: isStart, box, onStarted: onBecome, onOpenChat: onOpen });
@@ -108,7 +109,7 @@ function Page({ place: { chatId, messageId, details: wish }, noneConnected, setu
   useTutorial(chatId, box);
 
   useEffect(() => { if (isStart) box.current?.focus(); }, [isStart]);
-  useEffect(() => { if (messageId !== undefined && isLoaded) talk.current?.goTo(messageId); }, [messageId, isLoaded]);
+  useEffect(() => { if (messageId !== undefined && isLoaded) talk?.goTo(messageId); }, [talk, messageId, isLoaded]);
   const mapOf = wish === CONNECTED_CHATS ? chatId : undefined;
   useEffect(() => {
     if (mapOf) openDetails({ part: 'progress', item: { kind: 'map', id: mapOf, title: t('chat.details.connected') } });
@@ -121,7 +122,7 @@ function Page({ place: { chatId, messageId, details: wish }, noneConnected, setu
           key={chatId}
           chatId={chatId}
           onOpen={onOpen}
-          onFind={() => talk.current?.find()}
+          onFind={() => talk?.find()}
           onOpenSetup={setSetupAt}
           onNotExported={setNotExported}
         />
@@ -130,7 +131,7 @@ function Page({ place: { chatId, messageId, details: wish }, noneConnected, setu
       {noneConnected && <p className={styles.problem} role="status">{t('chat.page.noneConnected')}</p>}
       {isStart ? start.above : (
         <div className={styles.talk}>
-          <TalkHere ref={talk} chatId={chatId} onOpen={onOpen} onFollowUp={onFollowUp} onMoved={onBecome} onWriteOn={writeOn} />
+          <TalkHere ref={setTalk} chatId={chatId} onOpen={onOpen} onFollowUp={onFollowUp} onMoved={onBecome} onWriteOn={writeOn} />
         </div>
       )}
       <div ref={offerToastPlace} className={styles.messages} />

@@ -81,7 +81,8 @@
 }
 
 .menuRow:empty,
-.page:has(main [data-menu-button]) .menuRow {
+.page:has(main:not([data-next-comes]) [data-menu-button]) .menuRow,
+.page:has(main > :first-child [data-menu-button]) .menuRow {
   display: none;
 }
 

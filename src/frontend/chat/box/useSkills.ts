@@ -4,7 +4,7 @@ import {
   setActiveMcpSkillConversation,
   subscribeMcpSkillSession,
 } from '@/frontend/services/mcp/skillSessionStore';
-import { mcpSkillCacheKey } from '@/shared/types/mcp';
+import { mcpSkillCacheKey } from '@/shared/types/mcp/skills';
 
 /** What an app knows how to do, opened by the person for this chat. */
 export interface Skill {

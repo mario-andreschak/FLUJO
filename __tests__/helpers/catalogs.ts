@@ -1,7 +1,5 @@
-import type { SupportedLocale } from '@/frontend/i18n/locales';
-import { messageRows, PLACE_IN_ROW, type TranslationKey } from '@/frontend/i18n/messages';
+import { SUPPORTED_LOCALES, type SupportedLocale } from '@/frontend/i18n/locales';
+import { wordsIn, type TranslationKey } from '@/frontend/i18n/messages';
 
 /** All texts of each language, by their key. */
-export const catalogs = Object.fromEntries(Object.entries(PLACE_IN_ROW).map(([locale, place]) => [
-  locale, Object.fromEntries(Object.entries(messageRows).map(([key, row]) => [key, row[place]])),
-])) as Record<SupportedLocale, Record<TranslationKey, string>>;
+export const catalogs = Object.fromEntries(SUPPORTED_LOCALES.map(({ code }) => [code, wordsIn(code)])) as Record<SupportedLocale, Record<TranslationKey, string>>;

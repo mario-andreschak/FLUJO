@@ -105,6 +105,9 @@ jobs:
       - name: Build with the ordinary command and memory-scaled Node heap
         if: steps.application-change.outputs.changed == 'true'
         run: npm run build
+      - name: Verify that no page brings a second language along
+        if: steps.application-change.outputs.changed == 'true'
+        run: npm run check:page-words
       - name: Validate built MCP package types and release inventory
         if: steps.application-change.outputs.changed == 'true'
         shell: bash
