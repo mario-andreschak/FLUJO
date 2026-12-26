@@ -649,7 +649,7 @@ async function lookWhere(root, names) {
 const SAYS_WHAT_CHANGED = process.platform === 'win32' || process.platform === 'darwin';
 const NEWS_COME_AFTER_MS = process.platform === 'win32' ? 20 : 150;
 /** The folders above one that is watched cannot be renamed on Windows, so this ends soon after the work there. */
-const WATCHED_FOR_MS = 60000;
+const WATCHED_FOR_MS = 5000;
 /** root -> { names, isWhole, watcher, ending } */
 const watched = new Map();
 

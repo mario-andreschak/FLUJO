@@ -46,7 +46,8 @@ larger than 256 KB beside it in `contents/`.
   every folder the command goes to, before and after. It knows each file by its size and times and keeps contents while
   there is time. The first look at a large folder runs while the AI still thinks (`lookAtChatFolder`), and a call waits for
   it no longer than two seconds. On Windows and macOS the system says after that what changed (`fs.watch`), so later looks
-  are short. On Linux and in Docker each look goes through the whole folder: with 100,000 files about one second before and
+  are short. This ends five seconds after the last call, because Windows does not let anybody rename or delete the
+  folders above a watched one; the next call then goes through the folder once (10,000 files: 0.7 seconds). On Linux and in Docker each look goes through the whole folder: with 100,000 files about one second before and
   one after each command, with a few thousand nothing anybody notices.
 - **What nobody can know is said.** After a command FLUJO says "Commands may have changed other files too", and never
   "No file was changed". `isElsewhere` marks these calls: a command whose effect cannot be read, a folder that was not
