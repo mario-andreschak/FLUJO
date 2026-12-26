@@ -10,6 +10,7 @@ import { useTour } from '@/frontend/contexts/TourContext';
 import { TOUR_STEPS, TourStep } from '@/frontend/components/Tour/tourSteps';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
+import { useOpenSheet } from '@/frontend/components/ui/toastPlace';
 import { followLayout, SPOTLIGHT_PADDING, useCardPlacement, visibleTargets, type Rect } from './cardPlacement';
 
 const CARD_WIDTH = 360;
@@ -20,6 +21,7 @@ export default function TourOverlay() {
   const pathname = usePathname();
   const router = useRouter();
   const [rect, setRect] = useState<Rect | null>(null);
+  const sheet = useOpenSheet();
 
   const step = isActive ? TOUR_STEPS[stepIndex] : undefined;
   // The step whose page the tour last opened, and whether that navigation is still on its way.
@@ -201,5 +203,5 @@ export default function TourOverlay() {
         </Box>
       </Paper>
     </Box>
-  ), document.body);
+  ), sheet ?? document.body);
 }

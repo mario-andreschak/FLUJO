@@ -30,6 +30,7 @@ import {
   type BigTutorialStep,
 } from './bigTutorialSteps';
 import { useInterval, useLater } from '@/frontend/hooks/timing';
+import { useOpenSheet } from '@/frontend/components/ui/toastPlace';
 import { followLayout, SPOTLIGHT_PADDING, useCardPlacement, visibleTargets, type Rect } from './cardPlacement';
 
 const CARD_WIDTH = 390;
@@ -60,6 +61,7 @@ export default function BigTutorialOverlay() {
   const pathname = usePathname();
   const router = useRouter();
   const [rect, setRect] = useState<Rect | null>(null);
+  const sheet = useOpenSheet();
   const [confirmRestart, setConfirmRestart] = useState(false);
   const [isAnswerMissing, setAnswerMissing] = useState(false);
   const step = isBigTutorialActive ? BIG_TUTORIAL_STEP_BY_ID.get(bigTutorialProgress.stepId) : undefined;
@@ -273,5 +275,5 @@ export default function BigTutorialOverlay() {
         </DialogActions>
       </Dialog>
     </Box>
-  ), document.body);
+  ), sheet ?? document.body);
 }
