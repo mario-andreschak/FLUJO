@@ -145,6 +145,30 @@ describe.each(WAYS)('while the laptop %s', (_, answer, code, more = {}) => {
   });
 });
 
+it.each(['ai', 'agent'] as const)('a chat with an %s that began while the laptop is away keeps its app through a change of its setup', async (kind) => {
+  refusal = refusedWith('PEER_UNREACHABLE');
+  const answerer: ChatSetup['answerer'] = { kind, id: 'played', name: 'played' };
+  if (kind === 'agent') {
+    answerer.id = `plain-${agent}`;
+    const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+    const plain = (await flowService.getFlow(agent))!;
+    expect(await flowService.saveFlow({
+      ...plain, id: answerer.id, name: answerer.id, nodes: plain.nodes.filter(({ type }) => type !== 'mcp'), edges: plain.edges.filter(({ source }) => source !== 'app'),
+    })).toMatchObject({ success: true });
+  }
+  const chosen: ChatSetup = { answerer, apps: [{ server: app }], level: 'never' };
+  await send('hello', chosen);
+  await flujo.ai.goOn('hello', 'Hello.');
+  await waitUntil(async () => (await talk()).some(({ content }) => content === 'Hello.'), { waitingFor: 'the answer' });
+  const changed: ChatSetup = { ...chosen, instructions: 'Answer in rhyme.' };
+  expect(await flujo.api().changeSetup(chat, changed)).toMatchObject({ setup: { apps: [{ server: app }] } });
+
+  await comesBack();
+  await send('use it', changed);
+  await flujo.ai.goOn('use it', [{ name: encodeToolName(), args: {} }]);
+  await heard('answer of the laptop');
+});
+
 it('does not try for long to reach a laptop that has been away, and has its app again when it is back unnoticed', async () => {
   refusal = refusedWith('PEER_UNREACHABLE');
   await send('begin', withAgent());

@@ -37,7 +37,7 @@ async function appsForChat(wanted: Apps, chat: Chat): Promise<{ apps: Apps; tool
   const configs = await mcpService.loadServerConfigs();
   if (!Array.isArray(configs)) throw new ChatSetupError(configs.error ?? 'Could not load the connected apps. Try again.', 503);
   const connected = new Set(configs.filter(({ disabled }) => !disabled).map(({ name }) => name));
-  const inCopy = new Map((chat.flowSnapshot ? appsOfAgent(chat.flowSnapshot) : []).map(({ server, tools }) => [server, tools ?? []]));
+  const inCopy = new Map((chat.flowSnapshot ? appsOfAgent(chat.flowSnapshot) : []).map(({ server, tools }) => [server, tools]));
   const had = new Set([...inCopy.keys(), ...(chat.chosen?.apps ?? []).map(({ server }) => server)]);
   const lost = wanted.find(({ server }) => !connected.has(server) && !had.has(server));
   if (lost) throw new ChatSetupError(`The app "${lost.server}" is not connected here.`, 404, 'app_missing');
@@ -47,9 +47,9 @@ async function appsForChat(wanted: Apps, chat: Chat): Promise<{ apps: Apps; tool
     const isAway = async () => Boolean((await mcpService.getServerStatus(server)).away);
     const listed = picked || await isAway() ? undefined : await mcpService.listServerTools(server);
     if (picked || (listed && !listed.error)) tools[server] = picked ?? listed!.tools.map(({ name }) => name);
-    else if (!had.has(server) && await isAway()) tools[server] = undefined;
+    else if (inCopy.has(server)) tools[server] = inCopy.get(server);
+    else if (await isAway()) tools[server] = undefined;
     else if (!had.has(server)) throw new ChatSetupError(`The app "${server}" does not answer: ${listed?.error}`, 503, 'app_not_reached');
-    else if (inCopy.has(server)) tools[server] = inCopy.get(server)!;
   }));
   return { apps, tools };
 }

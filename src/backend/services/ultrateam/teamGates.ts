@@ -340,7 +340,7 @@ export class TeamGates {
     const over = AbortSignal.any([this.ended.signal, outdated]);
     const verify = (args: Record<string, unknown>) => this.root.call('factory_verification', { ...args, runId }) as Promise<RunState>;
     let state = await verify({ action: 'start', candidateId: task.candidate!.id, gateId: gate.id });
-    const runner = runnerOf(this.team.database, runId);
+    const runner = await runnerOf(this.team.database, runId);
     /** Of a run from before a restart only the process number is known, and another program may have that by now. */
     const believedUntil = runner || !gate.timeoutMs ? Infinity : Date.now() + gate.timeoutMs + RETRY_BASE_MS;
     let programs: WindowsProgram[] = [];

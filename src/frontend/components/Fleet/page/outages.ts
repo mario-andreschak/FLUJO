@@ -10,8 +10,8 @@ export function withOutages(events: readonly FleetEvent[]): Array<{ event: Fleet
   const lines: Array<{ event: FleetEvent; outage?: Outage }> = [];
   const open = new Map<string, { event: FleetEvent; outage?: Outage }>();
   for (const event of events) {
-    const { machineId = '', kind, problem, recoveredFrom } = event;
-    const began = open.get(machineId);
+    const { machineId, kind, problem, recoveredFrom } = event;
+    const began = machineId && open.get(machineId);
     if (began && kind === 'machine.reachable') {
       const isSlow = recoveredFrom === 'slow' && began.event.problem?.code === 'PEER_TIMEOUT';
       began.outage = { kind: isSlow ? 'slow' : 'away', end: event.at };
@@ -21,7 +21,7 @@ export function withOutages(events: readonly FleetEvent[]): Array<{ event: Fleet
     } else {
       const line = { event };
       lines.push(line);
-      if (isReachProblem(event)) open.set(machineId, line);
+      if (machineId && isReachProblem(event)) open.set(machineId, line);
     }
   }
   return lines;

@@ -181,6 +181,20 @@ describe('a call that is still worked on, or not any more', () => {
     expect(meanwhile.outcome()).toBeUndefined();
   });
 
+  it('ends the calls of an earlier FLUJO also when its line is seen to be gone only after the new one opened its own', async () => {
+    const cutOff = new AbortController();
+    asking.run(() => openInboxStream(PEER, cutOff.signal, { encrypted: true, namesCalls: true, run: 'first' }));
+    const before = ask();
+    asking.run(() => openInboxStream(PEER, stop.signal, { encrypted: true, namesCalls: true, run: 'second' }));
+    const now = ask();
+    await jest.advanceTimersByTimeAsync(20_000);
+    expect(before.outcome()).toBeUndefined();
+    cutOff.abort();
+    await jest.advanceTimersByTimeAsync(11_000);
+    expect((before.outcome() as FleetError).problem).toMatchObject({ code: 'PEER_UNREACHABLE', detail: expect.stringContaining('started again') });
+    expect(now.outcome()).toBeUndefined();
+  });
+
   it('sends a call that was lost in a broken line again as soon as the next line opens, and only that one', async () => {
     const line = () => asking.run(() => openInboxStream(PEER, stop.signal, { encrypted: true, namesCalls: true, run: 'first' }));
     line();
@@ -214,7 +228,7 @@ describe('a call that is still worked on, or not any more', () => {
     other.abort();
     asking.run(() => openInboxStream(PEER, stop.signal, { encrypted: true, namesCalls: true, run: 'first' }));
     asking.run(() => openInboxStream(PEER, stop.signal, { encrypted: true, namesCalls: true, run: 'second' }));
-    await jest.advanceTimersByTimeAsync(0);
+    await jest.advanceTimersByTimeAsync(11_000);
     expect(outcome()).toBeUndefined();
   });
 

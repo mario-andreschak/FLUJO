@@ -30,7 +30,8 @@ const log = createLogger('backend/services/fleet/inbox');
  * An open line does not prove that a call is still worked on: the other FLUJO may have restarted. The keeper says
  * `working=1` in the same path and posts every 15 seconds which calls it is working on; a call it stops naming fails
  * after two minutes. An older FLUJO names none. The path also names the run of FLUJO that keeps the line (`run=`): when
- * a FLUJO that was just started opens its first line, the calls of the one before it are over at once.
+ * a FLUJO that was just started opens its first line, the calls of the one before it are over at once, or as soon as the
+ * last line of that one is seen to be gone.
  *
  * A line can break without a word, and what was written into it is lost. So when the same run opens its next line, every
  * call that showed no sign of life goes down that one again, unchanged: its signature lets it run only once.
@@ -206,11 +207,12 @@ export function inboxRequestNamesCalls(url: URL): boolean {
   return url.searchParams.get('working') === '1';
 }
 
-/** A FLUJO that was just started knows nothing of the calls an earlier run got whose lines are gone. */
+/** The FLUJO that was started last knows nothing of the calls an earlier run got whose lines are gone. */
 function endCallsOfEarlierRuns(holding: Holder, peerId: string, state: InboxState): void {
+  const hasLine = (run: string | undefined) => state.streams.some(stream => stream.run === run);
   for (const [id, pending] of holding.pending) {
     const { takenBy } = pending;
-    if (pending.peerId !== peerId || !takenBy || state.streams.some(({ run }) => run === takenBy.run)) continue;
+    if (pending.peerId !== peerId || !takenBy || hasLine(takenBy.run)) continue;
     fail(holding, id, pending, FleetError.of('PEER_UNREACHABLE', 'The other machine went away while answering.', {
       detail: `FLUJO was started again on ${peerId} while it worked on this call.`,
     }));
@@ -268,6 +270,9 @@ export function openInboxStream(peerId: string, signal: AbortSignal, options: { 
         if (stream.encrypted) state.lastEncryptedClosedAt = state.lastClosedAt;
         state.lastHeardAt = state.lastClosedAt;
         try { controller.close(); } catch { /* the reader already went away */ }
+        setTimeout(() => {
+          if (state.streams.some(entry => entry.run === [...state.runs].at(-1))) endCallsOfEarlierRuns(holding, peerId, state);
+        }, REOPEN_GRACE_MS).unref();
       };
       state.streams.push(stream);
       state.lastHeardAt = Date.now();

@@ -104,7 +104,7 @@ export const fleetProblemMessageRows = {
     "Cada link funciona uma vez. Crie um novo no outro computador.",
     "每个链接只能用一次。请在另一台电脑上新建一个。",
   ],
-  'fleet.problemCode.DISK_FULL': ['The disk is full.', 'El disco está lleno.', 'Die Festplatte ist voll.', 'Le disque est plein.', 'Il disco è pieno.', 'O disco deste computador está cheio.', '这台电脑的磁盘已满。'],
+  'fleet.problemCode.DISK_FULL': ['The disk is full.', 'El disco está lleno.', 'Die Festplatte ist voll.', 'Le disque est plein.', 'Il disco è pieno.', 'O disco está cheio.', '磁盘已满。'],
   'fleet.problemCode.DISK_FULL.action': [
     "Make some room; FLUJO goes on by itself.",
     "Libera algo de espacio; FLUJO sigue solo.",

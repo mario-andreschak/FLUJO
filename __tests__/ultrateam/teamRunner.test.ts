@@ -36,7 +36,7 @@ jest.mock('@/backend/services/ultrateam/testPrograms', () => ({
   programsOfRunner: async () => [], endLeftPrograms: async () => undefined, endRunner: async (runner: number) => { runs.ended(runner); },
 }));
 jest.mock('@/backend/services/ultrateam/testRuns', () => ({
-  runnerOf: () => undefined,
+  runnerOf: async () => undefined,
   recordFailedTest: (_database: string, candidateId: string, _gate: unknown, given: Record<string, unknown>) => {
     runs.recorded(candidateId, given);
     const task = jest.requireActual<typeof import('./fakeFactoryTeam')>('./fakeFactoryTeam').board.tasks.find((one) => (one.candidate as { id: string }).id === candidateId)!;

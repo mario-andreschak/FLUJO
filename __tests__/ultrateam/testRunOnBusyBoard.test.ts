@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { setTimeout } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
 import { runnerOf } from '@/backend/services/ultrateam/testRuns';
 
@@ -16,7 +17,7 @@ const WRITER = `
   board.close();
 `;
 
-it('finds the program of a test also while the board is being written, so the test does not run twice', async () => {
+it('finds the program of a test also while the board is being written, without holding up FLUJO', async () => {
   const folder = await mkdtemp(path.join(tmpdir(), 'busy-board-'));
   try {
     const file = path.join(folder, 'board.sqlite');
@@ -27,7 +28,11 @@ it('finds the program of a test also while the board is being written, so the te
     const writer = new Worker(WRITER, { eval: true, workerData: file });
     const ended = once(writer, 'exit');
     await once(writer, 'message');
-    expect(runnerOf(file, 'run-1')).toBe(4711);
+    let isAnswered = false;
+    const runner = runnerOf(file, 'run-1').finally(() => { isAnswered = true; });
+    await setTimeout(50);
+    expect(isAnswered).toBe(false);
+    expect(await runner).toBe(4711);
     await ended;
   } finally { await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });

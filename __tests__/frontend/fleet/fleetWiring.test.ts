@@ -5,12 +5,14 @@ import {
 import { eventMachineId, splitOnName } from '@/frontend/components/Fleet/fleetText';
 import { layoutFleet, swarmNodeId } from '@/frontend/components/Fleet/layout';
 import { litLinks } from '@/frontend/components/Fleet/map/litLinks';
+import { withOutages } from '@/frontend/components/Fleet/page/outages';
 import { offerSections } from '@/frontend/components/Fleet/offers';
 import { chatPath } from '@/frontend/components/Fleet/openMachine';
 import { PROBLEM_KEYS, eventLine, problemWords } from '@/frontend/components/Fleet/problemWords';
 import { adapterOf, type LocalItems } from '@/frontend/components/Fleet/sheets/localItems';
 import { secretsToSend, travelsAnything, withoutSecrets } from '@/frontend/components/Fleet/sheets/secretsToSend';
 import { translate, type Translator } from '@/frontend/i18n/core';
+import { SUPPORTED_LOCALES } from '@/frontend/i18n/locales';
 import type { FleetErrorCode, FleetEvent, FleetProblem } from '@/shared/types/fleet';
 import { IDS, fleetFixture } from '../../fixtures/fleet/fleetFixture';
 
@@ -24,6 +26,16 @@ function event(extra: Partial<FleetEvent>): FleetEvent {
 }
 
 describe('problems in the person\'s language', () => {
+  it.each(SUPPORTED_LOCALES)('a full disk is not said to be the one of this computer, because linked ones say it too ($code)', ({ code }) => {
+    const { title } = problemWords({ code: 'DISK_FULL', message: 'raw', at: '' }, (key, values) => translate(code, key, values), code);
+    expect(title).not.toMatch(/\b(?:this|dieser?|diesem|ce|cet|este|deste|questo)\b|这/i);
+  });
+
+  it('keeps problems apart that name no machine', () => {
+    const gone = (code: FleetErrorCode) => event({ kind: 'problem', problem: { code, message: 'gone', at: '' } });
+    expect(withOutages([gone('PEER_UNREACHABLE'), gone('PEER_TIMEOUT')])).toHaveLength(2);
+  });
+
   const refusal: FleetProblem = {
     code: 'PROVIDER_AUTH_REJECTED', message: 'RunPod did not accept this API key.', action: 'Paste a new RunPod key.', detail: '401 Unauthorized', at: new Date(NOW).toISOString(),
   };
