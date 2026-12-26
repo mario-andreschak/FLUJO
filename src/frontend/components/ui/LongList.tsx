@@ -15,18 +15,21 @@ export interface LongListProps<Item> {
   label?: string;
   /** How many are there before "Show more". */
   step?: number;
+  /** For `items` that are only the first of more: how many there are, and what gets as many as are to be shown. */
+  total?: number;
+  onMore?: (wanted: number) => void;
 }
 
 /**
  * Rows under each other. A long list starts with a part and shows more on request, so 2,000 entries stay quick.
  * When the row in use goes away, the focus moves to the one that takes its place.
  */
-export default function LongList<Item>({ items, itemKey, children, label, step = STEP }: LongListProps<Item>) {
+export default function LongList<Item>({ items, itemKey, children, label, step = STEP, total = items.length, onMore }: LongListProps<Item>) {
   const { t } = useI18n();
   const [limit, setLimit] = useState(step);
   const list = useRef<HTMLUListElement>(null);
   const inUse = useRef<{ key: string; index: number } | null>(null);
-  const rest = items.length - limit;
+  const rest = total - limit;
 
   useLayoutEffect(() => {
     const row = inUse.current;
@@ -56,7 +59,12 @@ export default function LongList<Item>({ items, itemKey, children, label, step =
         })}
       </Box>
       {rest > 0 ? (
-        <QuietButton onClick={() => setLimit((value) => value + step)}>
+        <QuietButton
+          onClick={() => {
+            setLimit(limit + step);
+            onMore?.(limit + step);
+          }}
+        >
           {t('ui.showMore', { count: rest })}
         </QuietButton>
       ) : null}
