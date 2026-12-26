@@ -97,14 +97,25 @@ describe('a team on another machine', () => {
     await waitFor(() => expect(mock.calls.some((call) => call.path === '/api/ultrateam/models')).toBe(true));
     fireEvent.mouseDown(within(sheet).getAllByRole('combobox', { name: startsWith(t('fleet.team.model')) })[0]);
     fireEvent.click(await screen.findByRole('option', { name: 'Claude Opus' }));
+    fireEvent.mouseDown(within(sheet).getByRole('combobox', { name: startsWith(t('fleet.team.folder', { name: 'Home server' })) }));
+    expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual([t('chat.box.noFolder'), 'docs']);
+    fireEvent.click(screen.getByRole('option', { name: 'docs' }));
     fireEvent.click(start);
     expect(await details('Tidy the docs folder')).toBeInTheDocument();
     expect(writes(`/api/fleet/machines/${IDS.home}/teams`)).toEqual([expect.objectContaining({
       ownerHeader: true,
-      body: { goal: 'Tidy the docs folder', members: [{ name: 'Ada', role: 'lead', model: 'mdl-opus' }, { name: 'Linus', role: 'builder' }, { name: 'Grace', role: 'reviewer' }] },
+      body: { goal: 'Tidy the docs folder', members: [{ name: 'Ada', role: 'lead', model: 'mdl-opus' }, { name: 'Linus', role: 'builder' }, { name: 'Grace', role: 'reviewer' }], folder: '/home/me/docs' },
     })]);
     expect(mock.calls.some((call) => call.path === '/api/fleet' && call.search === '?refresh=1')).toBe(true);
   });
+});
+
+it('says of a machine that is too old for it where its teams work', async () => {
+  showPage({ at: `?machine=${IDS.home}`, tooOldForFolders: true });
+  await choose(await details('Home server'), 'Home server', t('fleet.team.button'));
+  const sheet = await screen.findByRole('dialog', { name: t('fleet.team.title', { name: 'Home server' }) });
+  expect(await within(sheet).findByText(t('fleet.team.folderTooOld', { name: 'Home server' }))).toBeInTheDocument();
+  expect(within(sheet).queryByRole('combobox', { name: startsWith(t('fleet.team.folder', { name: 'Home server' })) })).toBeNull();
 });
 
 describe('a team that starts while its window is closed', () => {

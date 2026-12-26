@@ -6,7 +6,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FleetProblem, FleetSwarmSummary } from '@/shared/types/fleet';
 import { chatPath, openMachine, reserveWindow } from '../openMachine';
 import type { PageParts } from '../page/pageParts';
-import { teamWho } from '../page/teamWords';
+import { progressOf, teamState, teamWho } from '../page/teamWords';
 import FactoryTeam from './FactoryTeam';
 import FactoryTeamThere from './FactoryTeamThere';
 import FactoryTree from './FactoryTree';
@@ -48,7 +48,9 @@ export default function TeamDetails({ team, page, factoryTree, onProblem, onShow
       teamId={swarmId}
       workspace={workspace}
       machineId={isHere ? undefined : machineId}
+      title={team.title}
       about={about}
+      lastKnown={team.asOf ? { at: team.asOf, state: teamState(team, words).text, tasks: progressOf(team) } : undefined}
       more={more}
       onChanged={() => { void refresh(); }}
     />

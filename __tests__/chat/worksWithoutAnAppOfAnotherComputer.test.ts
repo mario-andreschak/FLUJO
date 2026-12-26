@@ -15,7 +15,7 @@ const SINCE = '2026-11-02T08:00:00.000Z';
 let flujo: RealChatServer;
 let relay: Server;
 /** What the relay of this FLUJO answers for the app of the laptop: a refusal, or nothing when the app works. */
-let refusal: { status: number; body: object } | undefined;
+let refusal: { status: number; body: object; unlessKey?: boolean } | undefined;
 let app = '';
 let agent = '';
 let chat = '';
@@ -62,7 +62,7 @@ beforeAll(async () => {
     const parts: Buffer[] = [];
     for await (const part of request) parts.push(part as Buffer);
     const answer = (code: number, body?: object) => response.writeHead(code, { 'Content-Type': 'application/json' }).end(body && JSON.stringify(body));
-    if (refusal) return void answer(refusal.status, refusal.body);
+    if (refusal && !(refusal.unlessKey && request.headers.authorization)) return void answer(refusal.status, refusal.body);
     if (request.method !== 'POST') return void answer(405);
     const said = answerOf(JSON.parse(Buffer.concat(parts).toString('utf8')));
     return void answer(said ? 200 : 202, said);
@@ -143,6 +143,23 @@ describe.each(WAYS)('while the laptop %s', (_, answer, code, more = {}) => {
     expect((await run).record).toMatchObject({ status: 'completed', outputText: 'Looked.' });
     expect(flujo.ai.told.at(-1)).toContain('is on the computer');
   });
+});
+
+it('an app gets a new key when its laptop was disconnected and connected again', async () => {
+  refusal = { ...refusedWith('NOT_USED_HERE'), unlessKey: true };
+  await flujo.withApps((apps) => apps.connectServer(app));
+  await waitUntil(async () => (await status()).status === 'connected', { waitingFor: 'the app with its new key' });
+});
+
+it('an app says that its laptop is not connected any more', async () => {
+  const { mutateLinks } = flujo.part<typeof import('@/backend/services/fleet/linkStore')>('backend/services/fleet/linkStore');
+  const revoke = (revokedAt?: string) => mutateLinks(links => ({ links: links.map(link => ({ ...link, revokedAt })), result: undefined }));
+  await flujo.withApps((apps) => apps.connectServer(app));
+  await revoke(new Date().toISOString());
+  refusal = refusedWith('NOT_LINKED');
+  await flujo.withApps(() => flujo.part<typeof import('@/backend/services/mcp/startAppsOf')>('backend/services/mcp/startAppsOf').lookAtAppsOf(LAPTOP));
+  expect(await status()).toMatchObject({ status: 'error', errorCode: 'NOT_LINKED', away: { machine: 'Laptop', code: 'NOT_LINKED' } });
+  await revoke();
 });
 
 it.each(['ai', 'agent'] as const)('a chat with an %s that began while the laptop is away keeps its app through a change of its setup', async (kind) => {

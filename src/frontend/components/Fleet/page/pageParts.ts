@@ -20,6 +20,8 @@ export interface PageParts {
   nameOf: (machineId: string) => string | null;
   /** The chats of a machine that wait for the person. */
   waitingOn: (machineId: string) => readonly ConversationListItem[];
+  /** Until then the details show nothing that the chats that wait would push away. */
+  isWaitingKnown: boolean;
   /** What a machine does now; while it was told to do something here, that. */
   stateOf: (machine: FleetMachineView) => Shown;
   hrefOf: (opened: Opened) => string;

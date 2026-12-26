@@ -15,14 +15,15 @@ export default function AppStateText({ state }: { state: AppState }) {
       ? <StatusLabel state="working" label={t(`apps.update.step.${state.step}`)} />
       : <StatusLabel state="paused" label={t('apps.state.waits')} />;
   }
-  const label = state.kind === 'needsValues'
+  const isAway = state.awayText !== undefined && (state.kind === 'works' || state.kind === 'sleeps' || state.kind === 'broken');
+  const label = isAway ? state.awayText! : state.kind === 'needsValues'
     ? t('apps.state.needsValues', { names: formatList(state.names) })
     : t(state.kind === 'signIn' && state.isAgain ? 'apps.state.signInAgain'
       : state.kind === 'broken' && state.away ? 'apps.state.away'
       : state.kind === 'notInstalled' && state.isGone ? 'apps.install.gone'
       : state.kind === 'notInstalled' && state.isUpdate ? 'apps.state.newNotInstalled' : `apps.state.${state.kind}`);
   if (state.kind === 'starting') return <StatusLabel state="working" label={label} />;
-  return state.kind in TROUBLE
+  return !isAway && state.kind in TROUBLE
     ? <StatusLabel state={TROUBLE[state.kind as keyof typeof TROUBLE]} label={label} />
     : <Typography component="span" variant="body2" color="textSecondary">{label}</Typography>;
 }

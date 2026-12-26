@@ -33,6 +33,7 @@ jest.mock('@/backend/services/ultrateam/remoteMembers', () => ({
   serveRemoteTurn: (...args: unknown[]) => remote.serveRemoteTurn(...args),
   cancelServedTurn: (...args: unknown[]) => remote.cancelServedTurn(...args),
 }));
+jest.mock('@/backend/services/projects/projectStore', () => ({ loadProjectState: async () => ({ projects: ['/home/me/docs'] }) }));
 const fleetJson = jest.fn();
 jest.mock('@/backend/services/fleet/client', () => ({ fleetJson: (...args: unknown[]) => fleetJson(...args), fleetFetch: jest.fn() }));
 
@@ -147,7 +148,7 @@ describe('the Ultrateam API', () => {
 
   it('GET /models lists this machine\'s AIs or asks a linked machine, and names a machine it cannot reach', async () => {
     service.listTeamModelChoices.mockResolvedValue([{ id: 'm1', name: 'Smart', efforts: ['low', 'high'] }]);
-    expect(await (await readModels(json('/api/ultrateam/models', 'GET'))).json()).toEqual({ models: [{ id: 'm1', name: 'Smart', efforts: ['low', 'high'] }] });
+    expect(await (await readModels(json('/api/ultrateam/models', 'GET'))).json()).toEqual({ models: [{ id: 'm1', name: 'Smart', efforts: ['low', 'high'] }], folders: [{ path: '/home/me/docs', name: 'docs' }] });
     fleetJson.mockResolvedValue({ models: [{ id: 'r1', name: 'Qwen', efforts: [] }] });
     expect(await (await readModels(json('/api/ultrateam/models?machineId=laptop-2', 'GET'))).json()).toEqual({ models: [{ id: 'r1', name: 'Qwen', efforts: [] }] });
     expect(fleetJson).toHaveBeenCalledWith('laptop-2', '/api/ultrateam/models', expect.objectContaining({ timeoutMs: 30_000 }));

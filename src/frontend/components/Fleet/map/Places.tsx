@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useMemo, type CSSProperties } from 'react';
+import { memo, useMemo, useState, type CSSProperties } from 'react';
 import { useViewportStore, type ViewportStore } from '@xyflow/react';
 import { MACHINE_ICONS } from '../page/MachineIcon';
 import type { Opened } from '../page/useMachinesAddress';
@@ -40,6 +40,8 @@ function Picture({ place: { x, y, r, machine, members = [] } }: { place: PlaceOn
 interface PlaceProps { place: PlaceOnMap; onOpen: (opened: Opened) => void; isDot: boolean; name?: NameOnMap }
 
 const Place = memo(function Place({ place, onOpen, isDot, name }: PlaceProps) {
+  const [isLookedAt, setIsLookedAt] = useState(false);
+  const says = isLookedAt ? place.shown.text : name?.says;
   return (
     <a
       href={place.href}
@@ -50,20 +52,29 @@ const Place = memo(function Place({ place, onOpen, isDot, name }: PlaceProps) {
       }}
       aria-label={`${place.name}, ${place.shown.text}`}
       aria-current={place.isOpen ? 'true' : undefined}
-      title={name?.says === place.shown.text ? undefined : `${place.name}, ${place.shown.text}`}
+      onPointerEnter={() => setIsLookedAt(true)}
+      onPointerLeave={() => setIsLookedAt(false)}
+      onFocus={() => setIsLookedAt(true)}
+      onBlur={() => setIsLookedAt(false)}
       draggable={false}
       data-place={place.id}
       data-state={stateOf(place)}
       data-this={place.isThis || undefined}
       data-named={name ? true : undefined}
+      data-looked-at={isLookedAt || undefined}
       className={isDot && !place.isThis ? `${styles.place} ${styles.far}` : styles.place}
       style={{ '--x': place.x, '--y': place.y, '--r': place.r } as CSSProperties}
     >
       {(!isDot || place.isThis) && <Picture place={place} />}
-      {name && (
-        <span aria-hidden="true" className={styles.name} data-side={name.side} style={{ maxWidth: name.width }}>
+      {(name || isLookedAt) && (
+        <span
+          aria-hidden="true"
+          className={styles.name}
+          data-side={name?.side ?? (place.isNameAbove ? 'above' : 'below')}
+          style={{ maxWidth: isLookedAt ? undefined : name?.width, '--lines': isLookedAt ? 'none' : name?.nameLines } as CSSProperties}
+        >
           <span className={styles.called}>{place.name}</span>
-          {name.says && <span className={styles.says}>{name.says}</span>}
+          {says && <span className={styles.says}>{says}</span>}
         </span>
       )}
     </a>

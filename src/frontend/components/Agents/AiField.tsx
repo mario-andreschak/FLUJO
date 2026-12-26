@@ -14,7 +14,7 @@ import { compareNames } from '@/utils/shared/compareNames';
 const NOT_TESTED: Readonly<Record<string, TestOutcome>> = {};
 const NO_MODELS: readonly Model[] = [];
 const NOTHING_FOUND: readonly DetectedSubscription[] = [];
-const CANNOT_ANSWER: ReadonlySet<ModelState['kind']> = new Set(['signedOut', 'noKey', 'usedUp', 'noMachine']);
+const CANNOT_ANSWER: ReadonlySet<ModelState['kind']> = new Set(['signedOut', 'noKey', 'usedUp', 'noMachine', 'away']);
 
 interface AiFieldProps {
   label: string;

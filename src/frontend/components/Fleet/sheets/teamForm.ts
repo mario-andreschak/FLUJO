@@ -49,7 +49,7 @@ export function teamFormProblems(members: readonly TeamMemberDraft[]): TeamFormP
   return problems;
 }
 
-export function teamStartRequest(goal: string, members: readonly TeamMemberDraft[]): FleetTeamStartRequest {
+export function teamStartRequest(goal: string, members: readonly TeamMemberDraft[], folder = ''): FleetTeamStartRequest {
   return {
     goal: goal.trim(),
     members: members.map((member): FleetTeamMemberRequest => ({
@@ -57,5 +57,6 @@ export function teamStartRequest(goal: string, members: readonly TeamMemberDraft
       role: member.role,
       ...(member.model ? { model: member.model } : {}),
     })),
+    ...(folder ? { folder } : {}),
   };
 }

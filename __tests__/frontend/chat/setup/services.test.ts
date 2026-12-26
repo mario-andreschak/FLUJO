@@ -35,6 +35,25 @@ test('the parts an agent with memory works with are no agents one can choose', a
   expect((await createSetupServices().agents()).map(({ id }) => id)).toEqual(['mail']);
 });
 
+test('what other machines share is asked only when there are some, without what is used here already', async () => {
+  answerWith({ '/api/fleet/linked': () => ({ machines: [] }) });
+  expect(await createSetupServices().sharedByMachines()).toEqual([]);
+  const offers = { models: [{ id: '1', name: 'Brain', callAs: 'model-Brain', payment: 'chatgpt' }, { id: '2', name: 'Painter', callAs: 'model-Painter' }], agents: [{ id: '3', name: 'Shop', callAs: 'flow-Shop' }], tools: [] };
+  const usedHere = [{ kind: 'model', id: 'model-Brain', offered: 'Brain', localId: 'fleet:x', name: 'Brain · Laptop' }];
+  answerWith({
+    '/api/fleet/linked': () => ({ machines: [{ machineId: 'm', name: 'Laptop' }] }),
+    '/api/fleet/directory': () => ({ machines: [
+      { machineId: 'm', name: 'Laptop', scopesHeld: ['models'], offers, usedHere },
+      { machineId: 'n', name: 'Attic', scopesHeld: ['read'], offers, usedHere: [] },
+      { machineId: 'o', name: 'Asleep', scopesHeld: ['models'], usedHere: [] },
+    ] }),
+  });
+  expect(await createSetupServices().sharedByMachines()).toEqual([
+    { kind: 'model', name: 'Painter', callAs: 'model-Painter', machineId: 'm', machineName: 'Laptop' },
+    { kind: 'agent', name: 'Shop', callAs: 'flow-Shop', machineId: 'm', machineName: 'Laptop' },
+  ]);
+});
+
 test('an agent made of a chat keeps what was chosen for its AI', async () => {
   answerWith({ '/api/flow/model-agent': () => ({ flowId: 'new', name: 'Travel' }) });
   const setup = { answerer: { kind: 'ai', id: 'claude', name: 'Claude' }, apps: [], level: 'ask', options: { effort: 'high' } } as const;

@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createLogger } from '@/utils/logger';
 import { FleetError } from './errors';
 import { isFleetLoopbackRequest } from './internalAuth';
-import { readAllLinks } from './linkStore';
+import { readActiveLink, readAllLinks } from './linkStore';
 import { readFleetState, updateFleetState } from './store';
 import { fleetProblemResponse } from './wire';
 
@@ -92,7 +92,7 @@ function bearerOf(request: Request): string {
   return /^Bearer\s+(\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1] ?? '';
 }
 
-/** Throws SCOPE_DENIED unless the request carries a relay token issued for `machineId`; answers that token. */
+/** Throws NOT_LINKED or NOT_USED_HERE unless the request carries a relay token issued for `machineId`; answers that token. */
 export async function assertRelayToken(request: Request, machineId: string): Promise<RelayToken> {
   const token = bearerOf(request);
   if (token.startsWith(PREFIX) && !await isDisconnected(machineId)) {
@@ -101,7 +101,8 @@ export async function assertRelayToken(request: Request, machineId: string): Pro
     const found = tokens.filter(isHeld).find(entry => entry.machineId === machineId && timingSafeEqual(Buffer.from(entry.hash, 'hex'), hash));
     if (found) return found;
   }
-  throw FleetError.of('SCOPE_DENIED', 'This relay only answers AI models and apps that were set up on the page Machines.', {
+  if (!await readActiveLink(machineId)) throw FleetError.of('NOT_LINKED', 'This machine is not connected.', { action: 'Connect it again on the page Machines.' });
+  throw FleetError.of('NOT_USED_HERE', 'This relay only answers AI models and apps that were set up on the page Machines.', {
     action: 'Use the machine\'s model or app again on the page Machines.',
   });
 }

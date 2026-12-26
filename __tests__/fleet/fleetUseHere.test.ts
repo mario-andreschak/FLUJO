@@ -33,7 +33,8 @@ jest.mock('@/backend/services/mcp', () => ({
   mcpService: {
     loadServerConfigs: async () => structuredClone(store.servers),
     updateServerConfig: jest.fn(async (name: string, config: Record<string, unknown>) => {
-      store.servers = [...store.servers.filter(item => item.name !== name), structuredClone(config)];
+      const former = store.servers.find(item => item.name === name);
+      store.servers = [...store.servers.filter(item => item !== former), structuredClone({ ...former, ...config })];
       return config;
     }),
   },
@@ -53,6 +54,10 @@ jest.mock('@/backend/services/fleet/links', () => ({
   listLinks: jest.fn(),
   linkName: (link: { localName?: string; card: { name: string }; machineId: string }) => link.localName || link.card.name || link.machineId,
 }));
+jest.mock('@/backend/services/fleet/linkStore', () => ({
+  ...jest.requireActual<object>('@/backend/services/fleet/linkStore'),
+  readActiveLink: (machineId: string) => jest.requireMock<{ getLink: (id: string) => unknown }>('@/backend/services/fleet/links').getLink(machineId),
+}));
 jest.mock('@/backend/services/fleet/localOrigin', () => ({ localOrigin: () => 'http://127.0.0.1:4200' }));
 
 import type { FleetLinkRecord, FleetOffers } from '@/shared/types/fleet';
@@ -61,7 +66,7 @@ import { getLink, listLinks } from '@/backend/services/fleet/links';
 import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
 import { FleetError } from '@/backend/services/fleet/errors';
-import { findOffered, makeUsableHere, validateUseRequest } from '@/backend/services/fleet/use';
+import { findOffered, makeUsableHere, renewKeyOfApp, validateUseRequest } from '@/backend/services/fleet/use';
 import { POST as responsesRelay } from '@/app/api/fleet/machines/[machineId]/v1/responses/route';
 import { GET as modelsRelay } from '@/app/api/fleet/machines/[machineId]/v1/models/route';
 import { POST as mcpRelay } from '@/app/api/fleet/machines/[machineId]/mcp/[server]/route';
@@ -246,6 +251,17 @@ describe('makeUsableHere', () => {
     );
   });
 
+  it('gives a new key to every entry that stands for the same app', async () => {
+    await makeUsableHere(MACHINE, { kind: 'tool-server', id: 'github' });
+    const [app] = store.servers;
+    store.servers.push({ ...app, name: 'copy of it' }, { ...app, name: 'another app', serverUrl: `${String(app.serverUrl)}-2` });
+    await renewKeyOfApp(String(app.serverUrl));
+    const keyOf = (name: unknown) => store.servers.find(item => item.name === name)!.headers;
+    expect(keyOf(app.name)).not.toEqual(app.headers);
+    expect(keyOf('copy of it')).toEqual(keyOf(app.name));
+    expect(keyOf('another app')).toEqual(app.headers);
+  });
+
   it('says plainly what is missing', async () => {
     await expect(makeUsableHere(MACHINE, { kind: 'model', id: 'gpt-9' }))
       .rejects.toMatchObject({ problem: expect.objectContaining({ code: 'INVALID_REQUEST', message: 'GPU Box has no model called "gpt-9".' }) });
@@ -370,7 +386,7 @@ describe('relays', () => {
     const key = await token();
     const missing = await modelsRelay(new Request('http://x/v1/models'), params({ machineId: MACHINE }));
     expect(missing.status).toBe(403);
-    expect(await missing.json()).toEqual({ error: expect.objectContaining({ type: 'fleet_error', code: 'SCOPE_DENIED' }), problem: expect.objectContaining({ code: 'SCOPE_DENIED' }) });
+    expect(await missing.json()).toEqual({ error: expect.objectContaining({ type: 'fleet_error', code: 'NOT_USED_HERE' }), problem: expect.objectContaining({ code: 'NOT_USED_HERE' }) });
     const otherMachine = await modelsRelay(new Request('http://x/v1/models', { headers: { authorization: `Bearer ${key}` } }), params({ machineId: OTHER }));
     expect(otherMachine.status).toBe(403);
     expect(fleetFetch).not.toHaveBeenCalled();

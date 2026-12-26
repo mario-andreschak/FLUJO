@@ -7,7 +7,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import { AnswererChooser } from './AnswererChooser';
-import { AppsChooser, ToolsChooser, useAppsText } from './AppsChooser';
+import { AppsChooser, appsWords, ToolsChooser, useAppsText } from './AppsChooser';
 import { useConnectionTitle, type Connection } from './connections';
 import { ConnectMenu, ConnectPage } from './ConnectPages';
 import { FolderChooser } from './FolderChooser';
@@ -39,6 +39,7 @@ const ways = {
   connect: ['setup', 'who', 'connect'],
   agent: ['setup', 'agent'],
   folder: ['setup', 'folder'],
+  apps: ['setup', 'apps'],
 } as const;
 
 export type SetupPlace = keyof typeof ways;
@@ -52,6 +53,7 @@ function SetupPages({ setup, change, saveAsAgent, isWorking, problem, at }: Setu
   const appsText = useAppsText(apps);
   const options = setup.options ?? {};
   const isAgent = !isAi(answerer);
+  const wordsOfApps = appsWords(isAgent, answerer.id);
   const answers = (next: Answerer) => {
     void change({ answerer: next });
     pages.back(pages.pages.length - 1);
@@ -89,13 +91,19 @@ function SetupPages({ setup, change, saveAsAgent, isWorking, problem, at }: Setu
       case 'apps': return (
         <AppsChooser
           apps={apps}
-          help={t(isAgent ? 'chat.setup.appsHelpOfAgent' : 'chat.setup.appsHelp')}
+          help={t(wordsOfApps.help)}
           onChange={next => void change({ apps: next })}
           onTools={({ server, name }) => pages.open({ name: 'tools', server, app: name })}
         />
       );
       case 'tools': return <ToolsChooser server={page.server} apps={apps} onChange={next => void change({ apps: next })} />;
-      case 'folder': return <FolderChooser folder={folder} onChange={next => void change({ folder: next })} />;
+      case 'folder': return (
+        <FolderChooser
+          folder={folder}
+          works={{ answerer, apps, onApps: () => pages.open({ name: 'apps' }) }}
+          onChange={next => void change({ folder: next })}
+        />
+      );
       case 'agent': return <SaveAsAgent save={saveAsAgent} />;
       case 'setup': return (
         <div className={styles.sheet}>
@@ -120,7 +128,7 @@ function SetupPages({ setup, change, saveAsAgent, isWorking, problem, at }: Setu
             {answerer.kind !== 'memory' && (
               <OpenRow
                 label={t('chat.setup.apps')}
-                value={appsText ?? t(isAgent ? 'chat.setup.appsOfAgent' : 'chat.setup.appsWhenNeeded')}
+                value={appsText ?? t(wordsOfApps.none)}
                 onOpen={() => pages.open({ name: 'apps' })}
               />
             )}

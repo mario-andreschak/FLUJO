@@ -1,11 +1,13 @@
 import { useMemo } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useAwayText } from '@/frontend/components/Fleet/useAwayText';
 import { groupAllowances } from '@/frontend/components/shared/AllowanceBar';
 import { useNearTime } from '@/frontend/components/shared/allowanceWords';
 import { usePlanReadings } from '@/frontend/components/shared/planReadings';
 import { useGoneOf } from '@/frontend/hooks/useGone';
 import type { GoneThing } from '@/shared/types/gone';
 import { serverNow } from '@/frontend/services/serverClock';
+import { fleetMachineOf } from '@/shared/fleetModels';
 import { tightestLimit, type ModelAllowance } from '@/shared/types/model/allowance';
 import type { Model } from '@/shared/types/model';
 import type { DetectedSubscription, SubscriptionProvider } from '@/shared/types/model/subscriptions';
@@ -21,6 +23,7 @@ export type ModelState =
   | { kind: 'noKey' }
   /** The machine it runs on is not connected any more. */
   | { kind: 'noMachine'; machine: GoneThing }
+  | { kind: 'away'; text: string }
   | { kind: 'noAddress' }
   | { kind: 'works' }
   | { kind: 'noTools' }
@@ -34,16 +37,19 @@ export const isBroken = (state: ModelState | undefined): state is BrokenState =>
 
 const PLAN_PROVIDERS = { claude: 'claude-subscription', chatgpt: 'codex', google: 'antigravity-cli' } as const;
 
-export function stateOf(model: Model, { allowance, now, signIns, tested, goneMachines = [] }: {
+export function stateOf(model: Model, { allowance, now, signIns, tested, goneMachines = [], away }: {
   allowance: ModelAllowance | undefined;
   now: number;
   signIns: readonly DetectedSubscription[];
   /** What the last test in this window said. */
   tested: TestOutcome | undefined;
   goneMachines?: readonly GoneThing[];
+  /** What is said about it while its machine cannot be reached. */
+  away?: string;
 }): ModelState | undefined {
   const machine = goneMachines.find(({ id }) => id === model.fleet?.machineId);
   if (machine) return { kind: 'noMachine', machine };
+  if (away) return { kind: 'away', text: away };
   const missing = missingOf(model);
   if (missing === 'address') return { kind: 'noAddress' };
   if (tested === 'fails' || tested === 'noTools') return { kind: tested };
@@ -70,10 +76,13 @@ export function stateOf(model: Model, { allowance, now, signIns, tested, goneMac
 export function useModelStates(models: readonly Model[], signIns: readonly DetectedSubscription[], tested: Readonly<Record<string, TestOutcome>>) {
   const { rows, now } = usePlanReadings();
   const { gone: goneMachines } = useGoneOf('machine', models.flatMap(({ fleet }) => fleet?.machineId ?? []));
+  const awayText = useAwayText(models.map(fleetMachineOf));
   return useMemo(() => {
     const plans = new Map(rows.map(row => [row.modelId, row]));
-    return (model: Model) => stateOf(model, { allowance: plans.get(model.id), now, signIns, tested: tested[model.id], goneMachines });
-  }, [rows, now, signIns, tested, goneMachines]);
+    return (model: Model) => stateOf(model, {
+      allowance: plans.get(model.id), now, signIns, tested: tested[model.id], goneMachines, away: awayText(fleetMachineOf(model)),
+    });
+  }, [rows, now, signIns, tested, goneMachines, awayText]);
 }
 
 /** "until Friday", "until 14:00": as near as a person thinks of it. */
@@ -81,6 +90,7 @@ export function useStateText(): (state: ModelState, now?: number) => string {
   const { t, formatNumber } = useI18n();
   const nearTime = useNearTime();
   return (state, now = serverNow()) => {
+    if (state.kind === 'away') return state.text;
     if (state.kind !== 'left' && state.kind !== 'usedUp') return t(`aiModels.state.${state.kind}`);
     const percent = state.kind === 'left' ? formatNumber(state.percent / 100, { style: 'percent', maximumFractionDigits: 0 }) : '';
     if (!state.until) return t(`aiModels.state.${state.kind}`, { percent });

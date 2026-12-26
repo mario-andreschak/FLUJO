@@ -697,6 +697,19 @@ describe('choosing for a step', () => {
     await waitFor(() => expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['calendar-5does not answer', 'calendar-26', 'mailis switched off']));
   });
 
+  it('says of an AI and an app of another machine that it is away, and still offers them', async () => {
+    const machineId = `m_${'a'.repeat(26)}`;
+    const notes = { ...app('notes-laptop'), transport: 'streamable', serverUrl: `http://127.0.0.1:4200/api/fleet/machines/${machineId}/mcp/notes` } as ReturnType<typeof app>;
+    renderAgents({ agents: [report()], models: [ai('Claude'), { ...ai('Brain'), id: `fleet:${machineId}:0123456789ab` }], apps: [notes], address: page, answer: async asked => (asked.startsWith('/api/fleet/linked')
+      ? answered({ machines: [{ machineId, name: 'Laptop', awaySince: '2026-12-25T10:00:00.000Z' }] }) : notFound) });
+    fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'AI model' }));
+    expect(await screen.findByRole('option', { name: /Brain.*Not reachable since/ })).not.toHaveAttribute('aria-disabled', 'true');
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'AI model' }), { key: 'Escape' });
+    click(await screen.findByRole('button', { name: 'Add an app' }));
+    click(await screen.findByRole('menuitem', { name: /notes-laptop.*Not reachable since/ }));
+    expect(await screen.findByRole('button', { name: /notes-laptop.*Not reachable since/ })).toBeInTheDocument();
+  });
+
   it('says plainly that an AI could not make a change, with the words of the program behind Details', async () => {
     jest.spyOn(flowService, 'improveFlow').mockResolvedValue({ success: false, error: 'No usable specification.' });
     renderAgents({ agents: [report()], address: page });

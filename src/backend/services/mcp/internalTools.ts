@@ -63,6 +63,7 @@ import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { handOverWaitingRun } from './flowToolContinuations';
 import { runOfOwnerScope } from './ownerScope';
 import { choicesOfChat, type ChosenForAutomation } from '@/backend/services/scheduler/choicesOfAutomation';
+import { inFolderOfAsker } from '@/backend/services/projects/chatFolder';
 import { chatOfPerson, zoneOfPerson } from '@/backend/services/scheduler/personOfChat';
 import { toolCallInFlightOf, withToolCallOfRun } from './toolCallsInFlight';
 import { whyAgentCannotRun } from '@/backend/services/flow/appsAgentsNeed';
@@ -700,19 +701,21 @@ async function executeFlow(args: Record<string, unknown>, ownerScope?: string): 
   if (callsGoInACircle(chain)) return textResult({ error: CIRCLE_MESSAGE }, true);
 
   // A flow that may wait for a person runs saved, so it can stop and come back (#1095).
-  const conversationId = !getHarnessExecution() && await runMayWaitForPerson(flow, (id) => resolveFlow(id))
-    ? randomUUID() : undefined;
+  const isSaved = !getHarnessExecution() && await runMayWaitForPerson(flow, (id) => resolveFlow(id));
+  const conversationId = isSaved ? randomUUID() : undefined;
+  const asker = await chatOfPerson(ownerScope);
   return executeFlowChain.run(chain, async () => {
     await assertBundledFlujoWorkloadEffectCurrent();
-    const result = await runFlow({
+    const result = await inFolderOfAsker(asker?.conversationId, conversationId, (runId) => runFlow({
       flowId: flow.id,
       prompt: String(args?.input ?? ''),
       source: 'internal',
-      mode: conversationId ? 'conversation' : 'ephemeral',
-      ...(conversationId ? { conversationId, userTurn: true } : {}),
+      mode: isSaved ? 'conversation' : 'ephemeral',
+      ...(runId ? { conversationId: runId } : {}),
+      ...(isSaved ? { userTurn: true } : {}),
       flujo: true,
       requireApproval: false,
-    });
+    }));
     if (result.flowNotFound) {
       return textResult({ error: result.error?.message ?? `Flow not found: ${result.flowNotFound.name}` }, true);
     }

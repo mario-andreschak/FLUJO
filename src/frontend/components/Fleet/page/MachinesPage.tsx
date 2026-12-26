@@ -11,6 +11,7 @@ import { GoneHere } from '@/frontend/components/trash/Gone';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { useIsReached } from '@/frontend/hooks/useIsReached';
+import { useIsSmallWindow } from '@/frontend/hooks/useIsSmallWindow';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import { lazyEssential } from '@/frontend/lazy';
@@ -22,6 +23,7 @@ import AddSheet from '../sheets/AddSheet';
 import FactoryConnection from '../teams/FactoryConnection';
 import { factoryTreeSummary, useFactoryTree } from '../teams/useFactoryTree';
 import { isBuilding } from '../creations';
+import { isReadableOnPhone } from '../map/usePlaces';
 import { useFleetAction } from '../useFleetAction';
 import MachineList from './MachineList';
 import { keyOf, openedOf, sectionsOf, type Entry, type ShownPart } from './machineOrder';
@@ -69,7 +71,7 @@ export default function MachinesPage() {
   const thisMachine = overview?.thisMachine;
   const thisId = thisMachine?.machineId;
   const { opened, open } = address;
-  const { waitingOn, workingHere } = useChatsOnMachines(thisId);
+  const { waitingOn, isWaitingKnown, workingHere } = useChatsOnMachines(thisId);
   const known = [...(overview?.swarms ?? []), ...(factoryTree.snapshot && thisId ? [factoryTreeSummary(factoryTree.snapshot, thisId)] : [])];
   const isUnknownTeam = opened?.kind === 'team' && !opened.on && !known.some(({ swarmId }) => swarmId === opened.id);
   const older = useOlderTeams(thisId, show === 'teams' || search !== '' || isUnknownTeam, known);
@@ -85,6 +87,7 @@ export default function MachinesPage() {
   }, [refresh, readBuilding]);
   const several = useSeveralMachines({ actions, refresh: refreshAll, unlessUndone, leave: address.leave });
 
+  const isPhone = useIsSmallWindow();
   const title = t('machines.page.title');
   if (!thisMachine) {
     return (
@@ -122,6 +125,7 @@ export default function MachinesPage() {
     unlessUndone,
     nameOf,
     waitingOn,
+    isWaitingKnown,
     stateOf,
     open,
     hrefOf: address.hrefOfOpened,
@@ -139,7 +143,9 @@ export default function MachinesPage() {
   const openedEntry = opened && entries.find((entry) => keyOf(openedOf(entry, thisMachine.machineId)) === keyOf(opened));
   const isReadingStill = building.loading || !outside.isRead || (isUnknownTeam && !older.isRead);
   const isGone = opened && !openedEntry && !became && !isReadingStill;
-  const { isMap, isBeside } = address;
+  const { isBeside } = address;
+  const offersMap = !isPhone || isReadableOnPhone({ ...everything, openKey: opened && keyOf(opened), hrefOf: address.hrefOfOpened, stateOf }, words);
+  const isMap = address.isMap && offersMap;
   const goneMachine = isGone && opened.kind === 'machine' ? opened.id : undefined;
   const shownEntry = openedEntry ?? (isMap || goneMachine ? undefined : entries[0]);
   const openKey = shownEntry && keyOf(openedOf(shownEntry, thisMachine.machineId));
@@ -183,48 +189,56 @@ export default function MachinesPage() {
     </>
   );
 
+  const status = <Typography role="status" variant="body2" color="textSecondary">{said}</Typography>;
+  const content = (
+    <Box sx={{ pt: 2 }}>
+      <Notices fleet={fleet} building={building} outsideProblem={outside.problem} />
+      {unlessUndone.problem && <Box sx={{ mb: 2 }}><FleetProblemAlert dense problem={unlessUndone.problem} onClose={unlessUndone.forgetProblem} /></Box>}
+      {outside.deletion.failed && <Box sx={{ mb: 2 }}><Failed reason={outside.deletion.failed.reason} onClose={outside.deletion.forgetFailure}>{outside.deletion.failed.text}</Failed></Box>}
+      {several.failed && <Box sx={{ mb: 2 }}><SeveralFailed failed={several.failed} onClose={several.forgetFailed} /></Box>}
+      {isGone && opened.kind !== 'machine' && <Alert severity="info" sx={{ mb: 2 }} onClose={address.close}>{t('magicLink.notFound')}</Alert>}
+      <ListAndDetails
+        list={list}
+        details={goneMachine ? <GoneHere key={goneMachine} kind="machine" id={goneMachine} onBack={() => refreshAll({ fresh: true })} /> : shownEntry && (
+          <OpenedDetails
+            key={openKey}
+            entry={shownEntry}
+            page={page}
+            address={address}
+            onShowOnMap={offersMap && !isMap ? () => address.showMap(true) : undefined}
+            creations={creations}
+            factoryTree={factoryTree}
+            onAgentChanged={outside.put}
+            onDeleteAgent={(agent) => { address.leave(agent.id); void outside.deletion.remove([agent]); }}
+          />
+        )}
+        detailsOpen={(openedEntry !== undefined || goneMachine !== undefined) && !isBeside}
+        suggested={shownEntry !== undefined}
+        onBack={address.close}
+      />
+    </Box>
+  );
+
   return (
     <>
       <PageHead title={title} action={(isMap || !isAlone) && add} />
       <Box sx={{ mt: 2 }}>
-        <TabbedContent
-          label={title}
-          tabs={VIEWS.map((key) => ({ key, label: t(`machines.page.tab.${key}`) }))}
-          selected={isMap ? 'map' : 'list'}
-          onSelect={(key) => { several.end(); address.showMap(key === 'map'); }}
-          action={(
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
-              <Typography role="status" variant="body2" color="textSecondary">{said}</Typography>
-              {isMap && <MoreMenu label={t('machines.more', { name: title })} items={more} />}
-            </Box>
-          )}
-        >
-          <Box sx={{ pt: 2 }}>
-            <Notices fleet={fleet} building={building} outsideProblem={outside.problem} />
-            {unlessUndone.problem && <Box sx={{ mb: 2 }}><FleetProblemAlert dense problem={unlessUndone.problem} onClose={unlessUndone.forgetProblem} /></Box>}
-            {outside.deletion.failed && <Box sx={{ mb: 2 }}><Failed reason={outside.deletion.failed.reason} onClose={outside.deletion.forgetFailure}>{outside.deletion.failed.text}</Failed></Box>}
-            {several.failed && <Box sx={{ mb: 2 }}><SeveralFailed failed={several.failed} onClose={several.forgetFailed} /></Box>}
-            {isGone && opened.kind !== 'machine' && <Alert severity="info" sx={{ mb: 2 }} onClose={address.close}>{t('magicLink.notFound')}</Alert>}
-            <ListAndDetails
-              list={list}
-              details={goneMachine ? <GoneHere key={goneMachine} kind="machine" id={goneMachine} onBack={() => refreshAll({ fresh: true })} /> : shownEntry && (
-                <OpenedDetails
-                  key={openKey}
-                  entry={shownEntry}
-                  page={page}
-                  address={address}
-                  creations={creations}
-                  factoryTree={factoryTree}
-                  onAgentChanged={outside.put}
-                  onDeleteAgent={(agent) => { address.leave(agent.id); void outside.deletion.remove([agent]); }}
-                />
-              )}
-              detailsOpen={(openedEntry !== undefined || goneMachine !== undefined) && !isBeside}
-              suggested={shownEntry !== undefined}
-              onBack={address.close}
-            />
-          </Box>
-        </TabbedContent>
+        {offersMap ? (
+          <TabbedContent
+            label={title}
+            tabs={VIEWS.map((key) => ({ key, label: t(`machines.page.tab.${key}`) }))}
+            selected={isMap ? 'map' : 'list'}
+            onSelect={(key) => { several.end(); address.showMap(key === 'map'); }}
+            action={(
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+                {status}
+                {isMap && <MoreMenu label={t('machines.more', { name: title })} items={more} />}
+              </Box>
+            )}
+          >
+            {content}
+          </TabbedContent>
+        ) : <>{status}{content}</>}
       </Box>
       <AddSheet address={address} page={page} accounts={overview.accounts} building={building} onAgentConnected={outside.put} />
       <AccountsSheet isOpen={address.isAccountsOpen} accounts={overview.accounts} page={page} onChanged={refresh} onClose={address.closeAccounts} />

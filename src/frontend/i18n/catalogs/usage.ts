@@ -46,6 +46,8 @@ export const usageMessageRows = {
   'usage.plan.models': ['AI models on this plan', 'Modelos de IA de este plan', 'KI-Modelle in diesem Tarif', 'Modèles d’IA de cet abonnement', 'Modelli di IA di questo piano', 'Modelos de IA deste plano', '使用此套餐的 AI 模型'],
   'usage.spent': ['spent', 'gastado', 'ausgegeben', 'dépensé', 'speso', 'gasto', '已花费'],
   'usage.cost.plan': ['in your plan', 'en tu plan', 'in deinem Tarif', 'dans votre abonnement', 'nel tuo piano', 'no seu plano', '包含在套餐中'],
+  'usage.cost.planThere': ['in the plan on {name}', 'en el plan de {name}', 'im Tarif auf {name}', 'dans l’abonnement sur {name}', 'nel piano su {name}', 'no plano em {name}', '包含在 {name} 的套餐中'],
+  'usage.cost.paidBy': ['paid by {name}', 'lo paga {name}', 'bezahlt von {name}', 'payé par {name}', 'lo paga {name}', 'pago por {name}', '由 {name} 支付'],
   'usage.cost.nothing': ['nothing', 'nada', 'nichts', 'rien', 'nulla', 'nada', '免费'],
   'usage.cost.below': ['less than {sum}', 'menos de {sum}', 'weniger als {sum}', 'moins de {sum}', 'meno di {sum}', 'menos de {sum}', '不到 {sum}'],
   'usage.notReported': ['not reported', 'sin datos', 'nicht gemeldet', 'non indiqué', 'non indicato', 'não informado', '未提供'],

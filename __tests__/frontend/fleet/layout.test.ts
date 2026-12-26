@@ -74,6 +74,17 @@ describe('where everything stands on the map', () => {
     expect(layoutFleet(thisMachine, [], [])).toMatchObject({ nodes: [{ id: IDS.studio }], rings: [], links: [] });
   });
 
+  it.each([2, 3, 6, 12])('covers none of the %i teams of a machine with another', (count) => {
+    const teams = Array.from({ length: count }, (_, index) => ({ ...swarms[2], swarmId: `team-${index}` }));
+    const laptop = machines.find(({ machineId }) => machineId === IDS.laptop)!;
+    const { nodes } = layoutFleet(thisMachine, [{ ...laptop, swarms: teams }], teams);
+    const placed = nodes.flatMap((node) => (node.kind === 'swarm' ? [node] : []));
+    expect(placed).toHaveLength(count);
+    for (const [index, one] of placed.entries()) {
+      for (const other of placed.slice(index + 1)) expect(Math.hypot(one.x - other.x, one.y - other.y)).toBeGreaterThanOrEqual(one.r + other.r);
+    }
+  });
+
   it('lists a team once that the machine and the overview both tell about', () => {
     const laptop = machines.find(({ machineId }) => machineId === IDS.laptop)!;
     const { nodes } = layoutFleet(thisMachine, [{ ...laptop, swarms: [swarms[2]] }], swarms);
