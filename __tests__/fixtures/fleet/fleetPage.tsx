@@ -1,6 +1,7 @@
 /** The page Machines rendered against recorded answers of every fleet route, for the tests that click through it. */
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createStore } from 'zustand/vanilla';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import MachinesPage from '@/frontend/components/Fleet';
 import { FLEET_EVENT_NAME } from '@/frontend/components/Fleet/useFleetOverview';
@@ -105,7 +106,6 @@ export function installFetch(options: FleetMockOptions = {}) {
   }) as typeof fetch;
 }
 
-const listeners = new Set<() => void>();
 /** The chats change while the page is open. */
 export let chatsBecome: (chats: readonly ConversationListItem[], areChatsKnown?: boolean) => void;
 
@@ -113,17 +113,12 @@ export let chatsBecome: (chats: readonly ConversationListItem[], areChatsKnown?:
 function chatsAre(chats: readonly ConversationListItem[], areKnown: boolean) {
   const store = createChatStore();
   const begin = store.getState();
-  let state = begin;
-  const say = (rows: readonly ConversationListItem[], isKnown: boolean) => {
-    state = { ...begin, rows: new Map(rows.map((chat) => [chat.id, chat])), list: { ...begin.list, loaded: isKnown }, mattersLoaded: isKnown };
-  };
-  say(chats, areKnown);
-  chatsBecome = (next, isKnown = true) => act(() => { say(next, isKnown); for (const listener of listeners) listener(); });
-  const first = state;
-  return {
-    ...store, start: () => () => undefined, getState: () => state, getInitialState: () => first,
-    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
-  };
+  const stateOf = (rows: readonly ConversationListItem[], isKnown: boolean) => (
+    { ...begin, rows: new Map(rows.map((chat) => [chat.id, chat])), list: { ...begin.list, loaded: isKnown }, mattersLoaded: isKnown }
+  );
+  const played = createStore(() => stateOf(chats, areKnown));
+  chatsBecome = (next, isKnown = true) => act(() => played.setState(stateOf(next, isKnown)));
+  return { ...store, ...played, start: () => () => undefined };
 }
 
 /** Opens the page at an address such as `?machine=<id>`. `prepare` changes the recorded answers before it is read. */
