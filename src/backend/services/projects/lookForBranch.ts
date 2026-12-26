@@ -23,7 +23,7 @@ async function look(folder: string, chats: Set<string>): Promise<void> {
   });
   if (knownBranch(folder) === undefined) rememberBranches([{ path: folder, branch: null }]);
   const { tellSetup } = await import('@/backend/execution/flow/chatSetup/tellSetup');
-  await Promise.all([...chats].map(tellSetup));
+  await Promise.all([...chats].map(id => tellSetup(id)));
 }
 
 /** Nobody has looked at this folder since FLUJO started. Its branch is read now, and the chat says it as soon as it is known. */

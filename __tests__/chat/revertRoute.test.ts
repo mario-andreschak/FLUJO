@@ -154,7 +154,7 @@ describe('conversation revert route', () => {
     const response = await preview('m2');
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ files: [{ shown: 'second.ts', kind: 'changed' }], isElsewhere: true, chatMessageCount: 2 });
+    expect(await response.json()).toMatchObject({ files: [{ shown: 'second.ts', kind: 'changed' }], isElsewhere: true, seen: { own: 1, answers: 1 } });
     expect(changedMock).toHaveBeenCalledWith({ ...CHAT, since: 2 });
   });
 

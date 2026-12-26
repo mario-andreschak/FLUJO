@@ -121,7 +121,7 @@ it('reads the same when nobody is asked, and looks for itself', async () => {
   await begin(chat, 'writes');
   executionEventBus.emitterFor('looks')({ type: 'tool:progress', toolCallId: 'writes', name: 'run_it', progress: 1, message: 'copied 1 of 3\n' });
   await waitUntil(async () => (await fs.readFile(path.join(conversationLogFiles(), 'looks.jsonl'), 'utf8')).includes('"tool:output"'));
-  await fs.writeFile(path.join(project, 'looks.txt'), 'new');
+  await appDoes(chat, 'writes', () => fs.writeFile(path.join(project, 'looks.txt'), 'new'));
   expect(await askedAfterRestart(chat)).toEqual([]);
   const { messages, status } = (await loadConversationState('looks'))!;
   expect(status).toBe('awaiting_tool_approval');

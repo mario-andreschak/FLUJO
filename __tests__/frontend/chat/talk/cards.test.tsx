@@ -10,6 +10,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ConversationListItem, Matter } from '@/shared/types/chatPage';
 import { SEND_KEYS } from '@/shared/types/fleet';
 import type { WorkflowRunView } from '@/shared/types/workflow';
+import { showDetails } from '../../../helpers/showDetails';
 import type { StandInServer } from '../standInServer';
 import { aWhile } from '../chatWindow';
 import { choose, click, fieldOf, messageWith, openTalk, wait, withMatter, write } from './openTalk';
@@ -548,6 +549,7 @@ describe('what is finished', () => {
     expect(screen.getByText(/^Another program has a\.docx open/)).toBeTruthy();
     back.mockRejectedValueOnce(new Error('offline'));
     await click('Undo');
+    await showDetails();
     expect(screen.getByText(/offline/)).toBeTruthy();
   });
 

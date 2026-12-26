@@ -2,9 +2,9 @@
 // where a second time could hurt somebody outside does the person say it (docs/architecture/goes-on-by-itself.md).
 import type OpenAI from 'openai';
 import { mayReachOthers } from '@/backend/services/approvals/askedCall';
-import { stricterLevel } from '@/backend/services/approvals/needsApproval';
 import { asksAtLeast } from '@/backend/services/approvals/permissions';
 import { askEarlierFiles } from '@/backend/services/earlierFiles/earlierFilesWorker';
+import { stricterLevel } from '@/shared/types/approval';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { CutOffCall } from '@/shared/types/chatPage';
 import type { RecoveryToolEffect } from '@/shared/types/execution/events';
