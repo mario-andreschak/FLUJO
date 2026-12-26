@@ -17,6 +17,8 @@ const SCREENS = [{ width: 1440, height: 900 }, { width: 390, height: 844 }];
 const LONGEST_WAIT_MS = 5_000;
 /** In the longest chat a place or a word is there within a second, and what the page holds does not grow with reading. */
 const PLACE_MS = 1_000;
+/** A longer stop of the page is felt while a person reads or types. */
+const FELT_STOP_MS = 100;
 const MOST_PAGE_MB = 400;
 const MOST_GROWTH = 1.1;
 const SERVER_BLOCKED_MS = 1_000;
@@ -32,7 +34,7 @@ const USAGE = `Usage: node scripts/lots-of-data-acceptance.mjs [--size little|mu
 Starts a throwaway FLUJO from the production build with that much data (default: huge), opens every page at 1440 px and
 390 px, works in its longest chat, and writes results.json, results.md and a screenshot of each page to DIR
 (default: lots-of-data/<size> in flujo-drive's evidence folder). Fails when a page or a step in the chat fails, lets the person wait
-for more than ${LONGEST_WAIT_MS / 1000} s (${PLACE_MS / 1000} s for a place in the chat), holds more than ${MOST_PAGE_MB} MB or more and more of the chat, or blocks the server for more than ${SERVER_BLOCKED_MS / 1000} s; the other numbers are there to compare.`;
+for more than ${LONGEST_WAIT_MS / 1000} s (${PLACE_MS / 1000} s for a place in the chat), stops for more than ${FELT_STOP_MS} ms in an enormous answer, holds more than ${MOST_PAGE_MB} MB or more and more of the chat, or blocks the server for more than ${SERVER_BLOCKED_MS / 1000} s; the other numbers are there to compare.`;
 
 /** What the server did between two moments, from the lines watch-server.cjs writes. */
 export function serverBetween(lines, from, to) {
@@ -245,6 +247,30 @@ function chatSteps(seeded, baseUrl) {
   };
   return [
     { name: 'open the longest chat at its end', route: longest, work: atItsEnd },
+    { name: 'open an enormous answer, read in it and write below it', route: `/chat?conversation=${seeded.chats.pictures}`, async work(page) {
+      await untilTalk(page);
+      await untilQuiet(page);
+      const asked = Date.now();
+      await page.evaluate((address) => {
+        window.__watch.longTask = 0;
+        window.history.pushState(null, '', address);
+      }, `/chat?conversation=${seeded.chats.biggestAnswer}`);
+      await page.waitForFunction((selector) => document.querySelector(selector)?.textContent.length > 1_000 && document.querySelectorAll(selector).length === 2, MESSAGES, { timeout: PATIENCE_MS });
+      const waitMs = Date.now() - asked;
+      const { x, y } = await page.evaluate(scrollMessages);
+      await page.mouse.move(x, y);
+      for (let turn = 0; turn < TURNS_A_ROUND; turn += 1) {
+        await page.mouse.wheel(0, turn % 20 < 10 ? -1_200 : 1_200);
+        await page.waitForTimeout(16);
+      }
+      await messageBox(page).pressSequentially('And what does that mean for me?', { delay: 30 });
+      await page.waitForTimeout(200);
+      const longest = Math.round(await page.evaluate(() => window.__watch.longTask));
+      return {
+        reached: true, waitMs, mostMs: PLACE_MS, note: `the longest stop took ${longest} ms`,
+        ...(longest > FELT_STOP_MS ? { problem: `the page stopped for ${longest} ms` } : {}),
+      };
+    } },
     { name: 'open the longest meeting at its end', route: `/chat?conversation=${seeded.chats.longestMeeting}`, work: atItsEnd },
     { name: 'see who takes part in the longest meeting', route: `/chat?conversation=${seeded.chats.longestMeeting}`, async work(page) {
       await untilTalk(page);

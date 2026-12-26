@@ -159,7 +159,7 @@ describe('the list', () => {
     await press('Undo');
     await waitFor(() => expect(update).toHaveBeenCalledTimes(4));
     await waitFor(() => expect(known()).toEqual(before));
-    await press('Star');
+    await press('Add a star');
     expect(await screen.findByText('3 automations changed')).toBeInTheDocument();
     await waitFor(() => expect(known().report).toEqual([false, true, 'Work']));
     await press('Undo');
