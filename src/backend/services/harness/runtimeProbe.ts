@@ -27,7 +27,7 @@ export class HarnessRealToolRan extends Error {
 }
 
 export async function probeHarnessRuntime(run: HarnessRun, operation: Extract<HarnessOperation, { kind: 'probe' }>,
-  driver: Pick<HarnessExecutionScope, 'signal' | 'beforeCall' | 'afterCall' | 'asked' | 'earlier'> & { quiet: QuietRecord }) {
+  driver: Pick<HarnessExecutionScope, 'signal' | 'beforeCall' | 'afterCall' | 'asked' | 'earlier' | 'begunAt'> & { quiet: QuietRecord }) {
   const { example } = operation;
   const invocation = run.caseInvocations?.[example.id];
   const runtime = (invocation && run.runtimeVariants?.[invocation]) || run.runtime!;
@@ -45,7 +45,7 @@ export async function probeHarnessRuntime(run: HarnessRun, operation: Extract<Ha
   const trace: HarnessToolTrace[] = [];
   return withFlowRunAdmission(permit, () => whileActive(driver.signal, driver.quiet, async (signal, activity, outsideWork) => {
     const scope: HarnessExecutionScope = { signal, activity, outsideWork, beforeCall: driver.beforeCall, afterCall: driver.afterCall,
-      asked: driver.asked, earlier: driver.earlier,
+      asked: driver.asked, earlier: driver.earlier, begunAt: driver.begunAt,
       runtime, calls: 0, replayed: 0, prompts: [], trace,
       resourceSnapshots: run.resourceSnapshots ??= {},
       personaToolPolicy: run.casePersonaToolPolicies?.[example.id],

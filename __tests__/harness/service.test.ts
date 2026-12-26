@@ -355,6 +355,8 @@ describe('waits, stops and restarts', () => {
     await waitUntil(async () => (await getHarnessRun(id)).waiting !== undefined);
     expect(await getHarnessRun(id)).toMatchObject({ status: 'pending', waiting: { reason: 'busy', ai: 'small' } });
     busy = false;
+    const { now } = Date;
+    jest.spyOn(Date, 'now').mockImplementation(() => now() + 90_000);
     await driveHarnessRun(id);
     const run = await getHarnessRun(id);
     expect(run.status).toBe('completed');
