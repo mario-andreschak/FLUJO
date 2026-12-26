@@ -43,7 +43,7 @@ describe('prepareCodexModelCatalogSnapshot', () => {
     expect(readMock).toHaveBeenNthCalledWith(1, path.join('C:\\Users\\test', '.codex', 'models_cache.json'),
       16 * 1024 * 1024, { allowSymbolicLink: true });
     expect(mockFs.mkdir).toHaveBeenCalledWith(parent, { recursive: true, mode: 0o700 });
-    expect(mockFs.mkdtemp).toHaveBeenCalledWith(path.join(parent, 'codex-model-catalog-'));
+    expect(mockFs.mkdtemp).toHaveBeenCalledWith(path.toNamespacedPath(path.join(parent, 'codex-model-catalog-')));
     expect(mockFs.chmod).toHaveBeenCalledWith(directory, 0o700);
     expect(mockFs.writeFile).toHaveBeenCalledWith(snapshotPath, compatibleCatalog, { flag: 'wx', mode: 0o600 });
     expect(readMock).toHaveBeenNthCalledWith(2, snapshotPath, 16 * 1024 * 1024);

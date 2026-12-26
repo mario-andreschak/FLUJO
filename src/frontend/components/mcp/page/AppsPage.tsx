@@ -274,6 +274,7 @@ export default function AppsPage() {
                 onRename={name => void rename(opened.name, name)}
                 onRestart={() => void restart(opened.name)}
                 onInstall={kind => void install(opened.name, kind)}
+                onChooseFile={() => picker.current?.click()}
                 onEndInstallation={() => void store.endInstallation(opened.name)}
                 onLook={() => void store.look()}
                 onComputer={() => setIsComputerOpen(true)}

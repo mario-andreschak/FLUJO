@@ -6,7 +6,8 @@ import type { Core } from './core';
 import type { ChatListCopy } from './list';
 import type { MattersCopy } from './matters';
 import type { SavedPlace, UnsentMessage } from './deviceStorage';
-import { findMessage, joinBeside, joinPages, leaveEndOpen, letGo, PAGE_SIZE } from './messagePages';
+import { findMessage, joinBeside, joinPages, leaveEndOpen, letGo } from './messagePages';
+import { PAGE_SIZE } from './pageSize';
 import { createNumberedCopy, type NumberedCopy } from './numberedCopy';
 import type { ReadingPlace } from './state';
 

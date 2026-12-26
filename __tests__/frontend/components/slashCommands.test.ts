@@ -4,7 +4,7 @@ import {
   literalSlashText,
   parseSlashCommand,
 } from '@/frontend/components/Chat/slashCommands';
-import { translate } from '@/frontend/i18n/core';
+import { translate } from '@/frontend/i18n/messages';
 import { SUPPORTED_LOCALES } from '@/frontend/i18n/locales';
 
 describe('slash command parsing (#1225)', () => {

@@ -1,4 +1,6 @@
+import { createTranslate } from './core';
 import type { SupportedLocale } from './locales';
+import { openingMessageRows } from './catalogs/opening';
 import { globalMessageRows } from './catalogs/global';
 import { sharedMessageRows } from './catalogs/shared';
 import { settingsMessageRows } from './catalogs/settings';
@@ -59,10 +61,7 @@ import { machineChangeMessageRows } from './catalogs/machineChanges';
 import { fleetReachMessageRows } from './catalogs/fleetReach';
 import { phoneMessageRows } from './catalogs/phone';
 import { usageMessageRows } from './catalogs/usage';
-import type { MessageRow } from './schema';
-
-/** The place of each language in a row of messages. */
-export const PLACE_IN_ROW: Record<SupportedLocale, number> = { en: 0, es: 1, de: 2, fr: 3, it: 4, pt: 5, 'zh-CN': 6 };
+import { PLACE_IN_ROW, type MessageRow } from './schema';
 
 /**
  * Message order is English, Spanish, German, French, Italian, Portuguese,
@@ -70,10 +69,12 @@ export const PLACE_IN_ROW: Record<SupportedLocale, number> = { en: 0, es: 1, de:
  * locale entries impossible and keeps copy reviews pleasantly mechanical.
  */
 export const messageRows = {
+  ...openingMessageRows,
   'common.cancel': ['Cancel', 'Cancelar', 'Abbrechen', 'Annuler', 'Annulla', 'Cancelar', '取消'],
-  'shell.loading': ['Opening your workspace', 'Abriendo tu espacio de trabajo', 'Arbeitsbereich wird geöffnet', 'Ouverture de votre espace de travail', 'Apertura dello spazio di lavoro', 'Abrindo seu espaço de trabalho', '正在打开工作区'],
   'shell.skipToContent': ['Skip to content', 'Saltar al contenido', 'Zum Inhalt springen', 'Aller au contenu', 'Vai al contenuto', 'Ir para o conteúdo', '跳到内容'],
   'shell.bootstrap.noAnswer': ['FLUJO did not answer for a minute. Check that it is still running, then retry.', 'FLUJO no respondió durante un minuto. Comprueba que sigue en marcha y vuelve a intentarlo.', 'FLUJO hat eine Minute lang nicht geantwortet. Prüfe, ob es noch läuft, und versuche es dann erneut.', 'FLUJO n’a pas répondu pendant une minute. Vérifiez qu’il fonctionne toujours, puis réessayez.', 'FLUJO non ha risposto per un minuto. Controlla che sia ancora in esecuzione, poi riprova.', 'O FLUJO não respondeu por um minuto. Verifique se ele ainda está em execução e tente novamente.', 'FLUJO 已有一分钟没有响应。请确认它仍在运行，然后重试。'],
+  'shell.bootstrap.onlyItsComputer': ['This FLUJO is only open for the computer it runs on. You can change that there, in the settings under “Who can open FLUJO”.', 'Este FLUJO solo está abierto para el ordenador en el que se ejecuta. Puedes cambiarlo allí, en los ajustes, en «Quién puede abrir FLUJO».', 'Dieses FLUJO ist nur für den Computer offen, auf dem es läuft. Ändern kannst du das dort, in den Einstellungen unter „Wer FLUJO öffnen kann“.', 'Ce FLUJO n’est ouvert que pour l’ordinateur sur lequel il tourne. Vous pouvez changer cela là-bas, dans les réglages, sous « Qui peut ouvrir FLUJO ».', 'Questo FLUJO è aperto solo per il computer su cui è in esecuzione. Puoi cambiarlo lì, nelle impostazioni, in “Chi può aprire FLUJO”.', 'Este FLUJO só está aberto para o computador em que roda. Você pode mudar isso lá, nos ajustes, em “Quem pode abrir o FLUJO”.', '这个 FLUJO 只对运行它的电脑开放。你可以在那台电脑的设置中，在“谁可以打开 FLUJO”里更改。'],
+  'shell.bootstrap.notAtThisAddress': ['This FLUJO does not open at this address. Who can open it is in its settings, under “Who can open FLUJO”.', 'Este FLUJO no se abre en esta dirección. Quién puede abrirlo se indica en sus ajustes, en «Quién puede abrir FLUJO».', 'Dieses FLUJO öffnet sich nicht unter dieser Adresse. Wer es öffnen kann, steht in seinen Einstellungen unter „Wer FLUJO öffnen kann“.', 'Ce FLUJO ne s’ouvre pas à cette adresse. Ses réglages indiquent, sous « Qui peut ouvrir FLUJO », qui peut l’ouvrir.', 'Questo FLUJO non si apre a questo indirizzo. Chi può aprirlo è indicato nelle sue impostazioni, in “Chi può aprire FLUJO”.', 'Este FLUJO não abre neste endereço. Quem pode abri-lo está nos ajustes dele, em “Quem pode abrir o FLUJO”.', '这个 FLUJO 不在此地址开放。谁可以打开它，见其设置中的“谁可以打开 FLUJO”。'],
   'shell.bootstrap.slow': ['FLUJO is taking longer than usual to answer. Still trying…', 'FLUJO está tardando más de lo habitual en responder. Seguimos intentándolo…', 'FLUJO braucht länger als sonst für eine Antwort. Wir versuchen es weiter…', 'FLUJO met plus de temps que d’habitude à répondre. Nouvel essai en cours…', 'FLUJO sta impiegando più del solito a rispondere. Continuiamo a provare…', 'O FLUJO está demorando mais que o normal para responder. Ainda tentando…', 'FLUJO 的响应时间比平时长，仍在重试…'],
   'shell.bootstrap.migrating': ['Verifying and migrating workspace data. Your files are safe; the first upgrade can take a while.', 'Verificando y migrando los datos del espacio de trabajo. Tus archivos están a salvo; la primera actualización puede tardar un poco.', 'Arbeitsbereichsdaten werden geprüft und übertragen. Deine Dateien sind sicher; die erste Aktualisierung kann eine Weile dauern.', 'Vérification et migration des données de l’espace de travail. Vos fichiers sont en sécurité ; la première mise à niveau peut prendre un moment.', 'Verifica e migrazione dei dati dello spazio di lavoro. I tuoi file sono al sicuro; il primo aggiornamento può richiedere un po’ di tempo.', 'Verificando e migrando os dados do espaço de trabalho. Seus arquivos estão seguros; a primeira atualização pode demorar um pouco.', '正在验证并迁移工作区数据。你的文件是安全的；首次升级可能需要一些时间。'],
   'shell.bootstrap.ownerSignIn': ['Sign in as the owner to open this workspace.', 'Inicia sesión como propietario para abrir este espacio de trabajo.', 'Melde dich als Eigentümer an, um diesen Arbeitsbereich zu öffnen.', 'Connectez-vous en tant que propriétaire pour ouvrir cet espace de travail.', 'Accedi come proprietario per aprire questo spazio di lavoro.', 'Entre como proprietário para abrir este espaço de trabalho.', '请以所有者身份登录以打开此工作区。'],
@@ -109,6 +110,7 @@ export const messageRows = {
   'nav.quickActions.linkedTools': ['Linked tools for {app}', 'Herramientas vinculadas de {app}', 'Verknüpfte Tools für {app}', 'Outils liés à {app}', 'Strumenti collegati per {app}', 'Ferramentas vinculadas de {app}', '{app} 的关联工具'],
   'nav.quickActions.openTool': ['Start app for {tool}', 'Iniciar la aplicación para {tool}', 'App für {tool} starten', 'Démarrer l’application pour {tool}', 'Avvia l’app per {tool}', 'Iniciar aplicativo para {tool}', '为 {tool} 启动应用'],
   'language.title': ['Language', 'Idioma', 'Sprache', 'Langue', 'Lingua', 'Idioma', '语言'],
+  'language.coming': ['FLUJO switches as soon as the words of this language have arrived.', 'FLUJO cambia en cuanto lleguen las palabras de este idioma.', 'FLUJO wechselt, sobald die Wörter dieser Sprache da sind.', 'FLUJO change dès que les mots de cette langue sont arrivés.', 'FLUJO cambia appena arrivano le parole di questa lingua.', 'O FLUJO muda assim que as palavras deste idioma chegarem.', '这种语言的文字一到，FLUJO 就会切换。'],
   'settings.title': ['Settings', 'Configuración', 'Einstellungen', 'Paramètres', 'Impostazioni', 'Configurações', '设置'],
   'settings.section.globalEnv': ['Values apps share', 'Valores que comparten las apps', 'Werte, die Apps teilen', 'Valeurs partagées par les apps', 'Valori condivisi dalle app', 'Valores que os apps compartilham', '应用共享的值'],
   'settings.section.encryption': ['Password and keys', 'Contraseña y claves', 'Passwort und Schlüssel', 'Mot de passe et clés', 'Password e chiavi', 'Senha e chaves', '密码与密钥'],
@@ -200,3 +202,10 @@ export type PluralCategory = 'zero' | 'one' | 'two' | 'few' | 'many' | 'other';
 export type PluralTranslationKey = {
   [Key in TranslationKey]: Key extends `${infer Base}.${PluralCategory}` ? Base : never;
 }[TranslationKey];
+
+/** Over the words of all languages at once, so only the server and the tests take them from here. A page has `useI18n()`. */
+export const { translate, translatePlural } = createTranslate((locale, key) =>
+  (messageRows as Partial<Record<string, MessageRow>>)[key]?.[PLACE_IN_ROW[locale]]);
+
+export const wordsIn = (locale: SupportedLocale): Record<string, string> =>
+  Object.fromEntries(Object.entries(messageRows).map(([key, row]) => [key, row[PLACE_IN_ROW[locale]]]));

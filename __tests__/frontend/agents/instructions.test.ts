@@ -3,7 +3,8 @@ import { setBothWays } from '@/frontend/components/Agents/map/mapEdits';
 import { addStep, changeStep, detach, renameStep, addApp, appsOf } from '@/frontend/components/Agents/steps/stepEdits';
 import { aboutStep } from '@/frontend/components/Agents/steps/stepWords';
 import type { Flow } from '@/shared/types/flow';
-import { formatList, translate } from '@/frontend/i18n/core';
+import { formatList } from '@/frontend/i18n/core';
+import { translate } from '@/frontend/i18n/messages';
 import { agentOf, simpleAgent, step } from './testAgent';
 
 const en = { t: (key: never) => translate('en', key), formatList: (values: Iterable<string>) => formatList('en', values) } as unknown as Parameters<typeof aboutStep>[2];

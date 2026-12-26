@@ -14,7 +14,7 @@ import InsideAutomations from './install/InsideAutomations';
 import InstallResult from './install/InstallResult';
 import NeededValues from './install/NeededValues';
 import { useInstall } from './install/useInstall';
-import PackageFlowPreview from './PackageFlowPreview';
+import { PackageFlowPreview } from './lazily';
 
 export interface PackageInstallWizardProps {
   /** It stays the same while this is open. */

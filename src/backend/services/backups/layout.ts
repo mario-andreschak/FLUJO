@@ -16,8 +16,9 @@ export const CHAT_FILES = 'storage/run-resources/';
 /** Older backups had the programs of apps. */
 export const APPS_FOLDER = 'mcp-servers/';
 
-/** What is saved for each choice, a file for each entry. */
+/** What is saved for each choice, a file for each entry. It comes back in this order: first what opens the rest. */
 export const STORAGE_KEYS: Readonly<Record<string, readonly StorageKey[]>> = {
+  encryptionKey: [StorageKey.ENCRYPTION_KEY],
   models: [StorageKey.MODELS],
   mcpServers: [StorageKey.MCP_SERVERS],
   flows: [StorageKey.FLOWS],
@@ -25,7 +26,6 @@ export const STORAGE_KEYS: Readonly<Record<string, readonly StorageKey[]>> = {
   chatHistory: [StorageKey.CHAT_HISTORY],
   settings: [...COPYABLE_SETTINGS, StorageKey.SNAPSHOT_RETENTION_POLICY],
   globalEnvVars: [StorageKey.GLOBAL_ENV_VARS],
-  encryptionKey: [StorageKey.ENCRYPTION_KEY],
 };
 
 export function isRecord(value: unknown): value is Record<string, unknown> {

@@ -30,7 +30,8 @@ COPY . .
 RUN node scripts/verify-ci-node.mjs 24.22.1 --binary-only
 RUN node scripts/build-smoke-owner-issuer.mjs
 ARG FLUJO_EXECUTION_ADAPTER_MODULE=""
-RUN FLUJO_EXECUTION_ADAPTER_MODULE="$FLUJO_EXECUTION_ADAPTER_MODULE" NODE_OPTIONS=--max-old-space-size=4096 npm run build
+RUN FLUJO_EXECUTION_ADAPTER_MODULE="$FLUJO_EXECUTION_ADAPTER_MODULE" NODE_OPTIONS=--max-old-space-size=4096 npm run build \
+    && rm -rf .next/cache .next/trace .next/trace-build
 
 # ---- Runtime --------------------------------------------------------------
 FROM mirror.gcr.io/library/node:24.22.1-bookworm-slim@sha256:be8204d4bd327363357f532187b752ff62759c31bedf98e9e18fc08c9cbd605c AS runtime
@@ -111,11 +112,11 @@ COPY --from=builder /app/mcp-servers ./mcp-servers
 # Keep local lockfile targets available during the production install.
 COPY --from=builder /app/tooling/next-lint-glob ./tooling/next-lint-glob
 COPY --from=builder /app/packages/avatar-sdk ./packages/avatar-sdk
-# The browser that the builder fetched.
-COPY --from=builder /home/node/.cache/ms-playwright /home/node/.cache/ms-playwright
-RUN npm ci --omit=dev
+# The browser that the builder fetched. It gets its owner here: changing the owner later would keep every file twice.
+COPY --chown=node:node --from=builder /home/node/.cache /home/node/.cache
+RUN npm ci --omit=dev && rm -rf /root/.npm
 # The Debian libraries the browser requires, while this stage is still root.
-RUN npx --no-install patchright install-deps chromium
+RUN npx --no-install patchright install-deps chromium && rm -rf /var/lib/apt/lists/* /root/.npm
 COPY --from=builder /app/.next ./.next
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/next.config.mjs ./next.config.mjs
@@ -144,7 +145,7 @@ RUN mkdir -p \
       /app/data/workspaces/default-workspace/bash-utils \
       /app/data/workspaces/default-workspace/artifacts \
       /home/node/.npm \
-    && chown -R node:node /app/data /home/node
+    && chown -R node:node /app/data /home/node/.npm
 
 USER node
 

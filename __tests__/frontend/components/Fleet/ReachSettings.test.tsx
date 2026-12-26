@@ -7,7 +7,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import ReachSettings from '@/frontend/components/Fleet/ReachSettings';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
-import { translate, type Translator } from '@/frontend/i18n/core';
+import type { Translator } from '@/frontend/i18n/core';
+import { translate } from '@/frontend/i18n/messages';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import type { FleetProblem, FleetReachPatch, FleetReachView } from '@/shared/types/fleet';
 
@@ -89,6 +90,14 @@ function show() {
 const openTunnel = async () => fireEvent.click(await screen.findByRole('button', { name: t('machines.reach.tunnel') }));
 
 describe('ReachSettings', () => {
+  it('says in Docker that the address has to be given, with the lines to copy', async () => {
+    view = { ...baseView(), isInsideContainer: true, addresses: [] };
+    render(<ThemeProvider theme={createTheme()}><I18nProvider><ReachSettings /></I18nProvider></ThemeProvider>);
+    const note = await screen.findByTestId('fleet-reach-container');
+    expect(note).toHaveTextContent(t('fleet.reach.container'));
+    expect(note).toHaveTextContent('- "4210:4210" environment: FLUJO_FLEET_PUBLIC_URL: "http://192.168.1.20:4210"');
+  });
+
   it('shows each way in, its state and the addresses linked machines use', async () => {
     show();
     expect(await screen.findByText('https://calm-river.trycloudflare.com')).toBeInTheDocument();
