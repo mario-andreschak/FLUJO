@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import LeftOutNotice from '@/frontend/components/LeftOutNotice';
+import AddressSettings from '@/frontend/components/Settings/AddressSettings';
 import RuntimeEnvironmentSettings from '@/frontend/components/Settings/RuntimeEnvironmentSettings';
 import type { StartValues } from '@/frontend/components/Settings/useStartValues';
 import { installChangeStream } from '../../helpers/changeStream';
@@ -40,9 +41,11 @@ const type = async (name: string, value: string) => {
 };
 
 it('says at the field what is wrong with a value, and saves nothing', async () => {
-  render(<RuntimeEnvironmentSettings open />);
-  await type('FLUJO_PORT', '80a');
+  const address = render(<AddressSettings />);
+  await type('Port', '80a');
   expect(await screen.findByText('A port is a number from 1 to 65535.')).toBeInTheDocument();
+  address.unmount();
+  render(<RuntimeEnvironmentSettings open />);
   await type('CODEX_HOME', 'my codex');
   expect(await screen.findByText('This is not the whole path of a folder.')).toBeInTheDocument();
   expect(sent).toEqual([]);
@@ -50,8 +53,8 @@ it('says at the field what is wrong with a value, and saves nothing', async () =
 
 it('says what only the computer can tell in the same words', async () => {
   refusal = 'taken';
-  render(<RuntimeEnvironmentSettings open />);
-  await type('FLUJO_PORT', '5000');
+  render(<AddressSettings />);
+  await type('Port', '5000');
   expect(await screen.findByText(/Another program on this computer uses this port\. Take another number\./)).toBeInTheDocument();
   expect(screen.queryByText('Saved')).toBeNull();
 });

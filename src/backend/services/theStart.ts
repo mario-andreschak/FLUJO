@@ -1,8 +1,11 @@
 import { noteWhatWorked, USUAL_PORT, type Start } from '../../../bin/start-values.mjs';
 import { isLiveAddressName, RUNTIME_ENVIRONMENT_DEFINITIONS, type StartNews } from '@/shared/runtimeEnvironment';
+import type { Moves } from '@/shared/types/changes';
 import { getDataDir } from '@/utils/paths';
+import { tellChangeEverywhere } from '@/utils/workspaceChanges';
 
-const runtime = ((globalThis as { __flujoStart?: { start?: Start; chosen?: Record<string, string>; isOtherFolder?: boolean } }).__flujoStart ??= {});
+interface Runtime { start?: Start; chosen?: Record<string, string>; isOtherFolder?: boolean; moves?: Moves }
+const runtime = ((globalThis as { __flujoStart?: Runtime }).__flujoStart ??= {});
 
 /** What the launcher says about this start. Without a launcher everything was set where FLUJO is started. */
 export function theStart(): Start {
@@ -23,6 +26,14 @@ export async function noteThisStart(): Promise<void> {
   runtime.chosen = chosen;
   runtime.isOtherFolder = Boolean(folder && !folder.isSaid);
 }
+
+/** Says to every page at which port FLUJO starts again, while it still can. */
+export function tellNewAddress(configured: Readonly<Record<string, string>>): void {
+  if (!startNews(configured).waiting.includes('FLUJO_PORT')) return;
+  runtime.moves = { from: theStart().port, to: configured.FLUJO_PORT?.trim() || USUAL_PORT };
+  tellChangeEverywhere('address');
+}
+export const whereItMoves = () => runtime.moves;
 
 export function folderIsKnown(): void {
   runtime.isOtherFolder = false;

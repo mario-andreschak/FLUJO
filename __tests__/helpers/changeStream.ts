@@ -30,6 +30,11 @@ export class ChangeStream extends EventTarget {
     this.say('changed', { topics });
   }
 
+  /** FLUJO ends, and starts again at another port. */
+  moves(from: string, to: string): void {
+    this.say('changed', { topics: ['address'], moves: { from, to } });
+  }
+
   ping(): void {
     this.say('ping', { from: {} });
   }

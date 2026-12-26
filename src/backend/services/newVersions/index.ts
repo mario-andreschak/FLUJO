@@ -6,6 +6,8 @@ import {
 import { otherInstances } from '../../../../scripts/local-instance.mjs';
 import { runningChatsWith, workspacesWithConversations } from '@/backend/execution/flow/conversationStateRegistry';
 import { getRuntimeProcessIdentity, isRuntimeProcessIdentityAlive, type RuntimeProcessIdentity } from '@/backend/services/enduringAgents/runtimeLock';
+import { readRuntimeEnvironmentFile } from '@/backend/services/runtimeEnvironment';
+import { tellNewAddress } from '@/backend/services/theStart';
 import type { NewestVersion, VersionNews } from '@/shared/types/newVersions';
 import { allWaitingSaves, everythingSaved } from '@/utils/durableSave';
 import { isUserEncryptionEnabled } from '@/utils/encryption/secure';
@@ -158,6 +160,7 @@ type Once = (start: () => void) => void;
 async function endAndStart(shown: Shown, choose: () => Promise<void>, once: Once = start => start()): Promise<void> {
   await everythingSaved({ stillWaiting: ([{ problem }]) => show({ ...shown, step: 'saving', problem }), signal: untilEnded() });
   await choose();
+  tellNewAddress((await readRuntimeEnvironmentFile()).configured);
   show({ ...shown, step: 'restarting' });
   const { startAgain } = await import('@/backend/init');
   once(startAgain);

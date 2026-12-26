@@ -102,6 +102,7 @@ function hear(word: HeardWord): void {
     case 'changed':
       heard();
       if (word.data.topics.includes('closed')) reach.close(true);
+      if (word.data.moves) reach.moves(word.data.moves);
       tell(word.data.topics);
       return;
     case 'ping':

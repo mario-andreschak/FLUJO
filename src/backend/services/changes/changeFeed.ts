@@ -1,6 +1,7 @@
 import { serverLife } from '@/backend/execution/flow/conversationIndex';
 import type { ExecutionStreamSession } from '@/backend/execution/flow/engine/executionStream';
 import { pageBuild } from '@/backend/services/newVersions/installation';
+import { whereItMoves } from '@/backend/services/theStart';
 import type { ChatPageWord } from '@/shared/types/chatPage';
 import type { ChangeTopic, ChangeWord } from '@/shared/types/changes';
 import { followWorkspaceChanges, unchangedFor } from '@/utils/workspaceChanges';
@@ -20,11 +21,11 @@ export function followChanges(session: ExecutionStreamSession): void {
     gathering = undefined;
     const topics = [...gathered];
     gathered.clear();
-    say({ type: 'changed', data: { topics } });
+    say({ type: 'changed', data: { topics, ...(topics.includes('address') && { moves: whereItMoves() }) } });
   };
   session.onCleanup(followWorkspaceChanges((topic) => {
     gathered.add(topic);
-    if (topic === 'closed') tell();
+    if (topic === 'closed' || topic === 'address') tell();
     else gathering ??= setTimeout(tell, GATHER_MS);
   }));
   session.onCleanup(() => clearTimeout(gathering));

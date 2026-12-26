@@ -68,9 +68,9 @@ export const RUNTIME_ENVIRONMENT_NAMES: ReadonlySet<string> = new Set(
 );
 
 /** These stand in Settings under a name of their own; the others are for whoever looks after a server. */
-type HasOwnPlace = 'FLUJO_DATA_DIR';
+type HasOwnPlace = 'FLUJO_DATA_DIR' | 'FLUJO_PORT';
 export type ServerValueName = Exclude<RuntimeEnvironmentName, HasOwnPlace>;
-const HAS_OWN_PLACE = { FLUJO_DATA_DIR: true } satisfies Record<HasOwnPlace, true>;
+const HAS_OWN_PLACE = { FLUJO_DATA_DIR: true, FLUJO_PORT: true } satisfies Record<HasOwnPlace, true>;
 export const SERVER_VALUES = RUNTIME_ENVIRONMENT_DEFINITIONS.filter(
   (definition): definition is typeof definition & { name: ServerValueName } => !(definition.name in HAS_OWN_PLACE),
 );

@@ -2,6 +2,7 @@ import type { ComponentType } from 'react';
 import type { TranslationKey } from '@/frontend/i18n';
 import { SERVER_VALUES } from '@/shared/runtimeEnvironment';
 import AccessSettings from './AccessSettings';
+import AddressSettings from './AddressSettings';
 import AfterRestartSettings from './AfterRestartSettings';
 import AgentCapacitySettings from './AgentCapacitySettings';
 import AppearanceSettings from './AppearanceSettings';
@@ -255,6 +256,15 @@ export const SECTIONS: readonly SettingsSection[] = [
     description: 'settings.globalEnv.description',
     words: ['settings.words.globalEnv'],
     Component: GlobalEnvSettings,
+  },
+  {
+    id: 'address',
+    group: 'running',
+    title: 'settings.section.address',
+    words: ['settings.address.port', 'settings.words.address'],
+    names: ['FLUJO_PORT'],
+    Component: AddressSettings,
+    needs: 'installation',
   },
   {
     id: 'runtimeEnv',

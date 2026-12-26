@@ -13,7 +13,7 @@ const usedInstead = (name: string, { start, active }: StartValues) => ({
   FLUJO_PORT: start.port, FLUJO_DATA_DIR: start.folder === start.usualFolder ? '' : start.folder,
 }[name] ?? active[name] ?? '');
 
-const SECTIONS: Partial<Record<string, string>> = { FLUJO_DATA_DIR: 'dataFolder' };
+const SECTIONS: Partial<Record<string, string>> = { FLUJO_DATA_DIR: 'dataFolder', FLUJO_PORT: 'address' };
 
 function useLeftOutWords() {
   const { t } = useI18n();
