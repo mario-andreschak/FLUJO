@@ -245,7 +245,7 @@ export function startupProblem(logText) {
     + 'the launcher then picks a size that fits this computer.';
 }
 
-const STARTUP_FAILED = 'workspace initialization failed';
+const STARTUP_FAILED = 'Server startup: workspace initialization';
 const STARTUP_SUCCEEDED = 'Server startup: all workspaces initialized';
 
 /**
@@ -258,7 +258,7 @@ export function startupStillFailing(logText) {
 }
 
 export const STARTUP_FAILURE = 'FLUJO answers, but starting its workspaces failed and had not worked when time ran out, '
-  + 'so MCP servers and automations never started. Look for "workspace initialization failed" in the log.';
+  + 'so MCP servers and automations never started. Look for "Server startup: workspace initialization" in the log.';
 
 export function tail(file, lines = 25) {
   try {

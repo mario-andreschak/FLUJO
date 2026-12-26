@@ -13,6 +13,7 @@ import { pageUltrateamEvents } from '@/backend/services/ultrateam/teamEvents';
 import { createUltrateamRecord, loadUltrateam, ultrateamBoardPath, ultrateamDirectory } from '@/backend/services/ultrateam/teamStore';
 import { executeUltrateamTool } from '@/backend/services/ultrateam/teamTools';
 import { viewUltrateam } from '@/backend/services/ultrateam/teamView';
+import { waitUntil } from '../helpers/waitFor';
 
 /** Looking at a team, on FACTORY's real board: however much was said in it, and while the board is slow to answer (#1972). */
 describe('a look at a team that said a lot', () => {
@@ -75,7 +76,7 @@ describe('a look at a team that said a lot', () => {
 
     const team = new FactoryTeam(ultrateamBoardPath(record.teamId));
     await team.member('ana').call('factory_message', { recipient: 'boss', text: 'One more' });
-    while ((await said()).at(-1) !== 'One more') await new Promise((resolve) => setTimeout(resolve, 20));
+    await waitUntil(async () => (await said()).at(-1) === 'One more', { waitingFor: 'the new message' });
     await stopUltrateam(record.teamId);
   });
 
@@ -83,11 +84,12 @@ describe('a look at a team that said a lot', () => {
     const record = await teamThatSaidALot('team-held-up', 'finished');
     const holder = new DatabaseSync(ultrateamBoardPath(record.teamId));
     holder.exec('PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=DELETE; BEGIN EXCLUSIVE');
+    let beats = 0;
     let longest = 0;
     let last = performance.now();
-    const beat = setInterval(() => { const now = performance.now(); longest = Math.max(longest, now - last); last = now; }, 10);
+    const beat = setInterval(() => { beats += 1; const now = performance.now(); longest = Math.max(longest, now - last); last = now; }, 10);
     const summary = ultrateamFleetSummary(record);
-    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    await waitUntil(() => beats >= 150, { waitingFor: 'everything else to go on for a while' });
     clearInterval(beat);
     holder.close();
     expect((await summary).members.map((one) => one.state)).toEqual(['done', 'done', 'done']);

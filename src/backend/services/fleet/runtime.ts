@@ -1,5 +1,5 @@
 import type { FleetLinkRecord } from '@/shared/types/fleet';
-import { startAppsOf } from '@/backend/services/mcp/appsThere';
+import { startAppsOf } from '@/backend/services/mcp/startAppsOf';
 import { createLogger } from '@/utils/logger';
 import { noteIncomingCall, onFleetActivity } from './activity';
 import { noteLinkProblem, noteLinkSeen, passOn } from './client';

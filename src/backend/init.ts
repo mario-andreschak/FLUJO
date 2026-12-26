@@ -567,7 +567,7 @@ export async function ensureAllWorkspacesInitialized(): Promise<void> {
   const starting: Promise<void>[] = [];
   for (const { name } of workspaces) {
     await new Promise<void>(tried => {
-      starting.push(untilItWorks(`workspace ${name}`, async () => {
+      starting.push(untilItWorks(`workspace initialization of ${name}`, async () => {
         try {
           if (name === DEFAULT_WORKSPACE || await workspaceExists(name)) await ensureWorkspaceInitialized(name);
         } finally {

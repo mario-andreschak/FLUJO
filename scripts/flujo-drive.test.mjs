@@ -38,11 +38,12 @@ test('a workspace startup that failed counts only until a later attempt succeeds
   assert.equal(startupStillFailing(''), false);
   assert.equal(startupStillFailing(succeeded), false);
   assert.equal(startupStillFailing(failed), true);
+  assert.equal(startupStillFailing('[backend/startup] Server startup: workspace initialization of default-workspace failed (attempt 1); trying again in 1 s\n'), true);
   assert.equal(startupStillFailing(`${failed}${succeeded}`), false, 'the retry worked');
   assert.equal(startupStillFailing(`${succeeded}${failed}`), true);
-  const app = readFileSync(path.join(ROOT, 'src/instrumentation-node.ts'), 'utf8');
+  const [app, startup, init] = ['src/instrumentation-node.ts', 'src/backend/startup.ts', 'src/backend/init.ts'].map((file) => readFileSync(path.join(ROOT, file), 'utf8'));
   assert.ok(app.includes("'Server startup: all workspaces initialized'"), 'the app still prints the line this check waits for');
-  assert.ok(app.includes('`Server startup: ${step} failed') && app.includes("'workspace initialization'"), 'the app still prints the failure this check looks for');
+  assert.ok(startup.includes('`Server startup: ${step} failed') && app.includes("'workspace initialization'") && init.includes('`workspace initialization of ${name}`'), 'the app still prints the failure this check looks for');
 });
 
 test('viewports and routes are checked before a browser starts', () => {

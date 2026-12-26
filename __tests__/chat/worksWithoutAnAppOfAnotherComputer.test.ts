@@ -40,7 +40,7 @@ const status = () => flujo.withApps((apps) => apps.getServerStatus(app));
 /** The laptop answers again, and FLUJO notices it. */
 const comesBack = async () => {
   refusal = undefined;
-  await flujo.withApps(() => flujo.part<typeof import('@/backend/services/mcp/appsThere')>('backend/services/mcp/appsThere').startAppsOf(LAPTOP));
+  await flujo.withApps(() => flujo.part<typeof import('@/backend/services/mcp/startAppsOf')>('backend/services/mcp/startAppsOf').startAppsOf(LAPTOP));
   expect(await status()).toMatchObject({ status: 'connected' });
 };
 const send = (text: string, setup: ChatSetup) => flujo.api().sendMessage(chat, { clientId: text.replaceAll(' ', '-'), text, when: 'after', setup });
