@@ -21,7 +21,7 @@ export class LookedThrough {
   }
 
   note(messages: Messages, end = messages.length): void {
-    if (end > 0) this.chats.set(messages[0], messages.slice(0, end));
+    if (messages.length > 0) this.chats.set(messages[0], messages.slice(0, end));
   }
 }
 

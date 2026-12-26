@@ -1051,7 +1051,7 @@ export async function recoverMessagesFromLog(state: SharedState): Promise<boolea
   const adopted = recovered.length > given.length && given.every(message => context.has(message.id));
   if (adopted) state.messages = recovered;
   const inContext = new Set(state.messages?.map(message => message.id));
-  const shown = mergeShownMessages(logged.list(), known.list()).map(message =>
+  const shown = mergeShownMessages(logged.list(), known.list(), id => logged.get(id)).map(message =>
     isInModelContext(message) && !inContext.has(message.id) ? { ...message, outOfContext: true as const } : message);
   setChatHistory(state, shown, reached);
   chatHistory(state).notStarted = notStarted;

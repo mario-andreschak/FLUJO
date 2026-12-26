@@ -241,54 +241,36 @@ function shownForm(message: FlujoChatMessage, logged?: FlujoChatMessage): FlujoC
 /**
  * Everything the chat shows: `context` in its own order, and around it the logged messages that
  * are not part of it, where they arrived. Messages for the AI only (role `system`) are left out.
- * The two are in step up to where a message was logged before one that stands above it.
  */
 export function mergeShownMessages(
-  logged: readonly FlujoChatMessage[], context: readonly FlujoChatMessage[], isLogged: (id: string) => boolean = () => true,
+  logged: readonly FlujoChatMessage[], context: readonly FlujoChatMessage[], loggedById: (id: string) => FlujoChatMessage | undefined,
 ): FlujoChatMessage[] {
-  const inStep: FlujoChatMessage[] = [];
+  const merged: FlujoChatMessage[] = [];
   let next = 0;
+  let places: ReadonlyMap<string, number> | undefined;
+  const giveUpTo = (end: number) => {
+    for (; next < end; next++) {
+      const message = context[next];
+      if (message.role !== 'system') merged.push(shownForm(message, loggedById(message.id)));
+    }
+  };
   for (const message of logged) {
     if (context[next] !== message) while (context[next]?.role === 'system') next++;
-    if (context[next] === message || context[next]?.id === message.id) inStep.push(shownForm(context[next++], message));
-    else inStep.push(message);
+    if (context[next]?.id === message.id) {
+      merged.push(shownForm(context[next++], message));
+      continue;
+    }
+    const place = (places ??= placesInChat(context)).get(message.id);
+    if (place !== undefined) giveUpTo(place + 1);
+    else merged.push(message);
   }
-  const rest = context.slice(next).filter(message => message.role !== 'system');
-  const loggedBefore = new Set(rest.map(message => message.id).filter(isLogged));
-  let from = logged.length;
-  for (let index = logged.length - 1; index >= 0 && loggedBefore.size > 0; index--) {
-    if (loggedBefore.delete(logged[index].id)) from = index;
-  }
-  if (from === logged.length) {
-    for (const message of rest) inStep.push(shownForm(message));
-    return inStep;
-  }
-
-  for (let index = logged.length - 1; index >= from; index--) {
-    while (context[next - 1]?.role === 'system') next--;
-    if (context[next - 1]?.id === logged[index].id) next--;
-  }
-  const given = context.slice(next).filter(message => message.role !== 'system');
-  const others = logged.slice(from);
-  const place = new Map(given.map((message, index) => [message.id, index]));
-  const loggedById = new Map(others.map(message => [message.id, message]));
-  const merged = inStep.slice(0, from);
-  next = 0;
-  const giveUpTo = (end: number) => {
-    for (; next < end; next++) merged.push(shownForm(given[next], loggedById.get(given[next].id)));
-  };
-  for (const message of others) {
-    const index = place.get(message.id);
-    if (index === undefined) merged.push(message);
-    else giveUpTo(index + 1);
-  }
-  giveUpTo(given.length);
+  giveUpTo(context.length);
   return merged;
 }
 
 export function shownMessages(state: object): FlujoChatMessage[] {
   const { logged } = chatHistory(state);
-  return mergeShownMessages(logged.list(), (state as ChatState).messages ?? [], id => logged.has(id));
+  return mergeShownMessages(logged.list(), (state as ChatState).messages ?? [], id => logged.get(id));
 }
 
 /** The events that write `messages`, as a chat shows them, into the log of another chat. */

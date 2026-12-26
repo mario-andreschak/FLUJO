@@ -215,31 +215,37 @@ export function giveToolCallsOwnIds(state: SharedState): void {
 }
 
 const chatsWithAnswers = new LookedThrough();
+/** The lowest place of an answer that does not stand right below its call. */
+const farAnswers = new WeakMap<FlujoChatMessage, number>();
 
-function isAnsweredRightBelow(messages: readonly FlujoChatMessage[], index: number): boolean {
+/** The calls of a message that are not answered right below it. */
+function openBelow(messages: readonly FlujoChatMessage[], index: number): Iterable<string> {
   const message = messages[index];
-  if (message.role !== 'assistant' || !message.tool_calls?.length) return true;
+  if (message.role !== 'assistant' || !message.tool_calls?.length) return [];
   const open = new Set(message.tool_calls.map(call => call.id).filter(Boolean));
-  for (let next = index + 1; open.size > 0; next++) {
-    const answer = messages[next];
-    if (answer?.role !== 'tool') return false;
+  for (let next = index + 1, answer = messages[next]; open.size > 0 && answer?.role === 'tool'; answer = messages[++next]) {
     open.delete(answer.tool_call_id);
   }
-  return true;
+  return open;
 }
 
-/** The first message with a call that is not answered right below it, or the end. Nearly every chat is answered up to its end. */
+/** The first message with a call that has no answer, or the end. */
 export function answeredUpTo(messages: readonly FlujoChatMessage[]): number {
+  if (messages.length === 0) return 0;
+  const results = resultsInChat(messages);
   let index = chatsWithAnswers.count(messages);
+  let far = farAnswers.get(messages[0]) ?? -1;
+  if (index <= far) { index = 0; far = -1; }
   while (index > 0 && messages[--index].role === 'tool');
-  while (index < messages.length && isAnsweredRightBelow(messages, index)) index++;
+  for (; index < messages.length; index++) {
+    let last = far;
+    for (const id of openBelow(messages, index)) last = Math.max(last, results.get(id) ?? Infinity);
+    if (last === Infinity) break;
+    far = last;
+  }
   chatsWithAnswers.note(messages, index);
+  farAnswers.set(messages[0], far);
   return index;
 }
 
-export function hasUnansweredToolCalls({ messages }: Pick<SharedState, 'messages'>): boolean {
-  const open = messages.slice(answeredUpTo(messages));
-  if (open.length === 0) return false;
-  const results = resultsInChat(messages);
-  return open.some(message => message.role === 'assistant' && message.tool_calls?.some(({ id }) => id && !results.has(id)));
-}
+export const hasUnansweredToolCalls = ({ messages }: Pick<SharedState, 'messages'>): boolean => answeredUpTo(messages) < messages.length;

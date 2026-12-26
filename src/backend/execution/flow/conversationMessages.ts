@@ -41,20 +41,23 @@ export function ensureMessageId(messages: FlujoChatMessage[], index: number): Fl
 export class NewMessages {
   private seen: readonly FlujoChatMessage[];
   private readonly atStart: readonly FlujoChatMessage[];
-  private idsAtStart: ReadonlySet<string> | undefined;
+  /** The ids of those at the start that were changed since, and where these begin. */
+  private changed: { from: number; ids: ReadonlySet<string> };
   private readonly noted = new Set<string>();
 
   constructor(atStart: readonly FlujoChatMessage[]) {
     this.seen = this.atStart = atStart.slice();
+    this.changed = { from: atStart.length, ids: new Set() };
   }
 
   note(id: string): void { this.noted.add(id); }
 
   in(messages: FlujoChatMessage[]): FlujoChatMessage[] {
     const same = sameAtStart(messages, this.seen);
-    if (same < this.atStart.length) this.idsAtStart ??= new Set(this.atStart.map(({ id }) => id));
+    const from = same < this.changed.from ? sameAtStart(messages, this.atStart) : this.changed.from;
+    if (from < this.changed.from) this.changed = { from, ids: new Set(this.atStart.slice(from).map(({ id }) => id)) };
     for (let index = same; index < messages.length; index++) ensureMessageId(messages, index);
-    const found = messages.slice(same).filter(({ id }) => !this.noted.has(id) && !this.idsAtStart?.has(id));
+    const found = messages.slice(same).filter(({ id }) => !this.noted.has(id) && !this.changed.ids.has(id));
     this.seen = messages.slice(0, found.length > 0 ? messages.indexOf(found[0], same) : messages.length);
     return found;
   }

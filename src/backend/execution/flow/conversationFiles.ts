@@ -299,9 +299,10 @@ export async function writeConversationFile(conversationId: string, metadata: ob
     let saved: SavedChat = { ...state, messages: chat.messages as FlujoChatMessage[] };
     try {
       if (covered && covered.offset > 0 && chat.history.holdsChat) {
-        groups.push(...await groupMessages(home, mergeShownMessages(chat.logged, chat.messages, id => chat.history.logged.has(id)), new Set(present)));
+        groups.push(...await groupMessages(home, mergeShownMessages(chat.logged, chat.messages, id => chat.history.logged.get(id)), new Set(present)));
         await eachAtOnce(groups, (group, index) => saveGroup(conversationId, home, index, group));
-        const systemMessages = chat.messages.flatMap((message, index) => message.role === 'system' ? [{ index, message }] : []);
+        const systemMessages: SavedChat['systemMessages'] = [];
+        chat.messages.forEach((message, index) => { if (message.role === 'system') systemMessages.push({ index, message }); });
         saved = {
           ...state,
           messages: [],

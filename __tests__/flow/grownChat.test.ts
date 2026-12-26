@@ -36,6 +36,8 @@ function change(chat: FlujoChatMessage[], number: (below: number) => number): Fl
   }
 }
 
+const shown = (logged: readonly FlujoChatMessage[], chat: readonly FlujoChatMessage[]) =>
+  mergeShownMessages(logged, chat, id => logged.find(message => message.id === id));
 const answersOf = (message: FlujoChatMessage) => message.role === 'tool' ? message.tool_call_id : undefined;
 const copyOf = (chat: readonly FlujoChatMessage[]) => structuredClone(chat) as FlujoChatMessage[];
 
@@ -49,8 +51,9 @@ test.each(Array.from({ length: 60 }, (_, seed) => seed))('a chat that somebody l
     expect(places.size).toBe(chat.length);
     const results = [...new Set(chat.flatMap(message => answersOf(message) ?? []))];
     expect([...resultsInChat(chat)].sort()).toEqual(results.map(id => [id, chat.findIndex(message => answersOf(message) === id)]).sort());
-    expect(answeredUpTo(chat)).toBe(answeredUpTo(copyOf(chat)));
-    expect(hasUnansweredToolCalls({ messages: chat })).toBe(chat.some(({ tool_calls: calls }) => calls?.some(({ id }) => !results.includes(id))));
+    const open = chat.findIndex(({ tool_calls: calls }) => calls?.some(({ id }) => !results.includes(id)));
+    expect(answeredUpTo(chat)).toBe(open < 0 ? chat.length : open);
+    expect(hasUnansweredToolCalls({ messages: chat })).toBe(open >= 0);
     if (number(3) === 0) {
       const state = { messages: chat } as SharedState;
       giveToolCallsOwnIds(state);
@@ -100,10 +103,30 @@ test('a message goes in place of the one with its id, or at the end', () => {
   expect(chat[2]).toBe(again);
 });
 
+test('a chat whose log has another order than the chat is put together like one that is looked through as a whole', () => {
+  const number = numbersOf(7);
+  for (let round = 0; round < 300; round++) {
+    const chat = Array.from({ length: number(12) }, () => say({ role: number(4) === 0 ? 'system' : 'user' }));
+    const logged = chat.filter(({ role }) => role !== 'system' && number(5) > 0);
+    if (logged.length > 1) logged.push(...logged.splice(number(logged.length), 1 + number(2)));
+    for (let index = number(4); index < logged.length; index += 1 + number(4)) logged.splice(index, 0, say({ role: 'assistant', depth: 1 }));
+    const given = chat.filter(({ role }) => role !== 'system');
+    const expected: FlujoChatMessage[] = [];
+    let next = 0;
+    for (const message of logged) {
+      const place = given.indexOf(message);
+      if (place < 0) expected.push(message);
+      for (; next <= place; next++) expected.push(given[next]);
+    }
+    expected.push(...given.slice(next));
+    expect(shown(logged, chat)).toEqual(expected);
+  }
+});
+
 test('a chat shows its messages in order, with nested steps between them and without those only the AI gets', () => {
   const [one, two, three] = [say({ role: 'user' }), say({ role: 'assistant' }), say({ role: 'user' })];
   const nested = say({ role: 'assistant', depth: 1 }), system = say({ role: 'system' });
-  expect(mergeShownMessages([one, nested, two], [system, one, two, system, three])).toEqual([one, nested, two, three]);
-  expect(mergeShownMessages([one, two, nested], [one, system, two])).toEqual([one, two, nested]);
-  expect(mergeShownMessages([three, one], [one, two, three])).toEqual([one, two, three]);
+  expect(shown([one, nested, two], [system, one, two, system, three])).toEqual([one, nested, two, three]);
+  expect(shown([one, two, nested], [one, system, two])).toEqual([one, two, nested]);
+  expect(shown([three, one], [one, two, three])).toEqual([one, two, three]);
 });

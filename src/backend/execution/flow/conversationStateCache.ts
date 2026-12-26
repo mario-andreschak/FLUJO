@@ -41,8 +41,8 @@ const log = createLogger('backend/execution/flow/conversationStateCache');
 const DEFAULT_TTL_MS = 30 * 60_000;
 /** Maximum number of cached conversations (live + terminal). */
 const DEFAULT_MAX_ENTRIES = 200;
-/** Approximate retained-payload budget (protected entries also count). A run that finds no memory gets it back. */
-const DEFAULT_MAX_BYTES = getHeapStatistics().heap_size_limit / 4;
+/** Approximate retained-payload budget, as a part of the heap (protected entries also count). A run that finds no memory gets it back. */
+const KEPT_PART_OF_HEAP = 1 / 4;
 /** Bound estimator work without serializing or copying transcript/media data. */
 const MAX_ESTIMATE_VALUES = 100_000;
 const SATURATED_ESTIMATE = Number.MAX_SAFE_INTEGER;
@@ -96,7 +96,7 @@ function maxEntries(): number {
 }
 
 function maxBytes(): number {
-  return numberFromEnv('FLUJO_CONVERSATION_CACHE_MAX_BYTES', DEFAULT_MAX_BYTES);
+  return numberFromEnv('FLUJO_CONVERSATION_CACHE_MAX_BYTES', getHeapStatistics().heap_size_limit * KEPT_PART_OF_HEAP);
 }
 
 interface CacheEntry {
