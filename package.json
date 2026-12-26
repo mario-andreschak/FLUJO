@@ -39,6 +39,7 @@
     "scripts/subscription-allowance.mjs",
     "scripts/owner-bootstrap.mjs",
     "scripts/accounts-cli.mjs",
+    "scripts/people-list.mjs",
     "scripts/sign-in-note.mjs",
     "scripts/retire-source-checkout.mjs",
     "scripts/exclude-workspaces-from-next-glob.cjs",

@@ -29,7 +29,7 @@ export default function StorageNotice() {
   const [gone, setGone] = useState<Gone>();
   const read = async () => {
     const next = await readStatus();
-    if (next) setGone(next.gone);
+    if (next?.gone) setGone(next.gone);
     if (!next?.status) return false;
     setStatus(next.status);
   };

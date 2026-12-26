@@ -84,9 +84,9 @@ export function denialResponse(denial: AccessDenial, workspace: string): Respons
   return json(message, status, status === 401 ? { 'WWW-Authenticate': 'Bearer' } : {});
 }
 
-/** Only the person at this computer may say how it goes on without the list of people. */
+/** Only the person at this computer may say how it goes on without the list of people. A container cannot tell who that is: there the terminal does it. */
 export function isAtThisComputer(request: Request): boolean {
-  return assertLocalRequest(request, { strictLoopback: true }) === null;
+  return getInstallMode() !== 'container' && assertLocalRequest(request, { strictLoopback: true }) === null;
 }
 
 /** What every door answers while the list of people is not there. Where the list lies is told only at this computer. */

@@ -85,7 +85,12 @@ function Ways({ gone, onBack }: PeopleListGoneProps) {
               />
             </Box>
           )
-          : <Command command={`${command} init <name>`} />}
+          : (
+            <>
+              <Typography>{t('signIn.listGone.newPersonName')}</Typography>
+              <Command command={`${command} init anna`} />
+            </>
+          )}
       </Way>
     </>
   );

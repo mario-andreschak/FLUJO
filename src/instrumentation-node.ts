@@ -18,10 +18,13 @@ const announce = createLogger('instrumentation', LOG_LEVEL.INFO);
 export const STARTUP_SUCCESS = 'Server startup: all workspaces initialized';
 const FIRST_RETRY_MS = 1_000;
 const LONGEST_RETRY_MS = 30_000;
+const LOOK_FOR_PEOPLE_MS = 2_000;
 
 export function startupRetryDelay(failures: number): number {
   return Math.min(LONGEST_RETRY_MS, FIRST_RETRY_MS * 2 ** Math.max(0, failures - 1));
 }
+
+const pause = (ms: number) => new Promise(resolve => { setTimeout(resolve, ms).unref?.(); });
 
 async function untilItWorks(step: string, run: () => Promise<void>): Promise<void> {
   for (let failures = 1; ; failures += 1) {
@@ -31,9 +34,21 @@ async function untilItWorks(step: string, run: () => Promise<void>): Promise<voi
     } catch (error) {
       const wait = startupRetryDelay(failures);
       log.error(`Server startup: ${step} failed (attempt ${failures}); trying again in ${wait / 1000} s`, error);
-      await new Promise(resolve => { setTimeout(resolve, wait).unref?.(); });
+      await pause(wait);
     }
   }
+}
+
+/**
+ * Everything FLUJO goes on with by itself has the rights of somebody. While the list of people is not there nobody can be
+ * looked up, so all of it stays as it is until the list is back. The first look also notes beside the workspaces that people sign in here.
+ */
+async function untilPeopleCanBeLookedUp(): Promise<void> {
+  const [{ isWorkerMode }, { loadAccountsState }] = await Promise.all([
+    import('@/backend/services/workspace/workerMode'), import('@/backend/services/accounts/store'),
+  ]);
+  if (isWorkerMode()) return;
+  while ((await loadAccountsState()).mode === 'damaged') await pause(LOOK_FOR_PEOPLE_MS);
 }
 
 /** A Fleet machine whose data folder cannot keep owner-only permissions finds out before any private file is read (#1942). */
@@ -65,12 +80,6 @@ export async function initializeNodeRuntime(): Promise<void> {
   // A failed preparation is tried again on its own (#1452); the startup sweep
   // waits for the attempt that succeeds instead of giving up with the first.
   void waitForWorkspaceLayoutReady({ deadline: Number.POSITIVE_INFINITY }).then(() => {
-    // From the first start on, a note beside the workspaces says whether people sign in here.
-    void untilItWorks('looking for the list of people', async () => {
-      const { loadAccountsState } = await import('@/backend/services/accounts/store');
-      await loadAccountsState();
-    });
-
     // MCP Apps (#97): bring up the separate-origin sandbox proxy listener only
     // after the storage barrier. If its port is unavailable, the main app stays
     // usable and reports the sandbox error normally.
@@ -113,6 +122,7 @@ export async function initializeNodeRuntime(): Promise<void> {
     // Enumerating all workspaces ensures inactive workspaces still arm
     // automations; slow MCP connections do not hold Next's readiness gate open.
     return untilItWorks('workspace initialization', async () => {
+      await untilPeopleCanBeLookedUp();
       const { ensureAllWorkspacesInitialized } = await import('@/backend/init');
       await ensureAllWorkspacesInitialized();
     }).then(() => announce.info(STARTUP_SUCCESS));

@@ -201,6 +201,12 @@ function stateOf(accounts: AccountsFile): AccountsState {
   return accounts.enabled ? { mode: 'on', accounts } : { mode: 'off', accounts };
 }
 
+/** The last list that let people sign in here since FLUJO started. */
+function lastEnabledAccounts(): AccountsFile | undefined {
+  const last = globals().lastEnabled;
+  return last?.file === accountsFilePath() ? last.accounts : undefined;
+}
+
 interface PeopleOnDisk {
   readonly state: AccountsState;
   /** The list that lies there, also when it is not the one sign-in was turned on with. */
@@ -211,7 +217,8 @@ interface PeopleOnDisk {
 async function readPeople(): Promise<PeopleOnDisk> {
   const [main, backup, note] = await Promise.all([parseAccounts(accountsFilePath()), parseAccounts(backupFilePath()), readSignInNote()]);
   const list = typeof main === 'object' ? main : typeof backup === 'object' ? backup : null;
-  const problem = peopleListProblem(list, main === 'unreadable' || backup === 'unreadable', note);
+  const hasAllVanished = !list && !note && lastEnabledAccounts() !== undefined;
+  const problem = peopleListProblem(list, main === 'unreadable' || backup === 'unreadable', note) ?? (hasAllVanished ? 'missing' : null);
   if (problem) {
     reportOnce(`${accountsFilePath()} ${problem}`, () => log.error(`${PROBLEM_TEXTS[problem]} It belongs at ${accountsFilePath()}.`));
     return { state: { mode: 'damaged', accounts: null, problem }, list, note };
@@ -242,17 +249,18 @@ export async function hasSignInFiles(): Promise<boolean> {
  * The current accounts state. A FLUJO where sign-in was never turned on costs
  * one look for three missing files and nothing else. Otherwise the parsed list
  * is reused until a file changes. A list that is not there is looked for again every time.
+ * When the whole data folder is gone for a while (a drive or a network share), sign-in stays on.
  */
 export async function loadAccountsState(): Promise<AccountsState> {
   const file = accountsFilePath();
   const signatures = await lookForFiles();
-  if (signatures.every(signature => signature === null)) return { mode: 'off', accounts: null };
+  if (signatures.every(signature => signature === null) && !lastEnabledAccounts()) return { mode: 'off', accounts: null };
   const signature = signatures.join('|');
   const shared = globals();
   if (shared.accounts?.file === file && shared.accounts.signature === signature) return shared.accounts.value;
   const { state, note } = await readPeople();
   if (state.mode === 'damaged') return state;
-  if (state.mode === 'on') shared.lastEnabled = { file, accounts: state.accounts };
+  shared.lastEnabled = state.mode === 'on' ? { file, accounts: state.accounts } : undefined;
   if (state.accounts && !noteFits(note, state.accounts)) {
     await (shared.noteRepair ??= repairSignInNote(state.accounts).finally(() => { shared.noteRepair = undefined; }));
   } else {
@@ -290,8 +298,8 @@ export async function loadEnabledAccounts(): Promise<AccountsFile | null> {
  */
 export async function loadAccountsForWork(): Promise<AccountsState> {
   const state = await loadAccountsState();
-  const last = globals().lastEnabled;
-  return state.mode === 'damaged' && last?.file === accountsFilePath() ? { mode: 'on', accounts: last.accounts } : state;
+  const last = lastEnabledAccounts();
+  return state.mode === 'damaged' && last ? { mode: 'on', accounts: last } : state;
 }
 
 /** Run writes to one file one after another inside this process. */
@@ -308,7 +316,8 @@ export interface AccountsMutation {
 async function setOldListAside(): Promise<void> {
   const moment = Date.now();
   for (const file of [accountsFilePath(), backupFilePath()]) {
-    await fs.rename(file, `${file}.old-${moment}`).catch(error => { if (!isNotThere(error)) throw error; });
+    await replaceFileWithRetry(file, `${file}.old-${moment}`, { label: 'accounts-set-aside' })
+      .catch(error => { if (!isNotThere(error)) throw error; });
   }
 }
 

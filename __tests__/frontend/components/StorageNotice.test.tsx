@@ -54,7 +54,7 @@ it('covers an open page while the list of people is not there, and goes on where
   await passTime(0);
   expect(screen.getByRole('heading', { name: 'The list of people of this FLUJO is missing' })).toBeInTheDocument();
   expect(screen.getByText('docker compose exec flujo node scripts/accounts-cli.mjs list')).toBeInTheDocument();
-  expect(screen.getByText('docker compose exec flujo node scripts/accounts-cli.mjs init <name>')).toBeInTheDocument();
+  expect(screen.getByText('docker compose exec flujo node scripts/accounts-cli.mjs init anna')).toBeInTheDocument();
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
 
   isGone = false;
@@ -62,4 +62,22 @@ it('covers an open page while the list of people is not there, and goes on where
   await passTime(1_000);
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('half a sentence');
+});
+
+it('keeps the page covered when the list is back and this browser has to sign in again', async () => {
+  let isGone = true;
+  globalThis.fetch = jest.fn(async (address: string) => {
+    if (isGone) return { ok: false, status: 503, json: async () => ({ code: 'ACCOUNTS_DAMAGED', problem: 'missing', installMode: 'npm' }) };
+    if (address === '/api/accounts/session') return new Promise(() => undefined);
+    return { ok: false, status: 401, json: async () => ({ code: 'ACCOUNT_SIGN_IN_REQUIRED' }) };
+  }) as unknown as typeof fetch;
+  render(<StorageNotice />);
+  await passTime(0);
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+  isGone = false;
+  await act(async () => { stream.open()[0].hello(); stream.open()[0].changed('saving'); });
+  await passTime(5_000);
+  expect(fetch).toHaveBeenLastCalledWith('/api/accounts/session', expect.anything());
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
 });

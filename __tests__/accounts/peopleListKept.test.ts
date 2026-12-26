@@ -139,6 +139,22 @@ describe('the list of people is not there', () => {
     expect(await start()).toMatchObject({ mode: 'damaged', problem: 'missing' });
   });
 
+  it('stays closed while the whole data folder is gone from a running FLUJO', async () => {
+    await turnOn();
+    expect((await loadAccountsState()).mode).toBe('on');
+    await fs.rename(dir, `${dir}-away`);
+    expect(await loadAccountsState()).toEqual({ mode: 'damaged', accounts: null, problem: 'missing' });
+    expect((await proxy(request('GET', '/api/git'))).status).toBe(503);
+    await fs.rename(`${dir}-away`, dir);
+    expect((await loadAccountsState()).mode).toBe('on');
+
+    await turnOff();
+    expect((await loadAccountsState()).mode).toBe('off');
+    await loseList();
+    await fs.rm(note());
+    expect((await loadAccountsState()).mode).toBe('off');
+  });
+
   it('is no trouble where sign-in was turned off before', async () => {
     await turnOn();
     await turnOff();
@@ -305,6 +321,25 @@ describe('going on without the old list', () => {
     const before = await snapshotTree(dir);
     expect((await goOn(body, headers)).status).toBe(status);
     expect(await snapshotTree(dir)).toEqual(before);
+  });
+
+  it('is only possible in the terminal of a container, whatever a request says about where it comes from', async () => {
+    process.env.FLUJO_CONTAINER = '1';
+    try {
+      await turnOn();
+      await loseList();
+      await start();
+      const claimsToBeHere = { 'x-forwarded-for': '127.0.0.1' };
+      const body = { enabled: true, name: 'mia', password: PASSWORD };
+      expect((await proxy(request('POST', '/api/accounts/mode', { headers: claimsToBeHere, body }))).status).toBe(503);
+      const refused = await goOn(body, claimsToBeHere);
+      expect(refused.status).toBe(503);
+      expect(await refused.json()).toMatchObject({ installMode: 'container', problem: 'missing' });
+      expect(await (await sessionRoute(request('GET', '/api/accounts/session', { headers: claimsToBeHere }))).json()).not.toHaveProperty('listBelongsAt');
+      expect((await start()).mode).toBe('damaged');
+    } finally {
+      delete process.env.FLUJO_CONTAINER;
+    }
   });
 
   it('never adds a first person to the right list when that came back in between', async () => {

@@ -43,6 +43,7 @@ it.each([
   ['desktop', 'npx flujo-ai users'],
 ] as const)('gives somebody elsewhere only the lines for the terminal of that computer (%s)', (installMode, command) => {
   render(<PeopleListGone gone={{ problem: 'other', installMode }} onBack={onBack} />);
-  for (const line of ['list', 'on', 'init <name>']) expect(screen.getByText(`${command} ${line}`)).toBeInTheDocument();
+  for (const line of ['list', 'on', 'init anna']) expect(screen.getByText(`${command} ${line}`)).toBeInTheDocument();
+  expect(screen.getByText('Write the sign-in name you want in place of anna:')).toBeInTheDocument();
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
 });

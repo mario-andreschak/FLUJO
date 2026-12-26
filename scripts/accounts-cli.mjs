@@ -19,9 +19,8 @@
  * Options: --data <folder> (the FLUJO data folder), --password-stdin (read the
  * password from the first line of standard input instead of asking).
  *
- * The file format is fixed in src/shared/types/accounts.ts and the running
- * server checks it on every read; __tests__/accounts/accountsCli.test.ts proves
- * the files written here are accepted there. Passwords never go on the command
+ * The running server judges a list with the same rules (people-list.mjs), so
+ * what is written here is accepted there. Passwords never go on the command
  * line, where other people on the machine could see them.
  */
 import fs from 'node:fs/promises';
@@ -29,24 +28,21 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { randomBytes, scrypt } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+import {
+  PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, SCRYPT_MAXMEM_BYTES, SCRYPT_PARAMETERS, USER_NAME_PATTERN, WORKSPACE_NAME_PATTERN, accountsFileSchema,
+} from './people-list.mjs';
 import { SIGN_IN_NOTE_FILE, nextRevision, noteFits, parseSignInNote, peopleListProblem, signInNoteFor } from './sign-in-note.mjs';
-
-export const USER_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
-export const WORKSPACE_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-export const SCRYPT = Object.freeze({ logN: 17, r: 8, p: 1, saltBytes: 16, keyBytes: 32, maxmem: 256 * 1024 * 1024 });
-export const PASSWORD_MIN_LENGTH = 15;
-export const PASSWORD_MAX_LENGTH = 256;
 
 class CliError extends Error {}
 
 function hashPassword(password) {
-  const salt = randomBytes(SCRYPT.saltBytes);
+  const { logN, r, p, saltBytes, keyBytes } = SCRYPT_PARAMETERS;
+  const salt = randomBytes(saltBytes);
   return new Promise((resolve, reject) => {
-    scrypt(password.normalize('NFKC'), salt, SCRYPT.keyBytes,
-      { N: 2 ** SCRYPT.logN, r: SCRYPT.r, p: SCRYPT.p, maxmem: SCRYPT.maxmem }, (error, key) => {
-        if (error) reject(error);
-        else resolve(`scrypt-v1$${SCRYPT.logN}$${SCRYPT.r}$${SCRYPT.p}$${salt.toString('base64url')}$${key.toString('base64url')}`);
-      });
+    scrypt(password.normalize('NFKC'), salt, keyBytes, { N: 2 ** logN, r, p, maxmem: SCRYPT_MAXMEM_BYTES }, (error, key) => {
+      if (error) reject(error);
+      else resolve(`scrypt-v1$${logN}$${r}$${p}$${salt.toString('base64url')}$${key.toString('base64url')}`);
+    });
   });
 }
 
@@ -96,22 +92,13 @@ async function replaceFile(from, to) {
 
 const writeAtomic = async (file, text) => (await writeBeside(file, text)).putInPlace();
 
-function looksLikeAccounts(value) {
-  return value && typeof value === 'object' && value.schemaVersion === 1 && typeof value.enabled === 'boolean'
-    && Number.isSafeInteger(value.revision) && Array.isArray(value.users) && Array.isArray(value.teams)
-    && value.workspaces && typeof value.workspaces === 'object' && Array.isArray(value.apiTokens);
-}
-
 const textOf = file => fs.readFile(file, 'utf8').catch(error => {
   if (error.code === 'ENOENT') return null;
   return '';
 });
 
 function accountsIn(text) {
-  try {
-    const value = JSON.parse(text);
-    return looksLikeAccounts(value) ? value : null;
-  } catch { return null; }
+  try { return accountsFileSchema.parse(JSON.parse(text)); } catch { return null; }
 }
 
 /** The list that lies there, the note that sign-in is on, and what is wrong between them. */
@@ -127,22 +114,23 @@ async function setOldListAside(files) {
   const moment = Date.now();
   let place;
   for (const file of [files.accounts, files.backup]) {
-    try { await fs.rename(file, `${file}.old-${moment}`); place ??= `${file}.old-${moment}`; }
+    try { await replaceFile(file, `${file}.old-${moment}`); place ??= `${file}.old-${moment}`; }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
   return place;
 }
 
+const noteText = accounts => `${JSON.stringify(signInNoteFor(accounts, Date.now()))}\n`;
+
 /** Saves the list and beside the workspaces whether sign-in is on; without a list to go on from, the old files are set aside. */
 async function savePeople(files, accounts, note, { isNewList = false } = {}) {
-  const activeAdmin = accounts.users.some(user => user.role === 'admin' && !user.disabled);
-  if (accounts.enabled && !activeAdmin) throw new CliError('There must always be at least one active admin.');
-  const next = { ...accounts, revision: nextRevision(accounts, note) };
+  const { data: next, error } = accountsFileSchema.safeParse({ ...accounts, revision: nextRevision(accounts, note) });
+  if (error) throw new CliError(`This cannot be saved: ${error.issues[0].message}.`);
   const text = `${JSON.stringify(next, null, 2)}\n`;
   const waiting = [];
   let setAside;
   try {
-    if (!noteFits(note, next)) waiting.push(await writeBeside(files.note, `${JSON.stringify(signInNoteFor(next, Date.now()))}\n`));
+    if (!noteFits(note, next)) waiting.push(await writeBeside(files.note, noteText(next)));
     waiting.unshift(await writeBeside(files.accounts, text));
     if (isNewList) setAside = await setOldListAside(files);
     for (const file of waiting) await file.putInPlace();
@@ -252,6 +240,7 @@ function findUser(accounts, rawName) {
 
 function newUser(name, displayName, passwordHash, role, hostAccess) {
   if (!USER_NAME_PATTERN.test(name)) throw new CliError('Use a sign-in name of lower-case letters, digits, dots, dashes or underscores.');
+  if (displayName?.trim().length > 100) throw new CliError('Use a display name of at most 100 characters.');
   return {
     id: `u_${randomBytes(12).toString('base64url')}`, name, displayName: (displayName ?? '').trim() || name, passwordHash,
     role, hostAccess: role === 'admin' || hostAccess, disabled: false, generation: 1, createdAt: Date.now(),
@@ -295,6 +284,7 @@ export async function runAccountsCli(argv, { defaultDataDir = process.env.FLUJO_
     const files = paths(dataDir);
     if (!command || command === 'help' || command === '--help') { say(HELP); return command ? 0 : 1; }
     const { accounts, note, problem } = await readPeople(files);
+    const neverOn = `Multi-user sign-in has never been turned on for the FLUJO that keeps its data in ${dataDir}. For another one add --data <folder>.`;
     const saveAccounts = (changed, options) => savePeople(files, changed, note, options);
 
     if (command === 'off') {
@@ -304,7 +294,10 @@ export async function runAccountsCli(argv, { defaultDataDir = process.env.FLUJO_
       } else if (accounts?.enabled) {
         await saveAccounts({ ...accounts, enabled: false });
         say('Multi-user sign-in is off. Nothing was deleted; everyone is signed out.');
-      } else say('Multi-user sign-in is already off.');
+      } else {
+        if (!accounts && !note) await writeAtomic(files.note, noteText(null));
+        say('Multi-user sign-in is already off.');
+      }
       await endSessions(files, () => false);
       await audit(files, 'mode-disabled', { type: 'installation', id: 'accounts' });
       return 0;
@@ -313,7 +306,7 @@ export async function runAccountsCli(argv, { defaultDataDir = process.env.FLUJO_
     if (problem && !goesOn) throw new CliError(whatIsWrong(problem, files));
 
     if (command === 'list') {
-      if (!accounts) { say('Multi-user sign-in has never been turned on here.'); return 0; }
+      if (!accounts) { say(neverOn); return 0; }
       say(`Multi-user sign-in is ${accounts.enabled ? 'on' : 'off'}.`);
       for (const user of accounts.users) {
         say(`  ${user.name.padEnd(20)} ${user.role.padEnd(7)} ${user.disabled ? 'turned off' : 'active    '} ${user.role === 'admin' || user.hostAccess ? 'host access' : ''}`.trimEnd());
@@ -359,7 +352,7 @@ export async function runAccountsCli(argv, { defaultDataDir = process.env.FLUJO_
       return 0;
     }
 
-    if (!accounts) throw new CliError('Multi-user sign-in has never been turned on here. Start with "users init <name>".');
+    if (!accounts) throw new CliError(`${neverOn} Start with "users init <name>".`);
 
     if (command === 'add') {
       const name = String(rest[0] ?? '').trim().toLowerCase();

@@ -180,10 +180,10 @@ export async function checkFleetPrincipal(request: Request, now = Date.now()): P
 
 /** The people of this FLUJO, or null where nobody signs in. A linked machine cannot act here while their list is not there. */
 async function installationAccounts(): Promise<AccountsFile | null> {
-  const { loadAccountsState } = await import('@/backend/services/accounts/store');
+  const { AccountsDamagedError, loadAccountsState } = await import('@/backend/services/accounts/store');
   const state = await loadAccountsState();
   if (state.mode === 'damaged') {
-    throw FleetError.of('PEER_REFUSED', 'The list of people of this FLUJO is missing, so connected machines cannot act here.', {
+    throw FleetError.of('PEER_REFUSED', `${new AccountsDamagedError(state.problem).message} Connected machines cannot act here either.`, {
       action: 'Open FLUJO on that machine. It says how the list comes back.',
     });
   }

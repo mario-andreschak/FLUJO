@@ -1,8 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
-import { accountsFileSchema, type AccountsFile, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, SCRYPT_MAXMEM_BYTES, SCRYPT_PARAMETERS, USER_NAME_PATTERN, WORKSPACE_NAME_PATTERN } from '@/shared/types/accounts';
+import { accountsFileSchema, type AccountsFile } from '@/shared/types/accounts';
 import { verifyPassword } from '@/backend/services/accounts/passwords';
 import { signIn } from '@/backend/services/accounts/signIn';
 import { loadAccountsState, loadSessions, resetAccountsStoreCache } from '@/backend/services/accounts/store';
@@ -37,24 +36,6 @@ describe('users command line', () => {
     await fs.mkdir(path.join(dir, 'workspaces', 'old-work'), { recursive: true });
   });
   afterAll(async () => restore());
-
-  it('uses the same rules as the server', async () => {
-    const probe = spawn(process.execPath, ['--input-type=module', '-e',
-      `const cli = await import(${JSON.stringify(pathToFileURL(CLI).href)});
-       const show = value => value instanceof RegExp ? { regex: value.source } : value;
-       console.log(JSON.stringify(Object.fromEntries(Object.entries(cli).map(([key, value]) => [key, show(value)]))));`]);
-    let text = '';
-    probe.stdout.on('data', chunk => { text += chunk; });
-    await new Promise(resolve => probe.on('close', resolve));
-    const raw = JSON.parse(text) as Record<string, unknown>;
-    const regex = (value: unknown) => new RegExp((value as { regex: string }).regex);
-    const cli: Record<string, unknown> = { ...raw, USER_NAME_PATTERN: regex(raw.USER_NAME_PATTERN), WORKSPACE_NAME_PATTERN: regex(raw.WORKSPACE_NAME_PATTERN) };
-    expect(cli.USER_NAME_PATTERN).toEqual(USER_NAME_PATTERN);
-    expect(cli.WORKSPACE_NAME_PATTERN).toEqual(WORKSPACE_NAME_PATTERN);
-    expect(cli.PASSWORD_MIN_LENGTH).toBe(PASSWORD_MIN_LENGTH);
-    expect(cli.PASSWORD_MAX_LENGTH).toBe(PASSWORD_MAX_LENGTH);
-    expect(cli.SCRYPT).toEqual({ ...SCRYPT_PARAMETERS, maxmem: SCRYPT_MAXMEM_BYTES });
-  });
 
   it('turns the mode on, adds people, resets a password and turns it off', async () => {
     const data = ['--data', dir, '--password-stdin'];
@@ -109,10 +90,19 @@ describe('users command line', () => {
     }, 60_000);
 
     const lose = () => fs.rm(path.join(dir, 'accounts'), { recursive: true });
-    const damage = async () => { for (const file of [list(), `${list()}.bak`]) await fs.writeFile(file, 'broken'); };
+    const writeBoth = async (text: string) => { for (const file of [list(), `${list()}.bak`]) await fs.writeFile(file, text); };
+    const damage = () => writeBoth('broken');
+    const change = async (edit: (accounts: AccountsFile) => object) =>
+      writeBoth(JSON.stringify(edit(JSON.parse(await fs.readFile(list(), 'utf8')) as AccountsFile)));
+    const addField = () => change(accounts => ({ ...accounts, writtenByALaterFlujo: true }));
+    const breakName = () => change(accounts => ({ ...accounts, users: accounts.users.map(user => ({ ...user, name: 'Not A Name' })) }));
+    const states = [
+      ['missing', 'gone', lose], ['damaged', 'no list at all', damage],
+      ['damaged', 'with a field this FLUJO does not know', addField], ['damaged', 'with a name nobody can sign in with', breakName],
+    ] as const;
 
-    it.each([['missing', lose], ['damaged', damage]] as const)('says what to do and changes nothing (%s)', async (problem, change) => {
-      await change();
+    it.each(states)('says what to do and changes nothing (%s: %s)', async (problem, _how, happen) => {
+      await happen();
       expect(await loadAccountsState()).toMatchObject({ mode: 'damaged', problem });
       for (const args of [['list'], ['on'], ['disable', 'root'], ['assign', 'old-work', 'root']]) {
         const answer = await run([...args, '--data', dir]);
@@ -123,8 +113,8 @@ describe('users command line', () => {
       expect((await loadAccountsState()).mode).toBe('damaged');
     }, 60_000);
 
-    it.each([['missing', lose], ['damaged', damage]] as const)('turns sign-in off when asked to, and keeps what lay there (%s)', async (problem, change) => {
-      await change();
+    it.each(states)('turns sign-in off when asked to, and keeps what lay there (%s: %s)', async (problem, _how, happen) => {
+      await happen();
       const off = await run(['off', '--data', dir]);
       expect(off).toMatchObject({ code: 0, stdout: expect.stringMatching(/sign-in is off/) });
       expect((await loadAccountsState()).mode).toBe('off');
@@ -132,15 +122,30 @@ describe('users command line', () => {
       expect(kept).toHaveLength(problem === 'damaged' ? 2 : 0);
     }, 60_000);
 
-    it('makes a new first person, and the other workspaces wait for an owner', async () => {
-      await lose();
+    it.each(states)('makes a new first person, and the other workspaces wait for an owner (%s: %s)', async (_problem, _how, happen) => {
+      await happen();
       const init = await run(['init', 'mia', ...passphrase], 'a passphrase nobody guesses\n');
       expect(init).toMatchObject({ code: 0, stdout: expect.stringMatching(/new list of people/) });
       const state = await loadAccountsState();
-      expect(state.accounts).toMatchObject({ enabled: true, users: [{ name: 'mia', role: 'admin' }] });
+      expect(state).toMatchObject({ mode: 'on', accounts: { enabled: true, users: [{ name: 'mia', role: 'admin' }] } });
       expect(Object.keys(state.accounts!.workspaces)).toEqual(['default-workspace']);
       expect((await run(['assign', 'old-work', 'mia', '--data', dir])).code).toBe(0);
       expect((await loadAccountsState()).accounts!.workspaces['old-work']).toBeDefined();
+    }, 60_000);
+
+    it('never writes a list the server would refuse', async () => {
+      const before = await fs.readFile(list(), 'utf8');
+      expect(await run(['add', 'ben', '--display-name', 'x'.repeat(101), ...passphrase], 'a passphrase nobody guesses\n')).toMatchObject({ code: 1 });
+      expect(await fs.readFile(list(), 'utf8')).toBe(before);
+      expect((await loadAccountsState()).mode).toBe('on');
+    }, 60_000);
+
+    it('turns sign-in off where the list and the note are both gone while FLUJO runs', async () => {
+      await lose();
+      await fs.rm(path.join(dir, 'workspaces', '.sign-in.json'));
+      expect(await loadAccountsState()).toMatchObject({ mode: 'damaged', problem: 'missing' });
+      expect((await run(['off', '--data', dir])).code).toBe(0);
+      expect((await loadAccountsState()).mode).toBe('off');
     }, 60_000);
 
     it('goes on with another list only when asked to', async () => {

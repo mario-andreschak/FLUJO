@@ -16,7 +16,7 @@ off: a missing list of people never means "off".
 
 | What | File |
 |---|---|
-| File formats, constants and schemas | `src/shared/types/accounts.ts` |
+| File formats, constants and schemas | `src/shared/types/accounts.ts`; the list of people itself in `scripts/people-list.mjs`, which the server command line shares |
 | Who may do what (pure functions) | `src/backend/services/accounts/access.ts` |
 | The kind of every HTTP route | `src/backend/services/accounts/routeCapabilities.ts` |
 | Tests that hold them in place | `__tests__/accounts/access.test.ts`, `routeCapabilities.test.ts`, `accountsSchema.test.ts` |
