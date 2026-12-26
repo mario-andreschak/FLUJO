@@ -11,7 +11,7 @@ export default function RowName({ children, isStarred = false }: { children: str
   return (
     <Stack component="span" direction="row" spacing={0.75} sx={{ alignItems: 'center', fontWeight: 600 }}>
       <CutText lines={2} sx={{ fontWeight: 'inherit' }}>{children}</CutText>
-      {isStarred && <StarRounded role="img" aria-label={t('ui.list.starred')} fontSize="inherit" sx={{ color: 'text.secondary' }} />}
+      {isStarred && <StarRounded titleAccess={t('ui.list.starred')} fontSize="inherit" sx={{ color: 'text.secondary' }} />}
     </Stack>
   );
 }

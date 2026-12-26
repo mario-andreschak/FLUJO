@@ -146,10 +146,12 @@ export const WORDS = /^Check words/;
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** For the name of a row, which goes on with what it is and does. */
 export const startsWith = (name: string) => new RegExp(`^${escaped(name)}`);
+/** A link in "What happened" is only the name. */
+const nameAndMore = (name: string) => new RegExp(`^${escaped(name)}.`);
 
 /** The row of a machine, team or agent in the list. On a narrow page the list is away while details are open. */
-export const row = (name: string) => screen.findByRole('link', { name: startsWith(name), hidden: true });
-export const noRow = (name: string) => screen.queryByRole('link', { name: startsWith(name), hidden: true });
+export const row = (name: string) => screen.findByRole('link', { name: nameAndMore(name), hidden: true });
+export const noRow = (name: string) => screen.queryByRole('link', { name: nameAndMore(name), hidden: true });
 export const details = (name: string) => screen.findByRole('region', { name });
 
 export async function openRow(name: string) {

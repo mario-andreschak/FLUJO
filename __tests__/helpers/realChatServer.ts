@@ -502,8 +502,12 @@ export class RealChatServer {
 
   /** A new FLUJO removes the locks of an ended process by itself. Here both are the same process, so it would wait for them. */
   private async removeLocks(): Promise<void> {
-    const names = await fs.readdir(this.inDb(), { recursive: true });
-    await Promise.all(names.filter(name => name.endsWith('.lock')).map(name => fs.rm(this.inDb(name), { force: true })));
+    const workspaces = path.join(this.folder, 'workspaces');
+    for (const workspace of await fs.readdir(workspaces)) {
+      const db = path.join(workspaces, workspace, 'db');
+      const names = await fs.readdir(db, { recursive: true }).catch(() => []);
+      await Promise.all(names.filter(name => name.endsWith('.lock')).map(name => fs.rm(path.join(db, name), { force: true })));
+    }
   }
 
   private forget(): void {

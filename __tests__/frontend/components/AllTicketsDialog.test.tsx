@@ -262,7 +262,7 @@ describe('AllTicketsDialog', () => {
       await screen.findByText('ticket 194');
       fireEvent.click(screen.getByRole('button', { name: 'tickets.bulk.deleteSelected' }));
       await waitFor(() => expect(deleteTickets).toHaveBeenCalledWith(many.map(({ id }) => id)));
-      expect(await screen.findByText('tickets.dialog.empty')).toBeInTheDocument();
+      expect(await screen.findByText('tickets.dialog.none')).toBeInTheDocument();
     });
   });
 

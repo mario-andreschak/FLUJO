@@ -214,7 +214,7 @@ describe('WorkspaceBootstrap deep links', () => {
     let isBack = false;
     const answer = (body: object) => ({ ok: true, status: 200, json: async () => body });
     const fetchMock = jest.fn(async (asked: string, init?: RequestInit) => {
-      if (!String(asked).startsWith('/api/workspaces/deleted/')) {
+      if (!asked.includes('/api/workspaces/deleted/garden')) {
         return answer({ workspaces: [{ name: 'default-workspace' }, ...(isBack ? [{ name: 'garden', title: 'Garden & house' }] : [])] });
       }
       isBack ||= init?.method === 'POST';

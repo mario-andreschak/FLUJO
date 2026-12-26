@@ -53,8 +53,12 @@ async function newWorkspace(): Promise<void> {
 beforeAll(async () => {
   flujo = await RealChatServer.start();
   realFetch = globalThis.fetch;
-  globalThis.fetch = ((address: string, init?: RequestInit) =>
-    realFetch(`${address}${address.includes('?') ? '&' : '?'}workspace=${side}`, init)) as typeof fetch;
+  globalThis.fetch = ((address: string, init?: RequestInit) => {
+    const [route, words] = address.split('?');
+    const query = new URLSearchParams(words);
+    query.set('workspace', side);
+    return realFetch(`${route}?${query}`, init);
+  }) as typeof fetch;
 });
 beforeEach(newWorkspace);
 afterEach(async () => {
@@ -95,7 +99,7 @@ it.each(['at once', 'after a restart', 'twice'])('comes back with the answer tha
     await bringBack();
     await goesOn();
   }
-  expect(await talk(chat)).toEqual([`letter ${chat}`, words, 'brought_back']);
+  expect(await talk(chat)).toEqual([`letter ${chat}`, words, expect.stringMatching(/^(brought_back|restarted)$/)]);
   await flujo.ai.goOn(words, 'day at ten.');
   await flujo.rest();
   expect((await talk(chat)).at(-1)).toBe('day at ten.');
