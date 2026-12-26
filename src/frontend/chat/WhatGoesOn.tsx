@@ -29,9 +29,9 @@ const AT_MOST = 3;
 
 /** The first question of each chat, in the order of the list. As there, an archived chat waits quietly. */
 const chatsThatAsk = ({ matters, rows }: ChatPageState): Matter[] => {
-  const isListed = (row: ConversationListItem | undefined) => row === undefined || isInChatList(row, {});
-  const open = [...matters.values()].filter(({ id, chat, answeredAt }) =>
-    answeredAt === undefined && chatOfEnd(id) === undefined && isListed(rows.get(chat)));
+  const isListed = ({ chat, isTry }: Matter) => rows.has(chat) ? isInChatList(rows.get(chat)!, {}) : !isTry;
+  const open = [...matters.values()].filter(matter =>
+    matter.answeredAt === undefined && chatOfEnd(matter.id) === undefined && isListed(matter));
   const timeOf = ({ chat, askedAt }: Matter) => rows.has(chat) ? chatNewsAt(rows.get(chat)!) : askedAt;
   return orderBy(uniqBy(sortBy(open, [placeOfMatter, 'askedAt']), 'chat'), [placeOfMatter, timeOf], ['asc', 'desc']);
 };

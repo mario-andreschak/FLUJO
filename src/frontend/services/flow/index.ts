@@ -8,7 +8,7 @@ import type { FlowLabelsChange } from '@/shared/types/flow/flowLabels';
 import { NEW_SUBFLOW_PROPERTIES } from '@/shared/utils/subflowSessions';
 import { createLogger } from '@/utils/logger';
 import type { StepToolSuggestionResult } from '@/shared/types/flow/assistance';
-import type { AgentRow, AgentUse } from '@/shared/types/agents';
+import type { AgentRow, AgentTries, AgentUse } from '@/shared/types/agents';
 import type { FlowDifference } from '@/shared/utils/flowDifference';
 import type { FlowPlace } from '@/shared/utils/flowPlaces';
 import { withoutSameSteps } from '@/shared/utils/mergeFlows';
@@ -335,6 +335,12 @@ class FlowService {
   /** Who uses an agent, and its last chats. */
   async agentUse(flowId: string): Promise<AgentUse> {
     return readAnswer(await fetch(`/api/flow/${encodeURIComponent(flowId)}/use`));
+  }
+
+  /** How somebody tried this agent, and what a step was given in its last runs. */
+  async agentTries(flowId: string, step?: string): Promise<AgentTries> {
+    const asked = step ? `?${new URLSearchParams({ step })}` : '';
+    return readAnswer(await fetch(`/api/flow/${encodeURIComponent(flowId)}/tries${asked}`));
   }
 
   /** The agent as it is saved now, or nothing when it was deleted. */

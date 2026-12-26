@@ -97,7 +97,7 @@ function StepCard({ step, isSelected }: { step: FlowNode; isSelected: boolean })
         onSelect={() => editor.open(step.id)}
         primary={<Box component="span" sx={{ fontWeight: 570 }}>{name}</Box>}
         secondary={stepSummary(step, editor, { t, formatList }) || undefined}
-        state={problem && <StatusLabel state="needs-you" label={problem} />}
+        state={editor.working === step.id ? <StatusLabel state="working" label={t('agentBuild.works')} /> : problem && <StatusLabel state="needs-you" label={problem} />}
         trailing={<MoreMenu label={t('agentEdit.moreFor', { name })} items={actionsFor(step)} />}
       />
     </Card>

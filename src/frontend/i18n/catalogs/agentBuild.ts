@@ -41,7 +41,22 @@ const mapMessageRows = {
   'agentBuild.dot.file': ['Draw a line to a file', 'Traza una línea hasta un archivo', 'Zieh eine Linie zu einer Datei', 'Tracez une ligne vers un fichier', 'Traccia una linea verso un file', 'Trace uma linha até um arquivo', '拉一条线到文件'],
 } satisfies Record<string, MessageRow>;
 
+const tryMessageRows = {
+  'agentBuild.try.from': ['Try from here', 'Probar desde aquí', 'Ab hier ausprobieren', 'Essayer à partir d’ici', 'Prova da qui', 'Testar a partir daqui', '从这里开始试'],
+  'agentBuild.try.alone': ['Try this step alone', 'Probar solo este paso', 'Nur diesen Schritt ausprobieren', 'Essayer cette étape seule', 'Prova solo questo passo', 'Testar só este passo', '只试这一步'],
+  'agentBuild.try.fromNow': ['This try starts at “{name}”.', 'Esta prueba empieza en «{name}».', 'Dieser Versuch beginnt bei „{name}“.', 'Cet essai commence à « {name} ».', 'Questa prova inizia da «{name}».', 'Este teste começa em “{name}”.', '这次试用从“{name}”开始。'],
+  'agentBuild.try.aloneNow': ['This try does only “{name}”.', 'Esta prueba hace solo «{name}».', 'Dieser Versuch macht nur „{name}“.', 'Cet essai fait seulement « {name} ».', 'Questa prova fa solo «{name}».', 'Este teste faz só “{name}”.', '这次试用只执行“{name}”。'],
+  'agentBuild.try.input': ['What you write is what the step gets.', 'Lo que escribes es lo que recibe el paso.', 'Was du schreibst, bekommt der Schritt.', 'Ce que vous écrivez est ce que l’étape reçoit.', 'Quello che scrivi è ciò che riceve il passo.', 'O que você escreve é o que o passo recebe.', '你写的内容就是这一步收到的内容。'],
+  'agentBuild.try.whole': ['Try the whole agent instead', 'Probar mejor el agente entero', 'Lieber den ganzen Agenten ausprobieren', 'Essayer plutôt l’agent entier', 'Prova invece tutto l’agente', 'Testar o agente inteiro', '改为试用整个智能体'],
+  'agentBuild.try.before': ['What it got before', 'Lo que recibió antes', 'Was er vorher bekam', 'Ce qu’elle a reçu avant', 'Cosa ha ricevuto prima', 'O que recebeu antes', '以前收到的内容'],
+  'agentBuild.try.last': ['Last tries', 'Últimas pruebas', 'Letzte Versuche', 'Derniers essais', 'Ultime prove', 'Últimos testes', '最近的试用'],
+  'agentBuild.newestNext': ['The agent was changed. Your next message uses its newest version.', 'El agente ha cambiado. Tu próximo mensaje usa su versión más nueva.', 'Der Agent wurde geändert. Deine nächste Nachricht nutzt die neueste Version.', 'L’agent a été modifié. Votre prochain message utilisera sa version la plus récente.', 'L’agente è stato modificato. Il tuo prossimo messaggio usa la versione più recente.', 'O agente foi alterado. Sua próxima mensagem usa a versão mais recente.', '智能体已更改。你的下一条消息会使用最新版本。'],
+  'agentBuild.works': ['At work now', 'Trabajando ahora', 'Arbeitet gerade', 'Au travail', 'Al lavoro ora', 'Trabalhando agora', '正在工作'],
+  'agentBuild.standIn': ['{other} could not answer, so {name} did.', '{other} no pudo responder, así que respondió {name}.', '{other} konnte nicht antworten, deshalb hat {name} geantwortet.', '{other} n’a pas pu répondre, {name} l’a fait.', '{other} non ha potuto rispondere, quindi ha risposto {name}.', '{other} não conseguiu responder, então {name} respondeu.', '{other} 无法回答，因此由 {name} 回答。'],
+} satisfies Record<string, MessageRow>;
+
 export const agentBuildMessageRows = {
+  ...tryMessageRows,
   ...waysMessageRows,
   ...checkMessageRows,
   ...mapMessageRows,

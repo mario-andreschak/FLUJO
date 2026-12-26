@@ -7,6 +7,7 @@ export const RequestedOptions = z.object({
   temperature: z.number(),
   maxTokens: z.number(),
   startAt: z.string(),
+  alone: z.literal(true),
 }).partial();
 
 const Words = z.string().trim().min(1);
@@ -51,11 +52,12 @@ const RequestedSetup = z.object({
   level: z.enum(['ask', 'matters', 'never']),
   options: RequestedOptions.nullable(),
   meeting: RequestedMeeting,
+  isTry: z.literal(true),
 }).partial();
 
 const WholeSetup = RequestedSetup.required({ answerer: true, apps: true, level: true });
 
-const setupWith = ({ answerer, apps, level, instructions, folder, options, meeting }: z.infer<typeof WholeSetup>): ChatSetup => ({
+const setupWith = ({ answerer, apps, level, instructions, folder, options, meeting, isTry }: z.infer<typeof WholeSetup>): ChatSetup => ({
   answerer,
   apps,
   level,
@@ -63,6 +65,7 @@ const setupWith = ({ answerer, apps, level, instructions, folder, options, meeti
   ...(folder ? { folder } : {}),
   ...(options ? { options } : {}),
   ...(meeting && answerer.kind === 'meeting' ? { meeting } : {}),
+  ...(isTry ? { isTry } : {}),
 });
 
 /** The setup a chat begins with. `undefined` when it does not say who answers, with which apps, and when a person is asked. */

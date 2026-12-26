@@ -173,6 +173,7 @@ export function summarizeConversation(state: SharedState, fallbackId: string): C
       ? { personaBehaviorSlotKey: state.personaBehaviorSlotKey }
       : {}),
     ...(state.personaInstructionContext?.behaviorSlotKey === MEMORY_UPKEEP_ROLE ? { isMemoryUpkeep: true as const } : {}),
+    ...(state.isTry ? { isTry: true as const } : {}),
     ...(state.personaAttribution?.activityId
       ? { activityId: state.personaAttribution.activityId }
       : {}),

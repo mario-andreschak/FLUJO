@@ -512,7 +512,10 @@ export interface NodeChangedFilesEvent extends ExecutionEventBase {
 export interface ModelStartEvent extends ExecutionEventBase {
   type: 'model:start';
   node?: NodeRef;
+  /** The name of the AI that is asked. */
   model?: string;
+  /** The name of the AI that should answer and cannot now. */
+  insteadOf?: string;
 }
 export interface ModelDispatchEvent extends ExecutionEventBase {
   type: 'model:dispatch';

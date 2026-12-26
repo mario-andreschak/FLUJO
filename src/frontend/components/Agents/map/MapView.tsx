@@ -68,7 +68,7 @@ function TheMap({ shown }: { shown?: string }) {
   const theme = useTheme();
   const isLookOnly = useIsLookOnly();
   const isSmall = useMediaQuery(theme.breakpoints.down('sm'), { noSsr: true });
-  const { agent, change, changeWithUndo, open, models, apps, agents } = useAgentEditor();
+  const { agent, change, changeWithUndo, open, models, apps, agents, working } = useAgentEditor();
   const actionsFor = useStepActions();
   const textOf = useCallback((id: string) => {
     const step = agent.nodes.find(node => node.id === id);
@@ -135,10 +135,11 @@ function TheMap({ shown }: { shown?: string }) {
   }), [t]);
   const onMap = useMemo((): MapEditing => ({
     textOf,
+    working,
     canAddFrom: id => !isLookOnly && !hasItsOnlyWay(agent, id),
     addFrom: (...asked) => doing.current.addFrom(...asked),
     bend: isLookOnly ? undefined : (...asked) => doing.current.bend(...asked),
-  }), [agent, textOf, doing, isLookOnly]);
+  }), [agent, textOf, working, doing, isLookOnly]);
 
   const onConnectEnd: OnConnectEnd = (event, { fromNode, fromHandle, toHandle }) => {
     const { clientX: x, clientY: y } = 'changedTouches' in event ? event.changedTouches[0] : event;

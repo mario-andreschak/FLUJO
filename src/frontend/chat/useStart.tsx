@@ -7,10 +7,11 @@ import { BringInLine } from '@/frontend/components/BringIn/BringInLine';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { useKeyChange } from '@/frontend/hooks/useKeyedState';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { isInsideOtherPage } from '@/frontend/utils/insideOtherPage';
+import { isInsideOtherPage, triedAgent } from '@/frontend/utils/insideOtherPage';
 import { AboutMeeting } from './AboutMeeting';
 import { isMeeting, isSomebody, type Answerer } from './setup/answerers';
 import { ConnectSheet, type ConnectPlace } from './setup/ConnectSheet';
+import { PartToTry } from './setup/PartToTry';
 import { NeedsAgent, useNeedsAgent } from './setup/NeedsAgent';
 import { useSetupServices } from './setup/services';
 import { SetupSheet, type SetupPlace } from './setup/SetupSheet';
@@ -61,6 +62,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
 }): Start {
   const { t } = useI18n();
   const isInside = useBrowserValue(isInsideOtherPage, false);
+  const tried = useBrowserValue(triedAgent, undefined);
   const services = useSetupServices();
   const needsAgent = useNeedsAgent();
   const { changeDraft, getState } = useChatActions();
@@ -173,6 +175,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
             ))}
           </div>
         )}
+        {tried !== undefined && <PartToTry agent={tried} inHand={inHand} onWrite={text => { changeDraft(NEW_CHAT, { text }); box.current?.focus(); }} onOpenChat={onOpenChat} />}
         {!isInside && !question && <BringInLine />}
         {!isInside && <StartNews isAsking={question !== undefined} onAsk={writeAbout} onOpenChat={onOpenChat} />}
         <SetupSheet

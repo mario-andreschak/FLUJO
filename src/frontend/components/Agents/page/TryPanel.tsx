@@ -1,19 +1,20 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { Box, IconButton, Stack, Tooltip, Typography } from '@mui/material';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import { QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { tryAddress } from '@/frontend/utils/chatAddresses';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type { Flow } from '@/shared/types/flow';
+import type { Trying } from './useTry';
 
 /** A chat with the agent beside its steps, so nobody leaves the page to see whether a change helped. */
-export default function TryPanel({ agent, isBeside, onClose }: { agent: Flow; isBeside: boolean; onClose: () => void }) {
+export default function TryPanel({ agent, trying: { number, part, frame: frameRef, begin }, isBeside, onClose }: { agent: Flow; trying: Trying; isBeside: boolean; onClose: () => void }) {
   const { t } = useI18n();
-  const [chat, setChat] = useState(0);
-  const again = <QuietButton size="small" onClick={() => setChat(count => count + 1)}>{t('agentEdit.try.again')}</QuietButton>;
-  const frame = <Box component="iframe" key={chat} src={withWorkspaceUrl(`/chat?flow=${encodeURIComponent(agent.id)}`)} data-flujo-avatar-panel="true" data-tried-agent={agent.id} title={t('agentEdit.try.title', { name: agent.name })} sx={{ flex: 1, width: '100%', minHeight: 0, border: 0 }} />;
+  const again = <QuietButton size="small" onClick={() => begin()}>{t('agentEdit.try.again')}</QuietButton>;
+  const frame = <Box component="iframe" key={number} ref={frameRef} src={withWorkspaceUrl(tryAddress(agent.id, part))} data-flujo-avatar-panel="true" data-tried-agent={agent.id} title={t('agentEdit.try.title', { name: agent.name })} sx={{ flex: 1, width: '100%', minHeight: 0, border: 0 }} />;
   useEffect(() => {
     const before = document.activeElement;
     return () => { if (before instanceof HTMLElement && document.activeElement === document.body) before.focus(); };

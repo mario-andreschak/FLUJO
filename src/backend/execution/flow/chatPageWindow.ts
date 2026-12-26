@@ -2,8 +2,10 @@ import { watchMachineMatters } from '@/backend/services/fleet/askForMatters';
 import { runningBuild } from '@/backend/services/newVersions/installation';
 import { followMatters, type MatterViewer } from '@/backend/services/pendingInputs/matterNews';
 import type { ChatPageStreamRequest, ChatPageWord, Positions } from '@/shared/types/chatPage';
+import { followWorkspaceChanges } from '@/utils/workspaceChanges';
 import { followChatList } from './chatListWindow';
 import type { FollowedEvent } from './chatNews';
+import { tellSetup } from './chatSetup/tellSetup';
 import { serverLife } from './conversationIndex';
 import { currentSequence, warmConversationSequence } from './conversationLog';
 import { displayedMessage } from './shownMessages';
@@ -83,6 +85,7 @@ function missedIn(chat: string, asked: number | undefined, now: number): Followe
 }
 
 async function followChat(chat: string, asked: number | undefined, session: ExecutionStreamSession): Promise<WindowPart> {
+  session.onCleanup(followWorkspaceChanges(topic => { if (topic === 'agents') void tellSetup(chat); }));
   await warmConversationSequence(chat);
   const now = currentSequence(chat);
   const missed = missedIn(chat, asked, now);

@@ -693,6 +693,15 @@ export class ModelHandler {
         revisionMaterial: { messages: apiMessages, tools: sanitizedTools }, guidance: opts?.guidanceLevel,
       });
 
+      const tellWhoAnswers = (model: Model) => {
+        if (!opts?.conversationId || !opts.nodeId) return;
+        const { asked } = opts.modelCatalogAdmission ?? {};
+        executionEventBus.emitterFor(opts.conversationId)({
+          type: 'model:start', node: { nodeId: opts.nodeId, nodeName: opts.nodeName }, model: model.displayName || model.name,
+          ...(asked && asked.id !== model.id ? { insteadOf: asked.name } : {}),
+        });
+      };
+
       // One retryable attempt at the provider call. Extracted into a closure so
       // a context-length overflow (below) can be retried once with oversized
       // tool results shrunk to run-resource URIs, WITHOUT duplicating the
@@ -902,6 +911,7 @@ export class ModelHandler {
               onRoutingModel: async (member: Model) => {
                 routingModel = member;
                 opts?.onModelRouted?.(member.id);
+                tellWhoAnswers(member);
                 const key = await modelService.resolveAndDecryptApiKey(member.ApiKey);
                 opaqueCredentialId = await credentialFingerprint(key ?? '').catch(() => undefined);
               },
@@ -1071,7 +1081,10 @@ export class ModelHandler {
               // lease/generation at the final dispatch boundary for EVERY
               // attempt, including bounded retries and summary calls.
               if (modelStepContext) await assertExecutionExtensionCurrent(modelStepContext);
-              if (!model.fallbackPolicy) await opts?.beforeModelDispatch?.();
+              if (!model.fallbackPolicy) {
+                await opts?.beforeModelDispatch?.();
+                tellWhoAnswers(model);
+              }
               const nativeResult = await withTurnServersHeld(opts?.toolNameMap, () => (opts?.onModelDelta && adapter.createStreamCompletion
                 ? adapter.createStreamCompletion(input)
                 : adapter.createCompletion(input)));

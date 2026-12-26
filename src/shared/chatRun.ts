@@ -86,6 +86,10 @@ export function chatRunAfter(before: ChatRun | undefined, event: ExecutionEvent)
     case 'run:start': return {
       id: `run-${event.seq}`, startedAt: event.timestamp, steps: [], ...(event.answeredBy ? { answeredBy: event.answeredBy } : {}),
     };
+    case 'node:enter': return run && { ...run, at: { step: event.node.nodeId } };
+    case 'model:start': return run && event.node && event.model ? {
+      ...run, at: { step: event.node.nodeId, ai: event.model, ...(event.insteadOf ? { insteadOf: event.insteadOf } : {}) },
+    } : run;
     case 'message': return run && event.message.answeredBy ? { ...run, answeredBy: event.message.answeredBy } : run;
     case 'run:paused': return run && { ...run, waitsFor: 'test' };
     case 'run:done': return undefined;

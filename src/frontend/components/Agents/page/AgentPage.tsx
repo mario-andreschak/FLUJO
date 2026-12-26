@@ -9,6 +9,7 @@ import { EmptyState, MainButton, QuietButton, TabbedContent } from '@/frontend/c
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useEditLease } from '@/frontend/hooks/useEditLease';
 import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
+import type { PartToTry } from '@/frontend/utils/chatAddresses';
 import { trashService } from '@/frontend/services/trash';
 import type { AgentRow } from '@/shared/types/agents';
 import { DeletedMessage } from '@/frontend/components/trash/TrashActions';
@@ -25,6 +26,7 @@ import ImproveTab from './ImproveTab';
 import PutAsideNote from './PutAsideNote';
 import ShareTab from './ShareTab';
 import TryPanel from './TryPanel';
+import { useTry } from './useTry';
 import { useAgentState, useOpenedAgent } from './useAgentDocument';
 import { useAskFlujoAgent } from './useAskFlujoAgent';
 import VersionsTab from './VersionsTab';
@@ -105,12 +107,17 @@ function OpenedAgent({ id, work, navigation, agents, owner, ais, apps, onConnect
   const wordsOf = useRefusalWords();
   const { others } = useEditLease('flow', id, true);
   const [sheet, setSheet] = useState<'change' | 'check'>();
+  const trying = useTry();
   const isWide = useMediaQuery('(min-width: 1200px)', { noSsr: true });
   const open = (step: string | undefined) => {
     const { step: shown } = navigation;
     const isPartOfShown = step !== undefined && (ownerOf(agent, step)?.id === shown || agent.edges.some(({ id: way, source }) => way === step && source === shown));
     navigation.change({ step }, step !== undefined && (!shown || isPartOfShown));
   };
+  const startTry = (part: PartToTry) => void work.flush().then(() => {
+    trying.begin(part);
+    if (!navigation.isTrying) navigation.change({ isTrying: true }, !isWide);
+  });
   useUndoKeys(work);
   useAskFlujoAgent({ agent, step: navigation.step, change: work.replace, openStep: open });
 
@@ -130,6 +137,8 @@ function OpenedAgent({ id, work, navigation, agents, owner, ais, apps, onConnect
     openAgent: other => navigation.open({ agent: other, isPage: true }, agent.name),
     connectAi: onConnectAi,
     save: work.flush,
+    tryStep: (step, alone) => startTry({ step, alone }),
+    working: trying.working,
   };
   const content: Record<AgentTab, () => ReactNode> = {
     build: () => <BuildTab view={navigation.view} shown={navigation.step} />,
@@ -145,7 +154,7 @@ function OpenedAgent({ id, work, navigation, agents, owner, ais, apps, onConnect
           <AgentHead
             work={work}
             back={owner ? { label: owner.name, href: owner.href } : { label: navigation.cameFrom() ?? t('agents.title'), onClick: () => navigation.close() }}
-            onTry={() => void work.flush().then(() => navigation.change({ isTrying: true }, !isWide))}
+            onTry={() => startTry({})}
             onChangeWithAi={() => setSheet('change')}
             onCheck={() => setSheet('check')}
             onDuplicate={() => void work.flush().then(() => onDuplicate(id))}
@@ -169,7 +178,7 @@ function OpenedAgent({ id, work, navigation, agents, owner, ais, apps, onConnect
             </TabbedContent>
           </Box>
         </Box>
-        {navigation.isTrying && <TryPanel agent={agent} isBeside={isWide} onClose={() => navigation.change({ isTrying: false })} />}
+        {navigation.isTrying && <TryPanel agent={agent} trying={trying} isBeside={isWide} onClose={() => navigation.change({ isTrying: false })} />}
       </Box>
       <ChangeWithAi isOpen={sheet === 'change'} onClose={() => setSheet(undefined)} />
       {sheet === 'check' && <CheckAgent onClose={() => setSheet(undefined)} />}

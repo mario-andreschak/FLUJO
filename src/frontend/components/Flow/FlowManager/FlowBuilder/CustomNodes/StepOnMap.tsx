@@ -33,6 +33,7 @@ const StepOnMap = memo(function StepOnMap({ id, type, data, selected }: NodeProp
   const step = { ...data, type: kind } as StepData;
   const text = map?.textOf(id) ?? { name: stepName({ data: step }, t, apps), about: aboutStep(step, agents, { t, formatList }), problem: undefined };
   const { name, about, problem } = kind === 'start' ? { ...text, name: t('agentBuild.map.start'), about: text.about && `${text.name}: ${text.about}` } : text;
+  const isWorking = map?.working === id;
   const near = { onMouseEnter: () => setNear(true), onMouseLeave: () => setNear(false) };
   const addable = map && (selected || offers) && map.canAddFrom(id) ? STEP_HANDLES[kind].filter(({ adds }) => adds) : [];
 
@@ -66,6 +67,7 @@ const StepOnMap = memo(function StepOnMap({ id, type, data, selected }: NodeProp
         display: 'grid',
         position: 'relative',
         borderColor: selected ? 'primary.main' : 'divider',
+        ...(isWorking ? { outline: 2, outlineColor: 'primary.main' } : {}),
         '& .react-flow__handle': { width: 12, height: 12, bgcolor: 'background.paper', border: '1.5px solid', borderColor: 'text.secondary', '&:hover, &.connectingfrom, &.connectingto': { borderColor: 'primary.main' } },
         '& .react-flow__handle::after': { content: '""', position: 'absolute', inset: -8, borderRadius: '50%' },
         '@media (pointer: coarse)': { '& .react-flow__handle::after': { inset: -17 } },
@@ -77,7 +79,7 @@ const StepOnMap = memo(function StepOnMap({ id, type, data, selected }: NodeProp
       <Box sx={{ minWidth: 0, px: 1.5, py: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', borderRadius: 'inherit', bgcolor: selected ? 'action.selected' : undefined }}>
         <CutText sx={{ fontWeight: 570 }}>{name}</CutText>
         {about && <CutText variant="body2" color="textSecondary">{about}</CutText>}
-        {problem && <StatusLabel state="needs-you" label={problem} />}
+        {isWorking ? <StatusLabel state="working" label={t('agentBuild.works')} /> : problem && <StatusLabel state="needs-you" label={problem} />}
       </Box>
       {addable.map(handle => handle.at ? (
         <Box key={handle.id} {...near} sx={{ position: 'absolute', top: handle.at, [handle.side]: -38, transform: 'translateY(-50%)', zIndex: 5 }}>{button(handle)}</Box>
