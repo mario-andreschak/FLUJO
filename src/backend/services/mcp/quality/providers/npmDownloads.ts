@@ -53,8 +53,7 @@ async function npmGet(path: string, signal: AbortSignal): Promise<Response | nul
 
 export const npmDownloadsProvider: QualitySignalProvider = {
   id: NPM_PROVIDER_ID,
-  label: 'npm Weekly Downloads',
-  defaultWeight: 0.35,
+  weight: 0.35,
 
   isApplicable(c) {
     return npmPackageName(c) !== null;

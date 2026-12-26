@@ -28,7 +28,6 @@ export enum StorageKey {
   SPOTLIGHT_SERVERS = 'spotlight_servers',
   PLANNED_EXECUTIONS = 'planned_executions',
   MCP_AUTO_INSTALL_SETTINGS = 'mcp_auto_install_settings',
-  MCP_QUALITY_SETTINGS = 'mcp_quality_settings',
   /** Which agents may use the browser and see the screen of this computer. */
   AGENT_PERMISSIONS = 'agent_permissions',
   /** What people allowed for good, and how often this computer asks at least. */

@@ -193,14 +193,17 @@ it('retains complete legacy metadata if committing the upgrade fails', async () 
   expect(await secure.decryptWithPassword(fixture.ciphertext)).toBe(fixture.secret);
 });
 
-it.each(['', '   \n\t', 'null', 'false', '0', '[]', '{}'])('never replaces existing invalid key metadata %j with a fresh key', async (invalid) => {
+it.each(['', '   \n\t', 'null', 'false', '0', '[]', '{}'])('sets invalid key metadata %j aside and works on with a fresh key where no copy is kept', async (invalid) => {
   const { secure } = await modules();
   const db = path.join(root, 'workspaces', 'default-workspace', 'db');
   await fs.mkdir(db, { recursive: true });
   const metadataFile = path.join(db, 'encryption_key.json');
   await fs.writeFile(metadataFile, invalid);
-  expect(await secure.initializeDefaultEncryption()).toBe(false);
-  expect(await secure.initializeEncryption('password')).toBe(false);
-  expect(await secure.encryptWithPassword('must-not-be-saved')).toBeNull();
+  expect(await secure.isEncryptionInitialized()).toBe(false);
   expect(await fs.readFile(metadataFile, 'utf8')).toBe(invalid);
+  expect(await secure.initializeEncryption('password')).toBe(true);
+  expect(await secure.authenticate('password')).toBeTruthy();
+  expect(await secure.decryptWithPassword((await secure.encryptWithPassword('saved-anew'))!)).toBe('saved-anew');
+  const [aside] = (await fs.readdir(db)).filter(name => name.includes('.corrupted.'));
+  expect(await fs.readFile(path.join(db, aside), 'utf8')).toBe(invalid);
 });

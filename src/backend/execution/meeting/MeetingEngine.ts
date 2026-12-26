@@ -8,7 +8,7 @@ import {
   commitFlowDurableMutation,
   rethrowFlowExecutionAuthorityError,
 } from '@/backend/execution/flow/executionAuthority';
-import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
+import { outsideConversationExecutionLock, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { describeToolEffects } from '@/backend/execution/flow/recoveryCheckpoint';
@@ -72,7 +72,7 @@ import { buildConsultPromptFromConversation, chatCharactersFor, mirrorAnswersToO
 import { MeetingActionError, MeetingInputError, meetingWorkCaller } from './meetingAccess';
 import { holdMeetingTeams, resumeMeetingTeams, startAcceptedTeams } from './meetingTeams';
 import { freeName } from '@/shared/utils/freeName';
-import { JoinedPersonas } from './joinedPersonas';
+import { MeetingPersonas } from './meetingPersonas';
 import { bringToRoomSoon, lookAfterOldMeetings, showTurnInRoom, workInRoom } from './room/meetingRoom';
 import { chatAbove, resolveParticipantModel, type ParticipantModel } from './participantTargets';
 import {
@@ -89,12 +89,8 @@ import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import {
   cancelMeetingPersonaReservations,
-  completeMeetingPersonaReservations,
   meetingPersonaReservationAttemptId,
   reserveMeetingPersonas,
-  startMeetingPersonaHeartbeat,
-  type MeetingPersonaHeartbeat,
-  type MeetingPersonaReservation,
 } from './personaReservations';
 import { startReservationHeartbeat, type ReservationHeartbeat } from './reservationHeartbeat';
 import {
@@ -120,10 +116,8 @@ interface RuntimeHandle {
   /** The Stop that ends this run, until it is saved. */
   cancellation?: Promise<MeetingRecord>;
   cancelReason?: string;
-  personaReservations?: MeetingPersonaReservation[];
-  personaHeartbeat?: MeetingPersonaHeartbeat;
-  /** Agents with memory that came while the meeting went on. */
-  joined?: JoinedPersonas;
+  /** The agents with memory this run holds for the meeting. */
+  personas?: MeetingPersonas;
   personaAdmissionStarted?: boolean;
   personaReservationAttemptId?: string;
   personaReservationGeneration?: number;
@@ -339,8 +333,8 @@ function carryForwardDurableState(target: MeetingRecord, durable: MeetingRecord,
       target.participants.push(now);
       continue;
     }
-    const { name, role, behaviorSlotKey, behaviorName, behaviorRevisionId, leftByItself, status, error, errorCode, triesAgainAt } = now;
-    Object.assign(known, { name, role, behaviorSlotKey, behaviorName, behaviorRevisionId, leftByItself });
+    const { name, role, behaviorSlotKey, behaviorName, behaviorRevisionId, leftByItself, cameBackSeq, status, error, errorCode, triesAgainAt } = now;
+    Object.assign(known, { name, role, behaviorSlotKey, behaviorName, behaviorRevisionId, leftByItself, cameBackSeq });
     const isPutBack = known.status === 'left' || (known.status === 'error' && status === 'idle');
     if (status === 'left' || isPutBack) Object.assign(known, { status, error, errorCode, triesAgainAt });
   }
@@ -357,7 +351,7 @@ function runtimeOwnershipLost(handle: RuntimeHandle): boolean {
 }
 
 const isPersonaLost = (handle: RuntimeHandle, participantId: string): boolean =>
-  Boolean(handle.personaHeartbeat?.lost(participantId) || handle.joined?.lost(participantId));
+  Boolean(handle.personas?.lost(participantId));
 
 function throwIfRuntimeAborted(handle: RuntimeHandle): void {
   if (!handle.abortController.signal.aborted) return;
@@ -374,7 +368,7 @@ function meetingExecutionAuthority(
   participantId: string,
   handle: RuntimeHandle,
 ): FlowExecutionAuthority {
-  const personaAuthority = handle.personaHeartbeat?.authorityFor(participantId) ?? handle.joined?.authorityFor(participantId);
+  const personaAuthority = handle.personas?.authorityFor(participantId);
 
   const assertMeetingOwner = async (): Promise<void> => {
     throwIfRuntimeAborted(handle);
@@ -867,6 +861,8 @@ function withFreeNames(seats: CreateMeetingInput['participants']): CreateMeeting
   return Array.isArray(seats) ? named : seats;
 }
 
+const isLeaving = (action: MeetingToolAction): boolean => action.type === 'control' && action.action === 'leave';
+
 async function runParticipantTurn(
   meeting: MeetingRecord,
   participant: MeetingParticipant,
@@ -915,9 +911,7 @@ async function runParticipantTurn(
         throwIfNotPartOfIt();
         return outcome;
       }
-      const reservation = participant.personaId
-        ? handle.personaReservations?.find((item) => item.participantId === participant.id) ?? handle.joined?.reservationOf(participant.id)
-        : undefined;
+      const reservation = participant.personaId ? handle.personas?.reservationOf(participant.id) : undefined;
       if (participant.personaId && !reservation) {
         throw new Error(`Persona ${participant.personaId} is not reserved by this meeting.`);
       }
@@ -1716,7 +1710,7 @@ export class MeetingEngine {
             admission.staleAttemptId,
           );
         }
-        handle.personaReservations = await runForLinkedMachine(handle.workOfMachine, () => reserveMeetingPersonas(reservationCandidate, {
+        const reservations = await runForLinkedMachine(handle.workOfMachine, () => reserveMeetingPersonas(reservationCandidate, {
           signal: handle.abortController.signal,
           attemptId: handle.personaReservationAttemptId,
           onWaiting: async (participantId) => {
@@ -1731,10 +1725,8 @@ export class MeetingEngine {
             });
           },
         }));
-        handle.personaHeartbeat = startMeetingPersonaHeartbeat(
-          handle.personaReservations,
-          handle.abortController.signal,
-        );
+        handle.personas = new MeetingPersonas(admission.attemptId, handle.abortController.signal);
+        handle.personas.hold(reservations);
         if (this.failpoints.afterPersonaClaimsBeforeRunningPersist) {
           try {
             await this.failpoints.afterPersonaClaimsBeforeRunningPersist();
@@ -1790,7 +1782,7 @@ export class MeetingEngine {
             expiresAt: now + MEETING_START_INTENT_TTL_MS,
           };
         }
-        for (const reservation of handle.personaReservations ?? []) {
+        for (const reservation of handle.personas?.reservations() ?? []) {
           const participant = current.participants.find(
             (candidate) => candidate.id === reservation.participantId,
           );
@@ -1829,21 +1821,7 @@ export class MeetingEngine {
       .finally(async () => {
         try {
           await handle.startIntentHeartbeat?.stop();
-          await handle.personaHeartbeat?.stop();
-          if (handle.personaReservations?.length || handle.joined) {
-            const outcome = await durableMeetingReservationOutcome(
-              meetingId,
-              handle.cancelRequested,
-            );
-            if (handle.personaReservations?.length) {
-              await completeMeetingPersonaReservations(
-                handle.personaReservations,
-                outcome.status,
-                outcome.status === 'error' ? outcome.error : undefined,
-              );
-            }
-            await handle.joined?.end(outcome);
-          }
+          await handle.personas?.end(await durableMeetingReservationOutcome(meetingId, handle.cancelRequested));
           await retireOwnedStartIntent(meetingId, handle);
         } finally {
           // Also when the clean-up fails: an entry that stays would keep the meeting from ever running again.
@@ -1857,18 +1835,11 @@ export class MeetingEngine {
       const simulatedCrash = error instanceof SimulatedMeetingProcessCrashError;
       try {
         await handle.startIntentHeartbeat?.stop();
-        await handle.personaHeartbeat?.stop();
-        if (!simulatedCrash && handle.personaReservations?.length) {
-          const outcome = await durableMeetingReservationOutcome(
-            meetingId,
-            handle.cancelRequested,
-          );
-          await completeMeetingPersonaReservations(
-            handle.personaReservations,
-            outcome.status,
-            outcome.status === 'error' ? outcome.error ?? errorMessage(error) : undefined,
-          );
-        } else if (!simulatedCrash && handle.personaAdmissionStarted) {
+        if (simulatedCrash) await handle.personas?.stopHeartbeats();
+        else if (handle.personas) {
+          const outcome = await durableMeetingReservationOutcome(meetingId, handle.cancelRequested);
+          await handle.personas.end({ ...outcome, error: outcome.error ?? errorMessage(error) });
+        } else if (handle.personaAdmissionStarted) {
           const queuedMeeting = await getMeeting(meetingId);
           if (queuedMeeting?.participants.some(isActivePersonaParticipant)) {
             await cancelMeetingPersonaReservations(
@@ -2025,13 +1996,12 @@ export class MeetingEngine {
     const failed: unknown[] = [];
     for (const seat of come) await this.addParticipant(meetingId, seat).catch((error) => failed.push(error));
 
+    let goes: MeetingParticipant[] = [];
     const changed = await withControlLock(meetingId, async () => {
       const meeting = await getMeeting(meetingId);
       if (!meeting) throw new Error(`Meeting ${meetingId} not found.`);
       meetingWorkCaller(meeting);
-      const goes = participants
-        ? meeting.participants.filter((seat) => here(seat.id) && !participants.some(({ id }) => id === seat.id))
-        : [];
+      if (participants) goes = meeting.participants.filter((seat) => here(seat.id) && !participants.some(({ id }) => id === seat.id));
       for (const seat of goes) {
         seat.status = 'left';
         await this.emit(meeting, {
@@ -2053,9 +2023,20 @@ export class MeetingEngine {
       if (!meeting.moderatorParticipantId) meeting.policy.moderatorMode = 'none';
       return saveMeeting(meeting);
     });
+    for (const seat of goes) {
+      void this.letGoAfterItsTurn(meetingId, seat).catch((error) => log.warn('An agent with memory stays in a meeting until it ends', { meetingId, error }));
+    }
     await this.startAnewWithTheOthers(meetingId);
     if (failed.length) throw failed[0];
     return changed;
+  }
+
+  private letGoAfterItsTurn(meetingId: string, { id, conversationId }: MeetingParticipant): Promise<void> {
+    const personas = this.runtimeRegistry.get(runtimeKey(meetingId))?.personas;
+    return outsideConversationExecutionLock(() => withConversationExecutionLock(conversationId, async () => {
+      const now = (await getMeeting(meetingId))?.participants.find((seat) => seat.id === id);
+      if (now?.status === 'left') await personas?.letGo(id);
+    }));
   }
 
   /** A meeting that waits for somebody does not wait on for one who is not part of it any more. */
@@ -2275,6 +2256,7 @@ export class MeetingEngine {
           eventId: `${meeting.id}:joined:${normalized.id}${wasHere ? `:${randomUUID()}` : ''}`,
         });
         meeting.lastEventSeq = joined.seq;
+        if (wasHere) wasHere.cameBackSeq = joined.seq;
         return saveMeeting(meeting);
       }),
     );
@@ -2817,8 +2799,7 @@ export class MeetingEngine {
   }
 
   private hasReservation(handle: RuntimeHandle, participantId: string): boolean {
-    return !isPersonaLost(handle, participantId) && Boolean(handle.joined?.reservationOf(participantId)
-      || handle.personaReservations?.some((reservation) => reservation.participantId === participantId));
+    return !isPersonaLost(handle, participantId) && Boolean(handle.personas?.reservationOf(participantId));
   }
 
   /** Whoever with memory came since the last round takes part as soon as it is free. */
@@ -2826,8 +2807,8 @@ export class MeetingEngine {
     const came = meeting.participants.filter((participant) => isActivePersonaParticipant(participant)
       && participant.status !== 'error' && !this.hasReservation(handle, participant.id));
     if (!came.length || !handle.personaReservationAttemptId) return;
-    const joined = handle.joined ??= new JoinedPersonas(handle.personaReservationAttemptId, handle.abortController.signal);
-    await runForLinkedMachine(handle.workOfMachine, () => Promise.all(came.map((participant) => joined.ask(meeting, participant))));
+    const personas = handle.personas ??= new MeetingPersonas(handle.personaReservationAttemptId, handle.abortController.signal);
+    await runForLinkedMachine(handle.workOfMachine, () => Promise.all(came.map((participant) => personas.ask(meeting, participant))));
   }
 
   /** The talks among a few that somebody asked for. Everybody hears what came out of them. */
@@ -3038,6 +3019,7 @@ export class MeetingEngine {
       (reachable) => this.markParticipantReachable(meeting.id, participant.id, round, reachable)), goOnWithout);
     isOver(outcome.error === undefined);
     await this.markParticipantWaiting(meeting, participant, round, handle, outcome);
+    if (outcome.error === undefined && outcome.actions.some(isLeaving)) await handle.personas?.letGo(participant.id);
     return outcome;
   }
 
@@ -3113,7 +3095,7 @@ export class MeetingEngine {
     });
     await startAcceptedTeams(meeting.id);
     await this.bringAnswersToChat(meeting.id);
-    if (outcomes.some(({ actions }) => actions.some((action) => action.type === 'control' && action.action === 'leave'))) await tellSetup(meeting.id);
+    if (outcomes.some(({ actions }) => actions.some(isLeaving))) await tellSetup(meeting.id);
     return committed;
   }
 
@@ -3143,11 +3125,10 @@ export class MeetingEngine {
       }
 
       const silent = isSilent(outcome);
-      const leaveIndex = outcome.actions.findIndex((action) =>
-        action.type === 'control' && action.action === 'leave');
+      const leaveIndex = outcome.actions.findIndex(isLeaving);
       for (let index = 0; index < outcome.actions.length; index++) {
         const action = outcome.actions[index];
-        if (action.type === 'control' && action.action === 'leave') continue;
+        if (isLeaving(action)) continue;
         this.commitAction(meeting, round, participant, action, index, stagedEvents);
       }
 
