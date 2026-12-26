@@ -8,6 +8,7 @@ import {
   getPersonaLease,
   listPersonas,
   listPersonasToReconcile,
+  reconcilePersonaFlowDispatches,
   reconcilePersonaRoleBehaviors,
   savePersonaWorkItem,
   startPersonaGoalRuntime,
@@ -15,12 +16,21 @@ import {
 } from '@/backend/services/enduringAgents';
 import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
 import { invalidatePersonaRecordCache } from '@/backend/services/enduringAgents/personaRecordCache';
+import { dispatchesWhere } from '@/backend/services/enduringAgents/dispatchIndex';
 import { saveCollectionItem } from '@/utils/storage/backend';
-import { runWithWorkspace } from '@/utils/workspace';
+import { saveIndexesNow } from '@/utils/storage/folderIndex';
+import { forgetCachedWorkspace } from '@/utils/workspaceCaches';
+import { getCurrentWorkspace, runWithWorkspace } from '@/utils/workspace';
 import { createPersonaFromRole } from './fixtures/personaFactory';
 
 let workspaces = 0;
 const inFreshWorkspace = (task: () => Promise<void>) => runWithWorkspace(`start-open-work-${process.pid}-${workspaces += 1}`, task);
+
+/** As after a start: only what was saved is known. */
+async function forgetWhatIsInMemory(): Promise<void> {
+  await saveIndexesNow();
+  forgetCachedWorkspace(getCurrentWorkspace());
+}
 
 async function begin(personaId: string) {
   await enqueuePersonaMailboxItem({
@@ -42,6 +52,7 @@ async function finish(personaId: string): Promise<void> {
 }
 
 const RECORDS = [
+  ENDURING_AGENT_COLLECTIONS.flowDispatches,
   ENDURING_AGENT_COLLECTIONS.activities, ENDURING_AGENT_COLLECTIONS.mailboxItems, ENDURING_AGENT_COLLECTIONS.memoryItems, ENDURING_AGENT_COLLECTIONS.workItems,
 ];
 
@@ -86,5 +97,25 @@ it('opens no memory and no finished work to check the behaviors and goals of a P
     expect(await recordsOpenedBy(() => reconcilePersonaRoleBehaviors())).toEqual([]);
     expect(await recordsOpenedBy(() => startPersonaGoalRuntime())).toEqual([]);
     stopPersonaGoalRuntime();
+  });
+});
+
+it('opens only work that is not settled before automations may run', async () => {
+  await inFreshWorkspace(async () => {
+    await createPersonaFromRole({ id: 'persona_done', name: 'Ada' });
+    await finish('persona_done');
+    const work = (id: string, more: object = {}) => saveCollectionItem(ENDURING_AGENT_COLLECTIONS.flowDispatches, id, {
+      id, personaId: 'persona_done', state: 'completed', completedAt: 1, terminalProjectionsSettledAt: 1,
+      admission: { kind: 'assignment', source: { kind: 'assignment', sourceId: 'ticket' } }, ...more,
+    });
+    for (let index = 0; index < 20; index++) await work(`settled_${index}`);
+    await dispatchesWhere(() => true);
+    await forgetWhatIsInMemory();
+    expect(await recordsOpenedBy(() => reconcilePersonaFlowDispatches())).toEqual([]);
+
+    await work('open', { state: 'queued', terminalProjectionsSettledAt: undefined });
+    await forgetWhatIsInMemory();
+    const opened = await recordsOpenedBy(() => reconcilePersonaFlowDispatches().catch(() => undefined));
+    expect(new Set(opened.map((file) => file.split('/').at(-1)))).toEqual(new Set(['open.json']));
   });
 });

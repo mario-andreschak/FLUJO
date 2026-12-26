@@ -15,6 +15,8 @@ import { forgetCachedWorkspace } from '@/utils/workspaceCaches';
 interface Job { state: 'open' | 'done'; text?: string }
 const openJobs = collectionIndex<Job, string>('test-jobs', (job, id) => job?.state === 'open' ? id.toUpperCase() : undefined);
 
+const lastingJobs = collectionIndex<Job, { state: string }>('lasting-jobs', (job) => job ? { state: job.state } : undefined, { outlivesUpdate: true });
+
 let root: string;
 const previousRoot = process.env.FLUJO_DATA_DIR;
 let workspaces = 0;
@@ -118,6 +120,31 @@ describe('after a start', () => {
     expect(reads.mock.calls.filter(([file]) => /test-jobs.+\.json$/.test(String(file))).map(([file]) => path.basename(String(file))).sort())
       .toEqual(['b.json', 'new.json']);
     expect(await known()).toEqual(['A', 'NEW']);
+  }));
+
+  it('answers after an update from what the earlier FLUJO noted, and tells only what is different now', inWorkspace(async () => {
+    for (const collection of ['test-jobs', 'lasting-jobs']) {
+      for (const id of ['a', 'b', 'c']) await saveCollectionItem(collection, id, { state: 'open' });
+    }
+    await names();
+    await lastingJobs.checked();
+    await restart();
+    for (const collection of ['test-jobs', 'lasting-jobs']) {
+      const index = path.join(getWorkspaceDbDir(workspace), 'indexes', `${collection}.json`);
+      await fs.writeFile(index, (await fs.readFile(index, 'utf8')).replace(/"version":"[^ ]+ /, '"version":"1.0.0 '));
+    }
+    await fs.writeFile(path.join(getWorkspaceDbDir(workspace), 'lasting-jobs', 'b.json'), '{"state":"done"}');
+    const told: Array<string | undefined> = [];
+    const stop = onStoredChange(({ collection, id }) => { if (collection === 'lasting-jobs') told.push(id); });
+    const reads = jest.spyOn(fs, 'readFile');
+    const openedIn = (collection: string) => reads.mock.calls.filter(([file]) => new RegExp(`${collection}[\\\\/]`).test(String(file))).length;
+    expect([...(await lastingJobs.known()).values()].map(({ state }) => state)).toEqual(['open', 'open', 'open']);
+    expect(openedIn('lasting-jobs')).toBe(0);
+    expect(await known()).toEqual(['A', 'B', 'C']);
+    expect(openedIn('test-jobs')).toBe(3);
+    expect([...(await lastingJobs.checked())].sort()).toEqual([['a', { state: 'open' }], ['b', { state: 'done' }], ['c', { state: 'open' }]]);
+    stop();
+    expect(told).toEqual(['b']);
   }));
 
   it('opens nothing at all when nothing changed, also not what it leaves out', inWorkspace(async () => {

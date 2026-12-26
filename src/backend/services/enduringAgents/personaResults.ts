@@ -69,7 +69,7 @@ export function dispatchesToShow(personaId: string, activityIds: ReadonlySet<str
   return listPersonaFlowDispatches(
     personaId,
     ({ state, activityId }) => state === 'open' || (activityId !== undefined && activityIds.has(activityId)),
-    { forPage: true },
+    { atOnce: true },
   );
 }
 

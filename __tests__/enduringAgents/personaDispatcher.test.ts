@@ -1755,7 +1755,7 @@ describe('Persona Flow dispatcher', () => {
     expect(harness.dependencies.runFlow).toHaveBeenCalledTimes(submissions.length);
   });
 
-  it('looks at the ended work of a Persona once per Behavior revision when it starts, however much there is', async () => {
+  it('waits for no Persona and opens no ended work when it starts, however much there is', async () => {
     const workspaceId = workspace('ended-work');
     await saveTestPersona(workspaceId);
     const harness = makeHarness(workspaceId);
@@ -1775,8 +1775,10 @@ describe('Persona Flow dispatcher', () => {
     }
 
     const before = mockPersonaLocks.requested;
+    (harness.dependencies.getPersonaActivity as jest.Mock).mockClear();
     await harness.dispatcher.reconcileAndDrain();
-    expect(mockPersonaLocks.requested - before).toBe(2);
+    expect(mockPersonaLocks.requested - before).toBe(0);
+    expect(harness.dependencies.getPersonaActivity).not.toHaveBeenCalled();
   });
 
   it('retries interrupted terminal projections before removing them from reconciliation', async () => {
