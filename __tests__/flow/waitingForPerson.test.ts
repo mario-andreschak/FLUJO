@@ -224,7 +224,11 @@ afterAll(() => { AsyncLocalStorage.prototype.run = run; });
 
 const globals = globalThis as unknown as Record<PropertyKey, unknown>;
 const beforeFlujo = new Set(Reflect.ownKeys(globals));
+const timers = jest.spyOn(globalThis, 'setTimeout');
+/** With a killed FLUJO its timers are gone too: a call it waited for is not handed back to its AI later. */
 function startFlujo(): void {
+  for (const { value } of timers.mock.results) clearTimeout(value);
+  timers.mockClear();
   for (const key of Reflect.ownKeys(globals)) if (!beforeFlujo.has(key) && /flujo/i.test(String(key))) delete globals[key];
   jest.resetModules();
   for (const context of entered) context.disable();
