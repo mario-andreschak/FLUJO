@@ -200,15 +200,15 @@ describe('what the talk and the details say', () => {
   });
 });
 
-/** A disk of its own that can really be filled: only Linux lets a program without rights make one, and not everywhere. */
-const hasOwnDisk = (() => {
+/** How a program gets a disk of its own that can really be filled. Only Linux has a way, and some systems let only an administrator take it. */
+const ownDisk = [['unshare', '-Urm'], ['sudo', '-n', 'unshare', '-m']].find(([program, ...args]) => {
   try {
-    execFileSync('unshare', ['-Urm', 'mount', '-t', 'tmpfs', 'none', '/mnt'], { stdio: 'ignore' });
+    execFileSync(program, [...args, 'mount', '-t', 'tmpfs', 'none', '/mnt'], { stdio: 'ignore' });
     return true;
   } catch { return false; }
-})();
+});
 
-(hasOwnDisk ? it : it.skip)('makes room on a disk that is really full, and keeps a file before it is deleted', async () => {
+(ownDisk ? it : it.skip)('makes room on a disk that is really full, and keeps a file before it is deleted', async () => {
   const script = path.join(path.dirname(chat.folder), 'full.cjs');
   await fs.writeFile(script, `
     const { Worker } = require('node:worker_threads'), fs = require('node:fs');
@@ -245,6 +245,7 @@ const hasOwnDisk = (() => {
       console.log(JSON.stringify({ lost, notKept, outcomes: results.map(({ outcome }) => outcome), text: fs.readFileSync('/mnt/Brief.txt', 'utf8') }));
       await keeper.worker.terminate();
     })();`);
-  const { stdout } = await promisify(execFile)('unshare', ['-Urm', 'sh', '-c', 'mount -t tmpfs -o size=64m none /mnt && mkdir /mnt/store && exec "$0" "$1"', process.execPath, script]);
+  const [program, ...args] = ownDisk!;
+  const { stdout } = await promisify(execFile)(program, [...args, 'sh', '-c', 'mount -t tmpfs -o size=64m none /mnt && mkdir /mnt/store && exec "$0" "$1"', process.execPath, script]);
   expect(JSON.parse(stdout)).toEqual({ notKept: [], outcomes: ['back'], text: 'nur hier' });
 }, 60_000);
