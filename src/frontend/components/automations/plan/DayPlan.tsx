@@ -115,7 +115,7 @@ interface PastRun {
 interface WorkingRun {
   key: string;
   id: string;
-  since?: string;
+  since: string | undefined;
 }
 
 const startOf = (line: PastRun | WorkingRun) => ('record' in line ? line.record.firedAt : line.since ?? '');
