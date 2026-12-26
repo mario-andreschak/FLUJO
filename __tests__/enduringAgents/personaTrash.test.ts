@@ -68,7 +68,7 @@ describe('deleting an agent with memory', () => {
     const entry = await movePersonaToTrash(personaId);
     expect(entry.counts).toEqual({ automations: 1 });
     expect(scheduler.getStatus(execution!).armed).toBe(false);
-    expect((await missingTargets([execution!])).get(execution!.id)).toBe('agent');
+    expect((await missingTargets([execution!])).get(execution!.id)).toMatchObject({ kind: 'memory', trashId: entry.id });
 
     await restoreDeletedEntity(entry.id);
     expect(scheduler.getStatus(execution!).armed).toBe(true);

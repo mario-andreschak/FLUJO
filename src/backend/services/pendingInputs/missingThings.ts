@@ -7,7 +7,8 @@ import { loadServerConfigs } from '@/backend/services/mcp/config';
 import { findAutomationsOfMissingApps, needingAnotherApp, replaceMissingApp } from '@/backend/services/mcp/serverDeletion';
 import { agentsInTrash } from '@/backend/services/scheduler/agentsInTrash';
 import { currentSharedEditor } from '@/backend/services/sharedItems/guard';
-import { readTrashItems } from '@/backend/services/trash';
+import { goneThing } from '@/backend/services/missing/goneThings';
+import type { GoneKind } from '@/shared/types/gone';
 import {
   MISSING, matterOfMissing, type Matter, type MatterAnswer, type MatterOptions, type MissingThing,
 } from '@/shared/types/chatPage';
@@ -29,7 +30,7 @@ interface Missing extends Pick<MissingThing, 'kind' | 'id' | 'automations' | 'ag
 /** The places that rest, by the id of the matter. A place that needs the thing later asks again. */
 type AtRest = Record<string, string[]>;
 
-const TRASH_KIND: Record<Kind, string> = { agent: 'flow', 'agent-with-memory': 'persona', app: 'mcp-server' };
+const GONE_KIND = { agent: 'agent', 'agent-with-memory': 'memory', app: 'app' } satisfies Record<Kind, GoneKind>;
 
 async function scheduler() {
   return (await import('@/backend/services/scheduler')).getSchedulerService();
@@ -98,14 +99,14 @@ export async function missingMatters(knownSince: (id: string) => number | undefi
   const open = [...missing].filter(([id, { places }]) => !places.every((place) => atRest[id]?.includes(place)));
   const others = new Map<Kind, ReturnType<typeof othersFor>>();
   const matters = await Promise.all(open.map(async ([id, { places: _places, onlyHere: _onlyHere, ...thing }]): Promise<Matter> => {
-    const [deleted] = await readTrashItems({ kind: TRASH_KIND[thing.kind], itemId: thing.id });
+    const gone = await goneThing(GONE_KIND[thing.kind], thing.id);
     if (!others.has(thing.kind)) others.set(thing.kind, othersFor(thing.kind));
     const options = { ...thing, others: await others.get(thing.kind)! } satisfies MatterOptions['missing'];
     return {
-      id, kind: 'missing', source: 'automation', chat: id, title: deleted?.label ?? (thing.kind === 'app' ? thing.id : ''),
+      id, kind: 'missing', source: 'automation', chat: id, title: gone.name || (thing.kind === 'app' ? thing.id : ''),
       text: `Needed by: ${[...thing.automations, ...thing.agents].join(', ')}`, options,
-      actions: [...(options.others.length > 0 ? ['replace'] : []), ...(deleted ? ['bring-back'] : []), 'let-rest'],
-      askedAt: deleted?.deletedAt ?? knownSince(id) ?? Date.now(),
+      actions: [...(options.others.length > 0 ? ['replace'] : []), ...(gone.trashId ? ['bring-back'] : []), 'let-rest'],
+      askedAt: gone.deletedAt ?? knownSince(id) ?? Date.now(),
     };
   }));
   return { matters, onlyHere: new Set(open.flatMap(([id, { onlyHere }]) => onlyHere ? [id] : [])) };
@@ -129,10 +130,10 @@ async function replace({ kind, id }: Missing, other: string): Promise<string | b
 }
 
 async function bringBack({ kind, id }: Missing): Promise<string | boolean> {
-  const [deleted] = await readTrashItems({ kind: TRASH_KIND[kind], itemId: id });
-  if (!deleted) return 'It is no longer in "Recently deleted". Choose another one.';
+  const { trashId } = await goneThing(GONE_KIND[kind], id);
+  if (!trashId) return 'It is no longer in "Recently deleted". Choose another one.';
   const { restoreDeletedEntity } = await import('@/backend/services/trash/entityRestore');
-  return Boolean(await restoreDeletedEntity(deleted.id));
+  return Boolean(await restoreDeletedEntity(trashId));
 }
 
 /** Answers a matter about something that is missing. `undefined`: it has no such action. */

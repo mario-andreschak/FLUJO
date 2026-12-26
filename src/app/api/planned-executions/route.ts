@@ -26,7 +26,7 @@ const log = createLogger('app/api/planned-executions/route');
  * `needsStarter` marks an automation of a team that nobody is recorded for:
  * it still acts for the team's owners until somebody takes it over. `mayNotRun`
  * says that its person may not run things here now, so its starts wait. `missing`
- * (`agent` or `app`) marks one whose agent or app was deleted, and `appProblem`
+ * says what of it was deleted, its agent or its app, and `appProblem` marks
  * one whose agent has an app that is gone or switched off. While FLUJO is
  * starting, the answer has `status.notArmedReason` `starting`; the page hears when that changes.
  */

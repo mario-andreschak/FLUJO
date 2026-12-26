@@ -77,43 +77,32 @@ async function waitForReply(page, question, needle, timeout = WAIT) {
   });
 }
 
-/** The stop the test shows, such as "B3: After tool call → Before model call", or null when it shows none. */
-export function debuggerStop() {
-  return document.querySelector('[data-testid="debug-boundary-row"]')?.textContent.trim() ?? null;
-}
-
 /**
- * Whether the test moved past the stop `before`: it shows another stop with its buttons on,
- * or, with `orClosed`, it closed because the run ended (#1647).
+ * Where the open "Steps" hold the work, such as "Next: “Practice note reader”", or null while it goes on, while the
+ * buttons are still off, and while it is held where it was `before` (#1647).
  */
-export function debuggerMovedOn({ before, orClosed = true }) {
-  const stop = document.querySelector('[data-testid="debug-boundary-row"]')?.textContent.trim() ?? null;
-  const controls = [...document.querySelectorAll('button')].filter((element) => /^(Step next|Next trace step|Continue)$/.test(element.textContent.trim()));
-  if (stop === null) return orClosed && controls.length === 0;
-  return stop !== before && controls.length > 0 && controls.every((element) => !element.disabled);
+export function heldAt(before) {
+  const next = [...document.querySelectorAll('aside button')].find((element) => element.textContent.trim() === 'Next step');
+  const place = next?.closest('[data-asks]').querySelector('h3').textContent.trim();
+  return place && !next.disabled && place !== before ? place : null;
 }
 
-/** Whether the model input shown at a stop ends with this run's tool result carrying `phrase`. */
-export function lastToolResultShows(modelInputJson, phrase) {
-  let modelInput;
-  try {
-    modelInput = JSON.parse(modelInputJson);
-  } catch {
-    return false;
-  }
-  const last = Array.isArray(modelInput?.wireMessages) ? modelInput.wireMessages.at(-1) : undefined;
-  return last?.role === 'tool' && JSON.stringify(last.content ?? '').includes(phrase);
+/** How many messages the AI gets next, once it is more than `before`, or null. */
+export function moreMessagesThan(before) {
+  const said = [...document.querySelectorAll('aside summary')]
+    .map((element) => /^What the AI gets next · (\d+) messages?$/.exec(element.textContent.trim())?.[1]).find(Boolean);
+  return Number(said) > before ? Number(said) : null;
 }
 
-/** Opens "Model input at this boundary" at the current stop and checks that its last message is the read_file result. */
-async function showsReadResult(page) {
-  const detail = visible(page.getByTestId('debug-boundary-detail'));
-  const summary = detail.getByRole('button', { name: 'Model input at this boundary' });
-  if (!(await summary.count())) return false;
-  if ((await summary.getAttribute('aria-expanded')) === 'false') await summary.click();
-  const modelInput = detail.locator('pre').filter({ hasText: '"wireMessages"' }).first();
-  await modelInput.waitFor({ timeout: 5_000 });
-  return lastToolResultShows(await modelInput.textContent(), `Receipt phrase: ${PRACTICE_PHRASE}`);
+/** Whether the last message the AI gets, as the page writes it, is the result of a tool with these words. */
+export const isResultWith = (lastMessage, words) => lastMessage.startsWith('Tool') && lastMessage.includes(words);
+
+async function lastMessageForTheAi(page) {
+  const next = visible(detailsPanel(page).locator('details').filter({ has: page.locator('> summary', { hasText: 'What the AI gets next' }) }));
+  if (await next.getAttribute('open') === null) await next.locator('> summary').click();
+  await next.getByRole('listitem').first().waitFor({ timeout: WAIT });
+  for (const more = next.getByRole('button', { name: /^Show .*more/ }); await more.count();) await more.click();
+  return (await next.getByRole('listitem').last().textContent({ timeout: WAIT })).trim();
 }
 
 export const TASKS = Object.freeze([
@@ -236,47 +225,44 @@ export const TASKS = Object.freeze([
     id: 'debugger',
     title: 'Task 5: watch the agent step by step',
     limitSeconds: 240,
-    expected: 'The agent stops before a step, the test shows what the tool returned, and the run finishes after continuing.',
+    expected: 'The agent stops before a step, the steps show what the tool returned, and the work ends after "Go on".',
     async run({ page, log, notes }) {
       const isPhone = page.viewportSize().width < 600;
       await chooseHowMuchItMayDo(page, 'Don’t ask');
-      await (await openDetails(page, 'Test')).getByRole('button', { name: 'Pause at my next message' }).click();
+      await (await openDetails(page, 'Steps')).getByRole('button', { name: 'Pause at my next message' }).click();
       await detailsPanel(page).getByRole('button', { name: 'Do not pause' }).waitFor({ timeout: WAIT });
       if (isPhone) await closeDetails(page);
       await ask(page, NAMES.question);
-      if (isPhone) await openDetails(page, 'Test');
-      await page.waitForFunction(debuggerMovedOn, { before: null, orClosed: false }, { timeout: WAIT });
-      const runEnded = `The run ended before the test showed what ${NAMES.readTool} returned.`;
+      if (isPhone) await openDetails(page, 'Steps');
       const started = Date.now();
       const trail = [];
-      notes.debuggerTrail = trail;
-      for (let steps = 0; ; steps += 1) {
-        const stop = await page.evaluate(debuggerStop);
-        if (stop === null) throw new Error(runEnded);
-        const receipt = stop.includes('After tool call') && await showsReadResult(page);
-        const next = button(page, /^(Step next|Next trace step)$/);
-        const label = (await next.textContent({ timeout: 5_000 }).catch(() => ''))?.trim();
-        trail.push({ button: label, stop, receipt, ms: Date.now() - started });
-        if (receipt) break;
-        if (steps >= 20) throw new Error(`The test never showed what ${NAMES.readTool} returned after ${steps} steps.`);
-        if (!label) throw new Error(runEnded);
-        const reply = label === 'Step next'
-          ? page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/debug/step'), { timeout: WAIT })
-            .catch((error) => error)
-          : null;
-        await next.click({ timeout: 5_000 }).catch(() => { throw new Error(runEnded); });
-        if (!reply) continue;
-        const answer = await reply;
-        if (answer instanceof Error) throw new Error(`Step next sent no step request within ${WAIT / 1000}s.`);
-        if (!answer.ok()) throw new Error(`The step failed: the server answered ${answer.status()} at ${stop}.`);
-        await page.waitForFunction(debuggerMovedOn, { before: stop }, { timeout: WAIT });
+      notes.stepTrail = trail;
+      let place = null;
+      let messages = 0;
+      for (;;) {
+        const now = await page.waitForFunction(heldAt, place, { timeout: WAIT }).catch(() => {
+          throw new Error(`The work was held at no other step within ${WAIT / 1000}s after: ${place ?? 'the question'}`);
+        });
+        place = await now.jsonValue();
+        trail.push({ place, ms: Date.now() - started });
+        if (place.endsWith('goes on with the answer')) {
+          messages = await (await page.waitForFunction(moreMessagesThan, messages, { timeout: WAIT })).jsonValue();
+          trail.at(-1).last = await lastMessageForTheAi(page);
+          if (isResultWith(trail.at(-1).last, `Receipt phrase: ${PRACTICE_PHRASE}`)) break;
+        }
+        if (trail.length > 20 || place === 'All steps are done') throw new Error(`No step showed what ${NAMES.readTool} returned.`);
+        const [answer] = await Promise.all([
+          page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/debug/step'), { timeout: WAIT }),
+          button(detailsPanel(page), 'Next step', true).click(),
+        ]);
+        if (!answer.ok()) throw new Error(`"Next step" failed: the server answered ${answer.status()} at ${place}.`);
       }
-      await button(page, 'Continue', true).click();
+      await button(detailsPanel(page), 'Go on', true).click();
       if (isPhone) await closeDetails(page);
       await waitForReply(page, NAMES.question, `${ANSWER_PREFIX} ${PRACTICE_PHRASE}`);
       await settle(page, log);
       // The finished run and its recovery state arrive together, so a false warning shows by now (#1649).
-      if (await questionCard(page, /./).count()) throw new Error('After Continue the chat still asks something, though the run finished.');
+      if (await questionCard(page, /./).count()) throw new Error('After "Go on" the chat still asks something, though the work is done.');
     },
   },
   {

@@ -1,4 +1,4 @@
-import { FLEET_HEADERS, type FleetLinkRecord, type FleetRpcRequest } from '@/shared/types/fleet';
+import { FLEET_HEADERS, type FleetLinkRecord, type FleetRpcRequest, type FleetScope } from '@/shared/types/fleet';
 import { asTaskOfMachine } from './activity';
 import { FleetError } from './errors';
 import { thisMachineId } from './identity';
@@ -7,7 +7,7 @@ import { verifiedLocalOrigin } from './localOrigin';
 import { LONGEST_CALL_MS, patientFetch } from './patientFetch';
 import { assertFleetScope, normalizeFleetPath } from './scopes';
 import { urlOn } from './targetUrl';
-import { hasNoBody, loopbackRequestHeaders, peerResponseHeaders, RPC_MARK, UNLINK_PATH } from './wire';
+import { hasNoBody, loopbackRequestHeaders, peerResponseHeaders, RELINK_PATH, RPC_MARK, UNLINK_PATH } from './wire';
 
 /**
  * Runs a verified fleet call against this FLUJO itself over loopback, with `X-Flujo-Fleet-Internal` naming the
@@ -26,6 +26,8 @@ export function answerStartsWithinMs(rpc: Pick<FleetRpcRequest, 'timeoutMs'>): n
 export interface FleetDispatchHooks {
   /** The other machine said it removed the link. */
   onUnlinkNotice(link: FleetLinkRecord): Promise<void>;
+  /** The other machine removed the link and wants it back. Returns what it may do here. */
+  onRelink(link: FleetLinkRecord): Promise<FleetScope[]>;
   fetcher?: typeof fetch;
 }
 
@@ -39,6 +41,9 @@ async function runHere(rpc: FleetRpcRequest, method: string, link: FleetLinkReco
   if (method === 'POST' && rpc.path === UNLINK_PATH) {
     await hooks.onUnlinkNotice(link);
     return Response.json({ ok: true }, { headers: { [RPC_MARK]: rpc.id, 'cache-control': 'no-store' } });
+  }
+  if (method === 'POST' && rpc.path === RELINK_PATH) {
+    return Response.json({ scopesGranted: await hooks.onRelink(link) }, { headers: { [RPC_MARK]: rpc.id, 'cache-control': 'no-store' } });
   }
   const path = normalizeFleetPath(rpc.path);
   assertFleetScope(method, path, link.scopesGranted);

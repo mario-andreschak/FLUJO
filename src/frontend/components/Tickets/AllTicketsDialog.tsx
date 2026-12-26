@@ -189,6 +189,7 @@ export function AllTicketsDialog({ open, initialLabel, onAsk, onClose, onChanged
     const shown = new Set(items.map((ticket) => ticket.id));
     return selected.filter((id) => shown.has(id));
   }, [items, selected]);
+  const isFiltered = status !== 'all' || search.trim() !== '' || label !== '';
   const allSelected = items.length > 0 && visibleSelected.length === total;
 
   return (
@@ -275,7 +276,7 @@ export function AllTicketsDialog({ open, initialLabel, onAsk, onClose, onChanged
           </Stack>}
 
           {items.length === 0 ? (
-            <Typography variant="body2" color="text.secondary">{t('tickets.dialog.empty')}</Typography>
+            <Typography variant="body2" color="text.secondary">{t(isFiltered ? 'tickets.dialog.empty' : 'tickets.dialog.none')}</Typography>
           ) : (
             items.map((ticket) => (
               <TicketCard

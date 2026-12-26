@@ -10,6 +10,7 @@ import {
   ListItem,
   ListItemButton,
   Popover,
+  Snackbar,
   Stack,
   TextField,
   Tooltip,
@@ -20,13 +21,16 @@ import CheckRounded from '@mui/icons-material/CheckRounded';
 import DriveFileRenameOutlineRounded from '@mui/icons-material/DriveFileRenameOutlineRounded';
 import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
 import FolderOutlined from '@mui/icons-material/FolderOutlined';
-import { CutText, MainButton, Question, QuietButton, Section, Sheet } from '@/frontend/components/ui';
+import { Failed } from '@/frontend/chat/setup/Failed';
+import { CutText, MainButton, QuietButton, Section, Sheet, UndoToast } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useNotSavedWords, useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import { useSavedValue } from '@/frontend/hooks/useSavedValue';
 import { useWorkspaceNames } from '@/frontend/hooks/useWorkspaceNames';
 import { useWorkspaces } from '@/frontend/hooks/useWorkspaces';
 import { workspaceColor, type WorkspaceInfo } from '@/frontend/utils/workspaceSelection';
+import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
+import { useDeletion } from '@/frontend/components/trash/useDeletion';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { lazyOptional } from '@/frontend/lazy';
 import { ForOneself } from '@/frontend/access/LookOnly';
@@ -160,23 +164,22 @@ export default function WorkspaceMenu({ onSwitch }: { onSwitch?: () => void }) {
   const [isCreating, setIsCreating] = useState(false);
   const [described, setDescribed] = useState<string>();
   const shown = workspaces.find(({ name }) => name === described);
-  const [deleting, setDeleting] = useState<{ workspace: string; isUnderWay?: boolean; error?: string }>();
+  const [isTrashOpen, setIsTrashOpen] = useState(false);
 
   const inMenu = (act: () => void) => () => {
     setAnchor(null);
     act();
   };
-  const deleteNow = async () => {
-    if (!deleting || deleting.isUnderWay) return;
-    const { workspace } = deleting;
-    setDeleting({ workspace, isUnderWay: true });
-    try {
-      await remove(workspace);
-      setDeleting(now => now?.workspace === workspace ? undefined : now);
-    } catch (error) {
-      setDeleting({ workspace, error: wordsOf(error) });
-    }
-  };
+  const deletion = useDeletion<WorkspaceInfo>({
+    idOf: ({ name }) => name,
+    nameOf: ({ name }) => nameOf(name),
+    deleteOne: name => remove(name).then(
+      () => (name === selected ? {} : { deleted: { trashId: `workspace~${name}` } }),
+      (error: unknown) => ({ error: wordsOf(error) }),
+    ),
+    failedText: t('workspace.delete.failed'),
+    reload: refresh,
+  });
 
   return (
     <>
@@ -204,7 +207,7 @@ export default function WorkspaceMenu({ onSwitch }: { onSwitch?: () => void }) {
         slotProps={{ paper: { role: 'dialog', 'aria-label': t('workspace.all'), sx: { width: 320, maxWidth: 'calc(100vw - 24px)' } } }}
       >
         <List aria-label={t('workspace.all')} dense sx={{ p: 0.5 }}>
-          {workspaces.map(workspace => {
+          {workspaces.filter(({ name }) => !deletion.leaving.has(name)).map(workspace => {
             const { name, color, isDefault, may } = workspace;
             const mayChangeIt = !may || may.includes('admin');
             const isSelected = name === selected;
@@ -221,7 +224,7 @@ export default function WorkspaceMenu({ onSwitch }: { onSwitch?: () => void }) {
                   sx={{ gap: 1.25, minWidth: 0 }}
                 >
                   <Box aria-hidden sx={{ flex: 'none', width: 10, height: 10, borderRadius: '50%', bgcolor: color || workspaceColor(name) }} />
-                  <Typography sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{nameOf(name)}</Typography>
+                  <CutText lines={2} sx={{ flex: 1 }}>{nameOf(name)}</CutText>
                   {isSelected && <CheckRounded color="primary" fontSize="small" aria-hidden />}
                 </ListItemButton>
                 {mayChangeIt && (
@@ -240,7 +243,7 @@ export default function WorkspaceMenu({ onSwitch }: { onSwitch?: () => void }) {
                     <IconButton
                       size="small"
                       aria-label={`${t('workspace.delete')}: ${nameOf(name)}`}
-                      onClick={inMenu(() => setDeleting({ workspace: name }))}
+                      onClick={inMenu(() => void deletion.remove([workspace]))}
                     >
                       <ActionIcon.Delete fontSize="small" />
                     </IconButton>
@@ -253,6 +256,9 @@ export default function WorkspaceMenu({ onSwitch }: { onSwitch?: () => void }) {
         <Divider />
         <QuietButton startIcon={<AddRounded />} onClick={inMenu(() => setIsCreating(true))} sx={{ m: 0.5 }}>
           {t('workspace.create')}
+        </QuietButton>
+        <QuietButton startIcon={<ActionIcon.Delete />} onClick={inMenu(() => setIsTrashOpen(true))} sx={{ m: 0.5 }}>
+          {t('trash.recentlyDeleted')}
         </QuietButton>
       </Popover>
 
@@ -273,21 +279,11 @@ export default function WorkspaceMenu({ onSwitch }: { onSwitch?: () => void }) {
           />
         )}
       </Sheet>
-      <Question
-        open={Boolean(deleting)}
-        title={t('workspace.delete.title')}
-        description={(
-          <>
-            {t('workspace.delete.body', { workspace: deleting ? nameOf(deleting.workspace) : '' })}
-            {deleting?.error && <Box component="span" role="alert" sx={{ display: 'block', mt: 1, color: 'error.main' }}>{deleting.error}</Box>}
-          </>
-        )}
-        actionLabel={t('workspace.delete.action')}
-        safeLabel={t(deleting?.isUnderWay ? 'common.close' : 'common.cancel')}
-        isUnderWay={deleting?.isUnderWay}
-        onAction={() => void deleteNow()}
-        onClose={() => setDeleting(undefined)}
-      />
+      <RecentlyDeletedDialog kind="workspace" open={isTrashOpen} onClose={() => setIsTrashOpen(false)} onRestored={refresh} />
+      <UndoToast items={deletion.toasts} onDismiss={deletion.dismiss} />
+      <Snackbar open={deletion.failed !== undefined} anchorOrigin={{ vertical: 'top', horizontal: 'center' }}>
+        <Box><Failed reason={deletion.failed?.reason} onClose={deletion.forgetFailure}>{deletion.failed?.text}</Failed></Box>
+      </Snackbar>
     </>
   );
 }

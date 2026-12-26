@@ -1,4 +1,3 @@
-import type { MCPShutdownReceipt } from '@/shared/types/mcp';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,7 +6,6 @@ import {
   WORKSPACE_SUBTREES,
   createWorkspace,
   ensureWorkspaceDirs,
-  getCurrentWorkspace,
   isValidWorkspaceName,
   listWorkspaces,
   loadWorkspaceRoots,
@@ -17,9 +15,8 @@ import {
   updateWorkspaceRoots,
   workspaceExists,
 } from '@/utils/workspace';
-import { deleteWorkspace } from '@/backend/services/workspace/workspaceDeletion';
+import { deleteWorkspace, deleteWorkspaceForGood } from '@/backend/services/workspace/workspaceDeletion';
 import { reconcilePersonaGoals, startPersonaGoalRuntime } from '@/backend/services/enduringAgents/goalRuntime';
-import { mcpService } from '@/backend/services/mcp';
 import { kvGet, kvSet } from '@/backend/services/kvStore';
 
 describe('workspace path safety', () => {
@@ -36,17 +33,6 @@ describe('workspace path safety', () => {
     if (priorDataDir === undefined) delete process.env.FLUJO_DATA_DIR;
     else process.env.FLUJO_DATA_DIR = priorDataDir;
     await fs.rm(dataRoot, { recursive: true, force: true });
-  });
-
-  it('a new workspace never sees the saved values of a deleted one with the same name', async () => {
-    const inCustomer = <T>(task: () => Promise<T>) => runWithWorkspace('customer', task);
-    await createWorkspace('customer');
-    await inCustomer(() => kvSet('global', 'secret-plan', 'old customer'));
-    await deleteWorkspace('customer');
-    await createWorkspace('customer');
-    expect(await inCustomer(() => kvGet('global', 'secret-plan'))).toBeUndefined();
-    await inCustomer(() => kvSet('global', 'greeting', 'hello'));
-    expect(await inCustomer(() => kvGet('global', 'secret-plan'))).toBeUndefined();
   });
 
   it('owns and creates every runtime data subtree', async () => {
@@ -137,35 +123,23 @@ describe('workspace path safety', () => {
     await expect(workspaceExists('research')).resolves.toBe(false);
   });
 
-  it('stops the ongoing-goal poll before deleting its workspace', async () => {
+  it('makes nothing again in the folder of a workspace that is gone for good', async () => {
     await createWorkspace('goal-runtime');
     await runWithWorkspace('goal-runtime', () => startPersonaGoalRuntime());
     await deleteWorkspace('goal-runtime');
-    // A stale runtime poll used to recreate the deleted db directory.
+    await deleteWorkspaceForGood('goal-runtime');
     await runWithWorkspace('goal-runtime', () => reconcilePersonaGoals());
-    await expect(workspaceExists('goal-runtime')).resolves.toBe(false);
+    await expect(fs.access(path.join(dataRoot, 'workspaces', 'goal-runtime'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(createWorkspace('goal-runtime')).rejects.toMatchObject({ code: 'WORKSPACE_ALREADY_EXISTS' });
   });
 
-  it('disconnects workspace MCP processes before removing their files', async () => {
-    await createWorkspace('mcp-runtime');
-    const disconnect = jest.spyOn(mcpService, 'disconnectAll').mockImplementation(async () => {
-      expect(getCurrentWorkspace()).toBe('mcp-runtime');
-      return { closed: ['bash'], failed: [], shutdownReceipts: [] };
-    });
-    try {
-      await deleteWorkspace('mcp-runtime');
-      expect(disconnect).toHaveBeenCalledWith('workspace deletion');
-      await expect(workspaceExists('mcp-runtime')).resolves.toBe(false);
-    } finally { disconnect.mockRestore(); }
-  });
-
-  it('waits out a file a just-stopped process or the indexer still holds while deleting', async () => {
+  it('waits out a file a just-stopped process or the indexer still holds while removing it for good', async () => {
     const created = await createWorkspace('held-files');
-    const workspaceDir = path.join(dataRoot, 'workspaces', created.name);
+    const heldFolder = path.join(dataRoot, 'workspaces', created.name, 'db');
     const realRm = fs.rm.bind(fs);
     let held = 0;
     const rm = jest.spyOn(fs, 'rm').mockImplementation(async (target, options) => {
-      if (path.resolve(String(target)) === path.resolve(workspaceDir) && held < 2) {
+      if (path.resolve(String(target)) === path.resolve(heldFolder) && held < 2) {
         held += 1;
         throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
       }
@@ -173,31 +147,10 @@ describe('workspace path safety', () => {
     });
     try {
       await deleteWorkspace('held-files');
+      await deleteWorkspaceForGood('held-files');
       expect(held).toBe(2);
-      await expect(workspaceExists('held-files')).resolves.toBe(false);
+      await expect(fs.access(path.dirname(heldFolder))).rejects.toMatchObject({ code: 'ENOENT' });
     } finally { rm.mockRestore(); }
-  });
-
-  it('keeps the workspace when MCP teardown is unconfirmed', async () => {
-    const receipt: MCPShutdownReceipt = {
-      schemaVersion: 1, runtimeId: 'fixture-runtime', workspace: 'busy-mcp', serverName: 'bash',
-      generation: 1, observedAt: new Date().toISOString(), durationMs: 1,
-      processOwnership: 'owned', exitOutcome: 'unknown', forced: false, errorClassification: 'exit_unobserved',
-    };
-    await createWorkspace('busy-mcp');
-    const disconnect = jest.spyOn(mcpService, 'disconnectAll');
-    try {
-      for (const outcome of [
-        { closed: [], failed: ['bash'], shutdownReceipts: [] },
-        { closed: ['bash'], failed: [], shutdownReceipts: [receipt] },
-        { closed: ['bash'], failed: [], shutdownReceipts: [{ ...receipt, exitOutcome: 'observed_exit' as const,
-          isolation: { schemaVersion: 1 as const, generation: 'fixture-container', cleanupOutcome: 'unknown' as const } }] },
-      ]) {
-        disconnect.mockResolvedValue(outcome);
-        await expect(deleteWorkspace('busy-mcp')).rejects.toThrow(/MCP server/);
-        await expect(workspaceExists('busy-mcp')).resolves.toBe(true);
-      }
-    } finally { disconnect.mockRestore(); }
   });
 
   it('recreates missing subtrees and rejects a replacement junction after initialization', async () => {

@@ -143,28 +143,45 @@ describe('the menu of the workspaces', () => {
     expect(field).toHaveValue('much too long');
   });
 
-  it('deletes only after a question', async () => {
+  it('deletes at once and brings it back with "Undo"', async () => {
     openMenu();
-    fireEvent.click(screen.getByRole('button', { name: 'Delete: research' }));
-    expect(screen.getByText(/“research” goes for good/)).toBeInTheDocument();
-    expect(removeWorkspace).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Delete workspace' }));
-    await waitFor(() => expect(removeWorkspace).toHaveBeenCalledWith('research'));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Delete: research (research-2)' }));
+    await waitFor(() => expect(removeWorkspace).toHaveBeenCalledWith('research-2'));
+    global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ ok: true }) }) as Response);
+    readAgain.mockClear();
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(readAgain).toHaveBeenCalled());
+    expect(jest.mocked(global.fetch).mock.calls).toEqual([['/api/workspaces/deleted/research-2', expect.objectContaining({ method: 'POST' })]]);
   });
 
-  it('shows that the deletion is under way, may be closed meanwhile, and comes back when it did not work', async () => {
-    let refuse: (cause: Error) => void = () => undefined;
-    removeWorkspace.mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject; }));
+  it('offers no "Undo" for the workspace of this window: a page over everything else does', async () => {
     openMenu();
     fireEvent.click(screen.getByRole('button', { name: 'Delete: research' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Delete workspace' }));
-    expect(await screen.findByRole('progressbar')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await act(async () => { refuse(new RequestError('The disk is full.', 500)); });
-    expect(await screen.findByRole('alert')).toHaveTextContent('The disk is full.');
-    expect(removeWorkspace).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(readAgain).toHaveBeenCalled());
+    expect(removeWorkspace).toHaveBeenCalledWith('research');
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+  });
+
+  it('says why when it is still there', async () => {
+    removeWorkspace.mockRejectedValueOnce(new RequestError('The disk is full.', 500));
+    openMenu();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete: research' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The workspace is still there.');
+    expect(screen.getByRole('alert')).toHaveTextContent('The disk is full.');
+  });
+
+  it('shows what was deleted and brings it back from there', async () => {
+    const entry = { id: 'workspace~garden', kind: 'workspace', itemId: 'garden', label: 'Garden', deletedAt: Date.now(), expiresAt: Date.now() + 86_400_000 };
+    let kept = [entry];
+    global.fetch = jest.fn(async (_address, init) => {
+      if (init?.method === 'POST') kept = [];
+      return { ok: true, status: 200, json: async () => (init?.method === 'POST' ? { ok: true } : kept) } as Response;
+    });
+    openMenu();
+    fireEvent.click(screen.getByRole('button', { name: 'Recently deleted' }));
+    expect(await screen.findByText('Garden')).toBeInTheDocument();
+    readAgain.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: /^Restore/ }));
+    await waitFor(() => expect(readAgain).toHaveBeenCalled());
   });
 });

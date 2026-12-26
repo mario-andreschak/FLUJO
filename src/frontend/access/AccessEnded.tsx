@@ -13,6 +13,7 @@ import { accessWatch, type AccessEnd } from './accessWatch';
 import CopyTypedText from './CopyTypedText';
 import { ForOneself } from './LookOnly';
 import SignInAsSomebodyElse from './SignInAsSomebodyElse';
+import WaysOutOfDeleted from './WaysOutOfDeleted';
 import { AccountSignIn } from './SignInForms';
 import { rememberTyping } from './typedTexts';
 
@@ -24,7 +25,7 @@ async function lookAfterSignIn(): Promise<void> {
   if (accessWatch.get()) await accessWatch.check();
 }
 
-function Closed({ others }: { others: ReadonlySet<string> }) {
+function Closed({ end: { others, deleted } }: { end: Extract<AccessEnd, { why: 'workspace' }> }) {
   const { t } = useI18n();
   const inOtherTabs = getStoredWorkspacePreference();
   const next = inOtherTabs && others.has(inOtherTabs) ? inOtherTabs : fallbackWorkspace(others);
@@ -33,6 +34,14 @@ function Closed({ others }: { others: ReadonlySet<string> }) {
     setSelectedWorkspace(next);
     window.location.assign(workspacePageUrl(next));
   };
+  if (deleted) {
+    return (
+      <>
+        <WaysOutOfDeleted gone={deleted} next={next} onBack={accessWatch.check} onLeave={leave} />
+        <Box><CopyTypedText /></Box>
+      </>
+    );
+  }
   return (
     <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
       {next
@@ -54,10 +63,10 @@ function Ended({ end, workspace }: { end: AccessEnd; workspace: string }) {
   return (
     <Dialog open fullScreen aria-labelledby="access-ended" sx={{ zIndex: 'tooltip' }}>
       <Stack spacing={2.5} sx={{ width: '100%', maxWidth: 440, m: 'auto', p: 3 }}>
-        <Typography id="access-ended" component="h1" variant="h2">
-          {end.why === 'sign-in' ? t('people.ended.signIn') : t('people.ended.workspace', { name: workspace })}
+        <Typography id="access-ended" component="h1" variant="h2" sx={{ overflowWrap: 'anywhere' }}>
+          {end.why === 'sign-in' ? t('people.ended.signIn') : t(end.deleted ? 'workspace.gone' : 'people.ended.workspace', { name: workspace })}
         </Typography>
-        {end.why === 'sign-in' ? <AccountSignIn onSignedIn={lookAfterSignIn}><CopyTypedText /></AccountSignIn> : <Closed others={end.others} />}
+        {end.why === 'sign-in' ? <AccountSignIn onSignedIn={lookAfterSignIn}><CopyTypedText /></AccountSignIn> : <Closed end={end} />}
       </Stack>
     </Dialog>
   );

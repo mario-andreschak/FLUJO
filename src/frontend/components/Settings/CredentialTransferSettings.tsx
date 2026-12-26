@@ -68,7 +68,7 @@ export default function CredentialTransferSettings() {
       if (restore) {
         const result = await response.json() as { workspace?: string };
         if (!result.workspace || !isValidWorkspaceName(result.workspace)) throw new Error();
-        if (current()) setMessage({ error: false, text: t('settings.credentialTransfer.restored', { workspace: result.workspace }) });
+        if (current()) setMessage({ error: false, text: t('settings.credentialTransfer.restored', { workspace: destination }) });
       } else {
         const blob = await response.blob();
         if (!current()) return;

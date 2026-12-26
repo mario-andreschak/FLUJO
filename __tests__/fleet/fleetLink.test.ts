@@ -16,7 +16,7 @@ import { recentFleetEvents } from '@/backend/services/fleet/events';
 import { getThisMachine, thisMachineId } from '@/backend/services/fleet/identity';
 import { answeringCall, hasOpenInbox } from '@/backend/services/fleet/inbox';
 import { readFleetPrincipal } from '@/backend/services/fleet/internalAuth';
-import { createInvite, getLink, linkWithInvite, previewInvite, setPairingTransportForTests, unlink, updateLink } from '@/backend/services/fleet/links';
+import { askMachinesThatAreComingBack, connectAgain, createInvite, getLink, linkWithInvite, previewInvite, setPairingTransportForTests, unlink, updateLink } from '@/backend/services/fleet/links';
 import type { FleetFetch } from '@/backend/services/fleet/patientFetch';
 import { mutateLinks } from '@/backend/services/fleet/linkStore';
 import { forgetVerifiedLocalOrigin } from '@/backend/services/fleet/localOrigin';
@@ -28,6 +28,7 @@ import { forgetFleetNonces, signFleetRequest } from '@/backend/services/fleet/si
 import {
   CARD_PATH, INBOX_PATH, PAIR_PATH, PROBLEM_MARK, PROTOCOL_ANSWER_HEADERS, REPLY_PATH, RPC_PATH, UNDELIVERED_MARK, UNLINK_PATH,
 } from '@/backend/services/fleet/wire';
+import { goneIfNotHere, goneThing } from '@/backend/services/missing/goneThings';
 import { fleetSavesSettled } from '@/backend/services/fleet/store';
 import { waitUntil } from '../helpers/waitFor';
 import { makeMachine, removeMachines, requestOf, SEAL_SECRET, type TestMachine } from './fleetMachines';
@@ -711,5 +712,77 @@ describe('unlinking', () => {
     } finally {
       offline.delete(ADDRESS.r);
     }
+  });
+});
+
+describe('connecting a disconnected machine again', () => {
+  const relayed = (token: string) => new Request('http://127.0.0.1:4999/api/fleet/machines/x/v1/models', { headers: { authorization: `Bearer ${token}` } });
+  const between = async () => [await a.run(() => getLink(ids.b)), await b.run(() => getLink(ids.a))].map(link => link && [link.scopesGranted, link.scopesHeld]);
+
+  beforeEach(async () => {
+    stopFleetRuntime();
+    offline.clear();
+    if (!await a.run(() => getLink(ids.b)) || !await b.run(() => getLink(ids.a))) await pair(b, a, ADDRESS.b);
+  });
+
+  it('needs no invitation: both work together as before, and what was set up with it works again', async () => {
+    const token = await a.run(() => withNewRelayToken(ids.b, { workspace: 'default-workspace', kind: 'model', id: 'model-on-b' }, async made => made));
+    await a.run(() => updateLink(ids.b, link => ({ ...link, localName: 'Office' })));
+    const before = await between();
+    await a.run(() => unlink(ids.b));
+    expect(await a.run(() => goneThing('machine', ids.b))).toMatchObject({ name: 'Office', trashId: `machine~${ids.b}` });
+
+    await a.run(() => connectAgain(ids.b));
+
+    expect(await between()).toEqual(before);
+    expect(await a.run(() => goneIfNotHere('machine', ids.b))).toBeUndefined();
+    await a.run(() => assertRelayToken(relayed(token), ids.b));
+    expect((await a.run(() => fleetFetch(ids.b, '/v1/models'))).status).toBe(200);
+  });
+
+  it('works after a machine that never heard of it was away', async () => {
+    const before = await between();
+    offline.add(ADDRESS.b);
+    expect((await a.run(() => unlink(ids.b))).peerTold).toBe(false);
+    offline.clear();
+    await a.run(() => connectAgain(ids.b));
+    expect(await between()).toEqual(before);
+  });
+
+  it('waits for a machine that is away and connects it once it is back', async () => {
+    const before = await between();
+    await a.run(() => unlink(ids.b));
+    offline.add(ADDRESS.b);
+    await a.run(() => connectAgain(ids.b));
+    expect(await a.run(() => askMachinesThatAreComingBack())).toBe(1);
+    expect(await b.run(() => getLink(ids.a))).toBeNull();
+
+    offline.clear();
+    expect(await a.run(() => askMachinesThatAreComingBack())).toBe(0);
+    expect(await between()).toEqual(before);
+  });
+
+  it('lets a machine nobody can call find out through its open line', async () => {
+    const before = await between();
+    await b.run(() => unlink(ids.a));
+    expect(await a.run(() => reconsiderInboxes())).toContain(ids.b);
+    await b.run(() => connectAgain(ids.a));
+    await waitUntil(async () => Boolean(await a.run(() => getLink(ids.b))), { waitingFor: 'a to hear that b wants it back', timeoutMs: 15_000 });
+    stopFleetRuntime();
+    expect(await between()).toEqual(before);
+  });
+
+  it('stays apart when the other side ended it too, and says that it takes an invitation', async () => {
+    await b.run(() => unlink(ids.a));
+    expect(await codeOf(a.run(() => connectAgain(ids.b)))).toBe('NOT_LINKED');
+    expect(await a.run(() => goneThing('machine', ids.b))).not.toHaveProperty('trashId');
+
+    await pair(b, a, ADDRESS.b);
+    offline.add(ADDRESS.b);
+    await a.run(() => unlink(ids.b));
+    offline.clear();
+    await b.run(() => unlink(ids.a));
+    expect(await codeOf(a.run(() => connectAgain(ids.b)))).toBe('PEER_REFUSED');
+    expect(await a.run(() => goneThing('machine', ids.b))).not.toHaveProperty('trashId');
   });
 });

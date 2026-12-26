@@ -2,7 +2,13 @@
 import '@testing-library/jest-dom';
 import React, { useState } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { Fold, LongList, MoreMenu, Section, TabbedContent } from '@/frontend/components/ui';
+import { Fold, ItemRow, LongList, MoreMenu, RowName, Section, TabbedContent } from '@/frontend/components/ui';
+
+it('ItemRow gives a name two lines at most', () => {
+  render(<><ItemRow primary="A long name" /><ItemRow primary={<RowName isStarred>Another one</RowName>} /></>);
+  for (const name of ['A long name', 'Another one']) expect(screen.getByText(name)).toHaveStyle({ '-webkit-line-clamp': '2', overflow: 'hidden' });
+  expect(screen.getByRole('img', { name: 'Starred' })).toBeInTheDocument();
+});
 
 it('TabbedContent names its panel after the chosen tab and changes it with a click', () => {
   function Example() {

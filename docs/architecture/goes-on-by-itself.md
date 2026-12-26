@@ -114,10 +114,18 @@ A **result for another chat**, of a helper in the background or an agent that wa
 a tool, is promised in the chat that works on it (`resultFor`). It is brought once when that
 chat ends, however much later (`bringResult.ts`).
 
-A chat that comes **from a backup, a copy or the trash** rests (`bringToRest`). It was put aside
+A chat that comes **from a backup or a copy** rests (`bringToRest`). It was put aside
 at some moment, and what it did then can be long over or done by the chat it was copied from.
 It works again when the person says so, and brings no result to anybody by itself. What it asks
 the person stays.
+
+A chat that comes **out of the trash** is as it stood when it was deleted. It is saved with the words
+its AI was just writing before its work is stopped (`keepForUndo`), and marked as nobody's work when it
+is back (`goesOnFromTrash`). So "Undo" brings back those words and what was asked, and the work goes on
+at once, however long the chat lay there and however often it was deleted. The talk says "This chat was
+deleted while it worked. It goes on from here." The work of an agent with memory is put aside with its chat
+(`putPersonaFlowDispatchAside`), and it is cancelled when the chat goes for good. When the agent itself
+is deleted, its work ends first and its chats keep every word (`endWork` in `personaTrash.ts`).
 
 A **paused chat that cannot go on** when its time has come, for example because its agent with
 memory is turned off, keeps the computer awake for two minutes more and then no longer

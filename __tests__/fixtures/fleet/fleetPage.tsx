@@ -4,7 +4,6 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { createStore } from 'zustand/vanilla';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import MachinesPage from '@/frontend/components/Fleet';
-import { FLEET_EVENT_NAME } from '@/frontend/components/Fleet/useFleetOverview';
 import { createChatStore } from '@/frontend/chat/store';
 import { ChatStoreProvider } from '@/frontend/chat/store/react';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
@@ -17,6 +16,7 @@ import type { FleetEvent } from '@/shared/types/fleet';
 import { encodeNdjsonLine } from '@/shared/utils/ndjson';
 import { FIXTURE_INVITE_LINK, fleetFixture, type FleetFixture } from './fleetFixture';
 import { createFleetMock, type FleetMock, type FleetMockAnswer, type FleetMockOptions } from './fleetRoutes';
+import { withMissing } from '../../helpers/missingThings';
 
 jest.mock('next/navigation', () => jest.requireActual('../../frontend/navigationOfTheWindow').navigationOfTheWindow());
 /** Nothing has a size in jsdom, and the small map never ends with that. */
@@ -28,15 +28,13 @@ type Listener = (message: { data: string }) => void;
 
 export class FakeEventSource {
   static instances: FakeEventSource[] = [];
-  onopen: (() => void) | null = null;
-  onmessage: Listener | null = null;
   onerror: (() => void) | null = null;
   private listeners = new Map<string, Listener[]>();
   closed = false;
 
   constructor(readonly url: string) {
     FakeEventSource.instances.push(this);
-    void Promise.resolve().then(() => this.onopen?.());
+    void Promise.resolve().then(() => this.emit('hello', { life: 'one', build: '', pingEvery: 2_000, now: Date.now(), from: { chats: {} } }));
   }
 
   addEventListener(name: string, listener: Listener) {
@@ -51,7 +49,7 @@ export class FakeEventSource {
 
   static push(event: FleetEvent) {
     act(() => {
-      for (const source of FakeEventSource.instances.filter((entry) => !entry.closed)) source.emit(FLEET_EVENT_NAME, event);
+      for (const source of FakeEventSource.instances.filter((entry) => !entry.closed)) source.emit('fleet', event);
     });
   }
 
@@ -91,7 +89,7 @@ const withoutWorkspace = (url: string) => url.replace(/[?&]workspace=[^&]*/, '')
 export function installFetch(options: FleetMockOptions = {}) {
   fixture = fleetFixture();
   mock = createFleetMock(fixture, options);
-  global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+  global.fetch = withMissing(jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
     const headers = (init?.headers ?? {}) as Record<string, string>;
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
@@ -103,7 +101,7 @@ export function installFetch(options: FleetMockOptions = {}) {
     const text = JSON.stringify(answer.body);
     if (answer.lines) return { ok: true, status: answer.status, body: answer.lines } as Response;
     return { ok: answer.status >= 200 && answer.status < 300, status: answer.status, text: async () => text, json: async () => answer.body } as Response;
-  }) as typeof fetch;
+  }) as typeof fetch);
 }
 
 /** The chats change while the page is open. */
@@ -157,10 +155,12 @@ export const WORDS = /^Check words/;
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** For the name of a row, which goes on with what it is and does. */
 export const startsWith = (name: string) => new RegExp(`^${escaped(name)}`);
+/** A link in "What happened" is only the name. */
+const nameAndMore = (name: string) => new RegExp(`^${escaped(name)}.`);
 
 /** The row of a machine, team or agent in the list. On a narrow page the list is away while details are open. */
-export const row = (name: string) => screen.findByRole('link', { name: startsWith(name), hidden: true });
-export const noRow = (name: string) => screen.queryByRole('link', { name: startsWith(name), hidden: true });
+export const row = (name: string) => screen.findByRole('link', { name: nameAndMore(name), hidden: true });
+export const noRow = (name: string) => screen.queryByRole('link', { name: nameAndMore(name), hidden: true });
 export const details = (name: string) => screen.findByRole('region', { name });
 
 export async function openRow(name: string) {
