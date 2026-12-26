@@ -116,6 +116,47 @@ test('the column stays while the pages change: its place, its one connection, an
   await expect(page).toHaveURL(`${environment.baseURL}/settings`);
 });
 
+/** Clicks on a page in the column. Says when its entry was marked and when its head stood there instead of the page before. */
+const headAfterClick = (page, name) => page.evaluate(async wanted => {
+  const link = [...document.querySelectorAll('nav a')].find(({ textContent }) => textContent === wanted);
+  const head = () => [...document.querySelectorAll('main h1')].filter(({ offsetParent }) => offsetParent).map(({ textContent }) => textContent).join();
+  const began = performance.now();
+  link.click();
+  await Promise.resolve();
+  const isMarkedAtOnce = !link.isConnected || link.getAttribute('aria-current') === 'page';
+  while (head() !== wanted) await new Promise(resolve => { setTimeout(resolve, 1); });
+  return { isMarkedAtOnce, after: performance.now() - began };
+}, name);
+
+test('a click shows at once where it leads while the page is held back, and the last click counts', async ({ page }) => {
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route(({ pathname, searchParams }) => ['/mcp', '/models'].includes(pathname) && searchParams.has('_rsc'), async route => {
+    await held;
+    await route.continue();
+  });
+  await open(page, '/docs');
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await openColumn(page);
+  expect(await headAfterClick(page, 'Apps')).toEqual({ isMarkedAtOnce: true, after: expect.any(Number) });
+  await expect(page.locator('main').getByRole('status')).toBeInViewport();
+  await expect(page.getByRole('heading', { name: 'Ask FLUJO' })).toBeHidden();
+  await expect(page).toHaveURL(`${environment.baseURL}/docs`);
+  await openColumn(page);
+  const second = await headAfterClick(page, 'AI models');
+  expect(second.isMarkedAtOnce).toBe(true);
+  expect(second.after).toBeLessThan(100);
+  release();
+  await expect(page).toHaveURL(`${environment.baseURL}/models`);
+  await expect(page.locator('main')).not.toHaveAttribute('data-next-comes');
+  await expect(page.locator('main h1')).toHaveText('AI models');
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Ask FLUJO' })).toBeVisible();
+  await page.goForward();
+  await expect(page.locator('main h1')).toHaveText('AI models');
+  await expect(page).toHaveURL(`${environment.baseURL}/models`);
+});
+
 test('a page is there within 100 ms', async ({ page }) => {
   test.skip(!isWide(page), 'The same work as in a wide window, behind one more click.');
   const asked = [];

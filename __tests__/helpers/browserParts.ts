@@ -5,6 +5,10 @@ export function letTheBrowserMeasure() {
     unobserve() {}
     disconnect() {}
   };
+  global.PerformanceObserver = class {
+    observe() {}
+    disconnect() {}
+  } as never;
   window.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as never;
   global.CSS = { escape: (text: string) => text } as typeof CSS;
   Element.prototype.scrollIntoView = jest.fn();

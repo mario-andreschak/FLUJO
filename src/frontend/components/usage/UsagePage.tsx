@@ -2,6 +2,7 @@
 
 import { Alert, Stack } from '@mui/material';
 import { PageHead, QuietButton, Section, TabbedContent } from '@/frontend/components/ui';
+import { USAGE_WIDTH } from '@/frontend/components/ui/pageMargins';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { addressNameOf, ownTimeZone, statisticsService, todayIn, type StatisticsArrayFilterKey } from '@/frontend/services/statistics';
 import type { StatisticsSort } from '@/shared/types/statistics';
@@ -126,7 +127,7 @@ export default function UsagePage() {
   };
 
   return (
-    <Stack spacing={2.5} sx={{ width: '100%', maxWidth: 960, mx: 'auto' }}>
+    <Stack spacing={2.5} sx={{ width: '100%', maxWidth: USAGE_WIDTH, mx: 'auto' }}>
       <PageHead title={t('usage.title')} action={<PeriodChoice period={period} today={today} onChoose={choosePeriod} />} />
       <div>
         <ReadingBar isReading={isWaiting || !isKnown} />

@@ -23,6 +23,7 @@ import { isInsideOtherPage } from '@/frontend/utils/insideOtherPage';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { useMovedPresses } from '@/frontend/hooks/useMovedPresses';
 import AppLoading from './AppLoading';
+import MainPart from './MainPart';
 import { WORLD } from './ui/columnWidth';
 import MainButton from './ui/MainButton';
 import PageRoom from './ui/PageRoom';
@@ -137,14 +138,15 @@ function LocalizedAppShell({ children }: { children: React.ReactNode }) {
   const isAlone = useBrowserValue(isInsideOtherPage, false);
   const pathname = usePathname();
   const isWorld = pathname === WORLD;
-  const page = <main id="main-content" className="app-main" tabIndex={-1}>{children}</main>;
+  const knowsChats = !isAlone || isChatPage(pathname);
+  const page = <MainPart knowsChats={knowsChats}>{children}</MainPart>;
   if (isAlone) {
     return (
       <div className="app-shell">
         <EncryptionAuthDialog />
         <AvatarPanelBridge />
         <PageRoom below={<GlobalMcpAppsHost />}>
-          {isChatPage(pathname) ? <ChatStoreProvider>{page}</ChatStoreProvider> : page}
+          {knowsChats ? <ChatStoreProvider>{page}</ChatStoreProvider> : page}
         </PageRoom>
       </div>
     );

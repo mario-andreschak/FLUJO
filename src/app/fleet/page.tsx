@@ -1,11 +1,11 @@
-import { Suspense } from 'react';
 import { Box } from '@mui/material';
 import MachinesPage from '@/frontend/components/Fleet';
+import { WIDE_PAGE } from '@/frontend/components/ui/pageMargins';
 
 export default function FleetRoute() {
   return (
-    <Box sx={{ p: { xs: 2, md: 3, lg: 4 } }}>
-      <Suspense fallback={null}><MachinesPage /></Suspense>
+    <Box sx={WIDE_PAGE}>
+      <MachinesPage />
     </Box>
   );
 }

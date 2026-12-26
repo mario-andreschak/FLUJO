@@ -205,6 +205,11 @@ a {
   margin-inline: var(--page-gutter);
 }
 
+/* The head of the next page stands first. The page before stays under it until the next one is there. */
+.app-main[data-next-comes] > :not(:first-child) {
+  display: none;
+}
+
 .app-main:focus {
   outline: none;
 }
