@@ -130,7 +130,7 @@
   flex: none;
   flex-wrap: wrap;
   margin: 0;
-  padding: 6px 8px;
+  padding: 6px 4px;
   border-top: 1px solid var(--line);
   list-style: none;
 }
@@ -141,7 +141,7 @@
 
 .foot .place {
   justify-content: center;
-  padding: 4px 6px;
+  padding: 4px;
   font-size: 13px;
 }
 

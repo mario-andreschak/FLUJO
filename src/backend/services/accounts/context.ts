@@ -23,6 +23,11 @@ export function runWithAccountPrincipal<T>(principal: AccountPrincipal, task: ()
   return store().run(principal, task);
 }
 
+/** Whoever the current work acts for: a signed-in person, or an automation. */
+export function currentActor(): AccountPrincipal | BackgroundActor | undefined {
+  return store().getStore();
+}
+
 /** The signed-in person for this request, or `undefined` outside a signed-in request. */
 export function currentAccountPrincipal(): AccountPrincipal | undefined {
   const actor = store().getStore();

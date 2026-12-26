@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from 'react';
+import { isPhone } from '@/frontend/phone/thisPhone';
 import { readUiPreference, writeUiPreference } from '@/frontend/hooks/useUiPreference';
 
 export type NotificationPermissionState = NotificationPermission | 'unavailable';
@@ -16,29 +17,32 @@ const KEY = 'flujo-ui:notifications';
 const CHANGED = 'flujo:notifications-changed';
 const USUAL: NotificationPreferences = { wanted: true, always: false, sound: true };
 
-/** Browsers allow notifications only on this computer and at secure addresses, and those on Android not from a page. */
+/** Browsers allow notifications only on this computer and at secure addresses. A phone is told by FLUJO itself, also while it is closed. */
 export function notificationPermission(): NotificationPermissionState {
   if (typeof window === 'undefined' || !window.isSecureContext || !('Notification' in window)) return 'unavailable';
-  return navigator.userAgent.includes('Android') ? 'unavailable' : Notification.permission;
+  return isPhone() ? 'unavailable' : Notification.permission;
 }
 
 export function notificationPreferences(): NotificationPreferences {
   return { ...USUAL, ...readUiPreference<Partial<NotificationPreferences>>(KEY, {}) };
 }
 
+/** For what this browser was allowed or chose, wherever that was changed. */
+export const tellPreferencesChanged = (): void => { window.dispatchEvent(new Event(CHANGED)); };
+
 export function saveNotificationPreferences(change: Partial<NotificationPreferences>): void {
   writeUiPreference(KEY, { ...notificationPreferences(), ...change });
-  window.dispatchEvent(new Event(CHANGED));
+  tellPreferencesChanged();
 }
 
 /** The browser asks the person. Until they answer, nothing changes. */
 export async function askForNotifications(): Promise<NotificationPermissionState> {
   if (notificationPermission() === 'default') await Notification.requestPermission();
-  window.dispatchEvent(new Event(CHANGED));
+  tellPreferencesChanged();
   return notificationPermission();
 }
 
-function subscribe(onChange: () => void): () => void {
+export function followNotificationPreferences(onChange: () => void): () => void {
   let permission: PermissionStatus | undefined;
   let isOver = false;
   window.addEventListener(CHANGED, onChange);
@@ -60,5 +64,5 @@ const snapshot = () => JSON.stringify({ permission: notificationPermission(), ..
 const NOTHING = JSON.stringify({ permission: 'unavailable', ...USUAL });
 
 export function useNotificationPreferences(): NotificationPreferences & { permission: NotificationPermissionState } {
-  return JSON.parse(useSyncExternalStore(subscribe, snapshot, () => NOTHING));
+  return JSON.parse(useSyncExternalStore(followNotificationPreferences, snapshot, () => NOTHING));
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useMay } from '@/frontend/access/rights';
 import { useDebouncedValue, useInterval } from '@/frontend/hooks/timing';
 import { modelService } from '@/frontend/services/model';
 import { MASKED_API_KEY } from '@/shared/types/constants';
@@ -28,7 +29,8 @@ export function useListedModels(connection: Pick<Model, 'id' | 'name' | 'provide
   const typedKey = connection.ApiKey === MASKED_API_KEY ? undefined : connection.ApiKey?.trim();
   // An empty key means Antigravity's own sign-in; elsewhere it means the saved one.
   const apiKey = typedKey || (profile.id === 'antigravity-cli' && typedKey === '' ? '' : undefined);
-  const canAsk = wanted && supportsProviderModelDiscovery(profile, connection.baseUrl)
+  const mayAsk = useMay('edit');
+  const canAsk = wanted && mayAsk && supportsProviderModelDiscovery(profile, connection.baseUrl)
     && (profile.id !== 'gemini-native' || !keyIsMissing);
   const wantedNow = JSON.stringify(canAsk ? [connection.id, profile.id, connection.baseUrl ?? '', apiKey ?? null, keyChosenHere] : null);
   const question = useDebouncedValue(wantedNow, TYPING_MS);

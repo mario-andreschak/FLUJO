@@ -1,10 +1,11 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
-import { ConnectPage } from '@/frontend/chat/setup/ConnectPages';
+import { ConnectMenu, ConnectPage } from '@/frontend/chat/setup/ConnectPages';
 import { ConnectSheet } from '@/frontend/chat/setup/ConnectSheet';
-import type { SetupComputer } from '@/frontend/chat/setup/connecting';
+import { createConnecting, type SetupComputer } from '@/frontend/chat/setup/connecting';
 import type { SetupServices } from '@/frontend/chat/setup/services';
+import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import type { ChatGptSignInNow } from '@/shared/types/model/chatGptSignIn';
 import type { Model } from '@/shared/types/model';
 import { heldAnswer, showPart } from './setupPage';
@@ -344,4 +345,14 @@ describe('Claude', () => {
     await waitFor(() => expect(onConnected).toHaveBeenCalled());
     expect(connectWithKey).toHaveBeenLastCalledWith('anthropic', { apiKey: 'right' });
   });
+});
+
+test('a member is offered keys, and not what belongs to the computer or its machines', async () => {
+  const [everything] = knownWorkspaces.get();
+  knownWorkspaces.set([{ ...everything, may: ['read', 'edit', 'run'] }]);
+  await showPart(<ConnectMenu onOpen={() => undefined} />, { services: { computer: createConnecting().computer } });
+  await waitFor(() => expect(screen.queryByRole('button', { name: /^ChatGPT/ })).not.toBeInTheDocument());
+  expect(screen.getAllByRole('region').map(({ ariaLabel }) => ariaLabel)).toEqual(['With a key']);
+  act(() => knownWorkspaces.set([everything]));
+  expect(screen.getAllByRole('region').length).toBeGreaterThan(1);
 });

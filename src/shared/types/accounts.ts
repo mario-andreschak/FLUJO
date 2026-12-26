@@ -55,6 +55,9 @@ export type TeamRole = typeof TEAM_ROLES[number];
 export const TEAM_MEMBER_STATES = ['invited', 'member', 'removed'] as const;
 export type TeamMemberState = typeof TEAM_MEMBER_STATES[number];
 
+/** The code of a refusal: only people who may use the computer FLUJO runs on may do this. */
+export const HOST_ACCESS_REQUIRED = 'HOST_ACCESS_REQUIRED';
+
 /**
  * What a person wants to do with a workspace.
  *
@@ -67,6 +70,8 @@ export type TeamMemberState = typeof TEAM_MEMBER_STATES[number];
  */
 export const WORKSPACE_ACTIONS = ['read', 'edit', 'run', 'admin'] as const;
 export type WorkspaceAction = typeof WORKSPACE_ACTIONS[number];
+/** What a person may do from a workspace: its own actions, use the computer FLUJO runs on, change the whole installation. */
+export type WorkspaceRight = WorkspaceAction | 'host' | 'installation';
 
 /**
  * Every HTTP route has exactly one kind (see `routeCapabilities.ts`).

@@ -33,10 +33,15 @@ const workloadCredential = (() => {
  * changes that work makes as that machine's (#1926).
  */
 export const FLEET_CALLER_HEADER = 'x-flujo-fleet-caller';
+/**
+ * When people sign in to FLUJO, each request it sends here carries `_meta.flujo.runSign`: the calls this server makes
+ * back for it act for the person or automation the request works for. FLUJO takes the sign back with the answer.
+ */
+export const RUN_SIGN_HEADER = 'x-flujo-run-sign';
 /** The header that tells FLUJO that a call belongs to the automation that works alone there. */
 export const PASS_HEADER = 'x-flujo-run-pass';
-/** The linked machine a request works for, the run in FLUJO that sent it, and the pass of the automation that works alone. */
-const askers = new AsyncLocalStorage<{ fleetCaller?: string; run?: string; runPass?: string }>();
+/** The linked machine a request works for, the run in FLUJO that sent it, the sign of whoever it works for, and the pass of the automation that works alone. */
+const askers = new AsyncLocalStorage<{ fleetCaller?: string; run?: string; runSign?: string; runPass?: string }>();
 
 function flujoMeta(meta: unknown): Record<string, unknown> {
   const flujo = meta && typeof meta === 'object' ? (meta as { flujo?: unknown }).flujo : undefined;
@@ -49,11 +54,12 @@ export function fleetCallerOf(meta: unknown): string | undefined {
 }
 
 /** Runs one request of this server as the work `_meta` names. */
-export function withFleetCaller<T>(meta: unknown, work: () => T): T {
-  const { ownerScope, runPass } = flujoMeta(meta);
+export function withAsker<T>(meta: unknown, work: () => T): T {
+  const { ownerScope, runSign, runPass } = flujoMeta(meta);
   return askers.run({
     fleetCaller: fleetCallerOf(meta),
     ...(typeof ownerScope === 'string' ? { run: ownerScope } : {}),
+    ...(typeof runSign === 'string' ? { runSign } : {}),
     ...(typeof runPass === 'string' ? { runPass } : {}),
   }, work);
 }
@@ -63,9 +69,13 @@ export function askingRun(): string | undefined {
   return askers.getStore()?.run;
 }
 
-export function fleetCallerHeaders(): Record<string, string> {
-  const { fleetCaller, runPass } = askers.getStore() ?? {};
-  return { ...(fleetCaller ? { [FLEET_CALLER_HEADER]: fleetCaller } : {}), ...(runPass ? { [PASS_HEADER]: runPass } : {}) };
+export function askerHeaders(): Record<string, string> {
+  const { fleetCaller, runSign, runPass } = askers.getStore() ?? {};
+  return {
+    ...(fleetCaller ? { [FLEET_CALLER_HEADER]: fleetCaller } : {}),
+    ...(runSign ? { [RUN_SIGN_HEADER]: runSign } : {}),
+    ...(runPass ? { [PASS_HEADER]: runPass } : {}),
+  };
 }
 
 export type FlujoOperation =
@@ -219,7 +229,7 @@ async function requestJson<T>(
       ...(process.env.FLUJO_WORKER_MODE === '1' && process.env.FLUJO_SNAPSHOT_CONTROL_TOKEN
         ? { authorization: `Bearer ${process.env.FLUJO_SNAPSHOT_CONTROL_TOKEN}` } : {}),
       ...(init.body ? { 'content-type': 'application/json' } : {}),
-      ...fleetCallerHeaders(),
+      ...askerHeaders(),
     };
     if (workloadCredential) {
       headers.authorization = `Bearer ${workloadCredential.token}`;

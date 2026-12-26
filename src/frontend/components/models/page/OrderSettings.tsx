@@ -5,6 +5,7 @@ import { FormControlLabel, IconButton, MenuItem, Stack, Switch, Typography } fro
 import ArrowDownwardRounded from '@mui/icons-material/ArrowDownwardRounded';
 import ArrowUpwardRounded from '@mui/icons-material/ArrowUpwardRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
+import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { GuidanceField } from '@/frontend/components/models/GuidanceField';
 import { Field, Fold, NumberField } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -44,6 +45,7 @@ export default function OrderSettings({ model, models, isOpen, onOpen, onChange 
   onChange: (changes: ModelChanges) => void;
 }) {
   const { t } = useI18n();
+  const isLookOnly = useIsLookOnly();
   const policy = model.fallbackPolicy;
   const { modelIds } = policy;
   const names = distinctModelNames(models);
@@ -77,13 +79,13 @@ export default function OrderSettings({ model, models, isOpen, onOpen, onChange 
               <Stack key={id} component="li" direction="row" spacing={0.5} sx={{ alignItems: 'center', minHeight: 44, borderBottom: 1, borderColor: 'divider' }}>
                 <Typography color="textSecondary" sx={{ width: 24 }}>{index + 1}</Typography>
                 <Typography sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{name}</Typography>
-                {index > 0 && (
+                {!isLookOnly && index > 0 && (
                   <IconButton aria-label={t('aiModels.order.up', { name })} onClick={() => swap(index, index - 1)}><ArrowUpwardRounded fontSize="small" /></IconButton>
                 )}
-                {index < modelIds.length - 1 && (
+                {!isLookOnly && index < modelIds.length - 1 && (
                   <IconButton aria-label={t('aiModels.order.down', { name })} onClick={() => swap(index, index + 1)}><ArrowDownwardRounded fontSize="small" /></IconButton>
                 )}
-                {modelIds.length > 2 && (
+                {!isLookOnly && modelIds.length > 2 && (
                   <IconButton aria-label={t('aiModels.order.remove', { name })} onClick={() => order(modelIds.filter(item => item !== id))}><CloseRounded fontSize="small" /></IconButton>
                 )}
               </Stack>

@@ -202,7 +202,7 @@ function startLater(run: () => void, delay: LaterDelay): () => void {
   return () => clearTimeout(id);
 }
 
-function createLater(): Later {
+export function createLater(): Later {
   let stop: (() => void) | undefined;
   const cancel = () => {
     stop?.();

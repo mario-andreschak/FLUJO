@@ -73,8 +73,8 @@ exceptions must never be inferred from a user-supplied identity/header.
 The shared workspace route wrapper rechecks credentials before resolving data.
 Routes outside it still need individual handler/service coverage; the proxy
 alone is not sufficient for completion of #566. Existing anonymous localhost
-behavior is retained when no policy is selected. Network/public startup refusal
-is a later coordinated launcher change; this first slice does not qualify
+behavior is retained when no policy is selected. The launcher opens a FLUJO in
+which nobody could sign in on its own computer only; this first slice does not qualify
 unauthenticated or authenticated public hosting.
 
 ## Client migration and pending browser lifecycle

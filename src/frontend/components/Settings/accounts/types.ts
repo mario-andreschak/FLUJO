@@ -101,25 +101,22 @@ export type Notice = { severity: 'error' | 'success'; text: string };
 
 /** Team roles in plain words (#575), each sentence whole so every language can order it. */
 export const TEAM_ROLE_WORDS: Readonly<Record<TeamRole, {
-  label: TranslationKey; option: TranslationKey; yours: TranslationKey; invited: TranslationKey; now: TranslationKey;
+  label: TranslationKey; yours: TranslationKey; invited: TranslationKey; now: TranslationKey;
 }>> = {
   owner: {
     label: 'settings.users.teamRole.owner',
-    option: 'settings.users.teamRole.ownerOption',
     yours: 'settings.users.teamRole.yourOwner',
     invited: 'settings.users.teamRole.inviteOwner',
     now: 'settings.users.teamRole.nowOwner',
   },
   member: {
     label: 'settings.users.teamRole.member',
-    option: 'settings.users.teamRole.memberOption',
     yours: 'settings.users.teamRole.yourMember',
     invited: 'settings.users.teamRole.inviteMember',
     now: 'settings.users.teamRole.nowMember',
   },
   viewer: {
     label: 'settings.users.teamRole.viewer',
-    option: 'settings.users.teamRole.viewerOption',
     yours: 'settings.users.teamRole.yourViewer',
     invited: 'settings.users.teamRole.inviteViewer',
     now: 'settings.users.teamRole.nowViewer',

@@ -45,7 +45,7 @@ function Versions({ binding, changes }: { binding: BehaviorBinding; changes: Com
             )}
             trailing={version.id === binding.activeRevisionId
               ? <Typography variant="body2" color="textSecondary">{t('agentPage.setup.inUse')}</Typography>
-              : <QuietButton size="small" onClick={() => void changes.useVersion(binding, version.id)}>{t('agentPage.setup.useVersion')}</QuietButton>}
+              : <QuietButton changes size="small" onClick={() => void changes.useVersion(binding, version.id)}>{t('agentPage.setup.useVersion')}</QuietButton>}
           />
         )}
       </LongList>

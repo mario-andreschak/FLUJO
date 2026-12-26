@@ -6,8 +6,10 @@ import HelpOutlineRounded from '@mui/icons-material/HelpOutlineRounded';
 import InsertChartOutlinedRounded from '@mui/icons-material/InsertChartOutlinedRounded';
 import MonitorRounded from '@mui/icons-material/MonitorRounded';
 import PersonOutlineRounded from '@mui/icons-material/PersonOutlineRounded';
+import PhoneAndroidRounded from '@mui/icons-material/PhoneAndroidRounded';
 import SettingsOutlined from '@mui/icons-material/SettingsOutlined';
 import type { TranslationKey } from '@/frontend/i18n';
+import type { WorkspaceRight } from '@/shared/types/accounts';
 
 interface Page {
   name: TranslationKey;
@@ -20,6 +22,10 @@ export interface Place extends Page {
   icon: ElementType;
   /** What the tour points at. */
   tour: string;
+  /** How FLUJO comes onto another device: a small sign among the words, and gone where FLUJO was opened from a home screen. */
+  isForOthers?: true;
+  /** Only people with this right can open it. */
+  needs?: WorkspaceRight;
 }
 
 export const places: Place[] = [
@@ -39,11 +45,12 @@ export const places: Place[] = [
   },
   { name: 'frame.apps', path: '/mcp', icon: DashboardCustomizeOutlined, tour: 'nav-mcp' },
   { name: 'frame.models', path: '/models', icon: AutoAwesomeOutlined, tour: 'nav-models' },
-  { name: 'frame.machines', path: '/fleet', icon: MonitorRounded, tour: 'nav-fleet' },
+  { name: 'frame.machines', path: '/fleet', icon: MonitorRounded, tour: 'nav-fleet', needs: 'installation' },
 ];
 
 export const morePlaces: Place[] = [
   { name: 'frame.usage', path: '/statistics', icon: InsertChartOutlinedRounded, tour: 'nav-statistics' },
+  { name: 'phone.menu', path: '/phone', icon: PhoneAndroidRounded, tour: 'nav-phone', isForOthers: true },
   { name: 'frame.settings', path: '/settings', icon: SettingsOutlined, tour: 'nav-settings' },
   { name: 'frame.help', path: '/docs', icon: HelpOutlineRounded, tour: 'nav-docs' },
 ];

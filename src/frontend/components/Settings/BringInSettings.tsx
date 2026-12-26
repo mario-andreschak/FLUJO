@@ -10,7 +10,7 @@ export default function BringInSettings() {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <QuietButton onClick={() => setOpen(true)} sx={{ ml: -1.5 }}>{t('bringIn.choose')}</QuietButton>
+      <QuietButton changes onClick={() => setOpen(true)} sx={{ ml: -1.5 }}>{t('bringIn.choose')}</QuietButton>
       <BringInSheet open={open} onClose={() => setOpen(false)} />
     </>
   );

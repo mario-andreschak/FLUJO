@@ -6,7 +6,7 @@ import { BIG_TUTORIAL_EVENT, emitBigTutorialEvent, isBigTutorialEvent } from '@/
 import { MenuButton, QuietButton } from '@/frontend/components/ui';
 import { offerToastPlace } from '@/frontend/components/ui/toastPlace';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useIsVisible } from '@/frontend/hooks/useIsVisible';
+import { useIsPersonHere } from '@/frontend/hooks/personHere';
 import type { TranslationKey } from '@/frontend/i18n';
 import { chatNewsAt, machineInId } from '@/shared/types/chatPage';
 import { CONNECTED_CHATS } from '@/frontend/utils/chatAddresses';
@@ -42,7 +42,7 @@ function useSeen(chatId: string | undefined) {
     const row = chatId === undefined ? undefined : rows.get(chatId);
     return row && chatNewsAt(row);
   });
-  const isSeen = useIsVisible();
+  const isSeen = useIsPersonHere();
   useEffect(() => { if (chatId !== undefined && newsAt && isSeen) void store.markSeen(chatId); }, [store, chatId, newsAt, isSeen]);
 }
 

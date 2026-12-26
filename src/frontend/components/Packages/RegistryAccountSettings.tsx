@@ -14,6 +14,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { registryService } from '@/frontend/services/registry';
 import type { RegistryAccountStatus, RegistryOAuthProvider } from '@/shared/types/registry';
 import { createLogger } from '@/utils/logger';
@@ -38,6 +39,7 @@ interface RegistryAccountSettingsProps {
 
 export default function RegistryAccountSettings({ onSignInResult }: RegistryAccountSettingsProps = {}) {
   const { t } = useI18n();
+  const isLookOnly = useIsLookOnly();
   const [status, setStatus] = useState<RegistryAccountStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -331,13 +333,13 @@ export default function RegistryAccountSettings({ onSignInResult }: RegistryAcco
           placeholder={defaultUrl}
           value={baseUrl}
           onChange={(e) => setBaseUrl(e.target.value)}
-          disabled={setByAdministrator}
+          disabled={isLookOnly || setByAdministrator}
           helperText={setByAdministrator ? t('settings.setByAdministrator') : undefined}
           slotProps={{ htmlInput: { 'aria-label': t('packages.account.registryUrl') } }}
           sx={{ minWidth: { sm: 320 }, width: { xs: '100%', sm: 'auto' } }}
         />
         {!setByAdministrator && (
-          <Button variant="outlined" onClick={handleSaveSettings} disabled={busy}>
+          <Button variant="outlined" onClick={handleSaveSettings} disabled={isLookOnly || busy}>
             {t('packages.account.save')}
           </Button>
         )}

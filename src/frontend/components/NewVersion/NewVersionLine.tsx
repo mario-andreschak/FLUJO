@@ -37,7 +37,7 @@ export function whatHappensToWork({ working, stopping, asksPassword }: VersionNe
   ].filter(Boolean).join(' ');
 }
 
-function useNewsWords({ news, isAway }: { news: VersionNews; isAway: boolean }): string {
+export function useNewsWords({ news, isAway }: { news: VersionNews; isAway: boolean }): string {
   const { t, tp } = useI18n();
   const { currentVersion: current, newest, problem, renewal } = news;
   if (renewal) {

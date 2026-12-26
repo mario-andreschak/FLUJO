@@ -42,7 +42,9 @@ it.each(['success', 'error', 'invalid', 'closed'])(
     });
     const settled = outcome === 'success'
       ? expect(result).resolves.toEqual({ serverName: 'test' })
-      : expect(result).rejects.toThrow();
+      : outcome === 'closed'
+        ? expect(result).resolves.toBeUndefined()
+        : expect(result).rejects.toThrow();
     popup.location.href = outcome === 'success'
       ? 'http://localhost/mcp?oauth_success=test'
       : outcome === 'error'
@@ -88,12 +90,11 @@ it('settles a closure first observed by the deadline before the poll runs', asyn
   const deadline = timeout.mock.calls.find(([, delay]) => delay === 300000)?.[0];
   expect(deadline).toEqual(expect.any(Function));
   popup.closed = true;
-  const rejection = expect(result).rejects.toThrow('OAuth popup was closed by user');
   (deadline as () => void)();
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(onError).not.toHaveBeenCalled();
   expect(jest.getTimerCount()).toBe(0);
-  await rejection;
+  await expect(result).resolves.toBeUndefined();
   (deadline as () => void)();
   expect(onClose).toHaveBeenCalledTimes(1);
 });

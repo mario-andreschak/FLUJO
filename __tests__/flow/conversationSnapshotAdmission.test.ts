@@ -45,6 +45,20 @@ it.each(['growth', 'replacement'] as const)('after %s between metadata and open 
   expect(reads).not.toHaveBeenCalled();
   expect(JSON.parse(await fs.readFile(file(), 'utf8')).large).toHaveLength(200000);
 });
+it('reads the new file when the old one, which has no name left, still shows in its place', async () => {
+  await fs.writeFile(file(), '{"old":true}');
+  const lstat = fs.lstat.bind(fs);
+  let looks = 0;
+  jest.spyOn(fs, 'lstat').mockImplementation(async (...args) => {
+    const stats = await lstat(...args);
+    if (String(args[0]) !== file() || looks >= 3) return stats;
+    looks += 1;
+    if (looks === 3) await fs.writeFile(file(), '{"new":true}');
+    return Object.assign(stats, { nlink: BigInt(0) });
+  });
+  await expect(withConversationSnapshot('snapshot', async state => state)).resolves.toEqual({ new: true });
+  expect(looks).toBe(3);
+});
 it('backs up actual corrupt JSON but never treats a consumer SyntaxError as corruption', async () => {
   jest.spyOn(console, 'error').mockImplementation(() => {});
   await fs.writeFile(file(), '{broken');

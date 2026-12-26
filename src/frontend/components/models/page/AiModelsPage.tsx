@@ -237,7 +237,7 @@ export default function AiModelsPage() {
                   onView={setView}
                   more={[
                     { key: 'several', label: t('ui.list.chooseSeveral'), onSelect: () => setChosen(new Set()) },
-                    { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: () => setIsTrashOpen(true) },
+                    { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: () => setIsTrashOpen(true), onlyLooks: true },
                   ]}
                 />
                 {sections.length === 0 && <Typography color="textSecondary" sx={{ px: 2, py: 3 }}>{t('aiModels.nothingFound')}</Typography>}

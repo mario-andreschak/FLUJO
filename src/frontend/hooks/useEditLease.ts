@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useInterval } from './timing';
+import { useMay } from '@/frontend/access/rights';
 import {
   isMultiUserMode, releaseEditLease, takeEditLease,
   type OtherEditor, type SharedItemKind,
@@ -31,12 +32,13 @@ interface HeldLease extends EditLeaseView {
  * else: no lease request is made and it returns `enabled: false`.
  */
 export function useEditLease(kind: SharedItemKind, id: string | null | undefined, active: boolean): EditLeaseView {
+  const mayEdit = useMay('edit');
   const target = active && id ? id : null;
   const key = target ? `${kind}\u0000${target}` : null;
   const [held, setHeld] = useState<HeldLease | null>(null);
 
   useEffect(() => {
-    if (!target || !key) return undefined;
+    if (!target || !key || !mayEdit) return undefined;
     const controller = new AbortController();
     let opened = false;
     void isMultiUserMode().then(async on => {
@@ -55,7 +57,7 @@ export function useEditLease(kind: SharedItemKind, id: string | null | undefined
       window.removeEventListener('pagehide', onPageHide);
       if (opened) releaseEditLease(kind, target);
     };
-  }, [kind, target, key]);
+  }, [kind, target, key, mayEdit]);
 
   const current = held && held.key === key ? held : null;
 

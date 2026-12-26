@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Alert, Typography } from '@mui/material';
 import { Question, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import type { TranslationKey } from '@/frontend/i18n';
 import { UploadDiskFullError } from '@/frontend/utils/uploadInParts';
 import type { BackupJob } from '@/shared/types/backup';
@@ -20,7 +21,8 @@ export default function CreateBackupSettings({ open }: { open: boolean }) {
   const [chosen, setChosen] = useState(() => BACKUP_PARTS.map(({ key }) => key));
   const [toRestore, setToRestore] = useState<BackupJob | null>(null);
   const [isWorking, setIsWorking] = useState(false);
-  const [problem, setProblem] = useState<TranslationKey | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const wordsOf = useRefusalWords();
 
   const attempt = async (task: () => Promise<void>, failed: TranslationKey) => {
     setIsWorking(true);
@@ -29,7 +31,7 @@ export default function CreateBackupSettings({ open }: { open: boolean }) {
       await task();
     } catch (error) {
       log.error('A backup did not start:', error);
-      setProblem(error instanceof UploadDiskFullError ? 'settings.backup.sendingDiskFull' : failed);
+      setProblem(wordsOf(error, t(error instanceof UploadDiskFullError ? 'settings.backup.sendingDiskFull' : failed)));
     } finally {
       setIsWorking(false);
     }
@@ -53,7 +55,7 @@ export default function CreateBackupSettings({ open }: { open: boolean }) {
       >
         {t('settings.backup.create')}
       </QuietButton>
-      {problem && <Alert severity="error" sx={{ mt: 1 }}>{t(problem)}</Alert>}
+      {problem && <Alert severity="error" sx={{ mt: 1 }}>{problem}</Alert>}
       {backups.length > 0 && (
         <>
           <Typography component="h3" variant="subtitle1" sx={{ mt: 2 }}>{t('settings.backup.list')}</Typography>

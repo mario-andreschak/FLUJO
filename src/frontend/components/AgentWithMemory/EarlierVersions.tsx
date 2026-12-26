@@ -71,7 +71,7 @@ function Versions({ taskId, updatedAt }: { taskId?: string; updatedAt: number })
                   {text ? <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{text}</Typography> : null}
                 </Box>
               ))}
-              <QuietButton size="small" sx={{ ml: -1.25 }} onClick={() => void bringBack(version)}>{t('ui.bringBack')}</QuietButton>
+              <QuietButton changes size="small" sx={{ ml: -1.25 }} onClick={() => void bringBack(version)}>{t('ui.bringBack')}</QuietButton>
             </Stack>
           );
         }}

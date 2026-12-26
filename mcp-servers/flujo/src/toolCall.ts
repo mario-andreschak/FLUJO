@@ -1,5 +1,5 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { fleetToolsEnabled, flujoRequest, withFleetCaller } from './client.js';
+import { fleetToolsEnabled, flujoRequest, withAsker } from './client.js';
 import { callFleetTool, isFleetTool } from './fleetTools.js';
 import { callA2ATool, isA2ATool } from './a2aTools.js';
 
@@ -9,7 +9,7 @@ export function answerToolCall(
   signal?: AbortSignal,
 ): Promise<CallToolResult> {
   const args = params.arguments ?? {};
-  return withFleetCaller(params._meta, () => {
+  return withAsker(params._meta, () => {
     if (fleetToolsEnabled() && isFleetTool(params.name)) return callFleetTool(params.name, args, signal);
     if (fleetToolsEnabled() && isA2ATool(params.name)) return callA2ATool(params.name, args, signal);
     return flujoRequest<CallToolResult>('callTool', { name: params.name, args }, signal);

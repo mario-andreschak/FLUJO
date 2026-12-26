@@ -25,7 +25,7 @@ export default function ShareTab() {
   return (
     <Stack spacing={4} sx={{ maxWidth: 720 }}>
       <Section title={t('agentEdit.share.package')} description={t('agentEdit.share.package.about')}>
-        <QuietButton onClick={() => void save().then(() => setPacking(true))} sx={{ ml: -1.5 }}>{t('agentEdit.share.package.do')}</QuietButton>
+        <QuietButton changes onClick={() => void save().then(() => setPacking(true))} sx={{ ml: -1.5 }}>{t('agentEdit.share.package.do')}</QuietButton>
       </Section>
       <Machines agentId={agent.id} />
       <Section title={t('agentEdit.share.programs')} description={t('agentEdit.share.programs.about')}>
@@ -51,7 +51,7 @@ function Machines({ agentId }: { agentId: string }) {
   return (
     <Section title={t('agentEdit.share.machines')} description={t(others.length ? 'agentEdit.share.machines.about' : 'agentEdit.share.machines.none')} action={<CopyToTeamButton kind="flow" itemId={agentId} itemName={agent.name} />}>
       {others.map(item => (
-        <ItemRow key={item.machineId} primary={item.name} trailing={<QuietButton size="small" onClick={() => setMachine(item)}>{t('agentEdit.share.machines.copy')}</QuietButton>} />
+        <ItemRow key={item.machineId} primary={item.name} trailing={<QuietButton changes size="small" onClick={() => setMachine(item)}>{t('agentEdit.share.machines.copy')}</QuietButton>} />
       ))}
       {others.length === 0 && <QuietButton href="/fleet?add=choose" sx={{ ml: -1.5 }}>{t('agentEdit.share.machines.add')}</QuietButton>}
       {machine && <CopySheet isOpen machines={[machine]} page={{ actions, openWindow: defaultOpenWindow }} initial={[{ kind: 'flow', id: agentId }]} onClose={() => setMachine(undefined)} />}

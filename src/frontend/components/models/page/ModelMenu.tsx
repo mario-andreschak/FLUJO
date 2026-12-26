@@ -4,6 +4,7 @@ import { useId, useState, type MouseEvent } from 'react';
 import Link from 'next/link';
 import { Divider, IconButton, Menu, MenuItem, Stack } from '@mui/material';
 import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
+import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import CopyToTeamButton from '@/frontend/components/shared/CopyToTeamButton';
 import { copyText } from '@/frontend/components/shared/CopyLinkButton';
 import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
@@ -31,13 +32,14 @@ export interface ModelActions {
 /** Everything a person can do with one AI. */
 export default function ModelMenu({ model, folders, actions }: { model: Model; folders: string[]; actions: ModelActions }) {
   const { t } = useI18n();
+  const isLookOnly = useIsLookOnly();
   const menuId = useId();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [folderAnchor, setFolderAnchor] = useState<HTMLElement | null>(null);
   const [copied, setCopied] = useState<boolean>();
   const name = nameOfModel(model);
   const doing = (act: () => void) => () => { setAnchor(null); act(); };
-  const item = (label: string, act: (() => void) | undefined) => act && <MenuItem key={label} onClick={doing(act)}>{label}</MenuItem>;
+  const item = (label: string, act: (() => void) | undefined) => act && !isLookOnly && <MenuItem key={label} onClick={doing(act)}>{label}</MenuItem>;
 
   return (
     <Stack direction="row" sx={{ flexShrink: 0 }}>
@@ -59,14 +61,14 @@ export default function ModelMenu({ model, folders, actions }: { model: Model; f
         {item(t('aiModels.do.test'), actions.test)}
         {actions.chatHref && <MenuItem component={Link} href={actions.chatHref}>{t('aiModels.do.chat')}</MenuItem>}
         {item(t('aiModels.do.agent'), actions.makeAgent)}
-        <Divider />
+        {!isLookOnly && <Divider />}
         {item(t(model.favorite ? 'aiModels.do.unstar' : 'aiModels.do.star'), actions.star)}
-        <MenuItem onClick={() => { setFolderAnchor(anchor); setAnchor(null); }}>{t('aiModels.do.folder')}</MenuItem>
+        {item(t('aiModels.do.folder'), () => setFolderAnchor(anchor))}
         {item(t('aiModels.do.duplicate'), actions.duplicate)}
         <MenuItem onClick={() => void copyText(magicLinkUrl({ kind: 'model', id: model.id })).then(setCopied)}>
           <span aria-live="polite">{t(copied === undefined ? 'magicLink.copy' : copied ? 'magicLink.copied' : 'magicLink.copyFailed')}</span>
         </MenuItem>
-        <Divider />
+        {!isLookOnly && <Divider />}
         {item(t('aiModels.do.delete'), actions.remove)}
       </Menu>
       <FolderAssignMenu

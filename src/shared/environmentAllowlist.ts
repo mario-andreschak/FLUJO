@@ -98,6 +98,7 @@ export const ENVIRONMENT_ALLOWLIST: Readonly<Record<string, EnvironmentEntry>> =
     FLUJO_GIT_COPY: 'The launcher says where the person\'s Git copy is while a version beside it runs.',
     FLUJO_BUILD_REVISION: 'The build records which source revision it came from.',
     FLUJO_EXPOSURE_MODE_SOURCE: 'The launcher says where the exposure mode came from.',
+    FLUJO_EXPOSURE_HELD_BACK: 'The launcher says which wider exposure mode waits until people can sign in.',
     FLUJO_RUNTIME_LOCAL_HOSTS: 'The launcher passes the host names it found for this machine.',
     FLUJO_MCP_APP_SANDBOX_ALLOW_ALL: 'The launcher passes Settings > Network "allow all MCP App content".',
     FLUJO_PARENT_DATA_DIR: 'FLUJO tells its tool servers the installation data root.',

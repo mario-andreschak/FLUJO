@@ -1,5 +1,5 @@
 import { after, NextRequest, NextResponse } from 'next/server';
-import { goBack, lookForNewest, renew, sayLater, sayNew, stopFetching, versionNews } from '@/backend/services/newVersions';
+import { goBack, lookForNewest, renew, sayLater, sayNew, startAnew, stopFetching, versionNews } from '@/backend/services/newVersions';
 import { RenewalFailure } from '@/backend/services/newVersions/programs';
 import type { VersionAction } from '@/shared/types/newVersions';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
@@ -17,6 +17,7 @@ const ACTIONS: Record<VersionAction, (on: boolean) => Promise<unknown>> = {
   later: sayLater,
   back: () => goBack(after),
   say: sayNew,
+  startAgain: () => startAnew(after),
 };
 
 /** GET /api/update: what runs, what is newer, and how renewing it goes. It never asks anyone outside. */
@@ -25,7 +26,7 @@ export async function GET(request: NextRequest) {
   return refused ?? NextResponse.json(await versionNews());
 }
 
-/** POST /api/update { action, on? }: looks now, renews, stops fetching, waits a week, goes back a version, or turns the notices on or off. */
+/** POST /api/update { action, on? }: looks now, renews, stops fetching, waits a week, goes back a version, starts the same one again, or turns the notices on or off. */
 export async function POST(request: NextRequest) {
   const refused = assertLocalRequest(request) ?? await assertUnlocked();
   if (refused) return refused;

@@ -122,6 +122,7 @@ import type { EventSteeringRequest } from './eventSteering';
 import { deleteTrashItemForGood, discardTrashItem, putInTrash, readTrashItems } from '@/backend/services/trash';
 import { agentsInTrash } from './agentsInTrash';
 import type { FlowRunResult } from '@/backend/execution/flow/runFlow';
+import { HOST_ACCESS_REQUIRED } from '@/shared/types/accounts';
 import { normalizeChatError } from '@/backend/execution/flow/normalizeError';
 import type { AiGateVerdict } from './triggers/llmGate';
 import {
@@ -258,12 +259,14 @@ const DROPPED_TEXT: Record<Dropped, string> = {
 const whatStarted = ({ summary, cause, kind }: Pick<TriggerFirePayload, 'summary' | 'cause' | 'kind'>) =>
   ({ triggerSummary: summary, cause: cause ?? { kind } });
 
-/** The failures a person can solve: at an app of the agent, or at the AI that was asked last. */
+/** The failures a person can solve: by asking somebody who may more, at an app of the agent, or at the AI that was asked last. */
 function failureReason({ error, modelsUsed, sharedState }: FlowRunResult): AutomationReason | undefined {
   const modelId = modelsUsed?.at(-1);
+  const { code, errorClass } = normalizeChatError(error);
+  if (code === HOST_ACCESS_REQUIRED) return { kind: 'host-only' };
   const app = sharedState?.lastError?.app;
   if (app) return app;
-  switch (normalizeChatError(error).errorClass) {
+  switch (errorClass) {
     case 'authentication': return { kind: 'ai-signed-out', ...(modelId ? { modelId } : {}) };
     case 'rate_limit': return { kind: 'ai-limit', ...(modelId ? { modelId } : {}) };
     default: return undefined;

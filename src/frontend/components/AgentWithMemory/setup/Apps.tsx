@@ -87,7 +87,7 @@ export default function Apps({ opened }: { opened?: string }) {
       title={t('agentPage.apps')}
       description={t('agentPage.apps.help')}
       anchor="apps"
-      action={<QuietButton onClick={() => setChoosing('new')}>{t('agentPage.apps.add')}</QuietButton>}
+      action={<QuietButton changes onClick={() => setChoosing('new')}>{t('agentPage.apps.add')}</QuietButton>}
     >
       {grants.length === 0 ? <Typography color="textSecondary">{t('agentPage.can.noApps')}</Typography> : (
         <LongList items={grants} itemKey={(grant) => grant.id}>
@@ -114,9 +114,9 @@ export default function Apps({ opened }: { opened?: string }) {
                       label={t('agentPage.more', { name })}
                       items={[
                         ...(server?.apps ?? []).map((app) => ({
-                          key: app.uri, label: t('agentPage.apps.open', { name: app.name }), onSelect: () => void open(grant, app.uri),
+                          key: app.uri, label: t('agentPage.apps.open', { name: app.name }), onSelect: () => void open(grant, app.uri), onlyLooks: true,
                         })),
-                        ...(works ? [{ key: 'tools', label: t('agentPage.apps.tools'), onSelect: () => openTools(grant.id) }] : []),
+                        ...(works ? [{ key: 'tools', label: t('agentPage.apps.tools'), onSelect: () => openTools(grant.id), onlyLooks: true }] : []),
                         { key: 'switch', label: t('agentPage.apps.switch'), onSelect: () => setChoosing(grant.id) },
                         { key: 'settings', label: t('agentPage.apps.manage'), href: withWorkspaceUrl('/mcp') },
                         { key: 'remove', label: t('agentPage.remove'), onSelect: () => void remove(grant, name) },

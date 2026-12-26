@@ -5,6 +5,8 @@ import path from 'path';
 import { createLogger } from '@/utils/logger';
 import { WorkspaceMutationError, sameFilesystemPath } from '@/utils/workspace';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
+import { hostStepRefused } from '@/backend/services/accounts/workspaceAdminStep';
 import { mcpService } from '@/backend/services/mcp';
 import {
   ProjectGitError,
@@ -39,6 +41,7 @@ const log = createLogger('app/api/projects/route');
  * GET  ?conversationId=… → every project with its Git state, the project new
  *      chats start in, and — for a conversation — the folder that chat works in.
  *      ?folder=… → only whether agents can work in this folder.
+ *      Git runs on this computer, so only people who may use it see its state.
  * POST { action, … }     → add/remove/activate a project, bind a chat to a
  *      project folder, switch/create a branch, or add/remove a worktree. Every
  *      action answers with the refreshed GET payload, and `addWorktree` also
@@ -67,7 +70,8 @@ interface ChatProjectEntry extends ChatFolderUse {
 /** A window asks for the folders in several places at once; Git answers all of them together. */
 const gitChecks = new SharedFreshChecks<ProjectGitState>();
 
-function gitStateOf(dir: string): Promise<ProjectGitState> {
+async function gitStateOf(dir: string): Promise<ProjectGitState> {
+  if (!await mayStartHostProgram()) return { git: null };
   return gitChecks.run(dir, async () => {
     try {
       return { git: await readProjectGit(dir) };
@@ -139,7 +143,11 @@ async function GET_handler(request: NextRequest) {
   const conversationId = request.nextUrl.searchParams.get('conversationId') ?? undefined;
   try {
     const folder = request.nextUrl.searchParams.get('folder');
-    if (folder) return NextResponse.json(await chatFolderUse(folder));
+    if (folder) {
+      const { projects } = await loadProjectState();
+      const refused = projects.some(project => sameFilesystemPath(project, folder)) ? null : await hostStepRefused();
+      return refused ?? NextResponse.json(await chatFolderUse(folder));
+    }
     return NextResponse.json(await payload(isValidConversationId(conversationId) ? conversationId : undefined));
   } catch (error) {
     return errorResponse(error);
@@ -151,6 +159,8 @@ async function POST_handler(request: NextRequest) {
   if (_lock) return _lock;
   const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;
+  const refused = await hostStepRefused();
+  if (refused) return refused;
 
   let body: Record<string, unknown>;
   try {

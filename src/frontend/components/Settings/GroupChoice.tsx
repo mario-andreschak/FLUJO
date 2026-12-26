@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Box, ListItemButton, MenuItem, Select } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { GROUPS, type GroupId } from './sections';
+import { ForOneself } from '@/frontend/access/LookOnly';
 
 export const addressOf = (group: GroupId) => `/settings?section=${group}`;
 
@@ -45,15 +46,17 @@ export function GroupList({ chosen, onChoose }: GroupChoiceProps) {
 export function GroupSelect({ chosen, onChoose }: GroupChoiceProps) {
   const { t } = useI18n();
   return (
-    <Select<GroupId | ''>
-      fullWidth
-      displayEmpty
-      value={chosen ?? ''}
-      onChange={({ target }) => { if (target.value) onChoose(target.value); }}
-      SelectDisplayProps={{ 'aria-label': t('settings.groups') }}
-      renderValue={(value) => t(GROUPS.find(({ id }) => id === value)?.title ?? 'settings.group.all')}
-    >
-      {GROUPS.map(({ id, title }) => <MenuItem key={id} value={id}>{t(title)}</MenuItem>)}
-    </Select>
+    <ForOneself>
+      <Select<GroupId | ''>
+        fullWidth
+        displayEmpty
+        value={chosen ?? ''}
+        onChange={({ target }) => { if (target.value) onChoose(target.value); }}
+        SelectDisplayProps={{ 'aria-label': t('settings.groups') }}
+        renderValue={(value) => t(GROUPS.find(({ id }) => id === value)?.title ?? 'settings.group.all')}
+      >
+        {GROUPS.map(({ id, title }) => <MenuItem key={id} value={id}>{t(title)}</MenuItem>)}
+      </Select>
+    </ForOneself>
   );
 }

@@ -3,6 +3,7 @@
 import { Autocomplete, FormControlLabel, MenuItem, Stack, Switch, Typography } from '@mui/material';
 import SchemaParamsForm from '@/frontend/components/shared/SchemaParamsForm';
 import { Field, Fold } from '@/frontend/components/ui';
+import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReading } from '@/frontend/hooks/useReading';
 import { mcpService } from '@/frontend/services/mcp';
@@ -45,6 +46,7 @@ export default function AppEventStart({ config, onChange }: AppEventStartProps) 
   const isMessages = mcpEventSource(config) === 'claude-channel';
 
   const event = offered?.events.find(({ name }) => name === config.eventName);
+  const isLookOnly = useIsLookOnly();
   const ways = event ? mcpEventDeliveryModes(event.delivery) : [];
   const way = mcpEventDelivery(config);
   const isUnable = offered && (isMessages ? !offered.channel : !offered.supported);
@@ -55,7 +57,7 @@ export default function AppEventStart({ config, onChange }: AppEventStartProps) 
       {isUnable && <Typography role="status" color="error">{t(isMessages ? 'automations.start.noMessages' : 'automations.start.noEvents')}</Typography>}
       {!isMessages && (
         <Autocomplete
-          disabled={!serverName}
+          disabled={!serverName || isLookOnly}
           loading={!offered && !offer.failure}
           loadingText={t('common.loading')}
           noOptionsText={t(offer.failure ? 'automations.plan.notRead' : 'ui.list.nothingFound')}

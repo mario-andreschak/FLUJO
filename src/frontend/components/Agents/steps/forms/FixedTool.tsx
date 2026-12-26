@@ -132,7 +132,7 @@ function FixedResult({ entry, onChange }: { entry: ToolEntry; onChange: (patch: 
     <Box>
       <Field label={t('agentEdit.fixed.fixedResult')} multiline minRows={3} value={entry.result} onChange={event => onChange({ result: event.target.value })} />
       {entry.serverName && entry.toolName && (
-        <QuietButton sx={{ mt: 1 }} loading={state === 'calling'} onClick={() => void call()}>{t('agentEdit.fixed.callOnce')}</QuietButton>
+        <QuietButton changes sx={{ mt: 1 }} loading={state === 'calling'} onClick={() => void call()}>{t('agentEdit.fixed.callOnce')}</QuietButton>
       )}
       {typeof state === 'object' && <FormHelperText error>{state.problem}</FormHelperText>}
     </Box>

@@ -4,6 +4,7 @@ import { Origin } from '@/frontend/chat/details/progress/Origin';
 import { BringInLine } from '@/frontend/components/BringIn/BringInLine';
 import { BringInSheet } from '@/frontend/components/BringIn/BringInSheet';
 import { ComingInLine } from '@/frontend/components/BringIn/ComingInLine';
+import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import type { BringingIn, BroughtIn, OtherChat, OtherChats } from '@/shared/types/broughtChats';
 
 const mockSettings: { otherChatsLine?: 'gone' } = {};
@@ -61,7 +62,11 @@ beforeEach(() => {
   localStorage.clear();
   delete mockSettings.otherChatsLine;
 });
-afterEach(() => { jest.useRealTimers(); global.fetch = originalFetch; });
+afterEach(() => {
+  jest.useRealTimers();
+  global.fetch = originalFetch;
+  act(() => knownWorkspaces.set([]));
+});
 
 it('offers the chats in one line, looks at no chat before the click, and is gone for good after it', async () => {
   const server = serve({ here: list([chat('a', 1)]) });
@@ -76,6 +81,17 @@ it('offers the chats in one line, looks at no chat before the click, and is gone
   render(<BringInLine />);
   await later();
   expect(screen.queryByRole('button')).toBeNull();
+});
+
+it('looks into no folder of the computer for people who may not use it: they bring a file', async () => {
+  knownWorkspaces.set([{ name: 'default-workspace', color: '#6656E8', isDefault: true, roots: [], may: ['read', 'edit', 'run'] }]);
+  const server = serve({ here: 'not allowed', mayBringBackBackups: false });
+  render(<BringInLine />);
+  panel();
+  await later();
+  expect(screen.getByRole('button', { name: /^From a file/ })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Bring in your chats/ })).toBeNull();
+  expect(server.calls.map(({ path }) => path)).not.toContainEqual(expect.stringContaining('/here'));
 });
 
 it('goes away without opening anything when it is closed', async () => {

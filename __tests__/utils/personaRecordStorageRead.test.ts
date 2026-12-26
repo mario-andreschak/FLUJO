@@ -67,6 +67,19 @@ it('returns the newly persisted cancellation record through the real shard loade
   expect(await loadShardedCollectionItem(collection, personaId, recordId, null)).toEqual(cancelled);
   expect(JSON.parse(await fs.readFile(file, 'utf8'))).toEqual(cancelled);
 });
+it('waits for the new record while the old one, which has no name left, still shows in its place', async () => {
+  const lstat = fs.lstat.bind(fs);
+  let looks = 0;
+  jest.spyOn(fs, 'lstat').mockImplementation(async (...args) => {
+    const stats = await lstat(...args);
+    if (args[0] !== file || looks >= 2) return stats;
+    looks += 1;
+    if (looks === 2) await fs.writeFile(file, JSON.stringify(cancelled));
+    return Object.assign(stats, { nlink: BigInt(0) });
+  });
+  expect(await loadShardedCollectionItem(collection, personaId, recordId, null)).toEqual(cancelled);
+});
+
 it('looks at the folders once for all records that are read at the same time', async () => {
   const ids = Array.from({ length: 24 }, (_, index) => `record-${index}`);
   for (const id of ids) await saveShardedCollectionItem(collection, personaId, id, { ...original, id });
