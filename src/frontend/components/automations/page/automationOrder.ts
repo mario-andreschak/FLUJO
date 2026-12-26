@@ -17,11 +17,11 @@ export interface AutomationSection {
 
 export const folderOf = ({ execution }: PlannedExecutionListEntry): string => execution.folder?.trim() ?? '';
 
-export function stateGroupOf({ execution, status, lastRun, missing }: PlannedExecutionListEntry): StateGroup {
+export function stateGroupOf({ execution, status, lastRun, missing, appProblem }: PlannedExecutionListEntry): StateGroup {
   if (status.running) return 'working';
   if (missing) return 'problem';
   if (!execution.enabled) return 'off';
-  return status.lastTriggerError || lastRun?.status === 'error' || lastRun?.status === 'needs_approval' ? 'problem' : 'on';
+  return appProblem || status.lastTriggerError || lastRun?.status === 'error' || lastRun?.status === 'needs_approval' ? 'problem' : 'on';
 }
 
 const byText = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
