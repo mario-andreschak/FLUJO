@@ -6,6 +6,9 @@ step of its own through the theme (`modalDefaults`), so Back does what Escape
 does. What FLUJO lays over a page without MUI calls `useOnTop`. Going back from
 code uses `stepBack`, which knows these steps; `history.back()` does not. An
 address exchanged while a sheet is open also counts for the steps below it, so
-Back never opens the sheet again.
+Back never opens the sheet again; `onTop` listens from its first line, so that this
+address stands there before Next and the page read it.
 
-Enforced by: `__tests__/frontend/components/backCloses.test.tsx`
+Enforced by:
+- `__tests__/frontend/components/backCloses.test.tsx`
+- `__tests__/frontend/utils/onTop.test.tsx`
