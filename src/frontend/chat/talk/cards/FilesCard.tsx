@@ -157,8 +157,10 @@ export function FilesCard({ id, chatId, files, saved, onShow }: {
           {shown.map(file => <ChangedFile key={file.path} chatId={chatId} of={file} onShow={onShow} onSay={setSaid} />)}
         </ul>
       )}
-      {rest > 0 && <QuietButton onClick={isLong ? () => onShow({ kind: 'files' }) : showAll}>{tp('chat.card.moreFiles', rest)}</QuietButton>}
-      <AllFiles chatId={chatId} files={files} />
+      <div className={styles.allFiles}>
+        {rest > 0 && <QuietButton onClick={isLong ? () => onShow({ kind: 'files' }) : showAll}>{tp('chat.card.moreFiles', rest)}</QuietButton>}
+        <AllFiles chatId={chatId} files={files} />
+      </div>
       <Said>{said}</Said>
       {saved.length > 0 && <SavedFiles files={saved} />}
     </div>

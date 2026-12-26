@@ -377,9 +377,15 @@ svg.chevron {
   border-radius: 12px;
 }
 
-.files > * + *,
+.files > * + *:not(:empty),
 .files > .list > li + li {
   border-top: 1px solid var(--line);
+}
+
+.allFiles {
+  display: flex;
+  flex-wrap: wrap;
+  padding-inline: 2px;
 }
 
 .file {

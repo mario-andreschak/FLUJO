@@ -24,6 +24,17 @@
   background: var(--raised);
 }
 
+.below {
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+  background: var(--raised);
+}
+
+.chooser > [role='group'] button {
+  scroll-margin-bottom: 48px;
+}
+
 .reason {
   font-size: 13px;
   overflow-wrap: anywhere;
