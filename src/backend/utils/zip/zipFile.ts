@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
+import { evenWrites } from '@/backend/utils/evenWrites';
 import { ZipFormatError, type ZipInput } from './zipReader';
 import type { ZipOutput } from './zipWriter';
 
@@ -30,11 +31,13 @@ async function* rangeOf(file: FileHandle, position: number, length: number): Asy
 export async function openZipOutput(filename: string, position = 0): Promise<ZipOutput & Pick<ZipInput, 'range'> & { save(): Promise<void>; close(): Promise<void> }> {
   const file = await fs.open(filename, position ? 'r+' : 'w+', 0o600);
   try { await file.truncate(position); } catch (error) { await file.close(); throw error; }
+  const { wrote, save } = evenWrites(file);
   return {
     get position() { return position; },
     async write(bytes) {
       await writeAll(file, bytes, position);
       position += bytes.length;
+      await wrote(bytes.length);
     },
     rewrite: (at, bytes) => writeAll(file, bytes, at),
     async rewind(to) {
@@ -42,7 +45,7 @@ export async function openZipOutput(filename: string, position = 0): Promise<Zip
       position = to;
     },
     range: (at, length) => rangeOf(file, at, length),
-    save: () => file.datasync(),
+    save,
     close: () => file.close(),
   };
 }

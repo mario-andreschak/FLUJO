@@ -35,9 +35,9 @@ interface EndedWords {
 }
 
 /** Why the work of a chat ended before it was done. The words of the program that failed stand under "Details". */
-export function endedWords({ lastError, recovery }: Ended, t: Translator): EndedWords | undefined {
+export function endedWords({ lastError, recovery }: Ended, { t, locale }: Pick<ReturnType<typeof useI18n>, 't' | 'locale'>): EndedWords | undefined {
   const words = (title: string, help?: string, short = title) => ({ title, help, short });
-  const machine = fleetErrorWords(lastError?.fleet, t);
+  const machine = fleetErrorWords(lastError?.fleet, t, locale);
   if (machine) return words(machine.message, machine.said);
   const rest = sayRest(lastError?.code, t);
   if (rest) return words(rest);
@@ -54,13 +54,13 @@ export function endedWords({ lastError, recovery }: Ended, t: Translator): Ended
 }
 
 /** What a chat asks the person: in their language where FLUJO itself asks, else as it was written. */
-export function waitingWords(asked: Asked, i18n: Pick<ReturnType<typeof useI18n>, 't' | 'tp'>): string | undefined {
+export function waitingWords(asked: Asked, i18n: Pick<ReturnType<typeof useI18n>, 't' | 'tp' | 'locale'>): string | undefined {
   const { t } = i18n;
   const { waitingFor, waitingAbout, waitingText, missing } = asked;
   if (missing) return missingWords(missing, i18n);
   if (waitingAbout?.permission) return t(`chat.permission.${waitingAbout.permission}`);
   if (waitingAbout?.skill) return t('chat.card.wantsSkill', { name: waitingAbout.skill.name });
-  if (waitingFor === 'decision') return endedWords(asked, t)?.title ?? t('chat.card.cutOff');
+  if (waitingFor === 'decision') return endedWords(asked, i18n)?.title ?? t('chat.card.cutOff');
   if (waitingFor === 'note' && waitingText) return t('chat.list.wantsToRemember', { text: waitingText });
   if (waitingAbout?.helper) return t('chat.list.wantsHelper', { helper: waitingAbout.helper });
   if (waitingFor !== 'approval' || !waitingText) return waitingText;

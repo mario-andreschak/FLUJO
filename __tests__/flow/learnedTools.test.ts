@@ -22,6 +22,7 @@ jest.mock('@/backend/services/mcp', () => {
       listServerResourceTemplates: async () => ({ resourceTemplates: [] }),
       setNodeRoots: jest.fn(),
       setToolSchemaHash: jest.fn(),
+      getServerStatus: async () => ({ status: 'connected' }),
       getClient: () => ({}),
       getClientGeneration: () => 0,
       getToolSchemaHash: () => undefined,

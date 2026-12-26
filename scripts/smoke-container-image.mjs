@@ -5,8 +5,10 @@
 // signed fleet card (GET /api/fleet/protocol/card, what another machine reads before linking). Then
 // scripts/container-smoke/inside.mjs runs, inside the container, a first chat and the voice-app
 // check (Claude subscription model through the bundled Claude Code and one MCP tool, held to fixed
-// limits) against local stand-ins. Then the container is killed and started
-// again, and every finished turn must still be there. Finally a second container starts the way a
+// limits) against local stand-ins. Then the container is killed in the middle of an
+// answer and started again: every finished turn must still be there and that chat must go on. Then it is killed
+// ten times at different moments of its start and must open each time. What belongs to the person at this computer works
+// through the passed-on port, and is refused to a second container and to a foreign page. Finally a second container starts the way a
 // plain `docker run` or `docker compose` user starts it (no sealing secret, no key store): its
 // Fleet must work and say that its keys have basic protection. No account, key or outside service
 // is used beyond the registry the image was built from.
@@ -20,6 +22,7 @@ import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { RESULT_PREFIX, STAND_IN_PORTS, TRACE_FILE, describeVoiceLimits, median } from './container-smoke/inside.mjs';
+import { askAsOwner, makeAgentWithMemory } from './container-smoke/owner.mjs';
 import { delay, unusedPort } from './packaged-acceptance/targets.mjs';
 import { assertContainerBaseIndex, containerBaseRecord, shippedNodeRuntimes } from './verify-ci-node.mjs';
 import { UNCOUNTED_CONTAINER } from './uncounted-instance.mjs';
@@ -29,6 +32,7 @@ export const USAGE = 'Usage: node scripts/smoke-container-image.mjs --image <ima
 export const MACHINE = Object.freeze({ cpus: '1', memory: '2g' });
 const LABEL = 'io.flujo.container-smoke';
 const HEALTH_DEADLINE_MS = 5 * 60_000;
+const HARD_STOPS = 10;
 
 export function parseOptions(argv) {
   const { values } = parseArgs({ args: argv, strict: true, allowPositionals: false, options: {
@@ -40,13 +44,19 @@ export function parseOptions(argv) {
   return { image: values.image, report: values.report, keep: Boolean(values.keep) };
 }
 
-/** Run docker and keep its exit code and output; the caller decides what a failure means. */
-export function docker(args, { timeoutMs = 120_000, spawnProcess = spawn } = {}) {
+/**
+ * Run docker and keep its exit code and output; the caller decides what a failure means. `until` ends the wait as soon
+ * as the output says enough, while the command goes on.
+ */
+export function docker(args, { timeoutMs = 120_000, spawnProcess = spawn, until } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawnProcess('docker', args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = ''; let stderr = '';
     const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
-    child.stdout.on('data', (bytes) => { stdout = (stdout + bytes).slice(-4 * 1024 * 1024); });
+    child.stdout.on('data', (bytes) => {
+      stdout = (stdout + bytes).slice(-4 * 1024 * 1024);
+      if (until?.(stdout)) resolve({ code: 0, stdout, stderr });
+    });
     child.stderr.on('data', (bytes) => { stderr = (stderr + bytes).slice(-64 * 1024); });
     child.once('error', (error) => { clearTimeout(timer); reject(error); });
     child.once('close', (code, signal) => { clearTimeout(timer); resolve({ code: code ?? signal, stdout, stderr }); });
@@ -115,6 +125,20 @@ async function waitHealthy(name, logs) {
       throw new Error(`The health check did not pass within ${HEALTH_DEADLINE_MS / 60_000} minutes (${state.health}).\n${await logs()}`);
     }
     await delay(2_000);
+  }
+}
+
+/** How long FLUJO takes until its workspace is open. */
+async function waitOpen(port, logs) {
+  const started = performance.now();
+  for (;;) {
+    try {
+      await publishedPortAnswers(port);
+      return Math.round(performance.now() - started);
+    } catch (error) {
+      if (performance.now() - started > HEALTH_DEADLINE_MS) throw new Error(`${error.message}\n${await logs()}`);
+      await delay(100);
+    }
   }
 }
 
@@ -268,7 +292,7 @@ export async function main(argv = process.argv.slice(2)) {
     const port = await unusedPort();
     await check(`The container starts on ${MACHINE.cpus} CPU and ${MACHINE.memory} and its health check passes`, async () => {
       await dockerOk(['run', '--detach', '--name', name, '--label', `${LABEL}=1`, '--cpus', MACHINE.cpus, '--memory', MACHINE.memory,
-        '--publish', `127.0.0.1:${port}:4200`,
+        '--publish', `127.0.0.1:${port}:4200`, '--env', `FLUJO_PORT_ON_THIS_COMPUTER=127.0.0.1:${port}`,
         // Claude Code sends its model requests to the stand-in; the subscription token stays a placeholder.
         '--env', `ANTHROPIC_BASE_URL=http://127.0.0.1:${STAND_IN_PORTS.anthropic}`, '--env', 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1',
         '--env', 'DISABLE_AUTOUPDATER=1', '--env', `FLUJO_TURN_TRACE_FILE=${TRACE_FILE}`, ...fleetSealEnv(), ...UNCOUNTED_CONTAINER, report.imageId]);
@@ -278,18 +302,63 @@ export async function main(argv = process.argv.slice(2)) {
     await check('The published port answers', () => publishedPortAnswers(port));
     await check('The image hands out its signed fleet card', () => fleetCardAnswers(port));
     await phase('A first chat answers through a flow and directly', 'first-chat');
+    await check('The person at this computer chats and meets with an agent with memory, sees Machines and backs agents up; nobody else does', async () => {
+      const address = `http://127.0.0.1:${port}`;
+      const agent = await makeAgentWithMemory(address);
+      const owner = await askAsOwner(address, agent, { origin: address, 'sec-fetch-site': 'same-origin' });
+      const refusedToOwner = Object.entries(owner).filter(([, answer]) => typeof answer !== 'number');
+      if (refusedToOwner.length) throw new Error(`The person at this computer was refused: ${JSON.stringify(refusedToOwner)}\n${await logs()}`);
+      const inside = await dockerOk(['inspect', '--format', '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{.Gateway}}{{end}}', name]);
+      const [ownAddress, gateway] = inside.split(' ');
+      const neighbour = async (headers) => {
+        const result = await docker(['run', '--rm', '--label', `${LABEL}=1`, '--entrypoint', 'node', report.imageId, 'scripts/container-smoke/owner.mjs',
+          `http://${ownAddress}:4200`, agent, JSON.stringify({ host: `127.0.0.1:${port}`, ...headers })]);
+        const parsed = readPhaseResult(result.stdout);
+        if (!parsed?.ok) throw new Error(`The second container could not ask: ${parsed?.error ?? result.stderr.slice(-2000)}`);
+        return parsed.answers;
+      };
+      const strangers = {
+        'a second container': await neighbour({}),
+        'a second container that says it is the gateway': await neighbour({ 'x-forwarded-for': gateway }),
+        'a foreign page': await askAsOwner(address, agent, { origin: 'https://example.com', 'sec-fetch-site': 'cross-site' }),
+        'a page of another program on this computer': await askAsOwner(address, agent, { origin: 'http://127.0.0.1:3000', 'sec-fetch-site': 'same-site' }),
+      };
+      const letIn = Object.entries(strangers).flatMap(([who, answers]) => Object.entries(answers)
+        .filter(([, answer]) => !/^40[34] /.test(String(answer))).map(([what, answer]) => `${who}: ${what} (${answer})`));
+      if (letIn.length) throw new Error(`Strangers were not refused: ${letIn.join('; ')}`);
+      return { owner, strangers };
+    });
     await phase('The voice check answers within its fixed limits', 'voice');
-    await check('A hard stop and a new start keep every finished turn', async () => {
+    await check('A hard stop during an answer and a new start keep every finished turn, and the chat goes on', async () => {
+      const cut = report.phases.voice.conversations[0].id;
+      const half = await docker(['exec', name, 'node', 'scripts/container-smoke/inside.mjs', 'half', JSON.stringify({ conversationId: cut })],
+        { until: (stdout) => readPhaseResult(stdout) });
+      if (!readPhaseResult(half.stdout)?.ok) throw new Error(`No answer was on its way: ${half.stdout.slice(-500)} ${half.stderr.slice(-2000)}\n${await logs()}`);
       await dockerOk(['kill', name]);
       await dockerOk(['start', name]);
       const healthyAfterMs = await waitHealthy(name, logs);
       const conversations = ['first-chat', 'voice'].flatMap((key) => report.phases[key]?.conversations ?? []);
-      const result = await docker(['exec', name, 'node', 'scripts/container-smoke/inside.mjs', 'verify', JSON.stringify({ conversations })],
+      const result = await docker(['exec', name, 'node', 'scripts/container-smoke/inside.mjs', 'verify', JSON.stringify({ conversations, cut })],
         { timeoutMs: 10 * 60_000 });
       const parsed = readPhaseResult(result.stdout);
       if (!parsed?.ok) throw new Error(`${parsed?.error ?? `verify exited with ${result.code}: ${result.stderr.slice(-2000)}`}\n${await logs()}`);
       report.phases.verify = parsed;
       return { healthyAfterMs, checks: parsed.checks };
+    });
+    await check(`${HARD_STOPS} hard stops at different moments of the start, and FLUJO opens after each`, async () => {
+      await dockerOk(['kill', name]);
+      await dockerOk(['start', name]);
+      const opensAfterMs = await waitOpen(port, logs);
+      const openedAfterMs = [];
+      for (let stop = 1; stop <= HARD_STOPS; stop++) {
+        await dockerOk(['kill', name]);
+        await dockerOk(['start', name]);
+        await delay(opensAfterMs * stop / HARD_STOPS);
+        await dockerOk(['kill', name]);
+        await dockerOk(['start', name]);
+        openedAfterMs.push(await waitOpen(port, logs));
+      }
+      return { opensAfterMs, openedAfterMs };
     });
     await check('A plain container without a sealing secret runs Fleet, says its keys have basic protection, and ends by itself when Docker stops it', async () => {
       const plain = `${name}-plain`;

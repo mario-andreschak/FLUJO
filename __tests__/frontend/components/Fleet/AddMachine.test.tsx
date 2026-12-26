@@ -37,6 +37,14 @@ describe('an invitation', () => {
     expect(await within(sheet).findByText(t('fleet.invite.firewallHint'))).toBeInTheDocument();
   });
 
+  it('says in Docker that the address of the computer is missing, and leads to where it is given', async () => {
+    const sheet = await showAdd('invite', { empty: true, noAddress: true, insideContainer: true });
+    fireEvent.click(await within(sheet).findByRole('button', { name: t('fleet.reach.network.label') }));
+    expect(await within(sheet).findByText(t('fleet.invite.container'))).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole('button', { name: t('fleet.invite.setAddress') }));
+    expect(await screen.findByTestId('fleet-reach-container')).toHaveTextContent('FLUJO_FLEET_PUBLIC_URL');
+  });
+
   it('says when this computer has no address in the home network, and leads to the other ways', async () => {
     const sheet = await showAdd('invite', { empty: true, noAddress: true, noNetworkAddress: true });
     fireEvent.click(await within(sheet).findByRole('button', { name: t('fleet.reach.network.label') }));

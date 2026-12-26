@@ -77,8 +77,9 @@ import { appendAudit } from '@/backend/services/accounts/store';
 import { recordChange, type SharedEditor } from '@/backend/services/sharedItems/guard';
 import { isSecretKey } from '@/backend/services/sharedItems/secrets';
 import {
-  FLOW_FIELDS, MCP_FIELDS, MODEL_FIELDS, TeamCopyError, copySharedItem, type TeamCopyResult,
+  FLOW_FIELDS, MODEL_FIELDS, TeamCopyError, copySharedItem, type TeamCopyResult,
 } from '@/backend/services/sharedItems/teamCopy';
+import { MCP_FIELDS } from '@/backend/services/sharedItems/withoutSecrets';
 
 const SECRET = 'sk-live-THIS-MUST-NEVER-BE-COPIED';
 const ENCRYPTED = 'encrypted:v2:00ff:11ee:c2VjcmV0';

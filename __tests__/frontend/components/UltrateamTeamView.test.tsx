@@ -109,6 +109,24 @@ describe('the team view', () => {
     await waitFor(() => expect(within(screen.getByRole('listitem', { name: 'ana' })).queryByText(/The model provider is down\./)).toBeNull());
   });
 
+  it('says in plain words that the disk of a member\'s computer is full', async () => {
+    routes[`/api/ultrateam/${TEAM}`] = () => ({ body: { team: teamView({ members: teamView().members.map((member) => member.name === 'ana' ? { ...member, lastError: 'ENOSPC: no space left on device, write', lastProblem: 'DISK_FULL' as const } : member) }) } });
+    render(<UltrateamTeamView teamId={TEAM} />);
+    await showMembers();
+    const ana = await screen.findByRole('listitem', { name: 'ana' });
+    expect(within(ana).getByText(/the disk is full\. Make some room; FLUJO tries again by itself\./)).toBeTruthy();
+    expect(within(ana).queryByText(/ENOSPC/)).toBeNull();
+  });
+
+  it('says that the computer of a member is away, by its name and without the words of the program', async () => {
+    routes[`/api/ultrateam/${TEAM}`] = () => ({ body: { team: teamView({ members: teamView().members.map((member) => member.name === 'ana' ? { ...member, lastError: 'Lost contact', lastProblem: 'PEER_UNREACHABLE' as const } : member) }) } });
+    render(<UltrateamTeamView teamId={TEAM} />);
+    await showMembers();
+    const ana = await screen.findByRole('listitem', { name: 'ana' });
+    expect(within(ana).getByText(/cannot be reached right now\. FLUJO tries again by itself\.$/)).toBeTruthy();
+    expect(within(ana).queryByText(/Lost contact/)).toBeNull();
+  });
+
   it('offers only the efforts the chosen AI supports', async () => {
     render(<UltrateamTeamView teamId={TEAM} />);
     await showMembers();

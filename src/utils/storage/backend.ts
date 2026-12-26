@@ -5,6 +5,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { withConversationLogReadAdmission } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { readAhead } from '@/utils/readAhead';
 import { lookAtNamedFile, PlainFileReadError, readPlainFile, sameFile } from '@/utils/readPlainFile';
+import { savingInto } from '@/utils/diskRoom';
 import { isNotThere, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { noteFileChanged, noteFileOfAnswer } from '@/utils/unchangedAnswer';
 import { openPersonaRecordFolder, readPersonaRecordText, type PersonaRecordText } from './readPersonaRecord';
@@ -24,6 +25,7 @@ import { withConversationPublicationIntent, conversationPublicationIO } from '@/
 import { canonicalRealpath } from '../realpath';
 import { SharedFreshChecks } from '../sharedFreshCheck';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
+import { aSave } from '@/utils/savesUnderWay';
 
 const log = createLogger('utils/storage/backend');
 
@@ -159,10 +161,10 @@ export async function writeFileAtomic(filePath: string, content: string | Iterab
   };
   const io = <T>(task: () => Promise<T>) => snapshot ? conversationPublicationIO(task) : task();
   await assertCredentialStoreReady(filePath);
-  return withWorkspaceMutation(async () => {
+  const dirPath = path.dirname(filePath);
+  return savingInto(dirPath, () => withWorkspaceMutation(async () => {
     await assertCredentialStoreReady(filePath);
     await authority(() => assertWorkspaceMutationOwned());
-    const dirPath = path.dirname(filePath);
     await authority(() => assertBundledFlujoWorkloadEffectCurrent());
     if (assertCurrent) {
       await authority(() => assertCurrent());
@@ -217,7 +219,7 @@ export async function writeFileAtomic(filePath: string, content: string | Iterab
           publicationHash = hash.digest('hex');
         }
         await authority(() => assertWorkspaceMutationOwned());
-        await handle.sync();
+        await aSave(() => handle.sync());
         await authority(() => assertWorkspaceMutationOwned());
         owned = await handle.stat({ bigint: true });
       } catch (error) {
@@ -341,7 +343,7 @@ export async function writeFileAtomic(filePath: string, content: string | Iterab
     } finally {
       noteFileChanged(filePath);
     }
-  });
+  }), typeof content === 'string' ? () => Buffer.byteLength(content) : undefined);
 }
 
 export async function saveItem<T>(key: StorageKey, value: T, assertCurrent?: () => Promise<void>): Promise<void> {

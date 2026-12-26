@@ -121,6 +121,7 @@ export async function verifyFleetRequest(request: {
   if (Math.abs(now - signedAt) > FLEET_CLOCK_SKEW_MS) {
     throw FleetError.of('CLOCK_SKEW', 'The clocks of the two machines differ by more than five minutes.', {
       detail: `The caller's time was ${time}; this machine's time is ${new Date(now).toISOString()}.`,
+      clockAheadMs: now - signedAt,
       action: 'Turn on automatic time on both computers, then try again.',
     });
   }
