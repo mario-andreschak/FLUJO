@@ -67,10 +67,9 @@ function routes(api: ChatPageApi, arrived: Map<string, number>, others: Installa
     on('GET', `${chat}/search`, ({ ids: [id], query }) => api.findInChat(id, query.q)),
     on('GET', `${chat}/revert`, ({ ids: [id], query }) => api.previewGoBack(id, query.messageId)),
     on('POST', `${chat}/revert`, async ({ ids: [id], body }) => {
-      const back = await body<{ messageId: string; previewId: string; mode: RestoreMode; operationId: string; action?: 'undo' }>();
-      return back.action === 'undo'
-        ? api.undoGoBack(id, back.operationId)
-        : api.goBack(id, back.messageId, back.previewId, back.mode, back.operationId);
+      const back = await body<{ messageId: string; previewId: string; mode: RestoreMode; operationId: string; action?: 'undo' | 'files-again'; files: string[] }>();
+      const goAgain = { undo: () => api.undoGoBack(id, back.operationId), 'files-again': () => api.putFilesBack(id, back.operationId, back.files) };
+      return { filesLeft: await (back.action ? goAgain[back.action]() : api.goBack(id, back.messageId, back.previewId, back.mode, back.operationId)) };
     }),
     on('POST', `${chat}/fork`, async ({ ids: [id], body }) => {
       const branch = await body<{ messageId: string; title: string; id: string }>();
