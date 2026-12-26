@@ -141,8 +141,8 @@ export const PASSWORD_MIN_LENGTH = 15;
 /** Upper bound keeps one hash cheap enough; NIST asks to allow at least 64. */
 export const PASSWORD_MAX_LENGTH = 256;
 
-/** Browser sessions end after this time, at logout, password change or when the person is disabled. */
-export const ACCOUNT_SESSION_MAX_AGE_MS = 8 * 60 * 60 * 1000;
+/** A browser session ends when it was not used for this long, at logout, at a password change or when rights of the person are taken away. */
+export const ACCOUNT_SESSION_IDLE_MS = 30 * 24 * 60 * 60 * 1000;
 /** Cookie over HTTPS. `__Host-` makes the browser refuse it without Secure, Path=/ and no Domain. */
 export const ACCOUNT_SESSION_COOKIE_HTTPS = '__Host-flujo-session';
 /** Cookie over plain HTTP on this computer or a local network. */
@@ -286,10 +286,23 @@ export const accountSessionSchema = z.object({
   /** The person's generation at sign-in. A different current generation ends the session. */
   userGeneration: generation,
   issuedAt: timestamp,
+  /** Last use, noted about once an hour. */
+  usedAt: timestamp.optional(),
   expiresAt: timestamp,
+  /** System and browser, such as "Android · Chrome". */
+  device: z.string().max(100).optional(),
 }).strict().refine(value => value.expiresAt > value.issuedAt
-  && value.expiresAt - value.issuedAt <= ACCOUNT_SESSION_MAX_AGE_MS, 'Session lifetime is out of range');
+  && value.expiresAt - (value.usedAt ?? value.issuedAt) <= ACCOUNT_SESSION_IDLE_MS, 'Session lifetime is out of range');
 export type AccountSession = z.infer<typeof accountSessionSchema>;
+
+/** One place where a person is signed in, as Settings shows it. */
+export interface SignedInDevice {
+  id: string;
+  device?: string;
+  signedInAt: number;
+  usedAt: number;
+  isThis: boolean;
+}
 
 /** `<data>/accounts/sessions.json`. Expired sessions are dropped on the next write. */
 export const sessionsFileSchema = z.object({

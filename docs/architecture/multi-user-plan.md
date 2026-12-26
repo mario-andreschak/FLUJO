@@ -340,7 +340,7 @@ below:
 | Libraries | No new auth dependency. better-auth (MIT) needs a SQL database; Auth.js discourages password sign-in; Lucia is no longer maintained as a library. Use `node:crypto` and copy the patterns in `ownerCredentials.ts` and `ownerSession.ts`. Single sign-on (OIDC, for example with `openid-client`) can be added later. |
 | Passwords | scrypt N=2^17, r=8, p=1, 16-byte salt; at least 15 characters, no character-type rules, reject a short list of common passwords and the user's own name (NIST SP 800-63B-4). |
 | Failed sign-ins | Wait time doubles per failure per account, up to 15 minutes; resets on success or restart. |
-| Sessions | Random token in an HttpOnly, SameSite=Lax cookie (Secure over HTTPS); only its SHA-256 digest is stored. 8 hours, like today's owner sessions. Ended by logout, password change or disabling the user. |
+| Sessions | Random token in an HttpOnly, SameSite=Lax cookie (Secure over HTTPS); only its SHA-256 digest is stored. 30 days after the last use on that device. Ended by logout, there or from the list of devices in Settings, by a password change, and when the user is disabled or loses rights. |
 | Cross-site requests | Changes need a same-origin `Origin` header, like `ownerBrowserRequestAllowed` today. |
 | Default role of a new user | Member without host access. |
 | Accounts files (#573) | Exact formats: `accountsFileSchema`, `sessionsFileSchema` and `auditEventSchema` in `src/shared/types/accounts.ts`. Unknown fields are refused; the mode needs one active admin. |

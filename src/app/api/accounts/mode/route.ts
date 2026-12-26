@@ -49,9 +49,9 @@ export async function POST(request: Request): Promise<Response> {
     });
     // Turned on again with the people from last time: they sign in as usual.
     if (!admin) return json({ mode: 'on', user: null });
-    const { token, session } = await createAccountSession(admin);
+    const { token } = await createAccountSession(admin, request.headers.get('user-agent'));
     return json({ mode: 'on', user: publicUser(admin) }, 200, {
-      'Set-Cookie': sessionCookieHeader(request, token, session.expiresAt - session.issuedAt),
+      'Set-Cookie': sessionCookieHeader(request, token),
     });
   } catch (error) {
     return accountErrorResponse(error);
