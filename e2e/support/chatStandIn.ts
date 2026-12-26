@@ -82,9 +82,9 @@ function routes(api: ChatPageApi, arrived: Map<string, number>, others: Installa
     on('GET', `${chat}/revert`, ({ ids: [id], query }) => api.previewGoBack(id, query.messageId)),
     on('POST', `${chat}/revert`, async ({ ids: [id], body }) => {
       const back = await body<{ messageId: string; previewId: string; mode: RestoreMode; operationId: string; action?: 'undo' }>();
-      return back.action === 'undo'
+      return { filesLeft: await (back.action === 'undo'
         ? api.undoGoBack(id, back.operationId)
-        : api.goBack(id, back.messageId, back.previewId, back.mode, back.operationId);
+        : api.goBack(id, back.messageId, back.previewId, back.mode, back.operationId)) };
     }),
     on('POST', `${chat}/fork`, async ({ ids: [id], body }) => {
       const branch = await body<{ messageId: string; corrects?: true; id: string }>();
