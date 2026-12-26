@@ -22,6 +22,8 @@ interface OpenMatters {
   standsFor?: string[];
 }
 
+type Turns = 'chats' | typeof MISSING;
+
 type MatterWord = Extract<ChatPageWord, { type: 'matters' }>['data'];
 
 /** Who looks at the open matters. */
@@ -41,13 +43,14 @@ interface MatterNews {
   onlyHere: Set<string>;
   changedAt: Map<string, number>;
   listeners: Set<(word: MatterWord) => void>;
-  /** One reading after the other, so that an older one never replaces a newer one. */
-  turns: Map<string, Promise<unknown>>;
+  /**
+   * One reading after the other, so that an older one never replaces a newer one. What is missing has turns of its own:
+   * it takes longer, and no chat that is opened has to wait for it.
+   */
+  turns: Map<Turns, Promise<unknown>>;
   loaded: boolean;
-  /** Chats, linked machines and what is missing, when they changed since they were looked at. */
+  /** Chats and linked machines that changed since they were looked at. */
   changed: Set<string>;
-  /** The next turn looks at what changed, so that nobody has to ask for another one. */
-  looksAgain: boolean;
   /**
    * What an agent on a linked machine asks and a chat here asks for it: the machine and the end of the matter's id. It
    * is not listed a second time. `endedAt`: the chat here does not ask any more; what the machine says later counts.
@@ -68,7 +71,7 @@ function currentNews(): MatterNews {
     const version = Date.now();
     news = {
       version, firstVersion: version, matters: new Map(), onlyHere: new Set(), changedAt: new Map(), listeners: new Set(),
-      turns: new Map(), loaded: false, changed: new Set(), looksAgain: false, askedHere: new Map(),
+      turns: new Map(), loaded: false, changed: new Set(), askedHere: new Map(),
     };
     everyWorkspace.set(workspace, news);
     lookWhenItChanges(news);
@@ -80,22 +83,32 @@ function currentNews(): MatterNews {
 const NAMES_OTHERS: ReadonlySet<ChangeTopic> = new Set(['agents', 'automations', 'personas', 'servers']);
 
 function lookWhenItChanges(news: MatterNews): void {
-  const lookAgain = bindToCurrentWorkspace((chatOrMachine: string) => {
+  const lookAtChats = onceForAll(news, 'chats', lookAtChanged);
+  const lookAgain = (chatOrMachine: string) => {
     news.changed.add(chatOrMachine);
-    if (news.looksAgain) return;
-    news.looksAgain = true;
-    void inTurn(news, () => {
-      news.looksAgain = false;
-      return lookAtChanged(news);
-    })
-      .catch(error => log.warn('Could not look at what waits for a person. The next change looks again.', error));
-  });
+    lookAtChats();
+  };
   watchConversationIndex(lookAgain);
   followMachineMatters(lookAgain);
-  followWorkspaceChanges(topic => { if (NAMES_OTHERS.has(topic)) lookAgain(MISSING); });
+  const lookForMissing = onceForAll(news, MISSING, lookAtMissing);
+  followWorkspaceChanges(topic => { if (NAMES_OTHERS.has(topic)) lookForMissing(); });
 }
 
-const inTurn = <Value>(news: MatterNews, work: () => Promise<Value>): Promise<Value> => oneAfterTheOther(news.turns, 'look', work);
+const inTurn = <Value>(news: MatterNews, turns: Turns, work: (news: MatterNews) => Promise<Value>): Promise<Value> =>
+  oneAfterTheOther(news.turns, turns, () => work(news));
+
+/** However often it is called before the turn begins, the turn looks once. */
+function onceForAll(news: MatterNews, turns: Turns, look: (news: MatterNews) => Promise<void>): () => void {
+  let isWaiting = false;
+  return bindToCurrentWorkspace(() => {
+    if (isWaiting) return;
+    isWaiting = true;
+    inTurn(news, turns, () => {
+      isWaiting = false;
+      return look(news);
+    }).catch(error => log.warn('Could not look at what waits for a person. The next change looks again.', error));
+  });
+}
 
 function tell(news: MatterNews, opened: Matter[], closed: string[]): void {
   const from = news.version;
@@ -120,7 +133,8 @@ function take(news: MatterNews, chat: string, { matters: read, onlyHere }: OpenM
 }
 
 async function readAll(news: MatterNews): Promise<void> {
-  for (const chat of [MISSING, ...await chatsThatAsk(), ...await machinesThatAsk(), ...[...news.matters.keys()].map(chatOfMatter)]) news.changed.add(chat);
+  const known = [...news.matters.keys()].map(chatOfMatter).filter(chat => chat !== MISSING);
+  for (const chat of [...await chatsThatAsk(), ...await machinesThatAsk(), ...known]) news.changed.add(chat);
   await lookAtChanged(news);
   news.loaded = true;
 }
@@ -145,17 +159,15 @@ async function lookAtMachine({ askedHere }: MatterNews, machineId: string): Prom
   });
 }
 
-async function lookAtMissing({ matters, onlyHere }: MatterNews): Promise<OpenMatters> {
+async function lookAtMissing(news: MatterNews): Promise<void> {
   try {
-    return await missingMatters(id => matters.get(id)?.askedAt);
+    take(news, MISSING, await missingMatters(id => news.matters.get(id)?.askedAt));
   } catch (error) {
     log.warn('Could not look for what is missing. The next change looks again.', error);
-    return { matters: [...matters.values()].filter(({ kind, machine }) => kind === 'missing' && !machine), onlyHere };
   }
 }
 
 async function lookAt(news: MatterNews, chatOrMachine: string, namesOfApps: typeof shownAppNames): Promise<{ chatOrMachine: string; open: OpenMatters }> {
-  if (chatOrMachine === MISSING) return { chatOrMachine, open: await lookAtMissing(news) };
   const open = isMachineId(chatOrMachine)
     ? { matters: await lookAtMachine(news, chatOrMachine), onlyHere: false }
     : await openMattersOf(chatOrMachine, namesOfApps);
@@ -196,10 +208,11 @@ async function lookAtChanged(news: MatterNews): Promise<void> {
 async function openNews(): Promise<MatterNews> {
   const news = currentNews();
   if (news.loaded) {
-    if (news.changed.size) await inTurn(news, () => lookAtChanged(news));
+    if (news.changed.size) await inTurn(news, 'chats', lookAtChanged);
     return news;
   }
-  await inTurn(news, async () => {
+  void inTurn(news, MISSING, lookAtMissing);
+  await inTurn(news, 'chats', async () => {
     if (!news.loaded) await readAll(news);
   });
   return news;
@@ -219,7 +232,7 @@ const longestWaitingFirst = (a: Matter, b: Matter) => a.askedAt - b.askedAt || a
 /** Everything that waits for a person now, read anew from every chat, and the number it was read at. */
 export async function listOpenMatters(viewer: MatterViewer): Promise<MattersAnswer> {
   const news = currentNews();
-  await inTurn(news, () => readAll(news));
+  await Promise.all([inTurn(news, 'chats', readAll), inTurn(news, MISSING, lookAtMissing)]);
   const isSeen = seenBy(news, viewer);
   const { version } = news;
   const open = [...news.matters.values()];
@@ -254,8 +267,10 @@ export async function tellSeen(chats: ReadonlySet<string>): Promise<number> {
 /** The number at which the last changes of these chats are in. */
 export async function mattersVersionAfter(chats: Iterable<string>): Promise<number> {
   const news = await openNews();
-  await inTurn(news, async () => {
-    for (const chat of chats) news.changed.add(chat);
+  const changed = new Set(chats);
+  if (changed.delete(MISSING)) await inTurn(news, MISSING, lookAtMissing);
+  await inTurn(news, 'chats', async () => {
+    for (const chat of changed) news.changed.add(chat);
     await lookAtChanged(news);
   });
   return news.version;
