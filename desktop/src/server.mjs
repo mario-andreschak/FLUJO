@@ -59,9 +59,10 @@ export class FlujoServer extends EventEmitter {
   /** What is not saved yet and why, one text for each language, in the order of text.mjs. @type {string[] | undefined} */
   notSaved;
 
-  constructor({ node, launcher, environment, logFile, timing = {}, request = fetch }) {
+  /** `startWithComputer` changes whether the app starts together with the computer when it is told to, and says how it is. */
+  constructor({ node, launcher, environment, logFile, startWithComputer, timing = {}, request = fetch }) {
     super();
-    this.#options = { node, launcher, environment, logFile, request };
+    this.#options = { node, launcher, environment, logFile, startWithComputer, request };
     this.#timing = { ...TIMING, ...timing };
   }
 
@@ -119,6 +120,7 @@ export class FlujoServer extends EventEmitter {
         void this.#waitUntilReady(round, message.url, true);
       } else if (message?.type === 'flujo:linkToNowhere') broken = { link: message.link, target: message.target };
       else if (message?.type === 'flujo:notSaved') this.#setNotSaved(message.texts);
+      else if (message?.type === 'flujo:startWithComputer') child.send({ type: 'flujo:startsWithComputer', starts: this.#options.startWithComputer?.(message.wanted) ?? null }, () => {});
       else if (message?.type === 'flujo:starting') void this.#waitUntilReady(round, message.url, false);
     });
   }

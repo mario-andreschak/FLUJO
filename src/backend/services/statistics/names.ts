@@ -2,7 +2,7 @@ import type { Flow } from '@/shared/types/flow';
 import { serviceNameOf } from '@/shared/types/model/serviceNames';
 import { STATISTICS_THIS_MACHINE, type StatisticsDetailRow, type StatisticsDimension, type StatisticsRankingRow } from '@/shared/types/statistics';
 import { createLogger } from '@/utils/logger';
-import { distinctFlowNames, distinctModelNames, distinctNames } from '@/utils/shared/distinctNames';
+import { distinctModelNames, distinctNames } from '@/utils/shared/distinctNames';
 
 const log = createLogger('backend/services/statistics/names');
 
@@ -15,9 +15,11 @@ async function savedFlows(): Promise<Flow[]> {
   return flowService.loadFlows();
 }
 
+const agentNames = (flows: readonly Flow[]) => distinctNames(flows, ({ name }) => name, [({ folder }) => folder]);
+
 /** Steps of many agents have the same name, so each also says whose it is. A copied agent shares the steps of the first. */
 function stepNames(flows: readonly Flow[]): Map<string, string> {
-  const agents = distinctFlowNames(flows);
+  const agents = agentNames(flows);
   const places = flows.flatMap(({ id, nodes }) =>
     [...distinctNames(nodes, node => node.data.label)].map(([step, name]) => ({ step, name, agent: agents.get(id) })));
   return new Map([...Map.groupBy(places, ({ step }) => step)].map(([step, [first, ...copies]]) =>
@@ -34,8 +36,8 @@ const KNOWN: Partial<Record<StatisticsDimension, () => Promise<Map<string, Known
     const names = distinctModelNames(models);
     return new Map(models.map(model => [model.id, { name: names.get(model.id), billing: modelBilling(model) }]));
   },
-  flows: async () => named(distinctFlowNames(await savedFlows())),
-  subflows: async () => named(distinctFlowNames(await savedFlows())),
+  flows: async () => named(agentNames(await savedFlows())),
+  subflows: async () => named(agentNames(await savedFlows())),
   nodes: async () => named(stepNames(await savedFlows())),
   async machines() {
     const { linkName, listLinks } = await import('@/backend/services/fleet/links');

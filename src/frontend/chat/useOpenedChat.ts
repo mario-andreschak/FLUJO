@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { useSearchOf, writeAddress } from '@/frontend/hooks/useSearchOf';
-import { answererOfLink, AT_MESSAGE, CHAT_PAGES, chatAddress, CONNECTED_CHATS, DETAILS, isChatPage, meetingOfLink, startOfLink } from '@/frontend/utils/chatAddresses';
+import { ANSWER_OF, answererOfLink, AT_MESSAGE, CHAT_PAGES, chatAddress, CONNECTED_CHATS, DETAILS, isChatPage, meetingOfLink, startOfLink } from '@/frontend/utils/chatAddresses';
 import { NEW_CHAT } from './store';
 import { useChatActions } from './store/react';
 
@@ -18,7 +18,7 @@ export type MeetingOfLink = NonNullable<ReturnType<typeof meetingOfLink>>;
 
 /** The chat the address names, and the ways to another one. `onMeeting`: a link begins a meeting. */
 export function useOpenedChat({ onMeeting }: { onMeeting: (meeting: MeetingOfLink) => void }) {
-  const { areKept, ask, changeDraft, findConnected, getState } = useChatActions();
+  const { areKept, ask, changeDraft, findAnswerOf, findConnected, getState } = useChatActions();
   const params = useSearchOf(...CHAT_PAGES);
   const named = useMemo((): OpenedPlace => ({
     chatId: params.get('conversation') ?? undefined,
@@ -58,6 +58,14 @@ export function useOpenedChat({ onMeeting }: { onMeeting: (meeting: MeetingOfLin
     });
     return () => { isHere = false; };
   }, [chatId, named, details, areKept]);
+
+  const automation = place.chatId === undefined ? params.get(ANSWER_OF) : null;
+  useEffect(() => {
+    if (automation === null) return undefined;
+    const left = new AbortController();
+    ask(() => findAnswerOf(automation), { signal: left.signal }).then(chatId => { if (chatId !== undefined) becomes(chatId); }, () => undefined);
+    return () => left.abort();
+  }, [automation, ask, findAnswerOf, becomes]);
 
   const wantsConnected = place.chatId === undefined && place.details === CONNECTED_CHATS;
   const [noneConnected, setNoneConnected] = useState(false);

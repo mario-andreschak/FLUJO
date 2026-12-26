@@ -41,7 +41,7 @@ interface Options {
 }
 
 function rowsOf(answer: ChatListAnswer): ConversationListItem[] {
-  return [...answer.groups.needsYou, ...answer.groups.working, ...answer.rows];
+  return [...answer.groups.needsYou, ...answer.groups.working, ...answer.groups.automations, ...answer.rows];
 }
 
 const everything: ChatListQuery = {};

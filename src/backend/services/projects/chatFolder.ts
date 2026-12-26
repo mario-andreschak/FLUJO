@@ -2,7 +2,7 @@ import path from 'path';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import { tellConversationIndex } from '@/backend/execution/flow/conversationNews';
 import { WorkspaceMutationError, sameFilesystemPath } from '@/utils/workspace';
-import { writeChatProjectRecord, type ChatProjectBinding } from './chatProjectBindings';
+import { removeChatProjectRecord, writeChatProjectRecord, type ChatProjectBinding } from './chatProjectBindings';
 import { assertAgentsCanWorkIn } from './projectAccess';
 import { knownBranch } from './projectBranches';
 import { isProjectCheckout } from './projectGit';
@@ -67,6 +67,9 @@ export async function withFolderOfChat(conversationId: string, folder: ChatProje
     throw error;
   }
 }
+
+/** For a run that keeps no chat. */
+export const forgetFolderOfChat = (conversationId: string): Promise<void> => removeChatProjectRecord(conversationId);
 
 /**
  * A copy of a chat works where the next answer of the chat does: in `next` when a folder was picked for it. A chat that

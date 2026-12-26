@@ -10,7 +10,7 @@ import { NEW_CHAT, problemId, type ChatProblem } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
 import { answererOfAi, isAi, isMeeting, isSomebody, MEETING, NOBODY, type Answerer } from './answerers';
 import { folderAt, folderOf, isSamePath, projectOf, type Folder } from './folders';
-import { readLastSetup, rememberSetup } from './lastSetup';
+import { readLastSetup, rememberSetup, USUAL_LEVEL } from './lastSetup';
 import { EMPTY_PLAN, everybody, memberOf, readyPlan } from './meeting/plan';
 import { useNeedsAgent } from './NeedsAgent';
 import { useSetupServices, type SetupServices } from './services';
@@ -114,8 +114,8 @@ export function useSetupOfNewChat(isWanted = true): SetupInHand & {
 
   const usualLevel = useReading(isWanted && listIsRead && !last.level ? 'level' : null, async () => {
     const chat = lastOwnChat(getState().rows.values());
-    return chat ? (await setupOf(chat.id)).level : 'matters';
-  }).value ?? 'matters';
+    return chat ? (await setupOf(chat.id)).level : USUAL_LEVEL;
+  }).value ?? USUAL_LEVEL;
   const first = useMemo(
     (): ChatSetup => ({ answerer: NOBODY, apps: [], level: usualLevel, ...last, ...(triedAgent() === undefined ? {} : { isTry: true }) }),
     [last, usualLevel],

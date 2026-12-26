@@ -4,6 +4,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { createLogger } from '@/utils/logger';
 import { json } from '@/app/api/mcp/_helpers';
 import { assertBundledFlujoWorkloadAction, BundledFlujoWorkloadError } from '@/backend/services/security/bundledFlujoWorkload';
+import type { FlujoTool } from '@/shared/flujoTools';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('backend/services/mcp/flujoControlApi');
@@ -24,7 +25,7 @@ export const FLUJO_AUTHORING_TOOLS = [
   'install_best_mcp_server',
   'read_persona_composition',
   'update_persona_composition',
-] as const;
+] as const satisfies readonly FlujoTool[];
 
 export const FLUJO_FLOW_TOOLS = [
   'propose_ui_action',
@@ -42,7 +43,7 @@ export const FLUJO_FLOW_TOOLS = [
   'read_harness_history',
   'activate_harness_version',
   'delete_flow',
-] as const;
+] as const satisfies readonly FlujoTool[];
 
 export const FLUJO_SERVER_TOOLS = [
   'list_mcp_servers',
@@ -51,7 +52,7 @@ export const FLUJO_SERVER_TOOLS = [
   'restart_mcp_server',
   'set_mcp_server_enabled',
   'system_screenshot',
-] as const;
+] as const satisfies readonly FlujoTool[];
 
 export const FLUJO_AUTOMATION_TOOLS = [
   'list_models',
@@ -62,14 +63,14 @@ export const FLUJO_AUTOMATION_TOOLS = [
   'delete_planned_execution',
   'clear_waiting_starts',
   'create_ticket_for_human',
-] as const;
+] as const satisfies readonly FlujoTool[];
 
 export const FLUJO_STATE_TOOLS = [
   'list_conversations',
   'read_conversation',
   'kv_get',
   'kv_set',
-] as const;
+] as const satisfies readonly FlujoTool[];
 
 type FlujoToolName =
   | (typeof FLUJO_AUTHORING_TOOLS)[number]
