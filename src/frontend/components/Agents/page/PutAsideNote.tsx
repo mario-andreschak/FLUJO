@@ -7,6 +7,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { flowService, type FlowVersionSummary } from '@/frontend/services/flow';
 import { withValueAt } from '@/shared/utils/flowPlaces';
+import { useAgentEditor } from '../steps/editor';
 import type { AgentDocument, Written } from './agentDocument';
 import { placeName } from './placeWords';
 import { useAgentState } from './useAgentDocument';
@@ -17,6 +18,7 @@ const isSamePlace = (left: readonly string[], right: readonly string[]) => left.
 export default function PutAsideNote({ work }: { work: AgentDocument }) {
   const { t, formatList } = useI18n();
   const { agent, putAside } = useAgentState(work);
+  const { apps } = useAgentEditor();
   const told = useRef(new Set<string>());
   const [note, setNote] = useState<{ by?: string; mine: Written[] }>();
 
@@ -32,7 +34,7 @@ export default function PutAsideNote({ work }: { work: AgentDocument }) {
   }, { of: putAside });
 
   if (!note) return null;
-  const what = formatList(note.mine.map(({ place }) => placeName(agent, place, { t, formatList })));
+  const what = formatList(note.mine.map(({ place }) => placeName(agent, place, { t, formatList }, apps)));
   const takeMine = () => {
     work.replace(current => note.mine.reduce((all, { place, value }) => withValueAt(all, place, value), current));
     setNote(undefined);
