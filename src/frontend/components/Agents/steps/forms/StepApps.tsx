@@ -11,6 +11,8 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReading } from '@/frontend/hooks/useReading';
 import { problemOf, readStatuses } from '@/frontend/components/automations/start/apps';
 import type { Pickable } from '@/frontend/components/ui';
+import { useAwayText } from '@/frontend/components/Fleet/useAwayText';
+import { machineOfApp } from '@/frontend/components/mcp/page/appFacts';
 import { mcpService } from '@/frontend/services/mcp';
 import type { AppTrouble } from '@/frontend/utils/automationText';
 import type { TranslationKey } from '@/frontend/i18n/messages';
@@ -168,6 +170,7 @@ export function StepApps({ step }: { step: FlowNode }) {
   const bring = useBringApp();
   const [isLookedInto, setIsLookedInto] = useState(false);
   const statuses = useReading(isLookedInto ? 'statuses' : null, readStatuses, ['servers']);
+  const awayText = useAwayText((apps ?? []).map(machineOfApp));
   const used = appsOf(agent, step.id);
   const serverOf = (node: FlowNode) => apps?.find(({ name }) => name === node.data.properties?.boundServer);
   const nameOf = (node: FlowNode) => stepName(node, t, apps);
@@ -182,7 +185,7 @@ export function StepApps({ step }: { step: FlowNode }) {
           return {
             id: node.id,
             name: nameOf(node),
-            problem: isMissing ? t('agentEdit.apps.missing') : app?.disabled ? t(PROBLEMS['app-off']) : hasNoTool(node) ? t('agentEdit.apps.noTool') : undefined,
+            problem: isMissing ? t('agentEdit.apps.missing') : app?.disabled ? t(PROBLEMS['app-off']) : hasNoTool(node) ? t('agentEdit.apps.noTool') : app && awayText(machineOfApp(app)),
             app: app?.name,
           };
         })}
@@ -192,7 +195,7 @@ export function StepApps({ step }: { step: FlowNode }) {
         addable={apps?.filter(({ name }) => !used.some(node => node.data.properties?.boundServer === name))
           .map(app => {
             const problem = problemOf(app, statuses.value);
-            return { id: app.name, name: appLabel(app), problem: problem && t(PROBLEMS[problem]) };
+            return { id: app.name, name: appLabel(app), problem: awayText(machineOfApp(app)) ?? (problem && t(PROBLEMS[problem])) };
           }).toSorted((left, right) => compareNames(left.name, right.name))}
         onLookedInto={() => setIsLookedInto(true)}
         onAdd={server => bring(server, (current, app) => addApp(current, step.id, app))}
