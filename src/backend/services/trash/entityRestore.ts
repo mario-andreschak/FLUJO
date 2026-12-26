@@ -1,3 +1,4 @@
+import { restoreA2APeer, type StoredA2APeerRecord } from '@/backend/services/a2a/peers';
 import { flowService } from '@/backend/services/flow';
 import { restoreHarnessRun } from '@/backend/services/harness/service';
 import { mcpService } from '@/backend/services/mcp';
@@ -62,6 +63,7 @@ export function restoreDeletedEntity(id: string): Promise<TrashEntry | null> {
     if (kind === 'mcp-server') return shared(kind, mcpService.restoreServerConfig(payload as MCPServerConfig));
     if (kind === 'model') return shared(kind, modelService.restoreModel(payload as DeletedModel));
     if (kind === 'harness-run') return restoreHarnessRun(payload as HarnessRun);
+    if (kind === 'outside-agent') return restoreA2APeer(payload as StoredA2APeerRecord);
     if (kind === 'package') return restoreInstalledPackage(payload as DeletedPackage);
     throw new Error(`FLUJO cannot restore "${kind}"`);
   });

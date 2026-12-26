@@ -5,7 +5,7 @@ import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import { Alert, Checkbox, Typography } from '@mui/material';
 import { matcherOf } from '@/frontend/components/Settings/searching';
 import { useSize } from '@/frontend/components/Settings/useSize';
-import { GrowingList, LongList, MainButton, QuietButton, SearchField } from '@/frontend/components/ui';
+import { LongList, MainButton, QuietButton, SearchField } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
 import { useReading } from '@/frontend/hooks/useReading';
@@ -136,12 +136,12 @@ export function ChooseChats({ chats: { chats, unreadable, isReading }, onOpenCha
         </label>
       </div>
       <div>
-        <GrowingList items={groups}>
+        <LongList main items={groups} itemKey={({ folder }) => folder}>
           {({ folder, name: named, chats: inside }, index) => {
             const isOpen = toggled.get(folder) ?? (index === 0 || search.trim() !== '');
             const name = named || t('chat.list.group.noFolder');
             return (
-              <li key={folder}>
+              <>
                 <div className={`${styles.row} ${styles.folder}`} title={folder || undefined}>
                   {tickFor(inside, name)}
                   <button
@@ -160,10 +160,10 @@ export function ChooseChats({ chats: { chats, unreadable, isReading }, onOpenCha
                     <LongList items={inside} itemKey={({ id }) => id} label={name}>{row}</LongList>
                   </div>
                 )}
-              </li>
+              </>
             );
           }}
-        </GrowingList>
+        </LongList>
         {shown.length === 0 && !isReading && <Typography color="textSecondary">{t('chat.list.nothingFound')}</Typography>}
         {isReading && <Typography role="status" color="textSecondary">{t('bringIn.looking')}</Typography>}
       </div>

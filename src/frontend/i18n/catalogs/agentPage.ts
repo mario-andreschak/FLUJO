@@ -17,7 +17,6 @@ export const agentPageMessageRows = {
   'agentPage.refused': ['This cannot be saved: {reason}', 'Esto no se puede guardar: {reason}', 'Das lässt sich nicht speichern: {reason}', 'Impossible d’enregistrer : {reason}', 'Non si può salvare: {reason}', 'Não é possível salvar: {reason}', '无法保存：{reason}'],
   'agentPage.saving': ['Saving…', 'Guardando…', 'Wird gespeichert…', 'Enregistrement…', 'Salvataggio…', 'Salvando…', '正在保存…'],
   'agentPage.saved': ['Saved', 'Guardado', 'Gespeichert', 'Enregistré', 'Salvato', 'Salvo', '已保存'],
-  'agentPage.chat': ['Chat', 'Chatear', 'Chatten', 'Discuter', 'Chatta', 'Conversar', '聊天'],
   'agentPage.chatTitle': ['Chat with {name}', 'Chat con {name}', 'Chat mit {name}', 'Chat avec {name}', 'Chat con {name}', 'Chat com {name}', '与 {name} 聊天'],
   'agentPage.turnOn': ['Turn on', 'Activar', 'Einschalten', 'Activer', 'Attiva', 'Ativar', '开启'],
   'agentPage.isOff': ['This agent is turned off.', 'Este agente está desactivado.', 'Dieser Agent ist ausgeschaltet.', 'Cet agent est désactivé.', 'Questo agente è disattivato.', 'Este agente está desativado.', '此智能体已关闭。'],

@@ -14,11 +14,15 @@ import QuietButton from './QuietButton';
 export interface QuestionProps {
   open: boolean;
   title: React.ReactNode;
-  description: React.ReactNode;
+  description?: React.ReactNode;
+  /** What the person fills in before the action, such as a name. */
+  children?: React.ReactNode;
   actionLabel: React.ReactNode;
   safeLabel: React.ReactNode;
   /** A second way to answer, beside the action. */
   other?: { label: React.ReactNode; onClick: () => void };
+  /** Something is still missing for the action. */
+  isActionOff?: boolean;
   /** The action was chosen and goes on. Closing the question does not stop it. */
   isUnderWay?: boolean;
   onAction: () => void;
@@ -29,9 +33,11 @@ export default function Question({
   open,
   title,
   description,
+  children,
   actionLabel,
   safeLabel,
   other,
+  isActionOff = false,
   isUnderWay = false,
   onAction,
   onClose,
@@ -44,18 +50,19 @@ export default function Question({
       onClose={onClose}
       maxWidth="xs"
       fullWidth
-      aria-describedby={descriptionId}
+      aria-describedby={description ? descriptionId : undefined}
     >
       <DialogTitle>{title}</DialogTitle>
       <DialogContent>
-        <Typography id={descriptionId}>{description}</Typography>
+        {description && <Typography id={descriptionId}>{description}</Typography>}
+        {children}
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }} disableSpacing>
-        <QuietButton autoFocus onClick={onClose}>
+        <QuietButton autoFocus={!children} onClick={onClose}>
           {safeLabel}
         </QuietButton>
         {other && <QuietButton onClick={other.onClick}>{other.label}</QuietButton>}
-        <MainButton onClick={onAction} loading={isUnderWay}>{actionLabel}</MainButton>
+        <MainButton onClick={onAction} disabled={isActionOff} loading={isUnderWay}>{actionLabel}</MainButton>
       </DialogActions>
     </Dialog>
   );

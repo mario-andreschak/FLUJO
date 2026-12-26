@@ -46,6 +46,7 @@ interface PromptBuilderProps {
 const ToolPreview = ({ server, name }: { server: string; name: string }) => {
   const { t } = useI18n();
   const isHandoff = server === 'handoff';
+  const reference = `tool:${server}__${name}`;
   const [toolInfo, setToolInfo] = useState<Tool | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -72,14 +73,14 @@ const ToolPreview = ({ server, name }: { server: string; name: string }) => {
   if (isLoading) {
     return (
       <span className={`tool-reference-preview loading ${isHandoff ? 'handoff' : ''}`}>
-        {`tool:${server}__${name}`}
+        {reference}
       </span>
     );
   }
   if (!toolInfo) {
     return (
       <span className={`tool-reference-preview not-found ${isHandoff ? 'handoff' : ''}`}>
-        {t('promptBuilder.notFound', { reference: `tool:${server}__${name}` })}
+        {t('promptBuilder.notFound', { reference })}
       </span>
     );
   }
@@ -88,7 +89,7 @@ const ToolPreview = ({ server, name }: { server: string; name: string }) => {
     <span className={`tool-reference-preview ${isHandoff ? 'handoff' : ''}`}>
       {t('promptBuilder.toolPreview', {
         kind: t(isHandoff ? 'promptBuilder.kind.handoff' : 'promptBuilder.kind.tool'),
-        reference: `tool:${server}__${name}`,
+        reference,
         description: toolInfo.description || t('promptBuilder.noDescription'),
       })}
     </span>
@@ -97,6 +98,7 @@ const ToolPreview = ({ server, name }: { server: string; name: string }) => {
 
 const ResourcePreview = ({ server, name }: { server: string; name: string }) => {
   const { t } = useI18n();
+  const reference = `resource:${server}__${name}`;
   const [description, setDescription] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -125,7 +127,7 @@ const ResourcePreview = ({ server, name }: { server: string; name: string }) => 
   }, [server, name]);
 
   if (isLoading) {
-    return <span className="tool-reference-preview loading resource">{`resource:${server}__${name}`}</span>;
+    return <span className="tool-reference-preview loading resource">{reference}</span>;
   }
   return (
     <span className="tool-reference-preview resource">

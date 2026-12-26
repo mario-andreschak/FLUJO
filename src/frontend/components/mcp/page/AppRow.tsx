@@ -28,7 +28,7 @@ export default function AppRow({ app, line, state, href, isOpen, isChosen, onSel
   const whyBroken = useWhyBroken();
   const reason = state?.kind === 'broken' ? whyBroken(app, state).text : undefined;
   return (
-    <Box component="li" data-app-name={app.name}>
+    <Box data-app-name={app.name}>
       <ItemRow
         roomy
         href={isChosen === undefined ? href : undefined}

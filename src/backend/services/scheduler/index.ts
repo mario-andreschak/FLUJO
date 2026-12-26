@@ -3809,6 +3809,7 @@ export class SchedulerService {
           : capped
             ? 'capped'
             : 'error',
+      ...(pausedDebug ? { pausedInDebugger: true as const } : {}),
       ...whatStarted(meta.payload),
       outputText: outcome?.outputText || undefined,
       error: yielded
