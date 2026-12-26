@@ -9,6 +9,7 @@ import AutomationMap from './AutomationMap';
 import DayPlan from './DayPlan';
 import type { IsShown } from './mapGraph';
 import { useAutomationMap } from './useAutomationMap';
+import { ForOneself } from '@/frontend/access/LookOnly';
 
 const ALL = 'all';
 const OWN = 'own';
@@ -45,18 +46,20 @@ export default function PlanTab({ view, day, onDay, openId, onOpen, onFollow, wh
     return <EmptyState title={t(problem === 'localOnly' ? 'automations.plan.localOnly' : 'automations.plan.notRead')} action={problem === 'failed' && again} />;
   }
   const filter = packages.length > 0 && (
-    <TextField
-      select
-      size="small"
-      value={choice}
-      onChange={({ target }) => setChoice(target.value)}
-      slotProps={{ htmlInput: { 'aria-label': t('ui.list.show') } }}
-      sx={{ minWidth: 0, maxWidth: '100%' }}
-    >
-      <MenuItem value={ALL}>{t('automations.plan.all')}</MenuItem>
-      <MenuItem value={OWN}>{t('automations.plan.own')}</MenuItem>
-      {packages.map(name => <MenuItem key={name} value={packageChoice(name)}>{name}</MenuItem>)}
-    </TextField>
+    <ForOneself>
+      <TextField
+        select
+        size="small"
+        value={choice}
+        onChange={({ target }) => setChoice(target.value)}
+        slotProps={{ htmlInput: { 'aria-label': t('ui.list.show') } }}
+        sx={{ minWidth: 0, maxWidth: '100%' }}
+      >
+        <MenuItem value={ALL}>{t('automations.plan.all')}</MenuItem>
+        <MenuItem value={OWN}>{t('automations.plan.own')}</MenuItem>
+        {packages.map(name => <MenuItem key={name} value={packageChoice(name)}>{name}</MenuItem>)}
+      </TextField>
+    </ForOneself>
   );
   return (
     <>

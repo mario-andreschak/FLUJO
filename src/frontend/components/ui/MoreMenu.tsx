@@ -4,10 +4,12 @@ import React, { useId, useState } from 'react';
 import Link from 'next/link';
 import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
 import { IconButton, Menu, MenuItem, Typography } from '@mui/material';
+import { useIsLookOnly } from '@/frontend/access/LookOnly';
 
 export type MoreMenuItem = { key: string; label: React.ReactNode } & (
   | { href: string; onSelect?: never; why?: never }
-  | { href?: never; onSelect: () => void; why?: never }
+  /** Is not there for somebody who may only look, except where it `onlyLooks`. */
+  | { href?: never; onSelect: () => void; onlyLooks?: boolean; why?: never }
   /** Off, with the reason below it. */
   | { href?: never; onSelect?: never; why: string }
 );
@@ -19,8 +21,15 @@ export interface MoreMenuProps {
   items: MoreMenuItem[];
 }
 
+/** What the person can choose here. */
+export function useOffered(items: readonly MoreMenuItem[]): readonly MoreMenuItem[] {
+  const isLookOnly = useIsLookOnly();
+  return isLookOnly ? items.filter((item) => item.onSelect === undefined || item.onlyLooks) : items;
+}
+
 /** An open menu keeps its entries, so that none moves away under the pointer. New ones are there the next time. */
-export default function MoreMenu({ label, items }: MoreMenuProps) {
+export default function MoreMenu({ label, items: all }: MoreMenuProps) {
+  const items = useOffered(all);
   const id = useId();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [openedWith, setOpenedWith] = useState(items);

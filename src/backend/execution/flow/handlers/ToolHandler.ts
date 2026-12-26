@@ -18,6 +18,7 @@ import { extractUiResourceUri } from '@/shared/utils/mcpApps';
 import OpenAI from 'openai';
 import { hidePresetParameters, mergeToolParameterPresets } from '@/utils/shared/toolParameterPresets';
 import type { MCPServerConfig, MCPServiceResponse } from '@/shared/types/mcp';
+import { HOST_ACCESS_REQUIRED } from '@/shared/types/accounts';
 import type { MissingApp } from '@/shared/types/mcp/missingApp';
 import { valuesAppWaitsFor } from '@/backend/services/mcp/valuesAppWaitsFor';
 import { offerBrowser } from '@/backend/services/agentPermissions';
@@ -63,7 +64,8 @@ function missingWithoutStart(name: string, config: MCPServerConfig | undefined, 
   return before;
 }
 
-async function missingAfterStart(name: string, config: MCPServerConfig | undefined, { requiresAuthentication, errorType }: MCPServiceResponse): Promise<MissingApp> {
+async function missingAfterStart(name: string, config: MCPServerConfig | undefined, { requiresAuthentication, errorType, errorCode }: MCPServiceResponse): Promise<MissingApp> {
+  if (errorCode === HOST_ACCESS_REQUIRED) return { name, why: 'host_only' };
   const values = config ? await valuesAppWaitsFor(config) : [];
   if (values.length > 0) return { name, why: 'values', values };
   if (requiresAuthentication) return { name, why: 'sign_in' };

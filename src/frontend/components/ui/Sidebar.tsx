@@ -7,6 +7,7 @@ import { Tooltip, useMediaQuery } from '@mui/material';
 import ChevronLeftRounded from '@mui/icons-material/ChevronLeftRounded';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
+import { useMyRights } from '@/frontend/access/rights';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useFrame, WaitingBadge } from './AppFrame';
 import { isAt, morePlaces, places, type Place } from './places';
@@ -45,9 +46,10 @@ function PlaceLinks({ of, className, iconsOnly, onIcons }: {
   const { t } = useI18n();
   const going = useGoing();
   const pathname = usePathname();
+  const rights = useMyRights();
   return (
     <ul className={className}>
-      {of.map(({ icon: Icon, tour, ...place }) => {
+      {of.filter(({ needs }) => !needs || !rights || rights.includes(needs)).map(({ icon: Icon, tour, ...place }) => {
         const name = t(place.name);
         return (
           <li key={place.path}>

@@ -241,7 +241,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/planned-executions/[id]/worker-recovery': 'protocol', // worker bearer
   '/api/planned-executions/preview-schedule': 'workspace',
   '/api/planned-executions/reconcile': 'workspace',
-  '/api/projects': 'host', // git checkouts and worktrees in server folders
+  '/api/projects': 'workspace', // everybody chooses among the project folders; every change and Git need host access (the route asks)
   '/api/reference-search/apps': 'workspace',
   '/api/reference-search/files': 'host', // searches server folders
   '/api/registry/auth': 'workspace',

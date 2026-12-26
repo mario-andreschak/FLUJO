@@ -9,7 +9,7 @@ import {
 } from '../../mcp-servers/flujo/src/fleetTools';
 import { a2aToolDefinitions, callA2ATool } from '../../mcp-servers/flujo/src/a2aTools';
 import { patientFetch } from '../../mcp-servers/flujo/src/patientFetch';
-import { fleetToolsEnabled, withFleetCaller } from '../../mcp-servers/flujo/src/client';
+import { fleetToolsEnabled, withAsker } from '../../mcp-servers/flujo/src/client';
 import { FLEET_TOOL_NAMES as GUARDED_TOOL_NAMES, FLEET_TOOL_SECONDS, toolTimeoutFor } from '@/backend/services/fleet/fleetCaller';
 import { SHIPPED_MCP_SERVERS, createShippedServerConfig } from '@/backend/services/mcp/shippedServers';
 import { fleetActionLimitMs } from '@/shared/types/fleet';
@@ -257,8 +257,8 @@ describe('teams and power', () => {
 
   it('names the linked machine whose work called the tool on every call, so FLUJO can refuse it (#1894)', async () => {
     answers[`POST /api/fleet/machines/${MACHINE}/actions`] = () => ({ status: 200, body: {} });
-    await withFleetCaller({ flujo: { fleetCaller: OTHER } }, () => callFleetTool('fleet_power', { machine: MACHINE, action: 'sleep' }));
-    await withFleetCaller({ flujo: { fleetCaller: 'not a machine' } }, () => callFleetTool('fleet_power', { machine: MACHINE, action: 'sleep' }));
+    await withAsker({ flujo: { fleetCaller: OTHER } }, () => callFleetTool('fleet_power', { machine: MACHINE, action: 'sleep' }));
+    await withAsker({ flujo: { fleetCaller: 'not a machine' } }, () => callFleetTool('fleet_power', { machine: MACHINE, action: 'sleep' }));
     expect(calls.map(call => [call.method, call.caller])).toEqual([['GET', OTHER], ['POST', OTHER], ['GET', null], ['POST', null]]);
   });
 

@@ -2,9 +2,9 @@ import { publicUser } from '@/backend/services/accounts/admin';
 import { ensurePersonalWorkspace } from '@/backend/services/accounts/personalWorkspace';
 import { accountRequestUser } from '@/backend/services/accounts/requestAccess';
 import { clearSessionCookieHeader, endAccountSession, sessionCookieHeader } from '@/backend/services/accounts/sessions';
-import { SignInError, signIn } from '@/backend/services/accounts/signIn';
+import { changeOwnPassword, SignInError, signIn } from '@/backend/services/accounts/signIn';
 import { loadAccountsState } from '@/backend/services/accounts/store';
-import { accountErrorResponse, json, readJsonObject, sameOriginChange } from '../_shared';
+import { accountErrorResponse, json, multiUserOff, readJsonObject, sameOriginChange, signInRequired } from '../_shared';
 
 // FLUJO_INSTALLATION_WIDE_ROUTE: signs people in and out of a multi-user installation (#574).
 
@@ -23,6 +23,12 @@ export async function GET(request: Request): Promise<Response> {
   }
 }
 
+function signInErrorResponse(error: unknown): Response {
+  if (!(error instanceof SignInError)) return accountErrorResponse(error);
+  return json({ error: error.message, code: error.code }, error.status,
+    error.retryAfterMs > 0 ? { 'Retry-After': String(Math.ceil(error.retryAfterMs / 1000)) } : {});
+}
+
 /** Sign in with a name and password. */
 export async function POST(request: Request): Promise<Response> {
   if (!sameOriginChange(request)) return json({ error: 'Forbidden' }, 403);
@@ -35,11 +41,25 @@ export async function POST(request: Request): Promise<Response> {
       'Set-Cookie': sessionCookieHeader(request, token, session.expiresAt - session.issuedAt),
     });
   } catch (error) {
-    if (error instanceof SignInError) {
-      return json({ error: error.message, code: error.code }, error.status,
-        error.retryAfterMs > 0 ? { 'Retry-After': String(Math.ceil(error.retryAfterMs / 1000)) } : {});
-    }
-    return accountErrorResponse(error);
+    return signInErrorResponse(error);
+  }
+}
+
+/** The signed-in person replaces their own password: `{ oldPassword, password }`. Their other sign-ins end. */
+export async function PATCH(request: Request): Promise<Response> {
+  if (!sameOriginChange(request)) return json({ error: 'Forbidden' }, 403);
+  const body = await readJsonObject(request, 2048);
+  if (!body) return json({ error: 'Send the old and the new password.' }, 400);
+  try {
+    const current = await accountRequestUser(request);
+    if (!current) return multiUserOff();
+    if (!current.user) return signInRequired();
+    const { token, session, user } = await changeOwnPassword(current.user, body.oldPassword, body.password);
+    return json({ user: publicUser(user) }, 200, {
+      'Set-Cookie': sessionCookieHeader(request, token, session.expiresAt - session.issuedAt),
+    });
+  } catch (error) {
+    return signInErrorResponse(error);
   }
 }
 
