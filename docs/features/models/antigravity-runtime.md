@@ -132,8 +132,8 @@ What FLUJO does and never does with the Google sign-in:
   finds out whether it is signed in.
 - When a run finds that nobody is signed in, FLUJO stops trying until you act:
   runs without a key say to sign in, and agy is not started again in the
-  background. **Use**, **Test it** or a sign-in tries again. After a restart
-  the next run tries once more; lists of models do not.
+  background, also not after a FLUJO restart. **Use**, "I am signed in",
+  **Test it** or a sign-in tries again.
 
 Sign-in must happen for the operating-system user running FLUJO on that
 computer. A sign-in on another computer does not help a remote server or a

@@ -529,11 +529,13 @@ describe('the computer\'s Google sign-in', () => {
     await expect(lookUp()).rejects.toMatchObject({ code: 'sign_in_required' });
     expect(mockSpawns).toBe(1);
     await restarted();
+    await expect(account()).rejects.toMatchObject({ code: 'sign_in_required' });
     await expect(lookUp()).rejects.toMatchObject({ code: 'sign_in_required' });
     expect(mockSpawns).toBe(1);
     mockScenario = {};
     await expect(listAntigravityModels(antigravityAccountProfile(), '', { retrySignIn: true })).resolves.toMatchObject({ agentVersion: '1.5.22' });
     await restarted();
+    await (await account()).release(false);
     await expect(lookUp()).resolves.toMatchObject({ agentVersion: '1.5.22' });
   });
 

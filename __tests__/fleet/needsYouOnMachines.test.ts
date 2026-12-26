@@ -497,12 +497,13 @@ it('says to a linked machine which automations could not finish, once for each, 
     conversationId: id, flowId: 'flow', title: plannedExecutionId, messages: [], source: 'schedule', unattended: true, plannedExecutionId, createdAt: updatedAt, updatedAt,
     status: 'error', lastError: { message: `No answer in ${id}`, occurredAt: updatedAt }, trackingInfo: { executionId: id, startTime: 0, nodeExecutionTracker: [] }, ...more,
   } as unknown as SharedState);
-  await saveItem(StorageKey.PLANNED_EXECUTIONS, { version: 1, paused: false, executions: [{ id: 'News' }, { id: 'Shop' }] });
+  await saveItem(StorageKey.PLANNED_EXECUTIONS, { version: 1, paused: false, executions: [{ id: 'News' }, { id: 'Shop' }, { id: 'Quiet', tell: 'never' }].map(one => ({ tell: 'always', ...one, trigger: { type: 'schedule', cron: '0 9 * * 1' } })) });
   await loadConversationMarks();
   const at = Date.now() + 1_000;
   await run('news-1', 'News', at);
   await run('news-2', 'News', at + 1);
   await run('shop-1', 'Shop', at);
+  await run('quiet-1', 'Quiet', at);
   await run('shop-2', 'Shop', at + 1, { status: 'completed', lastError: undefined });
   const failed = async () => (await list('?machines=none&workspaces=all')).matters.map(({ id }) => id).toSorted();
   expect(await failed()).toEqual(['news-2~ended', 'shop-1~ended']);
@@ -512,14 +513,18 @@ it('says to a linked machine which automations could not finish, once for each, 
     kind: 'decision', source: 'automation', title: 'News', text: 'No answer in news-2', actions: ['retry', 'put-away'], options: { error: { message: 'No answer in news-2' } },
   });
 
-  const seen = async (id: string) => PATCH(request('/v1/chat/conversations/marks', {
+  const seen = async (id: string, seenAt: number | null = Date.now() + 60_000) => PATCH(request('/v1/chat/conversations/marks', {
     method: 'PATCH', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ updates: [{ id, marks: { seenAt: Date.now() + 60_000 } }], olderFailures: true }),
+    body: JSON.stringify({ updates: [{ id, marks: { seenAt } }], olderFailures: true }),
   }) as never);
   await seen('news-2');
   await seen('shop-1');
   expect(Object.keys((await loadConversationMarks()).marks).toSorted()).toEqual(['news-1', 'news-2', 'shop-1']);
   expect(await failed()).toEqual(['news-2~ended']);
+  await seen('news-2', null);
+  const { marks } = await loadConversationMarks();
+  expect([marks['news-1']?.seenAt, marks['news-2']?.seenAt]).toEqual([0, 0]);
+  await seen('news-2');
   await run('news-3', 'News', Date.now() + 120_000, { status: 'completed', lastError: undefined });
   expect(await failed()).toEqual([]);
 });

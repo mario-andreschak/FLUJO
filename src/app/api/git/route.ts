@@ -2,6 +2,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { NextRequest, NextResponse } from 'next/server';
 import { simpleGit } from 'simple-git';
+import { LONG_PATHS } from '@/utils/git/longPaths';
 import path from 'path';
 import fs from 'fs/promises';
 import { createLogger } from '@/utils/logger';
@@ -114,7 +115,7 @@ async function checkRepoUpdateStatus(savePath: string, requestId: string): Promi
   status.repoRoot = repoRoot;
 
   try {
-    const git = simpleGit({ baseDir: repoRoot, timeout: { block: 15000 } });
+    const git = simpleGit({ baseDir: repoRoot, config: [LONG_PATHS], timeout: { block: 15000 } });
 
     const remoteUrl = ((await git.remote(['get-url', 'origin'])) || '').trim();
     if (!remoteUrl) {

@@ -23,6 +23,13 @@ describe('the message an automation writes', () => {
     expect(files('add', 'change')).toEqual({ kind: 'file', count: 2 });
   });
 
+  it('says what an app reported', () => {
+    const reported = (context: Record<string, unknown>) => automationMessageOf(composeTriggerPrompt('', { context }, { trigger: 'mcp-event' }))?.cause;
+    expect(reported({ messages: [{ content: 'a' }, { content: 'b' }, { content: 'c' }] })).toEqual({ kind: 'mcp-event', count: 3 });
+    expect(reported({ event: { name: 'order.paid' } })).toEqual({ kind: 'mcp-event', event: 'order.paid' });
+    expect(reported({ events: [{ name: 'order.paid' }, { name: 'order.paid' }] })).toEqual({ kind: 'mcp-event', count: 2, event: 'order.paid' });
+  });
+
   it.each(['Say one word.', TOLD, `${TOLD}\n\n[Run info — mine]\n\`\`\`json\nnothing\n\`\`\``])('is not a message a person wrote', text => {
     expect(automationMessageOf(text)).toBeUndefined();
   });
