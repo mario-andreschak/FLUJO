@@ -8,6 +8,7 @@ const READ_AHEAD = 3;
 const KEPT = 12;
 
 const SHOWN_FOR = 2000;
+const ROOM_ABOVE = 16;
 
 interface Held {
   element: Element;
@@ -50,6 +51,16 @@ export function gapMark(gap: { fromAbove?: PageWish; fromBelow?: PageWish }) {
   return { 'data-gap': JSON.stringify(gap) };
 }
 
+/** A card that waits for an answer of the person. */
+const ASKS = '[data-asks]';
+
+/** The field somebody writes in to answer a question, with its label. */
+function fieldInUse(content: Element): Element | undefined {
+  const { activeElement } = document;
+  if (!activeElement?.matches('input, textarea, [role="combobox"]') || !activeElement.closest(ASKS)) return undefined;
+  return content.contains(activeElement) ? activeElement.closest('.MuiFormControl-root, label') ?? activeElement : undefined;
+}
+
 /** Where this message is shown: as a text, or as a step it called for or that it is the result of. */
 export function messageElement(content: Element, messageId: string): HTMLElement | null {
   return content.querySelector<HTMLElement>(`[data-message~="${CSS.escape(messageId)}"]`);
@@ -60,6 +71,9 @@ export function messageElement(content: Element, messageId: string): HTMLElement
  * the person is at the end, the end stays in view instead. `settle` puts it right and runs after every change of the
  * talk, before the browser paints it, and after every scroll. What a scroll moved is told from what a change moved by
  * the position it left the view at last time, so nothing has to know why something changed.
+ *
+ * A question that is longer than the view stands with its beginning in view instead of its end, and the field somebody
+ * answers in is always seen whole, also when the keyboard takes half of the window.
  */
 export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, options: TalkScrollOptions) {
   const end = () => Math.max(0, scroller.scrollHeight - scroller.clientHeight);
@@ -70,6 +84,7 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
   let ends = [end()];
   let held: Held[] = [];
   let below: Held | undefined;
+  let asking: Held | undefined;
   let width = scroller.clientWidth;
   let wish: ReadingPlace & { isShown?: boolean } | undefined;
   let hasShownEnd = false;
@@ -116,6 +131,21 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
     return undefined;
   };
 
+  /** The first open question, when it begins above the last view of the talk. */
+  const longQuestion = () => {
+    const question = content.querySelector(ASKS);
+    return question && where() + topOf(question) - ROOM_ABOVE < end() - 1 ? question : undefined;
+  };
+
+  const showFieldInUse = () => {
+    const field = fieldInUse(content);
+    if (!field) return;
+    const { height } = field.getBoundingClientRect();
+    const tooLow = topOf(field) + height + ROOM_ABOVE - scroller.clientHeight;
+    const shift = Math.min(topOf(field) - ROOM_ABOVE, Math.max(0, tooLow));
+    if (Math.abs(shift) >= 0.5) scroller.scrollTop += shift;
+  };
+
   const setFollowing = (next: boolean) => {
     if (next === following) return;
     following = next;
@@ -138,16 +168,21 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
     const hasEnd = options.hasEnd();
     // Text may have come since the person scrolled down to the end they saw.
     const reachedEnd = hasEnd && moved > 0 && where() >= Math.min(...ends) - 1;
-    let follow = reachedEnd || (following && moved >= 0);
-    const staysAtEnd = follow && hasEnd && !selecting;
+    const question = hasEnd && !selecting ? longQuestion() : undefined;
+    const isInQuestion = question !== undefined && topOf(question) < scroller.clientHeight / 2;
+    let follow = reachedEnd || isInQuestion || (following && moved >= 0);
+    const staysAtEnd = follow && hasEnd && !selecting && !question;
 
     let shift = 0;
     // In another width the text that the upper edge cuts has more lines or fewer, so the block below it is kept.
     const kept = stillThere(below && scroller.clientWidth !== width ? [...held, below] : held);
     if (wished) shift = topOf(wished) - wish!.offset;
     else if (staysAtEnd) shift = end() - where();
+    else if (question && follow) shift = topOf(question) - (asking?.element === question ? asking.top - moved : ROOM_ABOVE);
     else if (kept) shift = topOf(kept.element) - (kept.top - moved);
     if (Math.abs(shift) >= 0.5) scroller.scrollTop += shift;
+    if (moved === 0) showFieldInUse();
+    asking = question && follow ? { element: question, top: topOf(question) } : undefined;
 
     const isAtEnd = hasEnd && end() - where() <= 1;
     if (wished) {
@@ -175,6 +210,7 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
   observer.observe(scroller);
   observer.observe(content);
   scroller.addEventListener('scroll', settle, { passive: true });
+  content.addEventListener('focusin', settle);
   document.addEventListener('selectionchange', settle);
 
   return {
@@ -193,6 +229,7 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
     goToEnd() {
       wish = undefined;
       held = [];
+      asking = undefined;
       leftBehind = selected();
       setFollowing(true);
       settle();
@@ -244,6 +281,7 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
     stop() {
       observer.disconnect();
       scroller.removeEventListener('scroll', settle);
+      content.removeEventListener('focusin', settle);
       document.removeEventListener('selectionchange', settle);
     },
   };

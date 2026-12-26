@@ -37,10 +37,10 @@ export async function POST(request: Request): Promise<Response> {
   const body = await readJsonObject(request, 2048);
   if (!body) return json({ error: 'Send a name and a password.' }, 400);
   try {
-    const { token, session, user } = await signIn(body.name, body.password);
+    const { token, user } = await signIn(body.name, body.password, request.headers.get('user-agent'));
     const workspace = await ensurePersonalWorkspace(user);
     return json({ user: publicUser(user), ...(workspace ? { createdWorkspace: workspace } : {}) }, 200, {
-      'Set-Cookie': sessionCookieHeader(request, token, session.expiresAt - session.issuedAt),
+      'Set-Cookie': sessionCookieHeader(request, token),
     });
   } catch (error) {
     return signInErrorResponse(error);
@@ -56,9 +56,9 @@ export async function PATCH(request: Request): Promise<Response> {
     const current = await accountRequestUser(request);
     if (!current) return multiUserOff();
     if (!current.user) return signInRequired();
-    const { token, session, user } = await changeOwnPassword(current.user, body.oldPassword, body.password);
+    const { token, user } = await changeOwnPassword(current.user, body.oldPassword, body.password, request.headers.get('user-agent'));
     return json({ user: publicUser(user) }, 200, {
-      'Set-Cookie': sessionCookieHeader(request, token, session.expiresAt - session.issuedAt),
+      'Set-Cookie': sessionCookieHeader(request, token),
     });
   } catch (error) {
     return signInErrorResponse(error);

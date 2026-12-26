@@ -6,7 +6,7 @@ import { Divider, IconButton, Menu, MenuItem, Stack } from '@mui/material';
 import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import CopyToTeamButton from '@/frontend/components/shared/CopyToTeamButton';
-import { copyText } from '@/frontend/components/shared/CopyLinkButton';
+import { copyText } from '@/frontend/utils/copyText';
 import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { magicLinkUrl } from '@/frontend/utils/magicLink';
