@@ -28,6 +28,8 @@ let mockDbDir: string;
 let lockRoot: string;
 let admissionPath: string;
 let savedIdentity: Promise<string | null> | undefined;
+/** How long the lock code waits between two looks. */
+const LOCK_RETRY_MS = 25;
 const MARKER = 'win32-v2:638927322190000000';
 const isWriter = (name: string) => /^\.workspace-capture-writer-[0-9a-f-]{36}\.lock$/.test(name);
 const writers = async () => (await fs.readdir(lockRoot).catch(() => [] as string[])).filter(isWriter);
@@ -117,6 +119,10 @@ test('a capture held by another process stops new writes from joining', async ()
   expect(await writers()).toHaveLength(1);
   // Another process holds capture admission for its whole capture.
   await fs.writeFile(admissionPath, liveForeignOwner('00000000-0000-4000-8000-000000000301'));
+  // It looks as often as that capture itself does, so by then it has seen it.
+  const clock = getPersonaFilesystemClock();
+  const now = clock.monotonicNow.bind(clock);
+  jest.spyOn(clock, 'monotonicNow').mockImplementation(() => now() + LOCK_RETRY_MS);
   const pauses = lockPauses();
   let written = false;
   const write = withWorkspaceProcessMutation(async () => { written = true; });

@@ -1359,11 +1359,15 @@ async function askForKeptLock(lockPath: string): Promise<void> {
 }
 
 /** Another process waits this long between its own looks, so looking more often helps nobody. */
-async function isAskedFor(acquired: AcquiredLock, askedFor: string): Promise<boolean> {
+function isTimeToLook(kept: { lookAgainAt?: number }): boolean {
   const now = systemClock.monotonicNow();
-  if (now < (acquired.lookAgainAt ?? 0)) return false;
-  acquired.lookAgainAt = now + LOCK_RETRY_MS;
-  return fs.lstat(askedFor).then(() => true, () => false);
+  if (now < (kept.lookAgainAt ?? 0)) return false;
+  kept.lookAgainAt = now + LOCK_RETRY_MS;
+  return true;
+}
+
+async function isAskedFor(acquired: AcquiredLock, askedFor: string): Promise<boolean> {
+  return isTimeToLook(acquired) && fs.lstat(askedFor).then(() => true, () => false);
 }
 
 async function takeKeptLock(key: string): Promise<AcquiredLock | undefined> {
@@ -1604,10 +1608,11 @@ export async function withWorkspaceProcessMutation<T>(task: () => Promise<T>): P
  * - A capture still sees a live writer until the last covered write finished,
  *   so it drains every write exactly as before.
  * - A write joins only while no capture waits: never while a capture of this
- *   process is pending, and never while the capture admission lock exists. A
- *   capture holds that lock throughout, so writes stop joining as soon as one
- *   starts and it cannot be starved. Registrations elsewhere hold it briefly;
- *   a write that sees it simply registers as before.
+ *   process is pending, and not once the capture admission lock was seen. A
+ *   capture of another process holds that lock throughout and drains the shared
+ *   registration like any other, so it stays coherent whoever joins; that it is
+ *   not starved takes one look as often as it looks itself. Registrations
+ *   elsewhere hold it briefly; a write that sees it simply registers as before.
  * - Ownership is verified before and after every covered write, as with a
  *   private writer lock, and a loss is reported to that write.
  * - An idle registration retires after WRITER_LEASE_IDLE_MS, and at once when
@@ -1621,6 +1626,7 @@ interface SharedWriterLease {
   readonly admissionPath: string;
   /** Restores the registering write's async context for a deferred release. */
   readonly inContext: <R>(fn: () => R) => R;
+  lookAgainAt?: number;
   users: number;
   closing: boolean;
   idleTimer?: PersonaRuntimeTimer;
@@ -1648,7 +1654,8 @@ function localCaptureWaiting(key: string): boolean {
   return (PENDING_LOCAL_CAPTURES.get(key) ?? 0) > 0;
 }
 
-async function captureAdmissionPresent(lease: SharedWriterLease): Promise<boolean> {
+async function hasSeenCapture(lease: SharedWriterLease): Promise<boolean> {
+  if (!isTimeToLook(lease)) return false;
   try {
     await fs.lstat(lease.admissionPath);
     return true;
@@ -1702,7 +1709,7 @@ async function joinWriterLease(key: string): Promise<SharedWriterLease | undefin
   lease.idleTimer = undefined;
   let joined = false;
   try {
-    if (!await captureAdmissionPresent(lease) && !localCaptureWaiting(key)) {
+    if (!await hasSeenCapture(lease) && !localCaptureWaiting(key)) {
       await lease.lock.assertOwned();
       joined = !lease.closing;
     }
@@ -1720,7 +1727,7 @@ async function leaveWriterLease(lease: SharedWriterLease, retireNow = false): Pr
   if (lease.users > 0) return;
   let retire = retireNow || lease.closing || SHARED_WRITER_LEASES.get(lease.key) !== lease
     || localCaptureWaiting(lease.key) || writerLeaseIdleMs() === 0;
-  if (!retire) retire = await captureAdmissionPresent(lease);
+  if (!retire) retire = await hasSeenCapture(lease);
   // A write may have joined while that check ran; its own departure decides.
   if (lease.users > 0) return;
   if (retire || lease.closing) {
