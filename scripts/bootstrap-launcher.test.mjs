@@ -8,6 +8,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { terminalText } from '../bin/terminal-texts.mjs';
 
 // FLUJO names the real place of its data, and the temporary folder of macOS is a link.
 const temporaryRoot = realpathSync.native(os.tmpdir());
@@ -20,7 +21,7 @@ function fixture(t) {
     rmSync(root, { recursive: true, force: true });
   });
   const app = path.join(root, 'package');
-  for (const relative of ['bin/flujo.mjs', 'bin/launcher-port.mjs', 'bin/process-tree.mjs', 'bin/server-stop.mjs', 'bin/end-programs.mjs', 'bin/node-runtime.mjs', 'bin/keeper.mjs', 'bin/versions.mjs',
+  for (const relative of ['bin/flujo.mjs', 'bin/launcher-port.mjs', 'bin/process-tree.mjs', 'bin/server-stop.mjs', 'bin/end-programs.mjs', 'bin/quiet-next.mjs', 'bin/terminal-texts.mjs', 'bin/node-runtime.mjs', 'bin/keeper.mjs', 'bin/versions.mjs',
     'bin/app-node-runtime-preflight.mjs', 'bin/node-runtime-update.mjs', 'bin/node-heap.mjs',
     'bin/node-runtime-preflight.mjs', 'scripts/bootstrap-directory.mjs', 'scripts/launch-next.mjs',
     'scripts/local-instance.mjs', 'scripts/exposure-mode.mjs', 'scripts/canonical-data-root.mjs']) {
@@ -28,7 +29,7 @@ function fixture(t) {
     mkdirSync(path.dirname(destination), { recursive: true });
     writeFileSync(destination, readFileSync(path.join(repository, relative)));
   }
-  writeFileSync(path.join(app, 'package.json'), JSON.stringify({ name: 'bootstrap-launcher-fixture', type: 'module' }));
+  writeFileSync(path.join(app, 'package.json'), JSON.stringify({ name: 'bootstrap-launcher-fixture', version: '1.2.3', type: 'module' }));
   cpSync(path.join(repository, 'node_modules/@next/env'), path.join(app, 'node_modules/@next/env'), { recursive: true });
   const next = path.join(app, 'node_modules/next');
   mkdirSync(path.join(next, 'dist/bin'), { recursive: true });
@@ -386,7 +387,7 @@ for (const entry of ['bin/flujo.mjs --no-open --port 43552', 'scripts/launch-nex
         if (type === 'flujo:stop') end('to end');
         if (type === 'flujo:saveNow') process.send({ type: 'flujo:notSaved' });
       });
-      process.send({ type: 'flujo:notSaved', texts: ['Waiting: a chat.', '', '', '', '', '', ''] }, () => console.log('LAUNCHER', process.env.FLUJO_LAUNCHER));
+      process.send({ type: 'flujo:notSaved', texts: Array(7).fill('Waiting: a chat.') }, () => console.log('LAUNCHER', process.env.FLUJO_LAUNCHER));
     `);
     const launcher = spawn(process.execPath, entry.split(' '), {
       cwd: f.app, env: { ...f.env, FLUJO_KEPT: '1' }, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true,
@@ -398,7 +399,7 @@ for (const entry of ['bin/flujo.mjs --no-open --port 43552', 'scripts/launch-nex
     return {
       launcher, said, ended,
       press: () => { if (launcher.connected) launcher.send({ type: 'flujo:stop', signal: 'SIGINT' }, () => {}); },
-      questions: () => said.stderr.match(/Waiting: a chat\..*Ctrl\+C/g) ?? [],
+      questions: () => said.stderr.match(/Waiting: a chat\. .+/g) ?? [],
     };
   }
 
@@ -411,6 +412,8 @@ for (const entry of ['bin/flujo.mjs --no-open --port 43552', 'scripts/launch-nex
     launcher.send({ type: 'flujo:saveNow' });
     await ended;
     assert.match(said.stdout, /SERVER_TOLD to end/);
+    const places = [terminalText('starting', { version: '1.2.3' }), terminalText('closing'), terminalText('closed')].map((text) => said.stdout.split('\n').indexOf(text));
+    assert.ok(places[0] === 0 && places[1] > 0 && places[2] > places[1], said.stdout);
     assert.equal(questions().length, 1);
   });
 

@@ -59,6 +59,6 @@ test('the server keeps async context in frames on Node 22, as Node 24 does by de
   const launcher = readFileSync(new URL('./launch-next.mjs', import.meta.url), 'utf8');
   const npmLauncher = readFileSync(new URL('../bin/flujo.mjs', import.meta.url), 'utf8');
   for (const source of [launcher, npmLauncher]) {
-    assert.match(source, /spawn\(process\.execPath, \[\.\.\.serverNodeArgs\(instance\.env\), nextBin, \.\.\.nextArgs\]/);
+    assert.match(source, /(productionNodeArgs|serverNodeArgs)\)?\(instance\.env\), nextBin, \.\.\.nextArgs\]/);
   }
 });

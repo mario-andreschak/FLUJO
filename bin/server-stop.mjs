@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import process from 'node:process';
 import { endProgramsOf } from './end-programs.mjs';
 import { endWindowsListings, groupOf, OWN_MARK, ProcessTree } from './process-tree.mjs';
+import { languageOfComputer, terminalText } from './terminal-texts.mjs';
 import { START_AGAIN } from './versions.mjs';
 
 /** Longer than the 20 seconds the server gives its tool servers to close (src/backend/init.ts). Docker waits longer still (docker-compose.yml). */
@@ -55,6 +56,7 @@ export function stopServerWithLauncher(child, { startedAt, run, hearsMessages, o
   });
 
   function stop() {
+    if (!wasAsked) console.log(terminalText('closing'));
     wasAsked = true;
     onStop();
     if (child.exitCode !== null || child.signalCode !== null) return;
@@ -84,7 +86,7 @@ export function stopServerWithLauncher(child, { startedAt, run, hearsMessages, o
       stop();
     } else if (toldAt === undefined) {
       toldAt = performance.now();
-      console.error(`[FLUJO] ${notSaved[0]} FLUJO closes by itself once this is saved. Press Ctrl+C again to close it now and lose this.`);
+      console.error(`${notSaved[languageOfComputer()]} ${terminalText('closesOnceSaved')}`);
     }
   }
 
@@ -104,6 +106,10 @@ export function stopServerWithLauncher(child, { startedAt, run, hearsMessages, o
     /** The signal that ended the launcher, if one did. */
     askedBy: () => askedBy,
     /** Settles once nothing is left of a server that had to be ended by force or ended by itself, nor of the look at what it started. */
-    ended: async () => { await ending; await endWindowsListings(); },
+    ended: async () => {
+      await ending;
+      await endWindowsListings();
+      if (wasAsked) console.log(terminalText('closed'));
+    },
   };
 }

@@ -40,6 +40,7 @@ import { isKept, keep } from './keeper.mjs';
 import { launcherPort, nextFreePort } from './launcher-port.mjs';
 import { OWN_MARK } from './process-tree.mjs';
 import { stopServerWithLauncher, withLauncher } from './server-stop.mjs';
+import { terminalText } from './terminal-texts.mjs';
 import { installedVersion, readJson, START_AGAIN, versionToStart } from './versions.mjs';
 
 const require = createRequire(import.meta.url);
@@ -201,7 +202,7 @@ if (!process.env.FLUJO_BASE_URL || process.env.FLUJO_BASE_URL.trim().length === 
 }
 
 // --- build child-process env, reusing the launcher's single source of truth -
-const { buildLaunchEnv, serverNodeArgs } = await import(pathToFileURL(path.join(packageRoot, 'scripts', 'launch-next.mjs')).href);
+const { buildLaunchEnv, productionNodeArgs } = await import(pathToFileURL(path.join(packageRoot, 'scripts', 'launch-next.mjs')).href);
 const { applyExposureRuntimeEnv, withExposureHostname } = await import(
   pathToFileURL(path.join(packageRoot, 'scripts', 'exposure-mode.mjs')).href
 );
@@ -219,8 +220,7 @@ try {
 }
 
 const url = `http://localhost:${port}`;
-console.log(`[FLUJO] Starting on ${url} [exposure: ${env.FLUJO_EXPOSURE_MODE}]`);
-console.log(`[FLUJO] Data directory: ${process.env.FLUJO_DATA_DIR}`);
+console.log(terminalText('starting', { version: installedVersion(packageRoot).version }));
 
 const nextArgs = withLocalInstanceHostname(withExposureHostname(['start', '-p', String(port)], env), env);
 let instance;
@@ -237,7 +237,7 @@ if (process.platform === 'win32' && !instance.env.UV_THREADPOOL_SIZE) {
 }
 const startedAt = Date.now();
 const launched = withLauncher();
-const child = spawn(process.execPath, [...serverNodeArgs(instance.env), nextBin, ...nextArgs], {
+const child = spawn(process.execPath, [...productionNodeArgs(instance.env), nextBin, ...nextArgs], {
   stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
   cwd: packageRoot,
   env: { ...instance.env, ...launched },

@@ -35,6 +35,7 @@ import { prepareLocalInstance, withLocalInstanceHostname, privateStorageFailureS
 import { isKept, keep } from '../bin/keeper.mjs';
 import { OWN_MARK } from '../bin/process-tree.mjs';
 import { stopServerWithLauncher, withLauncher } from '../bin/server-stop.mjs';
+import { terminalText } from '../bin/terminal-texts.mjs';
 import { withScaledHeap } from '../bin/node-heap.mjs';
 import { installedVersion, START_AGAIN, versionToStart } from '../bin/versions.mjs';
 
@@ -109,6 +110,11 @@ const ASYNC_CONTEXT_FRAME = '--experimental-async-context-frame';
 export function serverNodeArgs(env = process.env, allowed = process.allowedNodeEnvironmentFlags) {
   return allowed.has(ASYNC_CONTEXT_FRAME) && !/async-context-frame/.test(env.NODE_OPTIONS || '') ? [ASYNC_CONTEXT_FRAME] : [];
 }
+
+/** On Node 22 `node:sqlite` is ready to use but still announces itself as an experiment. */
+export const productionNodeArgs = (env = process.env) => [
+  ...serverNodeArgs(env), '--disable-warning=ExperimentalWarning', '--import', new URL('../bin/quiet-next.mjs', import.meta.url).href,
+];
 
 /**
  * Development compiles FLUJO's pages in the server process and needs more than Node's 2 GB
@@ -213,11 +219,13 @@ async function launchNext(passthroughArgs) {
   const nextArgs = withLocalInstanceHostname(withExposureHostname(withPort(passthroughArgs), env), env);
   const instance = await prepareLocalInstance({ env, args: nextArgs });
 
+  const isServer = passthroughArgs[0] === 'start';
   const tlsSummary = [
     env.NODE_OPTIONS ? `NODE_OPTIONS="${env.NODE_OPTIONS}"` : null,
     env.NODE_EXTRA_CA_CERTS ? `NODE_EXTRA_CA_CERTS="${env.NODE_EXTRA_CA_CERTS}"` : null,
   ].filter(Boolean).join(', ');
-  console.log(
+  if (isServer) console.log(terminalText('starting', { version: installedVersion(process.cwd()).version }));
+  else console.log(
     `[FLUJO] Starting next ${nextArgs.join(' ')} [exposure: ${env.FLUJO_EXPOSURE_MODE}]`
     + `${tlsSummary ? ` (${tlsSummary})` : ''}`
   );
@@ -236,9 +244,8 @@ async function launchNext(passthroughArgs) {
   }
 
   const startedAt = Date.now();
-  const isServer = passthroughArgs[0] === 'start';
   const launched = isServer ? withLauncher() : undefined;
-  const child = spawn(process.execPath, [...serverNodeArgs(instance.env), nextBin, ...nextArgs], {
+  const child = spawn(process.execPath, [...(isServer ? productionNodeArgs : serverNodeArgs)(instance.env), nextBin, ...nextArgs], {
     stdio: ['inherit', 'inherit', 'inherit', ...(isServer ? ['ipc'] : [])],
     env: { ...instance.env, ...launched },
   });
