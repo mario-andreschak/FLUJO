@@ -30,10 +30,9 @@ const notes = () => path.join(getDataDir(), 'running');
 const noteOf = (run: string) => path.join(notes(), `${run}.json`);
 const ownRun = () => process.env[OWN_MARK]!;
 
-/** In a program of its own: on Windows it goes on when this FLUJO is gone. */
-async function endProgramsOf(runs: string[], options: { groups: Array<number | undefined>; keeps?: number }): Promise<boolean> {
+async function endProgramsOf(runs: string[], groups: Array<number | undefined>): Promise<boolean> {
   const script = path.join(shippedMcpAppRoot(), 'bin', 'end-programs.mjs');
-  const { code, output } = await runToEnd([process.execPath, script, JSON.stringify({ runs, ...options })], { cwd: getDataDir() });
+  const { code, output } = await runToEnd([process.execPath, script, JSON.stringify({ runs, groups })], { cwd: getDataDir() });
   if (code !== 0) log.warn('Not every program of a FLUJO that ended could be ended', { output });
   return code === 0;
 }
@@ -58,7 +57,7 @@ async function leftBehind(): Promise<Array<Partial<Running> & { run: string }>> 
 async function begin(): Promise<void> {
   if (!hasLauncher() || !process.env[OWN_MARK]) process.env[OWN_MARK] = randomUUID();
   const left = await leftBehind();
-  if (left.length && await endProgramsOf(left.map(({ run }) => run), { groups: left.map(({ group }) => group) })) {
+  if (left.length && await endProgramsOf(left.map(({ run }) => run), left.map(({ group }) => group))) {
     await Promise.all(left.map(({ run }) => fs.rm(noteOf(run), { force: true })));
   }
   await fs.mkdir(notes(), { recursive: true });
@@ -72,8 +71,3 @@ export function beginOwnPrograms(): Promise<void> {
 
 /** Everything of this FLUJO ended in the usual way. */
 export const ownProgramsEnded = () => fs.rm(noteOf(ownRun()), { force: true }).catch(() => undefined);
-
-/** Ends everything this FLUJO started at once. */
-export async function endOwnPrograms(): Promise<void> {
-  if (await endProgramsOf([ownRun()], { groups: [await groupOf(process.pid)], keeps: process.pid })) await ownProgramsEnded();
-}

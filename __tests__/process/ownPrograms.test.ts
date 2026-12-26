@@ -74,14 +74,6 @@ it('ends at the next start what a killed FLUJO left at work, and nothing of a FL
   expect(await notes()).toEqual(['run-other', run].sort());
 }, 60_000);
 
-it('ends everything it started when its window closes, and forgets its note', async () => {
-  const { run, endOwnPrograms } = await start();
-  const [tool, command, other] = await Promise.all([startedBy(run), startedBy(`${run} command-1`), startedBy('run-other')]);
-  await endOwnPrograms();
-  expect([tool, command, other].map(running)).toEqual([false, false, true]);
-  expect(await notes()).toEqual([]);
-}, 60_000);
-
 it('gets a number of its own when a tool of another FLUJO started it', async () => {
   process.env.FLUJO_COMMAND = 'run-outer command-3';
   process.env.FLUJO_LAUNCHER = '1';

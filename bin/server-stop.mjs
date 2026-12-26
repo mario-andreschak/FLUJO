@@ -28,7 +28,8 @@ async function endLeft(run) {
  * Passes every way to end a launcher on to the server it started. A server that needs longer than `graceMs` is ended
  * with everything it started. While something is not saved yet, the first Ctrl+C only says so: FLUJO closes once it is saved, and at
  * once with the next Ctrl+C. Every other way to end it, such as the computer shutting down, does not wait.
- * A server that ended without being asked could not end its programs, so they are ended here.
+ * A server that ended without being asked could not end its programs, so they are ended here. Neither can one whose window
+ * was closed: Windows gives it no time for that.
  *
  * @param {import('node:child_process').ChildProcess} child
  * @param {{
@@ -49,10 +50,11 @@ export function stopServerWithLauncher(child, { startedAt, run, hearsMessages, o
   /** @type {Promise<void> | undefined} */
   let ending;
   let wasAsked = false;
+  const isWindowClosed = () => askedBy === 'SIGHUP' && parent.platform === 'win32';
   child.once('exit', (code) => {
     tree?.rootHasEnded();
     clearTimeout(patience);
-    if (!wasAsked && code !== START_AGAIN) ending = endLeft(run);
+    if ((!wasAsked || isWindowClosed()) && code !== START_AGAIN) ending = endLeft(run);
   });
 
   function stop() {

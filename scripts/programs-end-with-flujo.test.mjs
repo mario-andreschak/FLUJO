@@ -40,12 +40,8 @@ if (process.platform === 'win32') {
 }`,
   'server.mjs': `
 import { spawn } from 'node:child_process';
-import { endProgramsOf } from '${bin}end-programs.mjs';
-import { groupOf, OWN_MARK } from '${bin}process-tree.mjs';
 spawn(process.execPath, ['tool.cjs', 'tool'], { stdio: ['pipe', 'ignore', 'inherit'], windowsHide: true });
-process.on('message', async () => {
-  process.send(await endProgramsOf([process.env[OWN_MARK]], { groups: [await groupOf(process.pid)], keeps: process.pid }));
-});`,
+process.on('message', () => process.exit());`,
   'launcher.mjs': `
 import { spawn } from 'node:child_process';
 import { OWN_MARK } from '${bin}process-tree.mjs';
@@ -53,8 +49,7 @@ import { stopServerWithLauncher, withLauncher } from '${bin}server-stop.mjs';
 const launched = withLauncher();
 const child = spawn(process.execPath, ['server.mjs'], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'], env: { ...process.env, ...launched } });
 const stopping = stopServerWithLauncher(child, { startedAt: Date.now(), run: launched[OWN_MARK], hearsMessages: true, onStop: () => {} });
-process.on('message', () => child.send('end your programs'));
-child.on('message', (message) => process.send({ ended: message }));
+process.on('message', () => process.emit('SIGHUP', 'SIGHUP'));
 child.once('exit', async () => { await stopping.ended(); process.exit(); });
 process.send({ server: child.pid });`,
 };
@@ -92,12 +87,15 @@ it('a killed server leaves only what stands apart from it, and another FLUJO wor
   assert.deepEqual(running(killed.pids), ['window']);
   assert.deepEqual(running(other.pids), ['server', 'tool', 'second', 'window']);
 
-  // As when its window is closed: the server goes on until its programs are gone.
-  const answer = once(other.launcher, 'message');
-  other.launcher.send('end');
-  assert.deepEqual((await answer)[0], { ended: true });
-  assert.deepEqual(running(other.pids), ['server', 'window']);
   const otherEnded = once(other.launcher, 'exit');
   process.kill(other.pids.server, 'SIGKILL');
   await otherEnded;
+});
+
+it('a server whose window is closed only has to end itself', { skip: !onWindows && 'Only Windows ends every program of a closed window at once.' }, async () => {
+  const { launcher, pids } = await atWork();
+  const ended = once(launcher, 'exit');
+  launcher.send('the window is closed');
+  await ended;
+  assert.deepEqual(running(pids), ['window']);
 });

@@ -79,7 +79,6 @@ public static class CommandPrograms {
   static long since;
   static string unixShell, unixRoot;
   static bool sparesWindows;
-  static uint keeps;
 
   static string Setting(string name) { return Environment.GetEnvironmentVariable(name) ?? ""; }
 
@@ -168,7 +167,7 @@ public static class CommandPrograms {
   // The program that asked for this search can belong to the marked ones itself.
   static void SpareThisSearch(Dictionary<uint, Program> programs) {
     Program program;
-    for (uint id = (uint)Process.GetCurrentProcess().Id; id != keeps && programs.TryGetValue(id, out program) && program.Mark != null && !program.Stays; id = program.ParentId)
+    for (uint id = (uint)Process.GetCurrentProcess().Id; programs.TryGetValue(id, out program) && program.Mark != null && !program.Stays; id = program.ParentId)
       program.Stays = true;
   }
 
@@ -244,7 +243,7 @@ public static class CommandPrograms {
     SpareWhatTheyStarted(programs);
     List<Program> found = new List<Program>();
     foreach (Program program in programs.Values) {
-      if (program.Mark != null && !program.Stays && program.Id != keeps) found.Add(program); else CloseHandle(program.Handle);
+      if (program.Mark != null && !program.Stays) found.Add(program); else CloseHandle(program.Handle);
     }
     return found;
   }
@@ -256,7 +255,6 @@ public static class CommandPrograms {
     unixShell = Setting("FLUJO_SEARCH_UNIX_SHELL");
     unixRoot = Setting("FLUJO_SEARCH_UNIX_ROOT");
     sparesWindows = Setting("FLUJO_SEARCH_SPARES_WINDOWS") == "1";
-    uint.TryParse(Setting("FLUJO_SEARCH_KEEPS"), out keeps);
     Stopwatch clock = Stopwatch.StartNew();
     bool complete; List<Program> left; int looksWithoutFinds = 0;
     do {
@@ -301,13 +299,11 @@ export interface MarkedPrograms {
   /** The bash.exe of Git for Windows; without it the search finds it beside the programs that run. */
   unixShell?: string;
   sparesWindows?: boolean;
-  /** One program with the mark that stays. */
-  keeps?: number;
   onProblem?: (problem: string) => void;
 }
 
 /** Ends every program with one of the marks. Goes on to its end when the program that asked is gone. */
-export function endMarkedWindowsPrograms({ marks, since, unixShell = '', sparesWindows, keeps, onProblem }: MarkedPrograms): Promise<FoundPrograms> {
+export function endMarkedWindowsPrograms({ marks, since, unixShell = '', sparesWindows, onProblem }: MarkedPrograms): Promise<FoundPrograms> {
   const windows = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
   const system = path.join(windows, 'System32');
   const powershell = path.join(system, 'WindowsPowerShell', 'v1.0', 'powershell.exe');
@@ -320,7 +316,6 @@ export function endMarkedWindowsPrograms({ marks, since, unixShell = '', sparesW
     // Git for Windows has its bash.exe in both <root>\bin and <root>\usr\bin.
     FLUJO_SEARCH_UNIX_ROOT: unixShell && `${path.dirname(unixShell).replace(/(?:[\\/]usr)?[\\/]bin$/i, '')}${path.sep}`,
     FLUJO_SEARCH_SPARES_WINDOWS: sparesWindows ? '1' : '',
-    FLUJO_SEARCH_KEEPS: keeps === undefined ? '' : String(keeps),
   };
   delete env[COMMAND_MARK_VARIABLE];
   return new Promise((resolve) => {

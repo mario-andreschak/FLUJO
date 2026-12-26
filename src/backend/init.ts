@@ -24,7 +24,7 @@ import { getSchedulerService } from '@/backend/services/scheduler';
 import { describeWorkerEncryptionLock, getEncryptionStatus, hasUnlockStep, isEncryptionLocked } from '@/utils/encryption/secure';
 import { allWaitingSaves, tryWaitingSavesNow } from '@/utils/durableSave';
 import { hasLauncher, talkToLauncher } from '@/backend/launcher';
-import { beginOwnPrograms, endOwnPrograms, ownProgramsEnded } from '@/backend/ownPrograms';
+import { beginOwnPrograms, ownProgramsEnded } from '@/backend/ownPrograms';
 import { createLogger } from '@/utils/logger';
 import { openCollectionIndexes } from '@/utils/storage/collectionIndex';
 import { saveIndexesNow } from '@/utils/storage/folderIndex';
@@ -202,13 +202,12 @@ function stopFlujo(reason: string, code = 0): void {
 }
 
 /**
- * Windows ends every program of a window five seconds after it was closed. So everything is saved first, and the tools end
- * at once with all they started, without the time they get otherwise. That goes on when FLUJO is gone before it is done.
+ * Windows ends every program of a window five seconds after it was closed. So FLUJO only saves, and its launcher ends the
+ * tools with all they started as soon as FLUJO is gone (bin/server-stop.mjs).
  */
 function closeWithItsWindow(): void {
-  log.info('The window was closed; saving and ending all tools at once');
-  void shutdownBackendServices('the window was closed');
-  void Promise.allSettled([saveOnceMore(), saveActivity(), saveIndexesNow(), endOwnPrograms()]).then(() => process.exit(0));
+  log.info('The window was closed; saving');
+  void Promise.allSettled([saveOnceMore(), saveActivity(), saveIndexesNow()]).then(() => process.exit(0));
 }
 
 /** Ends this FLUJO the ordinary way; its launcher starts it again, as the version chosen by then (bin/keeper.mjs). */

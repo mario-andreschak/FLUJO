@@ -29,21 +29,21 @@ async function markedPrograms(runs) {
 /**
  * Ends what the FLUJOs with the numbers `runs` started and everything started from there, also when the programs in between
  * are gone, and says whether nothing is left. What stands apart on purpose stays: on Windows a program with a window of its
- * own, such as the person's browser, elsewhere one outside `groups`. `keeps` is the FLUJO that ends its own programs.
+ * own, such as the person's browser, elsewhere one outside `groups`.
  * On Windows this goes on when whoever asked for it is gone.
- * @param {string[]} runs @param {{ groups?: Array<number | undefined>, keeps?: number }} [options]
+ * @param {string[]} runs @param {{ groups?: Array<number | undefined> }} [options]
  */
-export async function endProgramsOf(runs, { groups = [], keeps } = {}) {
+export async function endProgramsOf(runs, { groups = [] } = {}) {
   if (!runs.length) return true;
   if (process.platform === 'win32') {
     const search = createRequire(import.meta.url).resolve('@mario.andreschak/mcp-bash/dist/windowsProgramSearch.js');
     const { endMarkedWindowsPrograms } = await import(pathToFileURL(search).href);
-    const { checked, stillRunning } = await endMarkedWindowsPrograms({ marks: runs, since: 0, sparesWindows: true, keeps });
+    const { checked, stillRunning } = await endMarkedWindowsPrograms({ marks: runs, since: 0, sparesWindows: true });
     return checked && stillRunning.size === 0;
   }
   const left = async () => {
     const [programs, marked] = await Promise.all([listPrograms(), markedPrograms(runs)]);
-    return programs.filter(({ pid, group }) => marked.has(pid) && groups.includes(group) && pid !== process.pid && pid !== keeps);
+    return programs.filter(({ pid, group }) => marked.has(pid) && groups.includes(group) && pid !== process.pid);
   };
   let programs = await left();
   for (const signal of /** @type {const} */ (['SIGTERM', 'SIGKILL'])) {

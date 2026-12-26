@@ -56,8 +56,8 @@ is armed on `SIGINT`/`SIGTERM`/`SIGHUP` with a 20s cap. A tool server
 that still runs then is ended with everything it started before FLUJO exits.
 
 Windows ends all programs of a console window about five seconds after somebody closes
-it. There FLUJO first saves what is not saved yet and at the same time ends every
-tool with all it started, without a polite wait (`closeWithItsWindow()` in `init.ts`).
+it. There FLUJO only saves what is not saved yet (`closeWithItsWindow()` in `init.ts`),
+and its launcher ends every tool with all it started, without a polite wait.
 
 A FLUJO that crashes or is killed can end nothing itself. So everything it starts
 inherits a mark in its environment (`FLUJO_COMMAND`), and its launcher ends what

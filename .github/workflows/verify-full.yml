@@ -249,6 +249,8 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: production-build-${{ matrix.os }}-${{ github.sha }}-${{ github.run_id }}
+      - name: Close the window, press Ctrl+C and kill FLUJO while a chat works
+        run: node scripts/ending-acceptance.mjs
       # Same checks as the release image and installer jobs (#570). The data
       # folder sits on a small tmpfs (Linux) or virtual disk (Windows) that the
       # disk-full check fills; both need the runner's sudo or administrator rights.
