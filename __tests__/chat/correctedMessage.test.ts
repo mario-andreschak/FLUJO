@@ -2,12 +2,15 @@
 import { POST as FORK } from '@/app/v1/chat/conversations/[conversationId]/fork/route';
 import { POST as DELETE } from '@/app/v1/chat/conversations/delete/route';
 import { POST as RESTORE } from '@/app/v1/chat/conversations/restore/route';
+import { GET as LOOK_BACK, POST as GO_BACK } from '@/app/v1/chat/conversations/[conversationId]/revert/route';
 import { PATCH as MARK } from '@/app/v1/chat/conversations/marks/route';
 import { PATCH as CHANGE } from '@/app/v1/chat/conversations/[conversationId]/route';
 import { createChat } from '@/backend/execution/flow/chatSetup/createChat';
 import { chatsInList, rowMaker } from '@/backend/execution/flow/conversationList';
 import { loadConversationMarks } from '@/backend/execution/flow/conversationMarks';
+import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { saveBetweenRuns } from '@/backend/execution/flow/conversationChange';
 import { closeConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
 import { chatSearchOfUrl, searchChats } from '@/backend/execution/flow/conversationSearch';
 import { versionsOfMessage, type ChatListQuery, type ConversationListItem } from '@/shared/types/chatPage';
@@ -93,6 +96,45 @@ it('is one chat in the list however often a message is corrected, with its own n
   expect((await rowIn(family)).map(({ id }) => id)).toEqual(['trip']);
 });
 
+async function goBackBefore(chat: string, words: string) {
+  const messageId = await messageIn(chat, words);
+  const nextUrl = new URL(`http://localhost:4200/?messageId=${messageId}`);
+  const { previewId } = await (await LOOK_BACK(Object.assign(makeLocalRequest(), { nextUrl }), at(chat))).json();
+  expect((await GO_BACK(makeLocalRequest({ body: { messageId, previewId, mode: 'chat-only' } }), at(chat))).status).toBe(200);
+}
+
+it('never shows a version without its corrected message in place of one with words, and every version leads to the others', async () => {
+  const family = ['shop', 'shop-b'];
+  const versions = [{ chat: 'shop' }, { chat: 'shop-b' }];
+  await begin('shop', 'Buy milk');
+  await makeVersion('shop', 'Buy milk', 'shop-b');
+  expect(await rowIn(family)).toEqual([expect.objectContaining({ id: 'shop', versions })]);
+
+  await chats.ask('shop-b', 'Buy bread');
+  expect(await rowIn(family)).toEqual([expect.objectContaining({ id: 'shop-b' })]);
+  await goBackBefore('shop-b', 'Buy bread');
+  expect(await rowIn(family)).toEqual([expect.objectContaining({ id: 'shop', versions })]);
+  expect(await rowOfVersion('shop-b')).toMatchObject({ shownAs: 'shop', versions });
+});
+
+it.each([
+  ['the run of an automation', 'run', { source: 'schedule', plannedExecutionId: 'daily' }],
+  ['a helper', 'helper', { source: 'subflow', parentConversationId: 'boss' }],
+])('begins a chat of its own when the message stands in %s, and that one keeps its place', async (_what, id, place) => {
+  await begin('boss', 'Do it');
+  await begin(id, 'Say hello');
+  await saveBetweenRuns(id, state => { Object.assign(state, place); return true; });
+  const listedBefore = (await rowIn([id])).map(chat => chat.id);
+  await correct(id, 'Say hello', 'Say good morning', `${id}-b`);
+  await saveBetweenRuns(id, state => { state.lastUserMessageAt = Date.now(); return true; });
+
+  expect((await rowIn([id, `${id}-b`])).map(chat => chat.id).sort()).toEqual([...listedBefore, `${id}-b`]);
+  const before = await rowOfVersion(id);
+  expect([before.shownAs, before.versions]).toEqual([undefined, undefined]);
+  await DELETE(makeLocalRequest({ body: { ids: [`${id}-b`] } }));
+  expect(await loadConversationState(id)).toBeDefined();
+});
+
 it('is pinned, renamed, found, deleted and brought back as one', async () => {
   const family = ['plan', 'plan-b'];
   await begin('plan', 'Buy apples');
@@ -101,7 +143,12 @@ it('is pinned, renamed, found, deleted and brought back as one', async () => {
   expect(await rowIn(family)).toEqual([expect.objectContaining({ id: 'plan-b', pinned: true })]);
 
   await CHANGE(makeLocalRequest({ body: { title: 'Shopping' } }), at('plan-b'));
-  expect(await Promise.all(family.map(async id => (await loadConversationState(id))!.title))).toEqual(['Shopping', 'Shopping']);
+  const names = () => Promise.all(family.map(async id => (await loadConversationState(id))!.title));
+  await waitUntil(async () => (await names()).every(name => name === 'Shopping'), { waitingFor: 'the name of every version' });
+  await withConversationExecutionLock('plan', async () => {
+    expect((await CHANGE(makeLocalRequest({ body: { title: 'Market' } }), at('plan-b'))).status).toBe(200);
+  });
+  await waitUntil(async () => (await names()).every(name => name === 'Market'), { waitingFor: 'the name of a version that was busy' });
 
   const find = () => searchChats(chatSearchOfUrl(new URLSearchParams({ q: 'apples' })), true, new AbortController().signal);
   await waitUntil(async () => (await find()).indexed === undefined, { waitingFor: 'the search to know the chats' });

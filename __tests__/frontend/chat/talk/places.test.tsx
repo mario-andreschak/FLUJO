@@ -210,6 +210,20 @@ describe('a place in the talk', () => {
   });
 
   it.each([
+    ['stays in the chat', {}, /^The chat goes on from the changed message/, 'Shop'],
+    ['in the run of an automation begins a new chat, and says so', { source: 'schedule', automation: { tell: 'always', newest: 'chat' } } as const,
+      /^The changed message is answered in a new chat/, 'Shop 2'],
+  ])('that is changed %s', async (_what, row, says, title) => {
+    const { server, onOpenChat } = await openTalk([asks('1', 'First'), answers('2')], on => on.changeRow('chat', row));
+    await click('Edit', await actionsOf('1'));
+    expect(screen.getByText(says)).toBeTruthy();
+    write('Change your message', 'Better');
+    await click('Send');
+    expect(server.row(onOpenChat.mock.calls.at(-1)![0]).title).toBe(title);
+    expect(server.wholeList().includes('chat')).toBe(title !== 'Shop');
+  });
+
+  it.each([
     ['Enter sends it', false, {}, true],
     ['Enter that ends a word that is put together does not', false, { keyCode: 229 }, false],
     ['Enter held down does not', false, { repeat: true }, false],

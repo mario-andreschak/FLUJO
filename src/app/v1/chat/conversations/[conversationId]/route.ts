@@ -355,7 +355,7 @@ async function PATCH_handler(
       const saved = await (approval === undefined ? save() : saveApprovalSetting(conversationId, save));
       if (saved) {
         await renameMeetingOf(saved, title);
-        if (title !== undefined) await nameOtherVersions(conversationId, title);
+        if (title !== undefined) nameOtherVersions(conversationId, title);
         log.info('Saved the change into the running conversation', { requestId, conversationId });
         if (approval !== undefined) {
           await (saved.nextSetup ? changeSetupOfChat(conversationId, withRequested) : tellSetup(conversationId));
@@ -395,7 +395,7 @@ async function PATCH_handler(
         return latest;
       });
       await renameMeetingOf(updated, title);
-      await nameOtherVersions(conversationId, title);
+      nameOtherVersions(conversationId, title);
     }
     log.info(`Successfully updated and saved conversation state`, { requestId, conversationId, updatedFields: Object.keys(updateData) });
     const next = asNextAnswerFinds(updated);

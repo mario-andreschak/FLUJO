@@ -138,6 +138,8 @@ export async function deletedChatFiles(): Promise<Array<{ id: string; file: stri
 
 const newestFirst = (left: TrashRecord, right: TrashRecord) => right.deletedAt - left.deletedAt;
 
+const firstVersion = (summary: ConversationSummary) => summary.versionOf?.first ?? summary.id;
+
 /** The chats in the trash, each as it was deleted last. */
 export async function deletedConversations(): Promise<Map<string, DeletedConversation>> {
   const [trash, chats] = await Promise.all([openTrash(), openConversationIndex()]);
@@ -254,7 +256,6 @@ export async function restoreConversations(
   const back = new Set(ids.filter(id => { const found = deleted.get(id); return found && mayRestore(found.summary); }));
   const helpers = new Map<string, string[]>();
   const versions = new Map<string, string[]>();
-  const firstVersion = (summary: ConversationSummary) => summary.versionOf?.first ?? summary.id;
   const put = (under: Map<string, string[]>, key: string, id: string) => under.set(key, [...under.get(key) ?? [], id]);
   for (const [id, { summary }] of deleted) {
     if (summary.parentConversationId) put(helpers, summary.parentConversationId, id);
@@ -281,6 +282,19 @@ export async function restoreConversations(
   return ids.filter(id => { const chat = chats.get(id); return chat && mayRestore(chat); });
 }
 
+/** The marks of a chat stand under its first version. Nobody needs them once no version is left, in the list or in the trash. */
+async function forgetMarksOf(gone: ReadonlySet<string>): Promise<void> {
+  const [trash, chats] = await Promise.all([openTrash(), openConversationIndex()]);
+  const over = new Set(gone);
+  const left = new Set<string>();
+  for (const record of trash.records.values()) {
+    const summary = await summaryIn(record);
+    if (summary) (gone.has(record.id) ? over : left).add(firstVersion(summary));
+  }
+  const isLeft = (id: string) => left.has(id) || chats.versionsOf(id).some(version => chats.get(version));
+  await forgetConversationMarks(new Set([...over].filter(id => !isLeft(id))));
+}
+
 /**
  * Removes what these chats left outside the trash, while their records are still in it: what cannot be removed now is
  * found again with the next try. Returns the chats that have to wait for it.
@@ -290,7 +304,7 @@ async function removeRecordsOf(chats: ReadonlySet<string>): Promise<Set<string>>
   try {
     const { deleteChatRecords } = await import('@/backend/services/storageCare/chatRecords');
     const unfinished = await deleteChatRecords(chats);
-    await forgetConversationMarks(new Set([...chats].filter(id => !unfinished.has(id))));
+    await forgetMarksOf(new Set([...chats].filter(id => !unfinished.has(id))));
     return unfinished;
   } catch (error) {
     log.warn('Could not remove what deleted chats left behind; it is tried again.', error);

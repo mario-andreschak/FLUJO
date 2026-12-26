@@ -20,6 +20,7 @@ const all = () => true;
 const aMomentLater = () => { const now = Date.now(); return waitUntil(() => Date.now() > now); };
 const remove = (...ids: string[]) => server.deletion.deleteConversations(ids, 'with-owner-rules', 'helpers-too');
 const restore = (...ids: string[]) => server.trash.restoreConversations(ids, all);
+const versionOf = (first: string) => ({ versionOf: { first, chat: first, replaces: 'm', message: 'n' } });
 const live = async () => [...(await server.index.openConversationIndex()).ids()].sort();
 const deleted = async () => [...(await server.trash.deletedConversations()).keys()].sort();
 
@@ -264,6 +265,19 @@ describe('Personas', () => {
     await server.trash.emptyConversationTrash(summary => summary.personaId === 'p1');
     expect(await deleted()).toEqual(['mine']);
   });
+});
+
+it('keeps the marks of a chat until its last version is gone for good', async () => {
+  await saveChat(server, 'chat');
+  await saveChat(server, 'corrected', versionOf('chat'));
+  await server.marks.changeConversationMarks([{ id: 'chat', marks: { archivedAt: 5 } }]);
+  const marks = async () => (await server.marks.loadConversationMarks()).marks;
+  await server.deletion.deleteConversations(['chat'], 'with-owner-rules', 'only-these');
+  await server.trash.emptyConversationTrash(all);
+  expect(await marks()).toEqual({ chat: { archivedAt: 5 } });
+  await remove('corrected');
+  await server.trash.emptyConversationTrash(all);
+  expect(await marks()).toEqual({});
 });
 
 it('unmarks only the chats that are really still there', async () => {

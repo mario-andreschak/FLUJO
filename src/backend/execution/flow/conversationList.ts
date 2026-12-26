@@ -24,7 +24,7 @@ import {
   type ChatListAnswer,
   type ChatListQuery,
   type ConversationListItem,
-  type MessageVersion,
+  type ChatVersion,
   type RunInList,
 } from '@/shared/types/chatPage';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
@@ -182,15 +182,24 @@ async function openDeletedChats(personas: boolean): Promise<{ chats: Chats; dele
   };
 }
 
-/** Of the versions of a chat the list has one: the one that asks the person something, else one at work, else where they wrote last. */
+/**
+ * Of the versions of a chat the list has one: the one that asks the person something, else one at work, else where they wrote
+ * last. One without the corrected message is only what stood before it, so any other comes first.
+ */
 function shownVersion(chats: Chats, id: string): string {
   const versions = chats.versionsOf(id);
   if (versions.length < 2) return id;
-  const placeOf = (version: string) => {
-    const { status, lastUserMessageAt, updatedAt } = conversationNow(chats.get(version)!);
-    return [status === 'awaiting_tool_approval' ? 2 : Number(status === 'running'), lastUserMessageAt ?? updatedAt];
-  };
-  return orderBy(versions, [version => placeOf(version)[0], version => placeOf(version)[1]], ['desc', 'desc'])[0];
+  const places = versions.map(version => {
+    const { status, versionOf, lastUserMessageAt, updatedAt } = conversationNow(chats.get(version)!);
+    return {
+      version,
+      asks: status === 'awaiting_tool_approval',
+      works: status === 'running' || waitsForItsTurn(chatRunOf(version)),
+      isWritten: !versionOf || versionOf.message !== undefined,
+      writtenAt: lastUserMessageAt ?? updatedAt,
+    };
+  });
+  return orderBy(places, ['asks', 'works', 'isWritten', 'writtenAt'], ['desc', 'desc', 'desc', 'desc'])[0].version;
 }
 
 /** The chat this one is shown under: the version of it that stands in the list. A helper whose chat is gone stands on its own. */
@@ -296,10 +305,12 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
   const beganIn = ({ meetingFrom: from }: ConversationSummary) =>
     from && ('chat' in from ? chats.get(from.chat)?.title : from.machine);
   const isVersion = (id: string) => chats.versionsOf(id).length > 1;
-  const correctedIn = (id: string): MessageVersion[] => chats.versionsOf(id).flatMap(version => {
+  const versionsIn = (id: string): ChatVersion[] => chats.versionsOf(id).map(version => {
     const { chat, replaces, message } = chats.get(version)!.versionOf ?? {};
-    return chat && replaces && message
-      ? [{ chat: version, message, replaces: { message: replaces, ...(chats.get(chat) ? { chat } : {}) } }] : [];
+    return {
+      chat: version,
+      ...(chat && replaces && message ? { corrected: { message, replaces: { message: replaces, ...(chats.get(chat) ? { chat } : {}) } } } : {}),
+    };
   });
   const branchedFrom = ({ branchOf }: ConversationSummary) => {
     if (!branchOf) return undefined;
@@ -362,7 +373,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       plannedExecutionId: chat.plannedExecutionId,
       ...(automation ? { automation: runInList(id, chat, automation) } : {}),
       ...(root === id ? {} : parent ? { parentConversationId: parent } : { shownAs: root }),
-      ...(isVersion(id) ? { versions: correctedIn(id) } : {}),
+      ...(isVersion(id) ? { versions: versionsIn(id) } : {}),
       ...(branchOf ? { branchOf } : {}),
       ...(chat.sessionKey ? { sessionKey: chat.sessionKey } : {}),
       ...(chat.isMemoryUpkeep ? { isMemoryUpkeep: true } : {}),

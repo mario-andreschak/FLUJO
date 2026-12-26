@@ -88,7 +88,7 @@ async function giveName(conversationId: string, reply: string | undefined): Prom
     name = saved.title;
     return true;
   });
-  if (name !== undefined) await nameOtherVersions(conversationId, name);
+  if (name !== undefined) nameOtherVersions(conversationId, name);
 }
 
 /**

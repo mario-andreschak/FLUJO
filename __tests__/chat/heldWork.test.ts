@@ -66,6 +66,18 @@ it.each([
   expect({ status: row.status, run, outbox }).toEqual({ status: 'completed', run: undefined, outbox: [] });
 });
 
+it('says no to a message when nobody knows any more which work of its agent was held, and does not go on without the agent', async () => {
+  await holdBeforeItsSteps('unknown');
+  const file = flujo.inDb('conversations', 'unknown.json');
+  await flujo.restart(async () => {
+    await fs.writeFile(file, JSON.stringify({ ...JSON.parse(await fs.readFile(file, 'utf8')), personaAttribution: { personaId: 'gone' } }));
+  });
+  await send('unknown', 'second');
+  await waitUntil(async () => (await open('unknown')).outbox.some(({ state }) => state === 'failed'), { waitingFor: 'the answer to the message' });
+  expect(await results('unknown')).toEqual([]);
+  expect((await open('unknown')).row.status).toBe('paused_debug');
+});
+
 it('keeps a message that is to wait until the held work is done', async () => {
   await holdBeforeItsSteps('patient');
   await send('patient', 'later', 'after');
