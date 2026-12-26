@@ -114,6 +114,7 @@ import {
 } from '@/utils/storage/backend';
 import { createLogger } from '@/utils/logger';
 import { waitWhileProgressing, type ProgressWaitOutcome } from '@/utils/progressWait';
+import { shortTurn } from '@/utils/shortTurn';
 import {
   getCurrentWorkspace,
   runWithWorkspace,
@@ -786,9 +787,12 @@ async function listDispatchRecords(
       ENDURING_AGENT_COLLECTIONS.flowDispatches,
       await concerns(),
     );
-    return entries
-      .map(({ id, item }) => parseDispatchRecord(id, item, workspaceId))
-      .sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id));
+    const records: PersonaFlowDispatchRecord[] = [];
+    for (const { id, item } of entries) {
+      await shortTurn();
+      records.push(parseDispatchRecord(id, item, workspaceId));
+    }
+    return records.sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id));
   });
 }
 
@@ -1110,10 +1114,14 @@ export class PersonaFlowDispatcher {
   }
 
   /** `isWanted` leaves out dispatches unopened, so what comes back may still hold others than the wanted ones. */
-  async list(personaId?: string, isWanted: Parameters<typeof dispatchesWhere>[0] = () => true): Promise<PersonaFlowDispatchRecord[]> {
+  async list(
+    personaId?: string,
+    isWanted: Parameters<typeof dispatchesWhere>[0] = () => true,
+    options?: Parameters<typeof dispatchesWhere>[1],
+  ): Promise<PersonaFlowDispatchRecord[]> {
     if (personaId !== undefined) EnduringAgentIdSchema.parse(personaId);
     const records = await listDispatchRecords(this.workspaceId, () => dispatchesWhere(
-      (facts) => (personaId === undefined || facts.personaId === personaId) && isWanted(facts),
+      (facts) => (personaId === undefined || facts.personaId === personaId) && isWanted(facts), options,
     ));
     return personaId === undefined
       ? records
@@ -3180,6 +3188,7 @@ export class PersonaFlowDispatcher {
             record.personaId,
             coreAppRefs,
             structuredClone(revision.flowSnapshot),
+            record.startedAt,
           ));
       const originalInput = {
         personaId: record.personaId, activityId: claim.activity.id, dispatchId: record.id,

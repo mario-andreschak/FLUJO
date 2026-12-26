@@ -32,10 +32,10 @@ A new kind needs a delete that calls `putInTrash`, a line in `entityRestore.ts`,
 
 A delete changes nothing else. Places keep naming the thing they used, so restoring it is all that "Undo" has to do, and a choice somebody made in the meantime is never overwritten.
 
-- **Chats at work** finish with what they started with. Their agent is a copy in the chat. A helper or an AI model deleted after the run began is read from the trash. A deleted app stays connected until the last chat that uses it has ended (`retireServer` in `mcpLeasePool.ts`), and a sign-in it renews until then is kept in the trash too.
+- **Chats at work** finish with what they started with. Their agent is a copy in the chat. A helper or an AI model deleted after the run began is read from the trash. A deleted app stays connected until the last chat that uses it has ended (`retireServer` in `mcpLeasePool.ts`), and a sign-in it renews until then is kept in the trash too. When FLUJO starts again meanwhile, the work that goes on brings the app back the same way (`bringBackDeletedApps` in `deletedApps.ts`).
 - **An agent whose AI model was deleted** goes on with the first other AI model it may use (`standInModel`), never with one outside its allowed list. When there is none, it says that it needs one.
 - **A stand-in list** (fallback policy) goes on with the AI models it still has.
-- **A step whose app was deleted** runs without the app.
+- **A step whose app was deleted** runs without the app. The chat names the app once, to the person and to the AI (`appsOfRun.ts`).
 - **An automation whose agent or app was deleted** stays switched on and says on its card that it needs another one. So does an agent whose helper was deleted. Both stand under "Needs you" in the chat list too, one entry for each deleted thing, where one choice solves all of them (`src/backend/services/pendingInputs/missingThings.ts`).
 
 The answer to a delete says this in numbers: `DeletedSummary` in `src/shared/types/trash.ts`. Routes that answer without a body carry it in the header `X-FLUJO-Deleted`.
