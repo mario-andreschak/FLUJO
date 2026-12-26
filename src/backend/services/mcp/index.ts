@@ -155,7 +155,7 @@ import {
   serverSupportsExternalAuthorization,
 } from "./externalAuthorization";
 import { revokeMcpAppRuntimeBrokerForServer } from '@/backend/mcpApps/runtimeBroker';
-import { refusal } from '@/shared/refusal';
+import { appGone, appOff } from './appRefusals';
 
 // Define a type for tool arguments
 type ToolArgs = Record<string, unknown>;
@@ -636,10 +636,7 @@ export class MCPService {
       // Disabled servers must not keep retry machinery alive either.
       this.clearRetryTimer(config.name);
       this.connectionRetryAttempts.delete(config.name);
-      return {
-        success: false,
-        ...refusal('app-off', `Server '${config.name}' is disabled. Enable it on the MCP page to use it.`, { name: config.name }),
-      };
+      return { success: false, ...appOff(config.name) };
     }
 
     const requestId = uuidv4();
@@ -1240,7 +1237,7 @@ export class MCPService {
       // Even without a live client, purge any lingering references so a stale entry
       // can never be observed by another instance after this call.
       this.deregisterClient(serverName);
-      return { success: false, ...refusal('app-gone', `Server ${serverName} not found`) };
+      return { success: false, ...appGone(serverName) };
     }
 
     let retirementFailure: McpRuntimeAuthorityRetirementError | undefined;
