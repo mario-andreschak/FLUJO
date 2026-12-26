@@ -14,5 +14,5 @@ export type QuietButtonProps = Omit<ButtonProps, 'variant' | 'color'> & {
 
 export default function QuietButton({ changes, ...props }: QuietButtonProps) {
   const isLookOnly = useIsLookOnly();
-  return changes && isLookOnly ? null : <Button LinkComponent={Link} {...props} variant="text" />;
+  return changes && isLookOnly ? null : <Button LinkComponent={props.target ? 'a' : Link} {...props} variant="text" />;
 }

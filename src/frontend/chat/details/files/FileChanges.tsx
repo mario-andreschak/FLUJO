@@ -12,6 +12,7 @@ import type { BroughtBackFiles, FileChange, FileStep } from '@/shared/types/earl
 import { Buttons, Quiet, Section, Trouble, Waiting } from '../pieces';
 import type { ItemProps } from '../types';
 import { useDoing } from '../useDoing';
+import { fileName } from './changes';
 import { useChangesOf, useServerCopy } from '../useServerCopy';
 import styles from './Files.module.css';
 
@@ -43,6 +44,7 @@ export default function FileChanges({ chatId, id }: ItemProps) {
   const { isBusy, problem, start } = useDoing();
   const [undone, setUndone] = useState<BroughtBackFiles>();
   const { file, steps } = copy.value ?? { steps: [] };
+  const shown = file?.shown ?? id;
   const isBack = undone?.files.some(({ outcome }) => outcome === 'back') === true;
 
   const bringBack = (paths: string[], calls?: number[]) => start(async () => {
@@ -53,7 +55,7 @@ export default function FileChanges({ chatId, id }: ItemProps) {
   return (
     <>
       <Waiting copy={copy} />
-      <p className={styles.path}>{file?.shown ?? id}</p>
+      {shown !== fileName(shown) && <p className={styles.path}>{shown}</p>}
       {file?.from && <Quiet>{t('files.before', { path: file.from })}</Quiet>}
       {file && <Notes of={file} />}
       {copy.value && !file && <Quiet>{t('files.asBefore')}</Quiet>}

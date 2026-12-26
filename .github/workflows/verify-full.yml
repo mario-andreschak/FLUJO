@@ -1276,6 +1276,15 @@ jobs:
         env:
           FLUJO_DRIVE_HOME: ${{ runner.temp }}/flujo-drive
         run: npm run journey:tool-approval
+      # What an AI does to the files of a person comes back: in an ordinary folder
+      # it writes, overwrites, moves and deletes, also with a command, without a
+      # question; one file and then the whole folder come back, after a restart
+      # too; and only a file FLUJO cannot keep asks before it is gone for good.
+      - name: Bring back what an AI did to a folder in the browser
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          FLUJO_DRIVE_HOME: ${{ runner.temp }}/flujo-drive
+        run: npm run journey:files
       # In-chat app views through a signed-in front door (#1336): the same build
       # in Localhost mode with the documented front door settings, behind a local
       # HTTPS gateway that needs a sign-in cookie. A browser signs in, opens a chat
@@ -1302,6 +1311,7 @@ jobs:
             ${{ runner.temp }}/flujo-drive/evidence/front-door/
             ${{ runner.temp }}/flujo-drive/evidence/tool-result-limit/
             ${{ runner.temp }}/flujo-drive/evidence/tool-approval-journey/
+            ${{ runner.temp }}/flujo-drive/evidence/files-journey/
             test-results/features-first-use/
             feature-first-use-artifacts/
           if-no-files-found: error

@@ -65,7 +65,7 @@ export interface FileStep {
   at: number;
   kind: FileChangeKind;
   from?: string;
-  /** The step of the agent that did it. */
+  /** The step of the agent that did it, when several of its steps speak in the chat. */
   node?: string;
   /** The person went back here. */
   isBack: boolean;

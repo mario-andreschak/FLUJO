@@ -938,9 +938,8 @@ describe('what FLUJO cannot bring back', () => {
     (await needsApproval(level, action, linux, given)).question;
 
   test('is asked before anything else, with the file it is about, and can never be allowed for good', async () => {
-    const film = '/home/anna/shop/film.mp4';
     for (const action of [command('rm -rf dist film.mp4'), command('git add . && rm film.mp4'), files('delete', { path: 'film.mp4' })]) {
-      expect(await asked(action, [{ reason: 'delete' }])).toEqual({ reason: 'deleteForGood', about: film });
+      expect(await asked(action, [{ reason: 'delete' }])).toEqual({ reason: 'deleteForGood', about: 'film.mp4' });
     }
     expect(await asked(command('rm ../film.mp4'), [{ reason: 'delete' }])).toEqual({ reason: 'deleteForGood', about: '/home/anna/film.mp4' });
     expect(await asked(command('rm film.mp4'), [], 'ask')).toMatchObject({ reason: 'deleteForGood' });

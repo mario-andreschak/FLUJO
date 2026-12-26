@@ -304,7 +304,10 @@ class EffectReader {
   /** What matters about it; first, when something would be gone for good. */
   async answer(): Promise<Question[]> {
     const gone = this.deleted.length > 0 ? await this.place.goneForGood(this.deleted) : undefined;
-    return gone ? [{ reason: 'deleteForGood', about: gone }, ...this.questions] : this.questions;
+    if (!gone) return this.questions;
+    const { folder } = this.place;
+    const about = folder !== undefined && holds(this.path, folder, gone) && this.path.relative(folder, gone);
+    return [{ reason: 'deleteForGood', about: about || gone }, ...this.questions];
   }
 
   /** Where a path leads to and where it stands: a link can be deleted, and so can what it leads to. */

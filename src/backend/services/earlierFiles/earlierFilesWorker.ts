@@ -41,8 +41,7 @@ export interface NamedFile {
 
 export interface KeptText {
   size: number;
-  text?: string;
-  isBinary?: true;
+  data?: Uint8Array;
   isLarge?: true;
   isMissing?: true;
 }

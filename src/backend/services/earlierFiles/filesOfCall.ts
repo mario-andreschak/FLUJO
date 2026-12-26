@@ -118,12 +118,14 @@ async function touchedBy({ serverName, toolName, args, conversationId, marks }: 
 function factsOf({ serverName, toolName, conversationId, ownerScope }: CallOnFiles): CallFacts {
   const made = toolCallOfRun();
   const own = conversationId ?? made?.conversationId ?? runOfOwnerScope(ownerScope)?.conversationId;
+  const state = own ? getConversationStates().get(own) : undefined;
+  const step = made?.node && state?.answer?.by.steps?.[made.node.nodeId];
   return {
     app: serverName,
     tool: toolName,
-    ...(own ? { conversation: own, chat: getConversationStates().get(own)?.rootConversationId ?? own } : {}),
+    ...(own ? { conversation: own, chat: state?.rootConversationId ?? own } : {}),
     ...(made ? { toolCall: made.toolCallId } : {}),
-    ...(made?.node ? { node: made.node.nodeName ?? made.node.nodeId } : {}),
+    ...(step ? { node: step } : {}),
     ...(linkedMachineAtWork() ? { machine: linkedMachineAtWork() } : {}),
   };
 }
