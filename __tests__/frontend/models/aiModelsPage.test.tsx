@@ -238,13 +238,18 @@ it('moves an AI far up a long list in one step, and back with Undo', async () =>
   await waitFor(() => expect(places()).toEqual(many.map(({ id }) => id)));
 });
 
-it('puts the focus on the next row after deleting, and on the row that Undo brings back', async () => {
-  renderPage(three(), { address: '/models?edit=GPT' });
+it('puts the focus on the next row after deleting, where the list stands, and on the row that Undo brings back', async () => {
+  const goBack = jest.spyOn(window.history, 'back');
+  renderPage(three());
+  await waitFor(() => expect(rowNames()).toHaveLength(3));
+  click(rows()[1]);
   await screen.findByRole('heading', { level: 2, name: 'GPT' });
   menuOf('GPT');
   choose('Delete');
   expect(rowNames()).toEqual(['Claude', 'Qwen']);
   await waitFor(() => expect(rows()[1]).toHaveFocus());
+  expect(goBack).not.toHaveBeenCalled();
+  expect(window.location.search).toBe('');
   click(await screen.findByRole('button', { name: 'Undo' }));
   await waitFor(() => expect(rowNames()).toEqual(['Claude', 'GPT', 'Qwen']));
   await waitFor(() => expect(rows()[1]).toHaveFocus());

@@ -131,7 +131,8 @@ export default function AppsPage() {
     const next = rowAfter(shown, ({ name }) => names.includes(name));
     setLast(({ visit }) => ({ name: next?.name, visit: visit + 1 }));
     setFocusName(next?.name);
-    if (wanted && names.includes(wanted.name)) address.close();
+    setAddedName(undefined);
+    if (wanted && names.includes(wanted.name)) address.leave();
     void deletion.remove(apps.filter(({ name }) => names.includes(name)));
   };
   const saveTogether = async (name: string, changes: AppChanges) => (await store.saveTogether(name, changes)).problem;
