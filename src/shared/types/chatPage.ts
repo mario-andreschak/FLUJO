@@ -654,6 +654,13 @@ export interface AnsweredMatter extends ChangeAnswer {
   answer: MatterAnswer;
   /** The machine on which somebody gave that answer before, when it is not the one that asks now. */
   by?: string;
+  /** What works with something else since this answer, by name. The action `put-back` on the same matter undoes it. */
+  changed?: ChangedPlaces;
+}
+
+export interface ChangedPlaces {
+  automations: string[];
+  agents: string[];
 }
 
 /** What was changed for the answers from here on. */

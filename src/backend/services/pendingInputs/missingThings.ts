@@ -1,5 +1,6 @@
 // What was deleted although automations or agents need it, as matters for the person.
 import isEqual from 'lodash/isEqual';
+import uniq from 'lodash/uniq';
 import { listPersonas } from '@/backend/services/enduringAgents/store';
 import { flowService } from '@/backend/services/flow';
 import { findUsesOfMissingFlows, needingAnotherFlow, replaceMissingFlow } from '@/backend/services/flow/flowDeletion';
@@ -9,15 +10,17 @@ import { findAutomationsOfMissingApps, needingAnotherApp, replaceMissingApp } fr
 import { agentsInTrash } from '@/backend/services/scheduler/agentsInTrash';
 import { currentSharedEditor } from '@/backend/services/sharedItems/guard';
 import { goneThing } from '@/backend/services/missing/goneThings';
+import { automationPutBack, type Replaced } from '@/backend/services/missing/replaced';
 import type { GoneKind } from '@/shared/types/gone';
 import {
-  MISSING, matterOfMissing, type Matter, type MatterAnswer, type MatterOptions, type MissingThing,
+  MISSING, matterOfMissing, type Matter, type MatterAnswer, type MatterOptions, type ChangedPlaces, type MissingThing,
 } from '@/shared/types/chatPage';
 import type { PlannedExecution } from '@/shared/types/plannedExecution';
 import { StorageKey } from '@/shared/types/storage';
 import { loadItem, runInWriteChain, saveItem } from '@/utils/storage/backend';
 import { agentsToChoose } from '@/shared/utils/agentsToChoose';
 import { createLogger } from '@/utils/logger';
+import { workspaceCacheKey } from '@/utils/workspace';
 import type { AnswerOutcome } from './answerPendingInput';
 
 const log = createLogger('backend/services/pendingInputs/missingThings');
@@ -30,6 +33,18 @@ interface Missing extends Pick<MissingThing, 'kind' | 'id' | 'automations' | 'ag
   /** Agents with memory are only for the person at this computer. */
   onlyHere: boolean;
 }
+
+/** What was given another one last, by the id of the matter, until it is undone. Whoever did it can undo it right after. */
+interface Replacement extends Replaced {
+  other: string;
+  onlyHere: boolean;
+}
+
+declare global {
+  var __flujoReplacements: Map<string, Replacement> | undefined;
+}
+
+const replacements = globalThis.__flujoReplacements ??= new Map();
 
 /** The places that rest, by the id of the matter. A place that needs the thing later asks again. */
 type AtRest = Record<string, string[]>;
@@ -127,19 +142,62 @@ export async function missingMatters(): Promise<{ matters: Matter[]; onlyHere: R
 
 export const isAboutMissing = (matterId: string): boolean => matterId.startsWith(`${MISSING}~`);
 
-async function replaceAgentWithMemory(id: string, personaId: string): Promise<string | boolean> {
+async function replaceAgentWithMemory(id: string, personaId: string): Promise<Replaced | undefined> {
   const executions = (await automationsWithoutTheirAgent()).get(id);
-  if (!executions) return false;
+  if (!executions) return undefined;
+  const replaced: Replaced = { automations: [], agents: [], putBack: [] };
   for (const execution of executions) {
     const { error } = await (await scheduler()).update(execution.id, { personaId, behaviorSlotKey: undefined });
-    if (error) return `Could not change automation "${execution.name}": ${error}.`;
+    if (error) return { ...replaced, error: `Could not change automation "${execution.name}": ${error}.` };
+    replaced.automations.push(execution.name);
+    replaced.putBack.push({ name: execution.name, run: await automationPutBack(execution) });
   }
-  return true;
+  return replaced;
 }
 
-async function replace({ kind, id }: Missing, other: string): Promise<string | boolean> {
+const isMissing = async (matterId: string) => (await allMissing()).find((missing) => matterOfMissing(missing) === matterId);
+
+async function giveAnother({ kind, id }: Missing, other: string): Promise<Replaced | undefined> {
   if (kind === 'app') return replaceMissingApp(id, other);
   return kind === 'agent' ? replaceMissingFlow(id, other, await currentSharedEditor()) : replaceAgentWithMemory(id, other);
+}
+
+const changedBy = ({ automations, agents }: ChangedPlaces): { changed?: ChangedPlaces } =>
+  automations.length + agents.length > 0 ? { changed: { automations, agents } } : {};
+
+/** What an earlier try with the same one changed before it had to stop belongs to it. */
+async function replace(thing: Missing, other: string): Promise<AnswerOutcome> {
+  const matterId = matterOfMissing(thing);
+  const now = await giveAnother(thing, other);
+  if (!now) return { outcome: 'not_waiting' };
+  const before = replacements.get(workspaceCacheKey(matterId));
+  const [first, ...rest] = before?.error && before.other === other ? [before, now] : [now];
+  const whole = rest.reduce<Replaced>((all, { automations, agents, putBack }) => ({
+    automations: uniq([...all.automations, ...automations]), agents: uniq([...all.agents, ...agents]), putBack: [...all.putBack, ...putBack],
+  }), first);
+  if (whole.putBack.length) replacements.set(workspaceCacheKey(matterId), { ...whole, other, onlyHere: thing.onlyHere, error: now.error });
+  return now.error ? { outcome: 'refused', status: 409, error: now.error } : { outcome: 'answered', conversationId: matterId, ...changedBy(whole) };
+}
+
+const onlyAtTheComputer: AnswerOutcome = { outcome: 'refused', status: 403, error: 'Only the person at the computer that runs FLUJO can answer this.' };
+
+/** Undoes it in the opposite order. What somebody changed since stays as it is. */
+async function putBack(matterId: string, fromThisComputer: boolean): Promise<AnswerOutcome> {
+  const key = workspaceCacheKey(matterId);
+  const replacement = replacements.get(key);
+  // The reply to the first Undo was lost: what needs the thing misses it again.
+  if (!replacement) return await isMissing(matterId) ? { outcome: 'answered', conversationId: matterId } : { outcome: 'not_waiting' };
+  if (replacement.onlyHere && !fromThisComputer) return onlyAtTheComputer;
+  replacements.delete(key);
+  const kept: string[] = [];
+  for (const { name, run } of replacement.putBack.toReversed()) {
+    const isBack = await run().catch((error: unknown) => {
+      log.warn('Something could not be given back what it worked with before', { matterId, name, error });
+      return false;
+    });
+    if (!isBack) kept.push(name);
+  }
+  return kept.length ? { outcome: 'refused', status: 409, error: `Not undone, because it was changed since: ${kept.join(', ')}.` } : { outcome: 'answered', conversationId: matterId };
 }
 
 async function bringBack({ kind, id }: Missing): Promise<string | boolean> {
@@ -152,18 +210,21 @@ async function bringBack({ kind, id }: Missing): Promise<string | boolean> {
 /** Answers a matter about something that is missing. `undefined`: it has no such action. */
 export async function answerMissing(matterId: string, { action, value }: MatterAnswer, fromThisComputer: boolean): Promise<AnswerOutcome | undefined> {
   const answered: AnswerOutcome = { outcome: 'answered', conversationId: matterId };
-  const thing = (await allMissing()).find((missing) => matterOfMissing(missing) === matterId);
+  if (action === 'put-back') return putBack(matterId, fromThisComputer);
+  const thing = await isMissing(matterId);
   // Nothing is missing any more: the reply to this answer was lost, or somebody else was faster.
-  if (!thing) return answered;
-  if (thing.onlyHere && !fromThisComputer) {
-    return { outcome: 'refused', status: 403, error: 'Only the person at the computer that runs FLUJO can answer this.' };
+  if (!thing) {
+    const earlier = action === 'replace' ? replacements.get(workspaceCacheKey(matterId)) : undefined;
+    return earlier?.other === value ? { ...answered, ...changedBy(earlier) } : answered;
   }
+  if (thing.onlyHere && !fromThisComputer) return onlyAtTheComputer;
   if (action === 'let-rest') {
     await changeAtRest((atRest) => ({ ...atRest, [matterId]: thing.places }));
     return answered;
   }
-  if (action !== 'bring-back' && (action !== 'replace' || typeof value !== 'string')) return undefined;
-  const done = action === 'bring-back' ? await bringBack(thing) : await replace(thing, value as string);
+  if (action === 'replace' && typeof value === 'string') return replace(thing, value);
+  if (action !== 'bring-back') return undefined;
+  const done = await bringBack(thing);
   if (typeof done === 'string') return { outcome: 'refused', status: 409, error: done };
   return done ? answered : { outcome: 'not_waiting' };
 }

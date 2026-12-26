@@ -71,6 +71,10 @@ describe('an agent that others need was deleted', () => {
     expect(server.given.get(REPORT)).toEqual({ action: 'replace', value: 'news' });
     expect(shownNames()).toEqual(['Shop']);
     expect(screen.getByText('Nothing to do here any more.')).toBeInTheDocument();
+    expect(screen.getByText('Changed to “News reader”: Morning, Noon, and Evening')).toBeInTheDocument();
+    await click('Undo');
+    expect(server.given.get(REPORT)).toEqual({ action: 'put-back' });
+    expect(screen.queryByText(/^Changed to/)).not.toBeInTheDocument();
   });
 
   it.each([['Bring it back', 'bring-back'], ['Leave it like this', 'let-rest']])('goes with "%s"', async (button, action) => {

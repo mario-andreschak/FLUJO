@@ -96,7 +96,7 @@ export function createChatStore(
   const drafts = createDrafts({ core, device, asking, uploads });
   const undos = createUndos(core);
   const sending = createSending({ api, asking, core, changes, lanes, device, drafts, uploads, chats, undos });
-  const actions = createActions({ api, asking, core, changes, chats, lanes, device, drafts, list, sending });
+  const actions = createActions({ api, asking, core, changes, chats, lanes, device, drafts, list, sending, undos });
   const work = createChatWork({ api, asking, core, chats });
   const talk = createTalkActions({ api, asking, core, changes, chats, lanes, drafts, sending, actions, work, undos });
 
