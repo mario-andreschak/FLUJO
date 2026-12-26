@@ -223,7 +223,7 @@ test.each([
   ['no program may run', { mayUsePrograms: false, maySignIn: false }, []],
   ['the sign-in belongs to somebody else', { mayUsePrograms: true, maySignIn: false }, ['Claude: Set up']],
 ])('no sign-in is offered that cannot be used: %s', async (_why, may, offered) => {
-  const computer = async () => ({ platform: 'linux', canInstall: false, hasClaude: false, isContainer: true, ...may });
+  const computer = async () => ({ ...thisComputer, platform: 'linux', canInstall: false, hasClaude: false, isContainer: true, ...may });
   await start({ isNew: true, services: { subscriptions: async () => [], computer } });
   write('Hello');
   send();
@@ -239,9 +239,23 @@ test('an AI that is ready on this computer comes first, with one click', async (
   const ways = within(await question());
   const use = await ways.findByRole('button', { name: 'newest: Use and send' });
   expect(ways.getAllByRole('button')[0]).toBe(use);
+  expect(use.className).toContain('MuiButton-contained');
+  expect(ways.getByText(/^Ready on this computer\./)).toBeTruthy();
   expect(ways.queryByRole('button', { name: /^An AI that runs here/ })).toBeNull();
   fireEvent.click(use);
   await waitFor(() => expect(server.gotText('Hello')).toBe(true));
+});
+
+test('an AI of another computer is not called one of this computer', async () => {
+  await start({ isNew: true, services: {
+    subscriptions: async () => [],
+    localAis: async () => localAisNow({ wholeContext: ['newest'], isOllamaHere: false, ollamaUrl: 'http://192.168.1.20:11434' }),
+  } });
+  write('Hello');
+  send();
+  const ways = within(await question());
+  expect(await ways.findByText('Ready in Ollama at http://192.168.1.20:11434. Costs nothing.')).toBeTruthy();
+  expect(ways.queryByText(/this computer/)).toBeNull();
 });
 
 test('Claude without its program says so before the click', async () => {
@@ -663,6 +677,32 @@ test('without an AI such an example asks for the folder, then who answers, and t
   const ways = within(await question());
   fireEvent.click(await ways.findByRole('button', { name: 'Claude: Use and send' }));
   await waitFor(() => expect(server.gotText(invoices)).toBe(true));
+});
+
+test('an example that has its folder before it is known who answers waits for the question', async () => {
+  const looking = heldAnswer<Model[]>();
+  const { server } = await start({ isNew: true, services: { ais: () => looking.answer } });
+  fireEvent.click(await screen.findByRole('button', { name: invoices }));
+  const sheet = within(await screen.findByRole('dialog'));
+  fireEvent.click(await sheet.findByRole('button', { name: /^website/ }));
+  await looking.give([]);
+  fireEvent.click(within(await question()).getByRole('button', { name: 'Claude: Use and send' }));
+  await waitFor(() => expect(server.gotText(invoices)).toBe(true));
+});
+
+test('an example that needs a folder is there for somebody who can choose one', async () => {
+  const [here] = knownWorkspaces.get();
+  knownWorkspaces.set([{ ...here, may: ['read', 'edit', 'run'] }]);
+  try {
+    const without = await start({ services: { projects: async () => [] } });
+    const examples = within(await screen.findByRole('group', { name: 'Examples' }));
+    expect(examples.getAllByRole('button').map(({ textContent }) => textContent)).toEqual(['Help me answer a customer who complains']);
+    without.unmount();
+    await start();
+    expect(await screen.findByRole('button', { name: invoices })).toBeTruthy();
+  } finally {
+    act(() => knownWorkspaces.set([here]));
+  }
 });
 
 test('who closes the choice of the folder keeps the words, and nothing is sent later', async () => {

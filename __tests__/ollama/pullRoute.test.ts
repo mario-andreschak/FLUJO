@@ -16,7 +16,7 @@ jest.mock('@/backend/services/ollama', () => ({
 
 import { DELETE, POST } from '@/app/api/local-models/pull/route';
 import * as ollama from '@/backend/services/ollama';
-import { loadingNow } from '@/backend/services/ollama/loading';
+import { loadedBefore, loadingNow } from '@/backend/services/ollama/loading';
 
 function postRequest(body: unknown): NextRequest {
   return new Request('http://localhost:4200/api/local-models/pull', {
@@ -165,5 +165,13 @@ describe('POST /api/local-models/pull', () => {
     expect((await DELETE(postRequest({ model: 'qwen3.5:2b' }))).status).toBe(200);
     expect((await drain(loading)).at(-1)).toEqual({ type: 'result', success: false, error: 'stopped' });
     expect(loadingNow()).toEqual([]);
+    expect(loadedBefore('qwen3.5:2b')).toBe(10);
+
+    (ollama.pull as jest.Mock).mockRejectedValue(new Error('no route to host'));
+    await drain(await POST(postRequest({ model: 'qwen3.5:2b' })));
+    expect(loadedBefore('qwen3.5:2b')).toBe(10);
+    (ollama.pull as jest.Mock).mockResolvedValue(undefined);
+    await drain(await POST(postRequest({ model: 'qwen3.5:2b' })));
+    expect(loadedBefore('qwen3.5:2b')).toBe(0);
   });
 });

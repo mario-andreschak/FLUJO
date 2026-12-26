@@ -1,4 +1,4 @@
-import { getOllamaUrl } from '@/utils/paths';
+import { ollamaAddresses } from '@/utils/paths';
 import { createLogger } from '@/utils/logger';
 import { createNdjsonParser } from '@/shared/utils/ndjson';
 
@@ -9,7 +9,7 @@ const log = createLogger('backend/services/ollama');
  *
  * FLUJO always talks to Ollama over HTTP (never by shelling out to the `ollama`
  * CLI), so this works identically whether Ollama runs in the same container, a
- * compose sidecar, or on the host. The base URL comes from {@link getOllamaUrl}.
+ * compose sidecar, or on the host. The base URL comes from {@link findOllama}.
  */
 
 /** A model already present on the Ollama server (subset of the /api/tags shape). */
@@ -31,9 +31,9 @@ export interface OllamaPullProgress {
  * Is an Ollama server reachable? Returns false for any error (connection
  * refused, timeout, non-2xx) so callers can branch without try/catch.
  */
-export async function isReachable(signal?: AbortSignal): Promise<boolean> {
+export async function isReachable(url: string): Promise<boolean> {
   try {
-    const res = await fetch(`${getOllamaUrl()}/api/tags`, { signal });
+    const res = await fetch(`${url}/api/tags`);
     return res.ok;
   } catch (err) {
     log.debug(`Ollama not reachable: ${err instanceof Error ? err.message : String(err)}`);
@@ -41,10 +41,18 @@ export async function isReachable(signal?: AbortSignal): Promise<boolean> {
   }
 }
 
+/** The first address where Ollama answers. While it answers nowhere, the last one: a container has nothing of its own. */
+export async function findOllama(): Promise<string> {
+  const addresses = ollamaAddresses();
+  const last = addresses.pop()!;
+  for (const address of addresses) if (await isReachable(address)) return address;
+  return last;
+}
+
 /** List the models already pulled on the Ollama server. Empty array on any error. */
-export async function listTags(signal?: AbortSignal): Promise<OllamaTag[]> {
+export async function listTags(url: string): Promise<OllamaTag[]> {
   try {
-    const res = await fetch(`${getOllamaUrl()}/api/tags`, { signal });
+    const res = await fetch(`${url}/api/tags`);
     if (!res.ok) return [];
     const body = (await res.json()) as { models?: OllamaTag[] };
     return Array.isArray(body.models) ? body.models : [];
@@ -58,8 +66,8 @@ export async function listTags(signal?: AbortSignal): Promise<OllamaTag[]> {
 export const WHOLE_CONTEXT = 200_000;
 
 /** How many tokens this installed model can hold at most, as Ollama says it. */
-async function longestContextOf(model: string): Promise<number> {
-  const res = await fetch(`${getOllamaUrl()}/api/show`, {
+async function longestContextOf(url: string, model: string): Promise<number> {
+  const res = await fetch(`${url}/api/show`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ model }),
@@ -73,9 +81,9 @@ async function longestContextOf(model: string): Promise<number> {
 const WHOLE_CONTEXT_COPY = '-flujo';
 
 /** The installed models that can hold the whole context. */
-export async function listWholeContextModels(): Promise<string[]> {
-  const names = (await listTags()).map(({ name }) => name).filter(name => !name.endsWith(WHOLE_CONTEXT_COPY));
-  const lengths = await Promise.all(names.map(name => longestContextOf(name).catch(() => 0)));
+export async function listWholeContextModels(url: string): Promise<string[]> {
+  const names = (await listTags(url)).map(({ name }) => name).filter(name => !name.endsWith(WHOLE_CONTEXT_COPY));
+  const lengths = await Promise.all(names.map(name => longestContextOf(url, name).catch(() => 0)));
   return names.filter((_, index) => lengths[index] >= WHOLE_CONTEXT);
 }
 
@@ -83,12 +91,12 @@ export async function listWholeContextModels(): Promise<string[]> {
  * Ollama starts a model with a few thousand tokens whatever it can hold, and a chat request cannot change that. So the
  * model gets a second name with the whole context as its setting. It shares its files with the first one.
  */
-export async function withWholeContext(model: string): Promise<string> {
-  if (await longestContextOf(model) < WHOLE_CONTEXT) {
+export async function withWholeContext(url: string, model: string): Promise<string> {
+  if (await longestContextOf(url, model) < WHOLE_CONTEXT) {
     throw new Error(`"${model}" cannot hold ${WHOLE_CONTEXT} tokens`);
   }
   const name = `${model}${model.includes(':') ? '' : ':latest'}${WHOLE_CONTEXT_COPY}`;
-  const res = await fetch(`${getOllamaUrl()}/api/create`, {
+  const res = await fetch(`${url}/api/create`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ model: name, from: model, parameters: { num_ctx: WHOLE_CONTEXT }, stream: false }),
@@ -113,7 +121,7 @@ export async function pull(
   onProgress: (progress: OllamaPullProgress) => void,
   signal?: AbortSignal
 ): Promise<void> {
-  const res = await fetch(`${getOllamaUrl()}/api/pull`, {
+  const res = await fetch(`${await findOllama()}/api/pull`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ model, stream: true }),

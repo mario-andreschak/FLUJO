@@ -1,8 +1,8 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { createLogger } from '@/utils/logger';
-import { getOllamaUrl, isLocalModelsEnabled, isOllamaHere } from '@/utils/paths';
+import { isLocalModelsEnabled, isOnThisComputer } from '@/utils/paths';
 import { probeCapability } from '@/backend/services/ollama/capability';
-import { isReachable, listTags, listWholeContextModels } from '@/backend/services/ollama';
+import { findOllama, isReachable, listTags, listWholeContextModels } from '@/backend/services/ollama';
 import { loadingNow } from '@/backend/services/ollama/loading';
 
 const log = createLogger('app/api/local-models/capability/route');
@@ -20,10 +20,11 @@ export const runtime = 'nodejs';
  */
 async function GET_handler(_request: Request) {
   try {
-    const [capability, reachable] = await Promise.all([probeCapability(), isReachable()]);
+    const ollamaUrl = await findOllama();
+    const [capability, reachable] = await Promise.all([probeCapability(), isReachable(ollamaUrl)]);
     // Only list installed models when the server is actually up.
     const [installedModels, wholeContext] = reachable
-      ? await Promise.all([listTags().then((tags) => tags.map((t) => t.name)), listWholeContextModels()])
+      ? await Promise.all([listTags(ollamaUrl).then((tags) => tags.map((t) => t.name)), listWholeContextModels(ollamaUrl)])
       : [[], []];
 
     return new Response(
@@ -32,8 +33,8 @@ async function GET_handler(_request: Request) {
         // is configured (FLUJO_OLLAMA_URL) even if it is still starting.
         enabled: reachable || isLocalModelsEnabled(),
         ollamaReachable: reachable,
-        ollamaUrl: getOllamaUrl(),
-        isOllamaHere: isOllamaHere(),
+        ollamaUrl,
+        isOllamaHere: isOnThisComputer(ollamaUrl),
         ...capability,
         installedModels,
         wholeContext,

@@ -4,6 +4,7 @@ export interface LocalAiOffer {
   model: string;
   /** What people call it. */
   name: string;
+  /** What is still to load of it, as far as FLUJO knows. */
   downloadBytes: number;
   /** What it takes while it answers with the whole context in mind. */
   memoryBytes: number;

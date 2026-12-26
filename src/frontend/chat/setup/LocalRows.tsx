@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { QuietButton } from '@/frontend/components/ui';
+import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { answererOfAi, type Answerer } from './answerers';
 import { ConnectFailed } from './Failed';
@@ -9,10 +9,11 @@ import { useSetupServices } from './services';
 import { useDoing } from './useDoing';
 import styles from './Setup.module.css';
 
-/** The AIs that are ready on this computer, each with one click. */
-export function LocalRows({ names, about, action = 'chat.connect.use', onConnected }: {
+/** The AIs that are ready in Ollama, each with one click. */
+export function LocalRows({ names, about, isMain = false, action = 'chat.connect.use', onConnected }: {
   names: readonly string[];
   about?: string;
+  isMain?: boolean;
   action?: 'chat.connect.use' | 'chat.connect.useAndSend';
   onConnected: (answerer: Answerer) => void;
 }) {
@@ -20,6 +21,7 @@ export function LocalRows({ names, about, action = 'chat.connect.use', onConnect
   const { connectLocal } = useSetupServices();
   const [chosen, setChosen] = useState<string>();
   const connecting = useDoing();
+  const Use = isMain ? MainButton : QuietButton;
   return (
     <>
       {names.map(name => (
@@ -28,7 +30,7 @@ export function LocalRows({ names, about, action = 'chat.connect.use', onConnect
             <strong>{name}</strong>
             {about && <span className={styles.value}>{about}</span>}
           </span>
-          <QuietButton
+          <Use
             className={styles.wayButton}
             loading={connecting.isBusy && name === chosen}
             disabled={connecting.isBusy && name !== chosen}
@@ -39,7 +41,7 @@ export function LocalRows({ names, about, action = 'chat.connect.use', onConnect
             }}
           >
             {t(action)}
-          </QuietButton>
+          </Use>
         </li>
       ))}
       {connecting.failed !== undefined && <li><ConnectFailed reason={connecting.failed} /></li>}

@@ -5,13 +5,27 @@ beforeEach(async () => { privateFixture = await installPrivateProfileFixture(); 
 afterEach(async () => { await privateFixture?.restore(); });
 
 
+import os from 'node:os';
+import path from 'node:path';
 import type { NextRequest } from 'next/server';
 
 import { GET, POST } from '@/app/api/setup/ai-cli/route';
+import { findInTerminal } from '@/backend/services/fleet/programCheck';
 import { AI_CLI_PACKAGES, buildWingetArgs } from '@/app/api/setup/ai-cli/winget';
 import { hostedCustomerInstallRefusal } from '@/backend/services/security/hostedCustomer';
 
+jest.mock('@/backend/services/fleet/programCheck', () => ({ ...jest.requireActual<object>('@/backend/services/fleet/programCheck'), findInTerminal: jest.fn(async () => null) }));
+
 describe('AI CLI setup route', () => {
+  it.each([
+    [path.join(os.homedir(), '.local', 'bin', 'claude'), '~/.local/bin/claude auth login'],
+    [path.resolve('/usr/bin/claude'), 'claude auth login'],
+  ])('names the command that a terminal finds for Claude Code in %s', async (program, loginCommand) => {
+    jest.mocked(findInTerminal).mockImplementation(async command => command === 'claude' ? program : null);
+    const response = await GET(new Request('http://localhost:4200/api/setup/ai-cli') as unknown as NextRequest);
+    expect(await response.json()).toMatchObject({ claude: { installed: true, loginCommand } });
+  });
+
   it('reports the server platform and installation mode without installing anything', async () => {
     const response = await GET(new Request('http://localhost:4200/api/setup/ai-cli') as unknown as NextRequest);
     expect(response.status).toBe(200);

@@ -3,6 +3,7 @@ import { execFile } from 'child_process';
 import { statfs } from 'fs/promises';
 import type { LocalAiOffer } from '@/shared/types/model/localAis';
 import { createLogger } from '@/utils/logger';
+import { loadedBefore } from './loading';
 
 const log = createLogger('backend/services/ollama/capability');
 
@@ -107,14 +108,16 @@ function detectNvidiaVramBytes(): Promise<number | null> {
   });
 }
 
+let nvidiaVramBytes: number | null = null;
+
 async function detectGpu(): Promise<GpuInfo | null> {
   // Apple Silicon uses unified memory shared with the GPU, so treat system RAM as
   // available VRAM rather than probing (there is no nvidia-smi equivalent).
   if (os.platform() === 'darwin' && os.arch() === 'arm64') {
     return { vendor: 'apple', vramBytes: os.totalmem() };
   }
-  const nvidia = await detectNvidiaVramBytes();
-  return nvidia ? { vendor: 'nvidia', vramBytes: nvidia } : null;
+  nvidiaVramBytes ??= await detectNvidiaVramBytes();
+  return nvidiaVramBytes ? { vendor: 'nvidia', vramBytes: nvidiaVramBytes } : null;
 }
 
 /** Probe the local hardware and derive what fits it. */
@@ -131,7 +134,7 @@ export async function probeCapability(): Promise<HardwareCapability> {
     arch: os.arch(),
     gpu,
     suggestedModel: offers[0]?.model ?? null,
-    offers,
+    offers: offers.map(offer => ({ ...offer, downloadBytes: Math.max(0, offer.downloadBytes - loadedBefore(offer.model)) })),
     leastRamBytes,
   };
 }

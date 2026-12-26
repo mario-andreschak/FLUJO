@@ -40,6 +40,8 @@ export interface SetupComputer {
   /** FLUJO can install a program there with one click. */
   canInstall: boolean;
   hasClaude: boolean;
+  /** The command that signs in to Claude Code, as a terminal there finds it. */
+  claudeLogin: string;
   isContainer: boolean;
   /** Where the sign-in needs another command than usual. */
   codexLogin?: string;
@@ -52,7 +54,7 @@ export interface SetupComputer {
 type InstalledProgram = 'claude' | 'ollama';
 
 /** What a person knows of it who may not use it. */
-const OF_OTHERS: SetupComputer = { platform: '', canInstall: false, hasClaude: false, isContainer: false, mayUsePrograms: false, maySignIn: false };
+const OF_OTHERS: SetupComputer = { platform: '', canInstall: false, hasClaude: false, claudeLogin: '', isContainer: false, mayUsePrograms: false, maySignIn: false };
 
 /** Ways to connect an AI. Each returns the AI that answers from then on. */
 export interface Connecting {
@@ -231,13 +233,14 @@ export function createConnecting(): Connecting {
         oneClickInstall: boolean;
         installMode: string;
         codex: { loginCommand?: string };
-        claude: { installed: boolean };
+        claude: { installed: boolean; loginCommand: string };
         access: { programs: boolean; signIn: boolean };
       }>(await fetch('/api/setup/ai-cli', { cache: 'no-store' }));
       return {
         platform,
         canInstall: oneClickInstall,
         hasClaude: claude.installed,
+        claudeLogin: claude.loginCommand,
         isContainer: installMode === 'container',
         codexLogin: codex.loginCommand,
         mayUsePrograms: access.programs,

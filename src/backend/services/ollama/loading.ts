@@ -13,10 +13,14 @@ interface Loading {
   stop: () => void;
 }
 
-const host = globalThis as typeof globalThis & { __flujoLocalAiLoadings?: Map<string, Loading> };
+const host = globalThis as typeof globalThis & { __flujoLocalAiLoadings?: Map<string, Loading>; __flujoLocalAiParts?: Map<string, number> };
 const loadings = host.__flujoLocalAiLoadings ??= new Map();
+const parts = host.__flujoLocalAiParts ??= new Map();
 
 export const loadingNow = (): LocalAiLoading[] => [...loadings.values()].map(({ now }) => now);
+
+/** What Ollama has of an AI whose loading broke off or was stopped. */
+export const loadedBefore = (model: string): number => parts.get(model) ?? 0;
 
 export const stopLoading = (model: string): void => loadings.get(model)?.stop();
 
@@ -54,7 +58,10 @@ export async function loadLocalAi(model: string, listener: Listener, signal?: Ab
   if (!loading) {
     const stopped = new AbortController();
     const begun = { now: { model, loadedBytes: 0, totalBytes: 0 }, listeners: new Set([listener]) };
-    const isDone = load(begun, stopped.signal).finally(() => loadings.delete(model));
+    const isDone = load(begun, stopped.signal).then(() => { parts.delete(model); }, error => {
+      parts.set(model, Math.max(loadedBefore(model), begun.now.loadedBytes));
+      throw error;
+    }).finally(() => loadings.delete(model));
     loading = { ...begun, isDone, stop: () => stopped.abort() };
     loadings.set(model, loading);
   }

@@ -73,11 +73,37 @@ test('loading can be stopped, which is no error', async () => {
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
-test('an AI without room on the disk says how much is missing instead of failing later', async () => {
-  await open({ freeDiskBytes: 3e9 });
-  expect(await screen.findByText('Needs 3.3 GB of free space on the disk. Only 3 GB is free.')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Qwen3.5 4B: Load' })).not.toBeInTheDocument();
-  expect(await button('Qwen3.5 2B: Load')).toBeInTheDocument();
+test('a disk that looks too full is a hint, and the AI can be loaded all the same', async () => {
+  const loadLocal = jest.fn(() => new Promise<void>(() => undefined));
+  await open({ freeDiskBytes: 3e9 }, { loadLocal });
+  expect(await screen.findByText('Loads 3.3 GB. Only 3 GB of the disk is free, so it may not fit.')).toBeInTheDocument();
+  expect(await button('Qwen3.5 2B: Load')).toHaveClass('MuiButton-contained');
+  fireEvent.click(await button('Qwen3.5 4B: Load'));
+  expect(loadLocal).toHaveBeenCalledWith('qwen3.5:4b', expect.any(Function), expect.any(AbortSignal));
+});
+
+test('a loading that was joined ends with its AI connected, also when Ollama has it first', async () => {
+  jest.useFakeTimers({ advanceTimers: true });
+  try {
+    const loading = heldAnswer<void>();
+    const { onConnected, become } = await open({ loading: [{ model: 'qwen3.5:4b', loadedBytes: 3e9, totalBytes: 3.3e9 }] }, { loadLocal: () => loading.answer });
+    expect(await screen.findByRole('progressbar', { name: 'Qwen3.5 4B' })).toBeInTheDocument();
+    become({ wholeContext: ['qwen3.5:4b'] });
+    await act(() => jest.advanceTimersByTimeAsync(5000));
+    await loading.give(undefined);
+    await waitFor(() => expect(onConnected).toHaveBeenCalledWith({ kind: 'ai', id: 'small', name: 'qwen3.5:4b' }));
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('a FLUJO in a container says where it looks for Ollama, with the place for another address open', async () => {
+  await open({ ollamaReachable: false, ollamaUrl: 'http://host.docker.internal:11434' }, {
+    computer: async () => ({ ...thisComputer, canInstall: false, isContainer: true }),
+  });
+  expect(await screen.findByText(/on the computer around it, at http:\/\/host\.docker\.internal:11434\./)).toBeInTheDocument();
+  expect(screen.queryByText(/notices that by itself/)).not.toBeInTheDocument();
+  expect(await button('Ollama runs on another computer')).toHaveAttribute('aria-expanded', 'true');
 });
 
 test('a computer that is too small is told so, with a way that works', async () => {
@@ -117,6 +143,7 @@ test('Look again takes the old error away', async () => {
 test('an Ollama on another computer is named by its address, and nothing is loaded there', async () => {
   await open({ isOllamaHere: false, ollamaUrl: 'http://box:11434' });
   expect(await screen.findByText(/^Ollama runs at http:\/\/box:11434, but none of its AIs/)).toBeInTheDocument();
+  expect(screen.getByText(/^This AI works in Ollama on another computer, at http:\/\/box:11434\./)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /: Load$/ })).not.toBeInTheDocument();
   expect(await button('Ollama runs on another computer')).toHaveAttribute('aria-expanded', 'true');
 });
