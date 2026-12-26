@@ -1,8 +1,9 @@
 import type { Page } from '@playwright/test';
 
-/** Texts that are cut off and a page that is wider than its window. */
+/** Texts a person sees cut off and a page that is wider than its window. */
 export const cutOff = (page: Page): Promise<string[]> => page.evaluate(() => {
-  const isCut = (node: HTMLElement) => node.clientWidth > 1
+  const isCut = (node: HTMLElement) => node.checkVisibility()
+    && node.clientWidth > 1
     && node.scrollWidth > node.clientWidth + 1
     && getComputedStyle(node).overflowX !== 'visible'
     && !node.matches('input, textarea')

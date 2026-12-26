@@ -8,10 +8,13 @@ import {
   type PersonaShardedCollection,
   writeFileAtomic,
 } from '@/utils/storage/backend';
+import { createLogger } from '@/utils/logger';
 import { getWorkspaceDbDir } from '@/utils/workspace';
 
-import { splitSharedIndexes } from './indexing';
+import { sharedIndexesAreSplit } from './indexing';
 import { withWorkspaceRuntimeLock } from './runtimeLock';
+
+const log = createLogger('backend/services/enduringAgents/directoryShardingMigration');
 
 const MIGRATION_ID = 'enduring-agent-directory-sharding-v2';
 const MIGRATION_VERSION = 2 as const;
@@ -87,7 +90,7 @@ async function saveState(state: DirectoryShardingMigrationState): Promise<void> 
  */
 export function migrateEnduringAgentDirectoryShards(): Promise<void> {
   return withWorkspaceRuntimeLock(MIGRATION_ID, async (lock) => {
-    await splitSharedIndexes();
+    await sharedIndexesAreSplit().catch(error => log.warn('The old indexes are not taken apart yet. The first one who needs them tries again.', error));
     const state = await loadState();
     if (state.status === 'completed') return;
 

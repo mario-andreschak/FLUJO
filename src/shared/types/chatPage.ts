@@ -25,8 +25,8 @@ export type ChatRunStatus =
   | 'error'
   | 'capped';
 
-/** The last step of a working chat: a sentence of the catalogs, or the words of the program that works. */
-export type ChatActivity = string | StepSentence;
+/** The last step of a working chat, with its start until its result is there. In a meeting: the last line of who writes. */
+export type ChatActivity = string | StepSentence & { startedAt?: number };
 
 /** What a list needs to know of an error to say in a few words why a chat ended. */
 export const END_REASON = ['message', 'code', 'errorClass', 'httpStatus', 'providerType', 'provider', 'app', 'fleet'] as const;

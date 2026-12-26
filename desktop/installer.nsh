@@ -3,10 +3,48 @@
 !include "getProcessInfo.nsh"
 Var pid
 
+; The one line of the setup window, found the way the packager finds it.
+!macro sayInWindow TEXT
+  ${ifNot} ${Silent}
+    FindWindow $0 "#32770" "" $hwndparent
+    FindWindow $0 "#32770" "" $hwndparent $0
+    GetDlgItem $0 $0 1000
+    SendMessage $0 ${WM_SETTEXT} 0 "STR:${TEXT}"
+  ${endIf}
+!macroend
+
 !macro customCheckAppRunning
   ${if} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+    !ifndef BUILD_UNINSTALLER
+      ${Switch} $LANGUAGE
+        ${Case} ${LANG_SPANISHINTERNATIONAL}
+          !insertmacro sayInWindow "Esperando a que FLUJO lo guarde todo…"
+          ${Break}
+        ${Case} ${LANG_GERMAN}
+          !insertmacro sayInWindow "Wartet, bis FLUJO alles gespeichert hat …"
+          ${Break}
+        ${Case} ${LANG_FRENCH}
+          !insertmacro sayInWindow "Attend que FLUJO ait tout enregistré…"
+          ${Break}
+        ${Case} ${LANG_ITALIAN}
+          !insertmacro sayInWindow "Attende che FLUJO salvi tutto…"
+          ${Break}
+        ${Case} ${LANG_PORTUGUESE}
+        ${Case} ${LANG_PORTUGUESEBR}
+          !insertmacro sayInWindow "Aguardando o FLUJO salvar tudo…"
+          ${Break}
+        ${Case} ${LANG_SIMPCHINESE}
+          !insertmacro sayInWindow "正在等待 FLUJO 保存全部内容…"
+          ${Break}
+        ${Default}
+          !insertmacro sayInWindow "Waiting until FLUJO has saved everything…"
+      ${EndSwitch}
+    !endif
     nsExec::Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --quit'
     Pop $0
+    !ifndef BUILD_UNINSTALLER
+      !insertmacro sayInWindow "$(installing)"
+    !endif
   ${endIf}
   !insertmacro IS_POWERSHELL_AVAILABLE
   !insertmacro _CHECK_APP_RUNNING

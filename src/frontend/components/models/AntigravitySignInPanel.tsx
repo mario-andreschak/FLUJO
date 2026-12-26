@@ -20,6 +20,8 @@ import { antigravityProblemWords, type AntigravityPanelProblem } from './antigra
  * signed in and fails with FLUJO's reason otherwise. Nothing checks on a timer.
  */
 export type AntigravityAccountStatus =
+  /** Nobody asked yet: asking can open Google's sign-in page. */
+  | { kind: 'not_asked' }
   | { kind: 'loading' }
   | { kind: 'signed_in' }
   | { kind: 'failed'; error: unknown };
@@ -211,6 +213,7 @@ export default function AntigravitySignInPanel({ status, onChanged }: Antigravit
         </Stack>
       );
     }
+    if (status.kind === 'not_asked') return <Box>{signInButton}</Box>;
     if (status.kind === 'loading') return <Waiting text={t('models.antigravitySignIn.loading')} />;
     if (status.kind === 'signed_in') {
       return (

@@ -5,6 +5,7 @@ import type { FileReference } from '@/shared/types/chatPage';
 import type { FlujoNoticeKind } from '@/shared/types/flujoNotice';
 import { mediaDataUrl, type ModelMediaPart } from '@/shared/types/model/media';
 import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
+import { automationMessageOf, type AutomationMessage } from '@/shared/utils/automationMessage';
 import type { SavedFile } from './types';
 
 /** FLUJO begins the message of another agent with a line in brackets that tells the AI who wrote it. The person sees the name above. */
@@ -14,10 +15,19 @@ function partsOf({ content }: FlujoChatMessage) {
   return Array.isArray(content) ? content : [];
 }
 
-export function textOf(message: FlujoChatMessage): string {
-  const text = typeof message.content === 'string'
+function writtenIn(message: FlujoChatMessage): string {
+  return typeof message.content === 'string'
     ? message.content
     : partsOf(message).flatMap(part => part.type === 'text' ? [part.text] : []).join('\n\n');
+}
+
+/** What an automation told the AI at its start, or while it worked. */
+export function byAutomation(message: FlujoChatMessage): AutomationMessage | undefined {
+  return message.role === 'user' ? automationMessageOf(writtenIn(message)) : undefined;
+}
+
+export function textOf(message: FlujoChatMessage): string {
+  const text = byAutomation(message)?.told ?? writtenIn(message);
   return message.agentMessage ? text.replace(SENDER_LINE, '') : text;
 }
 

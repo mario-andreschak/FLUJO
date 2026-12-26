@@ -10,7 +10,7 @@ import type {
 } from '@/shared/types/plannedExecution';
 import { mcpEventDelivery, mcpEventSource, type McpEventDeliveryMode } from '@/shared/types/plannedExecution';
 import { mcpEventFingerprint, verifyMcpEventSignature } from './triggers/mcpEvent';
-import { composeTriggerPrompt } from './triggerPrompt';
+import { composeTriggerPrompt } from '@/shared/utils/automationMessage';
 import type { EventSteeringOutcome, EventSteeringRequest } from './eventSteering';
 import type { McpInboundEvent } from '@/backend/services/mcp/inboundEvents';
 import type { ChannelDeliveryOutcome } from './triggers/claudeChannel';

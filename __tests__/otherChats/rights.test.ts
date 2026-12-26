@@ -10,7 +10,7 @@ import JSZip from 'jszip';
 import { NextRequest } from 'next/server';
 import { DELETE } from '@/app/api/chat-imports/[importId]/route';
 import { GET, POST } from '@/app/api/chat-imports/route';
-import { GET as look, POST as bring } from '@/app/api/chat-imports/here/route';
+import { DELETE as closeLine, GET as look, POST as bring } from '@/app/api/chat-imports/here/route';
 import { hashPassword } from '@/backend/services/accounts/passwords';
 import { createAccountSession } from '@/backend/services/accounts/sessions';
 import { mutateAccounts } from '@/backend/services/accounts/store';
@@ -33,7 +33,7 @@ const person = (name: string, change: Partial<AccountUser> = {}): AccountUser =>
   id: `u_${name.padEnd(20, '0')}`, name, displayName: name, passwordHash, role: 'member', hostAccess: false, disabled: false,
   generation: 1, createdAt: now - 1000, ...change,
 });
-let [admin, anna, ben]: AccountUser[] = [];
+let [admin, anna, ben, cleo, dana]: AccountUser[] = [];
 
 let restore: () => Promise<void>;
 let dir: string;
@@ -44,21 +44,22 @@ beforeAll(async () => {
   ({ dir, restore } = await useTemporaryDataDir());
   passwordHash = await hashPassword('a long enough test passphrase', TEST_LOG_N);
   [admin, anna, ben] = [person('admin', { role: 'admin' }), person('anna'), person('ben')];
+  [cleo, dana] = [person('cleo', { hostAccess: true }), person('dana', { hostAccess: true })];
   const chats = path.join(dir, 'home', '.claude', 'projects', 'shop');
   await fs.mkdir(chats, { recursive: true });
   Object.assign(process.env, { CLAUDE_CONFIG_DIR: path.join(dir, 'home', '.claude'), CODEX_HOME: path.join(dir, 'home', '.codex') });
   await fs.writeFile(path.join(chats, 's.jsonl'), `${JSON.stringify({ uuid: '1', parentUuid: null, type: 'user', message: { role: 'user', content: 'Secret of the admin' } })}\n`);
   for (const name of ['default-workspace', 'team-ws']) await fs.mkdir(path.join(dir, 'workspaces', name), { recursive: true });
   await mutateAccounts(() => ({
-    schemaVersion: 1, enabled: true, revision: 0, users: [admin, anna, ben], apiTokens: [],
+    schemaVersion: 1, enabled: true, revision: 0, users: [admin, anna, ben, cleo, dana], apiTokens: [],
     teams: [{ id: 't_team0000000000000000', name: 'team', createdAt: now, generation: 1,
-      members: [anna, ben].map(({ id }) => ({ userId: id, role: 'member', state: 'member' })) }],
+      members: [anna, ben, cleo, dana].map(({ id }) => ({ userId: id, role: 'member', state: 'member' })) }],
     workspaces: {
       'default-workspace': { ownerType: 'user', ownerId: admin.id, assignedAt: now },
       'team-ws': { ownerType: 'team', ownerId: 't_team0000000000000000', assignedAt: now },
     },
   }) as never);
-  for (const one of [admin, anna, ben]) cookies.set(one, `flujo-session=${(await createAccountSession(one)).token}`);
+  for (const one of [admin, anna, ben, cleo, dana]) cookies.set(one, `flujo-session=${(await createAccountSession(one)).token}`);
 });
 afterAll(async () => {
   await runWithWorkspace('team-ws', stopBringingIn);
@@ -94,6 +95,15 @@ it('shows the chats of the account FLUJO runs under only to those who may see it
     expect(refused.status).toBe(403);
     expect(JSON.stringify(await refused.json())).not.toContain('Secret');
   }
+});
+
+it('closes the line on the start page for the one person who closed it, and keeps the list for them', async () => {
+  const appsFor = async (who: AccountUser) => (await (await call(look, request(who, 'GET', '/api/chat-imports/here?apps=1'))).json()).apps;
+  expect(await appsFor(cleo)).toEqual(['claude-code']);
+  expect((await call(closeLine, request(cleo, 'DELETE', '/api/chat-imports/here'))).status).toBe(204);
+  expect(await appsFor(cleo)).toEqual([]);
+  expect(await appsFor(dana)).toEqual(['claude-code']);
+  expect((await (await call(look, request(cleo, 'GET', '/api/chat-imports/here'))).json()).chats).toHaveLength(1);
 });
 
 it('asks again who may see the folders when the work is done', async () => {

@@ -152,6 +152,24 @@ it('the link to the failures opens "Needs you" and shows the first of them, behi
   expect(isSeen('Failed 0')).toBe(true);
 });
 
+it('a long group that is open can be closed from everywhere in it, and then its heading is seen', async () => {
+  const server = new StandInServer();
+  for (let index = 0; index < 40; index += 1) server.addChat(failed(index));
+  for (let index = 0; index < 40; index += 1) server.addChat({ id: `Chat ${index}`, title: `Chat ${index}`, updatedAt: hoursAgo(1) - index, source: 'chat' });
+  await openPage(server);
+  fireEvent.click(screen.getByRole('button', { name: 'Show all 40' }));
+  await pass();
+  await scrollTo(20 * ROW);
+  const fewer = screen.getByRole('button', { name: 'Show fewer' });
+  expect(fewer.closest('.stays')).not.toBeNull();
+  fireEvent.keyDown(document.querySelector('[data-chat="Failed 25"] a')!, { key: 'Home' });
+  await scrollTo(20 * ROW);
+  fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }));
+  await pass();
+  expect(scroller().scrollTop).toBe(0);
+  expect(document.querySelector('.stays')).toBeNull();
+});
+
 it('the chat that is opened comes into view once, and what changes afterwards moves nothing', async () => {
   const { server } = await openLongList();
   act(() => window.history.pushState(null, '', '/chat?conversation=Chat%20200'));

@@ -77,6 +77,7 @@ describe('what a chat works on', () => {
     const says = (message: string) => ({ type: 'tool:progress', toolCallId: 'a', name: 'bash__run', progress: 1, message }) as Facts;
     expect(after(begun, call, says('one'), says('two\nthree\n'))?.steps).toMatchObject([{ id: 'a', state: 'working', said: 'three' }]);
     expect(after(begun, call, says('one'), says(' '))?.steps).toMatchObject([{ said: 'one' }]);
+    expect(after(begun, call, says('one'), says('[command still running: 10s]'))?.steps).toMatchObject([{ said: 'one' }]);
     expect(after(begun, says('one'))?.steps).toEqual([]);
   });
 });

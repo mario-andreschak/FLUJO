@@ -1,19 +1,20 @@
 import type { MCPServerConfig, MCPStdioConfig } from '@/shared/types/mcp';
 import { getCurrentWorkspace } from '@/utils/workspace';
-import { getExposureMode } from '@/utils/http/exposureMode';
 import { TrustedHostMcpError } from '../security/trustedHostMcp';
 import { isSameApp } from './connectionNames';
 import { launchForm } from './launchForm';
 
-/** Preserve native localhost installations that have not selected a private policy. */
+/**
+ * Whether an app may start with what its settings say, because this FLUJO uses no private approvals.
+ * How FLUJO is reached is not part of it: who may start programs here is decided by `hostAccess.ts`.
+ */
 export function localHostMcpAllowed(config: MCPServerConfig): boolean {
   return config.transport === 'stdio' && !config.disabled
     && config.isolation === undefined && config.trustedHost === undefined
     && process.env.FLUJO_OWNER_AUTH_FILE === undefined
     && process.env.FLUJO_MCP_TRUSTED_HOST_FILE === undefined
     && process.env.FLUJO_MCP_ISOLATION_FILE === undefined
-    && process.env.FLUJO_WORKER_MODE !== '1'
-    && getExposureMode() === 'localhost';
+    && process.env.FLUJO_WORKER_MODE !== '1';
 }
 
 interface LocalHostTransport {
