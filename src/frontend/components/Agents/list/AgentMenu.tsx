@@ -37,7 +37,7 @@ export default function AgentMenu({ item, folders, actions }: { item: AgentItem;
           { key: 'folder', label: t('ui.list.folder'), onSelect: () => setFolderAt(place) },
           { key: 'duplicate', label: t('ui.list.duplicate'), onSelect: actions.duplicate },
           { key: 'share', label: t('agents.share'), href: agentPageAddress(item.id, { tab: 'share' }) },
-          { key: 'link', label: t('magicLink.copy'), onSelect: () => void copyText(magicLinkUrl({ kind: 'flow', id: item.id })).then(setCopied) },
+          { key: 'link', label: t('magicLink.copy'), onSelect: () => void copyText(magicLinkUrl({ kind: 'flow', id: item.id })).then(setCopied), onlyLooks: true },
           { key: 'delete', label: t('ui.list.delete'), onSelect: actions.remove },
         ]}
       />

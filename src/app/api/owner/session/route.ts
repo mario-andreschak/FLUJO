@@ -1,3 +1,5 @@
+import { forgetPhonesOf } from '@/backend/services/phones';
+import { isSessionOf } from '@/backend/services/phones/whoHears';
 import { resolveOwnerRequest } from '@/backend/services/security/ownerAccess';
 import { createOwnerSession, ownerBrowserRequestAllowed, revokeOwnerSession } from '@/backend/services/security/ownerSession';
 
@@ -28,6 +30,10 @@ export async function GET(request: Request): Promise<Response> {
 
 export async function DELETE(request: Request): Promise<Response> {
   if (!ownerBrowserRequestAllowed(request, true)) return response({ error: 'Forbidden' }, 403);
-  try { return response({ authenticated: false }, 200, await revokeOwnerSession(request)); }
+  try {
+    const cookie = await revokeOwnerSession(request);
+    await forgetPhonesOf(isSessionOf(request));
+    return response({ authenticated: false }, 200, cookie);
+  }
   catch { return response({ error: 'Owner authentication is unavailable.' }, 503); }
 }

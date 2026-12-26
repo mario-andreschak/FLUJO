@@ -51,7 +51,7 @@ export default function AppForm({ step }: { step: FlowNode }) {
         <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
           <StatusLabel state="needs-you" label={t(app.disabled ? 'agentEdit.app.isOff' : 'agentEdit.app.noTools')} detail={app.disabled ? undefined : error ?? undefined} />
           <Failed reason={starting.failed}>{t('agentEdit.app.notStarted')}</Failed>
-          <QuietButton loading={starting.isBusy} onClick={() => void starting.run(start)}>{t(app.disabled ? 'agentEdit.app.switchOn' : 'common.tryAgain')}</QuietButton>
+          <QuietButton changes loading={starting.isBusy} onClick={() => void starting.run(start)}>{t(app.disabled ? 'agentEdit.app.switchOn' : 'common.tryAgain')}</QuietButton>
         </Stack>
       )}
       {app && !app.disabled && !error && (isLoading && !tools.length

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { IconButton } from '@mui/material';
 import CloseRounded from '@mui/icons-material/CloseRounded';
+import { useMay } from '@/frontend/access/rights';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
@@ -16,7 +17,9 @@ export function BringInLine() {
   const { t, formatList } = useI18n();
   const { settings, settingsHydrated, updateSettings } = useStorage();
   const [open, setOpen] = useState(false);
-  const isWanted = settingsHydrated && settings.otherChatsLine !== 'gone';
+  const mayChange = useMay('edit');
+  const mayUseComputer = useMay('host');
+  const isWanted = mayChange && mayUseComputer && settingsHydrated && settings.otherChatsLine !== 'gone';
   const { value } = useReading<{ apps: OtherApp[] }>(isWanted ? '/api/chat-imports/here?apps=1' : null);
   const settle = () => { void updateSettings(now => ({ ...now, otherChatsLine: 'gone' })); };
   const apps = value?.apps ?? [];

@@ -97,14 +97,21 @@ describe('discoverWorkspaces (#1427)', () => {
     expect(await discoverWorkspaces({ request: unreadable })).toEqual({ kind: 'owner-auth' });
   });
 
-  it('stops with the server message when the accounts file is damaged (#574)', async () => {
+  it('stops when the accounts file is damaged (#574)', async () => {
     const request = jest.fn().mockResolvedValue({
       ok: false, status: 503, headers: { get: () => '30' },
       json: async () => ({ error: 'Sign-in is unavailable because the accounts file is damaged.', code: 'ACCOUNTS_DAMAGED' }),
     });
-    expect(await discoverWorkspaces({ request })).toEqual({
-      kind: 'accounts-damaged', message: 'Sign-in is unavailable because the accounts file is damaged.',
-    });
+    expect(await discoverWorkspaces({ request })).toEqual({ kind: 'accounts-damaged' });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['SIGN_IN_NOT_SET_UP', 'no-sign-in'],
+    ['OWNER_AUTH_UNAVAILABLE', 'owner-file-unusable'],
+  ])('stops at once when nobody can sign in (%s)', async (code, kind) => {
+    const request = jest.fn().mockResolvedValue({ ok: false, status: 503, json: async () => ({ code }) });
+    expect(await discoverWorkspaces({ request })).toEqual({ kind });
     expect(request).toHaveBeenCalledTimes(1);
   });
 

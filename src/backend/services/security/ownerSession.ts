@@ -67,6 +67,11 @@ function cookie(request: Request, origin: URL): string | null {
   return tokenPattern.test(value) ? value : null;
 }
 
+/** The browser session of a request, whether it is still valid or not. */
+export function ownerSessionToken(request: Request): string | null {
+  return process.env.FLUJO_OWNER_BROWSER_ORIGIN ? cookie(request, browserOrigin()) : null;
+}
+
 async function privateDirectory(filename: string, create = false): Promise<string> {
   if (!path.isAbsolute(filename)) throw new Error('Invalid owner policy path');
   const directory = `${filename}.sessions`;

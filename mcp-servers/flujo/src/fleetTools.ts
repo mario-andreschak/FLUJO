@@ -1,5 +1,5 @@
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
-import { askingRun, fleetCallerHeaders, flujoBaseUrl, flujoWorkspace } from './client.js';
+import { askingRun, askerHeaders, flujoBaseUrl, flujoWorkspace } from './client.js';
 import { patientFetch, type PatientFetch } from './patientFetch.js';
 
 /**
@@ -249,7 +249,7 @@ export async function fleetRequest<T>(
         'x-flujo-workspace': flujoWorkspace(),
         ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
         ...((init.method ?? 'GET') === 'GET' ? {} : { 'x-flujo-owner-action': '1' }),
-        ...fleetCallerHeaders(),
+        ...askerHeaders(),
       },
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
     });

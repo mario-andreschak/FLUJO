@@ -5,6 +5,7 @@ import { saveSettingsChange, StorageKey } from '@/utils/storage';
 import { changeSharedValues, ValuesChanged } from '@/frontend/services/sharedValues';
 import { createLogger } from '@/utils/logger';
 import type { ShownValue, ShownValues, ValuesChangedMeanwhile } from '@/shared/types/storage/globalValues';
+import { mayNow } from '@/frontend/access/rights';
 import { Settings } from '@/shared/types/storage/storage';
 import { createDefaultSettings } from '@/shared/config/defaultSettings';
 import {
@@ -212,7 +213,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const data = await response.json();
       // Persist fresh-install defaults so backend-only feature checks see the
       // same values as the settings UI. Settings saved by now stay as they are.
-      const loadedSettings = data.value ?? await saveSettingsChange(defaultSettings, defaultSettings);
+      const loadedSettings = data.value ?? (mayNow('edit') ? await saveSettingsChange(defaultSettings, defaultSettings) : defaultSettings);
       log.debug('Loaded settings from storage', { settings: loadedSettings });
       setSettings(loadedSettings);
       setSettingsHydrated(true);

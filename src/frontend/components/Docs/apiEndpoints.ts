@@ -282,7 +282,7 @@ const CURATED_GROUPS: ApiGroup[] = [
         paramsLabel: 'Query',
         params: [{ name: 'conversationId', type: 'string', description: 'Also answer with the folder of this conversation.' }],
         response: '{ projects: [{ path, name, git }], activeProject, chat: { project, path, pinned, missing, agentsCanWork, git } | null }',
-        notes: ['Only for programs on the computer running FLUJO.'],
+        notes: ['With people signing in, git is null for whoever may not use the computer FLUJO runs on.'],
       },
       {
         method: 'POST',
@@ -909,6 +909,11 @@ const CURATED_GROUPS: ApiGroup[] = [
         notes: ['GET masks secret values unless an internal includeSecrets flag is set; the browser never receives clear-text secrets.'],
       },
       {
+        method: 'GET',
+        path: '/api/encryption/secure',
+        summary: 'How the saved keys of the workspace are protected, and whether they are locked.',
+      },
+      {
         method: 'POST',
         path: '/api/encryption/secure',
         summary:
@@ -1116,6 +1121,7 @@ const REFERENCE_DETAILS: Record<string, Partial<ApiEndpoint>> = {
   'GET /api/oauth/callback': { paramsLabel: 'Query', params: [p('code', 'string', 'Authorization code.'), p('state', 'string', 'OAuth state.'), p('error', 'string', 'Provider error.'), p('iss', 'string', 'Issuer.')], response: 'Redirect to /mcp with oauth_success=<server> or oauth_error=<reason>' },
   'POST /api/oauth/reset': { paramsLabel: 'Body', params: [p('serverName', 'string', 'Server whose stored OAuth tokens are removed.', true)], response: '{ success, message } · 400 · 404' },
   'GET /api/env': { paramsLabel: 'Query', params: [p('key', 'string', 'One variable.'), p('includeSecrets', 'boolean', 'Unmask secret values (local owner only).')], response: '{ variables: { [name]: { value, metadata, revision } } } or { value, metadata, revision } for one key; secrets masked by default' },
+  'GET /api/encryption/secure': { response: '{ initialized, locked, protection, systemKey? }' },
   'POST /api/encryption/secure': { paramsLabel: 'Body', params: [p('action', "'status' | 'initialize' | 'initialize_default' | 'change_password' | 'authenticate' | 'logout' | 'encrypt' | 'verify_password' | 'check_initialized' | 'check_user_encryption' | 'get_encryption_type'", 'Operation; password-bearing actions take their password fields in the body.', true)], response: 'Depends on action, e.g. { initialized, locked, protection } for status, { success, token } for authenticate · 400 · 401 · 409 · 423' },
   'GET /api/storage': { paramsLabel: 'Query', params: [p('key', 'string', 'Storage key (reserved keys are rejected).', true), p('defaultValue', 'string', 'JSON value returned when the key is unset.')], response: '{ value } · 400 · 423 · 500' },
   'GET /api/chat-imports': { response: "{ imports: [{ id, createdAt, state: 'waiting' | 'running' | 'disk-full' | 'finished' | 'failed', problem, progress, title, came: [{ chat, title, isNew }], alreadyHere, damaged, notRead }], mayBringBackBackups }" },

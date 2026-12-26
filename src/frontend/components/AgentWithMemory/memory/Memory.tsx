@@ -58,7 +58,7 @@ export default function Memory({ section }: { section?: string }) {
     total: count,
     onMore: (more: number) => show(group, more),
   });
-  const add = <QuietButton onClick={() => setAdding(true)}>{t('agentPage.memory.add')}</QuietButton>;
+  const add = <QuietButton changes onClick={() => setAdding(true)}>{t('agentPage.memory.add')}</QuietButton>;
   const opened = section ? shown?.opened : undefined;
   if (!shown) return <PartWaits part={part} />;
   const { look, important: pinned, remembered, forgotten } = shown.groups;

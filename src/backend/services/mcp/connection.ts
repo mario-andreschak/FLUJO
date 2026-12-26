@@ -5,6 +5,7 @@ import { CompleteToolDiscoveryClient } from './toolDiscovery';
 import { McpIsolationError } from '../security/isolatedMcp';
 import { resolveTrustedHostLaunch, trustedHostBrokerEnvironment, attachTrustedHost } from './trustedHost';
 import { trustedHostMcpApprovalAsync, TrustedHostMcpError } from '../security/trustedHostMcp';
+import { attachRunSigns } from '@/backend/services/accounts/runSign';
 import { attachLocalHostLaunch } from './localHost';
 import { connectionName } from './connectionNames';
 import { hostTerminalEnvironment } from './hostTerminalEnvironment';
@@ -1212,6 +1213,7 @@ export async function createStdioTransport(
     else if (config.trustedHost) await attachTrustedHost(transport, config, retireRuntimeAuthority, workload);
     else {
       attachShippedWorkspaceReadiness(transport, config, cwd);
+      attachRunSigns(transport, config);
       attachLocalHostLaunch(transport, config, { isolateRuntimeHome: options?.isolateRuntimeHome === true });
     }
   } catch (error) {

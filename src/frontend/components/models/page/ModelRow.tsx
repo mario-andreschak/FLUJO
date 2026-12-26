@@ -81,7 +81,7 @@ export default function ModelRow({ model, name, answersNewChats, connection, sta
       repair={canRepair ? (
         <>
           <ModelStateText state={state} />
-          <QuietButton size="small" sx={{ color: 'error.main', p: 0, fontWeight: 'fontWeightRegular', textDecoration: 'underline' }} onClick={onRepair}>
+          <QuietButton changes size="small" sx={{ color: 'error.main', p: 0, fontWeight: 'fontWeightRegular', textDecoration: 'underline' }} onClick={onRepair}>
             {t(`aiModels.repair.${state.kind}`)}
           </QuietButton>
         </>

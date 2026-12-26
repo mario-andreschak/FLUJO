@@ -12,6 +12,8 @@ A plain sign-in page for installations where the operator has set up owner sign-
 - `owner-login-pair-first-owner`: "Pair the first owner" section with "Local pairing capability", a confirmation checkbox and "Pair owner"; afterwards "New owner credential" and a "I saved the credential…" button.
 - `owner-login-account-sign-in`: when sign-in for several people is on: heading "Sign in to FLUJO", "Name" and "Password" fields, "Sign in" and "Sign out" buttons, and the server's plain message when sign-in fails (for example "The name or password is not right."). On success the browser goes to the `returnTo` page, or to `/`.
 - `owner-login-account-gate`: when sign-in for several people is on and the browser is signed out, every other page shows "Sign in to open FLUJO." with a "Sign in" link to this page. A signed-in person with no workspace sees "You do not have a workspace yet. Ask an admin to give you one."
+- `owner-login-ended`: when the sign-in ends while a page is open, "Your sign-in has ended." covers it with "Name", "Password", "Sign in" and "Copy my text"; after signing in the same page goes on and saves what was typed. A person who may no longer open the workspace reads "You can no longer open <workspace>." with "To my workspace" and "Copy my text"; the page comes back by itself when they may again.
+- `owner-login-look-only`: a team viewer opens every page and reads "You can look here. Ask an owner of the team if you want to change something." on top; fields and switches are off.
 - `owner-login-gate`: when owner sign-in is required and missing, every other page shows "Sign in as the owner to open this workspace." with an "Owner sign in" link to this page.
 
 ## How to get to it (user POV)
@@ -33,7 +35,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. A real sign-in 
 
 - Multi-user sign-in is on only after someone turns it on in Settings → "People". Then the owner credential form is not shown, and every page needs a signed-in person. Turn it off again there before ending a throwaway run, or throw the instance away.
 - Owner sign-in is enforced only when the operator configured it before starting FLUJO. A default install that listens only on this computer ("This computer only" in Settings → "Privacy and access") never asks for it.
-- If the instance is set to "Local Network" or "Public" without owner sign-in configured, the app's data requests are refused as "Owner authentication is unavailable"; this page cannot fix that.
+- An instance that is set to open for other computers while nobody could sign in opens on its own computer only and says so on top of every page. In a container, or once sign-in is turned off while others can reach it, it answers nobody and the page names the command that sets up a sign-in.
 - The page follows the app language, looks plain and has no left column, by design: it loads before the rest of the app so it can work before sign-in.
 - "Pair owner" stays disabled until a correctly shaped pairing code is pasted and the checkbox is ticked. Pairing works only on a local address and only while no owner exists yet.
 - Never paste a real owner credential into a run; the field is cleared after each request, but test values must stay test values.
