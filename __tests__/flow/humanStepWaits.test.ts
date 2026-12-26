@@ -175,7 +175,9 @@ describe('Human steps where a run used to give up', () => {
     FlowExecutor.conversationStates.clear();
   });
 
+  let lift: (() => void) | undefined;
   afterEach(async () => {
+    lift?.();
     FlowExecutor.conversationStates.clear();
     if (previousDataDir === undefined) delete process.env.FLUJO_DATA_DIR;
     else process.env.FLUJO_DATA_DIR = previousDataDir;
@@ -236,7 +238,7 @@ describe('Human steps where a run used to give up', () => {
       const child = (await getHumanTaskEntry(view.requestId))!.conversationId;
       const row = async () => conversationNow(summarizeConversation(await saved('parent-held'), 'parent-held'));
       expect(await row()).toMatchObject({ status: 'awaiting_tool_approval', waitingFor: 'approval' });
-      const lift = acquireWorkspaceRunBarrier('nightly', { automation: { id: 'nightly', name: 'Backup' } });
+      lift = acquireWorkspaceRunBarrier('nightly', { automation: { id: 'nightly', name: 'Backup' } });
       await answerHumanTask({
         requestId: view.requestId, accept: true, answer: { digest: view.digest }, channel: 'chat', conversationId: 'parent-held', fromThisComputer: true,
       });

@@ -413,11 +413,13 @@ describe('a Human step', () => {
     });
 
     describe('answered while an automation works alone', () => {
+      let lift: () => void;
+      afterEach(() => lift());
       const answeredMeanwhile = async (conversationId: string) => {
         await start(conversationId, draftReviewSend(conversationId, { mode: 'approval', prompt: 'Send?' }, 'Sent.'));
         const { view } = waitingCall(conversationId);
         const state = stateOf(conversationId);
-        const lift = acquireWorkspaceRunBarrier('nightly', { automation: { id: 'nightly', name: 'Backup' } });
+        lift = acquireWorkspaceRunBarrier('nightly', { automation: { id: 'nightly', name: 'Backup' } });
         decideHumanTask(state, { requestId: view.requestId, accept: true, answer: { digest: view.digest }, channel: 'chat' });
         await saveConversationFile(conversationId, state);
         const goesOn = continueHumanTask(conversationId, { requestId: view.requestId });
@@ -426,18 +428,18 @@ describe('a Human step', () => {
         const row = conversationNow(summarizeConversation(stateOf(conversationId), conversationId));
         expect(row).toMatchObject({ status: 'running' });
         expect(row).not.toHaveProperty('waitingFor', expect.anything());
-        return { goesOn, lift };
+        return { goesOn };
       };
 
       it('says what it waits for and goes on by itself at the end of it', async () => {
-        const { goesOn, lift } = await answeredMeanwhile('held-answer');
+        const { goesOn } = await answeredMeanwhile('held-answer');
         lift();
         expect(await goesOn).toMatchObject({ status: 'continued', runStatus: 'completed' });
         expect(stateOf('held-answer').messages.at(-1)?.content).toBe('Sent.');
       });
 
       it('ends at once with Stop and does not go on later', async () => {
-        const { goesOn, lift } = await answeredMeanwhile('held-stopped');
+        const { goesOn } = await answeredMeanwhile('held-stopped');
         expect(await stopConversationRun('held-stopped', stateOf('held-stopped'), 'stop')).toBe('stopped');
         expect(stateOf('held-stopped').status).toBe('error');
         lift();
