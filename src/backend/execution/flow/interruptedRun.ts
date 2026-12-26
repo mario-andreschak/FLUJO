@@ -19,6 +19,7 @@ import { recoverMessagesFromLog, repairDanglingToolCalls } from './conversationL
 import { lendExecutionAuthority } from './executionAuthority';
 import { loadConversationState } from './loadConversationState';
 import { pushStepNotice, tellPerson } from './flujoControlMessage';
+import { waitsForLinkedCall } from './handlers/handedBackToolCalls';
 import { deriveLastErrorFromLastResponse } from './normalizeError';
 import { addHelperInput, askWhetherItHappened, hasAllAnswers, isWaitingForPerson, parkWaitingChat, pausedUntil } from './pendingInputs';
 import { persistConversationState } from './persistConversationState';
@@ -193,14 +194,14 @@ async function keepForGoingOn(state: SharedState): Promise<void> {
     state.wasClosed = undefined;
   }
   const ask = await askOf(state);
-  state.callsElsewhere = openCalls(state).flatMap(({ id, function: { name } }) =>
-    state.linkedCalls?.[id] || (ask && isAskersTool(name, ask, state.toolNameMap)) ? [id] : []);
+  state.callsElsewhere = openCalls(state).flatMap(({ id, function: call }) =>
+    state.linkedCalls?.[id] || waitsForLinkedCall(state, call) || (ask && isAskersTool(call.name, ask, state.toolNameMap)) ? [id] : []);
   const waits = new Set([
     ...state.pendingInputs.map(({ toolCallId }) => toolCallId), ...Object.keys(state.helperCalls ?? {}), ...(state.callsElsewhere ?? []),
   ]);
   const began = new Map(recovery.startedTools?.map((tool) => [tool.toolCallId, tool]));
   const open = openCalls(state).filter(({ id }) => !waits.has(id));
-  const goOn = new Set(recovery.startedTools?.flatMap(({ toolCallId, goesOn }) => goesOn && !waits.has(toolCallId) ? [toolCallId] : []));
+  const goOn = new Set(recovery.startedTools?.flatMap(({ toolCallId, goesOn }) => goesOn && !waits.has(toolCallId) && !state.linkedCalls?.[toolCallId] ? [toolCallId] : []));
   const unknown = [...open, ...toolCalls(state).filter(({ id }) => goOn.has(id))].filter(({ id }) => began.has(id));
   for (const call of unknown) {
     const changes = await changedBy(state.conversationId, [call.id]);

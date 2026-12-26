@@ -49,7 +49,8 @@ newest output, so the real output is not crowded out.
 - AI runtimes that run their own tool loop (Claude subscription, Codex,
   Antigravity) decide this themselves.
 - A FLUJO restart loses the running calls; `wait_tool_call` then says so and
-  the AI runs the tool again if it still needs it.
+  the AI runs the tool again if it still needs it. `fleet_ask` is the exception:
+  the other machine keeps its run, so `wait_tool_call` goes on waiting for it.
 
 ## Bash commands
 

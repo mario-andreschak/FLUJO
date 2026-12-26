@@ -163,7 +163,7 @@ export async function stopConversationRun(
     // result for each dangling call and fold it into the append-only log so
     // the conversation is left well-formed and the repair is auditable.
     try {
-      const repaired = answerStoppedCalls(sharedState, new CallStopped('person'));
+      const repaired = answerStoppedCalls(sharedState);
       if (repaired.length) {
         log.info(`Synthesized ${repaired.length} tool result(s) for cancelled parked run`, { requestId, conversationId });
         await appendRawForState(sharedState, repaired.map(m => ({ type: 'message', message: m })));
