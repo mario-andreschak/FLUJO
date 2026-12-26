@@ -2,23 +2,13 @@ import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 import { dataFolder, lookInto, moveTo, sayItIsKnown, stopMoving } from '@/backend/services/dataFolder';
 import { openFolder } from '@/backend/services/earlierFiles/openFolder';
-import { refusal, type Refusal } from '@/shared/refusal';
-import type { HowFolder, WhyNotThere } from '@/shared/types/dataFolder';
+import { refusal } from '@/shared/refusal';
+import type { HowFolder } from '@/shared/types/dataFolder';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 
 // FLUJO_INSTALLATION_WIDE_ROUTE: the folder all workspaces lie in.
-
-const CANNOT_LIE_THERE: Readonly<Record<WhyNotThere, Refusal>> = {
-  invalid: refusal('data-folder-invalid', 'This is not the whole path of a folder.'),
-  gone: refusal('data-folder-gone', 'The disk with this folder is not there now.'),
-  same: refusal('data-folder-same', 'The data lies here already.'),
-  inside: refusal('data-folder-inside', 'This folder lies inside the data.'),
-  noRights: refusal('data-folder-noRights', 'FLUJO may not write in this folder.'),
-  full: refusal('data-folder-full', 'There is not enough room on the disk of this folder.'),
-  failed: refusal('data-folder-failed', 'FLUJO could not use this folder.'),
-};
 
 const refused = async (request: NextRequest) => assertLocalRequest(request) ?? await assertUnlocked();
 const view = async () => NextResponse.json(await dataFolder(), { headers: { 'Cache-Control': 'no-store' } });
@@ -45,7 +35,7 @@ export async function POST(request: NextRequest) {
   else {
     if (typeof folder !== 'string' || !isHow(how)) return NextResponse.json({ error: 'Say the folder, and how: taken, there or empty.' }, { status: 400 });
     const problem = await moveTo(folder, how);
-    if (problem) return NextResponse.json(CANNOT_LIE_THERE[problem], { status: 409 });
+    if (problem) return NextResponse.json(refusal(`data-folder-${problem}`, `The data cannot lie in this folder: ${problem}.`), { status: 409 });
   }
   return view();
 }

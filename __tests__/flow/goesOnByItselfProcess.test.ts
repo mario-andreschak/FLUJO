@@ -25,7 +25,7 @@ interface SeenChat {
   matters: Array<{ id: string; kind: string; actions: string[]; options: { arguments?: string } }>;
   messages: Array<{ id: string; role: string; content: unknown; calls?: Array<[string, string, string]>; call?: string; flujoNotice?: string; outOfContext?: true }>;
 }
-type Report = { seen?: Record<string, SeenChat>; started?: true; failed?: string; refused?: string };
+type Report = { seen?: Record<string, SeenChat>; started?: true; failed?: string; answered?: string; outcome?: string; refused?: string };
 
 const reads = (key: string): Call => ({ name: 'read_it', key });
 const sends = (key: string): Call => ({ name: 'send_it', key });
@@ -147,11 +147,12 @@ function startFlujo(chats: string[]) {
   let output = '';
   child.stdout!.on('data', (part) => { output += String(part); });
   child.stderr!.on('data', (part) => { output += String(part); });
-  const flujo = { child, started: false, seen: {} as Record<string, SeenChat>, failed: undefined as string | undefined, refused: new Set<string>(), output: () => output };
+  const flujo = { child, started: false, seen: {} as Record<string, SeenChat>, failed: undefined as string | undefined, refused: new Set<string>(), outcomes: [] as string[], output: () => output };
   child.on('message', (report: Report) => {
     if (report.failed) flujo.failed = report.failed;
     if (report.started) flujo.started = true;
     if (report.refused) flujo.refused.add(report.refused);
+    if (report.answered) flujo.outcomes.push(`${report.outcome} ${report.answered}`);
     if (report.seen) flujo.seen = report.seen;
   });
   return flujo;
@@ -172,8 +173,8 @@ class Round {
 
   constructor(private readonly chats: string[]) {}
 
-  private fail(why: string, { seen, output }: Flujo): never {
-    throw new Error([why, ...this.story, talkOf(seen), output().slice(-6_000)].join('\n'));
+  private fail(why: string, { seen, outcomes, output }: Flujo): never {
+    throw new Error([why, ...this.story, ...outcomes, talkOf(seen), output().slice(-6_000)].join('\n'));
   }
 
   /** The person looks where it should have happened and says what they see. Where that FLUJO says that another one works on it, they answer there. */
