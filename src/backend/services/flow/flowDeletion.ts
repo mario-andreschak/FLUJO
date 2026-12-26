@@ -1,3 +1,6 @@
+import isEqual from 'lodash/isEqual';
+import omit from 'lodash/omit';
+import pick from 'lodash/pick';
 import { flowService } from '@/backend/services/flow';
 import { AgentNotReadableError } from '@/backend/services/flow/agentNotReadable';
 import { rewriteSavedFlow } from '@/backend/services/flow/flowRewrite';
@@ -11,6 +14,7 @@ import {
 } from '@/backend/services/enduringAgents/personaFlowRelease';
 import { getPersonaDeletionTombstone, listPersonas } from '@/backend/services/enduringAgents/store';
 import { BundledFlujoWorkloadError } from '@/backend/services/security/bundledFlujoWorkload';
+import { automationPutBack, type PutBack, type Replaced } from '@/backend/services/missing/replaced';
 import { recordChange, type SharedEditor } from '@/backend/services/sharedItems/guard';
 import { deletedSummary } from '@/backend/services/trash/deletedSummary';
 import type { Flow } from '@/shared/types/flow';
@@ -307,15 +311,37 @@ function rewriteSubflowSteps(parent: Flow, flowId: string, choice: FlowUseChoice
   };
 }
 
+const HELPERS = ['subflowId', 'parallelSubflowIds'];
+
+/** The steps that still start what they were given start again what they started before. */
+async function putBackHelpers(before: Flow, changed: Flow, editor: SharedEditor | null): Promise<boolean> {
+  const helpersOf = (flow: Flow, nodeId: string) => pick(flow.nodes.find(({ id }) => id === nodeId)?.data?.properties, HELPERS);
+  const steps = changed.nodes.map(({ id }) => id).filter((id) => !isEqual(helpersOf(before, id), helpersOf(changed, id)));
+  const isAsChanged = (flow: Flow, nodeId: string) => isEqual(helpersOf(flow, nodeId), helpersOf(changed, nodeId));
+  let isWhole = false;
+  const error = await rewriteSavedFlow(before.id, () => true, (now) => {
+    isWhole = steps.every((id) => isAsChanged(now, id));
+    return {
+      ...now,
+      nodes: now.nodes.map((node) => !steps.includes(node.id) || !isAsChanged(now, node.id) ? node
+        : { ...node, data: { ...node.data, properties: { ...omit(node.data.properties, HELPERS), ...helpersOf(before, node.id) } } }),
+    };
+  }, editor);
+  if (error) throw new Error(error);
+  return isWhole;
+}
+
 /** One Persona record write each. A Persona that cannot be changed keeps the flow, and is named with what needs another one. */
 async function releasePersonas(
   flowId: string,
   personaAnswers: Map<string, { name: string; answers: PersonaFlowAnswers }>,
   summary: FlowDeleteSummary,
+  putBack?: PutBack[],
 ): Promise<void> {
   for (const [personaId, { name, answers }] of personaAnswers) {
     const released = await orKept(`Persona "${name}"`, () => releasePersonaFlow(personaId, flowId, answers));
     if (released?.changed && !summary.personas.includes(name)) summary.personas.push(name);
+    if (released?.putBack) putBack?.push({ name, run: released.putBack });
     if (released?.paused) summary.pausedPersonas.push(name);
   }
 }
@@ -379,6 +405,7 @@ async function moveUses(
   plan: FlowDeletePlan,
   editor: SharedEditor | null,
   summary: FlowDeleteSummary,
+  putBack?: PutBack[],
 ): Promise<void> {
   const personaAnswers = new Map<string, { name: string; answers: PersonaFlowAnswers }>();
   for (const source of copySources) {
@@ -392,7 +419,7 @@ async function moveUses(
     else entry.answers.behaviors[use.place.behaviorRef] = plan.choices[use.key];
     personaAnswers.set(use.place.personaId, entry);
   }
-  await releasePersonas(flowId, personaAnswers, summary);
+  await releasePersonas(flowId, personaAnswers, summary, putBack);
 
   const automationAnswers = new Map<string, Map<FlowAutomationRole, FlowUseChoice>>();
   for (const use of uses) {
@@ -411,6 +438,7 @@ async function moveUses(
         const { error } = await scheduler.update(executionId, patch);
         if (error) throw new Error(error);
         summary.automations.push(execution.name);
+        putBack?.push({ name: execution.name, run: await automationPutBack(execution) });
         if (patch.enabled === false && execution.enabled) summary.turnedOffAutomations.push(execution.name);
       });
     }
@@ -421,29 +449,40 @@ async function moveUses(
     const { flowId: parentId, flowName } = use.place;
     const choice = plan.choices[use.key];
     await orKept(`Flow "${flowName}"`, async () => {
+      let undo: PutBack['run'] | undefined;
       const error = await rewriteSavedFlow(
         parentId,
         (parent) => parent.nodes.some((node) => subflowStepTargets(node).includes(flowId)),
-        (parent) => rewriteSubflowSteps(parent, flowId, choice),
+        (parent) => {
+          const changed = rewriteSubflowSteps(parent, flowId, choice);
+          undo = () => putBackHelpers(parent, changed, editor);
+          return changed;
+        },
         editor,
       );
       if (error) throw new Error(error);
       summary.flows.push(flowName);
+      if (undo) putBack?.push({ name: flowName, run: undo });
     });
   }
 }
 
-/** Gives every place that uses a flow which is not here another one. Returns why it could not, or `false` when nothing uses it. */
-export async function replaceMissingFlow(flowId: string, replaceWith: string, editor: SharedEditor | null): Promise<string | boolean> {
+/** Gives every place that uses a flow which is not here another one. Returns `undefined` when nothing uses it. */
+export async function replaceMissingFlow(flowId: string, replaceWith: string, editor: SharedEditor | null): Promise<Replaced | undefined> {
   const usesNow = async () => (await findUsesOfMissingFlows()).find((missing) => missing.flowId === flowId);
   const usage = await usesNow();
-  if (!usage) return false;
+  if (!usage) return undefined;
   const plan: FlowDeletePlan = { choices: Object.fromEntries(usage.uses.map(({ key }) => [key, { replaceWith }])) };
   const replacementError = await checkReplacements(usage, plan);
-  if (replacementError) return replacementError;
-  await moveUses(usage, plan, editor, { personas: [], pausedPersonas: [], automations: [], turnedOffAutomations: [], flows: [] });
+  if (replacementError) return { automations: [], agents: [], putBack: [], error: replacementError };
+  const summary: FlowDeleteSummary = { personas: [], pausedPersonas: [], automations: [], turnedOffAutomations: [], flows: [] };
+  const putBack: PutBack[] = [];
+  await moveUses(usage, plan, editor, summary, putBack);
   const kept = await usesNow();
-  return kept ? `Could not change ${needingAnotherFlow(kept).join(', ')}.` : true;
+  return {
+    automations: summary.automations, agents: [...summary.personas, ...summary.flows], putBack,
+    ...(kept ? { error: `Could not change ${needingAnotherFlow(kept).join(', ')}.` } : {}),
+  };
 }
 
 /**

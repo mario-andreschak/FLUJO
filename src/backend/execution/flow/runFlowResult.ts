@@ -38,6 +38,7 @@ export function describeRunError(sharedState: SharedState): { errorMessage: stri
           code: typeof details.code === 'string' ? details.code : undefined,
           param: typeof details.param === 'string' ? details.param : undefined,
           status: typeof details.status === 'number' ? details.status : undefined,
+          ...(typeof details.transient === 'boolean' ? { transient: details.transient } : {}),
           stack: typeof details.stack === 'string' ? details.stack : undefined,
           name: typeof details.name === 'string' ? details.name : undefined,
           ...(details.fleet ? { fleet: details.fleet } : {}),

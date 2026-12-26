@@ -104,6 +104,11 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
           {t(needsStarter ? 'automations.page.needsStarter' : 'automations.page.needsOther')}
         </Alert>
       )}
+      {mayNotRun && !mayNotRun.canTakeOver && (
+        <Alert severity="info">
+          {mayNotRun.who === 'owner' ? t('automations.page.needsOwner', { place: t('settings.group.people') }) : t('automations.page.needsSomebody')}
+        </Alert>
+      )}
       <Section title={t('automations.page.whatHappens')}>
         {agent && (
           <Box sx={{ mx: -1, borderBottom: 1, borderColor: 'divider' }}>

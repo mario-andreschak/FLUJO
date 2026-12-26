@@ -30,7 +30,7 @@ describe('extractProviderErrorDetails', () => {
     expect(r.providerError).toBe(body);
   });
 
-  it('builds on the SDK base message and appends the body message (APIError path)', () => {
+  it('builds on the SDK base message and says what the body says only once (APIError path)', () => {
     const body = {
       message: 'Provider returned error',
       code: 429,
@@ -39,8 +39,8 @@ describe('extractProviderErrorDetails', () => {
 
     const r = extract(body, '429 Provider returned error');
 
-    // base + body message, then upstream detail.
-    expect(r.message).toBe('429 Provider returned error - Provider returned error (upstream: Venice: rate limited)');
+    expect(r.message).toBe('429 Provider returned error (upstream: Venice: rate limited)');
+    expect(extract({ message: 'The queue is full' }, '429 Provider returned error').message).toBe('429 Provider returned error - The queue is full');
   });
 
   it('parses a JSON-string metadata.raw and prefers its nested message', () => {
