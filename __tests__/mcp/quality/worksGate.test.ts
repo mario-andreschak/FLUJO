@@ -28,9 +28,6 @@ jest.mock('@/backend/services/mcp/quality/orchestrator', () => ({
     candidates.map((c) => ({ candidate: c, score: 1, signals: [] }))
   ),
 }));
-jest.mock('@/backend/services/mcp/quality/settings', () => ({
-  loadQualitySettings: jest.fn(async () => ({ worksGate: true, minScore: 0, providers: [] })),
-}));
 jest.mock('@/backend/services/mcp', () => ({
   mcpService: {
     loadServerConfigs: jest.fn(async () => []),

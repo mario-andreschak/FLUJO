@@ -1,6 +1,6 @@
 /**
  * Enrichment orchestrator: turn a set of registry candidates into a best-first
- * ranking by blending the enabled providers' signals.
+ * ranking by blending the providers' signals.
  *
  * Flow per provider:
  *   1. split applicable candidates into cache-fresh vs stale (24h QualityCache);
@@ -21,13 +21,6 @@ import { QualityCache } from './cache';
 import { compositeScore, WeightedContribution } from './scorer';
 import { ServerCandidate, QualitySignal, ScoredCandidate } from './types';
 import { PROVIDERS } from './providers';
-import { setGithubToken } from './providers/githubStars';
-import {
-  McpQualitySettings,
-  loadQualitySettings,
-  effectiveWeight,
-  isProviderEnabled,
-} from './settings';
 
 const log = createLogger('backend/services/mcp/quality/orchestrator');
 
@@ -40,8 +33,6 @@ export interface EnrichOptions {
   topN?: number;
   /** Injectable clock for deterministic tests. */
   now?: number;
-  /** Pre-loaded settings (tests / callers that already have them). */
-  settings?: McpQualitySettings;
   /** Read-only research cancellation; ordinary enrichment remains unchanged. */
   signal?: AbortSignal;
 }
@@ -70,16 +61,6 @@ export async function enrichAndRank(
   const topN = options.topN ?? DEFAULT_TOP_N;
   try {
     options.signal?.throwIfAborted();
-    const settings = options.settings ?? (await loadQualitySettings());
-    options.signal?.throwIfAborted();
-    const enabled = PROVIDERS.filter((p) => isProviderEnabled(settings, p.id));
-    if (enabled.length === 0) {
-      return candidates.map((c) => ({ candidate: c, score: 0, signals: [] }));
-    }
-
-    // The GitHub provider reads its token from module state; push it in per run.
-    setGithubToken(settings.githubToken);
-
     const head = candidates.slice(0, topN);
     const tail = candidates.slice(topN);
     const cache = new QualityCache(options.now ?? Date.now());
@@ -89,7 +70,7 @@ export async function enrichAndRank(
     // Per-candidate signal accumulator (index-aligned with `head`).
     const signalsByCandidate: QualitySignal[][] = head.map(() => []);
 
-    for (const provider of enabled) {
+    for (const provider of PROVIDERS) {
       options.signal?.throwIfAborted();
       const applicable = head
         .map((c, i) => ({ c, i }))
@@ -152,11 +133,11 @@ export async function enrichAndRank(
     const scoredHead: ScoredCandidate[] = head.map((c, i) => {
       const signals = signalsByCandidate[i];
       const byId = new Map(signals.map((s) => [s.providerId, s]));
-      const contributions: WeightedContribution[] = enabled
+      const contributions: WeightedContribution[] = PROVIDERS
         .filter((p) => p.isApplicable(c))
         .map((p) => ({
           providerId: p.id,
-          weight: effectiveWeight(settings, p.id),
+          weight: p.weight,
           score: byId.get(p.id)?.score ?? 0, // applicable-but-missing → 0, keeps weight
         }));
       const { score } = compositeScore(contributions);

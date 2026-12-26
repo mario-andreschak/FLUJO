@@ -80,6 +80,11 @@ function inStepLine({ outcome, count, only }: NonNullable<FleetEvent['inStep']>,
   return t(`fleet.activity.inStep.${outcome}`, { name, items });
 }
 
+function keysLine(keys: NonNullable<FleetEvent['keys']>, workspace: string | undefined, t: Translator): string {
+  const text = t(`fleet.activity.keys.${keys}`);
+  return workspace ? t('fleet.activity.inWorkspace', { workspace, text }) : text;
+}
+
 /** An activity line in the person's language; the server's own English line stays available as `own`. */
 export function eventLine(event: FleetEvent, name: string | null, t: Translator, locale: string, stepLabel: (step: NonNullable<FleetEvent['step']>) => string): string {
   if (locale === 'en') return event.text;
@@ -103,6 +108,7 @@ export function eventLine(event: FleetEvent, name: string | null, t: Translator,
       ? t(event.answer.by ? 'fleet.activity.answeredOn' : 'fleet.activity.nobodyWaits', { chat: event.answer.chat, machine: event.answer.by ?? '' })
       : event.text;
     case 'in-step': return event.inStep ? inStepLine(event.inStep, who, t) : event.text;
+    case 'keys': return event.keys ? keysLine(event.keys, event.workspace, t) : event.text;
     case 'rpc': return t('fleet.activity.rpc', { name: who });
     case 'problem': return event.problem ? problemWords(event.problem, t, locale).title : t('fleet.problemCode.INTERNAL');
     default: return event.text;
