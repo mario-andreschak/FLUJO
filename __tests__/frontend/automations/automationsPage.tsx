@@ -47,7 +47,7 @@ export function renderPage(saved: PlannedExecutionListEntry[], { address = '/aut
   address?: string; /** Where the person was before. */ before?: string; runs?: RunRecord[]; map?: AutomationMapResponse; locale?: SupportedLocale; timezone?: string;
   /** For a window that knows no agents yet. */
   readFlows?: () => Promise<Flow[]>;
-  withMemory?: Persona[];
+  withMemory?: Persona[] | Promise<Persona[]>;
   ais?: Model[];
   /** `null` without the desktop app. */
   startsWithComputer?: boolean | null;
@@ -77,7 +77,7 @@ export function renderPage(saved: PlannedExecutionListEntry[], { address = '/aut
   jest.spyOn(flowService, 'loadFlows').mockResolvedValue(readFlows ? [] : flows);
   if (readFlows) jest.spyOn(flowService, 'readFlows').mockImplementation(readFlows);
   jest.spyOn(ModelService.prototype, 'tryLoadModels').mockResolvedValue(ais);
-  jest.spyOn(personasService, 'list').mockResolvedValue(withMemory);
+  jest.spyOn(personasService, 'list').mockReturnValue(Promise.resolve(withMemory));
   jest.spyOn(mcpService, 'loadServerConfigs').mockResolvedValue([]);
   let starts = startsWithComputer;
   global.fetch = withMissing(jest.fn(async (url: string, init?: RequestInit) => {

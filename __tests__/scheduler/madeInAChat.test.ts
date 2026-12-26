@@ -70,14 +70,16 @@ it('is done by whoever answers in the chat, with its instructions, in its folder
 
 it('asks only when it matters, also with instructions of its own', async () => {
   const { execution } = await scheduler().create({
-    name: 'Keeps a note', enabled: true, flowId: '', modelId: 'played', prompt: 'keep a note', trigger: { type: 'schedule', cron: '0 9 * * 1' },
+    name: 'Keeps a note', enabled: true, flowId: 'agent', prompt: 'keep a note', trigger: { type: 'schedule', cron: '0 9 * * 1' },
     given: { instructions: 'Amounts in euros.' }, approvalPolicy: 'matters', tell: 'always',
   });
   jim.flujo.ai.thinks = true;
   const running = scheduler().runNow(execution!.id);
   await jim.flujo.ai.goOn('keep a note', [{ name: 'call_mcp_tool', args: { server: 'flujo', tool: 'kv_set', args: { name: 'note', value: 'seen' } } }]);
   jim.flujo.ai.thinks = false;
-  expect((await running).record).toMatchObject({ status: 'completed', outputText: 'Done.' });
+  const { record } = await running;
+  expect(record).toMatchObject({ status: 'completed', outputText: 'Done.' });
+  expect((await jim.flujo.api().openChat(record!.conversationId, {})).setup).toMatchObject({ level: 'matters', instructions: 'Amounts in euros.' });
 });
 
 it('is made by the person for an agent with memory, and works in its folder', async () => {
@@ -86,7 +88,8 @@ it('is made by the person for an agent with memory, and works in its folder', as
   const chat = await chatWith(setup);
   await expect(tool('create_planned_execution', { name: 'Letters', cron: '0 9 * * 1' }, chat)).rejects.toThrow(/Only the person can make .*page Automations.*"Jim"/);
 
-  const input = { name: 'Letters', enabled: true, flowId: '', personaId: setup.answerer.id, prompt: 'sort the letters', trigger: { type: 'schedule', cron: '0 9 * * 1' }, workFolder: folder, tell: 'always' } as const;
+  const { core } = await (await fetch(`/v1/personas/${setup.answerer.id}/composition`)).json() as { core: { effectiveFlowRef: string } };
+  const input = { name: 'Letters', enabled: true, flowId: core.effectiveFlowRef, personaId: setup.answerer.id, prompt: 'sort the letters', trigger: { type: 'schedule', cron: '0 9 * * 1' }, workFolder: folder, tell: 'always' } as const;
   const { execution, error } = await scheduler().create(input);
   expect(error).toBeUndefined();
   const { record } = await scheduler().runNow(execution!.id);

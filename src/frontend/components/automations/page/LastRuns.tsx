@@ -41,7 +41,7 @@ function RunRow({ record, at, names, onSelect }: { record: ShownRun; at: number;
       <ItemRow
         onSelect={onSelect}
         primary={sentence(dayAndTime(record.firedAt, at, i18n))}
-        secondary={answer && <CutText variant="inherit">{answer}</CutText>}
+        secondary={answer && <CutText sx={{ font: 'inherit' }}>{answer}</CutText>}
         state={<Typography component="span" variant="body2" color={state === 'failed' ? 'error' : 'textSecondary'} sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{facts}</Typography>}
       />
     </Box>
