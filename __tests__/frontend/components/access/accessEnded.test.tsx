@@ -86,6 +86,7 @@ it('listens again at once after signing in, however long the last pause was', as
   }
   jest.useFakeTimers();
   render(<Page />);
+  await act(async () => undefined);
   await act(async () => { stream.open()[0].hello(); });
   lists = SIGN_IN;
   await act(() => accessWatch.check());
