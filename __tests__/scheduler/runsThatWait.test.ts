@@ -132,9 +132,9 @@ it('a deleted automation takes its question along, and brings it back', async ()
   await scheduler().delete(execution.id);
 });
 
-it.each(Object.entries(REST))('ends a run that only waits for its next try when it is %s', async (how, [rest, goOn]) => {
-  const execution = await create(`Busy and ${how}`);
-  await start(execution);
+it.each(Object.entries(REST).flatMap(([how, steps]) => [['start of its own', how, steps], ['start by hand', how, steps]] as const))('ends a run from a %s that only waits for its next try when it is %s', async (from, how, [rest, goOn]) => {
+  const execution = await create(`Busy after a ${from} and ${how}`);
+  await (from === 'start by hand' ? scheduler().queueFire(execution, { kind: 'manual', summary: 'Run now' }) : start(execution));
   await isBusyUntil(execution.name, () => triesAgainLater(execution.id));
   await rest(execution.id);
   await waitUntil(() => hasEnded(execution.id), { waitingFor: 'the run to end' });

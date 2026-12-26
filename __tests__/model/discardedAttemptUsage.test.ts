@@ -106,6 +106,14 @@ describe('run totals', () => {
     expect(emit).toHaveBeenCalledTimes(2);
   });
 
+  it('counts what the service says that the calls cost, for the run and per node', () => {
+    const { sharedState } = stateWithUsage({
+      usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2, costUsd: 0.25 },
+      discardedUsage: { attempts: 1, promptTokens: 1, completionTokens: 1, totalTokens: 2, costUsd: 0.5 },
+    });
+    expect(sharedState.usage).toMatchObject({ costUsd: 0.75, byNode: { n1: { costUsd: 0.75 } } });
+  });
+
   it('counts discarded attempts even when the kept reply reported no usage', () => {
     const { sharedState } = stateWithUsage({
       usageNotReported: true,

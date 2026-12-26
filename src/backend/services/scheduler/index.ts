@@ -642,7 +642,9 @@ export class SchedulerService {
     this.meantToStart = new Set(file.executions.filter(execution => !file.paused && isSwitchedOn(execution) && !rests(execution)).map(({ id }) => id));
     answerWhoMayTryAgain((id, conversationId) => this.mayTryAgain(id, conversationId));
     this.lookWhenPausesEnd(file);
-    void this.endWhatOnlyWaits().catch(error => log.warn('Could not end the runs that only wait for their next try', error));
+    const meantNow = this.meantToStart;
+    const startsByHand = new Set(file.executions.map(({ id }) => id).filter(id => meantNow.has(id) || !meantToStart?.has(id)));
+    void this.endWhatOnlyWaits(startsByHand).catch(error => log.warn('Could not end the runs that only wait for their next try', error));
     for (const [id, trigger] of this.armed) {
       if (configurations.get(id) === this.armedConfigurations.get(id)) continue;
       try {
@@ -716,10 +718,11 @@ export class SchedulerService {
     return live ? live.start.payload.kind === 'manual' : this.open.get(conversationId)?.isManual ?? false;
   }
 
-  private async endWhatOnlyWaits(): Promise<void> {
+  /** A resting automation can still be started by hand. Such a run ends only when its automation comes to rest under it, or is deleted. */
+  private async endWhatOnlyWaits(startsByHand: ReadonlySet<string>): Promise<void> {
     const waiting = [...this.live.values()].flatMap(({ start: { executionId, conversationId } }) => conversationId ? [{ executionId, conversationId }] : [])
       .concat([...this.open.values()].filter(({ asks }) => !asks))
-      .filter(({ executionId, conversationId }) => !this.mayTryAgain(executionId, conversationId));
+      .filter(({ executionId, conversationId }) => !startsByHand.has(executionId) || !this.mayTryAgain(executionId, conversationId));
     if (!waiting.length) return;
     const chats = await openConversationIndex();
     for (const { conversationId } of waiting) {

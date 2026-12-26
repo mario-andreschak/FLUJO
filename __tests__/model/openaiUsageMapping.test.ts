@@ -37,6 +37,11 @@ describe('mapOpenAiUsage (#89)', () => {
     expect(result).not.toHaveProperty('cacheReadTokens');
   });
 
+  it('keeps what the call cost where the service tells it', () => {
+    expect(mapOpenAiUsage({ prompt_tokens: 1, completion_tokens: 1, total_tokens: 2, cost: 0.031 })?.costUsd).toBe(0.031);
+    expect(mapOpenAiUsage({ prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 })).not.toHaveProperty('costUsd');
+  });
+
   it('keeps promptTokens as the FULL context but splits out cached re-reads', () => {
     // A warm turn: 500k prompt tokens of which ~385k were cheaply re-read from
     // the provider's automatic prefix cache (the #89 scenario).

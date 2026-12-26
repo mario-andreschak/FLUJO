@@ -4,8 +4,11 @@ import React from 'react';
 import Link from 'next/link';
 import { Box, ListItemButton, Stack, Typography } from '@mui/material';
 
-/** Wide enough for the state to stand at the end of the row. Below the name it starts where the name does. */
-const STATE_AT_THE_END = '@container (min-width: 360px)';
+const NAME_WIDTH = 180;
+const GAP = 16;
+
+/** Wide enough for the name and a state of half the row side by side. Below the name the state starts where the name does. */
+const STATE_AT_THE_END = `@container (min-width: ${2 * (NAME_WIDTH + GAP)}px)`;
 
 const TOO_NARROW_FOR_A_REPAIR = '@container (max-width: 480px)';
 
@@ -39,8 +42,8 @@ export default function ItemRow({ primary, secondary, leading, state, trailing, 
     <>
       {leading ? <Box sx={{ display: 'flex', flexShrink: 0 }}>{leading}</Box> : null}
       <Box sx={{ containerType: 'inline-size', minWidth: 0, flex: 1 }}>
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 2, rowGap: 0.5, [STATE_AT_THE_END]: { '& > * + *': { maxWidth: '50%', textAlign: 'right' } } }}>
-          <Box sx={{ minWidth: 0, flex: '1 1 180px', overflowWrap: 'anywhere' }}>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: `${GAP}px`, rowGap: 0.5, [STATE_AT_THE_END]: { '& > * + *': { maxWidth: '50%', textAlign: 'right' } } }}>
+          <Box sx={{ minWidth: 0, flex: `1 1 ${NAME_WIDTH}px`, overflowWrap: 'anywhere' }}>
             <Typography component="div">{primary}</Typography>
             {secondary ? <Typography component="div" variant="body2" color="textSecondary">{secondary}</Typography> : null}
           </Box>
