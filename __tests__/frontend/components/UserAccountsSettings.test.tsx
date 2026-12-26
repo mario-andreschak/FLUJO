@@ -161,14 +161,14 @@ test('an admin manages people and workspace owners', async () => {
   render(<UserAccountsSettings reloadPage={jest.fn()} />);
 
   const people = await screen.findByRole('table', { name: 'People' });
-  expect(screen.getByText(/Host access lets a person run programs and read every file on the server/)).toBeInTheDocument();
+  expect(screen.getByText(/can run programs on the computer FLUJO runs on and read every file there/)).toBeInTheDocument();
   const bobRow = within(people).getByText('bob').closest('tr')!;
   expect(within(within(people).getByText('ada (you)').closest('tr')!)
-    .queryByRole('button', { name: 'Allow host access' })).not.toBeInTheDocument();
+    .queryByRole('button', { name: 'Allow to use this computer' })).not.toBeInTheDocument();
 
-  fireEvent.click(within(bobRow).getByRole('button', { name: 'Allow host access' }));
+  fireEvent.click(within(bobRow).getByRole('button', { name: 'Allow to use this computer' }));
   await waitFor(() => expect(changes).toEqual([{ id: bob.id, hostAccess: true, expectedRevision: 7 }]));
-  expect(await screen.findByText('Allowed host access for Bob.')).toBeInTheDocument();
+  expect(await screen.findByText('Bob may now use this computer.')).toBeInTheDocument();
 
   fireEvent.click(within(bobRow).getByRole('button', { name: 'Set new password' }));
   fireEvent.change(within(bobRow).getByLabelText('New password for bob'), { target: { value: PASSWORD } });

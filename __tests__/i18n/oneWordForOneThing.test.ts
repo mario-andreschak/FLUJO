@@ -20,6 +20,7 @@ const RETIRED: Record<SupportedLocale, readonly RetiredWord[]> = {
     { word: /(?<!-)\bfleet\b|\bpeers?\b|\binstances?\b/i, use: 'machine, or this FLUJO' },
     { word: /\bmodel bindings?\b|\bAI (?:connections?|setups?)\b|\bprovider entr(?:y|ies)\b/i, use: 'AI model' },
     { word: /\bstatistics\b/i, use: 'usage' },
+    { word: /\bhost access\b/i, use: 'may use this computer' },
     { word: /\bexperimental\b|\bbeta\b/i, use: 'no such note: what is there works' },
   ],
   es: [
@@ -44,6 +45,7 @@ const RETIRED: Record<SupportedLocale, readonly RetiredWord[]> = {
     { word: /Flotte|\bPeers?\b|Instanz|Maschine/i, use: 'Rechner, or dieses FLUJO' },
     { word: /KI-(?:Verbindung|Einrichtung)/i, use: 'KI-Modell' },
     { word: /Statistik/i, use: 'Verbrauch' },
+    { word: /Host-Zugriff/i, use: 'darf diesen Computer benutzen' },
   ],
   fr: [
     { word: /\bconversations?\b|\bdiscussions?\b/i, use: 'chat' },

@@ -314,7 +314,7 @@ test('renders an offline expanded policy fixture with shared, unknown and stale 
   expect(screen.getByText(/Codex fallback/)).toBeInTheDocument();
   expect(screen.queryByText(/Claude fallback/)).not.toBeInTheDocument();
   expect(screen.queryByText(/Stale account fallback/)).not.toBeInTheDocument();
-  expect(screen.getByText(/Each account has its own allowance/)).toBeInTheDocument();
+  expect(screen.getByText(/Every account has its own/)).toBeInTheDocument();
   await waitFor(() => expect(screen.getByText(/Codex primary/).closest('.MuiCollapse-root')).toHaveClass('MuiCollapse-entered'));
   fireEvent.click(claude);
   expect(codex).toHaveAttribute('aria-expanded', 'false');

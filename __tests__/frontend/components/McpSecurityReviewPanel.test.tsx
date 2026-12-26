@@ -83,10 +83,10 @@ describe('Optional MCP repository review', () => {
     expect(container.querySelector('img')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Click' })).not.toBeInTheDocument();
     expect(screen.getByText(`Checked version: ${'a'.repeat(40)}`)).toBeInTheDocument();
-    expect(screen.getByText('Source coverage: 2 files · 420 bytes')).toBeInTheDocument();
-    expect(screen.getByText(/static analysis · offline dependency lookup/)).toBeInTheDocument();
+    expect(screen.getByText('Checked: 2 files · 420 bytes')).toBeInTheDocument();
+    expect(screen.getByText(/without the internet$/)).toBeInTheDocument();
     expect(screen.queryByText(report.message)).not.toBeInTheDocument();
-    expect(screen.getByText(/does not certify a downloaded Registry package/)).toBeInTheDocument();
+    expect(screen.getByText(/A good result is no guarantee/)).toBeInTheDocument();
   });
 
   it.each([
@@ -209,7 +209,7 @@ describe('Optional MCP repository review', () => {
     reviewFetch.mockResolvedValue(response({ ...report, status: 'reviewed', risk: { score: 0, severity: 'SAFE' }, findings: [] }));
     render(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} />);
     fireEvent.click(screen.getByRole('button', { name: 'Check the source text' }));
-    await screen.findByText('Scanner-reported risk: Lowest scanner risk band (0)');
+    await screen.findByText('Risk according to the check: Lowest risk (0)');
     expect(screen.getByText('Nothing was found in what was checked.')).toBeInTheDocument();
     expect(screen.queryByText(/SAFE/)).not.toBeInTheDocument();
   });

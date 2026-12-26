@@ -397,7 +397,7 @@ describe('Ultracode commands (#1706)', () => {
     const { host } = setup({ ...flowChat, workflowCommands: [{ name: 'checks', description: 'Check three things' }] }, { runWorkflowCommand });
     const saved = host.commands?.find((command) => command.name === 'checks');
     expect(saved).toMatchObject({ id: 'workflow-command', descriptionText: 'Check three things', acceptsArgs: true });
-    expect((await host.run('workflow-command', 'go now', 'checks'))?.lines?.[0]).toContain('The workflow "Three checks" started.');
+    expect((await host.run('workflow-command', 'go now', 'checks'))?.lines?.[0]).toContain('“Three checks” has started.');
     expect(runWorkflowCommand).toHaveBeenCalledWith('conv-1', 'checks', 'go now');
     expect((await host.run('help', ''))?.lines?.some((line) => line.startsWith('/checks'))).toBe(true);
   });

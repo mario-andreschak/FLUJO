@@ -68,7 +68,7 @@ test('does not render raw server diagnostics or retain a denied credential', asy
   const input = screen.getByLabelText('Access code of the owner');
   fireEvent.change(input, { target: { value: 'invalid-private-bearer' } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-  expect(await screen.findByRole('status')).toHaveTextContent('invalid, expired or revoked');
+  expect(await screen.findByRole('status')).toHaveTextContent('wrong, too old or was taken back');
   expect(input).toHaveValue('');
   expect(json).not.toHaveBeenCalled();
   expect(screen.queryByText('synthetic-private-path-or-secret')).not.toBeInTheDocument();
@@ -80,7 +80,7 @@ test('clears a transient credential when the network request fails', async () =>
   const input = screen.getByLabelText('Access code of the owner');
   fireEvent.change(input, { target: { value: 'transient-secret' } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-  expect(await screen.findByRole('status')).toHaveTextContent('Could not reach owner authentication');
+  expect(await screen.findByRole('status')).toHaveTextContent('FLUJO does not answer');
   expect(input).toHaveValue('');
 });
 

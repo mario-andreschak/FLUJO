@@ -273,7 +273,7 @@ describe('Progress', () => {
     await press('Pause', teams);
     expect(await teams.findByRole('button', { name: 'Go on' })).toBeVisible();
     expect(acts).toEqual([{ action: 'pause' }]);
-    expect(section('Workflow').getByRole('button', { name: /Paused.*Check pages.*Measure · 2 helpers/ })).toBeVisible();
+    expect(section('Helpers at work').getByRole('button', { name: /Paused.*Check pages.*Measure · 2 helpers/ })).toBeVisible();
 
     const before = chat.reads.count('GET /api/ultrateam');
     await says(chat, { type: 'team:update', teamId: 't' });

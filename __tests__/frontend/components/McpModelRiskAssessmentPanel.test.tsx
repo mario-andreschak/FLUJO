@@ -95,7 +95,7 @@ describe('Optional configured-model MCP risk assessment', () => {
     expect(screen.getByRole('combobox', { name: 'This AI looks at it' })).toHaveValue('');
     expect(screen.getByRole('checkbox', { name: 'Also send some of the source text' })).not.toBeChecked();
     expect(screen.getByRole('button', { name: 'Send and ask' })).toBeDisabled();
-    expect(screen.getByText(/Provider fees may apply/)).toBeInTheDocument();
+    expect(screen.getByText(/That can cost money/)).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /Forbidden/ })).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole('combobox', { name: 'This AI looks at it' }), { target: { value: 'text-b' } });
     fireEvent.click(screen.getByRole('checkbox', { name: 'Also send some of the source text' }));
@@ -110,10 +110,10 @@ describe('Optional configured-model MCP risk assessment', () => {
     expect(screen.queryByRole('link', { name: 'Install now' })).not.toBeInTheDocument();
     expect(screen.getByText('The AI sees a risk of 0 out of 100. More means riskier.')).toBeInTheDocument();
     expect(screen.getByText(`Checked version: ${'a'.repeat(40)}`)).toBeInTheDocument();
-    expect(screen.getByText(/Issues open: 2 · Closed: 8 · Open ratio: 20%/)).toBeInTheDocument();
-    expect(screen.getByText('Excerpts sent: 2 files · 500 bytes')).toBeInTheDocument();
-    expect(screen.getByText(/Some source excerpts were truncated/)).toBeInTheDocument();
-    expect(screen.getByText(/Existing trust and execution consent still apply/)).toBeInTheDocument();
+    expect(screen.getByText(/Reported problems: 2 open · 8 closed · 20% open/)).toBeInTheDocument();
+    expect(screen.getByText('Source text sent: 2 files · 500 bytes')).toBeInTheDocument();
+    expect(screen.getByText(/Some files were long/)).toBeInTheDocument();
+    expect(screen.getByText(/FLUJO still asks you before it installs/)).toBeInTheDocument();
   });
 
   it('does not opt into source transmission by default', async () => {
@@ -230,7 +230,7 @@ describe('Optional configured-model MCP risk assessment', () => {
     (global.fetch as jest.Mock).mockRejectedValueOnce(new Error('SECRET /owner/credentials'));
     render(<McpModelRiskAssessmentPanel repositoryUrl={repositoryUrl} />);
     fireEvent.click(screen.getByRole('button', { name: 'Ask an AI about the risk' }));
-    await screen.findByText(/Saved models could not be loaded/);
+    await screen.findByText(/Your AIs could not be loaded/);
     expect(screen.queryByText(/SECRET/)).not.toBeInTheDocument();
     expect(global.fetch).toHaveBeenCalledTimes(1);
     await openAndChoose();
@@ -244,7 +244,7 @@ describe('Optional configured-model MCP risk assessment', () => {
       ...review, assessment: { score: 100, rationale: 'x'.repeat(2048), flags: Array(12).fill('f'.repeat(256)) },
     }));
     submit();
-    await screen.findByText('Model-reported risk: 100/100 (higher means more risk)');
+    await screen.findByText('The AI sees a risk of 100 out of 100. More means riskier.');
     expect(screen.queryByText(/Assessment unavailable/)).not.toBeInTheDocument();
   });
 
@@ -266,7 +266,7 @@ describe('Optional configured-model MCP risk assessment', () => {
     (global.fetch as jest.Mock).mockResolvedValueOnce(jsonResponse(models.slice(2)));
     render(<McpModelRiskAssessmentPanel repositoryUrl={repositoryUrl} />);
     fireEvent.click(screen.getByRole('button', { name: 'Ask an AI about the risk' }));
-    await screen.findByText(/No supported saved models/);
+    await screen.findByText(/None of your AIs can do this/);
     expect(screen.getByRole('button', { name: 'Send and ask' })).toBeDisabled();
     expect(global.fetch).toHaveBeenCalledTimes(1);
   });
