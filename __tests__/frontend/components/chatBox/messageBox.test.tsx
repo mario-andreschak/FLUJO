@@ -1,5 +1,4 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { rememberSetup } from '@/frontend/chat/setup/lastSetup';
 import { StandInDevice, StandInServer } from '../../chat/standInServer';
 import { answerRequests, completeWindow, messageField, openBox, openedChat, option, said, user } from './boxWindow';
 
@@ -60,15 +59,8 @@ describe('sending', () => {
     await waitFor(() => expect(said(server)).toEqual(['Early']));
   });
 
-  it('does not begin a chat with an AI that is not connected any more', async () => {
-    rememberSetup({ answerer: { kind: 'ai', id: 'old', name: 'Old AI' }, level: 'never' });
-    await openBox();
-    expect(await screen.findByRole('button', { name: 'Who answers: Claude' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'When it asks you: Don’t ask' })).toBeInTheDocument();
-  });
-
   it('says that nobody is there who can answer, and keeps the words', async () => {
-    answerRequests([], { '/api/model': [] });
+    answerRequests([], { '/v1/chat/new-chat': { answerer: { kind: 'ai', id: '', name: '' }, level: 'matters' } });
     const onNoAnswerer = jest.fn();
     const { started } = await openBox({ onNoAnswerer });
     await user.type('Hello');

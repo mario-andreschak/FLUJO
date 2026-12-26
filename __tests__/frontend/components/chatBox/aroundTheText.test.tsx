@@ -2,7 +2,6 @@ import { createRef } from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { MessageBoxHandle } from '@/frontend/chat/box/MessageBox';
 import type { WorkflowRunView } from '@/shared/types/workflow';
-import { rememberSetup } from '@/frontend/chat/setup/lastSetup';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import type { WorkspaceRight } from '@/shared/types/accounts';
 import { StandInDevice } from '../../chat/standInServer';
@@ -100,8 +99,7 @@ describe('who answers in a new chat', () => {
   const agent = { kind: 'agent', id: 'flow-1', name: 'Sales agent' } as const;
   const answers = (name: string) => screen.findByRole('button', { name: `Who answers: ${name}` });
 
-  it('a folder chosen before the AIs are read leaves open who answers', async () => {
-    answerRequests([], { '/api/model': new Promise(() => undefined) });
+  it('a folder that was chosen leaves open who answers', async () => {
     const device = new StandInDevice();
     const { store, unmount } = await openBox({ device });
     await user.click(screen.getByRole('button', { name: 'Folder: No folder' }));
@@ -109,7 +107,6 @@ describe('who answers in a new chat', () => {
     expect(store.getState().drafts.get('new')?.setup).toMatchObject({ folder: { path: 'C:/work/shop', name: 'shop' } });
     expect(store.getState().drafts.get('new')?.setup).not.toHaveProperty('answerer');
     unmount();
-    answerRequests();
     await openBox({ device });
     expect(await screen.findByRole('button', { name: 'Folder: shop' })).toBeInTheDocument();
     expect(await answers('Claude')).toBeInTheDocument();
@@ -119,17 +116,14 @@ describe('who answers in a new chat', () => {
     ['an AI', { kind: 'ai', id: 'removed', name: 'Old AI' } as const],
     ['an agent', { ...agent, id: 'removed' }],
     ['an agent with memory', { kind: 'memory', id: 'removed', name: 'Ada' } as const],
-  ])('%s that is not there any more is replaced, also when it was chosen for this chat', async (_, answerer) => {
-    rememberSetup({ answerer });
+  ])('%s that is not there any more is replaced', async (_, answerer) => {
     const { store } = await openBox();
-    expect(await answers('Claude')).toBeInTheDocument();
     act(() => store.changeDraft('new', { setup: { answerer } }));
     expect(await answers('Claude')).toBeInTheDocument();
   });
 
   it('nobody is replaced because the server is away', async () => {
-    answerRequests([], { '/api/flow': new Error('away') });
-    rememberSetup({ answerer: agent });
+    answerRequests([], { '/api/flow': new Error('away'), '/v1/chat/new-chat': { answerer: agent, level: 'matters' } });
     await openBox();
     await act(async () => {});
     await user.click(await answers('Sales agent'));

@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MessageBox, type MessageBoxProps } from '@/frontend/chat/box/MessageBox';
 import { ChoicesOfBox } from '@/frontend/chat/ChoicesOfBox';
 import { useSetupOfChat, useSetupOfNewChat, type SetupInHand } from '@/frontend/chat/setup/useSetup';
+import type { Answerer } from '@/frontend/chat/setup/answerers';
+import type { Folder } from '@/frontend/chat/setup/folders';
 import { createChatStore, type ChatStore } from '@/frontend/chat/store';
 import { ChatStoreProvider } from '@/frontend/chat/store/react';
 import StorageContext from '@/frontend/contexts/StorageContext';
@@ -32,6 +34,9 @@ const answers: Record<string, unknown> = {
   '/api/mcp/servers': [{ name: 'calendar' }],
   '/api/projects': { projects: [{ path: 'C:/work/shop', name: 'shop' }] },
   '/api/workflow-commands': { commands: [] },
+  '/v1/chat/new-chat': ({ answerer, folder }: { answerer?: Answerer; folder?: Folder }) => ({
+    answerer: answerer && answerer.id !== 'removed' ? answerer : { kind: 'ai', id: 'model-1', name: 'Claude' }, level: 'matters', ...(folder ? { folder } : {}),
+  }),
 };
 const appParts: AppPart[] = [
   { kind: 'tool', id: 'add_event', name: 'add_event', about: 'Writes a meeting into the calendar' },
@@ -69,7 +74,7 @@ export function answerRequests(asked: Array<{ path: string; body: unknown }> = [
     if (pathname === '/api/reference-search/files') return foundFiles(searchParams.get('q')!, known[pathname]);
     const answer = Object.entries(known).find(([path]) => pathname.endsWith(path))?.[1];
     if (answer instanceof Error) throw answer;
-    const body = answer ?? { error: 'Nothing here' };
+    const body = (typeof answer === 'function' ? answer(JSON.parse(String(init?.body))) : answer) ?? { error: 'Nothing here' };
     const { status = answer === undefined ? 404 : 200 } = body as { status?: number };
     return {
       ok: status === 200, status, headers: new Map([['content-type', 'application/json']]), json: async () => body, text: async () => JSON.stringify(body),

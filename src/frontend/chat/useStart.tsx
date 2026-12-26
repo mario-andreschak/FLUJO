@@ -1,7 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { Typography } from '@mui/material';
+import { useCallback, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useMay } from '@/frontend/access/rights';
 import { BringInLine } from '@/frontend/components/BringIn/BringInLine';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
@@ -9,28 +8,15 @@ import { useKeyChange } from '@/frontend/hooks/useKeyedState';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isInsideOtherPage } from '@/frontend/utils/insideOtherPage';
 import { AboutMeeting } from './AboutMeeting';
-import { isMeeting, isSomebody, type Answerer } from './setup/answerers';
-import { ConnectSheet, type ConnectPlace } from './setup/ConnectSheet';
-import { NeedsAgent, useNeedsAgent } from './setup/NeedsAgent';
-import { useSetupServices } from './setup/services';
+import type { Answerer } from './setup/answerers';
+import type { Folder } from './setup/folders';
 import { SetupSheet, type SetupPlace } from './setup/SetupSheet';
-import { useReading } from '@/frontend/hooks/useReading';
-import { Situation } from './setup/useDoing';
 import { useSetupOfNewChat, type SetupInHand } from './setup/useSetup';
-import { WhoShouldAnswer } from './setup/WhoShouldAnswer';
 import { StartNews } from './StartNews';
 import { NEW_CHAT } from './store';
 import { useChatActions, useChatStore } from './store/react';
+import { useWhoAnswers, type Asks, type BoxHandle } from './useWhoAnswers';
 import styles from './Start.module.css';
-
-interface BoxHandle {
-  focus(): void;
-  /** Sends what stands in the box, as its button does. */
-  send(): void;
-}
-
-/** What was typed behind words that are sent now. Words that were changed stay whole. */
-const behind = (words: string, typed: string) => typed.startsWith(words) ? typed.slice(words.length).trimStart() : typed;
 
 /** One that works in a folder asks for it first. */
 const examples = [
@@ -45,10 +31,10 @@ export interface Start {
   isLooking: boolean;
   onStarted(chatId: string): void;
   /** There is nobody who can answer. What somebody sends stays in the box. */
-  onNoAnswerer(asks: 'before sending' | 'before writing'): void;
+  onNoAnswerer(asks: Asks): void;
   openSetup(place: SetupPlace): void;
   /** Several answer from now on, and the place where they are chosen opens. */
-  openMeeting(withWhom?: Answerer): void;
+  openMeeting(withWhom?: Answerer, folder?: Folder): void;
   above: ReactNode;
   below: ReactNode;
 }
@@ -66,46 +52,26 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
 }): Start {
   const { t } = useI18n();
   const isInside = useBrowserValue(isInsideOtherPage, false);
-  const services = useSetupServices();
-  const needsAgent = useNeedsAgent();
   const { changeDraft, getState } = useChatActions();
-  const { isLooking, rememberSetup, beginMeeting, ...inHand } = useSetupOfNewChat(isShown);
+  const { isLooking, beginMeeting, leaveMeeting, ...inHand } = useSetupOfNewChat(isShown);
   const { setup, change } = inHand;
   const mayWrite = useMay('edit');
   const isFirstVisit = useChatStore(({ list, rows }) => list.loaded && rows.size === 0);
   const isBoxEmpty = useChatStore(({ drafts }) => !drafts.get(NEW_CHAT)?.text && !drafts.get(NEW_CHAT)?.files.length);
-  const hasAnswerer = isSomebody(setup.answerer);
-  const nobodyYet = !hasAnswerer && !isLooking;
-  const found = useReading(isShown && nobodyYet ? 'subscriptions' : null, services.subscriptions);
-  const [question, setQuestion] = useState<'before writing' | 'before sending'>();
-  const [connectAt, setConnectAt] = useState<ConnectPlace>();
   const [setupAt, setSetupAt] = useState<SetupPlace>();
-  /** What the person asked for as soon as somebody can answer. A message that waits for it goes out as it was sent. */
-  const next = useRef<{ act: keyof BoxHandle; words?: string }>(undefined);
-  const typedSince = useRef('');
+  const who = useWhoAnswers({ inHand, isLooking, isShown, box });
+  const { ask, isAsking, isNobody, sendWhenReady } = who;
   /** An example goes out as soon as it has the folder it works in. */
   const needsFolder = useRef(false);
-  useKeyChange(isShown, () => {
-    setQuestion(undefined);
-    setConnectAt(undefined);
+  const closeSetup = useCallback(() => {
+    needsFolder.current = false;
     setSetupAt(undefined);
+    leaveMeeting();
+  }, [leaveMeeting]);
+  useKeyChange(isShown, () => {
+    setSetupAt(undefined);
+    leaveMeeting();
   });
-
-  useEffect(() => {
-    if (!isShown) next.current = undefined;
-    if (isLooking || !isShown) return;
-    const asked = next.current;
-    next.current = undefined;
-    if (!hasAnswerer) return;
-    const typed = getState().drafts.get(NEW_CHAT)?.text;
-    if (asked?.words && typed) {
-      typedSince.current = behind(asked.words, typed);
-      changeDraft(NEW_CHAT, { text: asked.words });
-    }
-    const isQuestionSettled = question !== undefined && connectAt === undefined;
-    if (asked) box.current?.[asked.act]();
-    else if (isQuestionSettled) box.current?.focus();
-  }, [isShown, hasAnswerer, isLooking, setup.folder, question, connectAt, box, getState, changeDraft]);
 
   const tryExample = ({ words, needsFolder: asksForFolder }: (typeof examples)[number]) => {
     changeDraft(NEW_CHAT, { text: t(words) });
@@ -113,25 +79,12 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
     if (needsFolder.current) setSetupAt('folder');
     else box.current?.focus();
   };
-  const closeSetup = () => {
-    needsFolder.current = false;
-    setSetupAt(undefined);
-  };
   const changeInSheet: SetupInHand['change'] = changes => {
     if (changes.folder && needsFolder.current) {
       closeSetup();
-      next.current = { act: 'send' };
-      if (nobodyYet) setQuestion('before sending');
+      sendWhenReady();
     }
     return change(changes);
-  };
-
-  const isSending = question === 'before sending';
-  const use = (who: Answerer) => {
-    next.current = { act: isSending ? 'send' : 'focus' };
-    setQuestion(undefined);
-    setConnectAt(undefined);
-    void change({ answerer: who });
   };
 
   const writeAbout = (words: string, chatId = NEW_CHAT) => {
@@ -140,58 +93,39 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
     else onOpenChat(chatId);
   };
 
-  const openMeeting = useCallback((withWhom?: Answerer) => {
-    beginMeeting(withWhom);
+  const openMeeting = useCallback((withWhom?: Answerer, folder?: Folder) => {
+    beginMeeting(withWhom, folder);
     setSetupAt('setup');
   }, [beginMeeting]);
   const openSetup = useCallback(
-    (place: SetupPlace) => nobodyYet ? setQuestion('before writing') : setSetupAt(place),
-    [nobodyYet],
+    (place: SetupPlace) => isNobody ? ask('before writing') : setSetupAt(place),
+    [ask, isNobody],
   );
 
   return {
     inHand,
     isLooking,
     onStarted(chatId) {
-      rememberSetup();
-      if (typedSince.current) changeDraft(chatId, { text: typedSince.current });
-      typedSince.current = '';
+      const typed = who.typedMeanwhile();
+      if (typed) changeDraft(chatId, { text: typed });
       onStarted(chatId);
     },
-    onNoAnswerer(asks) {
-      if (isMeeting(setup.answerer)) return openMeeting();
-      if (isLooking) next.current = { act: 'send', words: getState().drafts.get(NEW_CHAT)?.text };
-      setQuestion(asks);
-    },
+    onNoAnswerer: ask,
     openSetup,
     openMeeting,
     above: <h1 className={styles.title}>{t('chat.start.title')}</h1>,
     below: (
       <div className={styles.below}>
-        {isSending && isLooking && (
-          <Typography role="status" color="textSecondary" className={styles.waits}>{t('chat.start.sendsSoon')}</Typography>
-        )}
-        {question && nobodyYet && (
-          <Situation value={connectAt ?? ''}>
-            {needsAgent ? <NeedsAgent /> : (
-              <WhoShouldAnswer
-                found={found}
-                isSending={isSending}
-                onUse={use}
-                onConnect={setConnectAt}
-              />
-            )}
-          </Situation>
-        )}
-        {isFirstVisit && isBoxEmpty && !question && mayWrite && (
+        {who.question}
+        {isFirstVisit && isBoxEmpty && !isAsking && mayWrite && (
           <div className={styles.examples} role="group" aria-label={t('chat.start.examples')}>
             {examples.map(example => (
               <button key={example.words} type="button" onClick={() => tryExample(example)}>{t(example.words)}</button>
             ))}
           </div>
         )}
-        {!isInside && !question && <BringInLine />}
-        {!isInside && <StartNews isAsking={question !== undefined} onAsk={writeAbout} onOpenChat={onOpenChat} />}
+        {!isInside && !isAsking && <BringInLine />}
+        {!isInside && <StartNews isAsking={isAsking} onAsk={writeAbout} onOpenChat={onOpenChat} />}
         <SetupSheet
           inHand={{ ...inHand, change: changeInSheet }}
           at={setupAt}
@@ -200,12 +134,11 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
             about: <AboutMeeting />,
             isWritten: !isBoxEmpty,
             onStart() {
-              setSetupAt(undefined);
               box.current?.send();
+              closeSetup();
             },
           }}
         />
-        <ConnectSheet at={connectAt} isSending={isSending} onClose={() => setConnectAt(undefined)} onConnected={use} />
       </div>
     ),
   };

@@ -11,6 +11,7 @@ import { MESSAGE_FIELD } from '@/frontend/utils/messageField';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
+import { triedAgent } from '@/frontend/utils/insideOtherPage';
 import { isPartOfWord, isSendKey } from '@/frontend/utils/keyboard';
 import type { ChatSetup, SendMessage } from '@/shared/types/chatPage';
 import { MIN_MEETING_PARTICIPANTS } from '@/shared/types/meeting';
@@ -74,7 +75,7 @@ export interface MessageBoxProps {
   onMoved?: (chatId: string | undefined) => void;
   /** Lets several answer in this new chat. */
   onMeeting?: () => void;
-  /** Nobody can answer, and somebody sends a first message or wants to choose who answers. */
+  /** Nobody can answer, and somebody sends a message or wants to choose who answers. */
   onNoAnswerer?: (asks: 'before sending' | 'before writing') => void;
   onOpenDetails?: (part: AlongsidePart) => void;
 }
@@ -118,6 +119,11 @@ export function MessageBox({
     const { drafts, chats } = store.getState();
     const { mentions, files: written, skills: chosen } = drafts.get(box) ?? {};
     const message = { text: words, mentions, files: written?.length ? written : undefined, skills: chosen };
+    const isNobodyThere = setup !== undefined && !setup.answerer.id;
+    if (chatId !== undefined && isNobodyThere && onNoAnswerer) {
+      onNoAnswerer('before sending');
+      return undefined;
+    }
     if (chatId !== undefined) {
       store.send(chatId, {
         ...message,
@@ -132,7 +138,9 @@ export function MessageBox({
       onNoAnswerer?.('before sending');
       return undefined;
     }
-    const started = store.startChat({ ...message, setup: isMeeting ? setup : omit(setup, 'meeting') });
+    const started = store.startChat({
+      ...message, setup: isMeeting ? setup : omit(setup, 'meeting'), ...(triedAgent() === undefined ? {} : { isTrial: true }),
+    });
     onStarted?.(started);
     return started;
   };
@@ -306,14 +314,16 @@ export function MessageBox({
                     isMissing={isMissing}
                   />
                 )}
-                <Chooser
-                  {...choice('folder')}
-                  className={styles.onlyWide}
-                  label={t('chat.box.folder')}
-                  value={setup.folder?.name ?? t('chat.box.noFolder')}
-                  icon={<FolderOpenRounded />}
-                />
-                {!isMeeting && (
+                {!isLooking && (
+                  <Chooser
+                    {...choice('folder')}
+                    className={styles.onlyWide}
+                    label={t('chat.box.folder')}
+                    value={setup.folder?.name ?? t('chat.box.noFolder')}
+                    icon={<FolderOpenRounded />}
+                  />
+                )}
+                {!isMeeting && !isLooking && (
                   <Chooser
                     {...choice('level')}
                     className={styles.onlyWide}

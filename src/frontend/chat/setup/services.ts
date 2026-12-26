@@ -6,9 +6,10 @@ import { mcpService } from '@/frontend/services/mcp';
 import { modelService } from '@/frontend/services/model';
 import { personasService } from '@/frontend/services/personas';
 import type { ProjectAction, ProjectInfo } from './projects';
+import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import { shownServerName } from '@/frontend/utils/shownServerName';
 import { serverIsUsable } from '@/shared/config/mcpIdleClose';
-import type { ChatSetup } from '@/shared/types/chatPage';
+import type { ChatSetup, NewChat } from '@/shared/types/chatPage';
 import type { Model } from '@/shared/types/model';
 import { withListedCapabilities } from '@/shared/types/model/listedCapabilities';
 import { getConversationModelCapabilities } from '@/shared/types/model/overrides';
@@ -55,6 +56,10 @@ export interface FolderContent {
 
 /** What the setup of a chat asks this installation for. */
 export interface SetupServices extends Connecting {
+  /** What a new chat of this person begins with. FLUJO looks after what they chose there already. */
+  newChat(chosen?: Partial<Pick<ChatSetup, 'answerer' | 'folder'>>): Promise<NewChat>;
+  /** New chats begin with the AI for new chats again, not with who answered the last one. */
+  forgetLastAnswerer(): Promise<void>;
   agents(): Promise<AgentChoice[]>;
   agentsWithMemory(): Promise<AgentChoice[]>;
   startsOf(answerer: Answerer): Promise<StartChoice[]>;
@@ -75,6 +80,7 @@ export interface SetupServices extends Connecting {
   keysHaveNoPassword(): Promise<boolean>;
 }
 
+const NEW_CHAT = '/v1/chat/new-chat';
 const RUNNABLE_STEPS = new Set(['start', 'process', 'subflow']);
 
 export function createSetupServices(): SetupServices {
@@ -97,6 +103,15 @@ export function createSetupServices(): SetupServices {
 
   return {
     ...createConnecting(),
+
+    async newChat({ answerer, ...chosen } = {}) {
+      return jsonOf(await fetch(NEW_CHAT, post({ ...(answerer ? { answerer } : {}), ...('folder' in chosen ? { folder: chosen.folder ?? null } : {}) })));
+    },
+
+    async forgetLastAnswerer() {
+      const answer = await fetch(NEW_CHAT, { method: 'DELETE', headers: OWNER_ACTION_HEADERS });
+      if (!answer.ok) await jsonOf(answer);
+    },
 
     async agents() {
       return (await flowService.readFlows())

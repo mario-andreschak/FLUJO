@@ -19,7 +19,7 @@ import { useDetails, type DetailsPart } from './details/place';
 import { FolderNote } from './setup/FolderNote';
 import { CountingNotice } from './setup/Notices';
 import { SetupSheetOfChat, type SetupPlace } from './setup/SetupSheet';
-import { useSetupOfChat } from './setup/useSetup';
+import { useSetupOfChat, useUsualAnswerer } from './setup/useSetup';
 import { NEW_CHAT, problemId, stateOfChat } from './store';
 import { useChatActions, useChatStore } from './store/react';
 import type { ChatTalkHandle } from './talk/ChatTalk';
@@ -28,6 +28,7 @@ import { useFollowUp } from './useFollowUp';
 import { useSeen } from './useSeen';
 import { useOpenedChat, type MeetingOfLink, type OpenedPlace } from './useOpenedChat';
 import { useStart } from './useStart';
+import { useWhoAnswers } from './useWhoAnswers';
 import styles from './ChatPage.module.css';
 
 const parts = ['progress', 'files', 'steps', 'ai', 'test'] satisfies DetailsPart[];
@@ -96,11 +97,13 @@ function Page({ place: { chatId, messageId, details: wish }, noneConnected, setu
   const beginMeeting = useEffectEvent(start.openMeeting);
   useEffect(() => {
     if (!meetingOfLink) return;
-    beginMeeting(meetingOfLink.withWhom);
+    beginMeeting(meetingOfLink.withWhom, meetingOfLink.folder);
     onMeetingBegun();
   }, [meetingOfLink, onMeetingBegun]);
   const inHandOfChat = useSetupOfChat(chatId);
   const inHand = isStart ? start.inHand : inHandOfChat;
+  const whoInChat = useWhoAnswers({ chatId, inHand: inHandOfChat, isShown: !isStart && inHandOfChat !== undefined, box });
+  useUsualAnswerer(chatId, whoInChat.isNobody ? inHandOfChat : undefined);
   const isLoaded = inHandOfChat !== undefined;
   const writeOn = useCallback(() => box.current?.focus(), []);
   const state = useChatStore(all => chatId === undefined ? undefined : stateOfChat(all, chatId));
@@ -142,6 +145,7 @@ function Page({ place: { chatId, messageId, details: wish }, noneConnected, setu
           onChoose={() => (isStart ? start.openSetup : setSetupAt)('folder')}
         />
       )}
+      {!isStart && <div className={styles.question}>{whoInChat.question}</div>}
       <MessageBox
         ref={box}
         chatId={chatId}
@@ -164,7 +168,7 @@ function Page({ place: { chatId, messageId, details: wish }, noneConnected, setu
         onOpenChat={onOpen}
         onMoved={onBecome}
         onMeeting={isStart ? start.openMeeting : undefined}
-        onNoAnswerer={start.onNoAnswerer}
+        onNoAnswerer={isStart ? start.onNoAnswerer : whoInChat.ask}
         onOpenDetails={part => openDetails({ part: 'progress', section: sectionOf[part] })}
       />
       {isStart ? start.below : <SetupSheetOfChat chatId={chatId} at={setupAt} onClose={() => setSetupAt(undefined)} />}
@@ -183,9 +187,9 @@ export function ChatPage() {
   const chatHere = isElsewhere ? undefined : chatId;
   const keyboardHeight = useKeyboardHeight();
   useEffect(() => openChat(chatHere), [openChat, chatHere]);
-  const followUp = useFollowUp(useCallback(() => {
+  const followUp = useFollowUp(useCallback(folder => {
     open();
-    setMeetingOfLink({});
+    setMeetingOfLink({ folder });
   }, [open]));
   const [setupAt, setSetupAt] = useKeyedState<SetupPlace | undefined>(chatHere, undefined);
   const openSetup = useCallback(() => setSetupAt('setup'), [setSetupAt]);

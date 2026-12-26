@@ -9,6 +9,8 @@ import { trashService } from '@/frontend/services/trash';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
 import { WORKSPACE_STORAGE_KEY } from '@/frontend/utils/workspaceSelection';
 import type { Flow } from '@/shared/types/flow';
+import { answererOfAi, NOBODY } from '@/frontend/chat/setup/answerers';
+import { answersNewChats, newChatAiOf } from '@/shared/types/model/newChats';
 import { thisComputer } from '../chat/setup/standInServices';
 import { installChangeStream } from '../../helpers/changeStream';
 import type { Model } from '@/shared/types/model';
@@ -52,7 +54,15 @@ export function renderPage(saved: Model[], { address = '/models', agents = [], s
   });
   jest.spyOn(flowService, 'loadFlows').mockImplementation(async () => flujo.agents);
   window.history.replaceState(null, '', address);
-  const services = { ...createSetupServices(), subscriptions: async () => [], computer: async () => thisComputer, ...setup };
+  const services = { ...createSetupServices(),
+    subscriptions: async () => [], computer: async () => thisComputer,
+    newChat: async () => {
+      const ai = answersNewChats(flujo.models, newChatAiOf(flujo.agents));
+      return { answerer: ai ? answererOfAi(ai) : NOBODY, level: 'matters' as const };
+    },
+    forgetLastAnswerer: jest.fn(async () => undefined),
+    ...setup,
+  };
   const page = () => (
     <I18nProvider>
       <ThemeProvider theme={createAppTheme('light')}>
@@ -60,7 +70,7 @@ export function renderPage(saved: Model[], { address = '/models', agents = [], s
       </ThemeProvider>
     </I18nProvider>
   );
-  return { flujo, changeModel, addModel, ...render(page()) };
+  return { flujo, services, changeModel, addModel, ...render(page()) };
 }
 
 export const rows = () => screen.getAllByRole('listitem').flatMap(item => {

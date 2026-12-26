@@ -1,6 +1,6 @@
 'use client';
 
-import { useContext } from 'react';
+import { useContext, useState } from 'react';
 import omit from 'lodash/omit';
 import { Alert, Typography } from '@mui/material';
 import { QuietButton } from '@/frontend/components/ui';
@@ -177,7 +177,9 @@ export function SetupSheet({ at, onClose, inHand, beginning }: {
   onClose: () => void;
 }) {
   const { t } = useI18n();
-  const isOfMeeting = inHand !== undefined && isMeeting(inHand.setup.answerer);
+  const isMeetingNow = inHand !== undefined && isMeeting(inHand.setup.answerer);
+  const [isOfMeeting, setIsOfMeeting] = useState(isMeetingNow);
+  if (at !== undefined && isOfMeeting !== isMeetingNow) setIsOfMeeting(isMeetingNow);
   return (
     <SheetAt at={at} title={t(isOfMeeting ? 'chat.meeting.title' : 'chat.setup.title')} onClose={onClose}>
       {place => {

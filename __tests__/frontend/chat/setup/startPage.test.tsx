@@ -4,14 +4,13 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { ChatPage } from '@/frontend/chat/ChatPage';
 import type { SetupComputer } from '@/frontend/chat/setup/connecting';
 import type { SetupServices } from '@/frontend/chat/setup/services';
-import { readLastSetup } from '@/frontend/chat/setup/lastSetup';
 import { NEW_CHAT } from '@/frontend/chat/store';
 import StorageContext from '@/frontend/contexts/StorageContext';
 import type { ProjectInfo } from '@/frontend/chat/setup/projects';
 import { MODEL_CATALOG_CHANGED_EVENT } from '@/frontend/services/model';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import { ticketService } from '@/frontend/services/ticket';
-import type { ChatSetup } from '@/shared/types/chatPage';
+import type { ChatSetup, NewChat } from '@/shared/types/chatPage';
 import type { Model } from '@/shared/types/model';
 import { completeWindow } from '../../components/chatBox/boxWindow';
 import { heldAnswer, showPart, tryAgainNow } from './setupPage';
@@ -53,16 +52,6 @@ const wholeSetup = async () => {
 };
 const ai = (id: string, displayName: string): Model => ({ id, name: id, displayName, ApiKey: '' });
 
-/** Uses the start page once, so that the next one finds what it left on the device. */
-async function useOnce(options?: Parameters<typeof showPart>[1], before?: () => Promise<void>) {
-  const page = await start(options);
-  await before?.();
-  write('Hello');
-  send();
-  await waitFor(() => expect(opened()).not.toBeNull());
-  page.unmount();
-}
-
 test('a message starts a chat with the best connected AI and opens it at once', async () => {
   const { server, setupOf } = await start();
   write('Tidy up my desktop');
@@ -92,6 +81,7 @@ test('without an AI the person types first, and one more click connects and send
 describe('where every chat needs an agent', () => {
   const started = (services?: Partial<SetupServices>) => start({
     services,
+    needsAgent: true,
     installation: { globalEnvVars: {}, settings: { modelAccess: { quickChat: false } } } as Installation,
   });
 
@@ -313,29 +303,20 @@ test('Enter in the search takes the first one that was found, and nothing when n
   await screen.findByRole('button', { name: 'Who answers: Mail helper' });
 });
 
-test('the next new chat starts like the last one', async () => {
-  const first = await start();
-  await screen.findByRole('button', { name: 'Who answers: Claude Sonnet' });
-  const sheet = await wholeSetup();
-  fireEvent.click(sheet.getByRole('button', { name: /^Who answers/ }));
-  fireEvent.click(await sheet.findByRole('button', { name: /^Mail helper/ }));
-  fireEvent.click(sheet.getByRole('radio', { name: /Ask first/ }));
-  fireEvent.click(sheet.getByRole('button', { name: 'Close' }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  write('Sort my mail');
-  send();
-  await waitFor(() => expect(opened()).not.toBeNull());
-  first.unmount();
-
-  await start();
-  const line = await screen.findByRole('button', { name: 'Who answers: Mail helper' });
-  expect(line.textContent).toBe('Mail helper');
+test('a new chat begins with what FLUJO says this person chose last, and shows no level before that is known', async () => {
+  const known = heldAnswer<NewChat>();
+  await start({ services: { newChat: () => known.answer } });
+  expect(screen.queryByRole('button', { name: /^When it asks you/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Folder/ })).toBeNull();
+  await known.give({ answerer: { kind: 'agent', id: 'agent-mail', name: 'Mail helper' }, level: 'ask', folder: { path: '/shop', name: 'Shop' } });
+  expect(await screen.findByRole('button', { name: 'Who answers: Mail helper' })).toBeTruthy();
   expect(level().textContent).toBe('Ask first');
+  expect(screen.getByRole('button', { name: /^Folder/ }).textContent).toBe('Shop');
 });
 
 test('an answerer that is gone is replaced by one that is there', async () => {
-  await useOnce();
-  await start({ services: { ais: async () => [ai('other', 'Another one')] } });
+  const last = { answerer: { kind: 'ai', id: 'claude', name: 'Claude Sonnet' } } as const;
+  await start({ last, services: { ais: async () => [ai('other', 'Another one')] } });
   expect(await screen.findByRole('button', { name: 'Who answers: Another one' })).toBeTruthy();
 });
 
@@ -471,17 +452,6 @@ test('a sheet shows what it was about until it is gone', async () => {
   fireEvent.click(sheet.getByRole('button', { name: 'Close' }));
   expect(sheet.getByRole('button', { name: /^Who answers/ })).toBeTruthy();
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-});
-
-test('on a device without a last setup, a new chat asks as often as the newest own chat', async () => {
-  const server = new StandInServer();
-  const claude = { kind: 'ai', id: 'claude', name: 'Claude' } as const;
-  server.addChat({ id: 'older', setup: { answerer: claude, apps: [], level: 'never' } });
-  server.addChat({ id: 'mine', setup: { answerer: claude, apps: [], level: 'ask' } });
-  server.addChat({ id: 'by itself', source: 'schedule', setup: { answerer: claude, apps: [], level: 'never' } });
-  await start({ server });
-  await screen.findByRole('button', { name: 'Who answers: Claude Sonnet' });
-  await waitFor(() => expect(level().textContent).toBe('Ask first'));
 });
 
 test('who answers and where is checked again, also for a draft', async () => {
@@ -620,23 +590,6 @@ test('two folders that differ only in capitals are two folders where the compute
   await waitFor(() => expect(folder()).toBe('No folder'));
   act(() => store.changeDraft(NEW_CHAT, { setup: setupIn({ path: 'c:/work/shop', name: 'old name' }) }));
   await waitFor(() => expect(folder()).toBe('Shop'));
-});
-
-test('the next new chat works in the folder itself and not in the separate copy of this one', async () => {
-  const services = { projects: async () => [website] };
-  await useOnce({ services }, async () => {
-    const { sheet, leave } = await chooseFolder();
-    fireEvent.mouseDown(sheet.getByRole('combobox', { name: 'Works in' }));
-    fireEvent.click(await screen.findByRole('option', { name: 'Separate copy: look' }));
-    await leave();
-  });
-
-  const { setupOf } = await start({ services });
-  await screen.findByRole('button', { name: 'Who answers: Claude Sonnet' });
-  write('Next');
-  send();
-  await waitFor(() => expect(opened()).not.toBeNull());
-  await waitFor(() => expect(setupOf().folder).toEqual({ path: '/projects/website', name: 'website', branch: 'main' }));
 });
 
 test('an example fills the box and sends nothing', async () => {
@@ -928,7 +881,7 @@ test.each([[false, 'search'], [true, 'body']])('who chooses who answers can type
   giveBack();
 });
 
-test('beside the steps of an agent it is only about this chat, and the next new chat starts as before', async () => {
+test('beside the steps of an agent it is only about this chat, which says that it only tries that agent', async () => {
   const around = document.createElement('iframe');
   around.setAttribute('data-flujo-avatar-panel', 'true');
   around.setAttribute('data-tried-agent', 'invoices');
@@ -936,14 +889,47 @@ test('beside the steps of an agent it is only about this chat, and the next new 
   const server = new StandInServer();
   server.addChat({ id: 'One', title: 'One' });
   server.startRun('One');
+  const sent = jest.spyOn(server, 'send');
   await start({ server });
   await screen.findByRole('button', { name: 'Who answers: Claude Sonnet' });
   expect(screen.queryByRole('region', { name: 'Waiting or working' })).toBeNull();
   write('Try this');
   send();
   await waitFor(() => expect(opened()).not.toBeNull());
-  expect(readLastSetup()).toEqual({});
+  await waitFor(() => expect(sent).toHaveBeenCalledWith(opened(), expect.objectContaining({ text: 'Try this', isTrial: true })));
   inside.mockRestore();
+});
+
+describe('a chat that was brought in while nobody could answer', () => {
+  const nobody = { kind: 'ai', id: '', name: '' } as const;
+  const broughtIn = async (options: Parameters<typeof showPart>[1] = {}) => {
+    const server = new StandInServer();
+    server.addChat({ id: 'old', title: 'Old chat', setup: { answerer: nobody, apps: [], level: 'matters' } });
+    window.history.replaceState(null, '', '/chat?conversation=old');
+    return showPart(<ChatPage />, { server, isNew: true, ...options });
+  };
+
+  test('asks who should answer right there, and the message goes out afterwards', async () => {
+    const { server } = await broughtIn();
+    await screen.findByRole('button', { name: 'Who answers: Choose an AI' });
+    write('Go on, please');
+    send();
+    const ways = within(await question());
+    expect(box()).toHaveProperty('value', 'Go on, please');
+    fireEvent.click(ways.getByRole('button', { name: 'Claude: Use and send' }));
+    await waitFor(() => expect(server.gotText('Go on, please')).toBe(true));
+    expect(server.openChat('old', {}).setup.answerer).toMatchObject({ id: 'claude' });
+    expect(screen.queryByRole('region', { name: 'Who should answer?' })).toBeNull();
+  });
+
+  test('the button asks too, and sends nothing', async () => {
+    const { server } = await broughtIn();
+    write('Not finished yet');
+    fireEvent.click(await screen.findByRole('button', { name: 'Who answers: Choose an AI' }));
+    fireEvent.click(within(await question()).getByRole('button', { name: 'Claude: Use' }));
+    expect(await screen.findByRole('button', { name: 'Who answers: Claude Sonnet' })).toBeTruthy();
+    expect(server.gotText('Not finished yet')).toBe(false);
+  });
 });
 
 test('a chat whose folder is gone says so until the folder is back, and offers another one', async () => {
