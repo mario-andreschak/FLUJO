@@ -1,16 +1,18 @@
-// Deleting a workspace: stop its backups, Persona goals and tool servers, then remove its files.
+// Deleting a workspace: stop its backups, the chats that are coming in, Persona goals and tool servers, then remove its files.
 import { pauseConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
 import { removeWorkspace, runWithWorkspace } from '@/utils/workspace';
 import { stopAndDrainPersonaGoalRuntime } from '@/backend/services/enduringAgents/goalRuntime';
 import { stopBackups } from '@/backend/services/backups';
 import { mcpService } from '@/backend/services/mcp';
 import { pauseInstallations } from '@/backend/services/mcp/appInstallations';
+import { stopBringingIn } from '@/backend/services/otherChats';
 
 /** Permanently delete a non-default workspace and all of its owned data. */
 export async function deleteWorkspace(workspace: string): Promise<void> {
   let letSearchAgain: (() => void) | undefined;
   try {
     await runWithWorkspace(workspace, stopBackups);
+    await runWithWorkspace(workspace, stopBringingIn);
     await runWithWorkspace(workspace, pauseInstallations);
     await removeWorkspace(workspace, async () => {
       await stopWorkspaceRuntime();

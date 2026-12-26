@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { ConversationMessageSegment, FlujoChatMessage } from '@/shared/types/chat';
 import type { ExecutionEvent, RawExecutionEvent } from '@/shared/types/execution/events';
+import { inShortTurns } from '@/utils/shortTurn';
 
 /**
  * A chat shows more than its AI is given: the steps of nested flows, and messages that were
@@ -27,6 +28,14 @@ export class LoggedMessages {
     // The first Codex live-streaming release reused ids such as `stream_codex_item_0` for
     // later messages. Read from the start of a log, each of those is a message of its own.
     this.repeatedIds = wholeLog ? new Map() : undefined;
+  }
+
+  /** Learns in short turns where each message stands. The first question would find it out in one go. */
+  async learnPlaces(): Promise<this> {
+    const places = new Map<string, number>();
+    await inShortTurns(this.messages, (message, index) => { if (message?.id) places.set(message.id, index); });
+    this.indexById = places;
+    return this;
   }
 
   has(id: string): boolean { return this.index().has(id); }

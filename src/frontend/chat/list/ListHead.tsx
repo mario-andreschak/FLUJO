@@ -5,7 +5,9 @@ import AddRounded from '@mui/icons-material/AddRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
 import SearchRounded from '@mui/icons-material/SearchRounded';
+import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { useGoing } from '@/frontend/components/ui';
+import { BringInSheet } from '@/frontend/components/BringIn/BringInSheet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useAnimationFrame } from '@/frontend/hooks/timing';
 import { chatAddress, CONNECTED_CHATS } from '@/frontend/utils/chatAddresses';
@@ -41,6 +43,8 @@ export function ListHead({ view, actions, onChoose, newChat, firstChat }: ListHe
   const { t } = useI18n();
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const [filterAt, setFilterAt] = useState<HTMLElement | null>(null);
+  const [isBringingIn, setIsBringingIn] = useState(false);
+  const isLookOnly = useIsLookOnly();
   const search = useRef<HTMLButtonElement>(null);
   const afterPaint = useAnimationFrame();
   const going = useGoing();
@@ -131,18 +135,20 @@ export function ListHead({ view, actions, onChoose, newChat, firstChat }: ListHe
       </button>
       <Menu open={Boolean(menuAt)} anchorEl={menuAt} onClose={() => setMenuAt(null)}>
         {item(t('chat.list.menu.filter'), () => setFilterAt(menuAt))}
-        {item(t('chat.list.menu.choose'), onChoose)}
+        {!isLookOnly && item(t('chat.list.menu.choose'), onChoose)}
+        {!isLookOnly && item(t('bringIn.title'), () => setIsBringingIn(true))}
         <Divider />
         {item(t('chat.list.menu.archived'), () => view.setFilter({ view: 'archived' }))}
         {item(t('chat.list.menu.deleted'), () => view.setFilter({ view: 'deleted' }))}
         {item(t('chat.list.menu.meetings'), () => view.setFilter({ source: 'meeting' }))}
         {page(t('chat.list.menu.connected'), chatAddress(undefined, { details: CONNECTED_CHATS }))}
-        <Divider />
-        {isTrash
+        {!isLookOnly && <Divider />}
+        {!isLookOnly && (isTrash
           ? item(t('chat.list.menu.emptyTrash'), actions.askToEmptyTrash, isEmpty)
-          : item(t('chat.list.menu.deleteAll'), () => void actions.everyChat().then(actions.delete), isEmpty)}
+          : item(t('chat.list.menu.deleteAll'), () => void actions.everyChat().then(actions.delete), isEmpty))}
       </Menu>
       <FilterPanel anchor={filterAt} view={view} onClose={() => setFilterAt(null)} />
+      <BringInSheet open={isBringingIn} onClose={() => setIsBringingIn(false)} />
     </div>
   );
 }
