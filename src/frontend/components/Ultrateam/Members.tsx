@@ -7,7 +7,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { UltrateamModelChoice, UltrateamView, UltrateamViewMember } from '@/shared/types/ultrateam';
 import OpenMemberChat, { machineOf } from './OpenMemberChat';
 import Seat, { type SeatValue } from './Seat';
-import { MEMBER_STATES, isTeamLive } from './teamText';
+import { MEMBER_STATES, isTeamLive, lastErrorWords } from './teamText';
 import { TEAM_MACHINE, useModelChoices } from './useModelChoices';
 import type { Act, TeamMachines } from './useTeam';
 
@@ -46,7 +46,7 @@ function Member({ team, member, choices, machines, act, busy }: MembersProps & {
     <Box component="li" aria-label={name} data-member={name}>
       <Fold defaultOpen={member.state === 'failed'} title={<MemberTitle member={member} machines={machines} />}>
         <Stack spacing={1.5} sx={{ pl: 3 }}>
-          {lastError && <Alert severity={member.state === 'failed' ? 'error' : 'warning'}>{t('ultrateam.member.lastError', { error: lastError })}</Alert>}
+          {lastError && <Alert severity={member.state === 'failed' ? 'error' : 'warning'}>{lastErrorWords(member, machineOf(member, machines), t)}</Alert>}
           <Typography variant="body2" color="textSecondary">{numbers}</Typography>
           {instructions && <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{instructions}</Typography>}
           {!outside && isEditable && <Seat value={{ model, effort, machineId }} choices={choices} machines={machines} disabled={busy} onChange={set} />}

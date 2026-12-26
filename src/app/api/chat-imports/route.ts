@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { isDiskFull } from '@/backend/services/backups/layout';
+import { isDiskFull } from '@/utils/transientFileRetry';
 import { listBringingIn, mayBringBackBackups, startBringingIn } from '@/backend/services/otherChats';
 import { isUploadId, uploadedFile } from '@/backend/services/uploads';
 import type { BringingInNow } from '@/shared/types/broughtChats';

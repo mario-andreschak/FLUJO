@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import type { FactoryTeam, FactoryTeamMember } from 'flujo-factory/team';
+import type { BesideMember, BesideTeam } from 'flujo-factory/team';
 import { contentDigest, type VerificationGate } from 'flujo-factory/workflows';
 import { createLogger } from '@/utils/logger';
 import type { WindowsProgram } from '../../../../bin/process-tree.mjs';
@@ -104,7 +104,7 @@ function givenTests(toolName: string, args: Record<string, unknown>): { given: A
 }
 
 /** Tests run on handed-in files, so work with tests cannot be handed in as a Git commit. */
-export async function unusableHandIn(handle: Pick<FactoryTeamMember, 'call'>, toolName: string, args: Record<string, unknown>): Promise<string | undefined> {
+export async function unusableHandIn(handle: Pick<BesideMember, 'call'>, toolName: string, args: Record<string, unknown>): Promise<string | undefined> {
   if (toolName !== 'factory_workflow' || args.action !== 'submit') return undefined;
   const source = (args.input as { source?: { kind?: string } } | undefined)?.source;
   if (!source || source.kind === 'workspace') return undefined;
@@ -141,7 +141,7 @@ async function askedBefore(gate: Gate, chat: SharedState): Promise<AskedCall | u
 
 export class TeamGates {
   private readonly ended = new AbortController();
-  private readonly root: FactoryTeamMember;
+  private readonly root: BesideMember;
   private due = false;
   private looking = false;
   /** The hand-ins whose tests are being worked on. Each has one test at a time, and none waits for another. */
@@ -151,7 +151,7 @@ export class TeamGates {
   private asksAgain = false;
   private readonly lost = new Map<string, { times: number; notBefore: number; needsHelp: boolean }>();
 
-  constructor(private readonly teamId: string, private readonly team: FactoryTeam, private readonly chatWasStopped: () => Promise<unknown>) {
+  constructor(private readonly teamId: string, private readonly team: BesideTeam, private readonly chatWasStopped: () => Promise<unknown>) {
     this.root = team.member('root', { allowedScopes: ['development', 'publication', 'release', 'live'] });
   }
 
@@ -340,7 +340,7 @@ export class TeamGates {
     const over = AbortSignal.any([this.ended.signal, outdated]);
     const verify = (args: Record<string, unknown>) => this.root.call('factory_verification', { ...args, runId }) as Promise<RunState>;
     let state = await verify({ action: 'start', candidateId: task.candidate!.id, gateId: gate.id });
-    const runner = runnerOf(this.team.database, runId);
+    const runner = await runnerOf(this.team.database, runId);
     /** Of a run from before a restart only the process number is known, and another program may have that by now. */
     const believedUntil = runner || !gate.timeoutMs ? Infinity : Date.now() + gate.timeoutMs + RETRY_BASE_MS;
     let programs: WindowsProgram[] = [];

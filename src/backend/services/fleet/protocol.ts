@@ -7,7 +7,7 @@ import { earlyAnswer, wantsEarlyAnswer } from './earlyAnswer';
 import { FleetError } from './errors';
 import { challengedCard } from './challenge';
 import { thisMachineId } from './identity';
-import { acceptReplyChunks, inboxRequestEncrypted, inboxRequestNamesCalls, openInboxStream, wasNeverDelivered } from './inbox';
+import { acceptReplyChunks, inboxRequestEncrypted, inboxRequestNamesCalls, inboxRequestRun, openInboxStream, wasNeverDelivered } from './inbox';
 import { acceptPairRequest, acceptUnlinkNotice } from './links';
 import { verifyFleetRequest, type FleetSignatureHeaders } from './signing';
 import { fleetProblemResponse, isFleetProblem, parseRpcRequest, UNDELIVERED_MARK } from './wire';
@@ -105,7 +105,7 @@ export async function handleInbox(request: Request): Promise<Response> {
     const verified = await verifyFleetRequest({ method: request.method, path: pathOf(request), headers: request.headers });
     noteLinkSeen(verified.link, 'reverse');
     const url = new URL(request.url);
-    return openInboxStream(verified.from, request.signal, { encrypted: inboxRequestEncrypted(url), namesCalls: inboxRequestNamesCalls(url) });
+    return openInboxStream(verified.from, request.signal, { encrypted: inboxRequestEncrypted(url), namesCalls: inboxRequestNamesCalls(url), run: inboxRequestRun(url) });
   } catch (error) {
     return fleetProblemResponse(error);
   }

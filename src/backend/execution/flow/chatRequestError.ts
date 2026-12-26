@@ -1,5 +1,4 @@
-import { DiskFullError } from '@/backend/services/uploads';
-import { fileErrorCode } from '@/utils/transientFileRetry';
+import { isDiskFull } from '@/utils/transientFileRetry';
 import { refusedSetup } from './chatSetup/refusedSetup';
 import { RefusedError, refusalOf, type ProblemCode, type ProblemValues } from '@/shared/refusal';
 
@@ -16,9 +15,6 @@ export class ChatWorksElsewhereError extends ChatRequestError {
     super(409, 'Another FLUJO that uses the same data works on this chat right now. Write to it there, or close it and try again here.', 'chat-works-elsewhere');
   }
 }
-
-export const isDiskFull = (error: unknown): boolean =>
-  error instanceof DiskFullError || ['ENOSPC', 'EDQUOT'].includes(fileErrorCode(error) ?? '');
 
 /** Carries out a request about a chat. What went wrong is told so that the page knows whether to ask again. */
 export async function answerChatRequest(work: () => Promise<Response>): Promise<Response> {

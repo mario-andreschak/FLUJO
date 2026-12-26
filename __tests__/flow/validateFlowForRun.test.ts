@@ -7,13 +7,14 @@
  */
 jest.mock('@/backend/services/flow', () => ({ flowService: { getFlow: jest.fn() } }));
 jest.mock('@/backend/services/model', () => ({ modelService: { loadModels: jest.fn() } }));
-jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: jest.fn(), listServerTools: jest.fn() } }));
+jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: jest.fn(), listServerTools: jest.fn(), getServerStatus: async () => ({ status: 'connected' }) } }));
 
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
 import { letAppsRest } from '@/backend/services/mcp/restingApps';
 import { getWorkspaceDataDir } from '@/utils/workspace';
+import { waitUntil } from '../helpers/waitFor';
 import { validateFlowForRun } from '@/backend/execution/flow/validateFlowForRun';
 
 const getFlow = flowService.getFlow as jest.Mock;
@@ -114,6 +115,15 @@ describe('validateFlowForRun', () => {
     }
     await validateFlowForRun('f1');
     expect(listServerTools).toHaveBeenCalledWith('srv');
+  });
+
+  it('lets a run begin while its apps still start', async () => {
+    getFlow.mockResolvedValue(flowWithApp());
+    loadModels.mockResolvedValue([{ id: 'm1', name: 'gpt' }]);
+    loadServerConfigs.mockResolvedValue([{ name: 'srv', transport: 'stdio', command: 'node', args: [], rootPath: 'mcp-servers/srv' }]);
+    listServerTools.mockReturnValueOnce(new Promise(() => undefined));
+    expect((await validateFlowForRun('f1', { beginsNow: true })).isRunnable).toBe(true);
+    await waitUntil(() => listServerTools.mock.calls.length > 0, { waitingFor: 'the app to start beside the run' });
   });
 
   it('treats a server config load error ({error}) as "skip server checks"', async () => {

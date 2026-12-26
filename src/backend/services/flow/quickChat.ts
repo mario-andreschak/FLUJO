@@ -47,8 +47,8 @@ export type BuildQuickChatResult = BuildQuickChatSuccess | BuildQuickChatFailure
 export async function buildQuickChatFlow(
   selection: QuickChatSelection,
   { tools, isDiscoveryOptional = false }: {
-    /** The names of the tools of apps that need not be asked again. */
-    tools?: Readonly<Record<string, string[]>>;
+    /** The names of the tools of apps that need not be asked again; without names, an app comes with all it has. */
+    tools?: Readonly<Record<string, string[] | undefined>>;
     /** Without FLUJO's own connection the AI answers without looking for apps itself. */
     isDiscoveryOptional?: boolean;
   } = {},
@@ -87,8 +87,9 @@ export async function buildQuickChatFlow(
     if (!enabled.some((config) => config.name === selected.name)) {
       return { success: false, error: `Unknown or disabled MCP server "${selected.name}".`, statusCode: 400 };
     }
-    if (tools?.[selected.name]) {
-      serverTools[selected.name] = tools[selected.name];
+    if (tools && selected.name in tools) {
+      const names = tools[selected.name];
+      if (names) serverTools[selected.name] = names;
       continue;
     }
     const listed = await mcpService.listServerTools(selected.name);

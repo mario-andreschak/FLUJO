@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Stack, Typography } from '@mui/material';
+import ShowMachine from '@/frontend/components/Fleet/ShowMachine';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isForOthersToStart, type AppConfig, type AppState } from './appFacts';
@@ -22,12 +23,14 @@ export default function AppTrouble({ app, state, onRestart, onSave }: {
   const [isHelping, setIsHelping] = useState(false);
   const { text, wrote } = useWhyBroken()(app, state);
   return (
-    <Stack component="section" aria-label={t('apps.state.broken')} spacing={1.5}>
+    <Stack component="section" aria-label={t(state.away ? 'apps.state.away' : 'apps.state.broken')} spacing={1.5}>
       <Typography sx={{ overflowWrap: 'anywhere' }}>{text}</Typography>
       {!isForOthersToStart(state) && (
         <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
           <QuietButton changes onClick={onRestart}>{t('common.tryAgain')}</QuietButton>
-          <QuietButton changes aria-expanded={isHelping} onClick={() => setIsHelping(!isHelping)}>{t('apps.help')}</QuietButton>
+          {state.away
+            ? <ShowMachine away={state.away} />
+            : <QuietButton changes aria-expanded={isHelping} onClick={() => setIsHelping(!isHelping)}>{t('apps.help')}</QuietButton>}
         </Stack>
       )}
       {isHelping && <AppHelper app={app} reason={state.reason} output={state.output} onSave={onSave} />}

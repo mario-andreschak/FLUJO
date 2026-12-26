@@ -19,6 +19,7 @@ import { ModelTestAttempt, ModelTestResult } from '@/shared/types/model/response
 import { fleetErrorWords } from '@/frontend/components/Chat/fleetTexts';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
+import type { SupportedLocale } from '@/frontend/i18n/locales';
 import { antigravityRunSays } from '../antigravityProblemText';
 import { ButtonRow, MainButton, QuietButton, Raw, Reason, Sheet } from '@/frontend/components/ui';
 import { toldReason } from '@/frontend/utils/request';
@@ -38,10 +39,10 @@ const saysWhy = (error: NonNullable<ModelTestAttempt['error']>, t: Translator) =
 
 /** Why the first check that got no answer failed; `own` when FLUJO says it in the person's language. */
 function firstFailure(
-  attempts: Array<ModelTestAttempt | undefined>, t: Translator,
+  attempts: Array<ModelTestAttempt | undefined>, t: Translator, locale: SupportedLocale,
 ): { reason: string; own?: true } | undefined {
-  const error = attempts.find(attempt => attempt?.error)?.error;
-  const words = fleetErrorWords(error?.fleet, t);
+  const error = attempts.find(attempt => attempt && !attempt.ok && !attempt.skipped)?.error;
+  const words = fleetErrorWords(error?.fleet, t, locale);
   if (words) return { reason: [words.message, words.said].filter(Boolean).join(' '), own: true };
   const told = error && saysWhy(error, t);
   if (told) return { reason: told, own: true };
@@ -105,10 +106,10 @@ export function outcomeOf(result: ModelTestResult): TestOutcome {
 }
 
 const Outcome = ({ result }: { result: ModelTestResult }) => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const outcome = outcomeOf(result);
   if (outcome === 'fails') {
-    const failure = firstFailure([result.adapter, result.sdk, result.axios], t);
+    const failure = firstFailure([result.adapter, result.sdk, result.axios], t, locale);
     return (
       <Alert severity="error" sx={{ mb: 2 }}>
         <AlertTitle>{t('models.test.notAnswered')}</AlertTitle>
@@ -118,7 +119,7 @@ const Outcome = ({ result }: { result: ModelTestResult }) => {
   }
   const answer = mainOf(result).content?.trim();
   const toolProblem = outcome === 'noTools'
-    ? firstFailure([result.tool], t)?.reason ?? t('models.test.noReason')
+    ? firstFailure([result.tool], t, locale)?.reason ?? t('models.test.noReason')
     : undefined;
   return (
     <Alert severity={toolProblem || !result.ok ? 'warning' : 'success'} sx={{ mb: 2 }}>

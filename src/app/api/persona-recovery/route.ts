@@ -11,8 +11,8 @@ import { PersonaRecoveryError } from '@/backend/services/enduringAgents/personaR
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { capturePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryCapture';
 import { previewPersonaRecovery, restorePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryRestore';
-import { isDiskFull } from '@/backend/services/backups/layout';
-import { discardUpload, DiskFullError, newUploadPath, receiveUpload, uploadPath } from '@/backend/services/uploads';
+import { isDiskFull } from '@/utils/transientFileRetry';
+import { discardUpload, newUploadPath, receiveUpload, uploadPath } from '@/backend/services/uploads';
 import { ZipFormatError } from '@/backend/utils/zip/zipReader';
 import type { PersonaRecoveryBackupSummary } from '@/shared/types/personaRecovery';
 import { contentDisposition } from '@/shared/contentDisposition';
@@ -79,7 +79,7 @@ async function POST_handler(request: NextRequest) {
     if (action === 'inspect') return NextResponse.json(await previewPersonaRecovery(archive, destination, { signal: request.signal }), { headers });
     return NextResponse.json(await restorePersonaRecovery(archive, destination, { signal: request.signal, giveArchive: true }), { headers });
   } catch (error) {
-    if (error instanceof DiskFullError || isDiskFull(error)) return NextResponse.json({ error: 'There is not enough free space on the disk.' }, { status: 507, headers });
+    if (isDiskFull(error)) return NextResponse.json({ error: 'There is not enough free space on the disk.' }, { status: 507, headers });
     const expected = [PersonaRecoveryError, ZodError, InvalidWorkspaceNameError, ZipFormatError].some(kind => error instanceof kind);
     const message = error instanceof ZodError ? 'The recovery archive contains invalid or unsupported records.'
       : expected ? (error as Error).message : 'Persona recovery could not finish.';
