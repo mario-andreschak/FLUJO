@@ -555,7 +555,7 @@ export interface ChatRun {
   /** What keeps the AI from going on with its answer. */
   waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent' | 'machine' | 'machine-soon' | 'app' | 'place' | 'memory' | 'automation' | 'test';
   held?: HeldWork;
-  /** The app that is updated before the work can go on, or the computer that has to be reachable. */
+  /** The app that is updated, or the computer that has to be reachable, before the work can go on. */
   app?: string;
   /** The tool call that waits, when it is not the AI of the chat. */
   waitingCall?: string;
