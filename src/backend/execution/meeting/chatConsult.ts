@@ -39,9 +39,14 @@ const DEFAULT_CONTEXT_TOKENS = 200_000;
 /** Cautious: English text has about four characters in a token, code and other languages fewer. */
 const CHARACTERS_PER_TOKEN = 3;
 
-/** How much of a chat a guest reads: half of what its AI can hold, the rest is for its own work and later rounds. */
-export function chatCharactersFor(contextTokens = DEFAULT_CONTEXT_TOKENS): number {
-  return Math.floor(contextTokens / 2) * CHARACTERS_PER_TOKEN;
+/**
+ * How much of a chat a guest reads: half of what its AI can still hold beside what the guest has already, the rest is
+ * for its own work and later rounds. A guest that has a lot already keeps only the newest of it in mind.
+ */
+export function chatCharactersFor(contextTokens = DEFAULT_CONTEXT_TOKENS, hasAlready: readonly FlujoChatMessage[] = []): number {
+  const whole = contextTokens * CHARACTERS_PER_TOKEN;
+  const used = hasAlready.reduce((sum, message) => sum + textFromMessage(message).length, 0);
+  return Math.floor(Math.max(whole - used, whole / 2) / 2);
 }
 
 /** The chat up to and including the chosen message, whatever kind that is; the whole chat when none is chosen. */
@@ -137,6 +142,22 @@ export async function buildConsultPromptFromConversation(
   };
 }
 
+const answerIdsOf = (meetingId: string) => `consult-${meetingId}-`;
+
+/** What was written in the chat of a second opinion after `readUpTo`, without the answers of that second opinion. */
+export async function chatSince(meeting: MeetingRecord, readUpTo: string | undefined, maxCharacters: number): Promise<string> {
+  const { conversationId, wentOnToMessageId } = meeting.origin!;
+  const chat = await loadConversationState(conversationId);
+  const { messages = [] } = chat ?? {};
+  const isRead = (id: string | undefined) => messages.findIndex((message) => message.id === id) + 1;
+  const written = messages.slice(isRead(readUpTo), isRead(wentOnToMessageId));
+  return chatWithin(messagesForGuests(written).filter(({ id }) => !id?.startsWith(answerIdsOf(meeting.id))), '', maxCharacters);
+}
+
+/** The newest message of a chat, or none when the chat is gone. */
+export const newestMessageOf = async (conversationId: string): Promise<string | undefined> =>
+  (await loadConversationState(conversationId))?.messages.at(-1)?.id;
+
 const DEFAULT_ASK = 'Provide a concise, independent second opinion on the conversation above: point out blind spots, trade-offs, or better alternatives.';
 
 interface PassiveChatAgentEntry {
@@ -217,7 +238,7 @@ function chatEntryOf(meeting: MeetingRecord, event: MeetingEvent): PassiveChatAg
   if (event.type === 'participant:spoke' && event.content.trim()) {
     const participant = meeting.participants.find((candidate) => candidate.id === event.participantId);
     return {
-      id: `consult-${meeting.id}-${event.turnId}`,
+      id: `${answerIdsOf(meeting.id)}${event.turnId}`,
       senderConversationId: participant?.conversationId ?? event.participantId,
       senderName: event.participantName,
       content: `[Second opinion from ${event.participantName}]\n${event.content.trim()}`,

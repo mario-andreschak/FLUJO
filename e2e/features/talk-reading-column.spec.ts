@@ -231,6 +231,34 @@ test('10,000 steps for one question: the question and the answer at once, and th
   expect(await messagesOnThePage(page)).toBeLessThan(1500);
 });
 
+for (const [demo, steps] of [['commands', '300'], ['many-commands', '10,000']] as const) {
+  test(`${steps} steps of one kind are one line, and stay open while the person reads through them`, async ({ page }) => {
+    let requests = 0;
+    page.on('request', request => { requests += request.url().includes('/messages') ? 1 : 0; });
+    await open(page, demo);
+    await page.getByRole('button', { name: new RegExp(`${steps} steps`) }).click();
+    const group = page.getByRole('button', { name: /^Ran \d+ commands/ });
+    await expect(group).toHaveCount(1);
+    await expect(group).toHaveText(/more steps in between/);
+    expect(await group.evaluate(line => [line, ...line.querySelectorAll('span')].filter(part => part.scrollWidth > part.clientWidth).map(part => part.textContent))).toEqual([]);
+    const before = requests;
+    const [line] = await placesOfFirstVisible(page, () => page.waitForTimeout(5_000));
+    expect(line).toBeDefined();
+    expect(requests).toBe(before);
+    expect(before).toBeLessThan(6);
+    await expect(group).toHaveCount(1);
+
+    await group.click();
+    const closed = page.getByRole('button', { name: /^Ran \d+ commands/, expanded: false });
+    for (const by of [-4000, 4000]) {
+      for (let turn = 0; turn < 15; turn += 1) {
+        await turnWheel(page, by);
+        await expect(closed).toHaveCount(0);
+      }
+    }
+  });
+}
+
 test('2,000 more steps in live work that has 10,000: no pause, and only the last ones on the page', async ({ page }) => {
   await open(page, 'work');
   await isAtEnd(page);

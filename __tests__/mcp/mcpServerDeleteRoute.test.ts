@@ -35,6 +35,8 @@ jest.mock('@/backend/services/mcp/serverDeletion', () => ({
 }));
 
 import { DELETE } from '@/app/api/mcp/servers/[name]/route';
+import { StorageKey } from '@/shared/types/storage';
+import { saveItem } from '@/utils/storage/backend';
 
 const ctx = { params: Promise.resolve({ name: 'github' }) };
 
@@ -101,6 +103,17 @@ describe('DELETE /api/mcp/servers/{name} (#1389)', () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ success: true, deleted });
     expect(mockDelete).toHaveBeenCalledWith('github', null, null);
+  });
+
+  it('deletes the app a person means who still sees its old name', async () => {
+    await saveItem(StorageKey.MCP_SERVERS, { 'github work': { formerNames: [{ name: 'github', until: 1 }] } });
+    mockDelete.mockResolvedValue({ status: 'deleted', deleted });
+
+    const response = await DELETE(request(), ctx);
+
+    expect(response.status).toBe(200);
+    expect(mockDelete).toHaveBeenCalledWith('github work', null, null);
+    await saveItem(StorageKey.MCP_SERVERS, {});
   });
 
   it('answers 404 for an unknown app and 400 for choices it cannot read', async () => {

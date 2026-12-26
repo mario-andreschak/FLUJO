@@ -111,7 +111,7 @@ describe('updateServerConfig on a connected, still-enabled server', () => {
     expect(createNewClientMock).toHaveBeenCalledTimes(1);
   });
 
-  it('starts an app again under its new name when it was still starting under the old one', async () => {
+  it('an app that is just starting goes on starting under its new name', async () => {
     keepWhatIsSaved();
     let started!: () => void;
     createNewClientMock.mockImplementationOnce(() => ({ ...makeClient(), connect: () => new Promise<void>(resolve => { started = resolve; }) }));
@@ -121,7 +121,8 @@ describe('updateServerConfig on a connected, still-enabled server', () => {
     const renaming = svc.updateServerConfig('srv', { name: 'files' });
     started();
     await Promise.all([starting, renaming]);
-    expect([...global.__mcp_clients!.keys()].map(key => key.split(/[\0/]/).pop())).toEqual(['files']);
+    expect(createNewClientMock).toHaveBeenCalledTimes(1);
+    expect(svc.getClient('files')).toBe(createNewClientMock.mock.results[0].value);
   });
 
   it('still says why an app does not start after it got a new name', async () => {

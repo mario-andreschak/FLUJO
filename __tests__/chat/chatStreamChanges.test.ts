@@ -58,6 +58,7 @@ async function follow(changes = 'only') {
 it('says which part a saved or deleted thing belongs to', async () => {
   const window = await follow();
   expect(window.words[0].name).toBe('hello');
+  expect(Math.abs(Date.now() - (window.words[0].data as { now: number }).now)).toBeLessThan(60_000);
   await saveCollectionItem('chat-goals', 'a', { conversationId: 'a' });
   await saveCollectionItem('persona-memories', 'm', { id: 'm' });
   await deleteCollectionItem('chat-goals', 'a');

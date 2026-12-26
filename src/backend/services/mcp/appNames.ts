@@ -1,15 +1,31 @@
 // What an app was called before, so that whatever still knows it by an earlier name finds it.
+import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { StorageKey } from '@/shared/types/storage';
 import type { StoredTrashItem } from '@/backend/services/trash';
+import { agentWithAppNames, appsNamedInAgent } from '@/utils/shared/appNamesInAgent';
 import { collectionIndex, rememberedItem } from '@/utils/storage/collectionIndex';
 import { retiringServerConfig } from './retiringServers';
 
 type NamedApp = Pick<MCPServerConfig, 'name' | 'formerNames' | 'nameSince'>;
 
+type FormerName = NonNullable<MCPServerConfig['formerNames']>[number];
+
 /** The earlier names of an app that gets another one now. */
-export const formerNamesOf = ({ name, formerNames = [] }: NamedApp, until = Date.now()): NonNullable<MCPServerConfig['formerNames']> =>
-  [...formerNames, { name, until }];
+export const formerNamesOf = ({ name, formerNames = [] }: NamedApp, last: Omit<FormerName, 'name'>): FormerName[] =>
+  [...formerNames, { name, ...last }];
+
+/** The app once nobody uses those of its former names any more. */
+export function withNamesLeft<App extends NamedApp>(app: App, isLeft: (former: FormerName) => boolean): App {
+  if (!app.formerNames?.some((former) => former.stillUsed && isLeft(former))) return app;
+  return { ...app, formerNames: app.formerNames.map(({ stillUsed, ...former }) => ({ ...former, ...(stillUsed && !isLeft(former) ? { stillUsed } : {}) })) };
+}
+
+/** Renames that something saved still has to follow, the oldest first. */
+export const namesStillUsed = async (): Promise<{ from: string; to: string; until: number }[]> =>
+  (await savedApps())
+    .flatMap(({ name: to, formerNames = [] }) => formerNames.filter(({ stillUsed }) => stillUsed).map(({ name: from, until }) => ({ from, to, until })))
+    .sort((left, right) => left.until - right.until);
 
 const savedApps = async (): Promise<NamedApp[]> =>
   Object.entries(await rememberedItem<Record<string, Omit<NamedApp, 'name'>>>(StorageKey.MCP_SERVERS, {}))
@@ -51,11 +67,18 @@ export async function appNamesAsNow(names: readonly string[], at: number): Promi
   return names.map((name) => changed.get(name) ?? name);
 }
 
+/** An agent from that time, with the names its apps have now. */
+export const agentAsNow = async (agent: Flow, at: number): Promise<Flow> =>
+  agentWithAppNames(agent, await currentAppNames(appsNamedInAgent(agent), at));
+
+/** The app with this name, or else the one that had it last. */
+export function appCalled<App extends NamedApp>(apps: readonly App[], asked: string): App | undefined {
+  return apps.find(({ name }) => name === asked) ?? apps
+    .flatMap((app) => (app.formerNames ?? []).filter(({ name }) => name === asked).map(({ until }) => ({ app, until })))
+    .sort((left, right) => right.until - left.until)[0]?.app;
+}
+
 /** Work that runs while an app is renamed still calls it by its old name; this is the app it means. */
 export async function currentServerName(asked: string): Promise<string> {
-  const saved = await savedApps();
-  if (retiringServerConfig(asked) || saved.some(({ name }) => name === asked)) return asked;
-  return saved
-    .flatMap(({ name: now, formerNames = [] }) => formerNames.filter(({ name }) => name === asked).map(({ until }) => ({ now, until })))
-    .sort((left, right) => right.until - left.until)[0]?.now ?? asked;
+  return retiringServerConfig(asked) ? asked : appCalled(await savedApps(), asked)?.name ?? asked;
 }

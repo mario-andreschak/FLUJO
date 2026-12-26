@@ -40,7 +40,7 @@ beforeEach(async () => {
 async function create(env: Record<string, EnvVarValue>) {
   return service.updateServerConfig('github-test', {
     name: 'github-test', transport: 'stdio', command: 'node', args: [], disabled: true, env,
-  });
+  }, { add: true });
 }
 
 it('encrypts installer-style wrapped env in the actual saved file and decrypts it for runtime use', async () => {
@@ -123,7 +123,7 @@ it.each(['env', 'headers', 'oauthClientSecret'])('rejects an incoming failed-enc
       : { oauthClientSecret: value };
   const result = await service.updateServerConfig('remote-test', {
     name: 'remote-test', transport: 'streamable', serverUrl: 'https://example.invalid/mcp', disabled: true, env: {}, ...updates,
-  });
+  }, { add: true });
   expect(result).toEqual({ success: false, error: expect.stringContaining('configuration was not saved') });
   expect(await stored()).toEqual({});
 });

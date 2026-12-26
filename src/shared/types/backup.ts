@@ -7,6 +7,14 @@ export interface RestoreSelectionResult {
   failed: number;
 }
 
+/** What a person has to know about automations that came back. */
+export interface AutomationsBack {
+  /** These were on and are off now, so that they do not run on two computers. */
+  switchedOff: number;
+  /** The web address that starts them is a new one. */
+  newAddress: number;
+}
+
 export interface RestoreResponse {
   success: boolean;
   status?: 'complete' | 'partial' | 'failed' | 'empty';
@@ -15,6 +23,7 @@ export interface RestoreResponse {
   retryHelps?: boolean;
   /** What stayed behind, and why. */
   leftOut?: LeftOut[];
+  automations?: AutomationsBack;
   error?: string;
   /** `HOST_ACCESS_REQUIRED`: apps that run on the server computer were left out, because this person may not add or change them. */
   code?: string;

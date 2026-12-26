@@ -57,16 +57,15 @@ function generated(turns: number, more: Partial<DemoChat> = {}): DemoChat {
   };
 }
 
-/** One question that 10,000 steps are done for. */
-function long(more: Partial<DemoChat> = {}): DemoChat {
-  const steps = 10_000;
+/** One question that so many steps are done for. */
+function long(more: Partial<DemoChat> = {}, steps = 10_000, doingAt = (step: number) => doing[step % doing.length]): DemoChat {
   const begin = Date.now() - (steps + 60) * 1000;
   return {
     total: 1 + steps * 2,
     folder: 'C:/work/shop',
     messageAt(index) {
       const timestamp = begin + index * 500;
-      const [name, args] = doing[Math.ceil(index / 2) % doing.length];
+      const [name, args] = doingAt(Math.ceil(index / 2));
       if (index === 0) return { role: 'user', content: 'Go through all of the files.', timestamp };
       if (index > steps * 2) return { role: 'assistant', content: 'I went through all of them.', timestamp };
       return index % 2
@@ -226,6 +225,10 @@ function withPicture(): DemoChat {
   ]);
 }
 
+/** As Codex works: only commands. */
+const commands = (steps: number) =>
+  long({ total: 2 + 2 * steps }, steps, step => ['bash__run', { command: `npm test -- part-${step}` }]);
+
 export const demoChats = {
   short: twoDays,
   pages: () => generated(5_000, {
@@ -240,6 +243,8 @@ export const demoChats = {
   }),
   huge: () => generated(25_000, { goOn: writesLongAnswer }),
   long: () => long({ total: 2 + 20_000 }),
+  commands: () => commands(300),
+  'many-commands': () => commands(10_000),
   work: () => long({
     worksOn: 0,
     async goOn(tell) {

@@ -205,6 +205,65 @@ describe('AllTicketsDialog', () => {
     expect(screen.queryByText('tickets.bulk.selectAll')).not.toBeInTheDocument();
   });
 
+  describe('with more tickets than the server gives at once', () => {
+    const many = Array.from({ length: 195 }, (_, at) => ({ id: `t${at}`, message: `ticket ${at}`, labels: [], status: 'open', createdAt: 195 - at, updatedAt: 1 }));
+    let atTheEnd: () => void;
+    let kept = many;
+    beforeEach(() => {
+      kept = many;
+      listTickets.mockImplementation(async ({ offset = 0, limit }: { offset?: number; limit: number }) => (
+        { items: kept.slice(offset, offset + limit), total: kept.length, hasMore: offset + limit < kept.length }
+      ));
+      deleteTickets.mockImplementation(async (ids: string[]) => {
+        kept = kept.filter(({ id }) => !ids.includes(id));
+        return { deleted: ids.length, errors: 0 };
+      });
+      global.IntersectionObserver = class {
+        constructor(tell: (entries: unknown[]) => void) { atTheEnd = () => tell([{ isIntersecting: true }]); }
+        observe() {}
+        disconnect() {}
+      } as unknown as typeof IntersectionObserver;
+      render(<AllTicketsDialog onAsk={jest.fn()} open onClose={jest.fn()} onChanged={jest.fn()} />);
+    });
+    afterEach(() => { Reflect.deleteProperty(global, 'IntersectionObserver'); });
+
+    it('loads on while the person scrolls, up to the last one', async () => {
+      await screen.findByText('ticket 99');
+      expect(screen.queryByText('ticket 100')).toBeNull();
+      await act(async () => atTheEnd());
+      expect(await screen.findByText('ticket 194')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'ui.showMore' })).toBeNull();
+    });
+
+    it('leaves none out when others delete some meanwhile', async () => {
+      await screen.findByText('ticket 99');
+      kept = many.slice(10);
+      await act(async () => atTheEnd());
+      expect(await screen.findByText('ticket 194')).toBeInTheDocument();
+      expect(screen.getAllByText(/^ticket \d+$/).map(({ textContent }) => textContent)).toEqual(many.slice(10).map(({ message }) => message));
+    });
+
+    it('goes on after a part did not come', async () => {
+      await screen.findByText('ticket 99');
+      listTickets.mockRejectedValueOnce(new Error('boom'));
+      await act(async () => atTheEnd());
+      expect(await screen.findByText('tickets.toast.loadFailed')).toBeInTheDocument();
+      expect(screen.getByText('ticket 99')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'ui.showMore' }));
+      expect(await screen.findByText('ticket 194')).toBeInTheDocument();
+      expect(screen.queryByText('tickets.toast.loadFailed')).toBeNull();
+    });
+
+    it('chooses all of them, also the ones not shown yet', async () => {
+      await screen.findByText('ticket 99');
+      fireEvent.click(screen.getByLabelText('tickets.bulk.selectAll'));
+      await screen.findByText('ticket 194');
+      fireEvent.click(screen.getByRole('button', { name: 'tickets.bulk.deleteSelected' }));
+      await waitFor(() => expect(deleteTickets).toHaveBeenCalledWith(many.map(({ id }) => id)));
+      expect(await screen.findByText('tickets.dialog.empty')).toBeInTheDocument();
+    });
+  });
+
   it('reports a failed load without wiping out the dialog', async () => {
     listTickets.mockRejectedValue(new Error('boom'));
 

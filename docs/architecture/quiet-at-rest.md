@@ -17,7 +17,8 @@ never carry the content: a page then reads its part again. A sign of life every 
   says for how long each part has been the same, and only parts that changed meanwhile are read.
 - All windows of a browser share one such connection, because a browser allows only six to one address. The window that
   holds a lock has it and passes the words on (`src/frontend/services/changeConnection.ts`); when it closes, the next one
-  takes over. Without HTTPS a browser has no locks away from `localhost`; then each window has its own.
+  takes over. Without HTTPS a browser has no locks away from `localhost`; then the windows agree among themselves
+  (`src/frontend/utils/windowLock.ts`): one that waits asks every five seconds whether the holder still answers.
 - When the stream breaks or is silent for two signs of life, the window tries again with longer and longer pauses and
   lets its pages read with every try, so they stay right without it.
 

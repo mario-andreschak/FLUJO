@@ -42,8 +42,9 @@ Two FLUJOs that use the same folder use the same index. Each step reads what the
 | The disk is nearly full | The index is deleted, and the chats are read directly, more slowly, until there is room again. |
 | Somebody holds the file, or it cannot be opened | The chats are read directly. Every minute the thread tries to open the index again, also when nobody searches. |
 | Node has no SQLite, or it cannot take words apart into letters | The chats are read directly, always. |
-| A chat cannot be read | It holds up nobody. It is tried again after a longer and longer wait, up to a minute. |
-| A file of a chat is larger than an eighth of the memory Node may use | It would take FLUJO down, so it is not read. The chat is found by its name. |
+| A chat cannot be read | It holds up nobody. It is tried again after a longer and longer wait, up to a minute. The list names it below the search. |
+| A chat is larger than the memory | It is read and indexed a few megabytes at a time, also an old chat that lies in one file. |
+| One message is larger than an eighth of the memory Node may use | It would take FLUJO down, so this message is left out. Everything else in the chat is found, and the list names the chat below the search. |
 | The thread ends | It is started again and the question is asked once more. |
 
 Node prints a warning when its SQLite is used for the first time, because the module is still marked as experimental. The thread loads nothing else of that kind, so it is started with `--disable-warning=ExperimentalWarning`. Every other warning, there and in FLUJO, is shown.

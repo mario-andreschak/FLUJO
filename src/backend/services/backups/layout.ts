@@ -1,10 +1,11 @@
+import { COPYABLE_SETTINGS } from '@/backend/services/fleet/copyRules';
 import { StorageKey } from '@/shared/types/storage';
 
 /**
  * What lies where in a backup. Everything version 1.0 had stays where it was, so older FLUJOs
  * read new backups; they do not look at the folders that came later.
  */
-export const BACKUP_VERSION = '1.1';
+export const BACKUP_VERSION = '1.2';
 export const BACKUP_INFO = 'backup-info.json';
 export const CHATS = 'storage/conversations/';
 /** Messages a chat shows and no longer gives to its AI, with their place among all it shows. */
@@ -15,14 +16,16 @@ export const CHAT_FILES = 'storage/run-resources/';
 /** Older backups had the programs of apps. */
 export const APPS_FOLDER = 'mcp-servers/';
 
-export const STORAGE_KEYS: Readonly<Record<string, StorageKey>> = {
-  models: StorageKey.MODELS,
-  mcpServers: StorageKey.MCP_SERVERS,
-  flows: StorageKey.FLOWS,
-  chatHistory: StorageKey.CHAT_HISTORY,
-  settings: StorageKey.THEME,
-  globalEnvVars: StorageKey.GLOBAL_ENV_VARS,
-  encryptionKey: StorageKey.ENCRYPTION_KEY,
+/** What is saved for each choice, a file for each entry. */
+export const STORAGE_KEYS: Readonly<Record<string, readonly StorageKey[]>> = {
+  models: [StorageKey.MODELS],
+  mcpServers: [StorageKey.MCP_SERVERS],
+  flows: [StorageKey.FLOWS],
+  automations: [StorageKey.PLANNED_EXECUTIONS],
+  chatHistory: [StorageKey.CHAT_HISTORY],
+  settings: [...COPYABLE_SETTINGS, StorageKey.SNAPSHOT_RETENTION_POLICY],
+  globalEnvVars: [StorageKey.GLOBAL_ENV_VARS],
+  encryptionKey: [StorageKey.ENCRYPTION_KEY],
 };
 
 export function isRecord(value: unknown): value is Record<string, unknown> {

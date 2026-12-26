@@ -19,6 +19,8 @@ export interface QuestionProps {
   children?: React.ReactNode;
   actionLabel: React.ReactNode;
   safeLabel: React.ReactNode;
+  /** A second way to answer, beside the action. */
+  other?: { label: React.ReactNode; onClick: () => void };
   /** Something is still missing for the action. */
   isActionOff?: boolean;
   /** The action was chosen and goes on. Closing the question does not stop it. */
@@ -34,6 +36,7 @@ export default function Question({
   children,
   actionLabel,
   safeLabel,
+  other,
   isActionOff = false,
   isUnderWay = false,
   onAction,
@@ -54,10 +57,11 @@ export default function Question({
         {description && <Typography id={descriptionId}>{description}</Typography>}
         {children}
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }} disableSpacing>
         <QuietButton autoFocus={!children} onClick={onClose}>
           {safeLabel}
         </QuietButton>
+        {other && <QuietButton onClick={other.onClick}>{other.label}</QuietButton>}
         <MainButton onClick={onAction} disabled={isActionOff} loading={isUnderWay}>{actionLabel}</MainButton>
       </DialogActions>
     </Dialog>

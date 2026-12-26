@@ -104,7 +104,7 @@ beforeAll(async () => {
   expect(await server.withApps(apps => apps.updateServerConfig('bridge', {
     name: 'bridge', transport: 'stdio', command: process.execPath, args: [path.resolve('__tests__/mcp/fixtures/fleetAskServer.mjs')], rootPath: server.inDb(),
     env: { FLUJO_ADDRESS: server.address, MACHINE: BOX }, disabled: false,
-  } as never))).toMatchObject({ name: 'bridge' });
+  } as never, { add: true }))).toMatchObject({ name: 'bridge' });
 });
 beforeEach(() => {
   line.isOut = false;

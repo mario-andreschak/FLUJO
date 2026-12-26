@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { waitsForPerson } from '@/shared/chat/chatNews';
-import { machineInId } from '@/shared/types/chatPage';
+import { hasNoChatHere } from '@/shared/types/chatPage';
 import { chatsWhereSaid } from '../store';
 import { useChatStore } from '../store/react';
 import { useStartOfToday } from '../store/timeWords';
@@ -43,7 +43,7 @@ export function useShownChats(view: ListView, held: boolean) {
   const name = `${view.by} ${JSON.stringify(list.query)}`;
   const entries = useHeld(newest, { held, of: name, hold: heldEntries, isSame: isSameList });
   /** The chats of this machine: the others are changed where they are. */
-  const ids = useMemo(() => entries.flatMap(({ id }) => machineInId(id) ? [] : [id]), [entries]);
+  const ids = useMemo(() => entries.flatMap(({ id }) => hasNoChatHere(id) ? [] : [id]), [entries]);
   const more = list.more || said?.more;
   const read = list.order.length + (said?.places.size ?? 0);
   return { list, more, read, name, isWhole: !Object.keys(list.query).length, held, entries, ids, startOfToday, worthSaying };

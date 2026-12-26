@@ -187,6 +187,14 @@ export function shippedServerEnv(
   return result;
 }
 
+/** Where FLUJO and its programs are on one computer; every launch fills in its own. */
+export const runtimeEnvironmentKeys: ReadonlySet<string> = new Set([
+  'FLUJO_PARENT_DATA_DIR', 'FLUJO_DATA_DIR', 'FLUJO_WORKSPACE',
+  'FLUJO_BASE_URL',
+  'FLUJO_BROWSER_PROFILE_DIR', 'FLUJO_BROWSER_SCREENSHOT_DIR', 'FLUJO_BROWSER_RECORD_DIR',
+  'PLAYWRIGHT_BROWSERS_PATH',
+]);
+
 /** Identify a bundled package by immutable install/source identity, not display name. */
 export function shippedDescriptorForConfig(config: MCPStdioConfig): ShippedMcpServerDescriptor | undefined {
   const record = config as MCPStdioConfig & { internalPackage?: unknown };

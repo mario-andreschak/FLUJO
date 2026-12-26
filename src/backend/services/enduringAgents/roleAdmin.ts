@@ -1,3 +1,4 @@
+import { appNamesAsNow } from '@/backend/services/mcp/appNames';
 import { loadServerConfigs } from '@/backend/services/mcp/config';
 import { listTrash, putInTrash, readTrashItems, type TrashEntry } from '@/backend/services/trash';
 import {
@@ -22,7 +23,6 @@ import {
   type RoleDefinition,
   type RoleImpactPreview,
   type RollbackPublicRoleInput,
-  type RoleSuggestedAppReference,
   type RoleVersion,
   type UpdatePublicRoleInput,
 } from '@/shared/types/enduringAgent';
@@ -130,25 +130,26 @@ async function installedAppStatuses(): Promise<Map<string, PublicRoleSuggestedAp
   return statuses;
 }
 
-function resolveSuggestedApps(
-  references: readonly RoleSuggestedAppReference[] | undefined,
+async function resolveSuggestedApps(
+  { suggestedApps, createdAt }: Pick<RoleVersion, 'suggestedApps' | 'createdAt'>,
   statuses: ReadonlyMap<string, PublicRoleSuggestedApp['status']>,
-): PublicRoleSuggestedApp[] {
-  return (references ?? []).map(({ mcpServerName }) => ({
+): Promise<PublicRoleSuggestedApp[]> {
+  const names = await appNamesAsNow((suggestedApps ?? []).map(({ mcpServerName }) => mcpServerName), createdAt);
+  return names.map((mcpServerName) => ({
     mcpServerName,
     status: statuses.get(mcpServerName) ?? 'missing',
   }));
 }
 
-function projectRole(
+async function projectRole(
   state: RoleState,
   statuses: ReadonlyMap<string, PublicRoleSuggestedApp['status']>,
-): PublicRole {
+): Promise<PublicRole> {
   return PublicRoleSchema.parse({
     id: state.definition.id,
     name: state.definition.name,
     prompt: state.current.mission,
-    suggestedApps: resolveSuggestedApps(state.current.suggestedApps, statuses),
+    suggestedApps: await resolveSuggestedApps(state.current, statuses),
     behaviors: state.current.behaviorSlots.map(({ key, name, description }) => ({
       key,
       name,
@@ -381,15 +382,15 @@ export async function listPublicRoleVersions(roleId: string): Promise<PublicRole
     requireRoleState(roleId),
     installedAppStatuses(),
   ]);
-  return [...state.versions]
+  return Promise.all([...state.versions]
     .sort((left, right) => right.version - left.version)
-    .map((version) => PublicRoleVersionSchema.parse({
+    .map(async (version) => PublicRoleVersionSchema.parse({
       id: version.id,
       roleId: state.definition.id,
       version: version.version,
       name: version.name,
       prompt: version.mission,
-      suggestedApps: resolveSuggestedApps(version.suggestedApps, statuses),
+      suggestedApps: await resolveSuggestedApps(version, statuses),
       behaviors: version.behaviorSlots.map(({ key, name, description }) => ({
         key,
         name,
@@ -397,7 +398,7 @@ export async function listPublicRoleVersions(roleId: string): Promise<PublicRole
       })),
       createdAt: version.createdAt,
       current: version.id === state.current.id,
-    }));
+    })));
 }
 
 export async function previewRoleImpact(roleId: string): Promise<RoleImpactPreview> {

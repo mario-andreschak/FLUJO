@@ -91,7 +91,7 @@ beforeEach(async () => {
     await flowService.saveFlow(agent(`lookup-${sequence}`, `Lookup ${sequence}`));
     await flowService.saveFlow(agent(`research-${sequence}`, `Research ${sequence}`, `lookup-${sequence}`));
     await flowService.saveFlow(agent(`write-${sequence}`, `Write ${sequence}`));
-    await mcpService.updateServerConfig('notes', app('notes'));
+    await mcpService.updateServerConfig('notes', app('notes'), { add: true });
     const created = await createPersonaFromRole({
       name: `Ada ${sequence}`, mission: 'Know everything about ships.', behaviorFlowRefs: [`research-${sequence}`, `write-${sequence}`], appRefs: [],
       initialMemories: [{ content: 'The person likes short answers.' }],

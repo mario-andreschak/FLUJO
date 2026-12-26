@@ -18,6 +18,7 @@ import type {
 import type { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { TranslationValues } from '@/frontend/i18n/core';
+import { serverNow } from '@/frontend/services/serverClock';
 import { BUILDING_PREFIX } from './creations';
 
 type T = (key: TranslationKey, values?: TranslationValues) => string;
@@ -219,7 +220,7 @@ export const dollars = (amount: number, { formatNumber }: { formatNumber: (value
   formatNumber(amount, { style: 'currency', currency: 'USD', maximumFractionDigits: amount < 1 ? 3 : 2 });
 
 /** "5 minutes ago", "just now", in the person's language. */
-export function relativeTime(iso: string | undefined, languageTag: string, t: T, now = Date.now()): string {
+export function relativeTime(iso: string | undefined, languageTag: string, t: T, now = serverNow()): string {
   if (!iso) return t('fleet.time.never');
   const at = Date.parse(iso);
   if (!Number.isFinite(at)) return t('fleet.time.never');

@@ -27,6 +27,7 @@ function show(props: Partial<ReadingColumnProps>) {
   const column = (more: Partial<ReadingColumnProps> = {}) => (
     <I18nProvider>
       <ReadingColumn
+        chatId="chat"
         pages={pagesOf(worked)}
         unfolded={new Set()}
         onReadBefore={() => {}}
@@ -68,6 +69,24 @@ describe('ReadingColumn', () => {
     expect(line.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByText('I run the tests.')).toBeTruthy();
     expect(screen.getByText('Ran npm test')).toBeTruthy();
+  });
+
+  it('shows the days in work of several days, once each and only what is seen', () => {
+    const at = (day: number, hour = 9) => ({ timestamp: new Date(2026, 4, day, hour).getTime() });
+    const read = (id: string, call: string, day: number, path = `${call}.ts`) => [
+      { ...calls(id, call, 'read_file', { path }), ...at(day) }, results(`${id}r`, call, 'ok', at(day)),
+    ];
+    const pages = pagesOf([
+      asks('1', 'Go', at(4)), ...read('2', 'a', 4), ...read('3', 'b', 5), ...read('4', 'c', 5), ...read('5', 'd', 7),
+      answers('6', 'Done', at(7, 10)), asks('7', 'Thanks', at(7, 11)), asks('8', 'More', at(8)),
+    ]);
+    const dayMarks = () => [...document.querySelectorAll('.day')].map(({ textContent }) => /May \d/.exec(textContent!)?.[0]);
+    const { change } = show({ pages });
+    expect(dayMarks()).toEqual(['May 4', 'May 7', 'May 8']);
+    change({ unfolded: new Set(['1']) });
+    expect(dayMarks()).toEqual(['May 4', 'May 5', 'May 7', 'May 8']);
+    expect(screen.getByText('Read 2 files')).toBeTruthy();
+    expect(screen.getByText('Read d.ts')).toBeTruthy();
   });
 
   it('shows only the answer, or the work at once, to whoever wants that', () => {
@@ -162,9 +181,26 @@ describe('ReadingColumn', () => {
     expect(markdown.mock.calls.map(([{ children }]) => children)).toEqual(['Three', 'Three.', 'Three. And']);
   });
 
+  it('goes to a step inside many of the same kind', () => {
+    const talk = createRef<TalkHandle>();
+    const steps = Array.from({ length: 6 }, (_, at) => [
+      calls(`${at * 2 + 2}`, `c${at}`, 'read_file', { path: `${at}.ts` }), results(`${at * 2 + 3}`, `c${at}`),
+    ]).flat();
+    const { onUnfold, change } = show({ ref: talk, pages: pagesOf([asks('1'), ...steps, answers('20')]) });
+    let unfolded: ReadonlySet<string> = new Set();
+    onUnfold.mockImplementation(id => {
+      unfolded = new Set([...unfolded, id]);
+      change({ unfolded });
+    });
+    act(() => talk.current!.goTo('6'));
+    expect(screen.getByText('Read 2.ts')).toBeTruthy();
+  });
+
   it('goes to a step that is folded while the agent works, and opens only what is needed, once', () => {
     const talk = createRef<TalkHandle>();
-    const steps = Array.from({ length: 6 }, (_, at) => [calls(`${at * 2 + 2}`, `c${at}`), results(`${at * 2 + 3}`, `c${at}`)]).flat();
+    const steps = Array.from({ length: 6 }, (_, at) => [
+      calls(`${at * 2 + 2}`, `c${at}`, at % 2 ? 'read_file' : 'edit_file'), results(`${at * 2 + 3}`, `c${at}`),
+    ]).flat();
     const { onUnfold, change } = show({ ref: talk, pages: pagesOf([asks('1'), ...steps]), run: { id: 'r', startedAt: 1000, steps: [] } });
     let unfolded: ReadonlySet<string> = new Set();
     onUnfold.mockImplementation(id => {

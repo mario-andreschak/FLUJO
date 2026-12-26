@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { z } from 'zod';
 import { createLogger } from '@/utils/logger';
-import { workspaceCacheKey } from '@/utils/workspace';
+import { connectionCacheKey } from './connectionNames';
 
 const log = createLogger('backend/services/mcp/inboundEvents');
 
@@ -90,7 +90,7 @@ const inboundListeners = globalThis.__flujoMcpInboundListeners
 
 /** Listen for one server's messages in the current workspace. */
 export function subscribeInboundEvents(serverName: string, listener: InboundListener): () => void {
-  const key = workspaceCacheKey(serverName);
+  const key = connectionCacheKey(serverName);
   const listeners = inboundListeners.get(key) ?? new Set<InboundListener>();
   listeners.add(listener);
   inboundListeners.set(key, listeners);
@@ -102,7 +102,7 @@ export function subscribeInboundEvents(serverName: string, listener: InboundList
 
 /** Returns how many listeners took the event (0: nobody chose this source). */
 export function publishInboundEvent(event: McpInboundEvent): number {
-  const listeners = inboundListeners.get(workspaceCacheKey(event.serverName));
+  const listeners = inboundListeners.get(connectionCacheKey(event.serverName));
   if (!listeners?.size) return 0;
   for (const listener of [...listeners]) {
     try {

@@ -1,3 +1,4 @@
+import castArray from 'lodash/castArray';
 import { createChatPageApi, type ChatPageApi, type MessagePageQuery } from '@/frontend/chat/api';
 import { holdLock } from '@/frontend/utils/windowLock';
 import { workspaceLocalStorageKey } from '@/frontend/utils/workspaceSelection';
@@ -193,9 +194,13 @@ export function createChatStore(
     setTimeout(triedDevice, DEVICE_ANSWERS_WITHIN_MS);
     return asking.until(async () => {
       try {
-        const { drafts: written, unsent, places } = await device.readAll();
+        const { drafts: written, unsent, places, opened } = await device.readAll();
         chats.takePlaces(places);
-        drafts.takeSaved(written);
+        const { unfolded } = state.getState();
+        core.setLocal({
+          unfolded: new Map([...unfolded, ...opened.map(({ chat, parts }) => [chat, new Set([...parts, ...unfolded.get(chat) ?? []])] as const)]),
+        });
+        drafts.takeSaved(written, device.takeLeftDrafts());
         forgetClosedCards();
         sending.goOn(unsent);
       } finally {
@@ -227,7 +232,7 @@ export function createChatStore(
         if ('draft' in news) drafts.takeNews(news.draft);
         else sending.takeNews(news.sent);
       });
-      const endWatch = 'locks' in navigator ? keepWatch() : undefined;
+      const endWatch = keepWatch();
       const onVisibility = () => {
         core.publish();
         connectWhenNeeded();
@@ -243,7 +248,7 @@ export function createChatStore(
         window.removeEventListener('pagehide', leave);
         list.keepForNextVisit();
         forgetNews();
-        endWatch?.();
+        endWatch();
         connection.close();
       };
     },
@@ -293,14 +298,14 @@ export function createChatStore(
       chats.setReadingPlace(chatId, place);
       device.putPlace(chatId, place).catch(() => undefined);
     },
-    /** Remembers for this chat whether a part of the talk is open. */
-    unfold(chatId: string, part: string, open: boolean) {
+    /** Remembers for this chat that parts of the talk are open, or closed, on this device also after a reload. */
+    unfold(chatId: string, parts: string | readonly string[], open: boolean) {
       const { unfolded } = state.getState();
-      const parts = new Set(unfolded.get(chatId));
-      if (open) parts.add(part);
-      else parts.delete(part);
-      core.setLocal({ unfolded: new Map(unfolded).set(chatId, parts) });
+      const changed = castArray(parts);
+      const before = [...unfolded.get(chatId) ?? []].filter(part => !changed.includes(part));
+      core.setLocal({ unfolded: new Map(unfolded).set(chatId, new Set([...before, ...(open ? changed : [])])) });
       core.publish();
+      device.putOpened(chatId, changed, open).catch(() => undefined);
     },
 
     renameChat: actions.renameChat,

@@ -1,6 +1,6 @@
 import { promises as fs, type BigIntStats } from 'node:fs';
 import path from 'node:path';
-import { PlainFileReadError, readPlainFile } from '../readPlainFile';
+import { lookAtNamedFile, PlainFileReadError, readPlainFile } from '../readPlainFile';
 import { canonicalRealpath } from '../realpath';
 import { SharedFreshChecks } from '../sharedFreshCheck';
 import { noteFileOfAnswer } from '../unchangedAnswer';
@@ -29,7 +29,7 @@ function replacement(previous: BigIntStats, fresh: BigIntStats) {
     && previous.mode === fresh.mode;
 }
 async function statOrNull(filename: string) {
-  try { return await fs.lstat(filename, { bigint: true }); }
+  try { return await lookAtNamedFile(filename); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw error;

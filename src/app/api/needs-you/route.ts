@@ -16,6 +16,9 @@ const log = createLogger('app/api/needs-you/route');
  * the same until its matter ends. Answer one with POST /api/needs-you/{id}. What a Persona
  * asks is only listed for the computer that runs FLUJO, as everywhere.
  *
+ * What was deleted although automations or agents need it stands there too, one entry for each such
+ * thing, with kind `missing`.
+ *
  * What waits on the linked machines stands in the same list, with `machine`: its name, and `knownAt`
  * when the machine does not answer and this is what it said last. The answer never waits for a
  * machine: they are asked beside it, and `GET /v1/chat/stream` tells what is different. With

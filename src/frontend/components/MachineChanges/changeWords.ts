@@ -1,6 +1,7 @@
 import type { MachineChangeValue, MachineChangeView } from '@/shared/types/fleet';
 import type { Translator } from '@/frontend/i18n/core';
 import type { TranslationKey } from '@/frontend/i18n/messages';
+import { serverNow } from '@/frontend/services/serverClock';
 
 type FormatDate = (value: number, options?: Intl.DateTimeFormatOptions) => string;
 
@@ -51,7 +52,7 @@ export function differingLines(value: MachineChangeValue): Pick<MachineChangeVal
 
 /** The time alone for today, with the date before that. */
 export function changeTime(at: number, formatDate: FormatDate): string {
-  return new Date(at).toDateString() === new Date().toDateString()
+  return new Date(at).toDateString() === new Date(serverNow()).toDateString()
     ? formatDate(at, { timeStyle: 'short' })
     : formatDate(at, { dateStyle: 'medium', timeStyle: 'short' });
 }

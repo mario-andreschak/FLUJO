@@ -37,7 +37,8 @@ After a restart of FLUJO it goes on by itself: answers that arrived stay, and wh
 answered yet is asked again. Three guests wait for your **Go on** instead, because they
 may already have changed something and must not do it twice:
 
-- an AI that was using a tool that changes something when FLUJO ended;
+- an AI that was using a tool that changes something when FLUJO ended (one that still waited
+  for your yes to that tool goes on with your answer);
 - an agent that had already used such a tool for this answer;
 - an agent with memory that was already answering. One that was still busy with something else
   is asked as soon as it is free.
@@ -47,6 +48,9 @@ may already have changed something and must not do it twice:
 They read the chat as text, the question it began with and its goal. A chat that is longer
 than half of what an AI can hold keeps its beginning, FLUJO's summary of the older part and
 the newest messages, and the text says how many messages are missing in between.
+
+**Ask again** and **Go on** also give them what was written in the chat since they were asked,
+as much of it as they can still hold.
 
 They do not get:
 

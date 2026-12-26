@@ -17,6 +17,7 @@ export const RESTORE_PARTS: readonly BackupPart[] = [
   { key: 'mcpServers', label: 'settings.backup.option.servers', description: 'settings.backup.option.serversDescription' },
   { key: 'mcpServersFolder', label: 'settings.backup.option.serverFiles', description: 'settings.backup.option.serverFilesDescription' },
   { key: 'flows', label: 'settings.backup.option.flows', description: 'settings.backup.option.flowsDescription' },
+  { key: 'automations', label: 'settings.backup.option.automations', description: 'settings.backup.option.automationsDescription' },
   { key: 'chatHistory', label: 'settings.backup.option.history', description: 'settings.backup.option.historyDescription' },
   { key: 'settings', label: 'settings.backup.option.settings', description: 'settings.backup.option.settingsDescription' },
   { key: 'globalEnvVars', label: 'settings.backup.option.globals', description: 'settings.backup.option.globalsDescription' },

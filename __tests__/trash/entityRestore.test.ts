@@ -4,6 +4,7 @@ import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
 const store = new Map<string, unknown>();
 jest.mock('@/utils/storage/backend', () => ({
   ...jest.requireActual('../helpers/collectionStorage').collectionStorage(() => store),
+  loadItem: async (_key: string, fallback: unknown) => fallback,
 }));
 const mockRecordChange = jest.fn(async (..._args: unknown[]) => undefined);
 jest.mock('@/backend/services/sharedItems/guard', () => ({
@@ -23,7 +24,7 @@ beforeEach(() => {
   mockRecordChange.mockReset().mockResolvedValue(undefined);
 });
 
-const deletedFlow = () => putInTrash({ kind: 'flow', itemId: 'old-id', label: 'Digest', payload: { id: 'old-id' } });
+const deletedFlow = () => putInTrash({ kind: 'flow', itemId: 'old-id', label: 'Digest', payload: { id: 'old-id', nodes: [] } });
 
 it('notes who brought a shared thing back, under the id it has now', async () => {
   await restoreDeletedEntity((await deletedFlow()).id);

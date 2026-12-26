@@ -14,11 +14,8 @@ import type {
 } from "@/shared/types/mcp";
 import { createLogger } from "@/utils/logger";
 import { tellChange } from "@/utils/workspaceChanges";
-import {
-  bindToCurrentWorkspace,
-  getCurrentWorkspace,
-  workspaceCacheKey,
-} from "@/utils/workspace";
+import { bindToCurrentWorkspace, getCurrentWorkspace } from "@/utils/workspace";
+import { connectionCacheKey, isSameApp } from "./connectionNames";
 
 const log = createLogger("backend/services/mcp/externalAuthorization");
 
@@ -79,7 +76,7 @@ const PREPARE_TIMEOUT_MS = 30_000;
 const SESSION_TIMEOUT_MS = 5 * 60_000;
 
 function statusKey(serverName: string): string {
-  return workspaceCacheKey(serverName);
+  return connectionCacheKey(serverName);
 }
 
 function sessionKey(workspace: string, sessionId: string): string {
@@ -246,7 +243,7 @@ function publishPrompt(
 function findPendingSession(serverName: string): PendingSession | undefined {
   const workspace = getCurrentWorkspace();
   return Array.from(pendingSessions.values())
-    .filter((session) => session.workspace === workspace && session.serverName === serverName)
+    .filter((session) => session.workspace === workspace && isSameApp(session.serverName, serverName))
     .sort((a, b) => b.createdAt - a.createdAt)[0];
 }
 
@@ -262,7 +259,7 @@ export function cancelExternalAuthorization(
   const session = sessionId
     ? pendingSessions.get(currentSessionKey(sessionId))
     : findPendingSession(serverName);
-  if (!session || session.serverName !== serverName) return false;
+  if (!session || !isSameApp(session.serverName, serverName)) return false;
   if (session.resolveElicitation) {
     const resolve = session.resolveElicitation;
     session.resolveElicitation = undefined;
@@ -293,7 +290,7 @@ export function declineExternalAuthorization(
   const session = pendingSessions.get(currentSessionKey(sessionId));
   if (
     !session ||
-    session.serverName !== serverName ||
+    !isSameApp(session.serverName, serverName) ||
     !session.prompt ||
     !session.resolveElicitation
   ) {
@@ -544,7 +541,7 @@ export function confirmExternalAuthorization(
   sessionId: string,
 ): ExternalAuthorizationPrompt {
   const session = pendingSessions.get(currentSessionKey(sessionId));
-  if (!session || session.serverName !== serverName || !session.prompt) {
+  if (!session || !isSameApp(session.serverName, serverName) || !session.prompt) {
     throw new Error(
       "The authorization request is no longer active. Start it again.",
     );
@@ -571,7 +568,7 @@ export function clearExternalAuthorizationState(serverName: string): void {
   invalidateExternalAuthorizationStatus(serverName);
   const workspace = getCurrentWorkspace();
   for (const session of Array.from(pendingSessions.values())) {
-    if (session.workspace !== workspace || session.serverName !== serverName) continue;
+    if (session.workspace !== workspace || !isSameApp(session.serverName, serverName)) continue;
     session.resolveElicitation?.({ action: "cancel" });
     session.abortController.abort();
     session.rejectPrompt(

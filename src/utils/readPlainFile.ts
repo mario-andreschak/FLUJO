@@ -29,6 +29,21 @@ export function sameFile(first: BigIntStats, second: BigIntStats): boolean {
     && first.nlink === second.nlink;
 }
 
+/** Up to about nine seconds: the disk of a busy computer can take that long to finish the change of a name. */
+const nextLookMs = (looks: number) => looks <= 100 ? Math.min(5 * looks, 100) : undefined;
+
+/**
+ * What a name stands for. While a file is replaced, Linux shows the old one for a moment with no name left (no links),
+ * and it can be opened too. That is no unsafe file: the new one is there right after.
+ */
+export function lookAtNamedFile(file: string): Promise<BigIntStats> {
+  return retryTransientFileOperation(async () => {
+    const stats = await fs.lstat(file, { bigint: true });
+    if (stats.isFile() && stats.nlink === BigInt(0)) throw new PlainFileReadError('FILE_CHANGED');
+    return stats;
+  }, { label: 'file-being-replaced', delaysMs: nextLookMs, isTransient: (error) => error instanceof PlainFileReadError });
+}
+
 /**
  * Read only from the descriptor whose identity and permissions were admitted.
  * Path checks are repeated after open (including on Windows without NOFOLLOW).

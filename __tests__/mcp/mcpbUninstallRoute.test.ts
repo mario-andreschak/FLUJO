@@ -13,10 +13,7 @@ jest.mock('@/backend/utils/resolveDynamicReferences', () => ({
   applyPresetArguments: jest.fn(async (value: unknown) => value),
 }));
 jest.mock('@/backend/services/flow', () => ({
-  flowService: {
-    migrateMcpServerReferences: jest.fn(async () => ({ success: true, migratedFlows: 0, migratedReferences: 0 })),
-    loadFlows: async () => [],
-  },
+  flowService: { loadFlows: async () => [] },
 }));
 const store: Record<string, unknown> = {};
 const collections = new Map<string, unknown>();

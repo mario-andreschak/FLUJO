@@ -646,7 +646,9 @@ describe('work that ended before it was done', () => {
     expect(screen.getAllByRole('region', { name: 'The AI did not accept your sign-in' })).toHaveLength(1);
     await click('Put away');
     expect(server.row('chat')).toMatchObject({ status: 'completed', recovery: { classification: 'cancelled' } });
-    expect(screen.getByRole('region', { name: 'Stopped' })).toBeTruthy();
+    const stopped = screen.getByRole('region', { name: 'Stopped' });
+    expect(within(stopped).getByRole('button', { name: 'Go on' })).toBeTruthy();
+    expect(stopped.matches('[data-asks]')).toBe(false);
   });
 
   it.each([

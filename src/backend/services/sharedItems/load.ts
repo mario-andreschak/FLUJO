@@ -28,9 +28,10 @@ export async function loadSharedItem(kind: SharedItemKind, itemId: string): Prom
     }
     case 'mcp-server': {
       const { mcpService } = await import('@/backend/services/mcp');
+      const { appCalled } = await import('@/backend/services/mcp/appNames');
       const configs = await mcpService.loadServerConfigs();
       if (!Array.isArray(configs)) throw new Error(configs.error || 'Could not read the MCP servers.');
-      const config: MCPServerConfig | undefined = configs.find(candidate => candidate.name === itemId);
+      const config: MCPServerConfig | undefined = appCalled(configs, itemId);
       return config ? { ...config } : null;
     }
   }

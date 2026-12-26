@@ -62,7 +62,7 @@ beforeAll(async () => {
   await flowService.saveFlow(agentWith('asks-by-model', 'own'));
   await mcpService.updateServerConfig('own-flows', {
     name: 'own-flows', transport: 'streamable', serverUrl: `${address}/mcp-flows`, disabled: false, autoApprove: [], rootPath: '', env: {}, _buildCommand: '', _installCommand: '',
-  } as never);
+  } as never, { add: true });
 });
 beforeEach(() => { jim.flujo.ai.thinks = true; });
 afterAll(() => { process.env.PORT = PORT; if (PORT === undefined) delete process.env.PORT; });

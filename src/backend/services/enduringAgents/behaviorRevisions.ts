@@ -164,8 +164,8 @@ function executionSignificantFlow(snapshot: Flow): unknown {
       if (key === 'position' || EDITOR_ONLY_NODE_FIELDS.has(key)) continue;
       authored[key] = value;
     }
-    const { boundServerInCopy, ...properties } = node.data?.properties ?? {};
-    if (boundServerInCopy) authored.data = { ...node.data, properties: { ...properties, boundServer: boundServerInCopy } };
+    const { inCopy, ...properties } = node.data?.properties ?? {};
+    if (inCopy) authored.data = { ...node.data, properties: { ...properties, ...inCopy as object } };
     return authored;
   });
   if (snapshot.executionDependencies) {

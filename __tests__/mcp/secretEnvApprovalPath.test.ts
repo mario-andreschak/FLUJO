@@ -133,7 +133,7 @@ describe('a local server with a secret in localhost mode', () => {
     const created = await flujo.service.updateServerConfig(name, {
       name, transport: 'stdio', command: process.execPath, args: [FIXTURE], rootPath: profile.root, disabled: false,
       _buildCommand: '', _installCommand: '', env: { FLY_API_TOKEN: secret('fly-token-one'), REGION: 'fra', PID_FILE: pidFile },
-    } as Partial<MCPServerConfig>);
+    } as Partial<MCPServerConfig>, { add: true });
     expect(created).toMatchObject({ name });
     const saved = await storedServer(flujo, name);
     expect(JSON.stringify(saved)).not.toContain('fly-token-one');

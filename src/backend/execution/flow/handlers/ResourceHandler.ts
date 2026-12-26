@@ -137,8 +137,6 @@ export class ResourceHandler {
             continue;
           }
           // Best-effort subscription — non-blocking and fully isolated from the read.
-          // If the server supports resources/subscribe, subsequent list_changed and
-          // updated notifications for this URI will be tracked in pendingResourceUpdates.
           // It must NEVER affect the resource we just read successfully, so a missing
           // method, a synchronous throw and a rejected promise are all swallowed here
           // (an unhandled rejection would otherwise escape the `void`).

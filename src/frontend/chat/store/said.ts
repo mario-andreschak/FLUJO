@@ -57,11 +57,11 @@ export function createSaid({ api, asking, core, onRow }: Options) {
     if (!q) return Promise.resolve();
     const limit = from === undefined ? Math.max(PAGE_SIZE, said?.places.size ?? 0) : PAGE_SIZE;
     const onTrouble = (error?: unknown) => {
-      if (error) show({ query, places: said?.places ?? new Map(), more: said?.more ?? false, isReading: false, isRefused: true });
+      if (error) show({ query, places: said?.places ?? new Map(), more: said?.more ?? false, isReading: false, isRefused: true, unread: [] });
     };
     const done = asking.ask(() => api.searchChats({ ...filter, q, limit, cursor: from }), { signal, onTrouble })
-      .then(answer => ({ ...answer, isRefused: false }), () => ({ hits: [], nextCursor: undefined, indexed: 1, isRefused: true }))
-      .then(({ hits, nextCursor, indexed = 1, isRefused }) => {
+      .then(answer => ({ ...answer, isRefused: false }), () => ({ hits: [], nextCursor: undefined, indexed: 1, unread: [], isRefused: true }))
+      .then(({ hits, nextCursor, indexed = 1, unread = [], isRefused }) => {
         if (signal.aborted) return;
         reading = undefined;
         for (const { chat } of hits) onRow(chat);
@@ -74,6 +74,7 @@ export function createSaid({ api, asking, core, onRow }: Options) {
           more: nextCursor !== undefined,
           isReading: indexed < 1,
           isRefused,
+          unread,
         });
         if (indexed < 1) later = setTimeout(() => void read(), LOOK_AGAIN_MS);
       });
