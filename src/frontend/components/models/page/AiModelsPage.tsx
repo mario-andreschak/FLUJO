@@ -31,7 +31,8 @@ import type { ConnectionDraft } from './connectionDraft';
 import ChosenModels from './ChosenModels';
 import MakeAgentDialog from './MakeAgentDialog';
 import ModelDetails, { type Repairing } from './ModelDetails';
-import { connectionLine, connectionOf } from './modelFacts';
+import { connectionLine } from './modelFacts';
+import { connectionOf } from '@/shared/types/model/connection';
 import ModelList from './ModelList';
 import ModelMenu, { type ModelActions } from './ModelMenu';
 import MoveSheet from './MoveSheet';
@@ -141,7 +142,7 @@ export default function AiModelsPage() {
   const repair = (model: Model, state: ModelState) => {
     const connection = connectionOf(model);
     if (state.kind === 'signedOut' && connection.kind === 'plan') return address.signIn(model.id, SETUP_OF_PLAN[connection.plan]);
-    setRepairing({ id: model.id, what: state.kind === 'noKey' ? 'key' : 'settings' });
+    setRepairing({ id: model.id, what: state.kind === 'noKey' ? 'key' : state.kind === 'noAddress' ? 'address' : 'settings' });
     if (address.openId !== model.id) address.openModel(model.id);
   };
   const move = async (model: Model, changes: ModelChanges) => {

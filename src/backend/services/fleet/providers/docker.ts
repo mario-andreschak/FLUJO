@@ -190,7 +190,7 @@ const PRESET_SIZES: Record<FleetCpuSizePresetId, FleetMachineSize> = {
 async function createContainer(spec: { machineKey: string; image: string; env: Record<string, string>; secrets: Record<string, string>; size: FleetMachineSize; alwaysOn: boolean }, port: number, options: ProviderCallOptions): Promise<string> {
   const name = containerName(spec.machineKey);
   const address = `http://127.0.0.1:${port}`;
-  const env = { ...spec.env, ...spec.secrets, FLUJO_FLEET_KIND: 'docker', FLUJO_FLEET_PUBLIC_URL: address, FLUJO_DATA_DIR: DATA_PATH };
+  const env = { ...spec.env, ...spec.secrets, FLUJO_FLEET_KIND: 'docker', FLUJO_FLEET_PUBLIC_URL: address, FLUJO_PORT_ON_THIS_COMPUTER: `127.0.0.1:${port}`, FLUJO_DATA_DIR: DATA_PATH };
   await options.journal?.before('create-container');
   const response = await docker('POST', `/containers/create?name=${encodeURIComponent(name)}`, 'make the machine', {
     allow: [409], signal: options.signal,

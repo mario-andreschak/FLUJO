@@ -4,6 +4,7 @@ import fsp, { type FileHandle } from 'fs/promises';
 import path from 'path';
 import { StringDecoder } from 'string_decoder';
 import * as nodeModule from 'node:module';
+import { getRuntimeProcessIdentity, isRuntimeProcessIdentityAlive, type RuntimeProcessIdentity } from '@/backend/services/enduringAgents/runtimeLock';
 import { getCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
 import type { StoredSession } from './claudeSessionStore';
 
@@ -15,6 +16,11 @@ export interface ClaudeTranscriptCheckpoint { bytes: number; records: number; sh
 
 const errorCode = (error: unknown) => (error as NodeJS.ErrnoException).code ?? '';
 const exists = (file: string) => fsp.access(file).then(() => true, () => false);
+
+/** Who made a mark. One that a power failure cut off names nobody. */
+function makerIn(mark: string): Partial<RuntimeProcessIdentity> {
+  try { return JSON.parse(mark); } catch { return {}; }
+}
 
 /** Canonicalize object keys, retaining array order and every provider-visible value. */
 export function canonicalSessionValue(value: unknown): string {
@@ -161,6 +167,7 @@ export async function acquireDurableClaudeSession(key: string, signal?: AbortSig
   await fsp.mkdir(path.join(directory, 'leases'), { recursive: true, mode: 0o700 });
   const lease = path.join(directory, 'leases', `${sessionValueHash(key)}.lock`);
   const nonce = randomUUID();
+  const self = await getRuntimeProcessIdentity();
   const ownerName = `${process.pid}.${nonce}.json`;
   const candidate = `${lease}.${process.pid}.${nonce}.pending`;
   const ownerFile = path.join(lease, ownerName);
@@ -170,7 +177,7 @@ export async function acquireDurableClaudeSession(key: string, signal?: AbortSig
   // cannot replace a nonempty directory on Windows or POSIX.
   await fsp.mkdir(candidate, { mode: 0o700 });
   try {
-    await fsp.writeFile(path.join(candidate, ownerName), JSON.stringify({ pid: process.pid, nonce }), { flag: 'wx', mode: 0o600 });
+    await fsp.writeFile(path.join(candidate, ownerName), JSON.stringify({ ...self, nonce }), { flag: 'wx', mode: 0o600 });
     while (true) {
       signal?.throwIfAborted();
       try {
@@ -199,19 +206,14 @@ export async function acquireDurableClaudeSession(key: string, signal?: AbortSig
           const identity = owners.length === 1 && /^([1-9][0-9]*)\.([a-f0-9-]{36})\.json$/.exec(owners[0]);
           if (!identity) throw new Error('Unknown Claude session lease ownership.');
           const observedFile = path.join(lease, owners[0]);
-          const pid = Number(identity[1]);
-          if (Number.isSafeInteger(pid) && pid > 0) {
-            try { process.kill(pid, 0); }
-            catch (processError) {
-              if ((processError as NodeJS.ErrnoException).code === 'ESRCH') {
-                // Remove only the generation we observed. A competing recoverer
-                // that already removed it gets ENOENT and cannot delete a new
-                // owner's directory or nonce file.
-                await fsp.unlink(observedFile);
-                await fsp.rmdir(lease);
-                continue;
-              }
-            }
+          const maker = makerIn(await fsp.readFile(observedFile, 'utf8'));
+          if (!await isRuntimeProcessIdentityAlive({ ...maker, pid: Number(identity[1]) })) {
+            // Remove only the generation we observed. A competing recoverer
+            // that already removed it gets ENOENT and cannot delete a new
+            // owner's directory or nonce file.
+            await fsp.unlink(observedFile);
+            await fsp.rmdir(lease);
+            continue;
           }
         } catch { /* Unknown ownership never authorizes taking a live lease. */ }
         if (Date.now() - started > 30000) throw new Error('Claude session is still owned by another backend; retry after its turn ends.');

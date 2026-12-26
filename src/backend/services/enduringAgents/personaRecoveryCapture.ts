@@ -208,10 +208,14 @@ type ResumableZip = Awaited<ReturnType<typeof openResumableZip>>;
 
 /** Adds files to the archive and tells how far that is. `begin` is the size of what is in it already. */
 function adding({ zip, keep }: ResumableZip, files: Array<{ name: string; size: number }>, begin: number, options: PersonaRecoveryCaptureOptions) {
-  let done = begin;
+  const isThere = new Set(files.filter(({ name }) => zip.has(name)));
+  let done = [...isThere].reduce((sum, { size }) => sum + size, begin);
   const total = files.reduce((sum, { size }) => sum + size, begin);
   const room = new RoomToCome();
-  for (const { name, size } of files) room.add(size, isTextContent(name));
+  for (const file of files) {
+    if (!isThere.has(file)) room.add(file.size, isTextContent(file.name));
+    else if (isTextContent(file.name)) room.learn(file.size, zip, [file.name]);
+  }
   const tell = () => options.onProgress?.(done, total, room.bytes);
   tell();
   return async (name: string, weight: number, stamp: string, open: () => Promise<{ size: number; chunks: AsyncIterable<Buffer> } | undefined>) => {
@@ -236,14 +240,16 @@ function adding({ zip, keep }: ResumableZip, files: Array<{ name: string; size: 
       };
       try {
         if (content) zip.note(await zip.file(name, hashed(content.chunks), { size: content.size }), { stamp, sha256: hash.digest('hex') });
-      } finally {
+      } catch (error) {
         done = before;
-        pass(left);
+        pass(isDiskFull(error) ? left - weight : left);
+        tell();
+        throw error;
       }
+      if (isText) room.learn(weight, zip, [name]);
+      pass(left);
+      done = before + weight;
     }
-    if (isText) room.learn(weight, zip, [name]);
-    pass(left);
-    done = before + weight;
     tell();
   };
 }
@@ -278,7 +284,7 @@ async function addHomes(target: ResumableZip, moment: Moment, options: PersonaRe
       files.push(file);
     }
   }
-  const add = adding(target, files, moment.weight, options);
+  const add = adding(target, files.map(({ name, size }) => ({ name: HOME + name, size })), moment.weight, options);
   for (const file of files) {
     try { await add(HOME + file.name, file.size, 'home', () => openHomeFile(file)); }
     catch (error) {

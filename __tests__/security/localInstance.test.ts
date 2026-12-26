@@ -70,13 +70,21 @@ it('keeps the records private at their real place when ~/.flujo is a link', asyn
   await fs.symlink(target, path.join(root, 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
   const env = { ...environment(), FLUJO_LOCAL_INSTANCE_DIR: path.join(root, 'linked', 'instances') };
   const instance = await prepareLocalInstance({ env, appRoot: root });
-  await instance.register(process.pid);
+  await instance.register(process.ppid);
   const folder = path.join(target, 'instances');
   const [name] = await fs.readdir(folder);
-  await expect(readPrivateJson(path.join(folder, name))).resolves.toMatchObject({ pid: process.pid });
+  await expect(readPrivateJson(path.join(folder, name))).resolves.toMatchObject({ pid: process.ppid });
   expect(await otherInstances({ dataRoot: path.join(root, 'data'), env })).toHaveLength(1);
   instance.cleanup();
   expect(await fs.readdir(folder)).toEqual([]);
+});
+
+it('takes the record of an ended FLUJO that had our number for no other FLUJO', async () => {
+  const env = environment();
+  const ended = await prepareLocalInstance({ env, appRoot: root });
+  await ended.register(process.pid);
+  expect(await otherInstances({ dataRoot: path.join(root, 'data'), env })).toEqual([]);
+  ended.cleanup();
 });
 
 it('rejects registry overrides inside a workspace before creating private credentials there', async () => {
