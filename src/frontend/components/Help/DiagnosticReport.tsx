@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useState } from 'react';
-import { Alert, Box, TextField, Typography } from '@mui/material';
-import { QuietButton } from '@/frontend/components/ui';
+import { Alert, Box, Typography } from '@mui/material';
+import { Field, QuietButton } from '@/frontend/components/ui';
 import { copyText } from '@/frontend/utils/copyText';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
@@ -38,11 +38,10 @@ export default function DiagnosticReport() {
       {status === 'failed' && <Alert severity="warning" sx={{ mt: 1 }}>{t('settings.diagnostics.failed')}</Alert>}
       {report && (
         <Box sx={{ mt: 1 }}>
-          <TextField
+          <Field
             label={t('settings.diagnostics.preview')}
             value={report}
             multiline
-            fullWidth
             minRows={8}
             maxRows={24}
             slotProps={{ input: { readOnly: true, sx: { typography: 'body2', fontFamily: 'var(--font-geist-mono)' } } }}

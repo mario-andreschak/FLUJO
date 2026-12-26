@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Alert, Box, Button, IconButton, Stack, TextField, Tooltip, Typography } from '@mui/material';
+import { Alert, Box, Button, IconButton, Stack, Tooltip, Typography } from '@mui/material';
+import { Field, MainButton } from '@/frontend/components/ui';
 import PauseRoundedIcon from '@mui/icons-material/PauseRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
@@ -144,7 +145,7 @@ export function WorkflowRun({ run, conversationId, onOpenConversation, onChanged
         }}>{script !== null ? t('chat.workflow.plan.hideScript') : t('chat.workflow.plan.showScript')}</Button>
       </Stack>
       {commandName !== null && (
-        <Box component="form" sx={{ display: 'flex', gap: 1, mt: 1, alignItems: 'flex-start' }} onSubmit={(event) => {
+        <Box component="form" sx={{ display: 'flex', flexDirection: 'column', gap: 1, mt: 1, maxWidth: 440 }} onSubmit={(event) => {
           event.preventDefault();
           void act(async () => {
             const saved = await workflowService.saveCommand(conversationId, run.runId, commandName);
@@ -152,9 +153,9 @@ export function WorkflowRun({ run, conversationId, onOpenConversation, onChanged
             setNotice({ tone: 'success', text: t('chat.workflow.savedCommand', { name: saved.name }) });
           });
         }}>
-          <TextField size="small" autoFocus label={t('chat.workflow.commandName')} helperText={t('chat.workflow.commandNameHelp')}
+          <Field size="small" autoFocus label={t('chat.workflow.commandName')} help={t('chat.workflow.commandNameHelp')}
             value={commandName} onChange={(event) => setCommandName(event.target.value)} />
-          <Button type="submit" size="small" variant="contained" disabled={busy || !commandName.trim()}>{t('chat.workflow.save')}</Button>
+          <Box><MainButton type="submit" size="small" disabled={busy || !commandName.trim()}>{t('chat.workflow.save')}</MainButton></Box>
         </Box>
       )}
       {script !== null && (

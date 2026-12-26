@@ -29,6 +29,8 @@ const LONGEST_PAUSE_MS = 60_000;
 const PATIENCE_MS = 30_000;
 /** A word about something this recent may still have been on its way when the last connection ended. */
 const ON_ITS_WAY_MS = 2_000;
+/** After a failure everything asks again after the same pauses, however rarely it is read otherwise. */
+const RETRY_MS = 2_000;
 
 const watchers = new Set<Watcher>();
 const returns = new Set<() => void>();
@@ -181,7 +183,8 @@ export function onCameBack(callback: () => void): () => void {
 /**
  * Calls `read` now and after each change of one of the `topics` it is about then: never while its last call still runs,
  * and at most once in `apartMs`; changes in between lead to one more call. When `read` fails or answers `false` it is
- * called again after longer and longer pauses, which end when FLUJO is heard again. A call from before the connection
+ * called again after longer and longer pauses, which end when FLUJO is heard again or another part of the page can read
+ * again. A call from before the connection
  * broke may never be answered, so it is not waited for any more. Returns the function that ends it.
  */
 export function keepUpToDate(topics: () => readonly ChangeTopic[], read: () => unknown, apartMs: number): () => void {
@@ -206,7 +209,9 @@ export function keepUpToDate(topics: () => readonly ChangeTopic[], read: () => u
     }
     if (call !== calls) return;
     running = false;
+    const worksAgain = failed > 0 && answer !== false;
     failed = answer === false ? failed + 1 : 0;
+    if (worksAgain) for (const other of [...watchers]) if (other !== watcher) other.reachable(false);
     if (again || failed > 0) readSoon();
   };
   const readSoon = () => {
@@ -219,10 +224,10 @@ export function keepUpToDate(topics: () => readonly ChangeTopic[], read: () => u
       next = undefined;
       if (isHidden()) waitsToBeSeen = true;
       else void run();
-    }, Math.max(0, startedAt + pauseAfter(Math.max(0, failed - 1), apartMs) - Date.now()));
+    }, Math.max(0, startedAt + (failed > 0 ? pauseAfter(failed - 1, Math.min(apartMs, RETRY_MS)) : apartMs) - Date.now()));
   };
   const changed = () => {
-    failed = 0;
+    failed = Math.min(failed, 1);
     clearTimeout(next);
     next = undefined;
     readSoon();

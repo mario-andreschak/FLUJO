@@ -39,6 +39,17 @@ export function useRefusalWords(): (cause: unknown, otherwise?: string) => strin
   }, [t, formatList]);
 }
 
+/** Says why something could not be read, and that FLUJO keeps trying where that can help. */
+export function useNotReadWords(): (cause: unknown) => string {
+  const { t } = useI18n();
+  const wordsOf = useRefusalWords();
+  return useCallback((cause) => {
+    if (!mayWorkLater(cause)) return wordsOf(cause);
+    const status = partOf(cause, 'status');
+    return wordsOf(cause, status ? t('notRead.error', { status }) : t('refused.later'));
+  }, [t, wordsOf]);
+}
+
 /** Says that something is not saved, and why or that FLUJO keeps trying. */
 export function useNotSavedWords(): (cause: unknown) => string {
   const { t } = useI18n();

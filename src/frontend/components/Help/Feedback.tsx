@@ -5,14 +5,13 @@ import {
   Alert,
   Box,
   Button,
-  TextField,
   ToggleButton,
   ToggleButtonGroup,
 } from '@mui/material';
 import SentimentDissatisfiedOutlinedIcon from '@mui/icons-material/SentimentDissatisfiedOutlined';
 import SentimentSatisfiedAltOutlinedIcon from '@mui/icons-material/SentimentSatisfiedAltOutlined';
 import { openGitHubNewIssue } from '@/frontend/utils/openGitHubIssue';
-import { MainButton } from '@/frontend/components/ui';
+import { Field, MainButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 
 type Sentiment = 'happy' | 'unhappy';
@@ -98,7 +97,9 @@ export default function Feedback() {
           {t('feedback.no')}
         </ToggleButton>
       </ToggleButtonGroup>
-      <TextField
+      <Field
+        isLabelHidden
+        label={t('feedback.inputAria')}
         value={notice}
         onChange={(event) => setNotice(event.target.value)}
         placeholder={t('feedback.placeholder')}
@@ -106,8 +107,8 @@ export default function Feedback() {
         multiline
         fullWidth
         maxRows={3}
-        slotProps={{ htmlInput: { maxLength: 255, 'aria-label': t('feedback.inputAria') } }}
-        helperText={`${characterCount}/255`}
+        slotProps={{ htmlInput: { maxLength: 255 } }}
+        help={`${characterCount}/255`}
       />
       <MainButton onClick={() => void handleSubmit()} disabled={!canSubmit} loading={submitting}>{t('feedback.send')}</MainButton>
       {error && (

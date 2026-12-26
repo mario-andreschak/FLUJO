@@ -2,7 +2,7 @@
 
 import React, { useRef, useState } from 'react';
 import { Box, Typography } from '@mui/material';
-import { QuietButton } from '@/frontend/components/ui';
+import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import BackupJobs from './BackupJobs';
 import BackupParts, { RESTORE_PARTS } from './BackupParts';
@@ -49,9 +49,9 @@ export default function RestoreBackupSettings({ open }: { open: boolean }) {
             disabled={false}
             defaultOpen={open}
           />
-          <QuietButton onClick={() => { if (file) void bringBack(file, chosen); setFile(null); }} disabled={isSending || !file || chosen.length === 0} sx={{ ml: -1.5 }}>
+          <MainButton onClick={() => { if (file) void bringBack(file, chosen); setFile(null); }} disabled={!file || chosen.length === 0} loading={isSending}>
             {t('settings.backup.restore')}
-          </QuietButton>
+          </MainButton>
         </>
       )}
       <BackupJobs

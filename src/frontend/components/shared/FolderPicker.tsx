@@ -13,10 +13,10 @@ import {
   ListItemIcon,
   ListItemText,
   Stack,
-  TextField,
   Tooltip,
   Typography,
 } from '@mui/material';
+import { Field } from '@/frontend/components/ui';
 import FolderIcon from '@mui/icons-material/Folder';
 import InsertDriveFileOutlinedIcon from '@mui/icons-material/InsertDriveFileOutlined';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
@@ -134,7 +134,9 @@ export default function FolderPicker({
             </IconButton>
           </span>
         </Tooltip>
-        <TextField
+        <Field
+          isLabelHidden
+          label={t('folderPicker.pathPlaceholder')}
           fullWidth
           size="small"
           value={pathInput}

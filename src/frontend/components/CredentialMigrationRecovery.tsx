@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Checkbox, FormControlLabel, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Checkbox, FormControlLabel, Stack, Typography } from '@mui/material';
+import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
@@ -58,18 +59,18 @@ export default function CredentialMigrationRecovery({ workspace, onSettled }: {
   return <Stack spacing={2}>
     <Alert severity="warning">{t('encryption.recovery.help')}</Alert>
     {failed && <Alert severity="error">{t('encryption.recovery.failed')}</Alert>}
-    <TextField autoFocus type="password" autoComplete="new-password" disabled={busy}
-      label={t('encryption.recovery.passphrase')} helperText={t('encryption.recovery.minLength')} value={passphrase}
+    <Field autoFocus type="password" autoComplete="new-password" disabled={busy}
+      label={t('encryption.recovery.passphrase')} help={t('encryption.recovery.minLength')} value={passphrase}
       onChange={event => setPassphrase(event.target.value)} />
     <FormControlLabel control={<Checkbox checked={confirmed} disabled={busy}
       onChange={event => setConfirmed(event.target.checked)} />} label={t('encryption.recovery.confirm')} />
     <Typography>{t('encryption.recovery.rollbackHelp')}</Typography>
     <Stack direction="row" spacing={1}>
-      <Button disabled={busy || !confirmed || passphrase.length < 16} onClick={() => void recover('resume')}>
-        {t('encryption.recovery.resume')}</Button>
-      <Button disabled={busy || !confirmed || passphrase.length < 16} onClick={() => void recover('rollback')}>
-        {t('encryption.recovery.rollback')}</Button>
-      {busy && <Button onClick={cancel}>{t('encryption.recovery.cancel')}</Button>}
+      <MainButton disabled={busy || !confirmed || passphrase.length < 16} onClick={() => void recover('resume')}>
+        {t('encryption.recovery.resume')}</MainButton>
+      <QuietButton disabled={busy || !confirmed || passphrase.length < 16} onClick={() => void recover('rollback')}>
+        {t('encryption.recovery.rollback')}</QuietButton>
+      {busy && <QuietButton onClick={cancel}>{t('encryption.recovery.cancel')}</QuietButton>}
     </Stack>
   </Stack>;
 }

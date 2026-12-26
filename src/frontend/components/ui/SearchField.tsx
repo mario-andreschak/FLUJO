@@ -1,7 +1,8 @@
 "use client";
 
 import SearchRounded from '@mui/icons-material/SearchRounded';
-import { InputAdornment, TextField, type TextFieldProps } from '@mui/material';
+import { type TextFieldProps } from '@mui/material';
+import Field from './Field';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ForOneself } from '@/frontend/access/LookOnly';
 import Found from './Found';
@@ -17,16 +18,12 @@ export default function SearchField({ search, found, onSearch, sx }: {
   const { t } = useI18n();
   return (
     <ForOneself>
-      <TextField
-        size="small"
+      <Field
         type="search"
+        label={t('ui.list.search')}
+        size="small"
         value={search}
-        placeholder={t('ui.list.search')}
         onChange={(event) => onSearch(event.target.value)}
-        slotProps={{
-          htmlInput: { 'aria-label': t('ui.list.search') },
-          input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> },
-        }}
         sx={sx}
       />
       <Found search={search} count={found} />

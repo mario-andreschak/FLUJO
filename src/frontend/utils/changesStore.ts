@@ -14,7 +14,8 @@ export interface ChangesView<Item, Problem extends SaveProblem = SaveProblem> {
   /** With what the person changed, saved already or not. */
   items: readonly Item[];
   isLoaded: boolean;
-  loadFailed: boolean;
+  /** Why the last read did not work. */
+  failure?: unknown;
   problems: Readonly<Record<string, Problem>>;
   /** Somebody deleted this one elsewhere while it was changed here. */
   gone?: Item;
@@ -60,12 +61,11 @@ export abstract class ChangesStore<Item, Changes extends object, Problem extends
   private view: ChangesView<Item, Problem> & More;
 
   protected constructor(more: More) {
-    this.view = { items: [], isLoaded: false, loadFailed: false, problems: {}, ...more };
+    this.view = { items: [], isLoaded: false, problems: {}, ...more };
   }
 
   protected abstract idOf(item: Item): string;
-  /** Nothing when FLUJO did not answer. */
-  protected abstract read(): Promise<Item[] | undefined>;
+  protected abstract read(): Promise<Item[]>;
   protected abstract save(id: string, changes: Changes): Promise<SaveAnswer<Item, Problem>>;
   /** The list with a change that is not saved yet. */
   protected abstract withChanges(items: readonly Item[], id: string, changes: Changes): Item[];
@@ -101,15 +101,18 @@ export abstract class ChangesStore<Item, Changes extends object, Problem extends
   }
 
   load = async (): Promise<boolean> => {
-    let loaded: Item[] | undefined;
     let savesBefore: number;
-    do {
-      savesBefore = this.saves;
-      loaded = await this.read();
-    } while (savesBefore !== this.saves);
-    if (loaded) this.saved = loaded;
-    this.show(loaded ? { isLoaded: true, loadFailed: false } : { loadFailed: true });
-    return loaded !== undefined;
+    try {
+      do {
+        savesBefore = this.saves;
+        this.saved = await this.read();
+      } while (savesBefore !== this.saves);
+    } catch (failure) {
+      this.show({ failure });
+      return false;
+    }
+    this.show({ isLoaded: true, failure: undefined });
+    return true;
   };
 
   /** Shows the changes now. `flush` saves them. */

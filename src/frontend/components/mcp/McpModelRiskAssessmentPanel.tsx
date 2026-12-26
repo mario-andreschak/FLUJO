@@ -3,7 +3,8 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { distinctModelNames } from '@/utils/shared/distinctNames';
 import { useLatest } from '@/frontend/hooks/useLatest';
-import { Alert, Box, Button, Checkbox, FormControlLabel, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Checkbox, FormControlLabel, Stack, Typography } from '@mui/material';
+import { Field } from '@/frontend/components/ui';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { getSelectedWorkspace, onWorkspaceChanged, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
@@ -205,11 +206,11 @@ export default function McpModelRiskAssessmentPanel({ repositoryUrl, active = tr
       {visible && <>
         <Typography variant="body2">{t('mcp.modelRisk.privacy')}</Typography>
         <Typography variant="caption">{t('mcp.modelRisk.supported')}</Typography>
-        <TextField select slotProps={{ select: { native: true } }} size="small" label={t('mcp.modelRisk.model')} value={visible.modelId}
+        <Field select slotProps={{ select: { native: true } }} size="small" label={t('mcp.modelRisk.model')} value={visible.modelId}
           disabled={isLookOnly || visible.loading} onChange={event => changeSelection({ modelId: event.target.value })}>
           <option value="">{t('mcp.modelRisk.choose')}</option>
           {visible.models.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
-        </TextField>
+        </Field>
         <FormControlLabel control={<Checkbox disabled={isLookOnly || visible.loading} checked={visible.includeSource} onChange={event => changeSelection({ includeSource: event.target.checked })} />}
           label={t('mcp.modelRisk.sourceOptIn')} />
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>

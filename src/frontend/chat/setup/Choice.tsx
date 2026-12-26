@@ -1,7 +1,7 @@
 'use client';
 
-import { MenuItem, TextField } from '@mui/material';
-import { SettingRow } from '@/frontend/components/ui';
+import { MenuItem } from '@mui/material';
+import { Field, SettingRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTyping } from './useTyping';
 import styles from './Setup.module.css';
@@ -18,7 +18,9 @@ export function Choice({ label, help, value, standard, choices, onChange }: {
   return (
     <SettingRow label={label} description={help}>
       {({ id, labelId }) => (
-        <TextField
+        <Field
+          isLabelHidden
+          label={label}
           select
           size="small"
           id={id}
@@ -29,7 +31,7 @@ export function Choice({ label, help, value, standard, choices, onChange }: {
         >
           <MenuItem value="">{standard}</MenuItem>
           {choices.map(choice => <MenuItem key={choice.value} value={choice.value}>{choice.name}</MenuItem>)}
-        </TextField>
+        </Field>
       )}
     </SettingRow>
   );
@@ -65,14 +67,15 @@ export function NumberChoice({ label, help, value, standard, inputMode, read, is
   return (
     <SettingRow label={label} description={help}>
       {({ id }) => (
-        <TextField
+        <Field
+          isLabelHidden
+          label={label}
           size="small"
           id={id}
           className={styles.select}
           value={typing.text}
           placeholder={standard}
-          error={isWrong || typing.isRefused}
-          helperText={isWrong ? wrong : typing.isRefused ? t('chat.setup.instructionsNotSaved') : undefined}
+          error={isWrong ? wrong : typing.isRefused && t('chat.setup.instructionsNotSaved')}
           onChange={event => typing.type(event.target.value)}
           onBlur={typing.leave}
           slotProps={{ htmlInput: { inputMode } }}

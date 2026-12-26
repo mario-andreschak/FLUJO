@@ -106,6 +106,17 @@ tester.run('no-double-cast', rules['no-double-cast'], {
   ],
 });
 
+tester.run('field-with-label-above', rules['field-with-label-above'], {
+  valid: [
+    "import { Field } from '@/frontend/components/ui';",
+    "import { MenuItem } from '@mui/material';",
+  ],
+  invalid: [
+    { code: "import { Box, TextField } from '@mui/material';", errors: [{ messageId: 'field' }] },
+    { code: "import TextField from '@mui/material/TextField';", errors: [{ messageId: 'field' }] },
+  ],
+});
+
 tester.run('visually-hidden-from-mui', rules['visually-hidden-from-mui'], {
   valid: [
     'const a = { sx: visuallyHidden };',

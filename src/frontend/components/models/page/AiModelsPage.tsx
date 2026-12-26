@@ -7,7 +7,6 @@ import { newChatWithAi } from '@/frontend/utils/chatAddresses';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { forgetLastAnswerer } from '@/frontend/chat/setup/lastSetup';
 import { useSetupServices } from '@/frontend/chat/setup/services';
-import { useIsReached } from '@/frontend/hooks/useIsReached';
 import { useReading } from '@/frontend/hooks/useReading';
 import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
 import { useModelTest } from '@/frontend/components/models/list/useModelTest';
@@ -15,6 +14,7 @@ import Spinner from '@/frontend/components/shared/Spinner';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import { EmptyState, ListAndDetails, ListTools, MainButton, PageHead, QuietButton, Said, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
 import { GoneHere } from '@/frontend/components/trash/Gone';
+import NotRead from '@/frontend/components/shared/NotRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { useUiPreference } from '@/frontend/hooks/useUiPreference';
@@ -61,9 +61,8 @@ export default function AiModelsPage() {
   const i18n = useI18n();
   const { t, formatNumber } = i18n;
   const { settings } = useStorage();
-  const isReached = useIsReached();
   const address = useModelAddress();
-  const { models: known, isLoaded, loadFailed, problems, gone, load, save, change, saveTogether, forgetGone } = useModels();
+  const { models: known, isLoaded, failure, problems, gone, load, save, change, saveTogether, forgetGone } = useModels();
   useAfterMachineChangeUndone('model', load);
   const { subscriptions } = useSetupServices();
   const found = useReading('found', subscriptions);
@@ -161,9 +160,7 @@ export default function AiModelsPage() {
       <>
         <PageHead title={t('aiModels.title')} description={t('aiModels.lead')} />
         <Box sx={{ mt: 3 }}>
-          {isReached && loadFailed
-            ? <EmptyState title={t('models.error.description')} action={<QuietButton onClick={() => void load()}>{t('common.tryAgain')}</QuietButton>} />
-            : <Spinner className="after-a-second" />}
+          {failure ? <NotRead failure={failure} onTryAgain={load} /> : <Spinner className="after-a-second" />}
         </Box>
       </>
     );

@@ -11,6 +11,7 @@ import {
   type AntigravitySignOut,
 } from '@/shared/types/model/antigravitySignInFlow';
 import { createLogger } from '@/utils/logger';
+import { request } from '@/frontend/utils/request';
 import { lazyBrowserService } from '@/frontend/services/lazyBrowserService';
 
 const log = createLogger('frontend/services/model');
@@ -150,12 +151,16 @@ export class ModelService {
    */
   async tryLoadModels(): Promise<Model[] | null> {
     try {
-      const models = await this.fetchWithErrorHandling<Model[]>('/api/model');
-      return Array.isArray(models) ? models : null;
+      return await this.readModels();
     } catch (error) {
       log.error('Failed to load models', error);
       return null;
     }
+  }
+
+  /** Throws why they could not be read. */
+  async readModels(): Promise<Model[]> {
+    return request<Model[]>('/api/model');
   }
 
   async loadModels(): Promise<Model[]> {

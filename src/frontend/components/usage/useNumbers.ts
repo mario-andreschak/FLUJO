@@ -13,7 +13,7 @@ export function useNumbers<Question, Answer>(
 ) {
   const key = JSON.stringify(question);
   const [shown, setShown] = useState<{ key: string; question: Question; answer: Answer }>();
-  const [failedKey, setFailedKey] = useState<string>();
+  const [failed, setFailed] = useState<{ key: string; failure: unknown }>();
   const reading = useRef<AbortController>(undefined);
 
   const again = useCallback(async () => {
@@ -23,17 +23,16 @@ export function useNumbers<Question, Answer>(
       const answer = await read(question, signal);
       if (signal.aborted) return true;
       setShown({ key, question, answer });
-      setFailedKey(undefined);
+      setFailed(undefined);
       return true;
-    } catch {
-      if (!signal.aborted) setFailedKey(key);
+    } catch (failure) {
+      if (!signal.aborted) setFailed({ key, failure });
       return signal.aborted;
     }
   }, [key, question, read]);
   useUpToDate(['usage'], again, { of: key, apartMs: READS_APART_MS });
   useEffect(() => () => reading.current?.abort(), []);
 
-  const isOld = shown !== undefined && shown.key !== key;
-  const hasFailed = failedKey === key;
-  return { shown, isWaiting: shown?.key !== key && !hasFailed, hasFailed, isOld, again };
+  const failure = failed?.key === key ? failed.failure : undefined;
+  return { shown, isWaiting: shown?.key !== key && !failure, failure, again };
 }

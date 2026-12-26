@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { Alert, Typography } from '@mui/material';
-import { QuietButton } from '@/frontend/components/ui';
+import { MainButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import type { TranslationKey } from '@/frontend/i18n';
@@ -48,13 +48,13 @@ export default function CreateBackupSettings({ open }: { open: boolean }) {
         disabled={isWorking}
         defaultOpen={open}
       />
-      <QuietButton
+      <MainButton
         onClick={() => void attempt(() => create(chosen), 'settings.backup.createFailed')}
-        disabled={isWorking || chosen.length === 0}
-        sx={{ ml: -1.5 }}
+        disabled={chosen.length === 0}
+        loading={isWorking}
       >
         {t('settings.backup.create')}
-      </QuietButton>
+      </MainButton>
       {problem && <Alert severity="error" sx={{ mt: 1 }}>{problem}</Alert>}
       <BackupJobs
         list={{ title: t('settings.backup.list'), help: t('settings.backup.listHelp') }}

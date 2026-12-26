@@ -1,4 +1,4 @@
-import { Alert, AlertTitle } from '@mui/material';
+import { Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { PackageNote } from '@/shared/types/package/build';
 
@@ -15,9 +15,9 @@ export default function PackageNotes({ notes }: { notes: readonly PackageNote[] 
     }
   };
   return (
-    <Alert severity="warning">
-      <AlertTitle>{t('packages.wizard.warnings')}</AlertTitle>
+    <div>
+      <Typography component="h3" variant="h4">{t('packages.wizard.warnings')}</Typography>
       {[...new Set(notes.map(wordsOf))].map(words => <div key={words}>{words}</div>)}
-    </Alert>
+    </div>
   );
 }

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import partition from 'lodash/partition';
-import { InputAdornment, TextField, Typography } from '@mui/material';
+import { Typography } from '@mui/material';
 import CheckBoxOutlineBlankRounded from '@mui/icons-material/CheckBoxOutlineBlankRounded';
 import CheckBoxRounded from '@mui/icons-material/CheckBoxRounded';
 import CheckRounded from '@mui/icons-material/CheckRounded';
@@ -10,7 +10,7 @@ import SearchRounded from '@mui/icons-material/SearchRounded';
 import { connectionLine } from '@/frontend/components/models/page/modelFacts';
 import { useWhyNoAnswer } from '@/frontend/components/models/page/modelState';
 import { connectionOf } from '@/shared/types/model/connection';
-import { CutText, Found, ItemRow, QuietButton } from '@/frontend/components/ui';
+import { CutText, Field, Found, ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isTouchDevice } from '@/frontend/utils/keyboard';
 import type { Model } from '@/shared/types/model';
@@ -138,19 +138,15 @@ export function AnswererChooser({ meeting, onConnect, onInOrder, ...choosing }: 
 
   return (
     <div className={styles.chooser}>
-      <TextField
+      <Field
+        type="search"
+        label={t('chat.setup.searchAnswerer')}
         fullWidth
         size="small"
-        type="search"
         inputRef={searchField}
         value={search}
         onChange={event => setSearch(event.target.value)}
         onKeyDown={takeFirst}
-        placeholder={t('common.search')}
-        slotProps={{
-          htmlInput: { 'aria-label': t('chat.setup.searchAnswerer') },
-          input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> },
-        }}
       />
       <Found search={wanted} count={areAllKnown ? count : undefined} />
       {!wanted && meeting}

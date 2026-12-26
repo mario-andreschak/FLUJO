@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Box, Checkbox, FormControlLabel, Stack, TextField, Typography } from '@mui/material';
-import { QuietButton } from '@/frontend/components/ui';
+import { Alert, Box, Checkbox, FormControlLabel, Stack, Typography } from '@mui/material';
+import { Field, MainButton, MainThingIsElsewhere, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { getSelectedWorkspace, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { ENCRYPTION_LOCKED_EVENT } from '@/frontend/utils/encryptionLock';
@@ -86,25 +86,27 @@ export default function CredentialMigrationSettings() {
   };
   const cancel = () => { clear(); requestRef.current?.abort(); };
   return <Stack spacing={2} sx={{ maxWidth: 560 }}>
-    <Alert severity="warning">{t('settings.migration.help')}</Alert>
+    <Typography>{t('settings.migration.help')}</Typography>
     {result && <Alert severity={result === 'done' ? 'success' : 'error'}>{t(result === 'done' ? 'settings.migration.done' : 'settings.migration.failed')}</Alert>}
-    <TextField type="password" autoComplete="current-password" disabled={busy} label={t('settings.encryption.currentPassword')} helperText={t('settings.migration.sourceHelp')}
+    <Field type="password" autoComplete="current-password" disabled={busy} label={t('settings.encryption.currentPassword')} help={t('settings.migration.sourceHelp')}
       value={source} onChange={event => { invalidate(); setSource(event.target.value); }} />
-    <TextField type="password" autoComplete="new-password" disabled={busy} label={t('encryption.recovery.passphrase')} helperText={t('encryption.recovery.minLength')}
+    <Field type="password" autoComplete="new-password" disabled={busy} label={t('encryption.recovery.passphrase')} help={t('encryption.recovery.minLength')}
       value={recovery} onChange={event => { invalidate(); setRecovery(event.target.value); }} />
-    <TextField type="password" autoComplete="new-password" disabled={busy} label={t('settings.migration.confirmPassphrase')}
+    <Field type="password" autoComplete="new-password" disabled={busy} label={t('settings.migration.confirmPassphrase')}
       value={confirmation} onChange={event => { invalidate(); setConfirmation(event.target.value); }} />
     <FormControlLabel control={<Checkbox checked={operator} disabled={busy} onChange={event => { invalidate(); setOperator(event.target.checked); }} />}
       label={t('settings.migration.operator')} />
     <FormControlLabel control={<Checkbox checked={retireActiveKey} disabled={busy} onChange={event => { invalidate(); setRetireActiveKey(event.target.checked); }} />}
       label={t('settings.migration.retireKey')} />
-    <Box><QuietButton disabled={busy || !valid} onClick={() => void run(false)} sx={{ ml: -1.5 }}>{t('settings.migration.preflight')}</QuietButton></Box>
+    <MainThingIsElsewhere value={plan !== null}>
+      <Box><MainButton disabled={busy || !valid} onClick={() => void run(false)}>{t('settings.migration.preflight')}</MainButton></Box>
+    </MainThingIsElsewhere>
     {plan && <>
       <Typography>{t('settings.migration.inventory', { count: plan.credentials })}</Typography>
       <Typography>{t(plan.activeKeyWillChange ? 'settings.migration.keyReplaced' : 'settings.migration.keyRetained')}</Typography>
       <FormControlLabel control={<Checkbox checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)} />}
         label={t('settings.migration.confirm')} />
-      <Box><QuietButton disabled={busy || !confirmed || !valid} onClick={() => void run(true)} sx={{ ml: -1.5 }}>{t('settings.migration.migrate')}</QuietButton></Box>
+      <Box><MainButton disabled={busy || !confirmed || !valid} onClick={() => void run(true)}>{t('settings.migration.migrate')}</MainButton></Box>
     </>}
     {busy && <Box><QuietButton onClick={cancel} sx={{ ml: -1.5 }}>{t('encryption.recovery.cancel')}</QuietButton></Box>}
   </Stack>;

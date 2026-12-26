@@ -1,10 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { Alert, TextField, Typography } from '@mui/material';
+import { Alert, Typography } from '@mui/material';
 import ArrowUpwardRounded from '@mui/icons-material/ArrowUpwardRounded';
 import FolderOutlined from '@mui/icons-material/FolderOutlined';
-import { ItemRow, MainButton, QuietButton } from '@/frontend/components/ui';
+import { Field, ItemRow, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useSetupServices } from './services';
 import { Loaded } from '@/frontend/components/shared/Loaded';
@@ -36,12 +36,14 @@ export function FolderBrowser({ from, isBusy, onChoose, onCancel }: {
           if (typed?.trim()) goTo(typed.trim());
         }}
       >
-        <TextField
+        <Field
+          isLabelHidden
+          label={t('folderPicker.pathPlaceholder')}
           fullWidth
           size="small"
           value={typed ?? loaded.value?.path ?? path}
           onChange={event => setTyped(event.target.value)}
-          slotProps={{ htmlInput: { 'aria-label': t('folderPicker.pathPlaceholder'), spellCheck: false } }}
+          slotProps={{ htmlInput: { spellCheck: false } }}
         />
       </form>
       {loaded.failure ? (

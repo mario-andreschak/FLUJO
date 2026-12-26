@@ -1,8 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { Alert, Box, TextField, Typography } from '@mui/material';
-import { QuietButton } from '@/frontend/components/ui';
+import { Alert, Box, Typography } from '@mui/material';
+import { Field, QuietButton } from '@/frontend/components/ui';
 import { useMay } from '@/frontend/access/rights';
 import { copyText } from '@/frontend/utils/copyText';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -100,8 +100,7 @@ function RecoveryKeyPanel({ store, saved }: { store: string; saved: boolean }) {
         {t(isSaved ? 'settings.systemKey.recoverySaved' : 'settings.systemKey.recoveryNotSaved', { store })}
       </Alert>
       {recoveryKey && (
-        <TextField
-          fullWidth
+        <Field
           label={t('settings.systemKey.keyLabel')}
           value={recoveryKey}
           slotProps={{ input: { readOnly: true, sx: { fontFamily: 'monospace' } } }}

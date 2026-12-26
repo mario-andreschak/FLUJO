@@ -1,8 +1,7 @@
 'use client';
 
 import { useCallback, useLayoutEffect, useRef, type Ref } from 'react';
-import { TextField } from '@mui/material';
-import { MainButton, QuietButton } from '@/frontend/components/ui';
+import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
 import { agentHref } from '@/frontend/components/AgentWithMemory/agentPlace';
 import { chatGoalStateText } from '@/frontend/components/Chat/chatGoalText';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -25,9 +24,8 @@ function GoalText({ ref, text, isBusy, onChange, onSave, onCancel }: {
   const { t } = useI18n();
   return (
     <form onSubmit={event => { event.preventDefault(); onSave(); }}>
-      <TextField
+      <Field
         inputRef={ref}
-        fullWidth
         multiline
         size="small"
         label={t('chat.details.goal.what')}

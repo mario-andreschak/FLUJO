@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Box, Stack, Typography } from '@mui/material';
 import { QuietButton, Sheet } from '@/frontend/components/ui';
+import { MayBeOld } from '@/frontend/components/shared/NotRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { statisticsService, type StatisticsDashboardFilters } from '@/frontend/services/statistics';
 import type { StatisticsDetailKind, StatisticsDetailResponse, StatisticsDetailRow } from '@/shared/types/statistics';
-import { ReadingBar, ReadingFailed } from '../Reading';
+import { ReadingBar } from '../Reading';
 import { useUsageWords } from '../useUsageWords';
 
 export interface SingleCallsProps {
@@ -92,7 +93,7 @@ function CallList({ kind, filters }: { kind: StatisticsDetailKind; filters: Stat
         ))}
       </Box>
       <ReadingBar isReading={state === 'reading'} />
-      {state === 'failed' && <ReadingFailed onRetry={goOn} />}
+      {state === 'failed' && <MayBeOld failure={undefined} reason="" onTryAgain={goOn}>{t('usage.failed')}</MayBeOld>}
       {page && rows.length > 0 && (
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
           <Typography variant="body2" color="textSecondary">{t('usage.list.shown', { shown: words.count(rows.length), total: words.count(page.total) })}</Typography>
