@@ -135,7 +135,7 @@ import {
   getStdioOAuthMrtrController,
   negotiatedProtocolVersion,
 } from "./negotiatingClient";
-import { foldersForResourceList, setNodeRoots as setNodeRootsOverlay } from "./roots";
+import { foldersForToolCall, setNodeRoots as setNodeRootsOverlay } from "./roots";
 import { carriedByToolCall } from "./runPass";
 import { ToolCallSource, ToolListAudience } from "./appsProtocol";
 import {
@@ -1977,7 +1977,7 @@ export class MCPService {
     if (isProtectedExecutionServer(serverName)) return { resources: [], error: 'execution_protocol_surface_forbidden' };
     log.debug(`listServerResources: Entering method for server ${serverName}`);
     const folders = conversationId
-      ? await foldersForResourceList(await this.getServerConfig(serverName).catch(() => null), conversationId)
+      ? await foldersForToolCall(await this.getServerConfig(serverName).catch(() => null), conversationId)
       : {};
     return this.listWithReconnect<{ resources: MCPResource[]; nextCursor?: string; error?: string }>(serverName, (client, name) =>
       resourceListFor(client, name, cursor, folders), { resources: [] });

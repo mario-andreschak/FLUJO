@@ -104,10 +104,11 @@ async function ask<T>(machineId: string, path: string, body: unknown, timeoutMs:
   });
 }
 
-/** True when asking again soon cannot help: an older FLUJO without the route, a narrower link, a refused request. */
-function cannotNow(problem: FleetProblem): boolean {
-  return LATER_CODES.has(problem.code) || (problem.code === 'PEER_REFUSED' && /^40[45]:/.test(problem.detail ?? ''));
-}
+/** An older FLUJO without the route. */
+const isTooOld = (problem: FleetProblem) => problem.code === 'PEER_REFUSED' && /^40[45]:/.test(problem.detail ?? '');
+
+/** True when asking again soon cannot help: an older FLUJO, a narrower link, a refused request. */
+const cannotNow = (problem: FleetProblem) => LATER_CODES.has(problem.code) || isTooOld(problem);
 
 const retryAfter = (failures: number) => RETRY_MS[Math.min(RETRY_MS.length - 1, Math.max(0, failures - 1))];
 
@@ -155,14 +156,16 @@ async function forgetIfRemovedMeanwhile(first: string, second: string, now: numb
   }
 }
 
-async function wait(key: string, seen: string, problem: FleetProblem | undefined, later: boolean, now: number): Promise<void> {
+async function wait(key: string, seen: string, problem: FleetProblem | undefined, later: boolean, now: number, tooOld?: FleetLinkRecord): Promise<void> {
   await changeIntroductions(file => {
     const before = file.pairs[key];
     const failures = (before?.state === 'waiting' && before.seen === seen ? before.failures ?? 0 : 0) + 1;
     file.pairs[key] = {
       state: 'waiting', at: iso(now), failures, seen, nextAt: iso(now + (later ? LATER_MS : retryAfter(failures))), ...(problem ? { problem } : {}),
+      ...(tooOld ? { tooOld: { machineId: tooOld.machineId, flujoVersion: tooOld.card.flujoVersion } } : {}),
     };
   });
+  if (tooOld) tellChangeEverywhere('fleet');
   if (problem) log.info(`Fleet: introducing ${key.split('|').join(' and ')} waits: ${problem.message} ${problem.detail ?? ''}`.trim());
 }
 
@@ -176,7 +179,9 @@ async function introducePair(key: string, first: FleetLinkRecord, second: FleetL
   }
   let problem: FleetProblem | undefined;
   let later = false;
+  let tooOld: FleetLinkRecord | undefined;
   for (const [inviter, joiner] of ways) {
+    let asked = inviter;
     try {
       const offer = await ask<FleetIntroductionAnswer>(
         inviter.machineId, INTRODUCTION_INVITE_PATH, { forMachineId: joiner.machineId, addresses: knownAddresses(joiner) }, INVITE_TIMEOUT_MS,
@@ -187,6 +192,7 @@ async function introducePair(key: string, first: FleetLinkRecord, second: FleetL
         later = DECLINED_LATER.has(offer.reason);
         break;
       }
+      asked = joiner;
       const answer = await ask<FleetIntroductionAnswer>(joiner.machineId, INTRODUCTION_ACCEPT_PATH, { invite: offer.invite, addresses: knownAddresses(inviter) }, ACCEPT_TIMEOUT_MS);
       if (answer.outcome === 'linked') {
         await settle(key, 'introduced', now);
@@ -207,10 +213,11 @@ async function introducePair(key: string, first: FleetLinkRecord, second: FleetL
     } catch (error) {
       problem = problemFrom(error);
       later = cannotNow(problem);
+      if (isTooOld(problem)) tooOld = asked;
       break;
     }
   }
-  await wait(key, seen, problem, later, now);
+  await wait(key, seen, problem, later, now, tooOld);
 }
 
 async function introducePairs(file: IntroductionsFile, links: FleetLinkRecord[], now: number): Promise<void> {
@@ -459,6 +466,14 @@ export function stopIntroductions(): void {
 }
 
 // ---------- The setting ----------
+
+/** The machines this FLUJO could not introduce to the others because theirs is too old. */
+export async function leftOutOfIntroductions(links: readonly FleetLinkRecord[]): Promise<ReadonlySet<string>> {
+  const { enabled, pairs } = await readIntroductions();
+  if (enabled === false) return new Set();
+  const versionOf = new Map(links.map(link => [link.machineId, link.card.flujoVersion]));
+  return new Set(Object.values(pairs).flatMap(({ tooOld }) => (tooOld && versionOf.get(tooOld.machineId) === tooOld.flujoVersion ? [tooOld.machineId] : [])));
+}
 
 export async function introductionsView(): Promise<FleetIntroductionsView> {
   return { enabled: await introductionsEnabled() };

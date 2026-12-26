@@ -1,6 +1,9 @@
 'use client';
 
 import { useState } from 'react';
+import { machineOfError } from '@/frontend/components/Chat/fleetTexts';
+import { isAway } from '@/frontend/components/Fleet/problemWords';
+import ShowMachine from '@/frontend/components/Fleet/ShowMachine';
 import { ButtonRow, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
@@ -69,12 +72,13 @@ export function useOtherAi(props: OtherAiProps) {
 export function useOtherAiMeanwhile(chatId: string) {
   const isUnanswered = useChatStore(state => state.chats.get(chatId)?.run?.retryAt !== undefined);
   const aiSaid = useChatStore(state => state.chats.get(chatId)?.run?.aiSaid);
+  const machine = machineOfError(useChatStore(state => state.chats.get(chatId)?.run?.there));
   const { button, choice } = useOtherAi({ chatId });
   if (choice || !isUnanswered) return choice;
   return (
     <>
-      {aiSaid && <ErrorDetails id={`unanswered:${chatId}`} text={aiSaid} />}
-      {button}
+      {aiSaid && !isAway(machine?.code) && <ErrorDetails id={`unanswered:${chatId}`} text={aiSaid} />}
+      {machine ? <ButtonRow>{button}<ShowMachine away={machine} /></ButtonRow> : button}
     </>
   );
 }

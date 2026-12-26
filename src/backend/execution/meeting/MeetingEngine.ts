@@ -74,6 +74,7 @@ import { buildConsultPromptFromConversation, chatCharactersFor, chatSince, mirro
 import { MeetingActionError, MeetingInputError, meetingWorkCaller } from './meetingAccess';
 import { holdMeetingTeams, resumeMeetingTeams, startAcceptedTeams } from './meetingTeams';
 import { freeName } from '@/shared/utils/freeName';
+import { copyFolderOfChat } from '@/backend/services/projects/chatFolder';
 import { MeetingPersonas } from './meetingPersonas';
 import { dropQuestionsOfGuests, hasAnswered, hasAskedThePerson, untilThePersonAnswered, waitsForThePerson } from './questionOfGuest';
 import { bringToRoomSoon, lookAfterOldMeetings, showTurnInRoom, workInRoom } from './room/meetingRoom';
@@ -937,6 +938,7 @@ async function runTurn(
         participant.id,
         handle,
       );
+      await copyFolderOfChat(chatAbove(meeting), participant.conversationId);
       if (participant.modelId) {
         const outcome = await runModelParticipantTurn({
           meeting,
@@ -1614,6 +1616,8 @@ export class MeetingEngine {
           await Promise.allSettled([...copies.keys()].map(deleteCopiedChat));
           throw error;
         });
+        const asker = meeting.origin?.conversationId ?? meeting.parentMeetingId;
+        if (asker && chatAbove(meeting) === meeting.id) await copyFolderOfChat(asker, meeting.id);
         const event = await meetingEventBus.emit(meeting.id, {
           type: 'meeting:created',
           audience: 'public',

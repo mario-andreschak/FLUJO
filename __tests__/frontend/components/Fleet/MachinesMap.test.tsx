@@ -63,7 +63,36 @@ it('writes a long name in full, and in few words what a long message is about', 
   const name = (of: string) => place(of).querySelector('[aria-hidden]:not(svg, svg *)');
   expect(name('Fleet worker node')).toHaveTextContent('Fleet worker node in the cellar 07');
   expect(name('RunPod GPU')).toHaveTextContent(`RunPod GPU${t('fleet.state.failed')}`);
-  expect(place('RunPod GPU')).toHaveAttribute('title', expect.stringContaining('the RunPod balance is too low'));
+  fireEvent.pointerEnter(place('RunPod GPU'));
+  expect(name('RunPod GPU')).toHaveTextContent('the RunPod balance is too low');
+  fireEvent.pointerLeave(place('RunPod GPU'));
+  expect(name('RunPod GPU')).toHaveTextContent(`RunPod GPU${t('fleet.state.failed')}`);
+});
+
+it('says the name of what has the keyboard, also where there is no room for it', async () => {
+  const { map } = await showMap({ prepare: ({ overview }) => {
+    const [first] = overview.machines;
+    overview.machines.push(...Array.from({ length: 300 }, (_, index) => ({ ...first, machineId: `crowd-${index}`, name: `Crowd machine ${index}`, swarms: [] })));
+  } });
+  const nameless = within(map).getAllByRole('link', { hidden: true }).find((link) => link.dataset.place?.startsWith('crowd-') && !link.dataset.named)!;
+  expect(nameless.textContent).toBe('');
+  fireEvent.focus(nameless);
+  expect(nameless).toHaveTextContent(/^Crowd machine \d+/);
+});
+
+it('gives way to the list on a phone where not every name can be read', async () => {
+  const [atComputer, width] = [window.matchMedia, window.innerWidth];
+  window.innerWidth = 390;
+  window.matchMedia = (query) => ({ ...atComputer(query), matches: query.includes('max-width: 599.95px') });
+  try {
+    showPage({ at: '?view=map' });
+    expect(await row('Travel laptop')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: t('fleet.map.label') })).toBeNull();
+    expect(screen.queryByRole('tab', { name: t('machines.page.tab.map') })).toBeNull();
+  } finally {
+    window.matchMedia = atComputer;
+    window.innerWidth = width;
+  }
 });
 
 it('lights the way of a call for a moment', async () => {

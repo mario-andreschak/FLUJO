@@ -1,12 +1,12 @@
 /** The page Machines (#1888) against recorded answers of every fleet route: its list, its address and its notices. */
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { rowsElsewhere } from '@/shared/chat/rowsElsewhere';
 import { FLEET_API } from '@/frontend/components/Fleet/api';
 import type { Matter } from '@/shared/types/chatPage';
 import { reach } from '@/frontend/services/reach';
 import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { IDS } from '../../../fixtures/fleet/fleetFixture';
-import { FakeEventSource, answerAlways, choose, closeToast, details, fixture, mock, noRow, openRow, openedAt, row, showPage, speak, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
+import { FakeEventSource, answerAlways, chatsBecome, choose, closeToast, details, fixture, mock, noRow, openRow, openedAt, row, showPage, speak, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
 
 const names = () => screen.getAllByRole('link', { hidden: true })
   .filter((link) => /^\/fleet\?/.test(link.getAttribute('href') ?? ''))
@@ -32,7 +32,7 @@ describe('the list', () => {
     showPage({ chats: [{ id: 'busy', title: 'Busy', flowId: null, createdAt: 1, updatedAt: 1, status: 'running' }] });
     expect(await row('This computer')).toHaveTextContent('Studio PC · Windows · FLUJO 3.51.0');
     expect(await row('This computer')).toHaveTextContent('1 chat working');
-    expect(await row('Home server')).toHaveTextContent('Linux · Server · FLUJO 3.50.3Ready');
+    expect(await row('Home server')).toHaveTextContent('Linux · Server · FLUJO 3.50.3, a newer one is thereReady');
     expect(await row('Fly backup')).toHaveTextContent('Rented at Fly.io · sleeps when nothing is to do');
     expect(await row('Fly backup')).toHaveTextContent('Asleep, $0.75 a month');
     expect(await row('RunPod GPU')).toHaveTextContent('balance is too low');
@@ -71,6 +71,40 @@ describe('the list', () => {
     expect(within(own).getByRole('link', { name: /Shop.*Asks: Which shop\?/ })).toBeInTheDocument();
     expect(within(own).getByRole('link', { name: /Broken/ })).not.toHaveTextContent('Asks');
     expect(within(own).queryByRole('link', { name: /Seen/ })).not.toBeInTheDocument();
+  });
+
+  it('shows five chats that wait, and all of them on demand', async () => {
+    const waiting = Array.from({ length: 12 }, (_, index) => ({ id: `w${index}`, title: `Plan ${index}`, flowId: null, createdAt: index, updatedAt: index, source: 'chat' as const, waitingFor: 'question' as const, waitingText: 'Which shop?' }));
+    showPage({ chats: waiting });
+    const own = await openRow('This computer');
+    expect(within(own).getAllByRole('link', { name: /^Plan/ })).toHaveLength(5);
+    fireEvent.click(within(own).getByRole('button', { name: 'Show all 12' }));
+    expect(within(own).getAllByRole('link', { name: /^Plan/ })).toHaveLength(12);
+  });
+
+  it('shows what stands below only when it is known what waits, so nothing is pushed away', async () => {
+    showPage({ areChatsKnown: false });
+    const own = await openRow('This computer');
+    expect(within(own).queryByRole('heading', { name: t('machines.offers.title') })).toBeNull();
+    cleanup();
+    showPage();
+    expect(within(await openRow('This computer')).getByRole('heading', { name: t('machines.offers.title') })).toBeInTheDocument();
+  });
+
+  it.each(['This computer', 'Home server'])('keeps what is open and typed at %s when the first chat asks and when the last one is answered', async (name) => {
+    showPage();
+    const part = await openRow(name);
+    const title = name === 'This computer' ? t('fleet.reach.title') : t('machines.about.title');
+    const fold = within(part).getByRole('button', { name: title });
+    fireEvent.click(fold);
+    expect(fold).toHaveAttribute('aria-expanded', 'true');
+    const asking = { id: name === 'This computer' ? 'shop' : `${IDS.home}~shop`, title: 'Shop', flowId: null, createdAt: 1, updatedAt: 1, source: 'chat' as const, waitingFor: 'question' as const, waitingText: 'Which shop?', ...(name === 'This computer' ? {} : { elsewhere: { id: IDS.home, name } }) };
+    chatsBecome([asking]);
+    expect(within(part).getByRole('link', { name: /Shop/ })).toBeInTheDocument();
+    chatsBecome([], false);
+    expect(within(part).queryByRole('link', { name: /Shop/ })).toBeNull();
+    expect(fold).toBeInTheDocument();
+    expect(fold).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('says that a disk is full, of this computer and of another one, also while a chat works there', async () => {

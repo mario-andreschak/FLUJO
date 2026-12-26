@@ -9,6 +9,8 @@ import { createReplyToolCallIds } from '../toolCallIds';
 import type { EmitFn } from '@/shared/types/execution/events';
 import { requireFunctionToolCalls, type FlujoFunctionToolCall } from '@/shared/types/openai';
 import type { FlowExecutionAuthority, RunRecord } from '../types';
+import type { ModelCallInput } from '../types/modelHandler';
+import { withAppsOfCalls } from './appsOfCalls';
 
 /** What the live projection needs from the model call. */
 export type LiveModelProjectionContext = {
@@ -20,6 +22,7 @@ export type LiveModelProjectionContext = {
   signal?: AbortSignal;
   record?: RunRecord;
   beforeToolDispatch?: () => Promise<void>;
+  toolNameMap?: ModelCallInput['toolNameMap'];
 };
 
 /**
@@ -30,7 +33,7 @@ export type LiveModelProjectionContext = {
  * callback cannot add to a newer run.
  */
 export function createLiveModelProjection(context: LiveModelProjectionContext) {
-  const { emit, conversationId, nodeId, durableContext, executionAuthority, signal, record } = context;
+  const { emit, conversationId, nodeId, durableContext, executionAuthority, signal, record, toolNameMap } = context;
   // Live sink for self-orchestrating adapters (Claude subscription): surface
   // each assistant/tool message on the conversation's event stream AS it is
   // produced inside the adapter's agentic loop, rather than only when the whole
@@ -105,14 +108,15 @@ export function createLiveModelProjection(context: LiveModelProjectionContext) {
         const withNode: FlujoChatMessage = nodeId ? { ...message, processNodeId: nodeId } : message;
         clearOpenMessage(conversationId, message.id);
         enqueueLiveProjection(async () => {
+          const named = await withAppsOfCalls(withNode, toolNameMap);
           await commitFlowDurableMutation(durableContext, async () => {
             // A native partial draft with this id is now durable and must survive
             // a later failure in the same self-orchestrating run.
             liveMessageIds.delete(message.id);
-            emit({ type: 'message', message: withNode, node: nodeId ? { nodeId } : undefined });
+            emit({ type: 'message', message: named, node: nodeId ? { nodeId } : undefined });
             // Fold under the SAME authority as the event.  The bus append is
             // independently fenced by conversationLog when it reaches disk.
-            if (conversationId) persistStreamedMessage(conversationId, withNode);
+            if (conversationId) persistStreamedMessage(conversationId, named);
           });
           await noteCalls(withNode);
         });
