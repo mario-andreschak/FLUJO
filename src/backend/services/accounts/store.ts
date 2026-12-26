@@ -7,6 +7,7 @@ import {
 } from '@/shared/types/accounts';
 import { getDataDir } from '@/utils/paths';
 import { createLogger } from '@/utils/logger';
+import { tellChangeEverywhere } from '@/utils/workspaceChanges';
 import { writePrivateFile } from '@/utils/privateFile';
 import { replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
@@ -214,6 +215,7 @@ export function mutateAccounts(change: (current: AccountsFile | null) => Account
     await writePrivateFile(backupFilePath(), text, 'accounts-replace');
     const signature = await statOrNull(file);
     if (signature) globals().accounts = { file, signature, value: stateOf(next) };
+    tellChangeEverywhere('people');
     for (const follower of [...globals().followers]) follower();
     return next;
   });

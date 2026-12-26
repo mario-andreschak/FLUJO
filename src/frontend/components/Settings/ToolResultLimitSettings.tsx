@@ -7,6 +7,7 @@ import {
   toolResultLimitChoice,
   toolResultLimitChoicePatch,
   toolResultLimitChoices,
+  toolResultLimitSettings,
   type ToolResultLimitChoice,
   type ToolResultLimitSettings as Limit,
 } from '@/shared/toolResultLimit';
@@ -17,13 +18,14 @@ import { ChoiceRow } from './SavedRow';
 
 const ADDRESS = '/api/tool-result-limit';
 const KB_PER_MB = 1024;
+const USUALLY = { settings: toolResultLimitSettings({}) };
 
 const keyOf = (choice: ToolResultLimitChoice) => (choice.kind === 'size' ? String(choice.bytes) : choice.kind);
 
 /** From which size on the AI gets a link to the result of a tool instead of all of it. */
 export default function ToolResultLimitSettings() {
   const reading = useReading<{ settings: Limit }>(ADDRESS);
-  return <WhenRead from={reading}>{({ settings }) => <LimitChoice settings={settings} show={reading.show} />}</WhenRead>;
+  return <WhenRead from={reading} usually={USUALLY}>{({ settings }) => <LimitChoice settings={settings} show={reading.show} />}</WhenRead>;
 }
 
 function LimitChoice({ settings, show }: { settings: Limit; show: (answer: { settings: Limit }) => void }) {

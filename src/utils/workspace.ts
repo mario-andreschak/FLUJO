@@ -590,12 +590,13 @@ export async function workspaceDeletedAt(workspace: string): Promise<number | un
 }
 
 /** The deleted workspaces whose folders are still there, with what people called them. */
-export async function listDeletedWorkspaces(): Promise<{ name: string; title?: string; deletedAt: number }[]> {
+export async function listDeletedWorkspaces(): Promise<{ name: string; title?: string; deletedAt: number; deletedBy?: string }[]> {
   const found = await Promise.all((await readWorkspaceFolders()).map(async (name) => {
     const deletedAt = await workspaceDeletedAt(name);
     if (deletedAt === undefined) return [];
     const { title } = await readWorkspaceMetadata(name).catch((): WorkspaceMetadata => ({}));
-    return [{ name, ...(typeof title === 'string' && title ? { title } : {}), deletedAt }];
+    const deletedBy = await fs.readFile(path.join(getWorkspaceDir(name), DELETED_MARK), 'utf8').catch(() => '');
+    return [{ name, ...(typeof title === 'string' && title ? { title } : {}), deletedAt, ...(deletedBy ? { deletedBy } : {}) }];
   }));
   return found.flat();
 }
@@ -900,13 +901,25 @@ async function deletedMark(workspace: string): Promise<string> {
 }
 
 /** From now on this workspace is not listed and answers nobody. One that is deleted already keeps its time. */
-export async function markWorkspaceDeleted(workspace: string, at = Date.now()): Promise<void> {
+export async function markWorkspaceDeleted(workspace: string, at = Date.now(), by = ''): Promise<void> {
   await withWorkspaceNamespaceMutation(async () => {
     const mark = await deletedMark(workspace);
     if (await workspaceDeletedAt(workspace) !== undefined) return;
     await forgetEarlierFlujo(workspace);
-    await fs.writeFile(mark, '');
-    await fs.utimes(mark, at / 1000, at / 1000);
+    await writeDeletedMark(mark, at, by);
+  });
+}
+
+async function writeDeletedMark(mark: string, at: number, by: string): Promise<void> {
+  await fs.writeFile(mark, by);
+  await fs.utimes(mark, at / 1000, at / 1000);
+}
+
+/** Nobody has to be told any more who deleted it. */
+export async function forgetWhoDeleted(workspace: string): Promise<void> {
+  await withWorkspaceNamespaceMutation(async () => {
+    const at = await workspaceDeletedAt(workspace);
+    if (at !== undefined) await writeDeletedMark(await deletedMark(workspace), at, '');
   });
 }
 

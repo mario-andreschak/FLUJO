@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useState } from 'react';
-import { Box, MenuItem, Select, Switch, TextField, type TextFieldProps, Typography } from '@mui/material';
-import { SettingRow, type SettingRowIds, type SettingRowProps } from '@/frontend/components/ui';
+import { Box, MenuItem, Select, Switch, type TextFieldProps, Typography } from '@mui/material';
+import { Field, SettingRow, type SettingRowIds, type SettingRowProps } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { useNotSavedWords } from '@/frontend/hooks/useRefusalWords';
@@ -12,7 +12,8 @@ import { mayWorkLater } from '@/frontend/services/personas/unsavedValues';
 
 const SAVED_SHOWS_MS = 2_500;
 
-interface SavedRowProps<Value> extends Pick<SettingRowProps, 'label' | 'description'> {
+interface SavedRowProps<Value> extends Pick<SettingRowProps, 'description'> {
+  label: string;
   /** Until it is saved, what the person chose is kept under this name. */
   name: string;
   stored: Value;
@@ -142,7 +143,9 @@ export function TextRow({ placeholder, disabled, type, inputMode, width = 320, .
   return (
     <SavedRow {...row} isTyped>
       {({ value, change, flush, hasProblem, id, descriptionId }) => (
-        <TextField
+        <Field
+          isLabelHidden
+          label={row.label}
           id={id}
           name={row.name}
           value={value}

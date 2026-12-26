@@ -30,8 +30,9 @@ export interface ThemeContextProps {
   isDarkMode: boolean;
   landscapeMode: LandscapeMode;
   themeHydrated: boolean;
-  setMode: (mode: ThemeMode) => void;
-  setLandscapeMode: (mode: LandscapeMode) => void;
+  /** Shows it at once, and answers when it is saved. */
+  setMode: (mode: ThemeMode) => Promise<void>;
+  setLandscapeMode: (mode: LandscapeMode) => Promise<void>;
 }
 
 export const THEME_CACHE_KEY = 'flujo-theme';
@@ -88,25 +89,25 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   const changedMode = useRef(false);
   const changedLandscape = useRef(false);
 
-  const chooseMode = useCallback((nextMode: ThemeMode, persist = true) => {
+  const chooseMode = useCallback((nextMode: ThemeMode) => {
     const nextResolvedMode = resolveMode(nextMode);
     setModeState(nextMode);
     setResolvedMode(nextResolvedMode);
     cacheMode(nextMode);
     applyDocumentTheme(nextResolvedMode);
-    if (persist && !keepsColoursPerPerson) void saveItem<ThemeMode>(StorageKey.THEME, nextMode);
-  }, [keepsColoursPerPerson]);
+  }, []);
 
-  const setMode = useCallback((nextMode: ThemeMode) => {
+  const setMode = useCallback(async (nextMode: ThemeMode) => {
     changedMode.current = true;
     chooseMode(nextMode);
-  }, [chooseMode]);
+    if (!keepsColoursPerPerson) await saveItem<ThemeMode>(StorageKey.THEME, nextMode);
+  }, [chooseMode, keepsColoursPerPerson]);
 
-  const setLandscapeMode = useCallback((nextMode: LandscapeMode) => {
+  const setLandscapeMode = useCallback(async (nextMode: LandscapeMode) => {
     changedLandscape.current = true;
     setLandscapeModeState(nextMode);
     if (keepsColoursPerPerson) writeUiPreference(LANDSCAPE_KEY, nextMode);
-    else void saveItem<LandscapeMode>(StorageKey.LIVING_WORLD_ENABLED, nextMode);
+    else await saveItem<LandscapeMode>(StorageKey.LIVING_WORLD_ENABLED, nextMode);
   }, [keepsColoursPerPerson]);
 
   useEffect(() => {
@@ -123,7 +124,7 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       ]);
       if (!changedMode.current) {
         const nextMode = storedMode === 'light' || storedMode === 'dark' ? storedMode : 'system';
-        chooseMode(nextMode, false);
+        chooseMode(nextMode);
       }
       if (!changedLandscape.current) {
         setLandscapeModeState(normalizeLandscape(storedLandscape));

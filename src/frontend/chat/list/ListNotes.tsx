@@ -1,6 +1,6 @@
 import groupBy from 'lodash/groupBy';
 import isEqual from 'lodash/isEqual';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { QuietButton, useFrame } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
@@ -59,7 +59,7 @@ export function ListProblems() {
 }
 
 /** Above the chats: which ones they are, when these are not all. */
-export function FoundNote({ view }: { view: ListView }) {
+export function FoundNote({ view, children }: { view: ListView; children: ReactNode }) {
   const { t, tp, formatDate, formatList, formatNumber } = useI18n();
   const frame = useFrame();
   const list = useChatStore(state => state.list);
@@ -75,10 +75,12 @@ export function FoundNote({ view }: { view: ListView }) {
   const { view: part = 'active', source, newsFrom, only } = view.filter;
 
   return (
-    <div role="status">
+    <div className={view.isWhole ? undefined : styles.found}>
+      <div role="status">
+        {!view.isWhole && <span>{[name[part], newsFrom !== undefined && sayDayOf(newsFrom, today, { t, formatDate }), source && t(sourceNames()[source]!), only && t('chat.list.menu.connected'), found, said?.isReading && t('chat.list.readingOlder')].filter(Boolean).join(' · ')}</span>}
+      </div>
       {!view.isWhole && (
-        <div className={styles.found}>
-          <span>{[name[part], newsFrom !== undefined && sayDayOf(newsFrom, today, { t, formatDate }), source && t(sourceNames()[source]!), only && t('chat.list.menu.connected'), found, said?.isReading && t('chat.list.readingOlder')].filter(Boolean).join(' · ')}</span>
+        <>
           {view.text === undefined && (
             <QuietButton size="small" onClick={view.showEverything}>{t('chat.list.filter.clear')}</QuietButton>
           )}
@@ -88,7 +90,8 @@ export function FoundNote({ view }: { view: ListView }) {
           {!!said?.unread.length && (
             <span>{t('chat.list.notAllRead', { chats: formatList(said.unread.map(({ title }) => title)) })}</span>
           )}
-        </div>
+          {children}
+        </>
       )}
     </div>
   );

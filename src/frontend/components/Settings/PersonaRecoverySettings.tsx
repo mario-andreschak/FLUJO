@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useRef, useState } from 'react';
-import { Alert, Box, Stack, TextField, Typography } from '@mui/material';
-import { Question, QuietButton } from '@/frontend/components/ui';
+import { Alert, Box, Stack, Typography } from '@mui/material';
+import { Field, MainButton, Question, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { UploadDiskFullError } from '@/frontend/utils/uploadInParts';
@@ -54,7 +54,7 @@ export default function PersonaRecoverySettings() {
   const reviewed = backups.find(({ id, state }) => id === toReview && state === 'review');
   const destination = typed?.workspace === workspace ? typed.name : workspace;
 
-  const attempt = async (task: () => Promise<void>) => {
+  const attempt = async (task: () => Promise<unknown>) => {
     setProblem(null);
     try {
       await task();
@@ -72,7 +72,7 @@ export default function PersonaRecoverySettings() {
   return (
     <>
       <Typography sx={{ mb: 1 }}>{t('settings.personaRecovery.description')}</Typography>
-      <Alert severity="warning" sx={{ mb: 2 }}>{t('settings.personaRecovery.sensitive')}</Alert>
+      <Typography sx={{ mb: 1 }}>{t('settings.personaRecovery.sensitive')}</Typography>
       <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>{t('settings.personaRecovery.exclusions')}</Typography>
       <QuietButton onClick={() => void attempt(() => create(AGENTS))} sx={{ ml: -1.5 }}>{t('settings.personaRecovery.prepare')}</QuietButton>
       {problem && <Alert severity="error" sx={{ mt: 2 }}>{t(problem)}</Alert>}
@@ -98,18 +98,17 @@ export default function PersonaRecoverySettings() {
             {t('settings.backup.selectedFile', { name: source instanceof File ? source.name : source.fileName })}
           </Typography>
         )}
-        <TextField
-          fullWidth
+        <Field
           inputRef={destinationRef}
           label={t('settings.personaRecovery.destination')}
           value={destination}
-          helperText={t('settings.personaRecovery.destinationHelp')}
+          help={t('settings.personaRecovery.destinationHelp')}
           slotProps={{ htmlInput: { maxLength: 64 } }}
           onChange={(event) => setTyped({ workspace, name: event.target.value })}
         />
-        <QuietButton sx={{ ml: -1.5 }} disabled={!source || !isValidWorkspaceName(destination) || isSending} onClick={() => void lookInside()}>
+        <MainButton disabled={!source || !isValidWorkspaceName(destination)} loading={isSending} onClick={() => void lookInside()}>
           {t('settings.personaRecovery.inspect')}
-        </QuietButton>
+        </MainButton>
       </Box>
       <Question
         open={reviewed !== undefined}

@@ -6,7 +6,7 @@ import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import Settings from '@/frontend/components/Settings';
-import { SECTIONS } from '@/frontend/components/Settings/sections';
+import { PLACES } from '@/frontend/components/Settings/places';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import { LOCALE_STORAGE_KEY } from '@/frontend/i18n';
 import { translate } from '@/frontend/i18n/messages';
@@ -96,7 +96,7 @@ it('shows another group with the click, not when Next follows the address', () =
   window.history.replaceState(null, '', before);
 });
 
-it.each(SECTIONS.map(({ id, group }) => [id, group]))('opens %s from its address, unfolded', (id, group) => {
+it.each(PLACES.map(({ id, group }) => [id, group]))('opens %s from its address, unfolded', (id, group) => {
   mockAddress = `section=${id}`;
   render(page());
   expect(document.getElementById(id)).toHaveFocus();
@@ -148,7 +148,7 @@ it('finds a setting in every group by what stands in it, unfolded, and says how 
   expect(await screen.findByText('1 match', { selector: '[role="status"]' })).toBeInTheDocument();
 });
 
-const titleOf = (id: string, locale: 'en' | 'de') => translate(locale, SECTIONS.find((section) => section.id === id)!.title);
+const titleOf = (id: string, locale: 'en' | 'de') => translate(locale, PLACES.find((section) => section.id === id)!.title);
 
 it.each([
   ['en', 'dark mode', 'appearance'], ['en', 'language', 'appearance'], ['en', 'version', 'updates'], ['en', 'microphone', 'speech'],

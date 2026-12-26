@@ -23,6 +23,14 @@ interface Status {
   systemKey: SystemKeyStatus | null;
 }
 
+const USUALLY: Status = {
+  initialized: true,
+  protection: 'os-store',
+  locked: false,
+  lostKeys: false,
+  systemKey: { available: 'windows', keptIn: 'windows', recoveryKeySaved: false, problem: null },
+};
+
 async function readStatus(address: string): Promise<Status> {
   const answer = await request<Record<string, unknown>>(address);
   const protection = PROTECTIONS.find((known) => known === answer.protection);
@@ -39,7 +47,7 @@ async function readStatus(address: string): Promise<Status> {
 /** How the keys of this workspace are protected, and the password that protects them. */
 export default function EncryptionSettings({ open }: { open: boolean }) {
   const reading = useReading('/api/encryption/secure', readStatus);
-  return <WhenRead from={reading}>{(status) => <Protected {...status} open={open} />}</WhenRead>;
+  return <WhenRead from={reading} usually={USUALLY}>{(status) => <Protected {...status} open={open} />}</WhenRead>;
 }
 
 function Protected({ initialized, protection, locked, lostKeys, systemKey, open }: Status & { open: boolean }) {

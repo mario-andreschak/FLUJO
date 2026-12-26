@@ -4,7 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { Box, ListItemButton, MenuItem, Select } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { GROUPS, type GroupId } from './sections';
+import { GROUPS, type GroupId } from './places';
 import { ForOneself } from '@/frontend/access/LookOnly';
 
 export const addressOf = (group: GroupId) => `/settings?section=${group}`;

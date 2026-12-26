@@ -74,7 +74,7 @@ export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?
   const help = isMeeting ? isHelpful && t('chat.meeting.openHelp') : (offers('retry') || !ended?.isHelpToTryAgain) && ended?.help;
   const solution = !isHere ? undefined
     : isMeeting ? { label: t('chat.meeting.open'), href: chatAddress(matter.chat) }
-      : canSignIn ? { label: t('chat.card.openAi'), href: ai ? `/models?edit=${encodeURIComponent(ai.id)}` : '/models' }
+      : canSignIn ? { label: t('chat.card.openAi'), href: ai ? `/models?edit=${encodeURIComponent(ai.id)}&repair=key` : '/models' }
         : lacksApp ? { label: t('automations.fix.app', { app: lacksApp.app }), href: magicLinkPath({ kind: 'mcp-server', id: lacksApp.app }) }
           : undefined;
   const [first, ...others] = onPutAway ? without(matter.actions, 'put-away') : matter.actions;

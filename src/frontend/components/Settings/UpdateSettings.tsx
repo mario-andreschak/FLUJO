@@ -7,12 +7,28 @@ import WhenRead from '@/frontend/components/shared/WhenRead';
 import { QuietButton, SettingRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { request } from '@/frontend/utils/request';
+import type { VersionNews } from '@/shared/types/newVersions';
 import { SwitchRow } from './SavedRow';
+
+const USUALLY: VersionNews = {
+  build: '',
+  currentVersion: '',
+  kind: 'npm',
+  looks: true,
+  saysNew: true,
+  isFirst: false,
+  isLater: false,
+  canRenew: false,
+  canStartAgain: false,
+  working: 0,
+  stopping: 0,
+  asksPassword: false,
+};
 
 /** Settings, General: which FLUJO this is, whether there is a newer one, and the one before it. */
 export default function UpdateSettings() {
   const { reading, ...doings } = useVersionNews();
-  return <WhenRead from={reading}>{(news) => <Versions {...doings} news={news} show={reading.show} />}</WhenRead>;
+  return <WhenRead from={reading} usually={USUALLY}>{(news) => <Versions {...doings} news={news} show={reading.show} />}</WhenRead>;
 }
 
 function Versions({ show, ...known }: KnownNews & { show: (news: KnownNews['news']) => void }) {
@@ -36,7 +52,7 @@ function Versions({ show, ...known }: KnownNews & { show: (news: KnownNews['news
           save={async (on) => show(await request('/api/update', 'POST', { action: 'say', on }))}
         />
       )}
-      <SettingRow label={t('settings.version.running', { version: currentVersion })} description={state && t(state)}>
+      <SettingRow label={<span data-value>{t('settings.version.running', { version: currentVersion })}</span>} description={state && t(state)}>
         {({ labelId, descriptionId }) => looks && (
           <QuietButton
             aria-describedby={[labelId, descriptionId].filter(Boolean).join(' ')}

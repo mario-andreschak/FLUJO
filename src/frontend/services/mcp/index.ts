@@ -14,6 +14,7 @@ import type { AppInstallation } from '@/shared/types/mcp/appInstallation';
 import type { AppStatuses } from '@/shared/types/mcp/appStatus';
 import type { WhereUsed } from '@/utils/shared/whereUsed';
 import { namedInWords } from '@/frontend/utils/shippedApps';
+import { RequestError } from '@/frontend/utils/request';
 import { isNoAnswer } from '@/frontend/chat/store/asking';
 
 export type McpServerDeleteResult =
@@ -83,14 +84,14 @@ class MCPService {
       if (!response.ok || (data && data.error)) {
         const error = (data && data.error) || 'Failed to load server configs';
         log.warn('Failed to load server configs:', error);
-        return { error };
+        return { error, failure: new RequestError(error, response.status, data?.code) };
       }
 
       // GET /api/mcp/servers returns the configs array directly.
       return Array.isArray(data) ? data.map(namedInWords) : data;
     } catch (error) {
       log.warn('Failed to load server configs:', error);
-      return { error: 'Failed to load server configs' };
+      return { error: 'Failed to load server configs', failure: error };
     }
   }
 

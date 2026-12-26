@@ -28,6 +28,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/a2a/peers/[peerId]/invoke': 'workspace',
   '/api/accounts/automations': 'account', // what waits because its person may not run it any more; taking it over checks each workspace
   '/api/accounts/mode': 'admin', // turns multi-user mode on (allowed to anyone while it is off) or off
+  '/api/accounts/news': 'account', // who invites the signed-in person, and who deleted a workspace of theirs
   '/api/accounts/session': 'account', // sign in and sign out with a name and password
   '/api/accounts/teams': 'account', // teams the signed-in person is in; each change checks the team (#575)
   '/api/accounts/devices': 'account', // where the signed-in person is signed in

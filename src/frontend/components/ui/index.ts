@@ -18,6 +18,7 @@ export type { Pickable } from './PickField';
 export { default as NumberField } from './NumberField';
 export { default as SettingRow } from './SettingRow';
 export type { SettingRowIds, SettingRowProps } from './SettingRow';
+export { Sought, SoughtText } from './Sought';
 export { default as QuietButton } from './QuietButton';
 export { default as MainButton, MainThingIsElsewhere } from './MainButton';
 export { default as ButtonRow } from './ButtonRow';

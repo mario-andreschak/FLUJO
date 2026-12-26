@@ -3,6 +3,7 @@
 import { Alert, FormControlLabel, Stack, Switch } from '@mui/material';
 import { PageHead, QuietButton, Section, TabbedContent } from '@/frontend/components/ui';
 import { USAGE_WIDTH } from '@/frontend/components/ui/pageMargins';
+import NotRead, { MayBeOld } from '@/frontend/components/shared/NotRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { addressNameOf, ownTimeZone, statisticsService, todayIn, type StatisticsArrayFilterKey } from '@/frontend/services/statistics';
 import type { StatisticsSort } from '@/shared/types/statistics';
@@ -18,7 +19,7 @@ import { ALL_NUMBERS_PAGE, SEARCH, USAGE_PAGE, useUsageAddress } from './useUsag
 import type { NumbersColumnName } from './useNumbersColumns';
 import { useNumbers } from './useNumbers';
 import { isNotReported, useUsageWords } from './useUsageWords';
-import { PreparingNote, ReadingBar, ReadingFailed, TimeZoneNote } from './Reading';
+import { PreparingNote, ReadingBar, TimeZoneNote } from './Reading';
 
 interface Table {
   filter: StatisticsArrayFilterKey;
@@ -54,7 +55,7 @@ export default function UsagePage() {
   const { params, period, hrefWith, hrefOfPeriod, change, choosePeriod, search, changeSearch } = useUsageAddress(USAGE_PAGE);
   const by = BY.find(name => name === params.get('by')) ?? 'models';
   const everyWorkspace = params.get(WORKSPACES) === 'all';
-  const { shown, isWaiting, hasFailed, isOld, again } = useNumbers({ period, by, everyWorkspace }, read);
+  const { shown, isWaiting, failure, again } = useNumbers({ period, by, everyWorkspace }, read);
   const plans = usePlans();
   const isKnown = plans.isRead || !plans.loading;
   const today = todayIn(ownTimeZone());
@@ -63,7 +64,7 @@ export default function UsagePage() {
   const describe = (bar: UsageBar) => t('usage.chart.tokens', { count: words.long(tokensOf(bar)) });
 
   const content = () => {
-    if (!shown || !isKnown) return hasFailed && <ReadingFailed onRetry={again} />;
+    if (!shown || !isKnown) return Boolean(failure) && <NotRead failure={failure} onTryAgain={again} />;
     const { answer, question } = shown;
     const { usage, runs, providerAttempts, toolCalls } = answer.total;
     const table: Table = TABLES[question.by];
@@ -73,7 +74,7 @@ export default function UsagePage() {
     const allNumbers = (changes = {}) => hrefWith({ ...addressOfPeriod(question.period), by: null, [SEARCH]: null, [WORKSPACES]: null, ...changes }, ALL_NUMBERS_PAGE);
     return (
       <Stack spacing={3} aria-busy={isWaiting}>
-        {hasFailed && <ReadingFailed isOld={isOld} onRetry={again} />}
+        {Boolean(failure) && <MayBeOld failure={failure} onTryAgain={again} />}
         {(seesEveryWorkspace || question.everyWorkspace) && (
           <FormControlLabel
             control={<Switch checked={everyWorkspace} onChange={(_event, isWanted) => change({ [WORKSPACES]: isWanted ? 'all' : null })} />}
