@@ -14,6 +14,7 @@ import { programReachesAll } from '@/backend/services/mcp/appUse';
 import { isBuiltInFlujoServer } from './fleetCaller';
 import { listLinks } from './links';
 import { describeManaged } from './machines';
+import { noteWhatReachesAll } from './relayTokens';
 
 /**
  * What a machine offers to its linked machines (#1884, #1890): its models and agents under the names its
@@ -80,6 +81,7 @@ export async function machineOffers(machineId: string, options: { background?: b
       action: 'Update FLUJO on that machine to the same version as this one.',
     });
   }
+  await noteWhatReachesAll(machineId, offers.tools);
   return { ...offers, machineId };
 }
 

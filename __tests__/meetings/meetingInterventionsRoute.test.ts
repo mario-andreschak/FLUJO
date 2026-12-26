@@ -13,6 +13,11 @@ jest.mock('@/backend/execution/meeting', () => ({
   },
 }));
 
+const sendMessageMock = jest.fn();
+jest.mock('@/backend/execution/flow/chatMessages', () => ({
+  sendMessage: (...args: unknown[]) => sendMessageMock(...args),
+}));
+
 jest.mock('@/backend/services/meetings/store', () => ({
   getMeeting: (...args: unknown[]) => getMeetingMock(...args),
   isPersonaScopedMeeting: (meeting: { participants?: Array<{ personaId?: string }> }) =>
@@ -29,6 +34,7 @@ jest.mock('@/utils/http/localRequest', () => ({
 
 import { NextRequest } from 'next/server';
 import { POST } from '@/app/v1/meetings/[meetingId]/interventions/route';
+import { runForAutomationStarter } from '@/backend/services/accounts/context';
 
 const context = { params: Promise.resolve({ meetingId: 'meeting_1' }) };
 
@@ -78,6 +84,16 @@ describe('POST /v1/meetings/:meetingId/interventions', () => {
         content: 'Compare the two launch dates.',
       }),
     });
+  });
+
+  it('lets the message of somebody else wait in the chat of a meeting that is under way', async () => {
+    getMeetingMock.mockResolvedValue({ id: 'meeting_1', status: 'running', startedBy: 'ben', participants: [] });
+
+    const response = await runForAutomationStarter('cleo', () => POST(request({ content: 'And the price?' }), context));
+
+    expect(response.status).toBe(202);
+    expect(messageParticipantsMock).not.toHaveBeenCalled();
+    expect(sendMessageMock).toHaveBeenCalledWith('meeting_1', expect.objectContaining({ text: 'And the price?', when: 'now' }), 'cleo');
   });
 
   it('preserves a conflict response when the meeting is no longer live', async () => {

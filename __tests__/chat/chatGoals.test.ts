@@ -36,6 +36,7 @@ jest.mock('@/backend/services/model', () => ({
 }));
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => undefined }));
 
+import { runForAutomationStarter } from '@/backend/services/accounts/context';
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
@@ -262,6 +263,25 @@ describe('goals in a chat with an agent', () => {
     expect(await heardAfter(() => mutateChatGoal(id, () => ({ goal: null, result: undefined })))).toBe(1);
     expect(await heardAfter(() => mutateChatGoal(id, () => ({ goal: null, result: undefined })))).toBe(0);
     forget();
+  });
+
+  it('works for whoever set it or let it go on, not for whoever wrote last', async () => {
+    const id = 'goal-of-a-person';
+    agentFlow(id);
+    const workedFor = async () => (await loadConversationState(id))?.startedBy;
+    await runForAutomationStarter('ben', () => personTurn(id, 'Hello'));
+    await waitFor(() => settledIdle(id), Boolean, 'the first turn to end');
+    expect(await workedFor()).toBe('ben');
+
+    planner = (_user, round) => (round === undefined ? 'ok' : 'I need a decision.\nGOAL BLOCKED: which one?');
+    await runForAutomationStarter('cleo', () => setGoal(id, 'Tidy up every file'));
+    await waitFor(() => goalOf(id), (goal) => goal?.state === 'paused', 'the goal to wait');
+    expect(await workedFor()).toBe('cleo');
+
+    planner = () => 'Done.\nGOAL ACHIEVED';
+    await runForAutomationStarter('ben', () => patchGoal(id, 'resume'));
+    await waitFor(() => goalOf(id), (goal) => goal?.state === 'achieved', 'the goal to be reached');
+    expect(await workedFor()).toBe('ben');
   });
 
   it('starts at once in a new chat with no messages', async () => {

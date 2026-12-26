@@ -76,6 +76,11 @@ async function everythingBefore({ before, after }: { before: SavedThings; after:
   };
 }
 
+async function usesNow(): Promise<UsedValue[]> {
+  const things = await everythingBefore({ before: {}, after: {} });
+  return usesIn(things, things.apps);
+}
+
 const agree = (entry: ValueEntry, place: ValuePlace): ValueEntry =>
   ({ ...entry, agreed: withPlace(entry.agreed, place), waiting: withoutPlace(entry.waiting, place) });
 
@@ -117,7 +122,7 @@ export async function assertMayGoTo(value: string, place: ValuePlace): Promise<v
 
 /**
  * Called when a person saved something, or tries it before saving. Whoever may see stored keys agrees to the places that
- * are new in it; for everybody else they wait. What waits already needs an answer.
+ * are new in it; for everybody else they wait. What waits already needs an answer, as long as something uses it.
  */
 export async function placesChosen(before: SavedThings, after: SavedThings): Promise<void> {
   if (!await isTeamWorkspace()) return;
@@ -130,9 +135,12 @@ export async function placesChosen(before: SavedThings, after: SavedThings): Pro
 
 async function askAboutNew(before: SavedThings, after: SavedThings): Promise<void> {
   const apps = await savedApps();
-  const known = await usesIn(before, apps);
-  const added = (await usesIn(after, apps)).filter(use => !known.some(other => sameUse(other, use)));
-  if (added.length === 0) return;
+  const [known, chosen] = [await usesIn(before, apps), await usesIn(after, apps)];
+  const added = chosen.filter(use => !known.some(other => sameUse(other, use)));
+  const left = known.filter(use => !chosen.some(other => sameUse(other, use)));
+  if (added.length + left.length === 0) return;
+  const inUse = left.length ? await usesNow() : [];
+  const gone = left.filter(use => !inUse.some(other => sameUse(other, use)));
   const [mayAgree, person] = [await maySeeStoredKeys(), currentStarter()];
   const choose = (entry: ValueEntry, { place }: UsedValue): ValueEntry => {
     if (entry.waiting.some(known => samePlace(known, place))) return entry;
@@ -140,8 +148,11 @@ async function askAboutNew(before: SavedThings, after: SavedThings): Promise<voi
     if (person === undefined || entry.typedBy !== person) return waitFor(entry, place);
     return { ...entry, chosenByTyper: withPlace(entry.chosenByTyper ?? [], place) };
   };
-  await change(entryOf => [...new Set(added.map(({ value }) => value))]
-    .map(value => added.filter(use => use.value === value).reduce(choose, entryOf(value))), { before, after });
+  const withoutGone = (entry: ValueEntry): ValueEntry => ({
+    ...entry, waiting: entry.waiting.filter(({ isRefused, ...place }) => isRefused || !gone.some(use => sameUse(use, { value: entry.value, place }))),
+  });
+  await change(entryOf => [...new Set([...added, ...gone].map(({ value }) => value))]
+    .map(value => added.filter(use => use.value === value).reduce(choose, withoutGone(entryOf(value)))), { before, after });
 }
 
 /** Called before shared values are saved: a renamed value keeps its places, and a typed one belongs to whoever typed it. */

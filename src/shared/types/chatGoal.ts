@@ -30,6 +30,8 @@ export interface ChatGoal {
   conversationId: string;
   text: string;
   state: ChatGoalState;
+  /** Who set the goal, or let it go on last. Its turns are done for this person. */
+  startedBy?: string;
   createdAt: number;
   updatedAt: number;
   /** Turns FLUJO started for this goal. */

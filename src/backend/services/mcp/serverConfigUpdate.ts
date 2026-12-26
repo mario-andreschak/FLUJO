@@ -431,7 +431,10 @@ export async function removeServerConfig(host: ServerConfigUpdateHost, serverNam
       await releaseServerFiles(removed);
     });
     const saveResult = await saveConfig(new Map(configs.map((c) => [c.name, c])), turn);
-    if (saveResult.success) await noteItemSave('app', { itemId: serverName, name: serverName, before: removed, after: null });
+    if (saveResult.success) {
+      await placesChosen({ apps: [removed] }, {});
+      await noteItemSave('app', { itemId: serverName, name: serverName, before: removed, after: null });
+    }
     return { saveResult, close };
   });
   const { saveResult, close } = removal;

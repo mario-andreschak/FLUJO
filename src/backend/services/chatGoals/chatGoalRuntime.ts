@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatGoal, ChatGoalRefusal } from '@/shared/types/chatGoal';
-import { continueWorkOf } from '@/backend/services/accounts/context';
+import { continueWorkOf, currentStarter } from '@/backend/services/accounts/context';
 import { createLogger } from '@/utils/logger';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
 import { chatAdmissionWaitMs } from '@/utils/http/chatIngress';
@@ -139,7 +139,8 @@ async function conversationIsGone(conversationId: string): Promise<boolean> {
   }
 }
 
-async function startGoalTurn(conversationId: string, state: SharedState, message: GoalTurnMessage): Promise<ChatGoalCheck> {
+async function startGoalTurn(state: SharedState, started: ChatGoal, message: GoalTurnMessage): Promise<ChatGoalCheck> {
+  const { conversationId } = started;
   let permit;
   try {
     permit = await acquireFlowRunAdmissionWhenAvailable(
@@ -155,7 +156,7 @@ async function startGoalTurn(conversationId: string, state: SharedState, message
     return 'busy';
   }
   try {
-    await withFlowRunAdmission(permit, () => continueWorkOf(state, () => runFlow({
+    await withFlowRunAdmission(permit, () => continueWorkOf(started, () => runFlow({
       conversationId,
       mode: 'conversation',
       flujo: true,
@@ -200,7 +201,7 @@ export async function checkChatGoal(conversationId: string): Promise<ChatGoalChe
 
     const now = Date.now();
     const messageId = randomUUID();
-    const decision = await mutateChatGoal<{ status: ChatGoalCheck; message?: GoalTurnMessage }>(conversationId, (goal) => {
+    const decision = await mutateChatGoal<{ status: ChatGoalCheck; start?: { goal: ChatGoal; message: GoalTurnMessage } }>(conversationId, (goal) => {
       if (!goal) return { result: { status: 'none' } };
       if (goal.state === 'achieved') return { result: { status: 'achieved' } };
       const lastId = state.messages.at(-1)?.id;
@@ -218,18 +219,21 @@ export async function checkChatGoal(conversationId: string): Promise<ChatGoalChe
         goal: next,
         result: {
           status: 'started',
-          message: {
-            id: messageId,
-            role: 'user',
-            content: chatGoalTurnText(settled, next.rounds, savedGuidanceIsLight(state)),
-            timestamp: now,
-            goalTurn: { goalId: next.id, round: next.rounds },
+          start: {
+            goal: next,
+            message: {
+              id: messageId,
+              role: 'user',
+              content: chatGoalTurnText(settled, next.rounds, savedGuidanceIsLight(state)),
+              timestamp: now,
+              goalTurn: { goalId: next.id, round: next.rounds },
+            },
           },
         },
       };
     });
-    if (!decision.message) return decision.status;
-    return startGoalTurn(conversationId, state, decision.message);
+    if (!decision.start) return decision.status;
+    return startGoalTurn(state, decision.start.goal, decision.start.message);
   });
 }
 
@@ -239,6 +243,7 @@ function newGoal(conversationId: string, text: string, state: Readonly<SharedSta
     conversationId,
     text,
     state: 'active',
+    startedBy: currentStarter(),
     createdAt: now,
     updatedAt: now,
     rounds: 0,
@@ -273,7 +278,7 @@ export async function resumeChatGoal(conversationId: string): Promise<ChatGoalCh
   const goal = await mutateChatGoal(conversationId, (current) => {
     if (!current || current.state !== 'paused') return { result: current };
     const next: ChatGoal = {
-      ...current, state: 'active', pause: undefined, quietRounds: 0, failedRounds: 0, retryAt: undefined, updatedAt: Date.now(),
+      ...current, state: 'active', startedBy: currentStarter(), pause: undefined, quietRounds: 0, failedRounds: 0, retryAt: undefined, updatedAt: Date.now(),
     };
     return { goal: next, result: next };
   });

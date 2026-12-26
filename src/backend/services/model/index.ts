@@ -501,6 +501,7 @@ class ModelService {
           await discardTrashItem(trash.id);
           throw error;
         }
+        await placesChosen({ models: [model] }, {});
         await noteModelSave(model, null);
         return { success: true, deleted: { ...deleted, trashId: trash.id, standIn } };
       });

@@ -89,6 +89,9 @@ gets the value as a setting.
   app and at which address, and answers once with yes or no. Until then the app
   or model says that the value waits.
 - Another address of the same app asks again. A no can be changed in Settings.
+- A yes counts for everything that app is asked to do. When the app shows what
+  it is given, for example in a note it writes, whoever uses the app can read
+  the value there.
 - Somebody who typed a value knows it, so it goes where they save it. When
   another person types a new one, those places wait for a yes.
 - An app that is signed in stays signed in only at its address. At another one
@@ -155,7 +158,15 @@ the person who presses it.
 
 Work that goes on by itself stays the work of the person who began it: a goal in
 a chat, helpers, a team of agents, a meeting, and what an agent with memory does
-later because it was busy.
+later because it was busy. A goal somebody else lets go on is theirs from then
+on.
+
+When several people write in one chat, each message works with the rights of the
+person who wrote it. What you write while the agent works for somebody else
+waits until that work is done, also with "Send now" and in a meeting. A waiting
+message that somebody rewrites is theirs. An answer to a question the agent
+asked, and a yes to a tool it wants to use, belong to that work: it goes on with
+the rights of the person it was begun for, whoever answers.
 
 Their automatic runs pause while that person may not run things in the
 workspace any more (removed from the team, made a viewer, turned off) and run
@@ -206,6 +217,9 @@ again.
   to the server machine.
 - A program app gets the rights of FLUJO on the computer. FLUJO decides who may
   use it, not what it does then. Add only programs the whole team may use.
+- Everybody who may edit a workspace can change its agents, and an agent works
+  with the rights of whoever starts it. Look at an agent somebody else changed
+  before you start it with host access.
 - Agents and AI models of a linked machine work there with the rights of that
   machine, not with those of the person who asks. An admin links machines.
 - It is meant for one machine or a local network of colleagues. It is not made

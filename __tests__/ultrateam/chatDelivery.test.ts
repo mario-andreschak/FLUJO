@@ -19,6 +19,10 @@ jest.mock('@/backend/execution/flow/steeringInbox', () => ({ enqueueSteeringMess
 jest.mock('@/backend/services/ultrateam/teamStore', () => ({ mutateUltrateam: jest.fn(async () => null) }));
 
 import { deliverTeamMessageToChat } from '@/backend/services/ultrateam/chatDelivery';
+import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { enqueueSteeringMessage } from '@/backend/execution/flow/steeringInbox';
+import type { SharedState } from '@/backend/execution/flow/types';
+import { mutateUltrateam } from '@/backend/services/ultrateam/teamStore';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -41,6 +45,21 @@ async function chatTurnRunsAs(record: UltrateamRecord, deliveredFrom?: string): 
   await waitUntil(() => seen !== '');
   return seen;
 }
+
+it.each([['ben', 1, []], ['cleo', 0, [message]]])('a message of a team of %s in a chat that works for ben', async (startedBy, given, kept) => {
+  const live = { status: 'running', messages: [], startedBy: 'ben' } as unknown as SharedState;
+  FlowExecutor.conversationStates.set('chat-1', live);
+  const record = { ...team(), startedBy };
+  try {
+    await deliverTeamMessageToChat(record, message);
+  } finally {
+    FlowExecutor.conversationStates.delete('chat-1');
+  }
+  expect(enqueueSteeringMessage).toHaveBeenCalledTimes(given);
+  const [, change] = jest.mocked(mutateUltrateam).mock.lastCall!;
+  expect((await change(record))?.outbox ?? []).toEqual(kept);
+  jest.clearAllMocks();
+});
 
 describe('a team message that starts a chat turn', () => {
   beforeEach(() => runFlow.mockReset());

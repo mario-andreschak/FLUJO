@@ -95,6 +95,17 @@ export async function relayedServerReachesAll(machineId: string, server: string)
   return tokens.findLast(entry => heldBy(entry, machineId, holder))?.holder?.wholeComputer;
 }
 
+/** Every list of its tool servers says it anew, so a key made before a machine said so, or before a change there, is right again. */
+export async function noteWhatReachesAll(machineId: string, tools: readonly { name: string; wholeComputer?: boolean }[]): Promise<void> {
+  const withNews = (entry: StoredRelayToken): StoredRelayToken => {
+    if (entry.machineId !== machineId || entry.holder?.kind !== 'tool-server') return entry;
+    const wholeComputer = tools.find(({ name }) => name === entry.holder?.id)?.wholeComputer;
+    return wholeComputer === undefined || wholeComputer === entry.holder.wholeComputer ? entry : { ...entry, holder: { ...entry.holder, wholeComputer } };
+  };
+  const { tokens } = await readFleetState<RelayState>(STATE, EMPTY);
+  if (tokens.some(entry => withNews(entry) !== entry)) await changeTokens(now => now.map(withNews));
+}
+
 function bearerOf(request: Request): string {
   return /^Bearer\s+(\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1] ?? '';
 }

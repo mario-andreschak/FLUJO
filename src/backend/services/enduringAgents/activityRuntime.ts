@@ -276,6 +276,8 @@ export interface PersonaMailboxAdmissionOptions {
   validateAdmission?: () => Promise<void>;
   /** The linked machine whose work this input is, or nothing for this machine's own work. */
   linkedMachine?: string;
+  /** The person this input is from, where several people use this FLUJO. */
+  startedBy?: string;
 }
 
 export interface AcknowledgePersonaActivityDeliveryInput extends PersonaLeaseFence {
@@ -1473,7 +1475,7 @@ async function admitPersonaMailboxItem(
   lock: PersonaRuntimeLock,
   input: RoutePersonaMailboxItemInput,
   route: boolean,
-  linkedMachine?: string,
+  { linkedMachine, startedBy }: Pick<PersonaMailboxAdmissionOptions, 'linkedMachine' | 'startedBy'> = {},
 ): Promise<RoutePersonaMailboxResult> {
   const idempotencyKey = sha256(input.idempotencyKey);
   const source = {
@@ -1565,7 +1567,8 @@ async function admitPersonaMailboxItem(
     && input.relationKey
     ? relatedCandidates.find(
       (candidate) => candidate.mailboxItem.relationKey === input.relationKey
-        && candidate.mailboxItem.linkedMachine === linkedMachine,
+        && candidate.mailboxItem.linkedMachine === linkedMachine
+        && candidate.mailboxItem.startedBy === startedBy,
     )
     : undefined;
 
@@ -1607,6 +1610,7 @@ async function admitPersonaMailboxItem(
     source,
     behaviorSlotKey,
     ...(linkedMachine ? { linkedMachine } : {}),
+    ...(startedBy ? { startedBy } : {}),
     ...(input.relationKey !== undefined ? { relationKey: input.relationKey } : {}),
     ...(input.relatedAction !== undefined ? { relatedAction: input.relatedAction } : {}),
     ...routingFields,
@@ -1672,7 +1676,7 @@ export async function routePersonaMailboxItem(
     input.personaId,
     async (lock) => {
       await options.validateAdmission?.();
-      return admitPersonaMailboxItem(lock, input, true, options.linkedMachine);
+      return admitPersonaMailboxItem(lock, input, true, options);
     },
   );
   await observeRuntime(input.personaId, {

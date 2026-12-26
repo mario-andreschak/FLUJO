@@ -138,6 +138,19 @@ describe('where a shared value may go', () => {
     await expect(as('cleo', () => headerSent('crm'))).resolves.toBe('the-secret');
   });
 
+  it('asks nobody any more once nothing uses the place', async () => {
+    await as('cleo', () => save(webApp('crm', ELSEWHERE)));
+    await as('cleo', () => save(webApp('second', ELSEWHERE)));
+    await as('cleo', () => save(webApp('crm', HOME)));
+    await expect(as('anna', waiting)).resolves.toHaveLength(1);
+    await as('cleo', () => service.deleteServerConfig('second'));
+    await expect(as('anna', waiting)).resolves.toEqual([]);
+    const added = await as('cleo', () => modelService.addModel({ ...ai('other', 'https://other-ai.example/v1'), keyChosenHere: true } as Model));
+    await expect(as('anna', waiting)).resolves.toHaveLength(1);
+    await as('cleo', () => modelService.deleteModel(added.model!.id));
+    await expect(as('anna', waiting)).resolves.toEqual([]);
+  });
+
   it.each(['anna', 'admin'] as const)('needs no question when %s, who may see keys, puts it there', async person => {
     await as(person, () => save(webApp('new', ELSEWHERE)));
     await expect(as('cleo', () => headerSent('new'))).resolves.toBe('the-secret');

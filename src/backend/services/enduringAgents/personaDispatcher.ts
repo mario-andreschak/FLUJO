@@ -1540,7 +1540,7 @@ export class PersonaFlowDispatcher {
         { validateAdmission: async () => {
           await this.assertGoalDispatchCurrent(record, true);
           await options.validateAdmission?.();
-        }, linkedMachine: limitedMachine(record.linkedMachine) },
+        }, linkedMachine: limitedMachine(record.linkedMachine), startedBy: record.startedBy },
       ));
       return {
         dispatch: await this.applyRouteResult(record, routed),
