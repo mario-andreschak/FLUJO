@@ -24,6 +24,8 @@ function browserAddress(): string {
 
 /** How to open FLUJO, said in the terminal once it can be opened. Only a window that somebody sees can be left open. */
 export function tellHowToOpen(): void {
+  // On Windows this is the title of the window, where Next.js writes its own name.
+  if (process.platform === 'win32') process.title = 'FLUJO';
   console.info([
     terminalText('open', { url: browserAddress() }),
     terminalText('data', { folder: getDataDir() }),
