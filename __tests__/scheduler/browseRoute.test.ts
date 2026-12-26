@@ -54,6 +54,21 @@ describe('browse route', () => {
     expect(body.entries[2].path).toBe(path.join(path.resolve(dir), 'a-file.txt'));
   });
 
+  it('shows the folders of a person first, and what is hidden after the others', async () => {
+    jest.spyOn(os, 'homedir').mockReturnValue(dir);
+    await fs.mkdir(path.join(dir, '.cache'));
+    for (const name of ['Dokumente', 'Desktop', 'Downloads', '.config']) await fs.mkdir(path.join(dir, name));
+    await fs.writeFile(path.join(dir, '.config', 'user-dirs.dirs'), '# comment\nXDG_DESKTOP_DIR="$HOME/Desktop"\nXDG_DOCUMENTS_DIR="$HOME/Dokumente"\n');
+    await fs.writeFile(path.join(dir, '.profile'), 'x');
+    const { entries } = await (await call()).json();
+    expect(entries.map((e: { name: string }) => e.name)).toEqual([
+      'Dokumente', 'Desktop', 'Downloads', 'Alpha-folder', 'beta-folder', '.cache', '.config', '.profile', 'a-file.txt',
+    ]);
+    const inside = await (await call(path.join(dir, 'Desktop'))).json();
+    expect(inside.entries).toEqual([]);
+    jest.mocked(os.homedir).mockRestore();
+  });
+
   it('defaults to the home directory without a path', async () => {
     const response = await call();
     expect(response.status).toBe(200);

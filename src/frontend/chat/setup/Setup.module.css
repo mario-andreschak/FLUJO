@@ -219,6 +219,13 @@
   max-height: 40vh;
 }
 
+.filesInside {
+  margin: 0;
+  padding: 6px 8px;
+  color: var(--text-3);
+  font-size: var(--font-small);
+}
+
 .branch {
   display: flex;
   flex-direction: column;

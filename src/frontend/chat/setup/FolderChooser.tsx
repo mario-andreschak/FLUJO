@@ -114,7 +114,7 @@ export function FolderChooser({ folder, onChange }: {
                 })}
               </div>
               <div className={styles.actions}>
-                {mayUseComputer && <QuietButton onClick={() => setIsBrowsing(true)}>{t('chat.setup.otherFolder')}</QuietButton>}
+                {mayUseComputer && <QuietButton onClick={() => setIsBrowsing(true)}>{t(folder ? 'chat.setup.otherFolder' : 'chat.setup.chooseFolder')}</QuietButton>}
                 {folder && (
                   <QuietButton onClick={() => void copyText(folder.path).then(isCopied => setCopied(isCopied ? folder.path : undefined))}>
                     {t(copied === folder.path ? 'chat.setup.pathCopied' : 'chat.setup.copyPath')}
