@@ -32,6 +32,24 @@ function countDiskCalls(): { count: () => number; stop: () => void } {
   return { count: () => calls, stop: () => { Object.assign(fs, real); } };
 }
 
+/** A right to work is renewed every five seconds. A slow disk lets that happen in the middle, and it is not what the message costs. */
+function holdRenewals(): () => void {
+  const { getPersonaFilesystemClock, _setPersonaRuntimeClockForTests } =
+    jim.flujo.part<typeof import('@/backend/services/enduringAgents/runtimeClock')>('backend/services/enduringAgents/runtimeClock');
+  const before = _setPersonaRuntimeClockForTests(undefined);
+  const clock = before ?? getPersonaFilesystemClock();
+  const held = new Set<() => void>();
+  _setPersonaRuntimeClockForTests({ ...clock, setTimer: (act, ms) => {
+    if (ms < 5_000) return clock.setTimer(act, ms);
+    held.add(act);
+    return { clear: () => { held.delete(act); }, unref: () => undefined };
+  } });
+  return () => {
+    _setPersonaRuntimeClockForTests(before);
+    held.forEach(act => act());
+  };
+}
+
 const isAnswered = () => notCounted.run(true, () => jim.flujo.rest());
 const hasPutItsWorkAway = () => notCounted.run(true, () => waitUntil(async () =>
   (await jim.dispatcher().listPersonaFlowDispatches()).every(({ state }) => state !== 'queued' && state !== 'running'), { waitingFor: 'Jim to write down what he keeps' }));
@@ -41,13 +59,18 @@ it('answers with less than half of the calls it took, and puts its work away wit
   jim.setup = jim.setups.queue;
   await jim.send('first');
   await jim.isDone();
+  const letRenewalsGo = holdRenewals();
   const disk = countDiskCalls();
   try {
     await jim.send('second');
     await isAnswered();
     const untilAnswered = disk.count();
     await hasPutItsWorkAway();
-    expect({ untilAnswered: untilAnswered < 3_000, inAll: disk.count() < 7_500 }).toEqual({ untilAnswered: true, inAll: true });
-  } finally { disk.stop(); }
+    expect(untilAnswered).toBeLessThan(3_000);
+    expect(disk.count()).toBeLessThan(3_500);
+  } finally {
+    disk.stop();
+    letRenewalsGo();
+  }
   expect(await jim.said()).toEqual(['first', 'second']);
 });
