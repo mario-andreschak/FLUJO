@@ -35,6 +35,8 @@ test.afterAll(async () => {
 
 const PAGE = '/automation/triggers';
 const rows = page => page.locator('[data-automation-id]').getByRole('link');
+/** The list of chats at the left names the chat of a run after its automation, so a button is looked for on the page itself. */
+const pageButton = (page, name) => page.getByRole('main').getByRole('button', { name });
 const open = async (page, address = PAGE) => {
   await page.goto(`${environment.baseURL}${address}`);
   await expect(page.locator('h1')).toBeAttached();
@@ -51,7 +53,7 @@ test('a person opens, switches, deletes and brings back an automation with the k
   await expect(isOn).not.toBeChecked();
   await page.keyboard.press('Space');
   await expect(isOn).toBeChecked();
-  await page.getByRole('button', { name: 'More for Morning news' }).focus();
+  await pageButton(page, 'More for Morning news').focus();
   await page.keyboard.press('Enter');
   await page.getByRole('menuitem', { name: 'Delete' }).focus();
   await page.keyboard.press('Enter');
@@ -95,7 +97,7 @@ test('Back and Delete stay on the page after a change of the tab', async ({ page
   await open(page);
   await rows(page).filter({ hasText: 'Weekly report' }).click();
   await page.getByRole('tab', { name: 'Day' }).click();
-  await page.getByRole('button', { name: /Morning news/ }).first().click();
+  await pageButton(page, /Morning news/).first().click();
   await expect(page).toHaveURL(/\?automation=news$/);
   await page.goBack();
   await expect(page.getByRole('tab', { name: 'Day', selected: true })).toBeVisible();
