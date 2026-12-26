@@ -105,7 +105,7 @@ export class StandInServer {
   readonly undeletable = new Set<string>();
   /** Chats that were deleted before the message that would have made them arrived. */
   private readonly deletedBefore = new Set<string>();
-  private readonly gotTexts = new Set<string>();
+  readonly gotTexts = new Set<string>();
   /** While set, the agent works on for a while after the server was told to stop it. */
   stopsSlowly = false;
   answerers: OneAnswerer[] = [standInAi];
