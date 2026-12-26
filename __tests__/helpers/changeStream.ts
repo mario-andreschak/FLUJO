@@ -35,7 +35,9 @@ export class ChangeStream extends EventTarget {
   }
 }
 
+/** The window is the only one of its browser. A test of several gives them their channels afterwards. */
 export function installChangeStream() {
+  Reflect.deleteProperty(globalThis, 'BroadcastChannel');
   ChangeStream.opened = [];
   globalThis.EventSource = ChangeStream as unknown as typeof EventSource;
   const open = () => ChangeStream.opened.filter((stream) => !stream.closed && stream.url.startsWith('/v1/chat/stream'));

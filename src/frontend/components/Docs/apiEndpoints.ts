@@ -1082,6 +1082,7 @@ const p = (name: string, type: string, description: string, required = false): A
 const REFERENCE_DETAILS: Record<string, Partial<ApiEndpoint>> = {
   'PATCH /api/workspaces': { paramsLabel: 'Body', params: [p('name', 'string', 'Technical workspace name (workspace.name).', true), p('title', 'string', 'New name for people; any text. Leave it out to change only roots.'), p('newName', 'string', 'Older field for title; with the same value as name and roots, only roots change.'), p('roots', 'string[]', 'Unique absolute folder paths (max 64); replaces the workspace roots.')], response: '{ workspace, workspaces } · 400 empty name or invalid roots · 404 · 503 layout unavailable' },
   'DELETE /api/workspaces': { paramsLabel: 'Body', params: [p('name', 'string', 'Workspace to delete.', true)], response: '{ deleted, workspaces } · 400 · 403 default workspace · 404 · 503' },
+  'POST /api/workspaces/deleted/{name}': { requestBody: 'none' },
   'GET /api/trash': { paramsLabel: 'Query', params: [p('kind', 'string', "Only this kind: 'automation', 'automation-starts', 'ticket', 'persona' or 'persona-task'."), p('ownerId', 'string', 'Only what belonged to this one thing, like the tasks of one agent with memory.')], response: 'TrashEntry[]' },
   'DELETE /api/trash/{id}': { response: '{ deleted: true } · 404' },
   'POST /api/trash/{id}/restore': { requestBody: 'none', response: '{ restored: true, item: TrashEntry } · 404' },
