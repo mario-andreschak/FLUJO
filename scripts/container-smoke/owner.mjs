@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { RESULT_PREFIX } from './inside.mjs';
+import { MODELS, RESULT_PREFIX } from './inside.mjs';
 
 /** `fetch` does not send another Host than the one in the address. */
 function ask(address, route, { method = 'GET', headers = {}, body } = {}) {
@@ -37,7 +37,7 @@ export async function makeAgentWithMemory(address) {
 /** The status of the answer to each thing only the person at this computer may do. */
 export async function askAsOwner(address, agent, headers = {}) {
   const chat = randomUUID();
-  const participants = ['Mia', 'Mia again'].map((name) => ({ personaId: agent, name }));
+  const participants = [{ personaId: agent, name: 'Mia' }, { modelId: MODELS.openai, name: 'An AI' }];
   const asked = {
     chat: [`/v1/chat/conversations/${chat}/messages`, { method: 'POST', body: { clientId: randomUUID(), text: 'Hello Mia', when: 'now', setup: { answerer: { kind: 'memory', id: agent }, apps: [], level: 'ask' } } }],
     meeting: ['/v1/meetings', { method: 'POST', body: { title: 'Books', openingPrompt: 'Which book next?', participants } }],

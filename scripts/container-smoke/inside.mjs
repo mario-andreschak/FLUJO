@@ -32,7 +32,7 @@ const APP = process.env.FLUJO_SMOKE_APP_URL ?? 'http://127.0.0.1:4200';
 const RUNS = 4;
 // Like a caller speaking between turns; a prepared Claude process has time to start.
 const PAUSE_MS = 2_500;
-const MODELS = Object.freeze({ openai: 'smoke-openai', claude: 'smoke-claude' });
+export const MODELS = Object.freeze({ openai: 'smoke-openai', claude: 'smoke-claude' });
 const FLOWS = Object.freeze({ chat: 'SmokeChat', voice: 'SmokeVoice' });
 
 export const median = (values) => {

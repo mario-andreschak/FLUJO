@@ -323,8 +323,9 @@ export async function main(argv = process.argv.slice(2)) {
         'a foreign page': await askAsOwner(address, agent, { origin: 'https://example.com', 'sec-fetch-site': 'cross-site' }),
         'a page of another program on this computer': await askAsOwner(address, agent, { origin: 'http://127.0.0.1:3000', 'sec-fetch-site': 'same-site' }),
       };
-      const letIn = Object.entries(strangers).flatMap(([who, answers]) => Object.entries(answers).filter(([, answer]) => typeof answer === 'number').map(([what]) => `${who}: ${what}`));
-      if (letIn.length) throw new Error(`Strangers were let in: ${letIn.join('; ')}`);
+      const letIn = Object.entries(strangers).flatMap(([who, answers]) => Object.entries(answers)
+        .filter(([, answer]) => !/^40[34] /.test(String(answer))).map(([what, answer]) => `${who}: ${what} (${answer})`));
+      if (letIn.length) throw new Error(`Strangers were not refused: ${letIn.join('; ')}`);
       return { owner, strangers };
     });
     await phase('The voice check answers within its fixed limits', 'voice');
