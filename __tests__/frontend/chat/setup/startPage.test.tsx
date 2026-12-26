@@ -595,7 +595,7 @@ test('several chats that could not finish are one card, with the number of the l
   expect(card.getAllByRole('button').map(button => button.textContent)).toEqual([
     'FiveNo credit left at OpenRouter', 'FourNo credit left at OpenRouter', 'ThreeNo credit left at OpenRouter', 'Put all away',
   ]);
-  expect(card.getByRole('link', { name: 'Show all' }).getAttribute('href')).toBe('/?list=needs-you');
+  expect(card.getByRole('link', { name: 'Show all' }).getAttribute('href')).toBe('/?list=failed');
   fireEvent.click(card.getByRole('button', { name: 'Put all away' }));
   await waitFor(() => expect(store.getState().list.needsYou).toBe(1));
   expect((await region()).queryByRole('region', { name: /could not finish/ })).toBeNull();

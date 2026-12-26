@@ -26,12 +26,12 @@ export interface ChatFrameProps {
 const addressOf = (chatId?: string, message?: string) => chatAddress(chatId, { message });
 
 /** A link to all meetings, or to all that needs the person, shows them in the list, and the list, wherever it is. */
-function PartOfLink({ setFilter, showGroup }: Pick<ListView, 'setFilter' | 'showGroup'>) {
+function PartOfLink({ setFilter, showNeedsYou }: Pick<ListView, 'setFilter' | 'showNeedsYou'>) {
   const frame = useFrame();
   const wanted = listOfLink(useSearchOf(...CHAT_PAGES));
   const show = useEffectEvent((part: NonNullable<typeof wanted>) => {
     if (part === 'meetings') setFilter({ source: 'meeting' });
-    else showGroup(part);
+    else showNeedsYou(part);
     if (frame?.column === 'narrow') frame.setNarrow(false);
     if (frame?.column === 'away') frame.openColumn();
     writeAddress('replaceState', addressOf());
@@ -82,7 +82,7 @@ export function FrameWithChats({ above, below, children }: ChatFrameProps) {
     <AppFrame
       waiting={waiting}
       isWorld={pathname === WORLD}
-      notices={<><Undos /><PartOfLink setFilter={view.setFilter} showGroup={view.showGroup} /></>}
+      notices={<><Undos /><PartOfLink setFilter={view.setFilter} showNeedsYou={view.showNeedsYou} /></>}
       above={above}
       below={below}
       column={<ChatColumn view={view} openedChat={openedChat} addressOf={addressOf} onOpen={open} />}

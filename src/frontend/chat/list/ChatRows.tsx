@@ -10,6 +10,7 @@ import { CutNameHint } from './CutNameHint';
 import { groupNameOf } from './groupName';
 import { canFold, chatsOf } from './listEntries';
 import { layoutOf, rowsBetween, type PlacedRow } from './listLayout';
+import type { ListView } from './listView';
 import { nameOfTrouble, TroubleRow } from './TroubleRow';
 import { useOpenedInView } from './useOpenedInView';
 import { useOpenHelpers } from './useOpenHelpers';
@@ -40,8 +41,7 @@ export interface ChatRowsProps {
   onRenamed: (chatId: string, title: string | undefined) => void;
   onDelete: (chatIds: readonly string[]) => void;
   onChooseAll: () => void;
-  /** A group that is to come into view. */
-  sought?: string;
+  sought?: ListView['sought'];
   onFound: () => void;
   onOpenGroup: (key: string, isOpen: boolean) => void;
   onPutAway: (chatIds: readonly string[]) => void;
@@ -90,9 +90,11 @@ export function ChatRows(props: ChatRowsProps) {
   useEffect(() => { if (isAtTheEnd) void showMore(); }, [isAtTheEnd, read, showMore]);
   useEffect(() => {
     if (sought === undefined || !shown.isWhole) return;
-    const group = layout.groups.find(({ group }) => group.key === sought);
-    if (group ? showRow(layout.rows[group.first]) : shown.list.loaded) onFound();
-  }, [sought, shown, layout, showRow, onFound]);
+    const { rows } = getState();
+    const row = layout.rows.find(row => layout.groups[row.group].group.key === 'needs-you'
+      && (sought === 'needs-you' || chatsOf(row).some(id => isNewFailure(rows.get(id)!))));
+    if (row ? showRow(row) : shown.list.loaded) onFound();
+  }, [sought, shown, layout, showRow, onFound, getState]);
   useOpenedInView({ openedChat, shown, layout, showRow });
 
   const placeOf = (id: string): [chatId: string, messageId?: string] => {

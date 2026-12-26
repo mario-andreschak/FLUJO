@@ -20,8 +20,8 @@ export function useListView() {
   const [openGroups, setOpenGroups] = useWorkspaceUiPreference<string[]>('flujo-ui:chat-list:open-groups', []);
 
   const words = text?.trim() ?? '';
-  /** A group the person went to from somewhere else: it comes into view, once. */
-  const [sought, setSought] = useState<string>();
+  /** What needs the person and comes into view, once, because a link from somewhere else led to it. */
+  const [sought, setSought] = useState<'needs-you' | 'failed'>();
   const showEverything = () => {
     setFilter(everything);
     setText(undefined);
@@ -46,10 +46,10 @@ export function useListView() {
     openGroups,
     openGroup,
     sought,
-    showGroup(key: string) {
+    showNeedsYou(from: 'needs-you' | 'failed') {
       showEverything();
-      openGroup(key, true);
-      setSought(key);
+      openGroup('needs-you', true);
+      setSought(from);
     },
     onFound: () => setSought(undefined),
     isWhole: Object.keys(query).length === 0,

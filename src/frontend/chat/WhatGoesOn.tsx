@@ -8,10 +8,10 @@ import uniqBy from 'lodash/uniqBy';
 import { Typography } from '@mui/material';
 import { ItemRow, QuietButton, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { CHATS_THAT_NEED_YOU } from '@/frontend/utils/chatAddresses';
+import { CHATS_THAT_FAILED, CHATS_THAT_NEED_YOU } from '@/frontend/utils/chatAddresses';
 import { nameOfRow } from '@/frontend/utils/waitingWords';
 import {
-  chatNameOf, chatNewsAt, chatStateOf, compareChats, isInChatList, isNewFailure, matterOfEnd, type ConversationListItem, type Matter,
+  chatNameOf, chatNewsAt, chatOfEnd, chatStateOf, compareChats, isInChatList, isNewFailure, matterOfEnd, type ConversationListItem, type Matter,
 } from '@/shared/types/chatPage';
 import { sayStep } from '@/shared/utils/stepLineOf';
 import { FailedChats } from './FailedChats';
@@ -27,8 +27,9 @@ const AT_MOST = 3;
 
 /** The oldest question of each chat, in the order of the list. As there, an archived chat waits quietly. */
 const chatsThatAsk = ({ matters, rows }: ChatPageState): Matter[] => {
-  const isInList = (row: ConversationListItem | undefined) => row === undefined || (isInChatList(row, {}) && chatStateOf(row) !== 'failed');
-  const open = [...matters.values()].filter(({ answeredAt, chat }) => answeredAt === undefined && isInList(rows.get(chat)));
+  const waits = ({ id, chat }: Matter, row = rows.get(chat)) =>
+    row ? isInChatList(row, {}) && chatStateOf(row) !== 'failed' : chatOfEnd(id) === undefined;
+  const open = [...matters.values()].filter(matter => matter.answeredAt === undefined && waits(matter));
   const timeOf = ({ chat, askedAt }: Matter) => rows.has(chat) ? chatNewsAt(rows.get(chat)!) : askedAt;
   return orderBy(uniqBy(sortBy(open, 'askedAt'), 'chat'), timeOf, 'desc');
 };
@@ -70,7 +71,7 @@ export function WhatGoesOn({ onOpenChat }: { onOpenChat: (chatId: string) => voi
     const title = nameOfRow(rows.get(matter.chat) ?? { title: chatNameOf(matter) }, t);
     return (
       <div key={matter.id} role="group" aria-label={title}>
-        <QuietButton size="small" onClick={() => onOpenChat(matter.chat)}>{title}</QuietButton>
+        <QuietButton size="small" onClick={() => onOpenChat(matter.chat)}><span className={styles.name}>{title}</span></QuietButton>
         <MatterCard matter={matter} />
       </div>
     );
@@ -90,7 +91,7 @@ export function WhatGoesOn({ onOpenChat }: { onOpenChat: (chatId: string) => voi
         <QuietButton size="small" href={CHATS_THAT_NEED_YOU}>{tp('chat.start.moreAsk', all.length - waiting.length)}</QuietButton>
       )}
       {failed.length === 1 && card(matters.get(matterOfEnd(failed[0].id)) ?? matterOfRow(failed[0], ['retry', 'put-away'], t))}
-      {failed.length > 1 && <FailedChats rows={failed} showAll={CHATS_THAT_NEED_YOU} onOpenChat={onOpenChat} />}
+      {failed.length > 1 && <FailedChats rows={failed} showAll={CHATS_THAT_FAILED} onOpenChat={onOpenChat} />}
       {working.map(row => (
         <ItemRow
           key={row.id}

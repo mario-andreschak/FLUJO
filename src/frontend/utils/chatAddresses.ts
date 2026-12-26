@@ -38,12 +38,14 @@ export function answererOfLink(params: URLSearchParams): Answerer | undefined {
 const LIST_OF = 'list';
 const MEETINGS = 'meetings';
 const NEEDS_YOU = 'needs-you';
+const FAILED = 'failed';
 const listOf = (part: string) => `${START}?${new URLSearchParams({ [LIST_OF]: part })}`;
 export const ALL_MEETINGS = listOf(MEETINGS);
 export const CHATS_THAT_NEED_YOU = listOf(NEEDS_YOU);
-export function listOfLink(params: URLSearchParams): typeof MEETINGS | typeof NEEDS_YOU | undefined {
-  return [MEETINGS, NEEDS_YOU].find(part => part === params.get(LIST_OF)) as ReturnType<typeof listOfLink>;
-}
+/** They stand in the same group, behind the questions. */
+export const CHATS_THAT_FAILED = listOf(FAILED);
+export const listOfLink = (params: URLSearchParams) =>
+  ([MEETINGS, NEEDS_YOU, FAILED] as const).find(part => part === params.get(LIST_OF));
 
 const WITH_MEETING = 'meeting';
 /** Where a meeting is set up. An agent with memory takes part in it already. */
