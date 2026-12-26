@@ -298,6 +298,8 @@ interface LiveStart {
   /** Settles when the start has to wait for the first time. */
   waits: Promise<void>;
   onWait: () => void;
+  /** It stood in the line when its automation came to rest. One that a person starts by hand after that does not wait. */
+  waitsForSwitch?: boolean;
   /** Why the start will not run any more. */
   dropped?: Dropped;
 }
@@ -644,6 +646,10 @@ export class SchedulerService {
     this.lookWhenPausesEnd(file);
     const meantNow = this.meantToStart;
     const startsByHand = new Set(file.executions.map(({ id }) => id).filter(id => meantNow.has(id) || !meantToStart?.has(id)));
+    for (const live of this.live.values()) {
+      const { executionId, startedAt } = live.start;
+      if (!startedAt && !meantNow.has(executionId) && (!meantToStart || meantToStart.has(executionId))) live.waitsForSwitch = true;
+    }
     void this.endWhatOnlyWaits(startsByHand).catch(error => log.warn('Could not end the runs that only wait for their next try', error));
     for (const [id, trigger] of this.armed) {
       if (configurations.get(id) === this.armedConfigurations.get(id)) continue;
@@ -2761,7 +2767,7 @@ export class SchedulerService {
         }
         const off = file.paused || (current && !isSwitchedOn(current) && !current.personaRetired && !current.personaArchived);
         const rests = !!current && (await agentsInTrash([current])).size > 0;
-        if (!current || rests || (off && start.payload.kind !== 'manual' && !isWorkerMode())) {
+        if (!current || rests || (off && (live.waitsForSwitch || start.payload.kind !== 'manual') && !isWorkerMode())) {
           await this.waitIn(this.held, live);
           continue;
         }

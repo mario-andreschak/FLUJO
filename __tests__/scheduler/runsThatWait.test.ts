@@ -142,6 +142,21 @@ it.each(Object.entries(REST).flatMap(([how, steps]) => [['start of its own', how
   await goOn(execution.id);
 });
 
+it('lets a start by hand that stood in the line wait until all go on again', async () => {
+  const execution = await create('Busy with one behind it');
+  await start(execution);
+  await isBusyUntil(execution.name, () => triesAgainLater(execution.id));
+  await scheduler().queueFire(execution, { kind: 'manual', summary: 'Run now' });
+  await scheduler().setPaused(true);
+  await waitUntil(() => hasEnded(execution.id), { waitingFor: 'the run to end' });
+  await waitUntil(async () => (await listed(execution.id)).status.waitingStarts === 1, { waitingFor: 'the start to stay in the line' });
+  expect((await listed(execution.id)).now ?? []).toEqual([]);
+
+  await scheduler().setPaused(false);
+  await jim.flujo.ai.goOn(`work of ${execution.name}`, 'Done after all.');
+  await waitUntil(async () => (await history(execution.id)).some(({ status }) => status === 'completed'), { waitingFor: 'the start from the line' });
+});
+
 it('ends such a run too when the AI refuses after it was switched off, but not one a person started by hand', async () => {
   const execution = await create('Busy later');
   await start(execution);

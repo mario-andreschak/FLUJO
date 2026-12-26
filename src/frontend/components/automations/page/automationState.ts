@@ -122,7 +122,7 @@ export function automationState(entry: PlannedExecutionListEntry, now: number, w
   if (status.running) {
     const since = status.runningSince && sentence(t('automations.state.begun', { ago: agoText(status.runningSince, now, words) }));
     const waits = runs.find(run => run.waits && waitsWords(run.waits, words))?.waits;
-    return { state: 'working', text: t('automations.state.working'), detail: joined(since, waits && waitsWords(waits, words), waiting) };
+    return { state: 'working', text: t('automations.state.working'), detail: joined(since, waits && waitsWords(waits, words)?.replace(/[.。]$/, ''), waiting) };
   }
   if (status.waitsForExclusive) return { text: waitsForOther(status, words), ...below };
   if (missing) return {
