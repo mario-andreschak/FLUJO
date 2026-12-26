@@ -33,6 +33,7 @@ export default function MachineList({ sections, thisMachine, thisNote, nameOf, s
     <>
       <ListTools
         search={search}
+        found={sections.reduce((count, { entries }) => count + entries.length, 0)}
         onSearch={onSearch}
         view={show}
         views={SHOWN_PARTS.map((key) => ({ key, label: t(`machines.show.${key}`) }))}

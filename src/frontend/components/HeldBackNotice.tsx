@@ -18,7 +18,7 @@ export default function HeldBackNotice() {
   if (!value || value.chosen === 'localhost') return null;
   const leaveClosed = () => void request<NetworkExposure>(ADDRESS, 'PATCH', { chosen: 'localhost' }).then(show, readAgain);
   return (
-    <Alert severity="warning" sx={{ borderRadius: 0 }}>
+    <Alert role="note" severity="warning" sx={{ borderRadius: 0 }}>
       {t(value.isSignInSetUp ? 'people.reach.ready' : 'people.reach.heldBack')}
       <Box sx={{ ml: -1.5 }}>
         <QuietButton size="small" href="/settings?section=network">{t('people.reach.open')}</QuietButton>

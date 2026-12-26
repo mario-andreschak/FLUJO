@@ -26,6 +26,9 @@ export const Announcer = memo(function Announcer({ written, open, endedAt, state
   const [hasChanged, setChanged] = useState(false);
   const [words, setWords] = useState('');
   if (state !== firstState && !hasChanged) setChanged(true);
+  const [wasStopped, setWasStopped] = useState(false);
+  const isStopped = state === 'stopping' || (state === 'done' && wasStopped);
+  if (isStopped !== wasStopped) setWasStopped(isStopped);
 
   useEffect(() => {
     announcements.take(written && [
@@ -40,7 +43,7 @@ export const Announcer = memo(function Announcer({ written, open, endedAt, state
 
   return (
     <div style={visuallyHidden}>
-      <p role="status">{hasChanged && t(`chat.talk.state.${state}`, { app })}</p>
+      <p role="status">{hasChanged && t(`chat.talk.state.${state === 'done' && wasStopped ? 'stopped' : state}`, { app })}</p>
       <p role="log" aria-live="polite">{words}</p>
     </div>
   );

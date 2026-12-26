@@ -1,9 +1,11 @@
 import { createTheme, type Palette, type PaletteMode, type Shadows } from '@mui/material/styles';
 import { modalDefaults } from '@/frontend/components/ui/ModalRoot';
 import { themeColors } from './paletteTokens';
+import { spacesInNames } from './spacesInNames';
 
 const noShadows = Array.from({ length: 25 }, () => 'none') as Shadows;
 const TOUCH = '@media (pointer: coarse)';
+const FORCED_COLOURS = '@media (forced-colors: active)';
 
 export function createAppTheme(mode: PaletteMode) {
   const colors = themeColors[mode];
@@ -197,6 +199,11 @@ export function createAppTheme(mode: PaletteMode) {
           root: { padding: 16, '&:last-child': { paddingBottom: 16 } },
         },
       },
+      MuiButtonBase: {
+        styleOverrides: {
+          root: { '&:focus-visible': { outline: focusRing, outlineOffset: 2 } },
+        },
+      },
       MuiButton: {
         defaultProps: {
           disableElevation: true,
@@ -240,6 +247,7 @@ export function createAppTheme(mode: PaletteMode) {
               backgroundColor: colors.accentText,
               boxShadow: 'none',
             },
+            [FORCED_COLOURS]: { border: '1px solid' },
           },
           outlined: {
             color: colors.text,
@@ -391,6 +399,7 @@ export function createAppTheme(mode: PaletteMode) {
             },
           },
           paper: { ...overlay, borderRadius: 10 },
+          listbox: { '& .MuiAutocomplete-option.Mui-focusVisible': { outline: focusRing, outlineOffset: -2 } },
         },
       },
       MuiCheckbox: {
@@ -434,8 +443,8 @@ export function createAppTheme(mode: PaletteMode) {
             '&.Mui-disabled, &.Mui-checked.Mui-disabled': { color: colors.text3 },
             '&.Mui-disabled + .MuiSwitch-track': { backgroundColor: colors.line, opacity: 1 },
           },
-          thumb: { width: 18, height: 18, boxShadow: 'none' },
-          track: { borderRadius: 12, backgroundColor: colors.strong, opacity: 1 },
+          thumb: { width: 18, height: 18, boxShadow: 'none', [FORCED_COLOURS]: { border: '9px solid' } },
+          track: { borderRadius: 12, backgroundColor: colors.strong, opacity: 1, [FORCED_COLOURS]: { border: '1px solid' } },
           sizeSmall: {
             width: 40,
             height: 28,
@@ -473,6 +482,7 @@ export function createAppTheme(mode: PaletteMode) {
         },
       },
       MuiMenu: {
+        defaultProps: { slotProps: { list: spacesInNames() } },
         styleOverrides: {
           paper: { ...overlay, borderRadius: 10 },
           list: { padding: 4 },
@@ -486,6 +496,7 @@ export function createAppTheme(mode: PaletteMode) {
             fontSize: 14,
             '&:hover': { backgroundColor: colors.hover },
             '&.Mui-selected': { backgroundColor: colors.selected },
+            '&:focus-visible': { outline: focusRing, outlineOffset: -2 },
             [TOUCH]: { minHeight: 44 },
           },
         },

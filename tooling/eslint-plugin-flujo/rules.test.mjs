@@ -1032,3 +1032,18 @@ tester.run('wheel-stop-through-listener', rules['wheel-stop-through-listener'], 
     uiBad('function View() { const zoom = event => event.preventDefault(); return <div onWheel={zoom} />; }', 'passive'),
   ],
 });
+
+tester.run('heard-as-seen', rules['heard-as-seen'], {
+  valid: [
+    ui("import StarRounded from '@mui/icons-material/StarRounded'; const view = <StarRounded titleAccess={t('ui.list.starred')} />;"),
+    ui("import { StarRounded } from '@mui/icons-material'; const view = <button aria-label={name}><StarRounded /></button>;"),
+    ui('const view = <><Field type="search" /><Found search={search} count={found.length} /></>;'),
+    ui('const view = <><input type="search" /><span role="status">{count}</span></>;'),
+    ui('const view = <SearchField search={search} found={found.length} />;'),
+  ],
+  invalid: [
+    uiBad("import StarRounded from '@mui/icons-material/StarRounded'; const view = <StarRounded role='img' aria-label={starred} />;", 'icon'),
+    uiBad("import { ListSubheader } from '@mui/material';", 'heading'),
+    uiBad('const view = <><Field type="search" /><List /></>;', 'search'),
+  ],
+});

@@ -46,6 +46,8 @@ export interface NewAgentSheetProps {
   onConnectAi: () => void;
   /** Something new is there. */
   onChanged: () => void;
+  /** This agent is new, and its page opens now. */
+  onMade: (id: string) => void;
   /** An agent was built while the sheet was closed. */
   onReady: (id: string, name: string) => void;
   onPackageRemoved: (name: string, deleted: DeletedSummary, onRestored: () => void) => void;
@@ -75,7 +77,9 @@ export default function NewAgentSheet(props: NewAgentSheetProps) {
 
   const showAgent = (id: string) => {
     onChanged();
-    if (creating) navigation.become(id);
+    if (!creating) return;
+    props.onMade(id);
+    navigation.become(id);
   };
   const building = useBuildAgent(({ id, name }) => {
     setWish({});

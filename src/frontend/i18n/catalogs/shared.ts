@@ -1,6 +1,24 @@
 import type { MessageRow } from '../schema';
 
 export const sharedMessageRows = {
+  'reach.lost': [
+    'FLUJO cannot be reached right now. What you typed stays here, and this page goes on by itself as soon as FLUJO answers.',
+    'No se puede llegar a FLUJO en este momento. Lo que has escrito se queda aquí y esta página sigue sola en cuanto FLUJO responda.',
+    'FLUJO ist gerade nicht zu erreichen. Was du geschrieben hast, bleibt hier, und diese Seite geht von selbst weiter, sobald FLUJO antwortet.',
+    'FLUJO est injoignable pour le moment. Ce que vous avez écrit reste ici, et cette page continue d’elle-même dès que FLUJO répond.',
+    'FLUJO non è raggiungibile in questo momento. Quello che hai scritto resta qui e questa pagina va avanti da sola appena FLUJO risponde.',
+    'Não é possível chegar ao FLUJO neste momento. O que você escreveu fica aqui, e esta página continua sozinha assim que o FLUJO responder.',
+    '现在无法连接到 FLUJO。你写的内容会留在这里，FLUJO 一有回应，此页面就会自动继续。',
+  ],
+  'reach.closed': [
+    'FLUJO was closed for other devices. On the computer it runs on, the page “Phone” opens it again. What you typed stays here until then.',
+    'FLUJO se cerró para otros dispositivos. En el ordenador donde funciona, la página «Teléfono» lo vuelve a abrir. Lo que has escrito se queda aquí hasta entonces.',
+    'FLUJO wurde für andere Geräte geschlossen. Auf dem Computer, auf dem es läuft, öffnet die Seite „Handy“ es wieder. Was du geschrieben hast, bleibt bis dahin hier.',
+    'FLUJO a été fermé aux autres appareils. Sur l’ordinateur où il tourne, la page « Téléphone » le rouvre. Ce que vous avez écrit reste ici d’ici là.',
+    'FLUJO è stato chiuso per gli altri dispositivi. Sul computer su cui gira, la pagina “Telefono” lo riapre. Quello che hai scritto resta qui fino ad allora.',
+    'O FLUJO foi fechado para outros dispositivos. No computador em que ele funciona, a página “Celular” o abre de novo. O que você escreveu fica aqui até lá.',
+    'FLUJO 已对其他设备关闭。在运行它的电脑上，可以通过“手机”页面重新开放。在此之前，你写的内容会留在这里。',
+  ],
   'common.deleteConfirm.title': ['Delete “{name}”?', '¿Eliminar «{name}»?', '„{name}“ löschen?', 'Supprimer « {name} » ?', 'Eliminare “{name}”?', 'Excluir “{name}”?', '删除“{name}”？'],
   'common.deleteConfirm.body': ['This can’t be undone.', 'No se puede deshacer.', 'Das lässt sich nicht rückgängig machen.', 'Cette action est irréversible.', 'Questa azione non può essere annullata.', 'Isso não pode ser desfeito.', '此操作无法撤销。'],
   'common.whoChangedWhat': ['Who changed what', 'Quién cambió qué', 'Wer hat was geändert', 'Qui a modifié quoi', 'Chi ha modificato cosa', 'Quem alterou o quê', '谁改了什么'],
@@ -108,6 +126,8 @@ export const sharedMessageRows = {
   'ui.list.show': ['Show', 'Mostrar', 'Anzeigen', 'Afficher', 'Mostra', 'Mostrar', '显示'],
   'ui.list.more': ['More for this list', 'Más para esta lista', 'Mehr für diese Liste', 'Plus pour cette liste', 'Altro per questo elenco', 'Mais para esta lista', '此列表的更多操作'],
   'ui.list.moreFor': ['More for {name}', 'Más para {name}', 'Mehr für {name}', 'Plus pour {name}', 'Altro per {name}', 'Mais para {name}', '{name} 的更多操作'],
+  'ui.list.found.one': ['{count} found', '{count} encontrado', '{count} gefunden', '{count} trouvé', '{count} trovato', '{count} encontrado', '找到 {count} 项'],
+  'ui.list.found.other': ['{count} found', '{count} encontrados', '{count} gefunden', '{count} trouvés', '{count} trovati', '{count} encontrados', '找到 {count} 项'],
   'ui.list.nothingFound': ['Nothing found.', 'No se encontró nada.', 'Nichts gefunden.', 'Rien trouvé.', 'Non è stato trovato nulla.', 'Nada encontrado.', '没有找到。'],
   'ui.list.chooseSeveral': ['Choose several', 'Elegir varios', 'Mehrere auswählen', 'En choisir plusieurs', 'Scegline più di uno', 'Escolher vários', '选择多个'],
   'ui.list.chooseAll': ['Choose all', 'Elegir todos', 'Alle auswählen', 'Tout choisir', 'Scegli tutti', 'Escolher todos', '全选'],
@@ -154,4 +174,6 @@ export const sharedMessageRows = {
   'ui.moreOptions': ['More options', 'Más opciones', 'Weitere Optionen', 'Plus d’options', 'Altre opzioni', 'Mais opções', '更多选项'],
   'ui.tryAgain': ['Try again', 'Intentar de nuevo', 'Noch einmal versuchen', 'Réessayer', 'Riprova', 'Tentar de novo', '重试'],
   'ui.undo': ['Undo', 'Deshacer', 'Rückgängig', 'Annuler', 'Annulla', 'Desfazer', '撤销'],
+  'ui.undone': ['Brought back', 'Recuperado', 'Zurückgeholt', 'Rétabli', 'Ripristinato', 'Recuperado', '已恢复'],
+  'ui.undoKey': ['Ctrl+Z', 'Ctrl+Z', 'Strg+Z', 'Ctrl+Z', 'Ctrl+Z', 'Ctrl+Z', 'Ctrl+Z'],
 } satisfies Record<string, MessageRow>;

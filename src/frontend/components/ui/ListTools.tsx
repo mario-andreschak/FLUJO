@@ -9,6 +9,8 @@ import { ForOneself } from '@/frontend/access/LookOnly';
 
 export interface ListToolsProps<View extends string> {
   search: string;
+  /** How many lines are left of the list. */
+  found: number;
   onSearch: (search: string) => void;
   view: View;
   /** What the list shows and how it is grouped, as one choice. */
@@ -19,12 +21,12 @@ export interface ListToolsProps<View extends string> {
 }
 
 /** Stands above a list: search, one choice for what it shows, and the rest. */
-export default function ListTools<View extends string>({ search, onSearch, view, views, onView, more }: ListToolsProps<View>) {
+export default function ListTools<View extends string>({ search, found, onSearch, view, views, onView, more }: ListToolsProps<View>) {
   const { t } = useI18n();
   return (
     <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start', mb: 1.5 }}>
       <Stack direction="row" useFlexGap spacing={1} sx={{ flex: 1, minWidth: 0, flexWrap: 'wrap', alignItems: 'center' }}>
-        <SearchField search={search} onSearch={onSearch} sx={{ flex: '1 1 152px', minWidth: 0 }} />
+        <SearchField search={search} found={found} onSearch={onSearch} sx={{ flex: '1 1 152px', minWidth: 0 }} />
         <ForOneself>
           <TextField
             select
