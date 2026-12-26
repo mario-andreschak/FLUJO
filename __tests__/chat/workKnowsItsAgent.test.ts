@@ -1,6 +1,7 @@
 /** A chat that keeps no copy of its agent has one while it works, so what is deleted meanwhile stays until it ends. */
 import type { Flow } from '@/shared/types/flow';
 import type { StorageKey } from '@/shared/types/storage';
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
@@ -87,6 +88,24 @@ it.each([
   await flujo.ai.goOn('begin', callOfApp());
   await flujo.ai.goOn(`answer of ${app}`, 'All done.');
   expect(await work).toMatchObject({ status: 200, answer: { choices: [{ message: { content: 'All done.' } }] } });
+});
+
+it('ends the work of a chat of 3.51.4 that waited for a yes with its app, which is deleted after it goes on', async () => {
+  await flujo.api().sendMessage(chat, { clientId: 'begin', text: 'begin', when: 'after', setup: { answerer: { kind: 'agent', id: agent, name: agent }, apps: [], level: 'ask' } });
+  await flujo.ai.goOn('begin', callOfApp());
+  const matters = async () => (await flujo.api().openChat(chat, {})).matters;
+  await waitUntil(async () => (await matters()).length === 1, { waitingFor: 'the question' });
+  await flujo.rest();
+  await flujo.restart(async () => {
+    const file = flujo.inDb('conversations', `${chat}.json`);
+    const { flowSnapshot: _copy, chosen: _chosen, ...saved } = JSON.parse(await fs.readFile(file, 'utf8'));
+    await fs.writeFile(file, JSON.stringify(saved));
+  });
+  await flujo.api().answerMatter((await matters())[0].id, { action: 'approve' });
+  await waitUntil(() => flujo.ai.isThinkingAbout(`answer of ${app}`), { waitingFor: 'the AI to think' });
+  expect(await ask('DELETE', `/api/mcp/servers/${app}`)).toMatchObject({ status: 200, answer: { deleted: { runningChats: 1 } } });
+  await flujo.ai.goOn(`answer of ${app}`, 'All done.');
+  await waitUntil(async () => (await flujo.api().openChat(chat, {})).messages.at(-1)?.content === 'All done.', { waitingFor: 'the answer' });
 });
 
 it('still takes the newest agent for every answer', async () => {

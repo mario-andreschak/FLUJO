@@ -19,6 +19,18 @@ import { renameAppInSkillApprovals } from './skillApprovalRegistry';
 
 const log = createLogger('backend/services/mcp/serverRename');
 
+/** One that cannot follow now keeps none of the others from it. */
+async function eachByItself<Item extends { id: string }>(items: readonly Item[], follow: (item: Item) => Promise<unknown>): Promise<void> {
+  for (const item of items) {
+    await follow(item).catch((error: unknown) => {
+      if (isFence(error)) throw error;
+      log.warn('Something that uses a renamed app does not know its new name yet', { id: item.id, error });
+    });
+  }
+}
+
+const isFence = (error: unknown): boolean => error instanceof BundledFlujoWorkloadError || error instanceof McpRuntimeAuthorityRetirementError;
+
 async function renameInAgents(from: string, to: string): Promise<void> {
   const names = new Map([[from, to]]);
   const editor = await currentSharedEditor();
@@ -31,9 +43,9 @@ async function renameInAgents(from: string, to: string): Promise<void> {
 }
 
 async function renameInAgentsWithMemory(from: string, to: string): Promise<void> {
-  for (const persona of await listPersonas()) {
+  await eachByItself(await listPersonas(), async (persona) => {
     if (appsOfPersona(persona, await listPersonaAppGrants(persona.id)).has(from)) await releasePersonaApp(persona.id, from, { replaceWith: to });
-  }
+  });
 }
 
 const renameInAutomations = async (from: string, to: string): Promise<void> =>
@@ -48,7 +60,7 @@ async function follow(from: string, to: string): Promise<void> {
     renameInAgents, renameInAgentsWithMemory, renameInAutomations,
   ]) {
     await rename(from, to).catch((error: unknown) => {
-      if (error instanceof BundledFlujoWorkloadError || error instanceof McpRuntimeAuthorityRetirementError) throw error;
+      if (isFence(error)) throw error;
       log.warn(`"${from}" is called "${to}" now, but not everything that uses it knows that yet`, error);
     });
   }

@@ -179,6 +179,11 @@ export async function takeNextSetup(conversationId: string, chat: SharedState, m
     putInPlace(chat, { flowId: '', personaTargetId: memory, requireApproval: chat.requireApproval });
     chat.nextSetup = chosen;
   }
+  await takeNewestCopy(conversationId, chat);
+}
+
+/** Gives a chat that works with the newest version of its agent a copy of that, which stays while this answer is given. */
+export async function takeNewestCopy(conversationId: string, chat: SharedState): Promise<void> {
   const follows = followsSavedAgent(chat);
   if (!follows && !chat.chosen?.newest && !await savedAgentInstead(chat)) return;
   let copy: Flow | undefined;

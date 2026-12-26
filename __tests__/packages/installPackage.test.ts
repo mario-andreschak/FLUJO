@@ -374,7 +374,7 @@ describe('installPackage — GitHub servers', () => {
     expect(preview.preview?.servers[0]).toEqual(expect.objectContaining({
       installCommand: 'pnpm install --frozen-lockfile',
       buildCommand: 'pnpm run build',
-    }));
+    }), { stays: true });
     expect(installGithubServerMock).not.toHaveBeenCalled();
 
     await installPackage({
@@ -396,7 +396,7 @@ describe('installPackage — GitHub servers', () => {
       argTemplates: undefined,
       disabled: undefined,
       folder: 'github-pkg',
-    });
+    }, { stays: true });
   });
 
   it('runs only the commands that were reviewed when the registry changes after the preview', async () => {
