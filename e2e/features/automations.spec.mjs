@@ -3,9 +3,10 @@ import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-a
 import { cutOff } from './page-checks.ts';
 
 let environment;
+let chatOfRun;
 
 const AUTOMATIONS = [
-  { id: 'news', name: 'Morning news', trigger: { type: 'schedule', cron: '0 8 * * *' }, prompt: 'Say good morning.' },
+  { id: 'news', name: 'Morning news', trigger: { type: 'schedule', cron: '0 8 * * *' }, prompt: 'Say good morning.', saveConversations: true },
   { id: 'invoices', name: 'New invoices from the shared folder of the accounting department', trigger: { type: 'file-watch', path: '/tmp/invoices', events: ['add'] }, folder: 'Office' },
   { id: 'report', name: 'Weekly report', trigger: { type: 'webhook', token: 'only-in-this-check' }, enabled: false, overlapStrategy: 'skip', emergency: true },
 ];
@@ -18,6 +19,8 @@ test.beforeAll(async ({ playwright }) => {
   for (const automation of AUTOMATIONS) {
     expect((await flujo.post('/api/planned-executions', { data: { enabled: true, prompt: '', flowId, ...automation } })).ok()).toBe(true);
   }
+  const { record } = await (await flujo.post('/api/planned-executions/news/run')).json();
+  chatOfRun = record.conversationId;
   await flujo.dispose();
 });
 
@@ -113,6 +116,19 @@ test('a sheet that is closed too early brings everything back', async ({ page })
   await expect(form).toBeHidden();
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(form.getByLabel('Message to the agent')).toHaveValue('Read the news.');
+});
+
+test('the chat of a run says in words why it ran, and nothing in it is wider than the window', async ({ page }) => {
+  await open(page, `/chat?conversation=${chatOfRun}`);
+  const message = page.locator('[data-message]').filter({ hasText: 'Say good morning.' });
+  await expect(message).toContainText(/Started by hand · Next: /);
+  await expect(message.getByText('executionName')).toBeHidden();
+  await expect.poll(() => cutOff(page)).toEqual([]);
+  await message.getByText('Details', { exact: true }).click();
+  await expect(message.getByText('executionName')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('main *')]
+    .filter(part => !part.parentElement.closest('pre') && part.getBoundingClientRect().right > innerWidth)
+    .map(part => part.outerHTML.slice(0, 100)))).toEqual([]);
 });
 
 for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }, { locale: 'fr-FR', colorScheme: 'dark' }]) {
