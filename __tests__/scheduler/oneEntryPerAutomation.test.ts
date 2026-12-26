@@ -1,5 +1,7 @@
 /** An automation is one entry of the chat list, with the newest thing it said. Real routes, runs and files. */
-import { chatGroupOf, isUnread, type ConversationListItem } from '@/shared/types/chatPage';
+import { chatsWhereSaid } from '@/frontend/chat/store/said';
+import type { ChatPageState } from '@/frontend/chat/store/state';
+import { chatGroupOf, isInChatList, isUnread, type ConversationListItem } from '@/shared/types/chatPage';
 import type { PlannedExecution, RunRecord } from '@/shared/types/plannedExecution';
 import { chatWithJim } from '../helpers/chatWithJim';
 import { waitUntil } from '../helpers/waitFor';
@@ -121,4 +123,12 @@ it('keeps its place when a person goes on in the answer', async () => {
   await jim.flujo.rest();
   const next = await run(talks, 'Two.');
   expect((await rowsOf(talks)).map(({ id }) => id).sort()).toEqual([conversationId, next.conversationId].sort());
+});
+
+it('finds what an earlier run said, though only the newest has a row', () => {
+  const run = (id: string, newest: string) => ({ id, title: 'Rent', createdAt: 1, updatedAt: 1, status: 'completed', automation: { newest, tell: 'always' } }) as unknown as ConversationListItem;
+  const rows = new Map([run('earlier', 'latest'), run('latest', 'latest')].map(row => [row.id, row]));
+  expect([...rows.values()].filter(row => isInChatList(row, {})).map(({ id }) => id)).toEqual(['latest']);
+  const said = { query: { q: 'gas bill' }, places: new Map([['earlier', []]]) } as unknown as ChatPageState['said'];
+  expect(chatsWhereSaid({ said, rows, list: { order: ['latest'], more: false } as unknown as ChatPageState['list'] })).toEqual(['earlier']);
 });

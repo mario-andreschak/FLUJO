@@ -6,10 +6,7 @@ import {
   chatNewsAt, chatStateOf, chatTimeOf, isInChatList, isUnread, matterOfEnd,
   type ChatMarks, type ConversationListItem, type Matter, type MatterOptions,
 } from '@/shared/types/chatPage';
-import type { PlannedExecution } from '@/shared/types/plannedExecution';
-import { StorageKey } from '@/shared/types/storage';
 import { shortTurn } from '@/utils/shortTurn';
-import { loadItem } from '@/utils/storage/backend';
 
 const hasFailed = (row: ConversationListItem) => chatStateOf(row) === 'failed';
 
@@ -33,7 +30,8 @@ async function runsByAutomation(personas: boolean): Promise<Record<string, Conve
  * newest failure of each, until somebody has seen it, and as long as the automation has not run since.
  */
 export async function failedAutomations(personas: boolean): Promise<Matter[]> {
-  const [runs, automations] = await Promise.all([runsByAutomation(personas), loadItem<PlannedExecution[]>(StorageKey.PLANNED_EXECUTIONS, [])]);
+  const { getSchedulerService } = await import('@/backend/services/scheduler');
+  const [runs, automations] = await Promise.all([runsByAutomation(personas), getSchedulerService().listConfigs()]);
   const known = new Set(automations.map(({ id }) => id));
   return Object.entries(runs).flatMap(([automation, rows]): Matter[] => {
     const failed = maxBy(rows.filter(hasFailed), chatNewsAt);

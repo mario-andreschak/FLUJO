@@ -5,10 +5,10 @@ import { TicketsSection, useOpenTickets } from '@/frontend/components/Tickets/Ti
 import { MainThingIsElsewhere, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useOptionalTheme } from '@/frontend/contexts/ThemeContext';
-import { NewAnswers } from './NewAnswers';
 import { useReading, type Reading } from '@/frontend/hooks/useReading';
 import { doesSomethingGoOn } from './goesOn';
 import { WhatGoesOn } from './lazily';
+import { NewAnswers } from './NewAnswers';
 import { Notices } from './setup/Notices';
 import { problemId, type ChatPageState } from './store';
 import { useChatStore } from './store/react';

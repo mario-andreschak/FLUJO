@@ -78,9 +78,11 @@ The box **Google sign-in for Antigravity** sits under **Add an AI →
 Google Antigravity** and in the connection of an Antigravity model without an API
 key.
 
-1. It first says "Checking the Google sign-in of Antigravity on this
-   computer…". This is the model list loading; it starts agy on the Google
-   account.
+1. Under **Add an AI** it offers **Sign in with Google**, and below it "I am
+   signed in" for a sign-in that is already there. Nothing starts agy before one
+   of them is pressed. In the connection of a saved model it says "Checking the
+   Google sign-in of Antigravity on this computer…": this is the model list
+   loading; it starts agy on the Google account.
 2. "Signed in to Google through Antigravity on this computer." means you are
    ready. **Sign out** signs agy on this computer out of Google (it asks once
    more first).
@@ -120,8 +122,8 @@ What FLUJO does and never does with the Google sign-in:
   stopped. The box says so, and its spinner can last that long. Runs that start
   meanwhile wait until the sign-in or sign-out is done.
 - agy has no setting that stops it from opening a browser. On a desktop that
-  is not signed in, a check of the sign-in (**Use** or **Test it**, the first
-  look at the model list, a turn or a sign-out) can make agy open Google's sign-in page in a browser on the
+  is not signed in, a check of the sign-in (**Use**, "I am signed in" or
+  **Test it**, the model list of a saved model, a turn or a sign-out) can make agy open Google's sign-in page in a browser on the
   computer running FLUJO by itself. FLUJO waits at most 30 seconds for agy's
   answer, then says Antigravity is not signed in, and that a sign-in page that
   opened by itself can be closed. Use **Sign in with Google** in the box instead.

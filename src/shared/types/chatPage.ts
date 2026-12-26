@@ -251,13 +251,16 @@ function isShownRun(row: ConversationListItem, isWhole: boolean): boolean {
 }
 
 /** Which chats a list holds. Shared, so that a changed chat enters and leaves a list without asking the server. */
-export function isInChatList(row: ConversationListItem, query: ChatListQuery): boolean {
+export const isInChatList = (row: ConversationListItem, query: ChatListQuery): boolean =>
+  fitsQuery(row, query) && (query.view === 'deleted' || isShownRun(row, (query.view ?? 'active') !== 'active'));
+
+/** Whether a chat fits the filters, also an earlier run of an automation, which has no row of its own in the list. */
+export function fitsQuery(row: ConversationListItem, query: ChatListQuery): boolean {
   if (row.parentConversationId || row.isMemoryUpkeep) return false;
   const view = query.view ?? 'active';
   if ((view === 'deleted') !== (row.deletedAt !== undefined)) return false;
   if (view === 'active' && row.archivedAt !== undefined) return false;
   if (view === 'archived' && row.archivedAt === undefined) return false;
-  if (view !== 'deleted' && !isShownRun(row, view !== 'active')) return false;
   if (query.state !== undefined && (query.state === 'needs-you' ? chatGroupOf(row) : chatStateOf(row)) !== query.state) return false;
   if (query.source !== undefined && sourceOf(row) !== query.source) return false;
   if (query.agent !== undefined && row.agentName !== query.agent) return false;
