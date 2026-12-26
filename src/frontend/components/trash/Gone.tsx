@@ -7,7 +7,7 @@ import { EmptyState, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { useGone } from '@/frontend/hooks/useGone';
-import { trashService } from '@/frontend/services/trash';
+import { needsInvitation, trashService } from '@/frontend/services/trash';
 import type { GoneKind, GoneThing, MissingInChat } from '@/shared/types/gone';
 
 /** Says that something is gone, by the name it had last. */
@@ -34,7 +34,7 @@ export function BringItBack({ gone: { trashId }, isMain, onBack }: {
       {isMain ? <MainButton {...way} /> : <QuietButton changes {...way} />}
       {failed !== undefined && (
         <Typography component="span" role="alert" color="error">
-          {t(code === 'PEER_REFUSED' || code === 'NOT_LINKED' ? 'gone.needsInvitation' : 'gone.failed')}
+          {t(needsInvitation(code) ? 'gone.needsInvitation' : 'gone.failed')}
         </Typography>
       )}
     </>

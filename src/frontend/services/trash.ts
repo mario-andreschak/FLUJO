@@ -11,6 +11,9 @@ export class TrashError extends Error {
   }
 }
 
+/** The other machine cut the connection itself, so nothing here can connect it again. */
+export const needsInvitation = (code: string | undefined): boolean => code === 'PEER_REFUSED' || code === 'NOT_LINKED';
+
 async function request(address: string, init?: RequestInit): Promise<unknown> {
   const response = await fetch(address, init);
   if (response.ok) return response.json();

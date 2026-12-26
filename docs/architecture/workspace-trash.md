@@ -53,6 +53,14 @@ One line shows it: `src/frontend/components/trash/Gone.tsx`. It names the thing 
 
 A disconnected machine belongs to the installation and not to a workspace, so its record stays with the links (`linkStore.ts`, `ended`). For 30 days `POST /api/fleet/links/deleted/{machineId}` connects it again without an invitation: both sides still know each other's key. When the other side has cut the connection itself, it refuses, and then only an invitation helps. The page shows these machines in the same "Recently deleted".
 
+## Workspaces
+
+A deleted workspace keeps its folder. An empty file `.deleted` in it says so, and its time is when that was (`src/utils/workspace.ts`), so nothing that has a file open can stand in the way and a crash leaves nothing half done. From that moment no list has it and no request can choose it. `workspaceDeletion.ts` then lays it to rest in the background: new runs wait, the automations stop, the chats at work go into its trash as they stand, and its apps close. When it comes back, all of that is undone, and the chats go on from their last words.
+
+After 30 days, or with "Delete for good", the folder goes. Whatever a program still holds goes with the next look, once an hour. The name of the folder is not used again before FLUJO has started anew.
+
+A window that is still open in it is covered by `AccessEnded.tsx`: what happened, until when it can come back, "Bring it back", the way to another workspace, and the text typed so far. What the person was saving waits and is saved once the workspace is back. A link into it, or a new start, shows the same (`WaitingRoom.tsx`).
+
 ## Deleting with a plan
 
 `DELETE /api/flow/{id}`, `DELETE /api/mcp/servers/{name}` and `POST /api/packages/uninstall` still take a `plan` that says what each place uses instead. Those choices are carried out first; then the thing goes to the trash like any other.
