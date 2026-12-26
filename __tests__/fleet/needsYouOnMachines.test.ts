@@ -512,14 +512,17 @@ it('says to a linked machine which automations could not finish, once for each, 
     kind: 'decision', source: 'automation', title: 'News', text: 'No answer in news-2', actions: ['retry', 'put-away'], options: { error: { message: 'No answer in news-2' } },
   });
 
-  const seen = async (id: string) => PATCH(request('/v1/chat/conversations/marks', {
+  const seen = async (id: string, seenAt: number | null = Date.now() + 60_000) => PATCH(request('/v1/chat/conversations/marks', {
     method: 'PATCH', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ updates: [{ id, marks: { seenAt: Date.now() + 60_000 } }], olderFailures: true }),
+    body: JSON.stringify({ updates: [{ id, marks: { seenAt } }], olderFailures: true }),
   }) as never);
   await seen('news-2');
   await seen('shop-1');
   expect(Object.keys((await loadConversationMarks()).marks).toSorted()).toEqual(['news-1', 'news-2', 'shop-1']);
   expect(await failed()).toEqual(['news-2~ended']);
+  await seen('news-2', null);
+  const { marks } = await loadConversationMarks();
+  expect([marks['news-1']?.seenAt, marks['news-2']?.seenAt]).toEqual([0, 0]);
   await run('news-3', 'News', Date.now() + 120_000, { status: 'completed', lastError: undefined });
   expect(await failed()).toEqual([]);
 });
