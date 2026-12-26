@@ -6,6 +6,7 @@ import type { ReadingColumnProps, TalkHandle, TalkSlot, TalkStep } from '@/front
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import type { OwnMessage } from '@/frontend/chat/store';
 import type { ChatRun, Matter } from '@/shared/types/chatPage';
+import { composeTriggerPrompt } from '@/shared/utils/automationMessage';
 import { answers, asks, calls, pagesOf, results } from './talkFixtures';
 import { letTheBrowserMeasure } from '../../../helpers/browserParts';
 
@@ -56,6 +57,23 @@ describe('ReadingColumn', () => {
   it('names the files that did not go to the outside agent that answers', () => {
     show({ pages: pagesOf([asks('1', 'Look at it'), answers('2', 'I see nothing.', { filesLeftOut: [{ type: 'file', name: 'plan.dwg' }, { type: 'audio' }] })]) });
     expect(screen.getByText('This agent does not take files of this kind. Not sent: plan.dwg, a recording')).toBeTruthy();
+  });
+
+  it('says in words why an automation ran, and shows what it was told as its message', () => {
+    const at = new Date(2026, 4, 4, 12).getTime();
+    const nextPlannedRun = new Date(2026, 4, 5, 8).toISOString();
+    show({ pages: pagesOf([
+      asks('1', composeTriggerPrompt('Say one word.', {}, { trigger: 'manual', nextPlannedRun }), { timestamp: at }),
+      answers('2', 'Hello', { timestamp: at }),
+    ]) });
+    expect(screen.getByText(/^Started by hand · Next: Tue, May 5, 8:00\sAM$/)).toBeTruthy();
+    const message = screen.getByText('Say one word.').closest<HTMLElement>('[data-message]')!;
+    expect(message.textContent).not.toContain('Run info');
+    const details = within(message).getByText('Details').closest('details')!;
+    expect(details.open).toBe(false);
+    expect(within(details).getByText(/"nextPlannedRun"/)).toBeTruthy();
+    fireEvent.focus(message);
+    expect(within(message).queryByRole('button', { name: 'Edit' })).toBeNull();
   });
 
   it('folds finished work into one line that opens it', () => {

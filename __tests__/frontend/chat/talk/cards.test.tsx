@@ -279,6 +279,15 @@ describe('what waits for the person', () => {
     expect(within(card).queryByText(/Try again\./)).toBeNull();
   });
 
+  it.each([
+    ['authorization', /^Check your plan with the provider/, true],
+    ['context_limit', /^Use an AI that can read more/, true],
+    ['network', /^Check the internet connection, then try again/, false],
+  ] as const)('says what helps against "%s" where one cannot try again, unless the help is to try again', async (errorClass, help, isSaid) => {
+    await withMatter({ kind: 'decision', text: 'Failed', actions: ['put-away'], options: { error: { message: 'raw words', errorClass } } });
+    expect(screen.queryByText(help) !== null).toBe(isSaid);
+  });
+
   it('asks for a helper by its name, not by the name of a tool', async () => {
     const asks = { tool: 'call_subflow_k_che', reason: 'every' as const, helper: 'Köche' };
     await withMatter({

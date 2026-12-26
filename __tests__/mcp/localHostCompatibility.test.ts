@@ -35,10 +35,21 @@ it.each(['bash', 'browser', 'filesystem', 'flujo', 'installed-third-party'])('ad
   await expect(assertHostMcpLaunchAllowed(mockConfig)).resolves.not.toThrow();
 });
 
+it.each(['localhost', 'network', 'public'])('starts an app the same way when FLUJO is open for %s', async exposure => {
+  process.env.FLUJO_EXPOSURE_MODE = exposure;
+  await expect(assertHostMcpLaunchAllowed(mockConfig)).resolves.toBeUndefined();
+});
+
+it('keeps a running app when only the way FLUJO is reached changes', async () => {
+  const transport = { start: jest.fn(async () => undefined) };
+  attachLocalHostLaunch(transport, mockConfig, { isolateRuntimeHome: false });
+  process.env.FLUJO_EXPOSURE_MODE = 'network';
+  await expect(getLocalHostLaunch(transport)!.assertCurrent(mockConfig)).resolves.toBeUndefined();
+});
+
 it.each([
   ['FLUJO_OWNER_AUTH_FILE', ''], ['FLUJO_MCP_TRUSTED_HOST_FILE', 'missing'],
   ['FLUJO_MCP_ISOLATION_FILE', 'missing'], ['FLUJO_WORKER_MODE', '1'],
-  ['FLUJO_EXPOSURE_MODE', 'network'], ['FLUJO_EXPOSURE_MODE', 'public'],
 ])('does not downgrade %s=%s to the local path', async (name, value) => {
   process.env[name] = value;
   expect(localHostMcpAllowed(mockConfig)).toBe(false);

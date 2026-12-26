@@ -186,13 +186,16 @@ export function ChatRows(props: ChatRowsProps) {
             style={{ top: placed.top, height: placed.height }}
             aria-labelledby={headingId}
           >
-            <div className={styles.heading}>
+            <div className={`${styles.heading} ${isOpen ? styles.stays : ''}`}>
               <h3 id={headingId} className={needsYou ? styles.needsYou : undefined}>
                 <span>{groupNameOf(group, startOfToday, { t, formatDate })}</span>
                 {(needsYou || group.key === 'working') && <span>· {formatNumber(placed.chats)}</span>}
               </h3>
               {isOpen && (
-                <button type="button" className={styles.fewer} onClick={() => props.onOpenGroup(group.key, false)}>
+                <button type="button" className={styles.fewer} onClick={() => {
+                  showRow(layout.rows[placed.first], 'at the top');
+                  props.onOpenGroup(group.key, false);
+                }}>
                   {t('chat.list.showFewer')}
                 </button>
               )}

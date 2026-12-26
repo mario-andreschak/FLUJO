@@ -162,6 +162,7 @@ describe('closing tool servers nobody uses', () => {
     expect(runningPids()).toHaveLength(1);
     lease.lease!.release();
     await waitUntil(() => runningPids().length === 0);
+    await waitUntil(() => retiringServerConfig('tools') === undefined);
   }, 30_000);
 
   it('closes a server started by first use once it sat idle, and starts it again on the next call', async () => {

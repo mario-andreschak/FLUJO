@@ -4,6 +4,7 @@ import { A2A_UNREACHABLE_STATUS } from './a2aModels';
 import { APP_AWAY_WAIT_STATUS, APP_UPDATE_WAIT_STATUS } from './types/mcp/appWait';
 import { ANTIGRAVITY_RESTART_STATUS } from './types/model/antigravityProblems';
 import { ANTIGRAVITY_RUN_WAIT_STATUS } from './types/model/antigravitySignIn';
+import { isStatusLine } from './utils/statusLine';
 import { factsOf } from './utils/stepLineOf';
 
 function waitOf({ kind, state }: ModelStatusEvent): ChatRun['waitsFor'] {
@@ -97,7 +98,7 @@ export function chatRunAfter(before: ChatRun | undefined, event: ExecutionEvent)
     }
     case 'tool:progress': {
       const said = event.message?.trim().split(/\r?\n/).at(-1);
-      return said && run?.steps.some(step => step.id === event.toolCallId) ? withStep(run, event, event.toolCallId, { said, retryAt: undefined }) : run;
+      return said && !isStatusLine(said) && run?.steps.some(step => step.id === event.toolCallId) ? withStep(run, event, event.toolCallId, { said, retryAt: undefined }) : run;
     }
     case 'tool:call': return withStep(run, event, event.toolCallId, { ...factsOf(event), arguments: event.args });
     case 'tool:result':
