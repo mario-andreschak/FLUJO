@@ -1,9 +1,9 @@
 import { usePathname } from 'next/navigation';
 import { useSearchOf } from '@/frontend/hooks/useSearchOf';
-import { CHAT_PAGES, isChatPage } from '@/frontend/utils/chatAddresses';
+import { CHAT_PAGES, chatOfAddress } from '@/frontend/utils/chatAddresses';
 
 /** The chat this window shows. */
 export function useOpenedChatId(): string | undefined {
-  const chatId = useSearchOf(...CHAT_PAGES).get('conversation') ?? undefined;
-  return isChatPage(usePathname()) ? chatId : undefined;
+  const searchParams = useSearchOf(...CHAT_PAGES);
+  return chatOfAddress({ pathname: usePathname(), searchParams });
 }

@@ -10,6 +10,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useEditLease } from '@/frontend/hooks/useEditLease';
 import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import type { PartToTry } from '@/frontend/utils/chatAddresses';
+import { lazyEssential } from '@/frontend/lazy';
 import { trashService } from '@/frontend/services/trash';
 import type { AgentRow } from '@/shared/types/agents';
 import { DeletedMessage } from '@/frontend/components/trash/TrashActions';
@@ -24,7 +25,6 @@ import BuiltNote from './BuiltNote';
 import BuildTab, { ViewChoice } from './BuildTab';
 import ChangeWithAi from './ChangeWithAi';
 import CheckAgent from './CheckAgent';
-import ImproveTab from './ImproveTab';
 import PutAsideNote from './PutAsideNote';
 import ShareTab from './ShareTab';
 import TryPanel from './TryPanel';
@@ -32,6 +32,8 @@ import { useTry } from './useTry';
 import { useAgentState, useOpenedAgent } from './useAgentDocument';
 import { useAskFlujoAgent } from './useAskFlujoAgent';
 import VersionsTab from './VersionsTab';
+
+const ImproveTab = lazyEssential(() => import('./ImproveTab'), { name: 'ImproveTab', loading: () => <Spinner /> });
 
 export interface AgentPageProps {
   id: string;
