@@ -31,8 +31,9 @@ export function flujoQuestionOf(tool: AskedFlujoTool, given: Given, { about, who
   const who = worker ? [t('automations.form.choice', { what: t('chat.setup.who'), chosen: worker })] : [];
   switch (tool) {
     case 'create_planned_execution':
-      return given.enabled === false || !when
-        ? { title: t('flujo.asks.create_planned_execution.off', values), lines: [...(when ? [when] : []), ...who], said }
+      if (given.enabled === false) return { title: t('flujo.asks.create_planned_execution.off', values), lines: [...(when ? [when] : []), ...who], said };
+      return !when
+        ? { title: t('flujo.asks.create_planned_execution.start', values), lines: who, said }
         : { title: t('flujo.asks.create_planned_execution', { ...values, when }), lines: who, said };
     case 'update_planned_execution': {
       const lines = [...(when ? [when] : []), ...who];
