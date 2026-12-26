@@ -319,6 +319,7 @@ describe('one automation', () => {
     const runs = await screen.findByRole('region', { name: 'Last runs' }).catch(() => screen.getByText('Last runs').closest('section')!);
     const rows = await within(runs as HTMLElement).findAllByRole('listitem');
     expect(rows[0]).toHaveTextContent(/Done · 2 min · 1 problem reported/);
+    expect(rows[0]).toHaveTextContent(/Three urgent letters\./);
     expect(rows[1]).toHaveTextContent(/The run before was still going/);
     click(within(rows[0]).getByRole('button'));
     const sheet = await screen.findByRole('dialog');
@@ -725,6 +726,58 @@ it('begins with who answered last, the folder and the level of the last new chat
   await press('Save');
   await waitFor(() => expect(create).toHaveBeenCalled());
   expect(create.mock.calls[0][0]).toMatchObject({ flowId: '', modelId: 'claude', workFolder: 'C:/work/Invoices', approvalPolicy: 'pause' });
+});
+
+it('asks when it matters where nobody chose anything yet, as a new chat does', async () => {
+  const { create } = renderPage([], { address: '/automation/triggers?add=1' });
+  expect(await button('When it asks you: Ask when it matters')).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Who answers' })).toHaveValue('Research assistant'));
+  await press('Save');
+  await waitFor(() => expect(create).toHaveBeenCalled());
+  expect(create.mock.calls[0][0]).toMatchObject({ approvalPolicy: 'matters' });
+});
+
+it('names nobody who answers before everybody who can is known, and never one that is turned off', async () => {
+  rememberSetup({ answerer: { kind: 'memory', id: 'mia', name: 'Mia' } });
+  let bring = (_: unknown) => {};
+  renderPage([], { address: '/automation/triggers?add=1' });
+  jest.spyOn(personasService, 'list').mockReturnValue(new Promise(resolve => { bring = resolve as typeof bring; }));
+  const who = await screen.findByRole('combobox', { name: 'Who answers' });
+  await seconds(1);
+  expect(who).toHaveValue('');
+  expect(who).toHaveAttribute('placeholder', 'Loading…');
+  await act(async () => bring([{ id: 'mia', name: 'Mia', lifecycleState: 'disabled' }]));
+  await waitFor(() => expect(who).toHaveValue('Research assistant'));
+});
+
+it('has the apps and instructions of the chat it was made in, and lets a person change and remove them', async () => {
+  const given = { apps: [{ server: 'gmail' }], instructions: 'Amounts in euros.' };
+  const { update } = renderPage([mail({ given })], { address: '/automation/triggers?edit=mail' });
+  jest.spyOn(mcpService, 'loadServerConfigs').mockResolvedValue([{ name: 'gmail', shownName: 'Gmail' }] as never);
+  expect(await screen.findByRole('textbox', { name: 'Instructions' })).toHaveValue('Amounts in euros.');
+  type('Instructions', 'Amounts in dollars.');
+  await press('Save');
+  await waitFor(() => expect(update).toHaveBeenLastCalledWith('mail', { given: { ...given, instructions: 'Amounts in dollars.' } }));
+});
+
+it('needs no apps and no instructions', async () => {
+  const { update } = renderPage([mail({ given: { apps: [{ server: 'gmail' }], instructions: 'Amounts in euros.' } })], { address: '/automation/triggers?edit=mail' });
+  await screen.findByRole('textbox', { name: 'Instructions' });
+  type('Instructions', '');
+  await press(/^Apps and tools: /);
+  click(await screen.findByRole('checkbox', { name: /mail/i }));
+  await press('Save');
+  await waitFor(() => expect(update).toHaveBeenLastCalledWith('mail', { given: null }));
+});
+
+it.each([
+  ['problems', 'Tells you only when something is wrong.', 'When you hear from it: Only when something is wrong'],
+  ['never', 'Never tells you. Its answers stand only here.', 'When you hear from it: Never'],
+] as const)('says on its page and in its form when a person hears from it: %s', async (tell, rule, choice) => {
+  renderPage([mail({ tell })]);
+  expect(await screen.findByText(rule)).toBeInTheDocument();
+  await press('Edit');
+  expect(await button(choice)).toBeInTheDocument();
 });
 
 it('says that it needs FLUJO to be open, with the switch that starts FLUJO with the computer where there is one', async () => {

@@ -2,7 +2,8 @@
 import { chatsWhereSaid } from '@/frontend/chat/store/said';
 import type { ChatPageState } from '@/frontend/chat/store/state';
 import { chatGroupOf, isInChatList, isUnread, type ConversationListItem } from '@/shared/types/chatPage';
-import type { PlannedExecution, RunRecord } from '@/shared/types/plannedExecution';
+import { tellOf, type PlannedExecution, type RunRecord } from '@/shared/types/plannedExecution';
+import { asResultOfHelper } from '@/shared/utils/helperResult';
 import { chatWithJim } from '../helpers/chatWithJim';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -80,6 +81,9 @@ it('goes on with automations of older versions as the person had them', async ()
   const kept = await create('kept', { saveConversations: true });
   const silent = await create('silent', { saveConversations: false });
   expect([kept.tell, silent.tell]).toEqual(['always', 'never']);
+  const old = { saveConversations: false } as const;
+  expect([tellOf({ ...old, approvalPolicy: 'pause' }), tellOf({ ...old, approvalPolicy: 'matters' }), tellOf({ ...old, approvalPolicy: 'fail' }), tellOf({})])
+    .toEqual(['always', 'always', 'never', 'never']);
 });
 
 it('keeps only the newest chat of one that starts often, and those a person has to do with', async () => {
@@ -111,6 +115,28 @@ it('stays pinned with the next answer, and does not bring back the one before wh
   expect(await rowsOf(pinned)).toEqual([]);
   const third = await run(pinned, 'Three.');
   expect((await rowsOf(pinned)).map(({ id }) => id)).toEqual([third.conversationId]);
+});
+
+it('is found by a link to its answer also when it is pinned, and all its chats after it was deleted', async () => {
+  const invoices = await create('found');
+  const first = await run(invoices, 'One.');
+  const second = await run(invoices, 'Two.');
+  await jim.flujo.api().markChats([second.conversationId], { pinned: true });
+  const [found] = await list({ automation: invoices.id, view: 'all', limit: 1 });
+  expect(found.automation?.newest).toBe(second.conversationId);
+  expect(found.automation?.isGone).toBeUndefined();
+
+  await scheduler().delete(invoices.id);
+  const left = await list({ automation: invoices.id, view: 'all' });
+  expect(left.map(({ id }) => id).sort()).toEqual([first.conversationId, second.conversationId].sort());
+  expect(left.map(({ automation }) => automation?.isGone)).toEqual([true, true]);
+});
+
+it('says what a helper came to without the note about the helper', async () => {
+  const asks = await create('asks a helper');
+  const record = await run(asks, asResultOfHelper('"Look it up"', 'Nothing is open.'));
+  expect(record.outputText).toBe('Nothing is open.');
+  expect((await rowsOf(asks))[0].automation?.answer).toBe('Nothing is open.');
 });
 
 it('keeps its place when a person goes on in the answer', async () => {
