@@ -37,7 +37,7 @@ function memoryParam(params: URLSearchParams, bytesKey: string, gbKey: string): 
  * GET /api/local-models/suggest?ramBytes=… (or ?ramGB=…), optionally &vramBytes / &vramGB
  *
  * Stateless wrapper over {@link suggestModel}: given a machine's memory figures,
- * returns the Ollama model sized for it. Unlike /capability (which probes THIS
+ * returns the Ollama model sized for it, or null when none that holds 200,000 tokens fits. Unlike /capability (which probes THIS
  * host), this takes the hardware as input, so another app can get a suggestion
  * for its own machine. Read-only and secret-free, so not behind the unlock gate.
  */
