@@ -235,7 +235,8 @@ The cloud bridge should bind a local loopback tunnel to a private worker with no
 public service allocation. Invoke existing flows with `/v1/chat/completions`, the
 workspace selector and conversation ID. Interactive questions/tool approvals keep
 their existing execution-engine policy, with worker requests classified as
-unattended internal runs. This does not clone in-flight process memory or resume local
+unattended internal runs. A run that was cut off on a worker does not go on by itself: the
+FLUJO that asked for it does that. This does not clone in-flight process memory or resume local
 background jobs on the cloud machine.
 
 Detached tasks launched locally after this upgrade carry installation, workspace,

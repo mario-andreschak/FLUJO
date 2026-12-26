@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import { matterOfEnd, type SendMessage } from '@/shared/types/chatPage';
 import { summarizeConversation } from '@/backend/execution/flow/summarizeConversation';
 import type { SharedState } from '@/backend/execution/flow/types';
+import type { StorageKey } from '@/shared/types/storage';
 import { RealChatServer, realSetup } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -213,7 +214,10 @@ it('goes on after Stop, and so does what waits behind it', async () => {
   await isWorkingOn('second');
 });
 
-it('goes on after FLUJO was closed in the middle of the work', async () => {
+it('goes on after FLUJO was closed in the middle of the work, when work is not to go on by itself', async () => {
+  const goesOnByItself = (goOnAfterRestart: boolean) =>
+    flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend').saveItem('speech_settings' as StorageKey, { goOnAfterRestart });
+  await goesOnByItself(false);
   flujo.ai.thinks = true;
   await send('first');
   await isWorkingOn('first');
@@ -225,6 +229,7 @@ it('goes on after FLUJO was closed in the middle of the work', async () => {
   await flujo.ai.goOn(`first of ${chat}`);
   await has('completed');
   expect(await talk()).toEqual(['first', 'assistant']);
+  await goesOnByItself(true);
 });
 
 it('has nothing to go on with while it works or when it is done', async () => {

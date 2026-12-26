@@ -260,10 +260,13 @@ function assertScannable(initial: { isFile(): boolean; size: bigint }): number {
   }
   return Number(initial.size);
 }
-function assertUnchanged(initial: { size: bigint; mtimeNs: bigint; ctimeNs: bigint }, final: { isFile(): boolean; size: bigint; mtimeNs: bigint; ctimeNs: bigint }): void {
-  if (!final.isFile() || final.size !== initial.size || final.mtimeNs !== initial.mtimeNs || final.ctimeNs !== initial.ctimeNs) {
+/** Another FLUJO with the same folder may write on while the log is read: then what it added is read too. */
+function hasGrown(before: { size: bigint; mtimeNs: bigint; ctimeNs: bigint }, now: { isFile(): boolean; size: bigint; mtimeNs: bigint; ctimeNs: bigint }): boolean {
+  const isLonger = now.isFile() && now.size > before.size;
+  if (!isLonger && (!now.isFile() || now.size !== before.size || now.mtimeNs !== before.mtimeNs || now.ctimeNs !== before.ctimeNs)) {
     throw new ConversationSequenceSafetyError('CONVERSATION_SEQUENCE_CHANGED', 'the log changed during its sequence scan; retry against a stable history');
   }
+  return isLonger;
 }
 
 /** Scan every line of one descriptor snapshot. No readFile/split/JSON.parse or
@@ -283,13 +286,19 @@ export function scanConversationLogSequence(file: string, options: SequenceScanO
   }
   try {
     // eslint-disable-next-line flujo/no-sync-fs -- same synchronous cold-start fallback as the open above
-    const initial = fstatSync(descriptor, { bigint: true });
-    const size = assertScannable(initial);
+    const look = () => fstatSync(descriptor, { bigint: true });
+    let snapshot = look();
     const parser = new SequenceLines(settings.maxDepth, settings.maxTokensPerLine);
     const buffer = Buffer.alloc(settings.bufferBytes);
     let offset = 0;
-    while (offset < size) {
+    for (let size = assertScannable(snapshot); ;) {
       if (overBudget(settings, started)) budgetExceeded();
+      if (offset === size) {
+        const now = look();
+        if (!hasGrown(snapshot, now)) break;
+        snapshot = now;
+        size = assertScannable(now);
+      }
       // eslint-disable-next-line flujo/no-sync-fs -- same synchronous cold-start fallback as the open above
       const count = readSync(descriptor, buffer, 0, Math.min(buffer.length, size - offset), offset);
       if (!count) throw new ConversationSequenceSafetyError('CONVERSATION_SEQUENCE_CHANGED', 'the log shrank during its sequence scan; retry against a stable history');
@@ -297,8 +306,6 @@ export function scanConversationLogSequence(file: string, options: SequenceScanO
       for (let index = 0; index < count; index++) parser.accept(buffer[index]);
     }
     parser.finishLine();
-    // eslint-disable-next-line flujo/no-sync-fs -- same synchronous cold-start fallback as the open above
-    assertUnchanged(initial, fstatSync(descriptor, { bigint: true }));
     if (overBudget(settings, started)) budgetExceeded();
     return parser.maximum;
   } catch (error) {
@@ -326,20 +333,24 @@ export async function scanConversationLogSequenceAsync(file: string, options: Se
     throw new ConversationSequenceSafetyError('CONVERSATION_SEQUENCE_IO', 'the log could not be opened; restore storage access before retrying', { cause: error });
   }
   try {
-    const initial = await handle.stat({ bigint: true });
-    const size = assertScannable(initial);
+    let snapshot = await handle.stat({ bigint: true });
     const parser = new SequenceLines(settings.maxDepth, settings.maxTokensPerLine);
     const buffer = Buffer.alloc(settings.bufferBytes);
     let offset = 0;
-    while (offset < size) {
+    for (let size = assertScannable(snapshot); ;) {
       if (overBudget(settings, started)) budgetExceeded();
+      if (offset === size) {
+        const now = await handle.stat({ bigint: true });
+        if (!hasGrown(snapshot, now)) break;
+        snapshot = now;
+        size = assertScannable(now);
+      }
       const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, size - offset), offset);
       if (!bytesRead) throw new ConversationSequenceSafetyError('CONVERSATION_SEQUENCE_CHANGED', 'the log shrank during its sequence scan; retry against a stable history');
       offset += bytesRead;
       for (let index = 0; index < bytesRead; index++) parser.accept(buffer[index]);
     }
     parser.finishLine();
-    assertUnchanged(initial, await handle.stat({ bigint: true }));
     return parser.maximum;
   } catch (error) {
     throw asScanFailure(error);

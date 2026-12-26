@@ -10,17 +10,20 @@ import { createLogger } from '@/utils/logger';
 import { DamagedFileError } from '@/utils/storage/backend';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { getCurrentWorkspace, runWithWorkspace, workspaceCacheKey } from '@/utils/workspace';
+import { bringResult, promiseResult, takeBackResult } from './bringResult';
 import { isConversationDeleted } from './cancellation';
 import { talkMessageOf } from './chatFiles';
 import { readChatNews, type FollowedEvent } from './chatNews';
-import { failMessage, openOutbox, outboxOf, type Outbox } from './chatOutbox';
-import { chatsWithOutbox, inOutboxLane, type WaitingMessage } from './chatOutboxStore';
+import { changeOutbox, failMessage, openOutbox, outboxOf, type Outbox } from './chatOutbox';
+import { chatsWithOutbox, inOutboxLane, savedOutbox, type WaitingMessage } from './chatOutboxStore';
 import { chatForNextMessage } from './chatSetup/changeSetup';
 import { asNextAnswerFinds, memoryAgentOf } from './chatSetup/setupOfChat';
 import { skillSelectionsOf } from './chatSkills';
 import { chatRunOf } from './chatWork';
 import { withConversationExecutionLock } from './conversationExecutionLock';
 import { getConversationStates } from './conversationStateRegistry';
+import { forgetOutdatedCopy } from './conversationStateCache';
+import { isInterruptedRun } from './interruptedRun';
 import { loadConversationState } from './loadConversationState';
 import { isWaitingForPerson } from './pendingInputs';
 import { giveToPersona, hearsWhileItWorks, takeFromPersona, untilPersonaTookIt } from './personaChatDelivery';
@@ -28,8 +31,8 @@ import { isAnsweredByPersona } from './personaConversationOwnership';
 import { recordFailedRun } from './recordFailedRun';
 import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission, type FlowRunAdmissionPermit } from './runAdmission';
 import { enqueueSteeringMessage, withdrawSteeringMessage } from './steeringInbox';
-import { resultForChat } from './stepToolResults';
 import { pausesNextWork } from './runDebugPause';
+import { isOwnerAlive } from './runOwner';
 import { savedWaitOf } from './summarizeConversation';
 import { approvalLevelOf } from './approvalSetting';
 import type { SharedState } from './types';
@@ -42,8 +45,6 @@ interface Start {
   message?: string;
   stop: AbortController;
   ended: Promise<void>;
-  /** The agent with memory that gets the message, also when somebody else is chosen for the chat meanwhile. */
-  personaId?: string;
 }
 
 /** Something that is done for a chat until it has worked, and once more when it is asked for meanwhile. */
@@ -184,7 +185,7 @@ async function sayInMeeting(chat: string, state: SharedState, outbox: Outbox): P
 async function giveToWorkingAgent(chat: string): Promise<void> {
   const state = getConversationStates().get(chat);
   const outbox = outboxOf(chat);
-  if (!state || !outbox || !isAtWork(chat)) return;
+  if (!state || !outbox || outbox.isElsewhere || !isAtWork(chat)) return;
   if (state.meetingRoom) return sayInMeeting(chat, state, outbox);
   const personaId = memoryAgentOf(state);
   const hears = takesMessages(chat, state) && (!personaId || await hearsWhileItWorks(personaId));
@@ -210,22 +211,28 @@ async function giveToWorkingAgent(chat: string): Promise<void> {
 
 /** Makes a message wait again that lies in the inbox of the agent. False when the agent has begun with it. */
 export async function takeFromAgent(chat: string, messageId: string): Promise<boolean> {
-  const given = outboxOf(chat)?.given;
-  const place = given?.get(messageId);
-  const personaId = starts.get(keyOf(chat))?.personaId;
+  const outbox = outboxOf(chat);
+  if (outbox?.isElsewhere) return false;
+  const place = outbox?.given.get(messageId);
+  const inboxOf = outbox?.messages.find(({ clientId }) => clientId === messageId)?.inboxOf;
   if (place === 'inbox' && !withdrawSteeringMessage(chat, messageId)) return false;
-  if (place === 'run' && !(personaId && await takeFromPersona(personaId, chat, messageId))) return false;
-  given?.delete(messageId);
+  if (inboxOf ? !await takeFromPersona(inboxOf, chat, messageId) : place === 'run') return false;
+  outbox?.given.delete(messageId);
   return true;
 }
 
-/** Call it while nobody works in the chat. What the last run left in its inbox waits again. */
+/**
+ * Call it while nobody works in the chat. What the last run left in its inbox waits again. While another FLUJO works in the
+ * chat or delivers its messages, this one waits and looks again every minute.
+ */
 async function lookForNext(chat: string): Promise<{ state: SharedState; next: WaitingMessage } | undefined> {
   if (outboxOf(chat)?.messages.length === 0) return undefined;
+  await forgetOutdatedCopy(chat);
   const state = await loadConversationState(chat, { throwOnReadError: true });
-  if (!state || isConversationDeleted(chat)) return undefined;
+  if (!state || isConversationDeleted(chat) || (isInterruptedRun(state) && await isOwnerAlive(state.recovery!))) return undefined;
   return inOutboxLane(chat, async () => {
     const outbox = await openOutbox(chat);
+    if (outbox.isElsewhere) return undefined;
     if (!isWaitingChat(state)) {
       for (const [id, place] of outbox.given) if (place === 'inbox') withdrawSteeringMessage(chat, id);
       outbox.given.clear();
@@ -264,28 +271,6 @@ export async function freePlace(
   }
 }
 
-const couldNotFinish = (why = 'It was stopped.') => `This agent could not finish. ${why}`;
-
-/** An agent that wrote to one that had ended hears how that went, also when it has ended itself meanwhile. */
-async function answerAgent(chat: string, state: SharedState, waiting: WaitingMessage, answer: string): Promise<void> {
-  const { clientId, from } = waiting;
-  if (from?.kind !== 'message') return;
-  const { writeToAgent } = await import('./chatMessages');
-  const asker = from.senderConversationId;
-  const id = `${clientId}-answer`;
-  const senderName = state.title ?? chat;
-  try {
-    const result = await resultForChat(await loadConversationState(asker), asker, id, answer);
-    await asSentBy(waiting, () => writeToAgent(asker, {
-      id,
-      content: `[Agent result from ${senderName} (${chat})]\n${result}`,
-      agentMessage: { senderConversationId: chat, senderName, recipientConversationId: asker, kind: 'completion' },
-    }));
-  } catch (error) {
-    log.warn(`The answer of chat ${chat} could not be brought back.`, error);
-  }
-}
-
 /** Works on a message in a run of its own. False when it was not its turn any more. */
 async function runWith(chat: string, waiting: WaitingMessage, message: FlujoChatMessage, stop: AbortSignal): Promise<boolean> {
   const permit = await freePlace(chat, [message], stop);
@@ -293,16 +278,21 @@ async function runWith(chat: string, waiting: WaitingMessage, message: FlujoChat
   return withFlowRunAdmission(permit, () => withConversationExecutionLock(chat, async () => {
     const state = await take(chat, waiting, undefined, stop);
     if (!state) return false;
+    const { clientId, from, sentBy, linkedMachine } = waiting;
+    const messageId = `${clientId}-answer`;
+    if (from?.kind === 'message') {
+      promiseResult(state, { conversationId: from.senderConversationId, messageId, startedBy: sentBy, linkedMachine });
+    }
     try {
-      const result = await asSentBy(waiting, () => runFlow({
-        conversationId: chat, abortSignal: stop, ...turnOf(state, waiting, message),
-      }));
-      await answerAgent(chat, state, waiting, result.status === 'completed' ? result.outputText : couldNotFinish(result.error?.message));
+      await asSentBy(waiting, () => runFlow({ conversationId: chat, abortSignal: stop, ...turnOf(state, waiting, message) }));
+      await bringResult(chat);
       return true;
     } catch (error) {
-      if (!isFlowRunPressureError(error)) {
+      if (isFlowRunPressureError(error)) {
+        takeBackResult(state, messageId);
+      } else {
         await recordFailedRun(chat, error);
-        await answerAgent(chat, state, waiting, couldNotFinish(error instanceof Error ? error.message : undefined));
+        await bringResult(chat);
       }
       throw error;
     }
@@ -314,15 +304,31 @@ async function askPersona(
   personaId: string, chat: string, waiting: WaitingMessage, message: FlujoChatMessage, stop: AbortSignal,
 ): Promise<boolean> {
   const { clientId } = waiting;
-  const given = await withConversationExecutionLock(chat, async () => {
+  const isGiven = await withConversationExecutionLock(chat, async () => {
     const state = await take(chat, waiting, personaId, stop);
-    return state && inOutboxLane(chat, async () => outboxOf(chat)?.messages.includes(waiting)
-      ? asSentBy(waiting, () => giveToPersona(personaId, chat, clientId, state.personaBehaviorSlotKey, turnOf(state, waiting, message)))
-      : undefined);
+    return state !== undefined && inOutboxLane(chat, async () => {
+      const outbox = outboxOf(chat);
+      if (!outbox?.messages.includes(waiting)) return false;
+      waiting.inboxOf = personaId;
+      await changeOutbox(chat, outbox, {});
+      await asSentBy(waiting, () => giveToPersona(personaId, chat, clientId, state.personaBehaviorSlotKey, turnOf(state, waiting, message)));
+      return true;
+    });
   });
-  if (!given) return false;
-  await untilPersonaTookIt(personaId, given, chat, clientId, stop);
-  return true;
+  if (isGiven) await untilPersonaTookIt(personaId, chat, clientId, stop);
+  return isGiven;
+}
+
+/**
+ * An agent with memory finds this message in its inbox. After a restart somebody else can have been chosen for the chat. It
+ * stays out of the lane: whoever takes the message back holds that until the agent has let go of it.
+ */
+export async function isStillAsked(personaId: string, chat: string, messageId: string): Promise<boolean> {
+  if (outboxOf(chat)?.given.has(messageId)) return true;
+  const saved = await savedOutbox(chat).catch(() => undefined);
+  if (saved?.messages.find(({ clientId }) => clientId === messageId)?.inboxOf !== personaId) return true;
+  const state = await loadConversationState(chat);
+  return !state || memoryAgentOf(asNextAnswerFinds(state)) === personaId;
 }
 
 /** Begins the meeting of this chat with a message, or lets it go on with it. */
@@ -344,7 +350,14 @@ async function startWith(chat: string, state: SharedState, waiting: WaitingMessa
   const message = await abortable(talkMessageOf(chat, waiting), stop);
   const next = await chatForNextMessage(chat, state);
   const personaId = next && memoryAgentOf(next);
-  starts.get(keyOf(chat))!.personaId = personaId;
+  const { inboxOf } = waiting;
+  if (inboxOf && inboxOf !== personaId) {
+    if (!await takeFromPersona(inboxOf, chat, waiting.clientId)) {
+      await untilPersonaTookIt(inboxOf, chat, waiting.clientId, stop);
+      return true;
+    }
+    waiting.inboxOf = undefined;
+  }
   return personaId ? askPersona(personaId, chat, waiting, message, stop) : runWith(chat, waiting, message, stop);
 }
 
@@ -441,7 +454,7 @@ readChatNews('delivery', (event: FollowedEvent) => {
   if (mayMatter && outboxOf(event.conversationId)?.messages.length) deliverSoon(event.conversationId);
 });
 
-/** After a start of the server the messages that waited go out when it is their turn. */
+/** Messages that wait and that no other FLUJO has go out, unless their chat was stopped or failed. No chat waits for another one. */
 export async function startChatDelivery(): Promise<void> {
   const chats = await retryTransientFileOperation(chatsWithOutbox, {
     label: 'chat-outbox-list',
@@ -450,7 +463,8 @@ export async function startChatDelivery(): Promise<void> {
     onRetry: error => log.warn('Could not look for the messages that waited. It is tried again.', error),
   });
   for (const chat of chats) {
-    const outbox = await inOutboxLane(chat, () => openOutbox(chat)).catch(() => undefined);
-    if (!outbox || outbox.messages.length) deliverSoon(chat);
+    keepAt('chat-opening', chat, async () => {
+      if ((await inOutboxLane(chat, () => openOutbox(chat))).messages.length) deliverSoon(chat);
+    });
   }
 }

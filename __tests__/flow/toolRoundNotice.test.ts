@@ -20,22 +20,19 @@ describe('the tool budget notice', () => {
     expect(toolRoundNotice(1, 1)).toBeUndefined();
   });
 
-  it('ends the round\'s last tool result, and only that one', () => {
-    const round = [
-      message({ role: 'tool', tool_call_id: 'a', content: 'first' } as Partial<FlujoChatMessage> & { role: 'tool' }),
-      message({ role: 'tool', tool_call_id: 'b', content: 'second' } as Partial<FlujoChatMessage> & { role: 'tool' }),
-    ];
-    const noted = withToolRoundNotice(round, { currentNodeId: 'step', turnBudgets: { step: 255 }, lastUserMessageAt: 0 }, new Map([['step', 232]]), 41 * 60_000);
-    expect(noted.map((item) => item.content)).toEqual(['first', 'second\n\n[FLUJO] Tool round 232 of 255, 41 min since this request.']);
-    expect(round[1].content).toBe('second');
-    expect(withToolRoundNotice(round, { currentNodeId: 'step', turnBudgets: { step: 255 } }, new Map([['step', 12]]))).toBe(round);
-    expect(withToolRoundNotice(round, { currentNodeId: 'step' }, new Map([['step', 5_000]]))).toBe(round);
+  it('ends a tool result, and leaves the result of an earlier round as it is', () => {
+    const result = message({ role: 'tool', tool_call_id: 'b', content: 'second' } as Partial<FlujoChatMessage> & { role: 'tool' });
+    const noted = withToolRoundNotice(result, { currentNodeId: 'step', turnBudgets: { step: 255 }, lastUserMessageAt: 0 }, new Map([['step', 232]]), 41 * 60_000);
+    expect(noted.content).toBe('second\n\n[FLUJO] Tool round 232 of 255, 41 min since this request.');
+    expect(result.content).toBe('second');
+    expect(withToolRoundNotice(result, { currentNodeId: 'step', turnBudgets: { step: 255 } }, new Map([['step', 12]]))).toBe(result);
+    expect(withToolRoundNotice(result, { currentNodeId: 'step' }, new Map([['step', 5_000]]))).toBe(result);
   });
 
   it('stays with the tool work an isolated or latest-message step keeps, next to its request', () => {
     const request = message({ role: 'user', content: 'Poll the job', clock: clockLine(new Date('2026-12-11T10:00:00Z')) });
     const call = message({ role: 'assistant', content: null, tool_calls: [{ id: 'c', type: 'function', function: { name: 'check', arguments: '{}' } }] });
-    const [result] = withToolRoundNotice([message({ role: 'tool', tool_call_id: 'c', content: 'running' } as Partial<FlujoChatMessage> & { role: 'tool' })],
+    const result = withToolRoundNotice(message({ role: 'tool', tool_call_id: 'c', content: 'running' } as Partial<FlujoChatMessage> & { role: 'tool' }),
       { currentNodeId: 'step', turnBudgets: { step: 255 } }, new Map([['step', 230]]));
     for (const mode of ['isolated', 'latest-message'] as const) {
       const wire = toApiMessages(scopeMessagesForInput([request, call, result], mode, 'Poll the job'));

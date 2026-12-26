@@ -30,7 +30,7 @@ const message = (clientId: string, more: Partial<SendMessage> = {}): SendMessage
   ({ clientId, text: `${clientId} of ${chat}`, when: 'after', setup: realSetup, ...more });
 const send = (clientId: string, more?: Partial<SendMessage>) => flujo.api().sendMessage(chat, message(clientId, more));
 const open = () => flujo.api().openChat(chat, { limit: 1_000 });
-const said = async () => (await open()).messages.filter(({ role }) => role === 'user').map(({ id }) => id);
+const said = async () => (await open()).messages.filter(({ role, flujoNotice }) => role === 'user' && !flujoNotice).map(({ id }) => id);
 const waiting = async () => (await open()).outbox.map(({ clientId, state }) => `${clientId} ${state}`);
 const isSaid = (...ids: string[]) => waitUntil(async () => (await said()).join() === ids.join(), { waitingFor: `${ids.join()} in the talk` });
 const isWorkingOn = (clientId: string) =>
@@ -261,14 +261,37 @@ describe('a restart', () => {
     await isWorkingOn('first');
     for (const id of ['second', 'third']) await send(id);
     await flujo.restart();
+    await finish('first');
     await isWorkingOn('second');
     await isSaid('first', 'second');
     await flujo.restart();
+    await finish('second');
     await isWorkingOn('third');
     await finish('third');
     await flujo.rest();
     expect(await said()).toEqual(['first', 'second', 'third']);
     expect(existsSync(flujo.inDb('chat-outbox', `${chat}.json`))).toBe(false);
+  });
+
+  it('brings what waits in one chat also while another chat cannot be read', async () => {
+    flujo.ai.thinks = true;
+    const [stuck, other] = [chat, `${chat}-other`];
+    for (chat of [stuck, other]) {
+      await send('first');
+      await isWorkingOn('first');
+      await send('second');
+    }
+    jest.spyOn(flujo, 'goOnWithLeftWork').mockResolvedValueOnce(undefined);
+    await flujo.restart();
+    const { inOutboxLane } = flujo.part<typeof import('@/backend/execution/flow/chatOutboxStore')>('backend/execution/flow/chatOutboxStore');
+    let letGo = () => {};
+    void inOutboxLane(stuck, () => new Promise<void>(resolve => { letGo = resolve; }));
+    flujo.ai.finishAll();
+    await flujo.goOnWithLeftWork({ full: true });
+    await isSaid('first', 'second');
+    letGo();
+    chat = stuck;
+    await isSaid('first', 'second');
   });
 
   it('between the talk and the list of what waits brings the message once', async () => {
@@ -344,6 +367,8 @@ describe('a damaged chat', () => {
     expect(await fs.readFile(flujo.inDb('conversations', (await copies())[0]))).toEqual(whole.subarray(0, whole.length / 2));
     await fs.writeFile(chatFile(), whole);
     await send('third');
+    await flujo.goOnWithLeftWork();
+    await finish('first');
     await isWorkingOn('second');
     flujo.ai.finishAll();
     await isSaid('first', 'second', 'third');
@@ -570,6 +595,7 @@ it('a file with what waits that cannot be read at this moment is tried again unt
     return readFile(...args);
   }) as typeof readFile);
   await flujo.restart();
+  await finish('first');
   await isWorkingOn('second');
   expect(refusals).toBe(0);
 });

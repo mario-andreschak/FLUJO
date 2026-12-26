@@ -38,6 +38,13 @@ export function ownerScopeForRun(source: OwnerScopeSource): string | undefined {
   return undefined;
 }
 
+/** The run an owner scope names. */
+export function runOfOwnerScope(scope: string | undefined): OwnerScopeSource | undefined {
+  const [, kind, id] = /^(run|conversation):(.+)$/.exec(scope ?? '') ?? [];
+  if (!id) return undefined;
+  return kind === 'run' ? { runId: id } : { conversationId: id };
+}
+
 /**
  * Release every non-detached Bash session owned by a finished run.
  *

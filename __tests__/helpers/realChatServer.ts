@@ -15,6 +15,7 @@ import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Flow } from '@/shared/types/flow';
 import type { StorageKey } from '@/shared/types/storage';
 import { CHAT_NAME_INSTRUCTION } from '@/utils/shared/conversationTitle';
+import { goneProcess } from './goneProcess';
 import { nextTurn, waitUntil } from './waitFor';
 
 /**
@@ -23,7 +24,8 @@ import { nextTurn, waitUntil } from './waitFor';
  */
 
 type Tools = Array<{ name: string; args: Record<string, unknown> }>;
-interface Asked { text: string; answer: (said: string | Tools) => void }
+type Said = string | Tools | { refusal: string };
+interface Asked { text: string; answer: (said: Said) => void }
 
 /** The AI behind the agents of the test. */
 export class PlayedAi {
@@ -45,7 +47,7 @@ export class PlayedAi {
 
   isThinkingAbout(text: string): boolean { return this.open.some(asked => asked.text.includes(text)); }
 
-  async goOn(text: string, said: string | Tools = 'Done.'): Promise<void> {
+  async goOn(text: string, said: Said = 'Done.'): Promise<void> {
     await waitUntil(() => this.isThinkingAbout(text), { waitingFor: `the AI to be asked about ${text}` });
     const asked = this.open.find(one => one.text.includes(text))!;
     this.open = this.open.filter(one => one !== asked);
@@ -60,14 +62,15 @@ export class PlayedAi {
       return;
     }
     this.told.push(text);
+    const answer = (said: Said) => {
+      if (typeof said === 'string' || Array.isArray(said)) speak(response, body.stream === true, said, this.told.length);
+      else response.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: said.refusal } }));
+    };
     if (this.refusesWith !== undefined) {
-      const message = this.refusesWith;
+      const refusal = this.refusesWith;
       this.refusesWith = undefined;
-      response.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message } }));
-      return;
-    }
-    const answer = (said: string | Tools) => speak(response, body.stream === true, said, this.told.length);
-    if (this.thinks) this.open.push({ text, answer });
+      answer({ refusal });
+    } else if (this.thinks) this.open.push({ text, answer });
     else answer('Done.');
   }
 }
@@ -497,6 +500,7 @@ export class RealChatServer {
 
   private boot(prepare: () => Promise<void> = async () => undefined): Promise<void> {
     this.forget();
+    globalThis.__flujoRunOwner = goneProcess(this.killed.length);
     this.life = new Life();
     return this.life.serve(() => this.begin(this.life, prepare));
   }
@@ -523,6 +527,12 @@ export class RealChatServer {
     const agents = this.part<typeof import('@/backend/services/enduringAgents')>('backend/services/enduringAgents');
     for (const { id } of await agents.listPersonas()) await agents.inspectAndReconcilePersonaRuntime(id);
     await agents.startPersonaFlowDispatcher();
-    await this.part<typeof import('@/backend/execution/flow/chatDelivery')>('backend/execution/flow/chatDelivery').startChatDelivery();
+    await this.goOnWithLeftWork({ full: true });
+  }
+
+  /** What FLUJO does after its start, and then once a minute. */
+  goOnWithLeftWork(options = { full: false }): Promise<void> {
+    return this.part<typeof import('@/backend/services/pendingInputs/goOnAfterRestart')>('backend/services/pendingInputs/goOnAfterRestart')
+      .goOnAfterRestart(options);
   }
 }

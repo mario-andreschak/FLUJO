@@ -12,7 +12,7 @@ function asPattern(template) {
   const shape = template.replace(/\$\{(?:[^{}]|\{[^{}]*\})*\}/g, SOME_VALUE);
   const startsWithWords = new RegExp(String.raw`^[\w-]+[\w.${SOME_VALUE}-]*$`);
   return startsWithWords.test(shape) && shape.includes('.')
-    ? new RegExp(`^${shape.split(SOME_VALUE).map(part => part.replace(/[.-]/g, '\\$&')).join('.+')}$`)
+    ? new RegExp(`^${shape.split(SOME_VALUE).map(part => part.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('.+')}$`)
     : undefined;
 }
 

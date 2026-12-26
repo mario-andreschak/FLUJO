@@ -19,7 +19,9 @@ jest.mock('@/backend/execution/flow/loadConversationState', () => ({
   },
 }));
 const mockMarkTerminal = jest.fn();
-jest.mock('@/backend/execution/flow/conversationStateCache', () => ({ markTerminal: (...args: unknown[]) => mockMarkTerminal(...args) }));
+jest.mock('@/backend/execution/flow/conversationStateCache', () => ({
+  markTerminal: (...args: unknown[]) => mockMarkTerminal(...args), forgetOutdatedCopy: async () => undefined,
+}));
 jest.mock('@/utils/storage/backend', () => ({ ...jest.requireActual('@/utils/storage/backend'), loadItem: async () => ({}) }));
 jest.mock('@/backend/services/runResources', () => ({
   listRunResources: async () => [],

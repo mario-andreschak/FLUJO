@@ -34,10 +34,12 @@ jest.mock('@/backend/services/model', () => ({
   },
 }));
 
+import { chatRunOf } from '@/backend/execution/flow/chatWork';
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { getCompletionAdapter } from '@/backend/services/model/adapters';
 import { saveItem } from '@/utils/storage/backend';
+import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(120_000);
 
@@ -274,21 +276,37 @@ describe.each(SELF_HOSTED_SERVER_KINDS)('a flow on %s serving Qwen 3.5', (kind) 
     expect(roles(server().answered[0])).toContain('user');
   });
 
-  it('shows a refused request in the server\'s own words, and the next message still runs', async () => {
-    const conversationId = newConversation();
-    server().templateError = 'Unknown test: sequence';
-    const refused = await turn(conversationId, { prompt: 'First task' });
-
-    expect(refused.status).toBe('error');
-    const message = String(refused.error?.message ?? '');
+  const expectTheServersWords = (message: string | undefined) => {
     expect(message).toContain('Unknown test: sequence');
     expect(message).not.toContain('\\"');
     expect(message).not.toContain('\\n');
+  };
 
-    server().templateError = undefined;
-    const next = await turn(conversationId, { prompt: 'Second task' });
-    expect(next.status).toBe('completed');
-  });
+  if (kind === 'ollama') {
+    it('says what the server said while it fails, and goes on with the same message once it works', async () => {
+      const conversationId = newConversation();
+      server().templateError = 'Unknown test: sequence';
+      const work = turn(conversationId, { prompt: 'First task' });
+      await waitUntil(() => chatRunOf(conversationId)?.retryAt !== undefined, { waitingFor: 'the next try' });
+      expectTheServersWords(chatRunOf(conversationId)?.aiSaid);
+
+      server().templateError = undefined;
+      expect((await work).status).toBe('completed');
+    });
+  } else {
+    it('shows a refused request in the server\'s own words, and the next message still runs', async () => {
+      const conversationId = newConversation();
+      server().templateError = 'Unknown test: sequence';
+      const refused = await turn(conversationId, { prompt: 'First task' });
+
+      expect(refused.status).toBe('error');
+      expectTheServersWords(refused.error?.message);
+
+      server().templateError = undefined;
+      const next = await turn(conversationId, { prompt: 'Second task' });
+      expect(next.status).toBe('completed');
+    });
+  }
 });
 
 describe.each(SELF_HOSTED_SERVER_KINDS)('FLUJO\'s adapter against %s, with and without streaming', (kind) => {

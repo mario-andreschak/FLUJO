@@ -78,7 +78,7 @@ it.each(modes)('allocates state snapshots only when tracing is $name', async ({ 
   };
 
   const result = await FlowExecutor.executeStep(shared, emit);
-  expect(result).toEqual({ sharedState: shared, action: 'NEXT' });
+  expect(result).toEqual({ sharedState: shared, action: 'NEXT', stepName: 'Process' });
   // Filesystem snapshots are independent of debugger snapshots and still run.
   expect(captureBefore).toHaveBeenCalledWith(node, shared, emit);
   expect(captureAfterAndEmit).toHaveBeenCalledWith(node, snapshot, shared, emit);

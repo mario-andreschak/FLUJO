@@ -80,6 +80,8 @@ type FlujoToolName =
 type ToolRequestBody = {
   name?: unknown;
   args?: unknown;
+  /** The run the call belongs to (`_meta.flujo.ownerScope`). */
+  run?: unknown;
 };
 
 /**
@@ -122,6 +124,7 @@ export async function handleFlujoToolRequest(
       name,
       (body.args ?? {}) as Record<string, unknown>,
       'host',
+      typeof body.run === 'string' ? body.run : undefined,
     );
     await assertBundledFlujoWorkloadAction(typeof body.name === 'string' ? body.name : '', request.method, request.nextUrl.pathname, body.args ?? {});
     return json(result, 200);

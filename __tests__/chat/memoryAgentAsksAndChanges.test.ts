@@ -22,21 +22,11 @@ describe('a question he asks', () => {
   beforeEach(async () => {
     questions += 1;
     jim.chat = `asked-by-jim-${questions}`;
-    jim.setup = await jim.newJim(jim.chat, { coreFlowRef: 'agent' });
+    jim.setup = await jim.newJim(jim.chat, { coreFlowRef: 'agent', autonomyLevel: 'locked' });
     jim.flujo.ai.thinks = true;
     await ask('first');
     await jim.flujo.ai.goOn(`first of ${jim.chat}`, [{ name: 'question', args: { questions: [{ prompt: 'Go on?', options: ['Yes'] }] } }]);
     await isAsked();
-  });
-
-  it('is answered at once, and what waits behind it goes out', async () => {
-    await ask('second');
-    const [{ id }] = await matters();
-    await jim.flujo.api().answerMatter(id, { action: 'answer', answers: [['Yes']] });
-    expect(await matters()).toEqual([]);
-    await jim.flujo.ai.goOn('Yes');
-    await jim.isThinkingAbout(`second of ${jim.chat}`);
-    expect(await jim.said()).toEqual(['first', 'second']);
   });
 
   const park = async () => {
@@ -44,17 +34,44 @@ describe('a question he asks', () => {
     await waitUntil(async () => (await jim.dispatcher().listPersonaFlowDispatches(jim.setup.answerer.id)).some(({ state }) => state === 'waiting'),
       { waitingFor: 'Jim to be put aside' });
   };
-  it.each([
+  const closedOnTheWay = async () => {
+    await park();
+    const [dispatch] = (await jim.dispatcher().listPersonaFlowDispatches(jim.setup.answerer.id)).filter(({ state }) => state === 'waiting');
+    const now = Date.now();
+    await jim.flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend').saveCollectionItem('persona-flow-dispatches', dispatch.id, {
+      ...dispatch, state: 'queued', waitingReason: undefined, resumeRequestedAt: now, resumeSettledAt: undefined, resumeReason: 'approval',
+      resumeFromWaitingReason: 'approval', resumePreparationRequired: true, updatedAt: now,
+    });
+  };
+  const moments: Array<[string, () => Promise<void>]> = [
     ['while he waits', async () => undefined],
     ['when he was put aside to save memory', park],
     ['after a restart', async () => { await isSaved(); await jim.flujo.restart(); }],
     ['when he was put aside and FLUJO started again', async () => { await park(); await jim.flujo.restart(); }],
-  ])('is over with Stop %s, and a new message goes on', async (_when, happens) => {
+    ['when FLUJO was closed before an answer reached him', closedOnTheWay],
+  ];
+
+  it.each(moments)('is answered at once %s: he goes on with the answer, and what waits behind it goes out', async (_when, happens) => {
+    await ask('second');
+    await happens();
+    await isAsked();
+    const [{ id }] = await matters();
+    await jim.flujo.api().answerMatter(id, { action: 'answer', answers: [['Yes']] });
+    expect(await matters()).toEqual([]);
+    await jim.flujo.ai.goOn('\\"Go on?\\" = \\"Yes\\"', 'He went on.');
+    await jim.flujo.ai.goOn(`second of ${jim.chat}`);
+    await jim.isDone();
+    const { messages } = await jim.open();
+    expect(messages.map(({ role, content }) => role === 'assistant' && !content ? 'asked' : role === 'tool' ? 'answered' : content))
+      .toEqual([`first of ${jim.chat}`, 'asked', 'answered', 'He went on.', `second of ${jim.chat}`, 'Done.']);
+  });
+
+  it.each(moments)('is over with Stop %s, and a new message goes on', async (_when, happens) => {
     await happens();
     await isAsked();
     const { run } = await jim.open();
     await jim.flujo.api().stopChat(jim.chat, { ...(run ? { run: run.id } : {}), messages: [] });
-    expect(await matters()).toEqual([]);
+    await waitUntil(async () => (await matters()).length === 0, { waitingFor: 'the question to be gone' });
     expect((await jim.open()).row).toMatchObject({ recovery: { classification: 'cancelled' } });
     await ask('second');
     await jim.isThinkingAbout(`second of ${jim.chat}`);

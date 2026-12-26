@@ -1,0 +1,75 @@
+// The run of an automation can stand still and go on by itself: after FLUJO was closed, and while its AI takes no work
+// (docs/architecture/goes-on-by-itself.md). For the automation it is one run, from its start to its end.
+import { watchConversationIndex } from '@/backend/execution/flow/conversationIndex';
+import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { pausedUntil, shownStatus } from '@/backend/execution/flow/pendingInputs';
+import type { FlowRunResult } from '@/backend/execution/flow/runFlowContract';
+import { describeRunError } from '@/backend/execution/flow/runFlowResult';
+import { completedOutputFromState } from '@/backend/execution/flow/subflowRecovery';
+import type { SharedState } from '@/backend/execution/flow/types';
+import { getPersonaFlowDispatch, type PersonaFlowDispatchRecord } from '@/backend/services/enduringAgents/personaDispatcher';
+
+const LOOK_AGAIN_MS = 50;
+
+/** The chat once nothing goes on in it by itself any more: it ended or needs the person. Undefined when it is not saved. */
+async function chatAtRest(conversationId: string): Promise<SharedState | undefined> {
+  for (;;) {
+    let stop!: () => void;
+    const changed = new Promise<void>((resolve) => {
+      stop = watchConversationIndex((id) => { if (id === conversationId) resolve(); });
+    });
+    try {
+      const chat = await loadConversationState(conversationId);
+      if (!chat || shownStatus(chat) !== 'running') return chat;
+      await changed;
+    } finally {
+      stop();
+    }
+  }
+}
+
+/** What the run of this chat came to, once it is at rest. Undefined when the chat was not saved. */
+export async function resultAtRest(conversationId: string): Promise<FlowRunResult | undefined> {
+  const chat = await chatAtRest(conversationId);
+  if (!chat) return undefined;
+  const { errorMessage, errorDetails, statusCode } = describeRunError(chat);
+  const isError = chat.status === 'error';
+  return {
+    status: chat.status as FlowRunResult['status'],
+    conversationId,
+    runId: chat.logicalRunId ?? conversationId,
+    outputText: isError ? '' : completedOutputFromState(chat).outputText,
+    messages: chat.messages,
+    usage: chat.usage,
+    pendingToolCalls: chat.pendingToolCalls,
+    problemReports: chat.problemReports,
+    ...(isError ? { error: { message: errorMessage, details: errorDetails, statusCode } } : {}),
+    sharedState: chat,
+  };
+}
+
+/** A run that stands still because its AI takes no work is not over yet. */
+export async function whenAtRest(result: FlowRunResult): Promise<FlowRunResult> {
+  if (pausedUntil(result.sharedState) === undefined) return result;
+  return await resultAtRest(result.conversationId)
+    ?? { ...result, status: 'error', error: { message: 'The chat of this run was deleted.', statusCode: 410 } };
+}
+
+/** The same for the work of an agent with memory. */
+export async function dispatchAtRest(started: PersonaFlowDispatchRecord): Promise<PersonaFlowDispatchRecord> {
+  let dispatch = started;
+  for (;;) {
+    const goesOn = dispatch.state === 'queued' || dispatch.state === 'running'
+      || (dispatch.state === 'waiting' && (dispatch.waitingReason === 'delivery' || dispatch.waitingReason === 'interrupted'));
+    if (!goesOn) {
+      const chatId = dispatch.state === 'waiting' && dispatch.waitingReason === 'approval' ? dispatch.outcome?.conversationId : undefined;
+      const chat = chatId ? await loadConversationState(chatId) : undefined;
+      if (!chat || shownStatus(chat) !== 'running') return dispatch;
+      await chatAtRest(chatId!);
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, LOOK_AGAIN_MS));
+    const current = await getPersonaFlowDispatch(dispatch.id);
+    if (!current) throw new Error(`Persona dispatch ${dispatch.id} disappeared.`);
+    dispatch = current;
+  }
+}

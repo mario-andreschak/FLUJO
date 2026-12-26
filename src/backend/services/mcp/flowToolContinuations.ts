@@ -13,12 +13,18 @@
 import { ElicitResultV2Schema, type InputRequestsV2 } from '@modelcontextprotocol/ext-tasks/core/v2';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { bringResult, promiseResult } from '@/backend/execution/flow/bringResult';
+import { liveRunState } from '@/backend/execution/flow/handlers/reportProblemTool';
 import { delegatedHumanTasks } from '@/backend/execution/flow/humanTask';
+import { pausedUntil, saveChats } from '@/backend/execution/flow/pendingInputs';
 import { completedOutputFromState } from '@/backend/execution/flow/subflowRecovery';
 import type { HumanTaskState, SharedState } from '@/backend/execution/flow/types';
+import { currentStarter } from '@/backend/services/accounts/context';
+import { linkedMachineMark } from '@/backend/services/fleet/fleetCaller';
 import { answerHumanTask, continueAnsweredHumanTask } from '@/backend/services/humanTasks/answerHumanTask';
 import { endWaitingRun } from '@/backend/services/humanTasks/dropHumanTask';
 import { humanAnswerFromForm, humanElicitationForm, humanInputKey } from '@/utils/shared/humanStep';
+import { runOfOwnerScope } from './ownerScope';
 import { ServerTaskError, type ServerTaskContinuations, type ServerTaskContinuationView } from './serverTasks';
 
 /** Sub-flows nest at most this deep. */
@@ -43,11 +49,37 @@ async function waitingSteps(conversationId: string, state?: SharedState, depth =
   return [...own, ...nested];
 }
 
-/** The text and structured content a plain (non-task) tool call returns while its run waits. */
-export function waitingHandoffText(conversationId: string, state: SharedState | undefined): {
-  text: string;
-  structured: Record<string, unknown>;
-} {
+interface WaitingHandoff { text: string; structured: Record<string, unknown> }
+
+/**
+ * What a plain (non-task) tool call returns while its run waits. A chat of this FLUJO that made the call
+ * (`_meta.flujo.ownerScope`) gets the result as a message once the run has ended.
+ */
+export async function handOverWaitingRun(
+  conversationId: string, state: SharedState | undefined, ownerScope: string | undefined,
+): Promise<WaitingHandoff> {
+  const { text, structured } = waitingHandoff(conversationId, state);
+  const run = runOfOwnerScope(ownerScope);
+  const asking = run && liveRunState(run)?.conversationId;
+  const saved = asking ? await loadConversationState(conversationId) : undefined;
+  if (!saved || !asking) return { text, structured };
+  promiseResult(saved, {
+    conversationId: asking, messageId: `flow-result-${conversationId}`, startedBy: currentStarter(), linkedMachine: linkedMachineMark(),
+  });
+  await saveChats([saved]);
+  await bringResult(conversationId);
+  return { text: `${text} Its result comes to this chat by itself then, as a message: do not wait for it and do not ask again.`, structured };
+}
+
+function waitingHandoff(conversationId: string, state: SharedState | undefined): WaitingHandoff {
+  const resumesAt = state && pausedUntil(state);
+  if (resumesAt !== undefined) {
+    const at = new Date(resumesAt).toISOString();
+    return {
+      text: `The AI of this flow takes no more work until ${at}. The flow goes on by itself then, in the chat of conversation ${conversationId}.`,
+      structured: { status: 'waiting_for_ai', conversationId, resumesAt: at, steps: [] },
+    };
+  }
   const own = state?.humanTask && !state.humanTask.decision ? [state.humanTask] : [];
   const steps = [
     ...own.map((task) => ({ requestId: task.requestId, title: task.title, expiresAt: task.expiresAt })),

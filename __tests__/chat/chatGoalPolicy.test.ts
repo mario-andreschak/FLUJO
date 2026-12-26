@@ -103,6 +103,7 @@ describe('looking at the chat since the last review', () => {
       message('m1', 'user', 'From another agent', { agentMessage: { senderConversationId: 'x', recipientConversationId: 'c1', kind: 'message' } }),
       message('m2', 'user', 'An event', { triggerEvent: { executionId: 'e', serverName: 's', source: 'events' } }),
       message('m3', 'user', 'A sub-step', { depth: 1 }),
+      message('m5', 'user', 'FLUJO was closed while you worked.', { flujoNotice: 'restarted' }),
     ];
     expect(reviewChatTurn(others, goal()).personWrote).toBe(false);
     expect(reviewChatTurn([...others, message('m4', 'user', 'Use Python', { injected: true })], goal()).personWrote).toBe(true);
@@ -144,7 +145,7 @@ describe('how the last turn ended', () => {
       status: 'error',
       recovery: { classification: 'retryable_failure', retryAfterAt: NOW + 5_000,
         failure: { category: 'rate_limit', message: 'Too many requests', retryable: true } } as SharedState['recovery'],
-    }))).toEqual({ kind: 'failed', retryable: true, message: 'Too many requests', retryAfterAt: NOW + 5_000 });
+    }))).toEqual({ kind: 'failed', retryable: true, message: 'Too many requests' });
     expect(chatTurnOutcome(state({ status: 'error', lastResponse: { success: false, error: 'invalid api key', errorDetails: { status: 401 } } })))
       .toMatchObject({ kind: 'failed', retryable: false });
   });
@@ -189,26 +190,14 @@ describe('the goal after a turn', () => {
     expect(settleChatGoal(first, secondReview, { kind: 'done' }, NOW).state).toBe('active');
   });
 
-  it('keeps retrying temporary failures with growing waits and honours the provider’s wait', () => {
+  it('keeps retrying temporary failures with growing waits', () => {
     const failure = { kind: 'failed' as const, retryable: true, message: 'Server overloaded' };
     const first = settleChatGoal(goal(), review(), failure, NOW);
     expect(first).toMatchObject({ state: 'active', failedRounds: 1, retryAt: NOW + GOAL_RETRY_BASE_MS });
     expect(settleChatGoal(first, review(), failure, NOW).retryAt).toBe(NOW + 2 * GOAL_RETRY_BASE_MS);
-    expect(settleChatGoal(goal(), review(), { ...failure, retryAfterAt: NOW + 5_000 }, NOW).retryAt)
-      .toBe(NOW + 5_000);
-    expect(settleChatGoal(goal(), review(), { ...failure, retryAfterAt: NOW + 10 * GOAL_RETRY_MAX_MS }, NOW).retryAt)
-      .toBe(NOW + 10 * GOAL_RETRY_MAX_MS);
     expect(settleChatGoal(goal({ failedRounds: 40 }), review(), failure, NOW))
       .toMatchObject({ state: 'active', failedRounds: 41, retryAt: NOW + GOAL_RETRY_MAX_MS });
     expect(settleChatGoal(goal(), review(), { ...failure, retryable: false }, NOW).state).toBe('paused');
-  });
-
-  it('waits longer when the AI refuses again at the time it named', () => {
-    const failure = { kind: 'failed' as const, retryable: true, message: 'Too many requests', retryAfterAt: NOW + 5_000 };
-    const first = settleChatGoal(goal(), review(), failure, NOW);
-    expect(first.retryAt).toBe(NOW + 5_000);
-    expect(settleChatGoal(first, review(), failure, NOW).retryAt).toBe(NOW + 2 * GOAL_RETRY_BASE_MS);
-    expect(settleChatGoal(first, review(), { ...failure, retryAfterAt: NOW + 10 * GOAL_RETRY_MAX_MS }, NOW).retryAt).toBe(NOW + 10 * GOAL_RETRY_MAX_MS);
   });
 
   it('counts a goal turn that never started as a failed turn', () => {

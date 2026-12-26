@@ -92,8 +92,16 @@ chat has come, and stands in both until it stands in the talk. So Stop, a change
 and taking it back work until the agent begins with it, also while it works
 elsewhere or is switched off. A message sent again after a failure gets a new
 place there. When somebody else is chosen for the chat while a message lies
-there, the agent still answers that one. Whether such an agent hears a message for `now` while it works is
-set at the agent; when it does not, the message goes first afterwards.
+there, the agent still answers that one. After a restart the one who is chosen
+then answers it, and only that one: the message leaves the inbox of the other
+agent, unless it has begun with it. Whether such an agent hears a message for
+`now` while it works is set at the agent; when it does not, the message goes first
+afterwards.
+
+Two FLUJO on one data folder share what waits. A message written in one while the
+other holds the messages of the chat is added to that one's file, and goes out there. When that
+FLUJO is gone, the other one takes the messages over
+(`goes-on-by-itself.md`).
 
 The work is done for the person who sent the message and with the rights of the
 machine it came from, also after a restart.
@@ -167,6 +175,8 @@ notes what it adds to its turn, so the page can say how that turn began and ends
   `__tests__/chat/memoryAgentWorksElsewhere.test.ts`: what waits for them.
 - `__tests__/chat/memoryAgentAsksAndChanges.test.ts`: agents with memory that ask
   something, get work back, are chosen, or are deleted.
+- `__tests__/chat/memoryAgentGoesOn.test.ts`: agents with memory after a restart, after
+  the computer slept, and with a used-up plan.
 - `__tests__/chat/agentsWriteToEachOther.test.ts`: helpers and workflows.
 
 `__tests__/helpers/realChatServer.ts` runs the real routes behind a real

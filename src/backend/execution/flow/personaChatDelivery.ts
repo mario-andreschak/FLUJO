@@ -41,12 +41,12 @@ async function entryOf(personaId: string, chat: string, clientId: string) {
 const cancel = (personaId: string, dispatchId: string, reason: string) =>
   cancelPersonaFlowDispatchById({ personaId, dispatchId, reason }, { waitForCompletion: true });
 
-/** Puts a message into the inbox of the agent, unless it lies there since before a restart. Returns its entry. */
+/** Puts a message into the inbox of the agent, unless it lies there since before a restart. */
 export async function giveToPersona(
   personaId: string, chat: string, clientId: string, behaviorSlotKey: string | undefined, flowInput: SerializablePersonaFlowRunInput,
-): Promise<string> {
+): Promise<void> {
   const { key, id, saved } = await entryOf(personaId, chat, clientId);
-  if (saved) return id;
+  if (saved) return;
   try {
     await outsideConversationExecutionLock(() => submitPersonaFlowDispatch({
       personaId,
@@ -62,13 +62,12 @@ export async function giveToPersona(
     await cancel(personaId, id, 'The message did not get into the inbox.').catch(() => undefined);
     throw error;
   }
-  return id;
 }
 
 /** Waits until the message stands in the talk or its entry has ended without that. Stop ends the entry. */
-export async function untilPersonaTookIt(
-  personaId: string, dispatchId: string, chat: string, clientId: string, stop: AbortSignal,
-): Promise<void> {
+export async function untilPersonaTookIt(personaId: string, chat: string, clientId: string, stop: AbortSignal): Promise<void> {
+  const { id, saved } = await entryOf(personaId, chat, clientId);
+  if (!saved) return;
   const watch = watchSteeringDelivery(chat, clientId);
   const left = new AbortController();
   const stopped = new Promise<void>(resolve => {
@@ -76,17 +75,17 @@ export async function untilPersonaTookIt(
     else stop.addEventListener('abort', () => resolve(), { once: true, signal: left.signal });
   });
   try {
-    await Promise.race([watch.delivered, waitForPersonaFlowDispatch(dispatchId, { signal: left.signal }), stopped]);
+    await Promise.race([watch.delivered, waitForPersonaFlowDispatch(id, { signal: left.signal }), stopped]);
   } finally {
     watch.cancel();
     left.abort();
   }
-  if (stop.aborted) await cancel(personaId, dispatchId, 'The person stopped this work.');
+  if (stop.aborted) await cancel(personaId, id, 'The person stopped this work.');
 }
 
 /** Takes a message out of the inbox of the agent again. False when the agent has begun with it. */
 export async function takeFromPersona(personaId: string, chat: string, clientId: string): Promise<boolean> {
   const { id, saved } = await entryOf(personaId, chat, clientId);
   if (!saved) return true;
-  return saved.state === 'queued' && (await cancel(personaId, id, 'The person changed this message.')).state === 'cancelled';
+  return saved.state === 'queued' && (await cancel(personaId, id, 'The agent does not have to answer this message any more.')).state === 'cancelled';
 }

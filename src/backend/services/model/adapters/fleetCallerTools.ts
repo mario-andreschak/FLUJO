@@ -101,7 +101,7 @@ async function runServerTool(input: CompletionInput, call: CallerToolCall, args:
   }
   const effectiveArgs = await applyPresetArguments(args, presetArgs, context);
   signal.throwIfAborted();
-  await input.beforeToolDispatch?.();
+  await input.beforeToolDispatch?.(call.callId);
   await input.authorizePersonaCoreMcp?.(server, callerNodeId);
   const result = await withToolCallOfRun({ toolCallId: call.callId, conversationId: input.conversationId, runId: input.runId }, () => mcpService.callTool(
     server, tool, effectiveArgs, timeout ?? DEFAULT_TOOL_CALL_TIMEOUT_SECONDS,
@@ -136,7 +136,7 @@ export async function runCallerTool(input: CompletionInput, call: CallerToolCall
     const refused = await refusalOf(input, call, parsed);
     if (refused) return refusal(refused);
     signal.throwIfAborted();
-    await input.beforeToolDispatch?.();
+    await input.beforeToolDispatch?.(call.callId);
     try {
       const result = await executor(parsed, { signal, toolCallId: call.callId });
       await input.afterToolDispatch?.();

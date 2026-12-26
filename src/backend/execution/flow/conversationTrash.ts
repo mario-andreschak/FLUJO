@@ -12,7 +12,7 @@ import { unmarkConversationDeleted } from './cancellation';
 import { forgetOutbox } from './chatOutbox';
 import { inOutboxLane, outboxFile } from './chatOutboxStore';
 import { withConversationExecutionLock } from './conversationExecutionLock';
-import { CONVERSATION_FILE_FOLDERS } from './conversationFiles';
+import { CONVERSATION_FILE_FOLDERS, loadConversationFile } from './conversationFiles';
 import {
   listConversationSummaries,
   openConversationIndex,
@@ -226,6 +226,15 @@ async function putBack(record: TrashRecord, trash: Trash): Promise<void> {
   trash.records.delete(record.folder);
 }
 
+/** It was deleted while it worked or waited for its AI, and does not go on by itself when it is back. */
+async function bringBackToRest(id: string): Promise<void> {
+  const chat = await loadConversationFile<SharedState | undefined>(id, undefined);
+  if (!chat) return;
+  const [{ bringToRest }, { persistConversationAtRest }] = await Promise.all([import('./interruptedRun'), import('./persistConversationState')]);
+  await bringToRest(chat);
+  await persistConversationAtRest(id, chat);
+}
+
 /**
  * Brings chats back, with the helpers that were deleted together with them. A chat that is there already counts as
  * restored, so the same request can be made again. Returns the chats that were asked for and are there now. The list
@@ -250,11 +259,12 @@ export async function restoreConversations(
   }
   for (const id of back) {
     await withConversationExecutionLock(id, async () => {
-      const deletedAt = deleted.get(id)!.deletedAt;
+      const { deletedAt, summary } = deleted.get(id)!;
       const record = trash.records.get(`${deletedAt}-${id}`);
       if (record) await putBack(record, trash);
       unmarkConversationDeleted(id);
-      await refreshConversationInIndex(id, deleted.get(id)!.summary);
+      if (summary.status === 'running' || summary.owesResult) await bringBackToRest(id);
+      else await refreshConversationInIndex(id, summary);
     });
   }
   for (const id of ids) if (!deleted.has(id)) unmarkConversationDeleted(id);

@@ -73,6 +73,8 @@ export function createRunPassGuard(state: () => SharedState) {
       return landingPasses !== undefined || over <= 0 ? 0 : Math.min(LONGEST_IDLE_PAUSE_MS, 1_000 * 2 ** (over - 1));
     },
     next(): RunPassDecision {
+      // Its AI gave no answer, so this is the last pass again.
+      if (state().unanswered) return 'continue';
       if (landingPasses !== undefined) {
         landingPasses += 1;
         return landingPasses > LANDING_PASSES ? 'stop' : 'continue';

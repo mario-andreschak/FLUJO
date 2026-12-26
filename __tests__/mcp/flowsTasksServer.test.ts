@@ -22,6 +22,7 @@ jest.mock('@/backend/services/mcp/flowTools', () => {
     flowToolsListTools: jest.fn(async () => ({ tools: [{ name: 'owned_flow', description: 'Owned test flow',
       inputSchema: { type: 'object', properties: { input: { type: 'string' } }, required: ['input'] } }] })),
     flowToolsCallTool,
+    ownerScopeOf: () => undefined,
     // A task runs the same call; these flows never wait for a person (see humanStepWaits.test.ts for that).
     runFlowTool: async (...args: unknown[]) => ({ result: await flowToolsCallTool(...args) }),
   };

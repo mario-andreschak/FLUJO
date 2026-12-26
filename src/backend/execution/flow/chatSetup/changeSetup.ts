@@ -4,16 +4,19 @@ import { isSameFolder, placeInFolder, withFolderOfChat } from '@/backend/service
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { StorageKey } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
-import { workspaceCacheKey } from '@/utils/workspace';
+import { bindToCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { forgetPromptsOfAgent, forgetWorkOfAgent } from '../agentWork';
 import { approvalLevelOf, saveApprovalSetting, savedLevel } from '../approvalSetting';
 import { changeAndSave, changeAtRest } from '../conversationChange';
-import { withConversationExecutionLock } from '../conversationExecutionLock';
+import { outsideConversationExecutionLock, withConversationExecutionLock } from '../conversationExecutionLock';
 import { getConversationStates } from '../conversationStateRegistry';
 import { loadConversationState, mayRepairSavedState } from '../loadConversationState';
+import { pausedUntil, saveChats } from '../pendingInputs';
 import { persistConversationState } from '../persistConversationState';
+import { setRecoveryTransition } from '../recoveryCheckpoint';
 import type { FlowRunResult } from '../runFlowContract';
 import { answerInProgress } from '../runsHere';
+import { releaseWaitingSubflows } from '../subflowHumanWait';
 import type { SharedState } from '../types';
 import { orNone } from './options';
 import { newestCopy, prepareSetup, type PrepareOptions } from './prepareSetup';
@@ -25,6 +28,8 @@ import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const log = createLogger('backend/execution/flow/chatSetup/changeSetup');
 const LOOK_AGAIN_MS = 20;
+const OTHER_GOES_ON = 'Somebody else goes on with this chat, so this was ended without a result. Start it again if you still need it.';
+const GO_ON_FOR_OTHER = 'The AI that answered here before cannot take more work now. Go on where it stopped.';
 
 const waitsForPerson = ({ status }: SharedState): boolean => status === 'awaiting_tool_approval' || status === 'paused_debug';
 
@@ -148,6 +153,7 @@ export function changeSetupOfChat(
       fields: await prepareSetup(conversationId, asNextAnswerFinds(chat), wanted, options),
       ...(folder === undefined ? {} : { folder }),
     });
+    await goOnAsChanged(conversationId);
     await tellSetup(conversationId);
     return changed;
   });
@@ -187,6 +193,10 @@ export async function takeNextSetup(conversationId: string, chat: SharedState, m
  */
 export async function afterAnswer(result: FlowRunResult): Promise<FlowRunResult> {
   const { conversationId, sharedState: chat } = result;
+  if (chat.nextSetup && !chat.parentRunId && pausedUntil(chat) !== undefined) {
+    void outsideConversationExecutionLock(bindToCurrentWorkspace(() => goOnAsChanged(conversationId)));
+    return result;
+  }
   if (!chat.nextSetup || chat.ephemeral || chat.status === 'running' || waitsForPerson(chat)) return result;
   const sharedState = Object.defineProperties({}, Object.getOwnPropertyDescriptors(chat)) as SharedState;
   try {
@@ -210,6 +220,45 @@ async function endWaitingAnswer(conversationId: string, chat: SharedState): Prom
   }
   const { stopConversationRun } = await import('../stopConversationRun');
   await stopConversationRun(conversationId, chat, `setup-${conversationId}`, 'new-message');
+}
+
+/** A chat that stands still until its AI takes work again goes on at once with what was chosen for the next answer. */
+async function goOnAsChanged(conversationId: string): Promise<void> {
+  const memoryOfNext = ({ nextSetup }: SharedState) => nextSetup?.fields.personaTargetId;
+  const isWanted = (chat: SharedState | undefined): chat is SharedState & { nextSetup: NextSetup } =>
+    chat?.nextSetup !== undefined && (memoryOfNext(chat) === undefined || memoryOfNext(chat) !== memoryAgentOf(chat));
+  const paused = await loadConversationState(conversationId);
+  if (!isWanted(paused) || pausedUntil(paused) === undefined) return;
+  try {
+    const { continueAnsweredChat, loadWaitingParents, rootOf } = await import('@/backend/services/pendingInputs/continueChat');
+    const { dropWaitingChildSteps } = await import('@/backend/services/humanTasks/dropHumanTask');
+    if (paused.personaAttribution) await endWaitingAnswer(conversationId, paused);
+    await withConversationExecutionLock(conversationId, async () => {
+      const chat = await loadConversationState(conversationId);
+      if (!isWanted(chat)) return;
+      const memory = memoryOfNext(chat);
+      const parents = await loadWaitingParents(chat);
+      let helpers: ReturnType<typeof releaseWaitingSubflows> = [];
+      const changed = await installAtRest(conversationId, chat, chat.nextSetup, () => {
+        helpers = releaseWaitingSubflows(chat, OTHER_GOES_ON, OTHER_GOES_ON);
+        chat.isCancelled = false;
+        delete chat.answer;
+        chat.status = memory ? 'completed' : 'awaiting_tool_approval';
+        chat.pendingInputs = memory ? undefined : [];
+        if (memory) setRecoveryTransition(chat, 'completed');
+      });
+      dropWaitingChildSteps(helpers, OTHER_GOES_ON);
+      await saveChats(parents);
+      if (!memory) return continueAnsweredChat(rootOf(changed, parents));
+      const { writeToAgent } = await import('../chatMessages');
+      await writeToAgent(conversationId, {
+        id: `${conversationId}-${memory}-${Date.now()}`, content: GO_ON_FOR_OTHER,
+        agentMessage: { senderConversationId: conversationId, senderName: chat.title ?? '', recipientConversationId: conversationId, kind: 'completion' },
+      });
+    });
+  } catch (error) {
+    log.warn('A chat could not go on with its new AI yet; it goes on when its pause is over', { conversationId, error });
+  }
 }
 
 /**

@@ -5,6 +5,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import packageJson from '../../package.json';
+import type { SharedState } from '@/backend/execution/flow/types';
+import type { StorageKey } from '@/shared/types/storage';
 import { processAlive } from '@/utils/process/processAlive';
 import { tryWaitingSavesNow, saveUntilStored } from '@/utils/durableSave';
 import { waitUntil } from '../helpers/waitFor';
@@ -172,6 +174,17 @@ describe('looking for a newer version', () => {
     const { newest, lookedAt } = await flujo.versionNews();
     expect({ newest, lookedAt }).toEqual({});
   });
+});
+
+it('counts the chats at work by what the person wants to happen to them after a restart', async () => {
+  await load();
+  const { getConversationStates } = await import('@/backend/execution/flow/conversationStateRegistry');
+  const { saveItem } = await import('@/utils/storage/backend');
+  getConversationStates().set('at-work', { status: 'running', flowSnapshot: { nodes: [], edges: [] } } as unknown as SharedState);
+  expect(await flujo.versionNews()).toMatchObject({ working: 1, stopping: 0 });
+  await saveItem('speech_settings' as StorageKey, { goOnAfterRestart: false });
+  expect(await flujo.versionNews()).toMatchObject({ working: 0, stopping: 1 });
+  getConversationStates().delete('at-work');
 });
 
 describe('renewing', () => {

@@ -19,22 +19,20 @@ export function toolRoundNotice(round: number, cap: number | undefined, requestA
   return `[FLUJO] Tool round ${round} of ${cap}${minutes}.`;
 }
 
-/** Ends the last tool result of this round with the notice, when there is one. */
+/** Ends this result, the last one of its round, with the notice, when there is one. */
 export function withToolRoundNotice(
-  messages: FlujoChatMessage[],
+  result: FlujoChatMessage,
   state: Pick<SharedState, 'currentNodeId' | 'turnBudgets' | 'lastUserMessageAt'>,
   roundsByStep: ReadonlyMap<string, number>,
   now: number = Date.now(),
-): FlujoChatMessage[] {
+): FlujoChatMessage {
   const step = state.currentNodeId;
   const notice = step
     ? toolRoundNotice(roundsByStep.get(step) ?? 0, state.turnBudgets?.[step], state.lastUserMessageAt, now)
     : undefined;
-  const last = notice ? messages.findLastIndex((message) => message.role === 'tool') : -1;
-  if (last < 0) return messages;
-  const result = messages[last];
+  if (!notice) return result;
   const content = typeof result.content === 'string'
     ? `${result.content}\n\n${notice}`
-    : [...(result.content ?? []), { type: 'text' as const, text: notice! }];
-  return messages.map((message, index) => (index === last ? { ...message, content } as FlujoChatMessage : message));
+    : [...(result.content ?? []), { type: 'text' as const, text: notice }];
+  return { ...result, content } as FlujoChatMessage;
 }

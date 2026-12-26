@@ -1,7 +1,8 @@
 jest.mock('@/utils/storage/backend', () => ({ loadItem: jest.fn(), withConversationSnapshot: async (id: string, consume: (state: unknown) => Promise<unknown>) => jest.requireActual('@/backend/execution/flow/conversationLogReadAdmission').withConversationLogReadAdmission(100, async () => consume(await jest.requireMock('@/utils/storage/backend').loadItem(`conversations/${id}`))), assertSafeCollectionId: jest.fn() }));
 jest.mock('@/backend/execution/flow/conversationLog', () => ({ recoverMessagesFromLog: jest.fn(), repairDanglingToolCalls: jest.fn(), appendRawForState: jest.fn() }));
 jest.mock('@/backend/execution/flow/persistConversationState', () => ({ persistConversationState: jest.fn() }));
-jest.mock('@/backend/execution/flow/recoveryCheckpoint', () => ({ markDanglingToolEffectsUnknown: jest.fn(), reconcileInterruptedRecovery: jest.fn() }));
+jest.mock('@/backend/execution/flow/recoveryCheckpoint', () => ({ markDanglingToolEffectsUnknown: jest.fn() }));
+jest.mock('@/backend/execution/flow/interruptedRun', () => ({ takeOverInterruptedRun: async (_key: string, state: unknown) => state }));
 jest.mock('@/backend/execution/flow/conversationStateCache', () => ({ coalesceLoad: (_id: string, load: () => unknown) => load(), noteRead: jest.fn(), noteWrite: jest.fn() }));
 jest.mock('@/backend/execution/extensions', () => ({ assertExecutionConversationAccess: jest.fn(), assertExecutionStateAccess: jest.fn(), isExecutionProtectedState: () => false }));
 import { loadConversationState, loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';

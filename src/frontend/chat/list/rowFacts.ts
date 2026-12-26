@@ -75,7 +75,7 @@ function sayFact(fact: RowFact, today: number, i18n: I18n): string {
       return text ? t('chat.list.notFinished', { text }) : t('chat.list.stoppedEarly');
     }
     case 'paused':
-      if (fact.until === undefined) return t('chat.list.state.paused');
+      if (fact.until === undefined || fact.until <= Date.now()) return t('chat.list.state.paused');
       return t(startOfDay(fact.until) === today ? 'chat.list.goesOn' : 'chat.list.goesOnLater', { time: timeWords(fact.until, today, i18n) });
     case 'step': return sayStep(fact.step, t, true);
     case 'archived': return t('chat.list.archivedMark');

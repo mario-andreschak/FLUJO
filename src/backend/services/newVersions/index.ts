@@ -75,8 +75,19 @@ const isLater = ({ later }: Saved, version: string) =>
 
 const canRenewItself = ({ hasOwnChanges }: Saved) => isKeptByLauncher() && !hasOwnChanges;
 
-const chatsAtWork = () => workspacesWithConversations()
-  .reduce((count, workspace) => count + runWithWorkspace(workspace, () => runningChatsWith(() => true)), 0);
+/** The chats at work now, by what a restart does to them. */
+async function chatsAtWork(): Promise<Pick<VersionNews, 'working' | 'stopping'>> {
+  const chats = { working: 0, stopping: 0 };
+  for (const workspace of workspacesWithConversations()) {
+    await runWithWorkspace(workspace, async () => {
+      const count = runningChatsWith(() => true);
+      if (count === 0) return;
+      const { goesOnAfterRestart } = await import('@/backend/execution/flow/interruptedRun');
+      chats[await goesOnAfterRestart() ? 'working' : 'stopping'] += count;
+    });
+  }
+  return chats;
+}
 
 export async function versionNews(): Promise<VersionNews> {
   const saved = await load();
@@ -95,7 +106,7 @@ export async function versionNews(): Promise<VersionNews> {
     canRenew: Boolean(newest) && canRenewItself(saved),
     command: RENEW_BY_HAND[kind],
     renewal: runtime.renewal,
-    working: chatsAtWork(),
+    ...await chatsAtWork(),
     asksPassword: await isUserEncryptionEnabled(),
     problem: saved.problem,
     before: choice?.other?.version,

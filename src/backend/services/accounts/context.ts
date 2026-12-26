@@ -44,6 +44,16 @@ export function currentAutomationStarter(): string | undefined {
   return actor?.kind === 'background' ? actor.startedBy : undefined;
 }
 
+/** Who the current work is done for: the person who asks, or the one who set it up. */
+export function currentStarter(): string | undefined {
+  return currentAccountPrincipal()?.userId ?? currentAutomationStarter();
+}
+
+/** Goes on with work that waited, for the one who set it going, whoever lets it go on. */
+export function continueWorkOf<T>({ startedBy }: { startedBy?: string }, task: () => T): T {
+  return runForAutomationStarter(startedBy ?? currentStarter(), task);
+}
+
 /** Run work that must not act for the person who triggered it (it acts for the workspace owner instead). */
 export function runWithoutAccountPrincipal<T>(task: () => T): T {
   return store().exit(task);

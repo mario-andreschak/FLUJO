@@ -14,7 +14,7 @@ import MachineAddresses from '../MachineAddresses';
 import { PowerSheet, SizeSheet } from '../sheets/SizeAndPower';
 import StartTeamSheet from '../sheets/StartTeamSheet';
 import AboutMachine from './AboutMachine';
-import { MACHINE_CAN } from './machineCan';
+import { chatsGoOnAfterUpdate, MACHINE_CAN } from './machineCan';
 import { machineWhat } from './machineWords';
 import { WhatItMayDo } from './MayDo';
 import NameField from './NameField';
@@ -96,7 +96,7 @@ export default function MachineDetails({ machine, page, onShowOnMap }: { machine
           {trouble && <FleetProblemAlert dense problem={trouble} heading={failed && t('machines.didNotWork', { what: t(CONTROL_KEYS[failed]) })} onClose={actions.trouble && (() => { void actions.forgetTrouble(); })} />}
         </Box>
         {!controls.open.available && <Typography variant="body2" color="textSecondary">{controlWhy(controls.open, t)}</Typography>}
-        {isUpdatable && <Typography variant="body2" color="textSecondary">{t('machines.updateHelp', { version: machine.flujoVersion ?? '' })}</Typography>}
+        {isUpdatable && <Typography variant="body2" color="textSecondary">{t(chatsGoOnAfterUpdate(machine) ? 'machines.updateGoesOn' : 'machines.updateHelp', { version: machine.flujoVersion ?? '' })}</Typography>}
       </Stack>
 
       <NeedsYou matters={page.mattersOf(machine.machineId)} />

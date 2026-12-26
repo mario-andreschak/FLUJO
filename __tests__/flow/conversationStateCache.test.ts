@@ -353,17 +353,14 @@ describe('conversation cache retained-payload accounting', () => {
     },
   );
 
-  it('retains legacy explicit recovery ownership on an otherwise resolved real record', async () => {
+  it('lets a finished run go that names the process it ran in', async () => {
     await runWithWorkspace(WORKSPACE, async () => {
-      const value = state('legacy-recovery-owner');
-      const recovery = initializeRecovery(value, 'legacy-run');
-      Object.assign(recovery, { owner: { processId: 'legacy-owner' } });
+      const value = state('names-its-process');
+      Object.assign(initializeRecovery(value, 'finished-run'), { owner: { pid: process.pid } });
       setRecoveryTransition(value, 'completed');
       register(value);
-      const persist = jest.fn(async () => undefined);
-      await markTerminal('legacy-recovery-owner', value, persist);
-      expect(persist).not.toHaveBeenCalled();
-      expect(getConversationCacheDiagnostics()).toMatchObject({ protectedEntries: 1, evictableEntries: 0 });
+      await markTerminal('names-its-process', value, async () => undefined);
+      expect(getConversationCacheDiagnostics()).toMatchObject({ protectedEntries: 0, evictableEntries: 1 });
     });
   });
 

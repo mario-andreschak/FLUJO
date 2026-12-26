@@ -93,7 +93,7 @@ export type GenerateCompletionOptions = {
     failure: RecoveryFailureDetails;
   }) => void;
   /** Runtime-only Persona/activity fence assertion before tool side effects. */
-  beforeToolDispatch?: () => Promise<void>;
+  beforeToolDispatch?: (toolCallId?: string) => Promise<void>;
   executionExtensionContext?: import('@/backend/execution/extensions').ExecutionExtensionContext;
   nativeBrokerAuthority?: NativeBrokerAuthority;
   nativeInvocationSessionHook?: NativeInvocationSessionHook;

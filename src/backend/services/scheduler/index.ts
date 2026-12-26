@@ -2436,7 +2436,7 @@ export class SchedulerService {
     this.live.set(start.runId, live);
     live.completion = this.inWorkspace(async () => {
       try {
-        if (start.startedAt) return await this.closeInterruptedStart(start);
+        if (start.startedAt) return await this.closeInterruptedStart(live);
         const record = await this.runStart(live);
         await this.leaveLine(live);
         return record;
@@ -2519,7 +2519,7 @@ export class SchedulerService {
     }
   }
 
-  /** From here on this start never runs again by itself, whatever happens to FLUJO. */
+  /** From here on this start never runs again by itself, whatever happens to FLUJO. Its saved chat goes on instead. */
   private async markStarted(live: LiveStart, conversationId: string): Promise<void> {
     live.start = { ...live.start, startedAt: new Date().toISOString(), conversationId };
     if (!this.isWrittenDown(live.start.payload.kind)) return;
@@ -2531,9 +2531,30 @@ export class SchedulerService {
     }
   }
 
-  /** FLUJO ended while this run was going: say so in the run history instead of doing its work twice. */
-  private async closeInterruptedStart(start: SchedulerStart): Promise<RunRecord> {
+  /** The chat of a run that was cut off goes on by itself, and is still this run. */
+  private async recordAfterRestart({ start, execution }: LiveStart): Promise<RunRecord | undefined> {
+    const { runId, conversationId, startedAt: firedAt, payload } = start;
+    if (!conversationId || !firedAt) return undefined;
+    this.addRunning(execution.id, runId, firedAt);
+    try {
+      const result = await (await import('./whenAtRest')).resultAtRest(conversationId);
+      if (!result || result.sharedState.recovery?.classification === 'interrupted') return undefined;
+      const record = await this.recordFromResult(execution, result, { runId, conversationId, firedAt, payload });
+      return await this.finishFireRecord(execution, payload, record);
+    } finally {
+      this.removeRunning(execution.id, runId);
+    }
+  }
+
+  /** FLUJO ended while this run was going. Where its chat cannot go on, the run history says so. */
+  private async closeInterruptedStart(live: LiveStart): Promise<RunRecord> {
+    const { start } = live;
     const known = await findRunRecord(start.executionId, start.runId);
+    const ended = known ? undefined : await this.recordAfterRestart(live);
+    if (ended) {
+      await removeSchedulerStart(start.runId);
+      return ended;
+    }
     const record: RunRecord = known ?? {
       runId: start.runId,
       conversationId: start.conversationId ?? '',
@@ -2753,24 +2774,7 @@ export class SchedulerService {
     const existing = this.personaProjectionCompletions.get(projection.id);
     if (existing) return existing;
     const continuation = this.inWorkspace(async () => {
-      const { getPersonaFlowDispatch } = await import(
-        '@/backend/services/enduringAgents/personaDispatcher'
-      );
-      let dispatch = initialDispatch;
-      while (
-        dispatch.state === 'queued'
-        || dispatch.state === 'running'
-        || (
-          dispatch.state === 'waiting'
-          && (dispatch.waitingReason === 'delivery' || dispatch.waitingReason === 'interrupted')
-        )
-      ) {
-        await new Promise<void>((resolve) => setTimeout(resolve, 50));
-        const current = await getPersonaFlowDispatch(dispatch.id);
-        if (!current) throw new Error(`Persona dispatch ${dispatch.id} disappeared.`);
-        dispatch = current;
-      }
-
+      const dispatch = await (await import('./whenAtRest')).dispatchAtRest(initialDispatch);
       const payload = projection.payload as TriggerFirePayload;
       let record = this.recordFromPersonaDispatch(execution, dispatch, {
         runId: projection.runId,
@@ -3489,10 +3493,7 @@ export class SchedulerService {
         // resolves the immutable Behavior snapshot only after it owns the
         // Activity lease; the mutable planned-execution flowId is provenance
         // only on this branch.
-        const {
-          getPersonaFlowDispatch,
-          submitPersonaFlowDispatch,
-        } = await import('@/backend/services/enduringAgents/personaDispatcher');
+        const { submitPersonaFlowDispatch } = await import('@/backend/services/enduringAgents/personaDispatcher');
         const scheduled = payload.kind === 'manual'
           || payload.kind === 'schedule'
           || payload.kind === 'schedule-catchup';
@@ -3515,22 +3516,7 @@ export class SchedulerService {
           summary: `${execution.name}: ${payload.summary}`.slice(0, 20_000),
           flowInput,
         });
-        let dispatch = submission.dispatch;
-        // A waiting state is a deliberate approval/debug yield. Return it to
-        // run history instead of waiting forever for a future resume request.
-        while (
-          dispatch.state === 'queued'
-          || dispatch.state === 'running'
-          || (
-            dispatch.state === 'waiting'
-            && (dispatch.waitingReason === 'delivery' || dispatch.waitingReason === 'interrupted')
-          )
-        ) {
-          await new Promise<void>((resolve) => setTimeout(resolve, 50));
-          const current = await getPersonaFlowDispatch(dispatch.id);
-          if (!current) throw new Error(`Persona dispatch ${dispatch.id} disappeared.`);
-          dispatch = current;
-        }
+        const dispatch = await (await import('./whenAtRest')).dispatchAtRest(submission.dispatch);
         record = this.recordFromPersonaDispatch(execution, dispatch, {
           runId,
           conversationId,
@@ -3557,10 +3543,11 @@ export class SchedulerService {
         if (current) {
           await assertBundledFlujoWorkloadEffectCurrent();
           await this.markStarted(live, conversationId);
-          const result = await runFlow({
+          const { whenAtRest } = await import('./whenAtRest');
+          const result = await whenAtRest(await runFlow({
             flowId: execution.flowId,
             ...flowInput,
-          });
+          }));
           record = await this.recordFromResult(execution, result, {
             runId,
             conversationId,

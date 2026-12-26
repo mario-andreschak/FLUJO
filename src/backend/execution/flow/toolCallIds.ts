@@ -154,13 +154,12 @@ export function withOwnToolCallIds(messages: FlujoChatMessage[]): FlujoChatMessa
 export function answersOpenToolCallsItself(state: SharedState): boolean {
   return (state.status === 'paused_debug'
       && (!!state.debugPendingAction || !!state.debugPendingToolCalls?.length))
-    || (state.status === 'awaiting_tool_approval' && !!state.pendingToolCalls?.length)
     // A mixed tool batch keeps its handoff unanswered until all ordinary calls
     // finish. runFlow resumes this persisted staged operation deterministically.
     || !!state.handoffRequested
     // A person decided on a Static node's wait. The node answers the call when it
     // resumes, and a crash before that leaves this decision to be picked up.
-    || !!state.staticHold?.decision
+    || (!!state.staticHold?.decision && state.staticHold.decision !== 'ended')
     // The same for a Human step: the node applies the saved answer when it resumes.
     || !!state.humanTask?.decision;
 }
@@ -169,12 +168,15 @@ export function answersOpenToolCallsItself(state: SharedState): boolean {
  * Continue leaves the debugger before the run picks up its parked calls, so
  * the run is already `running` then. Those calls are still waiting, not lost
  * (#1649). A stopped run never runs them, so it answers them like any other.
- * A call that waits for a person waits in both states.
+ * A call that waits for a person waits in both states, and a chat that goes on goes on with its helpers.
  */
 export function parkedToolCallIds(state: SharedState): Set<string> {
   if (state.status !== 'running' && state.status !== 'awaiting_tool_approval') return new Set();
   const waitsForPerson = (state.pendingInputs ?? []).flatMap(({ toolCallId }) => toolCallId ? [toolCallId] : []);
-  return new Set([...waitsForPerson, ...(state.status === 'running' ? state.debugPendingToolCalls ?? [] : []).map((call) => call.id)]);
+  const goesOn = state.status === 'running' ? state.debugPendingToolCalls : state.pendingToolCalls;
+  return new Set([
+    ...waitsForPerson, ...(goesOn ?? []).map((call) => call.id), ...(state.status === 'running' ? [] : Object.keys(state.helperCalls ?? {})),
+  ]);
 }
 
 /**

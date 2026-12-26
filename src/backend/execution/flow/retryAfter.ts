@@ -1,21 +1,29 @@
+import { isContextOverflowText } from '@/backend/services/model/adapters/contextOverflow';
+
 /**
  * Abort-aware provider recovery.
  *
  * A valid Retry-After is the provider's schedule and is followed exactly.
- * Busy and unreachable providers that name no time are tried again with
+ * Busy, broken and unreachable providers that name no time are tried again with
  * growing pauses of at most five minutes until the person stops the run.
- * The HTTP status decides first: a refused request (any other 4xx) stays final
- * whatever its text says, so the person sees the real error. Used-up plans stay
- * final too, so durable plan waiting can resume them separately.
+ * An error that knows whether it passes decides first, then the HTTP status: a
+ * refused request (any other 4xx) stays final whatever its text says, so the
+ * person sees the real error. Used-up plans stay final too, so durable plan
+ * waiting can resume them separately.
  */
 
 const BUSY_STATUSES = new Set([429, 529]);
-const TEMPORARY_STATUSES = new Set([408, 425, 502, 503, 504, ...BUSY_STATUSES]);
+const TEMPORARY_REFUSALS = new Set([408, 425, 429]);
+/** The server does not know this kind of request, today and tomorrow. */
+const NEVER_SERVED = new Set([501, 505]);
 const BUSY_SIGNATURE = /concurren|overload|too many requests|rate[\s_-]?limit|throttl|try again (later|shortly)|server is busy|capacity/i;
 const UNREACHABLE_SIGNATURE = /ECONN|ENET|EHOST|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|UND_ERR|timed out|fetch failed|network error|connection[\s_](error|failed|lost|reset|refused)|socket hang up/i;
 /** The address answers, but no wait makes this connection work: a certificate, an encryption or an address problem. */
 const PERMANENT_CONNECTION_CODE = /CERT|SIGNATURE|ERR_TLS|ERR_SSL|EPROTO|ERR_INVALID/;
 const NOT_BUSY_SIGNATURE = /insufficient[\s_-]?(quota|credits?|balance)|out of credits|credit balance|quota exceeded|exceeded your [a-z ]{0,24}quota|(usage|session|weekly|message|token)[\s_-]{0,3}limit|reached your limit|resets? (at|in|on)\b/i;
+/** Nothing ends this by itself: a person has to pay first. */
+const NEEDS_MONEY = /insufficient[\s_-]?(quota|credits?|balance)|out of credits|credit balance/i;
+const PLAN_LIMIT = /(usage|session|weekly|daily|monthly|quota|\d+[\s-]?hour)[\s_-]{0,3}limit|(reached|hit) your [a-z -]{0,24}limit|quota exceeded|exceeded your [a-z ]{0,24}quota|allowance/i;
 const LIMIT_SIGNATURE = /(session|weekly|usage|rate|quota|message|token)[\s_-]{0,3}limit|limit reached|reached your limit|too many requests|rate[\s_-]?limited|quota exceeded|exceeded your [a-z ]{0,24}quota|resets? (at|in|on)\b/i;
 const MAX_RETRY_PAUSE_MS = 5 * 60 * 1000;
 const FIRST_RETRY_PAUSE_MS = 5_000;
@@ -74,9 +82,17 @@ export function parseRetryAfterMs(value: unknown, now: number = Date.now()): num
 interface RetryErrorFacts {
   status?: number;
   code?: string;
+  /** The error itself knows whether it ends without anybody doing something. */
+  transient?: boolean;
   message: string;
   retryAfter?: unknown;
   retryAfterMs?: number;
+}
+
+/** Routers put the HTTP status of the provider behind them into the code of an answer that was itself delivered. */
+function relayedStatus(code: unknown): number | undefined {
+  const status = numberField(code);
+  return status !== undefined && status >= 400 && status < 600 ? status : undefined;
 }
 
 /** Flatten the normalized model error / raw error into the fields we gate on. */
@@ -95,15 +111,14 @@ export function extractRetryErrorFacts(error: unknown): RetryErrorFacts {
     '';
 
   return {
-    status: numberField(details.status) ?? numberField(details.statusCode),
+    status: numberField(details.status) ?? numberField(details.statusCode) ?? relayedStatus(details.code),
     code: stringField(details.code) ?? stringField(details.type) ?? stringField(root.code),
+    ...(typeof details.transient === 'boolean' ? { transient: details.transient } : {}),
     message,
     retryAfter: details.retryAfter,
     retryAfterMs: numberField(details.retryAfterMs),
   };
 }
-
-const USED_UP_SIGNATURE = /insufficient[\s_-]?(quota|credits?|balance)|allowance|out of credits|credit balance/i;
 
 /**
  * True when a provider error says the account's usage, rate or credit limit
@@ -113,7 +128,7 @@ export function looksLikeUsageLimit(error: { status?: number; code?: string; typ
   if (!error) return false;
   if (error.status === 429) return true;
   const text = `${error.code ?? ''} ${error.type ?? ''} ${error.message ?? ''}`;
-  return LIMIT_SIGNATURE.test(text) || USED_UP_SIGNATURE.test(text);
+  return LIMIT_SIGNATURE.test(text) || NEEDS_MONEY.test(text) || /allowance/i.test(text);
 }
 
 /** When a usage limit says it resets, e.g. "resets in 3 hours", "try again at 3:05 PM" or, as Codex says it, "try again at Jan 1st, 2030 12:00 AM". */
@@ -127,6 +142,11 @@ export function usageLimitResetAt(message: string, now: number = Date.now()): nu
   if (iso) {
     const at = Date.parse(iso[1]);
     if (Number.isFinite(at) && at > now) return at;
+  }
+  const inUtc = /\b(\d{4}-\d{2}-\d{2}) at (\d{2}:\d{2}) UTC\b/.exec(message);
+  if (inUtc) {
+    const at = Date.parse(`${inUtc[1]}T${inUtc[2]}Z`);
+    if (at > now) return at;
   }
   const onClock = /\bat (?:([A-Z][a-z]{2} \d{1,2})(?:st|nd|rd|th), (\d{4}) )?(\d{1,2}:\d{2} [AP]M)\b/.exec(message);
   if (onClock) {
@@ -158,6 +178,14 @@ export function isProviderBusyFailure(error: unknown): boolean {
   return (facts.status !== undefined && BUSY_STATUSES.has(facts.status)) || BUSY_SIGNATURE.test(text);
 }
 
+/** The provider takes no more work of this account until its plan starts anew. Only for an error that `planAutomaticRetry` calls final. */
+export function isPlanUsedUp(error: unknown): boolean {
+  const { status, code, message } = extractRetryErrorFacts(error);
+  const text = `${code ?? ''} ${message}`;
+  if (isContextOverflowText(text) || (NEEDS_MONEY.test(text) && usageLimitResetAt(message) === undefined)) return false;
+  return status === 429 || ((status === undefined || status === 400 || status === 403) && PLAN_LIMIT.test(text));
+}
+
 /** Growing, lightly spread pauses cap at five minutes but never end retries. */
 export function busyRetryDelayMs(retriesUsed: number, spread: number = Math.random()): number {
   const base = Math.min(MAX_RETRY_PAUSE_MS, FIRST_RETRY_PAUSE_MS * 2 ** Math.max(0, retriesUsed));
@@ -168,6 +196,9 @@ export function busyRetryDelayMs(retriesUsed: number, spread: number = Math.rand
   );
 }
 
+const isTemporaryStatus = (status: number): boolean =>
+  TEMPORARY_REFUSALS.has(status) || (status >= 500 && !NEVER_SERVED.has(status));
+
 export function planAutomaticRetry(
   error: unknown,
   options: { now?: number; retriesUsed?: number } = {},
@@ -176,17 +207,18 @@ export function planAutomaticRetry(
   const facts = extractRetryErrorFacts(error);
   const text = `${facts.code ?? ''} ${facts.message}`;
   const retriesUsed = options.retriesUsed ?? 0;
-  const temporaryStatus = facts.status !== undefined && TEMPORARY_STATUSES.has(facts.status);
-  if (facts.status !== undefined && facts.status < 500 && !temporaryStatus) return undefined;
+  const passes = facts.transient ?? (facts.status !== undefined && isTemporaryStatus(facts.status));
+  if (!passes && (facts.transient === false || (facts.status !== undefined && facts.status < 500))) return undefined;
+  if (isContextOverflowText(text)) return undefined;
   if (facts.code && PERMANENT_CONNECTION_CODE.test(facts.code)) return undefined;
   const announced = announcedDelayMs(facts, now);
   if (announced === undefined) {
-    if (NOT_BUSY_SIGNATURE.test(text)) return undefined;
+    if (!facts.transient && NOT_BUSY_SIGNATURE.test(text)) return undefined;
     const interrupted = [
       'provider_response_not_completed', 'provider_stream_incomplete',
       'server_error', 'internal_server_error', 'temporarily_unavailable',
     ].includes(facts.code ?? '');
-    if (!temporaryStatus && !interrupted && !isProviderBusyFailure(error) && !UNREACHABLE_SIGNATURE.test(text)) return undefined;
+    if (!passes && !interrupted && !isProviderBusyFailure(error) && !UNREACHABLE_SIGNATURE.test(text)) return undefined;
   }
   const repeatedFloorMs = retriesUsed === 0 ? 0 : Math.min(LONGEST_REPEATED_FLOOR_MS, 1_000 * 2 ** (retriesUsed - 1));
   const delayMs = announced === undefined ? busyRetryDelayMs(retriesUsed) : Math.max(announced, repeatedFloorMs);

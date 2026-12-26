@@ -183,7 +183,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
           return flujoMsg;
         }), sharedState.messages);
       if (input.resumeAsNewTurn) {
-        sharedState.messages.push(...normalizedInputMessages);
+        sharedState.messages = [...sharedState.messages.filter(({ id }) => !admittedMessageIds.has(id)), ...normalizedInputMessages];
         const lastUser = [...normalizedInputMessages].reverse().find(m => m.role === 'user');
         if (lastUser) sharedState.lastUserMessageAt = lastUser.timestamp ?? Date.now();
         log.info(`Appended ${normalizedInputMessages.length} follow-up message(s) to resumed conversation ${sharedState.conversationId}`);

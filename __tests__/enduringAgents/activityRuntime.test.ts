@@ -26,7 +26,7 @@ import { assertHeldPersonaActivityRead, readWithPersonaActivityLease, type HeldP
 import { _setPersonaRuntimeClockForTests, getPersonaFilesystemClock } from '@/backend/services/enduringAgents/runtimeClock';
 import { createPersonaFromRole } from './fixtures/personaFactory';
 import { flowService } from '@/backend/services/flow';
-import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
+import { ENDURING_AGENT_COLLECTIONS, LEASE_HOLDERS_COLLECTION } from '@/backend/services/enduringAgents/collections';
 import {
   deleteIndexedCollectionItem,
   saveIndexedCollectionItem,
@@ -70,6 +70,7 @@ import {
 } from '@/shared/types/enduringAgent';
 import { deleteCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
 import { getCurrentWorkspace, getWorkspaceDbDir, runWithWorkspace } from '@/utils/workspace';
+import { goneProcess } from '../helpers/goneProcess';
 import { nextTurn, waitUntil } from '../helpers/waitFor';
 
 let workspaceSequence = 0;
@@ -1077,6 +1078,50 @@ describe('enduring-agent Activity runtime', () => {
       expect(next.lease.fencingToken).toBe(active.lease.fencingToken + 1);
       await expect(completePersonaActivity(fence(active)))
         .rejects.toBeInstanceOf(PersonaLeaseLostError);
+    });
+  });
+
+  describe('work whose FLUJO is gone', () => {
+    const goneFlujo = async ({ lease }: PersonaActivityClaim) => {
+      await saveCollectionItem(LEASE_HOLDERS_COLLECTION, lease.personaId, { leaseId: lease.id, ownerId: 'gone', owner: goneProcess(1) });
+    };
+
+    it('gives its place to the next work at once, long before its lease runs out', async () => {
+      await inFreshWorkspace(async () => {
+        const { persona } = await createJim('gone-flujo');
+        await enqueuePersonaMailboxItem(assignment(persona.id, 'cut-off'));
+        await enqueuePersonaMailboxItem(assignment(persona.id, 'next'));
+        const cutOff = await claim(persona.id, 3_600_000);
+        await expect(claimNextPersonaActivity({ personaId: persona.id, ttlMs: 1_000 })).rejects.toBeInstanceOf(PersonaBusyError);
+        await goneFlujo(cutOff);
+        expect((await claim(persona.id)).mailboxItem.summary).toBe('Assignment next');
+        expect(await getPersonaActivity(persona.id, cutOff.activity.id)).toMatchObject({ status: 'error' });
+      });
+    });
+
+    it('keeps its turn when it had not begun', async () => {
+      await inFreshWorkspace(async () => {
+        const { persona } = await createJim('not-begun');
+        await saveCollectionItem(ENDURING_AGENT_COLLECTIONS.flowDispatches, 'dispatch_not_begun', { id: 'dispatch_not_begun' });
+        await enqueuePersonaMailboxItem(assignment(persona.id, 'not-begun', { payloadRef: 'dispatch_not_begun' }));
+        const cutOff = await claim(persona.id, 3_600_000);
+        await goneFlujo(cutOff);
+        const again = await claim(persona.id);
+        expect(again.activity).toMatchObject({ id: cutOff.activity.id, status: 'running' });
+        expect(again.lease.fencingToken).toBe(cutOff.lease.fencingToken + 1);
+      });
+    });
+
+    it('is not done again when it had begun and nobody knows how far it came', async () => {
+      await inFreshWorkspace(async () => {
+        const { persona } = await createJim('begun');
+        await saveCollectionItem(ENDURING_AGENT_COLLECTIONS.flowDispatches, 'dispatch_begun', { id: 'dispatch_begun', startedAt: 1 });
+        await enqueuePersonaMailboxItem(assignment(persona.id, 'begun', { payloadRef: 'dispatch_begun' }));
+        const cutOff = await claim(persona.id, 3_600_000);
+        await goneFlujo(cutOff);
+        expect(await claimNextPersonaActivity({ personaId: persona.id, ttlMs: 1_000 })).toBeNull();
+        expect(await getPersonaActivity(persona.id, cutOff.activity.id)).toMatchObject({ status: 'error' });
+      });
     });
   });
 

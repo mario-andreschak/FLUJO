@@ -6,6 +6,7 @@
 jest.mock('@/backend/execution/flow/conversationLog', () => ({
   appendRawForState: jest.fn(async () => undefined),
   flushConversationLog: jest.fn(async () => undefined),
+  messagesNotLogged: () => [],
 }));
 jest.mock('@/backend/execution/flow/persistConversationState', () => ({
   persistConversationState: jest.fn(async () => undefined),
@@ -79,8 +80,8 @@ describe('fewer saves per turn', () => {
     expect(flushes).not.toHaveBeenCalled();
     expect(saves).not.toHaveBeenCalled();
     // The record is on the live state, so the next full save writes it.
-    expect(shared.recovery?.currentCheckpoint).toBe(checkpoint);
-    expect(shared.recovery?.lastSafeCheckpoint).toBe(checkpoint);
+    expect(shared.recovery?.currentCheckpoint).toEqual(checkpoint);
+    expect(shared.recovery?.lastSafeCheckpoint).toEqual(checkpoint);
   });
 
   it('still appends the event to the log when there is no live emitter', async () => {

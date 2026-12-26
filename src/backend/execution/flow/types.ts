@@ -17,9 +17,10 @@ export type {
 import { NodeType, Flow } from '@/shared/types/flow/flow';
 import { NodeExecutionTrackerEntry } from '@/shared/types/flow/response';
 import { FlujoChatMessage, type McpAppModelContextMap, type OpenFlujoChatMessage } from '@/shared/types/chat';
-import { EmitFn, RecoveryLaneIdentity, RecoveryRecord, UsageTotals } from '@/shared/types/execution/events';
+import { EmitFn, HandoffInput, RecoveryLaneIdentity, RecoveryRecord, RecoveryToolEffect, StaticHold, StepMemory, SubflowReturn, UsageTotals } from '@/shared/types/execution/events';
 import { EdgeCondition } from '@/utils/shared/edgeConditions';
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
+export type { ToolAnnotations };
 import type { MCPToolParameterPresets, McpSkillSelection } from '@/shared/types/mcp';
 import type { SubflowSessionScope } from '@/shared/utils/subflowSessions';
 import OpenAI from 'openai';
@@ -1011,6 +1012,8 @@ export interface SharedState extends DebuggerStateView {
     executionAuthority?: FlowExecutionAuthority;
     /** Runtime cancellation forwarded to fixed Static MCP calls; never serialized. */
     abortSignal?: AbortSignal;
+    /** Runtime-only: what a step does in its own course is written down through it. */
+    record?: RunRecord;
     executionExtensionContext?: import('@/backend/execution/extensions').ExecutionExtensionContext;
     /**
      * Exact MCP server config names projected from the owning Persona Activity.
@@ -1249,6 +1252,8 @@ export interface SharedState extends DebuggerStateView {
     modelCaller?: ModelCaller;
     /** The mark of the linked machine that set this run going, set on every entry beside `modelCaller`. */
     linkedMachine?: string;
+    /** The person this run is done for, set on every entry. It goes on for the same one. */
+    startedBy?: string;
     /** Who wrote each run variable, for conditions that demand a source. */
     variableSources?: Record<string, RecordedVariableSource>;
     /** The connected tools model steps may use, from the latest decision. */
@@ -1266,13 +1271,7 @@ export interface SharedState extends DebuggerStateView {
      * conversation, so the wait survives a restart. The arguments are kept because
      * what runs after an approval must be exactly what the person saw.
      */
-    staticHold?: {
-      nodeId: string;
-      entryIndex: number;
-      toolCallId: string;
-      argumentsJson: string;
-      decision?: 'approved' | 'rejected';
-    };
+    staticHold?: StaticHold;
     /** A Human step that waits for a person, or whose answer the node has not applied yet. */
     humanTask?: HumanTaskState;
     /** The latest Human step answers of this conversation, newest last, for the record. */
@@ -1355,33 +1354,8 @@ export interface SharedState extends DebuggerStateView {
      * share one terminal Subflow), survives debug/approval persistence, and is
      * cleared on the next graph transition. Sequential Subflows never set it.
      */
-    pendingSubflowReturn?: {
-        subflowNodeId: string;
-        callerNodeId: string;
-    };
-    /** Transient, single-shot caller-supplied prompt captured at a handoff
-     *  transition (issue #96) when the model passes a `prompt` argument to a
-     *  handoff tool targeting an isolated subflow with `allowCallerPrompt`.
-     *  Consumed and cleared by the NEXT node's prep (SubflowNode.prep), matched
-     *  by `targetNodeId` so a stale value can never apply to the wrong node.
-     *  Never persisted meaningfully across nodes. */
-    handoffInput?: {
-        targetNodeId: string;
-        prompt: string;
-        /** Process → Signal (#307): caller-supplied event payload. The
-         *  `fromHandoffTool` marker lets SignalNode defensively reject malformed
-         *  legacy/parameterless calls without affecting direct traversal. */
-        signalBody?: string;
-        fromHandoffTool?: boolean;
-        /** One entry per handoff tool call the routing model made to this target
-         *  in the same assistant turn. Each task becomes one queued execution of
-         *  the node's `subflowId`; concurrencyLimit controls only active workers.
-         *  Single-shot and node-id-scoped like `prompt`. */
-        tasks?: string[];
-        /** Per-task session handles aligned by index with `tasks`. `null` means
-         *  that call did not provide a handle. Used only by keyed Subflows. */
-        sessionKeys?: Array<string | null>;
-    };
+    pendingSubflowReturn?: SubflowReturn;
+    handoffInput?: HandoffInput;
     // Conversation ID for tracking multiple conversations
     conversationId?: string;
     // Current status of the conversation execution.
@@ -1420,6 +1394,12 @@ export interface SharedState extends DebuggerStateView {
     pendingInputAnswers?: import('./pendingInputs').PendingInputAnswer[];
     // The helper chat behind an open call of this chat, so that the call goes on with that chat after a restart.
     helperCalls?: Record<string, string>;
+    // The agents that hear what this chat came to when it has ended.
+    resultFor?: import('./bringResult').ResultReceiver[];
+    // How often the AI of the current step gave no answer in a row, and since when.
+    unanswered?: { tries: number; since: number };
+    // FLUJO was closed in the middle of this run. The AI and the person are told when it goes on.
+    wasClosed?: true;
     // Calls a person allowed that could not run because FLUJO was restarted. Each passes the approval once.
     allowedCalls?: Array<{ name: string; arguments: string }>;
     // What a person did not allow this chat's agent, with the run they said it in: that run does not ask again.
@@ -1856,6 +1836,7 @@ export interface ProcessNodePrepResult extends BasePrepResult {
     markToolsLoaded?: (names: readonly string[]) => void;
     /** Non-enumerable: records MCP tools dynamically learned via `register_tools`. */
     registerLearnedTools?: (server: string, tools: readonly string[]) => void;
+    record?: RunRecord;
     /** #1226: the step's own tool result size limit and where moved results are kept. */
     toolResults?: import('@/shared/toolResultLimit').StepToolResults;
     /** Runtime-only run cancellation forwarded to the in-flight model call. */
@@ -1883,6 +1864,21 @@ export interface MCPNodePrepResult extends BasePrepResult {
     nodeRoots?: string[];
     conversationId?: string;
     signal?: AbortSignal;
+}
+
+/** How a step writes down what it does while it still runs, so that a crash never hides it. */
+export interface RunRecord {
+    /** The messages the step has added so far reach the chat and its log now, not when it ends. */
+    messages(): void;
+    /**
+     * The messages so far, and that these calls begin now, have ended with the results the chat holds, or failed so that
+     * nobody knows what they did. It is on disk when this returns. False when the calls only read, so nothing is kept of them.
+     */
+    toolCalls(
+        calls: OpenAI.ChatCompletionMessageFunctionToolCall[],
+        phase: 'before' | 'completed' | 'unknown',
+        options?: { effects?: RecoveryToolEffect[]; durability?: 'logged'; remembers?: StepMemory },
+    ): Promise<boolean>;
 }
 
 // SubflowNode prep result

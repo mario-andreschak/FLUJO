@@ -29,6 +29,8 @@ Docker probes do not qualify an installed FLUJO artifact or shared/team deployme
 
 - [Sending a message](./chat-sending.md): how a message is taken once, waits and
   reaches the agent; opening a chat and the one stream of a window.
+- [Work goes on by itself](./goes-on-by-itself.md): what a run does after a restart, a
+  crash or sleep, with a used-up plan and without a network, and when it asks first.
 - [The setup of a chat](./chat-setup.md): who and what answers, how a change waits
   for the next answer, and the record every answer keeps.
 - [Workspace trash](./workspace-trash.md): how deleting works at once, what stays

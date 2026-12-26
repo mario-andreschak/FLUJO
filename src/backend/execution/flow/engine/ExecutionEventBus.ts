@@ -8,6 +8,7 @@ import { isConversationDurabilityError } from '@/backend/execution/flow/conversa
 import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace, getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { readLogLines, tellChatReaders, type ChatChange, type FollowedEvent } from '../chatNews';
+import { keepOutput } from '../callOutput';
 import { withRecordOfAnswer } from '../chatSetup/recordOnMessage';
 import { noteChatWork } from '../chatWork';
 import { tellConversationIndex } from '../conversationNews';
@@ -288,6 +289,7 @@ export class ExecutionEventBus {
     // before acknowledging durability; synchronous admission failure precedes
     // all live delivery and replay retention. Its reserved seq remains a gap.
     appendFromBus(event);
+    keepOutput(event);
     // This receipt precedes reentrant listeners. A later listener failure is
     // not a refusal of this event and must never cause its automatic replay.
     onAdmitted?.();

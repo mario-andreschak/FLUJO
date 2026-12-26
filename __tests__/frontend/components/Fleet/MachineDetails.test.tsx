@@ -83,6 +83,14 @@ describe('what a machine can be told', () => {
     await waitFor(() => expect(actionsOn(IDS.flyBackup)).toEqual([expect.objectContaining({ body: { action: 'update' }, ownerHeader: true })]));
   });
 
+  it.each([['3.51.4', 'machines.updateHelp'], ['3.52.0', 'machines.updateGoesOn']] as const)('says what an update of FLUJO %s does to the chats at work there', async (version, words) => {
+    const backup = await showMachine(IDS.flyBackup, { prepare: ({ overview }) => {
+      overview.thisMachine.flujoVersion = '3.53.0';
+      overview.machines.find(({ machineId }) => machineId === IDS.flyBackup)!.flujoVersion = version;
+    } });
+    expect(within(backup).getByText(t(words, { version }))).toBeInTheDocument();
+  });
+
   it('offers no update to a machine that has the same FLUJO', async () => {
     const edge = await showMachine(IDS.flyEdge);
     expect(within(edge).queryByRole('button', { name: t('fleet.update.button', { version: '3.51.0' }) })).toBeNull();

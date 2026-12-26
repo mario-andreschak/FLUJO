@@ -3,7 +3,7 @@ import type {
 } from '@/shared/types/chatPage';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { parseMcpAppModelContexts } from '@/backend/mcpApps/modelContext';
-import { currentAccountPrincipal, currentAutomationStarter } from '@/backend/services/accounts/context';
+import { currentStarter } from '@/backend/services/accounts/context';
 import { linkedMachineMark } from '@/backend/services/fleet/fleetCaller';
 import { isConversationDeleted } from './cancellation';
 import { deliverSoon, goesOutAtOnce, isStartingWith, isWaitingChat, takeFromAgent } from './chatDelivery';
@@ -17,7 +17,7 @@ import { skillSelectionsOf } from './chatSkills';
 import { chatRunOf, isWorkingOn, isWorkOf } from './chatWork';
 import { withConversationExecutionLock } from './conversationExecutionLock';
 import { touchConversationsInIndex } from './conversationIndex';
-import { currentSequence } from './conversationLog';
+import { currentSequence, warmConversationSequence } from './conversationLog';
 import { deletedConversations } from './conversationTrash';
 import { loadConversationState } from './loadConversationState';
 import { shownMessage } from './shownMessages';
@@ -67,7 +67,8 @@ export function sentMessageOf(value: unknown): SendMessage {
   };
 }
 
-function positionsOf(chat: string): Positions {
+async function positionsOf(chat: string): Promise<Positions> {
+  await warmConversationSequence(chat);
   return { list: touchConversationsInIndex([]), chat: currentSequence(chat) };
 }
 
@@ -95,16 +96,16 @@ async function take(chat: string, sent: SendMessage, { sentBy, from }: Pick<Wait
   const known = outbox.messages.find(message => message.clientId === clientId);
   const existing = await livingChat(chat);
   if (!existing && !sent.setup) throw noSuchChat();
-  if (existing && known) return { at: positionsOf(chat), entry: entryOf(known) };
+  if (existing && known) return { at: await positionsOf(chat), entry: entryOf(known) };
   const inTalk = existing && shownMessage(existing, clientId);
-  if (inTalk) return { at: positionsOf(chat), entry: deliveredEntry(sent, inTalk) };
+  if (inTalk) return { at: await positionsOf(chat), entry: deliveredEntry(sent, inTalk) };
   const linkedMachine = linkedMachineMark();
   const message: WaitingMessage = {
     clientId, text, when, state: 'waiting', acceptedAt: Date.now(),
     ...(skills ? { skills } : {}), ...(appContexts ? { appContexts } : {}), ...(to ? { to } : {}),
     ...(sentBy ? { sentBy } : {}), ...(linkedMachine ? { linkedMachine } : {}), ...(from ? { from } : {}),
   };
-  if (outbox.takenBack.includes(clientId)) return { at: positionsOf(chat), entry: entryOf({ ...message, files }) };
+  if (outbox.takenBack.includes(clientId)) return { at: await positionsOf(chat), entry: entryOf({ ...message, files }) };
 
   if (files) message.files = await keepFiles(chat, files);
   const withoutIt = (now: WaitingMessage[]) => now.filter(other => other.clientId !== clientId);
@@ -122,7 +123,7 @@ async function take(chat: string, sent: SendMessage, { sentBy, from }: Pick<Wait
     }
   }
   if (isConversationDeleted(chat)) throw chatIsDeleted();
-  return { at: positionsOf(chat), entry: entryOf(message) };
+  return { at: await positionsOf(chat), entry: entryOf(message) };
 }
 
 /**
@@ -144,7 +145,7 @@ export interface AgentLetter { id: string; content: string; agentMessage: NonNul
 export async function writeToAgent(
   chat: string,
   { id, content, agentMessage }: AgentLetter,
-  sentBy = currentAccountPrincipal()?.userId ?? currentAutomationStarter(),
+  sentBy = currentStarter(),
 ): Promise<void> {
   await inOutboxLane(chat, () => take(chat, { clientId: id, text: content, when: 'now' }, { sentBy, from: agentMessage }));
   deliverSoon(chat);
@@ -175,21 +176,21 @@ export async function patchMessage(chat: string, clientId: string, patch: Messag
     const state = await livingChat(chat);
     if (!state) throw noSuchChat();
     const isRewritten = patch.text !== undefined && patch.text !== waiting?.text;
-    if (outbox.given.get(clientId) === 'run' && !isRewritten) return { at: positionsOf(chat) };
+    if (outbox.given.get(clientId) === 'run' && !isRewritten) return { at: await positionsOf(chat) };
     const isBack = waiting !== undefined && await takeFromAgent(chat, clientId);
     if (!waiting || !outbox.messages.includes(waiting)) {
       const delivered = shownMessage(state, clientId);
       if (!delivered) throw noSuchMessage();
       if (patch.text !== undefined && patch.text !== textOf(delivered)) throw agentHasIt();
-      return { at: positionsOf(chat) };
+      return { at: await positionsOf(chat) };
     }
     if (!isBack) {
       if (isRewritten) throw agentHasIt();
-      return { at: positionsOf(chat) };
+      return { at: await positionsOf(chat) };
     }
     const changed: WaitingMessage = { ...waiting, ...patch, state: 'waiting', why: undefined };
     await changeOutbox(chat, outbox, { messages: now => now.map(message => message.clientId === clientId ? changed : message) });
-    return { at: positionsOf(chat) };
+    return { at: await positionsOf(chat) };
   };
   try {
     return await inOutboxLane(chat, change);
@@ -210,7 +211,7 @@ export async function deleteMessage(chat: string, clientId: string): Promise<Cha
       if (!await takeFromAgent(chat, clientId) || !outbox.messages.includes(waiting)) throw agentHasIt();
       await changeOutbox(chat, outbox, { messages: now => now.filter(message => message.clientId !== clientId), takenBack: [clientId] });
     }
-    return { at: positionsOf(chat) };
+    return { at: await positionsOf(chat) };
   };
   try {
     return await inOutboxLane(chat, takeBack);
@@ -236,5 +237,5 @@ export async function stopWork(chat: string, { run, messages }: StopChat): Promi
   } else if (working === undefined && outboxOf(chat)?.messages.some(({ clientId }) => messages.includes(clientId))) {
     await holdMessages(chat);
   }
-  return { at: positionsOf(chat) };
+  return { at: await positionsOf(chat) };
 }

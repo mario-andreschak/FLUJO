@@ -14,6 +14,7 @@ import { continueAnsweredChat } from './pendingInputs';
 import { SharedState, isUnattendedFlowInvocation } from '@/backend/execution/flow/types';
 import { DEFAULT_CONVERSATION_TITLE } from '@/utils/shared/conversationTitle';
 import { initializeRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
+import { lendExecutionAuthority } from './executionAuthority';
 import type { FlowRunInput } from './runFlowContract';
 import { installPersonaActivitySnapshot } from './personaActivityState';
 import type { RunStateSource } from './runStateLoading';
@@ -259,12 +260,7 @@ export async function installRunInputs(installation: RunInputInstallation): Prom
     delete sharedState.executionExtensionContext;
   }
   if (input.executionAuthority) {
-    Object.defineProperty(sharedState, 'executionAuthority', {
-      value: input.executionAuthority,
-      enumerable: false,
-      configurable: true,
-      writable: true,
-    });
+    lendExecutionAuthority(sharedState, input.executionAuthority);
   } else {
     delete sharedState.executionAuthority;
   }

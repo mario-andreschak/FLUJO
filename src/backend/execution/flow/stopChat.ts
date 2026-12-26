@@ -92,7 +92,7 @@ export async function stopChat(conversationId: string, requestId: string): Promi
     cancelled.catch(error => log.warn(`Could not end the Activity of chat ${conversationId}.`, error));
     const isWorking = () => isConversationExecutionLocked(conversationId);
     const dispatch = isWorking() ? await cancelled : undefined;
-    if (!isWorking()) await endStandingPersonaRun(conversationId);
+    if (!isWorking()) await endStandingPersonaRun(conversationId, work.activityId);
     if (!dispatch) return processed;
     return { status: dispatch.state === 'cancelled' ? 200 : 202, body: {
       success: true,

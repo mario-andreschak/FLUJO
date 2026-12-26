@@ -99,7 +99,11 @@ jest.mock('@/backend/execution/flow/conversationLog', () => ({
 
 jest.mock('@/backend/execution/flow/recoveryCheckpoint', () => ({
   markDanglingToolEffectsUnknown: jest.fn(),
-  reconcileInterruptedRecovery: jest.fn(async () => undefined),
+}));
+
+jest.mock('@/backend/execution/flow/interruptedRun', () => ({
+  ...jest.requireActual<object>('@/backend/execution/flow/interruptedRun'),
+  takeOverInterruptedRun: jest.fn(async (_key: string, state: unknown) => state),
 }));
 
 jest.mock('@/backend/execution/flow/cancellation', () => ({
@@ -212,12 +216,12 @@ describe('pre-Persona persistence compatibility', () => {
       recoverMessagesFromLog: jest.Mock;
       repairDanglingToolCalls: jest.Mock;
     };
-    const recoveryCheckpoint = jest.requireMock('@/backend/execution/flow/recoveryCheckpoint') as {
-      reconcileInterruptedRecovery: jest.Mock;
+    const interruptedRun = jest.requireMock('@/backend/execution/flow/interruptedRun') as {
+      takeOverInterruptedRun: jest.Mock;
     };
     conversationLog.recoverMessagesFromLog.mockClear();
     conversationLog.repairDanglingToolCalls.mockClear();
-    recoveryCheckpoint.reconcileInterruptedRecovery.mockClear();
+    interruptedRun.takeOverInterruptedRun.mockClear();
 
     const state = {
       ...jsonRoundTrip(legacySharedStateFixture),
@@ -236,7 +240,7 @@ describe('pre-Persona persistence compatibility', () => {
     expect(loaded).toEqual(state);
     expect(conversationLog.recoverMessagesFromLog).not.toHaveBeenCalled();
     expect(conversationLog.repairDanglingToolCalls).not.toHaveBeenCalled();
-    expect(recoveryCheckpoint.reconcileInterruptedRecovery).not.toHaveBeenCalled();
+    expect(interruptedRun.takeOverInterruptedRun).not.toHaveBeenCalled();
   });
 
   it('validates and round-trips a legacy MeetingRecord through the meeting store', async () => {

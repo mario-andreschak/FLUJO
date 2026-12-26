@@ -8,9 +8,11 @@ import { NextRequest } from 'next/server';
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => null }));
 
 import { POST } from '@/app/v1/meetings/route';
+import { authoredCoreFlowRef } from '@/backend/services/enduringAgents/personaComposition';
 import { flowService } from '@/backend/services/flow';
 import { meetingEventBus } from '@/backend/services/meetings/MeetingEventBus';
 import { listMeetings } from '@/backend/services/meetings/store';
+import type { FlowNode } from '@/shared/types/flow';
 import { ensureWorkspaceDirs, getCurrentWorkspace } from '@/utils/workspace';
 import { createPersonaFromRole } from '../enduringAgents/fixtures/personaFactory';
 
@@ -81,14 +83,12 @@ it.each<[string, unknown]>([
 
 it('says what is wrong with the flow of an agent with memory', async () => {
   jest.restoreAllMocks();
+  const { persona: dora } = await createPersonaFromRole({ name: 'Dora', idempotencyKey: 'dora' });
   const { persona } = await createPersonaFromRole({ name: 'Cleo', idempotencyKey: 'cleo' });
-  jest.spyOn(flowService, 'getFlow').mockImplementation(async (id: string) => ({
-    id, name: id, edges: [], nodes: [
-      { id: 'start', type: 'start', position: { x: 0, y: 0 }, data: { label: 'Start', type: 'start' } },
-      { id: 'sub', type: 'subflow', position: { x: 9, y: 0 }, data: { label: 'Helper', type: 'subflow', properties: {} } },
-    ],
-  }));
-  expect(await start({ ...whole, participants: [ada, { name: 'Cleo', personaId: persona.id }] }))
+  const flow = (await flowService.getFlow(authoredCoreFlowRef(persona)!))!;
+  const helper: FlowNode = { id: 'sub', type: 'subflow', position: { x: 9, y: 0 }, data: { label: 'Helper', type: 'subflow', properties: {} } };
+  expect(await flowService.saveFlow({ ...flow, nodes: [...flow.nodes, helper] })).toMatchObject({ success: true });
+  expect(await start({ ...whole, participants: [{ name: 'Dora', personaId: dora.id }, { name: 'Cleo', personaId: persona.id }] }))
     .toEqual({ status: 400, error: expect.stringContaining('Cleo: Subflow sub has no configured child Flow.') });
 });
 

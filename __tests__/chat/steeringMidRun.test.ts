@@ -78,6 +78,7 @@ jest.mock('@/backend/execution/flow/conversationLog', () => ({
   recoverMessagesFromLog: jest.fn(async () => undefined),
   repairDanglingToolCalls: jest.fn(() => []),
   flushConversationLog: jest.fn(async () => undefined),
+  messagesNotLogged: () => [],
   appendRawForState: jest.fn(async (_state: any, raws: any[]) => {
     for (const raw of raws) if (raw?.message) loggedMessages.push(raw.message);
   }),

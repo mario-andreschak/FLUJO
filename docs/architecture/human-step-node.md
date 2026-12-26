@@ -128,7 +128,9 @@ step or a step approval, `flowRequiresStepApproval`) runs saved, like automation
 already did. When it stops, the caller gets a clear hand-over instead of an empty
 success: the text and `structuredContent` say that the flow waits for a person, in
 which conversation, and how to answer it (`waiting_for_person`, the conversation id
-and the step ids). The run then goes on in FLUJO once someone answers. The MCP
+and the step ids). When the plan of the flow's AI is used up it says when the flow goes on
+(`waiting_for_ai`, `resumesAt`). A chat of this FLUJO that made the call gets the result
+as a message later ([goes-on-by-itself.md](goes-on-by-itself.md)). The run then goes on in FLUJO once someone answers. The MCP
 call's own authority is taken off the saved run when it hands over: it goes on under
 FLUJO's authority, like any answered run.
 

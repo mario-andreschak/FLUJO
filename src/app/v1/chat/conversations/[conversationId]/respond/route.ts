@@ -289,7 +289,6 @@ async function POST_handler(
         conversationId,
         reason: 'approval',
         flowInputPatch: {
-          messages: sharedState.messages,
           requireApproval: approvalLevelOf(sharedState),
           debug: sharedState.debugMode ?? false,
           continueDebug: false,

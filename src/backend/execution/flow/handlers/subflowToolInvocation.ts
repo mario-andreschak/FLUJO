@@ -88,7 +88,7 @@ export function buildSubflowTool(
       `${description}\n\n` +
       `Calling this runs the "${target.label}" subflow now and returns its result as JSON ` +
       '(success, output or error per lane); you stay on this step and can keep working with the answer. ' +
-      'Saved child conversation memory applies when configured. A call cut off by a restart is not resumed, so call it again.',
+      'Saved child conversation memory applies when configured. A call cut off by a restart goes on by itself.',
     inputSchema: {
       type: 'object',
       properties: {

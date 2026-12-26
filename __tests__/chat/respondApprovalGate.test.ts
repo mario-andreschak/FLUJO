@@ -23,6 +23,7 @@ jest.mock('@/backend/execution/flow/persistConversationState', () => ({
   },
 }));
 jest.mock('@/backend/execution/flow/conversationLog', () => ({
+  messagesNotLogged: () => [],
   appendRawForState: jest.fn(async () => {}),
   flushConversationLog: jest.fn(async () => {}),
 }));

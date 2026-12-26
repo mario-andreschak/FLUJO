@@ -37,12 +37,12 @@ it('reads the version the app-server names, refusing only versions known to be t
 
 it('turns Codex error kinds into plain, bounded messages that keep Codex\'s own reason', () => {
   expect(describeCodexTurnError({ message: 'Try again at 7 PM.', codexErrorInfo: 'usageLimitExceeded' }))
-    .toBe('Your ChatGPT plan has used up its Codex allowance for now. Codex says: "Try again at 7 PM." FLUJO did not send the input again.');
+    .toBe('Your ChatGPT plan has used up its Codex allowance for now. Codex says: "Try again at 7 PM."');
   expect(describeCodexTurnError({ message: 'stream closed', codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: 502 } } }))
-    .toMatch(/^Codex lost its connection to the model service\. Try again\. Codex says: "stream closed"/);
-  expect(describeCodexTurnError({ codexErrorInfo: 'modelNotFound' })).toBe('This model is not available to your Codex account. Pick another model under AI models. FLUJO did not send the input again.');
+    .toMatch(/^Codex lost its connection to the model service\. Codex says: "stream closed"/);
+  expect(describeCodexTurnError({ codexErrorInfo: 'modelNotFound' })).toBe('This model is not available to your Codex account. Pick another model under AI models.');
   expect(describeCodexTurnError({ message: 'new kind', codexErrorInfo: 'somethingNew' })).toMatch(/^Codex reported an error\. Codex says: "new kind"/);
-  expect(describeCodexTurnError(null)).toBe('Codex reported an error. FLUJO did not send the input again.');
+  expect(describeCodexTurnError(null)).toBe('Codex reported an error.');
   const long = describeCodexTurnError({ message: `line one\n\n${'x'.repeat(5000)}`, codexErrorInfo: 'other' });
   expect(long.length).toBeLessThan(700);
   expect(long).not.toContain('\n');

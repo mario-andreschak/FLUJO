@@ -7,6 +7,9 @@ import { withConversationExecutionLock } from '@/backend/execution/flow/conversa
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { appendRawForState } from '@/backend/execution/flow/conversationLog';
+import { bringResult } from '@/backend/execution/flow/bringResult';
+import { publishHelperThatWentOn } from '@/backend/execution/flow/subflowCommunication';
+import { continueWorkOf } from '@/backend/services/accounts/context';
 import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterApproval';
 import {
   approvalActionFor, decideHumanTask, delegatedHumanTasks, expireHumanTask, receiptOf, type HumanDecisionResult, type HumanTaskReceipt,
@@ -58,7 +61,7 @@ function outputText(state: SharedState | undefined): string | undefined {
 }
 
 /** Bring a scheduled run's history and approval inbox up to date after it went on. */
-export async function reconcileScheduledRun(conversationId: string): Promise<void> {
+async function reconcileScheduledRun(conversationId: string): Promise<void> {
   const entry = await getPendingApproval(conversationId);
   if (!entry || entry.terminalPublication) return;
   const finalState = await loadConversationState(conversationId);
@@ -79,6 +82,15 @@ export async function reconcileScheduledRun(conversationId: string): Promise<voi
     pendingApproval: undefined,
   });
   await removePendingApproval(conversationId);
+}
+
+/** Whoever waited for a run that stood still and went on hears what became of it. */
+export async function tellWhoWaited(conversationId: string): Promise<void> {
+  await reconcileScheduledRun(conversationId).catch((error) =>
+    log.warn('Could not update the scheduled run of a chat that went on', { conversationId, error }));
+  await publishHelperThatWentOn(conversationId).catch((error) =>
+    log.warn('A helper that went on could not bring its result yet', { conversationId, error }));
+  await bringResult(conversationId);
 }
 
 /** The sub-flow parent that waits for this child, if it still does. It can be at work on the answer of another child. */
@@ -212,7 +224,6 @@ export async function continueWaitingParent(
         conversationId: rootId,
         reason: 'approval',
         flowInputPatch: {
-          messages: parent.messages,
           requireApproval: approvalLevelOf(parent),
           debug: parent.debugMode ?? false,
           continueDebug: false,
@@ -239,7 +250,7 @@ export async function continueWaitingParent(
     }
     const run = await withFlowRunAdmission(permit, async () => {
       await options.consumeChild?.(() => undefined);
-      return runFlow({
+      return continueWorkOf(parent, () => runFlow({
         conversationId: rootId,
         mode: 'conversation',
         flujo: true,
@@ -247,13 +258,12 @@ export async function continueWaitingParent(
         superExclusive: parent.superExclusive,
         userTurn: false,
         source: options.source ?? 'chat',
-      });
+      }));
     });
     return { status: 'continued', runStatus: run.status };
   });
   if (result.status === 'continued' || result.status === 'dispatched') {
-    await reconcileScheduledRun(rootId).catch((error) =>
-      log.warn('Could not update the scheduled run after a Human step', { conversationId: rootId, error }));
+    await tellWhoWaited(rootId);
   }
   return result;
 }
@@ -339,7 +349,6 @@ export async function continueHumanTask(
         conversationId,
         reason: 'approval',
         flowInputPatch: {
-          messages: state.messages,
           requireApproval: approvalLevelOf(state),
           debug: state.debugMode ?? false,
           continueDebug: false,
@@ -367,7 +376,7 @@ export async function continueHumanTask(
     }
     const run = await withFlowRunAdmission(permit, async () => {
       await consume(state);
-      return runFlow({
+      return continueWorkOf(state, () => runFlow({
         conversationId,
         mode: 'conversation',
         flujo: true,
@@ -375,10 +384,9 @@ export async function continueHumanTask(
         superExclusive: state.superExclusive,
         userTurn: false,
         source,
-      });
+      }));
     });
-    await reconcileScheduledRun(conversationId).catch((error) =>
-      log.warn('Could not update the scheduled run after a Human step', { conversationId, error }));
+    await tellWhoWaited(conversationId);
     return { status: 'continued', runStatus: run.status };
   });
 

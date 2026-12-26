@@ -114,20 +114,23 @@ it('say what they do until each of them is done or has failed, in the list and i
   await waitFor(() => expect(writes(FLEET_API.machineAction(IDS.docker))).toEqual([expect.objectContaining({ method: 'DELETE' })]));
 });
 
-it('say before an update that chats stop, when chats work on one of them', async () => {
+it.each([
+  ['stop', '3.51.4', 'An update stops 2 chats that are working there.'],
+  ['go on', '3.52.0', '2 chats are working there. They go on after the update.'],
+])('say before an update that chats %s, when chats work on one of them that has FLUJO %s', async (_, flujoVersion, atWork) => {
   showPage({
     prepare: ({ overview }) => {
+      for (const machine of [overview.thisMachine, ...overview.machines]) machine.flujoVersion = '3.53.0';
       const backup = overview.machines.find(({ machineId }) => machineId === IDS.flyBackup)!;
-      Object.assign(backup, { state: 'online', resources: { ...overview.thisMachine.resources, runningChats: 2 } });
+      Object.assign(backup, { state: 'online', flujoVersion, resources: { ...overview.thisMachine.resources, runningChats: 2 } });
     },
   });
   await row('Home server');
   await startChoosing();
   fireEvent.click(await box('Docker sandbox'));
-  const warning = 'An update stops 2 chats that are working there.';
-  expect(screen.queryByText(startsWith('An update stops'))).toBeNull();
+  expect(screen.queryByText(atWork)).toBeNull();
   fireEvent.click(await box('Fly backup'));
-  expect(bar().getByText(warning)).toBeInTheDocument();
+  expect(bar().getByText(atWork)).toBeInTheDocument();
 });
 
 it('stay chosen when more are added with another search', async () => {

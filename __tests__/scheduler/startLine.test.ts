@@ -52,6 +52,13 @@ jest.mock('@/backend/execution/flow/runFlow', () => ({
   })),
 }));
 
+/** What the saved chat of a run that was cut off comes to. Without one, nothing of the run is left. */
+let mockChatAtRest: Promise<unknown> | undefined;
+jest.mock('@/backend/services/scheduler/whenAtRest', () => ({
+  whenAtRest: async (result: unknown) => result,
+  resultAtRest: async () => mockChatAtRest,
+}));
+
 const input = (overrides: Record<string, unknown> = {}) => ({
   name: 'Inbox', enabled: true, flowId: 'flow-1', prompt: 'Sort the inbox',
   trigger: { type: 'webhook' as const, token: 'secret' }, ...overrides,
@@ -71,6 +78,7 @@ beforeEach(() => {
   mockRuns.length = 0;
   mockTicks.length = 0;
   mockSteer.mockReset();
+  mockChatAtRest = undefined;
   global.__flujo_scheduler = scheduler = new SchedulerService();
 });
 
@@ -175,6 +183,31 @@ describe('a run that FLUJO did not finish', () => {
     expect((await completion!).status).toBe('completed');
     expect(history(execution.id)[0].interrupted).toBeUndefined();
     expect(startFiles()).toEqual([]);
+  });
+
+  it('is running until its chat, which goes on by itself, has ended, and later starts wait for it', async () => {
+    const { execution, runId } = await cutOff();
+    let end!: (result: unknown) => void;
+    mockChatAtRest = new Promise((resolve) => { end = resolve; });
+    await restart();
+    await waitUntil(() => scheduler.isRunning(execution.id));
+    const { waits } = await scheduler.queueFire(execution, webhook('invoice 18'));
+    await waits;
+    expect(mockRuns).toHaveLength(1);
+
+    end({ status: 'completed', outputText: 'Paid', messages: [], conversationId: runId, sharedState: {} });
+    await waitUntil(() => mockRuns.length === 2);
+    expect(history(execution.id)).toEqual([expect.objectContaining({ runId, status: 'completed', outputText: 'Paid', triggerSummary: 'invoice 17' })]);
+    mockRuns[1].finish();
+    await waitUntil(() => startFiles().length === 0);
+  });
+
+  it('says that it did not finish when its chat may not go on by itself', async () => {
+    const { execution, runId } = await cutOff();
+    mockChatAtRest = Promise.resolve({ status: 'error', messages: [], conversationId: runId, sharedState: { recovery: { classification: 'interrupted' } } });
+    await restart();
+    await waitUntil(() => history(execution.id).length === 1);
+    expect(history(execution.id)[0]).toMatchObject({ runId, status: 'error', interrupted: true });
   });
 
   it('is left alone when its result was already saved', async () => {

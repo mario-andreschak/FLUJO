@@ -46,6 +46,8 @@ export interface VersionNews {
   renewal?: { version: string; isBack: boolean } & ({ step: 'fetching' | 'restarting' } | { step: 'saving'; problem: SaveProblem });
   /** Chats at work now, which go on after a restart. */
   working: number;
+  /** Chats at work now, which stop at a restart, because their person does not want them to go on by themselves. */
+  stopping: number;
   /** After a start, FLUJO waits for its password before anything goes on. */
   asksPassword: boolean;
   problem?: { version: string; reason: RenewalProblem; detail: string; isBack: boolean };

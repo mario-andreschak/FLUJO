@@ -205,4 +205,19 @@ describe('Enduring Agent Persona directory sharding', () => {
       await expect(listShardedCollectionItems(collection, value.personaId)).rejects.toMatchObject({ code: 'UNSAFE_FILE' });
     });
   });
+
+  it('leaves out a record that another FLUJO deletes while the others are listed', async () => {
+    await inFreshWorkspace(async () => {
+      const collection = ENDURING_AGENT_COLLECTIONS.activities;
+      const [kept, deleted] = ['activity_a', 'activity_b'].map((id) => record(collection, 'persona_a', id));
+      for (const value of [kept, deleted]) await saveShardedCollectionItem(collection, value.personaId, value.id, value);
+      const deletedFile = getShardedCollectionItemPath(collection, 'persona_a', deleted.id);
+      const open = fs.open.bind(fs);
+      jest.spyOn(fs, 'open').mockImplementation(async (...args) => {
+        if (String(args[0]) === deletedFile) await fs.unlink(deletedFile);
+        return open(...args);
+      });
+      expect(await listShardedCollectionItems(collection, 'persona_a')).toEqual([kept]);
+    });
+  });
 });

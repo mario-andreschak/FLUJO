@@ -71,17 +71,17 @@ export function assertSupportedCodexServer(initializeResult: unknown): string | 
 
 const ERROR_LEADS: Record<string, string> = {
   usageLimitExceeded: 'Your ChatGPT plan has used up its Codex allowance for now.',
-  rateLimitExceeded: 'Codex is getting too many requests right now. Wait a moment, then try again.',
+  rateLimitExceeded: 'Codex is getting too many requests right now.',
   sessionBudgetExceeded: 'This Codex conversation reached its spending limit.',
   unauthorized: 'Codex refused the sign-in. Sign in to Codex again under AI models.',
   modelNotFound: 'This model is not available to your Codex account. Pick another model under AI models.',
   contextWindowExceeded: 'This conversation is too long for the model. Start a new conversation or pick a model with more room.',
-  serverOverloaded: 'Codex is busy right now. Try again in a few minutes.',
-  internalServerError: 'Codex had a problem on its side. Try again in a few minutes.',
+  serverOverloaded: 'Codex is busy right now.',
+  internalServerError: 'Codex had a problem on its side.',
   badRequest: 'Codex could not accept this request.',
   cyberPolicy: 'Codex declined this request under its usage policy.',
   misalignmentPolicyViolation: 'Codex declined this request under its usage policy.',
-  policyCapacityUnavailable: 'Codex cannot take this request right now. Try again later.',
+  policyCapacityUnavailable: 'Codex cannot take this request right now.',
 };
 const ERROR_STATUSES: Record<string, number> = {
   usageLimitExceeded: 429, rateLimitExceeded: 429, unauthorized: 401, modelNotFound: 404, badRequest: 400,
@@ -110,10 +110,10 @@ export function describeCodexTurnError(value: unknown): string {
   const error = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
   const { kind } = codexErrorKind(error);
   const lead = (kind && ERROR_LEADS[kind])
-    ?? (kind && LOST_CONNECTION.test(kind) ? 'Codex lost its connection to the model service. Try again.' : undefined)
+    ?? (kind && LOST_CONNECTION.test(kind) ? 'Codex lost its connection to the model service.' : undefined)
     ?? 'Codex reported an error.';
   const detail = typeof error.message === 'string' ? error.message.replace(/\s+/g, ' ').trim().slice(0, 600) : '';
-  return `${lead}${detail && detail !== lead ? ` Codex says: "${detail}"` : ''} FLUJO did not send the input again.`;
+  return `${lead}${detail && detail !== lead ? ` Codex says: "${detail}"` : ''}`;
 }
 
 const ACTS_WITHOUT_FLUJO = new Set(['commandExecution', 'fileChange', 'collabAgentToolCall', 'subAgentActivity',
