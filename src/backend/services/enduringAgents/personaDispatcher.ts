@@ -192,7 +192,7 @@ import {
   listPersonaFlowDispatchRecordsForReconciliation,
 } from './personaFlowDispatchRetention';
 import { areWorkspaceWritesHeld } from '@/backend/services/workspace/workspaceMutationGate';
-import { leaseTerm, noteLeaseAtWork } from './leaseEnd';
+import { hasEnded, leaseTerm, noteLeaseAtWork } from './leaseEnd';
 import { describeProposedMemory } from './memoryDeduplication';
 import { getCoreMemory } from './memoryKernel';
 import {
@@ -220,6 +220,7 @@ import {
   getBehaviorRevision,
   getPersona,
   getPersonaActivity,
+  getPersonaLease,
   getPersonaMailboxItem,
   getRoleVersion,
 } from './store';
@@ -236,6 +237,7 @@ export {
 } from './personaFlowDispatchSchema';
 
 export const DEFAULT_PERSONA_FLOW_LEASE_TTL_MS = 30_000;
+const BUSY_LOOK_AGAIN_MS = 1_000;
 const MAX_ERROR_TEXT = 4_000;
 const PERSONA_OUTCOME_TAG = /<persona_activity_outcome>([\s\S]{1,12000}?)<\/persona_activity_outcome>/i;
 const PersonaOutcomeClaimSchema = z.object({
@@ -1697,7 +1699,19 @@ export class PersonaFlowDispatcher {
     return routed;
   }
 
-  private scheduleWake(personaId: string, at: number): void {
+  /** Another FLUJO holds this agent. It can be done, or gone, long before its lease runs out. */
+  private wakeWhenFree(personaId: string, leaseEnds: number): void {
+    this.scheduleWake(personaId, Math.min(leaseEnds, runtimeClock.now() + BUSY_LOOK_AGAIN_MS), async () => {
+      const isHeld = runtimeClock.now() < leaseEnds && await this.inWorkspace(async () => {
+        const lease = await getPersonaLease(personaId);
+        return lease?.status === 'active' && !await hasEnded(lease);
+      }).catch(() => false);
+      if (isHeld) this.wakeWhenFree(personaId, leaseEnds);
+      else await this.pump(personaId);
+    });
+  }
+
+  private scheduleWake(personaId: string, at: number, wake = () => this.pump(personaId)): void {
     if (this.quiescedPersonas.has(personaId)) return;
     const existing = this.wakeTimers.get(personaId);
     if (existing && existing.at <= at) return;
@@ -1705,7 +1719,7 @@ export class PersonaFlowDispatcher {
     const delay = Math.max(1, Math.min(at - runtimeClock.now() + 5, 0x7fffffff));
     const timer = runtimeClock.setTimer(() => {
       this.wakeTimers.delete(personaId);
-      void this.pump(personaId).catch((error) => {
+      void wake().catch((error) => {
         log.error(`Deferred Persona Flow pump failed for ${personaId}:`, error);
       });
     }, delay);
@@ -3708,7 +3722,7 @@ export class PersonaFlowDispatcher {
             && typeof error.expiresAt === 'number'
             ? error.expiresAt
             : runtimeClock.now() + this.leaseTtlMs;
-          this.scheduleWake(personaId, expiresAt);
+          this.wakeWhenFree(personaId, expiresAt);
           return;
         }
         // Turned off or paused: what is asked of it waits, and turning it on starts this again.
