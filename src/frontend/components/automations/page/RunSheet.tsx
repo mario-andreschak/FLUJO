@@ -7,8 +7,10 @@ import { QuietButton, Sheet, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { causeText, dayAndTime, sentence } from '@/frontend/utils/automationText';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
+import { RichText } from '@/frontend/components/ui/RichText';
 import { problemReportLine } from '@/frontend/utils/ticketText';
-import type { PlannedExecution, RunRecord } from '@/shared/types/plannedExecution';
+import { withoutHelperNotes } from '@/shared/utils/helperResult';
+import type { ShownRun } from '@/shared/types/plannedExecution';
 import { runState } from './automationState';
 import TechnicalText from './TechnicalText';
 import type { PageNames } from './useAutomationNames';
@@ -23,13 +25,13 @@ export function useRunFacts() {
     formatNumber(value, { style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: 1 });
   return {
     /** "2 min" */
-    durationOf: ({ firedAt, finishedAt }: RunRecord): string | undefined => {
+    durationOf: ({ firedAt, finishedAt }: ShownRun): string | undefined => {
       if (!finishedAt) return undefined;
       const took = Date.parse(finishedAt) - Date.parse(firedAt);
       if (took < MINUTE) return inUnit(Math.max(1, Math.round(took / SECOND)), 'second');
       return took < HOUR ? inUnit(Math.round(took / MINUTE), 'minute') : inUnit(took / HOUR, 'hour');
     },
-    sizeOf: ({ usage }: RunRecord): string | undefined => usage?.totalTokens
+    sizeOf: ({ usage }: ShownRun): string | undefined => usage?.totalTokens
       ? t('automations.run.tokens', {
           total: formatNumber(usage.totalTokens), input: formatNumber(usage.promptTokens), output: formatNumber(usage.completionTokens),
         })
@@ -38,9 +40,8 @@ export function useRunFacts() {
 }
 
 /** Everything about one run: how it went, what came out, and its chat. */
-export default function RunSheet({ record, execution, at, names, onClose, onRunAgain }: {
-  record?: RunRecord;
-  execution: PlannedExecution;
+export default function RunSheet({ record, at, names, onClose, onRunAgain }: {
+  record?: ShownRun;
   at: number;
   names: PageNames;
   onClose: () => void;
@@ -52,14 +53,13 @@ export default function RunSheet({ record, execution, at, names, onClose, onRunA
   if (record && record !== shown) setShown(record);
   return (
     <Sheet open={record !== undefined} title={shown ? sentence(dayAndTime(shown.firedAt, at, i18n)) : ''} onClose={onClose}>
-      {shown && <RunFacts record={shown} execution={execution} names={names} onRunAgain={onRunAgain} />}
+      {shown && <RunFacts record={shown} names={names} onRunAgain={onRunAgain} />}
     </Sheet>
   );
 }
 
-function RunFacts({ record, execution, names, onRunAgain }: {
-  record: RunRecord;
-  execution: PlannedExecution;
+function RunFacts({ record, names, onRunAgain }: {
+  record: ShownRun;
   names: PageNames;
   onRunAgain: (runId: string) => void;
 }) {
@@ -68,7 +68,6 @@ function RunFacts({ record, execution, names, onRunAgain }: {
   const { durationOf, sizeOf } = useRunFacts();
   const { state, text, detail, fix, technical } = runState(record, i18n, names);
   const chat = magicLinkPath({ kind: 'conversation', id: record.conversationId });
-  const keepsChats = execution.saveConversations || execution.approvalPolicy === 'pause' || execution.approvalPolicy === 'matters';
   return (
     <Stack useFlexGap spacing={2.5}>
       <div>
@@ -82,7 +81,7 @@ function RunFacts({ record, execution, names, onRunAgain }: {
       </div>
       <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', mx: -1.5, '&:empty': { display: 'none' } }}>
         {record.interrupted && <QuietButton changes onClick={() => onRunAgain(record.runId)}>{t('automations.run.again')}</QuietButton>}
-        {keepsChats && record.conversationId && fix?.href !== chat && <QuietButton href={chat}>{t('automations.run.openChat')}</QuietButton>}
+        {record.hasChat && fix?.href !== chat && <QuietButton href={chat}>{t('automations.run.openChat')}</QuietButton>}
       </Stack>
       {record.stalled && <Typography>{t('automations.run.stalledWhy')}</Typography>}
       {record.problemReports?.length ? (
@@ -93,13 +92,13 @@ function RunFacts({ record, execution, names, onRunAgain }: {
               {problemReportLine(report, t)}
             </Typography>
           ))}
-          {execution.saveConversations && <TextLink component={Link} href="/?tickets=problem-report" variant="body2">{t('automations.run.ticket')}</TextLink>}
+          {record.hasChat && <TextLink component={Link} href="/?tickets=problem-report" variant="body2">{t('automations.run.ticket')}</TextLink>}
         </section>
       ) : null}
       <section aria-label={t('automations.run.output')}>
         <Typography component="h3" variant="h3" sx={{ mb: 0.5 }}>{t('automations.run.output')}</Typography>
         {record.outputText
-          ? <Box sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{record.outputText}</Box>
+          ? <RichText text={withoutHelperNotes(record.outputText)} />
           : <Typography color="textSecondary">{t('automations.run.noOutput')}</Typography>}
       </section>
     </Stack>

@@ -3,7 +3,7 @@ import maxBy from 'lodash/maxBy';
 import { conversationNow, openChats, rootOf, rowMaker, type Chats } from '@/backend/execution/flow/conversationList';
 import { loadConversationMarks } from '@/backend/execution/flow/conversationMarks';
 import {
-  chatNewsAt, chatStateOf, chatTimeOf, isInChatList, isUnread, matterOfEnd,
+  chatNewsAt, chatStateOf, chatTimeOf, fitsQuery, isInChatList, isUnread, matterOfEnd,
   type ChatMarks, type ConversationListItem, type Matter, type MatterOptions,
 } from '@/shared/types/chatPage';
 import { shortTurn } from '@/utils/shortTurn';
@@ -15,7 +15,7 @@ function mayHaveFailed(chats: Chats, id: string): boolean {
   return status === 'error' || recovery?.classification === 'permanent_failure' || recovery?.manualActionRequired === true;
 }
 
-/** The chats in the list of the automations that have a failed run, by their automation. */
+/** The runs of the automations that have a failed one, by their automation. */
 async function runsByAutomation(personas: boolean): Promise<Record<string, ConversationListItem[]>> {
   const [chats, marks] = await Promise.all([openChats(personas), loadConversationMarks()]);
   const rowOf = rowMaker(chats, marks);
@@ -34,7 +34,7 @@ async function runsByAutomation(personas: boolean): Promise<Record<string, Conve
     await shortTurn();
     if (!chats.get(id) || rootOf(chats, id) !== id) continue;
     const row = rowOf(id);
-    if (isInChatList(row, {})) rows.push(row);
+    if (fitsQuery(row, {})) rows.push(row);
   }
   return groupBy(rows, row => row.plannedExecutionId);
 }
@@ -49,7 +49,7 @@ export async function failedAutomations(personas: boolean): Promise<Matter[]> {
   const known = new Set(automations.map(({ id }) => id));
   return Object.entries(runs).flatMap(([automation, rows]): Matter[] => {
     const failed = maxBy(rows.filter(hasFailed), chatNewsAt);
-    if (!failed || !(isUnread(failed) || (known.has(automation) && failed === maxBy(rows, chatTimeOf)))) return [];
+    if (!failed || !isInChatList(failed, {}) || !(isUnread(failed) || (known.has(automation) && failed === maxBy(rows, chatTimeOf)))) return [];
     const { id, title, lastError: error, recovery, seenAt } = failed;
     return [{
       id: matterOfEnd(id), kind: 'decision', source: 'automation', chat: id, title, text: error?.message ?? '', askedAt: chatNewsAt(failed),

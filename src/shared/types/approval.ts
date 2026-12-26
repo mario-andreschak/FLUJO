@@ -1,4 +1,6 @@
 import type OpenAI from 'openai';
+import type { AskedFlujoTool } from '@/shared/flujoTools';
+import type { TriggerConfig } from './plannedExecution';
 
 /** When a chat asks before a tool runs, from the strictest to the freest. */
 export const APPROVAL_LEVELS = ['ask', 'matters', 'never'] as const;
@@ -39,6 +41,12 @@ export interface AskedCall {
   reason: AskReason;
   /** The path, address, program or name the reason is about. */
   about?: string;
+  /** The tool of FLUJO's own app that it is, so the question stands in the words of a person. */
+  own?: AskedFlujoTool;
+  /** Who does the work of the automation it is about, by name. */
+  who?: string;
+  /** What starts that automation from then on. */
+  start?: TriggerConfig;
   /** The helper this call asks, as the agent calls it. */
   helper?: string;
   /** This computer asks about it in every chat, so nobody can allow it for good. */

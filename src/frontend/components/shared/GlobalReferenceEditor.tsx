@@ -53,6 +53,7 @@ import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useDebouncedValue, useLater } from '@/frontend/hooks/timing';
+import { agentsToChoose } from '@/shared/utils/agentsToChoose';
 
 export interface GlobalReferenceEditorRef {
   insertText: (text: string) => void;
@@ -258,7 +259,7 @@ async function loadEnhancedHitlist(): Promise<{ suggestions: PromptReferenceSugg
   const cached = hitlistCache.get(workspace);
   if (cached && cached.expires > Date.now()) return cached;
   const [flows, models, conversationPage, configsResult] = await Promise.all([
-    flowService.loadFlows().catch(() => []),
+    flowService.loadFlows().then(agentsToChoose).catch(() => []),
     modelService.loadModels().catch(() => []),
     chatService.listConversationPage({ limit: 50 }).catch(() => ({ items: [], total: 0, hasMore: false })),
     mcpService.loadServerConfigs().catch(() => []),

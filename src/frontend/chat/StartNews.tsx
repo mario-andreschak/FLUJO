@@ -6,6 +6,7 @@ import { MainThingIsElsewhere } from '@/frontend/components/ui';
 import { useReading, type Reading } from '@/frontend/hooks/useReading';
 import { doesSomethingGoOn } from './goesOn';
 import { WhatGoesOn } from './lazily';
+import { NewAnswers } from './NewAnswers';
 import { Notices } from './setup/Notices';
 import { problemId, type ChatPageState } from './store';
 import { useChatStore } from './store/react';
@@ -37,6 +38,7 @@ export function StartNews({ isAsking, onAsk, onOpenChat }: {
     <>
       {goesOn && <MainThingIsElsewhere value={true}><WhatGoesOn onOpenChat={onOpenChat} /></MainThingIsElsewhere>}
       <div className={styles.notices}><TicketsSection tickets={tickets} onAsk={onAsk} /></div>
+      <NewAnswers onOpenChat={onOpenChat} />
       {!isAsking && <div className={styles.notices}><Notices /></div>}
     </>
   );

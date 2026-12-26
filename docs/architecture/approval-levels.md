@@ -35,10 +35,15 @@ It answers whether to ask, why (`AskReason`), about what, and what "Always allow
 The card, the settings and the chat page take their sentences from `src/frontend/i18n/catalogs/approvals.ts`: one for
 every reason, a type error when one is missing.
 
+What a tool of FLUJO's own app does (looks, changes, starts, sends) stands in `src/shared/flujoTools.ts`, for the rules
+and for the card. Each one that may be asked about has a question a person can answer with yes or no, and a few words for
+the chat list, in `src/frontend/i18n/catalogs/flujoTools.ts`; the card puts the name of the tool and its arguments under
+"Show details". `nameOfThing.ts` turns ids into the names people gave.
+
 ## What never asks
 
-Asking the person, reading what FLUJO itself keeps of this chat and waiting for a tool never ask, at no level. A chat
-that asks before everything would otherwise ask whether it may ask.
+Asking the person, looking for tools, reading lists, reading what FLUJO itself keeps of this chat and waiting for a tool
+never ask, at no level. A chat that asks before everything would otherwise ask whether it may ask.
 
 ## What matters
 

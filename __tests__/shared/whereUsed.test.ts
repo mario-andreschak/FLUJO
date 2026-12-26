@@ -19,6 +19,11 @@ describe('where-used (#1278)', () => {
     expect(usage.unused).toBeUndefined();
   });
 
+  it('names the agent with memory instead of its inner parts, once', () => {
+    const part = (id: string) => ({ id, name: `Rosa ${id}`, personaOwnership: { personaId: 'rosa' }, nodes: [{ data: { type: 'process', properties: { boundModel: 'opus' } } }] });
+    expect(modelUsage([part('Core'), part('Primary')], [], [{ id: 'rosa', name: 'Rosa' }]).opus).toEqual([{ kind: 'persona', id: 'rosa', name: 'Rosa' }]);
+  });
+
   it('knows every agent a step calls, also side by side and when only the node has the type (#1389)', () => {
     expect(subflowStepTargets({ data: { type: 'subflow', properties: { subflowId: 'helper', parallelSubflowIds: ['helper', 'other'] } } })).toEqual(['helper', 'other']);
     expect(subflowStepTargets({ type: 'subflow', data: { properties: { subflowId: 'third' } } })).toEqual(['third']);

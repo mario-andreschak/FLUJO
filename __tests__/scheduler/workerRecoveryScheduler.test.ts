@@ -197,7 +197,7 @@ it('uses the existing bounded one-occurrence catch-up policy after a controlled 
   // Startup installs timers before the fire's asynchronous terminal persistence.
   await waitUntil(async () => (await loadRunRecords(plan.id)).length > 0);
   expect(runFlowMock).toHaveBeenCalledTimes(1);
-  expect((await loadRunRecords(plan.id))[0]).toMatchObject({ status: 'completed', triggerSummary: expect.stringContaining('missed while') });
+  expect((await loadRunRecords(plan.id))[0]).toMatchObject({ status: 'completed', cause: { kind: 'schedule-catchup', due: expect.any(String) } });
   await fresh.reconcile(); await fresh.start();
   expect(runFlowMock).toHaveBeenCalledTimes(1);
 });

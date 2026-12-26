@@ -3,12 +3,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMediaQuery } from '@mui/material';
 import { MoreMenu } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { hasNoChatHere, isNewFailure } from '@/shared/types/chatPage';
+import type { TranslationKey } from '@/frontend/i18n';
+import { chatGroupOf, hasNoChatHere, isNewFailure, isUnread } from '@/shared/types/chatPage';
 import { useChatActions, useChatStore } from '../store/react';
 import { ChatRow } from './ChatRow';
 import { CutNameHint } from './CutNameHint';
 import { groupNameOf } from './groupName';
-import { canFold, chatsOf } from './listEntries';
+import { canFold, chatsOf, type GroupShows, type ListGroup } from './listEntries';
 import { layoutOf, rowsBetween, type PlacedRow } from './listLayout';
 import type { ListView } from './listView';
 import { nameOfTrouble, TroubleRow } from './TroubleRow';
@@ -43,7 +44,7 @@ export interface ChatRowsProps {
   onChooseAll: () => void;
   sought?: ListView['sought'];
   onFound: () => void;
-  onOpenGroup: (key: string, isOpen: boolean) => void;
+  onShowOfGroup: (key: string, shows: GroupShows) => void;
   onPutAway: (chatIds: readonly string[]) => void;
   hasFocus: React.RefObject<boolean>;
   /** Grouped by something else than the day, only all chats together are right. */
@@ -66,6 +67,22 @@ function TidyUp({ name, onPutAway }: { name: string; onPutAway: ChatRowsProps['o
       />
     </span>
   );
+}
+
+/** How many automations have an answer nobody has seen, also while their group is closed. */
+function NewAnswers() {
+  const { tp } = useI18n();
+  const count = useChatStore(({ list, rows }) => list.order.filter(id => {
+    const row = rows.get(id)!;
+    return chatGroupOf(row) === 'automations' && isUnread(row);
+  }).length);
+  return count > 0 && <span>· {tp('chat.list.newAnswers', count)}</span>;
+}
+
+/** What the button in the heading of a group does. A group with one row for all of them opens by that row. */
+function lessOf(group: ListGroup, shows: GroupShows, rows: number): { shows: GroupShows; label: TranslationKey } | undefined {
+  if (shows === 'all' && canFold(group, rows)) return { shows: 'first', label: 'chat.list.showFewer' };
+  return group.key === 'automations' && shows !== 'none' ? { shows: 'none', label: 'chat.list.closeGroup' } : undefined;
 }
 
 /** The rows of the list. Only those in view are drawn, and a row is painted again only when its own chat changes. */
@@ -132,7 +149,7 @@ export function ChatRows(props: ChatRowsProps) {
     const { part } = control.dataset;
     const row = layout.byId.get(id);
     const chats = row ? chatsOf(row) : [id];
-    if (row?.all !== undefined) props.onOpenGroup(layout.groups[row.group].group.key, true);
+    if (row?.all !== undefined) props.onShowOfGroup(layout.groups[row.group].group.key, 'all');
     else if (part === 'helpers') toggle(id);
     else if (part === 'more') onMenu(id, control);
     else if (part === 'check') choosing.toggle(chats);
@@ -178,7 +195,8 @@ export function ChatRows(props: ChatRowsProps) {
         const { group } = placed;
         const headingId = `chat-group-${index}`;
         const needsYou = group.key === 'needs-you';
-        const isOpen = shown.openGroups.includes(group.key) && shown.isWhole && canFold(group, placed.own);
+        const less = shown.isWhole ? lessOf(group, shown.showsOf(group.key), placed.own) : undefined;
+        const stays = less?.shows === 'first';
         return (
           <section
             key={key}
@@ -186,17 +204,18 @@ export function ChatRows(props: ChatRowsProps) {
             style={{ top: placed.top, height: placed.height }}
             aria-labelledby={headingId}
           >
-            <div className={`${styles.heading} ${isOpen ? styles.stays : ''}`}>
+            <div className={`${styles.heading} ${stays ? styles.stays : ''}`}>
               <h3 id={headingId} className={needsYou ? styles.needsYou : undefined}>
                 <span>{groupNameOf(group, startOfToday, { t, formatDate })}</span>
                 {(needsYou || group.key === 'working') && <span>· {formatNumber(placed.chats)}</span>}
+                {group.key === 'automations' && <NewAnswers />}
               </h3>
-              {isOpen && (
+              {less && (
                 <button type="button" className={styles.fewer} onClick={() => {
-                  showRow(layout.rows[placed.first], 'at the top');
-                  props.onOpenGroup(group.key, false);
+                  if (stays) showRow(layout.rows[placed.first], 'at the top');
+                  props.onShowOfGroup(group.key, less.shows);
                 }}>
-                  {t('chat.list.showFewer')}
+                  {t(less.label)}
                 </button>
               )}
               {needsYou && <TidyUp name={groupNameOf(group, startOfToday, { t, formatDate })} onPutAway={props.onPutAway} />}

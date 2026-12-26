@@ -88,7 +88,7 @@ const send = (conversationId: string, content: unknown = MESSAGE, from: { source
 const saved = (id: string) => loadItem<SharedState | undefined>(`conversations/${id}` as StorageKey, undefined);
 const titleInList = async (id: string) => {
   const { groups, rows } = await readChatList({}, { limit: 50 }, true);
-  return [...groups.needsYou, ...groups.working, ...rows].find(row => row.id === id)?.title;
+  return [...groups.needsYou, ...groups.working, ...groups.automations, ...rows].find(row => row.id === id)?.title;
 };
 const rename = (id: string, title: string) => PATCH(new NextRequest(`http://localhost/v1/chat/conversations/${id}`, {
   method: 'PATCH', headers: { host: 'localhost', 'content-type': 'application/json' }, body: JSON.stringify({ title }),

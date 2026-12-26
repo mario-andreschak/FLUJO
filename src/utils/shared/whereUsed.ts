@@ -16,6 +16,7 @@ export type WhereUsed = Record<string, WhereUsedRef[]>;
 interface FlowLike {
   id: string;
   name?: string;
+  personaOwnership?: { personaId: string };
   nodes?: Array<{ type?: string; data?: { type?: string; properties?: Record<string, unknown> | null } | null }>;
 }
 interface ModelLike {
@@ -33,13 +34,17 @@ function add(map: WhereUsed, key: string, ref: WhereUsedRef): void {
   if (!list.some(existing => existing.kind === ref.kind && existing.id === ref.id)) list.push(ref);
 }
 
-/** Model id -> agents that bind it on a node, and fallback policies that list it. */
-export function modelUsage(flows: readonly FlowLike[], models: readonly ModelLike[] = []): WhereUsed {
+/** Model id -> agents that bind it on a node, and fallback policies that list it. An inner part of an agent with memory counts as that agent. */
+export function modelUsage(flows: readonly FlowLike[], models: readonly ModelLike[] = [], withMemory: readonly { id: string; name: string }[] = []): WhereUsed {
+  const namesWithMemory = new Map(withMemory.map(({ id, name }) => [id, name]));
   const usage: WhereUsed = {};
   for (const flow of flows) {
+    const owner = flow.personaOwnership?.personaId;
+    const ownerName = owner && namesWithMemory.get(owner);
+    const user: WhereUsedRef = owner ? { kind: 'persona', id: ownerName ? owner : '', name: ownerName || '' } : { kind: 'flow', id: flow.id, name: flow.name || flow.id };
     for (const node of flow.nodes ?? []) {
       const bound = node.data?.properties?.boundModel;
-      if (typeof bound === 'string' && bound) add(usage, bound, { kind: 'flow', id: flow.id, name: flow.name || flow.id });
+      if (typeof bound === 'string' && bound) add(usage, bound, user);
     }
   }
   for (const model of models) {
