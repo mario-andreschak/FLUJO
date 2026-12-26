@@ -1,4 +1,5 @@
 import type { Flow, FlowNode } from '@/shared/types/flow';
+import { withoutAddedConditions } from '@/utils/shared/handoffPrompt';
 import { humanRouteOfEdge, type HumanRoute } from '@/utils/shared/humanStep';
 import { isNote, placesThatDiffer } from './flowPlaces';
 import { isSame } from './mergeFlows';
@@ -57,12 +58,13 @@ function wayDifferences(before: Flow, after: Flow, added: ReadonlySet<string>, r
 
 /** What `after` does in another way than `before`. Where the steps stand on the map does not count. */
 export function flowDifference(before: Flow, after: Flow): FlowDifference {
-  const earlier = new Map(before.nodes.map(node => [node.id, node]));
+  const [stepsBefore, stepsAfter] = [before, after].map(agent => withoutAddedConditions(agent).nodes);
+  const earlier = new Map(stepsBefore.map(node => [node.id, node]));
   const later = new Set(after.nodes.map(node => node.id));
   const isAdded = (node: FlowNode) => !earlier.has(node.id);
   const added = after.nodes.filter(isAdded);
   const removed = before.nodes.filter(node => !later.has(node.id));
-  const changed = after.nodes.flatMap(node => {
+  const changed = stepsAfter.flatMap(node => {
     const old = earlier.get(node.id);
     const values = old ? placesThatDiffer(contentOf(old), contentOf(node)).filter(place => !place.some(isNote)).map(place => place.join('.')) : [];
     return values.length > 0 ? [{ step: nameOfStep(node), values }] : [];

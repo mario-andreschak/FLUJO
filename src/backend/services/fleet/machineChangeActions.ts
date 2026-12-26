@@ -20,6 +20,7 @@ import type { StorageKey } from '@/shared/types/storage';
 import { nameOfStep } from '@/shared/utils/flowDifference';
 import { isNote } from '@/shared/utils/flowPlaces';
 import { isRecord } from '@/shared/utils/records';
+import { withoutAddedConditions } from '@/utils/shared/handoffPrompt';
 import { clearItem, loadItem, saveItem } from '@/utils/storage/backend';
 import { deleteItem } from './deleteItem';
 import { FleetError } from './errors';
@@ -113,7 +114,8 @@ function connections(flow: Flow | null): string {
   return (flow?.edges ?? []).map(edge => `${names.get(edge.source) ?? edge.source} → ${names.get(edge.target) ?? edge.target}`).sort().join('\n');
 }
 
-function agentValues(before: Flow | null, after: Flow | null, names: ReadonlyMap<string, string>): MachineChangeValue[] {
+function agentValues(saved: Flow | null, now: Flow | null, names: ReadonlyMap<string, string>): MachineChangeValue[] {
+  const [before, after] = [saved, now].map(flow => flow && withoutAddedConditions(flow));
   const rest = (flow: Flow | null) => {
     if (!flow) return new Map<string, Leaf>();
     const { nodes: _nodes, edges: _edges, ...others } = contentOf(flow);

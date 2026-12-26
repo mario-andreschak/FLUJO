@@ -1,4 +1,5 @@
 import type { Edge } from '@xyflow/react';
+import groupBy from 'lodash/groupBy';
 import type { Flow, FlowNode } from '@/shared/types/flow';
 import { isAttachmentEdge } from '@/utils/shared/connectionRules';
 import { getGuidedSubagentLinks } from '@/utils/shared/guidedSubagents';
@@ -49,6 +50,31 @@ export function answersOf(agent: Graph, step: FlowNode): { answer: HumanRoute; t
 
 const isStepType = (step: FlowNode, type: string) => step.data.type === type;
 
+/** The steps the agent has been at when it has done this one for the first time. Everywhere, "back" is a way to one of them. */
+export function stepsBefore(agent: Graph, id: string): ReadonlySet<string> {
+  const all = waysBetween(stepConnections(agent));
+  const next = groupBy(all, 'from');
+  const cameFrom = new Map<string, string[]>();
+  const onTheWay = new Set<string>();
+  const done = new Set<string>();
+  const goThrough = (step: string) => {
+    onTheWay.add(step);
+    for (const { to } of next[step] ?? []) {
+      if (onTheWay.has(to)) continue;
+      cameFrom.set(to, [...cameFrom.get(to) ?? [], step]);
+      if (!done.has(to)) goThrough(to);
+    }
+    onTheWay.delete(step);
+    done.add(step);
+  };
+  const isLedTo = new Set(all.map(({ to }) => to));
+  const starts = agent.nodes.filter(node => isStepType(node, 'start'));
+  for (const first of [...starts, ...agent.nodes.filter(node => !isLedTo.has(node.id)), ...agent.nodes]) if (!done.has(first.id)) goThrough(first.id);
+  const before = new Set([id]);
+  for (const step of before) cameFrom.get(step)?.forEach(other => before.add(other));
+  return before;
+}
+
 /**
  * The steps in the order the agent goes through them, with the ways it can take as groups. A step stands there once:
  * another way to it is a line that names it.
@@ -75,23 +101,25 @@ export function stepList(agent: Graph): ListItem[] {
     return ways.map(way => ({ ...way, answers: answers.filter(({ ways: taken }) => taken.includes(way)).map(({ answer }) => answer) }));
   };
 
-  const listFrom = (first: string | undefined, end: string | undefined, above: ReadonlySet<string>): ListItem[] => {
+  const listFrom = (first: string | undefined, end: string | undefined, above: ReadonlySet<string>, from?: string): ListItem[] => {
     const items: ListItem[] = [];
     const way = new Set(above);
+    let last = from;
     let id = first;
     while (id && id !== end) {
       const step = byId.get(id);
       if (!step) break;
       if (isStepType(step, 'finish')) {
-        if (end) items.push({ kind: 'done' });
+        if (end || (from && !items.length)) items.push({ kind: 'done' });
         break;
       }
       if (seen.has(id)) {
-        items.push({ kind: 'jump', to: step, isBack: way.has(id) });
+        items.push({ kind: 'jump', to: step, isBack: last !== undefined && stepsBefore(agent, last).has(id) });
         break;
       }
       seen.add(id);
       way.add(id);
+      last = id;
       if (!isStepType(step, 'start')) items.push({ kind: 'step', step });
       const groups = groupsOf(step, next.get(id) ?? []);
       if (groups.length < 2 && groups.every(({ answers }) => !answers || answers.includes('accepted'))) {
@@ -102,7 +130,7 @@ export function stepList(agent: Graph): ListItem[] {
       const onward = goals.filter(goal => goal.length > 0);
       const whereMeet = (many: number) => onward.flat().find(goal => byId.get(goal)?.data.type !== 'finish' && onward.filter(other => other.includes(goal)).length >= many);
       const together: string | undefined = onward.length > 1 ? whereMeet(onward.length) ?? whereMeet(2) : undefined;
-      items.push({ kind: 'ways', from: step, ways: groups.map(group => ({ ...group, items: listFrom(group.to, together ?? end, way) })) });
+      items.push({ kind: 'ways', from: step, ways: groups.map(group => ({ ...group, items: listFrom(group.to, together ?? end, way, step.id) })) });
       id = together;
     }
     return items;

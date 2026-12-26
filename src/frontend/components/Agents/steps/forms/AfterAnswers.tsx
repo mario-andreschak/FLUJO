@@ -6,7 +6,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlowNode } from '@/shared/types/flow';
 import type { HumanRoute, HumanStepProperties } from '@/utils/shared/humanStep';
 import { useAgentEditor, useStep } from '../editor';
-import { answersOf } from '../stepTree';
+import { answersOf, stepsBefore } from '../stepTree';
 import { stepName } from '../stepWords';
 import { useGoals } from '../useGoals';
 import { afterAnswerOf, linesBothWays, separateLines, setAfterAnswer } from '../wayEdits';
@@ -75,15 +75,16 @@ function LineBothWays({ step }: { step: FlowNode }) {
   const [line] = linesBothWays(agent, step.id);
   const before = agent.nodes.find(({ id }) => id === line?.source);
   if (!before) return null;
+  const been = stepsBefore(agent, step.id);
   return (
     <Alert severity="warning">
       <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
         <span>{t('agentBuild.both', { name: stepName(before, t, apps) })}</span>
         <Stack component="ul" sx={{ m: 0, pl: 2.5 }}>
-          {answersOf(agent, step).map(({ answer, to, ways }) => (
+          {answersOf(agent, step).map(({ answer, to }) => (
             <li key={answer}>{t('agentBuild.both.one', {
               answer: answersInWords([answer], t),
-              then: to ? leadsToInWords(to, stepName(to, t, apps), ways[0].isBack, t) : t(answer === 'accepted' ? 'agentEdit.kind.finish.about' : 'agentBuild.stops'),
+              then: to ? leadsToInWords(to, stepName(to, t, apps), been.has(to.id), t) : t(answer === 'accepted' ? 'agentEdit.kind.finish.about' : 'agentBuild.stops'),
             })}</li>
           ))}
         </Stack>

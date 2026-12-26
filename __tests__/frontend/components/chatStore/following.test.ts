@@ -1,4 +1,5 @@
 import { chatStateOf, type ChatPageWord } from '@/shared/types/chatPage';
+import { chatsThatAsk } from '@/frontend/chat/goesOn';
 import { createChatStore, mattersOf } from '@/frontend/chat/store';
 import { aWhile, openWindow, settle } from '../../chat/chatWindow';
 import { StandInServer } from '../../chat/standInServer';
@@ -595,6 +596,16 @@ describe('what needs the person', () => {
     expect(page.state().rows.get('m_studio~trip')).toMatchObject({ waitingFor: 'question', waitingText: 'May it be sent?' });
     await page.store.answerMatter('m_studio~step', { action: 'approve' });
     expect([...page.state().rows.keys()]).toEqual(['a']);
+  });
+
+  it('does not count a try of an agent on a linked machine among what needs the person', async () => {
+    const server = new StandInServer();
+    const studio = { id: 'm_studio', name: 'Studio' };
+    const page = await openWindow(server);
+    server.askElsewhere(studio, 'trip', 'day');
+    server.askElsewhere(studio, 'try', 'good', { isTry: true });
+    await settle();
+    expect(chatsThatAsk(page.state()).map(({ chat }) => chat)).toEqual(['m_studio~trip']);
   });
 
   it('keeps the row of a chat whose machine is away once all is answered', async () => {

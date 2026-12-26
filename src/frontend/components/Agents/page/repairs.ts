@@ -16,7 +16,6 @@ const REMOVE: Repair = { label: 'agentEdit.remove', says: 'agentEdit.removed', r
 const REPAIRS: Record<string, Repair> = {
   'human-line-both-ways': { label: 'agentBuild.both.repair', says: 'agentBuild.both.repaired', repair: separateLines },
   'human-continue-without-route': { label: 'agentBuild.check.stopAfterNo', says: 'agentBuild.check.stopsNow', repair: (agent, id) => setAfterAnswer(setAfterAnswer(agent, id, 'timed_out', 'stop'), id, 'rejected', 'stop') },
-  'unreachable-node': REMOVE,
   'mcp-node-unconnected': REMOVE,
   'resource-node-unconnected': REMOVE,
 };

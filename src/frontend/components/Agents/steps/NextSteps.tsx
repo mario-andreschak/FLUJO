@@ -10,7 +10,7 @@ import { WayMenu } from './AddStep';
 import { useAgentEditor } from './editor';
 import { Group } from './forms/parts';
 import { ownWaysOf } from './instructions';
-import { waysFrom } from './stepTree';
+import { stepsBefore, waysFrom } from './stepTree';
 import { stepName } from './stepWords';
 import { canBranch } from './wayEdits';
 import { leadsToInWords, ruleInWords } from './wayWords';
@@ -23,6 +23,7 @@ export default function NextSteps({ step }: { step: FlowNode }) {
   if (!canBranch(step) || step.data.type === 'human') return null;
   const words = ownWaysOf(agent, step);
   const ways = waysFrom(agent, step.id);
+  const before = stepsBefore(agent, step.id);
   return (
     <Group title={t('agentBuild.next')}>
       {ways.length > 0 && (
@@ -31,7 +32,7 @@ export default function NextSteps({ step }: { step: FlowNode }) {
             const to = agent.nodes.find(node => node.id === id)!;
             const when = words.find(way => way.id === edge.id)?.words ?? ruleInWords((edge.data as { condition?: unknown } | undefined)?.condition, t)
               ?? (ways.length > 1 ? t(step.data.type === 'process' ? 'agentEdit.way.ai' : 'agentEdit.way.otherwise') : undefined);
-            return <ItemRow key={`${edge.id}:${isBack}`} primary={leadsToInWords(to, stepName(to, t, apps), isBack, t)} secondary={when} onSelect={() => open(edge.id)} />;
+            return <ItemRow key={`${edge.id}:${isBack}`} primary={leadsToInWords(to, stepName(to, t, apps), before.has(id), t)} secondary={when} onSelect={() => open(edge.id)} />;
           })}
         </Stack>
       )}

@@ -28,9 +28,9 @@ export function rowsElsewhere(matters: Iterable<Matter>): Map<string, Conversati
   const rows = new Map<string, ConversationListItem>();
   const openFirst = sortBy([...matters], [({ answeredAt }) => answeredAt !== undefined, placeOfMatter, 'askedAt']);
   for (const matter of openFirst) {
-    const { chat: id, machine, askedAt, answeredAt, seenAt } = matter;
+    const { chat: id, machine, askedAt, answeredAt, seenAt, isTry } = matter;
     if (!(machine || matter.kind === 'missing') || rows.has(id) || (answeredAt !== undefined && machine?.knownAt === undefined)) continue;
-    const row = { id, title: chatNameOf(matter), flowId: null, createdAt: askedAt, ...(machine ? { machine: machine.name } : {}) };
+    const row = { id, title: chatNameOf(matter), flowId: null, createdAt: askedAt, ...(machine ? { machine: machine.name } : {}), ...(isTry ? { isTry } : {}) };
     rows.set(id, machine && answeredAt !== undefined ? { ...row, updatedAt: answeredAt, elsewhere: { ...machine, isAnswered: true } } : {
       ...row, updatedAt: askedAt, ...(machine ? { elsewhere: machine } : {}), waitingSince: askedAt, ...(seenAt === undefined ? {} : { seenAt }), ...askedBy(matter),
     });
