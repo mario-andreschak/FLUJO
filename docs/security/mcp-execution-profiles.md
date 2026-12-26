@@ -3,7 +3,7 @@
 Use a protected execution profile when an MCP server must have a reviewed runtime
 grant. Browser iframe isolation, a trust checkbox, a source review score and a
 private runtime HOME do not confine a local process. The unconfigured native
-localhost compatibility mode still has the local account's privileges; it is
+compatibility mode still has the local account's privileges; it is
 outside the protected isolation contract. Remote MCP operators control their own
 hosts and receive the data sent to their endpoints; local container controls do
 not constrain them.

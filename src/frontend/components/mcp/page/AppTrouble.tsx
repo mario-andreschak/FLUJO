@@ -5,11 +5,14 @@ import { Stack, Typography } from '@mui/material';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isForOthersToStart, type AppConfig, type AppState } from './appFacts';
+import AppApproval from './AppApproval';
 import AppHelper from './AppHelper';
 import type { AppChanges, AppProblem } from './appsStore';
 import Part from './Part';
 import PlainText from './PlainText';
 import { useWhyBroken } from './useWhyBroken';
+
+const ALLOWING_HELPS = ['HOST_CONSENT_REQUIRED', 'HOST_SOURCE_CHANGED', 'HOST_POLICY_INVALID'];
 
 /** Why an app does not start, and the ways to get it going. */
 export default function AppTrouble({ app, state, onRestart, onSave }: {
@@ -26,6 +29,7 @@ export default function AppTrouble({ app, state, onRestart, onSave }: {
       <Typography sx={{ overflowWrap: 'anywhere' }}>{text}</Typography>
       {!isForOthersToStart(state) && (
         <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
+          {ALLOWING_HELPS.includes(state.errorCode ?? '') && <AppApproval app={app} onAllowed={onRestart} />}
           <QuietButton changes onClick={onRestart}>{t('common.tryAgain')}</QuietButton>
           <QuietButton changes aria-expanded={isHelping} onClick={() => setIsHelping(!isHelping)}>{t('apps.help')}</QuietButton>
         </Stack>
