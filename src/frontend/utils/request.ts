@@ -1,5 +1,6 @@
 import { formatList, translate, type TranslationValues } from '@/frontend/i18n/core';
-import { messageRows, type TranslationKey } from '@/frontend/i18n/messages';
+import { wordOf } from '@/frontend/i18n/loadedWords';
+import type { TranslationKey } from '@/frontend/i18n/messages';
 import { pageLocale, pageWords } from '@/frontend/i18n/pageWords';
 import type { ProblemValues } from '@/shared/refusal';
 
@@ -24,10 +25,10 @@ const codeIn = ({ code, errorCode }: Answer) => firstText(code, errorCode);
 export function toldReason(answer: unknown): string | undefined {
   const reason = reasonIn(answer);
   const code = codeIn(reason);
-  const keys = [[`problem.${code}`], [`fleet.problemCode.${code}`, `fleet.problemCode.${code}.action`]]
-    .find(([key]) => Object.hasOwn(messageRows, key));
-  if (!keys) return undefined;
   const locale = pageLocale();
+  const keys = [[`problem.${code}`], [`fleet.problemCode.${code}`, `fleet.problemCode.${code}.action`]]
+    .find(([key]) => wordOf(locale, key) !== undefined);
+  if (!keys) return undefined;
   const values = Object.entries((reason.values ?? {}) as ProblemValues)
     .map(([name, value]) => [name, typeof value === 'object' ? formatList(locale, value) : value]);
   return keys.map((key) => translate(locale, key as TranslationKey, Object.fromEntries(values) as TranslationValues)).join(' ');

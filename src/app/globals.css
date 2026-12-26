@@ -205,6 +205,11 @@ a {
   margin-inline: var(--page-gutter);
 }
 
+/* The head of the next page stands first. The page before stays under it until the next one is there. */
+.app-main[data-next-comes] > :not(:first-child) {
+  display: none;
+}
+
 .app-main:focus {
   outline: none;
 }
@@ -217,6 +222,20 @@ a {
   padding: 16px;
   color: var(--text);
   background: var(--page);
+}
+
+body {
+  animation: opening-sign 0s 1s both;
+}
+
+@keyframes opening-sign {
+  from {
+    --opening-sign: hidden;
+  }
+}
+
+.opening-sign {
+  visibility: var(--opening-sign);
 }
 
 .after-a-second {

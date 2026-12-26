@@ -9,7 +9,7 @@ import { useSetupServices } from '@/frontend/chat/setup/services';
 import { useReading } from '@/frontend/hooks/useReading';
 import { agentHref } from '@/frontend/components/AgentWithMemory/agentPlace';
 import AddModelSheet from '@/frontend/components/models/page/AddModelSheet';
-import PackageWizard from '@/frontend/components/Packages/PackageWizard';
+import { PackageWizard } from '@/frontend/components/Packages/lazily';
 import { DeletedMessage, RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import { useDeletedNotices } from '@/frontend/components/trash/useDeletedNotices';
 import { useDeletion } from '@/frontend/components/trash/useDeletion';

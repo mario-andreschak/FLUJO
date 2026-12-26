@@ -1,4 +1,5 @@
 import type { SupportedLocale } from './locales';
+import { openingMessageRows } from './catalogs/opening';
 import { globalMessageRows } from './catalogs/global';
 import { sharedMessageRows } from './catalogs/shared';
 import { settingsMessageRows } from './catalogs/settings';
@@ -61,10 +62,7 @@ import { phoneMessageRows } from './catalogs/phone';
 import { usageMessageRows } from './catalogs/usage';
 import { ownTextRows } from './catalogs/ownTexts';
 import { problemMessageRows } from './catalogs/problems';
-import type { MessageRow } from './schema';
-
-/** The place of each language in a row of messages. */
-export const PLACE_IN_ROW: Record<SupportedLocale, number> = { en: 0, es: 1, de: 2, fr: 3, it: 4, pt: 5, 'zh-CN': 6 };
+import { PLACE_IN_ROW, type MessageRow } from './schema';
 
 /**
  * Message order is English, Spanish, German, French, Italian, Portuguese,
@@ -72,8 +70,8 @@ export const PLACE_IN_ROW: Record<SupportedLocale, number> = { en: 0, es: 1, de:
  * locale entries impossible and keeps copy reviews pleasantly mechanical.
  */
 export const messageRows = {
+  ...openingMessageRows,
   'common.cancel': ['Cancel', 'Cancelar', 'Abbrechen', 'Annuler', 'Annulla', 'Cancelar', '取消'],
-  'shell.loading': ['Opening your workspace', 'Abriendo tu espacio de trabajo', 'Arbeitsbereich wird geöffnet', 'Ouverture de votre espace de travail', 'Apertura dello spazio di lavoro', 'Abrindo seu espaço de trabalho', '正在打开工作区'],
   'shell.skipToContent': ['Skip to content', 'Saltar al contenido', 'Zum Inhalt springen', 'Aller au contenu', 'Vai al contenuto', 'Ir para o conteúdo', '跳到内容'],
   'shell.bootstrap.noAnswer': ['FLUJO did not answer for a minute. Check that it is still running, then retry.', 'FLUJO no respondió durante un minuto. Comprueba que sigue en marcha y vuelve a intentarlo.', 'FLUJO hat eine Minute lang nicht geantwortet. Prüfe, ob es noch läuft, und versuche es dann erneut.', 'FLUJO n’a pas répondu pendant une minute. Vérifiez qu’il fonctionne toujours, puis réessayez.', 'FLUJO non ha risposto per un minuto. Controlla che sia ancora in esecuzione, poi riprova.', 'O FLUJO não respondeu por um minuto. Verifique se ele ainda está em execução e tente novamente.', 'FLUJO 已有一分钟没有响应。请确认它仍在运行，然后重试。'],
   'shell.bootstrap.slow': ['FLUJO is taking longer than usual to answer. Still trying…', 'FLUJO está tardando más de lo habitual en responder. Seguimos intentándolo…', 'FLUJO braucht länger als sonst für eine Antwort. Wir versuchen es weiter…', 'FLUJO met plus de temps que d’habitude à répondre. Nouvel essai en cours…', 'FLUJO sta impiegando più del solito a rispondere. Continuiamo a provare…', 'O FLUJO está demorando mais que o normal para responder. Ainda tentando…', 'FLUJO 的响应时间比平时长，仍在重试…'],
@@ -111,6 +109,7 @@ export const messageRows = {
   'nav.quickActions.linkedTools': ['Tools of {app}', 'Herramientas de {app}', 'Werkzeuge von {app}', 'Outils de {app}', 'Strumenti di {app}', 'Ferramentas de {app}', '{app} 的工具'],
   'nav.quickActions.openTool': ['Open the app for {tool}', 'Abrir la app para {tool}', 'App für {tool} öffnen', 'Ouvrir l’app pour {tool}', 'Apri l’app per {tool}', 'Abrir o app para {tool}', '打开 {tool} 的应用'],
   'language.title': ['Language', 'Idioma', 'Sprache', 'Langue', 'Lingua', 'Idioma', '语言'],
+  'language.coming': ['FLUJO switches as soon as the words of this language have arrived.', 'FLUJO cambia en cuanto lleguen las palabras de este idioma.', 'FLUJO wechselt, sobald die Wörter dieser Sprache da sind.', 'FLUJO change dès que les mots de cette langue sont arrivés.', 'FLUJO cambia appena arrivano le parole di questa lingua.', 'O FLUJO muda assim que as palavras deste idioma chegarem.', '这种语言的文字一到，FLUJO 就会切换。'],
   'settings.title': ['Settings', 'Configuración', 'Einstellungen', 'Paramètres', 'Impostazioni', 'Configurações', '设置'],
   'settings.section.globalEnv': ['Values apps share', 'Valores que comparten las apps', 'Werte, die Apps teilen', 'Valeurs partagées par les apps', 'Valori condivisi dalle app', 'Valores que os apps compartilham', '应用共享的值'],
   'settings.section.encryption': ['Password and keys', 'Contraseña y claves', 'Passwort und Schlüssel', 'Mot de passe et clés', 'Password e chiavi', 'Senha e chaves', '密码与密钥'],
@@ -203,3 +202,10 @@ export type PluralCategory = 'zero' | 'one' | 'two' | 'few' | 'many' | 'other';
 export type PluralTranslationKey = {
   [Key in TranslationKey]: Key extends `${infer Base}.${PluralCategory}` ? Base : never;
 }[TranslationKey];
+
+/** Loads the words of all languages at once, so only the server and the tests ask here. A page has `loadedWords`. */
+export const wordOf = (locale: SupportedLocale, key: string): string | undefined =>
+  (messageRows as Partial<Record<string, MessageRow>>)[key]?.[PLACE_IN_ROW[locale]];
+
+export const wordsIn = (locale: SupportedLocale): Record<string, string> =>
+  Object.fromEntries(Object.entries(messageRows).map(([key, row]) => [key, row[PLACE_IN_ROW[locale]]]));

@@ -40,6 +40,11 @@ Only the sign-in page has none.
   the menu", with the number of chats that need the person) stays in view while
   the page scrolls and opens it over the page. A choice, Back, Escape or a click
   beside it closes it.
+- A click on a place marks it at once. When its page is not there within a
+  moment, its title, its text and, in Settings, its search stand there with a
+  sign of loading, and the page before is gone. FLUJO fetches the pages one after
+  the other while nothing else is loading, the one under the pointer first, and
+  none when the browser says that the person saves data.
 - An app or a map in "full screen" stands above the column.
 - The title of the window says how many chats need the person and what is open:
   "(2) Agents · FLUJO".
