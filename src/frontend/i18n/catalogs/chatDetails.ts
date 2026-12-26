@@ -59,7 +59,7 @@ export const chatDetailsMessageRows = {
   'chat.details.team.working.one': ['{count} member works', 'Trabaja {count} miembro', '{count} Mitglied arbeitet', '{count} membre travaille', '{count} membro al lavoro', '{count} membro trabalha', '{count} 名成员正在工作'],
   'chat.details.team.working.other': ['{count} members work', 'Trabajan {count} miembros', '{count} Mitglieder arbeiten', '{count} membres travaillent', '{count} membri al lavoro', '{count} membros trabalham', '{count} 名成员正在工作'],
   'chat.details.team.memberFailed': ['{name} failed', '{name} falló', '{name} ist gescheitert', '{name} a échoué', '{name} non è riuscito', '{name} falhou', '{name} 失败'],
-  'chat.details.workflow.title': ['Workflow', 'Flujo de trabajo', 'Workflow', 'Workflow', 'Workflow', 'Fluxo de trabalho', '工作流'],
+  'chat.details.workflow.title': ['Helpers at work', 'Ayudantes en marcha', 'Helfer bei der Arbeit', 'Assistants au travail', 'Aiutanti al lavoro', 'Ajudantes trabalhando', '正在工作的助手'],
 
   'chat.details.file.changedTitle': ['Changed files · {count}', 'Archivos cambiados · {count}', 'Geänderte Dateien · {count}', 'Fichiers modifiés · {count}', 'File modificati · {count}', 'Arquivos alterados · {count}', '已更改的文件 · {count}'],
   'chat.details.file.madeTitle': ['Made for you · {count}', 'Creados para ti · {count}', 'Für dich gemacht · {count}', 'Créés pour vous · {count}', 'Creati per te · {count}', 'Criados para você · {count}', '为你生成 · {count}'],

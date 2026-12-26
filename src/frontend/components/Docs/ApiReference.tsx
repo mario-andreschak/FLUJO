@@ -34,6 +34,10 @@ import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { ForOneself } from '@/frontend/access/LookOnly';
 
 const GROUP_MESSAGE_KEYS = {
+  workspaces: { name: 'docs.group.workspaces.name', description: 'docs.group.workspaces.description' },
+  trash: { name: 'docs.group.trash.name', description: 'docs.group.trash.description' },
+  tickets: { name: 'docs.group.tickets.name', description: 'docs.group.tickets.description' },
+  'persistent-agents': { name: 'docs.group.persistentAgents.name', description: 'docs.group.persistentAgents.description' },
   openai: { name: 'docs.group.openai.name', description: 'docs.group.openai.description' },
   conversations: { name: 'docs.group.conversations.name', description: 'docs.group.conversations.description' },
   model: { name: 'docs.group.model.name', description: 'docs.group.model.description' },
