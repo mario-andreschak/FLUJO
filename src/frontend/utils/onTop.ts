@@ -29,7 +29,6 @@ const exchanged = new Map<string, { address: string; state: Record<string, unkno
 /** What Back closes at this moment. */
 let closing: Layer[] = [];
 let timer: ReturnType<typeof setTimeout> | undefined;
-let isListening = false;
 
 const here = (): Place | undefined => (window.history.state as Record<string, Place | undefined> | null)?.[NAME];
 
@@ -75,13 +74,15 @@ function closed(layer: Layer): void {
   if (layers.length > 0) haveSteps();
 }
 
+/** From the beginning, so that the address is right before Next and the page read it: a window calls its listeners in their order. */
+if (typeof window !== 'undefined') {
+  last = here();
+  window.addEventListener('popstate', onStep);
+}
+
 /** Something lies over the page now. Returns the function to call when it is gone. */
 export function layOnTop(close: () => void): () => void {
-  if (!isListening) {
-    isListening = true;
-    last = here();
-    window.addEventListener('popstate', onStep, { capture: true });
-  }
+  last = here();
   const layer = { close };
   layers.push(layer);
   if (closing.length === 0) haveSteps();
