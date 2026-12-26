@@ -91,7 +91,7 @@ function SetupPages({ setup, change, saveAsAgent, isWorking, problem, at }: Setu
         />
       );
       case 'tools': return <ToolsChooser server={page.server} apps={apps} onChange={next => void change({ apps: next })} />;
-      case 'folder': return <FolderChooser folder={folder} onChange={next => void change({ folder: next })} />;
+      case 'folder': return <FolderChooser folder={folder} answerer={answerer} onChange={next => void change({ folder: next })} />;
       case 'agent': return <SaveAsAgent save={saveAsAgent} />;
       case 'setup': return (
         <div className={styles.sheet}>

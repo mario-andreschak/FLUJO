@@ -8,6 +8,7 @@ import { personasService } from '@/frontend/services/personas';
 import type { ProjectAction, ProjectInfo } from './projects';
 import { shownServerName } from '@/frontend/utils/shownServerName';
 import { serverIsUsable } from '@/shared/config/mcpIdleClose';
+import { machineOfAppRelayUrl } from '@/shared/fleetModels';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Model } from '@/shared/types/model';
 import { withListedCapabilities } from '@/shared/types/model/listedCapabilities';
@@ -34,6 +35,8 @@ export interface AppChoice {
   name: string;
   /** The app is connected, but it cannot be used before the person did something on the Apps page. */
   needsAttention: boolean;
+  /** The other machine it runs on. */
+  machineId?: string;
 }
 
 export interface ToolChoice {
@@ -128,11 +131,12 @@ export function createSetupServices(): SetupServices {
     async apps() {
       const configs = await mcpService.loadServerConfigs();
       if (!Array.isArray(configs)) throw new Error(configs.error);
-      const connected = (configs as Array<{ name: string; shownName?: string; disabled?: boolean }>)
+      const connected = (configs as Array<{ name: string; shownName?: string; disabled?: boolean; serverUrl?: string }>)
         .filter(({ disabled }) => disabled !== true);
       const statuses = await mcpService.loadStatuses();
-      return connected.map(({ name }) => ({
+      return connected.map(({ name, serverUrl }) => ({
         server: name,
+        machineId: machineOfAppRelayUrl(serverUrl) ?? undefined,
         name: shownServerName(connected, name),
         needsAttention: statuses?.[name] !== undefined && !serverIsUsable(statuses[name]),
       }));

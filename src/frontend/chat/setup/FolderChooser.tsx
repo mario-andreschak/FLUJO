@@ -13,7 +13,9 @@ import { BranchChooser } from './BranchChooser';
 import { Failed } from './Failed';
 import { FolderBrowser } from './FolderBrowser';
 import { folderOf, folderTrouble, projectOf, type Folder } from './folders';
+import type { Answerer } from './answerers';
 import { useSetupServices } from './services';
+import { useFolderThere } from './useFolderThere';
 import { useDoing } from './useDoing';
 import { isForbidden, Loaded, NotLoaded } from '@/frontend/components/shared/Loaded';
 import { useReading } from '@/frontend/hooks/useReading';
@@ -47,13 +49,16 @@ function AddFolder({ from, onAdded, onChosen, onCancel }: {
   );
 }
 
-export function FolderChooser({ folder, onChange }: {
+export function FolderChooser({ folder, answerer, onChange }: {
   folder: Folder | undefined;
+  /** Who works in it. Missing where several do. */
+  answerer?: Answerer;
   onChange: (folder: Folder | undefined) => void;
 }) {
   const { t } = useI18n();
   const mayUseComputer = useMay('host');
   const services = useSetupServices();
+  const there = useFolderThere(answerer && { answerer, folder });
   const loaded = useReading('folders', services.projects);
   const [isBrowsing, setIsBrowsing] = useState(false);
   const [copied, setCopied] = useState<string>();
@@ -142,7 +147,12 @@ export function FolderChooser({ folder, onChange }: {
           );
         }}
       </Loaded>
-      {folder && <Typography variant="body2" color="textSecondary">{t('chat.setup.folderHelp')}</Typography>}
+      {folder && (
+        <Typography variant="body2" color="textSecondary">
+          {there ? t(there === 'reached' ? 'chat.setup.folderThere' : 'chat.setup.folderNotReached', { ai: answerer!.name }) : t('chat.setup.folderHelp')}
+        </Typography>
+      )}
+      {there === 'not-reached' && <div className={styles.actions}><QuietButton href="/mcp">{t('chat.setup.connectApp')}</QuietButton></div>}
     </div>
   );
 }
