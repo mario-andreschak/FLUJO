@@ -37,8 +37,10 @@ import nextEnv from '@next/env';
 import { bootstrapDirectory, defaultDataDirectory, loadBootstrapEnvironment } from '../scripts/bootstrap-directory.mjs';
 import { LinkToNowhereError, prepareRealFolder } from '../scripts/canonical-data-root.mjs';
 import { isKept, keep } from './keeper.mjs';
-import { launcherPort, nextFreePort } from './launcher-port.mjs';
-import { HAS_LAUNCHER, stopServerWithLauncher } from './server-stop.mjs';
+import { isPortFree, launcherPort, nextFreePort } from './launcher-port.mjs';
+import { OWN_MARK } from './process-tree.mjs';
+import { stopServerWithLauncher, withLauncher } from './server-stop.mjs';
+import { terminalText } from './terminal-texts.mjs';
 import { installedVersion, readJson, START_AGAIN, versionToStart } from './versions.mjs';
 
 const require = createRequire(import.meta.url);
@@ -176,15 +178,20 @@ const tellDesktop = (message) => new Promise((resolve) => {
   if (!process.connected) resolve();
   else process.send(message, () => resolve());
 });
-if (desktop) {
-  const running = await findLocalInstance({ dataRoot: process.env.FLUJO_DATA_DIR, port });
+if (desktop || !await isPortFree(port)) {
+  const running = await findLocalInstance({ dataRoot: process.env.FLUJO_DATA_DIR });
   if (running) {
-    console.log(`[FLUJO] Already running on http://localhost:${running.port}`);
-    await tellDesktop({ type: 'flujo:running', url: `http://localhost:${running.port}` });
+    const url = `http://localhost:${running.port}`;
+    console.log(terminalText('alreadyRuns', { url }));
+    await tellDesktop({ type: 'flujo:running', url });
     process.exit(0);
   }
   const wanted = port;
   port = await nextFreePort(wanted);
+  if (!desktop) {
+    console.error(terminalText('portTaken', { port: wanted, free: port }));
+    process.exit(1);
+  }
   if (port !== wanted) console.log(`[FLUJO] Port ${wanted} is in use by another program; using ${port}.`);
 }
 
@@ -200,7 +207,7 @@ if (!process.env.FLUJO_BASE_URL || process.env.FLUJO_BASE_URL.trim().length === 
 }
 
 // --- build child-process env, reusing the launcher's single source of truth -
-const { buildLaunchEnv, serverNodeArgs } = await import(pathToFileURL(path.join(packageRoot, 'scripts', 'launch-next.mjs')).href);
+const { buildLaunchEnv, productionNodeArgs } = await import(pathToFileURL(path.join(packageRoot, 'scripts', 'launch-next.mjs')).href);
 const { applyExposureRuntimeEnv, withExposureHostname } = await import(
   pathToFileURL(path.join(packageRoot, 'scripts', 'exposure-mode.mjs')).href
 );
@@ -218,8 +225,7 @@ try {
 }
 
 const url = `http://localhost:${port}`;
-console.log(`[FLUJO] Starting on ${url} [exposure: ${env.FLUJO_EXPOSURE_MODE}]`);
-console.log(`[FLUJO] Data directory: ${process.env.FLUJO_DATA_DIR}`);
+console.log(terminalText('starting', { version: installedVersion(packageRoot).version }));
 
 const nextArgs = withLocalInstanceHostname(withExposureHostname(['start', '-p', String(port)], env), env);
 let instance;
@@ -235,10 +241,11 @@ if (process.platform === 'win32' && !instance.env.UV_THREADPOOL_SIZE) {
   instance.env.UV_THREADPOOL_SIZE = '16';
 }
 const startedAt = Date.now();
-const child = spawn(process.execPath, [...serverNodeArgs(instance.env), nextBin, ...nextArgs], {
+const launched = withLauncher();
+const child = spawn(process.execPath, [...productionNodeArgs(instance.env), nextBin, ...nextArgs], {
   stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
   cwd: packageRoot,
-  env: { ...instance.env, ...HAS_LAUNCHER },
+  env: { ...instance.env, ...launched },
 });
 const registered = instance.register(child.pid).catch(() => {
   console.error('[FLUJO] Could not register private local instance discovery.');
@@ -247,7 +254,7 @@ process.once('exit', instance.cleanup);
 
 let openerTimer;
 const stopping = stopServerWithLauncher(child, {
-  startedAt, hearsMessages: desktop || kept,
+  startedAt, run: launched[OWN_MARK], dataRoot: process.env.FLUJO_DATA_DIR, hearsMessages: desktop || kept,
   onStop: () => { instance.cleanup(); clearTimeout(openerTimer); },
 });
 if (desktop) {

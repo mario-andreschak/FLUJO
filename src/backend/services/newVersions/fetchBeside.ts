@@ -43,7 +43,7 @@ async function nodeFor(root: string): Promise<string> {
 
 /** Without its browser the new version works all the same: the browser tool fetches it later or says what is missing. */
 async function fetchBrowser(script: string, cwd: string, node: string): Promise<void> {
-  await runProgram(node, [script], cwd, node, { FLUJO_SKIP_PATCHRIGHT_DOWNLOAD: '0' })
+  await runProgram(node, [script], cwd, node, { FLUJO_SKIP_PATCHRIGHT_DOWNLOAD: process.env.FLUJO_SKIP_PATCHRIGHT_DOWNLOAD ?? '0' })
     .catch(error => log.warn('The browser of the browser tool could not be fetched', error));
 }
 
