@@ -214,7 +214,7 @@ export async function executeBehaviorToolCall(
       prompt: task,
       mode: 'ephemeral',
       source: 'subflow',
-      parentRunId: sharedState.logicalRunId ?? sharedState.conversationId,
+      parentRunId: sharedState.conversationId,
       depth: (sharedState.runDepth ?? 0) + 1,
       chainDepth: sharedState.chainDepth,
       emit: ctx.emit,

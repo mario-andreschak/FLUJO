@@ -302,8 +302,8 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
     const mark = marks.marks[id];
     const run = chatRunOf(id);
     const from = beganIn(chat);
-    const automation = runOf(id);
     const team = teamOfChat(id);
+    const automation = runOf(id);
     return {
       id,
       title: chat.title,

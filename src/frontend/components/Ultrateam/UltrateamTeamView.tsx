@@ -13,7 +13,7 @@ import Board from './Board';
 import { LeadMessage } from './LeadMessage';
 import Members from './Members';
 import Messages from './Messages';
-import { TEAM_STATES, canGoOn, isTeamLive, tasksDoneText, teamStatusText } from './teamText';
+import { TEAM_STATES, canGoOn, doneText, isTeamLive, tasksDoneText, teamStatusText } from './teamText';
 import { useStopWithUndo } from './useStopWithUndo';
 import { useTeam } from './useTeam';
 
@@ -31,6 +31,8 @@ export interface UltrateamTeamViewProps {
   isUntitled?: boolean;
   /** Who works there, below its name. */
   about?: ReactNode;
+  /** How it stood when its machine, which is away, was asked last. */
+  lastKnown?: { at: string; state: string; tasks: { done: number; total: number } };
   more?: MoreMenuItem[];
   /** Called after every change, with the team as it is now. */
   onChanged?: (team: UltrateamView) => void;
@@ -38,7 +40,7 @@ export interface UltrateamTeamViewProps {
 }
 
 /** One AI team in full (#1870): its board, and below it the members, the messages and who talked to whom. */
-export function UltrateamTeamView({ teamId, workspace, machineId, title, isUntitled = false, about, more = [], onChanged, onClose }: UltrateamTeamViewProps) {
+export function UltrateamTeamView({ teamId, workspace, machineId, title, isUntitled = false, about, lastKnown, more = [], onChanged, onClose }: UltrateamTeamViewProps) {
   const { t, formatDate, formatNumber } = useI18n();
   const id = useId();
   const now = useTeam({ teamId, workspace, machineId, onChanged });
@@ -46,6 +48,9 @@ export function UltrateamTeamView({ teamId, workspace, machineId, title, isUntit
   const name = team ? team.title ?? team.goal : title ?? t('ultrateam.card.label');
   const isLive = Boolean(team && isTeamLive(team));
   const { stop, offers, dismiss } = useStopWithUndo(team, act);
+  const awaySince = away?.since ?? lastKnown?.at;
+  const stateThen = away && (team ? team.status === 'working' && t('machines.state.away') : lastKnown?.state);
+  const tasksDone = team ? tasksDoneText(team, t) : lastKnown && doneText(lastKnown.tasks, t);
   const members = team && t('machines.has.count', { kind: t('ultrateam.members'), count: formatNumber(team.members.length) });
   return (
     <Stack component="section" {...(isUntitled ? { 'aria-label': name } : { 'aria-labelledby': id })} data-ultrateam-view={teamId} spacing={2.5}>
@@ -62,18 +67,19 @@ export function UltrateamTeamView({ teamId, workspace, machineId, title, isUntit
       <Stack spacing={1}>
         {away && (
           <Alert severity="info">
-            {away.since === undefined
+            {awaySince === undefined
               ? t('fleet.away', { machine: machines.teamMachineName })
-              : t('ultrateam.view.away', { machine: machines.teamMachineName, time: clock(new Date(away.since).toISOString(), { formatDate }) })}
+              : t('ultrateam.view.away', { machine: machines.teamMachineName, time: clock(new Date(awaySince).toISOString(), { formatDate }) })}
             <Fold title={t('ui.details')}><Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{away.details}</Typography></Fold>
           </Alert>
         )}
         {now.readProblem && !away && <Alert severity="warning">{t('ultrateam.card.readFailed', { error: now.readProblem })}</Alert>}
         {now.actionProblem && <Alert severity="error" onClose={now.forgetActionProblem}>{now.actionProblem}</Alert>}
         {now.historyProblem && !away && <Alert severity="warning">{t('ultrateam.view.historyFailed', { error: now.historyProblem })}</Alert>}
-        {team && <Box aria-live="polite">{away && team.status === 'working'
-          ? <Typography variant="body2" color="textSecondary">{[t('machines.state.away'), tasksDoneText(team, t)].filter(Boolean).join(' · ')}</Typography>
-          : <StatusLabel state={TEAM_STATES[team.status]} label={teamStatusText(team, t)} detail={tasksDoneText(team, t)} />}</Box>}
+        {(team || stateThen) && <Box aria-live="polite">
+          {stateThen && <Typography variant="body2" color="textSecondary">{[stateThen, tasksDone].filter(Boolean).join(' · ')}</Typography>}
+          {team && !stateThen && <StatusLabel state={TEAM_STATES[team.status]} label={teamStatusText(team, t)} detail={tasksDone} />}
+        </Box>}
         {team?.folder !== undefined && (
           <Typography variant="body2" color="textSecondary" title={team.folder?.path} sx={{ display: 'flex', alignItems: 'center', gap: 0.75, overflowWrap: 'anywhere' }}>
             <FolderOpenRounded fontSize="inherit" aria-hidden="true" />

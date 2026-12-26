@@ -56,7 +56,7 @@ function reasonBehind(error: unknown): FleetError | undefined {
 /** The key of an app was retired when its computer was disconnected. It is connected again, so the app gets a new one and starts. */
 async function startWithNewKey(config: MCPServerConfig): Promise<void> {
   const { renewKeyOfApp } = await import('@/backend/services/fleet/use');
-  if ('serverUrl' in config) await renewKeyOfApp(config).catch(error => log.warn(`The app ${config.name} could not get a new key`, error));
+  if ('serverUrl' in config) await renewKeyOfApp(config.serverUrl).catch(error => log.warn(`The app ${config.name} could not get a new key`, error));
 }
 
 /** What is known when an app of another computer did not start because of that computer. */

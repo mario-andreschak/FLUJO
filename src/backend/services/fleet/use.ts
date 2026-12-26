@@ -4,7 +4,7 @@ import type { Model } from '@/shared/types/model';
 import {
   asFleetModel, fleetMachineOf, fleetModelName, hasAutomaticFleetName, isAutomaticFleetDescription, isFleetModel, FLEET_MODEL_PROVIDER,
 } from '@/shared/fleetModels';
-import type { MCPStreamableConfig } from '@/shared/types/mcp';
+import type { MCPServerConfig, MCPStreamableConfig } from '@/shared/types/mcp';
 import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
 import { getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
@@ -78,12 +78,15 @@ const withKey = (token: string) => ({ headers: { Authorization: { value: `Bearer
 
 const SERVER_NAME_TAKEN = new Error('Another app took this name while this one was being saved.');
 
+const pointingAt = (configs: readonly MCPServerConfig[], machineId: string, server: string) =>
+  configs.filter(config => 'serverUrl' in config && pointsAtRelay(config.serverUrl, machineId, { kind: 'tool-server', server }));
+
 async function saveServerHere(link: FleetLinkRecord, server: string): Promise<{ key: string; updated: boolean }> {
   const { machineId } = link;
   for (;;) {
     const loaded = await mcpService.loadServerConfigs();
     const configs = Array.isArray(loaded) ? loaded : [];
-    const pointing = configs.find(config => 'serverUrl' in config && pointsAtRelay(config.serverUrl, machineId, { kind: 'tool-server', server }));
+    const [pointing] = pointingAt(configs, machineId, server);
     const key = pointing?.name ?? freeServerKey(server, link, configs);
     try {
       await withNewRelayToken(machineId, { workspace: getCurrentWorkspace(), kind: 'tool-server', id: server }, async token => {
@@ -220,11 +223,15 @@ export const renewKeyOfModel = (machineId: string, id: string): Promise<string> 
   if (!saved?.success) throw FleetError.of('INTERNAL', 'The new key of this AI could not be saved.', { detail: saved?.error, action: 'Try again in a moment.' });
 });
 
-export async function renewKeyOfApp({ name, serverUrl }: Pick<MCPStreamableConfig, 'name' | 'serverUrl'>): Promise<void> {
+/** Every entry that stands for this app gets the new key, because the old one is retired for all of them. */
+export async function renewKeyOfApp(serverUrl: string): Promise<void> {
   const { machineId, server } = serverRelayOf(serverUrl)!;
   await withRenewedKey(machineId, { kind: 'tool-server', id: server }, async token => {
-    const saved = await mcpService.updateServerConfig(name, withKey(token));
-    if ('error' in saved) throw FleetError.of('INTERNAL', 'The new key of this app could not be saved.', { detail: String(saved.error), action: 'Try again in a moment.' });
+    const configs = await mcpService.loadServerConfigs();
+    for (const { name } of pointingAt(Array.isArray(configs) ? configs : [], machineId, server)) {
+      const saved = await mcpService.updateServerConfig(name, withKey(token));
+      if ('error' in saved) throw FleetError.of('INTERNAL', 'The new key of this app could not be saved.', { detail: String(saved.error), action: 'Try again in a moment.' });
+    }
   });
 }
 

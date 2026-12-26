@@ -4,12 +4,13 @@ import type { ModelReasoningEffort } from '@/shared/types/model/provider';
 import type { UltrateamMachineChoice, UltrateamStartResponse } from '@/shared/types/ultrateam';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { getLink, listLinks } from '@/backend/services/fleet/links';
-import { placeInFolder, setFolderOfChat } from '@/backend/services/projects/chatFolder';
+import { copyFolderOfChat, placeInFolder, setFolderOfChat } from '@/backend/services/projects/chatFolder';
 import type { ChatProjectBinding } from '@/backend/services/projects/chatProjectBindings';
 import { WorkspaceMutationError } from '@/utils/workspace';
 import { isQuickChatEnabled } from '@/backend/services/workspace/modelAccess';
 import { getMeeting } from '@/backend/services/meetings/store';
 import { MeetingActionError, meetingWorkCaller } from '@/backend/execution/meeting/meetingAccess';
+import { chatAbove } from '@/backend/execution/meeting/participantTargets';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { checkUltrateamMember, checkUltrateamProposal, ULTRATEAM_EFFORTS, type UltrateamProposal } from './teamSpec';
 import { attachTeamToMeeting } from './meetingSink';
@@ -339,6 +340,7 @@ async function startMeetingTeam(raw: Record<string, unknown>, motionId: string |
   return runForLinkedMachine(peer, async () => {
     const team = await checkedProposal(raw);
     const title = stringChange(raw.title, 'title');
+    const folder = await folderForTeam(raw.folder);
     const conversationId = `meeting-${meeting.id}`;
     const here = team.members.filter((member) => !member.outside && !member.machineId);
     const wanted = here.find((member) => member.role === 'lead')?.model ?? here.find((member) => member.model)?.model;
@@ -347,6 +349,7 @@ async function startMeetingTeam(raw: Record<string, unknown>, motionId: string |
       await createTeamChat({
         conversationId, title: (title.set && title.value) || `Meeting team · ${meeting.title.slice(0, 72)}`, modelId: model.id, agentTools: true,
       });
+      await copyFolderOfChat(chatAbove(meeting), conversationId, folder);
     } else if (here.length > 0) {
       throw noTeamModel(wanted);
     }
@@ -362,9 +365,11 @@ async function startMeetingTeam(raw: Record<string, unknown>, motionId: string |
   });
 }
 
-async function folderForTeam(folder: unknown): Promise<ChatProjectBinding | null> {
+/** `null` is no folder, and nothing when none was said. */
+async function folderForTeam(folder: unknown): Promise<ChatProjectBinding | null | undefined> {
   const change = stringChange(folder, 'folder');
-  if (!change.set || !change.value) return null;
+  if (!change.set) return undefined;
+  if (!change.value) return null;
   return placeInFolder(change.value).catch((error: unknown) => {
     throw error instanceof WorkspaceMutationError ? new UltrateamActionError(error.message, 409) : error;
   });
@@ -396,7 +401,7 @@ export async function startUltrateamTeam(input: unknown, options: { motionId?: s
     if (!model) throw noTeamModel(wanted);
     const folder = await folderForTeam(raw.folder);
     conversationId = await createTeamChat({ title: (title.set && title.value) || `Team: ${team.goal.split('\n')[0].slice(0, 80)}`, modelId: model.id, agentTools: true });
-    await setFolderOfChat(conversationId, folder);
+    await setFolderOfChat(conversationId, folder ?? null);
   }
   const record = await startUltrateam(conversationId, team, title.set && title.value ? { title: title.value } : {});
   enableUltrateamChat(conversationId);

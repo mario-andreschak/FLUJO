@@ -33,7 +33,8 @@ jest.mock('@/backend/services/mcp', () => ({
   mcpService: {
     loadServerConfigs: async () => structuredClone(store.servers),
     updateServerConfig: jest.fn(async (name: string, config: Record<string, unknown>) => {
-      store.servers = [...store.servers.filter(item => item.name !== name), structuredClone(config)];
+      const former = store.servers.find(item => item.name === name);
+      store.servers = [...store.servers.filter(item => item !== former), structuredClone({ ...former, ...config })];
       return config;
     }),
   },
@@ -65,7 +66,7 @@ import { getLink, listLinks } from '@/backend/services/fleet/links';
 import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
 import { FleetError } from '@/backend/services/fleet/errors';
-import { findOffered, makeUsableHere, validateUseRequest } from '@/backend/services/fleet/use';
+import { findOffered, makeUsableHere, renewKeyOfApp, validateUseRequest } from '@/backend/services/fleet/use';
 import { POST as responsesRelay } from '@/app/api/fleet/machines/[machineId]/v1/responses/route';
 import { GET as modelsRelay } from '@/app/api/fleet/machines/[machineId]/v1/models/route';
 import { POST as mcpRelay } from '@/app/api/fleet/machines/[machineId]/mcp/[server]/route';
@@ -248,6 +249,17 @@ describe('makeUsableHere', () => {
       expect.objectContaining({ name: first.localId }),
       { createOnly: false },
     );
+  });
+
+  it('gives a new key to every entry that stands for the same app', async () => {
+    await makeUsableHere(MACHINE, { kind: 'tool-server', id: 'github' });
+    const [app] = store.servers;
+    store.servers.push({ ...app, name: 'copy of it' }, { ...app, name: 'another app', serverUrl: `${String(app.serverUrl)}-2` });
+    await renewKeyOfApp(String(app.serverUrl));
+    const keyOf = (name: unknown) => store.servers.find(item => item.name === name)!.headers;
+    expect(keyOf(app.name)).not.toEqual(app.headers);
+    expect(keyOf('copy of it')).toEqual(keyOf(app.name));
+    expect(keyOf('another app')).toEqual(app.headers);
   });
 
   it('says plainly what is missing', async () => {

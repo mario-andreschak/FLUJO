@@ -4,6 +4,7 @@ import without from 'lodash/without';
 import InsertDriveFileOutlined from '@mui/icons-material/InsertDriveFileOutlined';
 import TerminalRounded from '@mui/icons-material/TerminalRounded';
 import { fleetErrorWords, machineOfError } from '@/frontend/components/Chat/fleetTexts';
+import { isMachineMissing } from '@/frontend/components/Fleet/problemWords';
 import ShowMachine from '@/frontend/components/Fleet/ShowMachine';
 import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -55,7 +56,8 @@ export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?
     error.details && JSON.stringify(error.details, null, 2),
   ].filter(Boolean).join('\n');
   const isHere = !matter.machine;
-  const away = isHere ? machineOfError(error?.fleet) : undefined;
+  const itsMachine = isHere ? machineOfError(error?.fleet) : undefined;
+  const isMachineFirst = isMachineMissing(itsMachine?.code);
   const canSignIn = !machine && !lacksApp && !isForOthers && recovery?.classification !== 'interrupted'
     && ['authentication', 'authorization', 'configuration'].includes(error?.errorClass ?? '');
   const isMeeting = matter.source === 'meeting' && !matter.actions.length;
@@ -80,14 +82,15 @@ export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?
       problem={problem}
       buttons={!choice && (
         <>
-          {away && <ShowMachine isMain away={away} />}
+          {itsMachine && isMachineFirst && <ShowMachine isMain away={itsMachine} />}
           {solution && <MainButton href={solution.href}>{solution.label}</MainButton>}
-          {first && (solution || away
+          {first && (solution || isMachineFirst
             ? <QuietButton onClick={() => answer({ action: first })}>{words(first)}</QuietButton>
             : <MainButton onClick={() => answer({ action: first })}>{words(first)}</MainButton>)}
           {others.map(action => (
             <QuietButton key={action} onClick={() => answer({ action })}>{words(action)}</QuietButton>
           ))}
+          {itsMachine && !isMachineFirst && <ShowMachine away={itsMachine} />}
           {onPutAway && <QuietButton onClick={onPutAway}>{t('chat.card.putAway')}</QuietButton>}
           {error && !isForOthers && !lacksApp && isHere && offers('retry') && button}
         </>

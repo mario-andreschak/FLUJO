@@ -2,6 +2,7 @@
 
 import { useId, useState } from 'react';
 import { Box, Button, Link, Stack, Typography } from '@mui/material';
+import Spinner from '@/frontend/components/shared/Spinner';
 import { DetailsHead, Fold, MoreMenu, Question, type MoreMenuItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FleetControlReason, FleetControlState, FleetMachineView } from '@/shared/types/fleet';
@@ -127,21 +128,24 @@ export default function MachineDetails({ machine, page, onShowOnMap }: { machine
         {machine.notIntroduced && <Typography variant="body2" color="textSecondary">{t('machines.notIntroduced')}</Typography>}
       </Stack>
 
-      <NeedsYou chats={page.waitingOn(machine.machineId)}>
-        <WorkingThere machine={machine} page={page} actions={actions} there={there} />
-        <WhatItMayDo machine={machine} page={page} />
-        <KeepInStep machine={machine} />
-        <WhatItHas machine={machine} actions={actions} there={there} onUseHere={() => setOpened('use')} />
-        <WhatHappened page={page} of={machine.machineId} />
-        <Box>
-          {(routes.length > 0 || homeNetworkNotEncrypted) && (
-            <Fold title={t('fleet.address.title')}>
-              <MachineAddresses routes={routes} notEncrypted={homeNetworkNotEncrypted && t(NOT_ENCRYPTED_KEYS[homeNetworkNotEncrypted], { name })} />
-            </Fold>
-          )}
-          <Fold title={t('machines.about.title')}><AboutMachine machine={machine} /></Fold>
-        </Box>
-      </NeedsYou>
+      {page.isWaitingKnown ? (
+        <>
+          <NeedsYou chats={page.waitingOn(machine.machineId)} />
+          <WorkingThere machine={machine} page={page} actions={actions} there={there} />
+          <WhatItMayDo machine={machine} page={page} />
+          <KeepInStep machine={machine} />
+          <WhatItHas machine={machine} actions={actions} there={there} onUseHere={() => setOpened('use')} />
+          <WhatHappened page={page} of={machine.machineId} />
+          <Box>
+            {(routes.length > 0 || homeNetworkNotEncrypted) && (
+              <Fold title={t('fleet.address.title')}>
+                <MachineAddresses routes={routes} notEncrypted={homeNetworkNotEncrypted && t(NOT_ENCRYPTED_KEYS[homeNetworkNotEncrypted], { name })} />
+              </Fold>
+            )}
+            <Fold title={t('machines.about.title')}><AboutMachine machine={machine} /></Fold>
+          </Box>
+        </>
+      ) : <Spinner className="after-a-second" />}
 
       <CopySheet isOpen={opened === 'copy'} machines={[machine]} page={page} onClose={close} />
       <UseHereSheet isOpen={opened === 'use'} machine={machine} page={page} onClose={close} />

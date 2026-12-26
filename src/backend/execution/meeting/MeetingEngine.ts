@@ -644,9 +644,6 @@ async function meetingUsage(meeting: MeetingRecord): Promise<UsageTotals | undef
   return found ? total : undefined;
 }
 
-/** Where a person sees the meeting: its own chat, or the chat that asked others a question. */
-const chatOfMeeting = ({ id, mode, origin }: MeetingRecord): string => (mode === 'consult' && origin ? origin.conversationId : id);
-
 async function copyMediaForParticipant(
   media: ModelMediaPart[] | undefined,
   conversationId: string,
@@ -941,7 +938,7 @@ async function runTurn(
         participant.id,
         handle,
       );
-      await copyFolderOfChat(chatOfMeeting(meeting), participant.conversationId);
+      await copyFolderOfChat(chatAbove(meeting), participant.conversationId);
       if (participant.modelId) {
         const outcome = await runModelParticipantTurn({
           meeting,
@@ -1620,7 +1617,7 @@ export class MeetingEngine {
           throw error;
         });
         const asker = meeting.origin?.conversationId ?? meeting.parentMeetingId;
-        if (asker && chatOfMeeting(meeting) === meeting.id) await copyFolderOfChat(asker, meeting.id);
+        if (asker && chatAbove(meeting) === meeting.id) await copyFolderOfChat(asker, meeting.id);
         const event = await meetingEventBus.emit(meeting.id, {
           type: 'meeting:created',
           audience: 'public',

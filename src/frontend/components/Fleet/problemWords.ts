@@ -67,6 +67,9 @@ export const isDisconnected = (code: FleetErrorCode): boolean => code === 'NOT_L
 
 export const isAway = (code: FleetErrorCode | undefined): boolean => code === 'PEER_UNREACHABLE' || code === 'PEER_TIMEOUT';
 
+/** The machine does not answer, or is not connected any more. */
+export const isMachineMissing = (code: FleetErrorCode | undefined): boolean => isAway(code) || (code !== undefined && isDisconnected(code));
+
 /** What is wrong with a machine, in one sentence with its name. */
 export function machineProblem(code: FleetErrorCode, machine: string, t: Translator): string {
   if (isDisconnected(code)) return t('fleet.notConnected', { machine });

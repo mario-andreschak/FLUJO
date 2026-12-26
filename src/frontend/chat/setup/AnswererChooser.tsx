@@ -22,7 +22,7 @@ import { NeedsAgent, useNeedsAgent } from './NeedsAgent';
 import { NotTaken } from './NotTaken';
 import { useSetupServices, type AgentChoice, type SharedChoice } from './services';
 import { useFromMachine } from './useFromMachine';
-import { Loaded } from '@/frontend/components/shared/Loaded';
+import { isForbidden, Loaded } from '@/frontend/components/shared/Loaded';
 import { useReading } from '@/frontend/hooks/useReading';
 import { useWhenAisChange } from './useWhenAisChange';
 import styles from './Setup.module.css';
@@ -184,13 +184,19 @@ export function AnswererChooser({ meeting, onConnect, onInOrder, ...choosing }: 
         </Loaded>
       )}
       {wanted && <NotTaken problem={fromMachine.problem} failed={fromMachine.failed} />}
-      <Group
-        title={t('chat.a2a.fleetSection')}
-        rows={fits.shared}
-        chosen={choosing.chosen}
-        busy={fromMachine.takenKey}
-        onChoose={({ id }) => fromMachine.take(sharedChoices.find(({ key }) => key === id)!)}
-      />
+      {wanted && !needsAgent && !isForbidden(shared) && (
+        <Loaded from={shared} failed={t('chat.setup.sharedNotLoaded')}>
+          {() => (
+            <Group
+              title={t('chat.a2a.fleetSection')}
+              rows={fits.shared}
+              chosen={choosing.chosen}
+              busy={fromMachine.takenKey}
+              onChoose={({ id }) => fromMachine.take(sharedChoices.find(({ key }) => key === id)!)}
+            />
+          )}
+        </Loaded>
+      )}
       <Loaded from={agents} failed={t('chat.setup.agentsNotLoaded')}>
         {() => <Group title={t('chat.setup.agents')} rows={fits.agents} {...choosing} />}
       </Loaded>

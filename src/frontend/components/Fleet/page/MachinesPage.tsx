@@ -68,7 +68,7 @@ export default function MachinesPage() {
   const thisMachine = overview?.thisMachine;
   const thisId = thisMachine?.machineId;
   const { opened, open } = address;
-  const { waitingOn, workingHere } = useChatsOnMachines(thisId);
+  const { waitingOn, isWaitingKnown, workingHere } = useChatsOnMachines(thisId);
   const known = [...(overview?.swarms ?? []), ...(factoryTree.snapshot && thisId ? [factoryTreeSummary(factoryTree.snapshot, thisId)] : [])];
   const isUnknownTeam = opened?.kind === 'team' && !opened.on && !known.some(({ swarmId }) => swarmId === opened.id);
   const older = useOlderTeams(thisId, show === 'teams' || search !== '' || isUnknownTeam, known);
@@ -122,6 +122,7 @@ export default function MachinesPage() {
     unlessUndone,
     nameOf,
     waitingOn,
+    isWaitingKnown,
     stateOf,
     open,
     leave: address.leave,

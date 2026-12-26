@@ -404,6 +404,15 @@ describe('what waits for the person', () => {
     expect(within(screen.getByRole('region', { name })).getByRole('link', { name: button }).getAttribute('href')).toBe(href);
   });
 
+  it.each([['PEER_UNREACHABLE', 'Show Office'], ['DISK_FULL', 'Try again']] as const)('puts first what helps: %s', async (problem, first) => {
+    await withMatter({
+      kind: 'decision', text: 'Failed', actions: ['retry'],
+      options: { error: { message: 'raw words', errorClass: 'server', fleet: { code: 'fleet-problem', problem, machineId: 'm_office', machineName: 'Office', said: 'English' } } },
+    });
+    const both = [screen.getByRole('link', { name: 'Show Office' }), screen.getByRole('button', { name: 'Try again' })];
+    expect(both.filter(button => button.classList.contains('MuiButton-contained')).map(({ textContent }) => textContent)).toEqual([first]);
+  });
+
   it('goes on with another AI after an error, once the server has the change', async () => {
     const { server, given } = await withMatter({
       kind: 'decision', text: 'Failed', actions: ['retry'], options: { error: { message: 'No', errorClass: 'rate_limit' } },
@@ -822,6 +831,21 @@ describe('work that ended before it was done', () => {
 });
 
 describe('an AI that does not answer', () => {
+  it.each([
+    ['its AI failed', { code: 'run-failed', machineId: 'm_laptop', machineName: 'Laptop', said: 'Overloaded' }, 'Laptop stopped with an error before it answered.'],
+    ['its disk is full', { code: 'fleet-problem', problem: 'DISK_FULL', machineId: 'm_laptop', machineName: 'Laptop', said: 'Overloaded' }, 'Laptop: '],
+  ])('on a machine that is there says what the matter is and when it is asked again: %s', async (_case, fleet, begin) => {
+    const { server } = await openTalk(undefined, on => on.startRun('chat'));
+    server.event('chat', { type: 'recovery:retry', attempt: 2, retryAt: Date.now() + 60_000, failure: { message: 'Overloaded', fleet: fleet as never } });
+    await wait();
+    const line = screen.getByText(/The AI does not answer\. Next try: /).textContent!;
+    expect(line.startsWith(begin)).toBe(true);
+    expect(line).not.toContain('when it is back');
+    await click('Details');
+    expect(screen.getByText('Overloaded')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Show Laptop' })).toBeTruthy();
+  });
+
   it('can be left for another one, and the choice stays open while FLUJO asks the first one again', async () => {
     const { server } = await openTalk(undefined, on => on.startRun('chat'));
     server.answerers = [{ kind: 'ai', id: 'model-2', name: 'Gemini' }];

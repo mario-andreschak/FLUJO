@@ -71,6 +71,24 @@ test('the search for a machine finds what it shares, and choosing that uses it',
   expect(used).toHaveBeenCalledWith({ kind: 'model', id: 'model-Painter' });
 });
 
+test('the search says when what other machines share cannot be read, unless this person may not see it', async () => {
+  const search = async (status: number) => {
+    const { unmount } = await show(<AnswererChooser chosen={new Set()} onChoose={() => undefined} onConnect={() => undefined} onInOrder={() => undefined} />, {
+      ais: async () => brains, sharedByMachines: async () => { throw Object.assign(new Error('no'), { status }); },
+    });
+    await screen.findByText(brains[0].displayName!);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'studio' } });
+    await screen.findByText(brains[1].displayName!);
+    return unmount;
+  };
+  const words = 'What your other machines share could not be loaded.';
+  const leave = await search(500);
+  expect(await screen.findByText(words)).toBeTruthy();
+  leave();
+  await search(403);
+  expect(screen.queryByText(words)).toBeNull();
+});
+
 test('an app of a machine that is away says so instead of asking for the person', async () => {
   await show(chooser, { apps: async () => [app('notes', laptop), app('mail')] });
   expect(await screen.findByText(/Not reachable since/)).toBeTruthy();
@@ -86,7 +104,7 @@ test('somebody without other machines is never asked about', async () => {
 const brain = { kind: 'ai', id: brains[0].id, name: 'Brain of Laptop' } as const;
 
 test.each([
-  ['an app of this computer that was chosen reaches it', [{ server: 'files' }], /with the apps of this computer you chose/, false],
+  ['an app of this computer that was chosen reaches it', [{ server: 'files' }], /only through apps of this computer that you chose/, false],
   ['an app of this computer that nobody chose for the chat does not', [], /cannot reach this folder/, true],
   ['none of its tools is chosen', [{ server: 'files', tools: [] }], /cannot reach this folder/, true],
   ['only FLUJO’s own app and one of the laptop are chosen', [{ server: 'flujo' }, { server: 'notes' }], /cannot reach this folder/, true],

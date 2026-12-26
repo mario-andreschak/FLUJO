@@ -105,12 +105,25 @@ export function installFetch(options: FleetMockOptions = {}) {
   }) as typeof fetch;
 }
 
+const listeners = new Set<() => void>();
+/** The chats change while the page is open. */
+export let chatsBecome: (chats: readonly ConversationListItem[], areChatsKnown?: boolean) => void;
+
 /** The list of chats beside the page, which reads nothing by itself here. */
 function chatsAre(chats: readonly ConversationListItem[], areKnown: boolean) {
   const store = createChatStore();
-  const now = store.getState();
-  const state = { ...now, rows: new Map(chats.map((chat) => [chat.id, chat])), list: { ...now.list, loaded: areKnown }, mattersLoaded: areKnown };
-  return { ...store, start: () => () => undefined, getState: () => state, getInitialState: () => state };
+  const begin = store.getState();
+  let state = begin;
+  const say = (rows: readonly ConversationListItem[], isKnown: boolean) => {
+    state = { ...begin, rows: new Map(rows.map((chat) => [chat.id, chat])), list: { ...begin.list, loaded: isKnown }, mattersLoaded: isKnown };
+  };
+  say(chats, areKnown);
+  chatsBecome = (next, isKnown = true) => act(() => { say(next, isKnown); for (const listener of listeners) listener(); });
+  const first = state;
+  return {
+    ...store, start: () => () => undefined, getState: () => state, getInitialState: () => first,
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+  };
 }
 
 /** Opens the page at an address such as `?machine=<id>`. `prepare` changes the recorded answers before it is read. */

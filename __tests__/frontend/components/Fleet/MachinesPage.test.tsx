@@ -6,7 +6,7 @@ import type { Matter } from '@/shared/types/chatPage';
 import { reach } from '@/frontend/services/reach';
 import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { IDS } from '../../../fixtures/fleet/fleetFixture';
-import { FakeEventSource, answerAlways, choose, closeToast, details, fixture, mock, noRow, openRow, openedAt, row, showPage, speak, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
+import { FakeEventSource, answerAlways, chatsBecome, choose, closeToast, details, fixture, mock, noRow, openRow, openedAt, row, showPage, speak, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
 
 const names = () => screen.getAllByRole('link', { hidden: true })
   .filter((link) => /^\/fleet\?/.test(link.getAttribute('href') ?? ''))
@@ -89,6 +89,22 @@ describe('the list', () => {
     cleanup();
     showPage();
     expect(within(await openRow('This computer')).getByRole('heading', { name: t('machines.offers.title') })).toBeInTheDocument();
+  });
+
+  it.each(['This computer', 'Home server'])('keeps what is open and typed at %s when the first chat asks and when the last one is answered', async (name) => {
+    showPage();
+    const part = await openRow(name);
+    const title = name === 'This computer' ? t('fleet.reach.title') : t('machines.about.title');
+    const fold = within(part).getByRole('button', { name: title });
+    fireEvent.click(fold);
+    expect(fold).toHaveAttribute('aria-expanded', 'true');
+    const asking = { id: name === 'This computer' ? 'shop' : `${IDS.home}~shop`, title: 'Shop', flowId: null, createdAt: 1, updatedAt: 1, source: 'chat' as const, waitingFor: 'question' as const, waitingText: 'Which shop?', ...(name === 'This computer' ? {} : { elsewhere: { id: IDS.home, name } }) };
+    chatsBecome([asking]);
+    expect(within(part).getByRole('link', { name: /Shop/ })).toBeInTheDocument();
+    chatsBecome([], false);
+    expect(within(part).queryByRole('link', { name: /Shop/ })).toBeNull();
+    expect(fold).toBeInTheDocument();
+    expect(fold).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('says that a disk is full, of this computer and of another one, also while a chat works there', async () => {
