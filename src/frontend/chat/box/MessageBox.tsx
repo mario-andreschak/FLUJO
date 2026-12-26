@@ -297,6 +297,7 @@ export function MessageBox({
                 {isMeeting && chatId !== undefined ? (
                   <Chooser
                     {...choice('to')}
+                    className={styles.who}
                     label={t('chat.meeting.toWhom')}
                     value={hearer?.name ?? t('chat.meeting.toEverybody')}
                     icon={<ForumOutlined />}
@@ -304,6 +305,7 @@ export function MessageBox({
                 ) : (
                   <Chooser
                     {...choice('answerer')}
+                    className={styles.who}
                     label={t('chat.box.whoAnswers')}
                     tour="chat-answerer"
                     value={isMeeting
