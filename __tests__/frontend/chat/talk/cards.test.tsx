@@ -6,6 +6,7 @@ import { UNATTENDED_QUESTION_REPLY } from '@/shared/questionTool';
 import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
 import { chatService } from '@/frontend/services/chat';
 import type { SecondOpinion } from '@/frontend/chat/api';
+import { mcpService } from '@/frontend/services/mcp';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ConversationListItem, Matter } from '@/shared/types/chatPage';
 import { SEND_KEYS } from '@/shared/types/fleet';
@@ -857,6 +858,21 @@ it('names each app it works without and why, in the words of the person, with a 
   expect(screen.getByRole('link', { name: 'Show the app Mail' }).getAttribute('href')).toContain('/mcp?server=Mail');
   expect(screen.getByRole('link', { name: 'Apps' }).getAttribute('href')).toContain('/mcp?server=Lost');
   expect(screen.queryByText('The app does not start.')).toBeNull();
+});
+
+it('lets the person allow an app where the chat says that it waits for that, until the app is allowed', async () => {
+  jest.spyOn(mcpService, 'loadServerConfigs').mockResolvedValue([{ name: 'Notes', transport: 'stdio', command: 'npx', args: [], env: {}, disabled: false }] as never);
+  const status = jest.spyOn(mcpService, 'loadStatuses').mockResolvedValue({ Notes: { status: 'requires_approval', errorCode: 'HOST_CONSENT_REQUIRED' } } as never);
+  jest.spyOn(mcpService, 'loadUsage').mockResolvedValue({});
+  const { unmount } = await openTalk([asks('1'), asks('2', 'away', { flujoNotice: 'missing_app', missingApps: [{ name: 'Notes', why: 'approval' }] })]);
+  await wait(1000);
+  expect(screen.getByText('Works without Notes: somebody has to allow it first.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Allow this app…' })).toBeTruthy();
+  unmount();
+  status.mockResolvedValue({ Notes: { status: 'connected' } } as never);
+  await openTalk([asks('1'), asks('2', 'away', { flujoNotice: 'missing_app', missingApps: [{ name: 'Notes', why: 'approval' }] })]);
+  await wait(1000);
+  expect(screen.queryByRole('button', { name: 'Allow this app…' })).toBeNull();
 });
 
 it('names the computer an app is on when that one is away, with a way to it', async () => {

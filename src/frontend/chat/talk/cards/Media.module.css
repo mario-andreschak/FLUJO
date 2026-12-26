@@ -14,13 +14,6 @@ video.picture,
   margin-top: 12px;
 }
 
-.picture:fullscreen {
-  width: 100%;
-  height: 100%;
-  border-radius: 0;
-  object-fit: contain;
-}
-
 .sound {
   display: block;
   width: 100%;

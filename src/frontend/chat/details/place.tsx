@@ -61,7 +61,7 @@ interface Call {
 /** Here the panel leaves too little of the talk to write in it, so it opens only when somebody asks for it. */
 export const COVERS_TALK = '(max-width: 799.95px)';
 /** Here the panel lies over the edge of the talk, with the button that opened it. */
-const LIES_OVER_TALK = '(max-width: 1199.95px)';
+export const LIES_OVER_TALK = '(max-width: 1199.95px)';
 const isClosedAtFirst = () => typeof window === 'undefined' || window.matchMedia(COVERS_TALK).matches;
 
 const DEVICE_KEY = 'flujo-chat-details';

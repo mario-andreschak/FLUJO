@@ -7,19 +7,14 @@ const log = createLogger('frontend/components/EncryptionAuthDialog');
 import {
   // eslint-disable-next-line flujo/dialog-through-shell -- a Question and a Sheet can be closed, and nothing works before this lock is open
   Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-  TextField,
-  Button,
-  Alert,
   Box,
-  Typography,
-  InputAdornment,
   IconButton,
-  CircularProgress,
+  InputAdornment,
+  Stack,
+  Typography,
 } from '@mui/material';
-import { Visibility, VisibilityOff, LockOutlined } from '@mui/icons-material';
+import { Visibility, VisibilityOff } from '@mui/icons-material';
+import { Field, Fold, MainButton } from './ui';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import {
   installEncryptionLockInterceptor,
@@ -205,56 +200,33 @@ export default function EncryptionAuthDialog() {
   useInterval(() => { if (!verifyBusy.current) void recheckEncryptionStatus(); },
     isUnanswered || ((systemKey || !mayUnlock) && isOpen && !isAuthenticated) ? RECHECK_MS : null);
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') {
-      handleVerify();
-    }
-  };
-
   // If still checking status or already authenticated, don't show anything
   if ((isCheckingStatus && !migrationPending) || isAuthenticated) {
     return null;
   }
 
-  return (
-    <Dialog 
-      open={isOpen} 
-      maxWidth="sm" 
-      fullWidth
-      onClose={() => {}} // Keep the required unlock open on Escape and backdrop clicks.
-    >
-      <DialogTitle component="div">
-        <Box sx={{ display: "flex", alignItems: "center" }}>
-          <LockOutlined sx={{ mr: 1 }} />
-          <Typography variant="h6">{t('encryption.unlock.title')}</Typography>
-        </Box>
-      </DialogTitle>
-      {!mayUnlock ? <DialogContent><Typography>{t('people.lookOnly.locked')}</Typography></DialogContent> : migrationPending ? <DialogContent><CredentialMigrationRecovery workspace={workspace} onSettled={recheckEncryptionStatus} /></DialogContent> : <>
-      <DialogContent>
-        {error && (
-          <Alert severity="error" sx={{ mb: 2 }}>
-            {t(error)}
-          </Alert>
-        )}
-        
-        {operatorUnavailable && <Alert severity="error">{t('encryption.operator.unavailable')}</Alert>}
-        {systemKey?.problem && <Alert severity="warning" sx={{ mb: 2 }}>{systemKey.problem}</Alert>}
-        <Typography variant="body1" sx={{ marginBottom: '16px' }}>
-          {systemKey
+  const unlock = (event: React.FormEvent) => {
+    event.preventDefault();
+    void handleVerify();
+  };
+
+  const wayIn = () => {
+    if (!mayUnlock) return <Typography>{t('people.lookOnly.locked')}</Typography>;
+    if (migrationPending) return <CredentialMigrationRecovery workspace={workspace} onSettled={recheckEncryptionStatus} />;
+    if (operatorUnavailable) return <Typography role="alert">{t('encryption.operator.unavailable')}</Typography>;
+    return (
+      <Stack component="form" spacing={2} noValidate onSubmit={unlock}>
+        {systemKey?.problem && <Typography role="alert">{systemKey.problem}</Typography>}
+        <Field
+          autoFocus
+          label={t(systemKey ? 'encryption.systemKey.label' : 'encryption.unlock.password')}
+          help={systemKey
             ? t('encryption.systemKey.description', { store: t(STORE_NAME_KEYS[systemKey.keptIn ?? systemKey.available ?? 'windows']) })
             : t('encryption.unlock.description')}
-        </Typography>
-        
-        <TextField
-          autoFocus
-          disabled={operatorUnavailable}
-          fullWidth
-          label={t(systemKey ? 'encryption.systemKey.label' : 'encryption.unlock.password')}
-          variant="outlined"
+          error={error && t(error)}
           type={showPassword ? 'text' : 'password'}
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          onKeyDown={handleKeyDown}
+          onChange={({ target }) => setPassword(target.value)}
           slotProps={{ input: {
             endAdornment: (
               <InputAdornment position="end">
@@ -268,21 +240,23 @@ export default function EncryptionAuthDialog() {
               </InputAdornment>
             ),
           } }}
-          sx={{ mt: 2 }}
         />
-      </DialogContent>
-      <DialogActions>
-        <Button
-          variant="contained"
-          color="primary"
-          onClick={handleVerify}
-          disabled={isLoading || operatorUnavailable}
-          startIcon={isLoading ? <CircularProgress size={20} /> : null}
-        >
-          {isLoading ? t('encryption.unlock.verifying') : t('encryption.unlock.action')}
-        </Button>
-      </DialogActions>
-      </>}
+        {!systemKey && (
+          <Fold title={t('people.signIn.forgotten')}>
+            <Typography variant="body2" color="textSecondary">{t('encryption.unlock.forgotten')}</Typography>
+          </Fold>
+        )}
+        <Box><MainButton type="submit" loading={isLoading} loadingPosition="start">{t(isLoading ? 'encryption.unlock.verifying' : 'encryption.unlock.action')}</MainButton></Box>
+      </Stack>
+    );
+  };
+
+  return (
+    <Dialog open={isOpen} fullScreen aria-labelledby="keys-locked">
+      <Stack spacing={2.5} sx={{ width: '100%', maxWidth: 440, m: 'auto', p: 3 }}>
+        <Typography id="keys-locked" component="h1" variant="h2">{t('encryption.unlock.title')}</Typography>
+        {wayIn()}
+      </Stack>
     </Dialog>
   );
 }

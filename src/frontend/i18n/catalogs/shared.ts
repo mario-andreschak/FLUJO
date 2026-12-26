@@ -1,6 +1,15 @@
 import type { MessageRow } from '../schema';
 
 export const sharedMessageRows = {
+  'reach.lost': [
+    'FLUJO cannot be reached right now. What you typed stays here, and this page goes on by itself as soon as FLUJO answers.',
+    'No se puede llegar a FLUJO en este momento. Lo que has escrito se queda aquí y esta página sigue sola en cuanto FLUJO responda.',
+    'FLUJO ist gerade nicht zu erreichen. Was du geschrieben hast, bleibt hier, und diese Seite geht von selbst weiter, sobald FLUJO antwortet.',
+    'FLUJO est injoignable pour le moment. Ce que vous avez écrit reste ici, et cette page continue d’elle-même dès que FLUJO répond.',
+    'FLUJO non è raggiungibile in questo momento. Quello che hai scritto resta qui e questa pagina va avanti da sola appena FLUJO risponde.',
+    'Não é possível chegar ao FLUJO neste momento. O que você escreveu fica aqui, e esta página continua sozinha assim que o FLUJO responder.',
+    '现在无法连接到 FLUJO。你写的内容会留在这里，FLUJO 一有回应，此页面就会自动继续。',
+  ],
   'common.deleteConfirm.title': ['Delete “{name}”?', '¿Eliminar «{name}»?', '„{name}“ löschen?', 'Supprimer « {name} » ?', 'Eliminare “{name}”?', 'Excluir “{name}”?', '删除“{name}”？'],
   'common.deleteConfirm.body': ['This can’t be undone.', 'No se puede deshacer.', 'Das lässt sich nicht rückgängig machen.', 'Cette action est irréversible.', 'Questa azione non può essere annullata.', 'Isso não pode ser desfeito.', '此操作无法撤销。'],
   'common.whoChangedWhat': ['Who changed what', 'Quién cambió qué', 'Wer hat was geändert', 'Qui a modifié quoi', 'Chi ha modificato cosa', 'Quem alterou o quê', '谁改了什么'],
@@ -62,6 +71,9 @@ export const sharedMessageRows = {
   'schema.invalidJson': ['Not valid JSON yet', 'El JSON aún no es válido', 'Noch kein gültiges JSON', 'Le JSON n’est pas encore valide', 'Il JSON non è ancora valido', 'O JSON ainda não é válido', 'JSON 尚无效'],
   'schema.expectedObject': ['Enter a JSON object.', 'Introduce un objeto JSON.', 'Gib ein JSON-Objekt ein.', 'Saisissez un objet JSON.', 'Inserisci un oggetto JSON.', 'Insira um objeto JSON.', '请输入 JSON 对象。'],
   'schema.expectedArray': ['Enter a JSON array.', 'Introduce un arreglo JSON.', 'Gib ein JSON-Array ein.', 'Saisissez un tableau JSON.', 'Inserisci un array JSON.', 'Insira uma matriz JSON.', '请输入 JSON 数组。'],
+  'copyByHand.title': ['The browser did not let FLUJO copy this', 'El navegador no dejó que FLUJO copiara esto', 'Der Browser hat FLUJO das nicht kopieren lassen', 'Le navigateur n’a pas laissé FLUJO copier ceci', 'Il browser non ha permesso a FLUJO di copiare', 'O navegador não deixou o FLUJO copiar isto', '浏览器不允许 FLUJO 复制此内容'],
+  'copyByHand.how': ['The text is marked. Press Ctrl+C or ⌘C, or hold your finger on it and choose “Copy”.', 'El texto está marcado. Pulsa Ctrl+C o ⌘C, o mantén el dedo encima y elige «Copiar».', 'Der Text ist markiert. Drücke Strg+C oder ⌘C, oder halte den Finger darauf und wähle „Kopieren“.', 'Le texte est sélectionné. Appuyez sur Ctrl+C ou ⌘C, ou laissez le doigt dessus et choisissez « Copier ».', 'Il testo è selezionato. Premi Ctrl+C o ⌘C, oppure tieni il dito premuto e scegli “Copia”.', 'O texto está marcado. Pressione Ctrl+C ou ⌘C, ou segure o dedo sobre ele e escolha “Copiar”.', '文本已选中。按 Ctrl+C 或 ⌘C，或长按文本并选择“复制”。'],
+  'copyByHand.again': ['Try again', 'Intentar de nuevo', 'Noch einmal versuchen', 'Réessayer', 'Riprova', 'Tentar de novo', '重试'],
   'magicLink.copy': ['Copy link', 'Copiar enlace', 'Link kopieren', 'Copier le lien', 'Copia link', 'Copiar link', '复制链接'],
   'magicLink.copied': ['Link copied', 'Enlace copiado', 'Link kopiert', 'Lien copié', 'Link copiato', 'Link copiado', '链接已复制'],
   'magicLink.copyFailed': ['Could not copy link', 'No se pudo copiar el enlace', 'Link konnte nicht kopiert werden', 'Impossible de copier le lien', 'Impossibile copiare il link', 'Não foi possível copiar o link', '无法复制链接'],
@@ -123,6 +135,10 @@ export const sharedMessageRows = {
   'ui.list.delete': ['Delete', 'Eliminar', 'Löschen', 'Supprimer', 'Elimina', 'Excluir', '删除'],
   'ui.details': ['Details', 'Detalles', 'Einzelheiten', 'Détails', 'Dettagli', 'Detalhes', '详细信息'],
   'ui.back': ['Back', 'Atrás', 'Zurück', 'Retour', 'Indietro', 'Voltar', '返回'],
+  'ui.picture.enlarge': ['{name}: show in full size', '{name}: ver a tamaño completo', '{name}: groß anzeigen', '{name} : afficher en grand', '{name}: mostra a schermo intero', '{name}: ver em tamanho grande', '{name}：全屏查看'],
+  'ui.picture.download': ['Download', 'Descargar', 'Herunterladen', 'Télécharger', 'Scarica', 'Baixar', '下载'],
+  'ui.picture.previous': ['Picture before', 'Imagen anterior', 'Voriges Bild', 'Image précédente', 'Immagine precedente', 'Imagem anterior', '上一张'],
+  'ui.picture.next': ['Next picture', 'Imagen siguiente', 'Nächstes Bild', 'Image suivante', 'Immagine successiva', 'Próxima imagem', '下一张'],
   'ui.close': ['Close', 'Cerrar', 'Schließen', 'Fermer', 'Chiudi', 'Fechar', '关闭'],
   'ui.showMore': ['Show more ({count})', 'Mostrar más ({count})', 'Mehr zeigen ({count})', 'Afficher plus ({count})', 'Mostra altro ({count})', 'Mostrar mais ({count})', '显示更多（{count}）'],
   'ui.showAll': ['Show all {count}', 'Mostrar {count}', 'Alle {count} anzeigen', 'Afficher les {count}', 'Mostra tutti ({count})', 'Mostrar todos ({count})', '显示全部 {count} 项'],

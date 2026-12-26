@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { Box } from '@mui/material';
-import { copyText } from '@/frontend/components/shared/CopyLinkButton';
+import { copyText } from '@/frontend/utils/copyText';
 import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
 import { MoreMenu } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';

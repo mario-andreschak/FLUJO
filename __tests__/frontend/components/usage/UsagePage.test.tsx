@@ -4,6 +4,8 @@ import { dayAfter } from '@/frontend/services/statistics';
 import { installChangeStream } from '../../../helpers/changeStream';
 import { answers, plan, renderAgain, renderAt, row, summary, TODAY, tokens, usage } from './usageFixtures';
 
+jest.mock('@/frontend/services/reach');
+
 jest.mock('next/navigation', () => jest.requireActual('../../navigationOfTheWindow').navigationOfTheWindow());
 
 const realFetch = global.fetch;

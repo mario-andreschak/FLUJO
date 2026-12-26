@@ -1,6 +1,6 @@
 'use client';
 
-import { CutText, Raw } from '@/frontend/components/ui';
+import { CutText, Picture, Raw } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { ChatMessage } from '@/shared/chatAttachments/apiContent';
 import { sayStep, stepLineOf } from '@/shared/utils/stepLineOf';
@@ -18,8 +18,7 @@ function Media({ content }: { content: Content }) {
   const { t } = useI18n();
   if (!Array.isArray(content)) return null;
   return content.map((part, index) => part.type === 'image_url'
-    // eslint-disable-next-line @next/next/no-img-element -- a picture of a request has no known size and may be a data URL
-    ? <img key={index} src={part.image_url.url} alt={t('chat.details.ai.picture')} className={styles.picture} />
+    ? <Picture key={index} src={part.image_url.url} name={t('chat.details.ai.picture')} className={styles.picture} />
     : null);
 }
 

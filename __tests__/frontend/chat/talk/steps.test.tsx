@@ -3,6 +3,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react';
 import { shortenedResultNote } from '@/shared/fleetModels';
 import type { AnsweredBy } from '@/shared/types/chatPage';
 import type { AgentState } from '@/frontend/chat/api';
+import { reach } from '@/frontend/services/reach';
 import { installChangeStream } from '../../../helpers/changeStream';
 import { standInSetup, type StandInServer } from '../standInServer';
 import { click, messageWith, openTalk, wait } from './openTalk';
@@ -32,6 +33,7 @@ describe('a step of the talk', () => {
   });
 
   it.each([-10, 10])('counts by the clock of the server when the one of the device is %i minutes off', async minutes => {
+    jest.spyOn(reach, 'is').mockReturnValue(true);
     const { server } = await openTalk([asks('1'), answers('2')], on => { on.clockAhead = minutes * 60_000; });
     server.startRun('chat');
     server.event('chat', { type: 'tool:call', toolCallId: 'c', name: 'bash__run', args: '{}', timestamp: Date.now() + server.clockAhead });

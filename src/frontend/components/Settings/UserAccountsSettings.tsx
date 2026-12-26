@@ -7,8 +7,9 @@ import Trans from '@/frontend/components/shared/Trans';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { loadAccounts } from './accounts/accountsApi';
+import DevicesPanel from './accounts/DevicesPanel';
 import { AddPersonForm, PeoplePanel } from './accounts/PeoplePanel';
-import { SignedInPanel, TurnOffPanel, TurnOnForm } from './accounts/SignIn';
+import { OwnerSignOut, SignedInPanel, TurnOffPanel, TurnOnForm } from './accounts/SignIn';
 import TeamsPanel from './accounts/TeamsPanel';
 import TokensPanel from './accounts/TokensPanel';
 import type { Loaded } from './accounts/types';
@@ -49,7 +50,7 @@ export default function UserAccountsSettings({ reloadPage = reloadWholePage }: {
     );
   }
   if (loaded.mode === 'damaged') return <Alert severity="error">{t('settings.users.damaged')}</Alert>;
-  if (loaded.mode === 'off') return <TurnOnForm reloadPage={reloadPage} />;
+  if (loaded.mode === 'off') return <Stack spacing={4}><OwnerSignOut /><TurnOnForm reloadPage={reloadPage} /></Stack>;
   if (!loaded.user) {
     return (
       <Alert severity="info">
@@ -61,6 +62,7 @@ export default function UserAccountsSettings({ reloadPage = reloadWholePage }: {
   return (
     <Stack spacing={4}>
       <SignedInPanel user={loaded.user} />
+      <DevicesPanel />
       {loaded.problem && <Alert severity="error">{loaded.problem.message ?? t('settings.users.failed')}</Alert>}
       <TokensPanel tokens={loaded.tokens} loadedAt={loaded.loadedAt} reload={reload} />
       {loaded.teams && <TeamsPanel teams={loaded.teams} isAdmin={loaded.user.role === 'admin'} reload={reload} />}

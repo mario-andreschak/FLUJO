@@ -108,6 +108,8 @@ const nextConfig = {
     // connections, so a burst of chats waited behind pages nobody asked for and
     // Windows refused the connections it could not queue (#757).
     preloadEntriesOnStart: false,
+    // A page asked for while FLUJO cannot be reached opens when it can be again, instead of the error page of the browser.
+    useOffline: true,
   },
   // Pin the workspace root to this project. Without this, a stray
   // package-lock.json in a parent dir (e.g. the user's home folder) makes
