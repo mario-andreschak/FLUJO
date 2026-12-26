@@ -1,4 +1,4 @@
-/** @jest-environment jsdom */
+/** @jest-environment ./jest.environment.jsdom.cjs */
 import { offlinePage } from '@/frontend/phone/offlinePage';
 import { isOnHomeScreen, nameOfPhone, phoneKind } from '@/frontend/phone/thisPhone';
 import { phoneState, renew, turnOff, turnOn } from '@/frontend/phone/messages';
