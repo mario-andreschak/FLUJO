@@ -21,6 +21,8 @@ export interface PairRecord {
   /** What the two machines looked like when it last failed (version, rights); a change tries again at once. */
   seen?: string;
   problem?: FleetProblem;
+  /** The one of the two whose FLUJO knows no introductions yet, and which version that was. */
+  tooOld?: { machineId: string; flujoVersion: string };
 }
 
 /** A machine removed here: the machines this FLUJO introduced it to still have to forget it. */

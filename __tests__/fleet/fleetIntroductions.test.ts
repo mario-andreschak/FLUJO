@@ -16,12 +16,12 @@ import { getThisMachine, givenMachineName, renameThisMachine } from '@/backend/s
 import { readFleetPrincipal, type FleetPrincipal } from '@/backend/services/fleet/internalAuth';
 import { parseInviteLink } from '@/backend/services/fleet/invites';
 import {
-  acceptIntroduction, announceOwnName, changeIntroductionSettings, forgetIntroduced, INTRODUCTION_INVITE_PATH, noteRenamed, offerIntroductionInvite,
+  acceptIntroduction, announceOwnName, changeIntroductionSettings, forgetIntroduced, INTRODUCTION_INVITE_PATH, leftOutOfIntroductions, noteRenamed, offerIntroductionInvite,
   sweepIntroductions,
 } from '@/backend/services/fleet/introductions';
 import { changeIntroductions, pairKey, readIntroductions } from '@/backend/services/fleet/introductionStore';
 import { mutateLinks } from '@/backend/services/fleet/linkStore';
-import { createInvite, getLink, linkWithInvite, setPairingTransportForTests, unlink, updateLink } from '@/backend/services/fleet/links';
+import { createInvite, getLink, linkWithInvite, listLinks, setPairingTransportForTests, unlink, updateLink } from '@/backend/services/fleet/links';
 import { forgetVerifiedLocalOrigin } from '@/backend/services/fleet/localOrigin';
 import { powerEntry } from '@/backend/services/fleet/machines';
 import { handleCard, handlePair, handleRpc, handleUnlink } from '@/backend/services/fleet/protocol';
@@ -511,6 +511,8 @@ describe('introductions', () => {
     const waiting = (await hub.machine.run(readIntroductions)).pairs[pairKey(x.id, y.id)];
     expect(waiting).toMatchObject({ state: 'waiting', problem: { code: 'PEER_REFUSED' } });
     expect(Date.parse(waiting.nextAt ?? '')).toBeGreaterThan(before + 5 * 60 * 60_000);
+    const leftOut = () => hub.machine.run(async () => [...await leftOutOfIntroductions(await listLinks())]);
+    expect([[x.id], [y.id]]).toContainEqual(await leftOut());
 
     calls.length = 0;
     await hub.machine.run(() => sweepIntroductions(Date.now() + 2 * 60_000));
@@ -520,6 +522,7 @@ describe('introductions', () => {
     await hub.machine.run(() => updateLink(x.id, link => ({ ...link, card: { ...link.card, flujoVersion: '99.0.0' } })));
     await hub.machine.run(() => sweepIntroductions());
     expect((await x.machine.run(() => getLink(y.id)))?.introducedBy?.machineId).toBe(hub.id);
+    expect(await leftOut()).toEqual([]);
   });
 
   it('introduces nothing while introductions are switched off on the introducing FLUJO itself', async () => {

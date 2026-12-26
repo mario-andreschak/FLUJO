@@ -469,6 +469,8 @@ export interface FleetMachineView {
   routes?: FleetRouteView[];
   /** The FLUJO that linked this machine with this one by introducing them, named as this FLUJO names it. */
   introducedBy?: { machineId: string; name: string };
+  /** Its FLUJO is too old to be introduced to the other machines. */
+  notIntroduced?: boolean;
 }
 
 export type FleetSwarmKind = 'ultrateam' | 'factory-fleet';

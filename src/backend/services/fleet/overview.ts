@@ -24,7 +24,7 @@ import { isDescriptionCurrent, noteDescriptionChanged, startDescribeRead } from 
 import { fleetActivity, recordFleetEvent, startFleetEvents } from './events';
 import { fingerprint, getThisMachine, isValidCard, thisMachineId } from './identity';
 import { hasOpenInbox } from './inbox';
-import { introductionsSoon, introductionsView } from './introductions';
+import { introductionsSoon, introductionsView, leftOutOfIntroductions } from './introductions';
 import { lastingWords } from './lastingWords';
 import { getLink, linkName, listLinks, updateLink } from './links';
 import { describeManaged, recentState, toldOf } from './machines';
@@ -618,14 +618,15 @@ export async function getFleetOverview({ ask = false }: { ask?: boolean } = {}):
   await startFleetEvents();
   const local = ask ? await describeThisMachine() : await knownThisMachine();
   const links = await listLinks();
-  const [asked, accounts, introductions, secrets] = await Promise.all([
+  const [asked, accounts, introductions, secrets, leftOut] = await Promise.all([
     ask ? Promise.all(links.map(link => machineView(link, local.card.publicKey, { force: true }))) : undefined,
     accountViews(),
     introductionsView().catch(() => undefined),
     fleetSecretsView(),
+    leftOutOfIntroductions(links).catch((): ReadonlySet<string> => new Set()),
   ]);
   const views = asked ?? links.map(link => knownMachineView(link, local.card.publicKey));
-  const machines = views.map(machine => namedIntroducer(machine, links));
+  const machines = views.map(machine => namedIntroducer(leftOut.has(machine.machineId) ? { ...machine, notIntroduced: true } : machine, links));
   const swarms: FleetSwarmSummary[] = [...local.swarms];
   const seen = new Set(swarms.map(swarm => `${swarm.machineId}:${swarm.swarmId}`));
   for (const machine of machines) {

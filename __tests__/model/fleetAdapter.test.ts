@@ -667,6 +667,13 @@ describe('older machines', () => {
     expect(result.transcript!.at(-1)!.fleetRun?.conversationId).toBeUndefined();
   });
 
+  it('does not say of an AI there that had the tools of this chat that it answered without tools', async () => {
+    machineAnswers({ chunks: [delta('Plain answer'), { choices: [{ delta: {}, finish_reason: 'stop' }] }, '[DONE]'], mark: 'older' });
+    const { result } = await run(fleetModel(), { tools: [localTool], localToolExecutors: { local_tool: async () => ({ content: [] }) } });
+    expect(result.transcript!.at(-1)).toMatchObject({ content: 'Plain answer', fleetRun: { machineName: 'Fly.io 1' } });
+    expect(result.transcript!.at(-1)!.fleetRun?.notice).toBeUndefined();
+  });
+
   it(`says a machine refusing this chat's tools needs FLUJO ${FLEET_CALLER_TOOLS_SINCE} or newer, never answering without them`, async () => {
     machineAnswers(refusal(400, 'tools_not_supported_for_this_model', 'Tool definitions are not supported for this model via the direct completion endpoint.'));
     await expect(run(fleetModel(), { tools: [localTool], localToolExecutors: { local_tool: async () => ({ content: [] }) } })).rejects.toMatchObject({

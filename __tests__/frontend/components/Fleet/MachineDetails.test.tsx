@@ -45,9 +45,21 @@ describe('what a machine can be told', () => {
     await waitFor(() => expect(actionsOn(IDS.runpod)).toEqual([expect.objectContaining({ body: { action: 'wake' }, ownerHeader: true })]));
   });
 
-  it('says beside the version of a machine that a newer one is there', async () => {
+  it('says beside the version of a machine that a newer one is there, and how to get it where that is not done from here', async () => {
     const laptop = await showMachine(IDS.laptop, {}, { flujoVersion: '3.51.0', newerVersion: '3.52.0' });
-    expect(within(laptop).getByText(/ · FLUJO 3\.51\.0 · 3\.52\.0 is there$/)).toBeInTheDocument();
+    expect(within(laptop).getByText(/ · FLUJO 3\.51\.0, a newer one is there$/)).toBeInTheDocument();
+    expect(within(laptop).getByText(/^It is updated on Travel laptop itself/)).toBeInTheDocument();
+    expect(within(laptop).getByRole('link', { name: t('machines.updateHow') })).toHaveAttribute('href', expect.stringContaining('new-versions.md'));
+  });
+
+  it('says nothing about an update of a machine that has the newest version', async () => {
+    const laptop = await showMachine(IDS.laptop, {}, { flujoVersion: '3.51.0', newerVersion: undefined });
+    expect(within(laptop).queryByText(/is updated on/)).toBeNull();
+  });
+
+  it('says of a machine whose FLUJO is too old that the others do not know it', async () => {
+    const laptop = await showMachine(IDS.laptop, {}, { notIntroduced: true });
+    expect(within(laptop).getByText('Not introduced to your other machines: its FLUJO is too old.')).toBeInTheDocument();
   });
 
   it('offers only what is possible: no size or delete for a machine that was not rented here', async () => {

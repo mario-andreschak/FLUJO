@@ -443,7 +443,7 @@ export class FleetAdapter implements CompletionAdapter {
       if (outcome.ended && needsMark && !mark) throw this.needsUpdate(machine);
       turn.closeSteps();
       const notice: FleetRunNotice | undefined = !outcome.ended ? 'cut-off'
-        : !mark ? (isModelKind(model) ? 'older-machine' : undefined)
+        : !mark ? (isModelKind(model) && !tools.length ? 'older-machine' : undefined)
           : mark.toolsOff ?? howTheRunEnded(mark.status);
       const fleetRun: FleetRunInfo = {
         machineId,
