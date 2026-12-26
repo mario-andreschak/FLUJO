@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import DevCanvasDock from '@/frontend/components/Chat/DevCanvasDock';
+import { stubMatchMedia } from '../../helpers/scrollStub';
 import { emptyCanvasState, openCanvasApp, setActiveCanvasTab, updateCanvasApp } from '@/frontend/components/Chat/canvasState';
 
 const mockEnded: string[] = [];
@@ -54,6 +55,20 @@ it('gives every app a tab, lets the ones out of sight rest beyond what the devic
   expect(first).not.toHaveAccessibleName(/starts again/);
   await waitFor(() => expect(screen.getAllByTestId(/^ui:/)).toHaveLength(16));
   expect(screen.getByTestId('ui://app/39').dataset.start).toBe(running);
+});
+
+it('can be folded away on a phone, stays folded, and its apps go on', () => {
+  stubMatchMedia(() => true);
+  const { unmount } = render(<Dock />);
+  const start = screen.getByTestId('ui://app/39').dataset.start;
+  fireEvent.click(screen.getByRole('button', { name: 'Fold the view of the app away' }));
+  expect(screen.getByTestId('ui://app/39')).not.toBeVisible();
+  expect(screen.getByTestId('ui://app/39').dataset.start).toBe(start);
+  unmount();
+  render(<Dock />);
+  expect(screen.getByTestId('ui://app/39')).not.toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Expand canvas' }));
+  expect(screen.getByTestId('ui://app/39')).toBeVisible();
 });
 
 it('tells the frame around the pages when it fills the window', () => {

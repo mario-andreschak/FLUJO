@@ -36,13 +36,8 @@ jest.mock('@/backend/utils/resolveDynamicReferences', () => ({
   applyPresetArguments: jest.fn(async (value: unknown) => value),
 }));
 
-const migrateMcpServerReferences = jest.fn(async () => ({
-  success: true,
-  migratedFlows: 0,
-  migratedReferences: 0,
-}));
 jest.mock('@/backend/services/flow', () => ({
-  flowService: { migrateMcpServerReferences, loadFlows: async () => [] },
+  flowService: { loadFlows: async () => [] },
 }));
 
 // In-memory storage so the backend service never touches disk.
@@ -50,7 +45,10 @@ const store: Record<string, unknown> = {};
 const collections = new Map<string, unknown>();
 jest.mock('@/utils/storage/backend', () => ({
   ...jest.requireActual('../helpers/collectionStorage').collectionStorage(() => collections),
-  saveItem: jest.fn(async (key: string, val: unknown) => { store[key] = val; }),
+  saveItem: jest.fn(async (key: string, val: unknown) => {
+    store[key] = val;
+    jest.requireActual<typeof import('@/utils/storage/storedChanges')>('@/utils/storage/storedChanges').tellStoredChange(key, undefined, val);
+  }),
   loadItem: jest.fn(async (key: string, fallback: unknown) => (key in store ? store[key] : fallback)),
 }));
 
@@ -90,7 +88,6 @@ const serverFixture = (over: Partial<MCPStdioConfig> = {}): MCPServerConfig => (
 beforeEach(async () => {
   _resetLifecycleForTests();
   for (const k of Object.keys(store)) delete store[k];
-  migrateMcpServerReferences.mockClear();
     privateFixture = await installPrivateProfileFixture(metadata => { store['encryption_key'] = metadata; });
 });
 
@@ -360,7 +357,6 @@ describe('MCP REST API', () => {
     const renamed = await getServer(req(), ctx('new'));
     expect(renamed.status).toBe(200);
     await expect(renamed.json()).resolves.toMatchObject({ name: 'new', command: 'echo' });
-    expect(migrateMcpServerReferences).toHaveBeenCalledWith('old', 'new');
   });
 
   it('PUT renames a server to a name another one has, keeps both, and saving it again changes no name', async () => {
@@ -370,7 +366,6 @@ describe('MCP REST API', () => {
     const res = await updateServer(req({ name: 'b' }), ctx('a'));
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toMatchObject({ name: 'b-2', givenName: 'b', command: 'echo' });
-    expect(migrateMcpServerReferences).toHaveBeenLastCalledWith('a', 'b-2');
 
     for (const name of ['b', 'b-2']) {
       const again = await updateServer(req({ name, alwaysOn: false }), ctx('b-2'));

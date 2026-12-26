@@ -50,6 +50,7 @@ import { endStdioServer, endStdioServersNow } from "@/backend/services/mcp/stdio
 import { killProcessTreeAndWait } from "@/utils/process/killProcessTree";
 import { installTrustedHostProfile } from './fixtures/trustedHostProfile';
 import { PRIVATE_READ_TEST_MS } from '../helpers/privateReadTime';
+import { isRunning } from '../helpers/isRunning';
 import { waitUntil } from '../helpers/waitFor';
 
 const killProcessTreeAndWaitMock = jest.mocked(killProcessTreeAndWait);
@@ -358,8 +359,7 @@ describe.each([["v1", createStdioTransport], ["v2", createNegotiatingTransport]]
     const patience = { gracePeriodMs: 300, killEscalationMs: 300 };
     let pids: number[] = [];
 
-    const runs = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-    const endsEverything = () => waitUntil(() => !pids.some(runs), { waitingFor: "the wrapper, the tool and its browser to end" });
+    const endsEverything = () => waitUntil(() => !pids.some(isRunning), { waitingFor: "the wrapper, the tool and its browser to end" });
 
     async function startWrapped(role: "stays" | "leaves" | "abandons") {
       const wrapped = installTrustedHostProfile({ name: "wrapped", nodeSource: WRAPPED_DEAF_TOOL, args: [role] });
@@ -373,25 +373,25 @@ describe.each([["v1", createStdioTransport], ["v2", createNegotiatingTransport]]
       await transport.start();
       const wrapper = (transport as unknown as { _process: ChildProcess })._process;
       pids = [wrapper.pid!, ...await started];
-      expect(pids.filter(runs)).toHaveLength(3);
+      expect(pids.filter(isRunning)).toHaveLength(3);
       // FLUJO looks as soon as the tool answers, and this later look ends after that one.
       await new ProcessTree(wrapper.pid!).look();
       return { transport, wrapper, client: { transport, close: () => transport.close() } as unknown as Client };
     }
 
-    afterEach(() => { for (const pid of pids.splice(0)) if (runs(pid)) process.kill(pid, "SIGKILL"); });
+    afterEach(() => { for (const pid of pids.splice(0)) if (isRunning(pid)) process.kill(pid, "SIGKILL"); });
 
     it("ends the tool and what it opened when the server is switched off", async () => {
       const { client } = await startWrapped("stays");
       await expect(safelyCloseClient(client, "wrapped", undefined, patience)).resolves.toMatchObject({ exited: true, forced: true });
-      expect(pids.filter(runs)).toEqual([]);
+      expect(pids.filter(isRunning)).toEqual([]);
     }, PRIVATE_READ_TEST_MS);
 
     it("ends them too when the SDK closes the connection itself, as after a failed connect", async () => {
       const { transport, client } = await startWrapped("stays");
       const closed = transport.close();
       await expect(safelyCloseClient(client, "wrapped", undefined, patience)).resolves.toMatchObject({ exited: true, forced: true });
-      expect(pids.filter(runs)).toEqual([]);
+      expect(pids.filter(isRunning)).toEqual([]);
       await closed;
     }, PRIVATE_READ_TEST_MS);
 
@@ -404,7 +404,7 @@ describe.each([["v1", createStdioTransport], ["v2", createNegotiatingTransport]]
     it("ends the tool when only its wrapper leaves on request", async () => {
       const { client } = await startWrapped("leaves");
       await expect(safelyCloseClient(client, "wrapped", undefined, patience)).resolves.toMatchObject({ exited: true, forced: true });
-      expect(pids.filter(runs)).toEqual([]);
+      expect(pids.filter(isRunning)).toEqual([]);
     }, PRIVATE_READ_TEST_MS);
 
     it("ends the tool when its wrapper was already gone", async () => {
@@ -413,7 +413,7 @@ describe.each([["v1", createStdioTransport], ["v2", createNegotiatingTransport]]
       wrapper.kill("SIGKILL");
       await gone;
       await expect(safelyCloseClient(client, "wrapped", undefined, patience)).resolves.toMatchObject({ exited: true, forced: true });
-      expect(pids.filter(runs)).toEqual([]);
+      expect(pids.filter(isRunning)).toEqual([]);
     }, PRIVATE_READ_TEST_MS);
 
     it("ends what a server leaves behind that ends without being asked, but not what stands apart from it", async () => {
@@ -423,7 +423,7 @@ describe.each([["v1", createStdioTransport], ["v2", createNegotiatingTransport]]
       await closed;
       await endStdioServer(wrapper, patience);
       const standsApart = process.platform === "win32" ? [] : [pids[2]];
-      expect(pids.filter(runs)).toEqual(standsApart);
+      expect(pids.filter(isRunning)).toEqual(standsApart);
     }, PRIVATE_READ_TEST_MS);
   },
 );

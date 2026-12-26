@@ -55,6 +55,8 @@ jest.mock('@/utils/storage/backend', () => ({
     [...(collection === 'conversations' ? conversationFiles : flowFiles).keys()]),
   saveItem: (key: string, ...args: unknown[]) => key.startsWith('conversations/')
     ? saveCollectionItemMock('conversations', key.slice('conversations/'.length), ...args) : saveItemMock(key, ...args),
+  inItemTurn: (key: string, task: (save: (value: unknown) => Promise<unknown>) => Promise<unknown>) =>
+    task(async (value) => saveItemMock(key, value)),
   saveCollectionItem: (...args: unknown[]) => saveCollectionItemMock(...args),
   loadCollectionItem: (...args: unknown[]) => loadCollectionItemMock(...args),
   listCollectionItemEntriesStrict: jest.fn(async (collection: string) =>

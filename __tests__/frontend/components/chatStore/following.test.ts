@@ -2,7 +2,7 @@ import { chatStateOf, type ChatPageWord } from '@/shared/types/chatPage';
 import { createChatStore, mattersOf } from '@/frontend/chat/store';
 import { aWhile, openWindow, settle } from '../../chat/chatWindow';
 import { StandInServer } from '../../chat/standInServer';
-import { standInLocks } from '../../../helpers/windowLocks';
+import { standInLocks, windowsWithoutLocks } from '../../../helpers/windowLocks';
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -298,7 +298,7 @@ describe('a chat follows the server', () => {
     page.store.openChat('chat-0');
     await settle();
     page.store.openChat('chat-1');
-    page.network.say({ type: 'ping', data: { from: { chat: server.openChat('chat-0', {}).at.chat } } });
+    page.network.say({ type: 'ping', data: { now: Date.now(), from: { chat: server.openChat('chat-0', {}).at.chat } } });
     await settle();
     expect(page.network.count('openChat')).toBe(2);
   });
@@ -317,7 +317,11 @@ describe('a chat follows the server', () => {
   });
 });
 
-describe('a page nobody sees', () => {
+describe.each([
+  ['with the locks of the browser', standInLocks],
+  ['at an address that is not encrypted', windowsWithoutLocks],
+])('a page nobody sees, %s', (_, prepare) => {
+  beforeEach(prepare);
   afterEach(() => jest.restoreAllMocks());
 
   it('still knows what comes, also when it was hidden while the AI wrote', async () => {
@@ -327,6 +331,7 @@ describe('a page nobody sees', () => {
     server.addChat({ id: 'a' });
     server.startRun('a');
     const page = await openWindow(server, { chat: 'a' });
+    await settle(1_000);
     paint.mockReturnValue(1);
     server.write('a', 'answer', 'one ');
     await settle();
@@ -353,6 +358,7 @@ describe('a page nobody sees', () => {
     server.addChat({ id: 'a' });
     const pages = [];
     for (let opened = 0; opened < 8; opened += 1) pages.push(await openWindow(server, { chat: 'a' }));
+    await settle(1_000);
     expect(server.streams).toBe(8);
     await showWindows('hidden');
     expect(server.streams).toBe(1);
@@ -385,6 +391,7 @@ describe('a page nobody sees', () => {
     const server = new StandInServer();
     server.addChat({ id: 'a' });
     const first = await openWindow(server);
+    await settle(1_000);
     const second = await openWindow(server);
     visibility.mockReturnValue('hidden');
     document.dispatchEvent(new Event('visibilitychange'));
@@ -394,7 +401,7 @@ describe('a page nobody sees', () => {
     const learned: number[] = [];
     second.store.subscribe(() => { if (second.state().keepsWatch) learned.push(second.state().list.needsYou); });
     first.stop();
-    await settle();
+    await settle(1_000);
     expect(second.state().keepsWatch).toBe(true);
     expect(learned[0]).toBe(1);
     expect(server.streams).toBe(1);

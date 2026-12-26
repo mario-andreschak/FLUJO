@@ -1,6 +1,7 @@
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({ info: jest.fn(), warn: jest.fn(), debug: jest.fn() }) }));
 jest.mock('@/backend/utils/sleep', () => ({ sleep: jest.fn(async () => {}) }));
 jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: jest.fn(), getClient: jest.fn() } }));
+jest.mock('@/backend/services/mcp/appNames', () => ({ appNamesAsNow: async (names: string[]) => names }));
 jest.mock('@/backend/services/mcp/remoteTaskStore', () => ({ getMcpRemoteTaskSettings: jest.fn(), listResumableRemoteTaskRecords: jest.fn(), patchRemoteTaskRecord: jest.fn(), serverIdentityFingerprint: jest.fn(() => 'identity') }));
 jest.mock('@/backend/services/mcp/tasksProtocol', () => ({ cancelRemoteTask: jest.fn(), discoverTaskNegotiation: jest.fn(), fetchTaskStatus: jest.fn(), getTaskNegotiation: jest.fn() }));
 

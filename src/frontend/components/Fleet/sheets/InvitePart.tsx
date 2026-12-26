@@ -7,6 +7,7 @@ import { copyText } from '@/frontend/components/shared/CopyLinkButton';
 import { Field, Fold, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
+import { serverNow } from '@/frontend/services/serverClock';
 import { parseFleetInviteLink, type FleetInvite, type FleetProblem, type FleetReachView } from '@/shared/types/fleet';
 import { FLEET_API } from '../api';
 import FingerprintWords from '../FingerprintWords';
@@ -75,11 +76,11 @@ export default function InvitePart({ actions, onOpenReach }: { actions: FleetAct
       setCopied(undefined);
       if (!result.ok) return;
       setInvite(result.data);
-      setLeft(Date.parse(result.data.expiresAt) - Date.now());
+      setLeft(Date.parse(result.data.expiresAt) - serverNow());
     });
     return () => { isCurrent = false; };
   }, [run, round]);
-  useInterval(() => { if (invite) setLeft(Date.parse(invite.expiresAt) - Date.now()); }, invite ? 1000 : null);
+  useInterval(() => { if (invite) setLeft(Date.parse(invite.expiresAt) - serverNow()); }, invite ? 1000 : null);
 
   const again = () => setRound((value) => value + 1);
   const openNetwork = async () => {

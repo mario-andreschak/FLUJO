@@ -16,19 +16,29 @@ jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 beforeAll(letTheBrowserMeasure);
 
 const lineHeight = 20;
-const view = 6 * lineHeight;
+let view: number;
 
 /** Every message and every gap is one line, and the view shows six of them. */
 beforeEach(() => {
+  view = 6 * lineHeight;
   jest.useFakeTimers();
-  const lines = () => [...document.querySelectorAll('[data-message], [data-gap]')];
-  const scroller = () => screen.getByTestId('talk-scroller');
-  jest.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(view);
-  jest.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(() => lines().length * lineHeight);
+  let found: { lines: Element[]; scroller: Element } | undefined;
+  const changes = new MutationObserver(() => { found = undefined; });
+  changes.observe(document, { subtree: true, childList: true, attributes: true });
+  const page = () => {
+    if (changes.takeRecords().length) found = undefined;
+    return found ??= {
+      lines: [...document.querySelectorAll('[data-message], [data-gap]')], scroller: screen.getByTestId('talk-scroller'),
+    };
+  };
+  jest.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(() => view);
+  jest.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(() => page().lines.length * lineHeight);
   jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function rect(this: Element) {
-    if (this === scroller()) return { top: 0, bottom: view, height: view } as DOMRect;
-    const own = lines().flatMap((element, index) => this.contains(element) ? [index] : []);
-    const top = (own[0] ?? 0) * lineHeight - scroller().scrollTop;
+    const { lines, scroller } = page();
+    if (this === scroller) return { top: 0, bottom: view, height: view } as DOMRect;
+    const at = lines.indexOf(this);
+    const own = at < 0 ? lines.flatMap((element, index) => this.contains(element) ? [index] : []) : [at];
+    const top = (own[0] ?? 0) * lineHeight - scroller.scrollTop;
     return { top, bottom: top + own.length * lineHeight, height: own.length * lineHeight } as DOMRect;
   });
 });
@@ -86,10 +96,73 @@ describe('the talk of a chat', () => {
       if (step % 10 === 0) await act(() => settle());
     }
     await act(() => settle(1000));
-    expect(screen.getByRole('button', { name: /398 earlier steps/ })).toBeTruthy();
+    const [earlier, together] = [/^(\d+) earlier steps/, /^Read a\.ts · (\d+) times/]
+      .map(name => Number(name.exec(screen.getByRole('button', { name }).textContent!)![1]));
+    expect(earlier + together).toBe(400);
     expect(screen.getByText('Go through all of it')).toBeTruthy();
     expect(page.network.count('messages')).toBe(1);
     expect(held()).toBeLessThan(300);
+  });
+
+  describe('steps of one kind', () => {
+    const buttons = (name: RegExp) =>
+      [...document.querySelectorAll('button')].filter(({ textContent }) => name.test(textContent));
+    const press = async (name: RegExp) => {
+      fireEvent.click(buttons(name)[0]);
+      await act(() => settle(1000));
+    };
+    const scrollTo = async (top: number) => {
+      const scroller = screen.getByTestId('talk-scroller');
+      act(() => {
+        scroller.scrollTop = Math.min(Math.max(top, 0), scroller.scrollHeight - view);
+        fireEvent.scroll(scroller);
+      });
+      await act(() => settle(200));
+      return scroller.scrollTop;
+    };
+    const group = /^Read a\.ts · \d+ times/;
+    const closed = () => buttons(group).filter(line => line.getAttribute('aria-expanded') === 'false').map(line => line.textContent);
+
+    it.each([300, 10_000])('are one line for %i of them without reading them all', async steps => {
+      const { page, held } = await openTalk([...work(steps), answers('30000', 'All done')]);
+      await press(/steps/);
+      const reads = page.network.count('messages');
+      await act(() => settle(30_000));
+      expect(page.network.count('messages')).toBe(reads);
+      expect(reads).toBeLessThan(6);
+      expect(held()).toBeLessThan(400);
+      const [line, ...others] = buttons(group);
+      expect(others).toEqual([]);
+      const [, together, between] = /· ([\d,]+) times([\d,]+) more steps in between/.exec(line.textContent!)!
+        .map(count => Number(count.replaceAll(',', '')));
+      expect(together + between).toBe(steps);
+    });
+
+    it('stay open while the person reads through them, and closed once they were closed', async () => {
+      const { held } = await openTalk([...work(100), answers('30000', 'All done')]);
+      view = 2 * lineHeight;
+      await press(/100 steps/);
+      await press(group);
+      let isAt = await scrollTo(Infinity);
+      const seen = new Set<string>();
+      while (isAt > 0) {
+        isAt = await scrollTo(isAt - 2 * view);
+        expect(closed()).toEqual([]);
+        document.querySelectorAll<HTMLElement>('[data-message]').forEach(({ dataset }) => seen.add(dataset.message!.split(' ')[0]));
+      }
+      expect(seen.size).toBe(102);
+      expect(held()).toBeLessThan(202);
+      for (let step = 0; step < 12; step += 1) {
+        isAt = await scrollTo(isAt + 2 * view);
+        expect(closed()).toEqual([]);
+      }
+      expect(buttons(group)).toHaveLength(1);
+      await press(group);
+      await scrollTo(0);
+      await scrollTo(Infinity);
+      expect(closed()).toHaveLength(1);
+      expect(buttons(group)).toHaveLength(1);
+    });
   });
 
   it('says what is new since the person was here, and nothing when they read it to the end', async () => {

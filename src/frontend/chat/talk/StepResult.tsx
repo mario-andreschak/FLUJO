@@ -19,11 +19,11 @@ function isObject(text: string): boolean {
   }
 }
 
-/** The page of the apps, with this tool and what it got filled in. */
+/** The page of the apps, with this tool and what it got filled in: behind the `#`, which never reaches the server and may be long. */
 function testerOf({ app, machine, toolName, arguments: args = '' }: TalkStep): string | undefined {
   if (!app || machine) return undefined;
-  const query = new URLSearchParams({ server: app, tool: toolName, args: isObject(args) ? args : '{}' });
-  return withWorkspaceUrl(`/mcp?${query}`);
+  const query = new URLSearchParams({ server: app, tool: toolName });
+  return withWorkspaceUrl(`/mcp?${query}#${new URLSearchParams({ args: isObject(args) ? args : '{}' })}`);
 }
 
 /** What a tool got and what it answered. */

@@ -1,5 +1,6 @@
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { readTrashItems, updateTrashItem } from '@/backend/services/trash';
+import { namesOfSameApp } from './connectionNames';
 import { runtimeKey } from './lifecycleCoordinator';
 
 declare global {
@@ -40,7 +41,10 @@ export function forgetRetiringServer(serverName: string): void {
   retiring().delete(runtimeKey(serverName));
 }
 
+/** The saved settings of an app, whichever of its names the list has right now. */
+export const savedServerConfig = (saved: readonly MCPServerConfig[], serverName: string): MCPServerConfig | undefined =>
+  namesOfSameApp(serverName).flatMap((name) => saved.find((config) => config.name === name) ?? [])[0];
+
 /** The settings a call to an app uses: the saved ones, or those of a deleted app that is still at work. */
-export function serverConfigInUse(saved: readonly MCPServerConfig[], serverName: string): MCPServerConfig | undefined {
-  return saved.find((config) => config.name === serverName) ?? retiringServerConfig(serverName);
-}
+export const serverConfigInUse = (saved: readonly MCPServerConfig[], serverName: string): MCPServerConfig | undefined =>
+  savedServerConfig(saved, serverName) ?? namesOfSameApp(serverName).flatMap((name) => retiringServerConfig(name) ?? [])[0];

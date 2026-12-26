@@ -12,6 +12,7 @@ import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversatio
 import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission } from '@/backend/execution/flow/runAdmission';
 import { aloneRunOf, withWorkspaceRunAdmission } from '@/backend/execution/flow/runTurn';
 import { runFlow } from '@/backend/execution/flow/runFlow';
+import { activeMeetingOf } from '@/backend/execution/flow/runStateLoading';
 import { endStandingPersonaRun } from '@/backend/execution/flow/stopConversationRun';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { continueWorkOf } from '@/backend/services/accounts/context';
@@ -110,6 +111,10 @@ export async function runAnsweredChat(conversationId: string): Promise<void> {
 async function runWithAnswers(conversationId: string, onStart: () => void): Promise<void> {
   const waiting = await loadConversationState(conversationId);
   if (!waiting || !hasAllAnswers(waiting)) return;
+  if (await activeMeetingOf(waiting)) {
+    executionEventBus.emit(conversationId, { type: 'run:begins', id: waiting.pendingInputAnswers?.at(-1)?.inputId ?? conversationId });
+    return;
+  }
   await withWorkspaceRunAdmission({ conversationId, ...aloneRunOf(waiting) }, () => runWhenPlaceIsFree(conversationId, onStart));
   await tellWhoWaited(conversationId);
 }

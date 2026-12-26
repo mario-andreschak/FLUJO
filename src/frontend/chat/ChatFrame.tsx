@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useEffectEvent, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
+import { useGuideTarget } from '@/frontend/components/Tour/useGuideTarget';
 import { AppFrame, useFrame } from '@/frontend/components/ui';
 import { WORLD } from '@/frontend/components/ui/columnWidth';
 import { PAGES_AHEAD } from '@/frontend/components/ui/places';
@@ -46,6 +47,27 @@ function PagesAhead() {
   return null;
 }
 
+/** While the guide points at something in the column, the column stands there open and without a search. */
+function ColumnForGuide({ text, setText }: Pick<ListView, 'text' | 'setText'>) {
+  const frame = useFrame();
+  const pathname = usePathname();
+  const isWanted = useGuideTarget()?.includes('"nav-') ?? false;
+  const isSearching = text !== undefined;
+  const show = useEffectEvent(() => {
+    if (frame?.column === 'away') {
+      frame.openColumn();
+      return frame.done;
+    }
+    if (frame?.column !== 'narrow') return undefined;
+    frame.setNarrow(false);
+    return () => frame.setNarrow(true);
+  });
+  const endSearch = useEffectEvent(() => setText(undefined));
+  useEffect(() => { if (isWanted && isSearching) endSearch(); }, [isWanted, isSearching]);
+  useEffect(() => isWanted ? show() : undefined, [isWanted, pathname]);
+  return null;
+}
+
 /** The frame inside of a `ChatStoreProvider`. */
 export function FrameWithChats({ above, below, children }: ChatFrameProps) {
   const router = useRouter();
@@ -73,6 +95,7 @@ export function FrameWithChats({ above, below, children }: ChatFrameProps) {
       below={below}
       column={<ChatColumn view={view} openedChat={chatToMark} addressOf={addressOf} onOpen={open} />}
     >
+      <ColumnForGuide text={view.text} setText={view.setText} />
       {children}
     </AppFrame>
   );

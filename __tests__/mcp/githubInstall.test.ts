@@ -301,8 +301,7 @@ describe('installGithubServer', () => {
         },
         _installCommand: 'pnpm install --frozen-lockfile',
         _buildCommand: 'pnpm run compile',
-      }),
-    );
+      }), { add: true });
   });
 
   it('says only why it did not work, and never repeats a secret value', async () => {

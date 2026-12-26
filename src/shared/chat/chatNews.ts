@@ -6,7 +6,7 @@ export interface ChatNews {
   title: string;
   state: Extract<ChatState, 'needs-you' | 'done' | 'failed'>;
   at: number;
-  asks?: Pick<ConversationListItem, 'waitingFor' | 'waitingText' | 'waitingAbout'>;
+  asks?: Pick<ConversationListItem, 'waitingFor' | 'waitingText' | 'waitingAbout' | 'missing'>;
 }
 
 const PERSONAL = new Set<ConversationListItem['source']>([undefined, null, 'chat', 'meeting']);

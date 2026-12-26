@@ -39,6 +39,9 @@ const isSameSkill = (a: McpSkillApprovalRequest, b: McpSkillApprovalRequest) =>
 
 const readApprovals = () => loadItem<McpSkillApproval[]>(StorageKey.MCP_SKILL_APPROVALS, []);
 
+const changeApprovals = (change: (approvals: McpSkillApproval[]) => McpSkillApproval[]) =>
+  runInWriteChain('mcp-skill-approvals', async () => saveItem(StorageKey.MCP_SKILL_APPROVALS, change(await readApprovals())));
+
 /** Saved, so that a restart of FLUJO does not ask again. */
 export async function approveMcpSkill(
   request: McpSkillApprovalRequest,
@@ -50,11 +53,13 @@ export async function approveMcpSkill(
     approvedAt: now,
     expiresAt: now + APPROVAL_TTL_MS,
   };
-  await runInWriteChain('mcp-skill-approvals', async () => {
-    const others = (await readApprovals()).filter((given) => given.expiresAt > now && !isSameSkill(given, approval));
-    await saveItem(StorageKey.MCP_SKILL_APPROVALS, [...others, approval]);
-  });
+  await changeApprovals((approvals) => [...approvals.filter((given) => given.expiresAt > now && !isSameSkill(given, approval)), approval]);
   return approval;
+}
+
+export async function renameAppInSkillApprovals(from: string, to: string): Promise<void> {
+  if (!(await readApprovals()).some(({ serverName }) => serverName === from)) return;
+  await changeApprovals((approvals) => approvals.map((given) => given.serverName === from ? { ...given, serverName: to } : given));
 }
 
 export async function getApprovedMcpSkill(

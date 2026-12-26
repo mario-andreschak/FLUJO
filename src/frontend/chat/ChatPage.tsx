@@ -8,7 +8,7 @@ import { offerToastPlace } from '@/frontend/components/ui/toastPlace';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useIsPersonHere } from '@/frontend/hooks/personHere';
 import type { TranslationKey } from '@/frontend/i18n';
-import { chatNewsAt, machineInId } from '@/shared/types/chatPage';
+import { chatNewsAt, hasNoChatHere } from '@/shared/types/chatPage';
 import { CONNECTED_CHATS } from '@/frontend/utils/chatAddresses';
 import { ChatElsewhere } from './ChatElsewhere';
 import { MessageBox, type MessageBoxHandle } from './box/MessageBox';
@@ -191,8 +191,8 @@ export function ChatPage() {
   const meetingBegun = useCallback(() => setMeetingOfLink(undefined), []);
   const { place, noneConnected, open, becomes } = useOpenedChat({ onMeeting: setMeetingOfLink });
   const { chatId, details } = place;
-  const machineId = chatId && machineInId(chatId);
-  const chatHere = machineId ? undefined : chatId;
+  const isElsewhere = chatId !== undefined && hasNoChatHere(chatId);
+  const chatHere = isElsewhere ? undefined : chatId;
   const keyboardHeight = useKeyboardHeight();
   useEffect(() => openChat(chatHere), [openChat, chatHere]);
   const followUp = useFollowUp(useCallback(() => {
@@ -208,8 +208,8 @@ export function ChatPage() {
   return (
     <div className={styles.page} style={{ '--keyboard-height': `${keyboardHeight}px` } as CSSProperties}>
       <ChatWithDetails chatId={chatHere} startsAt={partOf(details)} renderTalk={renderTalk} openSetup={openSetup} followUp={followUp}>
-        {chatId && machineId
-          ? <ChatElsewhere key={chatId} chatId={chatId} machineId={machineId} />
+        {isElsewhere
+          ? <ChatElsewhere key={chatId} chatId={chatId} />
           : (
             <Page
               place={place}

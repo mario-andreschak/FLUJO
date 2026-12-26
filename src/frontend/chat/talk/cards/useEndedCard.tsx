@@ -38,7 +38,7 @@ export function useEndedCard(chatId: string) {
   const automation = row.recovery.failure?.automation;
   return (
     <AskCard
-      tone="plain"
+      tone="quiet"
       title={automation ? t('chat.card.endedByAutomation', { name: automation.name }) : t('chat.card.stopped')}
       problem={problem}
       buttons={<QuietButton onClick={() => void answerMatter(id, { action: 'retry' })}>{t('chat.card.goOn')}</QuietButton>}

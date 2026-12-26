@@ -9,6 +9,7 @@ import { getCurrentWorkspace, getWorkspaceDataDir, isValidWorkspaceName } from '
 import { ownerPolicySchema } from '../security/ownerCredentials';
 import { readPrivateApprovalAsync, trustedHostMcpApprovalAsync, TrustedHostMcpError, type TrustedHostApproval } from '../security/trustedHostMcp';
 import { getManagedTrustedHost } from './trustedHost';
+import { isSameApp } from './connectionNames';
 import type { AcquireResult } from './mcpLeasePool';
 import { serverConfigInUse } from './retiringServers';
 import { getLocalHostLaunch, localHostMcpAllowed } from './localHost';
@@ -294,7 +295,7 @@ export async function assertMcpIsolationDispatch(client: Client, serverName: str
   if (localLaunch) {
     try {
       const stored = await currentServerConfig(serverName);
-      if (!stored || stored.name !== serverName) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
+      if (!stored || !isSameApp(stored.name, serverName)) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
       await localLaunch.assertCurrent(stored);
     } catch (error) {
       try { await client.close(); } catch { /* lifecycle receipts retain unknown cleanup */ }

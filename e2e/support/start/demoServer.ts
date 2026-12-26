@@ -80,7 +80,7 @@ export function createDemoServer({ rows, matters, setup }: DemoStart): ChatPageA
       open = own;
       void Promise.resolve().then(() => handlers.onWord({
         type: 'hello',
-        data: { life: 'demo', pingEvery: 0, from: at(chat === undefined ? 0 : talks.get(chat)?.seq) },
+        data: { life: 'demo', pingEvery: 0, now: Date.now(), from: at(chat === undefined ? 0 : talks.get(chat)?.seq) },
       }));
       return () => { if (open === own) open = undefined; };
     },

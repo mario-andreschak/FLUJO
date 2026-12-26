@@ -336,6 +336,19 @@ button.step {
   font: inherit;
 }
 
+.together {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 10px;
+}
+
+.between {
+  color: var(--text-3);
+  font-size: var(--font-small);
+}
+
 .lastLine {
   flex: 1;
   color: var(--text-3);

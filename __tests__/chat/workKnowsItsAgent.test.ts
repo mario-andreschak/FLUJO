@@ -68,7 +68,7 @@ beforeEach(async () => {
   expect(await flujo.withApps((apps) => apps.updateServerConfig(app, {
     name: app, transport: 'stdio', command: process.execPath, args: [path.resolve('__tests__/mcp/fixtures/classicStdioServer.mjs')],
     env: { ECHO: `answer of ${app}` }, disabled: false,
-  } as never))).toMatchObject({ name: app });
+  } as never, { add: true }))).toMatchObject({ name: app });
   await saveAgent('You help.');
   flujo.ai.thinks = true;
 });
