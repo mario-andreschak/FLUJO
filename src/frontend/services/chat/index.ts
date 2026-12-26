@@ -14,6 +14,7 @@ import type { Flow } from '@/shared/types/flow';
 import type { ManualCompactionResponse } from '@/shared/types/contextCompaction';
 import type { ChatGoal, ChatGoalAction, ChatGoalResponse, ChatGoalUpdate } from '@/shared/types/chatGoal';
 import type { ChatListQuery, ChatSearchAnswer } from '@/shared/types/chatPage';
+import type { BroughtBackFiles, FileChange, FileChanges, FileStep } from '@/shared/types/earlierFiles';
 import type { ModelTurnTimelineResponse } from '@/shared/types/modelTurn';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type { ModelTurnInspection } from './modelTurnInspection';
@@ -97,14 +98,9 @@ export interface EventReplayOptions {
 export interface RevertPreview {
   messageId: string;
   previewId: string;
-  files: Array<{ path: string; status: string }>;
-  diff: string;
-  truncated: boolean;
-  fileRestoreAvailable: boolean;
-  fileRestoreUnavailableReason?:
-    | 'no-snapshotted-file-changes'
-    | 'multiple-roots'
-    | 'unsafe-path';
+  files: FileChange[];
+  /** A command or an app can have changed files FLUJO does not see. */
+  isElsewhere: boolean;
   /** What goes out of the talk: the selected message and everything after it. */
   seen: SeenPart;
 }
@@ -492,6 +488,11 @@ class ChatService {
     return parse<RevertPreview>(response);
   }
 
+  /** The lines of one file that going back to the message would change. */
+  async previewRevertOfFile(id: string, messageId: string, path: string): Promise<Pick<FileStep, 'lines' | 'noLines'>> {
+    return parse(await fetch(`${BASE}/${encodeURIComponent(id)}/revert?${new URLSearchParams({ messageId, path })}`));
+  }
+
   async revertToMessage(
     id: string,
     messageId: string,
@@ -519,6 +520,31 @@ class ChatService {
       body: JSON.stringify(body),
     });
     return parse<FilesPutBack>(response);
+  }
+
+  /** The files that are different since the chat began. */
+  async getChangedFiles(id: string): Promise<FileChanges> {
+    return parse<FileChanges>(await fetch(`${BASE}/${encodeURIComponent(id)}/files`));
+  }
+
+  /** What each step of the chat made of one file, the newest first. */
+  async getStepsOfFile(id: string, path: string): Promise<FileStep[]> {
+    const response = await fetch(`${BASE}/${encodeURIComponent(id)}/files?${new URLSearchParams({ path })}`);
+    return (await parse<{ steps: FileStep[] }>(response)).steps;
+  }
+
+  /** Brings files back to how they were before the chat, or before `calls`. Without `paths`: all these calls changed. */
+  async bringFilesBack(id: string, paths: readonly string[] | undefined, calls?: readonly number[]): Promise<BroughtBackFiles> {
+    return parse<BroughtBackFiles>(await fetch(`${BASE}/${encodeURIComponent(id)}/files`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paths, calls }),
+    }));
+  }
+
+  /** A file the chat changed, as it is now. */
+  fileUrl(id: string, path: string): string {
+    return `${BASE}/${encodeURIComponent(id)}/files/content?${new URLSearchParams({ path })}`;
   }
 
   /**

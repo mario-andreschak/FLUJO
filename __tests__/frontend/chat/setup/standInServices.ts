@@ -122,6 +122,7 @@ export function standInServices({ isNew }: { isNew: boolean }): SetupServices {
       home: '/home/person',
       drives: [],
       folders: ['documents', 'pictures', 'projects'].map(name => ({ name, path: `/home/person/${name}` })),
+      files: [],
     }),
     saveAsAgent: async (_creationId, name) => ({ id: 'agent-new', name }),
     keysHaveNoPassword: async () => false,

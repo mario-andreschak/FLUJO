@@ -320,6 +320,8 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/v1/chat/conversations/{conversationId}/disabled-messages` | PATCH | [source](../../src/app/v1/chat/conversations/[conversationId]/disabled-messages/route.ts) | |
 | `/v1/chat/conversations/{conversationId}/edit-state` | PATCH | [source](../../src/app/v1/chat/conversations/[conversationId]/edit-state/route.ts) | |
 | `/v1/chat/conversations/{conversationId}/events` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/events/route.ts) | |
+| `/v1/chat/conversations/{conversationId}/files` | GET, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/files/route.ts) | |
+| `/v1/chat/conversations/{conversationId}/files/content` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/files/content/route.ts) | |
 | `/v1/chat/conversations/{conversationId}/flow` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/flow/route.ts) | |
 | `/v1/chat/conversations/{conversationId}/fork` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/fork/route.ts) | |
 | `/v1/chat/conversations/{conversationId}/goal` | DELETE, GET, PATCH, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/goal/route.ts) | |

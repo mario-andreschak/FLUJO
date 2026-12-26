@@ -88,6 +88,8 @@ const PERSISTED_EVENT_TYPES: ReadonlySet<ExecutionEventType> = new Set<Execution
   'node:exit',
   'node:snapshot',
   'node:changed-files',
+  'files:changed',
+  'files:back',
   'model:dispatch',
   'model:dispatch-result',
   'handoff',
@@ -1104,7 +1106,7 @@ export async function recoverConversationTranscript(state: SharedState): Promise
 export async function hasMessagesAfter(conversationId: string, covered: LogPosition): Promise<boolean> {
   let changed = false;
   await foldConversationLog(conversationId, covered, event => {
-    changed ||= event.type === 'message' || event.type === 'message:removed' || event.type === 'node:changed-files';
+    changed ||= event.type === 'message' || event.type === 'message:removed' || event.type === 'node:changed-files' || event.type === 'files:changed' || event.type === 'files:back';
   });
   return changed;
 }

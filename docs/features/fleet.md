@@ -384,27 +384,21 @@ sees who made it and can take it back:
   memory it changed (`PersonaParts`). "Undo" gives these back and forgets the
   memories the copy brought. A memory that was corrected or forgotten since
   stays that way.
-- Files are noted for each app call that can change them (`toolCallFiles.ts`),
-  with apps that keep saved states of the project folder (the built-in files
-  and terminal apps in a git folder). An allowed folder may hold many projects: the ones a call
-  names are looked at. Between two calls nothing is compared, so what the
-  person does there stays theirs. Only while a program that work started goes
-  on (an app says so with `_meta.flujo.running` in its answer) does
-  everything count as that work's, also after the run has ended. FLUJO waits
-  for the program (`wait` of the terminal app without a session), looks once
-  more when it has ended, and says until then that the work still goes on. It
-  also looks when the person opens the change. "Undo" takes back what was in
-  the change then. What has changed since, by that program or by the person,
-  stays and becomes a change of its own.
-- "Undo" puts each noted file back to how it was just before that work first
-  touched it. A file the person changed between two such touches starts
-  anew: how they left it is what comes back. What was done to a noted file
-  after the last touch goes too; the difference shows it, and the window says
-  so.
-- One saved state per folder holds only the noted files. It stays until the
-  note is settled, however many other states are made in between, and counts
-  towards nothing but the space kept for earlier states of files, where it is
-  the last to go. If it does go, the change can be seen but no longer undone.
+- Files are noted for each app call that changes them, in any folder, like
+  those of a chat ([files can always come back](../architecture/earlier-files.md)).
+  One note stands for one project: the folder with its git history, or else
+  the folder the call worked in. Between two calls nothing is compared, so
+  what the person does there stays theirs. While a program that work started
+  goes on (an app says so with `_meta.flujo.running` in its answer), FLUJO
+  waits for it (`wait` of the terminal app without a session), looks once more
+  when it has ended, and says until then that the work still goes on. What
+  changes after the run is over may also be the person's: it is shown, and
+  "Undo" leaves it as it is.
+- "Undo" puts each noted file back to how it was before that work first
+  touched it. A file the person changed since stays, and the earlier one is
+  put next to it. The window says beforehand which files these are.
+- Earlier states share the room of all earlier states of files. When the
+  oldest had to go, the change can be seen but no longer undone, and says so.
 - A run that waited for the person's answer goes on as the work of the
   machine that set it going (`continueLinkedWork`).
 - A message joins an agent with memory's running work only when both come

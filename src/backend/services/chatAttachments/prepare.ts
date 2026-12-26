@@ -1,5 +1,5 @@
 import { promises as fs } from 'node:fs';
-import { classifyAttachment, looksLikeText, type AttachmentClassification } from '@/shared/chatAttachments/formats';
+import { classifyAttachment, looksLikeText, utf16Of, type AttachmentClassification } from '@/shared/chatAttachments/formats';
 import type { AttachmentNote, ChatAttachmentLimits, StoredAttachmentFile } from '@/shared/chatAttachments/limits';
 import { discardUpload, DiskFullError, TextUpload, uploadedFile, type UploadedFile } from '@/backend/services/uploads';
 import { createLogger } from '@/utils/logger';
@@ -160,13 +160,18 @@ export async function prepareUploadedAttachment(
   return stored.length > 0 ? { ...read, stored } : read;
 }
 
-export async function readChatAttachment(input: {
+interface AttachmentBytes {
   bytes: Uint8Array;
   name: string;
   mimeType?: string;
   limits: ChatAttachmentLimits;
   out?: TextBudget;
-}): Promise<ReadAttachment> {
+}
+
+/** For a file that is in memory already. */
+export const readChatAttachmentInTurn = (input: AttachmentBytes) => inTurn(() => readChatAttachment(input));
+
+export async function readChatAttachment(input: AttachmentBytes): Promise<ReadAttachment> {
   const { bytes, name, limits } = input;
   const { out = new TextBudget({ maxCharacters: limits.maxTextCharacters }) } = input;
   const kind = classifyAttachment(name, input.mimeType);
@@ -215,11 +220,15 @@ export async function readChatAttachment(input: {
             : { code: 'image-converted', values: { format: kind.format } },
         };
       }
-      case 'text':
-        if (!looksLikeText(bytes.subarray(0, 4096))) return { kind: 'note', note: { code: 'name-only' } };
-        return await plainText(bytes, limits.maxTextCharacters);
-      default:
+      default: {
+        const utf16 = utf16Of(bytes);
+        if (utf16) {
+          out.push(new TextDecoder(utf16).decode(bytes));
+          return documentText(out, { code: 'text-extracted', values: { format: kind.format } });
+        }
+        if (looksLikeText(bytes.subarray(0, 4096))) return await plainText(bytes, limits.maxTextCharacters);
         return { kind: 'note', note: { code: 'name-only' } };
+      }
     }
   } catch (error) {
     if (error instanceof DiskFullError) throw error;

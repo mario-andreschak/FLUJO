@@ -9,6 +9,7 @@ import { holdsWords, searchWords } from '@/shared/utils/searchWords';
 import type { HumanTaskCallArguments } from '@/utils/shared/humanStep';
 import type { BroughtIn } from './broughtChats';
 import type { FlujoChatMessage, McpAppModelContextMap } from './chat';
+import type { TurnFile } from './earlierFiles';
 import type { NormalizedChatError } from './execution/errors';
 import type { ExecutionEvent, QuestionPrompt, RecoveryRecord, TodoEventItem } from './execution/events';
 import type { StepSentence } from '../utils/stepLineOf';
@@ -789,7 +790,7 @@ export interface TurnBegin {
   at: number;
   /** The tools that were called and the helpers that answered. */
   steps: number;
-  files: Array<{ path: string; status: string }>;
+  files: TurnFile[];
 }
 
 /** What messages that stand behind one another add to the turn that goes through them. */

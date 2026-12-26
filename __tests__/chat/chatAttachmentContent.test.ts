@@ -73,7 +73,7 @@ describe('what the model reads about chat attachments (#1224)', () => {
     expect(content).toBe([
       'See attached',
       '',
-      '[Attached file "tool.bin" (File, 7 B): not sent; FLUJO cannot read this file type. The file itself is kept with this chat as flujo://run/chat/tool: read_resource tells where it lies on this computer, for tools that can open it.]',
+      '[Attached file "tool.bin" (File, 7 B): not sent; it is no text, and FLUJO cannot read this kind of file. The file itself is kept with this chat as flujo://run/chat/tool: read_resource tells where it lies on this computer, for tools that can open it.]',
       '',
       '[Attached file "huge.mov" (QuickTime video): not sent; too large to send to a model (limit 64 MB)]',
       '',

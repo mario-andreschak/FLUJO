@@ -87,7 +87,6 @@ export type MCPServerSource =
  */
 export type MCPHostPathAccessConfig = {
   environmentRootVariables: string[];
-  snapshots: boolean;
 };
 
 /**

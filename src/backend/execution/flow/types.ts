@@ -1146,13 +1146,13 @@ export interface SharedState extends DebuggerStateView {
     revertOperations?: Record<string, {
         messageId: string;
         mode?: 'chat-and-files' | 'files-only' | 'chat-only';
-        root?: string;
-        snapshotId?: string;
-        /** The saved state the files went back to; `snapshotId` is the one from just before that. */
-        startSnapshotId?: string;
-        paths?: string[];
-        /** Files another program held, so they did not go back. */
-        filesLeft?: string[];
+        /** The files went back to how they were at this time. */
+        since?: number;
+        /** The change that brought the files back, and the one that undid that (`services/earlierFiles`). */
+        back?: number;
+        undo?: number;
+        /** Files another program held, so they did not go back: as the chat names them, and where they are. */
+        held?: Record<string, string>;
         /** Projection ids before/after a suffix restore; content stays in the log. */
         chatHeadMessageIds?: string[];
         chatTailMessageIds?: string[];

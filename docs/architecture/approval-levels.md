@@ -49,6 +49,8 @@ never ask, at no level. A chat that asks before everything would otherwise ask w
 
 Work inside the folder of the chat goes on without a question. These ask:
 
+- deleting something FLUJO cannot bring back: the file is larger than all the room there is for earlier states, nobody may
+  read it, or the disk is full. The card names the file and says that it is gone for good. This is asked every time,
 - deleting or changing something outside the folder, or the folder itself; a chat without a folder has nothing inside,
 - changing the computer: installing for everybody, services, users, settings of the system,
 - publishing (`git push`, releases, packages), sending data to another computer,
@@ -63,6 +65,10 @@ Work inside the folder of the chat goes on without a question. These ask:
 - a tool of an app by its name (deletes, sends, pays, invites), by its mark ("destructive"), or because the app does not
   say that the tool only reads,
 - a command nobody can judge.
+
+Everything else that is deleted or overwritten comes back with one click
+([earlier files](earlier-files.md)), so it does not ask. `ChatPlace.goneForGood` tells the two apart: it asks the same
+store that keeps the files. "Don't ask" asks about none of it, but the files are kept there too.
 
 The last one is the rule the others rest on: **what FLUJO does not know, it asks about.** A program that is not listed,
 a `$(…)` in a place that matters, a path only the running program knows: all ask.

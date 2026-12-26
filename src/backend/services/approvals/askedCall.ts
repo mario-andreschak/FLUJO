@@ -48,12 +48,13 @@ export async function askedAboutAction(
   if (!ask && !isStepRule) return undefined;
   const own = action.kind === 'flujo' && isAskedFlujoTool(tool) ? { own: tool, about: await nameOfThing(tool, action.args), ...await askedAutomation(tool, action.args) } : {};
   if (!ask || !question) return { tool, app, reason: 'step', ...own };
-  const { reason, about, lasting } = question;
+  const { reason, about, lost, lasting } = question;
   const asked: AskedCall = {
     tool,
     ...(app ? { app } : {}),
     reason: isDemanded && reason === 'every' ? 'computer' : isChanged && definition ? 'changed' : reason,
     ...(about ? { about } : {}),
+    ...(lost ? { lost } : {}),
     ...own,
     ...(isDemanded && reason !== 'every' ? { isDemanded } : {}),
   };

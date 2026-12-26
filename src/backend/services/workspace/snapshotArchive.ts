@@ -112,6 +112,8 @@ const excludedRuntimePaths = [
   'db/search', 'db/indexes',
   // Deleted and earlier versions of AI models and apps, with their keys.
   'db/trash', 'db/machine-changes',
+  // How the files of this computer were before an AI changed them.
+  'snapshots',
 ];
 const skipRuntimePath = (entryPath: string): boolean =>
   excludedRuntimePaths.some(prefix => entryPath === prefix || entryPath.startsWith(`${prefix}/`))
