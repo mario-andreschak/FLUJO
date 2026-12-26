@@ -429,10 +429,10 @@ describe('files in a project folder', () => {
       const answer = await callTool(client, 'files', name, args, undefined, undefined, undefined, undefined, undefined, 'run:theirs');
       expect(answer).toMatchObject({ success: true });
     };
-    /** Writes `first.txt` at once and `later.txt` three seconds later. */
-    const program = "const fs=require('fs');fs.writeFileSync('first.txt','a');setTimeout(()=>fs.writeFileSync('later.txt','b'),3000)";
-    const startProgram = () => asStudio(async () => {
-      await calls('start', { command: `node -e "${program}"`, cwd: folder, detached: true });
+    const laterInThreeSeconds = "setTimeout(()=>fs.writeFileSync('later.txt','b'),3000)";
+    /** Writes `first.txt` at once. */
+    const startProgram = (then = laterInThreeSeconds) => asStudio(async () => {
+      await calls('start', { command: `node -e "const fs=require('fs');fs.writeFileSync('first.txt','a');${then}"`, cwd: folder, detached: true });
       await waitUntil(async () => await read('first.txt') !== null);
       await calls('release_owner');
     });
@@ -457,6 +457,20 @@ describe('files in a project folder', () => {
       expect([await read('first.txt'), await read('later.txt')]).toEqual([null, null]);
       await shadowRepoService.capture(folder);
       expect([await listMachineChanges(), await lookRefs()]).toEqual([[], []]);
+    }));
+
+    itWithRealShell('are apart from what somebody did after the person had looked, however long the program runs', inProject(async () => {
+      await write('mine.txt', 'old words\n');
+      await startProgram('setInterval(()=>{},1000)');
+      const [change] = await listMachineChanges();
+      expect((await describeMachineChange(change.id)).patch).toContain('first.txt');
+      await write('mine.txt', 'new words\n');
+      await write('chapter.txt', 'a new chapter\n');
+
+      expect(await undoMachineChange(change.id)).toEqual([]);
+      expect([await read('first.txt'), await read('mine.txt'), await read('chapter.txt')]).toEqual([null, 'new words\n', 'a new chapter\n']);
+      const { patch } = await describeMachineChange((await listMachineChanges())[0].id);
+      expect(['first.txt', 'mine.txt', 'chapter.txt'].map(name => patch?.includes(name))).toEqual([false, true, true]);
     }));
 
     itWithRealShell('are a new change when the person took the first ones back while the program worked', inProject(async () => {

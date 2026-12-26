@@ -5,7 +5,7 @@ import { noteFileChanges } from '@/backend/services/fleet/machineChanges';
 import { programsHaveEnded, saysProgramGoesOn } from '@/backend/services/mcp/ownerScope';
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace } from '@/utils/workspace';
-import { shadowRepoService } from './ShadowRepoService';
+import { shadowRepoService, type FileVersions } from './ShadowRepoService';
 import { snapshotStore } from './SnapshotStore';
 
 /**
@@ -57,21 +57,22 @@ function workIn(folder: string): WorkInFolders[] {
 /** Whether work of a linked machine that can change files in this folder goes on. */
 export const goesOnIn = (folder: string): boolean => workIn(folder).length > 0;
 
-/** Notes what the work that goes on in this folder has changed until now. */
-export async function noteUntilNow(folder: string): Promise<void> {
-  await Promise.all(workIn(folder).map(work => runForLinkedMachine(work.mark, () => lookInTurn(work))));
+interface PutBackIn {
+  folder: string;
+  files: readonly FileVersions[];
 }
 
-/** What FLUJO itself put back in this folder is no change of the work that goes on there. */
-export async function lookAnew(folder: string): Promise<void> {
-  await Promise.all(workIn(folder).map(work => inTurn(work.watch, async () => {
-    const { watch } = work;
-    const before = watch.looks.get(folder);
-    const state = await shadowRepoService.look(folder, work);
-    if (!before || !state || state === before) return;
-    watch.looks.set(folder, state);
-    await shadowRepoService.forgetLook(folder, before);
-  })));
+/** Notes what the work that goes on in this folder has changed until now. What FLUJO itself put back there is no change of it. */
+export async function noteUntilNow(folder: string, putBack: readonly FileVersions[] = []): Promise<void> {
+  await Promise.all(workIn(folder).map(work => runForLinkedMachine(work.mark, () => lookInTurn(work, { folder, files: putBack }))));
+}
+
+function changedAfter(changed: readonly FileVersions[], putBack: readonly FileVersions[]): FileVersions[] {
+  const asPutBack = new Map(putBack.map(file => [file.path, file.now]));
+  return changed.map(file => {
+    const was = asPutBack.get(file.path);
+    return was === undefined ? file : { ...file, was };
+  }).filter(file => file.was !== file.now);
 }
 
 const isFolder = (folder: string) => fs.stat(folder).then(stat => stat.isDirectory(), () => false);
@@ -113,14 +114,14 @@ async function firstLook(work: LinkedWork, watch: FileWatch, folders: readonly s
   }
 }
 
-async function lookAgain(work: WorkInFolders): Promise<void> {
+async function lookAgain(work: WorkInFolders, putBack?: PutBackIn): Promise<void> {
   const { watch } = work;
   let changes = false;
   for (const [folder, before] of [...watch.looks]) {
     const goesOn = watch.running > 0 || watch.goingOn.size > 0;
     try {
       const { changed, state } = await shadowRepoService.compare(folder, before, goesOn ? work : undefined);
-      await noteFileChanges(folder, changed);
+      await noteFileChanges(folder, putBack?.folder === folder ? changedAfter(changed, putBack.files) : changed);
       changes ||= changed.length > 0;
       if (goesOn && !state) continue;
       if (state) watch.looks.set(folder, state);
@@ -137,8 +138,8 @@ async function lookAgain(work: WorkInFolders): Promise<void> {
   }
 }
 
-async function lookInTurn(work: WorkInFolders): Promise<void> {
-  await inTurn(work.watch, () => lookAgain(work));
+async function lookInTurn(work: WorkInFolders, putBack?: PutBackIn): Promise<void> {
+  await inTurn(work.watch, () => lookAgain(work, putBack));
   if (work.watch.running === 0 && work.watch.waitedFor.size === 0) workInFolders.delete(work);
 }
 

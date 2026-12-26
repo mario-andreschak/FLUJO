@@ -164,7 +164,6 @@ describe('an agent of a machine that tells later what became of a question', () 
     expect(await problemOf(askAgent({ timeoutSeconds: 0.2 }))).toMatchObject({
       code: 'PEER_TIMEOUT', message: 'GPU Box did not answer within 0 seconds. It goes on working.', action: expect.stringContaining('conversationId "c-1"'),
     });
-    await new Promise(resolve => setTimeout(resolve, 50));
     expect(sent.map(({ path }) => path)).toEqual(['/v1/responses', '/v1/responses', '/v1/responses']);
   });
 

@@ -48,6 +48,8 @@ export interface PutBack {
   before: string;
   /** The files that are still different: another program holds them, or they are write-protected. */
   left: string[];
+  /** The files that are back: what they were until then, and what they are now. */
+  changed: FileVersions[];
 }
 
 /** One file on both sides of a comparison: its mode and content id, or null where it does not exist. */
@@ -394,20 +396,25 @@ class ShadowRepoService {
         // between validation and the selective worktree update.
         const before = await this.captureCommit(root);
         const git = clientFor(root);
-        const different = async (...files: string[]) => (await git.raw([
-          ...gitArgs(root), 'diff', '--cached', '--no-renames', '--name-only', '-z', toSnapshot, '--', ...files,
-        ])).split('\0').filter(Boolean);
+        const different = async (files: readonly string[]) => parseRawDiff(await git.raw([
+          ...gitArgs(root), 'diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '-z', toSnapshot, '--', ...files,
+        ]));
         const wanted = paths && paths.length
           ? new Set(paths.map((p) => p.replace(/\\/g, '/')))
           : null;
         const left: string[] = [];
-        for (const part of inParts((await different()).filter(file => !wanted || wanted.has(file)))) {
-          await git.raw([...gitArgs(root), 'restore', `--source=${toSnapshot}`, '--worktree', '--', ...part])
-            .catch(err => log.warn('revert: not every file could be put back', { root, err }));
-          await git.raw([...gitArgs(root), 'update-index', '--add', '--remove', '--replace', '--', ...part]);
-          left.push(...await different(...part));
+        const changed: FileVersions[] = [];
+        for (const part of inParts((await different([])).filter(file => !wanted || wanted.has(file.path)))) {
+          const files = part.map(file => file.path);
+          for (const command of [['restore', `--source=${toSnapshot}`, '--worktree'], ['update-index', '--add', '--remove', '--replace']]) {
+            await git.raw([...gitArgs(root), ...command, '--', ...files])
+              .catch(err => log.warn('revert: not every file could be put back', { root, err }));
+          }
+          const still = new Set((await different(files)).map(file => file.path));
+          left.push(...still);
+          changed.push(...part.filter(file => !still.has(file.path)).map(({ was, now, ...file }) => ({ ...file, was: now, now: was })));
         }
-        return { before, left };
+        return { before, left, changed };
       });
     } catch (err) {
       log.warn('revert failed', { root, toSnapshot, err });
