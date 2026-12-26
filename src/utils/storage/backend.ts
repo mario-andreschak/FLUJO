@@ -7,7 +7,7 @@ import { readAhead } from '@/utils/readAhead';
 import { PlainFileReadError, readPlainFile, sameFile } from '@/utils/readPlainFile';
 import { isNotThere, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { noteFileChanged, noteFileOfAnswer } from '@/utils/unchangedAnswer';
-import { assertLockHere, lockedFilesHere, pieceHere, readUnderLock, withPiece, type FileToSave, type Piece } from './lockedFiles';
+import { assertLocksOf, lockedFilesOf, pieceHere, readUnderLock, withPiece, type FileToSave, type Piece } from './lockedFiles';
 import { openPersonaRecordFolder, readPersonaRecordText, type PersonaRecordText } from './readPersonaRecord';
 import { PersonaShardIdentityError } from './personaShardIdentity';
 import { StorageKey } from '../../shared/types/storage';
@@ -397,8 +397,8 @@ async function saveFilesOnce(files: readonly FileToSave[], begin: () => Promise<
     await assertBundledFlujoWorkloadEffectCurrent();
   };
   await assertCurrent();
-  const locked = lockedFilesHere();
   const folders = new Map(await Promise.all([...new Map(files.map(one => [path.dirname(one.file), one]))].map(async ([folder, one]) => {
+    const locked = lockedFilesOf(one.file);
     const known = locked?.folder<SafeFolder>(folder);
     if (known) onRemembered();
     const opened = known ?? await openShardToWrite(one);
@@ -415,7 +415,7 @@ async function saveFilesOnce(files: readonly FileToSave[], begin: () => Promise<
       await replaceFileWithRetry(one.tmpPath, one.file, { label: 'storage-replace', beforeAttempt: async () => {
         await assertUnchangedBeforeRename(one.tmpPath, one.owned, isAgain || !looked.has(one.folder) ? one.folder : undefined);
         if (!isBegun) await begin();
-        if (!isBegun || isAgain) await assertLockHere();
+        if (!isBegun || isAgain) await assertLocksOf(files.map(({ file }) => file));
         isBegun = true;
         await assertCurrent();
         looked.add(one.folder);
@@ -425,14 +425,14 @@ async function saveFilesOnce(files: readonly FileToSave[], begin: () => Promise<
     }
     await assertCurrent();
   } catch (error) {
-    locked?.forgetAll();
+    files.forEach(({ file }) => lockedFilesOf(file)?.forgetAll());
     await Promise.all(written.map(one => one.isPublished ? undefined : removeOwnTemporaryFile(one.tmpPath, one.owned)));
     throw error;
   } finally {
     files.forEach(({ file }) => noteFileChanged(file));
   }
   for (const one of written) {
-    locked?.saved(one.file, one.text);
+    lockedFilesOf(one.file)?.saved(one.file, one.text);
     one.onSaved?.(markOf(one.owned!));
   }
   for (const { replaces } of files) if (replaces) await removeReplaced(replaces);
@@ -813,8 +813,30 @@ async function readTextWithStatsOrNull(filePath: string): Promise<PersonaRecordT
   return readPersonaRecordText(filePath, storageDir());
 }
 
-function readTextOrNull(filePath: string): Promise<string | null> {
-  return readUnderLock(filePath, async () => (await readTextWithStatsOrNull(filePath))?.content ?? null);
+async function readTextOrNull(filePath: string): Promise<string | null> {
+  return (await readTextWithStatsOrNull(filePath))?.content ?? null;
+}
+
+/** The record where it lay before each Persona had a folder. Nobody changes it there without the lock of its Persona either. */
+function readFlatRecord(collection: PersonaShardedCollection, personaId: string, recordId: string): Promise<string | null> {
+  const flat = getLegacyCollectionItemPath(collection, recordId);
+  const read = async () => await lstatOrNull(flat) && readTextOrNull(flat);
+  const known = lockedFilesOf(getShardedCollectionItemPath(collection, personaId, recordId));
+  return known ? known.read(flat, read) : read();
+}
+
+/** The record in the folder of its Persona, or else where it lay before. */
+function readShardedRecord(collection: PersonaShardedCollection, personaId: string, recordId: string): Promise<string | null> {
+  const shardedPath = getShardedCollectionItemPath(collection, personaId, recordId);
+  return readUnderLock(shardedPath, async () => {
+    const shardDir = await assertLinkFreeDirectory(collection, personaId, false);
+    const [sharded, flat] = await Promise.all([
+      shardDir ? readTextOrNull(shardedPath) : null,
+      readFlatRecord(collection, personaId, recordId),
+    ]);
+    if (sharded !== null && flat !== null && sharded !== flat) throw new PersonaShardCollisionError(collection, personaId, recordId);
+    return sharded ?? flat;
+  });
 }
 
 function parsePersonaShardRecord<T>(
@@ -867,17 +889,7 @@ export async function loadShardedCollectionItem<T>(
   assertPersonaShardedCollection(collection);
   assertSafeCollectionId(personaId);
   assertSafeCollectionId(recordId);
-  const shardDir = await assertLinkFreeDirectory(collection, personaId, false);
-  const shardedPath = getShardedCollectionItemPath(collection, personaId, recordId);
-  const legacyPath = getLegacyCollectionItemPath(collection, recordId);
-  const [sharded, legacy] = await Promise.all([
-    shardDir ? readTextOrNull(shardedPath) : Promise.resolve(null),
-    readTextOrNull(legacyPath),
-  ]);
-  if (sharded !== null && legacy !== null && sharded !== legacy) {
-    throw new PersonaShardCollisionError(collection, personaId, recordId);
-  }
-  const content = sharded ?? legacy;
+  const content = await readShardedRecord(collection, personaId, recordId);
   return content === null
     ? defaultValue
     : parsePersonaShardRecord<T>(content, collection, personaId, recordId);
@@ -925,7 +937,7 @@ export async function saveShardedCollectionItem<T extends { id: string; personaI
   const shardedPath = getShardedCollectionItemPath(collection, personaId, recordId);
   const legacyPath = getLegacyCollectionItemPath(collection, recordId);
   await runInWriteChain(`persona-shard/${collection}/${personaId}/${recordId}`, async () => {
-    const legacy = await lstatOrNull(legacyPath) && await readTextOrNull(legacyPath);
+    const legacy = await readFlatRecord(collection, personaId, recordId);
     const file: FileToSave = {
       file: shardedPath, within: getCollectionDir(collection), text: JSON.stringify(value, null, 2),
       onSaved: mark => tellStoredChange(collection, recordId, value, mark),
@@ -950,12 +962,11 @@ export async function deleteShardedCollectionItem(
   const legacyPath = getLegacyCollectionItemPath(collection, recordId);
   await runInWriteChain(`persona-shard/${collection}/${personaId}/${recordId}`, async () => {
     const shardDir = await assertLinkFreeDirectory(collection, personaId, false);
-    const [sharded, legacy] = await Promise.all([
-      shardDir ? readTextOrNull(shardedPath) : Promise.resolve(null),
-      readTextOrNull(legacyPath),
+    const contents = await Promise.all([
+      shardDir ? readTextOrNull(shardedPath) : null,
+      readFlatRecord(collection, personaId, recordId),
     ]);
-    if (sharded !== null) parsePersonaShardRecord(sharded, collection, personaId, recordId);
-    if (legacy !== null) parsePersonaShardRecord(legacy, collection, personaId, recordId);
+    for (const content of contents) if (content !== null) parsePersonaShardRecord(content, collection, personaId, recordId);
     await Promise.all([shardedPath, legacyPath].map(async (filePath) => {
       try {
         await fs.unlink(filePath).finally(() => noteFileChanged(filePath));
@@ -1116,7 +1127,7 @@ export async function migrateLegacyCollectionItem(
     async () => {
       const shardDir = await assertLinkFreeDirectory(collection, personaId, false);
       const [sharded, legacy] = await Promise.all([
-        shardDir ? readTextOrNull(shardedPath) : Promise.resolve(null),
+        shardDir ? readTextOrNull(shardedPath) : null,
         readTextOrNull(legacyPath),
       ]);
       if (sharded !== null) parsePersonaShardRecord(sharded, collection, personaId, recordId);

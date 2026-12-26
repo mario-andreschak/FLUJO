@@ -9,16 +9,12 @@ import type { FileMark } from './storedChanges';
 export class LockedFiles {
   private readonly texts = new Map<string, string | null>();
   private readonly folders = new Map<string, unknown>();
+  private readonly conclusions = new Map<string, unknown>();
   private changes = 0;
   /** Another one once something may have happened that the holder does not know of. */
-  private era = {};
+  era: object = {};
 
-  constructor(private readonly covers: (file: string) => boolean) {}
-
-  /** The same answer means that nobody else changed this file in between; `undefined` that others may at any time. */
-  eraOf(file: string): object | undefined {
-    return this.covers(file) ? this.era : undefined;
-  }
+  constructor(readonly covers: (file: string) => boolean) {}
 
   /** Reads a file, `null` when there is none, and remembers it unless somebody changed one meanwhile. */
   async read(file: string, read: () => Promise<string | null>): Promise<string | null> {
@@ -26,12 +22,25 @@ export class LockedFiles {
     if (known !== undefined) return known;
     const before = this.changes;
     const text = await read();
-    if (before === this.changes && this.covers(file)) this.texts.set(file, text);
+    if (before === this.changes) this.texts.set(file, text);
     return text;
   }
 
   saved(file: string, text: string): void {
-    if (this.covers(file)) this.texts.set(file, text);
+    this.texts.set(file, text);
+  }
+
+  /** What was worked out last for this question, when no file changed since. */
+  concluded<Conclusion>(question: string): Conclusion | undefined {
+    return this.conclusions.get(question) as Conclusion | undefined;
+  }
+
+  /** Works something out from these files alone and remembers it until one of them changes. */
+  async conclude<Conclusion>(question: string, think: () => Promise<Conclusion>): Promise<Conclusion> {
+    const before = this.changes;
+    const conclusion = await think();
+    if (before === this.changes) this.conclusions.set(question, conclusion);
+    return conclusion;
   }
 
   /** The folder as it was found the first time. Whoever writes into it looks whether it still is that one. */
@@ -45,10 +54,13 @@ export class LockedFiles {
 
   /** Forgets a file, or a folder with everything in it. */
   forget(changed: string): void {
-    this.changes += 1;
+    let concerns = this.covers(changed) || this.covers(path.join(changed, 'any'));
     for (const known of [this.texts, this.folders]) {
-      for (const file of known.keys()) if (file === changed || file.startsWith(changed + path.sep)) known.delete(file);
+      for (const file of known.keys()) if (file === changed || file.startsWith(changed + path.sep)) concerns = known.delete(file);
     }
+    if (!concerns) return;
+    this.changes += 1;
+    this.conclusions.clear();
   }
 
   forgetAll(): void {
@@ -56,6 +68,7 @@ export class LockedFiles {
     this.era = {};
     this.texts.clear();
     this.folders.clear();
+    this.conclusions.clear();
   }
 }
 
@@ -81,9 +94,11 @@ export interface Piece {
   parts: Map<string, PartOfPiece>;
 }
 
+interface HeldLock { files: LockedFiles; assertOwned: () => Promise<void> }
+
 interface Held {
-  files?: LockedFiles;
-  assertOwned?: () => Promise<void>;
+  /** The innermost first. */
+  locks: readonly HeldLock[];
   piece?: Piece;
   isOver: boolean;
 }
@@ -92,11 +107,12 @@ const host = globalThis as typeof globalThis & { __flujoHeldFiles?: AsyncLocalSt
 const held = host.__flujoHeldFiles ??= new AsyncLocalStorage<Held>();
 const lockedFiles = host.__flujoLockedFiles ??= new Set<LockedFiles>();
 
-/** Something that goes on after the lock was given back holds nothing any more. */
-const now = (): Held | undefined => {
+/** Something that goes on after a lock was given back holds nothing any more. */
+const now = (): Held => {
   const store = held.getStore();
-  return store?.isOver ? undefined : store;
+  return store && !store.isOver ? store : { locks: [], isOver: false };
 };
+const lockOf = (file: string): HeldLock | undefined => now().locks.find(({ files }) => files.covers(file));
 
 async function runWith<T>(store: Held, task: () => Promise<T>): Promise<T> {
   try {
@@ -109,7 +125,7 @@ async function runWith<T>(store: Held, task: () => Promise<T>): Promise<T> {
 /** Runs `task` for the holder of a lock. */
 export function withLockedFiles<T>(files: LockedFiles, assertOwned: () => Promise<void>, task: () => Promise<T>): Promise<T> {
   lockedFiles.add(files);
-  return runWith({ files, assertOwned, isOver: false }, task);
+  return runWith({ ...now(), locks: [{ files, assertOwned }, ...now().locks], isOver: false }, task);
 }
 
 /** The lock was given back. */
@@ -118,9 +134,19 @@ export function endLockedFiles(files: LockedFiles): void {
   files.forgetAll();
 }
 
-export const lockedFilesHere = (): LockedFiles | undefined => now()?.files;
-export const assertLockHere = async (): Promise<void> => now()?.assertOwned?.();
-export const pieceHere = (): Piece | undefined => now()?.piece;
+/** What the holder of the lock that covers this file knows, when that is who asks. */
+export const lockedFilesOf = (file: string): LockedFiles | undefined => lockOf(file)?.files;
+
+/** The same answer means that nobody else changed this file in between; `undefined` that others may at any time. */
+export const eraOf = (file: string): object | undefined => lockOf(file)?.files.era;
+
+/** Asks again for the right to write these files, or else for the last one that was given. */
+export async function assertLocksOf(files: readonly string[]): Promise<void> {
+  const locks = new Set(files.flatMap(file => lockOf(file) ?? []));
+  await Promise.all([...locks.size ? locks : now().locks.slice(0, 1)].map(({ assertOwned }) => assertOwned()));
+}
+
+export const pieceHere = (): Piece | undefined => now().piece;
 
 export function withPiece<T>(piece: Piece, task: () => Promise<T>): Promise<T> {
   return runWith({ ...now(), piece, isOver: false }, task);
@@ -133,8 +159,8 @@ export function forgetLockedFile(changed: string): void {
 
 /** Reads a file once for the holder of a lock, and sees what this piece of work has not saved yet. */
 export async function readUnderLock(file: string, read: () => Promise<string | null>): Promise<string | null> {
-  const store = now();
-  const pending = store?.piece?.files.get(file);
+  const pending = pieceHere()?.files.get(file);
   if (pending) return pending.text;
-  return store?.files ? store.files.read(file, read) : read();
+  const known = lockedFilesOf(file);
+  return known ? known.read(file, read) : read();
 }

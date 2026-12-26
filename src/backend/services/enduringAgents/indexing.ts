@@ -21,6 +21,7 @@ import {
   loadShardedCollectionItem,
   saveShardedCollectionItem,
   saveTogether,
+  type PersonaShardedCollection,
 } from '@/utils/storage/backend';
 import { FILES_AT_ONCE_WHEN_SOMEBODY_WAITS, inParallel, markOf } from '@/utils/storage/folderIndex';
 import { deletePersonaCopies } from '@/utils/storage/personaCopies';
@@ -302,6 +303,11 @@ export const getMailboxIndex = (personaId: string) => getIndex<PersonaMailboxIte
 export const getActivityIndex = (personaId: string) => getIndex<PersonaActivityIndexEntry>(ENDURING_AGENT_COLLECTIONS.activities, personaId);
 export const getWorkItemIndex = (personaId: string) => getIndex<PersonaWorkItemIndexEntry>(ENDURING_AGENT_COLLECTIONS.workItems, personaId);
 export const getLeaseHistoryIndex = (personaId: string) => getIndex<PersonaLeaseIndexEntry>(ENDURING_AGENT_COLLECTIONS.leaseHistory, personaId);
+
+/** Whether the Persona has this record, for whoever holds its lock: until then others may add one. */
+export async function isIndexed(collection: PersonaShardedCollection, personaId: string, id: string): Promise<boolean> {
+  return (await getIndex(collection, personaId)).entries.some(entry => entry.id === id);
+}
 
 /** An id is given once: what another Persona has under it must neither be hidden nor be deleted. */
 async function assertNotOfAnotherPersona(collection: IndexedCollection, personaId: string, ids: Iterable<string>): Promise<void> {

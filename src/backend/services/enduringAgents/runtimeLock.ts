@@ -1381,6 +1381,22 @@ async function takeKeptLock(key: string): Promise<AcquiredLock | undefined> {
   }
 }
 
+/**
+ * What this process knows of the files of a Persona, when it keeps the lock and its registration as a writer and both
+ * still are its own: then nobody changed anything since. Asking costs one look at each instead of taking the lock.
+ */
+export async function recallUnderKeptLock<Known>(
+  personaId: string,
+  recall: (files: LockedFiles) => Known | undefined,
+): Promise<Known | undefined> {
+  const { acquired } = KEPT_LOCKS.get(keptLockKey(personaId)) ?? {};
+  const writer = SHARED_WRITER_LEASES.get(getWorkspaceDbDir());
+  const known = acquired?.files && recall(acquired.files);
+  if (known === undefined || !writer || writer.closing) return undefined;
+  const areOwned = await Promise.all([acquired!.lock.assertOwned(), writer.lock.assertOwned()]).then(() => true, () => false);
+  return areOwned ? known : undefined;
+}
+
 async function keepOrReleaseLock(key: string, acquired: AcquiredLock): Promise<void> {
   const workspaceKey = getWorkspaceDbDir();
   const askedFor = askedForPath(path.join(acquired.lockRoot, `${path.basename(key)}.lock`));

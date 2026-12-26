@@ -65,6 +65,7 @@ import {
   withoutPerVisitScopesInClosure,
 } from './behaviorRevisions';
 import { DELETED_ROLES_COLLECTION, ENDURING_AGENT_COLLECTIONS } from './collections';
+import { lockOfPersona } from './filesOfPersona';
 import {
   type BasePersonaIndexEntry,
   deleteIndexedCollectionItem,
@@ -75,6 +76,7 @@ import {
   getWorkItemIndex,
   saveIndexedCollectionItem,
   saveIndexedCollectionItems,
+  isIndexed,
   syncIndexEntry,
 } from './indexing';
 import { leaseEnd } from './leaseEnd';
@@ -115,6 +117,11 @@ function recordLabel(value: unknown, index: number): string {
   return `item ${index + 1}`;
 }
 
+/** Under the lock of the Persona nobody adds a record meanwhile, so the index tells that there is none. */
+async function loadRecordOfPersona(collection: PersonaShardedCollection, personaId: string, id: string): Promise<unknown | null> {
+  return lockOfPersona(personaId) && !await isIndexed(collection, personaId, id) ? null : loadShardedCollectionItem(collection, personaId, id, null);
+}
+
 async function getRecord<T extends IdentifiedRecord>(options: {
   collection: string;
   id: string;
@@ -128,12 +135,7 @@ async function getRecord<T extends IdentifiedRecord>(options: {
   assertSafeCollectionId(options.id);
   if (options.personaId) assertSafeCollectionId(options.personaId);
   const value = options.read ? await options.read(options.id) : options.personaId
-    ? await loadShardedCollectionItem<unknown | null>(
-        options.collection as PersonaShardedCollection,
-        options.personaId,
-        options.id,
-        null,
-      )
+    ? await loadRecordOfPersona(options.collection as PersonaShardedCollection, options.personaId, options.id)
     : await loadCollectionItem<unknown | null>(
         options.collection,
         options.id,
@@ -316,7 +318,9 @@ async function listIndexedPersonaRecords<T extends IdentifiedRecord>(options: {
     entries,
     load: async (id, ofMany) => {
       try {
-        const { read } = await (shard ??= (ofMany ? openPersonaCopies : openPersonaShard)(options.collection, options.personaId));
+        const isKnownOnceRead = !ofMany && lockOfPersona(options.personaId);
+        const read = isKnownOnceRead ? undefined
+          : (await (shard ??= (ofMany ? openPersonaCopies : openPersonaShard)(options.collection, options.personaId))).read;
         const record = await getRecord({
           collection: options.collection,
           id,

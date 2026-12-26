@@ -91,8 +91,8 @@ export class UnchangedAnswers<Answer> {
   }
 
   /** The standing answer, or else a new one. */
-  async ask(key: string, read: () => Promise<Answer>): Promise<Answer> {
-    return (await this.standing(key) ?? await this.read(key, read)).answer;
+  async ask(key: string, read: () => Promise<Answer>, lock?: unknown): Promise<Answer> {
+    return (await this.standing(key, lock) ?? await this.read(key, read)).answer;
   }
 
   private keep(key: string, known: Known<Answer>): void {

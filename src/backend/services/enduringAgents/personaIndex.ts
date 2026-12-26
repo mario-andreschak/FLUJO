@@ -2,7 +2,7 @@ import { constants, promises as fs, type BigIntStats } from 'node:fs';
 import path from 'node:path';
 import { createLogger } from '@/utils/logger';
 import { runInWriteChain, writeFileAtomic } from '@/utils/storage/backend';
-import { lockedFilesHere, pieceHere, type PartOfPiece } from '@/utils/storage/lockedFiles';
+import { eraOf, pieceHere, type PartOfPiece } from '@/utils/storage/lockedFiles';
 import { shortTurn } from '@/utils/shortTurn';
 import { isNotThere, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { noteFileChanged, noteFileOfAnswer } from '@/utils/unchangedAnswer';
@@ -204,7 +204,7 @@ export class PersonaIndex {
     const file = personaIndexFile(personaId);
     const key = keyOf(personaId);
     noteFileOfAnswer(file);
-    const era = lockedFilesHere()?.eraOf(file);
+    const era = eraOf(file);
     const last = indexes.get(key);
     if (last?.isBeingSaved || (last && era && last.era === era)) return last;
     const seen = await this.statOf(file);
