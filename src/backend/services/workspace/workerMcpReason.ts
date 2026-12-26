@@ -12,7 +12,7 @@ export class WorkerMcpPreparationError extends Error {
 
 /** Waiting servers need something outside FLUJO and start by themselves once it appears. */
 const WAITING = new Set<WorkerMcpReasonCode>([
-  'HOST_CONSENT_REQUIRED', 'HOST_SOURCE_CHANGED', 'HOST_POLICY_INVALID',
+  'HOST_CONSENT_REQUIRED', 'HOST_SOURCE_CHANGED', 'HOST_POLICY_INVALID', 'HOST_PACKAGES_IN_THE_WAY',
   'ISOLATION_RECONSENT_REQUIRED', 'ISOLATION_POLICY_INVALID', 'ISOLATION_UNAVAILABLE',
 ]);
 const CODES = new Set<string>([...WAITING, 'RUNTIME_MISMATCH', 'RECIPE_MISSING', 'INSTALL_FAILED',
@@ -46,6 +46,9 @@ export function workerMcpReason(code: WorkerMcpReasonCode, serverName: string, o
     case 'HOST_POLICY_INVALID': return { code,
       message: 'This server\'s approval does not match how it starts on this worker.',
       action: `Check its command and settings, then ${ownerApproval(serverName)} again. ${startsAlone}` };
+    case 'HOST_PACKAGES_IN_THE_WAY': return { code,
+      message: 'Another node_modules folder lies above this server\'s working folder, so npx would find its programs before the approved ones.',
+      action: 'Move that folder, or give the server a working folder outside of it. It starts by itself then, without a restart.' };
     case 'ISOLATION_RECONSENT_REQUIRED': return { code,
       message: 'This server\'s container settings changed after they were approved.',
       action: `Add a new matching approval to the isolation approval file (FLUJO_MCP_ISOLATION_FILE). ${startsAlone}` };

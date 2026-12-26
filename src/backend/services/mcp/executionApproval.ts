@@ -11,7 +11,9 @@ export function executionApprovalFailure(error: unknown): MCPServiceResponse | u
       : 'Owner approval required. Review this server’s isolation settings and renew its approval, then retry.'
     : error.code === 'HOST_POLICY_INVALID'
       ? 'Owner approval required. Review this server’s command and execution settings, then retry.'
-      : 'Owner approval required. This protected server has no valid approval for its current configuration. Renew its approval, then retry.';
+      : error.code === 'HOST_PACKAGES_IN_THE_WAY'
+        ? error.message
+        : 'Owner approval required. This protected server has no valid approval for its current configuration. Renew its approval, then retry.';
   return { success: false, error: message, errorCode: error.code,
     errorType: 'execution-approval', requiresApproval: true, statusCode: 409 };
 }

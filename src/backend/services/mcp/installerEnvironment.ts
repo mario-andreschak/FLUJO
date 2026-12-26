@@ -1,4 +1,5 @@
 import { withNpmDevDependencies } from '@/utils/mcp/npmEnvironment';
+import { endsWithFlujo } from '@/utils/process/endsWithFlujo';
 
 type InstallerBaseEnvironment = Readonly<Record<string, string | undefined>>;
 type InstallerProfileSelection = { isolation?: unknown; trustedHost?: unknown };
@@ -55,7 +56,7 @@ export function createMcpInstallerEnvironment(
     platform === 'win32' ? name.toUpperCase() : name,
     name,
   ]));
-  const env: NodeJS.ProcessEnv = { NODE_ENV: 'production' };
+  const env: NodeJS.ProcessEnv = { NODE_ENV: 'production', ...endsWithFlujo() };
   // Node sorts Windows keys and keeps one case-insensitive match. Canonicalize
   // those names so PATH and Path cannot produce a second environment entry.
   for (const key of Object.keys(baseEnv).sort()) {

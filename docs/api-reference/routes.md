@@ -377,6 +377,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/v1/personas/{personaId}/improvements/{proposalId}/reject` | DELETE, POST | [source](../../src/app/v1/personas/[personaId]/improvements/[proposalId]/reject/route.ts) | |
 | `/v1/personas/{personaId}/improvements/{proposalId}/undo` | POST | [source](../../src/app/v1/personas/[personaId]/improvements/[proposalId]/undo/route.ts) | |
 | `/v1/personas/{personaId}/memories` | GET, POST | [source](../../src/app/v1/personas/[personaId]/memories/route.ts) | |
+| `/v1/personas/{personaId}/memories/copies` | GET | [source](../../src/app/v1/personas/[personaId]/memories/copies/route.ts) | |
 | `/v1/personas/{personaId}/memories/{memoryId}` | DELETE, GET | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/route.ts) | |
 | `/v1/personas/{personaId}/memories/{memoryId}/activate` | POST | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/activate/route.ts) | |
 | `/v1/personas/{personaId}/memories/{memoryId}/correct` | POST | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/correct/route.ts) | |

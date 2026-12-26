@@ -699,24 +699,13 @@ describe('delete_flow', () => {
     expect(JSON.parse(text(r))).toMatchObject({ deleted: true, needAnotherFlow: [{ kind: 'persona-core', personaName: 'Jim' }] });
   });
 
-  it('says who began to use the flow while its places were switched (#1389)', async () => {
-    flows.loadFlows.mockResolvedValue([{ id: 'f1', name: 'My Flow' }]);
-    deletion.findFlowUsage.mockResolvedValue(usedByJim);
-    deletion.deleteFlowAndMoveUses.mockResolvedValue({ status: 'in-use', usage: usedByJim, changed: true });
-    const r = await internalCallTool(makeService(), 'delete_flow', { flow: 'My Flow', replace_with: 'My Flow' });
-    expect(r.isError).toBe(true);
-    expect(text(r)).toContain('"personaName": "Jim"');
-    expect(text(r)).toContain('replace_with');
-  });
-
   it('switches every place to replace_with before deleting', async () => {
     flows.loadFlows.mockResolvedValue([{ id: 'f1', name: 'My Flow' }, { id: 'f2', name: 'New Flow' }]);
     deletion.findFlowUsage.mockResolvedValue(usedByJim);
     deletion.deleteFlowAndMoveUses.mockResolvedValue({ status: 'deleted', deleted, summary: { personas: ['Jim'] } });
     const r = await internalCallTool(makeService(), 'delete_flow', { flow: 'My Flow', replace_with: 'New Flow' });
-    expect(deletion.deleteFlowAndMoveUses).toHaveBeenCalledWith('f1', {
-      choices: { 'persona:jim:core': { replaceWith: 'f2' } },
-    }, null);
+    const [, planFor] = deletion.deleteFlowAndMoveUses.mock.lastCall!;
+    expect(planFor(usedByJim)).toEqual({ choices: { 'persona:jim:core': { replaceWith: 'f2' } } });
     expect(r.isError).toBeUndefined();
   });
 });

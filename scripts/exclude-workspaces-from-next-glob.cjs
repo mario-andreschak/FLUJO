@@ -33,6 +33,7 @@ const WORKSPACES_ROOT = path.resolve(process.cwd(), 'workspaces');
 const LOCAL_DATA_ROOTS = [
   '.git',
   'versions',
+  'running',
   '.claude/worktrees',
   '.tmp',
   'goal-acceptance-artifacts',

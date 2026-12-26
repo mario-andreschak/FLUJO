@@ -143,8 +143,8 @@
   margin-top: 14px;
 }
 
-/* Their words begin where the title begins, with no main button beside them. */
-.plain > .buttons:not([data-below-each-other]) {
+/* Without a main button at the front their words begin where the title begins. */
+.plain > .buttons:not([data-below-each-other], :has(> :global(.MuiButton-contained):first-child)) {
   margin-left: -12px;
 }
 

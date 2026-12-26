@@ -23,6 +23,7 @@ import { enqueueSteeringMessage } from '@/backend/execution/flow/steeringInbox';
 import { INTERRUPTED_TOOL_RESULT_CONTENT } from '@/backend/execution/flow/conversationLog';
 import { cancelAllToolCalls } from '@/backend/execution/flow/toolCancelRegistry';
 import { flowService } from '@/backend/services/flow';
+import { withoutUnreadable } from '@/backend/services/flow/agentNotReadable';
 import {
   copyRunResourceToConversation,
   getRunResourceLocalPath,
@@ -715,14 +716,14 @@ function deliveredUpTo(
 
 /** What a participant can hold: the smallest known size among the AIs it answers with. */
 async function contextTokensOf(participant: MeetingParticipant): Promise<number | undefined> {
-  const flow = participant.flowId ? await flowService.getFlow(participant.flowId) : null;
+  const flow = participant.flowId ? await flowService.getFlow(participant.flowId).catch(withoutUnreadable) : null;
   const modelIds = new Set([participant.modelId, ...(flow?.nodes ?? []).map((node) => node.data?.properties?.boundModel)]);
   const known = (await modelService.loadModels()).flatMap((model) => (modelIds.has(model.id) && model.contextWindow ? [model.contextWindow] : []));
   return known.length ? Math.min(...known) : undefined;
 }
 
 async function nameOfChatPartner({ hostFlowId, hostModelId }: { hostFlowId?: string; hostModelId?: string }): Promise<string> {
-  if (hostFlowId) return (await flowService.getFlow(hostFlowId))?.name || 'Chat';
+  if (hostFlowId) return (await flowService.getFlow(hostFlowId).catch(withoutUnreadable))?.name || 'Chat';
   const model = (await modelService.loadModels()).find(({ id }) => id === hostModelId);
   return model?.displayName || model?.name || 'Chat';
 }

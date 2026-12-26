@@ -20,7 +20,7 @@ export interface Leftover {
 }
 
 /** Newer than this it may belong to work that is only just being written down. */
-const SETTLED_AFTER_MS = 24 * 60 * 60 * 1_000;
+export const SETTLED_AFTER_MS = 24 * 60 * 60 * 1_000;
 
 /** Numbers about past work name every chat for ever, saved lists repeat what the records say, and programs name no chat. */
 const NOT_READ = /^(mcp-servers|snapshots|packages|screenshots|userdata\/mcp-runtime|db\/(statistics|indexes\/|codex-|claude-|antigravity-|native-))/;

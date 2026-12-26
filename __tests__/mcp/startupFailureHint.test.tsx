@@ -4,7 +4,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import AppTrouble from '@/frontend/components/mcp/page/AppTrouble';
 import type { AppConfig } from '@/frontend/components/mcp/page/appFacts';
-import { findStartupFailureHint } from '@/utils/mcp/startupFailureHint';
+import { findStartupFailureHint, folderTooLong, otherPackagesInTheWay } from '@/utils/mcp/startupFailureHint';
 
 jest.mock('@/frontend/components/mcp/page/AppHelper', () => () => null);
 
@@ -71,6 +71,11 @@ describe('findStartupFailureHint', () => {
     ["[WinError 10048] error while attempting to bind on address ('127.0.0.1', 8000): only one usage of each socket address", '8000'],
   ])('names the port somebody else uses: %s', (output, target) => {
     expect(findStartupFailureHint(output)).toEqual({ kind: 'portInUse', target });
+  });
+
+  it('names the folder that keeps FLUJO from starting the program', () => {
+    expect(findStartupFailureHint(folderTooLong('C:\\srv\\a very long name', 258))).toEqual({ kind: 'folderTooLong', target: 'C:\\srv\\a very long name' });
+    expect(findStartupFailureHint(otherPackagesInTheWay('C:\\Users\\Ann B\\node_modules'))).toEqual({ kind: 'packagesInTheWay', target: 'C:\\Users\\Ann B\\node_modules' });
   });
 
   it('returns null for output it does not recognise', () => {

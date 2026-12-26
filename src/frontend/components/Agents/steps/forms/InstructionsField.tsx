@@ -32,7 +32,7 @@ export default function InstructionsField({ step, label, help, value, onChange, 
     ));
   }), ...promptHandoffsForNode(agent, step.id).flatMap(({ targetId, toolName }) => {
     const target = agent.nodes.find(({ id }) => id === targetId);
-    return target ? [createPromptReferenceSuggestion({ kind: 'tool', server: 'handoff', name: toolName }, stepName(target, t), t('agentEdit.way.next'))] : [];
+    return target ? [createPromptReferenceSuggestion({ kind: 'tool', server: 'handoff', name: toolName }, stepName(target, t, apps), t('agentEdit.way.next'))] : [];
   })] : [], [agent, apps, step, t]);
 
   return (

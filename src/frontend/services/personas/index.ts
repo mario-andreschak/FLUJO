@@ -375,6 +375,12 @@ class PersonasService {
     ), 'DELETE');
   }
 
+  /** Groups of notes that say the same in other words. The first of each says all that the others say. */
+  async noteCopies(personaId: string): Promise<MemoryItem[][]> {
+    const { groups } = await parse<{ groups: MemoryItem[][] }>(fetch(withWorkspaceUrl(personaPath(personaId, '/memories/copies'))));
+    return groups;
+  }
+
   /**
    * Answers with the note that says the text from now on: an earlier text takes the place of the one that replaced it.
    * With `toReview` a forgotten note waits for a look again, instead of being remembered from now on.

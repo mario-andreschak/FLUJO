@@ -19,6 +19,17 @@ import { fingerprintTrustedHostSource } from './fixtures/trustedHostFingerprint'
 
 import { materializeProtectedPackageRunner } from './fixtures/protectedPackageRunner';
 
+const temporary = path.resolve(process.platform === 'win32' ? process.env.LOCALAPPDATA! : os.tmpdir());
+function packagesAbove(folder: string): string | undefined {
+  const packages = path.join(folder, 'node_modules');
+  if (fs.existsSync(path.join(packages, '.bin'))) return packages;
+  return path.dirname(folder) === folder ? undefined : packagesAbove(path.dirname(folder));
+}
+/** FLUJO starts no reviewed package below somebody else's packages. A computer that has some there cannot run these cases; GitHub always does. */
+const inTheWay = process.env.CI ? undefined : packagesAbove(temporary);
+const test = inTheWay ? globalThis.test.skip : globalThis.test;
+if (inTheWay) test(`Left out on this computer, because ${inTheWay} lies above the folder these cases work in`, () => {});
+
 // This server uses genuine npm exec resolution and real SDK stdio transport.
 // Its one materialized synthetic dependency exercises actual Node resolution.
 // There is no registry access, lifecycle hook or real credential.
@@ -83,7 +94,7 @@ afterEach(async () => {
 
 beforeAll(() => {
   saved = Object.fromEntries(envNames.map(name => [name, process.env[name]]));
-  parent = path.resolve(process.platform === 'win32' ? process.env.LOCALAPPDATA! : os.tmpdir());
+  parent = temporary;
   directory = fs.mkdtempSync(path.join(parent, 'flujo-package-runner-'));
   process.env.FLUJO_DATA_DIR = path.join(directory, 'data');
   delete process.env.FLUJO_PARENT_DATA_DIR;
@@ -322,7 +333,10 @@ test('ancestor binary resolution authority is also refused', async () => {
   const location = path.join(cwdDirectory, 'node_modules', '.bin');
   try {
     fs.mkdirSync(location, { recursive: true });
-    await expect(verifyTrustedHostMcp(nestedConfig)).rejects.toThrow();
+    approve(nestedConfig);
+    await expect(verifyTrustedHostMcp(nestedConfig)).rejects.toMatchObject({
+      code: 'HOST_PACKAGES_IN_THE_WAY', message: expect.stringContaining(path.dirname(location)),
+    });
   } finally {
     const resolved = path.resolve(location);
     if (!resolved.startsWith(path.resolve(cwdDirectory) + path.sep)) throw new Error('Unsafe ancestor fixture cleanup');
@@ -342,7 +356,7 @@ test('new cwd binary authority is refused even after policy reapproval', async (
   try {
     fs.mkdirSync(location, { recursive: true });
     approve();
-    await expect(verifyTrustedHostMcp(config)).rejects.toThrow();
+    await expect(verifyTrustedHostMcp(config)).rejects.toMatchObject({ code: 'HOST_PACKAGES_IN_THE_WAY' });
   } finally {
     const resolved = path.resolve(location);
     if (!resolved.startsWith(path.resolve(config.cwd!) + path.sep)) throw new Error('Unsafe resolution fixture cleanup');

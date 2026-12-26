@@ -21,7 +21,7 @@ const AT_MOST = 3;
 const chatsThatAsk = ({ matters, rows }: ChatPageState): Matter[] => {
   const isInList = (row: ConversationListItem | undefined) => row === undefined || isInChatList(row, {});
   const open = [...matters.values()].filter(({ answeredAt, chat }) => answeredAt === undefined && isInList(rows.get(chat)));
-  return uniqBy(sortBy(open, 'askedAt'), 'chat');
+  return uniqBy(sortBy(open, [({ kind }) => kind === 'note', 'askedAt']), 'chat');
 };
 
 /** The chats the whole list has under "Working", whatever it shows now. */
