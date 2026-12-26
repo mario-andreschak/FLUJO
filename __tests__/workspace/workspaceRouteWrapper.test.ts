@@ -89,6 +89,16 @@ describe('withWorkspaceRoute compatibility', () => {
     });
   });
 
+  it('names a full disk as the reason, so that nobody waits for a preparation', async () => {
+    mockEnsureWorkspaceLayoutReady.mockRejectedValueOnce(Object.assign(new Error('ENOSPC: no space left on device, mkdir'), { code: 'ENOSPC' }));
+    const wrapped = withWorkspaceRoute((async () => new Response('should not run')) as never) as unknown as (request: Request) => Promise<Response>;
+
+    const response = await wrapped(new Request('http://localhost/api/model'));
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({ error: 'The disk of this computer is full. Make some room; FLUJO goes on by itself.' });
+  });
+
   it('fails closed before the handler when a selected workspace subtree is unsafe', async () => {
     mockEnsureWorkspaceDirs.mockRejectedValueOnce(new Error('db must be a real directory, not a junction'));
     const handler = jest.fn(async () => new Response('should not run'));

@@ -3,6 +3,7 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { ChatPage } from '@/frontend/chat/ChatPage';
+import { MatterCard } from '@/frontend/chat/talk/lazily';
 import { matterOfMissing, type Matter, type MatterMachine, type MissingThing } from '@/shared/types/chatPage';
 import type { StandInServer } from '../../chat/standInServer';
 import { closeBrowser, hoursAgo, linkOf, menuOf, openBrowser, openPage, pass, rowOf, serverWith, shownGroups, shownNames } from './listPage';
@@ -33,6 +34,7 @@ const click = async (name: string) => {
 };
 
 describe('an agent that others need was deleted', () => {
+  beforeAll(() => MatterCard.bring());
   beforeEach(() => {
     openBrowser();
     global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
