@@ -1,9 +1,13 @@
+let mockInner = new Set<string>();
+jest.mock('@/utils/containerNetwork', () => ({ innerInterfaces: async () => mockInner }));
 jest.mock('@/utils/paths', () => ({
   ...jest.requireActual('@/utils/paths'),
   getDataDir: () => jest.requireActual('./fleetMachines').currentDataDir(),
 }));
 
+import { promises as fs } from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import type { AddressInfo } from 'node:net';
 import { setNoticeTransportForTests } from '@/backend/services/fleet/addressNotices';
 import { setEncryptedSetAddresses } from '@/backend/services/fleet/advertised';
@@ -12,7 +16,7 @@ import { getThisMachine } from '@/backend/services/fleet/identity';
 import { handleCard } from '@/backend/services/fleet/protocol';
 import { applyReach, changeReachSettings, reachView, setReachDepsForTests, startReach, stopReach } from '@/backend/services/fleet/reach';
 import { parseReachPatch, readReach } from '@/backend/services/fleet/reachStore';
-import { fleetSavesSettled } from '@/backend/services/fleet/store';
+import { fleetFile, fleetSavesSettled } from '@/backend/services/fleet/store';
 import { waitUntil } from '../helpers/waitFor';
 import { makeMachine, removeMachines, SEAL_SECRET, type TestMachine } from './fleetMachines';
 import { isRunning, makeFakePrograms, type FakePrograms } from './fleetTunnelPrograms';
@@ -63,6 +67,23 @@ afterAll(async () => {
 });
 
 describe('reach settings', () => {
+  it('offers no address of its own inside Docker, and says that somebody has to set the one to use', async () => {
+    mockInner = new Set(Object.keys(os.networkInterfaces()));
+    try {
+      const view = await machine.run(() => changeReachSettings({ network: true }));
+      expect(view).toMatchObject({ listener: { state: 'on', reach: 'network' }, addresses: [], isInsideContainer: true });
+      process.env.FLUJO_FLEET_PUBLIC_URL = 'http://192.168.1.20:4210';
+      const set = await machine.run(() => reachView());
+      expect(set.addresses).toEqual([{ address: 'http://192.168.1.20:4210', kind: 'network', source: 'setting' }]);
+      expect(set.isInsideContainer).toBeUndefined();
+    } finally {
+      delete process.env.FLUJO_FLEET_PUBLIC_URL;
+      mockInner = new Set();
+      await machine.run(() => changeReachSettings({ network: false }));
+      await fs.rm(await machine.run(async () => fleetFile('reach.json')), { force: true });
+    }
+  });
+
   it('starts nothing until a setting asks for it', async () => {
     const view = await machine.run(() => reachView());
     expect(view.settings).toEqual({ network: false, tailscale: false, cloudflare: { enabled: false, mode: 'quick', tokenSaved: false } });

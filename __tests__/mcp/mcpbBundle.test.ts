@@ -495,7 +495,7 @@ describe('installing', () => {
     added(first);
     const v2 = await validBundle({ version: '2.0.0' });
     const review = await look(v2);
-    expect(review.existing).toEqual({ serverName: 'hello-bundle', version: '1.0.0' });
+    expect(review.existing).toEqual({ serverName: 'hello-bundle', version: '1.0.0', hasFiles: false });
     expect(review.userConfig.find((field) => field.key === 'api_key')?.hasSavedSecret).toBe(true);
     expect(review.userConfig.find((field) => field.key === 'mode')?.savedValue).toBe('slow');
 

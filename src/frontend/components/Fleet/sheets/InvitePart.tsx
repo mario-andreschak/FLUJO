@@ -36,8 +36,9 @@ function networkOnWithoutAddress(reach: Pick<FleetReachView, 'settings' | 'addre
 const isHomeNetwork = (address: string) => address.toLowerCase().startsWith('http://');
 
 /** An invitation without an address: offers to let computers on this network reach this one, or names the other ways. */
-function NoAddress({ hasNoNetworkAddress, isOpening, onOpenNetwork, onOpenReach }: {
+function NoAddress({ isInsideContainer, hasNoNetworkAddress, isOpening, onOpenNetwork, onOpenReach }: {
   hasNoNetworkAddress: boolean;
+  isInsideContainer: boolean;
   isOpening: boolean;
   onOpenNetwork: () => void;
   onOpenReach: () => void;
@@ -47,7 +48,8 @@ function NoAddress({ hasNoNetworkAddress, isOpening, onOpenNetwork, onOpenReach 
     <Alert severity="warning">
       <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
         <Typography sx={{ fontWeight: 570 }}>{t('fleet.invite.noAddressTitle')}</Typography>
-        <Typography variant="body2">{t(hasNoNetworkAddress ? 'fleet.invite.noNetworkAddress' : 'fleet.invite.noAddressBody')}</Typography>
+        <Typography variant="body2">{t(isInsideContainer ? 'fleet.invite.container' : hasNoNetworkAddress ? 'fleet.invite.noNetworkAddress' : 'fleet.invite.noAddressBody')}</Typography>
+        {isInsideContainer && <MainButton size="small" onClick={onOpenReach}>{t('fleet.invite.setAddress')}</MainButton>}
         {!hasNoNetworkAddress && <MainButton size="small" disabled={isOpening} onClick={onOpenNetwork}>{t('fleet.reach.network.label')}</MainButton>}
         <Typography variant="body2">{t('fleet.invite.otherWaysHelp')}</Typography>
         <QuietButton size="small" sx={{ ml: -1 }} onClick={onOpenReach}>{t('fleet.invite.otherWays')}</QuietButton>
@@ -64,6 +66,7 @@ export default function InvitePart({ actions, onOpenReach }: { actions: FleetAct
   const [problem, setProblem] = useState<FleetProblem | null>(null);
   const [reachProblem, setReachProblem] = useState<FleetProblem | null>(null);
   const [hasNoNetworkAddress, setHasNoNetworkAddress] = useState(false);
+  const [isInsideContainer, setIsInsideContainer] = useState(false);
   const [left, setLeft] = useState(0);
   const [round, setRound] = useState(0);
   const [copied, setCopied] = useState<boolean>();
@@ -92,6 +95,7 @@ export default function InvitePart({ actions, onOpenReach }: { actions: FleetAct
     }
     setReachProblem(result.data.listener.problem ?? null);
     setHasNoNetworkAddress(networkOnWithoutAddress(result.data));
+    setIsInsideContainer(result.data.isInsideContainer === true);
     again();
   };
 
@@ -104,6 +108,7 @@ export default function InvitePart({ actions, onOpenReach }: { actions: FleetAct
       <Typography color="textSecondary">{t('fleet.invite.intro')}</Typography>
       {!address && (
         <NoAddress
+          isInsideContainer={isInsideContainer}
           hasNoNetworkAddress={hasNoNetworkAddress}
           isOpening={actions.isPending('reach-network') || actions.isPending('invite')}
           onOpenNetwork={() => { void openNetwork(); }}

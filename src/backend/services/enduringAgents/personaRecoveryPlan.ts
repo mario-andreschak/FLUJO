@@ -31,7 +31,8 @@ export interface PersonaRecoveryRestorePlan {
 export interface PersonaRecoveryPlannedFile extends PersonaRecoveryFile { personaId?: string }
 export interface PersonaRecoveryPlanOptions {
   signal?: AbortSignal;
-  onProgress?: (bytesDone: number, bytesTotal: number) => void;
+  /** `roomToCome` is what the rest will take on the disk, when it is not what is left. */
+  onProgress?: (bytesDone: number, bytesTotal: number, roomToCome?: number) => void;
 }
 /** The archive itself stays in the restored workspace. */
 export const PERSONA_RECOVERY_SOURCE = 'db/persona-recovery/source.zip';

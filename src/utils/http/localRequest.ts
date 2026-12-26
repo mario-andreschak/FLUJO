@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { currentActor } from '../../backend/services/accounts/context';
+import { containerCallers, isCallerNoted, isPassedOnFromThisComputer } from './callers';
 import { getExposureMode, type ExposureMode } from './exposureMode';
 
 /**
@@ -218,7 +219,8 @@ function isLoopbackAddress(value: string): boolean {
  *   - `forwarded` / `x-real-ip` are never synthesized by Next => presence is proof;
  *   - `x-forwarded-host` mirrors Host => a DIFFERENT value means a proxy rewrote it;
  *   - `x-forwarded-for` mirrors the socket peer => any non-loopback hop, or a
- *     multi-hop chain, means the peer is not a local client;
+ *     multi-hop chain, means the peer is not a local client, unless Docker
+ *     passes on a port that only this computer reaches (callers.ts);
  *   - `x-forwarded-proto` is `http` for FLUJO's local listener => `https`
  *     indicates a TLS-terminating proxy.
  */
@@ -238,8 +240,8 @@ export function hasUntrustedForwarding(request: Request): boolean {
   const forwardedFor = request.headers.get('x-forwarded-for');
   if (forwardedFor !== null) {
     const hops = forwardedFor.split(',').map(hop => hop.trim()).filter(Boolean);
-    if (hops.length > 1) return true;
-    if (hops.some(hop => !isLoopbackAddress(hop))) return true;
+    if (hops.length > 1 || !isCallerNoted(request)) return true;
+    if (hops.some(hop => !isLoopbackAddress(hop) && !isPassedOnFromThisComputer(request, hop))) return true;
   }
 
   const forwardedProto = request.headers.get('x-forwarded-proto');
@@ -280,6 +282,12 @@ export function nonLocalResponse(): NextResponse {
   );
 }
 
+/** FLUJO in Docker is asked at localhost, but nothing tells it that only this computer reaches its port. */
+export function mayBeAtUnknownComputer(request: Request): boolean {
+  return containerCallers() !== undefined && getExposureMode() === 'localhost'
+    && isLoopbackRequest(request.headers.get('host'), request.headers.get('origin'));
+}
+
 /**
  * Returns a 403 NextResponse when the request's Host/Origin fail the localhost /
  * DNS-rebinding check, or `null` when the request may proceed. Mirrors the
@@ -316,6 +324,9 @@ export function assertLocalRequest(
       && isLoopbackRequest(request.headers.get('host'), request.headers.get('origin'))
     : isLocalRequest(request.headers.get('host'), request.headers.get('origin'));
   if (allowed) return null;
+  if (options.strictLoopback && mayBeAtUnknownComputer(request)) {
+    return NextResponse.json({ error: 'FLUJO runs in Docker and cannot see that you are at this computer.', code: 'COMPUTER_UNKNOWN' }, { status: 403 });
+  }
   return options.thisComputerOnly
     ? NextResponse.json({ error: 'This works only on the computer FLUJO runs on.', code: 'THIS_COMPUTER_ONLY' }, { status: 403 })
     : nonLocalResponse();

@@ -6,6 +6,7 @@ import { POST as bringBack } from '@/app/api/restore/route';
 import { POST as turnOnPeople } from '@/app/api/accounts/mode/route';
 import { loadAccountsState } from '@/backend/services/accounts/store';
 import { STORAGE_KEYS } from '@/backend/services/backups/layout';
+import { flowService } from '@/backend/services/flow';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { ORDINARY_BACKUP_SELECTIONS } from '@/backend/services/workspace/backupExport';
 import { BACKUP_PARTS } from '@/frontend/components/Settings/BackupParts';
@@ -168,6 +169,26 @@ it('lets automations act for the person who brings them back', async () => {
   const [cookie] = signedIn.headers.get('set-cookie')!.split(';');
   await restore(await backup(['automations'], cookie), OTHER_COMPUTER, ['automations'], cookie);
   expect((await automationsOf(OTHER_COMPUTER))[0].startedBy).toBe((await loadAccountsState()).accounts!.users[0].id);
+});
+
+it('brings agents and automations back with the name their app got since', async () => {
+  const letters = { transport: 'stdio', command: 'letters', args: [], disabled: true };
+  await make(automation('New letters', { type: 'mcp-event', serverName: 'letters', source: 'claude-channel', eventName: '', secret: '' }, { enabled: false }));
+  await runWithWorkspace(HERE, async () => {
+    await saveItem(StorageKey.MCP_SERVERS, { letters });
+    await flowService.saveFlow({
+      id: 'writer', name: 'Writer', edges: [],
+      nodes: [{ id: 'tools', type: 'mcp', position: { x: 0, y: 0 }, data: { type: 'mcp', label: 'Tools', properties: { boundServer: 'letters' } } }],
+    });
+  });
+  const file = await backup();
+  const now = Date.now();
+  await runWithWorkspace(HERE, () => saveItem(StorageKey.MCP_SERVERS, { post: { ...letters, formerNames: [{ name: 'letters', until: now }], nameSince: now } }));
+  await restore(file, HERE, ORDINARY_BACKUP_SELECTIONS);
+  expect(await automationsOf(HERE)).toMatchObject([{ name: 'New letters', trigger: { serverName: 'post' } }]);
+  const [writer] = await runWithWorkspace(HERE, async () => (await flowService.loadFlows()).filter(({ id }) => id === 'writer'));
+  expect(writer.nodes[0].data.properties).toMatchObject({ boundServer: 'post' });
+  expect(Object.keys(await runWithWorkspace(HERE, () => loadItem<object>(StorageKey.MCP_SERVERS, {})))).not.toContain('letters');
 });
 
 it('brings settings back, except for what belongs to the computer', async () => {

@@ -342,12 +342,12 @@ const recordsFor = async (dataRoot, env) => (await readInstanceRecords(localInst
 
 /**
  * The other FLUJOs that work with this data folder, as far as their records say. After a kill, a record can name a process
- * that is another program by now.
+ * that is another program by now, or this one.
  * @param {{ dataRoot: string, env?: Record<string, string | undefined>, runs?: (pid: number) => boolean }} options
  * @returns {Promise<Array<{ appRoot: string }>>}
  */
 export const otherInstances = async ({ dataRoot, env = process.env, runs = processRuns }) => (await recordsFor(dataRoot, env))
-  .filter((record) => record.instanceId !== env.FLUJO_LOCAL_INSTANCE_ID && typeof record.appRoot === 'string' && runs(record.pid));
+  .filter((record) => record.instanceId !== env.FLUJO_LOCAL_INSTANCE_ID && record.pid !== process.pid && typeof record.appRoot === 'string' && runs(record.pid));
 
 /**
  * The JSON a program on this computer answers with, or null. AbortSignal.timeout does not keep the process alive, so a
