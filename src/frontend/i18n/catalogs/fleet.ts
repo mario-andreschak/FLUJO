@@ -3,15 +3,6 @@ import type { MessageRow } from '../schema';
 // Columns: English, Spanish, German, French, Italian, Portuguese (Brazil), Simplified Chinese.
 export const fleetMessageRows = {
 
-  'fleet.page.loadFailed': [
-    "Your machines could not be loaded.",
-    "No se pudieron cargar tus máquinas.",
-    "Deine Rechner konnten nicht geladen werden.",
-    "Impossible de charger vos machines.",
-    "Non è stato possibile caricare le tue macchine.",
-    "Não foi possível carregar suas máquinas.",
-    "无法加载你的机器。",
-  ],
   'fleet.secrets.basicTitle': [
     "The keys for your machines have basic protection on this computer",
     "Las claves de tus máquinas solo tienen protección básica en este ordenador",

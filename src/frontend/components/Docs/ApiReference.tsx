@@ -19,7 +19,7 @@ import {
   workspaceHeaderForReference,
 } from './apiEndpoints';
 import { saveAsFile } from '@/frontend/utils/saveAsFile';
-import { Field, PageHead, QuietButton, WayUp } from '@/frontend/components/ui';
+import { Field, Found, PageHead, QuietButton, WayUp } from '@/frontend/components/ui';
 import { ADDRESSES_PAGE } from '@/frontend/components/ui/pageMargins';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import StickySearchBar from '@/frontend/components/shared/StickySearchBar';
@@ -241,6 +241,7 @@ export default function ApiReference() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
+          <Found search={query} count={filteredGroups.reduce((sum, { endpoints }) => sum + endpoints.length, 0)} />
         </ForOneself>
       </StickySearchBar>
 

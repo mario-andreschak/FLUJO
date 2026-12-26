@@ -21,7 +21,7 @@ import type { MCPToolResponse } from '@/shared/types/mcp';
 import type { MCPToolParameterPresets } from '@/shared/types/mcp';
 import ToolParameterPresetsEditor from '@/frontend/components/mcp/ToolParameterPresetsEditor';
 import { extractUiResourceUri } from '@/shared/utils/mcpApps';
-import { Field, Raw } from '@/frontend/components/ui';
+import { Field, Found, Raw } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import {
@@ -146,6 +146,7 @@ const MCPNodeToolList: React.FC<MCPNodeToolListProps> = ({
           onChange={(event) => setSearch(event.target.value)}
           sx={{ mb: 2 }}
         />
+        <Found search={search} count={filteredTools.length} />
       </ForOneself>
 
       {filteredTools.length === 0 ? (

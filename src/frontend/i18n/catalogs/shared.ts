@@ -162,6 +162,10 @@ export const sharedMessageRows = {
   'ui.moreOptions': ['More options', 'Más opciones', 'Weitere Optionen', 'Plus d’options', 'Altre opzioni', 'Mais opções', '更多选项'],
   'notRead.page': ['This page could not be loaded.', 'No se pudo cargar esta página.', 'Diese Seite konnte nicht geladen werden.', 'Cette page n’a pas pu être chargée.', 'Non è stato possibile caricare questa pagina.', 'Não foi possível carregar esta página.', '无法加载此页面。'],
   'notRead.old': ['What you see here may be out of date.', 'Lo que ves aquí puede no estar al día.', 'Was hier steht, ist vielleicht nicht mehr aktuell.', 'Ce que vous voyez ici n’est peut-être plus à jour.', 'Quello che vedi qui potrebbe non essere aggiornato.', 'O que você vê aqui pode estar desatualizado.', '这里显示的内容可能不是最新的。'],
+  'notRead.oldSince': [
+    'What you see here is from {when} and may be out of date.', 'Lo que ves aquí es de {when} y puede no estar al día.', 'Was hier steht, ist von {when} und vielleicht nicht mehr aktuell.',
+    'Ce qui s’affiche ici date de {when} et n’est peut-être plus à jour.', 'Quello che vedi qui è di {when} e potrebbe non essere aggiornato.', 'O que você vê aqui é de {when} e pode estar desatualizado.', '这里显示的是 {when} 的内容，可能不是最新的。',
+  ],
   'notRead.error': ['FLUJO ran into a problem (error {status}). It keeps trying.', 'FLUJO tuvo un problema (error {status}). Lo sigue intentando.', 'In FLUJO ist ein Fehler aufgetreten (Fehler {status}). Es wird weiter versucht.', 'FLUJO a rencontré un problème (erreur {status}). Il continue d’essayer.', 'FLUJO ha avuto un problema (errore {status}). Continua a provare.', 'O FLUJO teve um problema (erro {status}). Ele continua tentando.', 'FLUJO 遇到了问题（错误 {status}）。它会继续尝试。'],
   'ui.tryAgain': ['Try again', 'Intentar de nuevo', 'Noch einmal versuchen', 'Réessayer', 'Riprova', 'Tentar de novo', '重试'],
   'ui.undo': ['Undo', 'Deshacer', 'Rückgängig', 'Annuler', 'Annulla', 'Desfazer', '撤销'],

@@ -1,4 +1,4 @@
-export default {
+const fieldWithLabelAbove = {
   meta: {
     type: 'problem',
     docs: { description: 'Fields come from ui/Field.tsx, so that their label stands above them everywhere' },
@@ -21,3 +21,5 @@ export default {
     };
   },
 };
+
+export default fieldWithLabelAbove;

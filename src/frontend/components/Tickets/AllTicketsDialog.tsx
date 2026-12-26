@@ -15,7 +15,7 @@ import {
 } from '@mui/material';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { Field, QuietButton, Sheet } from '@/frontend/components/ui';
+import { Field, Found, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ticketService } from '@/frontend/services/ticket';
 import { createLogger } from '@/utils/logger';
@@ -208,6 +208,7 @@ export function AllTicketsDialog({ open, initialLabel, onAsk, onClose, onChanged
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
+              <Found search={search} count={total} />
               <ToggleButtonGroup
                 size="small"
                 exclusive

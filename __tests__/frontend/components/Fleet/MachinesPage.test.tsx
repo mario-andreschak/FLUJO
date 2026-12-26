@@ -241,7 +241,7 @@ describe('when the machines cannot be read again', () => {
     showPage({ failRefresh: true });
     await row('Home server');
     FakeEventSource.push({ id: 'live-1', at: new Date().toISOString(), kind: 'machine.state', machineId: IDS.home, text: 'Home server is busy.' });
-    expect(await screen.findByText(/^Could not ask again/, undefined, { timeout: 4_000 })).toBeInTheDocument();
+    expect(await screen.findByText(/^What you see here is from \d/, undefined, { timeout: 4_000 })).toBeInTheDocument();
     expect(await row('Home server')).toBeInTheDocument();
   });
 
@@ -254,7 +254,7 @@ describe('when the machines cannot be read again', () => {
     FakeEventSource.push({ id: 'live-1', at: new Date().toISOString(), kind: 'machine.state', machineId: IDS.home, text: 'Home server is busy.' });
     await waitFor(() => expect(reads()).toBeGreaterThan(before), { timeout: 4_000 });
     await act(async () => {});
-    expect(screen.queryByText(/^Could not ask again/)).toBeNull();
+    expect(screen.queryByText(/^What you see here is from/)).toBeNull();
     isReached.mockRestore();
   });
 
@@ -461,8 +461,8 @@ describe('a computer without a key store (#1936, #1937)', () => {
   it('gives the real advice for locked keys also when the page cannot open', async () => {
     const de = speak('de');
     showPage({ failOverview: locked });
-    expect(await screen.findByText(de('fleet.page.loadFailed'))).toBeInTheDocument();
-    expect(screen.getByText(de('fleet.problemCode.KEY_STORE_LOCKED.action'))).toBeInTheDocument();
+    expect(await screen.findByText(de('notRead.page'))).toBeInTheDocument();
+    expect(screen.getByText(said => said.includes(de('fleet.problemCode.KEY_STORE_LOCKED.action')))).toBeInTheDocument();
     expect(de('fleet.problemCode.KEY_STORE_LOCKED.action')).toMatch(/Wiederherstellungsschlüssel/);
   });
 

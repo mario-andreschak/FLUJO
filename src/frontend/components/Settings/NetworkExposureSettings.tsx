@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from 'react';
-import { Alert, Box } from '@mui/material';
+import { Alert, Box, Typography } from '@mui/material';
 import { sandboxEndpointCache } from '@/frontend/components/Chat/appViewEndpoints';
 import { StartAgain } from '@/frontend/components/NewVersion/StartAgain';
 import WhenRead from '@/frontend/components/shared/WhenRead';
@@ -97,13 +97,13 @@ function Exposure({ running, reading, reloadPage }: { running: NetworkExposure; 
       {notSaved !== undefined && <Alert severity="error" sx={{ mt: 1 }}>{wordsOf(notSaved)}</Alert>}
       {needsSignIn && (
         <Box sx={{ mt: 1 }}>
-          <Alert severity="info" sx={{ mb: 2 }}>{t('people.reach.signInFirst')}</Alert>
+          <Typography sx={{ mb: 2 }}>{t('people.reach.signInFirst')}</Typography>
           <TurnOnForm reloadPage={() => void saveWhatWaits()} />
         </Box>
       )}
       {!needsSignIn && running.active !== chosen && <Box sx={{ mt: 1 }}><StartAgain why={t('settings.network.restartRequired')} /></Box>}
       {!waiting && isOpen && <CloseForOthers exposure={running} readAgain={reading.readAgain} />}
-      {running.installMode === 'container' && isOpen && <Alert severity="warning" sx={{ mt: 1 }}>{t('settings.network.containerPorts')}</Alert>}
+      {running.installMode === 'container' && isOpen && <Typography color="textSecondary" sx={{ mt: 1 }}>{t('settings.network.containerPorts')}</Typography>}
       {needsAppViewAddress && (
         <ServerAddressField
           name="FLUJO_MCP_APP_SANDBOX_PUBLIC_URL"

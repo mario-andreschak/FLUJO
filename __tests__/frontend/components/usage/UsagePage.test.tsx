@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import UsagePage from '@/frontend/components/usage/UsagePage';
+import { reach } from '@/frontend/services/reach';
 import { dayAfter } from '@/frontend/services/statistics';
 import { installChangeStream } from '../../../helpers/changeStream';
 import { answers, plan, renderAgain, renderAt, row, summary, TODAY, tokens, usage } from './usageFixtures';
@@ -9,6 +10,7 @@ jest.mock('@/frontend/services/reach');
 jest.mock('next/navigation', () => jest.requireActual('../../navigationOfTheWindow').navigationOfTheWindow());
 
 const realFetch = global.fetch;
+beforeEach(() => { jest.mocked(reach).is.mockReturnValue(true); });
 afterEach(() => {
   jest.useRealTimers();
   global.fetch = realFetch;
@@ -227,12 +229,11 @@ it('keeps the numbers it has when reading again fails, and tries again', async (
   expect(await screen.findByText('Claude')).toBeInTheDocument();
   isDown = true;
   fireEvent.click(screen.getByRole('tab', { name: 'By agent' }));
-  expect(await screen.findByText(/could not be read. FLUJO keeps trying/)).toBeInTheDocument();
-  expect(screen.getByText(/Below are still the numbers from before\./)).toBeInTheDocument();
+  expect(await screen.findByText(/may be out of date\..*keeps trying\./)).toBeInTheDocument();
   expect(screen.getByText('Claude')).toBeInTheDocument();
   isDown = false;
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-  await waitFor(() => expect(screen.queryByText(/could not be read/)).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByText(/may be out of date/)).not.toBeInTheDocument());
 });
 
 it('says so while older days are still being added up', async () => {
@@ -241,16 +242,16 @@ it('says so while older days are still being added up', async () => {
   expect(await screen.findByText(/The numbers are right/)).toBeInTheDocument();
 });
 
-it('says why when reading takes very long', async () => {
+it('says that it takes longer than usual, and no reason nobody told it', async () => {
   jest.useFakeTimers();
   try {
     answers(() => new Promise(() => undefined));
     open();
     await act(() => jest.advanceTimersByTimeAsync(2_000));
     expect(screen.getByRole('progressbar', { name: 'Reading the numbers' })).toBeInTheDocument();
-    expect(screen.queryByText(/adding up older days/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/taking longer than usual/)).not.toBeInTheDocument();
     await act(() => jest.advanceTimersByTimeAsync(4_000));
-    expect(screen.getByText(/adding up older days/)).toBeInTheDocument();
+    expect(screen.getByText(/taking longer than usual/)).toBeInTheDocument();
   } finally {
     jest.useRealTimers();
   }
