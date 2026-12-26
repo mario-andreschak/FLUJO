@@ -1,4 +1,5 @@
 // The apps a run works with, also when one of them was deleted meanwhile.
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { workStartedAt } from '@/backend/execution/flow/conversationStateRegistry';
 import { bringBackDeletedApps } from '@/backend/services/mcp/deletedApps';
 import type { Flow } from '@/shared/types/flow';
@@ -19,11 +20,11 @@ function appsAtStep({ nodes, edges }: Flow, stepId: string | undefined): Set<str
  * the next step that are not here, so that the talk can say so.
  */
 export async function keepAppsOfRun(state: SharedState): Promise<string[]> {
-  const { flowSnapshot } = state;
-  if (!flowSnapshot) return [];
-  const gone = await bringBackDeletedApps([...new Set(flowSnapshot.nodes.flatMap(appsOfStep))], workStartedAt(state));
+  const agent = await agentOfChat(state);
+  if (!agent) return [];
+  const gone = await bringBackDeletedApps([...new Set(agent.nodes.flatMap(appsOfStep))], workStartedAt(state));
   if (gone.length === 0) return [];
-  const atStep = appsAtStep(flowSnapshot, state.currentNodeId);
+  const atStep = appsAtStep(agent, state.currentNodeId);
   return gone.filter((name) => atStep.has(name));
 }
 
