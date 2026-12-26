@@ -42,7 +42,8 @@ test('a workspace startup that failed counts only until a later attempt succeeds
   assert.equal(startupStillFailing(`${succeeded}${failed}`), true);
   const app = readFileSync(path.join(ROOT, 'src/instrumentation-node.ts'), 'utf8');
   assert.ok(app.includes("'Server startup: all workspaces initialized'"), 'the app still prints the line this check waits for');
-  assert.ok(app.includes('`Server startup: ${step} failed') && app.includes("'workspace initialization'"), 'the app still prints the failure this check looks for');
+  const retries = readFileSync(path.join(ROOT, 'src/backend/startup.ts'), 'utf8');
+  assert.ok(retries.includes('`Server startup: ${step} failed') && app.includes("'workspace initialization'"), 'the app still prints the failure this check looks for');
 });
 
 test('viewports and routes are checked before a browser starts', () => {
