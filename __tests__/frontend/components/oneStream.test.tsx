@@ -127,14 +127,19 @@ describe.each([['with locks of the browser', true], ['at an address without them
   });
 
   it('hear what changed also while the chats are closed, and whoever wants those asks again', async () => {
-    const [chats, changes] = [openWindow({ page: { chat: 'a' } }), openWindow({ changes: true })];
+    const changes = openWindow({ changes: true });
     await passTime(2_000);
-    only().say('hello', { life: 'one', pingEvery: 2_000, now: Date.now(), from: { chats: {} }, leftOut: ['page'] });
-    only().changed('keys');
+    only().say('hello', hello({}));
+    const chats = openWindow({ page: { chat: 'a' } });
+    await passTime(100);
+    const [, both] = stream.open();
+    expect(both.url).toContain('chat=a&from=&changes=too');
+    both.say('hello', { ...hello({}), leftOut: ['page'] });
+    both.changed('keys');
     await passTime(1_000);
-    expect([chats.lost, changes.lost]).toEqual([1, 0]);
-    expect(changes.words()).toEqual(['hello', 'changed']);
-    expect(only().closed).toBe(false);
+    expect([changes.lost, chats.lost]).toEqual([0, 1]);
+    expect(changes.words()).toEqual(['hello', 'hello', 'changed']);
+    expect(only()).toBe(both);
     chats.close();
     changes.close();
   });
