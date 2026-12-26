@@ -1,5 +1,6 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { translate } from '@/frontend/i18n';
 import WorkspaceMenu from '@/frontend/components/WorkspaceMenu';
 import { RequestError } from '@/frontend/utils/request';
 import { showDetails } from '../../helpers/showDetails';
@@ -166,8 +167,8 @@ describe('the menu of the workspaces', () => {
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await act(async () => { refuse(new RequestError('The disk is full.', 500)); });
-    expect(await screen.findByRole('alert')).toHaveTextContent('The disk is full.');
+    await act(async () => { refuse(new RequestError({ error: 'ENOSPC', code: 'disk-full' }, 500)); });
+    expect(await screen.findByRole('alert')).toHaveTextContent(translate('en', 'problem.disk-full'));
     expect(removeWorkspace).toHaveBeenCalledTimes(1);
   });
 });

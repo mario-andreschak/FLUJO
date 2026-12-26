@@ -1,13 +1,12 @@
 import { formatList, translate, type TranslationValues } from '@/frontend/i18n/core';
-import { DEFAULT_LOCALE, resolveLocale } from '@/frontend/i18n/locales';
 import { messageRows, type TranslationKey } from '@/frontend/i18n/messages';
+import { pageLocale, pageWords } from '@/frontend/i18n/pageWords';
 import type { ProblemValues } from '@/shared/refusal';
 
 type Answer = Readonly<Record<string, unknown>>;
 
 const isRecord = (value: unknown): value is Answer => typeof value === 'object' && value !== null;
 const firstText = (...values: unknown[]) => values.find((value): value is string => typeof value === 'string' && value !== '');
-const pageLocale = () => resolveLocale(globalThis.document?.documentElement.lang) ?? DEFAULT_LOCALE;
 
 /**
  * The parts of an answer that say why. Routes for other programs put them into `error`, the ones about machines into
@@ -67,7 +66,7 @@ export class RequestError extends Error {
     const told = toldReason(answer);
     const words = firstText(reason.error, [reason.message, reason.action].filter(Boolean).join(' ')) ?? `HTTP ${status}`;
     const general = byStatus[status];
-    super(told ? reasonText(told) : reasonText(general && translate(pageLocale(), general), words));
+    super(told ? reasonText(told) : reasonText(general && pageWords(general), words));
     this.name = 'RequestError';
     this.code = codeIn(reason);
     this.told = told;
@@ -84,7 +83,7 @@ export function reasonParts(reason: string): { says?: string; details?: string }
 
 /** Why something did not work, for `reasonParts`. */
 export function reasonOf(error: unknown): string {
-  if (error instanceof TypeError) return reasonText(translate(pageLocale(), 'chat.page.notReached'), error.message);
+  if (error instanceof TypeError) return reasonText(pageWords('chat.page.notReached'), error.message);
   if (error instanceof RequestError) return error.message;
   const words = error instanceof Error ? error.message : String(error);
   return words.includes('\n') ? reasonText(undefined, words) : words;

@@ -415,7 +415,8 @@ class MCPService {
       const cancelled = error instanceof Error && error.name === 'AbortError';
       return {
         success: false,
-        error: cancelled ? 'Tool call cancelled' : 'Failed to call tool',
+        error: error instanceof Error ? error.message : String(error),
+        ...(error instanceof TypeError ? { statusCode: 503 } : {}),
         errorType: cancelled ? 'cancelled' : undefined,
       };
     }

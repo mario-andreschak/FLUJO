@@ -75,7 +75,7 @@ export default function NetworkExposureSettings({ reloadPage = reloadWholePage }
           { value: 'public', label: t('settings.network.public') },
         ]}
       />
-      {notSaved !== undefined && <Alert severity="error" sx={{ mt: 1 }}><NotSaved cause={notSaved} /></Alert>}
+      {notSaved !== undefined && <NotSaved cause={notSaved} />}
       {needsSignIn && (
         <Box sx={{ mt: 1 }}>
           <Alert severity="info" sx={{ mb: 2 }}>{t('people.reach.signInFirst')}</Alert>

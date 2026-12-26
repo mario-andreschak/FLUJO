@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import FirstOwnerPairing from '@/frontend/components/FirstOwnerPairing';
 import { I18nProvider, useI18n } from '@/frontend/contexts/I18nContext';
 import { forgetWhatHasNoPerson } from '@/frontend/utils/leftBehind';
@@ -57,7 +57,7 @@ function OwnerLogin() {
   const [password, setPassword] = useState('');
   const [mode, setMode] = useState<AccountMode>('off');
   const [signedInAs, setSignedInAs] = useState<string | null>(null);
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState<ReactNode>();
   const [busy, setBusy] = useState(false);
   const requestRef = useRef<AbortController | null>(null);
   const generation = useRef(0);
@@ -82,7 +82,7 @@ function OwnerLogin() {
     const captured = generation.current;
     const current = () => captured === generation.current && !request.signal.aborted;
     setBusy(true);
-    setMessage('');
+    setMessage(undefined);
     try {
       const response = await fetch('/api/owner/session', {
         method: 'POST', credentials: 'same-origin', signal: request.signal,
@@ -120,7 +120,7 @@ function OwnerLogin() {
     const captured = generation.current;
     const current = () => captured === generation.current && !request.signal.aborted;
     setBusy(true);
-    setMessage('');
+    setMessage(undefined);
     try {
       const response = await fetch('/api/accounts/session', {
         method: 'POST', credentials: 'same-origin', signal: request.signal,
@@ -131,7 +131,7 @@ function OwnerLogin() {
       if (response.ok) { forgetWhatHasNoPerson(); router.replace(returnDestination()); router.refresh(); return; }
       const body = await readBody(response);
       if (!current()) return;
-      setMessage(new RequestError(body, response.status).message);
+      setMessage(<Reason>{new RequestError(body, response.status).message}</Reason>);
     } catch { if (current()) setMessage(t('signIn.owner.account.unreachable')); }
     finally {
       if (captured === generation.current) { setPassword(''); setBusy(false); requestRef.current = null; }
@@ -180,7 +180,7 @@ function OwnerLogin() {
       <button type="button" disabled={busy} onClick={accountSignOut} className="mt-4 rounded border px-4 py-2">
         {t('signIn.owner.signOut')}
       </button>
-      {message && <div role="status" className="mt-4"><Reason>{message}</Reason></div>}
+      {message && <div role="status" className="mt-4">{message}</div>}
     </main>;
   }
 
@@ -195,7 +195,7 @@ function OwnerLogin() {
       <button type="submit" disabled={busy} className="rounded border px-4 py-2">{t('signIn.owner.submit')}</button>
     </form>
     <button type="button" disabled={busy} onClick={logout} className="mt-4 rounded border px-4 py-2">{t('signIn.owner.signOut')}</button>
-    {message && <div role="status" className="mt-4"><Reason>{message}</Reason></div>}
+    {message && <div role="status" className="mt-4">{message}</div>}
     <FirstOwnerPairing />
   </main>;
 }

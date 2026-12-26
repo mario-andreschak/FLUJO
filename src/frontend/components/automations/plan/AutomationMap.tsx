@@ -58,18 +58,7 @@ function Drawing({ map, isShown, mode, followedId, onFollow, whenOf }: Omit<Auto
   const followed = useMemo(() => followedId ? followedFrom(map, followedId) : undefined, [map, followedId]);
   const agentNames = useMemo(() => new Map(map.flows.map(({ flow }) => [flow.id, flow.name])), [map.flows]);
   const names = useNames(agentNames);
-  const graph = useMemo(() => (mode === 'simple' ? buildSimpleMap : buildStepsMap)(map, followed, isShown, {
-    workspaceLabel: t('automations.plan.own'),
-    workspaceDescription: '',
-    sharedContentLabel: t('automations.map.shared'),
-    flowCount: count => tp('automations.map.agents', count),
-    relationThen: t('automations.map.then'),
-    relationOnError: t('automations.map.onError'),
-    relationCompletedOrError: t('automations.map.always'),
-    relationSubflow: t('automations.map.helper'),
-    relationParallelSubflow: t('automations.map.helpers'),
-    appNames: names.apps,
-  }), [mode, map, followed, isShown, t, tp, names]);
+  const graph = useMemo(() => (mode === 'simple' ? buildSimpleMap : buildStepsMap)(map, followed, { t, tp, appNames: names.apps }, isShown), [mode, map, followed, isShown, t, tp, names]);
   const actions = useMemo<MapActionsValue>(() => ({
     followedId,
     whenOf,

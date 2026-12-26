@@ -260,7 +260,7 @@ describe('what waits for the person', () => {
       kind: 'decision', text: 'Failed', actions: ['retry'],
       options: { error: { message: 'raw words', code: 'HOST_ACCESS_REQUIRED', errorClass: 'authorization' } },
     });
-    const card = screen.getByRole('region', { name: /^Only people who may use the computer FLUJO runs on can start this/ });
+    const card = screen.getByRole('region', { name: /^Only someone who may use the computer FLUJO runs on can do this/ });
     expect(within(card).getAllByRole('button').map(button => button.textContent)).toEqual(['Details', 'Try again']);
     expect(within(card).queryByRole('link')).toBeNull();
     expect(within(card).queryByText(/Try again\./)).toBeNull();

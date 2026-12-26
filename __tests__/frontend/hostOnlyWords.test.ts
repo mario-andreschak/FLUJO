@@ -1,3 +1,4 @@
+/** @jest-environment ./jest.environment.jsdom.cjs */
 import { runState } from '@/frontend/components/automations/page/automationState';
 import { SUPPORTED_LOCALES } from '@/frontend/i18n/locales';
 import { reasonParts, RequestError } from '@/frontend/utils/request';
