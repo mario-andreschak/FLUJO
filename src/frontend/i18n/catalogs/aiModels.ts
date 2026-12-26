@@ -127,8 +127,8 @@ export const aiModelsMessageRows = {
   'aiModels.standIn.nobody': ['Wait and try again', 'Esperar e intentarlo de nuevo', 'Warten und noch einmal versuchen', 'Attendre et réessayer', 'Aspetta e riprova', 'Esperar e tentar de novo', '等待并重试'],
   'aiModels.standIn.use': ['Use {name} instead', 'Usar {name} en su lugar', 'Stattdessen {name} benutzen', 'Utiliser {name} à la place', 'Usa invece {name}', 'Usar {name} no lugar', '改用 {name}'],
 
-  'aiModels.details.signIn': ['Sign-in and technical details', 'Acceso y detalles técnicos', 'Anmeldung und technische Einzelheiten', 'Connexion et détails techniques', 'Accesso e dettagli tecnici', 'Acesso e detalhes técnicos', '登录和技术细节'],
-  'aiModels.details.technical': ['Technical details', 'Detalles técnicos', 'Technische Einzelheiten', 'Détails techniques', 'Dettagli tecnici', 'Detalhes técnicos', '技术细节'],
+  'aiModels.details.signIn': ['Sign-in and technical details', 'Acceso y detalles técnicos', 'Anmeldung und technische Details', 'Connexion et détails techniques', 'Accesso e dettagli tecnici', 'Acesso e detalhes técnicos', '登录和技术细节'],
+  'aiModels.details.technical': ['Technical details', 'Detalles técnicos', 'Technische Details', 'Détails techniques', 'Dettagli tecnici', 'Detalhes técnicos', '技术细节'],
   'aiModels.isConnected': ['{name} is connected', '{name} está conectada', '{name} ist verbunden', '{name} est connectée', '{name} è collegata', '{name} está conectada', '{name} 已连接'],
   'aiModels.connection.saved': ['The connection is saved.', 'La conexión está guardada.', 'Die Verbindung ist gespeichert.', 'La connexion est enregistrée.', 'Il collegamento è salvato.', 'A conexão está salva.', '连接已保存。'],
   'aiModels.connection.useUsual': ['Use {address}', 'Usar {address}', '{address} nehmen', 'Utiliser {address}', 'Usa {address}', 'Usar {address}', '使用 {address}'],
