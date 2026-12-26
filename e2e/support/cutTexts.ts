@@ -9,6 +9,7 @@ interface CutText {
 /** Runs in the page: marks every element whose text a person cannot see completely, and says how it is cut. */
 function findCutTexts(): CutText[] {
   const TOLERANCE = 1.5;
+  window.scrollTo(0, window.scrollY);
   const found = new Map<HTMLElement, string>();
   const styleOf = (element: Element) => getComputedStyle(element);
   const lettersOf = (element: HTMLElement) => (element.innerText || element.textContent || '').trim();

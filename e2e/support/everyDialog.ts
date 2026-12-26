@@ -1,8 +1,13 @@
 import type { Page } from '@playwright/test';
 
 const OPENERS = 'button, [role="button"], [role="combobox"], [role="tab"]';
-const LAYERS = '[role="dialog"], [role="menu"], [role="listbox"], [role="alertdialog"]';
-const ITEMS = '[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]';
+const SHEETS = '[role="dialog"], [role="alertdialog"]';
+const LAYERS = `${SHEETS}, [role="menu"], [role="listbox"]`;
+const MENU_ITEMS = '[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]';
+/** A menu of a sheet of a page is the last thing the walk opens. */
+const DEPTH = 3;
+
+const firstLine = (text: string) => text.split('\n')[0].trim();
 
 /** Marks what can be opened from here, once for rows that are alike, and names it. */
 const markOpeners = (page: Page, within: string) => page.evaluate(([openers, inside]) => {
@@ -45,63 +50,73 @@ interface Walk {
   onlyLook: (isOn: boolean) => void;
 }
 
-/** Shows a page, and one after the other everything that a button on it or an entry of its menus opens. */
-export async function walkThrough(page: Page, address: string, { open, look, onlyLook, within = 'main' }: Walk) {
-  const start = async () => {
-    onlyLook(false);
-    await open();
-    await settled(page);
-    await unfold(page);
-    await settled(page);
-    onlyLook(true);
-    return markOpeners(page, within);
-  };
-  const openers = await start();
-  await look(address);
-  const home = page.url();
-  let isHome = true;
+const opened = (page: Page, what: string) => page.locator(what).filter({ visible: true });
 
-  const goHome = async () => {
-    if (isHome) return;
-    await start();
-    isHome = true;
-  };
-  const press = async (selector: string) => {
-    await page.locator(selector).first().click({ timeout: 2_000 });
-    await settled(page);
-  };
-  const closeLayers = async () => {
-    for (let tries = 0; tries < 3 && await page.locator(LAYERS).filter({ visible: true }).count() > 0; tries += 1) {
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(250);
+/** Shows a page as it stands there once it has loaded, with everything that was folded. */
+export async function showPage(page: Page, { open, onlyLook }: Pick<Walk, 'open' | 'onlyLook'>) {
+  onlyLook(false);
+  await open();
+  await settled(page);
+  await unfold(page);
+  await settled(page);
+  onlyLook(true);
+}
+
+/** Shows a page as `showPage` does, and one after the other everything that a button on it, on its sheets or in its menus opens. */
+export async function walkThrough(page: Page, address: string, { look, within = 'main', ...walk }: Walk) {
+  const seen = new Set<string>();
+
+  /** Goes to a place by the buttons that lead there. Nothing when one of them is not there (any more). */
+  const goTo = async (way: readonly string[]): Promise<boolean> => {
+    await showPage(page, walk);
+    for (const [depth, name] of way.entries()) {
+      if (!await press(name, depth)) return false;
     }
-    isHome = page.url() === home && await page.locator(LAYERS).filter({ visible: true }).count() === 0;
+    return true;
   };
 
-  for (const [index, name] of openers.entries()) {
-    const opener = `[data-opener="${index}"]`;
-    try {
-      await goHome();
-      await press(opener);
-      await look(`${address} › ${name}`);
-      const items = await page.locator(ITEMS).filter({ visible: true }).allInnerTexts();
-      for (const [at, item] of items.entries()) {
-        if (await page.locator(ITEMS).filter({ visible: true }).count() !== items.length) {
-          await closeLayers();
-          await goHome();
-          await press(opener);
-        }
-        await page.locator(ITEMS).filter({ visible: true }).nth(at).click({ timeout: 2_000 });
-        await settled(page);
-        await look(`${address} › ${name} › ${item.split('\n')[0]}`);
-        isHome = false;
-        await closeLayers();
+  const openersOf = async (depth: number): Promise<string[]> => (await opened(page, MENU_ITEMS).count() > 0
+    ? (await opened(page, MENU_ITEMS).allInnerTexts()).map(firstLine)
+    : markOpeners(page, depth === 0 ? within : SHEETS));
+
+  const press = async (name: string, depth: number): Promise<boolean> => {
+    const isMenu = await opened(page, MENU_ITEMS).count() > 0;
+    const at = (await openersOf(depth)).indexOf(name);
+    if (at < 0) return false;
+    const control = isMenu ? opened(page, MENU_ITEMS).nth(at) : page.locator(`[data-opener="${at}"]`);
+    const isPressed = await control.click({ timeout: 2_000 }).then(() => true, () => false);
+    await settled(page);
+    return isPressed;
+  };
+
+  const placeNow = async () => JSON.stringify([
+    page.url(), await opened(page, LAYERS).count(), (await openersOf(await opened(page, SHEETS).count())).slice(0, 40),
+  ]);
+
+  const lookBehind = async (way: readonly string[]) => {
+    const names = await openersOf(way.length);
+    const here = await placeNow();
+    let isHere = true;
+    for (const name of new Set(names)) {
+      if (!isHere && !await goTo(way)) return;
+      isHere = false;
+      if (!await press(name, way.length) && !(await goTo(way) && await press(name, way.length))) continue;
+      const there = await placeNow();
+      if (there !== here && !seen.has(there)) {
+        seen.add(there);
+        await look([address, ...way, name].join(' › '));
+        const goesOn = await opened(page, `${SHEETS}, ${MENU_ITEMS}`).count() > 0 && await opened(page, '[role="listbox"]').count() === 0;
+        if (way.length + 1 < DEPTH && goesOn) await lookBehind([...way, name]);
       }
-      await closeLayers();
-      if (await page.locator(opener).count() === 0) isHome = false;
-    } catch (error) {
-      if (page.isClosed()) throw error;
-      isHome = false;
+      for (let tries = 0; tries < 3 && way.length === 0 && await opened(page, LAYERS).count() > 0; tries += 1) {
+        await page.keyboard.press('Escape');
+        await page.waitForTimeout(200);
+      }
+      isHere = await placeNow() === here;
     }
-  }
+  };
+
+  await goTo([]);
+  await look(address);
+  await lookBehind([]);
 }

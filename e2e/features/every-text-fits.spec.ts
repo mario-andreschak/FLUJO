@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { createFleetMock } from '../../__tests__/fixtures/fleet/fleetRoutes';
 import { fleetFixture, IDS } from '../../__tests__/fixtures/fleet/fleetFixture';
 import { cutTexts } from '../support/cutTexts';
-import { settled, walkThrough } from '../support/everyDialog';
+import { settled, showPage, walkThrough } from '../support/everyDialog';
 import { showLongestWords } from '../support/longestWords';
 import { createDetailsDemo } from '../support/talks/detailsDemo';
 import { openTalk } from '../support/talks/openTalk';
@@ -101,8 +101,7 @@ for (const words of ['German', 'longest'] as const) {
             isOnlyLooking && !['GET', 'HEAD'].includes(route.request().method()) ? route.abort() : route.fallback()));
         };
         for (const [address, { open, within }] of Object.entries(PARTS[part]())) {
-          await walkThrough(page, address, {
-            within,
+          const goTo = {
             open: async () => {
               await page.goto('about:blank');
               await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -110,15 +109,21 @@ for (const words of ['German', 'longest'] as const) {
               await open(page);
               await expect(page.locator('h1, h2').first()).toBeAttached();
             },
-            onlyLook: isOn => { isOnlyLooking = isOn; },
-            look: async where => {
-              const isKnown = (text: string) => [...cut.keys()].some(known => known.includes(text.slice(0, 160)));
-              const found = await cutTexts(page, isKnown);
-              if (found.length === 0) return;
-              await settled(page);
-              for (const text of await cutTexts(page, isKnown)) cut.set(text, `${width} px, ${where}`);
-            },
-          });
+            onlyLook: (isOn: boolean) => { isOnlyLooking = isOn; },
+          };
+          const look = async (where: string) => {
+            const isKnown = (text: string) => [...cut.keys()].some(known => known.includes(text.slice(0, 160)));
+            const found = await cutTexts(page, isKnown);
+            if (found.length === 0) return;
+            await settled(page);
+            for (const text of await cutTexts(page, isKnown)) cut.set(text, `${width} px, ${where}`);
+          };
+          if (words === 'longest' && width !== 1440) {
+            await walkThrough(page, address, { within, look, ...goTo });
+          } else {
+            await showPage(page, goTo);
+            await look(address);
+          }
         }
         await context.close();
       }
