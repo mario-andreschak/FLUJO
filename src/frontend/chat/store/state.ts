@@ -161,7 +161,7 @@ export interface NewWords {
 
 /** Something this person did a moment ago and can still take back. */
 export interface UndoOffer {
-  says: (words: Pick<I18nContextValue, 't' | 'tp'>) => string;
+  says: (words: Pick<I18nContextValue, 't' | 'tp' | 'formatList'>) => string;
   undo: () => void | Promise<void>;
   /** The person did not undo it. */
   letGo?: () => void;

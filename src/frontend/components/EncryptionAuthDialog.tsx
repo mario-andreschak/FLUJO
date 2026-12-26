@@ -23,7 +23,8 @@ import {
 } from '@/frontend/utils/encryptionLock';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import CredentialMigrationRecovery from './CredentialMigrationRecovery';
-import { getSelectedWorkspace, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
+import { readEncryptionStatus } from '@/frontend/utils/encryptionStatus';
+import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import type { TranslationKey } from '@/frontend/i18n';
 import { parseSystemKeyStatus, STORE_NAME_KEYS, type SystemKeyStatus } from './Settings/SystemKeySettings';
 import { useInterval } from '@/frontend/hooks/timing';
@@ -56,9 +57,7 @@ const LOCKED_BY: Readonly<Record<string, Lock['by']>> = {
 const UNKNOWN_SYSTEM_KEY: SystemKeyStatus = { available: null, keptIn: null, recoveryKeySaved: false, problem: null };
 
 async function readLock(workspace: string): Promise<Lock | null> {
-  const response = await fetch(withWorkspaceUrl('/api/encryption/secure', workspace), { cache: 'no-store' });
-  if (!response.ok) throw new Error('Encryption status unavailable');
-  const { locked, protection, systemKey, unlockedBy } = await response.json();
+  const { locked, protection, systemKey, unlockedBy } = await readEncryptionStatus(workspace);
   if (locked === false) return null;
   const by = LOCKED_BY[protection];
   if (locked !== true || !by) throw new Error('Encryption status unavailable');

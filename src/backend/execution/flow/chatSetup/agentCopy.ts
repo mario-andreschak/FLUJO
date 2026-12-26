@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Flow, FlowNode } from '@/shared/types/flow';
 import { mcpEdge } from '@/utils/shared/flowSpecCompiler';
-import { mayUseTool } from '@/shared/utils/enabledTools';
+import { hasAllTools, mayUseTool } from '@/shared/utils/enabledTools';
 
 type Apps = ChatSetup['apps'];
 
@@ -41,7 +41,8 @@ export function withAdditions(agent: Flow, { instructions, apps = [] }: Addition
     apps.forEach(({ server }, index) => {
       const own = appsOfStep(agent, step, server);
       const added = tools[server]?.filter(tool => !own.some(node => mayUseTool(node.data.properties?.enabledTools, tool)));
-      if (added ? added.length === 0 : own.length > 0 || !(server in tools)) return;
+      const hasIt = added ? added.length === 0 : own.some(node => hasAllTools(node.data.properties?.enabledTools));
+      if (hasIt || !(server in tools)) return;
       const app: FlowNode = {
         id: `${ADDED_APP}${step.id}-${index}`,
         type: 'mcp',

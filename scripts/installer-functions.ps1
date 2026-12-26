@@ -714,7 +714,9 @@ function Test-InstallerTransientLockFailure {
 # Processes started from this install directory: the FLUJO server, its build or
 # dev tooling, and the MCP servers it launched from node_modules. Matching is a
 # case-insensitive prefix match on the executable path or a path inside the
-# command line, so unrelated Node processes are never selected.
+# command line, so unrelated Node processes are never selected. "npm start" runs
+# the launcher without its folder, so the launcher is also found by what it started.
+$FlujoLauncher = '(bin[\\/]flujo|scripts[\\/]launch-next)\.mjs'
 function Select-FlujoInstallProcesses {
     param(
         [object[]]$Processes = @(),
@@ -732,6 +734,11 @@ function Select-FlujoInstallProcesses {
             ($commandLine -and $commandLine.IndexOf($root, [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
         if ($inside) { $selected += $process }
     }
+    $startedBy = @($selected | ForEach-Object { $_.ParentProcessId })
+    $selected += @($Processes | Where-Object {
+        $startedBy -contains $_.ProcessId -and $_.CommandLine -match $FlujoLauncher -and
+        $selected -notcontains $_ -and $ExcludeProcessIds -notcontains $_.ProcessId
+    })
     return ,$selected
 }
 
@@ -758,7 +765,7 @@ function Stop-FlujoOnceSaved {
             if ($null -eq $line.Result) { return }
             if ($line.Result -and $line.Result -ne $notSaved) {
                 Write-Host "    $($line.Result)" -ForegroundColor Yellow
-                Write-Host '    Setup goes on as soon as this is saved. To go on now and lose it, close the FLUJO window.' -ForegroundColor Yellow
+                Write-Host '    This goes on as soon as it is saved. To go on now and lose it, close the FLUJO window.' -ForegroundColor Yellow
             }
             $notSaved = $line.Result
         }
@@ -766,5 +773,35 @@ function Stop-FlujoOnceSaved {
         return
     } finally {
         $pipe.Dispose()
+    }
+}
+
+# A running FLUJO and the MCP servers it started hold files in node_modules and
+# .next open; Windows then refuses to replace or delete them (issue #1283).
+function Stop-FlujoInstallProcesses {
+    param([Parameter(Mandatory)] [string]$InstallDir)
+
+    if (-not (Test-Path -LiteralPath $InstallDir)) { return }
+    try {
+        $own = @($PID)
+        $parent = (Get-CimInstance Win32_Process -Filter "ProcessId = $PID" -ErrorAction Stop).ParentProcessId
+        if ($parent) { $own += [int]$parent }
+        $running = Select-FlujoInstallProcesses -InstallDir $InstallDir -ExcludeProcessIds $own `
+            -Processes @(Get-CimInstance Win32_Process -ErrorAction Stop | Select-Object ProcessId, ParentProcessId, ExecutablePath, CommandLine)
+    } catch {
+        Write-Warn2 "Could not list running FLUJO processes: $($_.Exception.Message)"
+        return
+    }
+    if ($running.Count -eq 0) { return }
+    Write-Step "Closing the running FLUJO"
+    foreach ($process in $running) {
+        if ($process.CommandLine -match $FlujoLauncher) { Stop-FlujoOnceSaved -ProcessId $process.ProcessId }
+    }
+    foreach ($process in $running) {
+        Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
+    }
+    $deadline = (Get-Date).AddSeconds(15)
+    while ((Get-Date) -lt $deadline -and @($running | Where-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue }).Count -gt 0) {
+        Start-Sleep -Milliseconds 250
     }
 }

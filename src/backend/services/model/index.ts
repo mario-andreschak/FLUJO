@@ -1166,7 +1166,7 @@ class ModelService {
       baseMessage &&
       typeof body?.message === 'string' &&
       body.message &&
-      body.message !== baseMessage
+      !baseMessage.includes(body.message)
     ) {
       message = `${baseMessage} - ${body.message}`;
     }

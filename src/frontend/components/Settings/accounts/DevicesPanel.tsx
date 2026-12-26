@@ -13,8 +13,8 @@ export default function DevicesPanel() {
   const { value, readAgain } = useReading<{ devices: SignedInDevice[] }>('/api/accounts/devices');
   const { busy, notice, send } = useAccountRequest();
   if (!value) return null;
-  const signOut = async (id: string) => {
-    await send('/api/accounts/devices', 'DELETE', { id });
+  const signOut = async (which: { id: string } | { others: true }) => {
+    await send('/api/accounts/devices', 'DELETE', which);
     await readAgain();
   };
   return (
@@ -29,11 +29,14 @@ export default function DevicesPanel() {
               {isThis ? t('people.devices.this') : t('people.devices.used', { date: formatDate(usedAt, { dateStyle: 'medium', timeStyle: 'short' }) })}
             </Typography>
             {!isThis && (
-              <QuietButton disabled={busy} aria-label={t('people.devices.signOutOf', { device })} onClick={() => void signOut(id)}>{t('settings.users.signedIn.signOut')}</QuietButton>
+              <QuietButton disabled={busy} aria-label={t('people.devices.signOutOf', { device })} onClick={() => void signOut({ id })}>{t('settings.users.signedIn.signOut')}</QuietButton>
             )}
           </Box>
         ))}
       </Stack>
+      {value.devices.filter(({ isThis }) => !isThis).length > 1 && (
+        <QuietButton disabled={busy} sx={{ alignSelf: 'flex-start' }} onClick={() => void signOut({ others: true })}>{t('people.devices.signOutOthers')}</QuietButton>
+      )}
       <NoticeAlert notice={notice} />
     </Stack>
   );

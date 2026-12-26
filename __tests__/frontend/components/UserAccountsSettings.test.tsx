@@ -75,6 +75,8 @@ test('shows where a person is signed in, and signs one place out', async () => {
   let devices = [
     { id: 's1', device: 'Windows · Edge', signedInAt: 1, usedAt: 2, isThis: true },
     { id: 's2', device: 'Android · Chrome', signedInAt: 1, usedAt: 2, isThis: false },
+    { id: 's3', device: 'macOS · Safari', signedInAt: 1, usedAt: 2, isThis: false },
+    { id: 's4', device: 'Linux · Firefox', signedInAt: 1, usedAt: 2, isThis: false },
   ];
   serve({
     'GET /api/accounts/session': () => answer(200, { mode: 'on', user: bob }),
@@ -82,7 +84,8 @@ test('shows where a person is signed in, and signs one place out', async () => {
     'GET /api/accounts/teams': () => answer(200, { teams: [], people: [] }),
     'GET /api/accounts/devices': () => answer(200, { devices }),
     'DELETE /api/accounts/devices': (body) => {
-      devices = devices.filter(({ id }) => id !== (body as { id: string }).id);
+      const { id, others } = body as { id?: string; others?: boolean };
+      devices = devices.filter(device => others ? device.isThis : device.id !== id);
       return answer(200, {});
     },
   });
@@ -92,7 +95,12 @@ test('shows where a person is signed in, and signs one place out', async () => {
   expect(screen.queryByRole('button', { name: 'Sign out on Windows · Edge' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Sign out on Android · Chrome' }));
   await waitFor(() => expect(screen.queryByText('Android · Chrome')).not.toBeInTheDocument());
+  expect(screen.getByText('macOS · Safari')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out everywhere else' }));
+  await waitFor(() => expect(screen.queryByText('macOS · Safari')).not.toBeInTheDocument());
+  expect(screen.queryByText('Linux · Firefox')).not.toBeInTheDocument();
   expect(screen.getByText('Windows · Edge')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Sign out everywhere else' })).not.toBeInTheDocument();
 });
 
 test('shows the server message when turning it on is refused', async () => {
