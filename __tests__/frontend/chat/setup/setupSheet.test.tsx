@@ -12,7 +12,7 @@ import type { ModelConfigurationCapabilities } from '@/shared/types/model/provid
 import { installChangeStream } from '../../../helpers/changeStream';
 import { StandInServer } from '../standInServer';
 import { heldAnswer, showPart, tryAgainNow } from './setupPage';
-import { standInServices } from './standInServices';
+import { localAisNow, standInServices } from './standInServices';
 import { letTheBrowserMeasure } from '../../../helpers/browserParts';
 
 beforeAll(letTheBrowserMeasure);
@@ -365,7 +365,7 @@ test('one AI of this computer is connected at a time, and one sees which', async
   const connecting = heldAnswer<Model>();
   const connectLocal = jest.fn(() => connecting.answer);
   const { sheet, saved } = await openSetup({}, {
-    connectLocal, localAis: async () => ({ isRunning: true, names: ['small', 'big'] }),
+    connectLocal, localAis: async () => localAisNow({ wholeContext: ['small', 'big'] }),
   });
   fireEvent.click(sheet.getByRole('button', { name: /^Who answers/ }));
   fireEvent.click(await sheet.findByRole('button', { name: 'Connect another AI' }));
@@ -417,11 +417,12 @@ test('an Ollama on another machine is found through its address', async () => {
   let address = '';
   flujoKeepsAddresses(value => { address = value; });
   const { sheet } = await openSetup({}, {
-    localAis: async () => ({ isRunning: address === 'http://box:11434', names: address ? ['there'] : [] }),
+    localAis: async () => localAisNow({ ollamaReachable: address === 'http://box:11434', wholeContext: address ? ['there'] : [] }),
   });
   fireEvent.click(sheet.getByRole('button', { name: /^Who answers/ }));
   fireEvent.click(await sheet.findByRole('button', { name: 'Connect another AI' }));
   fireEvent.click(sheet.getByRole('button', { name: /^An AI that runs here/ }));
+  fireEvent.click(await sheet.findByRole('button', { name: 'Ollama runs on another computer' }));
   const field = await sheet.findByLabelText('Address of Ollama');
   fireEvent.change(field, { target: { value: 'http://box:11434' } });
   fireEvent.blur(field);

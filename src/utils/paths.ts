@@ -1,4 +1,5 @@
 import path from 'path';
+import { isLocalHost } from '@/shared/utils/elicitationUrl';
 
 /**
  * Central resolver for the two directories FLUJO cares about at runtime.
@@ -75,6 +76,14 @@ export function getOllamaUrl(): string {
   const custom = process.env.FLUJO_OLLAMA_URL;
   const base = custom && custom.trim().length > 0 ? custom.trim() : 'http://localhost:11434';
   return base.replace(/\/+$/, '');
+}
+
+/** Whether that is this computer, or a container beside this one. */
+export function isOllamaHere(): boolean {
+  const url = getOllamaUrl();
+  if (!URL.canParse(url)) return false;
+  const { hostname } = new URL(url);
+  return isLocalHost(hostname) || hostname === 'host.docker.internal' || !/[.:]/.test(hostname);
 }
 
 /** An explicitly configured Ollama endpoint (for example a Docker sidecar) is offered even while it starts. */

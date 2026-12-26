@@ -76,6 +76,8 @@ export function MeetingPages({ setup, change, isWorking, problem, at, beginning 
     else void saveMembers([...members, { id: uuid(), name, ...pickRequest(input) }]);
   };
 
+  const openConnection = (connection: Connection) => pages.open({ name: 'connection', connection });
+
   const title = (page: Page) => {
     switch (page.name) {
       case 'setup': return t('chat.meeting.title');
@@ -116,9 +118,13 @@ export function MeetingPages({ setup, change, isWorking, problem, at, beginning 
         />
       );
       case 'order': return <InOrder onMade={answerer => { add(answerer); pages.back(); }} />;
-      case 'connect': return <ConnectMenu onOpen={connection => pages.open({ name: 'connection', connection })} />;
+      case 'connect': return <ConnectMenu onOpen={openConnection} />;
       case 'connection': return (
-        <ConnectPage connection={page.connection} onConnected={answerer => { add(answerer); pages.back(2); }} />
+        <ConnectPage
+          connection={page.connection}
+          onOpen={openConnection}
+          onConnected={answerer => { add(answerer); pages.back(pages.pages.length - 1 - pages.pages.findIndex(({ name }) => name === 'add')); }}
+        />
       );
       case 'folder': return <FolderChooser folder={folder} onChange={next => void change({ folder: next })} />;
       case 'member': {
