@@ -16,7 +16,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { MissingApp } from '@/shared/types/mcp/missingApp';
 import type { AutomationMessage } from '@/shared/utils/automationMessage';
 import type { OwnMessage } from '../store';
-import { Media } from './cards/Media';
+import { Media, SentMedia } from './cards/Media';
 import { MessageActions } from './MessageActions';
 import { byAutomation, mediaOf, noteOf, remarkOf, textOf } from './messageContent';
 import { speakerOf } from './speaker';
@@ -31,10 +31,11 @@ function Content({ message }: { message: FlujoChatMessage }) {
   const note = noteOf(message);
   const remark = remarkOf(message, t);
   const text = note ? t(note) : textOf(message);
+  const media = mediaOf(message);
   return (
     <>
       {text && <RichText text={text} />}
-      {mediaOf(message).map((part, index) => <Media key={index} part={part} />)}
+      {message.role === 'user' ? <SentMedia parts={media} /> : media.map((part, index) => <Media key={index} part={part} />)}
       {remark && <p className={styles.remark}>{remark}</p>}
     </>
   );
@@ -199,7 +200,7 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own,
       </div>
       {automation && (
         <details className={styles.runInfo}>
-          <summary>{t('chat.page.errorDetails')}</summary>
+          <summary>{t('ui.details')}</summary>
           <RichText text={`\`\`\`json\n${automation.info}\n\`\`\``} />
         </details>
       )}

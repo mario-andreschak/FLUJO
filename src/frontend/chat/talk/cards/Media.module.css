@@ -40,3 +40,27 @@ video.picture,
   width: 18px;
   height: 18px;
 }
+
+.sent {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 8px;
+}
+
+.sent:has(.tile) {
+  gap: 8px;
+}
+
+.sent > * {
+  margin-top: 0;
+}
+
+.tile {
+  display: block;
+  width: 96px;
+  height: 96px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  object-fit: cover;
+}

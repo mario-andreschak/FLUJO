@@ -453,6 +453,23 @@ describe('a place in the talk', () => {
     expect(server.filesTriedAgain).toEqual([['plan.docx'], ['plan.docx']]);
   });
 
+  it('shows pictures the person sent small and side by side with the files in a row below, and those of an answer large', async () => {
+    const picture = (name: string) => ({ type: 'image' as const, url: `data:image/png;base64,${name}`, name: `${name}.png`, mimeType: 'image/png' });
+    const file = (name: string) => ({ type: 'file' as const, url: `data:text/csv;base64,${name}`, name: `${name}.csv`, mimeType: 'text/csv' });
+    await openTalk([
+      asks('1', 'Look at these', { media: [picture('AAAA'), file('BBBB'), picture('CCCC'), file('DDDD')] }),
+      answers('2', 'Here is mine', { media: [picture('EEEE')] }),
+    ]);
+    const [first, second, answer] = screen.getAllByRole('img');
+    expect([first, second].map(image => image.className)).toEqual(['tile', 'tile']);
+    expect(first.closest('.sent')).toBe(second.closest('.sent'));
+    expect(answer.className).toBe('picture');
+    expect([...document.querySelectorAll('.sent')].map(row => [...row.querySelectorAll('img, a')].map(item => item.getAttribute('alt') ?? item.textContent)))
+      .toEqual([['AAAA.png', 'CCCC.png'], ['BBBB.csv', 'DDDD.csv']]);
+    fireEvent.click(screen.getByRole('button', { name: /CCCC\.png/ }));
+    expect(screen.getByRole('dialog', { name: 'CCCC.png' })).toBeTruthy();
+  });
+
   it('gives back the files of a message as well, and takes exactly them out again', async () => {
     const image = 'data:image/png;base64,AAAA';
     const { store } = await openTalk([
