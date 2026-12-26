@@ -513,6 +513,16 @@ tester.run('realpath-through-helper', rules['realpath-through-helper'], {
   ],
 });
 
+tester.run('new-folder-through-helper', rules['new-folder-through-helper'], {
+  valid: ["import { newFolder } from '@/utils/newFolder'; const folder = await newFolder(prefix);", "import { promises as fs } from 'node:fs'; await fs.mkdir(folder);"],
+  invalid: [
+    { code: "import { promises as fs } from 'node:fs'; const folder = await fs.mkdtemp(prefix);", errors: [{ messageId: 'direct' }] },
+    { code: "import fs from 'node:fs'; await fs.promises.mkdtemp(prefix);", errors: [{ messageId: 'direct' }] },
+    { code: "import { mkdtemp as make } from 'node:fs/promises';", errors: [{ messageId: 'direct' }] },
+    { code: "const { mkdtemp } = await import('node:fs/promises');", errors: [{ messageId: 'direct' }] },
+  ],
+});
+
 tester.run('free-memory-through-helper', rules['free-memory-through-helper'], {
   valid: [
     "import { freeMemoryBytes } from '@/utils/freeMemory'; const room = freeMemoryBytes();",

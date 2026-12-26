@@ -38,6 +38,7 @@ import pageTestsShareEnvironment from './rules/page-tests-share-environment.mjs'
 import personReturnsThroughHelper from './rules/person-returns-through-helper.mjs';
 import queueThroughHelper from './rules/queue-through-helper.mjs';
 import platformSkipNeedsBaseline from './rules/platform-skip-needs-baseline.mjs';
+import newFolderThroughHelper from './rules/new-folder-through-helper.mjs';
 import realpathThroughHelper from './rules/realpath-through-helper.mjs';
 import routeOriginThroughHelper from './rules/route-origin-through-helper.mjs';
 import routeRequestRequired from './rules/route-request-required.mjs';
@@ -87,6 +88,7 @@ const flujoPlugin = {
     'person-returns-through-helper': personReturnsThroughHelper,
     'queue-through-helper': queueThroughHelper,
     'platform-skip-needs-baseline': platformSkipNeedsBaseline,
+    'new-folder-through-helper': newFolderThroughHelper,
     'realpath-through-helper': realpathThroughHelper,
     'route-origin-through-helper': routeOriginThroughHelper,
     'route-request-required': routeRequestRequired,

@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import { getHeapStatistics } from 'node:v8';
+import { assertFolderForPrograms } from '@/utils/process/assertFolderForPrograms';
 import { endsWithFlujo } from '@/utils/process/endsWithFlujo';
 import { endProcessGroup, killProcessTree } from '@/utils/process/killProcessTree';
 import { endWindowsOrphans } from '@/utils/process/windowsPrograms';
@@ -75,6 +76,7 @@ export async function startOwnedCodexAppServer(input: {
   // when it exits. On POSIX it leads its own process group, so a forced stop
   // reaches them; Windows stops the tree. What it left behind is ended once it
   // exited, and nobody waits for that.
+  assertFolderForPrograms(input.cwd);
   const spawnedAt = performance.now();
   const startedAt = Date.now();
   const progress = createProgressSignal();

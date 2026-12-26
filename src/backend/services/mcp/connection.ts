@@ -49,6 +49,7 @@ import {
 import { ChildProcess } from "child_process";
 import { createOAuthClientProvider } from "./oauth";
 import { isClientConnectionClosed } from "@/utils/mcp/utils";
+import { assertFolderForPrograms } from "@/utils/process/assertFolderForPrograms";
 import { endsWithFlujo } from "@/utils/process/endsWithFlujo";
 import { attachWholeServerEnd, endStdioServer } from "./stdioProcess";
 import { getDataDir } from "@/utils/paths";
@@ -1037,6 +1038,7 @@ async function resolveProgramLaunch(
     ? resolvedCwd
     : path.join(getWorkspaceDataDir(), resolvedCwd);
   log.debug(`cwd: ${cwd}`);
+  assertFolderForPrograms(cwd);
   if (!config.rootPath && !config.cwd && !isShipped) await ensureDefaultServerFolder(cwd);
 
   // Transform the env object to extract only the value part from each key.

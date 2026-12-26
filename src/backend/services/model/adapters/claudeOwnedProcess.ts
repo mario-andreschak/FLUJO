@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import { performance } from 'node:perf_hooks';
+import { assertFolderForPrograms } from '@/utils/process/assertFolderForPrograms';
 import { endsWithFlujo } from '@/utils/process/endsWithFlujo';
 import { captureRuntimeChildIdentity, type RuntimeProcessIdentity } from '@/backend/services/enduringAgents/runtimeLock';
 import { createProgressSignal } from '@/utils/progressWait';
@@ -55,6 +56,7 @@ export function createClaudeOwnedProcessSpawner(input: {
       let child: ChildProcessWithoutNullStreams;
       const spawnedAt = performance.now();
       try {
+        assertFolderForPrograms(options.cwd);
         child = spawn(options.command, options.args, {
           // Next augments ProcessEnv with mandatory NODE_ENV; the SDK allows
           // arbitrary replacement environments. Preserve its map.
