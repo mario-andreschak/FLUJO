@@ -74,7 +74,7 @@ Only a step that may already have happened asks you first.
 | --- | --- |
 | Missing model binding | Choose the AI on the agent's AI step and save |
 | Login, key or quota error | Edit and test the saved model; check provider access and allowance |
-| Ollama unreachable | Start Ollama where FLUJO can reach it; a container's localhost is not your host computer |
+| Ollama unreachable | Start Ollama on the computer FLUJO runs on. For FLUJO in Docker see [Docker](docker.md#an-ai-that-runs-on-this-computer) |
 | Connected tool fails | Test it directly; inspect its runtime, command, working directory and credentials |
 | Agent answers without using the tool | Check that the correct tool is attached to its AI step; ask for a result from the actual source |
 | Runtime command missing | Install its prerequisite and restart after PATH changes; [proxy help](proxy.md) |

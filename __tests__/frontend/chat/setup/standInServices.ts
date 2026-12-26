@@ -4,6 +4,7 @@ import type { Model } from '@/shared/types/model';
 import type { ModelConfigurationCapabilities } from '@/shared/types/model/provider';
 import type { DetectedSubscription, SubscriptionProvider } from '@/shared/types/model/subscriptions';
 import type { ChatGptSignInNow, ChatGptSignInWay } from '@/shared/types/model/chatGptSignIn';
+import type { LocalAiCapability } from '@/shared/types/model/localAis';
 import type { SetupComputer } from '@/frontend/chat/setup/connecting';
 import type { SetupServices } from '@/frontend/chat/setup/services';
 
@@ -52,7 +53,25 @@ export const waitingFor = (way: ChatGptSignInWay): ChatGptSignInNow => way === '
   : { state: 'waiting', way, address: 'https://auth.openai.com/codex/device', code: 'ABCD-12345' };
 
 /** The computer of somebody who uses FLUJO alone. */
-export const thisComputer: SetupComputer = { canInstall: true, hasClaude: true, isContainer: false, mayUsePrograms: true, maySignIn: true };
+export const thisComputer: SetupComputer = { platform: 'win32', canInstall: true, hasClaude: true, claudeLogin: 'claude auth login', isContainer: false, mayUsePrograms: true, maySignIn: true };
+
+/** What FLUJO finds out about AIs that run on this computer. Ollama answers there, and nothing is loaded yet. */
+export const localAisNow = (more: Partial<LocalAiCapability> = {}): LocalAiCapability => ({
+  ollamaReachable: true,
+  ollamaUrl: 'http://localhost:11434',
+  isOllamaHere: true,
+  totalRamBytes: 16e9,
+  freeDiskBytes: 100e9,
+  installedModels: [],
+  wholeContext: [],
+  offers: [
+    { model: 'qwen3.5:4b', name: 'Qwen3.5 4B', downloadBytes: 3.3e9, memoryBytes: 9.9e9, isQuick: false },
+    { model: 'qwen3.5:2b', name: 'Qwen3.5 2B', downloadBytes: 2.7e9, memoryBytes: 5.2e9, isQuick: true },
+  ],
+  leastRamBytes: 7e9,
+  loading: [],
+  ...more,
+});
 
 /** An installation that is made up. `isNew` has no AI yet, only sign-ins on the computer. */
 export function standInServices({ isNew }: { isNew: boolean }): SetupServices {
@@ -119,7 +138,10 @@ export function standInServices({ isNew }: { isNew: boolean }): SetupServices {
     computer: async () => thisComputer,
     installClaude: async () => undefined,
     checkGoogleSignIn: async () => undefined,
-    localAis: async () => ({ isRunning: true, names: ['qwen3-coder:30b', 'a-model-with-a-rather-long-name-that-runs-here:120b-instruct'] }),
+    installOllama: async () => undefined,
+    localAis: async () => localAisNow({ wholeContext: isNew ? [] : ['qwen3-coder:30b', 'a-model-with-a-rather-long-name-that-runs-here:120b-instruct'] }),
+    loadLocal: async (_name, onNow) => onNow({ loadedBytes: 1, totalBytes: 1 }),
+    stopLocal: async () => undefined,
     connectLocal: async name => connected(model(name, name)),
     connectInOrder: async models => connected(model('order', models.map(({ displayName }) => displayName).join(' → '), {
       fallbackPolicy: { modelIds: models.map(({ id }) => id), triggers: [] },

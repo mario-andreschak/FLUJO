@@ -17,6 +17,9 @@ services:
       - "127.0.0.1:4201:4201"
     environment:
       FLUJO_PORT_ON_THIS_COMPUTER: "127.0.0.1:4200"
+    # The name FLUJO uses for this computer, for example to find Ollama on it. Docker on Linux does not know it by itself.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - flujo-data:/app/data
     restart: unless-stopped
@@ -108,6 +111,16 @@ To open FLUJO for others, delete the setting, turn on sign-in under **Settings �
 **Settings → Privacy and access**, and only then take the `127.0.0.1` out of the line of the port. Delete the setting
 also when another program on this computer, such as a reverse proxy, passes FLUJO on to others. Read
 [Network access](network.md) and the [security policy](../../SECURITY.md) first.
+
+## An AI that runs on this computer
+
+FLUJO looks for Ollama on the computer Docker runs on, so there is nothing to set. On Linux two things are different:
+
+- Keep the lines `extra_hosts` in `docker-compose.yml`. An older file does not have them.
+- Ollama answers only programs outside of Docker there. Set `OLLAMA_HOST` for it to the address Docker gives this computer,
+  which is usually `172.17.0.1`, and start it again. [Ollama's page](https://docs.ollama.com/faq) shows how.
+
+When Ollama runs somewhere else, enter its address under **AI models → Add an AI → An AI that runs here**.
 
 ## Link it with other machines
 

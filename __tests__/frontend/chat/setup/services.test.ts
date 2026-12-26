@@ -62,14 +62,15 @@ test('an agent made of a chat keeps what was chosen for its AI', async () => {
 });
 
 test.each([
-  ['uninitialized', false],
-  ['legacy-default', true],
-  ['passphrase', false],
-  ['operator-file', false],
-  ['os-store', false],
-  ['migration-pending', false],
-])('whether the saved keys need a password of the person: %s', async (protection, needsOne) => {
-  answerWith({ '/api/encryption/secure': () => ({ initialized: true, locked: false, protection }) });
+  ['uninitialized', false, false],
+  ['legacy-default', true, true],
+  ['legacy-default', false, false],
+  ['passphrase', true, false],
+  ['operator-file', true, false],
+  ['os-store', true, false],
+  ['migration-pending', false, false],
+])('whether the saved keys need a password of the person: %s, real keys: %s', async (protection, holdsKeys, needsOne) => {
+  answerWith({ '/api/encryption/secure': () => ({ initialized: true, locked: false, protection, ...(holdsKeys && { holdsKeys }) }) });
   expect(await createSetupServices().keysHaveNoPassword()).toBe(needsOne);
 });
 

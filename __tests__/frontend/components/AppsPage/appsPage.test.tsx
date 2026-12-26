@@ -1,6 +1,7 @@
 import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { mcpService } from '@/frontend/services/mcp';
+import { namedInWords } from '@/frontend/utils/shippedApps';
 import type { AppInstallation } from '@/shared/types/mcp/appInstallation';
 import { app } from './app';
 import { boxes, renderPage, rowNames, rows } from './appsPage';
@@ -59,6 +60,47 @@ it('shows starred apps first, then folders, and the first app beside the list', 
   click(rows()[1]);
   expect(await heading('mail')).toBeInTheDocument();
   expect(window.location.search).toBe('?server=mail');
+});
+
+const shipped = (name: string) => namedInWords(app(name, { source: { type: 'marketplace', id: `@mario.andreschak/mcp-${name}` } }));
+
+it('shows what comes with FLUJO in plain words, files first, and wakes nothing before a person wants to see every tool', async () => {
+  renderPage(['bash', 'browser', 'filesystem', 'flujo'].map(shipped));
+  expect(await heading('Files')).toBeInTheDocument();
+  expect(rows().map(row => row.textContent)).toEqual([
+    expect.stringContaining('BrowserOpens web pages, reads them, clicks and fills in forms.'),
+    expect.stringContaining('CommandsRuns programs and commands on this computer'),
+    expect.stringContaining('FilesReads and writes files in the folders you allow.'),
+    expect.stringContaining('FLUJO itselfLets an agent set up FLUJO for you'),
+  ]);
+  expect(mcpService.listServerTools).not.toHaveBeenCalled();
+  click(screen.getByRole('button', { name: 'What it can do, one by one' }));
+  expect(await screen.findByText('find')).toBeInTheDocument();
+});
+
+it('opens the first app where a person has added some, and finds what comes with FLUJO by what it does', async () => {
+  renderPage([app('accounts'), shipped('browser'), shipped('filesystem')]);
+  expect(await heading('accounts')).toBeInTheDocument();
+  type(screen.getByRole('searchbox'), 'forms');
+  expect(rowNames()).toEqual(['browser']);
+});
+
+it('keeps the list of tools open when the tool an address names is closed', async () => {
+  renderPage(three(), { address: '/mcp?server=mail&tool=find' });
+  const fold = await screen.findByRole('button', { name: 'What it can do, one by one' });
+  await screen.findByText('words');
+  click(screen.getByRole('button', { name: /^Close: / }));
+  await waitFor(() => expect(window.location.search).toBe('?server=mail'));
+  expect(fold).toHaveAttribute('aria-expanded', 'true');
+  click(fold);
+  expect(fold).toHaveAttribute('aria-expanded', 'false');
+});
+
+it('keeps the name a person gave to an app that comes with FLUJO', () => {
+  const source = { type: 'marketplace' as const, id: '@mario.andreschak/mcp-bash' };
+  expect(namedInWords(app('terminal', { source }))).not.toHaveProperty('shownName');
+  expect(namedInWords(app('bash', { source, shownName: 'My shell' }))).toMatchObject({ shownName: 'My shell' });
+  expect(namedInWords(app('bash'))).not.toHaveProperty('shownName');
 });
 
 it.each(['?server=search', '?app=search&appUri=ui%3A%2F%2Fsearch'])('opens the app the old address %s names', async address => {
