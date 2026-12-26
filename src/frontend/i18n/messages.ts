@@ -41,6 +41,7 @@ import { docsMessageRows } from './catalogs/docs';
 import { validationMessageRows } from './catalogs/validation';
 import { ticketsMessageRows } from './catalogs/tickets';
 import { trashMessageRows } from './catalogs/trash';
+import { agentBuildMessageRows } from './catalogs/agentBuild';
 import { agentEditMessageRows } from './catalogs/agentEdit';
 import { agentsMessageRows } from './catalogs/agents';
 import { agentMemoryMessageRows, agentPageMessageRows, agentSetupMessageRows } from './catalogs/agentPage';
@@ -61,6 +62,8 @@ import { machinesMessageRows } from './catalogs/machines';
 import { machineChangeMessageRows } from './catalogs/machineChanges';
 import { fleetReachMessageRows } from './catalogs/fleetReach';
 import { phoneMessageRows } from './catalogs/phone';
+import { startMessageRows } from './catalogs/start';
+import { dataFolderMessageRows } from './catalogs/dataFolder';
 import { usageMessageRows } from './catalogs/usage';
 import { PLACE_IN_ROW, type MessageRow } from './schema';
 
@@ -172,6 +175,7 @@ export const messageRows = {
   ...validationMessageRows,
   ...ticketsMessageRows,
   ...trashMessageRows,
+  ...agentBuildMessageRows,
   ...agentEditMessageRows,
   ...agentsMessageRows,
   ...agentPageMessageRows,
@@ -190,6 +194,8 @@ export const messageRows = {
   ...fleetProblemMessageRows,
   ...fleetReachMessageRows,
   ...phoneMessageRows,
+  ...startMessageRows,
+  ...dataFolderMessageRows,
   ...fleetIntroductionMessageRows,
   ...machineChangeMessageRows,
   ...fleetInStepMessageRows,

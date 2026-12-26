@@ -57,6 +57,7 @@ export interface ConversationSummary {
   personaId?: string;
   personaBehaviorSlotKey?: string;
   isMemoryUpkeep?: true;
+  isTry?: true;
   activityId?: string;
   behaviorRevisionId?: string;
   waitingFor?: ConversationListItem['waitingFor'];

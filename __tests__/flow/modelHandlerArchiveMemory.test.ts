@@ -239,7 +239,7 @@ describe('actual ModelHandler / SDK / archive memory boundary', () => {
       expect(requests).toHaveLength(0);
       if (failurePoint === 'capture') {
         expect(delivered).not.toContain('model:dispatch');
-        expect(executionEventBus.getBufferedSince(conversationId, 0)).toEqual([]);
+        expect(executionEventBus.getBufferedSince(conversationId, 0).map(({ type }) => type)).toEqual(['model:start']);
       }
       expect(canonical).toEqual([message]);
       expect(listInFlightToolCalls(conversationId)).toHaveLength(0);

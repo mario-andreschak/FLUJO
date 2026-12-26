@@ -12,7 +12,7 @@ import type { AppPart, AppParts, ReferenceFileMatches } from '@/shared/types/ref
 import { agentsToChoose } from '@/shared/utils/agentsToChoose';
 import { wordsForAddress } from '../store';
 import { useChatActions } from '../store/react';
-import { isFound } from './options';
+import { isFound } from '@/frontend/components/ui/options';
 import type { Search } from './writing';
 
 export interface Mentionable {

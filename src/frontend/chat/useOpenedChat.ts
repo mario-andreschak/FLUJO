@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useMemo } from 'react';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { useSearchOf, writeAddress } from '@/frontend/hooks/useSearchOf';
-import { ANSWER_OF, answererOfLink, AT_MESSAGE, CHAT_PAGES, chatAddress, DETAILS, isChatPage, meetingOfLink } from '@/frontend/utils/chatAddresses';
+import { ANSWER_OF, answererOfLink, AT_MESSAGE, CHAT_PAGES, chatAddress, DETAILS, isChatPage, meetingOfLink, startOfLink } from '@/frontend/utils/chatAddresses';
 import { NEW_CHAT } from './store';
 import { useChatActions } from './store/react';
 
@@ -35,7 +35,8 @@ export function useOpenedChat({ onMeeting }: { onMeeting: (meeting: MeetingOfLin
     if (!answerer && !meeting) return;
     if (answerer) {
       const { options: _ofAnotherOne, ...setup } = getState().drafts.get(NEW_CHAT)?.setup ?? {};
-      changeDraft(NEW_CHAT, { setup: { ...setup, answerer } });
+      const options = startOfLink(params);
+      changeDraft(NEW_CHAT, { setup: { ...setup, answerer, ...(options ? { options } : {}) } });
     }
     if (meeting) beginMeeting(meeting);
     writeAddress('replaceState', chatAddress(undefined, { details: named.details }));

@@ -16,15 +16,17 @@ export const dynamic = 'force-dynamic';
 
 /**
  * The one stream of a window. Its words are described in `src/shared/types/chatPage.ts`. With `changes=too` it also
- * says which other parts of the workspace changed (`src/shared/types/changes.ts`), and with `changes=only` just that.
+ * says which other parts of the workspace changed (`src/shared/types/changes.ts`), and with `changes=only` just that,
+ * also while the keys are locked: that is how a window hears that they are open.
  */
 async function GET_handler(request: NextRequest) {
   const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;
-  const locked = await assertUnlocked({ openai: true });
+  const { searchParams } = request.nextUrl;
+  const changes = searchParams.get('changes');
+  const locked = changes === 'only' ? null : await assertUnlocked({ openai: true, toRead: true });
   if (locked) return locked;
   const viewer = await matterViewer(request);
-  const { searchParams } = request.nextUrl;
   const numbers = Object.fromEntries(['list', 'matters', 'from'].flatMap(name => {
     const value = searchParams.get(name);
     return value === null ? [] : [[name, /^(?:-1|\d{1,16})$/.test(value) ? Number(value) : NaN]];
@@ -33,7 +35,6 @@ async function GET_handler(request: NextRequest) {
   if (Object.values(numbers).some(Number.isNaN) || (chat !== undefined && !areConversationIds([chat]))) {
     return NextResponse.json({ error: 'The stream does not know this list or chat.' }, { status: 400 });
   }
-  const changes = searchParams.get('changes');
   if (changes !== null && changes !== 'only' && changes !== 'too') {
     return NextResponse.json({ error: 'The stream says changes only, or changes too.' }, { status: 400 });
   }

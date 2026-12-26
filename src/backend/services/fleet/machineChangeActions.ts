@@ -18,7 +18,10 @@ import { shadowRepoService } from '@/backend/services/snapshot/ShadowRepoService
 import { discardTrashItem, readTrashItems } from '@/backend/services/trash';
 import { MASKED_API_KEY } from '@/shared/types/constants';
 import type { StorageKey } from '@/shared/types/storage';
+import { nameOfStep } from '@/shared/utils/flowDifference';
+import { isNote } from '@/shared/utils/flowPlaces';
 import { isRecord } from '@/shared/utils/records';
+import { withoutAddedConditions } from '@/utils/shared/handoffPrompt';
 import { clearItem, loadItem, saveItem } from '@/utils/storage/backend';
 import { deleteItem } from './deleteItem';
 import { FleetError } from './errors';
@@ -32,6 +35,7 @@ import {
 const NOT_SHOWN: ReadonlySet<string> = new Set([
   'id', 'position', 'positionAbsolute', 'measured', 'width', 'height', 'selected', 'dragging', 'schemaVersion', 'metadata',
 ]);
+const isShown = (key: string) => !NOT_SHOWN.has(key) && !isNote(key);
 
 const LIVE_MEMORY: ReadonlySet<MemoryItem['status']> = new Set(['active', 'candidate']);
 
@@ -73,7 +77,7 @@ const isPlainList = (value: unknown) => Array.isArray(value) && value.every(item
 function leaves(value: unknown, masked: unknown, names: ReadonlyMap<string, string>, path = '', out = new Map<string, Leaf>()): Map<string, Leaf> {
   if (isRecord(value) && !isPlainList(value)) {
     for (const [key, item] of Object.entries(value)) {
-      if (item === undefined || item === null || NOT_SHOWN.has(key)) continue;
+      if (item === undefined || item === null || !isShown(key)) continue;
       leaves(item, isRecord(masked) ? masked[key] : MASKED_API_KEY, names, path ? `${path}.${key}` : key, out);
     }
   } else if (value !== undefined && value !== null && !(Array.isArray(value) && value.length === 0)) {
@@ -92,7 +96,7 @@ function differences(before: Map<string, Leaf>, after: Map<string, Leaf>, step?:
 
 type Step = Flow['nodes'][number];
 
-const stepName = (node: Step) => node.data?.label || node.type || node.id;
+const stepName = (node: Step) => nameOfStep(node) || node.id;
 
 /** Each step beside itself before the change. An agent written anew has new ids, so its steps are found by kind and name. */
 function stepPairs(before: readonly Step[], after: readonly Step[]): Array<[Step | undefined, Step | undefined]> {
@@ -113,7 +117,8 @@ function connections(flow: Flow | null): string {
   return (flow?.edges ?? []).map(edge => `${names.get(edge.source) ?? edge.source} → ${names.get(edge.target) ?? edge.target}`).sort().join('\n');
 }
 
-function agentValues(before: Flow | null, after: Flow | null, names: ReadonlyMap<string, string>): MachineChangeValue[] {
+function agentValues(saved: Flow | null, now: Flow | null, names: ReadonlyMap<string, string>): MachineChangeValue[] {
+  const [before, after] = [saved, now].map(flow => flow && withoutAddedConditions(flow));
   const rest = (flow: Flow | null) => {
     if (!flow) return new Map<string, Leaf>();
     const { nodes: _nodes, edges: _edges, ...others } = contentOf(flow);

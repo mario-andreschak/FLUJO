@@ -1,10 +1,9 @@
 import type { Edge } from '@xyflow/react';
 import { flowService } from '@/frontend/services/flow';
 import type { Flow } from '@/shared/types/flow';
+import { goesBothWays } from '@/utils/shared/stepWays';
 import { addStep, appsOf, belongingsOf, filesOf, helpersOf, makeStep, withChoicesInInstructions } from './stepEdits';
 import { stepConnections } from './stepTree';
-
-const goesBothWays = (edge: Edge) => (edge.data as { bidirectional?: boolean } | undefined)?.bidirectional === true;
 
 /** Another agent can do the work of an AI step, as long as only one way leads on from it. */
 export function canBeAgent(agent: Flow, id: string): boolean {

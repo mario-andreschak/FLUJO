@@ -9,7 +9,7 @@ import { readJsonBody } from '@/utils/http/jsonBody';
 type Params = { params: Promise<{ conversationId: string }> };
 
 async function admit(request: NextRequest, { params }: Params): Promise<{ conversationId: string } | NextResponse> {
-  const locked = await assertUnlocked({ openai: true });
+  const locked = await assertUnlocked({ openai: true, toRead: request.method === 'GET' });
   if (locked) return locked;
   const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;

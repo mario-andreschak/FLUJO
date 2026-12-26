@@ -3,11 +3,12 @@
 import { useContext, useState } from 'react';
 import { Box } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
-import { BaseEdge, EdgeLabelRenderer, Position, getSmoothStepPath, type EdgeProps } from '@xyflow/react';
-import { ruleInWords } from '@/frontend/components/Agents/steps/wayWords';
+import { BaseEdge, EdgeLabelRenderer, Position, getSmoothStepPath, useEdgesStore, useNodesStore, type EdgeProps } from '@xyflow/react';
+import { answersInWords, ruleInWords } from '@/frontend/components/Agents/steps/wayWords';
 import { CutText } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { humanRouteOfEdge } from '@/utils/shared/humanStep';
+import type { HumanRoute } from '@/utils/shared/humanStep';
+import { goesBothWays, waysBetween, waysOfAnswers } from '@/utils/shared/stepWays';
 import { MapEditingContext } from '../Canvas/mapEditing';
 import { axisFromPosition, buildOrthogonalPath, type Point } from './orthogonalPath';
 import { useBending } from './useBending';
@@ -77,11 +78,21 @@ function Way({ says, isDashed, ...props }: EdgeProps & { says?: string; isDashed
   );
 }
 
+/** The answers of a person after which the agent goes along this line, on or back. */
+function useAnswersAlong({ id, source, target, data }: EdgeProps): HumanRoute[] | undefined {
+  const personId = goesBothWays({ data }) ? target : source;
+  const person = useNodesStore(({ nodes }) => nodes.find(node => node.id === personId && node.type === 'human'));
+  const answers = useEdgesStore(({ edges }) => person && waysOfAnswers(person, waysBetween(edges).filter(({ from }) => from === personId))
+    .filter(({ ways }) => ways.some(({ edge }) => edge.id === id)).map(({ answer }) => answer).join());
+  return answers === undefined ? undefined : answers.split(',').filter((answer): answer is HumanRoute => answer !== '');
+}
+
 /** From one step to the next, with the answer or the rule that leads there. */
 export function StepWay(props: EdgeProps) {
   const { t } = useI18n();
-  const answer = humanRouteOfEdge({ sourceHandle: props.sourceHandleId, data: props.data });
-  return <Way {...props} sourcePosition={props.sourcePosition ?? Position.Bottom} says={answer ? t(`agentEdit.answer.${answer}`) : ruleInWords((props.data as WayData | undefined)?.condition, t)} />;
+  const rule = ruleInWords((props.data as WayData | undefined)?.condition, t);
+  const answers = useAnswersAlong(props);
+  return <Way {...props} sourcePosition={props.sourcePosition ?? Position.Bottom} says={rule ?? (answers && answersInWords(answers, t))} />;
 }
 
 /** To an app a step may use. It has no direction. */

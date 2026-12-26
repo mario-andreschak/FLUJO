@@ -36,7 +36,7 @@ describe('findPromptRefs', () => {
     expect(findPromptRefs('email@current.flow.id')).toEqual([]);
   });
 
-  it('finds tool, resource, run-resource, and global refs in document order; ignores ${var:}', () => {
+  it('finds tool, resource, run-resource, and global refs and kept answers in document order', () => {
     const text =
       'A ${tool:files__read} B ${res:foo} C ${resource:docs__file:///a} D ${var:x} E ${res:bar} ${global:KEY}';
     const found = findPromptRefs(text);
@@ -44,6 +44,7 @@ describe('findPromptRefs', () => {
       'tool:files:read',
       'runres::foo',
       'resource:docs:file:///a',
+      'var::x',
       'runres::bar',
       'global::KEY',
     ]);
@@ -52,7 +53,7 @@ describe('findPromptRefs', () => {
   });
 
   it('returns an empty array when there are no references', () => {
-    expect(findPromptRefs('just prose and ${var:x} and ${global:} and ${global:missing')).toEqual([]);
+    expect(findPromptRefs('just prose and ${var:} and ${global:} and ${global:missing')).toEqual([]);
   });
 
   it('finds dynamic @ references without matching email/npm/global substrings', () => {
@@ -115,8 +116,8 @@ describe('parsePromptRefPill', () => {
     });
   });
 
-  it('returns null for non-references (run vars, empty names, malformed refs, plain text)', () => {
-    expect(parsePromptRefPill('${var:x}')).toBeNull();
+  it('returns null for non-references (empty names, malformed refs, plain text)', () => {
+    expect(parsePromptRefPill('${var:}')).toBeNull();
     expect(parsePromptRefPill('${global:}')).toBeNull();
     expect(parsePromptRefPill('${global:KEY')).toBeNull();
     expect(parsePromptRefPill('${res:}')).toBeNull();

@@ -11,6 +11,7 @@ const INSTALLATION_WIDE = new Set([
   '/api/accounts/tokens',
   '/api/accounts/users',
   '/api/cloud/instance',
+  '/api/data-folder',
   '/api/fleet/events',
   '/api/fleet/introductions',
   '/api/fleet/invites',

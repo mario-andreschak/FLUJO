@@ -24,27 +24,27 @@
 import '../bin/app-node-runtime-preflight.mjs';
 import { spawn } from 'node:child_process';
 import process from 'node:process';
-import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import nextEnv from '@next/env';
-import { loadBootstrapEnvironment } from './bootstrap-directory.mjs';
-import { LinkToNowhereError, prepareRealFolder } from './canonical-data-root.mjs';
+import { bootstrapDirectory, loadBootstrapEnvironment } from './bootstrap-directory.mjs';
+import { LinkToNowhereError } from './canonical-data-root.mjs';
 import { applyExposureRuntimeEnv, withExposureHostname } from './exposure-mode.mjs';
-import { prepareLocalInstance, withLocalInstanceHostname, privateStorageFailureStage } from './local-instance.mjs';
+import { findLocalInstance, prepareLocalInstance, withLocalInstanceHostname, privateStorageFailureStage } from './local-instance.mjs';
 import { isKept, keep } from '../bin/keeper.mjs';
 import { OWN_MARK } from '../bin/process-tree.mjs';
+import { leaveOutWhatFailed, whereToStart } from '../bin/start-values.mjs';
 import { stopServerWithLauncher, withLauncher } from '../bin/server-stop.mjs';
 import { terminalText } from '../bin/terminal-texts.mjs';
 import { withScaledHeap } from '../bin/node-heap.mjs';
-import { installedVersion, START_AGAIN, versionToStart } from '../bin/versions.mjs';
+import { installedVersion, START_AGAIN, TRY_AGAIN, versionToStart } from '../bin/versions.mjs';
 
 const require = createRequire(import.meta.url);
 const { loadEnvConfig } = nextEnv;
 
 /** Load standard Next.js dotenv files before FLUJO reads launcher-level values. */
 export function loadLaunchEnvironment(directory, dev = false) {
-  return loadBootstrapEnvironment(directory, dev, loadEnvConfig);
+  return loadBootstrapEnvironment(directory, dev, (folder, isDev) => loadEnvConfig(folder, isDev, undefined, true));
 }
 
 /**
@@ -125,21 +125,10 @@ export function withDevelopmentHeap(env, args) {
   return args[0] === 'dev' ? { ...env, NODE_OPTIONS: withScaledHeap(env.NODE_OPTIONS) } : env;
 }
 
-function portFromNextArgs(args) {
+function portArgument(args) {
   const index = args.findIndex((arg) => arg === '--port' || arg === '-p');
   if (index !== -1 && args[index + 1]) return args[index + 1];
-  const inline = args.find((arg) => arg.startsWith('--port='));
-  return inline?.slice('--port='.length) || process.env.FLUJO_PORT || '4200';
-}
-
-function withPort(args) {
-  const hasPort = args.some((arg, index) =>
-    arg === '--port'
-    || arg === '-p'
-    || arg.startsWith('--port=')
-    || (index > 0 && (args[index - 1] === '--port' || args[index - 1] === '-p')),
-  );
-  return hasPort ? [...args] : [...args, '-p', portFromNextArgs(args)];
+  return args.find((arg) => arg.startsWith('--port='))?.slice('--port='.length) || undefined;
 }
 
 /** Ends as the FLUJO it stands for: on Mac and Linux with the same signal, on Windows with a number. */
@@ -156,7 +145,7 @@ function endAs({ code, signal }, parent = process) {
  * Forward native launcher shutdown and remove only this launch's registration.
  * `startAgain` starts the version the server asked for when it ended, and says how that one ended.
  */
-export function forwardNextShutdown(child, instance, registered, { startedAt = Date.now(), run, dataRoot, parent = process, graceMs, startAgain } = {}) {
+export function forwardNextShutdown(child, instance, registered, { startedAt = Date.now(), run, dataRoot, parent = process, graceMs, noteFailure, startAgain } = {}) {
   const stopping = stopServerWithLauncher(child, { startedAt, run, dataRoot, hearsMessages: isKept(), onStop: instance.cleanup, parent, graceMs });
   parent.once('exit', instance.cleanup);
   child.on('exit', async (code, signal) => {
@@ -164,42 +153,48 @@ export function forwardNextShutdown(child, instance, registered, { startedAt = D
     instance.cleanup();
     await stopping.ended();
     const askedBy = stopping.askedBy();
-    if (startAgain && code === START_AGAIN && !askedBy) endAs(await startAgain(), parent);
-    else endAs({ code, signal: askedBy ?? signal }, parent);
+    const isTriedAgain = code !== START_AGAIN && !stopping.wasAsked() && await noteFailure?.().catch(() => false);
+    if (askedBy || (code !== START_AGAIN && !isTriedAgain)) endAs({ code, signal: askedBy ?? signal }, parent);
+    else endAs(startAgain ? await startAgain() : { code: isTriedAgain ? TRY_AGAIN : START_AGAIN, signal: null }, parent);
   });
 }
 
+/** Nothing stays in a container that could start FLUJO again, so its launcher becomes a new one. */
+const beginAnew = (givenEnvironment) => process.execve?.(process.execPath, [process.execPath, ...process.execArgv, ...process.argv.slice(1)], givenEnvironment)
+  ?? { code: START_AGAIN, signal: null };
+
 /** The keeper of a Git copy that was built and started with `npm start`, with a port of its own at most. */
-function keeperOf(args, givenEnvironment) {
+function keeperOf(args, givenEnvironment, where, dataRoot) {
   const root = process.cwd();
-  const port = portFromNextArgs(args);
   if (args[0] !== 'start' || process.env.FLUJO_CONTAINER || process.env.FLUJO_WORKER_MODE === '1') return undefined;
   if (args.slice(1).some((arg, index) => !/^(-p|--port|--port=\d+)$/.test(arg) && !/^(-p|--port)$/.test(args[index]))) return undefined;
-  const installed = { ...installedVersion(root), by: 'git', command: [fileURLToPath(import.meta.url), 'start', '-p', port] };
+  const installed = { ...installedVersion(root), by: 'git', command: [fileURLToPath(import.meta.url), 'start'] };
   const told = { FLUJO_KEPT: '1', FLUJO_INSTALLED_BY: installed.by, FLUJO_INSTALLED_BUILD: installed.build, FLUJO_GIT_COPY: root };
   const environment = { ...givenEnvironment, ...told, FLUJO_BOOTSTRAP_DIR: process.env.FLUJO_RUNTIME_ENV_DIR, FLUJO_DEFAULT_DATA_DIR: root };
-  const dataRoot = path.resolve(process.env.FLUJO_DATA_DIR?.trim() || root);
   return {
     told,
     isAnotherChosen: async () => Boolean((await versionToStart({ dataRoot, installed })).version.place),
-    keep: () => keep({ dataRoot, installed, environment, port, opensPage: false }),
+    keep: () => keep({ where, installed, environment, opensPage: false }),
   };
-}
-
-/** Without a folder of its own FLUJO keeps the data beside the program, which can be reached through a link too. */
-function followLinksToData() {
-  const wanted = process.env.FLUJO_DATA_DIR?.trim() || process.cwd();
-  const real = prepareRealFolder(wanted);
-  if (real !== process.cwd()) process.env.FLUJO_DATA_DIR = real;
 }
 
 /** Spawn `next <passthroughArgs>` with the TLS-configured env and forward its exit. */
 async function launchNext(passthroughArgs) {
   const runtimeEnvDirectory = process.env.FLUJO_CONTAINER ? '/app/data' : process.cwd();
   const givenEnvironment = { ...process.env };
-  loadLaunchEnvironment(runtimeEnvDirectory, passthroughArgs[0] === 'dev');
-  followLinksToData();
-  const keeper = isKept() ? undefined : keeperOf(passthroughArgs, givenEnvironment);
+  const where = () => whereToStart({
+    directory: bootstrapDirectory(runtimeEnvDirectory), load: () => loadLaunchEnvironment(runtimeEnvDirectory, passthroughArgs[0] === 'dev'),
+    given: givenEnvironment, givenPort: portArgument(passthroughArgs), usualFolder: process.cwd(),
+    isRunning: (folder) => findLocalInstance({ dataRoot: folder }),
+  });
+  const { dataRoot, port, start: placeOfKeeper } = await where();
+  const start = isKept() && givenEnvironment.FLUJO_START ? JSON.parse(givenEnvironment.FLUJO_START) : placeOfKeeper;
+  const whatWorks = await leaveOutWhatFailed({ directory: process.env.FLUJO_RUNTIME_ENV_DIR, given: givenEnvironment });
+  const leftOut = [...start.leftOut, ...whatWorks.leftOut];
+  for (const { name, value } of leftOut) console.warn(terminalText('leftOut', { name, value }));
+  // Without a folder of its own FLUJO keeps the data beside the program, which can be reached through a link too.
+  if (dataRoot !== process.cwd() || process.env.FLUJO_DATA_DIR) process.env.FLUJO_DATA_DIR = dataRoot;
+  const keeper = isKept() ? undefined : keeperOf(passthroughArgs, givenEnvironment, where, dataRoot);
   if (await keeper?.isAnotherChosen()) {
     endAs(await keeper.keep());
     return;
@@ -208,7 +203,8 @@ async function launchNext(passthroughArgs) {
     ...process.env,
     ...keeper?.told,
     FLUJO_APP_ROOT: process.env.FLUJO_APP_ROOT || process.cwd(),
-    FLUJO_BASE_URL: process.env.FLUJO_BASE_URL || `http://127.0.0.1:${portFromNextArgs(passthroughArgs)}`,
+    FLUJO_BASE_URL: process.env.FLUJO_BASE_URL || `http://127.0.0.1:${port}`,
+    FLUJO_START: JSON.stringify({ ...start, port, leftOut }),
   };
   if (passthroughArgs[0] === 'dev') {
     // A source checkout copies its bundled MCP packages into every new workspace.
@@ -216,7 +212,7 @@ async function launchNext(passthroughArgs) {
     await ensureBundledMcpBuilt(baseEnv.FLUJO_APP_ROOT, { log: (line) => console.log(`[FLUJO] ${line}`) });
   }
   const env = applyExposureRuntimeEnv(withDevelopmentHeap(buildLaunchEnv(baseEnv), passthroughArgs), process.cwd());
-  const nextArgs = withLocalInstanceHostname(withExposureHostname(withPort(passthroughArgs), env), env);
+  const nextArgs = withLocalInstanceHostname(withExposureHostname(portArgument(passthroughArgs) ? passthroughArgs : [...passthroughArgs, '-p', port], env), env);
   const instance = await prepareLocalInstance({ env, args: nextArgs });
 
   const isServer = passthroughArgs[0] === 'start';
@@ -253,7 +249,7 @@ async function launchNext(passthroughArgs) {
     console.error('[FLUJO] Could not register private local instance discovery.');
   });
   forwardNextShutdown(child, instance, registered, {
-    startedAt, run: launched?.[OWN_MARK], dataRoot: path.resolve(process.env.FLUJO_DATA_DIR?.trim() || process.cwd()), startAgain: keeper?.keep,
+    startedAt, run: launched?.[OWN_MARK], dataRoot, noteFailure: whatWorks.noteFailure, startAgain: keeper?.keep ?? (process.env.FLUJO_CONTAINER ? () => beginAnew(givenEnvironment) : undefined),
   });
 
   child.on('error', error => {

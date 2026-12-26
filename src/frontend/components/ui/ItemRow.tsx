@@ -7,7 +7,7 @@ import { Box, ListItemButton, Stack, Typography } from '@mui/material';
 /** Wide enough for the state to stand at the end of the row. Below the name it starts where the name does. */
 const STATE_AT_THE_END = '@container (min-width: 360px)';
 
-const TOO_NARROW_FOR_A_REPAIR = '@container (max-width: 420px)';
+const TOO_NARROW_FOR_A_REPAIR = '@container (max-width: 480px)';
 
 interface ItemRowContent {
   primary: React.ReactNode;
@@ -77,7 +77,7 @@ export default function ItemRow({ primary, secondary, leading, state, trailing, 
         <Box sx={{ display: 'flex', alignItems: 'center', flex: 1, minWidth: 0, gap, minHeight: 32, py: roomy ? 1.5 : 0.5, px: gap }}>{text}</Box>
       )}
       {trailing ? <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0, pr: gap }}>{trailing}</Box> : null}
-      {repair ? <Stack sx={{ flexShrink: 0, pr: gap, alignItems: 'flex-end', textAlign: 'right', [TOO_NARROW_FOR_A_REPAIR]: { width: '100%', pl: 7.5, pb: 1.5, mt: -1, alignItems: 'flex-start', textAlign: 'left' } }}>{repair}</Stack> : null}
+      {repair ? <Stack sx={{ flexShrink: 0, pr: gap, alignItems: 'flex-end', textAlign: 'right', [TOO_NARROW_FOR_A_REPAIR]: { width: '100%', pl: leading ? 7.5 : 0, pb: 1.5, mt: -1, alignItems: 'flex-start', textAlign: 'left' } }}>{repair}</Stack> : null}
     </Stack>
   );
   return repair ? <Box sx={{ containerType: 'inline-size' }}>{row}</Box> : row;

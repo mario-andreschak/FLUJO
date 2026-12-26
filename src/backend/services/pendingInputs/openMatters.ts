@@ -215,8 +215,8 @@ export async function openMattersOf(id: string, namesOfApps: typeof shownAppName
   const matters = [...saved, ...unsaved.map((input) => matterOf(id, state, input, appNames)), ...notes];
   return {
     matters: matters.map((matter) => {
-      const chatTitle = chats.get(matter.chat)?.title;
-      return chatTitle && chatTitle !== matter.title ? { ...matter, chatTitle } : matter;
+      const { title: chatTitle, isTry } = chats.get(matter.chat) ?? {};
+      return { ...matter, ...(isTry ? { isTry } : {}), ...(chatTitle && chatTitle !== matter.title ? { chatTitle } : {}) };
     }),
     onlyHere: !state || isPersonaOwnedConversationState(state),
     standsFor: state?.pendingInputs?.flatMap((input) =>

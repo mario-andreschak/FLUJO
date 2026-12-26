@@ -61,6 +61,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/credential-transfer': 'workspace',
   '/api/credential-transfer/restore': 'workspace',
   '/api/cwd': 'host', // shows server folders
+  '/api/data-folder': 'admin', // the folder all workspaces lie in
   '/api/diagnostics/report': 'workspace',
   '/api/edit-locks': 'workspace', // "Anna is editing" notes on shared items (#575)
   '/api/encryption/secure': 'workspace',
@@ -125,6 +126,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/flow/[id]': 'workspace',
   '/api/flow/[id]/changes': 'workspace',
   '/api/flow/[id]/models': 'workspace',
+  '/api/flow/[id]/tries': 'workspace',
   '/api/flow/[id]/use': 'workspace',
   '/api/flow/[id]/versions': 'workspace',
   '/api/flow/[id]/versions/[versionId]': 'workspace',

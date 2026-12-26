@@ -33,7 +33,10 @@ import {
 } from './mcpBinding';
 
 /** Rendering-only, server-less kinds on top of the MCP binding kinds. */
-export type PromptRefKind = BindingKind | 'runres' | 'global' | 'mention';
+export type PromptRefKind = BindingKind | 'runres' | 'global' | 'mention' | KeptAnswerKind;
+
+/** An answer that a step kept: for this run, or for good. */
+type KeptAnswerKind = 'var' | 'kv';
 
 export type DynamicReferenceKind =
   | 'conversation'
@@ -90,6 +93,8 @@ export interface PromptReferenceSuggestion extends PromptRef {
 const RES_REF_SCAN = /\$\{res:([^}]+)\}/g;
 /** Matches `${global:NAME}` without accepting an empty name or nested closing brace. */
 const GLOBAL_REF_SCAN = /\$\{global:([^}]+)\}/g;
+/** Matches `${var:NAME}` and `${kv:NAME}`. */
+const KEPT_ANSWER_SCAN = /\$\{(var|kv):([^}]+)\}/g;
 const DYNAMIC_REF_SCAN = /@(?:current\.)?(conversation|flows|flow|node|model|app|time|date|folder|file)(?:\[([^\]\r\n]+)\])?(?:\.(id|name|created|updated))?(?![\w[]|\.[A-Za-z_])/g;
 
 /** Parse one complete dynamic `@` reference. `@flow` is accepted as an alias for `@flows`. */
@@ -163,6 +168,10 @@ export function findPromptRefs(text: string): PromptRefMatch[] {
     });
   }
 
+  for (const match of text.matchAll(KEPT_ANSWER_SCAN)) {
+    out.push({ kind: match[1] as KeptAnswerKind, server: '', name: match[2], fullMatch: match[0], index: match.index });
+  }
+
   DYNAMIC_REF_SCAN.lastIndex = 0;
   while ((m = DYNAMIC_REF_SCAN.exec(text)) !== null) {
     // Avoid turning email/npm fragments such as `x@app` into references.
@@ -198,6 +207,8 @@ export function parsePromptRefPill(full: string): PromptRef | null {
     const name = full.slice('${global:'.length, -1);
     return name ? { kind: 'global', server: '', name } : null;
   }
+  const [, kept, key] = /^\$\{(var|kv):([^}]+)\}$/.exec(full) ?? [];
+  if (key) return { kind: kept as KeptAnswerKind, server: '', name: key };
   const b: ParsedBinding | null = parsePill(full);
   return b ? { kind: b.kind, server: b.server, name: b.name } : null;
 }
@@ -206,7 +217,7 @@ export function parsePromptRefPill(full: string): PromptRef | null {
 export function encodePromptRefPill(kind: PromptRefKind, server: string, name: string): string {
   if (kind === 'mention') return name;
   if (kind === 'runres') return `\${res:${name}}`;
-  if (kind === 'global') return `\${global:${name}}`;
+  if (kind === 'global' || kind === 'var' || kind === 'kv') return `\${${kind}:${name}}`;
   return encodeBindingPill(kind, server, name);
 }
 
@@ -236,5 +247,7 @@ export function promptRefLabel(ref: PromptRef): string {
   }
   if (ref.kind === 'runres') return `res:${ref.name}`;
   if (ref.kind === 'global') return `global:${ref.name}`;
+  if (ref.kind === 'var') return ref.name.replace(/\.value$/, '');
+  if (ref.kind === 'kv') return ref.name.slice(ref.name.lastIndexOf('/') + 1);
   return bindingLabel({ kind: ref.kind, server: ref.server, name: ref.name });
 }

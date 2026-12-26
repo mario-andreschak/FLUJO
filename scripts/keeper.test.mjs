@@ -55,9 +55,9 @@ async function startKeeper({ how, isDiskFull = false, environment = {} } = {}) {
   await fs.writeFile(path.join(root, 'keeper.mjs'), `
     import { keep } from ${JSON.stringify(KEEPER)};
     const { code } = await keep(${JSON.stringify({
-      dataRoot: root, port: String(port), opensPage: false,
-      installed: { version: '1.0.0', build: 'one', by: 'npm', command: [path.join(root, 'installed.mjs'), '--port', String(port)] },
-    }).slice(0, -1)}, environment: process.env });
+      opensPage: false,
+      installed: { version: '1.0.0', build: 'one', by: 'npm', command: [path.join(root, 'installed.mjs')] },
+    }).slice(0, -1)}, environment: process.env, where: async () => (${JSON.stringify({ dataRoot: root, port: String(port) })}) });
     process.exit(code);
   `);
   output = '';
@@ -137,6 +137,20 @@ test('the person can go back while a new version is still on trial', async () =>
   await startKeeper();
   await untilAnswers('installed');
   assert.deepEqual(await readChoice(root), choice);
+});
+
+test('a new version gets another try without a chosen value, and still makes way when that was not the reason', async () => {
+  await addVersion('1.1.0-a', `
+    const fs = await import('node:fs');
+    const isTriedAgain = fs.existsSync(${JSON.stringify(path.join(root, 'tried'))});
+    fs.appendFileSync(${JSON.stringify(path.join(root, 'tried'))}, '.');
+    process.exit(isTriedAgain ? 1 : 76);
+  `);
+  await writeChoice(root, { installed: 'one', use: { version: '1.1.0', place: '1.1.0-a' }, other: { version: '1.0.0' }, isNew: { patienceMs: 20_000 } });
+  await startKeeper();
+  await untilAnswers('installed');
+  assert.equal(await fs.readFile(path.join(root, 'tried'), 'utf8'), '..');
+  assert.equal((await readChoice(root)).failed.version, '1.1.0');
 });
 
 test('a version that stays silent is stopped, and the one before starts', async () => {

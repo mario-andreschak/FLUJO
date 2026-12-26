@@ -1,3 +1,4 @@
+import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { NodeType } from '@/shared/types/flow';
 import { HUMAN_ROUTE_HANDLES } from '@/utils/shared/humanStep';
 import type { Side } from '../Canvas/mapEditing';
@@ -10,11 +11,13 @@ export interface StepHandle {
   at?: string;
   /** What a click beside it adds. */
   adds?: 'step' | 'app' | 'file';
-  title?: 'flows.human.handleYes' | 'flows.human.handleNo' | 'flows.human.handleTimeout';
+  title: TranslationKey;
 }
 
-const into = (id: string, side: Side = 'top'): StepHandle => ({ id, side, type: 'target' });
-const outOf = (id: string, side: Side = 'bottom', more: Partial<StepHandle> = {}): StepHandle => ({ id, side, type: 'source', ...more });
+const into = (id: string, side: Side = 'top'): StepHandle => ({ id, side, type: 'target', title: 'agentBuild.dot.in' });
+const outOf = (id: string, side: Side = 'bottom', more: Partial<StepHandle> = {}): StepHandle => ({
+  id, side, type: 'source', title: more.adds === 'app' ? 'agentBuild.dot.app' : more.adds === 'file' ? 'agentBuild.dot.file' : 'agentBuild.dot.out', ...more,
+});
 
 /** Where connections start and end. Saved agents name these ids, so an id never changes. */
 export const STEP_HANDLES: Record<NodeType, readonly StepHandle[]> = {

@@ -16,7 +16,7 @@ const log = createLogger('app/api/flow/route');
  * List all flows.
  */
 async function GET_handler(_request: Request) {
-  const _lock = await assertUnlocked();
+  const _lock = await assertUnlocked({ toRead: true });
   if (_lock) return _lock;
 
   try {

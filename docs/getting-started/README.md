@@ -62,7 +62,7 @@ Success means an actual assistant reply appears and the run completes. A saved a
 
 Open **Apps → Add an app**. Say what you need or paste an address, a GitHub link or a command, review what it starts and which keys it needs, and try a harmless tool. Add only tools the agent needs. Enable tool approvals for actions you want to review. Local shell/filesystem tools run with the FLUJO process's permissions; they are not a security sandbox.
 
-Data is stored locally, but cloud models and remote tools receive the content needed for your requests. Configure a private encryption password and telemetry choices in **Settings**. Keep **Who can open FLUJO** on **This computer only** unless you deliberately configure authentication and network controls.
+Data is stored locally, but cloud models and remote tools receive the content needed for your requests. Choose a password for your workspace and what FLUJO may send in **Settings**. Keep **Who can open FLUJO** on **This computer only** unless you deliberately configure authentication and network controls.
 
 ## Hand a big job to a team
 

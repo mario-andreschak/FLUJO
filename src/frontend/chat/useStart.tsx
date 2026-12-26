@@ -9,11 +9,12 @@ import { useFrame } from '@/frontend/components/ui';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { useKeyChange, useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { isInsideOtherPage } from '@/frontend/utils/insideOtherPage';
+import { isInsideOtherPage, triedAgent } from '@/frontend/utils/insideOtherPage';
 import { AboutMeeting } from './AboutMeeting';
 import { hasSomethingToAnswer } from './goesOn';
 import { isMeeting, isSomebody, type Answerer } from './setup/answerers';
 import type { ConnectPlace } from './setup/ConnectSheet';
+import { PartToTry } from './setup/PartToTry';
 import { NeedsAgent, useNeedsAgent } from './setup/NeedsAgent';
 import { useSetupServices } from './setup/services';
 import { ConnectSheet, SetupSheet } from './setup/lazily';
@@ -72,6 +73,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
 }): Start {
   const { t } = useI18n();
   const isInside = useBrowserValue(isInsideOtherPage, false);
+  const tried = useBrowserValue(triedAgent, undefined);
   const column = useFrame()?.column;
   const services = useSetupServices();
   const needsAgent = useNeedsAgent();
@@ -206,6 +208,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
             ))}
           </div>
         )}
+        {tried !== undefined && <PartToTry agent={tried} inHand={inHand} onWrite={text => { changeDraft(NEW_CHAT, { text }); box.current?.focus(); }} onOpenChat={onOpenChat} />}
         {column && column !== 'open' && <ComingInLine />}
         {!isInside && !question && <BringInLine />}
         {!isInside && <StartNews isAsking={question !== undefined} onAsk={writeAbout} onOpenChat={onOpenChat} />}

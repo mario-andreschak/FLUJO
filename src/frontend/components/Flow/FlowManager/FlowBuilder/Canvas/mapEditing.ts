@@ -10,9 +10,17 @@ export interface StepText {
   problem?: string;
 }
 
+/** Where a try is now. */
+export interface AtWork {
+  step: string;
+  /** It asks the person something there. */
+  waitsForPerson: boolean;
+}
+
 /** What the map of an open agent knows and can do. A picture of an agent has none of it. */
 export interface MapEditing {
   textOf: (stepId: string) => StepText | undefined;
+  atWork?: AtWork;
   canAddFrom: (stepId: string) => boolean;
   addFrom: (origin: { nodeId: string; handleId: string }, side: Side, at: Point) => void;
   /** `null` lets the connection find its own way again. Missing for somebody who may only look. */
