@@ -41,7 +41,7 @@ it('says what is missing', () => {
   expect(state(claude, { signIns })).toEqual({ kind: 'signedOut', provider: 'claude-subscription' });
   expect(state({ ...claude, ApiKey: 'own token' }, { signIns })).toBeUndefined();
   expect(state(openRouter)).toEqual({ kind: 'noKey' });
-  for (const provider of ['ollama', 'azure', 'litellm'] as const) expect(state({ ...openRouter, provider, baseUrl: '' }, { tested: false })).toEqual({ kind: 'noAddress' });
+  for (const provider of ['ollama', 'azure', 'litellm'] as const) expect(state({ ...openRouter, provider, baseUrl: '' }, { tested: 'fails' })).toEqual({ kind: 'noAddress' });
 });
 
 it('remembers what the last test said', () => {
