@@ -21,10 +21,10 @@ describe('the column beside the page', () => {
   it('has the places of FLUJO, and says which one is open', async () => {
     await openPage(server());
     const places = [...screen.getAllByRole('navigation')].map(nav =>
-      within(nav).getAllByRole('link').map(link => link.textContent));
+      within(nav).getAllByRole('link').map(link => link.textContent || link.getAttribute('aria-label')));
     expect(places).toEqual([
       ['Agents', 'Automations', 'Apps', 'AI models', 'Machines'],
-      ['Usage', 'Settings', 'Help'],
+      ['Usage', 'Phone', 'Settings', 'Help'],
     ]);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Open the menu/ })).not.toBeInTheDocument();
@@ -55,7 +55,7 @@ describe('the column beside the page', () => {
     await openPage(server());
     expect(shownNames()).toEqual([]);
     expect(screen.getAllByRole('link').map(link => link.getAttribute('aria-label'))).toEqual([
-      'FLUJO: start', 'New chat', 'Agents', 'Automations', 'Apps', 'AI models', 'Machines', 'Usage', 'Settings', 'Help',
+      'FLUJO: start', 'New chat', 'Agents', 'Automations', 'Apps', 'AI models', 'Machines', 'Usage', 'Phone', 'Settings', 'Help',
     ]);
     fireEvent.click(screen.getByRole('button', { name: 'Search chats' }));
     await pass();

@@ -47,15 +47,15 @@ function ForChosen({ items, folders, actions, onDone }: { items: AgentItem[]; fo
   const areAllAgents = ids.length === items.length;
   return (
     <>
-      {ids.length > 0 && <QuietButton onClick={() => actions.changeAi(ids)}>{t('agents.changeAi')}</QuietButton>}
+      {ids.length > 0 && <QuietButton changes onClick={() => actions.changeAi(ids)}>{t('agents.changeAi')}</QuietButton>}
       {areAllAgents && (
         <>
-          <QuietButton onClick={() => actions.label(ids, { favorite: true })}>{t('ui.list.star')}</QuietButton>
-          <QuietButton onClick={event => setFolderAt(event.currentTarget)}>{t('ui.list.folder')}</QuietButton>
+          <QuietButton changes onClick={() => actions.label(ids, { favorite: true })}>{t('ui.list.star')}</QuietButton>
+          <QuietButton changes onClick={event => setFolderAt(event.currentTarget)}>{t('ui.list.folder')}</QuietButton>
         </>
       )}
-      {ids.length > 0 && <QuietButton onClick={() => actions.share(ids)}>{t('agents.shareTogether')}</QuietButton>}
-      <QuietButton onClick={() => { actions.remove(items); onDone(); }}>{t('ui.list.delete')}</QuietButton>
+      {ids.length > 0 && <QuietButton changes onClick={() => actions.share(ids)}>{t('agents.shareTogether')}</QuietButton>}
+      <QuietButton changes onClick={() => { actions.remove(items); onDone(); }}>{t('ui.list.delete')}</QuietButton>
       <FolderAssignMenu
         anchorEl={folderAt}
         open={folderAt !== null}
@@ -128,9 +128,9 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
   const more = [
     { key: 'several', label: t('ui.list.chooseSeveral'), onSelect: () => setChosen(new Set()) },
     { key: 'install', label: t('agents.readyMade'), onSelect: () => navigation.open({ creating: 'package' }) },
-    { key: 'templates', label: t('agents.templates'), onSelect: () => navigation.open({ creating: 'template' }) },
+    { key: 'templates', label: t('agents.templates'), onSelect: () => navigation.open({ creating: 'template' }), onlyLooks: true },
     { key: 'tests', label: t('harness.history'), href: '/harness' },
-    { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: () => setTrashOpen(true) },
+    { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: () => setTrashOpen(true), onlyLooks: true },
   ];
 
   const details = () => {
@@ -143,7 +143,7 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
           <Typography color="textSecondary" sx={{ '&::first-letter': { textTransform: 'uppercase' } }}>{t('agents.unfinished')}</Typography>
           <Stack direction="row" spacing={1}>
             <MainButton onClick={() => goOn(open.id)}>{t('agents.goOn')}</MainButton>
-            <QuietButton onClick={() => actions.remove([open])}>{t('ui.list.delete')}</QuietButton>
+            <QuietButton changes onClick={() => actions.remove([open])}>{t('ui.list.delete')}</QuietButton>
           </Stack>
         </Stack>
       );

@@ -72,7 +72,7 @@ export default function TaskRow({ task }: { task: PersonaTaskSummary }) {
         <>
           {ended ? <RecordLinks links={task.recordLinks} /> : null}
           {task.interrupted && !goalEnded ? <InterruptedActions task={task} /> : null}
-          {main ? <QuietButton size="small" onClick={() => void main.run()}>{main.label}</QuietButton> : null}
+          {main ? <QuietButton changes size="small" onClick={() => void main.run()}>{main.label}</QuietButton> : null}
           <MoreMenu label={t('agentPage.more', { name: task.title })} items={menu} />
         </>
       )}

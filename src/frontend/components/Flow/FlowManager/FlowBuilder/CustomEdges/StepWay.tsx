@@ -59,10 +59,10 @@ function Way({ says, isDashed, ...props }: EdgeProps & { says?: string; isDashed
         markerStart={markerStart}
         style={{ stroke, strokeWidth: debuggerActivity ? 3 : selected ? 2 : 1.5, strokeDasharray: isDashed ? '5 4' : 'none', animation: 'none' }}
       />
-      {map && <path d={d} fill="none" stroke="transparent" strokeWidth={20} style={{ cursor: bending.isBending ? 'grabbing' : 'grab', touchAction: 'none' }} {...near} {...bending.onLine(segments)} />}
+      {map && <path d={d} fill="none" stroke="transparent" strokeWidth={20} style={{ cursor: !map.bend ? 'pointer' : bending.isBending ? 'grabbing' : 'grab', touchAction: 'none' }} {...near} {...(map.bend && bending.onLine(segments))} />}
       <EdgeLabelRenderer>
         {says && <CutText variant="body2" className="nodrag nopan" sx={{ ...at(middle), maxWidth: 180, px: 0.75, bgcolor: 'background.paper', color: 'text.secondary', borderRadius: 0.5, zIndex: 1 }}>{says}</CutText>}
-        {map && (selected || isNear || bending.isBending) && bending.points.map((point, index) => (
+        {map?.bend && (selected || isNear || bending.isBending) && bending.points.map((point, index) => (
           <Box
             key={index}
             className="nodrag nopan"

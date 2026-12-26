@@ -3,6 +3,7 @@
 import { useState, type MouseEvent } from 'react';
 import { Divider, IconButton, Menu, MenuItem, Stack } from '@mui/material';
 import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
+import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { copyText } from '@/frontend/components/shared/CopyLinkButton';
 import CopyToTeamButton from '@/frontend/components/shared/CopyToTeamButton';
 import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
@@ -21,11 +22,12 @@ export interface AppActions {
 /** Everything a person can do with one app. */
 export default function AppMenu({ app, folders, actions }: { app: AppConfig; folders: string[]; actions: AppActions }) {
   const { t } = useI18n();
+  const isLookOnly = useIsLookOnly();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [folderAnchor, setFolderAnchor] = useState<HTMLElement | null>(null);
   const [copied, setCopied] = useState<boolean>();
   const name = nameOfApp(app);
-  const item = (label: string, act: (() => void) | undefined) => act && (
+  const item = (label: string, act: (() => void) | undefined) => act && !isLookOnly && (
     <MenuItem key={label} onClick={() => { setAnchor(null); act(); }}>{label}</MenuItem>
   );
 
@@ -42,11 +44,11 @@ export default function AppMenu({ app, folders, actions }: { app: AppConfig; fol
       <Menu anchorEl={anchor} open={anchor !== null} onClose={() => setAnchor(null)}>
         {item(t('apps.do.restart'), actions.restart)}
         {item(t(app.favorite ? 'ui.list.unstar' : 'ui.list.star'), actions.star)}
-        <MenuItem onClick={() => { setFolderAnchor(anchor); setAnchor(null); }}>{t('ui.list.folder')}</MenuItem>
+        {item(t('ui.list.folder'), () => setFolderAnchor(anchor))}
         <MenuItem onClick={() => void copyText(magicLinkUrl({ kind: 'mcp-server', id: app.name })).then(setCopied)}>
           <span aria-live="polite">{t(copied === undefined ? 'magicLink.copy' : copied ? 'magicLink.copied' : 'magicLink.copyFailed')}</span>
         </MenuItem>
-        <Divider />
+        {!isLookOnly && <Divider />}
         {item(t('ui.list.delete'), actions.remove)}
       </Menu>
       <FolderAssignMenu

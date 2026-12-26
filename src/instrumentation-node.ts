@@ -11,7 +11,7 @@ import { createLogger, LOG_LEVEL } from '@/utils/logger';
 import { migrateWorkspaceLayout } from '@/backend/services/workspace/migration';
 import { waitForWorkspaceLayoutReady } from '@/backend/services/workspace/layoutReadiness';
 import { tellHowToOpen } from '@/backend/startMessage';
-import { assertOwnerStartup } from '@/backend/services/security/ownerStartup';
+import { assertWorkerStartup } from '@/backend/services/security/ownerStartup';
 import { untilItWorks } from '@/backend/startup';
 
 const log = createLogger('instrumentation');
@@ -28,7 +28,7 @@ async function learnStoragePermissions(): Promise<void> {
 
 export async function initializeNodeRuntime(): Promise<void> {
   await learnStoragePermissions();
-  await assertOwnerStartup();
+  assertWorkerStartup();
   // Refuse startup when a configured integration was not included in this build.
   const { executionExtensionAdapter } = await import('@/backend/execution/extensions');
   executionExtensionAdapter();
@@ -78,6 +78,15 @@ export async function initializeNodeRuntime(): Promise<void> {
     void untilItWorks('new versions', async () => {
       const { startNewVersions } = await import('@/backend/services/newVersions');
       await startNewVersions();
+    });
+
+    // Tells the phones of the people what waits for them, also while no page is open.
+    void untilItWorks('messages to phones', async () => {
+      const { isWorkerMode } = await import('@/backend/services/workspace/workerMode');
+      if (isWorkerMode()) return;
+      const { startPhones } = await import('@/backend/services/phones');
+      const { wordsFor } = await import('@/app/phone/wordsForPhones');
+      await startPhones(wordsFor);
     });
 
     // While something works here, this computer does not fall asleep by itself.

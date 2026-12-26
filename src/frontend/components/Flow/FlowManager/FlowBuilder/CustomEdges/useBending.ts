@@ -44,7 +44,7 @@ export function useBending(edgeId: string, saved: Point[]) {
       drag.current = undefined;
       hasBent.current = now.hasMoved;
       if (!now.hasMoved) return;
-      map?.bend(edgeId, moved(event, now));
+      map?.bend?.(edgeId, moved(event, now));
       setMoving(undefined);
     },
     onPointerCancel: () => {
@@ -79,7 +79,7 @@ export function useBending(edgeId: string, saved: Point[]) {
       onDoubleClick: (event: MouseEvent) => {
         event.stopPropagation();
         const left = points.filter((_, place) => place !== index);
-        map?.bend(edgeId, left.length ? left : null);
+        map?.bend?.(edgeId, left.length ? left : null);
       },
     }),
   };

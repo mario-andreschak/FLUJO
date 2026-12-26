@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Alert, Box, MenuItem, Stack, Switch, Typography } from '@mui/material';
 import { NumberValue } from '@/frontend/components/Agents/steps/forms/parts';
 import { Field, Fold, LongList, QuietButton, Section, SettingRow, StatusLabel } from '@/frontend/components/ui';
+import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { HarnessPolicySchema, type HarnessPolicy } from '@/shared/types/harnessIntegration';
 import { errorKey, shownRubric, type ModelOption, type ProfileAction, type ProfileView, type TargetOption } from './harnessApi';
@@ -17,6 +18,7 @@ export default function TargetVersions({ option, profile, models, busy, onChange
   const { t, formatDate } = useI18n();
   const saved = profile?.policy ?? HarnessPolicySchema.parse({ modelId: option.modelId ?? models[0]?.id ?? 'none' });
   const [typed, setTyped] = useState<Partial<HarnessPolicy>>({});
+  const isLookOnly = useIsLookOnly();
   const [inspected, setInspected] = useState<string>();
   const policy = { ...saved, ...typed };
   const usable = models.some(model => model.id === policy.modelId);
@@ -31,7 +33,7 @@ export default function TargetVersions({ option, profile, models, busy, onChange
     <Stack spacing={1}>
       <SettingRow label={t('harness.automatic')} description={t('harness.automaticHelp')}>
         {({ id, descriptionId }) => (
-          <Switch id={id} disabled={busy || (!usable && !saved.automatic)} checked={saved.automatic} onChange={event => save({ automatic: event.target.checked })} slotProps={{ input: { 'aria-describedby': descriptionId } }} />
+          <Switch id={id} disabled={isLookOnly || busy || (!usable && !saved.automatic)} checked={saved.automatic} onChange={event => save({ automatic: event.target.checked })} slotProps={{ input: { 'aria-describedby': descriptionId } }} />
         )}
       </SettingRow>
       {saved.automatic && profile && (

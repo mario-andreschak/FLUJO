@@ -70,7 +70,7 @@ export default function FixedStepForm({ step }: { step: FlowNode }) {
       })}
       <Stack direction="row" useFlexGap spacing={0.5} sx={{ flexWrap: 'wrap' }}>
         {KINDS.map(kind => (
-          <QuietButton key={kind} onClick={() => { store(current => [...current, NEW_ENTRIES[kind]]); setOpen(entries.length); }}>{t(`agentEdit.fixed.add.${kind}`)}</QuietButton>
+          <QuietButton changes key={kind} onClick={() => { store(current => [...current, NEW_ENTRIES[kind]]); setOpen(entries.length); }}>{t(`agentEdit.fixed.add.${kind}`)}</QuietButton>
         ))}
       </Stack>
     </Stack>

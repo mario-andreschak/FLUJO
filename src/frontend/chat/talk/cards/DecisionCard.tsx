@@ -9,6 +9,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { endedWords } from '@/frontend/utils/waitingWords';
 import type { TranslationKey } from '@/frontend/i18n';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
+import { HOST_ACCESS_REQUIRED } from '@/shared/types/accounts';
 import type { Matter, MatterOptions } from '@/shared/types/chatPage';
 import { useChatStore } from '../../store/react';
 import { AskCard, LineCard, Mark } from './Card';
@@ -42,6 +43,7 @@ export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?
     error, recovery, ai = answerer, startedAt, output, files = [], fileCount = files.length, tool, app, arguments: args,
   } = (matter.options ?? {}) as MatterOptions['decision'];
   const ended = endedWords({ lastError: error, recovery }, t);
+  const isForOthers = error?.code === HOST_ACCESS_REQUIRED;
   const machine = fleetErrorWords(error?.fleet, t);
   const lacksApp = error?.app;
   const call = tool ? { tool, app, arguments: args } : undefined;
@@ -51,7 +53,7 @@ export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?
     error.details && JSON.stringify(error.details, null, 2),
   ].filter(Boolean).join('\n');
   const isHere = !matter.machine;
-  const canSignIn = !machine && !lacksApp && recovery?.classification !== 'interrupted'
+  const canSignIn = !machine && !lacksApp && !isForOthers && recovery?.classification !== 'interrupted'
     && ['authentication', 'authorization', 'configuration'].includes(error?.errorClass ?? '');
   const solution = !isHere ? undefined
     : canSignIn ? { label: t('chat.card.openAi'), href: ai ? `/models?edit=${encodeURIComponent(ai.id)}` : '/models' }
@@ -80,7 +82,7 @@ export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?
             <QuietButton key={action} onClick={() => answer({ action })}>{words(action)}</QuietButton>
           ))}
           {onPutAway && <QuietButton onClick={onPutAway}>{t('chat.card.putAway')}</QuietButton>}
-          {error && !lacksApp && isHere && offers('retry') && button}
+          {error && !isForOthers && !lacksApp && isHere && offers('retry') && button}
         </>
       )}
     >

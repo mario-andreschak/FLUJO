@@ -6,6 +6,7 @@ import { useSetupOfChat, useSetupOfNewChat, type SetupInHand } from '@/frontend/
 import { createChatStore, type ChatStore } from '@/frontend/chat/store';
 import { ChatStoreProvider } from '@/frontend/chat/store/react';
 import StorageContext from '@/frontend/contexts/StorageContext';
+import LookOnly from '@/frontend/access/LookOnly';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { AppPart } from '@/shared/types/referenceSearch';
 import { StandInDevice, StandInNetwork, StandInServer, standInSetup } from '../../chat/standInServer';
@@ -156,7 +157,7 @@ export async function openBox({ server = new StandInServer(), chat, device = new
   }
   const view = render(
     <StorageContext.Provider value={{ globalEnvVars: variables } as Installation}>
-      <ChatStoreProvider create={() => store}><Profiler id="box" onRender={onRender}><Box /></Profiler></ChatStoreProvider>
+      <LookOnly><ChatStoreProvider create={() => store}><Profiler id="box" onRender={onRender}><Box /></Profiler></ChatStoreProvider></LookOnly>
     </StorageContext.Provider>,
   );
   if (chat !== undefined && !network.held) await waitFor(() => expect(store.getState().chats.get(chat)?.setup).toBeDefined());

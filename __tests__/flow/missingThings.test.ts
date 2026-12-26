@@ -153,7 +153,7 @@ it('an agent whose file is damaged was not deleted', isolated(async () => {
 
 it('an app that an automation waits for stands there, and an agent that only had it as a tool does not', isolated(async () => {
   await agent('worker', 'Worker');
-  await withServerConfigTurn(turn => saveConfig(new Map([['mail', app('mail')], ['post', app('post')]]), turn));
+  await withServerConfigTurn(turn => saveConfig(new Map([['mail', { ...app('mail'), disabled: true }], ['post', app('post')]]), turn));
   const trigger = { type: 'mcp-event', serverName: 'mail', eventName: 'new-mail' } as unknown as TriggerConfig;
   const id = await automation('On new mail', { flowId: 'worker' }, trigger);
   expect((await deleteMcpServerAndMoveUses('mail', null, null)).status).toBe('deleted');

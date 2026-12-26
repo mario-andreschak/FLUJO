@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { IconButton, Menu, MenuItem, Tooltip, Typography } from '@mui/material';
 import AddRounded from '@mui/icons-material/AddRounded';
+import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { NodeType } from '@/shared/types/flow';
@@ -15,7 +16,9 @@ const ADDABLE_STEPS = ['process', 'human', 'subflow', 'static', 'signal'] as con
 export default function AddStep({ place, between }: { place?: Place; between?: string }) {
   const { t } = useI18n();
   const { agent, change, open, models } = useAgentEditor();
+  const isLookOnly = useIsLookOnly();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  if (isLookOnly) return null;
   const add = (type: NodeType) => {
     setAnchor(null);
     const before = agent.nodes.findLast(node => node.data.type === 'process' && models?.some(({ id }) => id === node.data.properties?.boundModel));

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
-import { currentAccountPrincipal } from '@/backend/services/accounts/context';
+import { currentAccountPrincipal, currentAutomationStarter } from '@/backend/services/accounts/context';
 import { hasNoChatHere, type ChatMarks } from '@/shared/types/chatPage';
 import { createLogger } from '@/utils/logger';
 import { runInWriteChain, writeFileAtomic } from '@/utils/storage/backend';
@@ -11,7 +11,8 @@ import { touchConversationsInIndex } from './conversationIndex';
 
 const log = createLogger('backend/execution/flow/conversationMarks');
 
-type Marks = Record<string, { pinned?: true; archivedAt?: number; seenAt?: number }>;
+/** `own`: with several people, that this one takes part in the chat. */
+type Marks = Record<string, { pinned?: true; archivedAt?: number; seenAt?: number; own?: true }>;
 
 /** What one person set for the chats. `since`: what finished before the marks began counts as seen. */
 export interface PersonMarks {
@@ -119,6 +120,19 @@ export async function changeConversationMarks(
     return { ...before, ...(takesOldPins ? { oldPinsTaken: true as const } : {}), marks };
   });
   return touchConversationsInIndex(new Set([...oldPins, ...updates.map(update => update.id)].filter(id => !hasNoChatHere(id))));
+}
+
+/** The person at work here, or whose automation it is, takes part in this chat. Needed only where several people sign in. */
+export async function noteOwnChat(id: string): Promise<void> {
+  const person = currentAccountPrincipal()?.userId ?? currentAutomationStarter();
+  if (person === undefined) return;
+  try {
+    const { marks } = await runInWriteChain(fileOf(person), () => ownMarks(person));
+    if (marks[id]?.own) return;
+    await change(person, before => ({ ...before, marks: { ...before.marks, [id]: { ...before.marks[id], own: true } } }));
+  } catch (error) {
+    log.warn('Could not note who takes part in a chat. The next answer in it notes it again.', error);
+  }
 }
 
 /** Nobody needs marks of chats that are gone for good. */

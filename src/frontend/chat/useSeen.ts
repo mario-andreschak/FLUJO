@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useIsVisible } from '@/frontend/hooks/useIsVisible';
+import { useIsPersonHere } from '@/frontend/hooks/personHere';
 import { chatNewsAt } from '@/shared/types/chatPage';
 import { useChatActions, useChatStore } from './store/react';
 
@@ -10,6 +10,6 @@ export function useSeen(chatId: string | undefined) {
     const row = chatId === undefined ? undefined : rows.get(chatId);
     return row && chatNewsAt(row);
   });
-  const isSeen = useIsVisible();
+  const isSeen = useIsPersonHere();
   useEffect(() => { if (chatId !== undefined && newsAt && isSeen) void store.markSeen(chatId); }, [store, chatId, newsAt, isSeen]);
 }

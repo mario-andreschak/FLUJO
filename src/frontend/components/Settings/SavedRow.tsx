@@ -15,6 +15,7 @@ interface SavedRowProps<Value> extends Pick<SettingRowProps, 'label' | 'descript
   /** Until it is saved, what the person chose is kept under this name. */
   name: string;
   stored: Value;
+  /** Answers `false` when the choice still needs something else from the person before it is saved. */
   save: (value: Value) => Promise<unknown>;
 }
 
@@ -35,8 +36,7 @@ function SavedRow<Value>({ name, label, description, stored, save, isTyped = fal
   const { value, change, flush, failure } = useSavedValue(`settings/${name}`, stored, async (next: Value) => {
     setRefusal(undefined);
     try {
-      await save(next);
-      setIsSaved(true);
+      setIsSaved(await save(next) !== false);
     } catch (cause) {
       if (isTyped || mayWorkLater(cause)) throw cause;
       setRefusal(cause);

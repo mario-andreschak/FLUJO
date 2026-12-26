@@ -1,3 +1,4 @@
+import { mayNow } from '@/frontend/access/rights';
 import { canTryAgain, chatStateOf, hasNoChatHere, isNewFailure, type ConversationListItem } from '@/shared/types/chatPage';
 
 export type RowAction =
@@ -17,7 +18,7 @@ export type RowAction =
 export function actionsFor(rows: readonly ConversationListItem[]): ReadonlySet<RowAction> {
   const putAway = rows.every(isNewFailure) ? ['put-away'] as const : [];
   if (!rows.length) return new Set();
-  if (rows.some(row => hasNoChatHere(row.id))) return new Set(putAway);
+  if (!mayNow('edit') || rows.some(row => hasNoChatHere(row.id))) return new Set(putAway);
   if (rows.some(row => row.deletedAt !== undefined)) return new Set(['restore', 'delete']);
   const single = rows.length === 1;
   const stop = single && ['working', 'needs-you', 'paused'].includes(chatStateOf(rows[0])) ? ['stop'] as const : [];

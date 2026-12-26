@@ -19,7 +19,7 @@ export default function Copies({ merge }: { merge: NoteActions['merge'] }) {
     <Fold title={t('agentPage.counted', { title: t('agentPage.memory.copies'), count: formatNumber(groups.length) })}>
       <Typography color="textSecondary">{t('agentPage.memory.copiesHelp')}</Typography>
       {groups.length > 1 ? (
-        <QuietButton sx={{ alignSelf: 'flex-start', ml: -1.5 }} onClick={() => void merge(groups)}>{t('agentPage.memory.mergeAll')}</QuietButton>
+        <QuietButton changes sx={{ alignSelf: 'flex-start', ml: -1.5 }} onClick={() => void merge(groups)}>{t('agentPage.memory.mergeAll')}</QuietButton>
       ) : null}
       <LongList items={groups} itemKey={([note]) => note.id}>
         {(group) => (
@@ -27,7 +27,7 @@ export default function Copies({ merge }: { merge: NoteActions['merge'] }) {
             {group.map((note, place) => (
               <CutText key={note.id} lines={4} sx={{ whiteSpace: 'pre-wrap', color: place > 0 ? 'text.secondary' : undefined }}>{note.content}</CutText>
             ))}
-            <QuietButton size="small" sx={{ ml: -1 }} onClick={() => void merge([group])}>{t('agentPage.memory.merge')}</QuietButton>
+            <QuietButton changes size="small" sx={{ ml: -1 }} onClick={() => void merge([group])}>{t('agentPage.memory.merge')}</QuietButton>
           </Stack>
         )}
       </LongList>

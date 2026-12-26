@@ -3,6 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 export const EXPOSURE_MODE_ENV = 'FLUJO_EXPOSURE_MODE';
+/** What was chosen, while FLUJO opens on this computer only because nobody could sign in from another one. */
+export const EXPOSURE_HELD_BACK_ENV = 'FLUJO_EXPOSURE_HELD_BACK';
 export const EXPOSURE_MODES = new Set(['localhost', 'network', 'public']);
 const WORKSPACE_LAYOUT_VERSION = 2;
 // Escape hatch: when the persisted network setting is enabled, this env var is
@@ -42,10 +44,41 @@ function legacyMode(env) {
   return undefined;
 }
 
+function dataDirectory(env, cwd) {
+  return path.resolve(env.FLUJO_DATA_DIR?.trim() ? env.FLUJO_DATA_DIR : cwd);
+}
+
+/** A saved JSON object, `null` when it is missing or damaged, `undefined` when it cannot be read right now. */
+function savedObject(file) {
+  try {
+    const value = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return value && typeof value === 'object' ? value : null;
+  } catch (error) {
+    return error?.code === undefined || error.code === 'ENOENT' ? null : undefined;
+  }
+}
+
+/**
+ * Why nobody could sign in from another computer, or undefined when people can. The server reads the same files on
+ * every request and lets nobody in without them, so a file that cannot be read right now holds nothing back.
+ */
+function missingSignIn(env, cwd, now = Date.now()) {
+  const accountsFile = path.join(dataDirectory(env, cwd), 'accounts', 'accounts.json');
+  if (fs.existsSync(accountsFile)) {
+    let accounts = savedObject(accountsFile);
+    if (typeof accounts?.enabled !== 'boolean' && accounts !== undefined) accounts = savedObject(`${accountsFile}.bak`);
+    if (accounts === undefined || accounts?.enabled === true) return undefined;
+    if (accounts?.enabled !== false) return 'accounts-damaged';
+  }
+  if (env.FLUJO_OWNER_AUTH_FILE === undefined) return 'no-sign-in';
+  const owner = savedObject(env.FLUJO_OWNER_AUTH_FILE.trim());
+  const isActive = owner === undefined || (Array.isArray(owner?.credentials) && owner.credentials.some((credential) =>
+    credential?.revokedAt === null && credential.issuedAt <= now && credential.expiresAt > now));
+  return isActive ? undefined : 'owner-file';
+}
+
 function settingsCandidates(env, cwd) {
-  const dataDir = env.FLUJO_DATA_DIR?.trim()
-    ? path.resolve(env.FLUJO_DATA_DIR)
-    : path.resolve(cwd);
+  const dataDir = dataDirectory(env, cwd);
   const workspaceSettings = path.join(
     dataDir,
     'workspaces',
@@ -171,12 +204,21 @@ export function applyExposureRuntimeEnv(env, cwd = process.cwd()) {
     ? undefined
     : normalizedMode(persistedState.settings?.network?.exposure);
   const legacy = explicit || persisted || persistedState.failClosed ? undefined : legacyMode(env);
-  next[EXPOSURE_MODE_ENV] = explicit || persisted || legacy || 'localhost';
+  const wanted = explicit || persisted || legacy || 'localhost';
+  // Behind Docker FLUJO cannot tell this computer from others. There it stays open and answers nobody without a sign-in.
+  const missing = wanted === 'localhost' || env.FLUJO_CONTAINER || env.FLUJO_WORKER_MODE === '1' ? undefined : missingSignIn(env, cwd);
+  next[EXPOSURE_MODE_ENV] = missing ? 'localhost' : wanted;
+  delete next[EXPOSURE_HELD_BACK_ENV];
+  if (missing) {
+    next[EXPOSURE_HELD_BACK_ENV] = wanted;
+    console.warn(`[FLUJO] Opens on this computer only: "${wanted}" was chosen, but nobody could sign in (${missing}). `
+      + 'Turn on sign-in under Settings > People, then start FLUJO again.');
+  }
   next.FLUJO_EXPOSURE_MODE_SOURCE = explicit
     ? 'runtime'
     : persisted
       ? 'settings'
-      : legacy
+      : legacy && !missing
         ? 'legacy'
         : 'default';
   next.FLUJO_RUNTIME_LOCAL_HOSTS = discoverLocalHostnames();
@@ -198,7 +240,12 @@ function hasHostnameArg(args) {
   );
 }
 
+function withoutHostname(args) {
+  return args.filter((arg, index) => !/^(-H|--hostname|--hostname=.*)$/.test(arg) && !/^(-H|--hostname)$/.test(args[index - 1] ?? ''));
+}
+
 export function withExposureHostname(args, env) {
+  if (env[EXPOSURE_HELD_BACK_ENV]) return [...withoutHostname(args), '-H', '127.0.0.1'];
   if (hasHostnameArg(args) || env.FLUJO_CONTAINER) return [...args];
   const hostname = env[EXPOSURE_MODE_ENV] === 'localhost'
     ? '127.0.0.1'

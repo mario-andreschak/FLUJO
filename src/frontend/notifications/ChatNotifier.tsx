@@ -10,7 +10,8 @@ import type { TranslationKey } from '@/frontend/i18n';
 import { endedWords, nameOfRow, waitingWords } from '@/frontend/utils/waitingWords';
 import { troubleOf } from '@/shared/types/chatPage';
 import { holdLock } from '@/frontend/utils/windowLock';
-import { createChatNews, type ChatNews } from './chatNews';
+import type { ChatNews } from '@/shared/chat/chatNews';
+import { createChatNews } from './chatNews';
 import { useNotificationPreferences } from './preferences';
 
 const whyOf = ({ state, row }: ChatNews, i18n: ReturnType<typeof useI18n>): string | undefined =>

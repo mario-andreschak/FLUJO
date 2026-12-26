@@ -18,10 +18,11 @@ import type { AppInstallation } from '@/shared/types/mcp/appInstallation';
 import { getMcpFormat, MCP_FORMATS, type McpFormatId } from '@/utils/mcp/mcpFormats';
 import { collectFolders } from '@/utils/shared/cardGrouping';
 import AddAppSheet from './add/AddAppSheet';
+import { useMay } from '@/frontend/access/rights';
 import AddFailed, { NEEDS_HOST_ACCESS } from './add/AddFailed';
 import { appsIn } from './add/AddMenu';
 import AppDetails from './AppDetails';
-import { addressOf, appNamed, folderOf, nameOfApp, stateOf, type AppConfig } from './appFacts';
+import { addressOf, appNamed, folderOf, nameOfApp, runsHere, stateOf, type AppConfig } from './appFacts';
 import AppList from './AppList';
 import AppMenu from './AppMenu';
 import { APP_VIEWS, sectionsOf, type AppView } from './appOrder';
@@ -109,6 +110,8 @@ export default function AppsPage() {
   };
   const isFileOver = useFileDrop(files => void takeFiles(files));
 
+  const mayUseComputer = useMay('host');
+  const mayStart = (app: AppConfig) => mayUseComputer || !runsHere(app) || app.isolation !== undefined;
   const restart = async (name: string) => {
     const reason = await store.restart(name);
     if (reason !== undefined) setFailed({ text: t('apps.restartFailed'), reason });
@@ -195,9 +198,9 @@ export default function AppsPage() {
                   more={[
                     { key: 'several', label: t('ui.list.chooseSeveral'), onSelect: () => choose(new Set()) },
                     { key: 'import', label: t('apps.import'), onSelect: () => picker.current?.click() },
-                    ...MCP_FORMATS.map(({ id, label }) => ({ key: id, label: t('apps.export', { program: label }), onSelect: () => exportApps(id) })),
-                    { key: 'computer', label: t('apps.computer'), onSelect: () => setIsComputerOpen(true) },
-                    { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: () => setIsTrashOpen(true) },
+                    ...MCP_FORMATS.map(({ id, label }) => ({ key: id, label: t('apps.export', { program: label }), onSelect: () => exportApps(id), onlyLooks: true })),
+                    { key: 'computer', label: t('apps.computer'), onSelect: () => setIsComputerOpen(true), onlyLooks: true },
+                    { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: () => setIsTrashOpen(true), onlyLooks: true },
                   ]}
                 />
                 <input
@@ -257,7 +260,7 @@ export default function AppsPage() {
                     app={opened}
                     folders={folders}
                     actions={{
-                      restart: opened.disabled || stateOfApp(opened)?.kind === 'installing' ? undefined : () => void restart(opened.name),
+                      restart: opened.disabled || stateOfApp(opened)?.kind === 'installing' || !mayStart(opened) ? undefined : () => void restart(opened.name),
                       star: () => change(opened.name, { favorite: !opened.favorite }),
                       setFolder: folder => change(opened.name, { folder: folder ?? '' }),
                       remove: () => remove([opened.name]),

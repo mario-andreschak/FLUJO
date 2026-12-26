@@ -1,19 +1,5 @@
-import { chatNewsAt, chatStateOf, isUnread, type ChatState, type ConversationListItem } from '@/shared/types/chatPage';
-
-export interface ChatNews {
-  state: Extract<ChatState, 'needs-you' | 'done' | 'failed'>;
-  row: ConversationListItem;
-}
-
-const PERSONAL = new Set<ConversationListItem['source']>([undefined, null, 'chat', 'meeting']);
-
-function newsOf(row: ConversationListItem): ChatNews | undefined {
-  const state = chatStateOf(row);
-  if (row.parentConversationId || row.isMemoryUpkeep || state === 'working' || state === 'paused') return undefined;
-  if (row.waitingFor === 'note' && row.waitingSince === chatNewsAt(row)) return undefined;
-  if (state === 'done' && !PERSONAL.has(row.source)) return undefined;
-  return { state, row };
-}
+import { newsOf, type ChatNews } from '@/shared/chat/chatNews';
+import { chatNewsAt, type ConversationListItem } from '@/shared/types/chatPage';
 
 /**
  * Tells once about each chat that starts to wait for the person or is finished. What was so at the first look is
@@ -30,11 +16,9 @@ export function createChatNews(): (rows: Iterable<ConversationListItem>) => Chat
     }
     const from = start;
     return all.flatMap((row) => {
-      const at = chatNewsAt(row);
-      if (at <= (told.get(row.id) ?? from) || !isUnread(row)) return [];
       const news = newsOf(row);
-      if (!news) return [];
-      told.set(row.id, at);
+      if (!news || news.at <= (told.get(row.id) ?? from)) return [];
+      told.set(row.id, news.at);
       return [news];
     });
   };
