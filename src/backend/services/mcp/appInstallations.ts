@@ -16,6 +16,7 @@ import { isRepositoryGone } from '@/utils/git/repositoryGone';
 import { createLogger } from '@/utils/logger';
 import { parseRepositoryConfig } from '@/utils/mcp/configparse';
 import { folderForRepository, repositoryLink } from '@/utils/mcp/repositoryLink';
+import { isPackageRunnerCommand } from '@/utils/mcp/resolveServerCwd';
 import { endLeftOverProgram, type StartedProgram } from '@/utils/process/programAtWork';
 import { canonicalRealpath } from '@/utils/realpath';
 import { onStoredChange } from '@/utils/storage/storedChanges';
@@ -75,12 +76,25 @@ const bundleOf = (id: string) => path.join(jobs.folderOf(id), 'bundle.mcpb');
 
 type LocalApp = MCPStdioConfig & { place: string };
 
-async function localApps(): Promise<LocalApp[]> {
+async function programsHere(): Promise<MCPStdioConfig[]> {
   const configs = await mcpService.loadServerConfigs();
   if (!Array.isArray(configs)) throw new Error(configs.error);
-  return Promise.all(configs
-    .filter((config): config is MCPStdioConfig => config.transport === 'stdio' && Boolean(config.rootPath?.trim()))
+  return configs.filter((config): config is MCPStdioConfig => config.transport === 'stdio');
+}
+
+async function localApps(): Promise<LocalApp[]> {
+  return Promise.all((await programsHere())
+    .filter(config => Boolean(config.rootPath?.trim()))
     .map(async config => ({ ...config, place: await placeOfFolder(config.rootPath!) })));
+}
+
+/** The app is saved, but its program is not here: a backup brings no programs. Some programs are fetched at each start. */
+export async function lacksItsFiles(app: MCPServerConfig): Promise<boolean> {
+  if (app.transport !== 'stdio') return false;
+  const { rootPath, source, command, args } = app;
+  if (!rootPath?.trim()) return source?.type === 'mcpb';
+  if (source?.type === 'registry' || source?.type === 'marketplace' || isPackageRunnerCommand(command, args)) return false;
+  return !await pathExists(await placeOfFolder(rootPath));
 }
 
 async function appsOf(folder: string): Promise<LocalApp[]> {
@@ -508,10 +522,12 @@ export const installFromBundle = (uploadId: string, input: Omit<McpbInstallInput
   const running = existing?.rootPath ? await jobOf(existing.rootPath) : undefined;
   if (running) await jobs.stop(running.id);
   const before = running && await jobs.load(running.id);
-  const app = existing ?? await mcpService.updateServerConfig(askedName, { ...config, name: askedName, command: '', args: [] }, { addBeside: true });
+  const app = existing?.rootPath ? existing
+    : existing ? await mcpService.updateServerConfig(existing.name, { rootPath: installDir })
+    : await mcpService.updateServerConfig(askedName, { ...config, name: askedName, command: '', args: [] }, { addBeside: true });
   if (!('transport' in app)) throw new Error(app.error);
   const folder = (await localApp(app.name))?.rootPath ?? installDir;
-  const isNew = !existing || before?.isNew;
+  const isNew = !existing?.rootPath || before?.isNew;
   const job = await begin({
     kind: isNew ? 'install' : 'update', isNew, needsInstall: before?.needsInstall,
     folder, movesTo: folder === installDir ? undefined : installDir, bundle: { app: app.name, program, config },
@@ -548,17 +564,22 @@ export async function readInstallationLog(name: string, from: number): Promise<{
   }
 }
 
+function stateOfInstallation({ id, kind, state, step, error, isGone, missingFolder, keptAs, needsInstall, isNew, bundle }: Installation): AppInstallation {
+  return { id, kind, state, step: bundle && step === 'download' ? 'install' : step, error, isGone, missingFolder, keptAs, needsInstall, isNew };
+}
+
 export async function withInstallations(statuses: AppStatuses): Promise<AppStatuses> {
   const all = await Promise.all((await jobs.loadAll()).map(async job => ({ job, place: await placeOfFolder(job.folder) })));
-  if (!all.length) return statuses;
   const shown = { ...statuses };
-  for (const { name, place } of await localApps()) {
-    const job = all.find(entry => isSamePlace(entry.place, place))?.job;
-    if (!job || !shown[name]) continue;
-    const { id, kind, state, error, isGone, missingFolder, keptAs, needsInstall, isNew } = job;
-    const step = job.bundle && job.step === 'download' ? 'install' : job.step;
-    shown[name] = { ...shown[name], installation: { id, kind, state, step, error, isGone, missingFolder, keptAs, needsInstall, isNew } };
-  }
+  await Promise.all((await programsHere()).filter(({ name }) => shown[name]).map(async app => {
+    const place = app.rootPath?.trim() && await placeOfFolder(app.rootPath);
+    const job = place ? all.find(entry => isSamePlace(entry.place, place))?.job : undefined;
+    const isBundle = app.source?.type === 'mcpb';
+    const isMissing = (isBundle || app.source?.type === 'github') && !(job && isInstalling(job)) && await lacksItsFiles(app);
+    if (!job && !isMissing) return;
+    const installation = job ? stateOfInstallation(job) : { id: '', kind: 'install', state: 'stopped' } as const;
+    shown[app.name] = { ...shown[app.name], installation: isMissing ? { ...installation, kind: 'install', needsInstall: true, needsFile: isBundle && !job?.bundle } : installation };
+  }));
   return shown;
 }
 

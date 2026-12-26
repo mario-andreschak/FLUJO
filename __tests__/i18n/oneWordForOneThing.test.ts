@@ -67,7 +67,7 @@ const RETIRED: Record<SupportedLocale, readonly RetiredWord[]> = {
     { word: /\bfluxos? de trabalho\b|\bfluxos\b|\bsub(?:fluxo|agente)s?\b/i, use: 'agente, or ajudante' },
     { word: /\bnós? de\b|\bnó\b/i, use: 'passo' },
     { word: /\bservidor(?:es)? MCP\b|\baplicativos?\b|\baplicaç(?:ão|ões)\b/i, use: 'app', fitsForDevelopers: true },
-    { word: /\bdefinições\b/i, use: 'configurações' },
+    { word: /\b(?:definições|ajustes)\b/i, use: 'configurações' },
     { word: /\bconex(?:ão|ões) (?:de|com a) IA\b/i, use: 'modelo de IA' },
   ],
   'zh-CN': [

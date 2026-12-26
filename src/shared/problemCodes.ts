@@ -1,7 +1,7 @@
 /** Every reason FLUJO names when it says no. The row `problem.<code>` of the catalogs tells it to the person. */
 export const PROBLEM_CODES = [
   'ADMIN_REQUIRED', 'HOST_ACCESS_REQUIRED', 'WORKSPACE_ADMIN_REQUIRED', 'TEAM_VIEW_ONLY', 'start-value', 'value-gone',
-  'ACCOUNT_SIGN_IN_REQUIRED', 'OWNER_INACTIVE', 'THIS_COMPUTER_ONLY', 'chat-works-elsewhere', 'message-already-read',
+  'ACCOUNT_SIGN_IN_REQUIRED', 'OWNER_INACTIVE', 'THIS_COMPUTER_ONLY', 'COMPUTER_UNKNOWN', 'chat-works-elsewhere', 'message-already-read',
   'quick_chat_disabled', 'no_other_ai', 'protected', 'agent-name-needed', 'ai-connection-changed', 'MULTI_USER_OFF',
   'ACCOUNTS_CHANGED', 'SIGN_IN_BUSY', 'SIGN_IN_FAILED', 'SIGN_IN_SLOWED', 'ACCOUNT_DISABLED', 'ACCOUNTS_DAMAGED',
   'sign-in-name-invalid',

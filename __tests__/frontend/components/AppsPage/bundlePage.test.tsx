@@ -95,13 +95,20 @@ it('says what went wrong and marks the field that is at fault', async () => {
 it('brings an app that is here to the new version and keeps its key', async () => {
   await show({
     version: '2.0.0',
-    existing: { serverName: 'hello-bundle', version: '1.0.0', signer: 'Ada Example' },
+    existing: { serverName: 'hello-bundle', version: '1.0.0', hasFiles: true, signer: 'Ada Example' },
     warnings: ['signer-changed'],
     userConfig: [{ key: 'api_key', type: 'string', title: 'API key', description: '', required: true, sensitive: true, multiple: false, hasSavedSecret: true }],
   });
   expect(screen.getByText(/Leave empty to keep the saved value\./)).toBeInTheDocument();
   expect(screen.getByText(/The installed version was signed by Ada Example\./)).toBeInTheDocument();
+  expect(screen.getByText(/hello-bundle 1\.0\.0 is installed\./)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Update' })).toBeEnabled();
+});
+
+it('adds an app again of which only the settings are here', async () => {
+  await show({ existing: { serverName: 'hello-bundle', version: '1.0.0', hasFiles: false } });
+  expect(screen.getByRole('button', { name: 'Add' })).toBeEnabled();
+  expect(screen.queryByText(/is installed\./)).toBeNull();
 });
 
 it('reads the file again when the first look did not work', async () => {

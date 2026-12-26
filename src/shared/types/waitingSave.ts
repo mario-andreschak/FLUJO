@@ -9,10 +9,17 @@ export interface WaitingSave {
   problem: SaveProblem;
 }
 
+/** `installation`: what belongs to this FLUJO itself, beside the workspaces. */
+export type LostWithContainer = 'everything' | 'installation';
+
 export interface StorageStatus {
   waiting: WaitingSave[];
   /** The timing diagnostics the owner switched on cannot be written. */
   traceNotWritten: boolean;
   /** New work has been waiting for some time because FLUJO has too little free memory. */
   workWaitsForMemory: boolean;
+  /** What the next update of the container takes away. */
+  lostWithContainer?: LostWithContainer;
+  /** FLUJO runs in Docker and cannot see that this page is open on the same computer. */
+  isComputerUnknown?: boolean;
 }

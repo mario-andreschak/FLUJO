@@ -15,7 +15,7 @@ import { resumeInterruptedBackups, retryBackup } from '@/backend/services/backup
 import { openResumableZip } from '@/backend/services/backups/resumableZip';
 import { writeBackup } from '@/backend/services/backups/writeBackup';
 import { captureRuntimeChildIdentity } from '@/backend/services/enduringAgents/runtimeLock';
-import { getRunResourceLocalPath, runResourceFiles, writeRunResource } from '@/backend/services/runResources';
+import { deleteRunResources, getRunResourceLocalPath, runResourceFiles, writeRunResource } from '@/backend/services/runResources';
 import { receiveUpload, uploadPath } from '@/backend/services/uploads';
 import { deleteWorkspace } from '@/backend/services/workspace/workspaceDeletion';
 import type { BackupJob } from '@/shared/types/backup';
@@ -176,16 +176,23 @@ describe('backups of any size', () => {
   }, 60_000);
 
   describe('on a small disk', () => {
-    /** What is free is this much, less what the backups take. */
+    /** What is free is this much, less what the backup or the chats it brings back take. */
     let room: number;
-    let looks: number;
+    /** How far the job was at each look at the free room. */
+    let looks: number[];
+    const sizeOf = async (file: string) => (await fs.stat(file).catch(() => undefined))?.size ?? 0;
+    async function sizeOfFiles(folder: string): Promise<number> {
+      const entries = await fs.readdir(folder, { withFileTypes: true }).catch(() => []);
+      const sizes = await Promise.all(entries.map(entry => (entry.isDirectory() ? sizeOfFiles : sizeOf)(path.join(folder, entry.name))));
+      return sizes.reduce((sum, size) => sum + size, 0);
+    }
     beforeEach(() => {
-      looks = 0;
+      looks = [];
       const statfs = fs.statfs.bind(fs);
       jest.spyOn(fs, 'statfs').mockImplementation((async (...args: Parameters<typeof fs.statfs>) => {
-        looks += 1;
         const [made] = await list();
-        const taken = made ? await fs.stat(archiveOf(made.id)).then(({ size }) => size, () => 0) : 0;
+        looks.push(made?.bytesDone ?? 0);
+        const taken = !made ? 0 : made.kind === 'backup' ? await sizeOf(archiveOf(made.id)) : await sizeOfFiles(path.join(getWorkspaceDataDir(), 'db', 'run-resources'));
         return { ...await statfs(...args), bsize: 1, bavail: Math.max(0, room - taken) };
       }) as never);
     });
@@ -223,13 +230,109 @@ describe('backups of any size', () => {
       await chatWithFile('large', 2200 * MB);
       room = 2300 * MB;
       const { id } = await start({ selections: ['chatHistory'] });
-      await waitUntil(() => looks > 0);
+      await waitUntil(() => looks.length > 0);
       room = 100;
       expect((await reached(id, 'disk-full', 'finished')).state).toBe('disk-full');
       expect((await list())[0].missingBytes).toBeGreaterThan(0);
       room = 2300 * MB;
       expect(await finished(id)).toMatchObject({ state: 'finished', leftOut: [] });
     }, 120_000);
+
+    const KB = 1024;
+    async function threePictures() {
+      for (const id of ['a', 'b', 'c']) {
+        await addAndSave(newChat(id), [says(`${id}-1`)]);
+        await picture(id, 4 * MB);
+      }
+    }
+    /** Holds the job once its journal names this entry. Until then every look at the clock finds a second gone, and once more after it. */
+    function holdAt(entry: string) {
+      let isThere!: () => void, goOn!: () => void;
+      const reachedIt = new Promise<void>(resolve => { isThere = resolve; });
+      const held = new Promise<void>(resolve => { goOn = resolve; });
+      const append = fs.appendFile.bind(fs);
+      const now = Date.now;
+      let ahead = 0;
+      let step = 1_000;
+      jest.spyOn(Date, 'now').mockImplementation(() => now() + (ahead += step));
+      const spy = jest.spyOn(fs, 'appendFile').mockImplementation((async (...args: Parameters<typeof fs.appendFile>) => {
+        await append(...args);
+        if (!String(args[0]).endsWith('journal.jsonl') || !String(args[1]).includes(entry)) return;
+        spy.mockRestore();
+        step = 0;
+        isThere();
+        await held;
+        ahead += 1_000;
+      }) as typeof fs.appendFile);
+      return { reachedIt, goOn };
+    }
+    async function interruptedAt(entry: string, body: unknown): Promise<string> {
+      const { reachedIt, goOn } = holdAt(entry);
+      const { id } = await start(body);
+      await reachedIt;
+      const [work] = atWork().values();
+      work.stop.abort();
+      goOn();
+      await work.ended;
+      looks = [];
+      return id;
+    }
+
+    it('goes on after an interruption with room for the rest only, and starts where it was', async () => {
+      await threePictures();
+      room = 100 * MB;
+      const id = await interruptedAt('run-resources/b/', { selections: ['chatHistory'] });
+      room = 12.5 * MB;
+      expect(await resumeInterruptedBackups()).toEqual({ resumed: 1 });
+      expect(await statesOf(id)).not.toContain('disk-full');
+      expect(looks[0]).toBeGreaterThan(8 * MB);
+      expect(await finished(id)).toMatchObject({ state: 'finished', leftOut: [] });
+    });
+
+    it('goes on once the room is back that something else took for a moment', async () => {
+      await threePictures();
+      room = 100 * MB;
+      const { reachedIt, goOn } = holdAt('run-resources/b/');
+      const { id } = await start({ selections: ['chatHistory'] });
+      await reachedIt;
+      room = 0;
+      goOn();
+      const { missingBytes } = await reached(id, 'disk-full');
+      expect(missingBytes).toBeGreaterThan(4 * MB - 10 * KB);
+      expect(missingBytes).toBeLessThan(8 * MB);
+      room = 12.5 * MB;
+      expect(await finished(id)).toMatchObject({ state: 'finished', leftOut: [] });
+    }, 60_000);
+
+    it('brings the rest back after an interruption with room for the rest only, and starts where it was', async () => {
+      await threePictures();
+      room = 100 * MB;
+      const source = archiveOf((await finished((await start({ selections: ['chatHistory'] })).id)).id);
+      workspace = 'elsewhere';
+      await runWithWorkspace('elsewhere', async () => {
+        await fs.mkdir(getWorkspaceDataDir(), { recursive: true });
+        const uploadId = randomUUID();
+        await receiveUpload(uploadId, new Blob(['']).stream());
+        await fs.copyFile(source, uploadPath(uploadId));
+        const id = await interruptedAt('run-resources/b/', { selections: ['chatHistory'], from: { uploadId, fileName: 'mine.zip' } });
+        room = 12.5 * MB;
+        expect(await resumeInterruptedBackups()).toEqual({ resumed: 1 });
+        expect(await statesOf(id)).not.toContain('disk-full');
+        expect(looks[0]).toBeGreaterThan(8 * MB);
+        expect(await finished(id)).toMatchObject({ restore: { status: 'complete' }, leftOut: [] });
+        for (const chat of ['a', 'b', 'c']) expect(await sizeOf((await runResourceFiles(chat))[0].file!)).toBe(4 * MB);
+      });
+    }, 60_000);
+
+    it('needs no room to bring back what is still here', async () => {
+      await threePictures();
+      room = 100 * MB;
+      const made = await finished((await start({ selections: ['chatHistory'] })).id);
+      room = 13 * MB;
+      const { id } = await start({ selections: ['chatHistory'], from: { backupId: made.id } });
+      expect(await statesOf(id)).not.toContain('disk-full');
+      expect(await finished(id)).toMatchObject({ restore: { status: 'complete' } });
+    });
 
     it('waits for more room than there is when the disk was full although the rest seemed to fit', async () => {
       await addAndSave(newChat('talk'), [says('m-1')]);
@@ -275,6 +378,40 @@ describe('backups of any size', () => {
     expect(await runResourceFiles('lost')).toHaveLength(1);
   });
 
+  it('writes the list of a chat with thousands of files a few times, not once for each, and loses none after an interruption', async () => {
+    await chatWithFile('template', 10);
+    const [{ entry }] = await runResourceFiles('template');
+    await addAndSave(newChat('many'), [says('many-1')]);
+    const folder = path.join(getWorkspaceDataDir(), 'db', 'run-resources', 'many');
+    await fs.mkdir(folder, { recursive: true });
+    const entries = Array.from({ length: 2_000 }, () => randomUUID()).map(id => ({ ...entry, id, size: id.length, conversationId: 'many', uri: `flujo://run/many/${id}` }));
+    await Promise.all(entries.map(({ id }) => fs.writeFile(path.join(folder, `${id}.dat`), id)));
+    await fs.writeFile(path.join(folder, 'index.json'), JSON.stringify(entries));
+    const made = await finished((await start({ selections: ['chatHistory'] })).id);
+    expect(made).toMatchObject({ state: 'finished', leftOut: [] });
+
+    await fs.rm(folder, { recursive: true });
+    await runWithWorkspace(workspace, () => deleteRunResources('many'));
+    let lists = 0;
+    const rename = fs.rename.bind(fs);
+    jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+      if (String(to) === path.join(folder, 'index.json')) lists += 1;
+      await rename(from, to);
+    });
+    const { id } = await start({ selections: ['chatHistory'], from: { backupId: made.id } });
+    const journal = path.join(getWorkspaceDataDir(), 'backups', id, 'journal.jsonl');
+    await waitUntil(async () => (await fs.readFile(journal, 'utf8').catch(() => '')).split('run-resources/many/').length > 500);
+    const [work] = atWork().values();
+    work.stop.abort();
+    await work.ended;
+    await resumeInterruptedBackups();
+    expect(await finished(id)).toMatchObject({ restore: { status: 'complete' }, leftOut: [] });
+    expect(lists).toBeLessThan(20);
+    const files = await runResourceFiles('many');
+    expect(files.map(({ entry: { id: file } }) => file).sort()).toEqual(entries.map(({ id: file }) => file).sort());
+    for (const { entry: { id: file }, file: name } of files) expect(await fs.readFile(name!, 'utf8')).toBe(file);
+  }, 60_000);
+
   it('names only what is not in it when an earlier try could not read something', async () => {
     await chatWithFile('chat', 10);
     const target = await openResumableZip(path.join(root, 'made.zip'), path.join(root, 'made.jsonl'));
@@ -318,7 +455,7 @@ describe('backups of any size', () => {
 
   it('restores from a kept backup, which may be deleted meanwhile, and tries only what failed again', async () => {
     await addAndSave(newChat('one'), [says('m-1')]);
-    await addAndSave(newChat('two'), [says('m-2')]);
+    await addAndSave({ ...newChat('two'), title: 'Two weeks in Rome' }, [says('m-2')]);
     const made = await finished((await start({ selections: ['chatHistory'] })).id);
     const damaged = await fs.readFile(archiveOf(made.id));
     const name = 'storage/conversations/two.json';
@@ -329,7 +466,7 @@ describe('backups of any size', () => {
     const { id } = await finished((await start({ selections: ['chatHistory'], from: { backupId: made.id } })).id);
     expect((await REMOVE(request(`/api/backups/${made.id}`, 'DELETE'), params(made.id))).status).toBe(204);
     const [restored] = await list();
-    expect(restored).toMatchObject({ id, restore: { status: 'partial' }, leftOut: [{ name: 'two', reason: 'unreadable' }] });
+    expect(restored).toMatchObject({ id, restore: { status: 'partial' }, leftOut: [{ name: 'Two weeks in Rome', reason: 'unreadable' }] });
 
     const one = (await loadConversationState('one'))!;
     await addAndSave(one, [says('later')]);
@@ -339,6 +476,20 @@ describe('backups of any size', () => {
     expect(await finished(id)).toMatchObject({ restore: { status: 'complete', selectionResults: { chatHistory: { restored: 2, failed: 0 } } } });
     await restartFlujo('one');
     expect((await loadConversationState('one'))!.messages.map(({ id: message }) => message)).toEqual(['m-1', 'later']);
+  });
+
+  it('names a damaged chat of an older backup by the title in the part that can still be read', async () => {
+    const id = randomUUID();
+    const name = `storage/conversations/${id}.json`;
+    const older = new JSZip();
+    older.file('backup-info.json', JSON.stringify({ version: '1.1', timestamp: new Date().toISOString(), selections: ['chatHistory'] }));
+    older.file(name, JSON.stringify({ conversationId: id, title: '在罗马的“两周”，和朋友们一起看遍所有的喷泉、广场与教堂', messages: [{ ...says('m-1'), content: randomBytes(200_000).toString('base64') }] }));
+    const bytes = await older.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+    bytes.fill(0, bytes.indexOf(name) + 100_000, bytes.indexOf(name) + 100_200);
+    const uploadId = randomUUID();
+    await receiveUpload(uploadId, new Blob([Uint8Array.from(bytes)]).stream());
+    const restored = await finished((await start({ selections: ['chatHistory'], from: { uploadId, fileName: 'older.zip' } })).id);
+    expect(restored.leftOut).toEqual([{ selection: 'chatHistory', name: '在罗马的“两周”，和朋友们一起看遍所有的喷泉、广场与教堂', reason: 'unreadable' }]);
   });
 
   it('leaves a backup to the other FLUJO on this data folder that works on it, until that one is gone', async () => {

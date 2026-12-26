@@ -66,6 +66,7 @@ it('says what is not in a backup and why', async () => {
 it.each([
   [{ state: 'disk-full', missingBytes: 3 * GB }, 'The disk is full. It goes on by itself as soon as 3 GB more are free.'],
   [{ state: 'waiting' }, 'Starts when the one before it is finished.'],
+  [{ state: 'failed', selections: [] }, 'This backup cannot be used any more. Make a new one above.'],
   [{ kind: 'restore', state: 'failed', error: 'newer' }, 'A newer FLUJO made this backup. Update FLUJO on this computer, then try again.'],
   [{ kind: 'restore', state: 'failed', error: 'invalid' }, 'This file is damaged or is not a FLUJO backup.'],
   [{ kind: 'restore', restore: { success: false, status: 'empty' } }, /There is nothing of that in this file/],
@@ -114,6 +115,29 @@ it('says that automations came back switched off, and leads to them', async () =
   expect(screen.getByText(/^2 automations are switched off, so that they do not run on two computers at once\./)).toBeInTheDocument();
   expect(screen.getByText(/^1 automation has a new web address/)).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Open the automations' })).toHaveAttribute('href', expect.stringContaining('/automation/triggers'));
+});
+
+it('says "Everything is back" only when it is so, else what needs the person by name and where', async () => {
+  const restore = { success: true, status: 'complete' as const, selectionResults: { models: { restored: 1, failed: 0 } } };
+  serve([job({ id: 'a', kind: 'restore', restore })]);
+  const { unmount } = render(<BackupSettings />);
+  await shown();
+  expect(screen.getByText(/^Everything is back\./)).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Open the apps' })).toBeNull();
+  unmount();
+
+  serve([job({ id: 'a', kind: 'restore', restore: { ...restore, stillNeeded: [
+    { selection: 'models', name: 'GPT', what: 'key' }, { selection: 'models', name: 'Mistral', what: 'key' },
+    { selection: 'mcpServers', name: 'mail', what: 'files' }, { selection: 'mcpServers', name: 'github', what: 'key' }, { selection: 'mcpServers', name: 'notes', what: 'sign-in' },
+  ] } })]);
+  render(<BackupSettings />);
+  await shown();
+  expect(screen.queryByText(/^Everything is back\./)).toBeNull();
+  for (const text of ['AI models that need their key again: GPT and Mistral', 'Apps to install again: mail', 'Apps that need their key again: github', 'Apps where you sign in again: notes']) {
+    expect(screen.getByText(text)).toBeInTheDocument();
+  }
+  expect(screen.getByRole('link', { name: 'Open the AI models' })).toHaveAttribute('href', expect.stringContaining('/models'));
+  expect(screen.getByRole('link', { name: 'Open the apps' })).toHaveAttribute('href', expect.stringContaining('/mcp'));
 });
 
 it('restores a backup that is kept here without sending it, once (#1509)', async () => {

@@ -84,6 +84,17 @@ describe('workspace migration progress renderer', () => {
     ]);
   });
 
+  it('tells the steps of a start only when something is moved', () => {
+    const info: string[] = [];
+    const reporterOf = () => createMigrationProgressReporter({ interactive: false, info: line => info.push(line), error: line => info.push(line) });
+    const quiet = reporterOf();
+    for (const step of ['started', 'exclusive lock acquired', 'preflight started', 'completion marker published', 'finished successfully']) quiet.report(step);
+    expect(info).toEqual([]);
+    const moving = reporterOf();
+    for (const step of ['started', 'preflight started', 'commit entry started', 'finished successfully']) moving.report(step);
+    expect(info).toEqual(['started', 'preflight started', 'commit entry started', 'finished successfully'].map(step => `[FLUJO] Workspace migration: ${step}`));
+  });
+
   it('renders animated milestones and stops repainting after success', () => {
     jest.useFakeTimers();
     const terminal = new MemoryTerminal();

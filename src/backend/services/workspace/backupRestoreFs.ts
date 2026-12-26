@@ -3,6 +3,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { constants as bufferConstants } from 'node:buffer';
 import type JSZip from 'jszip';
+import { writeEvenly } from '@/backend/utils/evenWrites';
 import { replaceFileWithRetry } from '@/utils/transientFileRetry';
 import { canonicalRealpath } from '@/utils/realpath';
 
@@ -313,7 +314,8 @@ export async function atomicWriteWithoutLinks(
     try {
       owned = await handle.stat({ bigint: true });
       await assertOwned?.();
-      await handle.writeFile(content);
+      if (Buffer.isBuffer(content)) await handle.writeFile(content);
+      else await writeEvenly(handle, content);
       await assertOwned?.();
       await handle.sync();
       await assertOwned?.();

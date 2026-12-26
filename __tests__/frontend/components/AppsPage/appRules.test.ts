@@ -32,6 +32,11 @@ describe('how an app is doing', () => {
     const downloaded = app('mail', { command: '', source: { type: 'github', repositoryUrl: 'https://github.com/acme/mail' } } as never);
     expect(stateOf(downloaded, { status: 'error' }, false)).toEqual({ kind: 'startUnknown' });
   });
+
+  it('says what is missing in an app that came back from a backup without its start or address', () => {
+    expect(stateOf(app('mail', { command: undefined, args: undefined }), { status: 'error' }, false)).toEqual({ kind: 'startUnknown' });
+    expect(stateOf(web({ serverUrl: undefined }), { status: 'error' }, false)).toEqual({ kind: 'noAddress' });
+  });
 });
 
 it('puts starred apps first, then folders in the order of the alphabet', () => {

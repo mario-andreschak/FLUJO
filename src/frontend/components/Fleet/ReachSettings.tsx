@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Alert, Box, Button, List, RadioGroup, Stack, Switch, Typography } from '@mui/material';
 import { Field, Fold, ItemRow, Section, SettingRow, StatusLabel, type StatusState } from '@/frontend/components/ui';
 import type { FleetAddressKind, FleetProblem, FleetReachPartState, FleetReachPatch, FleetReachView } from '@/shared/types/fleet';
+import CopyBlock from '@/frontend/components/shared/CopyBlock';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
 import { useLatest } from '@/frontend/hooks/useLatest';
@@ -67,6 +68,11 @@ function ReachPart({ label, help, checked, busy, state, problem, onToggle, child
 async function readReach(translate: Parameters<typeof fleetRequest>[2]): Promise<FleetResult<FleetReachView>> {
   return fleetRequest<FleetReachView>(FLEET_API.reach, { timeoutMs: 20_000 }, translate);
 }
+
+const addressForContainer = (port = 4210) => `    ports:
+      - "${port}:${port}"
+    environment:
+      FLUJO_FLEET_PUBLIC_URL: "http://192.168.1.20:${port}"`;
 
 /** "How other machines reach this computer": the home-network listener, Tailscale and a Cloudflare tunnel, with their live state. */
 export default function ReachSettings({ onShown }: { onShown?: () => void }) {
@@ -158,7 +164,14 @@ export default function ReachSettings({ onShown }: { onShown?: () => void }) {
           state={settings.network ? listener.state : 'off'}
           problem={settings.network ? listener.problem : undefined}
           onToggle={(on) => { void save({ network: on }); }}
-        />
+        >
+          {view.isInsideContainer && (
+            <Alert severity="info" data-testid="fleet-reach-container">
+              {t('fleet.reach.container')}
+              <CopyBlock text={addressForContainer(listener.port)} />
+            </Alert>
+          )}
+        </ReachPart>
         <ReachPart
           testId="fleet-reach-tailscale"
           label={t('fleet.reach.tailscale.label')}

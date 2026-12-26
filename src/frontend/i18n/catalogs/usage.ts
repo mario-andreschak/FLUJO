@@ -171,7 +171,7 @@ export const usageMessageRows = {
   'usage.error.authentication': ['Sign-in or key', 'Inicio de sesión o clave', 'Anmeldung oder Schlüssel', 'Connexion ou clé', 'Accesso o chiave', 'Login ou chave', '登录或密钥'],
   'usage.error.authorization': ['Not allowed', 'No permitido', 'Nicht erlaubt', 'Non autorisé', 'Non consentito', 'Não permitido', '不允许'],
   'usage.error.cancelled': ['Stopped', 'Detenido', 'Gestoppt', 'Arrêté', 'Interrotto', 'Parado', '已停止'],
-  'usage.error.configuration': ['A setting is wrong', 'Un ajuste es incorrecto', 'Eine Einstellung stimmt nicht', 'Un réglage est incorrect', 'Un’impostazione è sbagliata', 'Um ajuste está errado', '设置有误'],
+  'usage.error.configuration': ['A setting is wrong', 'Un ajuste es incorrecto', 'Eine Einstellung stimmt nicht', 'Un réglage est incorrect', 'Un’impostazione è sbagliata', 'Uma configuração está errada', '设置有误'],
   'usage.error.context_limit': ['Too long for the AI', 'Demasiado largo para la IA', 'Zu lang für die KI', 'Trop long pour l’IA', 'Troppo lungo per la IA', 'Longo demais para a IA', '对 AI 来说太长'],
   'usage.error.network': ['Connection', 'Conexión', 'Verbindung', 'Connexion réseau', 'Connessione', 'Conexão', '网络连接'],
   'usage.error.provider': ['The AI service had a problem', 'El servicio de IA tuvo un problema', 'Der KI-Dienst hatte ein Problem', 'Le service d’IA a eu un problème', 'Il servizio di IA ha avuto un problema', 'O serviço de IA teve um problema', 'AI 服务出现问题'],

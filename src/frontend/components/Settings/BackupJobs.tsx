@@ -6,7 +6,7 @@ import { Fold, LongList, Question, QuietButton, StatusLabel, type StatusState } 
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { withWorkspaceUrl, workspacePageUrl } from '@/frontend/utils/workspaceSelection';
-import { isAtWork, type BackupJob, type LeftOut, type LeftOutReason } from '@/shared/types/backup';
+import { isAtWork, type BackupJob, type LeftOut, type LeftOutReason, type StillNeeded } from '@/shared/types/backup';
 import { RESTORE_PARTS } from './BackupParts';
 import { saveBackup, type SendingFile } from './useBackups';
 import { useSize } from './useSize';
@@ -31,6 +31,12 @@ const RESTORED: Readonly<Record<'complete' | 'partial' | 'failed' | 'empty', [St
   partial: ['needs-you', 'settings.backup.restorePartial'],
   failed: ['failed', 'settings.backup.restoreIncomplete'],
   empty: ['failed', 'settings.backup.restoreEmpty'],
+};
+
+const WHERE_NEEDED: Readonly<Record<StillNeeded['selection'], [string, TranslationKey]>> = {
+  models: ['/models', 'settings.backup.openModels'],
+  mcpServers: ['/mcp', 'settings.backup.openApps'],
+  globalEnvVars: ['/settings?section=globalEnv', 'settings.backup.openValues'],
 };
 
 const leftOutKey = ({ selection, name, chat, reason }: LeftOut) => JSON.stringify([selection, name, chat, reason]);
@@ -82,15 +88,16 @@ export default function BackupJobs({ backups, file, onReview, onRestore, onSendA
     ? t('settings.backup.of', { date: formatDate(createdAt, { dateStyle: 'medium', timeStyle: 'short' }) })
     : t('settings.backup.restoreOf', { name: fileName });
 
-  const resultOf = ({ kind, state, error, missingBytes, backup, restore, agents }: BackupJob): [StatusState, string] => {
+  const resultOf = ({ kind, state, error, selections, missingBytes, backup, restore, agents }: BackupJob): [StatusState, string] => {
     if (state === 'waiting') return ['paused', t('settings.backup.waiting')];
     if (state === 'review') return ['needs-you', t('settings.personaRecovery.review')];
     if (state === 'disk-full') return ['needs-you', missingBytes ? t('settings.backup.diskFull', { size: size(missingBytes) }) : t('settings.storageUsage.short')];
     if (state === 'running') return ['working', t(kind === 'backup' ? 'settings.backup.creating' : 'settings.backup.restoring')];
-    if (state === 'failed') return ['failed', t(kind === 'backup' ? 'settings.backup.createFailed' : ERRORS[error ?? 'failed'])];
+    if (state === 'failed') return ['failed', t(kind === 'restore' ? ERRORS[error ?? 'failed'] : selections.length > 0 ? 'settings.backup.createFailed' : 'settings.backup.unusable')];
     if (kind === 'backup') return backup?.status === 'partial' ? ['needs-you', t('settings.backup.partial')] : ['done', t('settings.backup.created')];
     if (agents) return ['done', t('settings.personaRecovery.success', { workspace: agents.destination })];
     if (restore?.code === 'HOST_ACCESS_REQUIRED') return ['needs-you', t('settings.backup.restoreHostAccess')];
+    if (restore?.status === 'complete' && restore.stillNeeded) return ['needs-you', t('settings.backup.restoredNeeds')];
     const [restoreState, text] = RESTORED[restore?.status ?? 'failed'];
     return [restoreState, t(text)];
   };
@@ -111,6 +118,7 @@ export default function BackupJobs({ backups, file, onReview, onRestore, onSendA
     const atWork = isAtWork(backup);
     const isKept = kind === 'backup' && state === 'finished';
     const mayTryAgain = state === 'failed' ? error !== 'invalid' && selections.length > 0 : state === 'finished' && restore?.retryHelps;
+    const needed = state === 'finished' && restore?.stillNeeded || [];
     const keptAgents = state === 'finished' && agents?.preview?.keptPersonas;
     const detail = atWork
       ? bytesTotal ? t('settings.backup.progress', { done: size(bytesDone), total: size(bytesTotal) }) : undefined
@@ -132,6 +140,10 @@ export default function BackupJobs({ backups, file, onReview, onRestore, onSendA
             {state === 'finished' && !!restore?.selectionResults?.automations?.restored && (
               <QuietButton href={withWorkspaceUrl('/automation/triggers')}>{t('settings.backup.openAutomations')}</QuietButton>
             )}
+            {[...new Set(needed.map(({ selection }) => selection))].map(selection => {
+              const [page, label] = WHERE_NEEDED[selection];
+              return <QuietButton key={selection} href={withWorkspaceUrl(page)}>{t(label)}</QuietButton>;
+            })}
             {mayTryAgain && <QuietButton onClick={() => onAsk('POST', backup)}>{t('common.tryAgain')}</QuietButton>}
             <QuietButton onClick={() => { if (isKept) { setToRemove(backup); setAsking(true); } else onAsk('DELETE', backup); }}>
               {t(atWork ? 'settings.backup.stop' : 'settings.backup.remove')}
@@ -139,6 +151,9 @@ export default function BackupJobs({ backups, file, onReview, onRestore, onSendA
           </>
         )}
       >
+        {Object.entries(Object.groupBy(needed, ({ selection, what }) => `settings.backup.needs.${selection}.${what}`)).map(([text, items = []]) => (
+          <Typography key={text} sx={{ my: 1, overflowWrap: 'anywhere' }}>{t(text as TranslationKey, { names: formatList(items.map(({ name }) => name)) })}</Typography>
+        ))}
         {state === 'finished' && !!restore?.automations?.switchedOff && (
           <Typography sx={{ my: 1 }}>{tp('settings.backup.switchedOff', restore.automations.switchedOff)}</Typography>
         )}
