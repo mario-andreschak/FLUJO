@@ -3,6 +3,7 @@ import { existsSync, promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PersonaRuntimeLockLostError, withPersonaRuntimeLock, withWorkspaceProcessSnapshot } from '@/backend/services/enduringAgents/runtimeLock';
+import { isRoomMissing } from '@/utils/diskRoom';
 import { deleteCollectionItem, loadCollectionItem, saveApart, saveCollectionItem, saveTogether } from '@/utils/storage/backend';
 import { getWorkspaceDbDir } from '@/utils/workspace';
 
@@ -105,7 +106,9 @@ it('changes nothing on a full disk, and works again when there is room', async (
     await save('personas', 'after');
     await save('persona-leases', 'after');
   }));
+  expect(isRoomMissing()).toBe(false);
   await expect(both()).rejects.toMatchObject({ code: 'ENOSPC' });
+  expect(isRoomMissing()).toBe(true);
   expect(await onDisk('personas', 'persona-leases')).toEqual(['before', undefined]);
   expect(await leftovers('personas', 'persona-leases')).toEqual([]);
   opened.mockRestore();

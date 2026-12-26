@@ -457,7 +457,7 @@ async function removeReplaced(file: string): Promise<void> {
  */
 async function saveFiles(files: readonly FileToSave[], before: readonly (() => Promise<void>)[] = []): Promise<void> {
   await Promise.all(files.map(({ file }) => assertCredentialStoreReady(file)));
-  await withWorkspaceMutation(async () => {
+  const save = () => withWorkspaceMutation(async () => {
     let isBegun = false;
     let isRemembered = false;
     const begin = async () => {
@@ -473,6 +473,8 @@ async function saveFiles(files: readonly FileToSave[], before: readonly (() => P
       await saveFilesOnce(files, begin, () => undefined);
     }
   });
+  if (!files.length) return save();
+  await savingInto(path.dirname(files[0].file), save, () => files.reduce((bytes, { text }) => bytes + Buffer.byteLength(text), 0));
 }
 
 async function savePiece({ files, parts }: Piece): Promise<void> {
