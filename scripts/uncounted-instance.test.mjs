@@ -13,7 +13,7 @@ const SWITCH = 'FLUJO_TELEMETRY_URL';
 
 const files = (folder, ending) => readdirSync(path.join(ROOT, folder), { recursive: true })
   .map((name) => `${folder}/${name.replaceAll('\\', '/')}`)
-  .filter((name) => ending.test(name) && !/\.test\.[cm]?js$|\/node_modules\/|\/fixtures\//.test(name));
+  .filter((name) => ending.test(name) && !/\.test\.[cm]?js$|\/node_modules\/|\/fixtures\/|\/\./.test(name));
 
 /** The places in a script or workflow that start FLUJO, each with the text that has to switch the signal off. */
 function startsOf(name, text) {
