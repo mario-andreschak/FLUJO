@@ -121,6 +121,7 @@ describe('why an app does not start', () => {
     [app, { output: 'KeyError: x', reason: 'KeyError: x' }, 'The app stopped with an error. Its details show what it wrote.'],
     [app, {}, 'The app gave no reason.'],
     [web, { reason: 'Error POSTing to endpoint (HTTP 503): try later' }, 'https://web.example/mcp answers, but something is wrong there. Try again later.'],
+    [web, { reason: 'Error POSTing to endpoint: bad request: Authorization header is badly formatted' }, 'https://web.example/mcp does not accept the key. Check the key.'],
     [web, { reason: 'Error POSTing to endpoint: <!DOCTYPE html>' }, 'https://web.example/mcp answers, but not like an app. Check the address.'],
   ])('says in a sentence what happened and never in the words of a program: %#', (config, state, text) => {
     render(<AppTrouble app={config} state={{ kind: 'broken', ...state }} onRestart={jest.fn()} onSave={jest.fn()} />);

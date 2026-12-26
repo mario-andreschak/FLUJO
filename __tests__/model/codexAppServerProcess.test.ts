@@ -347,7 +347,7 @@ it.each(['malformed','unknown','dualerror','bareerror'])('rejects %s responses a
 
 it('bounds a silent request and refuses methods outside the admitted protocol',async()=>{
   const child=await startOwnedCodexAppServer(options('silent'));children.push(child);
-  await expect(child.request('account/login/start',{})).rejects.toThrow('unavailable');
+  await expect(child.request('account/logout',{})).rejects.toThrow('unavailable');
   expect(await wire()).toBe('');
   await expect(child.request('initialize',{},50)).rejects.toThrow('unavailable');
   await child.registration.exit;await child.registration.close;

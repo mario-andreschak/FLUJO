@@ -8,6 +8,7 @@
 jest.mock('@/backend/services/flow', () => ({
   flowService: {
     loadFlows: jest.fn(),
+    getFlow: jest.fn(),
     deleteFlow: jest.fn(),
     listFlowVersions: jest.fn(),
     getFlowVersion: jest.fn(),
@@ -66,6 +67,7 @@ jest.mock('@/backend/services/flow/flowDeletion', () => ({
   deleteFlowAndMoveUses: jest.fn(),
 }));
 // update_flow goes through compileSpec, which pulls gatherGenerationContext -> mcpService.
+jest.mock('@/backend/services/flow/appsAgentsNeed', () => ({ whyAgentCannotRun: jest.fn() }));
 jest.mock('@/backend/services/flow/compileFlow', () => ({
   compileSpec: jest.fn(),
 }));

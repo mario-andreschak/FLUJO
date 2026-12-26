@@ -744,6 +744,22 @@ describe('Persona Flow dispatcher', () => {
     expect(runInput.mcpSkillSelections).toEqual(selections);
   });
 
+  it('works on what the mailbox hands out before its place there is noted', async () => {
+    const harness = makeHarness(workspace('handed-out-at-once'));
+    const route = harness.dependencies.routePersonaMailboxItem as jest.Mock;
+    const putIntoMailbox = route.getMockImplementation()!;
+    route.mockImplementationOnce(async (...args: unknown[]) => {
+      const routed = await putIntoMailbox(...args);
+      await harness.dispatcher.pump('persona_test');
+      return routed;
+    });
+
+    const { dispatch } = await harness.dispatcher.submit(dispatchInput('persona_test', 'handed-out-at-once'));
+
+    expect(dispatch).toMatchObject({ state: 'completed', mailboxItemId: harness.routedClaims[0].mailboxItem.id });
+    expect(harness.dependencies.runFlow).toHaveBeenCalledTimes(1);
+  });
+
   it('preserves new-turn resume semantics across the durable Flow input boundary', async () => {
     const harness = makeHarness(workspace('resume-as-new-turn'));
     const input = dispatchInput('persona_test', 'resume-as-new-turn');
@@ -840,20 +856,6 @@ describe('Persona Flow dispatcher', () => {
     expect(persisted).not.toContain('"holderId"');
     expect(persisted).not.toContain('"leaseId"');
     expect(persisted).not.toContain('"fencingToken"');
-  });
-
-  it('works on a message that it takes before the sender has noted where it lies', async () => {
-    const { dispatcher, dependencies } = makeHarness(workspace('taken-at-once'));
-    const route = dependencies.routePersonaMailboxItem as jest.Mock;
-    const intoMailbox = route.getMockImplementation()!;
-    route.mockImplementationOnce(async (input) => {
-      const routed = await intoMailbox(input);
-      await dispatcher.pump('persona_test');
-      return routed;
-    });
-    const { dispatch } = await dispatcher.submit(dispatchInput('persona_test', 'at-once'), { startPump: false });
-    expect(dispatch).toMatchObject({ state: 'completed', mailboxItemId: expect.any(String) });
-    expect(dependencies.runFlow).toHaveBeenCalledTimes(1);
   });
 
   it('starts the pump by default', async () => {

@@ -1,7 +1,7 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import '@testing-library/jest-dom';
 import { act, screen } from '@testing-library/react';
-import { Notices } from '@/frontend/chat/setup/Notices';
+import { CountingNotice, Notices } from '@/frontend/chat/setup/Notices';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import type { SetupServices } from '@/frontend/chat/setup/services';
 import { showPart } from './setupPage';
@@ -20,9 +20,14 @@ test('says nothing when nothing is to say', async () => {
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
+test('does not tell about the counting before the first chat', async () => {
+  await show({});
+  expect(screen.queryByText(/FLUJO counts/)).not.toBeInTheDocument();
+});
+
 test.each([true, false])('tells about the counting and a new version only without a tour (%s)', async isTourOpen => {
   mockIsTourOpen = isTourOpen;
-  await show({});
+  await showPart(<><CountingNotice /><Notices /></>);
   expect(screen.queryAllByText(/FLUJO counts/)).toHaveLength(isTourOpen ? 0 : 1);
   expect(screen.queryAllByText(/FLUJO 9 is there/)).toHaveLength(isTourOpen ? 0 : 1);
 });
@@ -37,7 +42,7 @@ test('says nothing to a person who could settle none of it', async () => {
   const [here] = knownWorkspaces.get();
   const services = { keysHaveNoPassword: async () => true };
   knownWorkspaces.set([{ ...here, may: ['read', 'edit', 'run'] }]);
-  await show(services);
+  await showPart(<><CountingNotice /><Notices /></>, { services });
   expect(document.body).toHaveTextContent(/^$/);
   act(() => knownWorkspaces.set([{ ...here, may: ['read', 'edit', 'run', 'admin'] }]));
   expect(await screen.findByRole('link', { name: 'Set a password' })).toBeInTheDocument();

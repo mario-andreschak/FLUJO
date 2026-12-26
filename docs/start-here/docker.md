@@ -100,8 +100,8 @@ agents.
 If you use another port of this computer, change it in both lines: `"127.0.0.1:8080:4200"` and
 `FLUJO_PORT_ON_THIS_COMPUTER: "127.0.0.1:8080"`.
 
-To open FLUJO for others, delete the setting, turn on sign-in under **Settings → Signing in**, choose who can open it under
-**Settings → Who can open FLUJO**, and only then take the `127.0.0.1` out of the line of the port. Delete the setting
+To open FLUJO for others, delete the setting, turn on sign-in under **Settings → People**, choose who can open it under
+**Settings → Privacy and access**, and only then take the `127.0.0.1` out of the line of the port. Delete the setting
 also when another program on this computer, such as a reverse proxy, passes FLUJO on to others. Read
 [Network access](network.md) and the [security policy](../../SECURITY.md) first.
 
@@ -129,7 +129,10 @@ This port answers only to machines you linked. Tailscale or a Cloudflare tunnel 
 - **FLUJO may not write in its data folder**: this happens with a folder of your own instead of a volume. The page and the
   log show the command that helps. FLUJO opens by itself afterwards.
 - **A certificate of your company** for apps over HTTPS: mount the file and set `FLUJO_EXTRA_CA_CERTS` to its path.
-- **Claude subscription**: run `claude setup-token` on your computer and pass the token as `CLAUDE_CODE_OAUTH_TOKEN`.
+- **ChatGPT**: **Sign in with ChatGPT** shows a code. Open the page it names in your own browser, sign in there and enter
+  the code.
+- **Claude plan**: run `claude setup-token` on your own computer and paste the token under **Claude**, or pass it as
+  `CLAUDE_CODE_OAUTH_TOKEN`.
 - **Automations that watch a folder**, and AIs that read your files, see only what you mount into the container. The
   `docker-compose.yml` of the repository has examples.
 - **Pages of apps** use the second port, 4201, each with an address of its own like `http://<name>.localhost:4201`. Keep

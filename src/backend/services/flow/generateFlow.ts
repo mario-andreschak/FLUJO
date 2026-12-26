@@ -822,7 +822,7 @@ export async function improveFlow(input: ImproveFlowInput): Promise<GenerateFlow
       continue;
     }
     // The improved flow IS the flow being edited: keep its id, and keep its name if the
-    // model dropped it (a nameless spec would otherwise sanitize to "generated_flow").
+    // model dropped it (a nameless spec would otherwise be called "New agent").
     compiled.flow.id = flow.id;
     if (typeof spec.name !== 'string' || !spec.name.trim()) compiled.flow.name = flow.name;
     // New nodes the model added without explicit modes get the generated-flow defaults;

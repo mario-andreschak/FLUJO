@@ -14,13 +14,16 @@ import { useDoing } from './useDoing';
 import type { Reading } from '@/frontend/hooks/useReading';
 import styles from './Setup.module.css';
 
-const programs: Record<SubscriptionProvider, { name: string; connection: Connection }> = {
+export const programs: Record<SubscriptionProvider, { name: string; connection: Connection }> = {
   'claude-subscription': { name: 'Claude', connection: 'claude' },
   codex: { name: 'ChatGPT', connection: 'chatgpt' },
   'antigravity-cli': { name: 'Google Antigravity', connection: 'antigravity' },
 };
 
 const order = Object.keys(programs) as SubscriptionProvider[];
+
+/** One click is enough, as far as is known. */
+export const canBeUsed = ({ ready, next }: DetectedSubscription) => ready || next === 'check-sign-in';
 
 function aboutKey({ ready, next }: DetectedSubscription): TranslationKey {
   if (ready) return 'chat.connect.signedInHere';
@@ -55,9 +58,9 @@ export function FoundHere({ found, isSending = false, onUse, onConnect, children
     <>
       <ul className={styles.ways}>
         {here.map((subscription, index) => {
-          const { provider, ready, next } = subscription;
+          const { provider, next } = subscription;
           const { name, connection } = programs[provider];
-          const canUse = ready || next === 'check-sign-in';
+          const canUse = canBeUsed(subscription);
           const Button = index === 0 && canUse ? MainButton : QuietButton;
           return (
             <li key={provider}>

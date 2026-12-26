@@ -7,6 +7,7 @@ import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { endedWords } from '@/frontend/utils/waitingWords';
 import type { TranslationKey } from '@/frontend/i18n';
+import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { HOST_ACCESS_REQUIRED } from '@/shared/types/accounts';
 import type { Matter, MatterOptions } from '@/shared/types/chatPage';
 import { useChatStore } from '../../store/react';
@@ -44,6 +45,7 @@ export function DecisionCard({ matter }: { matter: Matter }) {
   const isForOthers = error?.code === HOST_ACCESS_REQUIRED;
   const kind = wasClosed || isForOthers ? undefined : error && (error.errorClass ?? 'unknown');
   const machine = fleetErrorWords(error?.fleet, t, locale);
+  const lacksApp = error?.app;
   const call = tool ? { tool, app, arguments: args } : undefined;
   const request = call && toolRequestOf(call);
   const details = error && [
@@ -51,7 +53,11 @@ export function DecisionCard({ matter }: { matter: Matter }) {
     error.details && JSON.stringify(error.details, null, 2),
   ].filter(Boolean).join('\n');
   const isHere = !matter.machine;
-  const canSignIn = isHere && (kind === 'authentication' || kind === 'authorization' || kind === 'configuration');
+  const canSignIn = !lacksApp && (kind === 'authentication' || kind === 'authorization' || kind === 'configuration');
+  const solution = !isHere ? undefined
+    : canSignIn ? { label: t('chat.card.openAi'), href: ai ? `/models?edit=${encodeURIComponent(ai.id)}` : '/models' }
+      : lacksApp ? { label: t('automations.fix.app', { app: lacksApp.app }), href: magicLinkPath({ kind: 'mcp-server', id: lacksApp.app }) }
+        : undefined;
   const [first, ...others] = matter.actions;
   const words = (action: string) => actions[action] ? t(actions[action]) : action;
   return (
@@ -60,23 +66,21 @@ export function DecisionCard({ matter }: { matter: Matter }) {
       tone={error || wasClosed ? 'failed' : 'needs-you'}
       title={machine?.message ?? endedWords({ lastError: error, recovery }, t) ?? (startedAt ? t('chat.card.cutOff') : matter.text)}
       why={[
-        machine ? machine.said : kind ? t(`chat.card.errorHelp.${kind}`)
+        machine ? machine.said : lacksApp ? t('chat.card.errorHelp.app-silent') : kind ? t(`chat.card.errorHelp.${kind}`)
           : startedAt ? t('chat.card.cutOffHelp', { time: formatDate(startedAt, { dateStyle: 'medium', timeStyle: 'short' }) }) : matter.why,
         recovery?.sideEffectWarning && t('chat.card.mayHaveHappened'),
       ].filter(Boolean).join(' ') || undefined}
       problem={problem}
       buttons={!choice && (
         <>
-          {canSignIn && (
-            <MainButton href={ai ? `/models?edit=${encodeURIComponent(ai.id)}` : '/models'}>{t('chat.card.openAi')}</MainButton>
-          )}
-          {first && (canSignIn
+          {solution && <MainButton href={solution.href}>{solution.label}</MainButton>}
+          {first && (solution
             ? <QuietButton onClick={() => answer({ action: first })}>{words(first)}</QuietButton>
             : <MainButton onClick={() => answer({ action: first })}>{words(first)}</MainButton>)}
           {others.map(action => (
             <QuietButton key={action} onClick={() => answer({ action })}>{words(action)}</QuietButton>
           ))}
-          {error && !isForOthers && isHere && offers('retry') && button}
+          {error && !isForOthers && !lacksApp && isHere && offers('retry') && button}
         </>
       )}
     >

@@ -136,6 +136,14 @@ describe('ToolHandler.processMCPNodes', () => {
     await expect(ToolHandler.processMCPNodes(again)).resolves.toMatchObject({ value: { availableTools: [{ server: 'demo-mcp-server' }], missingApps: [] } });
   });
 
+  it('names the app it was preparing when something else breaks', async () => {
+    mockService.loadServerConfigs.mockResolvedValue([{ name: 'demo-mcp-server' }, { name: 'files' }]);
+    mockService.listServerTools.mockResolvedValue({ tools: [] });
+    mockService.connectServer.mockResolvedValueOnce({ success: true }).mockRejectedValueOnce(new Error('EMFILE: too many open files'));
+    expect(await ToolHandler.processMCPNodes({ mcpNodes: [mcpNode('demo-mcp-server', []), mcpNode('files', [])] as any }))
+      .toMatchObject({ error: { serverName: 'files', message: expect.stringContaining('EMFILE') } });
+  });
+
   it('hides merged fixed parameters from the model schema and carries their effective values', async () => {
     mockService.connectServer.mockResolvedValue({ success: true });
     mockService.loadServerConfigs.mockResolvedValue([{

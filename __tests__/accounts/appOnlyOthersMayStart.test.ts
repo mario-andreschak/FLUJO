@@ -1,5 +1,6 @@
 import { runForAutomationStarter, runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { mutateAccounts } from '@/backend/services/accounts/store';
+import { appUnavailable } from '@/backend/execution/flow/appUnavailable';
 import { ToolHandler } from '@/backend/execution/flow/handlers/ToolHandler';
 import { normalizeChatError } from '@/backend/execution/flow/normalizeError';
 import { mcpService } from '@/backend/services/mcp';
@@ -57,5 +58,7 @@ it.each([
   const mcpNodes = [{ id: 'app', properties: { boundServer: NAME } }] satisfies MCPNodeReference[];
   const result = await inTheNameOf(() => ToolHandler.processMCPNodes({ mcpNodes })) as Awaited<ReturnType<typeof ToolHandler.processMCPNodes>>;
   if (result.success) throw new Error('The app started.');
-  expect(normalizeChatError(Object.assign(new Error(result.error.message), { details: result.error.details }))).toMatchObject({ code: 'HOST_ACCESS_REQUIRED' });
+  const reason = normalizeChatError(appUnavailable(result.error, 'a'));
+  expect(reason).toMatchObject({ code: 'HOST_ACCESS_REQUIRED' });
+  expect(reason.app).toBeUndefined();
 });

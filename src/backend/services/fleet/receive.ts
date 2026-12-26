@@ -224,8 +224,6 @@ async function storeServer(transfer: FleetTransferItem): Promise<Outcome> {
   return {};
 }
 
-const FLOW_NAME_UNSAFE = /[^A-Za-z0-9 _-]+/g;
-
 async function storeFlow(transfer: FleetTransferItem, from: string): Promise<Outcome> {
   if (!isFlowData(transfer.data)) {
     throw FleetError.of('INVALID_REQUEST', 'The agent did not arrive complete.');
@@ -233,7 +231,7 @@ async function storeFlow(transfer: FleetTransferItem, from: string): Promise<Out
   const flow: Flow = { ...transfer.data };
   const flows = await flowService.loadFlows();
   if (flows.some(candidate => candidate.id !== flow.id && candidate.name.trim().toLowerCase() === flow.name.trim().toLowerCase())) {
-    flow.name = `${flow.name.slice(0, 120)} from ${from.replace(FLOW_NAME_UNSAFE, ' ').trim().slice(0, 40) || 'another machine'}`;
+    flow.name = fromSuffix(flow.name, from);
   }
   const owner = flows.find(candidate => candidate.id === flow.id)?.personaOwnership;
   const result = await flowService.saveFlow({ ...flow, ...(owner ? { personaOwnership: owner } : {}) });

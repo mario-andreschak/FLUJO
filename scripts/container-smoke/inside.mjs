@@ -269,12 +269,14 @@ async function voiceSeries(standIns) {
  *   refused or not ready yet is replaced by a fresh start. A continued turn resumes its stored
  *   Claude session, which always starts its own process (#1449).
  * - A tool turn sends one list request to its MCP server; every other listing reuses that list.
- * - A tool turn saves the conversation at most 3 times, a continued turn at most 2 times.
+ * - A continued turn saves the conversation at most 2 times. A tool turn saves it at most 4 times:
+ *   when the message is taken, when the run begins, before a tool that may change something runs,
+ *   so that a crash never does it twice (docs/architecture/goes-on-by-itself.md), and at the end.
  */
 export const VOICE_LIMITS = Object.freeze({
   readyProcessMissesAllowed: 1,
   mcpListsPerToolTurn: 1,
-  saves: Object.freeze({ tool: 3, continue: 2 }),
+  saves: Object.freeze({ tool: 4, continue: 2 }),
 });
 
 const TURN_NAMES = Object.freeze({ direct: 'direct call', tool: 'tool turn', continue: 'continued turn' });
