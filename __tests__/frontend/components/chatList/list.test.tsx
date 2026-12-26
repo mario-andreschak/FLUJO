@@ -295,7 +295,7 @@ describe('what is done with a chat', () => {
     await choose('Duplicate');
     const copy = new URLSearchParams(window.location.search).get('conversation')!;
     expect(server.talk(copy).messages).toHaveLength(2);
-    expect(server.row(copy).title).toBe('Talk (copy)');
+    expect(server.row(copy).title).toBe('Talk 2');
   });
 
   it('what did not work is said, and the chat is as it was', async () => {

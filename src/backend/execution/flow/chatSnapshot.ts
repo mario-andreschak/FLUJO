@@ -20,6 +20,7 @@ import { readConversationPage, type ConversationPage } from './conversationPage'
 import { getConversationStates } from './conversationStateRegistry';
 import { deletedConversations } from './conversationTrash';
 import { executionEventBus } from './engine/ExecutionEventBus';
+import { heldRunOf } from './pausedWork';
 import { displayedMessage } from './shownMessages';
 import type { SharedState } from './types';
 
@@ -107,7 +108,7 @@ export async function readChatSnapshot(
       const chats = await visibleChats(chat, personas);
       if (news.some(isRewrite)) continue;
       const open = getConversationStates().get(chat)?.openMessage;
-      const run = chatRunOf(chat);
+      const run = chatRunOf(chat) ?? heldRunOf(page.state as SharedState);
       const todos = news.flatMap(event => event.type === 'todo:update' && !event.depth ? [event.todos] : []).at(-1) ?? page.state.todos;
       const talk = messagePageOf(page);
       return {

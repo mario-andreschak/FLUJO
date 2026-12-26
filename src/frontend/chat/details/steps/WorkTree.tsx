@@ -48,8 +48,10 @@ function Step({ step, ...rest }: TreeProps & { step: WorkStep }) {
         title={(
           <>
             <Mark state={step.state} />
-            <CutText className={styles.line}>{sayStep(sentence, t, step.state === 'working')}</CutText>
-            <Took from={step.startedAt} to={step.state === 'working' ? undefined : step.endedAt ?? step.startedAt} />
+            <CutText className={styles.line}>{sayStep(sentence, t, step.state === 'working' || step.state === 'paused')}</CutText>
+            {step.state !== 'paused' && (
+              <Took from={step.startedAt} to={step.state === 'working' ? undefined : step.endedAt ?? step.startedAt} />
+            )}
           </>
         )}
       >

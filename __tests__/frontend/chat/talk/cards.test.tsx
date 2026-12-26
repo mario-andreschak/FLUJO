@@ -374,6 +374,22 @@ describe('what waits for the person', () => {
     expect(given()).toEqual({ action: 'happened' });
   });
 
+  it('lets one answer count for every step that was cut off, and for nothing else that asks', async () => {
+    const cutOff = { kind: 'decision', text: 'run', actions: ['happened', 'again', 'stop'], options: { tool: 'run', startedAt: 1000 } } satisfies Partial<Matter>;
+    const { server } = await withMatter(cutOff);
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    for (const id of ['other', 'third']) {
+      server.addChat({ id });
+      server.ask(id, `${id} matter`, cutOff);
+    }
+    server.ask('other', 'question');
+    await wait();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'The same answer for all 3 steps that were cut off' }));
+    await click('It happened, go on');
+    expect(server.openMatters()).toEqual(['question']);
+    expect([...server.given.values()].map(({ action }) => action)).toEqual(['happened', 'happened', 'happened']);
+  });
+
   it('takes the second click of a double click for the same answer, not for the card that moves up', async () => {
     const { server } = await withMatter({ ...mayRun, options: { tool: 'run', arguments: '{"command":"ls"}' } });
     server.ask('chat', 'second', { ...mayRun, options: { tool: 'run', arguments: '{"command":"git push --force"}' } });
@@ -971,6 +987,27 @@ it('says that the machine of the AI is away, and that FLUJO goes on when it is b
   expect(screen.getByRole('link', { name: 'Show Laptop' }).getAttribute('href')).toBe('/fleet?machine=m_laptop');
   expect(screen.getByRole('button', { name: 'Use another AI' })).toBeTruthy();
   expect(screen.queryByText('English')).toBeNull();
+});
+
+describe('work that the person holds before a step', () => {
+  it('waits without a clock, and goes on from the talk', async () => {
+    const { server, onShow } = await openTalk(undefined, on => on.callTool('chat', 'one', 'read_file'));
+    server.event('chat', { type: 'run:paused', reason: 'debug' });
+    await wait(5_000);
+    const card = within(screen.getByRole('region', { name: 'Paused before the next step' }));
+    expect(screen.getByText('waits').closest('li')!.textContent).not.toMatch(/\ds/);
+    expect(screen.queryByText('still working')).toBeNull();
+    await click('Look at it', card);
+    expect(onShow).toHaveBeenCalledWith({ kind: 'test' });
+    const goesOn = jest.spyOn(chatService, 'debugContinue').mockImplementationOnce(async () => {
+      server.endRun('chat');
+      server.startRun('chat');
+      return undefined as never;
+    });
+    await click('Go on', card);
+    expect(goesOn).toHaveBeenCalledWith('chat');
+    expect(screen.queryByRole('region', { name: 'Paused before the next step' })).toBeNull();
+  });
 });
 
 describe('a plan that is used up', () => {

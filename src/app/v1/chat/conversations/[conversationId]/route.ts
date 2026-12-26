@@ -3,6 +3,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { NextRequest, NextResponse } from 'next/server';
 import { createLogger } from '@/utils/logger';
+import { nameOtherVersions } from '@/backend/execution/flow/chatVersions';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { touchConversationsInIndex } from '@/backend/execution/flow/conversationIndex';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
@@ -353,6 +354,7 @@ async function PATCH_handler(
       const saved = await (approval === undefined ? save() : saveApprovalSetting(conversationId, save));
       if (saved) {
         await renameMeetingOf(saved, title);
+        if (title !== undefined) nameOtherVersions(conversationId, title);
         log.info('Saved the change into the running conversation', { requestId, conversationId });
         if (approval !== undefined) {
           await (saved.nextSetup ? changeSetupOfChat(conversationId, withRequested) : tellSetup(conversationId));
@@ -392,6 +394,7 @@ async function PATCH_handler(
         return latest;
       });
       await renameMeetingOf(updated, title);
+      nameOtherVersions(conversationId, title);
     }
     log.info(`Successfully updated and saved conversation state`, { requestId, conversationId, updatedFields: Object.keys(updateData) });
     const next = asNextAnswerFinds(updated);

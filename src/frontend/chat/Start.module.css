@@ -36,14 +36,29 @@
   width: 100%;
 }
 
+[data-full] > .title {
+  margin: 20px auto 14px;
+  font-size: 22px;
+}
+
+.since.since {
+  align-self: flex-start;
+  max-width: 100%;
+  margin-top: 8px;
+  text-align: start;
+}
+
 .goesOn {
   width: 100%;
   margin-top: 28px;
-  border-top: 1px solid var(--line);
-  padding-top: 8px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
+  container: goes-on / inline-size;
+}
+
+[data-full] .goesOn {
+  margin-top: 0;
 }
 
 .goesOn > a {
@@ -53,6 +68,28 @@
 .goesOn > [role="group"] > button {
   max-width: 100%;
   justify-content: flex-start;
+}
+
+[data-full] .goesOn section[data-asks] {
+  padding-block: 10px;
+}
+
+@container goes-on (min-width: 560px) {
+  .goesOn section:has(> [data-buttons]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+    column-gap: 16px;
+  }
+
+  .goesOn section > * {
+    grid-column: 1;
+  }
+
+  .goesOn section > [data-buttons] {
+    grid-area: 1 / 2 / span 9;
+    align-self: center;
+    margin: 0;
+  }
 }
 
 .name {

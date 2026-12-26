@@ -1,6 +1,6 @@
 import { runWithAccountPrincipal, runWithoutAccountPrincipal } from '@/backend/services/accounts/context';
 import { openChats, rootOf, rowMaker, type Chats } from '@/backend/execution/flow/conversationList';
-import { loadConversationMarks } from '@/backend/execution/flow/conversationMarks';
+import { loadConversationMarks, markOf } from '@/backend/execution/flow/conversationMarks';
 import { followMatters, whatIsMissing, type MatterView } from '@/backend/services/pendingInputs/matterNews';
 import { newsOf, waitsForPerson, type ChatNews } from '@/shared/chat/chatNews';
 import { rowsElsewhere } from '@/shared/chat/rowsElsewhere';
@@ -106,7 +106,7 @@ export class PersonNews {
           if (root === undefined) continue;
           const row = rowOf(root);
           open.newestAt = Math.max(open.newestAt, chatNewsAt(row));
-          const isHeard = !onlyOwn || marks.marks[root]?.own === true;
+          const isHeard = !onlyOwn || markOf(marks, root)?.own === true;
           const news = isHeard ? newsFrom(row, workspace) : undefined;
           const waits = isHeard && waitsForPerson(row);
           if (news || waits) known.set(root, { news, waits });

@@ -55,6 +55,7 @@ describe('turnsOf', () => {
     const ended = ['failed', 'done', 'stopped', 'stopped'];
     expect(stepsOf(turnsIn(messages)[0]).map(step => step.state)).toEqual([...ended, 'stopped']);
     expect(stepsOf(turnsIn(messages, run())[0]).map(step => step.state)).toEqual([...ended, 'working']);
+    expect(stepsOf(turnsIn(messages, { ...run(), waitsFor: 'test' })[0]).map(step => step.state)).toEqual([...ended, 'paused']);
   });
 
   it('says that a step failed when the server says so or the saved result does, also in the next picture', () => {

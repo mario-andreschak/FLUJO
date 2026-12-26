@@ -151,22 +151,10 @@ test('the address names a new chat once this device has its message, so a reload
 });
 
 describe('the address of the connected chats', () => {
-  it('opens the chat with helpers that was used last, and all that belong to it', async () => {
-    const stand = server();
-    const helpers = { total: 1, working: 0, waiting: 0 };
-    stand.addChat({ id: 'older', title: 'Older', updatedAt: 1, status: 'awaiting_tool_approval', waitingFor: 'approval', waitingSince: 1, helpers });
-    await openAt('/?details=map', stand);
-    await waitFor(() => expect(here()).toBe('/chat?conversation=boss&details=map'));
+  it('of one chat shows all that belong to it', async () => {
+    await openAt('/chat?conversation=boss&details=map', server());
     await waitFor(() => expect(details().getByText('Main chat', { exact: false })).toBeVisible());
     expect(details().getByRole('button', { name: /Reader/ })).toBeVisible();
-  });
-
-  it('says so when no chats are connected', async () => {
-    const stand = new StandInServer();
-    stand.addChat({ id: 'alone', title: 'Alone' });
-    await openAt('/?details=map', stand);
-    expect(await screen.findByText(/^No chats are connected yet/)).toBeInTheDocument();
-    expect(question()).toBeInTheDocument();
   });
 });
 

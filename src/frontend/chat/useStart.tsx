@@ -7,10 +7,11 @@ import { BringInLine } from '@/frontend/components/BringIn/BringInLine';
 import { ComingInLine } from '@/frontend/components/BringIn/ComingInLine';
 import { useFrame } from '@/frontend/components/ui';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
-import { useKeyChange } from '@/frontend/hooks/useKeyedState';
+import { useKeyChange, useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isInsideOtherPage, triedAgent } from '@/frontend/utils/insideOtherPage';
 import { AboutMeeting } from './AboutMeeting';
+import { hasSomethingToAnswer } from './goesOn';
 import { isMeeting, isSomebody, type Answerer } from './setup/answerers';
 import type { ConnectPlace } from './setup/ConnectSheet';
 import { PartToTry } from './setup/PartToTry';
@@ -55,6 +56,8 @@ export interface Start {
   openMeeting(withWhom?: Answerer): void;
   above: ReactNode;
   below: ReactNode;
+  /** What waits for the person needs the room above the box. */
+  isFull: boolean;
 }
 
 /**
@@ -81,6 +84,9 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
   const mayUseComputer = useMay('host');
   const isFirstVisit = useChatStore(({ list, rows }) => list.loaded && rows.size === 0);
   const isBoxEmpty = useChatStore(({ drafts }) => !drafts.get(NEW_CHAT)?.text && !drafts.get(NEW_CHAT)?.files.length);
+  const hasToAnswer = useChatStore(hasSomethingToAnswer);
+  const [isFull, setIsFull] = useKeyedState(isShown, false);
+  if (isShown && hasToAnswer && isBoxEmpty && !isFull) setIsFull(true);
   const hasAnswerer = isSomebody(setup.answerer);
   const nobodyYet = !hasAnswerer && !isLooking;
   const found = useReading(isShown && nobodyYet ? 'subscriptions' : null, services.subscriptions);
@@ -176,6 +182,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
     },
     openSetup,
     openMeeting,
+    isFull,
     above: <h1 className={styles.title}>{t('chat.start.title')}</h1>,
     below: (
       <div className={styles.below}>

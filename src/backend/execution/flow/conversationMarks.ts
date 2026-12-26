@@ -9,7 +9,7 @@ import { createLogger } from '@/utils/logger';
 import { runInWriteChain, writeFileAtomic } from '@/utils/storage/backend';
 import { fileErrorCode, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { getWorkspaceDataDir } from '@/utils/workspace';
-import { openConversationIndex, touchConversationsInIndex } from './conversationIndex';
+import { firstVersionOf, openConversationIndex, touchConversationsInIndex } from './conversationIndex';
 import { isRunOfAutomation } from './summarizeConversation';
 
 const log = createLogger('backend/execution/flow/conversationMarks');
@@ -94,6 +94,8 @@ export function newestMarks(loaded: PersonMarks): PersonMarks {
   return known.get(fileOf(loaded.person)) ?? loaded;
 }
 
+export const markOf = ({ marks }: PersonMarks, id: string): Marks[string] | undefined => marks[firstVersionOf(id)];
+
 async function change(person: string, edit: (marks: PersonMarks) => PersonMarks): Promise<void> {
   await runInWriteChain(fileOf(person), async () => {
     const next = edit(await ownMarks(person));
@@ -108,7 +110,7 @@ function patch(marks: Marks, id: string, wanted: ChatMarks): void {
   else if (wanted.pinned !== undefined) delete mark.pinned;
   if (wanted.archivedAt === null) delete mark.archivedAt;
   else if (wanted.archivedAt !== undefined) mark.archivedAt = wanted.archivedAt;
-  if (wanted.seenAt !== undefined) mark.seenAt = wanted.seenAt ?? 0;
+  if (wanted.seenAt !== undefined) mark.seenAt = wanted.seenAt === null ? 0 : Math.max(mark.seenAt ?? 0, wanted.seenAt);
   if (Object.keys(mark).length) marks[id] = mark;
   else delete marks[id];
 }
@@ -126,7 +128,6 @@ export const markOfAutomation = (automation: string): string => `automation ${au
 
 /** A pin on the row of an automation is one on the automation. */
 async function withPinsOnAutomations(updates: MarkUpdate[]): Promise<MarkUpdate[]> {
-  if (!updates.some(({ marks }) => marks.pinned !== undefined)) return updates;
   const index = await openConversationIndex();
   return updates.flatMap((update): MarkUpdate[] => {
     const { pinned, ...others } = update.marks;
@@ -149,7 +150,7 @@ export async function changeConversationMarks(
     const takesOldPins = oldPins.length > 0 && !before.oldPinsTaken;
     const marks = { ...before.marks };
     if (takesOldPins) for (const id of oldPins) patch(marks, id, { pinned: true });
-    for (const update of patches) patch(marks, update.id, update.marks);
+    for (const update of patches) patch(marks, firstVersionOf(update.id), update.marks);
     return { ...before, ...(takesOldPins ? { oldPinsTaken: true as const } : {}), marks };
   });
   return touchConversationsInIndex(new Set([...oldPins, ...updates.map(update => update.id)].filter(id => !hasNoChatHere(id))));
@@ -159,10 +160,12 @@ export async function changeConversationMarks(
 export const closeOtherChatsLine = () => change(currentPerson(), marks => ({ ...marks, otherChatsLine: 'gone' }));
 
 /** The person at work here, or whose automation it is, takes part in this chat. Needed only where several people sign in. */
-export async function noteOwnChat(id: string): Promise<void> {
+export async function noteOwnChat(chat: string): Promise<void> {
   const person = currentAccountPrincipal()?.userId ?? currentAutomationStarter();
   if (person === undefined) return;
   try {
+    await openConversationIndex();
+    const id = firstVersionOf(chat);
     const { marks } = await runInWriteChain(fileOf(person), () => ownMarks(person));
     if (marks[id]?.own) return;
     await change(person, before => ({ ...before, marks: { ...before.marks, [id]: { ...before.marks[id], own: true } } }));

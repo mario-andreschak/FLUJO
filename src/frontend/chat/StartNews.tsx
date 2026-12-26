@@ -8,6 +8,7 @@ import { areChatsKnown, doesSomethingGoOn } from './goesOn';
 import { WhatGoesOn } from './lazily';
 import { NewAnswers } from './NewAnswers';
 import { Notices } from './setup/Notices';
+import { SinceLastVisit } from './SinceLastVisit';
 import { useChatStore } from './store/react';
 import styles from './Start.module.css';
 
@@ -33,7 +34,10 @@ export function StartNews({ isAsking, onAsk, onOpenChat }: {
 
   return (
     <>
-      {goesOn && <MainThingIsElsewhere value={true}><WhatGoesOn onOpenChat={onOpenChat} /></MainThingIsElsewhere>}
+      <MainThingIsElsewhere value={true}>
+        <SinceLastVisit />
+        {goesOn && <WhatGoesOn onOpenChat={onOpenChat} />}
+      </MainThingIsElsewhere>
       <div className={styles.notices}><TicketsSection tickets={tickets} onAsk={onAsk} /></div>
       <NewAnswers onOpenChat={onOpenChat} />
       {!isAsking && <div className={styles.notices}><Notices /></div>}

@@ -139,6 +139,8 @@ export async function deletedChatFiles(): Promise<Array<{ id: string; file: stri
 
 const newestFirst = (left: TrashRecord, right: TrashRecord) => right.deletedAt - left.deletedAt;
 
+const firstVersion = (summary: ConversationSummary) => summary.versionOf?.first ?? summary.id;
+
 /** The chats in the trash, each as it was deleted last. */
 export async function deletedConversations(): Promise<Map<string, DeletedConversation>> {
   const [trash, chats] = await Promise.all([openTrash(), openConversationIndex()]);
@@ -258,7 +260,7 @@ async function goOnWithWork(ids: string[]): Promise<void> {
 }
 
 /**
- * Brings chats back, with the helpers that were deleted together with them. A chat that is there already counts as
+ * Brings chats back, with the versions and helpers that were deleted together with them. A chat that is there already counts as
  * restored, so the same request can be made again. Returns the chats that were asked for and are there now.
  */
 export async function restoreConversations(
@@ -269,12 +271,16 @@ export async function restoreConversations(
   const deleted = await deletedConversations();
   const back = new Set(ids.filter(id => { const found = deleted.get(id); return found && mayRestore(found.summary); }));
   const helpers = new Map<string, string[]>();
+  const versions = new Map<string, string[]>();
+  const put = (under: Map<string, string[]>, key: string, id: string) => under.set(key, [...under.get(key) ?? [], id]);
   for (const [id, { summary }] of deleted) {
-    if (summary.parentConversationId) helpers.set(summary.parentConversationId, [...helpers.get(summary.parentConversationId) ?? [], id]);
+    if (summary.parentConversationId) put(helpers, summary.parentConversationId, id);
+    put(versions, firstVersion(summary), id);
   }
   for (const id of back) {
-    for (const helper of helpers.get(id) ?? []) {
-      if (deleted.get(helper)!.deletedAt === deleted.get(id)!.deletedAt) back.add(helper);
+    const { summary, deletedAt } = deleted.get(id)!;
+    for (const other of [...helpers.get(id) ?? [], ...versions.get(firstVersion(summary))!]) {
+      if (deleted.get(other)!.deletedAt === deletedAt) back.add(other);
     }
   }
   const cutOff: string[] = [];
@@ -296,6 +302,19 @@ export async function restoreConversations(
   return ids.filter(id => { const chat = chats.get(id); return chat && mayRestore(chat); });
 }
 
+/** The marks of a chat stand under its first version. Nobody needs them once no version is left, in the list or in the trash. */
+async function forgetMarksOf(gone: ReadonlySet<string>): Promise<void> {
+  const [trash, chats] = await Promise.all([openTrash(), openConversationIndex()]);
+  const over = new Set(gone);
+  const left = new Set<string>();
+  for (const record of trash.records.values()) {
+    const summary = await summaryIn(record);
+    if (summary) (gone.has(record.id) ? over : left).add(firstVersion(summary));
+  }
+  const isLeft = (id: string) => left.has(id) || chats.versionsOf(id).some(version => chats.get(version));
+  await forgetConversationMarks(new Set([...over].filter(id => !isLeft(id))));
+}
+
 /** The chats that were deleted from one moment on, until another. */
 export async function restoreConversationsDeletedSince(from: number, until = Infinity): Promise<void> {
   await listConversationSummaries();
@@ -312,7 +331,7 @@ async function removeRecordsOf(chats: ReadonlySet<string>): Promise<Set<string>>
   try {
     const { deleteChatRecords } = await import('@/backend/services/storageCare/chatRecords');
     const unfinished = await deleteChatRecords(chats);
-    await forgetConversationMarks(new Set([...chats].filter(id => !unfinished.has(id))));
+    await forgetMarksOf(new Set([...chats].filter(id => !unfinished.has(id))));
     return unfinished;
   } catch (error) {
     log.warn('Could not remove what deleted chats left behind; it is tried again.', error);
@@ -384,9 +403,10 @@ async function sweep(trash: Trash): Promise<void> {
 
 /** Nobody looks for a try of an agent long after it. Then it goes the way of every deleted chat. */
 async function putOldTriesAway(): Promise<void> {
-  const old = (await listConversationSummaries())
-    .filter(({ isTry, updatedAt }) => isTry && updatedAt + TRASH_RETENTION_MS <= Date.now())
-    .map(({ id }) => id);
+  await listConversationSummaries();
+  const chats = await openConversationIndex();
+  const isOld = (id: string) => chats.get(id)!.updatedAt + TRASH_RETENTION_MS <= Date.now();
+  const old = [...chats.ids()].filter(id => chats.get(id)!.isTry && chats.versionsOf(id).every(isOld));
   if (old.length === 0) return;
   const { deleteConversations } = await import('./deleteConversations');
   await deleteConversations(old, 'never', 'helpers-too');

@@ -53,7 +53,7 @@ export const consumeAttachRequest = (sharedState: SharedState) => {
 };
 
 /** A debugger boundary before runFlow numbers, stamps and snapshots it. */
-export type BoundaryDetails = Omit<DebugBoundary, 'index' | 'timestamp' | 'stateSnapshot'>;
+export type BoundaryDetails = Omit<DebugBoundary, 'index' | 'timestamp' | 'stateSnapshot' | 'held'>;
 
 export const toolNodeIdsFor = (sharedState: SharedState,
   toolCalls: readonly OpenAI.ChatCompletionMessageFunctionToolCall[] | undefined,
@@ -166,6 +166,7 @@ export const pauseForDebug = async (sharedState: SharedState, emit: EmitFn, opti
 } = {}) => {
   const nodeId = options.nodeId ?? sharedState.currentNodeId;
   const boundary = options.boundary ?? inferredBoundary(sharedState, options.phase, nodeId);
+  const held = boundary && await whatComesNext(sharedState, boundary);
   if (boundary) {
     const index = (sharedState.debugBoundaryCounter ?? 0) + 1;
     sharedState.debugBoundaryCounter = index;
@@ -174,9 +175,9 @@ export const pauseForDebug = async (sharedState: SharedState, emit: EmitFn, opti
       index,
       timestamp: new Date().toISOString(),
       stateSnapshot: captureBoundaryState(sharedState),
+      held,
     };
   }
-  const held = boundary && await whatComesNext(sharedState, boundary);
   sharedState.status = 'paused_debug';
   sharedState.debugMode = true;
   if (options.kind && nodeId) {
