@@ -212,6 +212,15 @@ describe('runtime environment settings file', () => {
       await expect(heard()).resolves.toMatchObject({ leftOut: [], waiting: [] });
     });
 
+    it('a wrong port in a line of the person\'s own is said too, until the person decides', async () => {
+      await fs.writeFile(runtimeEnvironmentFile(), 'FLUJO_PORT=80a\n');
+      const leftOut = [{ name: 'FLUJO_PORT', value: '80a', why: 'invalid' }];
+      await start({ leftOut });
+      await expect(heard()).resolves.toMatchObject({ leftOut });
+      await saveRuntimeValue('FLUJO_PORT', '4200');
+      await expect(heard()).resolves.toMatchObject({ leftOut: [] });
+    });
+
     it('names what counts from the next start on, unless it was set where FLUJO is started', async () => {
       await start({ given: ['FLUJO_DATA_DIR'] });
       await writeRuntimeEnvironmentFile({ FLUJO_PORT: '4310', FLUJO_DATA_DIR: '/elsewhere', CODEX_HOME: '/codex', FLUJO_OLLAMA_URL: 'http://box:11434' });

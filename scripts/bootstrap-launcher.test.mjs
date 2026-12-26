@@ -12,6 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SAVED_BEGIN, SAVED_END } from '../bin/start-values.mjs';
 import { terminalText } from '../bin/terminal-texts.mjs';
+import { TRY_AGAIN } from '../bin/versions.mjs';
 import { unusedPort } from './packaged-acceptance/targets.mjs';
 
 // FLUJO names the real place of its data, and the temporary folder of macOS is a link.
@@ -168,6 +169,20 @@ for (const [name, launcher] of Object.entries(LAUNCHERS)) {
     const fixed = fixture(t);
     fixed.save({ NODE_OPTIONS: '--not-an-option' });
     assert.deepEqual((await startsWith(fixed)).start.leftOut, [{ name: 'NODE_OPTIONS', value: '--not-an-option', why: 'notStarted' }]);
+  });
+}
+
+for (const name of ['npm', 'source']) {
+  test(`${name} never tells its keeper that a FLUJO has started which ended because of a chosen value`, async (t) => {
+    const { app, env, save } = fixture(t);
+    save({ NODE_OPTIONS: '--not-an-option' });
+    const ends = async () => {
+      const child = spawn(process.execPath, LAUNCHERS[name].args, {
+        cwd: app, env: { ...env, FLUJO_KEPT: '1' }, windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+      });
+      return (await once(child, 'exit'))[0];
+    };
+    assert.deepEqual([await ends(), await ends()], [TRY_AGAIN, 0]);
   });
 }
 

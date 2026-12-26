@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import { Alert, Box, Stack, TextField, Typography } from '@mui/material';
 import { StartAgain } from '@/frontend/components/NewVersion/StartAgain';
-import { useWorkWords } from '@/frontend/components/Settings/CloseForOthers';
+import { useWorkWords } from '@/frontend/components/NewVersion/useWorkWords';
 import Trans from '@/frontend/components/shared/Trans';
 import { Fold, Question, QuietButton } from '@/frontend/components/ui';
 import { accessWatch } from '@/frontend/access/accessWatch';

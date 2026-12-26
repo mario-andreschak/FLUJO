@@ -17,6 +17,7 @@ import { GET, POST } from '@/app/api/data-folder/route';
 import { hasStartNews, noteThisStart } from '@/backend/services/theStart';
 import { readRuntimeEnvironmentFile } from '@/backend/services/runtimeEnvironment';
 import type { DataFolderNews, LookedInto } from '@/shared/types/dataFolder';
+import { followWorkspaceChanges } from '@/utils/workspaceChanges';
 import { readLastStart } from '../../bin/start-values.mjs';
 
 const ADDRESS = 'http://localhost:4200/api/data-folder';
@@ -113,9 +114,15 @@ it('uses the data that is there, never copies over it, and leads back to the fol
 
 it('says the news of another folder until somebody has read them', async () => {
   await noteThisStart();
+  expect(hasStartNews()).toBe(false);
   await startIn(path.join(root, 'empty'), 'empty');
   await fs.mkdir(data);
+  expect(hasStartNews()).toBe(true);
+  const told: string[] = [];
+  const stop = followWorkspaceChanges((topic) => told.push(topic));
   await noteThisStart();
+  stop();
+  expect(told).toContain('versions');
   expect([hasStartNews(), (await news()).before?.how]).toEqual([true, 'empty']);
   await ask({ action: 'known' });
   expect([hasStartNews(), (await news()).before?.isSaid]).toEqual([false, true]);

@@ -24,16 +24,14 @@ function useLeftOutWords() {
   };
 }
 
-/** FLUJO started without something that was chosen for it. Says so on every page until the person has decided. */
-export default function LeftOutNotice() {
+function LeftOut({ left, values }: { left: LeftOutValue; values: StartValues }) {
   const { t } = useI18n();
-  const { value: values } = useStartValues(useMay('installation'));
   const wordsOf = useLeftOutWords();
   const save = useSaveStartValue();
   const whyNotSaved = useNotSavedWords();
   const [failure, setFailure] = useState<unknown>();
-  return values?.start.leftOut.map((left) => (
-    <Alert key={left.name} role="note" severity="warning" sx={{ borderRadius: 0, overflowWrap: 'anywhere', '& .MuiAlert-message': { overflow: 'visible' } }}>
+  return (
+    <Alert role="note" severity="warning" sx={{ borderRadius: 0, overflowWrap: 'anywhere', '& .MuiAlert-message': { overflow: 'visible' } }}>
       {wordsOf(left, values)}
       {failure !== undefined && <Typography role="alert" color="error">{whyNotSaved(failure)}</Typography>}
       <Stack direction="row" sx={{ flexWrap: 'wrap', ml: -1.5 }}>
@@ -43,5 +41,11 @@ export default function LeftOutNotice() {
         <QuietButton size="small" href={`/settings?section=${SECTIONS[left.name] ?? 'runtimeEnv'}`}>{t('start.left.look')}</QuietButton>
       </Stack>
     </Alert>
-  ));
+  );
+}
+
+/** FLUJO started without something that was chosen for it. Says so on every page until the person has decided. */
+export default function LeftOutNotice() {
+  const { value: values } = useStartValues(useMay('installation'));
+  return values?.start.leftOut.map((left) => <LeftOut key={left.name} left={left} values={values} />);
 }

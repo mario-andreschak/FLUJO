@@ -2,21 +2,13 @@
 
 import React, { useState } from 'react';
 import { Box, Typography } from '@mui/material';
-import { whatHappensToWork } from '@/frontend/components/NewVersion/NewVersionLine';
 import { StartAgain } from '@/frontend/components/NewVersion/StartAgain';
-import { useVersionNews } from '@/frontend/components/NewVersion/useVersionNews';
+import { useWorkWords } from '@/frontend/components/NewVersion/useWorkWords';
 import { Question, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import { request } from '@/frontend/utils/request';
 import type { NetworkExposure } from '@/shared/types/storage';
-
-/** What a new start does to the chats at work, for a question that leads to one. */
-export function useWorkWords(isStarting: boolean): string {
-  const words = useI18n();
-  const { value: news } = useVersionNews().reading;
-  return isStarting && news?.canStartAgain ? whatHappensToWork(news, words) : '';
-}
 
 /** The way back from opening FLUJO for the devices at home, in one step: also a sign-in that only one person has goes then. */
 export default function CloseForOthers({ exposure: { active, chosen, isOnlyPerson }, readAgain }: {

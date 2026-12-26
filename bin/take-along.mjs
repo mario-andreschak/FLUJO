@@ -31,30 +31,40 @@ async function copyLink(link, target, { from, to }) {
   await fs.symlink(place, target, kind);
 }
 
+/** @param {string} from @param {string} to @param {File[]} files */
+async function prepareFile(from, to, files) {
+  const [stats, there] = await Promise.all([fs.lstat(from), fs.lstat(to)].map(unlessMissing));
+  if (stats && !isSame(stats, there)) files.push({ from, to, stats });
+}
+
 /**
- * Makes the same folders and finds the files that are not the same yet.
- * @param {string} from @param {string} to @param {{ from: string, to: string }} folders @param {File[]} files
+ * Makes the same folders, open to the same people, and finds the files that are not the same yet.
+ * @param {string} from @param {string} to @param {number} mode who may open it; FLUJO itself always may
+ * @param {{ from: string, to: string }} folders @param {File[]} files
  */
-async function prepareFolder(from, to, folders, files) {
+async function prepareFolder(from, to, mode, folders, files) {
   if (path.resolve(from) === folders.to) return;
   const entries = await unlessMissing(fs.readdir(from, { withFileTypes: true }));
   if (!entries) return;
-  await fs.mkdir(to, { recursive: true });
+  const openTo = (mode & 0o7777) | 0o700;
+  await fs.mkdir(to, { recursive: true, mode: openTo });
+  await fs.chmod(to, openTo);
   const names = new Set(entries.map((/** @type {import('node:fs').Dirent} */ { name }) => name));
   for (const left of await fs.readdir(to)) if (!names.has(left)) await fs.rm(path.join(to, left), { recursive: true, force: true });
   for (const entry of entries) {
     const [source, target] = [path.join(from, entry.name), path.join(to, entry.name)];
     if (entry.isSymbolicLink()) await copyLink(source, target, folders);
-    else if (entry.isDirectory()) await prepareFolder(source, target, folders, files);
-    else if (entry.isFile()) {
-      const [stats, there] = await Promise.all([fs.lstat(source), fs.lstat(target)].map(unlessMissing));
-      if (stats && !isSame(stats, there)) files.push({ from: source, to: target, stats });
+    else if (entry.isFile()) await prepareFile(source, target, files);
+    else if (entry.isDirectory()) {
+      const stats = await unlessMissing(fs.lstat(source));
+      if (stats) await prepareFolder(source, target, stats.mode, folders, files);
     }
   }
 }
 
-/** @param {File} file */
+/** One that came along before may be read-only, so the new one takes its place. @param {File} file */
 async function copyFile({ from, to, stats }) {
+  await fs.rm(to, { recursive: true, force: true });
   await fs.copyFile(from, to, constants.COPYFILE_FICLONE);
   await fs.utimes(to, stats.atime, stats.mtime);
 }
@@ -106,7 +116,13 @@ export async function takeAlong({ from, to }, whileWorking) {
   await fs.writeFile(path.join(folders.to, ON_ITS_WAY), '');
   /** @type {File[]} */
   const files = [];
-  for (const part of DATA_PARTS) await prepareFolder(path.join(folders.from, part), path.join(folders.to, part), folders, files);
+  const { mode: ofData } = await fs.stat(folders.from);
+  for (const part of DATA_PARTS) {
+    const [source, target] = [path.join(folders.from, part), path.join(folders.to, part)];
+    const stats = await unlessMissing(fs.stat(source));
+    if (stats?.isFile()) await prepareFile(source, target, files);
+    else if (stats) await prepareFolder(source, target, stats.mode & ofData, folders, files);
+  }
   const all = files.reduce((sum, { stats }) => sum + stats.size, 0);
   let done = 0;
   const left = files.values();

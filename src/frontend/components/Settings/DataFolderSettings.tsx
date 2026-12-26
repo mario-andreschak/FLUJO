@@ -4,14 +4,15 @@ import React, { useState } from 'react';
 import { Alert, Box, LinearProgress, Stack, Typography } from '@mui/material';
 import { useMay } from '@/frontend/access/rights';
 import { StartAgain } from '@/frontend/components/NewVersion/StartAgain';
+import { useWorkWords } from '@/frontend/components/NewVersion/useWorkWords';
 import PathField from '@/frontend/components/shared/PathField';
 import WhenRead from '@/frontend/components/shared/WhenRead';
 import { MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReading } from '@/frontend/hooks/useReading';
+import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { request } from '@/frontend/utils/request';
 import type { DataFolderNews, HowFolder, LookedInto } from '@/shared/types/dataFolder';
-import { useWorkWords } from './CloseForOthers';
 import GoBackToFolder from './GoBackToFolder';
 import { lookedAt, PROBLEMS, useDataFolder, useFolderWords } from './useDataFolder';
 
@@ -73,7 +74,11 @@ function ChooseFolder({ folder, act, onDone }: { folder: string; act: Act; onDon
   const [wanted, setWanted] = useState('');
   const [doing, setDoing] = useState<HowFolder>();
   const [failure, setFailure] = useState<unknown>();
-  const { value: found } = useReading<LookedInto>(wanted.trim() ? lookedAt(wanted) : null);
+  const isAsked = wanted.trim() !== '';
+  const { value: answer } = useReading<LookedInto>(isAsked ? lookedAt(wanted) : null);
+  const [lastAnswer, setLastAnswer] = useState(answer);
+  useResetOnChange(answer, (next) => { if (next) setLastAnswer(next); });
+  const found = isAsked ? answer ?? lastAnswer : undefined;
 
   const go = async (how: HowFolder) => {
     setDoing(how);

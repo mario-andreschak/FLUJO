@@ -42,7 +42,7 @@ import { OWN_MARK } from './process-tree.mjs';
 import { loadSaved, leaveOutWhatFailed, whereToStart } from './start-values.mjs';
 import { stopServerWithLauncher, withLauncher } from './server-stop.mjs';
 import { terminalText } from './terminal-texts.mjs';
-import { installedVersion, readJson, START_AGAIN, versionToStart } from './versions.mjs';
+import { installedVersion, readJson, START_AGAIN, TRY_AGAIN, versionToStart } from './versions.mjs';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -274,9 +274,9 @@ child.on('exit', async (code, signal) => {
   clearTimeout(openerTimer);
   await stopping.ended();
   const askedBy = stopping.askedBy();
-  const isStartedAgain = code === START_AGAIN || (!stopping.wasAsked() && await whatWorks.noteFailure().catch(() => false));
-  if (!isStartedAgain || askedBy) await endAs({ code, signal: askedBy ?? signal });
-  else await endAs(startAgain ? await startAgain(false) : { code: START_AGAIN, signal: null });
+  const isTriedAgain = code !== START_AGAIN && !stopping.wasAsked() && await whatWorks.noteFailure().catch(() => false);
+  if (askedBy || (code !== START_AGAIN && !isTriedAgain)) await endAs({ code, signal: askedBy ?? signal });
+  else await endAs(startAgain ? await startAgain(false) : { code: isTriedAgain ? TRY_AGAIN : START_AGAIN, signal: null });
 });
 
 // --- browser auto-open (best-effort) ---------------------------------------

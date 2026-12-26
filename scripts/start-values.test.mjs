@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,7 +9,7 @@ import { noteWhatWorked, readLastStart, savedValues, SAVED_BEGIN, SAVED_END, lea
 import { DATA_PARTS, dropWhatCame, holdsData, takeAlong } from '../bin/take-along.mjs';
 import { unusedPort } from './packaged-acceptance/targets.mjs';
 
-const NAMES = ['FLUJO_PORT', 'FLUJO_DATA_DIR', 'NODE_OPTIONS', 'CODEX_HOME'];
+const NAMES = ['FLUJO_PORT', 'FLUJO_DATA_DIR', 'NODE_OPTIONS', 'CODEX_HOME', 'FLUJO_FS_ROOTS'];
 
 function fixture(t) {
   const root = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'flujo-start-values-')));
@@ -125,9 +125,42 @@ test('what FLUJO did not start with is left out at the next try, and what worked
   assert.equal(await second.noteFailure(), false, 'nothing is left to try without');
   await noteWhatWorked(root, second.leftOut);
   assert.equal((await readLastStart(root)).worked.NODE_OPTIONS, '--max-old-space-size=4096');
+  await start();
+  assert.deepEqual((await leaveOutWhatFailed({ directory: root, given: {} })).leftOut, [], 'the next start tries it anew');
+  assert.equal(process.env.NODE_OPTIONS, '--not-an-option');
   choose({});
   await noteWhatWorked(root, []);
-  assert.deepEqual(await readLastStart(root), { worked: {}, failed: {} });
+  assert.deepEqual(await readLastStart(root), { worked: {} });
+});
+
+test('options that were not the reason are tried again at the next start', async (t) => {
+  const { root, choose, start } = fixture(t);
+  choose({ NODE_OPTIONS: '--max-old-space-size=4096' });
+  const tries = [];
+  for (let time = 0; time < 3; time += 1) {
+    await start();
+    const { leftOut, noteFailure } = await leaveOutWhatFailed({ directory: root, given: {} });
+    tries.push([leftOut.length, await noteFailure()]);
+  }
+  assert.deepEqual(tries, [[0, true], [1, false], [0, true]]);
+});
+
+test('an end before FLUJO had started takes away nothing that limits what it may reach', async (t) => {
+  const { root, choose, start } = fixture(t);
+  choose({ FLUJO_FS_ROOTS: '/srv/only', CODEX_HOME: '/codex' });
+  await start();
+  assert.equal(await (await leaveOutWhatFailed({ directory: root, given: {} })).noteFailure(), false);
+  await start();
+  assert.deepEqual((await leaveOutWhatFailed({ directory: root, given: {} })).leftOut, []);
+  assert.deepEqual([process.env.FLUJO_FS_ROOTS, process.env.CODEX_HOME], ['/srv/only', '/codex']);
+});
+
+test('a wrong port in a line of the person\'s own does not keep FLUJO from starting either', async (t) => {
+  const { root, start } = fixture(t);
+  writeFileSync(path.join(root, '.env.local'), 'FLUJO_PORT=80a\n');
+  const place = await start({ load: () => { process.env.FLUJO_PORT = '80a'; } });
+  assert.equal(await portProblem(place.port), undefined);
+  assert.deepEqual(place.start.leftOut, [{ name: 'FLUJO_PORT', value: '80a', why: 'invalid' }]);
 });
 
 test('the token is not written down a second time', async (t) => {
@@ -157,6 +190,24 @@ test('the data comes along before FLUJO starts in the new folder, and stays in t
   assert.ok(existsSync(path.join(from, list)));
   assert.ok(!existsSync(path.join(to, 'not-from-flujo.txt')));
   assert.equal((await readLastStart(root)).take, undefined);
+});
+
+test('what was closed to other people stays closed where it comes along to', { skip: process.platform === 'win32' && 'Windows asks the folder above who may open it' }, async (t) => {
+  const { folder } = fixture(t);
+  const [from, to] = [folder('old'), folder('new', false)];
+  const modeOf = (place) => (statSync(place).mode & 0o777).toString(8);
+  const [apps, runtime] = ['workspaces/apps', 'workspaces/apps/runtime'];
+  mkdirSync(path.join(from, runtime), { recursive: true });
+  mkdirSync(path.join(from, 'keys'));
+  mkdirSync(path.join(to, 'keys'));
+  for (const [place, mode] of [['', 0o755], ['workspaces', 0o755], [apps, 0o775], [runtime, 0o700], ['keys', 0o700]]) chmodSync(path.join(from, place), mode);
+  await takeAlong({ from, to });
+  assert.deepEqual([apps, runtime, 'keys'].map((place) => modeOf(path.join(to, place))), ['775', '700', '700']);
+
+  chmodSync(from, 0o700);
+  const closed = folder('closed', false);
+  await takeAlong({ from, to: closed });
+  assert.equal(modeOf(path.join(closed, 'workspaces')), '700', 'nobody else came through the folder of the data');
 });
 
 test('the data also comes along into the usual folder, which nobody has to choose', async (t) => {
@@ -243,4 +294,22 @@ test('a second run copies only what is different and removes what is gone', asyn
   utimesSync(path.join(from, kept), 1, 1);
   assert.equal(readFileSync(path.join(to, kept), 'utf8'), 'same');
   assert.ok(DATA_PARTS.includes('workspaces'));
+});
+
+test('a read-only file that changed since comes along too, and so does a part that is a file', async (t) => {
+  const { folder } = fixture(t);
+  const [from, to] = [folder('old'), folder('new', false)];
+  const file = path.join('workspaces/default-workspace', 'pack.idx');
+  const write = (text) => {
+    writeFileSync(path.join(from, file), text);
+    chmodSync(path.join(from, file), 0o444);
+  };
+  write('one');
+  writeFileSync(path.join(from, 'antigravity'), 'a file');
+  await takeAlong({ from, to });
+  chmodSync(path.join(from, file), 0o644);
+  write('another');
+  await takeAlong({ from, to });
+  assert.equal(readFileSync(path.join(to, file), 'utf8'), 'another');
+  assert.equal(readFileSync(path.join(to, 'antigravity'), 'utf8'), 'a file');
 });

@@ -4,7 +4,7 @@ import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { endProcessTree } from './process-tree.mjs';
-import { launcherOf, readChoice, START_AGAIN, versionToStart, writeChoice } from './versions.mjs';
+import { launcherOf, readChoice, START_AGAIN, TRY_AGAIN, versionToStart, writeChoice } from './versions.mjs';
 
 const ASK_AGAIN_MS = 500;
 /** Each error is a whole new try of FLUJO to read its data, and there is a longer pause after each. */
@@ -42,7 +42,8 @@ async function nodeFor(launcher) {
 
 /**
  * Starts the chosen FLUJO and stays: when it ends with START_AGAIN, the version chosen by then is started. A new version that ends
- * or stays silent before its first answer, or cannot read its data, makes way for the one before, and the choice says so.
+ * or stays silent before its first answer, or cannot read its data, makes way for the one before, and the choice says so. When it
+ * ends with TRY_AGAIN, it gets another try first and is as new as before.
  * A choice that cannot be saved counts all the same: which FLUJO runs never depends on the disk taking it.
  *
  * @param {{
@@ -115,7 +116,7 @@ export async function keep({ where, installed, environment, opensPage }) {
       const hasStarted = answer.hasStarted || end?.code === START_AGAIN;
       const now = await readChoice(dataRoot) ?? choice;
       if (hasStarted && now?.isNew && now.use.place === version.place) await save(dataRoot, { ...now, isNew: undefined });
-      if (!hasStarted && !stopSignal && now?.other) {
+      if (!hasStarted && !stopSignal && now?.other && end?.code !== TRY_AGAIN) {
         if (!end) {
           said = [said, answer.error].filter(Boolean).join('\n') || `No answer for ${Math.round(patienceMs / 60_000)} minutes.`;
           askToStop();
@@ -138,6 +139,6 @@ export async function keep({ where, installed, environment, opensPage }) {
 
     await ended;
     const { code, signal } = end ?? { code: 1, signal: null };
-    if (code !== START_AGAIN || stopSignal) return { code, signal: stopSignal ?? signal };
+    if ((code !== START_AGAIN && code !== TRY_AGAIN) || stopSignal) return { code, signal: stopSignal ?? signal };
   }
 }

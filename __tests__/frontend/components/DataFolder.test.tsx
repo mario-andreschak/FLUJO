@@ -42,6 +42,17 @@ it('takes the data along to an empty folder, or begins empty there', async () =>
   await waitFor(() => expect(sent).toEqual([{ folder: '/disk/flujo', how: 'taken' }]));
 });
 
+it('keeps what it says while the person types on, until it knows about the new folder', async () => {
+  render(<DataFolderSettings />);
+  await choose('/disk/flujo');
+  await screen.findByRole('button', { name: 'Take my data along' });
+  found = { place: '/disk/flujo2', holdsData: true };
+  fireEvent.change(screen.getByRole('textbox', { name: 'Folder for your data' }), { target: { value: '/disk/flujo2' } });
+  expect(screen.getByRole('button', { name: 'Take my data along' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Use what is there' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Take my data along' })).toBeNull();
+});
+
 it('says when FLUJO has data there already, and offers only that', async () => {
   found = { place: '/disk/flujo', holdsData: true };
   render(<DataFolderSettings />);

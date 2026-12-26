@@ -62,13 +62,21 @@ it('says what only the computer can tell in the same words', async () => {
 it.each([
   [{ name: 'FLUJO_PORT', value: '99999', why: 'invalid' }, 'FLUJO cannot use “99999” as its port, so it runs on port 4200.', '4200'],
   [{ name: 'FLUJO_DATA_DIR', value: '/disk', why: 'gone' }, 'The folder /disk is not there now. Perhaps its disk is not connected. FLUJO uses /home/me/.flujo for now.', ''],
-  [{ name: 'NODE_OPTIONS', value: '--no', why: 'notStarted' }, 'FLUJO did not start with what was typed for NODE_OPTIONS, so it runs without it.', ''],
+  [{ name: 'NODE_OPTIONS', value: '--no', why: 'notStarted' }, 'FLUJO did not start with what was typed for NODE_OPTIONS, so it runs without it. The next start tries it again.', ''],
 ] as const)('says once on every page that %j was left out, and the person can stay with that', async (left, words, kept) => {
   values.start.leftOut = [left];
   render(<LeftOutNotice />);
   expect(await screen.findByText(words)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Stay with this' }));
   await waitFor(() => expect(sent).toEqual([{ name: left.name, value: kept }]));
+});
+
+it('says only at the value in question that it could not be saved', async () => {
+  values.start.leftOut = [{ name: 'FLUJO_PORT', value: '99999', why: 'invalid' }, { name: 'NODE_OPTIONS', value: '--no', why: 'notStarted' }];
+  refusal = 'taken';
+  render(<LeftOutNotice />);
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Stay with this' }))[0]);
+  expect(await screen.findAllByRole('alert')).toHaveLength(1);
 });
 
 it('goes as soon as FLUJO knows of the decision', async () => {

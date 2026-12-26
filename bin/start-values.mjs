@@ -17,9 +17,14 @@ export const SAVED_END = '# --- end FLUJO managed runtime environment ---';
 export const USUAL_PORT = '4200';
 const PORT = 'FLUJO_PORT';
 const FOLDER = 'FLUJO_DATA_DIR';
+/**
+ * Beside the port and the folder only this can keep FLUJO from starting: Node.js ends at once with an option it does not know.
+ * Everything else is about a FLUJO at work, and what limits what it may reach is never left out.
+ */
+const OPTIONS = 'NODE_OPTIONS';
 
 /**
- * `gone`, `noRights` and `notTaken` are about the folder, the first three about the port, and `notStarted` about everything else.
+ * `gone`, `noRights` and `notTaken` are about the folder, the first three about the port, and `notStarted` about the options of Node.js.
  * @typedef {'invalid' | 'taken' | 'notAllowed' | 'gone' | 'noRights' | 'notTaken' | 'notStarted'} WhyLeftOut
  * @typedef {{ name: string, value: string, why: WhyLeftOut, detail?: string }} LeftOut
  *
@@ -30,11 +35,11 @@ const FOLDER = 'FLUJO_DATA_DIR';
  * data lies as long as nobody chose a folder.
  * @typedef {{ port: string, given: string[], leftOut: LeftOut[], usualFolder: string, how: HowFolder }} Start
  *
- * `last-start.json`, beside the settings: `worked` is what was chosen at the last start that worked, `failed` what FLUJO did not
- * start with, `place` the folder with the data, `folder` the one before it, and `take` says that the data has to come along at the
+ * `last-start.json`, beside the settings: `worked` is what was chosen at the last start that worked, `failedOptions` the options the
+ * next try goes without, `place` the folder with the data, `folder` the one before it, and `take` says that the data has to come along at the
  * next start.
  * @typedef {{
- *   worked?: Record<string, string>, failed?: Record<string, string>,
+ *   worked?: Record<string, string>, failedOptions?: string,
  *   place?: string, folder?: { before: string, how: HowFolder, isSaid?: boolean },
  *   take?: { from: string, to: string },
  * }} LastStart
@@ -165,8 +170,9 @@ export async function whereToStart({ directory, load, given, givenPort, usualFol
     if (problem) leftOut.push({ name: FOLDER, value: folder, ...problem });
   } else dataRoot = prepareRealFolder(folder);
 
-  let port = givenPort ?? (process.env[PORT]?.trim() || USUAL_PORT);
-  if (saved[PORT] && givenPort === undefined) {
+  const chosenPort = process.env[PORT]?.trim();
+  let port = givenPort ?? (chosenPort || USUAL_PORT);
+  if (chosenPort && given[PORT] === undefined && givenPort === undefined) {
     const why = await portProblem(port);
     if (why && !(why === 'taken' && await isRunning(dataRoot))) {
       leftOut.push({ name: PORT, value: port, why });
@@ -177,35 +183,23 @@ export async function whereToStart({ directory, load, given, givenPort, usualFol
   return { dataRoot, port, start: { port, given: names, leftOut, usualFolder, how } };
 }
 
-/** What is about more than the place. A token cannot keep FLUJO from starting, and it is not written down a second time. */
-const aboutTheProgram = (/** @type {Record<string, string>} */ values) => Object.fromEntries(
-  Object.entries(values).filter(([name]) => ![PORT, FOLDER, 'GITHUB_TOKEN'].includes(name)),
-);
-
 /**
- * Puts everything else that was chosen in place, without what FLUJO did not start with.
+ * Leaves out the options FLUJO did not start with at the try before. The next start tries them anew.
  * @param {{ directory: string, given: NodeJS.ProcessEnv }} options
- * @returns {Promise<{ leftOut: LeftOut[], noteFailure: () => Promise<boolean> }>} `noteFailure`: FLUJO ended before it had started. It answers whether something chosen can be left out at another try.
+ * @returns {Promise<{ leftOut: LeftOut[], noteFailure: () => Promise<boolean> }>} `noteFailure`: FLUJO ended before it had started. It answers whether there is something to leave out at another try.
  */
 export async function leaveOutWhatFailed({ directory, given }) {
-  const tried = aboutTheProgram(savedThatCounts(directory, given));
-  const { worked = {}, failed = {} } = await readLastStart(directory);
-  /** @type {LeftOut[]} */
-  const leftOut = [];
-  for (const [name, value] of Object.entries(tried)) {
-    if (failed[name] !== value) continue;
-    leftOut.push({ name, value, why: 'notStarted' });
-    process.env[name] = worked[name] === value ? '' : worked[name] ?? '';
-    delete tried[name];
-  }
+  const value = savedThatCounts(directory, given)[OPTIONS];
+  const { worked, failedOptions } = await readLastStart(directory);
+  const isLeftOut = value !== undefined && value === failedOptions;
+  if (isLeftOut) process.env[OPTIONS] = worked?.[OPTIONS] ?? '';
   return {
-    leftOut,
+    leftOut: isLeftOut ? [{ name: OPTIONS, value, why: 'notStarted' }] : [],
     async noteFailure() {
       const now = await readLastStart(directory);
-      const suspects = Object.entries(tried).filter(([name, value]) => now.worked?.[name] !== value);
-      if (suspects.length === 0) return false;
-      await writeLastStart(directory, { ...now, failed: { ...now.failed, ...Object.fromEntries(suspects) } });
-      return true;
+      const isSuspect = !isLeftOut && value !== undefined && now.worked?.[OPTIONS] !== value;
+      if (isSuspect || isLeftOut) await writeLastStart(directory, { ...now, failedOptions: isSuspect ? value : undefined });
+      return isSuspect;
     },
   };
 }
@@ -225,7 +219,7 @@ const folderNow = ({ place: before, folder }, { place, how }) => ({
 export async function noteWhatWorked(directory, leftOut, here) {
   const saved = readSaved(directory);
   const lastStart = await readLastStart(directory);
-  const { worked: before = {}, failed = {} } = lastStart;
+  const { worked: before = {} } = lastStart;
   const isLeftOut = new Set(leftOut.map(({ name }) => name));
   const worked = { ...saved };
   delete worked.GITHUB_TOKEN;
@@ -234,7 +228,7 @@ export async function noteWhatWorked(directory, leftOut, here) {
     if (before[name] && before[name] !== saved[name]) worked[name] = before[name];
   }
   const now = {
-    ...lastStart, worked, failed: Object.fromEntries(Object.entries(failed).filter(([name, value]) => saved[name] === value)),
+    ...lastStart, worked, failedOptions: undefined,
     ...(here && !isLeftOut.has(FOLDER) && folderNow(lastStart, here)),
   };
   if (JSON.stringify(now) !== JSON.stringify(lastStart)) await writeLastStart(directory, now);

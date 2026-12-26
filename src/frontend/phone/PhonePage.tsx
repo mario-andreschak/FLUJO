@@ -5,8 +5,9 @@ import { Alert, Box, FormControl, InputLabel, Link, MenuItem, Select, Stack, Typ
 import { useMay } from '@/frontend/access/rights';
 import { MORE } from '@/frontend/components/Help/guides';
 import { StartAgain } from '@/frontend/components/NewVersion/StartAgain';
+import { useWorkWords } from '@/frontend/components/NewVersion/useWorkWords';
 import { TurnOnForm } from '@/frontend/components/Settings/accounts/SignIn';
-import CloseForOthers, { useWorkWords } from '@/frontend/components/Settings/CloseForOthers';
+import CloseForOthers from '@/frontend/components/Settings/CloseForOthers';
 import WhenRead from '@/frontend/components/shared/WhenRead';
 import { MainButton, PageHead, QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';

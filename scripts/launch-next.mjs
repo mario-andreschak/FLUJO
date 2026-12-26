@@ -37,7 +37,7 @@ import { leaveOutWhatFailed, whereToStart } from '../bin/start-values.mjs';
 import { stopServerWithLauncher, withLauncher } from '../bin/server-stop.mjs';
 import { terminalText } from '../bin/terminal-texts.mjs';
 import { withScaledHeap } from '../bin/node-heap.mjs';
-import { installedVersion, START_AGAIN, versionToStart } from '../bin/versions.mjs';
+import { installedVersion, START_AGAIN, TRY_AGAIN, versionToStart } from '../bin/versions.mjs';
 
 const require = createRequire(import.meta.url);
 const { loadEnvConfig } = nextEnv;
@@ -153,9 +153,9 @@ export function forwardNextShutdown(child, instance, registered, { startedAt = D
     instance.cleanup();
     await stopping.ended();
     const askedBy = stopping.askedBy();
-    const isStartedAgain = code === START_AGAIN || (!stopping.wasAsked() && await noteFailure?.().catch(() => false));
-    if (!isStartedAgain || askedBy) endAs({ code, signal: askedBy ?? signal }, parent);
-    else endAs(startAgain ? await startAgain() : { code: START_AGAIN, signal: null }, parent);
+    const isTriedAgain = code !== START_AGAIN && !stopping.wasAsked() && await noteFailure?.().catch(() => false);
+    if (askedBy || (code !== START_AGAIN && !isTriedAgain)) endAs({ code, signal: askedBy ?? signal }, parent);
+    else endAs(startAgain ? await startAgain() : { code: isTriedAgain ? TRY_AGAIN : START_AGAIN, signal: null }, parent);
   });
 }
 

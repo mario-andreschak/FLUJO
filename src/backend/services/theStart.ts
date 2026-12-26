@@ -14,17 +14,21 @@ export function theStart(): Start {
     : { port: process.env.FLUJO_PORT ?? USUAL_PORT, given: ['FLUJO_PORT', 'FLUJO_DATA_DIR'], leftOut: [], usualFolder: getDataDir(), how: 'there' };
 }
 
-/** The person has to hear something about this start, on every page. */
-export const hasStartNews = (): boolean => theStart().leftOut.length > 0 || runtime.isOtherFolder === true;
+/** The person has to hear something about this start, on every page. A page can be opened before it is known. */
+export const hasStartNews = (): boolean => theStart().leftOut.length > 0 || runtime.isOtherFolder !== false;
 
 /** FLUJO works, so what was chosen for this start works. Later starts come back to it. */
 export async function noteThisStart(): Promise<void> {
   const directory = process.env.FLUJO_RUNTIME_ENV_DIR;
-  if (!process.env.FLUJO_START || !directory) return;
+  if (!process.env.FLUJO_START || !directory) {
+    runtime.isOtherFolder = false;
+    return;
+  }
   const { leftOut, given, how } = theStart();
   const { chosen, folder } = await noteWhatWorked(directory, leftOut, given.includes('FLUJO_DATA_DIR') ? undefined : { place: getDataDir(), how });
   runtime.chosen = chosen;
   runtime.isOtherFolder = Boolean(folder && !folder.isSaid);
+  tellChangeEverywhere('versions');
 }
 
 /** Says to every page at which port FLUJO starts again, while it still can. */
@@ -45,6 +49,7 @@ export function startNews(configured: Readonly<Record<string, string>>): StartNe
   const now = (name: string) => ({ FLUJO_PORT: port, FLUJO_DATA_DIR: folder }[name] ?? process.env[name] ?? '');
   const wanted = (name: string) => configured[name]?.trim() || ({ FLUJO_PORT: USUAL_PORT, FLUJO_DATA_DIR: usualFolder }[name] ?? '');
   const isLeftOut = (name: string) => leftOut.some((left) => left.name === name);
+  const isFromOwnLine = (name: string) => !configured[name] && !runtime.chosen?.[name];
   const waits = (name: string) => {
     if (given.includes(name) || isLiveAddressName(name)) return false;
     if (!isLeftOut(name) && (configured[name]?.trim() ?? '') === (runtime.chosen?.[name]?.trim() ?? '')) return false;
@@ -52,7 +57,7 @@ export function startNews(configured: Readonly<Record<string, string>>): StartNe
   };
   return {
     port, folder, given, usualFolder,
-    leftOut: leftOut.filter(({ name, value }) => wanted(name) === value),
+    leftOut: leftOut.filter(({ name, value }) => wanted(name) === value || isFromOwnLine(name)),
     waiting: RUNTIME_ENVIRONMENT_DEFINITIONS.map(({ name }) => name).filter(waits),
   };
 }

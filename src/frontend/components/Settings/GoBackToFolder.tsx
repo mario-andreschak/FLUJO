@@ -2,10 +2,10 @@
 
 import React, { useState } from 'react';
 import { Typography } from '@mui/material';
+import { useWorkWords } from '@/frontend/components/NewVersion/useWorkWords';
 import { Question, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { DataFolderNews } from '@/shared/types/dataFolder';
-import { useWorkWords } from './CloseForOthers';
 import { useFolderWords, type useDataFolder } from './useDataFolder';
 
 type Act = ReturnType<typeof useDataFolder>['act'];
