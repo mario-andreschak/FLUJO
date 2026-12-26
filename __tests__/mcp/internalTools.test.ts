@@ -108,6 +108,7 @@ jest.mock('@/utils/workspace', () => {
   };
 });
 
+import * as enduringAgentStore from '@/backend/services/enduringAgents/store';
 import { promises as fsp } from 'fs';
 import os from 'os';
 import path from 'path';
@@ -350,6 +351,13 @@ describe('list_flows', () => {
     flows.loadFlows.mockResolvedValue([{ id: 'flow-1', name: 'Alpha', nodes: [] }]);
     const payload = JSON.parse(text(await internalCallTool(makeService(), 'list_flows', {})));
     expect(payload[0]).not.toHaveProperty('description');
+  });
+
+  it('says which ones are only a part of an agent with memory', async () => {
+    jest.spyOn(enduringAgentStore, 'listPersonas').mockResolvedValue([{ id: 'mia', name: 'Mia' }] as never);
+    flows.loadFlows.mockResolvedValue([{ id: 'flow-1', name: 'Alpha', nodes: [] }, { id: 'mia-core', name: 'Mia_Core', nodes: [], personaOwnership: { personaId: 'mia', kind: 'core' } }]);
+    const listed = JSON.parse(text(await internalCallTool(makeService(), 'list_flows', {})));
+    expect(listed).toEqual([{ id: 'flow-1', name: 'Alpha', nodeCount: 0 }, { id: 'mia-core', name: 'Mia_Core', innerPartOf: 'Mia', nodeCount: 0 }]);
   });
 
   it('returns an empty array when there are no flows', async () => {

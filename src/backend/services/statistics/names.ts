@@ -13,9 +13,15 @@ type Known = Pick<StatisticsRankingRow, 'name' | 'billing' | 'since' | 'isGone'>
 const EVERY_DAY = { from: '0001-01-01', to: '9999-12-31' };
 const named = (names: ReadonlyMap<string, string>): Map<string, Known> => new Map([...names].map(([id, name]) => [id, { name }]));
 
+/** The agents, each inner part of one with memory under the name of the whole. */
 async function savedFlows(): Promise<Flow[]> {
-  const { flowService } = await import('@/backend/services/flow');
-  return flowService.loadFlows();
+  const [{ flowService }, { listPersonas }] = await Promise.all([import('@/backend/services/flow'), import('@/backend/services/enduringAgents/store')]);
+  const [flows, withMemory] = await Promise.all([flowService.loadFlows(), listPersonas()]);
+  const names = new Map(withMemory.map(({ id, name }) => [id, name]));
+  return flows.map(flow => {
+    const whole = names.get(flow.personaOwnership?.personaId ?? '');
+    return whole ? { ...flow, name: flow.personaOwnership?.kind === 'core' ? whole : `${whole} · ${flow.name}` } : flow;
+  });
 }
 
 const agentNames = (flows: readonly Flow[]) => distinctNames(flows, ({ name }) => name, [({ folder }) => folder]);

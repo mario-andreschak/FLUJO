@@ -6,11 +6,13 @@ import { _clearStatisticsAggregateCacheForTests, aggregateStatistics } from '@/b
 import { parseStatisticsQuery } from '@/backend/services/statistics/requests';
 import { statisticsUsage } from '@/backend/services/statistics/usage';
 import { questionFor, statisticsViewer } from '@/backend/services/statistics/viewer';
+import { flowService } from '@/backend/services/flow';
 import { putInTrash } from '@/backend/services/trash';
 import type { AccountPrincipal, AccountUser } from '@/shared/types/accounts';
 import type { StatisticsAggregateRequest, StatisticsRankingRequest } from '@/shared/types/statistics';
 import { createWorkspace, runWithWorkspace } from '@/utils/workspace';
 import { passwordHash } from '../../accounts/fixtures';
+import { createPersonaFromRole } from '../../enduringAgents/fixtures/personaFactory';
 import { useTemporaryDataDir } from '../../accounts/helpers';
 
 const now = Date.now();
@@ -93,4 +95,15 @@ it('calls what was deleted by the last name it had', async () => {
   await answered(anna.id, 5, 'news');
   await putInTrash({ kind: 'automation', itemId: 'news', label: 'Morning news', payload: {} });
   expect(await table('by=plannedExecutions')).toEqual([['Morning news', 5, 'deleted']]);
+});
+
+it('counts what the inner parts of an agent with memory do under the name of the whole agent', async () => {
+  const { persona } = await createPersonaFromRole({ id: 'mia', name: 'Mia' });
+  const parts = (await flowService.loadFlows()).filter(({ personaOwnership }) => personaOwnership?.personaId === persona.id);
+  const core = parts.find(({ personaOwnership }) => personaOwnership?.kind === 'core')!;
+  await appendStatisticsEvent(createStatisticsEvent({
+    type: 'model.attempt', runId: 'by-mia', model: { id: 'ai', name: 'Claude' }, provider: { id: 'openrouter' }, attempt: 1, outcome: 'completed', durationMs: 5,
+    usage: { totalTokens: 3 }, flow: { id: core.id, name: core.name },
+  }));
+  expect(await table('by=flows')).toEqual([['Mia', 3]]);
 });

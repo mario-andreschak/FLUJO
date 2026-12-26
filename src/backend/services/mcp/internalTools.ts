@@ -275,7 +275,8 @@ export function internalToolDefinitions(): Tool[] {
       name: 'list_flows',
       description:
         'List all flows in this FLUJO instance with lightweight metadata only ' +
-        '(id, name, description, node count) and no flow content. Use this to ' +
+        '(id, name, description, node count) and no flow content. One with ' +
+        'innerPartOf is only a part of that agent with memory. Use this to ' +
         'enumerate flows cheaply. Use list_flow_building_blocks only when you ' +
         'need the full authoring catalog (models + servers + flows).',
       inputSchema: listInputSchema({
@@ -1308,10 +1309,13 @@ async function listFlows(args: Record<string, unknown>): Promise<CallToolResult>
     const favorite = optionalBoolean(args, 'favorite');
     const updatedAfter = optionalFiniteNumber(args, 'updatedAfter');
     const updatedBefore = optionalFiniteNumber(args, 'updatedBefore');
-    const flows = await flowService.loadFlows();
+    const { listPersonas } = await import('@/backend/services/enduringAgents/store');
+    const [flows, withMemory] = await Promise.all([flowService.loadFlows(), listPersonas()]);
+    const nameOfWhole = new Map(withMemory.map(({ id, name }) => [id, name]));
     const flowList = flows.map((f) => ({
       id: f.id,
       name: f.name,
+      ...(f.personaOwnership ? { innerPartOf: nameOfWhole.get(f.personaOwnership.personaId) ?? f.personaOwnership.personaId } : {}),
       ...(f.apiName ? { apiName: f.apiName } : {}),
       ...(f.description ? { description: truncate(f.description, MAX_FLOW_DESCRIPTION_CHARS) } : {}),
       nodeCount: f.nodes?.length ?? 0,
