@@ -5,14 +5,17 @@ import { TicketsSection, useOpenTickets } from '@/frontend/components/Tickets/Ti
 import { MainThingIsElsewhere, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useOptionalTheme } from '@/frontend/contexts/ThemeContext';
+import { useReading, type Reading } from '@/frontend/hooks/useReading';
+import { doesSomethingGoOn } from './goesOn';
+import { WhatGoesOn } from './lazily';
 import { Notices } from './setup/Notices';
 import { problemId, type ChatPageState } from './store';
 import { useChatStore } from './store/react';
-import { WhatGoesOn } from './WhatGoesOn';
 import styles from './Start.module.css';
 
 const areChatsKnown = ({ list, mattersLoaded, problems }: ChatPageState) =>
   (list.loaded || problems.has(problemId('list'))) && (mattersLoaded || problems.has(problemId('matters')));
+const isKnown = ({ value, failure }: Pick<Reading<unknown>, 'value' | 'failure'>) => value !== undefined || failure !== undefined;
 
 /**
  * What stands below the message box of a new chat. What waits for the person comes at once, so nothing moves away from
@@ -27,16 +30,16 @@ export function StartNews({ isAsking, onAsk, onOpenChat }: {
   const { t } = useI18n();
   const { landscapeMode } = useOptionalTheme();
   const tickets = useOpenTickets();
-  const isKnown = useChatStore(areChatsKnown) && (tickets.value !== undefined || tickets.failure !== undefined);
-  const [isShown, setIsShown] = useState(isKnown);
-  if (isKnown && !isShown) setIsShown(true);
+  const goesOn = useChatStore(doesSomethingGoOn);
+  const cards = useReading(goesOn ? 'cards' : null, WhatGoesOn.bring);
+  const isReady = useChatStore(areChatsKnown) && isKnown(tickets) && (!goesOn || isKnown(cards));
+  const [isShown, setIsShown] = useState(isReady);
+  if (isReady && !isShown) setIsShown(true);
   if (!isShown) return null;
 
   return (
     <>
-      <MainThingIsElsewhere value={true}>
-        <WhatGoesOn onOpenChat={onOpenChat} />
-      </MainThingIsElsewhere>
+      {goesOn && <MainThingIsElsewhere value={true}><WhatGoesOn onOpenChat={onOpenChat} /></MainThingIsElsewhere>}
       <div className={styles.notices}><TicketsSection tickets={tickets} onAsk={onAsk} /></div>
       {landscapeMode !== 'off' && <QuietButton href="/world">{t('settings.worldOpen')}</QuietButton>}
       {!isAsking && <div className={styles.notices}><Notices /></div>}

@@ -1,7 +1,7 @@
 'use client';
 
 import { Stack } from '@mui/material';
-import McpAppFrame from '@/frontend/components/Chat/McpAppFrame';
+import { McpAppFrame } from '@/frontend/components/Chat/lazyAppFrame';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { emitLaunchGlobalMcpApp } from '@/frontend/utils/quickActions';
