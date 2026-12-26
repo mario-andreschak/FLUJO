@@ -245,6 +245,8 @@ export type ProblemAbout =
   | 'message'
   | 'go-back'
   | 'matter'
+  /** "Try again" for chats of the list. */
+  | 'again'
   | 'draft'
   | 'device';
 

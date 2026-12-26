@@ -19,6 +19,8 @@ jest.mock('@/backend/services/fleet/machines', () => ({
 
 import { GET } from '@/app/api/needs-you/route';
 import { POST } from '@/app/api/needs-you/[id]/route';
+import { PATCH } from '@/app/v1/chat/conversations/marks/route';
+import { loadConversationMarks } from '@/backend/execution/flow/conversationMarks';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { askForMatters, sendAnswersLeft, watchMachineMatters } from '@/backend/services/fleet/askForMatters';
@@ -427,4 +429,28 @@ describe('an answer', () => {
       else process.env.FLUJO_EXPOSURE_MODE = mode;
     }
   });
+});
+
+it('knows what the person has seen of a chat that could not finish there, on this machine or on that one, and tells it', async () => {
+  await setLinks([link(1)]);
+  const chat = `${machineId(1)}~chat-9`;
+  const ended = (seenAt: number): Matter => ({ ...matter('ended', 50), kind: 'decision', actions: ['retry', 'put-away'], seenAt });
+  mockFleetJson.mockResolvedValue(says(matter('q'), ended(7)));
+  const seen = async () => (await list()).matters.map(({ id, seenAt }) => [id.split('~').at(-1), seenAt]);
+  await list();
+  await waitUntil(async () => (await ids()).length === 2, { waitingFor: 'the first answer' });
+  const { since } = await loadConversationMarks();
+  expect(await seen()).toEqual([['q', undefined], ['ended', since]]);
+
+  const news = await followMatters({ personas: true, machines: true });
+  const told: Matter[] = [];
+  ends.push(news.watch(({ opened }) => { told.push(...opened); }));
+  const mark = (seenAt: number | null) => PATCH(request('/v1/chat/conversations/marks', {
+    method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ updates: [{ id: chat, marks: { seenAt } }] }),
+  }) as never);
+  const { at } = await (await mark(since + 50)).json();
+  expect(at.matters).toBe(news.version);
+  expect(told).toMatchObject([{ chat, seenAt: since + 50 }]);
+  await mark(null);
+  expect(await seen()).toEqual([['q', undefined], ['ended', 7]]);
 });

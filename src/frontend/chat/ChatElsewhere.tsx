@@ -14,6 +14,7 @@ import { mattersOf } from './store';
 import { useChatStore } from './store/react';
 import { MatterCard } from './talk/cards/MatterCard';
 import { TalkNotice } from './talk/TalkNotice';
+import { useSeen } from './useSeen';
 import { sayAnswer, timeWords, useStartOfToday } from './store/timeWords';
 import styles from './ChatPage.module.css';
 
@@ -31,6 +32,7 @@ export function ChatElsewhere({ chatId }: { chatId: string }) {
   const row = useChatStore(({ rows }) => rows.get(chatId));
   const [known, setKnown] = useState(row);
   if (row && row !== known) setKnown(row);
+  useSeen(machineId && chatId);
   const matters = useChatStore(state => mattersOf(state, chatId));
   const isLoaded = useChatStore(state => state.mattersLoaded);
   const open = matters.filter(({ answeredAt }) => answeredAt === undefined);

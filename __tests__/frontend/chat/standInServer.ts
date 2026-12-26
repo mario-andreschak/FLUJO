@@ -142,6 +142,8 @@ export class StandInServer {
   private answers = new Map<string, MatterAnswer>();
   private answeredOn = new Map<string, string>();
   private answersToEnd = new Set<string | undefined>();
+  /** Why a chat had ended before this answer let it begin again. */
+  private takenUp = new Map<MatterAnswer['id'], { row: ConversationListItem; matter?: Matter }>();
   /** Agents that were made of a chat, by the id the page gave them. */
   readonly savedAgents = new Map<string, { chat: string; name: string; setup: ChatSetup }>();
   /** The answers that count, as they came. */
@@ -640,6 +642,17 @@ export class StandInServer {
     return { id, name: this.savedAgents.get(id)!.name };
   }
 
+  /** Chats of linked machines have no row here: what was seen of them stands at what they ask. */
+  mark(ids: readonly string[], marks: Partial<ConversationListItem>) {
+    const elsewhere = [...this.matters.values()].filter(({ chat, machine }) => machine && ids.includes(chat));
+    if (!elsewhere.length) return this.changeRows(ids, row => ({ ...row, ...marks }));
+    const seen = elsewhere.map(matter => ({ ...matter, seenAt: marks.seenAt }));
+    for (const matter of seen) this.matters.set(matter.id, matter);
+    this.sayMatters(seen, []);
+    const here = ids.filter(id => this.rows.has(id));
+    return here.length ? this.changeRows(here, row => ({ ...row, ...marks })) : { at: { list: this.listVersion, matters: this.mattersVersion } };
+  }
+
   changeRows(ids: readonly string[], change: (row: ConversationListItem) => ConversationListItem) {
     const rows = ids.flatMap(id => {
       const row = this.rows.get(id);
@@ -724,6 +737,14 @@ export class StandInServer {
 
   /** A chat that ended early goes on, or stays as it is. The same answer sent again changes nothing. */
   private answerToEnd(chatId: string, { action, id }: MatterAnswer): void {
+    if (action === 'take-back') {
+      const end = this.takenUp.get(id);
+      if (!end) throw new StandInApiError('Nothing waits for this answer any more.', 404);
+      this.endRun(chatId);
+      if (end.matter) this.waits(end.matter);
+      this.changeRow(chatId, { ...end.row, run: undefined });
+      return;
+    }
     if (this.answersToEnd.has(id)) return;
     this.answersToEnd.add(id);
     const asksNothing = { waitingFor: undefined, waitingSince: undefined, waitingText: undefined, lastError: undefined };
@@ -731,6 +752,7 @@ export class StandInServer {
       this.changeRow(chatId, { ...asksNothing, status: 'completed', recovery: { classification: 'cancelled' } as ConversationListItem['recovery'] });
       return;
     }
+    this.takenUp.set(id, { row: this.row(chatId), matter: this.matters.get(matterOfEnd(chatId)) });
     const chat = this.chat(chatId);
     const waits = this.isFull ? { waitsFor: 'place' as const } : undefined;
     chat.run = { ...beginningAgain(id!, this.now()), ...waits };
@@ -1038,7 +1060,7 @@ export class StandInNetwork {
       renameChat: (id, title) => ask('renameChat', () => server.changeRows([id], row => ({ ...row, title }))),
       markChats: (ids, marks) => ask('markChats', () => {
         const given = Object.fromEntries(Object.entries(marks).map(([mark, value]) => [mark, value ?? undefined]));
-        return server.changeRows(ids, row => ({ ...row, ...given }));
+        return server.mark(ids, given);
       }),
       deleteChats: ids => ask('deleteChats', () => server.delete(ids)),
       deleteForGood: ids => ask('deleteForGood', () => server.deleteForGood(ids)),
