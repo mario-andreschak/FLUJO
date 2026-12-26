@@ -56,6 +56,42 @@ it('shows what is left of each plan, what was spent, a bar per day and a row per
   expect(Object.fromEntries(asked[0].searchParams)).toMatchObject({ view: 'usage', by: 'models', from: dayAfter(TODAY, -6), to: TODAY, sort: 'tokens' });
 });
 
+it('has a column for the cost only where something has one, and says how high the highest bar is', async () => {
+  answers(address => usage({ daily, rows: address.searchParams.get('by') === 'flows'
+    ? [row('news', { usage: tokens(900), cost: { usd: 0.125, calls: 1 } }), row('mail', { usage: tokens(5) })]
+    : [row('gpt', { billing: 'api', usage: tokens(900) })] }));
+  open();
+  expect(await screen.findByRole('link', { name: 'gpt' })).toBeInTheDocument();
+  expect(screen.queryByRole('columnheader', { name: 'Cost' })).not.toBeInTheDocument();
+  expect(screen.queryByText('not reported')).not.toBeInTheDocument();
+  expect(screen.getByText('Highest: 1 million tokens')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('tab', { name: 'By agent' }));
+  expect(await screen.findByRole('columnheader', { name: 'Cost' })).toBeInTheDocument();
+  expect(screen.getByRole('row', { name: /^news/ })).toHaveTextContent(/USD\s0\.13/);
+});
+
+it('has a table by person for whoever may see it, and calls the deleted by their last name', async () => {
+  let seesPeople = false;
+  const asked = answers(() => usage({
+    daily, viewer: { seesPeople, seesEveryWorkspace: seesPeople },
+    rows: [row('u_1', { name: 'Ravi' }), row('u_2', { name: 'Ines', isGone: true }), row('workspace-owner', { name: undefined }), row('u_3', { name: undefined })],
+  }));
+  const { unmount } = open();
+  expect(await screen.findByRole('tab', { name: 'By automation' })).toBeInTheDocument();
+  expect(screen.queryByRole('tab', { name: 'By person' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('switch', { name: 'All workspaces together' })).not.toBeInTheDocument();
+  unmount();
+  seesPeople = true;
+  open();
+  fireEvent.click(await screen.findByRole('tab', { name: 'By person' }));
+  await waitFor(() => expect(asked.at(-1)!.searchParams.get('by')).toBe('people'));
+  await waitFor(() => expect(screen.getAllByRole('rowheader').map(({ textContent }) => textContent)).toEqual(['Ravi', 'Ines (deleted)', 'Nobody signed in', 'Deleted person']));
+  expect(screen.getByRole('link', { name: 'Ravi' })).toHaveAttribute('href', '/statistics/all?personId=u_1');
+  fireEvent.click(screen.getByRole('switch', { name: 'All workspaces together' }));
+  await waitFor(() => expect(asked.at(-1)!.searchParams.get('workspaces')).toBe('all'));
+  await waitFor(() => expect(screen.queryByRole('link', { name: 'Ravi' })).not.toBeInTheDocument());
+});
+
 it('says which machine pays for an AI of another machine', async () => {
   answers(() => usage({ daily, rows: [
     row('plan', { name: 'Claude · Laptop', billing: 'subscription', paidBy: 'Laptop' }),

@@ -2,16 +2,14 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Box, Typography } from '@mui/material';
-import { CutText, ItemRow, QuietButton } from '@/frontend/components/ui';
+import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
-import { dayAndTime, sentence } from '@/frontend/utils/automationText';
 import type { PlannedExecution, RunNow, ShownRun } from '@/shared/types/plannedExecution';
-import { withoutHelperNotes } from '@/shared/utils/helperResult';
-import { plainLineOf } from '@/shared/utils/lineOf';
-import { runState } from './automationState';
+import { isMissed } from './automationState';
 import RunningRuns from './RunningRuns';
-import RunSheet, { useRunFacts } from './RunSheet';
+import RunRow from './RunRow';
+import RunSheet from './RunSheet';
 import type { PageNames } from './useAutomationNames';
 
 const AT_FIRST = 5;
@@ -24,32 +22,8 @@ interface Runs {
   older: number | null;
 }
 
-function RunRow({ record, at, names, onSelect }: { record: ShownRun; at: number; names: PageNames; onSelect: () => void }) {
-  const i18n = useI18n();
-  const { durationOf } = useRunFacts();
-  const { state, text, detail } = runState(record, i18n, names);
-  const problems = record.problemReports?.length ?? 0;
-  const answer = plainLineOf(withoutHelperNotes(record.outputText ?? ''));
-  const facts = [
-    text,
-    state === 'done' ? durationOf(record) : detail,
-    ...(record.stalled ? [i18n.t('automations.run.stalled')] : []),
-    ...(problems ? [i18n.tp('automations.run.problems', problems)] : []),
-  ].filter(Boolean).join(' · ');
-  return (
-    <Box component="li" sx={{ borderBottom: 1, borderColor: 'divider' }}>
-      <ItemRow
-        onSelect={onSelect}
-        primary={sentence(dayAndTime(record.firedAt, at, i18n))}
-        secondary={answer && <CutText sx={{ font: 'inherit' }}>{answer}</CutText>}
-        state={<Typography component="span" variant="body2" color={state === 'failed' ? 'error' : 'textSecondary'} sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{facts}</Typography>}
-      />
-    </Box>
-  );
-}
-
 /** The runs of one automation, the newest first, as far back as FLUJO has them. */
-export default function LastRuns({ execution, lastRunId, now, at, names, onRunAgain }: {
+export default function LastRuns({ execution, lastRunId, now, at, names, onRun }: {
   execution: PlannedExecution;
   /** The ones that go on. */
   now: readonly RunNow[];
@@ -57,7 +31,8 @@ export default function LastRuns({ execution, lastRunId, now, at, names, onRunAg
   lastRunId?: string;
   at: number;
   names: PageNames;
-  onRunAgain: (runId: string) => void;
+  /** Starts it now, with the data of a run that was broken off when it is named. */
+  onRun: (interruptedRunId?: string) => void;
 }) {
   const { t } = useI18n();
   const [runs, setRuns] = useState<Runs>();
@@ -93,13 +68,23 @@ export default function LastRuns({ execution, lastRunId, now, at, names, onRunAg
     setCount(count + MORE);
   };
 
+  /** A run that asked has a record already and stands above, for as long as it is not over. */
+  const over = runs?.shown.filter(({ runId }) => !now.some(run => run.runId === runId)) ?? [];
+
   return (
     <>
       {runs?.shown.length === 0 && now.length === 0 && <Typography variant="body2" color="textSecondary">{t('automations.run.none')}</Typography>}
       <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, mx: -1 }}>
         <RunningRuns runs={now} at={at} />
-        {runs?.shown.slice(0, count).map(record => (
-          <RunRow key={record.runId} record={record} at={at} names={names} onSelect={() => setOpenRun(record)} />
+        {over.slice(0, count).map((record, index) => (
+          <RunRow
+            key={record.runId}
+            record={record}
+            at={at}
+            names={names}
+            onSelect={() => setOpenRun(record)}
+            onRunNow={index === 0 && now.length === 0 && isMissed(record) ? onRun : undefined}
+          />
         ))}
       </Box>
       {isFailed && (
@@ -112,10 +97,11 @@ export default function LastRuns({ execution, lastRunId, now, at, names, onRunAg
       )}
       <RunSheet
         record={openRun}
+        execution={execution}
         at={at}
         names={names}
         onClose={() => setOpenRun(undefined)}
-        onRunAgain={runId => { setOpenRun(undefined); onRunAgain(runId); }}
+        onRun={onRun}
       />
     </>
   );

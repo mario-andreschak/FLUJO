@@ -10,6 +10,7 @@ import { TEAM_ROLES } from '@/shared/types/accountRules';
 import { AddToTeam, DeleteTeam, MakeTeamWorkspace, RenameTeam } from './TeamQuestions';
 import { TEAM_ROLE_WORDS, type TeamCandidate, type TeamMemberRow, type TeamRow } from './types';
 import { NoticeAlert, useAccountRequest } from './useAccountRequest';
+import WaitingAutomations from './WaitingAutomations';
 
 function openWorkspace(name: string) {
   // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- switching workspaces needs a full page load, like the workspace tabs do
@@ -125,6 +126,7 @@ export default function TeamCard({ team, me, people, isAdmin, reload, onDeleted 
         }} />
       )}
       {asked === 'delete' && <DeleteTeam team={team} me={me} people={people} onDeleted={onDeleted} onClose={close} />}
+      {removed && <WaitingAutomations key={removed.userId} person={{ id: removed.userId, name: removed.displayName }} />}
       <UndoToast
         items={removed ? [{
           id: removed.userId,

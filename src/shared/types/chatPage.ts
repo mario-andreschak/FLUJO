@@ -56,6 +56,8 @@ export interface RunInList {
   isFrequent?: true;
   /** The beginning of what this run came to. */
   answer?: string;
+  /** What it asks waits quietly, because the automation was switched off, paused or deleted since. */
+  isQuiet?: true;
   /** It came to an end, but something was not right. */
   hasTrouble?: true;
   /** A person went on here. */
@@ -323,7 +325,8 @@ export type ChatFilterChoices = Record<'agent' | 'ai' | 'folder' | 'machine', Ar
  */
 function isShownRun(row: ConversationListItem, isWhole: boolean): boolean {
   const { automation } = row;
-  if (!automation || automation.hasPerson || row.pinned || row.waitingFor === 'note' || chatStateOf(row) === 'needs-you') return true;
+  if (!automation || automation.hasPerson || row.pinned || row.waitingFor === 'note') return true;
+  if (chatStateOf(row) === 'needs-you') return !automation.isQuiet;
   if (isWhole) return isAutomationRow(row);
   if (automation.tell === 'never') return false;
   if (!isAutomationRow(row)) return isNewFailure(row);

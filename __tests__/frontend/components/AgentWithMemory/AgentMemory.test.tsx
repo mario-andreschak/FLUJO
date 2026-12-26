@@ -267,3 +267,37 @@ it('says that the notes could not be read, and shows them on the next try', asyn
   expect(await section(/^Remembered \(1\)/)).toHaveTextContent('Text of fact');
   expect(server.memoryItems).toHaveLength(1);
 });
+
+it('saves a changed note by itself when it is closed, with Undo', async () => {
+  const server = serveNotes([note({ id: 'flour', content: 'Flour on Monday' })]);
+  const correct = jest.spyOn(personasService, 'correctMemory').mockImplementation(async (_agent, before, content) => {
+    setNote(server, before.id, { status: 'superseded' });
+    const next = note({ id: 'next', content, supersedes: [before.id] });
+    server.memoryItems = [...server.memoryItems, next];
+    return next;
+  });
+  await openAgent('?area=memory&section=flour');
+  const sheet = await screen.findByRole('dialog', { name: 'Note' });
+  fireEvent.change(within(sheet).getByRole('textbox', { name: /What should it know/ }), { target: { value: 'Flour on Tuesday' } });
+  expect(within(sheet).queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(correct).toHaveBeenCalledWith('ada', expect.objectContaining({ id: 'flour' }), 'Flour on Tuesday', { validFrom: undefined, validUntil: undefined }));
+  expect(await screen.findByText('Note changed')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+  await waitFor(() => expect(personasService.restoreMemory).toHaveBeenCalledWith('ada', 'flour'));
+});
+
+it('gives a new note back that was closed before it was added', async () => {
+  serveNotes([]);
+  const create = jest.spyOn(personasService, 'createMemory');
+  await openAgent('?area=memory');
+  fireEvent.click(await screen.findByRole('button', { name: 'Add a note' }));
+  const sheet = await screen.findByRole('dialog', { name: 'Add a note' });
+  fireEvent.change(within(sheet).getByRole('textbox', { name: /What should it know/ }), { target: { value: 'Closed on Monday' } });
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(await screen.findByText('The note was not added')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+  expect(within(await screen.findByRole('dialog', { name: 'Add a note' })).getByRole('textbox', { name: /What should it know/ })).toHaveValue('Closed on Monday');
+  expect(create).not.toHaveBeenCalled();
+});

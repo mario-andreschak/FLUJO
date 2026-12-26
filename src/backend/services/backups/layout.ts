@@ -24,7 +24,7 @@ export const STORAGE_KEYS: Readonly<Record<string, readonly StorageKey[]>> = {
   flows: [StorageKey.FLOWS],
   automations: [StorageKey.PLANNED_EXECUTIONS],
   chatHistory: [StorageKey.CHAT_HISTORY],
-  settings: [...COPYABLE_SETTINGS, StorageKey.SNAPSHOT_RETENTION_POLICY],
+  settings: [...COPYABLE_SETTINGS, StorageKey.SNAPSHOT_RETENTION_POLICY, StorageKey.MONTH_AMOUNT],
   globalEnvVars: [StorageKey.GLOBAL_ENV_VARS],
 };
 

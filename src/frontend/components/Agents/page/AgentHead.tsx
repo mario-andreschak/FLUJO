@@ -5,6 +5,7 @@ import { ButtonBase, Stack, Typography, useMediaQuery, useTheme } from '@mui/mat
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { CutText, Field, MainButton, MoreMenu, PageHead, Sheet, type MoreMenuItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { localizePersonaFlow } from '@/frontend/utils/personaFlowLabels';
 import { copyText } from '@/frontend/utils/copyText';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { useFocusNext } from '@/frontend/hooks/useFocusNext';
@@ -113,10 +114,12 @@ function AboutSheet({ open, name, description, onRename, onDescribe, onClose }: 
   );
 }
 
-export default function AgentHead({ work, isNew, back, onTry, onChangeWithAi, onCheck, onDuplicate, onDelete }: {
+export default function AgentHead({ work, isNew, ownerName, back, onTry, onChangeWithAi, onCheck, onDuplicate, onDelete }: {
   work: AgentDocument;
   /** It was made a moment ago. */
   isNew: boolean;
+  /** The agent with memory this one is a part of. */
+  ownerName?: string;
   back: { label: string; href?: string; onClick?: () => void };
   onTry: () => void;
   onChangeWithAi: () => void;
@@ -126,6 +129,7 @@ export default function AgentHead({ work, isNew, back, onTry, onChangeWithAi, on
 }) {
   const { t } = useI18n();
   const { agent, saving, canUndo, canRedo } = useAgentState(work);
+  const shown = ownerName && agent.personaOwnership ? localizePersonaFlow(agent, { id: agent.personaOwnership.personaId, name: ownerName }, t) : agent;
   const [copied, setCopied] = useState<boolean>();
   const [isAboutOpen, setAboutOpen] = useState(false);
   const isPhone = useMediaQuery(useTheme().breakpoints.down('sm'), { noSsr: true });
@@ -150,9 +154,9 @@ export default function AgentHead({ work, isNew, back, onTry, onChangeWithAi, on
       <PageHead
         back={back}
         compact
-        title={<TextToChange key={agent.id} variant="h3" isRequired isNew={isNew} value={agent.name} label={t('agentEdit.rename')} onChange={rename} onAsk={isPhone ? () => setAboutOpen(true) : undefined} />}
+        title={<TextToChange key={agent.id} variant="h3" isRequired isNew={isNew} value={shown.name} label={t('agentEdit.rename')} onChange={rename} onAsk={isPhone ? () => setAboutOpen(true) : undefined} />}
         badge={<Typography role="status" variant="body2" color={saving === 'not-saved' ? 'error' : 'textSecondary'}>{note}</Typography>}
-        description={<TextToChange variant="body2" value={agent.description ?? ''} label={t('agentEdit.changeDescription')} placeholder={t('agentEdit.addDescription')} onChange={describe} />}
+        description={<TextToChange variant="body2" value={shown.description ?? ''} label={t('agentEdit.changeDescription')} placeholder={t('agentEdit.addDescription')} onChange={describe} />}
         action={(
           <>
             <MainButton onClick={onTry}>{t('agentEdit.tryIt')}</MainButton>
@@ -160,7 +164,7 @@ export default function AgentHead({ work, isNew, back, onTry, onChangeWithAi, on
           </>
         )}
       />
-      {isPhone && <AboutSheet open={isAboutOpen} name={agent.name} description={agent.description ?? ''} onRename={rename} onDescribe={describe} onClose={() => setAboutOpen(false)} />}
+      {isPhone && <AboutSheet open={isAboutOpen} name={shown.name} description={shown.description ?? ''} onRename={rename} onDescribe={describe} onClose={() => setAboutOpen(false)} />}
     </>
   );
 }

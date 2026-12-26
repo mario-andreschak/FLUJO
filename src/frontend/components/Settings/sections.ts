@@ -14,6 +14,7 @@ import FileStatesSettings from './FileStatesSettings';
 import GlobalEnvSettings from './GlobalEnvSettings';
 import KeepAwakeSettings from './KeepAwakeSettings';
 import LimitSettings from './LimitSettings';
+import MonthAmountSettings from './MonthAmountSettings';
 import NetworkExposureSettings from './NetworkExposureSettings';
 import NotificationSettings from './NotificationSettings';
 import RestoreBackupSettings from './RestoreBackupSettings';
@@ -58,6 +59,7 @@ const COMPONENTS: Readonly<Record<PlaceId, ComponentType<SectionProps>>> = {
   agentCapacity: AgentCapacitySettings,
   mcpStartup: AppsKeptReadySettings,
   limits: LimitSettings,
+  monthAmount: MonthAmountSettings,
   ultrateam: UltrateamSettings,
   globalEnv: GlobalEnvSettings,
   address: AddressSettings,

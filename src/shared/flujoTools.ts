@@ -67,7 +67,7 @@ export const FLUJO_TOOLS = {
   clear_waiting_starts: { does: 'changes', about: ['execution'] },
 
   execute_flow: { does: 'starts', about: ['flow'], said: 'input' },
-  run_planned_execution: { does: 'starts', about: ['id'] },
+  run_planned_execution: { does: 'starts', about: ['execution'] },
 
   a2a_agents: { does: 'sends', about: ['name', 'registerUrl'] },
   a2a_invoke: { does: 'sends', about: ['peer'], said: 'message' },

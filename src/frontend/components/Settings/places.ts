@@ -184,6 +184,13 @@ export const PLACES = [
     labels: ['settings.limits.toolResultLimit'],
   },
   {
+    id: 'monthAmount',
+    group: 'running',
+    title: 'settings.section.month',
+    labels: ['settings.month.amount', 'settings.month.pauses'],
+    needs: 'admin',
+  },
+  {
     id: 'ultrateam',
     group: 'running',
     title: 'settings.section.ultrateam',

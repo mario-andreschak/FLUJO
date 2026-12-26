@@ -99,6 +99,7 @@ export const AUTOMATION_IN_FILE = {
   workFolder: 'stays',
   generationId: 'stays',
   startedBy: 'stays',
+  pausedUntil: 'stays',
   personaId: 'stays',
   personaRetired: 'stays',
   personaArchived: 'stays',

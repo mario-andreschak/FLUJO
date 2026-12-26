@@ -4,9 +4,9 @@
   { "do": "wait-for", "role": "tab", "name": "Overview", "timeout": 120000 },
   { "do": "click", "role": "button", "name": "More for Mia" },
   { "do": "click", "role": "menuitem", "name": "Delete agent" },
-  { "do": "expect-text", "text": "Mia is deleted" },
+  { "do": "expect-text", "text": "“Mia” was deleted." },
   { "do": "shot", "out": "personas/deleted.png" },
-  { "do": "click", "role": "button", "name": "Bring back" },
+  { "do": "click", "role": "button", "name": "Bring it back" },
   { "do": "wait-for", "role": "tab", "name": "Overview" },
   { "do": "expect-text", "text": "Reads books aloud." },
   { "do": "aria", "out": "personas/brought-back.yml" }

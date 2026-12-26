@@ -261,7 +261,7 @@ test('an admin renames a person, sets a password, and what went wrong before is 
 
 test('removing somebody asks where their own workspace goes', async () => {
   const changes: [string, unknown][] = [];
-  serveAdmin(changes);
+  serveAdmin(changes, { [`GET /api/accounts/automations?userId=${bob.id}`]: () => answer(200, { waiting: 2, canTakeOver: 2 }) });
   render(<UserAccountsSettings reloadPage={jest.fn()} />);
   await fromMenuOf('More for Bob', 'Remove for good…');
   const question = await screen.findByRole('dialog', { name: 'Remove Bob for good?' });
@@ -271,6 +271,7 @@ test('removing somebody asks where their own workspace goes', async () => {
   click(/Delete it/, 'radio');
   click('Remove');
   expect(await screen.findByText('Bob is off the list.')).toBeInTheDocument();
+  expect(await screen.findByText(/2 automations of Bob now wait/)).toBeInTheDocument();
   expect(changes).toEqual([['DELETE', { id: bob.id, deletesWorkspaces: true }]]);
 });
 
@@ -489,4 +490,22 @@ test('an admin makes a team, and deletes one with its workspaces in good hands u
     workspaces: ['sales-ws'],
     members: [{ userId: ada.id, role: 'owner', state: 'member' }, { userId: bob.id, role: 'member', state: 'member' }],
   } }));
+});
+
+test('says what waits because a person is turned off, and lets it go on for oneself', async () => {
+  let waiting = 3;
+  serve({
+    'GET /api/accounts/session': () => answer(200, { mode: 'on', user: ada }),
+    'GET /api/accounts/devices': () => answer(200, { devices: [] }),
+    'GET /api/accounts/tokens': () => answer(200, { tokens: [] }),
+    'GET /api/accounts/teams': () => answer(200, { teams: [], people: [] }),
+    'GET /api/accounts/users': () => answer(200, { revision: 1, me: ada.id, users: [ada, { ...bob, disabled: true }], teams: [], workspaces: [] }),
+    'GET /api/accounts/automations?userId=u_bob': () => answer(200, { waiting, canTakeOver: waiting }),
+    'POST /api/accounts/automations': () => { waiting = 0; return answer(200, { takenOver: 3 }); },
+  });
+  render(<UserAccountsSettings reloadPage={jest.fn()} />);
+  expect(await screen.findByText('3 automations of Bob now wait, because Bob may not run things there any more.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Take them over' }));
+  expect(await screen.findByText('3 automations now run for you.')).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByText(/now wait/)).not.toBeInTheDocument());
 });

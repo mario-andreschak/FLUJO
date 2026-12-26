@@ -170,7 +170,7 @@ export function createDemoServer(chatId: string, chat: DemoChat): DemoServer {
         handlers.onWord({ type: 'hello', data: { life: 'demo', pingEvery: 0, now: Date.now(), from: at() } });
         handlers.onWord({ type: 'ping', data: { now: Date.now(), from: at() } });
       });
-      return () => { stream = undefined; };
+      return () => { if (stream === handlers) stream = undefined; };
     },
   };
   return { api: api as ChatPageApi, goOn: () => chat.goOn?.(tell) };

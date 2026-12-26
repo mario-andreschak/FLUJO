@@ -27,15 +27,17 @@ function Chats({ chats: { count, shown }, onMore }: Pick<PersonaHistory, 'chats'
         <LongList items={shown} total={count} onMore={onMore} itemKey={(chat) => chat.conversationId} first={FIRST_CHATS}>
           {(chat) => {
             const { state, key } = OUTCOME_STATUS[chat.active && chat.outcome === 'completed' ? 'working' : chat.outcome];
+            const when = formatDate(chat.occurredAt, { dateStyle: 'medium', timeStyle: 'short' });
             return (
               <ItemRow
                 href={withWorkspaceUrl(magicLinkPath({ kind: 'conversation', id: chat.conversationId }))}
-                primary={t('agentPage.chatFrom', { date: formatDate(chat.occurredAt, { dateStyle: 'medium', timeStyle: 'short' }) })}
+                primary={chat.title || t('agentPage.chatFrom', { date: when })}
                 secondary={(
                   <StatusLabel
                     state={state}
                     label={t(key)}
                     detail={[
+                      chat.title ? when : '',
                       chat.origin === 'user_chat' ? '' : t('agentPage.startedBy', { origin: t(`agentPage.origin.${chat.origin}`) }),
                       chat.queuedInputCount > 0 ? tp('agentPage.messagesWait', chat.queuedInputCount) : '',
                     ].filter(Boolean).join(' · ')}

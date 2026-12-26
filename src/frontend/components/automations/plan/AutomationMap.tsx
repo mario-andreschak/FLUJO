@@ -6,7 +6,7 @@ import { Box, MenuItem, Stack, Typography, useMediaQuery } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { edgeTypes as agentEdgeTypes, nodeTypes as agentNodeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes';
 import { NamesContext, useNames } from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomNodes/names';
-import { Field, QuietButton } from '@/frontend/components/ui';
+import { EmptyState, Field, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDebouncedCallback } from '@/frontend/hooks/timing';
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
@@ -15,6 +15,7 @@ import { followedFrom } from './followed';
 import { buildSimpleMap, buildStepsMap, type IsShown, type MapGraph, type MapMode } from './mapGraph';
 import { MapActions, MapAgentFrameNode, MapAgentNode, MapPackageNode, MapRelationAnchorNode, MapTriggerNode, type MapActionsValue } from './MapNodes';
 import { ForOneself } from '@/frontend/access/LookOnly';
+import { startEachOther, whatStarts } from './whatStarts';
 
 const NODE_TYPES = {
   ...agentNodeTypes,
@@ -28,9 +29,11 @@ const NODE_TYPES = {
 const EDGE_TYPES = { ...agentEdgeTypes, flowEdge: agentEdgeTypes.custom };
 
 const MODES: readonly MapMode[] = ['simple', 'steps'];
-/** A map of more agents than this starts at its first ones: all together would be too small to read. */
-const READABLE_AT_ONCE = 24;
+/** Of a map with more agents than this only the part in view is drawn. */
+const DRAWN_AT_ONCE = 24;
 const SMALLEST_READABLE = 0.6;
+/** The free space before the first agent. */
+const EDGE = 24;
 
 function boundsOf({ nodes }: MapGraph, ids: readonly string[]): Rect {
   const parts = nodes.filter(({ id }) => ids.includes(id)).map(({ position, style }) => ({ ...position, width: Number(style?.width), height: Number(style?.height) }));
@@ -46,10 +49,14 @@ export interface AutomationMapProps {
   /** The automation whose chain is followed. */
   openId?: string;
   onFollow: (id: string | null) => void;
+  onList: () => void;
+  /** Of an agent, as the other pages call it. */
+  nameOf: (agentId: string) => string | undefined;
   whenOf: (id: string) => string | undefined;
 }
 
-function Drawing({ map, isShown, mode, followedId, onFollow, whenOf }: Omit<AutomationMapProps, 'filter' | 'openId'> & { mode: MapMode; followedId?: string }) {
+/** Every agent with what starts it, as large as it can be read. */
+function Drawing({ map, isShown, mode, followedId, onFollow, whenOf }: Omit<AutomationMapProps, 'filter' | 'openId' | 'nameOf' | 'onList'> & { mode: MapMode; followedId?: string }) {
   const theme = useTheme();
   const { t, tp } = useI18n();
   const isStill = useMediaQuery('(prefers-reduced-motion: reduce)');
@@ -75,24 +82,22 @@ function Drawing({ map, isShown, mode, followedId, onFollow, whenOf }: Omit<Auto
     whenOf,
     follow: id => onFollow(id === followedId ? null : id),
   }), [followedId, onFollow, whenOf]);
-  const isLarge = map.flows.length > READABLE_AT_ONCE;
+  const isLarge = map.flows.length > DRAWN_AT_ONCE;
 
-  /** All that follows, or only the agent at its beginning when all would be too small to read. */
-  const viewOf = (ids: readonly string[]) => {
-    const { clientWidth, clientHeight } = frame.current!;
-    const [all, first] = [ids, ids.slice(0, 1)].map(shown => getViewportForBounds(boundsOf(graph, shown), clientWidth, clientHeight, 0, 1, 0.1));
-    return all.zoom < SMALLEST_READABLE ? first : all;
-  };
-
-  // Shows the whole map once its first parts have their size.
+  /** Everything, or only the beginning when everything would be too small to read. */
   const fit = useDebouncedCallback(() => {
-    const duration = isStill ? 0 : 150;
-    const ids = [...followed?.flows ?? []].map(id => graph.flowNodeIds.get(id)).filter(id => id !== undefined);
-    if (isLarge) void drawing.current?.setViewport(ids.length ? viewOf(ids) : { x: 24, y: 24, zoom: 1 }, { duration });
-    else void drawing.current?.fitView({ padding: 0.1, maxZoom: 1, duration });
+    const { clientWidth, clientHeight } = frame.current!;
+    const ids = [...followed?.flows ?? graph.flowNodeIds.keys()].map(id => graph.flowNodeIds.get(id)).filter(id => id !== undefined);
+    if (!ids.length) return;
+    const viewOf = (shown: Rect) => getViewportForBounds(shown, clientWidth, clientHeight, 0, 1, 0.1);
+    const all = viewOf(boundsOf(graph, ids));
+    const first = boundsOf(graph, ids.slice(0, 1));
+    const zoom = viewOf(first).zoom;
+    const beginning = { x: EDGE - first.x * zoom, y: EDGE - first.y * zoom, zoom };
+    void drawing.current?.setViewport(all.zoom < SMALLEST_READABLE ? beginning : all, { duration: isStill ? 0 : 150 });
   }, 30);
 
-  useEffect(() => { if (isLarge && followedId) fit(); }, [isLarge, followedId, fit]);
+  useEffect(() => { if (followedId) fit(); }, [followedId, fit]);
 
   return (
     <NamesContext value={names}>
@@ -125,15 +130,17 @@ function Drawing({ map, isShown, mode, followedId, onFollow, whenOf }: Omit<Auto
   );
 }
 
-/** Every agent, what starts it, and what it starts. */
-export default function AutomationMap({ filter, openId, ...drawing }: AutomationMapProps) {
+/** What starts by itself, and what follows from it. */
+export default function AutomationMap({ filter, openId, map: all, nameOf, onList, ...props }: AutomationMapProps) {
   const { t } = useI18n();
-  const { map, onFollow } = drawing;
+  const { onFollow } = props;
+  const map = useMemo(() => whatStarts(all, nameOf), [all, nameOf]);
+  const drawing = { ...props, map };
   const [mode, setMode] = useWorkspaceUiPreference<MapMode>('flujo-ui:automations:map', 'simple');
   const followed = map.executions.find(({ executionId }) => executionId === openId);
   const ground = useTheme().palette.background.default;
   const letGo = useCallback(() => onFollow(null), [onFollow]);
-  if (map.flows.length === 0) return <Typography color="textSecondary" sx={{ py: 3 }}>{t('automations.map.empty')}</Typography>;
+  if (!startEachOther(map)) return <EmptyState title={t('automations.map.empty')} action={<QuietButton onClick={onList}>{t('automations.map.toList')}</QuietButton>} />;
   return (
     <Stack spacing={1.5}>
       <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>

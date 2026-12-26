@@ -37,6 +37,11 @@ const PAGE = '/automation/triggers';
 const rows = page => page.locator('[data-automation-id]').getByRole('link');
 /** The list of chats at the left names the chat of a run after its automation, so a button is looked for on the page itself. */
 const pageButton = (page, name) => page.getByRole('main').getByRole('button', { name });
+/** What is brought back is opened. */
+const expectOpen = async (page, id, name) => {
+  await expect(page).toHaveURL(new RegExp(`automation=${id}$`));
+  await expect(page.getByRole('heading', { level: 2, name })).toBeVisible();
+};
 const open = async (page, address = PAGE) => {
   await page.goto(`${environment.baseURL}${address}`);
   await expect(page.locator('h1')).toBeAttached();
@@ -60,7 +65,7 @@ test('a person opens, switches, deletes and brings back an automation with the k
   await expect(rows(page).filter({ hasText: 'Morning news' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Undo' }).focus();
   await page.keyboard.press('Enter');
-  await expect(rows(page).filter({ hasText: 'Morning news' })).toHaveCount(1);
+  await expectOpen(page, 'news', 'Morning news');
 });
 
 test('old addresses lead to the same places, and Back leads to the list', async ({ page }) => {
@@ -107,7 +112,7 @@ test('Back and Delete stay on the page after a change of the tab', async ({ page
   await expect(page).toHaveURL(new RegExp(`${PAGE}$`));
   await expect(page.getByText(/no longer exists/)).toHaveCount(0);
   await page.getByRole('button', { name: 'Undo' }).click();
-  await expect(rows(page).filter({ hasText: 'Weekly report' })).toHaveCount(1);
+  await expectOpen(page, 'report', 'Weekly report');
 });
 
 test('a sheet that is closed too early brings everything back', async ({ page }) => {

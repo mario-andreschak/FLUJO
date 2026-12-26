@@ -38,6 +38,7 @@ jest.mock('@/frontend/components/Settings/GlobalEnvSettings', () => mockPart('gl
 jest.mock('@/frontend/components/Settings/KeepAwakeSettings', () => mockPart('keepAwake'));
 jest.mock('@/frontend/components/Settings/LimitSettings', () => mockPart('limits'));
 jest.mock('@/frontend/components/Settings/NetworkExposureSettings', () => mockPart('network'));
+jest.mock('@/frontend/components/Settings/MonthAmountSettings', () => mockPart('monthAmount'));
 jest.mock('@/frontend/components/Settings/NotificationSettings', () => mockPart('chatNotes'));
 jest.mock('@/frontend/components/Settings/RestoreBackupSettings', () => mockPart('restore'));
 jest.mock('@/frontend/components/Settings/RuntimeEnvironmentSettings', () => mockPart('runtimeEnv'));
@@ -159,6 +160,9 @@ it.each([
   ['de', 'Dunkelmodus', 'appearance'], ['de', 'Benachrichtigungen', 'chatNotes'], ['de', 'Netzwerkzugriff', 'network'], ['de', 'Verschlüsselung', 'encryption'],
   ['de', 'Datenschutz', 'privacy'], ['de', 'Festplatte', 'storageUsage'], ['de', 'Datensicherung', 'backup'], ['de', 'Konten', 'users'],
   ['de', 'Umgebungsvariablen', 'runtimeEnv'], ['de', 'globale Variablen', 'globalEnv'], ['de', 'Kontext', 'limits'], ['de', 'dark mode', 'appearance'],
+  ['en', 'budget', 'monthAmount'],
+  ['en', 'spending', 'monthAmount'],
+  ['de', 'Ausgaben', 'monthAmount'],
 ] as const)('finds in %s with "%s" the section %s', async (locale, query, id) => {
   window.localStorage.setItem(LOCALE_STORAGE_KEY, locale);
   render(page());

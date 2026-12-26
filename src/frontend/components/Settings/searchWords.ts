@@ -205,6 +205,15 @@ export const SEARCH_WORDS: Readonly<Record<PlaceId | typeof ELSEWHERE[number]['i
     'limite limites contexto tokens; contexto compactação resumo token tokens custo ferramenta resultado tamanho limite comprimento cortar arquivos anexo',
     '限制 上下文 令牌; 上下文 压缩 摘要 令牌 token 费用 工具 结果 大小 限制 长度 截断 文件 附件',
   ],
+  monthAmount: [
+    'budget spending month money; budget spending spend money cost costs price limit month expenses bill pay dollars',
+    'presupuesto gasto mes dinero; presupuesto gasto gastos dinero coste costo precio límite mes factura pagar dólares budget',
+    'Budget Ausgaben Monat Geld; Budget Ausgaben Kosten Geld Preis Grenze Limit Monat Rechnung bezahlen Dollar ausgeben spending',
+    'budget dépenses mois argent; budget dépenses dépense argent coût prix limite mois facture payer dollars',
+    'budget spese mese denaro; budget spesa spese denaro soldi costo costi prezzo limite mese fattura pagare dollari',
+    'orçamento gastos mês dinheiro; orçamento gasto gastos dinheiro custo preço limite mês conta pagar dólares budget',
+    '预算 支出 月 费用; 预算 支出 花费 费用 钱 价格 限额 月 账单 付款 美元 budget',
+  ],
   ultrateam: [
     'ultrateam team claude codex; ultrateam ultracode team claude code codex external agents fleet factory swarm control token',
     'ultrateam equipo; ultrateam ultracode equipo claude code codex agentes externos flota fleet factory token de control',

@@ -264,6 +264,19 @@ export async function loadRunHistoryPage(executionId: string, before?: number): 
   return historyPage(runPagesDir(executionId), await loadRunRecords(executionId), runIdOf, before);
 }
 
+/** The runs that began in a span of time, the newest first. */
+export async function loadRunsBetween(executionId: string, from: number, to: number): Promise<RunRecord[]> {
+  const found: RunRecord[] = [];
+  let before: number | undefined;
+  for (;;) {
+    const { entries, older } = await loadRunHistoryPage(executionId, before);
+    const newestFirst = entries.toReversed();
+    found.push(...newestFirst.filter(({ firedAt }) => Date.parse(firedAt) >= from && Date.parse(firedAt) < to));
+    if (older === null || newestFirst.some(({ firedAt }) => Date.parse(firedAt) < from)) return found;
+    before = older;
+  }
+}
+
 export function appendRunRecord(executionId: string, record: RunRecord): Promise<void> {
   return appendRunRecords(executionId, [record]);
 }

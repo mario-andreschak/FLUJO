@@ -123,6 +123,7 @@ export const messageRows = {
   'settings.section.updates': ['Updates', 'Actualizaciones', 'Aktualisierungen', 'Mises à jour', 'Aggiornamenti', 'Atualizações', '更新'],
   'settings.section.privacy': ['Counting how many use FLUJO', 'Contar cuántos usan FLUJO', 'Zählen, wie viele FLUJO nutzen', 'Compter qui utilise FLUJO', 'Contare quanti usano FLUJO', 'Contar quantos usam o FLUJO', '统计有多少人使用 FLUJO'],
   'settings.section.limits': ['What the AI gets to read', 'Lo que recibe la IA para leer', 'Was die KI zu lesen bekommt', 'Ce que l’IA reçoit à lire', 'Cosa riceve da leggere l’IA', 'O que a IA recebe para ler', 'AI 会读到什么'],
+  'settings.section.month': ['Spending per month', 'Gastos por mes', 'Ausgaben pro Monat', 'Dépenses par mois', 'Spese al mese', 'Gastos por mês', '每月支出'],
   'feedback.title': ['Are you happy with FLUJO?', '¿Estás satisfecho con FLUJO?', 'Bist du mit FLUJO zufrieden?', 'Êtes-vous satisfait de FLUJO ?', 'Sei soddisfatto di FLUJO?', 'Você está satisfeito com o FLUJO?', '你对 FLUJO 满意吗？'],
   'feedback.description': ['Tell us what is working—or what could be better.', 'Cuéntanos qué funciona o qué podría mejorar.', 'Sag uns, was gut funktioniert oder besser sein könnte.', 'Dites-nous ce qui fonctionne ou ce qui pourrait être amélioré.', 'Dicci cosa funziona o cosa potrebbe migliorare.', 'Conte o que está funcionando ou o que poderia melhorar.', '告诉我们哪些方面做得好，或哪些方面可以改进。'],
   'feedback.yes': ['Yes', 'Sí', 'Ja', 'Oui', 'Sì', 'Sim', '是'],
