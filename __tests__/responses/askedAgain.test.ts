@@ -2,6 +2,8 @@
  * A linked machine gives its request a number. When the line to it breaks, the run here goes on, also after a restart of
  * this FLUJO, and the same number again tells what became of it: nothing begins a second time.
  */
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
 import { FLEET_ASK_METADATA, FLEET_ASK_NOT_KNOWN } from '@/shared/fleetModels';
 import { FLEET_HEADERS } from '@/shared/types/fleet';
 import type { ResponseObject } from '@/shared/openaiResponses/wire';
@@ -107,6 +109,97 @@ it('brings a request into the conversation it names, with only the new message',
   expect(await second).toMatchObject({ id: 'resp_named_2', flujo_fleet_agent: { conversationId } });
   const { messages } = await server.api().openChat(conversationId, {});
   expect(messages.map(({ content }) => content)).toEqual(['about names', 'The first answer.', 'and then?', 'The second answer.']);
+});
+
+/** The file of the request that was kept last. */
+async function keptFile(): Promise<string> {
+  const folder = path.join(server.part<typeof import('@/utils/workspace')>('utils/workspace').getWorkspaceDataDir(), 'waiting-responses');
+  const files = await Promise.all((await fs.readdir(folder)).map(async name => {
+    const file = path.join(folder, name);
+    return { file, at: (await fs.stat(file)).mtimeMs };
+  }));
+  return files.sort((a, b) => b.at - a.at)[0].file;
+}
+
+/** The disk takes its time for this work in this folder until the test lets it go on. */
+function heldWork(name: 'rename' | 'lstat', folder: string): { reached: Promise<void>; goOn: () => void } {
+  const work = fs[name] as (...what: unknown[]) => Promise<unknown>;
+  let goOn: () => void = () => undefined;
+  const mayGoOn = new Promise<void>(resolve => { goOn = resolve; });
+  const reached = new Promise<void>(resolve => {
+    Object.assign(fs, { [name]: async (...what: unknown[]) => {
+      if (String(what[0]).includes(`${path.sep}${folder}${path.sep}`)) {
+        Object.assign(fs, { [name]: work });
+        resolve();
+        await mayGoOn;
+      }
+      return work(...what);
+    } });
+  });
+  return { reached, goOn };
+}
+
+it.each([['the line holds', false], ['the line breaks', true]])('gives two requests at once in one conversation each its own answer when %s', async (_name, breaks) => {
+  const about = breaks ? 'broken' : 'whole';
+  const begun = ask(`resp_${about}`, { input: `about ${about} pairs` }).then(endOf);
+  await server.ai.goOn(`about ${about} pairs`, 'Begun.');
+  const { conversationId } = (await begun as ResponseObject & { flujo_fleet_agent: { conversationId: string } }).flujo_fleet_agent;
+  await server.rest();
+  const line = new AbortController();
+  const askOne = (which: string, more: object) => ask('', {
+    ...more, metadata: { fleetAgent: 'true', requireApproval: 'false', [FLEET_ASK_METADATA]: `resp_${about}_${which}`, conversationId },
+  }, breaks && 'input' in more ? line.signal : undefined).then(endOf);
+  const one = askOne('one', { input: `${about} one` });
+  await waitUntil(() => server.ai.isThinkingAbout(`${about} one`), { waitingFor: 'the AI to be asked' });
+  const disk = heldWork('rename', 'waiting-responses');
+  const two = askOne('two', { input: `${about} two` });
+  await disk.reached;
+  disk.goOn();
+  let answers = [one, two];
+  if (breaks) {
+    line.abort();
+    await Promise.allSettled(answers);
+    answers = [askOne('one', {}), askOne('two', {})];
+  }
+  await server.ai.goOn(`${about} one`, 'The first answer.');
+  await server.ai.goOn(`${about} two`, 'The second answer.');
+  expect((await Promise.all(answers)).map(textOf)).toEqual(['The first answer.', 'The second answer.']);
+});
+
+it('says that it cannot look right now, and not that it never got the request, while the disk does not give it', async () => {
+  await askAndLoseTheLine('resp_disk', { input: 'about disks' }, 'about disks');
+  const file = await keptFile();
+  await fs.rename(file, `${file}.aside`);
+  await fs.mkdir(file);
+  const answer = await ask('resp_disk', {});
+  expect([answer.status, answer.headers.get('retry-after')]).toEqual([503, '5']);
+  await fs.rmdir(file);
+  await fs.rename(`${file}.aside`, file);
+  const ended = ask('resp_disk', {}).then(endOf);
+  await server.ai.goOn('about disks', 'Read again.');
+  expect(textOf(await ended)).toBe('Read again.');
+});
+
+it.each([
+  ['being kept', 'rename', 'waiting-responses'],
+  ['about to begin', 'lstat', 'conversations'],
+] as const)('stops a request also when the machine that asked says so while it is %s', async (_moment, work, folder) => {
+  const number = `resp_${work}`;
+  const disk = heldWork(work, folder);
+  const answer = ask(number, { input: `about ${work}` });
+  await disk.reached;
+  await post(`/v1/responses/${number}/cancel`, {});
+  disk.goOn();
+  await (await answer).body?.cancel();
+  await server.rest();
+  expect((await ask(number, {})).status).toBe(404);
+});
+
+it('begins nothing for a request whose Stop has overtaken it', async () => {
+  await post('/v1/responses/resp_overtaken/cancel', {});
+  expect((await ask('resp_overtaken', { input: 'about overtaking' })).status).toBe(409);
+  await server.rest();
+  expect(askedAbout('about overtaking')).toBe(0);
 });
 
 it('stops the run when the machine that asked says so', async () => {

@@ -632,8 +632,8 @@ export function readSavedConversation<T>(conversationId: string): Promise<Conver
 }
 
 /** Replaces `<id>.json` alone: the messages it names stay where they are. */
-export function saveConversationMetadata<T>(conversationId: string, saved: ConversationMetadata<T>): Promise<void> {
-  return saveItem(conversationStorageKey(conversationId), saved);
+export function saveConversationMetadata<T>(conversationId: string, saved: ConversationMetadata<T>, assertCurrent?: () => Promise<void>): Promise<void> {
+  return saveItem(conversationStorageKey(conversationId), saved, assertCurrent);
 }
 
 /** How much a chat takes on the disk, without its log and its files. */
