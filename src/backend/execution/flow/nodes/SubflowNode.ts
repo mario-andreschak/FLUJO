@@ -53,6 +53,7 @@ import {
   writeRunResource,
 } from '@/backend/services/runResources';
 import { isCancelledByAncestry, isParkAbortSignal } from '../cancellation';
+import { untilNoOtherFlujoWorksOn } from '../interruptedRun';
 import { isWaitingForPerson } from '../pendingInputs';
 import { withoutDisabledMessages } from '../disabledMessages';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
@@ -1850,6 +1851,7 @@ export async function runSubflowLanes(
 
       let effectiveInput: SubflowRunInput | undefined;
       let continueWaitingChild = false;
+      if (laneConversationId && (lane.goesOn || durableLane?.attempt)) await untilNoOtherFlujoWorksOn(laneConversationId, parentChainCancelled);
       const childSaved = lane.goesOn || await subflowChildIsSaved(prepResult, async () => {
         const pinned = pinnedSubflowDefinition(prepResult, lane.subflowId).flowDefinition;
         if (pinned) return pinned;

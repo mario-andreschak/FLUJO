@@ -10,13 +10,12 @@ import { offeredToolName } from '@/backend/execution/flow/handlers/toolNamespace
 import { forgetOutdatedCopy } from '@/backend/execution/flow/conversationStateCache';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import {
-  ancestorsOf, answerOpenCall, approvalResult, cutOffResult, hasResult, parkWaitingChat, saveChats, settlePendingInput,
+  ancestorsOf, answerOpenCall, approvalResult, cutOffResult, hasResult, parkWaitingChat, saveAnswered, saveChats, settlePendingInput,
   type PendingInput, type PendingInputAnswer, type PendingInputResolution,
 } from '@/backend/execution/flow/pendingInputs';
 import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
 import { withDecidedRun } from '@/backend/execution/flow/decidedRun';
 import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterApproval';
-import { markOwnRun } from '@/backend/execution/flow/runOwner';
 import { listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { takePermissionAnswer } from '@/backend/services/agentPermissions';
@@ -167,8 +166,7 @@ async function answerParkedChat(
     // Without its helper's chat the call of this chat runs again, with a new helper.
     if (!input.helper) answerOpenCall(state, input.toolCallId);
   }
-  for (const { recovery } of changed) if (recovery) markOwnRun(recovery);
-  await saveChats(changed);
+  await saveAnswered(changed);
   await appendRawForState(state, messagesNotLogged(state))
     .catch((error) => log.warn('Could not write an answer into the chat log yet', { conversationId: state.conversationId, error }));
   return receipt;

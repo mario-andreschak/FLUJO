@@ -4,14 +4,16 @@ import type { StorageKey } from '@/shared/types/storage';
 import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { isConversationExecutionLocked, outsideConversationExecutionLock, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
-import { isInterruptedRun, takeOverInterruptedRun } from '@/backend/execution/flow/interruptedRun';
+import { forgetOutdatedCopy } from '@/backend/execution/flow/conversationStateCache';
+import { isInterruptedRun, takeOverWaitingChat } from '@/backend/execution/flow/interruptedRun';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { emitErrorOnce } from '@/backend/execution/flow/normalizeError';
-import { ancestorsOf, dropAnsweredInputs, hasAllAnswers, saveChats } from '@/backend/execution/flow/pendingInputs';
+import { ancestorsOf, dropAnsweredInputs, hasAllAnswers, saveChats, waitsForHelper } from '@/backend/execution/flow/pendingInputs';
 import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
 import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission } from '@/backend/execution/flow/runAdmission';
 import { aloneRunOf, withWorkspaceRunAdmission } from '@/backend/execution/flow/runTurn';
 import { runFlow } from '@/backend/execution/flow/runFlow';
+import { isAtWorkElsewhere, markOwnRun } from '@/backend/execution/flow/runOwner';
 import { activeMeetingOf } from '@/backend/execution/flow/runStateLoading';
 import { endStandingPersonaRun } from '@/backend/execution/flow/stopConversationRun';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -28,24 +30,30 @@ import { bindToCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 
 const log = createLogger('backend/services/pendingInputs/continueChat');
 
-/** The chats a run waits in for this one, nearest first; after a restart they are loaded for it. */
+/**
+ * The chats a run waits in for this one, nearest first; after a restart they are loaded for it. Where one still asks what
+ * this one has an answer to, it goes on here with it. While another FLUJO works on this one, that is not settled yet.
+ */
 export async function loadWaitingParents(state: SharedState): Promise<SharedState[]> {
   for (let child: SharedState | undefined = state, seen = new Set<string>(); child?.parentRunId && !seen.has(child.parentRunId);) {
     seen.add(child.parentRunId);
+    await forgetOutdatedCopy(child.parentRunId);
     child = await loadConversationState(child.parentRunId);
   }
-  await saveChats(dropAnsweredInputs(state));
+  if (!isInterruptedRun(state) && !await isAtWorkElsewhere(state.recovery)) {
+    const changed = dropAnsweredInputs(state);
+    for (const chat of changed) if (chat.recovery && !isAnsweredByPersona(chat)) markOwnRun(chat.recovery);
+    await saveChats(changed);
+  }
   return ancestorsOf(state);
 }
 
-/** The top chat that waits for this one. Its run goes on with its helpers. */
+/** The top chat that waits for this one. Its run goes on with its helpers, also when it is under way or in another FLUJO. */
 export function rootOf(state: SharedState, parents: SharedState[]): SharedState {
   let root = state;
   for (const parent of parents) {
-    const waits = Object.values(parent.helperCalls ?? {}).includes(root.conversationId!)
-      || Object.values(parent.subflowInvocations ?? {}).some(({ lanes }) =>
-        lanes.some((lane) => lane.conversationId === root.conversationId && lane.status === 'waiting'));
-    if (parent.status !== 'awaiting_tool_approval' || !waits) break;
+    const isUnderWay = parent.status === 'awaiting_tool_approval' || parent.status === 'running';
+    if (!isUnderWay || !waitsForHelper(parent, root.conversationId!)) break;
     root = parent;
   }
   return root;
@@ -166,7 +174,7 @@ function startWorkOfPersona(conversationId: string, first?: (root: SharedState) 
 
 /** Goes on with what a FLUJO that is gone left in the chat of an agent with memory. */
 export function continueLeftWork(conversationId: string): void {
-  startWorkOfPersona(conversationId, (root) => takeOverInterruptedRun(`conversations/${conversationId}` as StorageKey, root));
+  startWorkOfPersona(conversationId, (root) => takeOverWaitingChat(`conversations/${conversationId}` as StorageKey, root));
 }
 
 /** Lets a chat go on that has all its answers, unless another FLUJO works on it. */
