@@ -92,6 +92,14 @@ export async function stillness(page: Page) {
     .catch(() => undefined);
 }
 
+/** Another layer lies on it, such as the details of a chat on a phone: nobody sees it now, wherever the page is scrolled. */
+const isCovered = (page: Page, { mark }: CutText) => page.locator(`[data-cut-text="${mark}"]`).first().evaluate(element => {
+  element.scrollIntoView({ block: 'center' });
+  const { left, top, height } = element.getBoundingClientRect();
+  const onTop = document.elementFromPoint(left + 3, top + height / 2);
+  return onTop !== null && !onTop.contains(element) && !element.contains(onTop);
+});
+
 /** A name that is shortened is fine when the pointer on it brings the whole one, as `CutText` does. */
 async function showsItAll(page: Page, { mark, text }: CutText): Promise<boolean> {
   const element = page.locator(`[data-cut-text="${mark}"]`).first();
@@ -112,6 +120,7 @@ export async function cutTexts(page: Page, known: Set<string>): Promise<string[]
   if ((await find()).length > 0) await stillness(page);
   const cut: string[] = [];
   for (const one of await find()) {
+    if (await isCovered(page, one)) continue;
     known.add(one.text);
     if (!await showsItAll(page, one)) cut.push(`„${one.text.slice(0, 160)}“ ${one.how}`);
   }
