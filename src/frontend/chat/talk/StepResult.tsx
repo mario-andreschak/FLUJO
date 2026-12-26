@@ -30,12 +30,12 @@ function testerOf({ app, machine, toolName, arguments: args = '' }: TalkStep): s
 export function StepResult({ step, chatId }: { step: TalkStep; chatId: string }) {
   const { t, formatNumber } = useI18n();
   const { stopStep } = useChatActions();
-  const { result, app, machine } = step;
+  const { result, app, appShownAs = app, machine } = step;
   const answer = result && fleetResultWords(textOf(result), result.fleetText, t, formatNumber);
   const tester = testerOf(step);
   return (
     <>
-      <p className={styles.helperName}>{[step.toolName, app, machine].filter(Boolean).join(' · ')}</p>
+      <p className={styles.helperName}>{[step.toolName, appShownAs, machine].filter(Boolean).join(' · ')}</p>
       {step.state === 'working' && (
         <WorkButtons actions={[{ name: 'chat.talk.stopStep', run: () => stopStep(step.chat ?? chatId, step.id) }]} />
       )}

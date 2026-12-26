@@ -67,7 +67,7 @@ export default function AiModelsPage() {
   const flows = useReading('flows', loadFlows);
   const withMemory = useReading('withMemory', loadWithMemory);
   const [tested, setTested] = useState<Record<string, TestOutcome>>({});
-  const stateOf = useModelStates(found.value ?? NO_SIGN_INS, tested);
+  const stateOf = useModelStates(known, found.value ?? NO_SIGN_INS, tested);
   const [focusId, setFocusId] = useState<string>();
   const onFocused = useCallback(() => setFocusId(undefined), []);
   const deletion = useModelDeletion({ save, reload: load, onBack: ([first]) => setFocusId(first) });

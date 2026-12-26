@@ -8,6 +8,8 @@ export interface StepFacts {
   arguments?: string;
   /** The app the tool belongs to, when the name of the tool does not say it. */
   app?: string;
+  /** The name a person knows that app by. */
+  appShownAs?: string;
   helperName?: string;
   /** The step of the agent the work was passed on to, as the person called it. Empty when nobody named it. */
   goesTo?: string;
@@ -189,7 +191,7 @@ function forwarded(facts: StepFacts, given: Arguments): StepFacts | undefined {
   } catch {
     inner = facts.arguments;
   }
-  return { ...facts, toolName, arguments: inner, app: first(given, 'server', 'server_name') };
+  return { ...facts, toolName, arguments: inner, app: first(given, 'server', 'server_name'), appShownAs: undefined };
 }
 
 function withTarget(
@@ -281,7 +283,7 @@ function sentenceOf(facts: StepFacts, folder: string | undefined, words: Words):
     default:
       if (/browser|playwright|chrome/.test(`${app ?? ''} ${name}`.toLowerCase())) return { key: 'chat.step.usedBrowser' };
       return app
-        ? { key: 'chat.step.usedInApp', values: { tool: plain(tool), app } }
+        ? { key: 'chat.step.usedInApp', values: { tool: plain(tool), app: facts.appShownAs ?? app } }
         : tool === facts.toolName ? { key: 'chat.step.usedTool' } : { key: 'chat.step.used', values: { tool: plain(tool) } };
   }
 }

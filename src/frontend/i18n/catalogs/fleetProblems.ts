@@ -46,6 +46,8 @@ export const fleetProblemMessageRows = {
     "Conecte-as primeiro em Máquinas, “Adicionar uma máquina”.",
     "请先在“机器”的“添加机器”中连接它们。",
   ],
+  'fleet.problemCode.NOT_USED_HERE': ['This is no longer used here.', 'Esto ya no se usa aquí.', 'Das wird hier nicht mehr benutzt.', 'Ceci n’est plus utilisé ici.', 'Questo non viene più usato qui.', 'Isto não é mais usado aqui.', '这里已不再使用它。'],
+  'fleet.problemCode.NOT_USED_HERE.action': ['Open the machine under Machines and choose “Use here” again.', 'Abre la máquina en Máquinas y vuelve a elegir «Usar aquí».', 'Öffne den Rechner unter „Rechner“ und wähle noch einmal „Hier nutzen“.', 'Ouvrez la machine dans Machines et choisissez à nouveau « Utiliser ici ».', 'Apri la macchina in Macchine e scegli di nuovo “Usa qui”.', 'Abra a máquina em Máquinas e escolha “Usar aqui” de novo.', '在“机器”中打开这台机器，再次选择“在这里使用”。'],
   'fleet.problemCode.LINK_REVOKED': [
     "The other machine has disconnected.",
     "La otra máquina se ha desconectado.",
@@ -135,6 +137,7 @@ export const fleetProblemMessageRows = {
     "让两台电脑都自动设置时间，然后重试。",
   ],
   'fleet.away': ['{machine} cannot be reached right now.', 'No se puede contactar con {machine} ahora.', '{machine} ist gerade nicht erreichbar.', '{machine} est injoignable pour le moment.', '{machine} non è raggiungibile al momento.', 'Não é possível contatar {machine} agora.', '目前无法连接到{machine}。'],
+  'fleet.notConnected': ['{machine} is not connected.', '{machine} no está conectada.', '{machine} ist nicht verbunden.', '{machine} n’est pas connectée.', '{machine} non è collegata.', '{machine} não está conectada.', '{machine} 没有连接。'],
   'fleet.clock.ahead': ['{machine} is {time} ahead of this computer.', '{machine}: el reloj va {time} adelantado.', '{machine} geht {time} vor.', '{machine} : l’horloge avance de {time}.', '{machine}: l’orologio è avanti di {time}.', '{machine}: o relógio está {time} adiantado.', '{machine}的时钟快了{time}。'],
   'fleet.clock.behind': ['{machine} is {time} behind this computer.', '{machine}: el reloj va {time} atrasado.', '{machine} geht {time} nach.', '{machine} : l’horloge retarde de {time}.', '{machine}: l’orologio è indietro di {time}.', '{machine}: o relógio está {time} atrasado.', '{machine}的时钟慢了{time}。'],
   'fleet.clock.other': ['The other computer', 'El otro ordenador', 'Der andere Rechner', 'L’autre ordinateur', 'L’altro computer', 'O outro computador', '另一台电脑'],

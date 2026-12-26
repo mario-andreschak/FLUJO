@@ -4,7 +4,7 @@ import uniqBy from 'lodash/uniqBy';
 import {
   chatNewsAt, chatOfEnd, chatStateOf, compareChats, isInChatList, isNewFailure, isOwnChat, placeOfMatter, type ConversationListItem, type Matter,
 } from '@/shared/types/chatPage';
-import type { ChatPageState } from './store';
+import { problemId, type ChatPageState } from './store';
 
 type Row = ConversationListItem;
 
@@ -30,6 +30,10 @@ export function chatsThatAsk(state: ChatPageState): Matter[] {
 const chatsThat = (are: (row: Row) => boolean) => ({ rows }: ChatPageState): Row[] => [...rows.values()].filter(are).sort(compareChats);
 export const chatsThatFailed = chatsThat(hasFailed);
 export const chatsThatWork = chatsThat(works);
+
+/** What waits for the person is known, or cannot be read now. */
+export const areChatsKnown = ({ list, mattersLoaded, problems }: ChatPageState): boolean =>
+  (list.loaded || problems.has(problemId('list'))) && (mattersLoaded || problems.has(problemId('matters')));
 
 const isAny = (state: ChatPageState, are: (row: Row) => boolean): boolean => openMatters(state).length > 0 || [...state.rows.values()].some(are);
 /** Something waits for the person, so Start gives it all the room it has. */

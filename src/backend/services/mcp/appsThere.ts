@@ -6,6 +6,9 @@ import { problemInBody } from '@/backend/services/fleet/wire';
 import { machineOfAppRelayUrl } from '@/shared/fleetModels';
 import type { MCPServerConfig, MCPServiceResponse } from '@/shared/types/mcp';
 import type { AppAway } from '@/shared/types/mcp/missingApp';
+import { createLogger } from '@/utils/logger';
+
+const log = createLogger('backend/services/mcp/appsThere');
 
 const LOOK_WHETHER_IT_IS_THERE_MS = 5_000;
 
@@ -50,13 +53,20 @@ function reasonBehind(error: unknown): FleetError | undefined {
   return error instanceof Error && error.cause ? reasonBehind(error.cause) : undefined;
 }
 
+/** The key of an app was retired when its computer was disconnected. It is connected again, so the app gets a new one and starts. */
+async function startWithNewKey(config: MCPServerConfig): Promise<void> {
+  const { renewKeyOfApp } = await import('@/backend/services/fleet/use');
+  if ('serverUrl' in config) await renewKeyOfApp(config.serverUrl).catch(error => log.warn(`The app ${config.name} could not get a new key`, error));
+}
+
 /** What is known when an app of another computer did not start because of that computer. */
 export async function awayFailure(config: MCPServerConfig, error: unknown): Promise<MCPServiceResponse | undefined> {
   const machineId = computerOf(config);
   const reason = reasonBehind(error);
   if (!machineId || !reason) return undefined;
+  if (reason.problem.code === 'NOT_USED_HERE') void startWithNewKey(config);
   const [{ getLink, linkName }, { shownNameOf }] = await Promise.all([import('@/backend/services/fleet/links'), import('@/backend/services/fleet/shownServerName')]);
-  const [link, app] = await Promise.all([getLink(machineId), shownNameOf(config.name)]);
+  const [link, app] = await Promise.all([getLink(machineId, { includeRevoked: true }), shownNameOf(config.name)]);
   const { code, message: said, clockAheadMs, at } = reason.problem;
   const away: AppAway = {
     machineId, app, code, said, since: link?.unreachableSince ?? at,

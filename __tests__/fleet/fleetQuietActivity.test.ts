@@ -14,6 +14,7 @@ import { recentFleetEvents } from '@/backend/services/fleet/events';
 import { getThisMachine } from '@/backend/services/fleet/identity';
 import { hasOpenInbox, stopInboxKeeper } from '@/backend/services/fleet/inbox';
 import { createInvite, getLink, linkWithInvite, setPairingTransportForTests } from '@/backend/services/fleet/links';
+import { linkedMachines } from '@/backend/services/fleet/linkedMachines';
 import { mutateLinks } from '@/backend/services/fleet/linkStore';
 import { handleCard, handleInbox, handlePair, handleReply, handleRpc } from '@/backend/services/fleet/protocol';
 import { reconsiderInboxes, setRuntimeTransportForTests, stopFleetRuntime } from '@/backend/services/fleet/runtime';
@@ -319,6 +320,9 @@ describe('the open line this machine keeps on a switched-off machine', () => {
     for (let read = 0; read < 3; read += 1) expect(await readDesktop()).toBe('PEER_UNREACHABLE');
     await until(async () => (await homeLinkToDesktop())?.unreachableSince !== undefined, 'the saved away flag');
     expect(awayLines(since)).toHaveLength(1);
+    const machines = await home.run(() => linkedMachines());
+    const isMarked = Object.fromEntries(machines.map(({ machineId, awaySince }) => [machineId, awaySince !== undefined]));
+    expect(isMarked).toEqual({ [ids.desktop]: true, [ids.cloud]: false });
 
     offline.delete(ADDRESS.desktop);
     await until(() => backLines(since).length > 0, 'the open line to connect again', 40_000);

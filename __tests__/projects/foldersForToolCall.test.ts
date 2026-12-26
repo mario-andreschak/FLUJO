@@ -7,7 +7,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createWorkspace, runWithWorkspace } from '@/utils/workspace';
-import { addProject, bindChatProject, getChatProject, removeProject } from '@/backend/services/projects/projectStore';
+import { addProject, bindChatProject, removeProject } from '@/backend/services/projects/projectStore';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 
 jest.mock('@/utils/storage/backend', () => ({
@@ -17,7 +17,7 @@ jest.mock('@/utils/storage/backend', () => ({
 
 import { loadItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
-import { foldersForResourceList, foldersForToolCall } from '@/backend/services/mcp/roots';
+import { foldersForToolCall } from '@/backend/services/mcp/roots';
 
 const actualStorage = jest.requireActual<typeof import('@/utils/storage/backend')>('@/utils/storage/backend');
 
@@ -58,6 +58,7 @@ describe('folders sent with a tool call', () => {
     access('auto');
     await inWorkspace(() => addProject(other));
     await inWorkspace(() => addProject(project));
+    await inWorkspace(() => bindChatProject('chat-1', project));
     await expect(inWorkspace(() => foldersForToolCall(bash, 'chat-1'))).resolves.toEqual({
       cwd: project,
       roots: [project, other],
@@ -78,6 +79,7 @@ describe('folders sent with a tool call', () => {
 
   it('sends no limit for a chat without a project under "auto"', async () => {
     access('auto');
+    await inWorkspace(() => addProject(project));
     await expect(inWorkspace(() => foldersForToolCall(bash, 'chat-1'))).resolves.toEqual({ cwd: undefined });
   });
 
@@ -93,6 +95,7 @@ describe('folders sent with a tool call', () => {
   it.each(['off', 'always'])('sends only the chat folder under "%s"', async (mode) => {
     access(mode);
     await inWorkspace(() => addProject(project));
+    await inWorkspace(() => bindChatProject('chat-1', project));
     await expect(inWorkspace(() => foldersForToolCall(bash, 'chat-1'))).resolves.toEqual({ cwd: project });
   });
 
@@ -105,16 +108,6 @@ describe('folders sent with a tool call', () => {
     const folders = await inWorkspace(() => foldersForToolCall(bash, 'chat-1'));
     expect(folders.cwd).toBeUndefined();
     expect(folders.roots).toEqual([project]);
-  });
-
-  it('gives a resource list the same folders without tying a new chat to the project picked in the sidebar', async () => {
-    access('auto');
-    await inWorkspace(() => addProject(project));
-    const folders = { cwd: project, roots: [project] };
-    await expect(inWorkspace(() => foldersForResourceList(bash, 'chat-1'))).resolves.toEqual(folders);
-    await expect(inWorkspace(() => getChatProject('chat-1'))).resolves.toBeUndefined();
-    await expect(inWorkspace(() => foldersForToolCall(bash, 'chat-1'))).resolves.toEqual(folders);
-    await expect(inWorkspace(() => getChatProject('chat-1'))).resolves.toEqual({ project, path: project });
   });
 
   it('sends nothing to servers that do not take a chat folder', async () => {

@@ -63,6 +63,8 @@ export interface MessageBoxProps {
   chatId?: string;
   /** Missing while the chat is read. */
   setup: ChatSetup | undefined;
+  /** The AI runs on another machine and has nothing that reaches the chosen folder. */
+  isFolderOutOfReach?: boolean;
   onChange: (change: Partial<ChatSetup>) => void;
   /** The choices themselves. `onDone` puts the cursor back into the text. */
   renderChoices: (choice: BoxChoice, onDone: () => void) => ReactNode;
@@ -86,7 +88,7 @@ export interface MessageBoxProps {
  * Somebody who may only look has no box; what they typed before stays readable.
  */
 export function MessageBox({
-  ref, chatId, setup, onChange, renderChoices, isLooking = false, onStarted, onOpenChat, onMoved, onMeeting,
+  ref, chatId, setup, isFolderOutOfReach = false, onChange, renderChoices, isLooking = false, onStarted, onOpenChat, onMoved, onMeeting,
   onNoAnswerer, onOpenDetails,
 }: MessageBoxProps) {
   const { t, formatNumber } = useI18n();
@@ -315,7 +317,9 @@ export function MessageBox({
                   {...choice('folder')}
                   className={styles.isSign}
                   label={t('chat.box.folder')}
-                  value={setup.folder?.name ?? t('chat.box.noFolder')}
+                  value={setup.folder
+                    ? isFolderOutOfReach ? t('chat.box.folderNotReached', { folder: setup.folder.name }) : setup.folder.name
+                    : t('chat.box.noFolder')}
                   icon={<FolderOpenRounded />}
                 />
                 {!isMeeting && (

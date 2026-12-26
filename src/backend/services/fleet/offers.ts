@@ -1,6 +1,7 @@
+import { paymentOf } from '@/shared/types/model/connection';
 import { modelApiName } from '@/shared/types/model/apiName';
 import { flowApiName } from '@/shared/types/flow/apiName';
-import type { FleetDirectoryEntry, FleetLinkRecord, FleetOffers, FleetScope } from '@/shared/types/fleet';
+import type { FleetDirectoryEntry, FleetLinkRecord, FleetOffers, FleetScope, FleetUsedHere } from '@/shared/types/fleet';
 import type { Model } from '@/shared/types/model';
 import { runsElsewhere } from '@/shared/a2aModels';
 import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
@@ -13,6 +14,8 @@ import { FleetError, problemFrom } from './errors';
 import { isBuiltInFlujoServer } from './fleetCaller';
 import { listLinks } from './links';
 import { describeManaged } from './machines';
+import { rememberPaymentsOf } from './paymentsThere';
+import { usedHere } from './usedHere';
 
 /**
  * What a machine offers to its linked machines (#1884, #1890): its models and agents under the names its
@@ -53,7 +56,7 @@ export async function localOffers(forScopes?: readonly FleetScope[]): Promise<Fl
     const offered = offeredModel(model);
     if (!offered) continue;
     const { name, callAs } = offered;
-    offeredModels.push({ id: model.id, name, callAs, ...(model.provider ? { provider: model.provider } : {}) });
+    offeredModels.push({ id: model.id, name, callAs, ...(model.provider ? { provider: model.provider } : {}), payment: paymentOf(model, models) });
   }
   return {
     models: offeredModels,
@@ -82,13 +85,14 @@ export async function machineOffers(machineId: string, options: { background?: b
   return { ...offers, machineId };
 }
 
-async function entryFor(link: FleetLinkRecord): Promise<FleetDirectoryEntry> {
+async function entryFor(link: FleetLinkRecord, used: FleetUsedHere[] = []): Promise<FleetDirectoryEntry> {
   const base = {
     machineId: link.machineId,
     name: link.localName || link.card.name,
     kind: link.card.kind,
     isThis: false,
     scopesHeld: link.scopesHeld,
+    usedHere: used,
     ...(link.lastSeenAt ? { lastSeenAt: link.lastSeenAt } : {}),
   };
   const managed = await describeManaged(link).catch(() => ({ state: undefined }));
@@ -97,7 +101,9 @@ async function entryFor(link: FleetLinkRecord): Promise<FleetDirectoryEntry> {
   }
   if (!link.scopesHeld.includes('read')) return { ...base, state: managed.state ?? 'unknown' };
   try {
-    return { ...base, state: managed.state ?? 'online', offers: await machineOffers(link.machineId, { background: true }) };
+    const offers = await machineOffers(link.machineId, { background: true });
+    void rememberPaymentsOf(link.machineId, offers);
+    return { ...base, state: managed.state ?? 'online', offers };
   } catch (error) {
     const problem = problemFrom(error);
     const state = problem.code === 'PEER_UNREACHABLE' || problem.code === 'PEER_TIMEOUT' ? 'offline' : managed.state ?? 'unknown';
@@ -107,6 +113,6 @@ async function entryFor(link: FleetLinkRecord): Promise<FleetDirectoryEntry> {
 
 /** Every linked machine with its state and offers, for fleet tools and the "use here" picker. Sleeping machines are not woken. */
 export async function fleetDirectory(): Promise<FleetDirectoryEntry[]> {
-  const links = (await listLinks()).filter(link => !link.revokedAt);
-  return Promise.all(links.map(entryFor));
+  const [links, used] = await Promise.all([listLinks(), usedHere()]);
+  return Promise.all(links.filter(link => !link.revokedAt).map(link => entryFor(link, used.get(link.machineId))));
 }

@@ -21,7 +21,7 @@ jest.mock('@/utils/logger', () => ({
 }));
 jest.mock('@/backend/services/fleet/patientFetch', () => ({ patientFetch: (url: string, init: RequestInit) => patientFetch(url, init) }));
 jest.mock('@/backend/services/fleet/localOrigin', () => ({ localOrigin: () => 'http://127.0.0.1:4321' }));
-jest.mock('@/backend/services/fleet/identity', () => ({ getThisMachine: async () => ({ card: { name: 'Laptop' } }) }));
+jest.mock('@/backend/services/fleet/identity', () => ({ getThisMachine: async () => ({ card: { name: 'Laptop' } }), nameOfThisMachine: async () => 'Laptop' }));
 jest.mock('@/backend/services/fleet/links', () => ({
   getLink: async (machineId: string) => (machineId === LINKED
     ? { machineId, card: { name: 'box-1' }, localName: machine.name, scopesHeld: ['read', 'models'], scopesGranted: [], pairedAt: '' }

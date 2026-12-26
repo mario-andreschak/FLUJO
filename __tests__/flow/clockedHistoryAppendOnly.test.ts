@@ -207,7 +207,7 @@ describe('the conversation sent to the model only grows at its end', () => {
 
       await setActiveProject(first);
       expect(folderOf((await say('foldered-child', 'Do a part', { parentRunId: 'foldered-chat' })).at(-1))).toBe(second);
-      expect(folderOf((await say('fresh-chat', 'Hi')).at(-1))).toBe(first);
+      expect(folderOf((await say('fresh-chat', 'Hi')).at(-1))).toBeUndefined();
 
       await removeProject(second);
       const [correction] = await tellWorkingFolder([{ id: 'late', role: 'user', content: 'Wait', timestamp: 1 }], 'foldered-chat');
