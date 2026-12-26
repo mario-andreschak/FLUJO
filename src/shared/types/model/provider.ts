@@ -1,5 +1,5 @@
 import { ANTIGRAVITY_EFFORT_LEVELS, antigravityModelTakesEffort } from './antigravityEffort';
-import { claudeTakesEffort, claudeThinksAdaptively, isOpenAiReasoningModel } from './modelGenerations';
+import { claudeTakesEffort, claudeThinksAdaptively, isGemini4, isOpenAiReasoningModel } from './modelGenerations';
 import { isGuidanceChoice } from './guidanceChoice';
 
 /**
@@ -456,7 +456,7 @@ export function getModelConfigurationCapabilities(
       : ['minimal', 'low', 'medium', 'high'];
 
     return {
-      ...(!/^gemini-4/i.test(name) ? { creativity: { min: 0, max: 2, step: 0.1 } } : {}),
+      ...(!isGemini4(name) ? { creativity: { min: 0, max: 2, step: 0.1 } } : {}),
       ...(!/^gemini-2\.0/i.test(name) ? { thinkingLevels } : {}),
       maxOutputTokens: true,
     };
@@ -577,23 +577,17 @@ export const PROVIDER_INFO: Record<ModelProvider, Omit<ProviderInfo, 'id'>> = {
  * be reached.
  */
 export const GEMINI_NATIVE_FALLBACK_MODELS: string[] = [
+  'gemini-4-carbon',
+  'gemini-4-neon',
+  'gemini-helium',
+  'gemini-4-hydrogen',
   'gemini-3.8-flash',
   'gemini-3.7-flash',
   'gemini-3.6-flash',
   'gemini-3.5-flash',
   'gemini-3.5-flash-lite',
   'gemini-3.1-flash-lite',
-  'gemini-2.5-pro',
-  'gemini-2.5-flash',
-  'gemini-2.5-flash-lite',
 ];
-
-/** Curated quick/balanced/complex subset used by the guided setup. */
-export const GEMINI_NATIVE_GUIDED_MODELS = [
-  'gemini-3.5-flash-lite',
-  'gemini-3.8-flash',
-  'gemini-2.5-pro',
-] as const;
 
 /** FLUJO sentinel: set no model and let the CLI use its session default. */
 export const ANTIGRAVITY_CLI_DEFAULT_MODEL = 'default';
@@ -662,7 +656,7 @@ export const PROVIDER_PROFILES: ProviderProfile[] = [
     adapter: 'openai-responses',
     baseUrl: 'https://api.openai.com/v1',
     showBaseUrl: true,
-    defaultModels: ['gpt-5', 'gpt-5-mini', 'o4-mini', 'o3'],
+    defaultModels: ['gpt-6.2-sol', 'gpt-6.3-astra', 'gpt-6.1-terra', 'gpt-6-luna'],
   },
   {
     id: 'azure',
@@ -681,6 +675,7 @@ export const PROVIDER_PROFILES: ProviderProfile[] = [
     adapter: 'openai-responses',
     baseUrl: 'https://openrouter.ai/api/v1',
     showBaseUrl: true,
+    defaultModels: ['openrouter/auto', 'openrouter/free', 'deepseek/deepseek-v4.1-flash', 'openai/gpt-6.2-sol'],
   },
   {
     id: 'openrouter-messages',
@@ -706,6 +701,10 @@ export const PROVIDER_PROFILES: ProviderProfile[] = [
     adapter: 'openai-responses',
     baseUrl: 'https://router.requesty.ai/v1',
     showBaseUrl: true,
+    defaultModels: [
+      'deepseek/deepseek-v4.1-flash', 'anthropic/claude-sonnet-5-6', 'openai/gpt-6.2-sol',
+      'nvidia/nemotron-3-ultra-550b-a55b', 'google/gemma-4-31b-it',
+    ],
     // Requesty routing policies are addressed like models: set the technical
     // name to `policy/<policy-name>` and the router applies that policy's
     // fallback chain. Policies also appear in Requesty's /v1/models listing,
@@ -796,10 +795,10 @@ export const PROVIDER_PROFILES: ProviderProfile[] = [
     // discovery route used by the modal. Foundry also omits the Models API.
     supportsModelDiscovery: false,
     defaultModels: [
-      'claude-opus-4-8',
-      'claude-sonnet-4-6',
-      'claude-haiku-4-5-20251001',
-      'claude-fable-5',
+      'claude-sonnet-5-6',
+      'claude-opus-5-6',
+      'claude-fable-5-2',
+      'claude-haiku-5-5',
     ],
   },
   {

@@ -52,6 +52,26 @@ describe('detectDialectMismatch', () => {
     expect(detectDialectMismatch('$p="x"; Get-ChildItem .; dir', 'powershell', noneAvailable)).toEqual([]);
   });
 
+  it.each([
+    ['& mytool --version', 'mytool'],
+    ['& "mytool" --version', 'mytool'],
+    ["cd x; &'my tool' --version", 'my tool'],
+    ['. mytool one', 'mytool'],
+    ['. "mytool" one', 'mytool'],
+    ['& { mytool one }', 'mytool'],
+  ])('looks at the program PowerShell calls with %s', (command, program) => {
+    const looked: string[] = [];
+    const has = (name: string) => { looked.push(name); return true; };
+    expect(detectDialectMismatch(command, 'pwsh', has)).toEqual([]);
+    expect(looked).toEqual([program]);
+    expect(detectDialectMismatch(command, 'powershell', noneAvailable)).toEqual([expect.stringContaining(`"${program}" was not found on PATH`)]);
+  });
+
+  it.each(['& "C:\\Program Files\\App\\app.exe" one', '. .\\setup.ps1', '& $program one', '& "$folder\\app.exe"', '& { Get-ChildItem }'])(
+    'knows nothing against %s', (command) => {
+      expect(detectDialectMismatch(command, 'pwsh', noneAvailable)).toEqual([]);
+    });
+
   it('flags backtick substitution and redundant 2>&1 under PowerShell', () => {
     expect(detectDialectMismatch('echo `date`', 'pwsh', allAvailable).join(' '))
       .toMatch(/Backticks are the line-continuation/);
