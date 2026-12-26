@@ -26,6 +26,9 @@ services:
       # CLAUDE_CODE_OAUTH_TOKEN: ...
       # Filesystem roots for the in-chat file-browser MCP tool (matches the bind-mount below):
       # FLUJO_FS_ROOTS: /data/files
+    # The name FLUJO uses for this computer, for example to find Ollama on it. Docker on Linux does not know it by itself.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       # Everything FLUJO keeps. The three below are older than the first: an install from before keeps its chats, agents
       # and apps in them, so they stay where they are. They do not hide /app/mcp-servers, the built-in apps of the image.

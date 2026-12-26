@@ -89,8 +89,9 @@ test('a press lands on its button, also when what the app can do arrives at that
   });
   await environment.request('/api/mcp/servers/filesystem', { disabled: false }, 15_000, 'PUT');
   await open(page, '/mcp?server=filesystem');
-  const app = page.getByRole('region', { name: 'filesystem', exact: true });
+  const app = page.getByRole('region', { name: 'Files', exact: true });
   const others = app.getByRole('button', { name: 'Others may use it' });
+  await app.getByRole('button', { name: 'What it can do, one by one' }).click();
   await expect(app.getByText('Loading…', { exact: true })).toBeVisible();
   await others.hover();
   await page.mouse.down();

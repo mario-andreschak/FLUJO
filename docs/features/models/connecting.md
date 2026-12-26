@@ -7,7 +7,7 @@ Open **AI models → Add an AI**. What FLUJO found on this computer comes first 
 - **A key from the Claude Console or OpenAI:** choose **Claude** or **OpenAI** under **With a key** and paste the key. FLUJO asks the service first: a wrong key is said at once and nothing is saved. With a right one you get the service's AI for everyday work, and its strongest and its quick one beside it.
 - **Cloud API:** use a credential issued by that provider with access to the selected model. An OpenAI-compatible endpoint is not necessarily identical to OpenAI; choose the appropriate adapter and base URL.
 - **Google Antigravity:** install Antigravity and sign in on the machine running FLUJO. Credentials in a browser on another machine do not automatically authenticate the server.
-- **Ollama:** start Ollama, download a model, and use its reachable address. With Docker, configure a container-reachable endpoint rather than the host's `localhost`.
+- **Ollama:** start Ollama, download a model, and use its reachable address. In Docker, FLUJO looks for it [on the computer Docker runs on](../../start-here/docker.md#an-ai-that-runs-on-this-computer).
 
 Saving creates a configuration. Use **Test it** (in the **⋯** menu of the open AI, or under **Sign-in and technical details**) to check actual access before using it in an agent. Tests can consume model quota. For failures, inspect authentication, model availability, endpoint, rate limits, and the runtime's PATH. Open **Sign-in and technical details** to replace the key; masked credential placeholders should not be copied to other connections.
 

@@ -8,12 +8,16 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { useLater } from '@/frontend/hooks/timing';
 import type { TranslationKey } from '@/frontend/i18n';
+import { ENCRYPTION_LOCKED_EVENT } from '@/frontend/utils/encryptionLock';
 
 const SHORTEST_PASSWORD = 12;
+/** One that also opens the locked copy FLUJO keeps while it locks saved keys anew. */
+const SHORTEST_FOR_SAVED_KEYS = 16;
 const SUCCESS_SHOWS_MS = 800;
 
-function PasswordField({ label, value, onChange, autoComplete, isShown, onToggle }: {
+function PasswordField({ label, help, value, onChange, autoComplete, isShown, onToggle }: {
   label: string;
+  help?: string;
   value: string;
   onChange: (value: string) => void;
   autoComplete: 'current-password' | 'new-password';
@@ -25,6 +29,7 @@ function PasswordField({ label, value, onChange, autoComplete, isShown, onToggle
     <TextField
       fullWidth
       label={label}
+      helperText={help}
       value={value}
       type={isShown ? 'text' : 'password'}
       autoComplete={autoComplete}
@@ -79,21 +84,28 @@ function PasswordForm({ form, isFilled, action, children }: {
   );
 }
 
-export function SetPasswordForm() {
+/** `locksSavedKeys`: the password every FLUJO starts with had them until now. */
+export function SetPasswordForm({ locksSavedKeys = false }: { locksSavedKeys?: boolean }) {
   const { t } = useI18n();
   const { setKey } = useStorage();
   const [password, setPassword] = useState('');
   const [repeated, setRepeated] = useState('');
   const [isShown, setIsShown] = useState(false);
+  const shortest = locksSavedKeys ? SHORTEST_FOR_SAVED_KEYS : SHORTEST_PASSWORD;
+  const tooShort = locksSavedKeys ? 'encryption.recovery.minLength' : 'settings.encryption.minLength';
   const form = usePasswordForm(async () => {
-    if (password.length < SHORTEST_PASSWORD) return 'settings.encryption.minLength';
+    if (password.length < shortest) return tooShort;
     if (password !== repeated) return 'settings.encryption.mismatch';
-    return setKey(password).then(() => undefined, () => 'settings.encryption.setFailed');
+    return setKey(password).then(() => undefined, () => {
+      window.dispatchEvent(new CustomEvent(ENCRYPTION_LOCKED_EVENT));
+      return 'settings.encryption.setFailed' as const;
+    });
   }, 'settings.encryption.setSuccess');
   return (
     <PasswordForm form={form} isFilled={Boolean(password && repeated)} action={t('settings.encryption.setAction')}>
       <PasswordField
         label={t('settings.encryption.newPassword')}
+        help={t(tooShort)}
         value={password}
         onChange={setPassword}
         autoComplete="new-password"

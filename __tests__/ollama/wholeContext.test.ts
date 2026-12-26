@@ -2,6 +2,7 @@
 import { listWholeContextModels, WHOLE_CONTEXT, withWholeContext } from '@/backend/services/ollama';
 
 const installed: Record<string, number> = { 'big:latest': 262_144, 'small:latest': 131_072, 'big:latest-flujo': 262_144 };
+const address = 'http://localhost:11434';
 let created: unknown[];
 const realFetch = global.fetch;
 
@@ -25,11 +26,11 @@ beforeEach(() => {
 afterEach(() => { global.fetch = realFetch; });
 
 test('only models that hold the whole context are offered, each one once', async () => {
-  expect(await listWholeContextModels()).toEqual(['big:latest']);
+  expect(await listWholeContextModels(address)).toEqual(['big:latest']);
 });
 
 test('a model starts with the whole context from then on', async () => {
-  expect(await withWholeContext('big:latest')).toBe('big:latest-flujo');
+  expect(await withWholeContext(address, 'big:latest')).toBe('big:latest-flujo');
   expect(created).toEqual([
     { model: 'big:latest-flujo', from: 'big:latest', parameters: { num_ctx: WHOLE_CONTEXT }, stream: false },
   ]);
@@ -37,6 +38,6 @@ test('a model starts with the whole context from then on', async () => {
 });
 
 test('a model that holds less is never started with a context it does not have', async () => {
-  await expect(withWholeContext('small:latest')).rejects.toThrow('cannot hold');
+  await expect(withWholeContext(address, 'small:latest')).rejects.toThrow('cannot hold');
   expect(created).toEqual([]);
 });
