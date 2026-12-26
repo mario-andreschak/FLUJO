@@ -90,9 +90,8 @@ export async function compileSpec(
     if (!replaced) {
       return { success: false, error: `No flow with id "${options.updateFlowId}" to update`, statusCode: 404 };
     }
-    // Compile as if the target flow did not exist: its own name must not trip
-    // the name-dedup rename (keeping the name would yield "name_2"), and a
-    // subflow reference to the flow being replaced would recurse into itself.
+    // Compile as if the target flow did not exist: a subflow reference to the
+    // flow being replaced would recurse into itself.
     compileContext = { ...compileContext, flows: flows.filter((f) => f.id !== options.updateFlowId) };
   }
   const compiled = options.profile === 'simple'

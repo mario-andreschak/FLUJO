@@ -38,8 +38,8 @@ async function POST_handler(request: NextRequest) {
     if (typeof body.creationId !== 'string' || typeof body.modelId !== 'string') {
       return json({ error: 'A creationId and modelId are required.' }, 400);
     }
-    if (typeof body.name !== 'string' || !body.name.trim() || body.name.length > 160) {
-      return json({ error: 'Agent name must contain 1 to 160 characters.' }, 400);
+    if (typeof body.name !== 'string' || !body.name.trim()) {
+      return json({ error: 'The agent needs a name.' }, 400);
     }
     if (
       body.systemPrompt !== undefined

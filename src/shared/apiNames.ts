@@ -88,10 +88,34 @@ export const whichOne = (ref: string, items: readonly Listed[]): string =>
     .map(item => `"${item.apiName ?? (item.displayName || item.name)}" (id ${item.id})`)
     .join(', ')}. Use the id of the one you mean.`;
 
-export class SeveralMeantError extends Error {}
+/** A name that means nothing, or more than one thing. Its message helps the caller to name the right one. */
+export class NotOneMeantError extends Error {}
 
 /** The one that was meant, or undefined for an unknown name. Several equal ones are never guessed: the caller is asked. */
 export function theOneMeant<T extends Listed>(ref: string, meant: readonly T[]): T | undefined {
-  if (meant.length > 1) throw new SeveralMeantError(whichOne(ref, meant));
+  if (meant.length > 1) throw new NotOneMeantError(whichOne(ref, meant));
   return meant[0];
+}
+
+const pairsOf = (name: string): Set<string> => {
+  const letters = [' ', ...name.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''), ' '];
+  return new Set(letters.slice(1).map((letter, index) => letters[index] + letter));
+};
+
+/** The names that look like `wanted`, the most alike first. */
+export function closestNames(wanted: string, names: Iterable<string>): string[] {
+  const pairs = pairsOf(wanted);
+  const ranked = [...new Set(names)].map(name => {
+    const others = pairsOf(name);
+    const shared = [...others].filter(pair => pairs.has(pair)).length;
+    return { name, likeness: 2 * shared / (pairs.size + others.size) };
+  }).sort((a, b) => b.likeness - a.likeness);
+  const best = ranked[0]?.likeness ?? 0;
+  return ranked.filter(({ likeness }) => likeness > 0.3 && likeness > best / 2).slice(0, 5).map(({ name }) => name);
+}
+
+/** ` The closest names: "Good morning", "Good night".`, or nothing when none comes close. */
+export function closestNamesHint(wanted: string, names: Iterable<string>): string {
+  const closest = closestNames(wanted, names);
+  return closest.length ? ` The closest names: ${closest.map(name => `"${name}"`).join(', ')}.` : '';
 }
