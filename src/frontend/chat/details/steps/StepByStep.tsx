@@ -57,10 +57,7 @@ export function StepByStep({ chatId, talk, since }: PartProps & { since: number 
   if (!copy.value) return <Section title={t('chat.details.test.title')}><Waiting copy={copy} /></Section>;
   const { isAsked, next, requests } = copy.value;
   if (isHeld) {
-    const got = next && [
-      ...(next.systemMessage ? [{ id: 'instructions', role: 'system' as const, content: next.systemMessage.content, timestamp: 0 }] : []),
-      ...next.wireMessages,
-    ];
+    const got = next?.wireMessages;
     return (
       <Section title={t('chat.details.test.title')}>
         <Waiting copy={copy} />

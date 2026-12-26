@@ -625,7 +625,7 @@ describe('Step by step', () => {
     expect(screen.getByRole('button', { name: 'Do not pause' })).toBeEnabled();
     state = { status: 'paused_debug', breakpoints: [], debugState: { debugBoundary: {
       operation: 'node', phase: 'before', nodeId: 'check',
-      modelInput: { systemMessage: { content: 'Check the notes.' }, wireMessages: [{ id: 'm', role: 'user', content: 'These are the notes' }] },
+      modelInput: { systemMessage: { content: 'Check the notes.' }, wireMessages: [{ id: 's', role: 'system', content: 'Check the notes.' }, { id: 'm', role: 'user', content: 'These are the notes' }] },
     } } };
     await doing(() => chat.server.startRun('a'));
     await says(chat, { type: 'run:paused', reason: 'debug', held: { does: 'begins', step: 'Check them' } });

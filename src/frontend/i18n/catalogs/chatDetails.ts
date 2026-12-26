@@ -90,7 +90,7 @@ export const chatDetailsMessageRows = {
   'chat.details.steps.path': ['Path through the agent', 'Camino por el agente', 'Weg durch den Agenten', 'Parcours dans l’agent', 'Percorso nell’agente', 'Caminho pelo agente', '在智能体中的路径'],
   'chat.details.steps.title': ['All of the work', 'Todo el trabajo', 'Die ganze Arbeit', 'Tout le travail', 'Tutto il lavoro', 'Todo o trabalho', '全部工作'],
   'chat.details.steps.work': ['Work', 'Trabajo', 'Arbeit', 'Travail', 'Lavoro', 'Trabalho', '工作'],
-  'chat.details.steps.none': ['No steps.', 'Sin pasos.', 'Keine Schritte.', 'Aucune étape.', 'Nessun passaggio.', 'Nenhuma etapa.', '没有步骤。'],
+  'chat.details.steps.none': ['No actions.', 'Sin acciones.', 'Keine Aktionen.', 'Aucune action.', 'Nessuna azione.', 'Nenhuma ação.', '没有操作。'],
   'chat.details.steps.thinking': ['The AI is thinking.', 'La IA está pensando.', 'Die KI denkt nach.', 'L’IA réfléchit.', 'L’IA sta pensando.', 'A IA está pensando.', 'AI 正在思考。'],
   'chat.details.steps.earlier': ['Show earlier work', 'Mostrar trabajo anterior', 'Frühere Arbeit anzeigen', 'Afficher le travail précédent', 'Mostra il lavoro precedente', 'Mostrar trabalho anterior', '显示更早的工作'],
   'chat.details.steps.readChat': ['Read this chat', 'Leer este chat', 'Diesen Chat lesen', 'Lire ce chat', 'Leggi questa chat', 'Ler este chat', '阅读此聊天'],
