@@ -30,7 +30,11 @@ const as = <T>(userId: string, work: () => Promise<T>) => runWithAccountPrincipa
 async function begin(setup: Partial<ChatSetup> = {}, more: Partial<SendMessage> = {}): Promise<string> {
   const chat = randomUUID();
   await sendMessage(chat, { clientId: randomUUID(), text: 'Hello', when: 'now', setup: { answerer: claude, apps: [], level: 'matters', ...setup }, ...more });
-  await waitUntil(async () => (await loadConversationState(chat))?.status === 'completed', { waitingFor: 'the answer' });
+  const isNamed = async () => {
+    const { status, title } = (await loadConversationState(chat)) ?? {};
+    return status === 'completed' && title === 'A chat with AIs';
+  };
+  await waitUntil(isNamed, { waitingFor: 'the answer and the name of the chat' });
   await chats.settle();
   return chat;
 }

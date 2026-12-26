@@ -27,6 +27,7 @@ const NOT_IN_A_BACKUP: Readonly<Record<string, readonly StorageKey[]>> = {
   'keys and sign-ins': [StorageKey.REGISTRY_ACCOUNT, StorageKey.A2A_AGENTS, StorageKey.FACTORY_FLEETS],
   'what a person allowed on this computer': [
     StorageKey.AGENT_PERMISSIONS, StorageKey.TOOL_PERMISSIONS, StorageKey.MCP_SKILL_APPROVALS, StorageKey.MCP_APP_CONSENT, StorageKey.KEEP_AWAKE,
+    StorageKey.LAST_CHOICES,
   ],
   'work that waits or is over': [
     StorageKey.SCHEDULER_STARTS, StorageKey.TRASH, StorageKey.PENDING_APPROVALS, StorageKey.HUMAN_TASKS, StorageKey.TICKETS,
@@ -38,6 +39,7 @@ const NOT_IN_A_BACKUP: Readonly<Record<string, readonly StorageKey[]>> = {
   'settings of other pages': [StorageKey.AVATAR_WORLD, StorageKey.AVATAR_VOICE, StorageKey.SPOTLIGHT_SERVERS, StorageKey.REGISTRY_SETTINGS],
   'what FLUJO notes for itself': [
     StorageKey.PACKAGE_INSTALLS, StorageKey.TELEMETRY_STATE, StorageKey.SUBSCRIPTION_AUTO_SETUP, StorageKey.MCP_INTERNAL_OVERRIDES,
+    StorageKey.SAVED_CHATS_TIDIED,
     ...Object.values(StorageKey).filter(key => key.includes('_migration_')),
   ],
 };
