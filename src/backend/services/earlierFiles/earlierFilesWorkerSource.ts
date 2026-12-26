@@ -1044,7 +1044,8 @@ async function filesOf(selection, only, asBefore = []) {
   let until = Date.now() + SLICE_MS;
   for (const [file, chain] of chains) {
     if (Date.now() >= until) { await nextTurn(); until = Date.now() + SLICE_MS; }
-    if (isAsKept(stateOf(chain[0].was), stateOf(chain.at(-1).now))) asBefore.push(file);
+    const last = chain.at(-1);
+    if (isAsKept(stateOf(chain[0].was), stateOf(chain.at(-1).now))) asBefore.push({ path: file, at: last.began, ...(last.back ? { back: last.call } : {}) });
     else files.push({ file, chain, isUnsure: chain.every(row => row.unsure === 1), ...asItStands({ file, chain }) });
   }
   return files;
@@ -1083,7 +1084,7 @@ async function list(selection) {
   const [where, values] = chosen(selection);
   const isElsewhere = selection.folder === undefined && sql('SELECT 1 FROM call WHERE elsewhere=1 AND ' + where + ' LIMIT 1').get(...values) !== undefined;
   return {
-    isElsewhere, goesOn, asBefore: asBefore.filter(file => !isInHistory(file)),
+    isElsewhere, goesOn, asBefore: asBefore.filter(entry => !isInHistory(entry.path)),
     files: files.map(entry => ({
       path: entry.file, kind: kindOf(entry), ...(entry.from ? { from: entry.from.file } : {}),
       canComeBack: canComeBack(entry), isChangedSince: entry.isChanged, isUnsure: entry.isUnsure,
