@@ -995,7 +995,7 @@ describe('work that goes on step by step', () => {
     expect(within(card).getByRole('button', { name: 'Go on' })).toBeTruthy();
     await click('Next step');
     expect(step).toHaveBeenCalledWith('chat');
-    await click('Details', card);
+    await click('Details', within(card));
     expect(within(card).getByRole('alert').textContent).toContain('It broke');
     await click('Next step');
     act(() => { server.event('chat', { type: 'run:paused', reason: 'debug', held: { does: 'answered', step: 'Check them' } }); });
