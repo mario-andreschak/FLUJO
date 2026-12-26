@@ -3,6 +3,7 @@ import { evenWrites } from '@/backend/utils/evenWrites';
 import { aSave } from '@/utils/savesUnderWay';
 
 const MB = 1024 ** 2;
+const BLOCK = MB / 4;
 
 /** A file whose disk takes `msPerMb`, on a clock of its own. */
 function fileOnSlowDisk(msPerMb: number, whileSaving: () => void = () => undefined) {
@@ -19,9 +20,9 @@ function fileOnSlowDisk(msPerMb: number, whileSaving: () => void = () => undefin
   } } as unknown as FileHandle;
   const even = evenWrites(file);
   const write = async (megabytes: number) => {
-    for (let done = 0; done < megabytes; done++) {
-      written += MB;
-      await even.wrote(MB);
+    for (let done = 0; done < megabytes; done += BLOCK / MB) {
+      written += BLOCK;
+      await even.wrote(BLOCK);
     }
   };
   return { portions, write, even };
@@ -31,7 +32,7 @@ afterEach(() => jest.restoreAllMocks());
 it('puts more onto the disk at once while nobody else saves, but never more than a moment\'s work', async () => {
   const { portions, write } = fileOnSlowDisk(2);
   await write(1_000);
-  expect(portions.slice(0, 3)).toEqual([2, 4, 8]);
+  expect(portions.slice(0, 3)).toEqual([0.25, 0.5, 1]);
   expect(Math.max(...portions)).toBe(50);
   expect(portions.at(-1)).toBe(50);
 });
@@ -50,10 +51,19 @@ it('goes back to small portions and lets the saves of others through first while
   isAtWork = true;
   portions.length = 0;
   await write(200);
-  expect(portions.slice(3).every(portion => portion <= 3)).toBe(true);
+  expect(Math.max(...portions.slice(3))).toBeLessThanOrEqual(2.5);
   const messages = through.length;
   await write(3);
   expect(through.length).toBeGreaterThan(messages);
+});
+
+it('keeps its portions small between the saves of one message, and grows them once nobody saves any more', async () => {
+  let saves = 1;
+  const { portions, write } = fileOnSlowDisk(30, () => { if (saves++ % 5 === 0 && saves < 100) void aSave(async () => undefined); });
+  await write(40);
+  expect(Math.max(...portions.slice(5, 95))).toBe(0.25);
+  await write(100);
+  expect(portions.at(-1)).toBeGreaterThan(3);
 });
 
 it('tells that the disk is full instead of losing it', async () => {
