@@ -53,7 +53,9 @@ async function saveAsItIsNow(conversationId: string): Promise<void> {
 }
 
 /** Resolves once nothing of the chat waits for the disk any more. */
-export const chatSaved = (conversationId: string): Promise<void> => savedLater.get(keyOf(conversationId)) ?? Promise.resolve();
+export async function chatSaved(conversationId: string): Promise<void> {
+  await savedLater.get(keyOf(conversationId));
+}
 
 /** The disk did not take a chat: tries again until it does, so that nothing said in it depends on FLUJO running on. */
 export function saveChatLater(conversationId: string | undefined, failure: unknown): void {

@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { noteFileChanged, noteFileOfAnswer, UnchangedAnswers } from '@/utils/unchangedAnswer';
+import { waitUntil } from '../helpers/waitFor';
 
 let folder: string;
 const file = (name = 'said') => path.join(folder, name);
@@ -12,8 +13,8 @@ const read = jest.fn(async () => {
   return fs.readFile(file(), 'utf8');
 });
 const longAgo = new Date(Date.now() - 60_000);
-/** Long enough that a change would show. */
-const settle = () => new Promise(resolve => setTimeout(resolve, 60));
+/** The file is old enough that a change would show. */
+const settle = () => waitUntil(async () => Date.now() - (await fs.stat(file())).ctimeMs > 60);
 const ask = () => answers.ask('said', read);
 const know = async () => { await settle(); await ask(); await ask(); read.mockClear(); };
 

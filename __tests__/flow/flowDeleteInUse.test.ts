@@ -46,6 +46,7 @@ import { deleteTrashItemForGood, listTrash, putInTrash } from '@/backend/service
 import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
 import { getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
 import { createPersonaFromRole } from '../enduringAgents/fixtures/personaFactory';
+import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(120_000);
 
@@ -193,7 +194,7 @@ describe('deleting a flow that is still used', () => {
     await saveShared(template, 'target', 'First');
     const renamed = await saveShared({ ...template, description: 'changed' }, 'target', 'First v2');
     const trash = await putInTrash({ kind: 'flow', itemId: 'target', label: 'First v2', payload: structuredClone(renamed) });
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await waitUntil(() => Date.now() > trash.deletedAt);
     await saveShared(template, 'target', 'Newcomer');
 
     await restoreDeletedEntity(trash.id);
