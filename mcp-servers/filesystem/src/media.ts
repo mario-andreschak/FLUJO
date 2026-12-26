@@ -225,6 +225,14 @@ export function decodeText(buf: Buffer): string {
   return utf16 ? new TextDecoder(utf16).decode(buf) : buf.toString('utf8');
 }
 
+/** The text in the same writing as the file it belongs to. */
+export function encodeText(text: string, file: Buffer): Buffer {
+  const utf16 = utf16Of(file);
+  if (!utf16) return Buffer.from(text, 'utf8');
+  const littleEndian = Buffer.from(`\uFEFF${text}`, 'utf16le');
+  return utf16 === 'utf-16le' ? littleEndian : littleEndian.swap16();
+}
+
 /** Text has no NUL bytes. */
 export function looksBinaryHeuristic(buf: Buffer): boolean {
   const n = Math.min(buf.length, 8000);

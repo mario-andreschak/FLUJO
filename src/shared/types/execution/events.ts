@@ -516,7 +516,6 @@ export interface FilesChangedEvent extends ExecutionEventBase {
   type: 'files:changed';
   toolCallId?: string;
   files: ChangedFileInTalk[];
-  count: number;
 }
 /** The person brought files back to how they were before `calls`. Taking that back in turn names `by` in its `calls`. */
 export interface FilesBackEvent extends ExecutionEventBase {

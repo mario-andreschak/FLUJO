@@ -487,7 +487,8 @@ describe('files in a project folder', () => {
   }));
 
   it('say so when their earlier state is no longer stored, and can still be kept', inProject(async () => {
-    await asStudio(() => call(() => write('lost.txt', 'theirs\n')));
+    await write('page.txt', 'mine\n');
+    await asStudio(() => call(() => write('page.txt', 'theirs\n')));
     await askEarlierFiles('forgetAll', {});
     const [change] = await listMachineChanges();
     expect(await describeMachineChange(change.id)).toMatchObject({ canUndo: false });

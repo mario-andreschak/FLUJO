@@ -2,7 +2,7 @@ const openFolderMock = jest.fn();
 const assertUnlockedMock = jest.fn();
 
 jest.mock('@/backend/services/earlierFiles/openFolder', () => ({
-  openEarlierFilesFolder: (...args: unknown[]) => openFolderMock(...args),
+  openFolder: (...args: unknown[]) => openFolderMock(...args),
 }));
 
 jest.mock('@/utils/encryption/lockGate', () => ({
@@ -16,6 +16,7 @@ jest.mock('@/app/api/_workspace', () => ({
 }));
 
 import { POST } from '@/app/api/snapshots/open-folder/route';
+import { earlierFilesFolder } from '@/backend/services/earlierFiles/earlierFilesWorker';
 import { makeLocalRequest } from '../utils/localRequest';
 
 describe('POST /api/snapshots/open-folder', () => {
@@ -37,7 +38,7 @@ describe('POST /api/snapshots/open-folder', () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
-    expect(openFolderMock).toHaveBeenCalledWith();
+    expect(openFolderMock).toHaveBeenCalledWith(earlierFilesFolder());
   });
 
   it.each([

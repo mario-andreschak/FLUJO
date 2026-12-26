@@ -36,6 +36,9 @@ export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onFollowUp, o
       case 'file':
         show('files', { kind: 'file', id: target.path, title: fileName(target.path) });
         break;
+      case 'files':
+        open({ part: 'files' });
+        break;
       case 'workflow':
         show('progress', {
           kind: 'workflow',

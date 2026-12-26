@@ -181,6 +181,7 @@ export const sharedMessageRows = {
   'ui.moreOptions': ['More options', 'Más opciones', 'Weitere Optionen', 'Plus d’options', 'Altre opzioni', 'Mais opções', '更多选项'],
   'ui.tryAgain': ['Try again', 'Intentar de nuevo', 'Noch einmal versuchen', 'Réessayer', 'Riprova', 'Tentar de novo', '重试'],
   'ui.undo': ['Undo', 'Deshacer', 'Rückgängig', 'Annuler', 'Annulla', 'Desfazer', '撤销'],
+  'ui.redo': ['Redo', 'Rehacer', 'Wiederholen', 'Rétablir', 'Ripeti', 'Refazer', '重做'],
   'ui.undone': ['Brought back', 'Recuperado', 'Zurückgeholt', 'Rétabli', 'Ripristinato', 'Recuperado', '已恢复'],
   'keys.ctrl': ['Ctrl', 'Ctrl', 'Strg', 'Ctrl', 'Ctrl', 'Ctrl', 'Ctrl'],
   'keys.shift': ['Shift', 'Mayús', 'Umschalt', 'Maj', 'Maiusc', 'Shift', 'Shift'],

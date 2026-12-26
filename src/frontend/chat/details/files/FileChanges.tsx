@@ -18,6 +18,8 @@ import styles from './Files.module.css';
 
 interface FileOfChat {
   file?: FileChange;
+  /** It differs no more. */
+  asBefore?: Pick<FileChange, 'path' | 'shown'>;
   steps: FileStep[];
 }
 
@@ -37,41 +39,39 @@ function Notes({ of: { canComeBack, isChangedSince, isUnsure } }: { of: FileChan
 export default function FileChanges({ chatId, id }: ItemProps) {
   const { t, formatDate } = useI18n();
   const read = useCallback(async (): Promise<FileOfChat> => {
-    const file = (await chatService.getChangedFiles(chatId)).files.find(({ path, shown }) => path === id || shown === id);
-    return { file, steps: file ? await chatService.getStepsOfFile(chatId, file.path) : [] };
+    const { files, asBefore } = await chatService.getChangedFiles(chatId);
+    const isIt = ({ path, shown }: Pick<FileChange, 'path' | 'shown'>) => path === id || shown === id;
+    const file = files.find(isIt);
+    return { file, asBefore: asBefore.find(isIt), steps: file ? await chatService.getStepsOfFile(chatId, file.path) : [] };
   }, [chatId, id]);
   const copy = useServerCopy(read, useChangesOf(chatId, 'files'));
   const { isBusy, problem, start } = useDoing();
   const [undone, setUndone] = useState<BroughtBackFiles>();
-  const { file, steps } = copy.value ?? { steps: [] };
-  const shown = file?.shown ?? id;
+  const { file, asBefore, steps } = copy.value ?? { steps: [] };
+  const shown = file?.shown ?? asBefore?.shown ?? id;
   const isBack = undone?.files.some(({ outcome }) => outcome === 'back') === true;
 
-  const bringBack = (paths: string[], calls?: number[]) => start(async () => {
-    const answer = await chatService.bringFilesBack(chatId, paths, calls);
-    setUndone(calls ? undefined : answer);
-    await copy.reload();
-  });
+  const bringBack = () => {
+    if (isBusy) return;
+    void start(async () => {
+      const answer = await (isBack ? chatService.bringFilesBack(chatId, undefined, [undone.id]) : chatService.bringFilesBack(chatId, [file!.path]));
+      setUndone(isBack ? undefined : answer);
+      await copy.reload();
+    });
+  };
   return (
     <>
       <Waiting copy={copy} />
       {shown !== fileName(shown) && <p className={styles.path}>{shown}</p>}
       {file?.from && <Quiet>{t('files.before', { path: file.from })}</Quiet>}
       {file && <Notes of={file} />}
-      {copy.value && !file && <Quiet>{t('files.asBefore')}</Quiet>}
+      {copy.value && !file && <Quiet>{t(asBefore ? 'files.asBefore' : 'files.unknown')}</Quiet>}
       {undone && backWords(undone.files, t).map(words => <Quiet key={words}>{words}</Quiet>)}
       <Buttons>
         {file?.isThere && (
           <QuietButton size="small" href={withWorkspaceUrl(chatService.fileUrl(chatId, file.path))} target="_blank" rel="noopener">{t('files.open')}</QuietButton>
         )}
-        {file?.canComeBack && (
-          <QuietButton size="small" changes disabled={isBusy} onClick={() => void bringBack([file.path])}>{t('ui.undo')}</QuietButton>
-        )}
-        {isBack && (
-          <QuietButton size="small" changes disabled={isBusy} onClick={() => void bringBack(undone.files.map(({ path }) => path), [undone.id])}>
-            {t('files.keepAfterAll')}
-          </QuietButton>
-        )}
+        {(isBack || file?.canComeBack) && <QuietButton size="small" changes onClick={bringBack}>{t(isBack ? 'ui.redo' : 'ui.undo')}</QuietButton>}
       </Buttons>
       {problem && <Trouble says={t('chat.details.notDone')} detail={problem} />}
       {steps.map(step => (

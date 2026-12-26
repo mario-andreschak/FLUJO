@@ -2,7 +2,9 @@
 // and automation (docs/architecture/approval-levels.md).
 import path from 'node:path';
 import { flujoToolIsAbout, whatFlujoToolDoes } from '@/shared/flujoTools';
-import { stricterLevel, type ApprovalLevel, type AskedKind, type PermissionScope } from '@/shared/types/approval';
+import type { LostFiles } from '@/backend/services/earlierFiles/earlierFilesWorker';
+import { stricterLevel, type ApprovalLevel, type AskedCall, type AskedKind, type PermissionScope } from '@/shared/types/approval';
+import type { FileFate } from '@/shared/types/earlierFiles';
 import { changesWhatRuns, HOLDS_VARIABLES, lastingPattern, lineEffects, type Effect } from './commandRules';
 import { SOME_FOLDER, type ShellGrammar, type Word } from './shellLine';
 
@@ -33,15 +35,14 @@ export interface ChatPlace {
   exists(file: string): Promise<boolean>;
   /** The names of the folders in a folder, and of the links, which may lead to one; `undefined` when nobody can tell. */
   foldersIn(folder: string): Promise<string[] | undefined>;
-  /** Of what is about to be deleted, the first thing FLUJO could not bring back. */
-  goneForGood(files: TouchedFiles['files']): Promise<string | undefined>;
+  /** Of what is about to be deleted, what FLUJO could not bring back. */
+  goneForGood(files: TouchedFiles['files']): Promise<LostFiles | undefined>;
   /** The port FLUJO itself answers on. */
   ownPort?: string;
 }
 
-export interface Question {
+export interface Question extends Pick<AskedCall, 'about' | 'lost'> {
   reason: AskedKind;
-  about?: string;
   /** What of it can be allowed for good. Missing: it is asked every time. */
   lasting?: { only?: string };
 }
@@ -124,8 +125,11 @@ const EVERY_TIME = new Set<AskedKind>(['secret', 'signIn', 'appPay']);
 
 /** What a call changes, as far as its arguments say it. */
 export interface TouchedFiles {
-  /** Whole paths. The last step of one can be a pattern such as `*.txt`; `isDeep`: also in the folders below. */
-  files: Array<{ file: string; isGoing: boolean; isDeep?: boolean }>;
+  /**
+   * Whole paths. The last step of one can be a pattern such as `*.txt`; `isDeep`: also in the folders below.
+   * `isTarget`: what the call moves gets this name, or lies in it when it is a folder.
+   */
+  files: Array<{ file: string; how: FileFate; isDeep?: boolean; isTarget?: boolean }>;
   /** Where its commands run. */
   folders: string[];
   /** It runs something that can change more than it names. */
@@ -286,13 +290,13 @@ class EffectReader {
     return only === undefined ? undefined : { only };
   }
 
-  async touches(kind: 'delete' | 'change' | 'runs', word: Word, folder: Folder, { isMoved, isDeep }: { isMoved?: boolean; isDeep?: boolean } = {}): Promise<void> {
+  async touches(kind: 'delete' | 'change' | 'runs', word: Word, folder: Folder, { isMoved, isTarget, isDeep }: { isMoved?: boolean; isTarget?: boolean; isDeep?: boolean } = {}): Promise<void> {
     if (kind === 'change' && word !== undefined && NO_FILE.test(word)) return;
     // Some shells find the folder above with `.*`.
     const isAbove = word === '-' || /^\.{1,2}[*?[]/.test((word ?? '').split(/[\\/]/).at(-1)!);
     const places = isAbove ? [undefined] : await this.places(word, folder);
-    if (kind !== 'runs') this.notes(isAbove ? places : [...places, await this.written(word, folder)], { isGoing: isMoved || kind === 'delete', isDeep });
-    if (kind === 'delete') this.deleted.push(...together(places).flatMap((file) => file === undefined ? [] : [{ file, isGoing: true, isDeep }]));
+    if (kind !== 'runs') this.notes(isAbove ? places : [...places, await this.written(word, folder)], { how: kind === 'delete' ? 'deleted' : isMoved ? 'moved' : 'changed', isTarget, isDeep });
+    if (kind === 'delete') this.deleted.push(...together(places).flatMap((file) => file === undefined ? [] : [{ file, how: 'deleted' as const, isDeep }]));
     for (const real of places) this.touchesPlace(kind, word, real);
   }
 
@@ -301,12 +305,13 @@ class EffectReader {
     const gone = this.deleted.length > 0 ? await this.place.goneForGood(this.deleted) : undefined;
     if (!gone) return this.questions;
     const { folder } = this.place;
-    const about = folder !== undefined && holds(this.path, folder, gone) && this.path.relative(folder, gone);
-    return [{ reason: 'deleteForGood', about: about || gone }, ...this.questions];
+    const { path: file, count, isWhole } = gone;
+    const about = folder !== undefined && holds(this.path, folder, file) && this.path.relative(folder, file);
+    return [{ reason: 'deleteForGood', about: about || file, lost: { count, isWhole } }, ...this.questions];
   }
 
   /** Where a path leads to and where it stands: a link can be deleted, and so can what it leads to. */
-  private notes(places: Folder[], how: { isGoing: boolean; isDeep?: boolean }): void {
+  private notes(places: Folder[], how: Omit<TouchedFiles['files'][number], 'file'>): void {
     this.touched.isOpenEnded ||= places.includes(undefined);
     for (const file of together(places)) if (file) this.touched.files.push({ file, ...how });
   }
@@ -393,11 +398,12 @@ async function shellQuestions(action: ToolAction, place: ChatPlace): Promise<Que
 async function readFileCall({ tool, args, readOnly }: ToolAction, place: ChatPlace): Promise<EffectReader> {
   const reader = new EffectReader(place, {});
   const named = (names: string[]) => names.flatMap((name) => args[name] === undefined ? [] : [args[name]].flat().map(pathOf));
-  const changed = named(['path', 'paths', 'source', 'from', 'destination', 'to', 'target']);
+  const targets = named(['destination', 'to', 'target']);
+  const changed = [...named(['path', 'paths', 'source', 'from']), ...targets];
   if (['read_file', 'get_file_info', 'search', 'list_dir', 'dir_tree', 'file_browser_ui', 'get_allowed_directories'].includes(tool)) {
     for (const file of named(['path', 'paths'])) await reader.reads(file, place.start);
   } else if (['write_file', 'edit_file', 'create_directory', 'move', 'delete'].includes(tool)) {
-    for (const file of changed.length > 0 ? changed : [undefined]) await reader.touches(tool === 'delete' ? 'delete' : 'change', file, place.start, { isMoved: tool === 'move' });
+    for (const file of changed.length > 0 ? changed : [undefined]) await reader.touches(tool === 'delete' ? 'delete' : 'change', file, place.start, tool === 'move' ? { [targets.includes(file) ? 'isTarget' : 'isMoved']: true } : {});
   } else if (!readOnly) reader.questions.push({ reason: 'appUnknown' });
   return reader;
 }
@@ -492,7 +498,7 @@ export async function needsApproval(
     return await isOnlyALook(action, place) ? [] : [any('looks')];
   };
   const [demanded] = await asked(atLeast);
-  if (demanded) return { ask: true, isDemanded: true, question: { reason: demanded.reason, ...(demanded.about ? { about: demanded.about } : {}) } };
+  if (demanded) return { ask: true, isDemanded: true, question: { reason: demanded.reason, ...(demanded.about ? { about: demanded.about } : {}), ...(demanded.lost ? { lost: demanded.lost } : {}) } };
   let changed: Question | undefined;
   for (const question of await asked(level)) {
     const given = question.lasting && permissions.filter(({ reason, only }) => reason === question.reason && covers(only, question, place.isWindows));

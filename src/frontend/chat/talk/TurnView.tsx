@@ -8,6 +8,7 @@ import { useDuration } from '@/frontend/hooks/useDuration';
 import { waitsWords } from '@/frontend/utils/workWords';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatRun } from '@/shared/types/chatPage';
+import { countOfFiles } from '@/shared/utils/talkTurns';
 import type { OwnMessage } from '../store';
 import { DayMark } from './DayMark';
 import { daysWithin } from './days';
@@ -40,7 +41,7 @@ function WorkLine({ turn, isOpen, onToggle }: { turn: TalkTurn; isOpen: boolean;
   const duration = useDuration();
   const { stepCount, files, isCounted } = turn;
   const took = turn.endedAt - turn.startedAt;
-  const changedFiles = files.filter(({ back }) => back === undefined).length;
+  const changedFiles = countOfFiles(files);
   return (
     <FoldLine isOpen={isOpen} onToggle={onToggle}>
       {[

@@ -3,8 +3,9 @@
 import DownloadRounded from '@mui/icons-material/DownloadRounded';
 import { IconButton } from '@mui/material';
 import { useState } from 'react';
+import { classifyAttachment } from '@/shared/chatAttachments/formats';
 import { backWords } from '@/frontend/components/ChangedFiles/backWords';
-import { QuietButton } from '@/frontend/components/ui';
+import { LongList, QuietButton, Said } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { chatService } from '@/frontend/services/chat';
@@ -22,40 +23,88 @@ const words: Record<string, TranslationKey | undefined> = {
   A: 'chat.card.file.new', D: 'chat.card.file.deleted', R: 'chat.card.file.moved',
 };
 
-/** What the agent made of a file, in one line. The person looks at it or takes it back from here. */
-function ChangedFile({ chatId, of: { path, file, status, calls = [], back }, onShow }: {
-  chatId: string;
-  of: TurnFile;
-  onShow: (target: TalkTarget) => void;
-}) {
+/**
+ * Takes changes back, and that back in turn. The button for it only gets other words then, and nothing switches it
+ * off: whoever works with the keyboard stays where they are.
+ */
+function useWayBack(chatId: string) {
   const { t } = useI18n();
   const { isBusy, problem, run } = useDoing();
   const [notes, setNotes] = useState<string[]>([]);
+  return {
+    bringBack: (calls: readonly number[], paths?: string[], onBack?: () => void) => {
+      if (isBusy) return;
+      void run(() => chatService.bringFilesBack(chatId, paths, calls), ({ files }) => {
+        const left = backWords(files, t);
+        setNotes(left);
+        if (left.length === 0) onBack?.();
+      });
+    },
+    said: (
+      <>
+        <div role="status" className={styles.fileNotes}>
+          {notes.length > 0 && <LongList items={notes} itemKey={note => note} first={AT_FIRST}>{note => <p>{note}</p>}</LongList>}
+        </div>
+        <Trouble problem={problem} />
+      </>
+    ),
+  };
+}
+
+/** What the agent made of a file, in one line. The person looks at it or takes it back from here. */
+function ChangedFile({ chatId, of: { path, from, file, status, calls = [], back }, onShow, onSay }: {
+  chatId: string;
+  of: TurnFile;
+  onShow: (target: TalkTarget) => void;
+  onSay: (words: string) => void;
+}) {
+  const { t } = useI18n();
+  const { bringBack, said } = useWayBack(chatId);
   const letter = status[0].toUpperCase();
   const isUndone = back !== undefined;
-  const show = () => onShow({ kind: 'file', path });
-  const bringBack = (whole: string, before: number[]) =>
-    run(() => chatService.bringFilesBack(chatId, [whole], before), ({ files }) => setNotes(backWords(files, t)));
+  const undone = t('chat.card.file.undone', { file: path });
+  const done = from ? t('chat.card.file.movedFrom', { from, file: path }) : t(words[letter] ?? 'chat.card.file.changed', { file: path });
+  const canShow = letter === 'M' && classifyAttachment(path).family === 'text';
+  const show = () => onShow({ kind: 'file', path: file ?? path });
+  const named = (label: string) => ({ children: label, 'aria-label': `${label}: ${path}`, size: 'small' as const });
   return (
     <li className={styles.changed}>
       <button type="button" className={styles.file} onClick={show}>
-        <span className={styles.path}>{t(isUndone ? 'chat.card.file.undone' : words[letter] ?? 'chat.card.file.changed', { file: path })}</span>
+        <span className={styles.path}>{isUndone ? undone : done}</span>
       </button>
       {file && (
         <span className={styles.fileButtons}>
-          {!isUndone && letter === 'M' && <QuietButton size="small" onClick={show}>{t('chat.card.file.changes')}</QuietButton>}
-          {!isUndone && (letter === 'A' || letter === 'R') && (
-            <QuietButton size="small" href={withWorkspaceUrl(chatService.fileUrl(chatId, file))} target="_blank" rel="noopener">{t('files.open')}</QuietButton>
+          {!isUndone && canShow && <QuietButton {...named(t('chat.card.file.changes'))} onClick={show} />}
+          {!isUndone && !canShow && letter !== 'D' && (
+            <QuietButton {...named(t('files.open'))} href={withWorkspaceUrl(chatService.fileUrl(chatId, file))} target="_blank" rel="noopener" />
           )}
-          {!isUndone && calls.length > 0 && (
-            <QuietButton size="small" changes disabled={isBusy} onClick={() => void bringBack(file, calls)}>{t('ui.undo')}</QuietButton>
+          {(isUndone || calls.length > 0) && (
+            <QuietButton
+              {...named(t(isUndone ? 'ui.redo' : 'ui.undo'))}
+              changes
+              onClick={() => bringBack(isUndone ? [back] : calls, [file], () => onSay(isUndone ? done : undone))}
+            />
           )}
-          {isUndone && <QuietButton size="small" changes disabled={isBusy} onClick={() => void bringBack(file, [back])}>{t('files.keepAfterAll')}</QuietButton>}
         </span>
       )}
-      <div role="status" className={styles.fileNotes}>{notes.map(note => <p key={note}>{note}</p>)}</div>
-      <Trouble problem={problem} />
+      {said}
     </li>
+  );
+}
+
+/** Takes back everything the turn changed, and that back in turn. */
+function AllFiles({ chatId, files }: { chatId: string; files: readonly TurnFile[] }) {
+  const { t } = useI18n();
+  const { bringBack, said } = useWayBack(chatId);
+  const known = files.filter(({ file, calls }) => file && calls);
+  if (known.length < 2) return null;
+  const isUndone = known.every(({ back }) => back !== undefined);
+  const calls = new Set(known.flatMap(({ calls: made, back }) => isUndone ? back! : made!));
+  return (
+    <>
+      <QuietButton changes onClick={() => bringBack([...calls])}>{t(isUndone ? 'files.redoAll' : 'files.undoAll')}</QuietButton>
+      {said}
+    </>
   );
 }
 
@@ -96,16 +145,23 @@ export function FilesCard({ id, chatId, files, saved, onShow }: {
 }) {
   const { tp } = useI18n();
   const [showsAll, showAll] = useUnfold([id]);
-  const shown = showsAll ? files : files.slice(0, AT_FIRST);
-  const rest = files.length - shown.length;
+  const [said, setSaid] = useState<string>();
+  const count = files.reduce((sum, { others }) => sum + 1 + (others?.count ?? 0), 0);
+  const isLong = count > files.length;
+  const shown = showsAll && !isLong ? files : files.slice(0, AT_FIRST);
+  const rest = count - shown.length;
   return (
     <div className={styles.files}>
       {shown.length > 0 && (
-        <ul className={styles.list} aria-label={tp('chat.talk.filesChanged', files.length)}>
-          {shown.map(file => <ChangedFile key={file.path} chatId={chatId} of={file} onShow={onShow} />)}
+        <ul className={styles.list} aria-label={tp('chat.talk.filesChanged', count)}>
+          {shown.map(file => <ChangedFile key={file.path} chatId={chatId} of={file} onShow={onShow} onSay={setSaid} />)}
         </ul>
       )}
-      {rest > 0 && <QuietButton onClick={showAll}>{tp('chat.card.moreFiles', rest)}</QuietButton>}
+      <div className={styles.allFiles}>
+        {rest > 0 && <QuietButton onClick={isLong ? () => onShow({ kind: 'files' }) : showAll}>{tp('chat.card.moreFiles', rest)}</QuietButton>}
+        <AllFiles chatId={chatId} files={files} />
+      </div>
+      <Said>{said}</Said>
       {saved.length > 0 && <SavedFiles files={saved} />}
     </div>
   );

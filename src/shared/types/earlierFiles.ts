@@ -1,6 +1,9 @@
 /** How a file was before an AI changed it, and the way back (docs/architecture/earlier-files.md). */
 export type FileChangeKind = 'new' | 'changed' | 'moved' | 'deleted';
 
+/** What a call is about to do with a file. What is only moved comes back by getting its earlier name again. */
+export type FileFate = 'changed' | 'deleted' | 'moved';
+
 /** A file a step of the talk changed. */
 export interface ChangedFileInTalk {
   /** As a person reads it: from the folder of the chat on, whole when it lies somewhere else. */
@@ -14,6 +17,8 @@ export interface ChangedFileInTalk {
   call?: number;
   /** The person took it back, with this change. */
   back?: number;
+  /** So many files the same call changed are not named. `back`: they were taken back too, with this change. */
+  others?: { count: number; back?: number };
 }
 
 /** What the steps of one turn made of a file together. */
@@ -46,10 +51,14 @@ export interface FileChange {
 
 export interface FileChanges {
   files: FileChange[];
+  /** What was changed and differs no more. */
+  asBefore: Array<Pick<FileChange, 'path' | 'shown'>>;
   /** A command or an app ran that can also have changed files FLUJO does not see. */
   isElsewhere: boolean;
   /** A program one of the calls started is still at work. */
   goesOn: boolean;
+  /** The talk names changed files, but nothing about them is kept with this chat. */
+  isForgotten: boolean;
 }
 
 export interface ChangedLine {
@@ -79,8 +88,9 @@ export interface FileStep {
 /**
  * `beside`: the person had changed the file since, so the earlier one lies next to it. `stays`: the person's version
  * is what is there. `notKept`: FLUJO does not keep the earlier one any more. `held`: another program has it open.
+ * `noRoom`: the disk has no room for it, or for keeping what is there now.
  */
-export type BroughtBack = 'back' | 'beside' | 'stays' | 'notKept' | 'held';
+export type BroughtBack = 'back' | 'beside' | 'stays' | 'notKept' | 'held' | 'noRoom';
 
 export interface BroughtBackFile {
   path: string;

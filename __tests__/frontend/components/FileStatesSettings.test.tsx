@@ -68,11 +68,21 @@ it('says when the disk has no room for another earlier state', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent(/^The disk is full/);
 });
 
+it('says so when the files other programs changed cannot be read', async () => {
+  const answer = global.fetch;
+  global.fetch = jest.fn(async (url: string, init?: RequestInit) => (
+    url === '/api/snapshots?apart' ? { ok: false, status: 500, json: async () => ({ error: 'boom' }) } : answer(url, init)
+  )) as never;
+  render(<FileStatesSettings />);
+  expect(await screen.findByRole('heading', { name: 'Changed without a chat' })).toBeInTheDocument();
+  expect(await screen.findByRole('alert')).not.toHaveTextContent('boom');
+});
+
 it('lists what programs outside FLUJO changed, and brings a file back', async () => {
   apart = [changedFile('Brief.txt', { shown: '/work/Brief.txt', isChangedSince: true })];
   render(<FileStatesSettings />);
   expect(await screen.findByText('/work/Brief.txt')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Undo: /work/Brief.txt' }));
   expect(await screen.findByText(/lies next to it: \/work\/Brief \(2026-12-26 14\.30\)\.txt/)).toBeInTheDocument();
   expect(calls).toEqual([['/api/snapshots', { bringBack: ['/work/Brief.txt'] }]]);
 });

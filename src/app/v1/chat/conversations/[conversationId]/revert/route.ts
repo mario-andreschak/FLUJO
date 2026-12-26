@@ -19,7 +19,8 @@ import { rememberTakenOut } from '@/backend/execution/flow/chatOutbox';
 import { removeFromChat } from '@/backend/execution/flow/removeFromChat';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { noteCorrection } from '@/backend/execution/flow/chatVersions';
-import { bringBackFiles, changedFiles } from '@/backend/services/earlierFiles/changedFiles';
+import { messageText } from '@/utils/shared/edgeConditions';
+import { bringBackFiles, changedFiles, differencesOf } from '@/backend/services/earlierFiles/changedFiles';
 import type { BroughtBackFiles, FileChange } from '@/shared/types/earlierFiles';
 import { StorageKey } from '@/shared/types/storage';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -189,6 +190,7 @@ async function putFilesBackAgain(chat: string, { back, undo, since, held = {} }:
   return NextResponse.json({ filesLeft: namesOf(heldOf(files)) });
 }
 
+/** What going back to a message would change, or with `path` the lines of one of these files. */
 async function GET_handler(
   request: NextRequest,
   { params }: { params: Promise<{ conversationId: string }> },
@@ -198,6 +200,7 @@ async function GET_handler(
   const { conversationId } = await params;
   const messageId = request.nextUrl.searchParams.get('messageId');
   if (!messageId) return NextResponse.json({ error: 'messageId is required' }, { status: 400 });
+  const path = request.nextUrl.searchParams.get('path');
   const state = await loadConversationState(conversationId);
   if (!state) return NextResponse.json(refusal('chat-gone', 'Conversation not found'), { status: 404 });
   const refused = refusedForMemoryAgent(request, state);
@@ -205,6 +208,7 @@ async function GET_handler(
   if (state.status && ACTIVE_STATUSES.has(state.status)) return runningConflict();
   return withRestoreContext(conversationId, messageId, async context => {
     if (!context) return NextResponse.json(refusal('message-gone', 'Message not found in conversation'), { status: 404 });
+    if (path) return NextResponse.json((await differencesOf({ chat: conversationId, since: context.since }, [path])).get(path) ?? { added: 0, removed: 0, lines: [] });
     return NextResponse.json((await buildPlan(conversationId, context)).preview);
   });
 }

@@ -31,9 +31,11 @@ function Inside({ folders, files, onOpen }: Pick<FolderContent, 'folders' | 'fil
     <>
       <FolderRows folders={folders.filter(folder => !isHidden(folder))} onOpen={onOpen} />
       {files.length > 0 && (
-        <CutText component="p" lines={2} className={styles.filesInside}>
-          {tp('chat.setup.filesInside', files.length, { names: files.slice(0, FILES_NAMED).join(', ') })}
-        </CutText>
+        <div className={styles.filesInside}>
+          <CutText component="p" lines={2}>
+            {tp('chat.setup.filesInside', files.length, { names: files.slice(0, FILES_NAMED).join(', ') })}
+          </CutText>
+        </div>
       )}
       {hidden.length > 0 && <Fold title={tp('chat.setup.hiddenFolders', hidden.length)}><FolderRows folders={hidden} onOpen={onOpen} /></Fold>}
     </>

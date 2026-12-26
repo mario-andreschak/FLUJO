@@ -4,8 +4,8 @@ import type { AskedKind } from '@/shared/types/approval';
 import { asFile, isPosix, readShellLine, turnsOf, type LinePart, type PlainCommand, type ShellGrammar, type Word } from './shellLine';
 
 export type Effect =
-  /** `isMoved`: it gets another name or place, and what is in it stays as it is. `isDeep`: also in the folders below. */
-  | { kind: 'delete' | 'change' | 'read'; path: Word; isMoved?: true; isDeep?: true }
+  /** `isMoved`: it gets another name or place, and what is in it stays as it is. `isTarget`: that name or place. `isDeep`: also in the folders below. */
+  | { kind: 'delete' | 'change' | 'read'; path: Word; isMoved?: true; isTarget?: true; isDeep?: true }
   /** Shows that something is there, not what is in it. */
   | { kind: 'names'; path: Word }
   /** Goes to one of these folders. */
@@ -145,7 +145,18 @@ const copies: Rule = (call) => {
 
 const moves: Rule = (call) => {
   const paths = [...everyValue(call.args, '-S --suffix').filter((word) => call.grammar !== 'cmd' || !word?.startsWith('/')), ...valuesOf(call.args, '-t')];
-  return call.fed && paths.length === 0 ? [runsUnknown(call)] : [...read(paths), ...change(paths.map(asFile)).map((effect) => ({ ...effect, isMoved: true }) as Effect)];
+  if (call.fed && paths.length === 0) return [runsUnknown(call)];
+  const named = valuesOf(call.args, '-t --target-directory -Destination -NewName');
+  const isRename = /^ren/.test(call.program) || call.program === 'rni';
+  // On Linux `rename` takes what to replace in the names, and then only files.
+  const targets = named.length > 0 || (isRename && isPosix(call.grammar)) ? named : paths.slice(1).slice(-1);
+  const moved = paths.filter((path) => !targets.includes(path));
+  // A new name counts from the folder the file lies in.
+  const besides = isRename ? moved.flatMap((path) => targets.flatMap((target) => path && target && /[\\/]/.test(path) && !/[\\/]/.test(target) ? [path.replace(/[^\\/]*$/, '') + target] : [])) : [];
+  return [
+    ...read(paths), ...change(moved.map(asFile)).map((effect) => ({ ...effect, isMoved: true }) as Effect),
+    ...change([...targets, ...besides].map(asFile)).map((effect) => ({ ...effect, isTarget: true }) as Effect),
+  ];
 };
 
 /** A link inside the folder that points out of it would hide what the next command changes or reads. */

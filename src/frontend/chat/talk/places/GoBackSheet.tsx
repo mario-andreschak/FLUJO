@@ -1,9 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { ButtonRow, MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
+import { FileLines } from '@/frontend/components/ChangedFiles/FileLines';
+import { Loaded } from '@/frontend/components/shared/Loaded';
+import { ButtonRow, Fold, LongList, MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useReading } from '@/frontend/hooks/useReading';
 import type { TranslationKey, Translator } from '@/frontend/i18n';
+import { chatService } from '@/frontend/services/chat';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { FileChange } from '@/shared/types/earlierFiles';
 import type { RestoreMode, RevertPreview } from '../../api';
@@ -31,15 +35,23 @@ function fateOf({ kind, from, canComeBack, isChangedSince, isUnsure }: FileChang
   return from ? t('chat.goBack.fileMoves', { path: from }) : t(fates[kind] ?? 'chat.goBack.fileAsBefore');
 }
 
+/** What going back undoes in one file. */
+function Differences({ chatId, messageId, path }: { chatId: string; messageId: string; path: string }) {
+  const { t } = useI18n();
+  const reading = useReading(path, asked => chatService.previewRevertOfFile(chatId, messageId, asked));
+  return <Loaded from={reading} failed={t('chat.details.notRead')}>{lines => <FileLines of={lines} />}</Loaded>;
+}
+
 /** What goes and what comes back. */
-function Preview({ preview, mode, isMine, onMode }: {
+function Preview({ chatId, preview, mode, isMine, onMode }: {
+  chatId: string;
   preview: RevertPreview;
   mode: RestoreMode;
   isMine: boolean;
   onMode: (mode: RestoreMode) => void;
 }) {
   const { t, tp, formatList } = useI18n();
-  const { files, isElsewhere, seen } = preview;
+  const { messageId, files, isElsewhere, seen } = preview;
   const hasFiles = files.length > 0;
   const goes = [
     ...(seen.own ? [tp('chat.goBack.own', seen.own)] : []),
@@ -70,14 +82,15 @@ function Preview({ preview, mode, isMine, onMode }: {
       {hasFiles && mode !== 'chat-only' && (
         <>
           <h3>{tp('chat.goBack.files', files.length)}</h3>
-          <ul className={styles.files}>
-            {files.map(file => (
-              <li key={file.path}>
-                <span className={styles.path}>{file.shown}</span>
-                <span>{fateOf(file, t)}</span>
-              </li>
-            ))}
-          </ul>
+          <div className={styles.files}>
+            <LongList items={files} itemKey={file => file.path} label={tp('chat.goBack.files', files.length)}>
+              {file => (
+                <Fold title={<span className={styles.fileLine}><span className={styles.path}>{file.shown}</span><span>{fateOf(file, t)}</span></span>}>
+                  <Differences chatId={chatId} messageId={messageId} path={file.path} />
+                </Fold>
+              )}
+            </LongList>
+          </div>
         </>
       )}
       {isElsewhere && <p className={styles.note}>{t('files.elsewhere')}</p>}
@@ -141,10 +154,10 @@ export function GoBackSheet({ chatId, message, isMine, onDone, onClose }: GoBack
         {isWorking && <Trouble problem={notStopped} />}
         {!isWorking && !preview && !notRead && <p role="status">{t('chat.goBack.reading')}</p>}
         {!isWorking && preview === 'nothing-behind' && <p>{t('chat.goBack.nothingBehind')}</p>}
-        {known && <Preview preview={known} mode={mode} isMine={isMine} onMode={setChosen} />}
+        {known && <Preview chatId={chatId} preview={known} mode={mode} isMine={isMine} onMode={setChosen} />}
         {!isWorking && <Trouble problem={notRead} onAgain={() => void read()} />}
         <Trouble problem={problem} />
-        <ButtonRow>
+        <ButtonRow className={styles.buttons}>
           {isWorking && <MainButton disabled={wasStopped} onClick={stop}>{t('chat.goBack.stopFirst')}</MainButton>}
           {known && <MainButton disabled={isBusy} onClick={start}>{t('chat.goBack.start')}</MainButton>}
           <QuietButton onClick={close}>{t('chat.card.cancel')}</QuietButton>

@@ -186,7 +186,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
 
   } else { // stateSource is 'storage' or 'memory'
     if (data.messages && data.messages.length > 0) {
-      const normalizedInputMessages = stampTurnClock(admitted(data.messages), sharedState.messages);
+      const normalizedInputMessages = stampTurnClock(admitted(data.messages), sharedState.messages, getHarnessExecution()?.begunAt);
       if (input.resumeAsNewTurn) {
         sharedState.messages = [...sharedState.messages.filter(({ id }) => !admittedMessageIds.has(id)), ...normalizedInputMessages];
         const lastUser = [...normalizedInputMessages].reverse().find(m => m.role === 'user');

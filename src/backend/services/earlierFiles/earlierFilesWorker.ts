@@ -1,7 +1,8 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
-import type { BroughtBack, FileChangeKind } from '@/shared/types/earlierFiles';
+import type { BroughtBack, FileChangeKind, FileFate } from '@/shared/types/earlierFiles';
+import { abortable } from '@/utils/abortable';
 import { createLogger } from '@/utils/logger';
 import { getDataDir } from '@/utils/paths';
 import { bindToCurrentWorkspace, getWorkspaceDataDir, WORKSPACE_SUBTREES } from '@/utils/workspace';
@@ -35,8 +36,15 @@ export interface CallFacts {
 
 export interface NamedFile {
   file: string;
-  /** It is about to be deleted or moved. */
-  isGoing: boolean;
+  how: FileFate;
+}
+
+/** What nobody could bring back. */
+export interface LostFiles {
+  count: number;
+  /** The first of them, or the folder when everything in it would be lost. */
+  path: string;
+  isWhole: boolean;
 }
 
 export interface KeptText {
@@ -79,10 +87,9 @@ export interface AdoptedFile {
 /** What the worker can be asked, and its answers. */
 interface Questions {
   begin: { ask: { call: CallFacts; named: NamedFile[]; folders: string[]; wait: number }; answer: { id: number; notKept: string[] } };
-  end: { ask: { call: number; goesOn?: boolean; isAlone?: boolean }; answer: { count: number; isNews: boolean } };
-  leftAlone: { ask: { calls: number[] }; answer: void };
+  end: { ask: { call: number; goesOn?: boolean }; answer: { count: number; isNews: boolean } };
   prepare: { ask: { folders: string[] }; answer: void };
-  list: { ask: { selection: Selection }; answer: { files: ListedFile[]; isElsewhere: boolean; goesOn: boolean } };
+  list: { ask: { selection: Selection }; answer: { files: ListedFile[]; isElsewhere: boolean; goesOn: boolean; asBefore: string[] } };
   steps: { ask: { selection: Selection; file: string }; answer: Step[] };
   texts: { ask: { selection: Selection; files: string[] }; answer: Array<{ path: string; was: KeptText; now: KeptText }> };
   bringBack: {
@@ -93,7 +100,7 @@ interface Questions {
   isAtWork: { ask: { folder: string }; answer: boolean };
   cutOff: { ask: { conversation: string; toolCalls: string[] }; answer: string[] };
   adopt: { ask: { call: CallFacts; at: number; files: Array<{ path: string; was: AdoptedFile | null; now: AdoptedFile | null }> }; answer: number };
-  wouldBeGone: { ask: { files: string[] }; answer: Array<{ path: string; why: 'large' | 'unreadable'; size?: number }> };
+  wouldBeGone: { ask: { files: string[] }; answer: LostFiles | undefined };
   status: { ask: Record<never, never>; answer: { count: number; size: number; most: number; oldest?: number; isFull: boolean } };
   clean: { ask: Record<never, never>; answer: void };
   forgetChat: { ask: { chat: string }; answer: void };
@@ -102,10 +109,21 @@ interface Questions {
 
 type News =
   | { type: 'opened' }
+  | { type: 'here' }
   | { type: 'trouble'; text: string }
   | { type: 'answer'; number: number; answer?: unknown; error?: string };
 
+interface WhileWaiting<Name extends keyof Questions> {
+  signal?: AbortSignal;
+  /** The answer came after nobody waited for it any more. */
+  onLate?: (answer: Questions[Name]['answer']) => void;
+}
+
 class WorkerGone extends Error {}
+
+const KNOCK_MS = 1000;
+/** A disk that hangs, such as one in the network, holds the whole thread up. After so many knocks nobody waits for it. */
+const KNOCKS = 10;
 
 /** The folder of this workspace the earlier states of files lie in. */
 export const earlierFilesFolder = (): string => path.join(getWorkspaceDataDir(), 'snapshots');
@@ -120,7 +138,13 @@ function ownFolders(): string[] {
 class EarlierFiles {
   private worker?: Worker;
   private starting?: Promise<Worker>;
+  private hasStarted = false;
   private isClosed = false;
+  /** Who waits before a tool may run, and how often the thread was knocked at since it was heard last. */
+  private waiting = 0;
+  private unanswered = 0;
+  private knocking?: NodeJS.Timeout;
+  private silence = new AbortController();
   private lastNumber = 0;
   private readonly asked = new Map<number, { resolve(answer: unknown): void; reject(error: Error): void }>();
   private readonly folder = earlierFilesFolder();
@@ -138,11 +162,12 @@ class EarlierFiles {
   private async launch(): Promise<Worker> {
     const worker = new Worker(EARLIER_FILES_WORKER_SOURCE, {
       eval: true,
-      workerData: { folder: this.folder },
+      workerData: { folder: this.folder, isAgain: this.hasStarted },
       // The one experimental thing in this thread is node:sqlite, and it says so at every start.
       execArgv: ['--disable-warning=ExperimentalWarning'],
     });
     this.worker = worker;
+    this.hasStarted = true;
     worker.on('message', (news: News) => this.take(news));
     worker.on('error', error => log.warn('The keeper of earlier files stopped. It starts again with the next question.', error));
     worker.on('exit', () => {
@@ -165,6 +190,37 @@ class EarlierFiles {
     }
   }
 
+  /** For what a tool waits for: it goes on when somebody stops it, and when the thread does not answer any more. */
+  async askBeforeCall<Name extends keyof Questions>(type: Name, question: Questions[Name]['ask'], { signal, onLate }: WhileWaiting<Name>): Promise<Questions[Name]['answer']> {
+    const until = signal ? AbortSignal.any([signal, this.silence.signal]) : this.silence.signal;
+    const answer = this.ask(type, question);
+    this.waiting += 1;
+    this.knocking ??= setInterval(() => this.knock(), KNOCK_MS);
+    try {
+      return await abortable(answer, until);
+    } catch (error) {
+      if (until.aborted && onLate) answer.then(onLate, () => undefined);
+      throw error;
+    } finally {
+      this.waiting -= 1;
+      if (this.waiting === 0) {
+        clearInterval(this.knocking);
+        this.knocking = undefined;
+      }
+    }
+  }
+
+  private knock(): void {
+    if (this.unanswered < KNOCKS) {
+      this.unanswered += 1;
+      this.worker?.postMessage({ type: 'there' });
+      return;
+    }
+    const silence = this.silence;
+    this.silence = new AbortController();
+    silence.abort(new Error('The keeper of earlier files does not answer.'));
+  }
+
   async close(): Promise<void> {
     this.isClosed = true;
     await this.worker?.terminate();
@@ -180,7 +236,8 @@ class EarlierFiles {
   }
 
   private take(news: News): void {
-    if (news.type === 'opened') return;
+    this.unanswered = 0;
+    if (news.type === 'opened' || news.type === 'here') return;
     if (news.type === 'trouble') {
       log.warn('Keeping earlier files goes on, but something did not work.', news.text);
       return;
@@ -204,6 +261,10 @@ function keeper(): EarlierFiles {
 
 export function askEarlierFiles<Name extends keyof Questions>(type: Name, question: Questions[Name]['ask']): Promise<Questions[Name]['answer']> {
   return keeper().ask(type, question);
+}
+
+export function askEarlierFilesBeforeCall<Name extends keyof Questions>(type: Name, question: Questions[Name]['ask'], waiting: WhileWaiting<Name> = {}): Promise<Questions[Name]['answer']> {
+  return keeper().askBeforeCall(type, question, waiting);
 }
 
 const isAnythingKept = () => fs.readdir(earlierFilesFolder()).then(names => names.length > 0, () => false);

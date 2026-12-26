@@ -8,6 +8,7 @@ import { canonicalRealpath } from '@/utils/realpath';
 import { fileErrorCode } from '@/utils/transientFileRetry';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { createLogger } from '@/utils/logger';
+import type { LostFiles } from '@/backend/services/earlierFiles/earlierFilesWorker';
 import type { ChatPlace, TouchedFiles } from './needsApproval';
 
 const log = createLogger('backend/services/approvals/chatPlace');
@@ -17,7 +18,7 @@ const isWindows = process.platform === 'win32';
 const shareOf = (file: string) => (isWindows ? /^[\\/]{2}(?![?.][\\/])[^\\/]+[\\/]+[^\\/]+/.exec(file)?.[0].toLowerCase() : undefined);
 
 /** Follows every link of a path, also when its end does not exist yet, as a program that writes there would. */
-async function leadsTo(file: string): Promise<string | undefined> {
+export async function leadsTo(file: string): Promise<string | undefined> {
   const missing: string[] = [];
   for (let at = file; ;) {
     try {
@@ -47,17 +48,18 @@ async function foldersIn(folder: string): Promise<string[] | undefined> {
 }
 
 /** When nothing can be kept, everything that is there would be gone. */
-async function goneForGood(files: TouchedFiles['files']): Promise<string | undefined> {
-  const [{ askEarlierFiles }, { filesNamed }] = await Promise.all([
+async function goneForGood(files: TouchedFiles['files']): Promise<LostFiles | undefined> {
+  const [{ askEarlierFilesBeforeCall }, { filesNamed }] = await Promise.all([
     import('@/backend/services/earlierFiles/earlierFilesWorker'), import('@/backend/services/earlierFiles/namedFiles'),
   ]);
-  const named = (await Promise.all(files.map(filesNamed))).flat().map(({ file }) => file);
+  const named = (await filesNamed(files)).map(({ file }) => file);
   try {
-    return (await askEarlierFiles('wouldBeGone', { files: named }))[0]?.path;
+    return await askEarlierFilesBeforeCall('wouldBeGone', { files: named });
   } catch (error) {
     log.warn('Nobody could say whether FLUJO can bring these files back', error);
-    const areThere = await Promise.all(named.map((file) => fs.lstat(file).then(() => true, () => false)));
-    return named.find((_file, index) => areThere[index]);
+    const stats = await Promise.all(named.map((file) => fs.lstat(file).catch(() => undefined)));
+    const there = named.filter((_file, index) => stats[index]);
+    return there.length > 0 ? { count: there.length, path: there[0], isWhole: there.length === 1 && stats[named.indexOf(there[0])]!.isDirectory() } : undefined;
   }
 }
 
@@ -90,7 +92,7 @@ export async function chatPlaceOf(conversationId: string | undefined, rootConver
     leadsTo: async (file) => (isOtherComputer(file) ? path.normalize(file) : leadsTo(file)),
     foldersIn: async (folder) => (isOtherComputer(folder) ? undefined : foldersIn(folder)),
     exists: (file) => fs.access(file).then(() => true, () => false),
-    goneForGood,
+    goneForGood: (files) => goneForGood(files.filter(({ file }) => !isOtherComputer(file))),
     ownPort: ownPort(),
   };
 }

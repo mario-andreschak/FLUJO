@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { openEarlierFilesFolder } from '@/backend/services/earlierFiles/openFolder';
+import { earlierFilesFolder } from '@/backend/services/earlierFiles/earlierFilesWorker';
+import { openFolder } from '@/backend/services/earlierFiles/openFolder';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
@@ -13,7 +14,7 @@ async function POST_handler(request: Request) {
   if (notLocal) return notLocal;
 
   try {
-    await openEarlierFilesFolder();
+    await openFolder(earlierFilesFolder());
     return NextResponse.json({ ok: true });
   } catch {
     return NextResponse.json(

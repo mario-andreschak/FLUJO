@@ -5,15 +5,16 @@ import { fileURLToPath } from 'node:url';
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { realFolderOf } from '@/backend/services/approvals/chatPlace';
+import type { TouchedFiles } from '@/backend/services/approvals/needsApproval';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { linkedMachineAtWork, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { noteFileChanges } from '@/backend/services/fleet/machineChanges';
 import { programsHaveEnded, runOfOwnerScope, saysProgramGoesOn } from '@/backend/services/mcp/ownerScope';
 import { toolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
-import type { FileChangeKind } from '@/shared/types/earlierFiles';
+import type { ChangedFileInTalk, FileChangeKind } from '@/shared/types/earlierFiles';
 import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
-import { askEarlierFiles, type CallFacts, type NamedFile } from './earlierFilesWorker';
+import { askEarlierFiles, askEarlierFilesBeforeCall, type CallFacts, type NamedFile } from './earlierFilesWorker';
 import { filesNamed } from './namedFiles';
 import { shownPaths } from './shownPaths';
 
@@ -30,7 +31,7 @@ const WAIT_MS = 2000;
 const TELL_AFTER_MS = 1000;
 /** Looking takes no more of the time than one part in so many. */
 const REST_FOR_EACH_LOOK = 20;
-/** The talk names these; the details list all. */
+/** The talk names these and says how many others there are; the details list all. */
 const NAMED_IN_TALK = 200;
 const statusOf: Record<FileChangeKind, string> = { new: 'A', changed: 'M', moved: 'R', deleted: 'D' };
 
@@ -42,6 +43,8 @@ export interface CallOnFiles {
   callerNodeId?: string;
   ownerScope?: string;
   marks: () => Promise<ToolAnnotations | undefined>;
+  /** Somebody stops the call. */
+  signal?: AbortSignal;
 }
 
 export interface KeptCall {
@@ -62,16 +65,19 @@ const isInside = (folder: string, file: string) => {
   return !/^\.\.([\\/]|$)/.test(rest) && !path.isAbsolute(rest);
 };
 
-const GOES = /delete|remove|unlink|trash|move|rename/i;
+const MOVES = /move|rename/i, DELETES = /delete|remove|unlink|trash/i;
+const IS_TARGET = /dest|target|new|^to$/i;
 const SAYS_WHERE = /path|file|folder|dir|dest|source|target|output|^(to|from)$/i;
 
 /** The files the arguments of an app of somebody else name. */
-function namedByApp(tool: string, args: Record<string, unknown>, start: string): NamedFile[] {
-  return Object.entries(args).flatMap(([key, value]) => [value].flat().flatMap((word): NamedFile[] => {
+function namedByApp(tool: string, args: Record<string, unknown>, start: string): TouchedFiles['files'] {
+  return Object.entries(args).flatMap(([key, value]) => [value].flat().flatMap((word): TouchedFiles['files'] => {
     if (typeof word !== 'string' || word.length === 0 || /[\n\0]/.test(word)) return [];
-    if (/^file:/i.test(word) && URL.canParse(word)) return [{ file: fileURLToPath(word), isGoing: GOES.test(tool) }];
-    if (!path.isAbsolute(word) && !(SAYS_WHERE.test(key) && !/^[a-z][\w+.-]+:/i.test(word))) return [];
-    return [{ file: path.resolve(start, word), isGoing: GOES.test(tool) }];
+    const isUrl = /^file:/i.test(word) && URL.canParse(word);
+    if (!isUrl && !path.isAbsolute(word) && !(SAYS_WHERE.test(key) && !/^[a-z][\w+.-]+:/i.test(word))) return [];
+    const file = isUrl ? fileURLToPath(word) : path.resolve(start, word);
+    if (MOVES.test(tool)) return [IS_TARGET.test(key) ? { file, how: 'changed', isTarget: true } : { file, how: 'moved' }];
+    return [{ file, how: DELETES.test(tool) ? 'deleted' : 'changed' }];
   }));
 }
 
@@ -101,8 +107,8 @@ async function touchedBy({ serverName, toolName, args, conversationId, marks }: 
     if (place.folder) prepare(place.folder);
     return undefined;
   }
-  const files = (await Promise.all(touched.files.map(filesNamed))).flat();
-  const isLookedAt = await Promise.all(files.map(async ({ file, isGoing }) => !isGoing && await isFolder(file)));
+  const files = await filesNamed(touched.files);
+  const isLookedAt = await Promise.all(files.map(async ({ file, how }) => how === 'changed' && await isFolder(file)));
   const wanted = action.kind === 'files' ? [] : [...(place.folder ? [place.folder] : []), ...touched.folders];
   const all = [...new Set([...wanted, ...files.filter((_file, index) => isLookedAt[index]).map(({ file }) => file)])];
   /** Everything a person has lies below these; nobody waits until all of that is compared. */
@@ -149,42 +155,30 @@ async function tell(call: number, facts: CallFacts, folders: string[]): Promise<
   for (const conversationId of new Set([facts.conversation, facts.chat])) {
     if (!conversationId) continue;
     const shown = await shownPaths(conversationId);
-    const named = files.slice(0, NAMED_IN_TALK).map(({ path: file, kind, from }) => ({
+    const named = files.slice(0, NAMED_IN_TALK).map(({ path: file, kind, from }): ChangedFileInTalk => ({
       path: shown(file), file, status: statusOf[kind], call, ...(from ? { from: shown(from) } : {}),
     }));
+    if (files.length > named.length) named.at(-1)!.others = { count: files.length - named.length };
     executionEventBus.emit(conversationId, {
-      type: 'files:changed', files: named, count: files.length,
+      type: 'files:changed', files: named,
       ...(facts.toolCall && conversationId === facts.conversation ? { toolCallId: facts.toolCall } : {}),
     });
   }
 }
 
-interface Followed {
-  call: number;
-  ownerScope?: string;
-  /** How often it was said that a program goes on. */
-  said: number;
-}
-const host = globalThis as typeof globalThis & { __flujoFollowedPrograms?: Map<string, Followed> };
-/** The programs FLUJO waits for, by the app and whose call it was. */
-const followed = host.__flujoFollowedPrograms ??= new Map<string, Followed>();
+const host = globalThis as typeof globalThis & { __flujoFollowedPrograms?: Map<string, number> };
+/** The programs FLUJO waits for, by the app and whose call it was: how often it was said that one goes on. */
+const followed = host.__flujoFollowedPrograms ??= new Map<string, number>();
 
 /** Waits until the programs of a caller have ended. An app that cannot wait answers at once. */
 async function untilEnded(caller: string, { serverName, ownerScope, callerNodeId }: CallOnFiles): Promise<void> {
   let said: number | undefined;
   let isKnown: boolean;
   do {
-    said = followed.get(caller)?.said;
+    said = followed.get(caller);
     isKnown = await runForLinkedMachine(undefined, () => programsHaveEnded(serverName, ownerScope, callerNodeId));
-  } while (isKnown && followed.get(caller)?.said !== said);
+  } while (isKnown && followed.get(caller) !== said);
   followed.delete(caller);
-}
-
-/** The work of a run is over. What the programs it left running change from now on can also be the person's own. */
-export async function workIsOver(ownerScope: string | undefined): Promise<void> {
-  const calls = [...followed.values()].filter(one => ownerScope !== undefined && one.ownerScope === ownerScope).map(({ call }) => call);
-  if (calls.length === 0) return;
-  await askEarlierFiles('leftAlone', { calls }).catch(error => log.warn('What programs change after the work is over could not be told apart', error));
 }
 
 /** Before a call: keeps the files it can change. Nothing here ever stops a call. */
@@ -195,7 +189,10 @@ export async function keepFilesOfCall(made: CallOnFiles): Promise<KeptCall | und
     const touched = await touchedBy(made, facts.chat);
     if (!touched) return undefined;
     folders = touched.folders;
-    const begun = await askEarlierFiles('begin', { call: { ...facts, isElsewhere: touched.isElsewhere }, named: touched.named, folders, wait: WAIT_MS });
+    const begun = await askEarlierFilesBeforeCall('begin', { call: { ...facts, isElsewhere: touched.isElsewhere }, named: touched.named, folders, wait: WAIT_MS }, {
+      signal: made.signal,
+      onLate: ({ id: late }) => void askEarlierFiles('end', { call: late }).catch(error => log.debug('A call nobody waited for was not ended', error)),
+    });
     id = begun.id;
     if (begun.notKept.length > 0) log.warn(`${begun.notKept.length} file(s) could not be kept before ${made.serverName}/${made.toolName}`);
   } catch (error) {
@@ -204,10 +201,9 @@ export async function keepFilesOfCall(made: CallOnFiles): Promise<KeptCall | und
   }
   const caller = `${made.serverName} ${made.ownerScope ?? made.callerNodeId ?? ''}`;
   let goesOn = false;
-  const isWorkGoingOn = () => getConversationStates().get(facts.conversation ?? '')?.status === 'running';
   const settle = bindToCurrentWorkspace(async (isLast: boolean): Promise<boolean> => {
     try {
-      const { isNews } = await askEarlierFiles('end', { call: id, goesOn: !isLast, isAlone: !isWorkGoingOn() });
+      const { isNews } = await askEarlierFiles('end', { call: id, goesOn: !isLast });
       if (isNews) await tell(id, facts, folders);
       return isNews;
     } catch (error) {
@@ -229,7 +225,7 @@ export async function keepFilesOfCall(made: CallOnFiles): Promise<KeptCall | und
       if (!saysProgramGoesOn(answer)) return;
       const known = followed.get(caller);
       goesOn = !known;
-      followed.set(caller, known ? { ...known, said: known.said + 1 } : { call: id, ownerScope: made.ownerScope, said: 1 });
+      followed.set(caller, (known ?? 0) + 1);
     },
     end: async () => {
       const settled = settle(!goesOn);

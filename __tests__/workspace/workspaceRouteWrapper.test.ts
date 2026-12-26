@@ -1,13 +1,13 @@
 const mockEnsureWorkspaceLayoutReady = jest.fn(async () => undefined);
 const mockEnsureWorkspaceDirs = jest.fn(async (_workspace?: string) => undefined);
-const mockOpenEarlierFilesFolder = jest.fn(async () => undefined);
+const mockOpenFolder = jest.fn(async (_folder: string) => undefined);
 
 jest.mock('@/backend/services/workspace/layoutReadiness', () => ({
   waitForWorkspaceLayoutReady: () => mockEnsureWorkspaceLayoutReady(),
 }));
 
 jest.mock('@/backend/services/earlierFiles/openFolder', () => ({
-  openEarlierFilesFolder: () => mockOpenEarlierFilesFolder(),
+  openFolder: (folder: string) => mockOpenFolder(folder),
 }));
 
 jest.mock('@/utils/encryption/lockGate', () => ({
@@ -25,7 +25,8 @@ jest.mock('@/utils/workspace', () => {
 
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { POST as openFolderOfEarlierFiles } from '@/app/api/snapshots/open-folder/route';
-import { getCurrentWorkspace } from '@/utils/workspace';
+import { earlierFilesFolder } from '@/backend/services/earlierFiles/earlierFilesWorker';
+import { getCurrentWorkspace, runWithWorkspace } from '@/utils/workspace';
 import { makeLocalRequest } from '../utils/localRequest';
 
 describe('withWorkspaceRoute compatibility', () => {
@@ -38,7 +39,7 @@ describe('withWorkspaceRoute compatibility', () => {
   beforeEach(() => {
     mockEnsureWorkspaceLayoutReady.mockReset().mockResolvedValue(undefined);
     mockEnsureWorkspaceDirs.mockReset().mockResolvedValue(undefined);
-    mockOpenEarlierFilesFolder.mockReset().mockResolvedValue(undefined);
+    mockOpenFolder.mockReset().mockResolvedValue(undefined);
   });
 
   it('normalizes a missing request before parsing and invoking the handler', async () => {
@@ -140,17 +141,12 @@ describe('withWorkspaceRoute compatibility', () => {
   });
 
   it('selects the requested workspace before opening its folder of earlier files', async () => {
-    let openedWorkspace: string | undefined;
-    mockOpenEarlierFilesFolder.mockImplementationOnce(async () => {
-      openedWorkspace = getCurrentWorkspace();
-    });
-
     const response = await openFolderOfEarlierFiles(makeLocalRequest({
       url: 'http://localhost/api/snapshots/open-folder?workspace=research',
     }));
 
     expect(response.status).toBe(200);
     expect(mockEnsureWorkspaceDirs).toHaveBeenCalledWith('research');
-    expect(openedWorkspace).toBe('research');
+    expect(mockOpenFolder).toHaveBeenCalledWith(runWithWorkspace('research', earlierFilesFolder));
   });
 });

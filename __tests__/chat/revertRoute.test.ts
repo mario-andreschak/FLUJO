@@ -44,9 +44,11 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
 
 const changedMock = jest.fn();
 const bringBackMock = jest.fn();
+const differencesMock = jest.fn();
 jest.mock('@/backend/services/earlierFiles/changedFiles', () => ({
   changedFiles: (...args: unknown[]) => changedMock(...args),
   bringBackFiles: (...args: unknown[]) => bringBackMock(...args),
+  differencesOf: (...args: unknown[]) => differencesMock(...args),
 }));
 
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
@@ -74,10 +76,10 @@ const putBack = (id: number, held: string[] = []): BroughtBackFiles => ({
   id, files: ['file.ts', ...held].map(name => ({ path: `/work/${name}`, shown: name, outcome: held.includes(name) ? 'held' : 'back' })),
 });
 
-function preview(messageId: string) {
+function preview(messageId: string, more = '') {
   return GET(
     {
-      nextUrl: new URL(`http://localhost:4200/v1/chat/conversations/${CONVERSATION_ID}/revert?messageId=${messageId}`),
+      nextUrl: new URL(`http://localhost:4200/v1/chat/conversations/${CONVERSATION_ID}/revert?messageId=${messageId}${more}`),
     } as unknown as NextRequest,
     { params: Promise.resolve({ conversationId: CONVERSATION_ID }) },
   );
@@ -163,6 +165,15 @@ describe('conversation revert route', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ files: [{ shown: 'second.ts', kind: 'changed' }], isElsewhere: true, seen: { own: 1, answers: 1 } });
     expect(changedMock).toHaveBeenCalledWith({ ...CHAT, since: 2 });
+  });
+
+  it('shows the lines of one file that would come back', async () => {
+    readConversationLogMock.mockResolvedValue([message('m1', 'user'), message('m2')]);
+    const lines = { added: 1, removed: 0, lines: [{ kind: 'added', text: 'neu', number: 1 }] };
+    differencesMock.mockResolvedValue(new Map([['/work/file.ts', lines]]));
+    expect(await (await preview('m1', '&path=/work/file.ts')).json()).toEqual(lines);
+    expect(differencesMock).toHaveBeenCalledWith({ ...CHAT, since: 1 }, ['/work/file.ts']);
+    expect(changedMock).not.toHaveBeenCalled();
   });
 
   it('asks to look again when a file changed after the person looked', async () => {

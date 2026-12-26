@@ -475,6 +475,11 @@ class ChatService {
     return parse<RevertPreview>(response);
   }
 
+  /** The lines of one file that going back to the message would change. */
+  async previewRevertOfFile(id: string, messageId: string, path: string): Promise<Pick<FileStep, 'lines' | 'noLines'>> {
+    return parse(await fetch(`${BASE}/${encodeURIComponent(id)}/revert?${new URLSearchParams({ messageId, path })}`));
+  }
+
   async revertToMessage(
     id: string,
     messageId: string,
@@ -515,8 +520,8 @@ class ChatService {
     return (await parse<{ steps: FileStep[] }>(response)).steps;
   }
 
-  /** Brings files back to how they were before the chat, or before `calls`. */
-  async bringFilesBack(id: string, paths: readonly string[], calls?: readonly number[]): Promise<BroughtBackFiles> {
+  /** Brings files back to how they were before the chat, or before `calls`. Without `paths`: all these calls changed. */
+  async bringFilesBack(id: string, paths: readonly string[] | undefined, calls?: readonly number[]): Promise<BroughtBackFiles> {
     return parse<BroughtBackFiles>(await fetch(`${BASE}/${encodeURIComponent(id)}/files`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

@@ -4,10 +4,11 @@ import { useMemo, useState } from 'react';
 import { Counts } from '@/frontend/components/ChangedFiles/Counts';
 import { CutText, ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { TranslationKey } from '@/frontend/i18n';
 import { chatService } from '@/frontend/services/chat';
 import { formatBytes } from '@/shared/chatAttachments/formats';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { FileChange } from '@/shared/types/earlierFiles';
+import type { FileChange, FileChanges } from '@/shared/types/earlierFiles';
 import type { RunResourceEntry } from '@/shared/types/runResources';
 import { withNames } from '../../store';
 import { EarlierWork, LongList, Quiet, Section, Waiting } from '../pieces';
@@ -83,6 +84,12 @@ function GoBack({ chatId, talk }: PartProps) {
   );
 }
 
+/** What stands there instead of a list. */
+const nothingOf = ({ asBefore, isForgotten, isElsewhere }: FileChanges): TranslationKey =>
+  asBefore.length > 0 ? 'files.allAsBefore'
+    : isForgotten ? 'chat.details.file.forgotten'
+      : isElsewhere ? 'chat.details.file.noneSeen' : 'chat.details.file.none';
+
 /** The files the work changed, the files made for the person, and the way back to an earlier state. */
 export default function Files({ chatId, talk }: PartProps) {
   const { t, formatNumber } = useI18n();
@@ -96,7 +103,7 @@ export default function Files({ chatId, talk }: PartProps) {
         <Section title={t('chat.details.file.changedTitle', { count: formatNumber(changes.files.length) })}>
           {hasChanges
             ? <LongList items={changes.files} render={file => <FileRow key={file.path} file={file} />} />
-            : <Quiet>{t(changes.isElsewhere ? 'chat.details.file.noneSeen' : 'chat.details.file.none')}</Quiet>}
+            : <Quiet>{t(nothingOf(changes))}</Quiet>}
           {hasChanges && changes.isElsewhere && <Quiet>{t('files.elsewhere')}</Quiet>}
           {changes.goesOn && <Quiet>{t('files.goesOn')}</Quiet>}
         </Section>

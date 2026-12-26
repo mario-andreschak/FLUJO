@@ -129,7 +129,7 @@ it('reads the same when nobody is asked, and looks for itself', async () => {
   for (const known of ['nobody knows whether it finished', 'copied 1 of 3', path.join(project, 'looks.txt')]) expect(result).toContain(known);
 }, 20_000);
 
-it('says nothing about files when none changed, or FLUJO does not keep how they were any more', async () => {
+it('says nothing about files when none changed, and names the others also when FLUJO does not keep how they were any more', async () => {
   const same = await chatInAStep('nothing-changed', 'writes');
   await begin(same, 'writes');
   await appDoes(same, 'writes', async () => undefined);
@@ -140,5 +140,6 @@ it('says nothing about files when none changed, or FLUJO does not keep how they 
   await askEarlierFiles('forgetAll', {});
   await saveChat(belongsToGoneFlujo(lost));
   const [gone] = await askedAfterRestart(lost);
-  for (const asked of [unchanged, gone]) expect(Object.keys(asked).sort()).toEqual(['app', 'arguments', 'startedAt', 'tool']);
+  expect(Object.keys(unchanged).sort()).toEqual(['app', 'arguments', 'startedAt', 'tool']);
+  expect(gone.files).toEqual([path.join(project, 'lost.txt')]);
 });
