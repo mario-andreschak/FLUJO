@@ -7,13 +7,13 @@ import { openApp, openTool, toolsOf } from './app-tools.mjs';
 let environment;
 const toolNames = Array.from({ length: 128 }, (_, index) => `fixture_tool_${String(index + 1).padStart(3, '0')}`);
 const locales = [
-  ['en', { unfold: /^What it can do/, showAll: /^Show all /, open: 'Try' }],
-  ['es', { unfold: /en detalle$/, showAll: /^Mostrar /, open: 'Probar' }],
-  ['de', { unfold: /^Was sie im Einzelnen kann/, showAll: /anzeigen$/, open: 'Ausprobieren' }],
-  ['fr', { unfold: /sait faire/, showAll: /^Afficher les/, open: 'Essayer' }],
-  ['it', { unfold: /sa fare/, showAll: /^Mostra /, open: 'Prova' }],
-  ['pt', { unfold: /pode fazer/, showAll: /^Mostrar /, open: 'Testar' }],
-  ['zh-CN', { unfold: /^它能做/, showAll: /^显示/, open: '试用' }],
+  ['en', { unfold: 'What it can do, one by one', showAll: /^Show all /, open: 'Try' }],
+  ['es', { unfold: 'Lo que puede hacer, en detalle', showAll: /^Mostrar /, open: 'Probar' }],
+  ['de', { unfold: 'Was sie im Einzelnen kann', showAll: /anzeigen$/, open: 'Ausprobieren' }],
+  ['fr', { unfold: 'Ce qu’elle sait faire, en détail', showAll: /^Afficher les/, open: 'Essayer' }],
+  ['it', { unfold: 'Che cosa sa fare, nel dettaglio', showAll: /^Mostra /, open: 'Prova' }],
+  ['pt', { unfold: 'O que ele pode fazer, em detalhe', showAll: /^Mostrar /, open: 'Testar' }],
+  ['zh-CN', { unfold: '它能做的每一件事', showAll: /^显示/, open: '试用' }],
 ];
 
 test.beforeAll(async () => {
