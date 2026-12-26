@@ -80,7 +80,6 @@ export const aiModelsMessageRows = {
     '«{name}» è stata eliminata altrove, quindi la modifica non è stata salvata. Puoi recuperarla.', '“{name}” foi excluída em outro lugar, então sua alteração não foi salva. Você pode recuperá-la.',
     '“{name}”已在别处删除，因此你的更改没有保存。你可以恢复它。',
   ],
-  'aiModels.starred': ['Starred', 'Con estrella', 'Mit Stern', 'Avec une étoile', 'Con stella', 'Com estrela', '已加星标'],
 
   'aiModels.state.left': ['{percent} left', 'Queda el {percent}', 'Noch {percent}', 'Il reste {percent}', 'Resta il {percent}', 'Restam {percent}', '剩余 {percent}'],
   'aiModels.state.leftUntilDay': ['{percent} left until {day}', 'Queda el {percent} hasta el {day}', 'Noch {percent} bis {day}', 'Il reste {percent} jusqu’à {day}', 'Resta il {percent} fino a {day}', 'Restam {percent} até {day}', '{day}前剩余 {percent}'],

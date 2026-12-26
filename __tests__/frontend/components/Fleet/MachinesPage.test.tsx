@@ -4,7 +4,7 @@ import { rowsElsewhere } from '@/shared/chat/rowsElsewhere';
 import type { Matter } from '@/shared/types/chatPage';
 import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { IDS } from '../../../fixtures/fleet/fleetFixture';
-import { FakeEventSource, choose, closeToast, details, fixture, mock, noRow, openRow, openedAt, row, showPage, speak, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
+import { FakeEventSource, answerAlways, choose, closeToast, details, fixture, mock, noRow, openRow, openedAt, row, showPage, speak, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
 
 const names = () => screen.getAllByRole('link', { hidden: true })
   .filter((link) => /^\/fleet\?/.test(link.getAttribute('href') ?? ''))
@@ -294,7 +294,7 @@ describe('what this computer says', () => {
     expect(within(happened).getAllByRole('listitem')).toHaveLength(5);
     fireEvent.click(within(happened).getByRole('button', { name: startsWith('Show more') }));
     expect(within(happened).getAllByRole('listitem')).toHaveLength(7);
-    fireEvent.click(within(happened).getAllByRole('button', { name: 'Home server' })[0]);
+    fireEvent.click(within(happened).getAllByRole('link', { name: 'Home server' })[0]);
     expect(await details('Home server')).toBeInTheDocument();
   });
 

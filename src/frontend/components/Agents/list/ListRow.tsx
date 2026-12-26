@@ -3,11 +3,10 @@
 import { Avatar, Box, Checkbox, Stack, Typography } from '@mui/material';
 import EditNoteRounded from '@mui/icons-material/EditNoteRounded';
 import PersonOutlineRounded from '@mui/icons-material/PersonOutlineRounded';
-import StarRounded from '@mui/icons-material/StarRounded';
 import MachineChangeMark from '@/frontend/components/MachineChanges/MachineChangeMark';
 import { relativeTime } from '@/frontend/components/Fleet/fleetText';
 import { useGoneWords } from '@/frontend/components/trash/Gone';
-import { CutText, ItemRow, QuietButton, SIDE_BY_SIDE, StatusLabel } from '@/frontend/components/ui';
+import { CutText, ItemRow, RowName, QuietButton, SIDE_BY_SIDE, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { AgentItem } from './agentItems';
 
@@ -76,12 +75,7 @@ export default function ListRow({ item, at, href, isOpen, isChosen, onSelect, on
             <Icon fontSize="small" />
           </Box>
         )}
-        primary={(
-          <Stack component="span" direction="row" spacing={0.75} sx={{ alignItems: 'center', fontWeight: 600 }}>
-            <Typography component="span" sx={{ fontWeight: 'inherit', overflowWrap: 'anywhere', minWidth: 0 }}>{name}</Typography>
-            {item.isStarred && <StarRounded role="img" aria-label={t('ui.list.starred')} fontSize="inherit" sx={{ color: 'text.secondary' }} />}
-          </Stack>
-        )}
+        primary={<RowName isStarred={item.isStarred}>{name}</RowName>}
         secondary={(item.about || kind) && (
           <Box component="span" sx={{ display: 'flex', whiteSpace: 'pre' }}>
             {item.about && <CutText variant="body2">{item.about}</CutText>}

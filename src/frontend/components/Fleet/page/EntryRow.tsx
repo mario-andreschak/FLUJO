@@ -1,7 +1,7 @@
 'use client';
 
 import { Checkbox, Typography } from '@mui/material';
-import { ItemRow, StatusLabel } from '@/frontend/components/ui';
+import { ItemRow, RowName, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FleetMachineView, FleetSwarmSummary } from '@/shared/types/fleet';
 import MachineIcon from './MachineIcon';
@@ -24,10 +24,6 @@ export interface EntryRowProps {
   /** Set while several are chosen: a click chooses instead of opening. */
   isChosen?: boolean;
   onSelect: () => void;
-}
-
-function Name({ children }: { children: string }) {
-  return <Typography component="span" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{children}</Typography>;
 }
 
 function MachineStateIn({ shown, note, waiting }: { shown: Shown; note?: string; waiting: number }) {
@@ -90,7 +86,7 @@ export default function EntryRow({ entry, thisMachine, thisNote, nameOf, stateOf
       onSelect={onSelect}
       selected={isChosen ?? isOpen}
       leading={isChosen === undefined ? <MachineIcon of={row.icon} /> : <Checkbox aria-hidden="true" checked={isChosen} tabIndex={-1} slotProps={{ input: { tabIndex: -1 } }} sx={{ p: 0.75 }} />}
-      primary={<Name>{row.name}</Name>}
+      primary={<RowName>{row.name}</RowName>}
       secondary={row.about}
       state={row.state}
     />

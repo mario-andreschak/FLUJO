@@ -121,6 +121,7 @@ export default function MachinesPage() {
     waitingOn,
     stateOf,
     open,
+    hrefOf: address.hrefOfOpened,
     leave: address.leave,
     refresh: refreshAll,
     say: setSaid,
