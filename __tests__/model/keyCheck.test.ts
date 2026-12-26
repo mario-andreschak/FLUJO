@@ -5,7 +5,7 @@ const answerWith = (status: number, body: unknown) => {
   global.fetch = jest.fn(async () => new Response(JSON.stringify(body), { status })) as typeof fetch;
 };
 const asked = () => {
-  const [address, { headers, redirect }] = jest.mocked(fetch).mock.calls[0] as [string, { headers: Record<string, string>; redirect: string }];
+  const [address, { headers, redirect }] = jest.mocked(fetch).mock.calls[0] as [string, { headers: Headers; redirect: string }];
   return { address, headers, redirect };
 };
 
@@ -58,6 +58,6 @@ it.each(KEY_SERVICES)('sends the key only to %s, in a header, and follows it now
   const { address, headers, redirect } = asked();
   expect(address).toMatch(/^https:\/\//);
   expect(address).not.toContain('the-key');
-  expect(Object.values(headers).join(' ')).toContain('the-key');
+  expect([...headers.values()].join(' ')).toContain('the-key');
   expect(redirect).toBe('error');
 });
