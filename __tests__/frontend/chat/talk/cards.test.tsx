@@ -19,6 +19,7 @@ import type { StandInServer } from '../standInServer';
 import { aWhile } from '../chatWindow';
 import { choose, click, fieldOf, messageWith, openTalk, wait, withMatter, write } from './openTalk';
 import { answers, asks, calls, results, says } from './talkFixtures';
+import { showDetails } from '../../../helpers/showDetails';
 
 const mayRun = { kind: 'approval', text: 'bash__run', actions: ['approve', 'reject'] } satisfies Partial<Matter>;
 
@@ -663,6 +664,7 @@ describe('what is finished', () => {
     expect(screen.getByText(/^Another program has a\.docx open/)).toBeTruthy();
     back.mockRejectedValueOnce(new Error('offline'));
     await click('Undo: a.docx');
+    await showDetails();
     expect(screen.getByText(/offline/)).toBeTruthy();
   });
 
