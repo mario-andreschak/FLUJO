@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { Box, Stack, Typography } from '@mui/material';
+import CopyByHand from '@/frontend/components/shared/CopyByHand';
 import { SavedColours } from '@/frontend/contexts/ThemeContext';
 
 /** A page that stands before FLUJO: one thing to know or to do, in the colours this browser remembers. */
@@ -14,6 +15,7 @@ export default function Door({ title, isNews = false, children }: { title: strin
           {children}
         </Stack>
       </Box>
+      <CopyByHand />
     </SavedColours>
   );
 }

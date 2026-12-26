@@ -12,6 +12,7 @@ export const appsAddMessageRows = {
     'A bundle file can be dropped anywhere on this page.', 'Puedes soltar un archivo de paquete en cualquier lugar de esta página.', 'Eine Paketdatei kannst du überall auf dieser Seite ablegen.',
     'Un fichier de paquet peut être déposé n’importe où sur cette page.', 'Un file di pacchetto può essere trascinato ovunque in questa pagina.', 'Um arquivo de pacote pode ser solto em qualquer lugar desta página.', '安装包文件可以拖放到此页面的任意位置。',
   ],
+  'apps.add.chooseFile': ['Choose a file', 'Elegir un archivo', 'Datei auswählen', 'Choisir un fichier', 'Scegli un file', 'Escolher um arquivo', '选择文件'],
   'apps.add.adding': ['Adding…', 'Añadiendo…', 'Wird hinzugefügt…', 'Ajout en cours…', 'Aggiunta in corso…', 'Adicionando…', '正在添加…'],
   'apps.add.pasted.github': ['Get this app from GitHub', 'Obtener esta app de GitHub', 'Diese App von GitHub holen', 'Récupérer cette application sur GitHub', 'Prendi questa app da GitHub', 'Obter este app do GitHub', '从 GitHub 获取此应用'],
   'apps.add.pasted.address': ['Add the app at this address', 'Añadir la app de esta dirección', 'App an dieser Adresse hinzufügen', 'Ajouter l’application à cette adresse', 'Aggiungi l’app a questo indirizzo', 'Adicionar o app deste endereço', '添加此地址上的应用'],
@@ -96,7 +97,7 @@ export const appsAddMessageRows = {
     '此应用来自安装包文件，它的程序不在这台电脑上。请重新选择该文件，或把它拖放到此页面。',
   ],
   'apps.bundle.source': [
-    'It came from a bundle file, version {version}. To update it, drop the newer file on this page.', 'Vino de un archivo de paquete, versión {version}. Para actualizarla, suelta el archivo más nuevo en esta página.', 'Sie kam aus einer Paketdatei, Version {version}. Zum Aktualisieren legst du die neuere Datei auf dieser Seite ab.',
-    'Elle vient d’un fichier de paquet, version {version}. Pour la mettre à jour, déposez le fichier plus récent sur cette page.', 'Viene da un file di pacchetto, versione {version}. Per aggiornarla, trascina il file più recente su questa pagina.', 'Veio de um arquivo de pacote, versão {version}. Para atualizar, solte o arquivo mais novo nesta página.', '它来自安装包文件，版本 {version}。要更新，请把较新的文件拖放到此页面。',
+    'It came from a bundle file, version {version}. To update it, add the newer file as you added this one.', 'Vino de un archivo de paquete, versión {version}. Para actualizarla, añade el archivo más nuevo como añadiste este.', 'Sie kam aus einer Paketdatei, Version {version}. Zum Aktualisieren fügst du die neuere Datei hinzu wie diese.',
+    'Elle vient d’un fichier de paquet, version {version}. Pour la mettre à jour, ajoutez le fichier plus récent comme vous avez ajouté celui-ci.', 'Viene da un file di pacchetto, versione {version}. Per aggiornarla, aggiungi il file più recente come hai aggiunto questo.', 'Veio de um arquivo de pacote, versão {version}. Para atualizar, adicione o arquivo mais novo como adicionou este.', '它来自安装包文件，版本 {version}。要更新，请像添加此文件一样添加较新的文件。',
   ],
 } as const satisfies Record<string, MessageRow>;

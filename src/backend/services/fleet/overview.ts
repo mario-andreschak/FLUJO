@@ -171,13 +171,14 @@ async function readChats(): Promise<{ chats: FleetRemoteResources['chats']; tota
     import('@/backend/execution/flow/conversationStateRegistry'),
   ]);
   const live = getConversationStates();
-  const summaries = (await knownConversationSummaries()).filter(summary => !summary.personaOwned && !summary.executionExtensionOwned);
+  const known = (await knownConversationSummaries()).filter(summary => !summary.executionExtensionOwned);
+  const summaries = known.filter(summary => !summary.personaOwned);
   const isRunning = ({ id, status, waitingFor }: (typeof summaries)[number]) =>
     !waitingFor && WORKING_CHAT.has(status ?? '') && WORKING_CHAT.has(live.get(id)?.status ?? '');
   const sorted = [...summaries].sort((a, b) => b.updatedAt - a.updatedAt);
   return {
     total: summaries.length,
-    running: summaries.filter(isRunning).length,
+    running: known.filter(summary => !summary.parentConversationId && isRunning(summary)).length,
     chats: sorted.slice(0, MAX_CHATS).map(summary => ({
       id: summary.id,
       title: summary.title,

@@ -326,7 +326,7 @@ export default defineConfig([
   },
   {
     files: ['src/{app,frontend}/**/*.{ts,tsx}'],
-    ignores: ['src/frontend/hooks/useSearchOf.ts'],
+    ignores: ['src/frontend/hooks/useSearchOf.ts', 'src/frontend/utils/onTop.ts'],
     rules: {
       'flujo/address-through-helper': 'error',
     },

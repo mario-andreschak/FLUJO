@@ -202,18 +202,6 @@ export default function AppsPage() {
                     { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: () => setIsTrashOpen(true), onlyLooks: true },
                   ]}
                 />
-                <input
-                  ref={picker}
-                  hidden
-                  multiple
-                  type="file"
-                  accept=".mcpb,.dxt,.json,application/json"
-                  aria-label={t('apps.import')}
-                  onChange={event => {
-                    void takeFiles([...event.target.files ?? []]);
-                    event.target.value = '';
-                  }}
-                />
                 {sections.length === 0 && <Typography color="textSecondary" sx={{ px: 2, py: 3 }}>{t('apps.nothingFound')}</Typography>}
                 <AppList
                   key={view}
@@ -283,7 +271,20 @@ export default function AppsPage() {
           />
         )}
       </Box>
+      <input
+        ref={picker}
+        hidden
+        multiple
+        type="file"
+        accept=".mcpb,.dxt,.json,application/json"
+        aria-label={t('apps.import')}
+        onChange={event => {
+          void takeFiles([...event.target.files ?? []]);
+          event.target.value = '';
+        }}
+      />
       <AddAppSheet
+        onChooseFile={() => picker.current?.click()}
         at={bundle ?? address.addPage}
         onClose={bundle ? () => forgetBundle(bundle) : address.closeAdd}
         onAdd={adding.add}

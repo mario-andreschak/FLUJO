@@ -5,6 +5,7 @@ import { IconButton } from '@mui/material';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { CutText, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useIsReached } from '@/frontend/hooks/useIsReached';
 import type { TranslationKey } from '@/frontend/i18n';
 import { waitingMessages, withNames, type OwnMessage } from '../store';
 import { useChatActions, useChatStore, useWithUploads } from '../store/react';
@@ -30,16 +31,18 @@ function WaitingMessage({ chatId, message, onEdit, onTakeBack, onGone }: Waiting
     ? t(problem.key as TranslationKey)
     : isFailed ? t('chat.page.messageRefused') : undefined;
   const reason = isFailed && (why ?? problem?.detail);
+  const isReached = useIsReached();
   const share = uploaded !== undefined && formatNumber(uploaded, { style: 'percent', maximumFractionDigits: 0 });
+  const wayThere = share ? t('chat.talk.uploading', { share })
+    : state === 'sending' ? t(isReached ? 'chat.talk.sending' : 'chat.box.notArrivedYet')
+      : when === 'now' && t('chat.box.waitsForGoodMoment');
   return (
     <li className={styles.waiting}>
       <span className={styles.words}>
         <CutText component="span" variant="inherit" lines={2}>{words}</CutText>
         {remark && <span className={styles.remark} role="status">{remark}</span>}
         {reason && <details className={styles.quiet}><summary>{t('chat.page.errorDetails')}</summary>{reason}</details>}
-        {!remark && (share || when === 'now') && (
-          <span className={styles.quiet}>{share ? t('chat.talk.uploading', { share }) : t('chat.box.waitsForGoodMoment')}</span>
-        )}
+        {!remark && wayThere && <span className={styles.quiet}>{wayThere}</span>}
         {Boolean(text.trim() && files?.length) && <span className={styles.quiet}>{tp('chat.box.withFiles', files!.length)}</span>}
       </span>
       {(isFailed || when === 'after') && (

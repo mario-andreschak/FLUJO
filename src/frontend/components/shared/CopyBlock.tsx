@@ -5,7 +5,7 @@ import { Box, Typography } from '@mui/material';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
-import { copyText } from './CopyLinkButton';
+import { copyText } from '@/frontend/utils/copyText';
 
 const COPIED_SHOWS_MS = 2_000;
 

@@ -263,6 +263,7 @@
 .helpers .ring {
   flex: none;
   animation: turn 900ms linear infinite, appear 400ms step-end;
+  animation-play-state: var(--signs-of-work, running), running;
 }
 
 .helpers[aria-expanded="true"] svg {
@@ -350,6 +351,7 @@
   border-top-color: var(--accent);
   border-radius: 50%;
   animation: turn 900ms linear infinite;
+  animation-play-state: var(--signs-of-work, running);
 }
 
 .doing {
@@ -445,6 +447,11 @@
     width: 20px;
     height: 20px;
   }
+}
+
+.region .toOpened {
+  width: 100%;
+  justify-content: flex-start;
 }
 
 @media (prefers-reduced-motion: reduce) {
