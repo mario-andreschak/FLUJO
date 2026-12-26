@@ -1,7 +1,6 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import '@testing-library/jest-dom';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { useMcpAppsDiscovery } from '@/frontend/components/mcp/useMcpAppsDiscovery';
 import { flowService } from '@/frontend/services/flow';
 import { mcpService } from '@/frontend/services/mcp';
 import { personasService } from '@/frontend/services/personas';
@@ -12,7 +11,6 @@ import { agent, openAgent, serve } from './agentPageHarness';
 jest.mock('next/navigation', () => jest.requireActual('./addressBar').navigation);
 jest.mock('next/link', () => jest.requireActual('./addressBar').linkModule);
 jest.mock('@/frontend/components/shared/AllowanceBar', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/frontend/components/mcp/useMcpAppsDiscovery', () => ({ useMcpAppsDiscovery: jest.fn() }));
 
 const flow = (id: string, name: string) => ({ id, name, nodes: [], edges: [] });
 const ready = { state: 'ready' as const, issues: [] };
@@ -49,13 +47,14 @@ function serveSetup(parts: Parameters<typeof serve>[0] = {}, made = composition(
     autonomyLevels: ['locked', 'learn_hints', 'propose_overrides', 'auto_apply_validated'],
     interruptionPolicies: ['queue', 'related_only', 'allow_urgent'],
   });
-  jest.mocked(useMcpAppsDiscovery).mockReturnValue({
-    servers: [
-      { name: 'mail', apps: [], config: { shownName: 'Mail' } },
-      { name: 'calendar', apps: [], config: { shownName: 'Calendar' } },
-    ],
-    loading: false, refreshing: false, error: null, refresh: jest.fn(),
-  } as never);
+  jest.spyOn(mcpService, 'loadServerConfigs').mockResolvedValue([
+    { name: 'mail', shownName: 'Mail', transport: 'stdio', command: 'mail', enableMcpApps: true },
+    { name: 'calendar', shownName: 'Calendar', transport: 'stdio', command: 'calendar' },
+  ] as never);
+  jest.spyOn(mcpService, 'loadStatuses').mockResolvedValue({ mail: { status: 'disconnected' }, calendar: { status: 'disconnected' } });
+  jest.spyOn(mcpService, 'loadUsage').mockResolvedValue({});
+  jest.spyOn(mcpService, 'listServerTools').mockResolvedValue({ tools: [] });
+  jest.spyOn(mcpService, 'listServerResources').mockResolvedValue({ resources: [], resourceTemplates: [] });
   return server;
 }
 const undo = async () => fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
@@ -212,6 +211,26 @@ it('adds, swaps and removes apps, and an app comes back with the tools it had', 
   const removed = (await screen.findByText('“Mail” was removed')).closest('[class*="MuiSnackbar"], li, div')!;
   fireEvent.click(within(removed.parentElement as HTMLElement).getByRole('button', { name: 'Undo' }));
   await waitFor(() => expect(add).toHaveBeenLastCalledWith('ada', { mcpServerName: 'mail', enabledTools: ['read'], toolParameterPresets: undefined }));
+});
+
+it('asks an app what it can do only when its tools are opened, and shows its views there', async () => {
+  serveSetup({ detail: { appGrants: [grant] } });
+  jest.mocked(mcpService.listServerResources).mockResolvedValue({
+    resources: [{ uri: 'ui://inbox', name: 'Inbox', mimeType: 'text/html;profile=mcp-app' }], resourceTemplates: [],
+  });
+  const launch = jest.spyOn(personasService, 'authorizeAppLaunch').mockResolvedValue({ mcpServerName: 'mail', uri: 'ui://inbox' } as never);
+  await openAgent('?area=setup');
+  fireEvent.click(await screen.findByRole('button', { name: 'Add app' }));
+  await screen.findByRole('button', { name: 'Calendar' });
+  expect(mcpService.listServerTools).not.toHaveBeenCalled();
+  expect(mcpService.listServerResources).not.toHaveBeenCalled();
+  fireEvent.keyDown(screen.getByRole('dialog', { name: 'Add app' }), { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+  fireEvent.click(await screen.findByRole('button', { name: /^Mail/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Open Inbox' }));
+  await waitFor(() => expect(launch).toHaveBeenCalledWith('ada', 'grant-1', 'ui://inbox'));
+  expect(new Set(jest.mocked(mcpService.listServerTools).mock.calls.map(([name]) => name))).toEqual(new Set(['mail']));
 });
 
 it('tells which tools it started from, so what another window changed meanwhile stays', async () => {
