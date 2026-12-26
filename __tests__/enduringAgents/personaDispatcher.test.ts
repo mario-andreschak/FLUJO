@@ -842,6 +842,20 @@ describe('Persona Flow dispatcher', () => {
     expect(persisted).not.toContain('"fencingToken"');
   });
 
+  it('works on a message that it takes before the sender has noted where it lies', async () => {
+    const { dispatcher, dependencies } = makeHarness(workspace('taken-at-once'));
+    const route = dependencies.routePersonaMailboxItem as jest.Mock;
+    const intoMailbox = route.getMockImplementation()!;
+    route.mockImplementationOnce(async (input) => {
+      const routed = await intoMailbox(input);
+      await dispatcher.pump('persona_test');
+      return routed;
+    });
+    const { dispatch } = await dispatcher.submit(dispatchInput('persona_test', 'at-once'), { startPump: false });
+    expect(dispatch).toMatchObject({ state: 'completed', mailboxItemId: expect.any(String) });
+    expect(dependencies.runFlow).toHaveBeenCalledTimes(1);
+  });
+
   it('starts the pump by default', async () => {
     const harness = makeHarness(workspace('default-pump'));
     const submission = await harness.dispatcher.submit(
