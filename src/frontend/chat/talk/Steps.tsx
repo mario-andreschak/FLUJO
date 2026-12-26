@@ -153,12 +153,14 @@ const StepsTogether = memo(function StepsTogether({ group: { steps, gaps } }: { 
     <li data-message={isOpen ? undefined : messagesOf(steps[0], last)}>
       <button type="button" className={styles.step} aria-expanded={isOpen} onClick={toggle}>
         <span className={styles.mark} aria-hidden="true">{marks.done}</span>
-        <CutText className={styles.sentence}>
-          {'again' in said
-            ? t('chat.step.many.again', { step: sayStep(said.again, t, false), count })
-            : t(said.key, { count, app: said.app ?? '' })}
-        </CutText>
-        {missing > 0 && <span className={styles.took}>{tp('chat.step.many.between', missing)}</span>}
+        <span className={styles.together}>
+          <CutText className={styles.sentence}>
+            {'again' in said
+              ? t('chat.step.many.again', { step: sayStep(said.again, t, false), count })
+              : t(said.key, { count, app: said.app ?? '' })}
+          </CutText>
+          {missing > 0 && <span className={styles.between}>{tp('chat.step.many.between', missing)}</span>}
+        </span>
         <Took step={{ ...last, startedAt: steps[0].startedAt }} />
         <ChevronRightRounded className={styles.chevron} />
       </button>
