@@ -1412,6 +1412,8 @@ export function compileFlowSpec(
         warn('bidirectional-illegal', `Edge "${fromKey}" -> "${toKey}" cannot be bidirectional; downgraded to one-way.`);
         bidirectional = false;
       }
+      const goesBackAfterNo = bidirectional && target.type === 'human';
+      if (goesBackAfterNo) bidirectional = false;
 
       // Tier 2b: deterministic edge condition. Sanitize here so a bad predicate
       // is dropped (warned) rather than carried into the runtime graph. Only
@@ -1481,6 +1483,8 @@ export function compileFlowSpec(
       }
 
       edges.push(controlEdge(source, target, bidirectional, condition, humanOutcome));
+      const isDrawnBack = specEdges.some((other) => other.from === specEdge.to && other.to === specEdge.from);
+      if (goesBackAfterNo && !isDrawnBack) edges.push(controlEdge(target, source, false, undefined, 'rejected'));
     }
 
     // MCP edges after control edges (order is cosmetic; grouping aids debugging).

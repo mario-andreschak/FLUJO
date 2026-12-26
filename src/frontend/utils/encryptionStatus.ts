@@ -5,6 +5,8 @@ export interface EncryptionStatus {
   locked?: unknown;
   protection: string;
   systemKey?: unknown;
+  /** The people who may unlock it, for somebody who may not. */
+  unlockedBy?: string[];
   /** A key is saved here. */
   holdsKeys?: unknown;
 }

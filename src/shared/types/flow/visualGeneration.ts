@@ -1,4 +1,7 @@
 import type { Flow } from './flow';
+import type { FileWatchTriggerConfig, ScheduleTriggerConfig, UrlWatchTriggerConfig } from '@/shared/types/plannedExecution';
+import type { HumanRoute } from '@/utils/shared/humanStep';
+import type { StepKind } from './stepKinds';
 import type {
   StepAgentSuggestion,
   StepToolSuggestion,
@@ -9,6 +12,7 @@ export const DEFAULT_VISUAL_GENERATION_DEPTH = 8;
 
 export interface VisualGenerationStep {
   id: string;
+  kind: StepKind;
   label: string;
   task: string;
   tools: string[];
@@ -36,6 +40,23 @@ export interface VisualGenerationDecision {
   reason: string;
 }
 
+/** What starts the built agent by itself, on the clock of the person. */
+export type StartOfBuiltAgent = (
+  | Pick<ScheduleTriggerConfig, 'type' | 'cron'>
+  | Pick<UrlWatchTriggerConfig, 'type' | 'cron' | 'url'>
+  | Pick<FileWatchTriggerConfig, 'type' | 'path'>
+) & { message: string };
+
+/** Where a person does by hand what the building AI could not do. */
+export const PLACES_TO_FINISH = ['apps', 'ais', 'automations', 'steps'] as const;
+export type PlaceToFinish = typeof PLACES_TO_FINISH[number];
+
+export interface LeftToDo {
+  /** One line in the language of the person. */
+  text: string;
+  place: PlaceToFinish;
+}
+
 export interface VisualGenerationResult {
   flow: Flow;
   flows: Flow[];
@@ -47,6 +68,8 @@ export interface VisualGenerationResult {
     isRunnable: boolean;
   };
   attempts: number;
+  start?: StartOfBuiltAgent;
+  leftToDo: LeftToDo[];
   installedServers: Array<{
     name: string;
     tools: string[];
@@ -95,6 +118,7 @@ export type VisualGenerationEvent =
           ignoreCase?: boolean;
           negate?: boolean;
         };
+        humanOutcome?: HumanRoute;
       }>;
     }
   | {

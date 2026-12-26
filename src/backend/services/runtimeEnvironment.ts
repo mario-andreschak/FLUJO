@@ -1,18 +1,24 @@
+import { execFile } from 'node:child_process';
 import path from 'node:path';
 import os from 'node:os';
 import { promises as fs } from 'node:fs';
+import { promisify } from 'node:util';
+import { portProblem } from '../../../bin/launcher-port.mjs';
+import { SAVED_BEGIN as MANAGED_START, SAVED_END as MANAGED_END, savedValues } from '../../../bin/start-values.mjs';
+import { getSandboxPort } from '@/backend/mcpApps/sandboxServer';
 import { EXPOSURE_MODE_ENV, getExposureMode } from '@/utils/http/exposureMode';
 import { getAppDir, getInstallMode } from '@/utils/paths';
+import { theStart } from './theStart';
 import {
   isLiveAddressName,
   isSetByAdministrator,
   LIVE_ADDRESS_NAMES,
+  problemWith,
   RUNTIME_ENVIRONMENT_DEFINITIONS,
   RUNTIME_ENVIRONMENT_NAMES,
+  type ValueProblem,
 } from '@/shared/runtimeEnvironment';
 
-const MANAGED_START = '# --- FLUJO managed runtime environment ---';
-const MANAGED_END = '# --- end FLUJO managed runtime environment ---';
 const MAX_VALUE_LENGTH = 16 * 1024;
 const MAX_FILE_LENGTH = 256 * 1024;
 
@@ -39,24 +45,8 @@ function dotenvValue(value: string): string {
   return JSON.stringify(value).replaceAll('\u2028', '\\u2028').replaceAll('\u2029', '\\u2029');
 }
 
-function parseManagedBlock(contents: string, names = RUNTIME_ENVIRONMENT_NAMES): Record<string, string> {
-  const start = contents.indexOf(MANAGED_START);
-  const end = contents.indexOf(MANAGED_END, start + MANAGED_START.length);
-  if (start < 0 || end < 0) return {};
-  const block = contents.slice(start + MANAGED_START.length, end);
-  const values: Record<string, string> = {};
-  for (const line of block.split(/\r?\n/)) {
-    const match = line.match(/^([A-Z][A-Z0-9_]*)=(.*)$/);
-    if (!match || !names.has(match[1])) continue;
-    const raw = match[2].trim();
-    try {
-      values[match[1]] = raw.startsWith('"') ? JSON.parse(raw) : raw;
-    } catch {
-      values[match[1]] = raw;
-    }
-  }
-  return values;
-}
+const parseManagedBlock = (contents: string, names = RUNTIME_ENVIRONMENT_NAMES): Record<string, string> =>
+  Object.fromEntries(Object.entries(savedValues(contents)).filter(([name]) => names.has(name)));
 
 export async function readRuntimeEnvironmentFile(names?: ReadonlySet<string>): Promise<{
   path: string;
@@ -111,16 +101,33 @@ export async function writeRuntimeEnvironmentFile(values: Record<string, unknown
   }
 }
 
-export type SaveAddressResult = 'saved' | 'invalid' | 'set-by-administrator';
+const isPort = (name: string) => name === 'FLUJO_PORT' || name === 'FLUJO_MCP_APP_SANDBOX_PORT';
+const isFile = (name: string) => ['FLUJO_EXTRA_CA_CERTS', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE'].includes(name);
+
+/** Why FLUJO could not start or work with a value, also what only this computer can tell. What it works with now is fine. */
+export async function problemHere(name: string, value: string): Promise<ValueProblem | undefined> {
+  const text = value.trim();
+  if (!text || text === process.env[name]?.trim()) return undefined;
+  const problem = problemWith(name, text, process.platform === 'win32');
+  if (problem) return problem;
+  if (isPort(name)) return text === (name === 'FLUJO_PORT' ? theStart().port : String(getSandboxPort())) ? undefined : portProblem(text);
+  if (isFile(name)) return (await fs.stat(text).catch(() => undefined))?.isFile() ? undefined : 'file';
+  if (name !== 'NODE_OPTIONS') return undefined;
+  return promisify(execFile)(process.execPath, ['-e', '0'], { env: { ...process.env, NODE_OPTIONS: text }, windowsHide: true })
+    .then(() => undefined, () => 'nodeOptions');
+}
+
+export type SaveValueResult = 'saved' | 'set-by-administrator' | ValueProblem;
 
 let earlierSave: Promise<unknown> = Promise.resolve();
 
 /** Save one value; an empty one goes back to the default. An address FLUJO reads on every use works at once. */
-export function saveRuntimeValue(name: string, value: string): Promise<SaveAddressResult> {
-  const save = earlierSave.then(async (): Promise<SaveAddressResult> => {
+export function saveRuntimeValue(name: string, value: string): Promise<SaveValueResult> {
+  const save = earlierSave.then(async (): Promise<SaveValueResult> => {
     const text = value.trim();
     const isLive = isLiveAddressName(name);
-    if (isLive && text && !isHttpAddress(text.replace('{app}', 'app'))) return 'invalid';
+    const problem = await problemHere(name, text);
+    if (problem) return problem;
     const { configured } = await readRuntimeEnvironmentFile();
     if (isLive && isSetByAdministrator(name, process.env, configured)) return 'set-by-administrator';
     await writeRuntimeEnvironmentFile({ ...configured, [name]: text });
@@ -141,10 +148,4 @@ export function moveOutOfRuntimeEnvironment(name: string, keep: (value: string) 
   });
   earlierSave = move.catch(() => undefined);
   return move;
-}
-
-function isHttpAddress(value: string): boolean {
-  if (!URL.canParse(value)) return false;
-  const url = new URL(value);
-  return (url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password;
 }

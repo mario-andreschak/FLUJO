@@ -39,6 +39,30 @@ export function Toggle({ label, help, checked, onChange }: {
   );
 }
 
+/** A text that is needed. An empty one is only called wrong after a person was there and left it empty. */
+export function NeededText({ label, needed, value, onChange, placeholder, minRows }: {
+  label: string;
+  needed: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  minRows?: number;
+}) {
+  const [wasLeft, setWasLeft] = useState(false);
+  return (
+    <Field
+      label={label}
+      error={wasLeft && !value.trim() ? needed : undefined}
+      value={value}
+      placeholder={placeholder}
+      multiline
+      minRows={minRows}
+      onChange={event => onChange(event.target.value)}
+      onBlur={() => setWasLeft(true)}
+    />
+  );
+}
+
 /** A text that must have a certain form. What is typed stays, and is stored once it has it. */
 export function CheckedField<Value>({ label, help, wrong, shown, read, onChange, placeholder, multiline, minRows, mono, inputMode }: {
   label: string;

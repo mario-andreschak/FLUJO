@@ -164,11 +164,22 @@ function haveConnection(pass: (message: Message) => void) {
           serving?.source.close();
           serving = last = connection;
           opening = undefined;
+          const { leftOut = [] } = word.data;
+          lose(connection, id => leftOut.some(part => wishes.get(id)?.[part]));
         }
         pass({ says: 'word', to: [...connection.ids], word });
         if (word.type === 'hello') open();
       });
     }
+  };
+
+  const lose = (connection: Connection, isLost: (id: string) => unknown) => {
+    const to = [...connection.ids].filter(isLost);
+    for (const id of to) {
+      wishes.delete(id);
+      connection.ids.delete(id);
+    }
+    pass({ says: 'lost', to });
   };
 
   /** Whoever joins at the same moment gets the same connection. */
@@ -188,9 +199,7 @@ function haveConnection(pass: (message: Message) => void) {
       return;
     }
     const goesOn = opening ?? serving;
-    const to = [...connection.ids].filter(id => !goesOn?.ids.has(id));
-    for (const id of to) wishes.delete(id);
-    pass({ says: 'lost', to });
+    lose(connection, id => !goesOn?.ids.has(id));
     open();
   };
 

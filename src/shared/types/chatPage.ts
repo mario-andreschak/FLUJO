@@ -73,6 +73,8 @@ export interface ConversationListItem {
   sessionKey?: string;
   /** An agent looks through a talk for things to remember. It stands in the agent's history, not among the chats. */
   isMemoryUpkeep?: true;
+  /** Somebody tries an agent while they build it. It is no work: it stands on the page of the agent, not among the chats. */
+  isTry?: true;
   waitingFor?: ChatWaitingFor;
   waitingSince?: number;
   waitingText?: string;
@@ -227,6 +229,8 @@ export interface ChatListQuery {
   state?: ChatState;
   source?: NonNullable<ConversationListItem['source']>;
   agent?: string;
+  /** The tries of the agent with this id, and nothing else. */
+  triesOf?: string;
   ai?: string;
   folder?: string;
   machine?: string;
@@ -261,6 +265,7 @@ export const isInChatList = (row: ConversationListItem, query: ChatListQuery): b
 /** Whether a chat fits the filters, also an earlier run of an automation, which has no row of its own in the list. */
 export function fitsQuery(row: ConversationListItem, query: ChatListQuery): boolean {
   if (row.parentConversationId || row.isMemoryUpkeep) return false;
+  if (query.triesOf === undefined ? row.isTry : !row.isTry || row.flowId !== query.triesOf) return false;
   const view = query.view ?? 'active';
   if ((view === 'deleted') !== (row.deletedAt !== undefined)) return false;
   if (view === 'active' && row.archivedAt !== undefined) return false;
@@ -397,10 +402,16 @@ export interface ChatSetup {
     maxTokens?: number;
     /** A step of the agent, or an ability of the agent with memory. */
     startAt?: string;
+    /** The agent does only the step `startAt`. */
+    alone?: true;
   };
+  /** Somebody tries the agent while they build it: every answer comes from the newest version. */
+  isTry?: true;
   /** Several take part in this chat: who they are, and how they talk. */
   meeting?: MeetingPlan;
   newerVersion?: boolean;
+  /** The agent was changed since it answered last, and the next answer comes from the newest version. */
+  newestNext?: true;
   /** Something the next answer needs was deleted. Nobody sends it; the server says it. */
   missing?: MissingInChat;
 }
@@ -450,6 +461,8 @@ export interface ChatRun {
   /** Who writes the next message. */
   answeredBy?: AnsweredBy;
   startedAt: number;
+  /** The step of the agent that is at work, by its id, and the name of the AI it asks. */
+  at?: { step: string; ai?: string; insteadOf?: string };
   steps: StepLine[];
   /** Set while the AI does not answer and FLUJO waits before it asks again. */
   retryAt?: number;
@@ -523,6 +536,8 @@ export interface Matter {
   chat: string;
   /** The helper's chat it was asked in. */
   helper?: string;
+  /** It is asked in a try of an agent. */
+  isTry?: true;
   title: string;
   /** The name of the chat, when `title` is the name of something in it, such as a step or a helper. */
   chatTitle?: string;
@@ -750,7 +765,7 @@ export type ChatPageWord =
    * `build` is another one after FLUJO was renewed: then the page belongs to a version that is gone.
    * `now` is the time of the server, here and in every ping: the clock of the device can be wrong.
    */
-  | { type: 'hello'; data: { life: string; build?: string; pingEvery: number; now: number; from: Positions } }
+  | { type: 'hello'; data: { life: string; build?: string; pingEvery: number; now: number; from: Positions; leftOut?: LeftOut[] } }
   /**
    * Everything up to the numbers in `from` was said on this stream. A copy that is behind them missed a word. The first
    * one comes right behind the words that `hello` goes on from, so that the page knows when it has caught up.
@@ -793,6 +808,9 @@ export interface SharedPositions extends Omit<Positions, 'chat'> {
 }
 type OnSharedStream<Word> = Word extends { type: infer Type; data: { from: Positions } }
   ? { type: Type; data: Omit<Word['data'], 'from'> & { from: SharedPositions } } : Word;
+
+/** What a stream does not say while the keys are locked. Whoever wants to hear it asks again. */
+export type LeftOut = 'page' | 'fleet';
 
 /** Something happened on the linked machines. Only a page that shows them asks for it. */
 export interface FleetWord { type: 'fleet'; data: FleetEvent }

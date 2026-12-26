@@ -1,7 +1,7 @@
 import { watchMachineMatters } from '@/backend/services/fleet/askForMatters';
-import { runningBuild } from '@/backend/services/newVersions/installation';
+import { pageBuild } from '@/backend/services/newVersions/installation';
 import { followMatters, type MatterViewer } from '@/backend/services/pendingInputs/matterNews';
-import type { ChatPageWord, Positions, SharedPageWord, SharedPositions } from '@/shared/types/chatPage';
+import type { ChatPageWord, LeftOut, Positions, SharedPageWord, SharedPositions } from '@/shared/types/chatPage';
 import { followChatList } from './chatListWindow';
 import type { FollowedEvent } from './chatNews';
 import { serverLife } from './conversationIndex';
@@ -107,7 +107,7 @@ export interface FollowedPage {
  * Everything the windows on one stream follow, or without `page` only the signs of life. The words are described in
  * `src/shared/types/chatPage.ts`.
  */
-export async function followPages(page: FollowedPage | undefined, pingEvery: number, session: ExecutionStreamSession): Promise<void> {
+export async function followPages(page: FollowedPage | undefined, { pingEvery, leftOut }: { pingEvery: number; leftOut: LeftOut[] }, session: ExecutionStreamSession): Promise<void> {
   const parts: Partial<Record<'list' | 'matters', WindowPart>> = page ? {
     list: await followChatList({ personas: page.viewer.personas, list: page.list, chats: page.chats.map(({ id }) => id) }, session),
     matters: await followOpenMatters(page.viewer, page.matters, session),
@@ -118,7 +118,7 @@ export async function followPages(page: FollowedPage | undefined, pingEvery: num
     list: parts.list?.position, matters: parts.matters?.position,
     chats: Object.fromEntries([...chats].map(([id, part]) => [id, part.position])),
   });
-  say(session, { type: 'hello', data: { life: serverLife, build: runningBuild(), pingEvery, now: Date.now(), from: positions() } });
+  say(session, { type: 'hello', data: { life: serverLife, build: pageBuild(), pingEvery, now: Date.now(), from: positions(), ...(leftOut.length ? { leftOut } : {}) } });
   for (const part of [...Object.values(parts), ...chats.values()]) part.begin();
   const ping = () => say(session, { type: 'ping', data: { now: Date.now(), from: positions() } });
   ping();

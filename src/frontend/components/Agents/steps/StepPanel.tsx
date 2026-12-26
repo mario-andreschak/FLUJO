@@ -17,6 +17,7 @@ import HelperForm, { HelperOptions } from './forms/HelperForm';
 import PersonStepForm, { PersonStepOptions } from './forms/PersonStepForm';
 import { FinishForm, SignalForm, StartForm } from './forms/SmallForms';
 import WayForm from './forms/WayForm';
+import NextSteps from './NextSteps';
 import { ownerOf, renameStep } from './stepEdits';
 import { hasOwnName, kindName, stepName } from './stepWords';
 
@@ -56,6 +57,7 @@ function StepSettings({ step }: { step: FlowNode }) {
       {owner && <BackTo name={stepName(owner, t, apps)} onClick={() => open(owner.id)} />}
       {hasName ? <NameField step={step} /> : <Typography component="h3" variant="subtitle1" sx={{ overflowWrap: 'anywhere' }}>{stepName(step, t, apps)}</Typography>}
       <Form step={step} />
+      <NextSteps step={step} />
       {Options && (
         <Fold title={t('agentEdit.moreOptions')} open={showsOptions} onToggle={setShowsOptions}>
           <Box sx={{ pt: 2 }}><Options step={step} /></Box>

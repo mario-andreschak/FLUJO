@@ -3,7 +3,7 @@ import syncFs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { resolveStdioLaunch } from '@/backend/services/mcp/connection';
+import { isolatedStdioRuntime, resolveStdioLaunch } from '@/backend/services/mcp/connection';
 import { createShippedServerConfig, SHIPPED_MCP_SERVERS } from '@/backend/services/mcp/shippedServers';
 import {
   ensureWorkspaceDirs,
@@ -17,6 +17,7 @@ import { trustedHostEnvironment, trustedHostMcpPolicySchema } from '@/backend/se
 import { fingerprintTrustedHostSource } from '../mcp/fixtures/trustedHostFingerprint';
 import { installTrustedHostProfile } from '../mcp/fixtures/trustedHostProfile';
 import { materializeProtectedPackageRunner } from '../mcp/fixtures/protectedPackageRunner';
+import { takeAlong } from '../../bin/take-along.mjs';
 
 const priorDataDir = process.env.FLUJO_DATA_DIR;
 const priorParentDataDir = process.env.FLUJO_PARENT_DATA_DIR;
@@ -327,4 +328,20 @@ describe('stdio MCP runtime homes', () => {
       remapLegacyDefaultWorkspaceReference(`--config=${legacy}`, 'mcp-servers')))
       .toBe(`--config=${legacy}`);
   });
+});
+
+it('starts an app also where the data was taken along to', async () => {
+  const before = await isolatedStdioRuntime('my app');
+  await fs.writeFile(path.join(before.cwd, 'notes.txt'), 'mine');
+  const to = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-taken-along-'));
+  try {
+    await takeAlong({ from: dataRoot, to });
+    process.env.FLUJO_PARENT_DATA_DIR = process.env.FLUJO_DATA_DIR = to;
+    const { cwd } = await isolatedStdioRuntime('my app');
+    expect(path.relative(to, cwd)).toBe(path.relative(dataRoot, before.cwd));
+    await expect(fs.readFile(path.join(cwd, 'notes.txt'), 'utf8')).resolves.toBe('mine');
+  } finally {
+    process.env.FLUJO_PARENT_DATA_DIR = process.env.FLUJO_DATA_DIR = dataRoot;
+    await fs.rm(to, { recursive: true, force: true });
+  }
 });

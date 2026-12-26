@@ -11,7 +11,7 @@ jest.mock('@/backend/services/model/encryption', () => ({
 
 import { StorageKey } from '@/shared/types/storage';
 import type { Model } from '@/shared/types/model';
-import { modelNotAway, validateStandIn } from '@/shared/types/model/standIn';
+import { modelNotAway, standInsOf, validateStandIn } from '@/shared/types/model/standIn';
 import { admitCatalogModel } from '@/backend/services/model/catalogAdmission';
 import { codexTurnFailure } from '@/backend/services/model/adapters/codexProtocol';
 import { OpenAiAdapter } from '@/backend/services/model/adapters/openaiAdapter';
@@ -144,6 +144,14 @@ it('names nobody when all of them are away, also in a circle', () => {
   expect(modelNotAway(models[0], models, () => true)).toBeUndefined();
   expect(modelNotAway(models[0], models, ({ id }) => id === 'a')?.id).toBe('b');
   expect(modelNotAway(models[0], models, ({ id }) => id === 'a', ['a'])).toBeUndefined();
+});
+
+it('knows who takes over one after the other, and when that is a circle', () => {
+  const circle = [model('a', 'b'), model('b', 'c'), model('c', 'b')];
+  const names = ({ standIns, isCircle }: ReturnType<typeof standInsOf>) => [standIns.map(({ id }) => id), isCircle];
+  expect(names(standInsOf(circle[0], circle))).toEqual([['b', 'c'], true]);
+  expect(names(standInsOf(circle[0], circle, ['a', 'b']))).toEqual([['b'], false]);
+  expect(names(standInsOf(circle[0], []))).toEqual([[], false]);
 });
 
 it('refuses only what can never work', () => {

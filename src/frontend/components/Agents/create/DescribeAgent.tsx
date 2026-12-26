@@ -1,12 +1,12 @@
 'use client';
 
-import { Box, MenuItem, Stack, Typography } from '@mui/material';
+import { Box, Stack, Typography } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
-import { nameOfModel } from '@/frontend/components/models/page/modelOrder';
 import { Field, ItemRow, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Model } from '@/shared/types/model';
+import AiField from '../AiField';
 import { Toggle } from '../steps/forms/parts';
 import type { NewPage } from '../useAgentsAddress';
 import type { AgentWish, useBuildAgent } from './useBuildAgent';
@@ -55,9 +55,7 @@ export default function DescribeAgent({ wish, onWish, building, models, onConnec
           </Stack>
         ) : (
           <>
-            <Field select label={t('agents.new.by')} value={model?.id ?? ''} disabled={isBusy} onChange={event => onWish({ ...wish, modelId: event.target.value })}>
-              {(models ?? []).map(item => <MenuItem key={item.id} value={item.id}>{nameOfModel(item)}</MenuItem>)}
-            </Field>
+            <AiField label={t('agents.new.by')} models={models} value={model?.id} disabled={isBusy} onPick={({ id }) => onWish({ ...wish, modelId: id })} />
             <Toggle label={t('agentEdit.mayInstall')} help={t('agentEdit.mayInstall.help')} checked={wish.mayInstall ?? false} onChange={mayInstall => onWish({ ...wish, mayInstall })} />
             <Failed reason={failed}>{t('agents.new.failed')}</Failed>
             <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>

@@ -1,5 +1,6 @@
 "use client";
 
+import { onCameBack, tryAtOnce } from '@/frontend/services/changes';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import { discoverWorkspaces, pauseAfterFailure } from '@/frontend/utils/workspaceDiscovery';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
@@ -22,12 +23,15 @@ const watchers = new Set<() => void>();
 const waiting = new Set<() => void>();
 
 function tell(next: AccessEnd | undefined): void {
+  const isBack = end !== undefined && !next;
   end = next;
   watchers.forEach((watcher) => watcher());
   if (next) return;
   const held = [...waiting];
   waiting.clear();
   held.forEach((goOn) => goOn());
+  // The connection was refused meanwhile, each time with a longer pause until the next try.
+  if (isBack) tryAtOnce();
 }
 
 const pause = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -104,6 +108,7 @@ export function startAccessWatch(who: string | undefined): void {
   person = who;
   if (isWatching) return;
   isWatching = true;
+  onCameBack(() => { void accessWatch.check(); });
   const send = window.fetch.bind(window);
   window.fetch = async (input, init) => {
     const asRequest = typeof input === 'object' && 'url' in input ? input : undefined;

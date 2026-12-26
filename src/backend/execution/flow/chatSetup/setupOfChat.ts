@@ -17,6 +17,7 @@ import type { SharedState } from '../types';
 import { agentVersionOf, appsOfAgent, withoutAdditions } from './agentCopy';
 import { agentOfChat } from './agentOfChat';
 import { optionsOf } from './options';
+import { partToTry } from './partToTry';
 import { setupOfRoom } from './setupOfRoom';
 import { SETUP_FIELDS, type SetupFields } from './types';
 
@@ -143,13 +144,17 @@ async function setupWithAgent(chat: SavedChat, models: Model[]) {
     } : NOTHING,
     instructions: chosen?.instructions,
     apps: chosen?.apps ?? [],
-    options: optionsOf(undefined, chosen?.startAt),
+    options: optionsOf(undefined, chosen),
   };
 }
 
-async function wasChangedSince({ kind, id, version }: Answerer): Promise<boolean> {
-  const saved = kind === 'agent' && version ? await flowService.getFlow(id).catch(withoutUnreadable) : null;
-  return saved !== null && agentVersionOf(saved) !== version;
+/** Whether the agent was changed since: the chat goes on with the version it has, or takes the newest one next. */
+async function newsOfAgent({ kind, id, version }: Answerer, { answer, chosen }: SavedChat): Promise<Pick<ChatSetup, 'newerVersion' | 'newestNext'>> {
+  const known = version ?? (answer?.by.id === id ? answer.by.version : undefined);
+  const saved = kind === 'agent' && known ? await flowService.getFlow(id).catch(withoutUnreadable) : null;
+  const part = saved && partToTry(saved, chosen);
+  if (!part || agentVersionOf(part) === known) return {};
+  return version ? { newerVersion: true } : { newestNext: true };
 }
 
 async function setupWithMemory(chat: SavedChat) {
@@ -162,7 +167,7 @@ async function setupWithMemory(chat: SavedChat) {
     needs: NOTHING,
     instructions: chat.chosen?.instructions,
     apps: [] as ChatSetup['apps'],
-    options: optionsOf(undefined, startAt),
+    options: optionsOf(undefined, { startAt }),
   };
 }
 
@@ -201,7 +206,7 @@ export async function setupOfChat(conversationId: string, chat: SavedChat): Prom
     folderOfChat(conversationId, chat.nextSetup?.folder),
   ]);
   const { answerer, instructions, apps, options } = parts;
-  const [missing, newerVersion] = await Promise.all([missingIn(next, parts, models), wasChangedSince(answerer)]);
+  const [missing, news] = await Promise.all([missingIn(next, parts, models), newsOfAgent(answerer, next)]);
   return {
     answerer: { ...answerer, name: (missing?.id === answerer.id ? missing.name : '') || nameOf(answerer, chat) },
     ...(instructions ? { instructions } : {}),
@@ -209,7 +214,8 @@ export async function setupOfChat(conversationId: string, chat: SavedChat): Prom
     ...(folder ? { folder } : {}),
     level: approvalLevelOf(next),
     ...(options ? { options } : {}),
-    ...(newerVersion ? { newerVersion } : {}),
+    ...(chat.isTry ? { isTry: true } : {}),
+    ...news,
     ...(missing ? { missing } : {}),
   };
 }

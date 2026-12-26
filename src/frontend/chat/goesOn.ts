@@ -8,13 +8,14 @@ import type { ChatPageState } from './store';
 
 type Row = ConversationListItem;
 
-/** As in the list, an archived chat waits quietly. */
-const isListed = (row: Row | undefined) => row === undefined || isInChatList(row, {});
+/** As in the list, an archived chat waits quietly, and a try of an agent is no work. */
+const isListed = (row: Row) => isInChatList(row, {});
+const isAsked = ({ chat, isTry }: Matter, rows: ChatPageState['rows']) => rows.has(chat) ? isListed(rows.get(chat)!) : !isTry;
 const hasFailed = (row: Row) => isListed(row) && isNewFailure(row);
 const works = (row: Row) => isListed(row) && chatStateOf(row) === 'working';
 
-const openMatters = ({ matters, rows }: ChatPageState): Matter[] => [...matters.values()].filter(({ id, chat, answeredAt }) =>
-  answeredAt === undefined && chatOfEnd(id) === undefined && isListed(rows.get(chat)));
+const openMatters = ({ matters, rows }: ChatPageState): Matter[] => [...matters.values()].filter(matter =>
+  matter.answeredAt === undefined && chatOfEnd(matter.id) === undefined && isAsked(matter, rows));
 
 /** The first question of each chat, in the order of the list. */
 export function chatsThatAsk(state: ChatPageState): Matter[] {

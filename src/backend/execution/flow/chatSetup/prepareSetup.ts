@@ -17,6 +17,7 @@ import type { SharedState } from '../types';
 import { agentVersionOf, appsOfAgent, withAdditions, withoutAdditions } from './agentCopy';
 import { orNone, overridesOf } from './options';
 import { followsSavedAgent, MAIN_ROLE, memoryAgentOf, setupOfChat } from './setupOfChat';
+import { partToTry } from './partToTry';
 import { answererIsMissing, ChatSetupError, memoryAgentIsDeleted, type ChosenForChat, type SetupFields } from './types';
 
 type Apps = ChatSetup['apps'];
@@ -121,22 +122,23 @@ async function withAgent(chat: Chat, wanted: ChatSetup, { followsAgent = false }
   const { id, version } = wanted.answerer;
   const isSame = !memoryAgentOf(chat) && chat.flowId === id;
   const kept = isSame && chat.flowSnapshot ? withoutAdditions(chat.flowSnapshot, chat.chosen) : undefined;
-  const saved = kept && version ? null : await flowService.getFlow(id);
+  const wholeAgent = kept && version ? null : await flowService.getFlow(id);
+  const saved = wholeAgent && partToTry(wholeAgent, wanted.options);
   const agent = saved ?? kept;
   if (!agent && !isSame) throw new ChatSetupError(`The agent "${wanted.answerer.name || id}" is gone.`, 404, 'answerer_missing');
-  const startAt = wanted.options?.startAt;
+  const { startAt, alone } = wanted.options ?? {};
   const { apps, tools } = await appsForChat(wanted.apps, chat);
   const chosen: ChosenForChat = {
     ...(wanted.instructions ? { instructions: wanted.instructions } : {}),
     ...(apps.length > 0 ? { apps } : {}),
-    ...(startAt && agent?.nodes.some(node => node.id === startAt) ? { startAt } : {}),
+    ...(startAt && agent?.nodes.some(node => node.id === startAt) ? { startAt, ...(alone ? { alone } : {}) } : {}),
   };
-  const followsSaved = (followsAgent || (isSame && followsSavedAgent(chat))) && !chosen.instructions && !chosen.apps;
-  if (!agent || (saved && followsSaved)) return { flowId: id, chosen: orNone(chosen) };
+  const follows = followsAgent || (isSame && followsSavedAgent(chat));
+  if (!agent || (saved && follows && !chosen.instructions && !chosen.apps && !chosen.alone)) return { flowId: id, chosen: orNone(chosen) };
   return {
     flowId: id,
     flowSnapshot: withAdditions(agent, chosen, tools),
-    chosen: orNone({ ...chosen, ...(saved ? { newest: true as const } : {}) }),
+    chosen: orNone({ ...chosen, ...(saved ? { newest: chat.isTry || followsAgent ? 'always' as const : true as const } : {}) }),
   };
 }
 
@@ -181,7 +183,8 @@ export async function prepareSetup(
 
 /** The newest version of the chat's agent with what this chat gives it on top. `undefined` when the agent is gone. */
 export async function newestCopy(chat: Chat): Promise<Flow | undefined> {
-  const saved = await flowService.getFlow(chat.flowId);
+  const wholeAgent = await flowService.getFlow(chat.flowId);
+  const saved = wholeAgent && partToTry(wholeAgent, chat.chosen);
   if (!saved) return undefined;
   if (chat.flowSnapshot && agentVersionOf(withoutAdditions(chat.flowSnapshot, chat.chosen)) === agentVersionOf(saved)) return chat.flowSnapshot;
   return withAdditions(saved, chat.chosen ?? {}, (await appsForChat(chat.chosen?.apps ?? [], chat)).tools);

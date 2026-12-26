@@ -92,8 +92,8 @@ describe('evaluateCondition — edge inputs', () => {
     expect(evaluateCondition(undefined, 'x')).toBe(false);
   });
 
-  it('an empty "contains" value matches any string', () => {
-    expect(evaluateCondition({ kind: 'contains', value: '' }, 'anything')).toBe(true);
+  it('an empty "contains" value never matches, as the editor and the check say', () => {
+    expect(evaluateCondition({ kind: 'contains', value: '' }, 'anything')).toBe(false);
   });
 });
 

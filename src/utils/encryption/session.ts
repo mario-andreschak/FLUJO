@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import { createLogger } from '@/utils/logger';
 import { DEFAULT_WORKSPACE, getCurrentWorkspace, runWithWorkspace } from '@/utils/workspace';
+import { tellChange } from '@/utils/workspaceChanges';
 import { invalidateOperatorKeyring } from './operatorKeyringCache';
 
 const log = createLogger('utils/encryption/session');
@@ -158,6 +159,7 @@ export function unlockServer(dek: string): void {
   global.__flujo_worker_transfer_provenance?.delete(workspace);
   if (workspace === DEFAULT_WORKSPACE) global.__flujo_server_dek = dek;
   else serverDeks().set(workspace, dek);
+  tellChange('keys', workspace);
   log.info('Server encryption unlocked', { workspace });
 }
 
@@ -170,6 +172,7 @@ export function lockServer(): void {
   global.__flujo_worker_transfer_provenance?.delete(workspace);
   if (workspace === DEFAULT_WORKSPACE) global.__flujo_server_dek = null;
   else serverDeks().set(workspace, null);
+  tellChange('keys', workspace);
   log.info('Server encryption locked', { workspace });
 }
 

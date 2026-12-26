@@ -14,6 +14,7 @@ import { promises as fs } from 'fs';
 import fsSync from 'fs';
 import os from 'os';
 import path from 'path';
+import { NextRequest } from 'next/server';
 import ts from 'typescript';
 import { seedLegacyDefault } from './fixtures/legacyDefault';
 import { makeLocalRequest } from '../utils/localRequest';
@@ -138,6 +139,33 @@ describe('OpenAI-compatible /v1 route (models)', () => {
     const body = await res.json();
     expect(body.error.code).toBe('encryption_locked');
     expect(body.error.type).toBe('encryption_locked');
+  });
+});
+
+describe('a window in front of the lock', () => {
+  it('hears that the keys were unlocked, on the stream that says only what changed', async () => {
+    const { secure } = await load();
+    const { followWorkspaceChanges } = await import('@/utils/workspaceChanges');
+    const { GET } = await import('@/app/v1/chat/stream/route');
+    await secure.initializeEncryption('pw');
+    const controller = new AbortController();
+    const ask = (query: string) => GET(new NextRequest(`http://localhost/v1/chat/stream${query}`, { headers: { host: 'localhost' }, signal: controller.signal }));
+    expect((await ask('')).status).toBe(423);
+    expect((await ask('?changes=only')).status).toBe(200);
+    const forAllWindows = await ask('?list=0&chat=a&from=1&changes=too&fleet=');
+    const reader = forAllWindows.body!.pipeThrough(new TextDecoderStream()).getReader();
+    let said = '';
+    while (!said.includes('event: hello\n') || !said.endsWith('\n\n')) said += (await reader.read()).value;
+    expect(said).toContain('"from":{"chats":{}},"leftOut":["page","fleet"]');
+    controller.abort();
+
+    const told: string[] = [];
+    const stop = followWorkspaceChanges((topic) => { told.push(topic); });
+    await secure.authenticate('not it');
+    expect(told).toEqual([]);
+    await secure.authenticate('pw');
+    expect(told).toContain('keys');
+    stop();
   });
 });
 
