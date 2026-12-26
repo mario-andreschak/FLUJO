@@ -3,7 +3,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
 import { openOAuthPopup, reserveOAuthPopup } from '@/frontend/utils/oauth';
 import type { MCPStdioOAuthStatus } from '@/shared/types/mcp';
-import { reasonOf } from '@/frontend/utils/request';
+import { reasonOf, ToldError } from '@/frontend/utils/request';
 
 const LOOK_AGAIN_MS = 2_000;
 
@@ -73,7 +73,7 @@ export function useAppSignIn({ name, authorization, onLook, onRestart, onNeedsCl
     if (answer.error) throw new Error(answer.error);
     if (answer.alreadyReady) return onLook();
     const { sessionId, url, origin } = answer;
-    if (!sessionId || !url || !origin) throw new Error(t('apps.signIn.noPage'));
+    if (!sessionId || !url || !origin) throw new ToldError(t('apps.signIn.noPage'));
     show({ ...answer, sessionId, url, origin });
   });
 
@@ -100,7 +100,7 @@ export function useAppSignIn({ name, authorization, onLook, onRestart, onNeedsCl
       const answer = await send(`${ownPages}/confirm`, 'POST', { sessionId: page.sessionId });
       if (answer.error || !answer.url) {
         popup?.close();
-        throw new Error(answer.error ?? t('apps.signIn.noPage'));
+        throw answer.error ? new Error(answer.error) : new ToldError(t('apps.signIn.noPage'));
       }
       if (popup) {
         popup.opener = null;

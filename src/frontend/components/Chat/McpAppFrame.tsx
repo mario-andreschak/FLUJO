@@ -32,7 +32,7 @@ import type {
   TransportSendOptions,
 } from '@modelcontextprotocol/client';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { reasonOf, reasonText } from '@/frontend/utils/request';
+import { reasonOf, reasonText, ToldError } from '@/frontend/utils/request';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { mcpService } from '@/frontend/services/mcp';
 import { routeMcpAppRequests } from './mcpAppClient';
@@ -1255,9 +1255,9 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
       ]);
       if (!isCurrentMount()) return;
       if (read?.httpStatus === 403) {
-        throw new Error(read?.error || t('chat.app.accessDisabled'));
+        throw new ToldError(t('chat.app.accessDisabled'), read.error);
       }
-      if (!read || read.success === false) throw new Error(read?.error || t('chat.app.readFailed'));
+      if (!read || read.success === false) throw new ToldError(t('chat.app.readFailed'), read?.error);
       const app = extractAppResource(read.data, uri);
       setChromeless(app.prefersBorder === false);
 
@@ -1324,7 +1324,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
         PROXY_READY_TIMEOUT_MS,
         () => {
           sandboxEndpointCache.delete(mcpAppSandboxCacheKey(getSelectedWorkspace(), serverName, uri, conversationId));
-          throw new Error(window.location.protocol === 'https:' ? APP_VIEW_ADDRESS_PROBLEM : t('chat.app.proxyTimeout'));
+          throw window.location.protocol === 'https:' ? new Error(APP_VIEW_ADDRESS_PROBLEM) : new ToldError(t('chat.app.proxyTimeout'));
         },
       ).finally(() => {
         if (onProxyMessage) window.removeEventListener('message', onProxyMessage);

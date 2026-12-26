@@ -26,7 +26,7 @@ import ListPage from './list/ListPage';
 import AgentPage from './page/AgentPage';
 import { useAgentsAddress } from './useAgentsAddress';
 import { useAgents, useAgentsWithMemory, useAis, useApps, type FoundWithMemory } from './useAgentsData';
-import { reasonOf } from '@/frontend/utils/request';
+import { reasonOf, ToldError } from '@/frontend/utils/request';
 
 interface Undo {
   id: string;
@@ -98,7 +98,7 @@ export default function AgentsPage() {
   };
   const duplicate = (id: string) => attempt(async () => {
     const original = await flowService.readFlow(id);
-    if (!original) throw new Error(t('agentEdit.missing'));
+    if (!original) throw new ToldError(t('agentEdit.missing'));
     const { personaOwnership: _owner, apiName: _name, createdAt: _created, updatedAt: _updated, ...agent } = original;
     const copy = { ...agent, id: uuidv4(), name: t('agents.copyName', { name: agent.name }) };
     const saved = await flowService.addFlow(copy);

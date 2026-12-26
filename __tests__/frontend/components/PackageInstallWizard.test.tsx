@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import PackageInstallWizard from '@/frontend/components/Packages/PackageInstallWizard';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
+import { showDetails } from '../../helpers/showDetails';
 import type { InstallPreview, InstallSummary, PackageValueUse } from '@/shared/types/package/install';
 
 const installFromRegistry = jest.fn();
@@ -146,7 +147,9 @@ describe('PackageInstallWizard', () => {
       .mockResolvedValueOnce({ ...NOTHING, ok: false, dryRun: true, errors: ['No such package'] });
     show();
     await press();
-    expect(await screen.findByText('The disk is full')).toBeVisible();
+    await screen.findByRole('button', { name: 'Try again' });
+    await showDetails();
+    expect(screen.getByText('The disk is full')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('This package could not be read.')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Install' })).toBeNull();

@@ -13,6 +13,7 @@ import {
   Typography,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
 import { buildOpenApiDocument } from './openApi';
 import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
@@ -131,8 +132,9 @@ function EndpointCard({ endpoint, workspace }: { endpoint: ApiEndpoint; workspac
       )}
 
       {endpoint.notes?.map((note, i) => (
-        <Typography key={i} variant="caption" sx={{ display: 'block', mt: 1, color: 'warning.main' }}>
-          ⚠ {note}
+        <Typography key={i} variant="caption" sx={{ display: 'flex', gap: 0.75, mt: 1, color: 'text.secondary' }}>
+          <InfoOutlinedIcon fontSize="inherit" sx={{ flexShrink: 0, mt: '0.25em' }} />
+          <span>{note}</span>
         </Typography>
       ))}
 

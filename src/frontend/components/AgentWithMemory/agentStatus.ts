@@ -79,8 +79,8 @@ export function taskStatus(task: PersonaTaskSummary, goal?: PersonaWorkItem): Ag
 }
 
 /** What comes next for a task. Nobody knows it when the agent got stuck without saying so. */
-export const nextStepOf = ({ nextAction, state, blockerTitles }: PersonaTaskSummary, t: Translator): string | undefined =>
-  ownWords(nextAction, t) ?? (state === 'blocked' && blockerTitles.length === 0 ? t('own.task-has-no-next-step') : undefined);
+export const nextStepOf = ({ nextAction, state, paused, blockerTitles }: PersonaTaskSummary, t: Translator): string | undefined =>
+  ownWords(nextAction, t) ?? (state === 'blocked' && !paused && blockerTitles.length === 0 ? t('own.task-has-no-next-step') : undefined);
 
 export const OUTCOME_STATUS: Record<PersonaPresentationOutcome, AgentStatus> = {
   queued: { state: 'paused', key: 'agentPage.task.queued' },

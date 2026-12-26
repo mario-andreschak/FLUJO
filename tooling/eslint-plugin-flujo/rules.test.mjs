@@ -978,12 +978,15 @@ tester.run('reason-through-helper', rules['reason-through-helper'], {
     ui('const view = <p>{item.message}{failed && t("row.failed")}</p>;'),
     ui('setError(reasonOf(error)); setMessage(ticket.message);'),
     ui('log.warn("no answer", error.message);'),
+    ui("throw new ToldError(t('row.gone')); throw new Error('row is gone');"),
   ],
   invalid: [
     uiBad('const view = <p>{error.message}</p>;', 'raw'),
     uiBad('const view = <p>{run?.failure?.message}</p>;', 'raw'),
     uiBad("setError(cause instanceof Error ? cause.message : t('row.failed'));", 'raw'),
     uiBad('setProblem(String(err));', 'raw'),
+    uiBad("throw new Error(answer.error ?? t('row.gone'));", 'told'),
+    uiBad("throw new Error(tRef.current('row.gone'));", 'told'),
     uiBad('setProblem(`${title}: ${loadError.message}`);', 'raw'),
   ],
 });

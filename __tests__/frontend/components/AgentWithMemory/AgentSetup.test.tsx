@@ -224,7 +224,7 @@ it('tells which tools it started from, so what another window changed meanwhile 
   await openAgent('?area=setup');
   fireEvent.click(await screen.findByRole('button', { name: 'More for Mail' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: 'What it may do in it' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Deactivate all' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Allow none' }));
   await waitFor(() => expect(change).toHaveBeenCalledWith('ada', 'grant-1', {
     mcpServerName: 'mail', enabledTools: [], toolParameterPresets: {}, before: { enabledTools: ['read', 'send'], toolParameterPresets: {} },
   }), { timeout: 3_000 });
