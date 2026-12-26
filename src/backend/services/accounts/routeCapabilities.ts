@@ -204,7 +204,10 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/model/allowance': 'workspace',
   '/api/model/antigravity/sign-in': 'host', // starts agy on the server to sign it in to Google
   '/api/model/antigravity/sign-in/[attemptId]': 'host', // hands the pasted Google code to that agy, or stops it
+  '/api/model/codex/sign-in': 'host', // starts Codex on the server to sign it in to ChatGPT
+  '/api/model/codex/sign-in/[id]': 'host', // says how far that sign-in is, or ends it
   '/api/model/antigravity/sign-out': 'host', // starts agy on the server to sign it out of Google
+  '/api/model/key': 'workspace', // asks the service whether it knows the key somebody typed
   '/api/model/provider': 'workspace',
   '/api/model/subscriptions': 'workspace', // the computer's own sign-ins are checked with mayUseComputerSignIn
   '/api/model/test': 'workspace',

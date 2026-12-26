@@ -19,7 +19,9 @@ const areChatsKnown = ({ list, mattersLoaded, problems }: ChatPageState) =>
  * What stands below the message box of a new chat. What waits for the person comes at once, so nothing moves away from
  * somebody who has begun to read or to answer. What may come later stands last.
  */
-export function StartNews({ onAsk, onOpenChat }: {
+export function StartNews({ isAsking, onAsk, onOpenChat }: {
+  /** The page asks who should answer. Nothing else wants an answer meanwhile. */
+  isAsking: boolean;
   onAsk: (words: string, chatId?: string) => void;
   onOpenChat: (chatId: string) => void;
 }) {
@@ -38,7 +40,7 @@ export function StartNews({ onAsk, onOpenChat }: {
       </MainThingIsElsewhere>
       <div className={styles.notices}><TicketsSection tickets={tickets} onAsk={onAsk} /></div>
       {landscapeMode !== 'off' && <QuietButton href="/world">{t('settings.worldOpen')}</QuietButton>}
-      <div className={styles.notices}><Notices /></div>
+      {!isAsking && <div className={styles.notices}><Notices /></div>}
     </>
   );
 }

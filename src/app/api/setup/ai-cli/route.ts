@@ -7,6 +7,8 @@ import { createLogger } from '@/utils/logger';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { getInstallMode } from '@/utils/paths';
 import { AI_CLI_PACKAGES, buildWingetArgs, type AiCliTool } from './winget';
+import { findInTerminal } from '@/backend/services/fleet/programCheck';
+import { programAccess } from '@/backend/services/model/programAccess';
 import { inspectBundledCodexSetup } from '@/backend/services/model/adapters/codexSetup';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { HOSTED_CUSTOMER_REFUSED, hostedCustomerInstallRefusal } from '@/backend/services/security/hostedCustomer';
@@ -24,6 +26,8 @@ async function GET_handler(_request: NextRequest) {
     installMode: getInstallMode(),
     oneClickInstall: process.platform === 'win32' && getInstallMode() !== 'container',
     codex: await inspectBundledCodexSetup(),
+    claude: { installed: await findInTerminal('claude') !== null },
+    access: await programAccess(),
   });
 }
 
