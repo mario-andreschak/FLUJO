@@ -14,6 +14,8 @@
  *   worker -> server  { type: 'opened' }          the index is open and wants to know all chats
  *   worker -> server  { type: 'answer', number, answer?, error? }, { type: 'trouble', text }
  */
+import { OWN_LINES } from '@/utils/shared/ownLines';
+
 export const CONVERSATION_SEARCH_WORKER_SOURCE = String.raw`'use strict';
 const { parentPort, workerData } = require('node:worker_threads');
 const fs = require('node:fs');
@@ -90,6 +92,7 @@ function sentenceOf(text, words) {
 
 // ---------------------------------------------------------------- messages
 
+const OWN_LINES = /${OWN_LINES.source}/;
 const PAYLOAD = 64 * 1024;
 const cut = text => text.length <= PAYLOAD ? text : text.slice(0, PAYLOAD / 2) + '\n' + text.slice(-PAYLOAD / 2);
 const listOf = value => Array.isArray(value) ? value : [];
@@ -102,8 +105,8 @@ function wordsOfCall(call) {
 }
 
 function textOf({ role, content, tool_calls: calls }) {
-  const said = typeof content === 'string' ? content
-    : listOf(content).flatMap(part => typeof part?.text === 'string' ? [part.text] : []).join('\n\n');
+  const said = (typeof content === 'string' ? [content] : listOf(content).flatMap(part => typeof part?.text === 'string' ? [part.text] : []))
+    .map(text => text.replace(OWN_LINES, '')).join('\n\n');
   return [role === 'tool' ? cut(said) : said, ...listOf(calls).map(call => wordsOfCall(call?.function))]
     .filter(text => text.trim()).join('\n').normalize('NFC').toWellFormed().replaceAll('\0', ' ');
 }
@@ -312,7 +315,7 @@ async function* readChat(id) {
 
 // ---------------------------------------------------------------- the index
 
-const VERSION = 1;
+const VERSION = 2;
 const SCHEMA = [
   'BEGIN IMMEDIATE',
   // A number is never given again: another FLUJO that uses this folder may still know it.

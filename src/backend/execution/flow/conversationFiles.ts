@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
+import { withoutOldSessions } from '@/backend/services/model/adapters/responsesSessionState';
 import { withConversationExecutionLock } from './conversationExecutionLock';
 import { withConversationLogReadAdmission } from './conversationLogReadAdmission';
 import { freezeFinishedMessage, freezeFinishedMessages } from './conversationMessages';
@@ -383,7 +384,7 @@ function withMessages(saved: SavedChat, shown: FlujoChatMessage[]): SavedChat {
 
 function withoutSavedForm(saved: SavedChat): SavedChat {
   const { messageSegments: _segments, systemMessages: _system, coveredLogPosition: _position, ...state } = saved;
-  return state;
+  return withoutOldSessions(state);
 }
 
 /** An older FLUJO saved some messages without an id. Their place names them, so every read gives them the same one. */
@@ -399,7 +400,7 @@ function withMessageIds(chat: SavedChat): SavedChat {
  */
 export async function withSavedMessages<T>(conversationId: string, value: T): Promise<T> {
   if (value === null || typeof value !== 'object') return value;
-  let saved = value as SavedChat;
+  let saved = withoutOldSessions(value as SavedChat);
   for (;;) {
     const segments = segmentsOf(saved);
     if (!segments) return withMessageIds(saved.messageSegments ? withoutSavedForm(saved) : saved) as T;
@@ -590,6 +591,11 @@ export const listConversationIds = (): Promise<string[]> => listCollectionItemId
 /** Reads `<id>.json` as it is. A damaged file is an error and stays where it is. */
 export function readSavedConversation<T>(conversationId: string): Promise<ConversationMetadata<T> | undefined> {
   return loadItemForBackup<ConversationMetadata<T> | undefined>(conversationStorageKey(conversationId), undefined);
+}
+
+/** Replaces `<id>.json` alone: the messages it names stay where they are. */
+export function saveConversationMetadata<T>(conversationId: string, saved: ConversationMetadata<T>): Promise<void> {
+  return saveItem(conversationStorageKey(conversationId), saved);
 }
 
 /** How much a chat takes on the disk, without its log and its files. */

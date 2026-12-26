@@ -130,6 +130,11 @@ async function summaryIn(record: TrashRecord): Promise<ConversationSummary | und
   }
 }
 
+/** Where the deleted chats are saved, without what belongs to them. */
+export async function deletedChatFiles(): Promise<Array<{ id: string; file: string }>> {
+  return [...(await openTrash()).records.values()].map(({ id, folder }) => ({ id, file: path.join(trashDir(), folder, stateFile(id)) }));
+}
+
 const newestFirst = (left: TrashRecord, right: TrashRecord) => right.deletedAt - left.deletedAt;
 
 /** The chats in the trash, each as it was deleted last. */

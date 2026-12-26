@@ -10,9 +10,11 @@
  */
 import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import { AFTER_CUT_OFF_LINE, CLOCK_LINE, FOLDER_LINE, OWN_LINES, withoutOwnLines } from '@/utils/shared/ownLines';
+
+export { AFTER_CUT_OFF_LINE };
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const CLOCK_LINE = /^\[FLUJO\] Sent (Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{4}-\d{2}-\d{2} \d{2}:\d{2} \(UTC[+-]\d{2}:\d{2}\)$/;
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
@@ -59,8 +61,6 @@ export function stampTurnClock(
   return incoming;
 }
 
-const FOLDER_LINE = '[FLUJO] Working folder: ';
-
 /**
  * Writes the chat's folder on the message sent now: the last one, when nothing answered it
  * yet. The others keep the folder `previous` has for them, like their time.
@@ -91,10 +91,6 @@ export function withoutWorkingFolder(messages: readonly FlujoChatMessage[]): Flu
 
 export const isFolderLine = (line: string): boolean => line.startsWith(FOLDER_LINE);
 
-/** Sent before the time line of the message that follows a cut-off reply. */
-export const AFTER_CUT_OFF_LINE = '[FLUJO] Your previous reply reached its output limit and was cut off. '
-  + 'If it was writing a tool call, that call did not run.';
-
 /** A message that arrives while a run is working (a correction, an event) gets its line when it arrives. */
 export function stampArrival(message: FlujoChatMessage, now: Date = new Date(Date.now())): FlujoChatMessage {
   return message.role === 'user' && !isClockLine(message.clock)
@@ -119,6 +115,26 @@ export function withFlujoLines(
   if (!lines) return content;
   if (typeof content === 'string') return content ? `${content}\n\n${lines}` : lines;
   return [...content, { type: 'text', text: lines }];
+}
+
+/**
+ * A message another FLUJO sent has that FLUJO's lines in its text. They go where this FLUJO keeps its own, so the AI
+ * reads the same and nobody else does. The folder is one of the other computer and is not kept.
+ */
+export function withLinesApart<Message extends Pick<FlujoChatMessage, 'role' | 'content' | 'clock' | 'afterCutOff'>>(message: Message): Message {
+  if (message.role !== 'user') return message;
+  const { content } = message;
+  const text = typeof content === 'string' ? content : content?.at(-1);
+  const end = typeof text === 'string' ? text : text?.type === 'text' ? text.text : '';
+  const lines = OWN_LINES.exec(end)?.[0].trim().split('\n');
+  if (!lines) return message;
+  const said = withoutOwnLines(end);
+  return {
+    ...message,
+    content: typeof content === 'string' ? said : [...content!.slice(0, -1), ...(said ? [{ type: 'text', text: said }] : [])],
+    clock: message.clock ?? lines.find(isClockLine),
+    ...(lines.includes(AFTER_CUT_OFF_LINE) ? { afterCutOff: true } : {}),
+  };
 }
 
 /** The time and folder of the newest user message that has them: an isolated step's brief was sent then. */
