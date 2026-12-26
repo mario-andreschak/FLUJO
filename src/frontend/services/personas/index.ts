@@ -251,11 +251,6 @@ class PersonasService {
     return jsonRequest(draftPath(draftId), 'PATCH', input);
   }
 
-  /** Undo with the trash entry it returns. */
-  deleteDraft(draftId: string): Promise<TrashEntry | undefined> {
-    return jsonRequest(draftPath(draftId), 'DELETE');
-  }
-
   update(personaId: string, input: UpdatePersonaInput): Promise<Persona> {
     return jsonRequest(personaPath(personaId), 'PATCH', input);
   }

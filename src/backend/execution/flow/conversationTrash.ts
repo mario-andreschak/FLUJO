@@ -3,6 +3,8 @@ import { promises as fs } from 'node:fs';
 import { withRunResourcesOf } from '@/backend/services/runResources';
 import { TRASH_RETENTION_MS } from '@/backend/services/trash';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
+import partition from 'lodash/partition';
+import { FILES_AT_ONCE_WHEN_SOMEBODY_WAITS, inParallel } from '@/utils/inParallel';
 import { createLogger } from '@/utils/logger';
 import { assertSafeCollectionId, runInWriteChain } from '@/utils/storage/backend';
 import { fileErrorCode, isDiskFull, retryTransientFileOperation } from '@/utils/transientFileRetry';
@@ -11,14 +13,16 @@ import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMut
 import { unmarkConversationDeleted } from './cancellation';
 import { forgetOutbox } from './chatOutbox';
 import { inOutboxLane, outboxFile } from './chatOutboxStore';
-import { withConversationExecutionLock } from './conversationExecutionLock';
+import { isConversationExecutionLocked, outsideConversationExecutionLock, withConversationExecutionLock } from './conversationExecutionLock';
 import { CONVERSATION_FILE_FOLDERS, loadConversationFile } from './conversationFiles';
 import {
   listConversationSummaries,
   openConversationIndex,
+  putConversationsBackInIndex,
   refreshConversationInIndex,
-  removeConversationFromIndex,
+  removeConversationsFromIndex,
   touchConversationsInIndex,
+  type IndexedChat,
 } from './conversationIndex';
 import { flushConversationLogForRead } from './conversationLog';
 import { forgetConversationMarks } from './conversationMarks';
@@ -27,6 +31,7 @@ import { isConversationPublicationError, publishConversation } from './conversat
 import { inModelTurnQueue } from './modelTurnArchive';
 import { summarizeConversation } from './summarizeConversation';
 import type { SharedState } from './types';
+import { addWaitingDeletion, chatMoved, conversationTrashDir as trashDir, openWaitingDeletions, takeOutOfDeletions } from './waitingDeletions';
 
 const log = createLogger('backend/execution/flow/conversationTrash');
 
@@ -34,16 +39,22 @@ const LONGEST_TIMER_MS = 2_147_483_647;
 const FIRST_RETRY_MS = 60_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** One deletion of one chat: a folder `<time>-<id>` with the files at the places they had. */
-interface TrashRecord { id: string; deletedAt: number; folder: string; summary?: ConversationSummary }
+/** One deletion of one chat: a folder `<time>-<id>` with the files at the places they had. `isWaiting`: they still stand there. */
+interface TrashRecord extends Partial<IndexedChat> { id: string; deletedAt: number; folder: string; isWaiting?: true }
 export interface DeletedConversation { summary: ConversationSummary; deletedAt: number }
-interface Trash { records: Map<string, TrashRecord>; timer?: ReturnType<typeof setTimeout>; failures: number }
+interface Trash {
+  records: Map<string, TrashRecord>;
+  timer?: ReturnType<typeof setTimeout>;
+  failures: number;
+  /** Those whose files did not move into the trash yet, and the work that moves them. */
+  waiting: Set<TrashRecord>;
+  moving?: Promise<void>;
+}
 
 const host = globalThis as typeof globalThis & { __flujoConversationTrash?: Map<string, Promise<Trash>> };
 const known = host.__flujoConversationTrash ??= new Map();
 
 const dbDir = () => path.join(getWorkspaceDataDir(), 'db');
-const trashDir = () => path.join(dbDir(), 'conversation-trash');
 const stateFile = (id: string) => path.join(CONVERSATION_FILE_FOLDERS.states, `${id}.json`);
 const summaryFile = (id: string) => path.join(CONVERSATION_FILE_FOLDERS.summaries, `${id}.json`);
 
@@ -98,7 +109,7 @@ function openTrash(): Promise<Trash> {
   const opened = known.get(key);
   if (opened) return opened;
   const opening = (async () => {
-    const trash: Trash = { records: new Map(), failures: 0 };
+    const trash: Trash = { records: new Map(), failures: 0, waiting: new Set() };
     let names: string[] = [];
     try {
       names = await retryTransientFileOperation(() => fs.readdir(trashDir()), { label: 'chat-trash-read' });
@@ -109,6 +120,9 @@ function openTrash(): Promise<Trash> {
       const [, deletedAt, id] = /^(\d+)-([A-Za-z0-9_-]+)$/.exec(folder) ?? [];
       if (id) trash.records.set(folder, { id, deletedAt: Number(deletedAt), folder });
     }
+    const left = [...await openWaitingDeletions()].flatMap(([deletedAt, { waiting }]) =>
+      [...waiting].map(id => letWait(trash, { id, deletedAt, folder: `${deletedAt}-${id}` })));
+    if (left.length) moveSoon(trash, left);
     return trash;
   })();
   known.set(key, opening);
@@ -118,7 +132,7 @@ function openTrash(): Promise<Trash> {
 
 async function summaryIn(record: TrashRecord): Promise<ConversationSummary | undefined> {
   if (record.summary) return record.summary;
-  const folder = path.join(trashDir(), record.folder);
+  const folder = record.isWaiting && await exists(path.join(dbDir(), stateFile(record.id))) ? dbDir() : path.join(trashDir(), record.folder);
   const read = async (file: string) => JSON.parse(await fs.readFile(file, 'utf8'));
   try {
     if (!await exists(path.join(folder, stateFile(record.id)))) return undefined;
@@ -134,10 +148,14 @@ async function summaryIn(record: TrashRecord): Promise<ConversationSummary | und
 
 /** Where the deleted chats are saved, without what belongs to them. */
 export async function deletedChatFiles(): Promise<Array<{ id: string; file: string }>> {
-  return [...(await openTrash()).records.values()].map(({ id, folder }) => ({ id, file: path.join(trashDir(), folder, stateFile(id)) }));
+  const trash = await openTrash();
+  await trash.moving;
+  return [...trash.records.values()].map(({ id, folder }) => ({ id, file: path.join(trashDir(), folder, stateFile(id)) }));
 }
 
 const newestFirst = (left: TrashRecord, right: TrashRecord) => right.deletedAt - left.deletedAt;
+
+const isUnderWay = ({ status }: ConversationSummary) => status === 'running' || status === 'awaiting_tool_approval';
 
 const firstVersion = (summary: ConversationSummary) => summary.versionOf?.first ?? summary.id;
 
@@ -166,13 +184,14 @@ async function removePartsBeside(id: string): Promise<void> {
 
 /** A full disk never keeps a chat from being deleted: the oldest trash makes room. False when there is none left. */
 async function folderFor(record: TrashRecord, trash: Trash): Promise<boolean> {
-  const oldestLast = [...trash.records.values()].sort(newestFirst);
+  let oldestLast: TrashRecord[] | undefined;
   for (;;) {
     try {
       await fs.mkdir(path.join(trashDir(), record.folder, CONVERSATION_FILE_FOLDERS.states), { recursive: true });
       return true;
     } catch (error) {
       if (!isDiskFull(error)) throw error;
+      oldestLast ??= [...trash.records.values()].filter(other => !other.isWaiting).sort(newestFirst);
       const oldest = oldestLast.pop();
       if (!oldest) return false;
       await throwAway([oldest], trash);
@@ -180,23 +199,104 @@ async function folderFor(record: TrashRecord, trash: Trash): Promise<boolean> {
   }
 }
 
-/** The caller holds the lock of the chat and has marked it as deleted. The chat is deleted as soon as its state has moved. */
+function letWait(trash: Trash, record: TrashRecord): TrashRecord {
+  const waiting: TrashRecord = { ...record, isWaiting: true };
+  trash.records.set(waiting.folder, waiting);
+  trash.waiting.add(waiting);
+  return waiting;
+}
+
+/**
+ * From now on these chats are deleted, also after a restart. The caller has marked them. Their files follow behind, once
+ * `atRest` says that nothing works in them any more.
+ */
+export async function putConversationsInTrash(ids: readonly string[], deletedAt: number, atRest: Promise<unknown>): Promise<void> {
+  ids.forEach(assertSafeCollectionId);
+  const [trash] = await Promise.all([openTrash(), openConversationIndex()]);
+  const known = removeConversationsFromIndex(ids);
+  const records = ids.map(id => letWait(trash, { id, deletedAt, folder: `${deletedAt}-${id}`, ...known.get(id) }));
+  await addWaitingDeletion(ids, deletedAt);
+  moveSoon(trash, records, atRest);
+}
+
+/** Waits until the run of the chat has let go of it. */
+async function moveOne(trash: Trash, record: TrashRecord): Promise<void> {
+  try {
+    await withConversationExecutionLock(record.id, async () => {
+      if (!trash.waiting.has(record)) return;
+      getConversationStates().delete(record.id);
+      await moveConversationToTrash(record.id, record.deletedAt);
+      await chatMoved(record.id, record.deletedAt);
+    });
+  } catch (error) {
+    record.file = undefined;
+    log.warn(`The files of the deleted chat ${record.id} did not move into the trash; it is tried again.`, error);
+  }
+}
+
+/** One chat after the other, so whoever reads or saves a chat meanwhile is never behind many of these. */
+async function moveAll(trash: Trash, records: readonly TrashRecord[]): Promise<void> {
+  const [atWork, atRest] = partition(records, ({ id }) => isConversationExecutionLocked(id));
+  const letGo = Promise.all(atWork.map(record => moveOne(trash, record)));
+  for (const record of atRest) await moveOne(trash, record);
+  void letGo.then(() => {
+    const left = records.filter(record => trash.waiting.has(record));
+    if (left.length) setTimeout(bindToCurrentWorkspace(() => moveSoon(trash, left)), FIRST_RETRY_MS).unref?.();
+  });
+}
+
+function moveSoon(trash: Trash, records: readonly TrashRecord[], atRest?: Promise<unknown>): void {
+  const before = trash.moving;
+  trash.moving = outsideConversationExecutionLock(async () => {
+    await Promise.allSettled([before, atRest]);
+    await moveAll(trash, records);
+  });
+}
+
+/** Waits until the deleted chat with this id, if there is one, is in the trash with its files. */
+export async function deletedChatMoved(id: string): Promise<void> {
+  const trash = await openTrash();
+  for (const record of trash.waiting) {
+    if (record.id !== id) continue;
+    await moveOne(trash, record);
+    if (trash.waiting.has(record)) throw new Error(`The deleted chat ${id} could not be moved into the trash yet.`);
+  }
+}
+
+/** Another chat gets this id, or the same one from elsewhere. A deleted one that had it goes into the trash first. */
+export async function makeRoomFor(id: string): Promise<void> {
+  await deletedChatMoved(id);
+  await takeOutOfDeletions(new Set([id]));
+  unmarkConversationDeleted(id);
+}
+
+/** For whoever needs the files of deleted chats in their final place. */
+export async function deletedChatsMoved(): Promise<void> {
+  const trash = await openTrash();
+  await trash.moving;
+  await Promise.all([...trash.waiting].map(record => moveOne(trash, record)));
+}
+
+/** The caller holds the lock of the chat and has marked it as deleted. */
 export async function moveConversationToTrash(id: string, deletedAt: number): Promise<void> {
   assertSafeCollectionId(id);
   const [trash, chats] = await Promise.all([openTrash(), openConversationIndex()]);
   await flushConversationLogForRead(id);
   const state = path.join(dbDir(), stateFile(id));
-  const record: TrashRecord | undefined = await exists(state)
-    ? { id, deletedAt, folder: `${deletedAt}-${id}`, summary: chats.get(id) }
-    : [...trash.records.values()].filter(other => other.id === id).sort(newestFirst)[0];
+  const name = `${deletedAt}-${id}`;
+  const own: TrashRecord = trash.records.get(name) ?? { id, deletedAt, folder: name, summary: chats.get(id) };
+  const record: TrashRecord | undefined = await exists(state) || await exists(path.join(trashDir(), name, stateFile(id)))
+    ? own : [...trash.records.values()].filter(other => other.id === id && other !== own).sort(newestFirst)[0];
   const folder = record && path.join(trashDir(), record.folder);
-  const kept = record !== undefined && (trash.records.has(record.folder) || await folderFor(record, trash));
+  const kept = record !== undefined && await folderFor(record, trash);
   await inPublicationQueue(id, async () => {
     if (kept) await moveIfThere(state, path.join(folder!, stateFile(id)));
     else await fs.rm(state, { force: true });
   });
+  delete own.isWaiting;
+  trash.records.delete(name);
   if (kept) trash.records.set(record.folder, record);
-  removeConversationFromIndex(id);
+  if (chats.get(id)) removeConversationsFromIndex([id]);
   for (const part of partsBeside(id)) {
     try {
       await part.queue(async () => {
@@ -209,6 +309,7 @@ export async function moveConversationToTrash(id: string, deletedAt: number): Pr
       log.warn(`A part of the deleted chat ${id} stays behind until the trash is emptied.`, error);
     }
   }
+  trash.waiting.delete(own);
   sweepLater(trash);
 }
 
@@ -233,6 +334,21 @@ async function putBack(record: TrashRecord, trash: Trash): Promise<void> {
   if (kept) return;
   await retryTransientFileOperation(() => fs.rm(folder, { recursive: true, force: true }), { label: 'chat-trash-restored' });
   trash.records.delete(record.folder);
+}
+
+/** Chats whose files never left their place are back as soon as the list knows them. Returns those. */
+function takeBackAtOnce(ids: ReadonlySet<string>, trash: Trash): Set<string> {
+  const back = new Map<string, Required<IndexedChat>>();
+  for (const record of trash.waiting) {
+    const { id, summary, file } = record;
+    if (!ids.has(id) || !summary || !file || isUnderWay(summary) || summary.owesResult || isConversationExecutionLocked(id)) continue;
+    trash.waiting.delete(record);
+    trash.records.delete(record.folder);
+    unmarkConversationDeleted(id);
+    back.set(id, { summary, file });
+  }
+  if (back.size) putConversationsBackInIndex(back);
+  return new Set(back.keys());
 }
 
 /** What was asked in it is asked again, and what was in the middle of its work goes on. The caller holds the lock of the chat. */
@@ -283,19 +399,23 @@ export async function restoreConversations(
       if (deleted.get(other)!.deletedAt === deletedAt) back.add(other);
     }
   }
+  await takeOutOfDeletions(back);
+  const isBack = takeBackAtOnce(back, trash);
   const cutOff: string[] = [];
-  for (const id of back) {
+  await inParallel([...back].filter(id => !isBack.has(id)), async (id) => {
     await withConversationExecutionLock(id, async () => {
       const { deletedAt, summary } = deleted.get(id)!;
       const record = trash.records.get(`${deletedAt}-${id}`);
-      if (record) await putBack(record, trash);
+      if (record) {
+        trash.waiting.delete(record);
+        await putBack(record, trash);
+      }
       unmarkConversationDeleted(id);
-      const isUnderWay = summary.status === 'running' || summary.status === 'awaiting_tool_approval';
-      if (isUnderWay || summary.owesResult) await pickUp(id);
+      if (isUnderWay(summary) || summary.owesResult) await pickUp(id);
       else await refreshConversationInIndex(id, summary);
-      if (isUnderWay) cutOff.push(id);
+      if (isUnderWay(summary)) cutOff.push(id);
     });
-  }
+  }, FILES_AT_ONCE_WHEN_SOMEBODY_WAITS);
   await goOnWithWork(cutOff);
   for (const id of ids) if (!deleted.has(id)) unmarkConversationDeleted(id);
   const chats = await openConversationIndex();
@@ -341,10 +461,11 @@ async function removeRecordsOf(chats: ReadonlySet<string>): Promise<Set<string>>
 
 /** False when something is left. Never throws. */
 async function throwAway(records: TrashRecord[], trash: Trash): Promise<boolean> {
+  for (const record of records) if (record.isWaiting) await moveOne(trash, record);
   const meant = new Set(records);
   const staying = new Set([...trash.records.values()].filter(record => !meant.has(record)).map(record => record.id));
   const last = new Set<string>();
-  const waiting = new Set<string>();
+  const waiting = new Set(records.filter(record => record.isWaiting).map(({ id }) => id));
   for (const { id } of records) {
     try {
       if (!staying.has(id) && !await exists(path.join(dbDir(), stateFile(id)))) last.add(id);

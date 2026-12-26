@@ -89,7 +89,9 @@ const subflowKey = (parentFlowId: string) => `flow:${parentFlowId}`;
 /** Every place that uses `flowId`, or `null` when the flow does not exist. */
 export async function findFlowUsage(flowId: string): Promise<FlowUsage | null> {
   const flow = await flowService.getFlow(flowId);
-  return flow && usageOf(flowId, flow.name || flowId);
+  if (!flow) return null;
+  const [usage] = await usagesOf(new Map([[flowId, flow.name || flowId]]));
+  return usage;
 }
 
 /** The list leaves out a flow whose file cannot be read. That one is not gone. */
@@ -113,15 +115,19 @@ export async function findUsesOfMissingFlows(): Promise<FlowUsage[]> {
     ...executions.flatMap(flowsOfAutomation),
   ]);
   for (const { id } of flows) named.delete(id);
-  const usages = await Promise.all([...named].map(async (flowId) => await isGone(flowId) ? [await usageOf(flowId, flowId)] : []));
-  return usages.flat().filter(({ uses }) => uses.length > 0);
+  const gone = await Promise.all([...named].map(async (flowId) => await isGone(flowId) ? [[flowId, flowId] as const] : []));
+  const usages = await usagesOf(new Map(gone.flat()));
+  return usages.filter(({ uses }) => uses.length > 0);
 }
 
-async function usageOf(flowId: string, flowName: string): Promise<FlowUsage> {
-  const uses: FlowUse[] = [];
-  const copySources: FlowUsage['copySources'] = [];
+/** Every place that uses these flows, given by id and name. One walk for all of them, however many were deleted. */
+async function usagesOf(names: ReadonlyMap<string, string>): Promise<FlowUsage[]> {
+  if (!names.size) return [];
+  const usages = new Map([...names].map(([flowId, flowName]): [string, FlowUsage] => (
+    [flowId, { flowId, flowName, uses: [], copySources: [] }]
+  )));
 
-  for (const persona of await listPersonas()) {
+  for (const persona of await listPersonas()) for (const { flowId, uses, copySources } of usages.values()) {
     const quick = personaFlowPlaces(persona, flowId, new Set());
     if (!personaUsesFlow(quick) || await getPersonaDeletionTombstone(persona.id)) continue;
     const slots = await personaRoleSlots(persona);
@@ -157,9 +163,9 @@ async function usageOf(flowId: string, flowName: string): Promise<FlowUsage> {
     }
   }
 
-  for (const execution of await (await schedulerService()).listConfigs()) {
+  for (const execution of await (await schedulerService()).listConfigs()) for (const flowId of new Set(flowsOfAutomation(execution))) {
     for (const role of automationRoles(execution, flowId)) {
-      uses.push({
+      usages.get(flowId)?.uses.push({
         key: automationKey(execution.id, role),
         place: {
           kind: 'automation',
@@ -174,19 +180,17 @@ async function usageOf(flowId: string, flowName: string): Promise<FlowUsage> {
     }
   }
 
-  for (const parent of await flowService.loadFlows()) {
+  for (const parent of await flowService.loadFlows()) for (const flowId of new Set(parent.nodes.flatMap(subflowStepTargets))) {
     if (parent.id === flowId) continue;
-    if (parent.nodes.some((node) => subflowStepTargets(node).includes(flowId))) {
-      uses.push({
-        key: subflowKey(parent.id),
-        place: { kind: 'subflow', flowId: parent.id, flowName: parent.name || parent.id },
-        canRemove: true,
-        removePauses: false,
-      });
-    }
+    usages.get(flowId)?.uses.push({
+      key: subflowKey(parent.id),
+      place: { kind: 'subflow', flowId: parent.id, flowName: parent.name || parent.id },
+      canRemove: true,
+      removePauses: false,
+    });
   }
 
-  return { flowId, flowName, uses, copySources };
+  return [...usages.values()];
 }
 
 /** Whether carrying out this delete changes Personas, which their own pages allow only from this computer. */

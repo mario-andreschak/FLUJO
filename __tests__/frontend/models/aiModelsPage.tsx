@@ -6,7 +6,6 @@ import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { flowService } from '@/frontend/services/flow';
 import { personasService } from '@/frontend/services/personas';
 import { getModelService } from '@/frontend/services/model';
-import { trashService } from '@/frontend/services/trash';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
 import { WORKSPACE_STORAGE_KEY } from '@/frontend/utils/workspaceSelection';
 import type { Flow } from '@/shared/types/flow';
@@ -15,6 +14,7 @@ import { installChangeStream } from '../../helpers/changeStream';
 import type { Model } from '@/shared/types/model';
 import { changedModel, movedBefore } from '@/shared/types/model/changes';
 import { withMissing } from '../../helpers/missingThings';
+import { standInDeletions } from '../../helpers/standInDeletions';
 
 export const model = (id: string, more: Partial<Model> = {}): Model => ({
   id, name: `${id}-technical`, displayName: id, ApiKey: 'saved', provider: 'openrouter', adapter: 'openai', baseUrl: 'https://openrouter.ai/api/v1', ...more,
@@ -42,15 +42,16 @@ export function renderPage(saved: Model[], { address = '/models', agents = [], s
     flujo.models = [...flujo.models, added];
     return { success: true, model: added };
   });
-  jest.spyOn(getModelService(), 'deleteModel').mockImplementation(async id => {
-    const at = flujo.models.findIndex(item => item.id === id);
-    flujo.trash.set(`trash-${id}`, { model: flujo.models[at], at });
-    flujo.models = flujo.models.filter(item => item.id !== id);
-    return { success: true, deleted: { trashId: `trash-${id}`, kind: 'model', name: id, runningChats: 0, needsReplacement: 0, needsReplacementNames: [] } } as unknown as Awaited<ReturnType<ReturnType<typeof getModelService>['deleteModel']>>;
-  });
-  jest.spyOn(trashService, 'restore').mockImplementation(async trashId => {
-    const kept = flujo.trash.get(trashId)!;
-    flujo.models = [...flujo.models.slice(0, kept.at), kept.model, ...flujo.models.slice(kept.at)];
+  const deletions = standInDeletions({
+    take({ id }) {
+      const at = flujo.models.findIndex(item => item.id === id);
+      flujo.trash.set(`trash-${id}`, { model: flujo.models[at], at });
+      flujo.models = flujo.models.filter(item => item.id !== id);
+    },
+    putBack(trashId) {
+      const kept = flujo.trash.get(trashId)!;
+      flujo.models = [...flujo.models.slice(0, kept.at), kept.model, ...flujo.models.slice(kept.at)];
+    },
   });
   jest.spyOn(personasService, 'list').mockResolvedValue([]);
   jest.spyOn(flowService, 'loadFlows').mockImplementation(async () => flujo.agents);
@@ -64,7 +65,7 @@ export function renderPage(saved: Model[], { address = '/models', agents = [], s
       </ThemeProvider>
     </I18nProvider>
   );
-  return { flujo, changeModel, addModel, ...render(page()) };
+  return { flujo, changeModel, addModel, deletions, ...render(page()) };
 }
 
 export const rows = () => screen.getAllByRole('listitem').flatMap(item => {

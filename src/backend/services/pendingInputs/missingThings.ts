@@ -8,6 +8,7 @@ import { findAutomationsOfMissingApps, needingAnotherApp, replaceMissingApp } fr
 import { agentsInTrash } from '@/backend/services/scheduler/agentsInTrash';
 import { currentSharedEditor } from '@/backend/services/sharedItems/guard';
 import { goneThing } from '@/backend/services/missing/goneThings';
+import { readTrashItems } from '@/backend/services/trash';
 import type { GoneKind } from '@/shared/types/gone';
 import {
   MISSING, matterOfMissing, type Matter, type MatterAnswer, type MatterOptions, type MissingThing,
@@ -97,9 +98,10 @@ export async function missingMatters(knownSince: (id: string) => number | undefi
     await changeAtRest((before) => Object.fromEntries(Object.entries(before).filter(([id]) => missing.has(id))));
   }
   const open = [...missing].filter(([id, { places }]) => !places.every((place) => atRest[id]?.includes(place)));
+  const trash = open.length ? await readTrashItems() : [];
   const others = new Map<Kind, ReturnType<typeof othersFor>>();
   const matters = await Promise.all(open.map(async ([id, { places: _places, onlyHere: _onlyHere, ...thing }]): Promise<Matter> => {
-    const gone = await goneThing(GONE_KIND[thing.kind], thing.id);
+    const gone = await goneThing(GONE_KIND[thing.kind], thing.id, trash);
     if (!others.has(thing.kind)) others.set(thing.kind, othersFor(thing.kind));
     const options = { ...thing, others: await others.get(thing.kind)! } satisfies MatterOptions['missing'];
     return {

@@ -310,6 +310,7 @@ export default function AppsPage() {
       <Sheet open={isComputerOpen} title={t('apps.computer')} onClose={() => setIsComputerOpen(false)}><ComputerPermissions /></Sheet>
       <RecentlyDeletedDialog kind="mcp-server" open={isTrashOpen} onClose={() => { setIsTrashOpen(false); store.forgetGone(); }} onRestored={load} />
       <Said>{newApp && t('apps.isAdded', { name: nameOfApp(newApp) })}</Said>
+      {deletion.question}
       <UndoToast
         items={[...deletion.toasts, ...adding.added.map(({ id, message, names }) => ({ id, message, onUndo: () => { adding.dismiss(id); remove(names); } }))]}
         onDismiss={id => { deletion.dismiss(id); adding.dismiss(id); }}

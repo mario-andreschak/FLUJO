@@ -1,3 +1,4 @@
+import { DeleteQuestion } from '@/frontend/components/trash/DeleteQuestion';
 import { Question } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { ListActions, ListQuestion } from './useListActions';
@@ -6,15 +7,23 @@ import type { ListActions, ListQuestion } from './useListActions';
 export function ListQuestions({ question, actions }: { question?: ListQuestion; actions: ListActions }) {
   const { t, tp } = useI18n();
   if (!question) return null;
-  const isForGood = question.about !== 'delete';
-  const count = question.about === 'empty-trash' ? question.count : question.ids.length;
+  if (question.about === 'delete') {
+    return (
+      <DeleteQuestion
+        things={tp('chat.list.thisMany', question.ids.length)}
+        description={t('chat.list.deleteManyBody')}
+        onDelete={() => actions.agree(question)}
+        onKeep={actions.doNothing}
+      />
+    );
+  }
   return (
     <Question
       open
-      title={isForGood ? tp('chat.list.emptyTrashTitle', count) : t('chat.list.deleteMany', { count })}
-      description={t(isForGood ? 'chat.list.emptyTrashBody' : 'chat.list.deleteManyBody')}
-      actionLabel={isForGood ? t('trash.deleteForGood') : tp('chat.list.deleteAction', count)}
-      safeLabel={t('chat.list.keep')}
+      title={tp('chat.list.emptyTrashTitle', question.about === 'empty-trash' ? question.count : question.ids.length)}
+      description={t('chat.list.emptyTrashBody')}
+      actionLabel={t('trash.deleteForGood')}
+      safeLabel={t('trash.keepThem')}
       onAction={() => actions.agree(question)}
       onClose={actions.doNothing}
     />

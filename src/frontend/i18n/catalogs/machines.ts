@@ -74,7 +74,6 @@ export const machinesMessageRows = {
   'machines.did.update': ['{name} has the new FLUJO.', '{name} ya tiene el nuevo FLUJO.', '{name} hat jetzt das neue FLUJO.', '{name} a le nouveau FLUJO.', '{name} ha il nuovo FLUJO.', '{name} já tem o novo FLUJO.', '{name} 已装上新的 FLUJO。'],
   'machines.did.resize': ['{name} has its new size.', '{name} ya tiene su nuevo tamaño.', '{name} hat jetzt die neue Größe.', '{name} a sa nouvelle taille.', '{name} ha la nuova dimensione.', '{name} já tem o novo tamanho.', '{name} 已换成新规格。'],
   'machines.did.setPower': ['Saved when {name} sleeps.', 'Guardado cuándo duerme {name}.', 'Gespeichert, wann {name} schläft.', 'C’est enregistré : {name} sait quand se mettre en veille.', 'Salvato quando dorme {name}.', 'Salvo quando {name} dorme.', '已保存 {name} 的休眠设置。'],
-  'machines.did.delete': ['{name} is deleted.', '{name} se ha eliminado.', '{name} ist gelöscht.', '{name} est supprimée.', '{name} è stata eliminata.', '{name} foi excluída.', '{name} 已删除。'],
   'machines.didNotWork': ['{what}: did not work', '{what}: no funcionó', '{what}: hat nicht geklappt', '{what} : cela n’a pas marché', '{what}: non ha funzionato', '{what}: não funcionou', '{what}：未成功'],
   'machines.several.copy': ['Copy to them', 'Copiar allí', 'Dorthin kopieren', 'Copier vers elles', 'Copia lì', 'Copiar para elas', '复制到这些机器'],
   'machines.several.copyTitle.one': ['Copy to {count} machine', 'Copiar a {count} máquina', 'Auf {count} Rechner kopieren', 'Copier vers {count} machine', 'Copia su {count} macchina', 'Copiar para {count} máquina', '复制到 {count} 台机器'],

@@ -1,16 +1,17 @@
+import partition from 'lodash/partition';
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import {
-  areConversationIds,
   type Chats,
   ChatListQueryError,
   chatListQueryOf,
-  chatsInList,
   deletedRowMaker,
   helpersBelow,
+  isConversationId,
   openChats,
   withVersions,
 } from '@/backend/execution/flow/conversationList';
+import { idsOfList } from '@/backend/execution/flow/conversationSearch';
 import { changeConversationMarks } from '@/backend/execution/flow/conversationMarks';
 import { emptyConversationTrash } from '@/backend/execution/flow/conversationTrash';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
@@ -44,8 +45,8 @@ async function putAwayEarlierRuns(chats: Chats, automations: readonly string[]):
 }
 
 /**
- * Deletes chats by their ids, or all chats of a list, and their helpers. The list of deleted chats is emptied for good,
- * and `forGood` does the same with single chats of it.
+ * Deletes chats by their ids, or all chats of a list, and their helpers. An id that is no chat is left out. The list of
+ * deleted chats is emptied for good, and `forGood` does the same with single chats of it.
  */
 async function POST_handler(request: NextRequest) {
   const locked = await assertUnlocked({ openai: true });
@@ -58,20 +59,20 @@ async function POST_handler(request: NextRequest) {
   const { ids, filter, forGood } = json.value as { ids?: unknown; filter?: unknown; forGood?: unknown };
 
   let chosen: string[];
-  if (areConversationIds(ids) && ids.length > 0 && filter === undefined) {
+  let unknown: unknown[] = [];
+  if (Array.isArray(ids) && ids.some(isConversationId) && filter === undefined) {
     if (forGood === true) {
       const { chats } = await deletedRowMaker(personas);
-      return deleteForGood(chats, ids.filter(id => chats.get(id)));
+      return deleteForGood(chats, ids.filter(isConversationId).filter(id => chats.get(id)));
     }
-    chosen = ids;
+    [chosen, unknown] = partition(ids, isConversationId);
   } else {
     try {
       if (ids !== undefined) throw new ChatListQueryError('Give either the ids of chats or a filter.');
       const query = chatListQueryOf(filter);
       if (!query.view) throw new ChatListQueryError('Say which list the filter is meant for.');
-      const { chats, rows } = await chatsInList(query, personas);
-      chosen = rows.map(row => row.id);
-      if (query.view === 'deleted') return await deleteForGood(chats, chosen);
+      chosen = await idsOfList(query, personas, request.signal);
+      if (query.view === 'deleted') return await deleteForGood((await deletedRowMaker(personas)).chats, chosen);
     } catch (error) {
       if (error instanceof ChatListQueryError) return NextResponse.json({ error: error.message }, { status: 400 });
       throw error;
@@ -85,6 +86,7 @@ async function POST_handler(request: NextRequest) {
   const result = await deleteConversations(visible, personas ? 'with-owner-rules' : 'never', 'helpers-too');
   await putAwayEarlierRuns(chats, automations);
   const kept = [
+    ...unknown.map(id => ({ id: String(id), reason: 'This is not a chat.' })),
     ...hidden.map(id => ({ id, reason: 'This chat cannot be deleted from here.' })),
     ...[...result.kept].map(([id, { reason }]) => ({ id, reason })),
   ];

@@ -781,6 +781,12 @@ export class StandInServer {
     });
   }
 
+  idsOfList({ q, ...query }: ChatListQuery): string[] {
+    if (!q) return this.wholeList(query);
+    const titles = this.wholeList({ ...query, q });
+    return [...new Set([...titles, ...this.searchChats({ ...query, q, limit: Infinity }).hits.map(({ chat }) => chat.id)])];
+  }
+
   filterChoices(): ChatFilterChoices {
     const rows = [...this.wholeList({ view: 'all' }), ...this.wholeList({ view: 'deleted' })].map(id => this.row(id));
     const of = (read: (row: ConversationListItem) => string | undefined) =>
@@ -1104,6 +1110,7 @@ export class StandInNetwork {
     return {
       list: query => ask('list', () => server.list(query)),
       searchChats: query => ask('searchChats', () => server.searchChats(query)),
+      chatIds: query => ask('chatIds', () => server.idsOfList(query)),
       filterChoices: () => ask('filterChoices', () => server.filterChoices()),
       helpers: id => ask('helpers', () => server.helpers(id)),
       openChat: (id, query) => ask('openChat', () => server.openChat(id, query)),

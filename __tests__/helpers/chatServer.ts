@@ -33,7 +33,14 @@ export async function newChatFolder(): Promise<void> {
   await fs.mkdir(inDb(), { recursive: true });
 }
 
+/** The files of deleted chats follow behind. Left alone they would move in the folder of the next test. */
+async function deletedChatsMoved(): Promise<void> {
+  const trashes = (globalThis as { __flujoConversationTrash?: Map<string, Promise<{ moving?: Promise<void> }>> }).__flujoConversationTrash;
+  for (const trash of trashes?.values() ?? []) await (await trash).moving;
+}
+
 export async function removeChatFolder(): Promise<void> {
+  await deletedChatsMoved();
   stopServer();
   if (before === undefined) delete process.env.FLUJO_DATA_DIR;
   else process.env.FLUJO_DATA_DIR = before;

@@ -16,7 +16,7 @@ import { buildQuickChatFlow } from '@/backend/services/flow/quickChat';
 import { DEFAULT_FLUJO_AGENT_SERVERS, DEFAULT_FLUJO_AGENT_TOOLS } from '@/backend/services/flow/defaultAgent';
 import { mcpService } from '@/backend/services/mcp';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
-import { unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
+import { makeRoomFor } from '@/backend/execution/flow/conversationTrash';
 import { persistConversationSummary } from '@/backend/execution/flow/conversationSummaryStore';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -140,7 +140,7 @@ export async function createTeamChat(options: { title: string; modelId: string; 
       updatedAt: now,
       source: 'chat',
     };
-    unmarkConversationDeleted(conversationId);
+    await makeRoomFor(conversationId);
     await retryTransientFileOperation(() => saveConversationFile(conversationId, state), { label: 'ultrateam-chat-save' });
     await persistConversationSummary(conversationId, state);
     return conversationId;

@@ -117,6 +117,23 @@ describe('deleting and bringing back', () => {
     expect(await listed()).toEqual(['chat-a']);
   });
 
+  it('leaves out what is not a chat and does the rest', async () => {
+    for (const id of ['chat-a', 'chat-b']) await saveChat(server, id);
+    const { status, json } = await remove({ ids: ['missing~agent:one', 'chat-a', 7, 'chat-b'] });
+    expect([status, json.deleted.sort(), json.kept.map(({ id }: { id: string }) => id)]).toEqual([200, ['chat-a', 'chat-b'], ['missing~agent:one', '7']]);
+    expect(await call('conversations/restore', 'POST', { ids: ['missing~agent:one', 'chat-a'] })).toMatchObject({ status: 200, json: { restored: ['chat-a'] } });
+    expect(await call('conversations/marks', 'PATCH', { updates: [{ id: '../x', marks: { pinned: true } }, { id: 'chat-a', marks: { pinned: true } }] })).toMatchObject({ status: 200 });
+    expect((await call('conversations/list', 'GET')).json.rows).toEqual([expect.objectContaining({ id: 'chat-a', pinned: true })]);
+  });
+
+  it('says all chats of a list, however many the page has loaded', async () => {
+    for (const id of ['chat-a', 'chat-b', 'chat-c']) await saveChat(server, id, { title: id === 'chat-c' ? 'Other' : 'Garden' });
+    await saveChat(server, 'chat-helper', { title: 'Garden help', parentConversationId: 'chat-a' });
+    expect((await call('conversations/ids', 'GET')).json.ids.sort()).toEqual(['chat-a', 'chat-b', 'chat-c']);
+    expect((await call('conversations/ids', 'GET', undefined, '?q=garden')).json.ids.sort()).toEqual(['chat-a', 'chat-b']);
+    expect((await call('conversations/ids', 'GET', undefined, '?view=nothing')).status).toBe(400);
+  });
+
   it('empties the trash for good and never touches a chat that is there', async () => {
     for (const id of ['chat-a', 'chat-b']) await saveChat(server, id);
     await saveChat(server, 'chat-helper', { parentConversationId: 'chat-a' });

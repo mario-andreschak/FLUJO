@@ -24,10 +24,6 @@ import { useAutomationNames } from './page/useAutomationNames';
 import { useAutomations } from './page/useAutomations';
 import PlanTab from './plan/PlanTab';
 
-const deleteOne = async (id: string) => {
-  const { success, undoId, error = '' } = await plannedExecutionsService.delete(id);
-  return success ? { deleted: undoId ? { trashId: undoId } : undefined } : { error };
-};
 const clearStartsOf = async (id: string) => {
   const answer = await plannedExecutionsService.clearStarts(id);
   if ('error' in answer) return answer;
@@ -51,11 +47,13 @@ export default function AutomationsPage() {
   const [left, setLeft] = useState<readonly AutomationWork[]>([]);
   const [resumed, setResumed] = useState<AutomationWork>();
   const deletion = useDeletion({
-    idOf, nameOf, deleteOne, severalText: ({ length }) => tp('automations.page.deletedSeveral', length), failedText: t('trash.deleteFailed'), reload: load,
+    idOf, nameOf, kinds: ['automation'], kindOf: () => 'automation',
+    countText: count => tp('agents.package.plannedExecutions', count), severalText: count => tp('automations.page.deletedSeveral', count),
+    failedText: t('trash.deleteFailed'), reload: load,
     onBack: ([first]) => address.openMade(first),
   });
   const clearing = useDeletion({
-    idOf, nameOf, deleteOne: clearStartsOf, severalText: () => '', failedText: t('automations.page.startsNotCleared'), reload: load,
+    idOf, nameOf, deleteOne: clearStartsOf, failedText: t('automations.page.startsNotCleared'), reload: load,
   });
 
   const { editId, isAdding, copyOf: sourceId, openId } = address;
@@ -204,6 +202,7 @@ export default function AutomationsPage() {
         onCancel={address.closeForm}
       />
       <RecentlyDeletedDialog kind={KINDS_IN_TRASH} open={isTrashOpen} onClose={() => setIsTrashOpen(false)} onRestored={load} />
+      {deletion.question}
       <UndoToast
         items={[...deletion.toasts, ...clearing.toasts, ...toasts]}
         onDismiss={id => { forgetLeft(id); deletion.dismiss(id); clearing.dismiss(id); }}

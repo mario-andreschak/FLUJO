@@ -169,21 +169,6 @@ class PlannedExecutionsService {
     }
   }
 
-  async delete(id: string): Promise<{ success: boolean; undoId?: string; error?: string }> {
-    try {
-      return await withRequestDeadline(async (signal) => {
-        const response = await fetch(`/api/planned-executions/${id}`, { method: 'DELETE', signal });
-        const body = await response.json().catch(() => null);
-        if (!response.ok) {
-          return { success: false, error: body?.error || `HTTP ${response.status}` };
-        }
-        return { success: true, undoId: typeof body?.undoId === 'string' ? body.undoId : undefined };
-      });
-    } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : 'Request failed' };
-    }
-  }
-
   /** Takes the starts that wait in line out of it. */
   async clearStarts(id: string): Promise<{ cleared: number; undoId?: string } | { error: string }> {
     try {

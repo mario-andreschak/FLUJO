@@ -333,6 +333,7 @@ export default function AiModelsPage() {
       )}
       <Said>{added && t('aiModels.isConnected', { name: nameOfModel(added) })}</Said>
       {test.dialog}
+      {deletion.question}
       <UndoToast
         items={[...deletion.toasts, ...undos]}
         onDismiss={id => { deletion.dismiss(id); setUndos(items => items.filter(item => item.id !== id)); }}

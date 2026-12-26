@@ -22,15 +22,18 @@ export function ChoosingBar({ choosing, actions, focus }: {
   const { t, tp } = useI18n();
   const ids = [...choosing.chosen];
   const can = actionsFor(useChatStore(state => ids.flatMap(id => state.rows.get(id) ?? [])));
+  const { all } = choosing;
+  const says = all && all.count === undefined ? t('chat.list.choosingAll')
+    : tp(all?.count === ids.length ? 'chat.list.allChosen' : 'chat.list.chosen', ids.length);
   const button = (name: string, icon: React.ReactNode, act: () => void) => (
     <IconButton size="small" aria-label={name} title={name} onClick={act}>{icon}</IconButton>
   );
 
   return (
     <div className={styles.choosing} role="group" aria-label={tp('chat.list.chosen', ids.length)} {...focus}>
-      <span role="status">{tp('chat.list.chosen', ids.length)}</span>
+      <span role="status">{says}</span>
       {button(t('chat.list.chooseAll'), <DoneAllRounded />,
-        () => void actions.everyChat().then(choosing.chooseAll))}
+        () => void choosing.chooseAll(actions.everyChat))}
       {can.has('put-away') && button(t('chat.card.putAway'), <CheckRounded />, () => actions.putAway(ids))}
       {can.has('retry') && button(t('chat.talk.tryAgain'), <ActionIcon.Retry />, () => actions.retry(ids))}
       {can.has('restore') && button(t('chat.list.restore'), <ActionIcon.Reset />, () => actions.restore(ids))}

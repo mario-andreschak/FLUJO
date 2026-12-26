@@ -162,7 +162,7 @@ describe('the list', () => {
     click(within(bar).getByRole('button', { name: 'Switch off' }));
     await waitFor(() => expect(flujo.entries.filter(({ execution }) => execution.enabled).map(({ execution }) => execution.id)).toEqual(['third']));
     click(within(bar).getByRole('button', { name: 'Delete' }));
-    expect(await screen.findByText('2 automations deleted.')).toBeInTheDocument();
+    expect(await screen.findByText('2 automations deleted')).toBeInTheDocument();
     await press('Undo');
     await waitFor(() => expect(flujo.entries.map(({ execution }) => execution.id).sort()).toEqual(['mail', 'report', 'third']));
   });

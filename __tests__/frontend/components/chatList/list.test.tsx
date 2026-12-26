@@ -579,8 +579,9 @@ describe('the search in what was said', () => {
     expect(screen.getByText(/^More than \d+ chats$/)).toBeInTheDocument();
     expect(network.calls.searchChats).toBeLessThan(3);
     fireEvent.keyDown(linkOf('Chat 0'), { key: 'a', ctrlKey: true });
+    expect(screen.getByText('Choosing all…')).toBeInTheDocument();
     await pass(aMoment);
-    expect(screen.getByText('150 chosen')).toBeInTheDocument();
+    expect(screen.getByText('All 150 found are chosen')).toBeInTheDocument();
   });
 });
 

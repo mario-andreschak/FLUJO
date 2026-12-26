@@ -453,9 +453,9 @@ export async function chatsInList(
   return { rows: Object.values(groups).flat(), groups, archivedThatWait, version: live.version, chats };
 }
 
-export function areConversationIds(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every(id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id));
-}
+export const isConversationId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
+
+export const areConversationIds = (value: unknown): value is string[] => Array.isArray(value) && value.every(isConversationId);
 
 export class ChatListQueryError extends Error {}
 

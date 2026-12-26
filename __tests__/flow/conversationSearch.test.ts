@@ -478,6 +478,7 @@ describe('the index', () => {
     await addChat(gone, ['Password: hunter2-pelican']);
     expect(await found('hunter2-pelican')).toEqual([gone]);
     await deleteConversations([gone], 'never', 'only-these');
+    await (await import('@/backend/execution/flow/conversationTrash')).deletedChatsMoved();
     await found('hunter2-pelican');
     await closeConversationSearch();
     expect(await rows('SELECT count(*) AS messages FROM message')).toEqual([{ messages: 0 }]);
@@ -491,6 +492,7 @@ describe('the index', () => {
     expect(await found('walrus')).toHaveLength(21);
     const [{ page_count: full }] = await rows('PRAGMA page_count');
     await deleteConversations(gone, 'never', 'only-these');
+    await (await import('@/backend/execution/flow/conversationTrash')).deletedChatsMoved();
     expect(await found('walrus')).toEqual(['stays']);
     await waitUntil(async () => Number((await rows('PRAGMA page_count'))[0].page_count) < Number(full) / 5);
     expect(await found('walrus')).toEqual(['stays']);
@@ -610,6 +612,7 @@ describe('the index', () => {
     expect(await found('penguins')).toHaveLength(31);
     expect(await asFirst(() => found('penguins'))).toHaveLength(31);
     await deleteConversations([gone], 'never', 'only-these');
+    await (await import('@/backend/execution/flow/conversationTrash')).deletedChatsMoved();
     expect(await asFirst(() => found('penguins'))).toHaveLength(30);
     expect(await found('penguins')).toHaveLength(30);
     expect(mockWorkers.started).toHaveLength(2);

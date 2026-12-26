@@ -1,6 +1,6 @@
 import difference from 'lodash/difference';
-import isEqual from 'lodash/isEqual';
 import { useMemo, useState } from 'react';
+import { needsQuestion } from '@/frontend/components/trash/DeleteQuestion';
 import { copyText } from '@/frontend/utils/copyText';
 import { useI18n, type I18nContextValue } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
@@ -8,12 +8,9 @@ import { getSelectedWorkspace, workspacePageUrl } from '@/frontend/utils/workspa
 import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
 import type { ChatListQuery } from '@/shared/types/chatPage';
 import type { AutomationTell } from '@/shared/types/plannedExecution';
-import { chatsWhereSaid, putAway } from '../store';
+import { putAway } from '../store';
 import { useChatActions } from '../store/react';
 import type { ChangeOffer } from '../store/undo';
-
-/** More chats than this are asked about before they are deleted. Fewer go at once, with Undo. */
-const WITHOUT_QUESTION = 10;
 
 export type ListQuestion =
   | { about: 'delete'; ids: readonly string[] }
@@ -50,7 +47,8 @@ export function useListActions(place: ListPlace, onDone: (ids: readonly string[]
         if (left !== undefined && window.location.href === address) latest.current.onOpen(left);
       };
       const offer = (deleted: readonly string[]) => ({
-        says: ({ tp }: Pick<I18nContextValue, 'tp'>) => tp('chat.list.deleted', deleted.length, { name: names.get(deleted[0]) ?? '' }),
+        says: ({ t: say, tp }: Pick<I18nContextValue, 't' | 'tp'>) => deleted.length === 1
+          ? say('trash.deletedName', { name: names.get(deleted[0]) ?? '' }) : tp('chat.list.deleted', deleted.length),
         undo() {
           void store.restoreChats(deleted);
           goBack();
@@ -108,7 +106,7 @@ export function useListActions(place: ListPlace, onDone: (ids: readonly string[]
         if (!ids.length) return;
         const { rows } = store.getState();
         if (ids.some(id => rows.get(id)?.deletedAt !== undefined)) setQuestion({ about: 'delete-for-good', ids });
-        else if (ids.length > WITHOUT_QUESTION) setQuestion({ about: 'delete', ids });
+        else if (needsQuestion(ids.length)) setQuestion({ about: 'delete', ids });
         else void deleteNow(ids);
       },
       restore(ids: readonly string[]) {
@@ -159,14 +157,7 @@ export function useListActions(place: ListPlace, onDone: (ids: readonly string[]
         getSelectedWorkspace(),
         new URL(latest.current.addressOf(id), window.location.href).href,
       )),
-      /** All chats of the shown list, also those that are not loaded yet. */
-      async everyChat(): Promise<readonly string[]> {
-        const { query } = store.getState().list;
-        await store.showAll();
-        const state = store.getState();
-        const { list } = state;
-        return list.loaded && isEqual(list.query, query) ? [...list.order, ...chatsWhereSaid(state)] : [];
-      },
+      everyChat: store.everyChat,
     };
   }, [store, latest]);
 

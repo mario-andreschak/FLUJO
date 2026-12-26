@@ -3,7 +3,7 @@ import path from 'node:path';
 import mapValues from 'lodash/mapValues';
 import { writeEvenly } from '@/backend/utils/evenWrites';
 import { readZipMembers, zipMemberChunks, type StoredZipMember, type ZipInput } from '@/backend/utils/zip/zipReader';
-import { unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
+import { deletedChatMoved, makeRoomFor } from '@/backend/execution/flow/conversationTrash';
 import { isConversationExecutionLocked, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { loadConversationFileMetadata } from '@/backend/execution/flow/conversationFiles';
 import { restoreConversation } from '@/backend/execution/flow/copyConversation';
@@ -333,6 +333,7 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
     if (!member.name.endsWith('.json') || !isSafeId(id)) throw new Error('This is no name of a chat.');
     if (keep?.has(id)) return;
     const isBack = done.has(member.name);
+    if (!isBack) await deletedChatMoved(id);
     const isAgents = !isBack && await belongsToAgentMemory(id);
     // A chat that is being answered keeps going; the restored one is added beside it. No await from here until the lock
     // is taken, so a message sent now waits for the restored chat instead of being overwritten by it.
@@ -351,7 +352,7 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
       const messages = Array.isArray(chat.messages) ? chat.messages as FlujoChatMessage[] : [];
       const second = others && await readChatFile(zipMemberChunks(input, others), renamed) as { messages: Array<{ index: number; message: FlujoChatMessage }> };
       const shown = second && shownInBackup(messages, new Map(second.messages.map(({ index, message }) => [index, message])));
-      unmarkConversationDeleted(target);
+      await makeRoomFor(target);
       await restoreConversation(target, { ...onlyToRead(chat), conversationId: target }, shown);
       await refreshConversationInIndex(target);
       await restored(member.name, 'chatHistory', 1);

@@ -4,6 +4,8 @@ export interface UndoToastItem {
   id: string;
   message: ReactNode;
   onUndo: (id: string) => void;
+  /** Its time begins once this is over. */
+  isUnderWay?: boolean;
 }
 
 export interface UndoToastProps {

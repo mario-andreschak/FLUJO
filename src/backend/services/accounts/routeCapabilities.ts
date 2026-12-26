@@ -62,6 +62,8 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/credential-transfer/restore': 'workspace',
   '/api/cwd': 'host', // shows server folders
   '/api/data-folder': 'admin', // the folder all workspaces lie in
+  '/api/deletions': 'workspace',
+  '/api/deletions/[id]/undo': 'workspace',
   '/api/diagnostics/report': 'workspace',
   '/api/edit-locks': 'workspace', // "Anna is editing" notes on shared items (#575)
   '/api/encryption/secure': 'workspace',
@@ -319,6 +321,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/chat/conversations': 'workspace',
   '/v1/chat/conversations/delete': 'workspace',
   '/v1/chat/conversations/filters': 'workspace',
+  '/v1/chat/conversations/ids': 'workspace',
   '/v1/chat/conversations/list': 'workspace',
   '/v1/chat/conversations/marks': 'workspace',
   '/v1/chat/conversations/restore': 'workspace',

@@ -14,7 +14,7 @@ import { useOffers, useUndoPile, type UndoOffer, type UndoToastProps } from './u
 
 const UNDO_TIME_MS = 10_000;
 
-function Toast({ offer: { id, message, onDismiss, endsByItself }, onUndo }: { offer: UndoOffer; onUndo: () => void }) {
+function Toast({ offer: { id, message, isUnderWay = false, onDismiss, endsByItself }, onUndo }: { offer: UndoOffer; onUndo: () => void }) {
   const { t } = useI18n();
   const toast = useRef<HTMLDivElement>(null);
   const cameFrom = useRef<Element>(null);
@@ -22,7 +22,7 @@ function Toast({ offer: { id, message, onDismiss, endsByItself }, onUndo }: { of
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [remaining, setRemaining] = useState(UNDO_TIME_MS);
-  const running = !hovered && !focused;
+  const running = !hovered && !focused && !isUnderWay;
 
   useEffect(() => {
     if (wentOn) return undefined;

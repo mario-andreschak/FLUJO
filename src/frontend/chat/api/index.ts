@@ -75,6 +75,8 @@ export interface ChatPageApi extends TalkApi, MeetingsApi {
   list(query: ListPageQuery): Promise<ChatListAnswer>;
   /** Chats in which somebody said the words, or whose agent has them in its name. Not those with the words in their title. */
   searchChats(query: ListPageQuery & { q: string }): Promise<ChatSearchAnswer>;
+  /** All chats of a list, also those that were not read yet. Of a search also those in which somebody said the words. */
+  chatIds(query: ChatListQuery): Promise<readonly string[]>;
   filterChoices(): Promise<ChatFilterChoices>;
   helpers(chatId: string): Promise<ChatHelper[]>;
   openChat(chatId: string, query: Pick<MessagePageQuery, 'around' | 'limit'>): Promise<ChatSnapshot>;
@@ -194,6 +196,7 @@ export function createChatPageApi(): ChatPageApi {
     ...createMeetingsApi(ask),
     list: query => ask(withQuery(`${chats}/list`, query)),
     searchChats: query => ask(withQuery(`${chats}/search`, { ...query, without: 'title' })),
+    chatIds: async query => (await ask<{ ids: string[] }>(withQuery(`${chats}/ids`, query))).ids,
     filterChoices: () => ask(`${chats}/filters`),
     helpers: async chatId => (await ask<{ children: ChatHelper[] }>(`${chat(chatId)}/helpers`)).children,
     openChat: (chatId, query) => ask(withQuery(`${chat(chatId)}/open`, query)),

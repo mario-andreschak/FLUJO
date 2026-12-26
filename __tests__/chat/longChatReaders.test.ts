@@ -11,7 +11,7 @@ import { GET as LIST } from '@/app/v1/chat/conversations/route';
 import { GET as CHAINS } from '@/app/v1/chat/conversation-chains/route';
 import { POST as BACKUP } from '@/app/api/backup/route';
 import { closeConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
-import { listConversationSummaries, refreshConversationInIndex, removeConversationFromIndex } from '@/backend/execution/flow/conversationIndex';
+import { listConversationSummaries, refreshConversationInIndex, removeConversationsFromIndex } from '@/backend/execution/flow/conversationIndex';
 
 const id = 'three-files', steps = 450;
 const messages = Array.from({ length: steps }, (_, index) => says(`m-${index}`, index === 3 ? 'where the pelican sleeps' : `text ${index}`, index % 2 ? 'assistant' : 'user'));
@@ -48,7 +48,7 @@ describe('what reads the chats of others finds the messages of a chat that lies 
   });
 
   it('is in the chat list with the machine that its messages tell', async () => {
-    removeConversationFromIndex(id);
+    removeConversationsFromIndex([id]);
     await refreshConversationInIndex(id);
     expect(await listConversationSummaries()).toEqual([expect.objectContaining({ id, title: 'Nightly report', machine: 'Workshop' })]);
   });
