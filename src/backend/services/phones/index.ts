@@ -12,8 +12,7 @@ import { handToMaker, mustAlwaysShow, type Handed } from './maker';
 import { PersonNews, type NewsNow } from './personNews';
 import { changePhone, changePhones, openAddress, readPhones, removePhones, sealAddress, senderKeys, viewOf, type Phone } from './phones';
 import { digestOf } from './seal';
-import { nextFor, type ToTell, type Use } from './whatToTell';
-import { wordsFor } from './words';
+import { nextFor, type PhoneWords, type ToTell, type Use } from './whatToTell';
 import { hearingOf, personOf, type Hearing, type PhoneOwner } from './whoHears';
 
 /**
@@ -31,6 +30,8 @@ const LONGEST_PAUSE_MS = 15 * 60_000;
 const LONGEST_WISH_MS = 24 * 60 * 60_000;
 /** The longest a window counts as used after its last word. */
 const USE_LASTS_MS = 2 * 60_000;
+type WordsFor = (language: string) => Promise<PhoneWords>;
+
 const NOBODY: Use = { usedAt: 0, until: 0 };
 
 interface Running {
@@ -44,11 +45,19 @@ interface Running {
   next?: { at: number; timer: ReturnType<typeof setTimeout> };
   stop?: () => void;
   stopMachines?: () => void;
+  /** Given at the start of FLUJO, because the texts belong to the pages. */
+  wordsFor?: WordsFor;
 }
 
 const running = (): Running => installState<Running>('phones', () => ({
   people: new Map(), now: new Map(), uses: new Map(), pauses: new Map(), turns: new Map(),
 }));
+
+function wordsOf({ choices }: Phone): Promise<PhoneWords> {
+  const { wordsFor } = running();
+  if (!wordsFor) throw new Error('FLUJO is still starting.');
+  return wordsFor(choices.language);
+}
 
 function lookAt(at: number): void {
   const state = running();
@@ -119,7 +128,7 @@ async function bringUpToDate(id: string): Promise<void> {
     if (!phone || !known) return;
     const pause = pauses.get(id);
     if (pause && pause.until > Date.now()) return lookAt(pause.until);
-    const next = nextFor(phone, known, usedBy(personOf(phone.owner)), await wordsFor(phone.choices.language), Date.now());
+    const next = nextFor(phone, known, usedBy(personOf(phone.owner)), await wordsOf(phone), Date.now());
     if (next.tell) {
       if (!await tell(phone, next.tell)) return;
     } else if (next.changes) await changePhone(id, (saved) => ({ ...saved, ...next.changes }));
@@ -214,7 +223,8 @@ function follow(): void {
 }
 
 /** Goes on after a start of FLUJO. */
-export async function startPhones(): Promise<void> {
+export async function startPhones(wordsFor: WordsFor): Promise<void> {
+  running().wordsFor = wordsFor;
   if ((await readPhones()).length) follow();
 }
 
@@ -276,7 +286,7 @@ export async function forgetPhonesOf(isSignedOut: (owner: PhoneOwner) => boolean
 export async function tryPhone(id: string, person: string): Promise<Handed | undefined> {
   const phone = (await readPhones()).find((candidate) => candidate.id === id && isOf(person)(candidate));
   if (!phone) return undefined;
-  const { trial } = await wordsFor(phone.choices.language);
+  const { trial } = await wordsOf(phone);
   const waiting = running().now.get(newsKeyOf(phone.owner))?.waiting ?? 0;
   const handed = await hand(phone, {
     web_push: 8030, mutable: true, waiting,

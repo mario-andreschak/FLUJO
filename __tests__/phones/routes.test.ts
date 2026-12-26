@@ -17,6 +17,8 @@ import { DELETE } from '@/app/api/phones/[id]/route';
 import { POST as tryIt } from '@/app/api/phones/[id]/try/route';
 import { POST as here } from '@/app/api/phones/here/route';
 import { GET as list, PUT } from '@/app/api/phones/route';
+import { wordsFor } from '@/app/phone/wordsForPhones';
+import { startPhones } from '@/backend/services/phones';
 import { GET as wayIn } from '@/app/api/phones/way-in/route';
 
 const HOST = 'localhost:4200';
@@ -45,6 +47,7 @@ beforeEach(async () => {
   await fs.mkdir(path.join(dir, 'workspaces', 'default-workspace', 'db'), { recursive: true });
   Object.assign(globalThis, { __flujoFleetStore: undefined, __flujo_workspace_names: undefined });
   process.env.PORT = '4200';
+  await startPhones(wordsFor);
 });
 afterEach(async () => {
   delete process.env.FLUJO_EXPOSURE_MODE;

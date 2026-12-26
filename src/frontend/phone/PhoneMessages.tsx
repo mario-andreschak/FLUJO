@@ -95,6 +95,10 @@ function PhoneRow({ phone, isThis }: { phone: PhoneView; isThis: boolean }) {
     setSaid(undefined);
     setSaid(await work().catch(wordsOf));
   };
+  const tryIt = async () => {
+    const { state } = await request<{ state: Tried }>(`${PHONES}/${id}/try`, 'POST');
+    return t(`phone.try.${state}`, { name });
+  };
   const date = formatDate(new Date(since), { dateStyle: 'medium' });
   return (
     <SettingRow
@@ -113,7 +117,7 @@ function PhoneRow({ phone, isThis }: { phone: PhoneView; isThis: boolean }) {
           <QuietButton
             id={button}
             aria-label={t('phone.tryOne', { name })}
-            onClick={() => void doing(async () => t(`phone.try.${(await request<{ state: Tried }>(`${PHONES}/${id}/try`, 'POST')).state}`, { name }))}
+            onClick={() => void doing(tryIt)}
           >
             {t('phone.try')}
           </QuietButton>

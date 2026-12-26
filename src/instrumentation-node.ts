@@ -103,7 +103,8 @@ export async function initializeNodeRuntime(): Promise<void> {
       const { isWorkerMode } = await import('@/backend/services/workspace/workerMode');
       if (isWorkerMode()) return;
       const { startPhones } = await import('@/backend/services/phones');
-      await startPhones();
+      const { wordsFor } = await import('@/app/phone/wordsForPhones');
+      await startPhones(wordsFor);
     });
 
     // While something works here, this computer does not fall asleep by itself.

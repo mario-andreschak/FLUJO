@@ -10,9 +10,10 @@ export interface Use {
   until: number;
 }
 
-export interface Words {
+export interface PhoneWords {
   state: Record<PhoneNews['state'], string>;
   several: (count: number) => string;
+  trial: string;
 }
 
 export interface ToTell {
@@ -75,7 +76,7 @@ function forgetOld(phone: Phone, now: NewsNow, time: number): Next {
   });
 }
 
-function tellNews(phone: Phone, now: NewsNow, fresh: PhoneNews[], words: Words): Next {
+function tellNews(phone: Phone, now: NewsNow, fresh: PhoneNews[], words: PhoneWords): Next {
   const stillShown = new Set(phone.shown[SEVERAL]);
   const together = fresh.length === 1 ? fresh
     : [...fresh, ...now.news.filter((news) => stillShown.has(news.key) && !fresh.includes(news))];
@@ -122,7 +123,7 @@ function takeBack(phone: Phone, now: NewsNow): Next | undefined {
 }
 
 /** The next thing to do for a phone, from what is true now. It never looks at what was planned before. */
-export function nextFor(phone: Phone, now: NewsNow, use: Use, words: Words, time: number): Next {
+export function nextFor(phone: Phone, now: NewsNow, use: Use, words: PhoneWords, time: number): Next {
   if (phone.from === undefined) return begin(phone, now);
   const news = now.news.filter(isNewFor(phone));
   const mayComeNow = phone.choices.always || use.until <= time;

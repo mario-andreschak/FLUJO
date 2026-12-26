@@ -16,6 +16,7 @@ import { changeConversationMarks, loadConversationMarks } from '@/backend/execut
 import type { SharedState } from '@/backend/execution/flow/types';
 import { fleetSavesSettled, installState } from '@/backend/services/fleet/store';
 import { forgetPhonesOf, noteUse, phonesView, registerPhone, removePhone, startPhones, tryPhone } from '@/backend/services/phones';
+import { wordsFor } from '@/app/phone/wordsForPhones';
 import { readPhones } from '@/backend/services/phones/phones';
 import { EVERYBODY } from '@/backend/services/phones/whoHears';
 import type { PhoneChoices } from '@/shared/types/phones';
@@ -65,6 +66,7 @@ beforeEach(async () => {
   process.env.FLUJO_DATA_DIR = dataDir;
   await fs.mkdir(path.join(dataDir, 'workspaces', 'default-workspace', 'db'), { recursive: true });
   Object.assign(globalThis, { __flujoFleetStore: undefined, __flujo_workspace_names: undefined });
+  await startPhones(wordsFor);
   sent.length = 0;
   answers = [];
   globalThis.fetch = (async (to: string, init: RequestInit) => {
@@ -171,7 +173,7 @@ it('tries again without internet and when the maker is busy, forgets what is no 
   await waitUntil(async () => !('isWaiting' in (await phonesView(EVERYBODY)).phones[0]), { waitingFor: 'the settings to say it no more' });
 
   await restart();
-  await startPhones();
+  await startPhones(wordsFor);
   await asks('c');
   await until(2);
   expect(texts()[1]).toBe('Chat c: Needs you');
