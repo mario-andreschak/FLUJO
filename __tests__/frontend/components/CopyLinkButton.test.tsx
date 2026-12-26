@@ -72,7 +72,9 @@ it('clears the failure message after the same delay and keeps a custom idle labe
 
 it('leaves the focus where it was when the browser only knows the old way to copy', async () => {
   writeText.mockRejectedValue(new Error('not allowed'));
-  execCommand.mockReturnValue(true);
+  execCommand.mockImplementation(() => document.activeElement!.dispatchEvent(
+    Object.assign(new Event('copy', { bubbles: true, cancelable: true }), { clipboardData: { setData: jest.fn() } }),
+  ) || true);
   render(<CopyLinkButton target={{ kind: 'flow', id: 'flow-1' }} />);
   act(() => screen.getByRole('button').focus());
   await clickButton();
