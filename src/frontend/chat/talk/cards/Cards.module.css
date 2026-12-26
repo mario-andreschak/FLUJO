@@ -377,7 +377,7 @@ svg.chevron {
   border-radius: 12px;
 }
 
-.files > * + *:not(:empty),
+.files > :where(:not(:first-child, :empty)),
 .files > .list > li + li {
   border-top: 1px solid var(--line);
 }

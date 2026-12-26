@@ -1,7 +1,7 @@
 import { runWithAccountPrincipal, runWithoutAccountPrincipal } from '@/backend/services/accounts/context';
 import { openChats, rootOf, rowMaker, type Chats } from '@/backend/execution/flow/conversationList';
 import { loadConversationMarks, markOf } from '@/backend/execution/flow/conversationMarks';
-import { followMatters, type MatterView } from '@/backend/services/pendingInputs/matterNews';
+import { followMatters, whatIsMissing, type MatterView } from '@/backend/services/pendingInputs/matterNews';
 import { newsOf, waitsForPerson, type ChatNews } from '@/shared/chat/chatNews';
 import { rowsElsewhere } from '@/shared/chat/rowsElsewhere';
 import { chatNewsAt, isAutomationRow, type ConversationListItem, type Matter } from '@/shared/types/chatPage';
@@ -25,7 +25,7 @@ export interface PhoneNews extends Pick<ChatNews, 'state' | 'at'> {
 
 export interface NewsNow {
   news: PhoneNews[];
-  /** The newest time in all chats of this FLUJO. */
+  /** The newest time of everything in this FLUJO that may be told. */
   newestAt: number;
   /** How many chats wait for the person. */
   waiting: number;
@@ -43,6 +43,8 @@ interface WorkspaceNews {
   newestAt: number;
   changed: Set<string>;
   matters?: MatterView;
+  /** What was deleted here although something needs it. Among several people it belongs to nobody in particular. */
+  missing: Matter[];
 }
 
 const newsFrom = (row: ConversationListItem, workspace: string): PhoneNews | undefined => {
@@ -76,6 +78,7 @@ export class PersonNews {
         this.workspaces.set(name, open);
         await this.lookAtChanged(name, open);
         open.matters = hearing.machines ? await followMatters({ personas: false, machines: true }) : undefined;
+        open.missing = onlyOwn ? [] : await whatIsMissing(hearing);
       });
     }
     return this.now(hearing);
@@ -84,7 +87,7 @@ export class PersonNews {
   private async open(personas: boolean, onlyOwn: boolean): Promise<WorkspaceNews> {
     // The marks of a person begin when they are first read, and what came before counts as seen.
     const [chats] = await Promise.all([openChats(personas), loadConversationMarks()]);
-    return { chats, onlyOwn, known: new Map(), newestAt: 0, changed: new Set(chats.ids()) };
+    return { chats, onlyOwn, known: new Map(), newestAt: 0, changed: new Set(chats.ids()), missing: [] };
   }
 
   private async lookAtChanged(workspace: string, open: WorkspaceNews): Promise<void> {
@@ -127,15 +130,17 @@ export class PersonNews {
 
   private now(hearing: Hearing): NewsNow {
     const all = [...this.workspaces.values()];
+    const rowsWithoutChat = (from: Matter[], name: string) =>
+      [...rowsElsewhere(from).values()].map((row): Known => ({ news: newsFrom(row, name), waits: waitsForPerson(row) }));
     const { matters, workspace } = this.mattersOfMachines();
-    const rows = hearing.machines ? [...rowsElsewhere(matters).values()] : [];
     const known = [
       ...all.flatMap((open) => [...open.known.values()]),
-      ...rows.map((row): Known => ({ news: newsFrom(row, workspace), waits: waitsForPerson(row) })),
+      ...(hearing.machines ? rowsWithoutChat(matters, workspace) : []),
+      ...[...this.workspaces].flatMap(([name, { missing }]) => rowsWithoutChat(missing, name)),
     ];
     return {
       news: known.flatMap(({ news }) => news ?? []),
-      newestAt: Math.max(0, ...all.map((open) => open.newestAt)),
+      newestAt: Math.max(0, ...all.flatMap((open) => [open.newestAt, ...open.missing.map(({ askedAt }) => askedAt)])),
       waiting: known.filter(({ waits }) => waits).length,
     };
   }

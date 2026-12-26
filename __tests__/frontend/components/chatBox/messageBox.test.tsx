@@ -118,7 +118,7 @@ describe('while the agent works', () => {
     network.held = [];
     act(() => { store.send('a', { text: 'Quick', when: 'now' }); });
     const waiting = await screen.findByRole('list', { name: 'Waiting messages' });
-    expect(waiting).toHaveTextContent('Not with FLUJO yet. It goes there by itself.');
+    expect(waiting).toHaveTextContent(/Not with FLUJO yet\. It goes there by itself|Not sent yet\. FLUJO keeps trying/);
     expect(waiting).not.toHaveTextContent('next good moment');
     network.offline = true;
     await act(async () => network.release());

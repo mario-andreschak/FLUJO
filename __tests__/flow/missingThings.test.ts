@@ -6,6 +6,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { movePersonaToTrash } from '@/backend/services/enduringAgents';
+import { updatePersonaComposition } from '@/backend/services/enduringAgents/personaComposition';
 import { getPersona } from '@/backend/services/enduringAgents/store';
 import { flowService } from '@/backend/services/flow';
 import { deleteFlowAndMoveUses } from '@/backend/services/flow/flowDeletion';
@@ -82,6 +83,66 @@ describe('an agent that three automations use is deleted', () => {
     expect(await answer(REPORT, { action: 'replace', value: 'other' })).toMatchObject({ outcome: 'answered' });
   }));
 
+  it('says what works with another one now, and Undo gives exactly that its old one back', isolated(async () => {
+    const [morning, noon, evening] = await threeAutomationsLoseTheirAgent();
+    await restoreDeletedEntity((await listTrash({ kind: 'flow' }))[0].id);
+    const scheduler = getSchedulerService();
+    const news = await automation('News', { flowId: 'other' });
+    const both = (ids: string[]) => ({ id: 'boss', name: 'Boss', edges: [], nodes: [
+      { id: 'call', type: 'subflow', position: { x: 0, y: 0 }, data: { label: 'Call', type: 'subflow', properties: { parallelSubflowIds: ids } } },
+    ] }) as unknown as Flow;
+    await flowService.saveFlow(both(['report', 'other']));
+    const jim = (await createPersonaFromRole({ name: 'Jim', idempotencyKey: 'jim' })).persona.id;
+    await updatePersonaComposition(jim, { expectedUpdatedAt: (await getPersona(jim))!.updatedAt, coreFlowRef: 'report' });
+    await deleteFlowAndMoveUses('report', null, null);
+    const helpersOfBoss = async () => (await flowService.getFlow('boss'))!.nodes[0].data.properties!.parallelSubflowIds;
+
+    const given = { action: 'replace', value: 'other' };
+    const replaced = await answer(REPORT, given);
+    expect(replaced).toMatchObject({ outcome: 'answered' });
+    const { changed } = replaced as { changed: { automations: string[]; agents: string[] } };
+    expect(changed.automations.toSorted()).toEqual(['Evening', 'Morning', 'Noon']);
+    expect(changed.agents).toEqual(['Jim', 'Boss']);
+    expect(await answer(REPORT, given)).toMatchObject({ changed });
+    expect(await helpersOfBoss()).toEqual(['other']);
+    expect(await missing()).toEqual([]);
+
+    expect(await answer(REPORT, { action: 'put-back' }, false)).toMatchObject({ outcome: 'refused', status: 403 });
+    await agent('third', 'Third');
+    await scheduler.update(noon, { flowId: 'third' });
+    await scheduler.update(evening, { favorite: true });
+    expect(await answer(REPORT, { action: 'put-back' })).toMatchObject({ outcome: 'refused', error: 'Not undone, because it was changed since: Noon.' });
+    expect(await scheduler.get(morning)).toMatchObject({ flowId: 'report', enabled: true });
+    expect(await scheduler.get(evening)).toMatchObject({ flowId: 'report', favorite: true });
+    expect(await scheduler.get(noon)).toMatchObject({ flowId: 'third' });
+    expect(await scheduler.get(news)).toMatchObject({ flowId: 'other' });
+    expect(await helpersOfBoss()).toEqual(['report', 'other']);
+    expect((await getPersona(jim))!.composition?.coreBinding).toEqual({ mode: 'shared', sharedFlowRef: 'report' });
+    const [matter] = await missing();
+    expect(optionsOf(matter).automations.toSorted()).toEqual(['Evening', 'Morning']);
+    // The same Undo again, because its reply was lost on the way.
+    expect(await answer(REPORT, { action: 'put-back' })).toMatchObject({ outcome: 'answered' });
+  }));
+
+  it('can be undone again after an Undo that did not work just then', isolated(async () => {
+    const [morning, noon, evening] = await threeAutomationsLoseTheirAgent();
+    const scheduler = getSchedulerService();
+    await answer(REPORT, { action: 'replace', value: 'other' });
+    await agent('third', 'Third');
+    await scheduler.update(noon, { flowId: 'third' });
+    const { putBack } = scheduler;
+    const disk = jest.spyOn(scheduler, 'putBack').mockImplementation(async (before, changed) => {
+      if (before.id === evening) throw new Error('No space left on the disk');
+      return putBack.call(scheduler, before, changed);
+    });
+    expect(await answer(REPORT, { action: 'put-back' })).toMatchObject({ outcome: 'refused', status: 503, error: 'Not undone yet: Evening. Try again.' });
+    expect(await scheduler.get(morning)).toMatchObject({ flowId: 'report' });
+    disk.mockRestore();
+    expect(await answer(REPORT, { action: 'put-back' })).toMatchObject({ outcome: 'refused', status: 409, error: 'Not undone, because it was changed since: Noon.' });
+    expect(await scheduler.get(evening)).toMatchObject({ flowId: 'report' });
+    expect(await scheduler.get(noon)).toMatchObject({ flowId: 'third' });
+  }));
+
   it('names what could not be changed, and still stands there for it', isolated(async () => {
     const [first, second, third] = await threeAutomationsLoseTheirAgent();
     const scheduler = getSchedulerService();
@@ -93,7 +154,8 @@ describe('an agent that three automations use is deleted', () => {
     for (const id of [first, third]) expect(await scheduler.get(id)).toMatchObject({ flowId: 'other' });
     expect((await missing()).map(matter => optionsOf(matter).automations)).toEqual([['Noon']]);
     busy.mockRestore();
-    expect(await answer(REPORT, { action: 'replace', value: 'other' })).toMatchObject({ outcome: 'answered' });
+    const { changed } = await answer(REPORT, { action: 'replace', value: 'other' }) as { changed: { automations: string[] } };
+    expect(changed.automations.toSorted()).toEqual(['Evening', 'Morning', 'Noon']);
     expect(await missing()).toEqual([]);
   }));
 
@@ -105,8 +167,9 @@ describe('an agent that three automations use is deleted', () => {
 
     await deleteFlowAndMoveUses('report', null, null);
     const [deleted] = await listTrash({ kind: 'flow' });
+    await missing();
     await deleteTrashItemForGood(deleted.id);
-    expect(await missing()).toMatchObject([{ title: '', actions: ['replace', 'let-rest'] }]);
+    expect(await missing()).toMatchObject([{ title: '', actions: ['replace', 'let-rest'], askedAt: deleted.deletedAt }]);
     expect(await answer(REPORT, { action: 'bring-back' })).toMatchObject({ outcome: 'refused' });
   }));
 
@@ -162,6 +225,9 @@ it('an app that an automation waits for stands there, and an agent that only had
   expect(await answer(matter.id, { action: 'replace', value: 'post' })).toMatchObject({ outcome: 'answered' });
   expect((await getSchedulerService().get(id))!.trigger).toMatchObject({ serverName: 'post' });
   expect(await missing()).toEqual([]);
+  expect(await answer(matter.id, { action: 'put-back' })).toMatchObject({ outcome: 'answered' });
+  expect((await getSchedulerService().get(id))!.trigger).toMatchObject({ serverName: 'mail' });
+  expect(await missing()).toHaveLength(1);
 }));
 
 it('an agent with memory stands there only for the person at this computer, and another one can do its work', isolated(async () => {
@@ -178,4 +244,7 @@ it('an agent with memory stands there only for the person at this computer, and 
   expect(await getSchedulerService().get(id)).toMatchObject({ personaId: ann, enabled: true });
   expect(await getPersona(jim)).toBeNull();
   expect(await missing()).toEqual([]);
+  expect(await answer(matter.id, { action: 'put-back' })).toMatchObject({ outcome: 'answered' });
+  expect(await getSchedulerService().get(id)).toMatchObject({ personaId: jim });
+  expect(await missing()).toHaveLength(1);
 }));

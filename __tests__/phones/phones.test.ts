@@ -21,6 +21,12 @@ import { readPhones } from '@/backend/services/phones/phones';
 import { nextFor } from '@/backend/services/phones/whatToTell';
 import { EVERYBODY } from '@/backend/services/phones/whoHears';
 import type { PhoneChoices } from '@/shared/types/phones';
+import { flowService } from '@/backend/services/flow';
+import { deleteFlowAndMoveUses } from '@/backend/services/flow/flowDeletion';
+import { getSchedulerService } from '@/backend/services/scheduler';
+import { deleteTrashItemForGood, listTrash } from '@/backend/services/trash';
+import type { Flow } from '@/shared/types/flow';
+import type { TriggerConfig } from '@/shared/types/plannedExecution';
 import type { StorageKey } from '@/shared/types/storage';
 import { createWorkspace, runWithWorkspace } from '@/utils/workspace';
 import { waitUntil } from '../helpers/waitFor';
@@ -67,6 +73,7 @@ beforeEach(async () => {
   process.env.FLUJO_DATA_DIR = dataDir;
   await fs.mkdir(path.join(dataDir, 'workspaces', 'default-workspace', 'db'), { recursive: true });
   Object.assign(globalThis, { __flujoFleetStore: undefined, __flujo_workspace_names: undefined });
+  globalThis.__flujoMatterNews?.clear();
   await startPhones(wordsFor);
   sent.length = 0;
   answers = [];
@@ -104,6 +111,35 @@ it('tells about what is new with the name and the state only, and opens that cha
   expect(headers.Topic).toMatch(/^[\w-]{32}$/);
   expect(headers.Topic).not.toContain('workspace');
 }, 30_000);
+
+it('tells once that something was deleted here that an automation needs, and takes it back when that is settled', async () => {
+  const agent = (id: string, name: string) => flowService.saveFlow({ id, name, nodes: [], edges: [] } as unknown as Flow);
+  const automation = (name: string, flowId: string) => getSchedulerService()
+    .create({ name, prompt: 'Go', enabled: true, trigger: { type: 'webhook' } as TriggerConfig, flowId });
+  await agent('old', 'Old agent');
+  await agent('report', 'Report writer');
+  await automation('Noon', 'old');
+  const { execution } = await automation('Morning', 'report');
+  await deleteFlowAndMoveUses('old', null, null);
+  await register();
+  await firstLook();
+  expect(sent).toEqual([]);
+
+  await deleteFlowAndMoveUses('report', null, null);
+  await until(1);
+  expect(sent[0].message).toMatchObject({
+    waiting: 2,
+    notification: { title: 'Report writer', body: 'Needs you', navigate: expect.stringContaining('conversation=missing%7Eagent%3Areport') },
+  });
+  for (const { id } of await listTrash({ kind: 'flow' })) await deleteTrashItemForGood(id);
+  await restart();
+  globalThis.__flujoMatterNews?.clear();
+  await startPhones(wordsFor);
+  await getSchedulerService().update(execution!.id, { enabled: false });
+  await until(2);
+  expect(texts()).toEqual(['Report writer: Needs you', expect.stringMatching(/^close .*missing~agent:report$/)]);
+  expect(sent[1].message.waiting).toBe(1);
+}, 60_000);
 
 it('takes the message back when the answer was given elsewhere, but never from an iPhone', async () => {
   await register();

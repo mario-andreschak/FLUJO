@@ -13,6 +13,7 @@ person is described in [human-input-waiting.md](human-input-waiting.md).
 | … while a tool ran that sends, pays, publishes or changes a service, in a chat that asks | Waits. The call is never made again by itself. | "Needs you": the call, since when it ran, what it showed last and which files have changed since its step began, with "It happened, go on", "Do it again" and "Stop". One answer can count for all chats that ask this. |
 | The plan of its AI is used up | Is saved as paused and goes on when the plan is full again, also days later and after a restart | "The chat goes on by itself at 14:05.", with "Use another AI" and "Stop" |
 | Its AI does not answer: overloaded, starting, no network, machine away | Its step asks again, with growing pauses of at most five minutes, for as long as it takes | "The AI does not answer. FLUJO tries again at 14:05.", with "Use another AI" |
+| Its AI says no for good: there is no such AI, the key is wrong, the account may not use it, or the AI asks itself | Ends with the reason (`retryAfter.ts`, `ownRequests.ts`) | "There is no such AI at this address", with what helps |
 | The computer slept | Goes on where it was | Nothing |
 
 "Go on with work after a restart" in the settings (`goOnAfterRestart`) is on. Turned

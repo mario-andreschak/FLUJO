@@ -92,7 +92,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
     let resolvedFlowId = input.flowDefinition ? input.flowDefinition.id : input.flowId;
     let resolvedFlow: Flow | undefined;
     if (!resolvedFlowId && data.model) {
-      const flowName = data.model.substring(5); // Assumes "flow-FlowName" format
+      const flowName = data.model.replace(/^flow-/, '');
       const reactFlow = await traceSpan('flow.getFlowByName', () => flowService.getFlowByName(flowName));
       if (!reactFlow) {
         log.error(`Flow not found: ${flowName}`);

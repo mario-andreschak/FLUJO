@@ -413,6 +413,15 @@ describe('one automation', () => {
     expect(update).toHaveBeenCalledWith('mail', { enabled: true });
   });
 
+  it.each([
+    [{ who: 'owner' as const, name: 'Hans' }, /^An administrator can switch a person on again/],
+    [{ who: 'starter' as const, name: 'Hans' }, /^It goes on as soon as this person may run things here again, or when somebody who may change it/],
+  ])('says what helps when the person who looks cannot take it over: %j', async (mayNotRun, help) => {
+    renderPage([mail({}, { runsFor: 'Hans', mayNotRun })]);
+    expect(await screen.findByText(help)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Use my rights' })).not.toBeInTheDocument();
+  });
+
   it('clears the starts that wait in one click, says so and gives them back with Undo', async () => {
     const waits = mail({}, { status: { waitingStarts: 3, oldestWaitingAt: minutesAgo(90) } });
     const { flujo } = renderPage([waits]);

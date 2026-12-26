@@ -86,6 +86,17 @@ describe('what another window does', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Weekly report' })).toBeInTheDocument();
   });
 
+  it('asks once who uses the open agent, and again as soon as it has worked', async () => {
+    renderAgents({ agents: [report()], address: '/flows?flow=report' });
+    await passTime(1_000);
+    expect(flowService.agentUse).toHaveBeenCalledTimes(1);
+    const [row] = await flowService.listAgents();
+    jest.mocked(flowService.listAgents).mockResolvedValue([{ ...row, usedAt: 5 }]);
+    stream.changed('agents');
+    await passTime(2_000);
+    expect(flowService.agentUse).toHaveBeenCalledTimes(2);
+  });
+
   it('shows what somebody else changed in the open agent, and that it was deleted', async () => {
     const { flujo } = renderAgents({ agents: [report()], address: '/flows?flow=report&mode=edit' });
     await passTime(1_000);
