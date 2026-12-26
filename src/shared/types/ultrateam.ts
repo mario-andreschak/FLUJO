@@ -154,7 +154,6 @@ export interface UltrateamView {
   tasks: UltrateamViewTask[];
   /** Tasks that are no longer to be done; each can be brought back. */
   takenBack?: UltrateamViewTask[];
-  messages: UltrateamViewMessage[];
   /** The tool calls and tests the team's chat asks the person about right now, by id. */
   waitingCalls?: string[];
 }

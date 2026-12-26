@@ -56,6 +56,13 @@ const WORDS_FOR_MISSING = {
 export const memoryAgentIsDeleted = (): ChatSetupError =>
   new ChatSetupError('This agent with memory was deleted. Choose who answers.', 409, 'answerer_missing');
 
+export const agentWasDeleted = (name: string): string =>
+  `The agent "${name}" was deleted. Choose another agent, or restore it under "Recently deleted" on the Agents page.`;
+
+/** A helper cannot go on. `name`: when its agent can still be restored. */
+export const helperIsMissing = (name?: string): ChatSetupError =>
+  new ChatSetupError(name ? agentWasDeleted(name) : 'The agent of a helper was deleted. Choose another agent for it on the Agents page.', 404, 'answerer_missing');
+
 /** Nobody is there to answer. The chat goes on as soon as somebody else is chosen. */
 export const answererIsMissing = (who: keyof typeof WORDS_FOR_MISSING): ChatSetupError =>
   new ChatSetupError(`${WORDS_FOR_MISSING[who]} Choose who answers, then send the message again.`, 404, 'answerer_missing');

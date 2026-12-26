@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Alert, Box, Stack, Typography } from '@mui/material';
-import type { FleetProblem, MachineChangeDetail, MachineChangeView } from '@/shared/types/fleet';
+import type { FleetProblem, MachineChangeActionAnswer, MachineChangeDetail, MachineChangeView } from '@/shared/types/fleet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { FLEET_API, fleetRequest } from '@/frontend/components/Fleet/api';
@@ -52,6 +52,7 @@ export default function MachineChangeSheet({ change, onClose, onNotice }: {
   const translate = useLatest(t);
   const [detail, setDetail] = useState<MachineChangeDetail | null>(null);
   const [problem, setProblem] = useState<{ during: 'read' | 'undo' | 'keep'; problem: FleetProblem } | null>(null);
+  const [filesLeft, setFilesLeft] = useState<readonly string[]>([]);
   const [busy, setBusy] = useState<'undo' | 'keep' | null>(null);
   const [round, setRound] = useState(0);
   const latestAt = change.by.at(-1)?.at;
@@ -73,10 +74,15 @@ export default function MachineChangeSheet({ change, onClose, onNotice }: {
   const settle = async (action: 'undo' | 'keep') => {
     setBusy(action);
     setProblem(null);
-    const result = await fleetRequest<{ ok: true }>(FLEET_API.change(change.id), { method: 'POST', body: { action } }, t);
+    const result = await fleetRequest<MachineChangeActionAnswer>(FLEET_API.change(change.id), { method: 'POST', body: { action } }, t);
     setBusy(null);
     if (!result.ok) {
       setProblem({ during: action, problem: result.problem });
+      return;
+    }
+    setFilesLeft(result.data.filesLeft);
+    if (result.data.filesLeft.length > 0) {
+      setRound(value => value + 1);
       return;
     }
     if (action === 'undo') machineChangeUndone(change.kind);
@@ -90,7 +96,7 @@ export default function MachineChangeSheet({ change, onClose, onNotice }: {
     <Sheet open onClose={onClose} title={changedItem(change, t)}>
       <Stack spacing={2}>
         <Box>
-          <Typography>{changeLine(change, t, formatDate)}</Typography>
+          <Typography>{changeLine(detail ?? change, t, formatDate)}</Typography>
           {change.by.length > 1 && (
             <Typography variant="body2" color="textSecondary">
               {t('machineChange.alsoBy', { names: change.by.slice(0, -1).map(entry => `${entry.name} (${changeTime(entry.at, formatDate)})`).join(', ') })}
@@ -99,12 +105,22 @@ export default function MachineChangeSheet({ change, onClose, onNotice }: {
           {change.kind === 'files' && <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{change.itemId}</Typography>}
           <Typography variant="body2" color="textSecondary" sx={{ mt: 0.5 }}>{t(change.kind === 'files' ? 'machineChange.explain.files' : `machineChange.explain.${change.what}`)}</Typography>
         </Box>
+        {(detail ?? change).goesOn && <Alert severity="info">{t('machineChange.goesOn', { name: change.by.at(-1)?.name ?? '' })}</Alert>}
         {problem && (
           <FleetProblemAlert
             problem={problem.problem}
             heading={t(`machineChange.failed.${problem.during}`)}
             onRetry={problem.during === 'read' ? () => setRound(value => value + 1) : undefined}
           />
+        )}
+        {filesLeft.length > 0 && (
+          <Alert
+            severity="warning"
+            sx={{ overflowWrap: 'anywhere' }}
+            action={<QuietButton size="small" disabled={busy !== null} onClick={() => void settle('undo')}>{t('ui.tryAgain')}</QuietButton>}
+          >
+            {t('machineChange.filesLeft', { files: filesLeft.join(', ') })}
+          </Alert>
         )}
         {!detail && !problem && <Typography color="textSecondary" role="status">{t('common.loading')}</Typography>}
         {detail && !detail.canUndo && <Alert severity="warning">{t('machineChange.noEarlierState')}</Alert>}

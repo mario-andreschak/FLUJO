@@ -28,8 +28,14 @@ jest.mock('@/backend/services/model', () => ({
   modelService: { loadModels: jest.fn(async () => [
     { id: 'm1', name: 'gpt', displayName: 'GPT', ApiKey: '', provider: 'openai' },
     { id: 'm2', name: 'local', displayName: 'Local', ApiKey: '', provider: 'ollama', baseUrl: 'http://localhost:11434/v1' },
+    { id: 'm3', name: 'json', displayName: 'Json', ApiKey: '', provider: 'openai', supportedParameters: ['structured_outputs'] },
   ]) },
 }));
+jest.mock('@/backend/services/model/catalogAdmission', () => ({
+  ...jest.requireActual('@/backend/services/model/catalogAdmission'), admitCatalogModel: async (id: string) => ({ model: { id } }),
+}));
+const askOnce = jest.fn();
+jest.mock('@/backend/execution/flow/handlers/ModelHandler', () => ({ ModelHandler: { askOnce: (...args: unknown[]) => askOnce(...args) } }));
 jest.mock('@/backend/services/mcp', () => ({
   mcpService: {
     loadServerConfigs: jest.fn(async () => [{ name: 'files' }, { name: 'github' }]),
@@ -158,6 +164,15 @@ it('asks again in the same conversation until the answer matches the schema', as
   expect(retry).toMatchObject({ resumeAsNewTurn: true, conversationId: result.childConversationId });
   expect(retry.messages[0].content).toContain('did not match the required JSON Schema');
   expect(retry.prompt).toBeUndefined();
+});
+
+it('counts the question for a fixed form of answer for the helper\'s run', async () => {
+  seedParent();
+  runFlow.mockResolvedValue({ ...answer('Yes.'), runId: 'helper-run' });
+  askOnce.mockResolvedValue({ success: true, value: { content: '{"a":1}' } });
+  const outputSchema = { type: 'object', properties: { a: { type: 'number' } }, required: ['a'] };
+  expect(await startHelper({ parentConversationId: 'parent', prompt: 'p', model: 'Json', outputSchema })).toMatchObject({ status: 'completed', json: { a: 1 } });
+  expect(askOnce).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ outputSchema, runId: 'helper-run' }));
 });
 
 it('continues past five different invalid answers until one matches', async () => {

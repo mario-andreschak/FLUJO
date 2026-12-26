@@ -59,7 +59,8 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { ToolHandler } from '@/backend/execution/flow/handlers/ToolHandler';
 import { encodeToolName } from '@/backend/execution/flow/handlers/toolNamespace';
-import type { ToolDefinition } from '@/backend/execution/flow/types';
+import type { SharedState, ToolDefinition } from '@/backend/execution/flow/types';
+import { putInTrash } from '@/backend/services/trash';
 import { saveItem } from '@/utils/storage/backend';
 
 jest.setTimeout(60_000);
@@ -364,4 +365,20 @@ it('answers a call an earlier FLUJO left open because another call had the same 
   ]);
   const logged = projectMessages((await readConversationLog(conversationId))!);
   expect(logged.flatMap(message => (message.tool_calls ?? []).map(call => call.id))).toEqual(['call_0', 'call_1']);
+});
+
+it.each([
+  ['a helper whose agent can be restored', { flowId: 'research', parentConversationId: 'asker' }, 'The agent "Research" was deleted. Choose another agent, or restore it under "Recently deleted" on the Agents page.'],
+  ['a helper whose agent is gone for good', { flowId: 'gone', parentConversationId: 'asker' }, 'The agent of a helper was deleted. Choose another agent for it on the Agents page.'],
+  ['the agent of the chat itself', { flowId: 'research' }, 'The agent of this chat was deleted. Choose who answers, then send the message again.'],
+])('names who is gone when a run goes on: %s', async (name, fields, says) => {
+  await putInTrash({ kind: 'flow', itemId: 'research', label: 'Research', payload: {} });
+  const conversationId = name.replaceAll(' ', '-');
+  FlowExecutor.conversationStates.set(conversationId, {
+    conversationId, title: name, status: 'error', createdAt: 1, updatedAt: 1, source: 'subflow', currentNodeId: 'chat',
+    messages: [{ id: 'u1', role: 'user', content: 'Look it up', timestamp: 1 }],
+    trackingInfo: { executionId: 'run', startTime: 1, nodeExecutionTracker: [] }, ...fields,
+  } as unknown as SharedState);
+  const result = await settles(runFlow({ conversationId, source: 'subflow', mode: 'conversation' }), 20_000);
+  expect(result).toMatchObject({ status: 'error', error: { message: says } });
 });

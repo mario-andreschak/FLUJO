@@ -57,7 +57,7 @@ describe('a team of this computer', () => {
   });
 
   it('that finished long ago is found and opened', async () => {
-    const older = { teamId: 'team-old', conversationId: 'chat-1', goal: 'Write a guide for bakers', status: 'finished', createdAt: 1, members: [], tasks: [], messages: [] } as unknown as UltrateamView;
+    const older = { teamId: 'team-old', conversationId: 'chat-1', goal: 'Write a guide for bakers', status: 'finished', createdAt: 1, members: [], tasks: [] } as unknown as UltrateamView;
     showPage({ olderTeams: [older], at: '?team=team-old' });
     expect(await details('Write a guide for bakers')).toBeInTheDocument();
   });

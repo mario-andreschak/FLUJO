@@ -68,6 +68,7 @@ import type {
   RawMeetingEvent,
 } from '@/shared/types/meeting';
 import type { UltrateamStartRequest } from '@/shared/types/ultrateam';
+import { openLinkedAsk } from '@/backend/execution/flow/linkedAsk';
 import { isWaitingForA2AAnswer } from '@/backend/services/a2a/chatMemory';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { buildConsultPromptFromConversation, chatCharactersFor, chatSince, mirrorAnswersToOriginChat, newestMessageOf } from './chatConsult';
@@ -85,6 +86,7 @@ import {
   runModelParticipantTurn,
   turnBeforeRestart,
   turnToRun,
+  withAwayNotices,
   type ParticipantTurnOutcome,
   type TurnBeforeRestart,
 } from './remoteAndModelParticipants';
@@ -1008,14 +1010,14 @@ async function runTurn(
         before,
       );
 
-      const result = await runFlow({
+      const result = await withAwayNotices(participant.conversationId, onReachable, () => runFlow({
         ...(reservation
           ? { flowDefinition: flow }
           : { flowId: participant.flowId! }),
         conversationId: participant.conversationId,
         title: `${meeting.title} · ${participant.name}`,
         mode: 'conversation',
-        ...turnToRun(before, turnMessages, startNodeId),
+        ...turnToRun(before, turnMessages, openLinkedAsk(existing)?.nodeId ?? startNodeId),
         flujo: true,
         requireApproval: false,
         approvalConversationId: participant.conversationId,
@@ -1047,7 +1049,7 @@ async function runTurn(
           belongsTo: chatAbove(meeting),
         },
         meetingTurn: { turnId, roundId: round.id, actions: before.goesOnWith ?? [] },
-      });
+      }));
       throwIfNotPartOfIt();
       const outcome = participantTurnOutcome(result, previousIds, { participantId: participant.id, turnId });
       if (!existing) await copiedChatIsUsed(participant);
@@ -1301,19 +1303,21 @@ async function wholeAnswer({ participants }: MeetingRecord, answer: ParticipantT
   return turn?.turnId === answer.turnId ? { ...answer, actions: turn.actions } : answer;
 }
 
-/** Whether the outside agent of a seat may still be working on its answer, from before FLUJO was restarted. */
-async function stillWorksElsewhere(seat: MeetingParticipant): Promise<boolean> {
-  return Boolean(seat.a2a) && isWaitingForA2AAnswer(seat.conversationId);
+/** Whether an outside agent or a linked machine may still be working on the answer of a seat, from before FLUJO was restarted. */
+async function stillWorksElsewhere({ a2a, personaId, conversationId }: MeetingParticipant): Promise<boolean> {
+  if (a2a) return isWaitingForA2AAnswer(conversationId);
+  return !personaId && openLinkedAsk(await loadConversationState(conversationId)) !== undefined;
 }
 
 /**
- * Whether a guest can go on with a question FLUJO was restarted in without doing anything twice. It sees what its tools
- * already answered. A call that was cut off may have had its effect, unless the tool only reads or may be repeated. The
- * steps of an agent begin again, so none of them may have changed anything, unless it goes on with an answer of the
- * person. What a Persona did, FLUJO reads only with its next turn.
+ * Whether a guest can go on with a question FLUJO was restarted in without doing anything twice. A linked machine tells
+ * what it did. Any other guest sees what its tools already answered. A call that was cut off may have had its effect,
+ * unless the tool only reads or may be repeated. The steps of an agent begin again, so none of them may have changed
+ * anything, unless it goes on with an answer of the person. What a Persona did, FLUJO reads only with its next turn.
  */
 async function canGoOnByItself(seat: MeetingParticipant, round: MeetingRound): Promise<boolean> {
   if (seat.personaId) return false;
+  if (await stillWorksElsewhere(seat)) return true;
   const saved = await loadConversationState(seat.conversationId);
   const hasAsked = await hasAskedThePerson(seat, round.participantTurnIds[seat.id]);
   if (!saved || (hasAsked && isWaitingForPerson(saved))) return true;
@@ -1365,8 +1369,8 @@ function isLetGoOn(events: readonly MeetingEvent[], { roundId }: RoundStartedMee
 
 /**
  * Whether a round FLUJO was restarted in can be brought to its end: a second opinion always, and a meeting when an
- * outside agent still works on an answer or a participant asked the person something. Nobody else in a meeting is asked
- * twice without being told to.
+ * outside agent or a linked machine still works on an answer or a participant asked the person something. Nobody else in
+ * a meeting is asked twice without being told to.
  */
 async function canFinishRound(meeting: MeetingRecord, events: readonly MeetingEvent[]): Promise<boolean> {
   const round = meeting.activeRound;
@@ -1706,7 +1710,7 @@ export class MeetingEngine {
         const cutOff = !projectCommittedRound(candidate, earlier) && projectUncommittedRoundStart(candidate, earlier);
         handle.asksAgain = cutOff && isLetGoOn(earlier, cutOff);
         if (cutOff && (handle.asksAgain || await canFinishRound(candidate, earlier))) handle.unfinishedRound = candidate.activeRound;
-        const hasPersonaParticipants = (!handle.unfinishedRound || handle.asksAgain) && candidate.participants.some(
+        const hasPersonaParticipants = (!handle.unfinishedRound || handle.asksAgain || candidate.mode !== 'consult') && candidate.participants.some(
           isActivePersonaParticipant,
         );
         if (hasPersonaParticipants) {
@@ -2628,9 +2632,9 @@ export class MeetingEngine {
     }
     const { unfinishedRound } = handle;
     const finished = unfinishedRound && await this.finishRound(meeting, unfinishedRound, handle);
-    if (unfinishedRound) {
+    if (finished) {
       meeting = (await getMeeting(meeting.id)) ?? meeting;
-      if (meeting.mode !== 'consult' && !handle.asksAgain && !handle.cancelRequested) throw new Error(ROUND_CUT_OFF);
+      if (meeting.mode !== 'consult' && !handle.asksAgain && finished.errorCount > 0) throw new Error(ROUND_CUT_OFF);
     }
     const previousEvents = await readMeetingEvents(meeting.id);
     const wasClosing = unfinishedRound?.phase === 'closing';

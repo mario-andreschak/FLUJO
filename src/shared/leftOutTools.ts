@@ -7,6 +7,7 @@ export interface LeftOutTool {
 }
 
 const LEFT_OUT_TOOLS_HEADER = 'x-flujo-ignored-tools';
+const LEFT_OUT_BLOCKS_HEADER = 'x-flujo-ignored-blocks';
 
 function headerSafe(value: string): string {
   return value.replace(/[^\w.-]/g, '_').slice(0, 64);
@@ -16,10 +17,12 @@ export function leftOutToolLabels(tools: readonly LeftOutTool[]): string[] {
   return [...new Set(tools.map(({ type, name }) => headerSafe(type) + (name && !type.startsWith(name) ? ` (${headerSafe(name)})` : '')))];
 }
 
-/** Tells the app which of its tools were left out. */
-export function leftOutToolsHeaders(labels: readonly string[]): Record<string, string> {
-  if (labels.length === 0) return {};
-  return { [LEFT_OUT_TOOLS_HEADER]: labels.join(', '), 'Access-Control-Expose-Headers': LEFT_OUT_TOOLS_HEADER };
+/** Tells the app which of its tools, and which kinds of content blocks, were left out. */
+export function leftOutHeaders(tools: readonly string[], blocks: readonly string[] = []): Record<string, string> {
+  const named = [[LEFT_OUT_TOOLS_HEADER, tools], [LEFT_OUT_BLOCKS_HEADER, blocks]] as const;
+  const headers = Object.fromEntries(named.filter(([, labels]) => labels.length > 0).map(([header, labels]) => [header, labels.join(', ')]));
+  const names = Object.keys(headers);
+  return names.length > 0 ? { ...headers, 'Access-Control-Expose-Headers': names.join(', ') } : {};
 }
 
 /** Tells the model which tools it does not have, so it does not promise their work. */

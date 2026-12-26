@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   STUB_CHAT_NAME, STUB_FINAL_PREFIX, STUB_GOAL_DONE, STUB_GOAL_ROUNDS, STUB_MODEL_ID, STUB_SCRIPT_TOOL, STUB_TEST_REPLY, planCompletion, startStubModel,
 } from './stub-model.mjs';
-import { clockLine, withFlujoLines } from '../../src/backend/execution/flow/messageClock.ts';
+import { clockLine, withFlujoLines } from '../../src/utils/shared/ownLines.ts';
 import { CHAT_NAME_INSTRUCTION } from '../../src/utils/shared/conversationTitle.ts';
 
 const tool = (name) => ({ type: 'function', function: { name, parameters: { type: 'object', properties: {} } } });

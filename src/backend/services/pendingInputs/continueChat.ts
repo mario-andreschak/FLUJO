@@ -2,6 +2,7 @@
 // (docs/architecture/human-input-waiting.md, docs/architecture/goes-on-by-itself.md).
 import type { StorageKey } from '@/shared/types/storage';
 import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
+import { withAskersTools } from '@/backend/execution/flow/askersTools';
 import { isConversationExecutionLocked, outsideConversationExecutionLock, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { forgetOutdatedCopy } from '@/backend/execution/flow/conversationStateCache';
@@ -83,9 +84,9 @@ async function runWhenPlaceIsFree(conversationId: string, onStart: () => void): 
     return withFlowRunAdmission(permit, () => withConversationExecutionLock(conversationId, async () => {
       onStart();
       if (!hasAllAnswers(state)) return;
-      await continueWorkOf(state, () => continueLinkedWork(state, () => runFlow({
+      await continueWorkOf(state, () => continueLinkedWork(state, () => withAskersTools(state, () => runFlow({
         conversationId, mode: 'conversation', flujo: state.modelCaller !== 'outside-app', requireApproval: approvalLevelOf(state), userTurn: false, source: sourceOf(state),
-      })));
+      }))));
     }));
   }
 }

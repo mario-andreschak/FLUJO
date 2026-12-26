@@ -215,6 +215,15 @@ export async function itemChangedBy(kind: MachineChangeKind, itemId: string): Pr
   return change?.by.at(-1) ?? null;
 }
 
+/** The other files of a change are settled. */
+export async function keepOnlyFiles(id: string, paths: readonly string[]): Promise<void> {
+  await inChangeQueue(async () => {
+    const change = await readChange(id);
+    const files = change?.files?.filter(file => paths.includes(file.path));
+    if (change) await saveCollectionItem<MachineChange>(COLLECTION, id, { ...change, files });
+  });
+}
+
 /** Forgets changes: the person saw them, or the items are erased for good. */
 export async function forgetMachineChanges(kind: MachineChangeKind, itemIds: readonly string[]): Promise<void> {
   await inChangeQueue(async () => {
@@ -223,7 +232,9 @@ export async function forgetMachineChanges(kind: MachineChangeKind, itemIds: rea
 }
 
 export async function machineChangeView(change: MachineChange): Promise<MachineChangeView> {
+  const { goesOnIn } = await import('@/backend/services/snapshot/toolCallFiles');
   return {
+    ...(change.kind === 'files' && goesOnIn(change.itemId) ? { goesOn: true } : {}),
     id: change.id, kind: change.kind, itemId: change.itemId, name: change.name, what: whatChanged(change),
     by: await Promise.all(change.by.map(async entry => ({ ...entry, name: await machineName(entry.machineId) ?? entry.name }))),
   };

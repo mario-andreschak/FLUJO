@@ -195,6 +195,12 @@ describe('fleet_ask', () => {
     expect(calls[1].body).toEqual({ message: 'hi', model: 'Qwen', conversationId: 'c-1' });
   });
 
+  it('names its own call, so a chat that was closed meanwhile takes the answer over', async () => {
+    answers[`POST /api/fleet/machines/${MACHINE}/ask`] = () => ({ status: 200, body: { asked: 'flow-FLUJO', answer: 'ok' } });
+    await withAsker({ flujo: { ownerScope: 'run:1', toolCallId: 'call_1' } }, () => callFleetTool('fleet_ask', { machine: MACHINE, message: 'hi' }));
+    expect(calls[1].body).toEqual({ message: 'hi', call: { run: 'run:1', toolCallId: 'call_1' } });
+  });
+
   it('turns a refusal into readable text with what to do', async () => {
     answers[`POST /api/fleet/machines/${MACHINE}/ask`] = () => ({
       status: 502,

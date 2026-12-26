@@ -7,7 +7,7 @@ import { completionToMessage, type ChatCompletionBody } from '@/shared/anthropic
 import { translateMessagesRequest, type TranslatedMessagesRequest } from '@/shared/anthropicMessages/requestToChat';
 import { MESSAGES_PING_FRAME, MessagesStreamBuilder } from '@/shared/anthropicMessages/streamBuilder';
 import { errorBody, MessagesRequestError } from '@/shared/anthropicMessages/wire';
-import { leftOutToolsHeaders } from '@/shared/leftOutTools';
+import { leftOutHeaders } from '@/shared/leftOutTools';
 import { toSse } from '@/shared/openaiResponses/sseStream';
 import { processChatCompletion } from '../chat/completions/chatCompletionService';
 import { beginExternalChatTurn, isExternalChatRequest, type ExternalChatTurn } from '../chat/completions/externalChatContinuity';
@@ -83,7 +83,7 @@ async function toMessagesReply(chat: Response, translated: TranslatedMessagesReq
     return messagesErrorResponse(chat.status, await chatErrorMessage(chat), retryAfter ? { 'Retry-After': retryAfter } : {});
   }
   const { model } = translated.chat;
-  const headers = { ...messagesCorsHeaders, ...leftOutToolsHeaders(translated.ignoredTools) };
+  const headers = { ...messagesCorsHeaders, ...leftOutHeaders(translated.ignoredTools, translated.ignoredBlocks) };
   if (translated.chat.stream) {
     if (!chat.body) return messagesErrorResponse(502, 'The model produced no stream.');
     const builder = new MessagesStreamBuilder(model, translated.bindings);
@@ -119,6 +119,7 @@ export async function handleMessagesRequest(request: NextRequest, ingress: ChatI
       stream: translated.chat.stream,
       toolCount: translated.chat.tools?.length ?? 0,
       ignoredTools: translated.ignoredTools,
+      ignoredBlocks: translated.ignoredBlocks,
     });
 
     const parsed = parsedChatRequest(translated);

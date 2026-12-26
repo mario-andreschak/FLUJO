@@ -231,20 +231,23 @@ it('leaves it at that when the person puts the error away, and still goes on lat
   await waitUntil(async () => (await talk()).length === 2, { waitingFor: 'the answer' });
 });
 
-it('is not put away before that is saved, also when the same answer comes again', async () => {
+it('is put away at once although the disk is full, also when the same answer comes again, and stays away', async () => {
   await failsWith('No money.');
   const rename = fs.rename.bind(fs);
   const full = jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
     if (String(to).includes(chat)) throw Object.assign(new Error('no space left'), { code: 'ENOSPC' });
     return rename(from, to);
   });
-  const outcomeOf = (asked: Promise<unknown>) => asked.then(() => 'answered', () => 'not saved');
-  const putAway = () => flujo.api().answerMatter(matterOfEnd(chat), { action: 'put-away', id: 'the-same' });
-  const [first, again] = [await outcomeOf(putAway()), await outcomeOf(putAway())];
-  full.mockRestore();
-  expect([first, again]).toEqual(['not saved', 'not saved']);
-  await putAway();
-  await flujo.rest();
+  const { everythingSaved, waitingSaves } = flujo.part<typeof import('@/utils/durableSave')>('utils/durableSave');
+  try {
+    for (let time = 0; time < 2; time += 1) await flujo.api().answerMatter(matterOfEnd(chat), { action: 'put-away', id: 'the-same' });
+    expect(await askedSomewhere()).toEqual([]);
+    expect(waitingSaves()).toEqual([expect.objectContaining({ kind: 'chat', id: chat })]);
+  } finally {
+    full.mockRestore();
+  }
+  await everythingSaved();
+  await flujo.restart();
   expect(await askedSomewhere()).toEqual([]);
 });
 

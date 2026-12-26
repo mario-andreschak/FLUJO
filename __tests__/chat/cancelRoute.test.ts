@@ -218,7 +218,7 @@ describe('cancel route', () => {
 
     expect(state.debugPendingToolCalls).toBeUndefined();
     expect(state.messages.filter(m => m.role === 'tool').map(m => [m.tool_call_id, m.content]))
-      .toEqual([['tc-1', 'Tool execution cancelled by user before it finished.']]);
+      .toEqual([['tc-1', "Tool 'some_tool' call was cancelled. The person stopped it."]]);
     expect(state.recovery?.manualActionRequired).toBeFalsy();
   });
 
@@ -227,7 +227,7 @@ describe('cancel route', () => {
     const resolveMock = jest.fn();
     registerPendingApproval(CONV_ID, toolCall('tc-live-1'), resolveMock);
 
-    const res = await cancel();
+    const res = await withConversationExecutionLock(CONV_ID, () => cancel());
 
     expect(res.status).toBe(200);
     expect(resolveMock).toHaveBeenCalledWith({ approved: false }); // canUseTool unblocked with a rejection
@@ -240,6 +240,19 @@ describe('cancel route', () => {
       expect.objectContaining({ type: 'recovery:transition' }),
     );
     expect(emitMock).not.toHaveBeenCalledWith(CONV_ID, { type: 'run:done', status: 'error' });
+  });
+
+  it('ends a chat that waits for a yes while a team asks something in it', async () => {
+    const state = seedState({ status: 'awaiting_tool_approval', pendingToolCalls: [toolCall('tc-own')] } as Partial<SharedState>);
+    const answered = jest.fn();
+    registerPendingApproval(CONV_ID, toolCall('tc-team'), answered, { background: true });
+
+    expect((await cancel()).status).toBe(200);
+
+    expect(state.status).toBe('error');
+    expect(state.pendingToolCalls).toBeUndefined();
+    expect(emitMock).toHaveBeenCalledWith(CONV_ID, { type: 'run:done', status: 'error' });
+    expect(answered).toHaveBeenCalledWith({ approved: false });
   });
 
   it('treats an unknown conversation as already cancelled', async () => {

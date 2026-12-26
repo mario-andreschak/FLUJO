@@ -1,5 +1,5 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { mintCallerToolId } from '@/backend/services/model/clientTools/callerToolIds';
+import { lastingCallerToolId, mintCallerToolId } from '@/backend/services/model/clientTools/callerToolIds';
 import {
   CALLER_TOOL_GROUPING_MS,
   callerToolWaitMs,
@@ -22,11 +22,12 @@ import type { ToolDefinition } from './types';
  * and the run waits for its result like a live approval. The app's next
  * request answers by FLUJO's call id and the run goes on.
  *
- * The wait heals itself: it ends after the approval wait, when the run stops,
- * when more runs wait than the machine has GiB of memory (the oldest goes
- * first), and when a run needs a slot only a waiting run holds. A released run
- * stops; the app's late result is then answered by a fresh run from the
- * history it sends (docs/features/caller-tools.md).
+ * The wait heals itself: it ends after the approval wait, unless the app can
+ * ask after the run, when the run stops, when more runs wait than the machine
+ * has GiB of memory (the oldest goes first), and when a run needs a slot only a
+ * waiting run holds. A released run stops; the app's late result is then
+ * answered by a fresh run from the history it sends
+ * (docs/features/caller-tools.md).
  */
 
 export const CALLER_TOOL_SET = 'caller-tools';
@@ -105,8 +106,10 @@ function handOut(run: WaitingRun): void {
   for (const call of calls) call.handedOut = true;
   run.handedOutAt = Date.now();
   clearTimeout(run.expiry);
-  run.expiry = setTimeout(() => release(run, 'nobody answered in time.'), callerToolWaitMs());
-  run.expiry.unref?.();
+  if (!callerToolOffer(run.conversationId)?.lasting) {
+    run.expiry = setTimeout(() => release(run, 'nobody answered in time.'), callerToolWaitMs());
+    run.expiry.unref?.();
+  }
   announce(run);
   while (waitingRuns().length > parkedTurnCap() && releaseOldest('more runs waited for their apps than this machine keeps.', { except: run }));
 }
@@ -114,11 +117,21 @@ function handOut(run: WaitingRun): void {
 function announce(run: WaitingRun): void {
   executionEventBus.emitterFor(run.conversationId)({
     type: 'run:awaiting_caller_tools',
-    calls: openCalls(run).map(({ id, name, arguments: args }) => ({ id, name, arguments: args })),
+    calls: handedOutCalls(run),
   });
 }
 
-function waitForCaller(conversationId: string, name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<CallToolResult> {
+const handedOutCalls = (run: WaitingRun): HandedOutCall[] => openCalls(run).map(({ id, name, arguments: args }) => ({ id, name, arguments: args }));
+
+/** The calls this conversation's run waits for right now. */
+export function callsWaitingForCaller(conversationId: string): HandedOutCall[] {
+  const run = runs.get(workspaceCacheKey(conversationId));
+  return run ? handedOutCalls(run) : [];
+}
+
+function waitForCaller(
+  conversationId: string, name: string, args: Record<string, unknown>, { signal, toolCallId }: { signal?: AbortSignal; toolCallId?: string },
+): Promise<CallToolResult> {
   const key = workspaceCacheKey(conversationId);
   return new Promise<CallToolResult>((resolve, reject) => {
     if (signal?.aborted) {
@@ -127,7 +140,8 @@ function waitForCaller(conversationId: string, name: string, args: Record<string
     }
     const run: WaitingRun = runs.get(key) ?? { key, workspace: getCurrentWorkspace(), conversationId, calls: new Map(), handedOutAt: Date.now() };
     runs.set(key, run);
-    const id = mintCallerToolId();
+    const lastingId = toolCallId && callerToolOffer(conversationId)?.lasting ? lastingCallerToolId(conversationId, toolCallId) : undefined;
+    const id = lastingId && !run.calls.has(lastingId) ? lastingId : mintCallerToolId();
     // Stop in FLUJO's chat ends this wait like any running tool call.
     const stop = registerToolCall(conversationId, id);
     const stopSignals = [stop.signal, ...(signal ? [signal] : [])];
@@ -186,8 +200,7 @@ export function deliverCallerToolResults(results: readonly CallerToolResult[]): 
 
 /** True while this conversation's run waits for results its app has not sent yet. */
 export function isWaitingForCaller(conversationId: string): boolean {
-  const run = runs.get(workspaceCacheKey(conversationId));
-  return Boolean(run && openCalls(run).length > 0);
+  return callsWaitingForCaller(conversationId).length > 0;
 }
 
 /** Offer the app's tools on the run's steps; the run stops through `stop` when its wait is released. */
@@ -233,10 +246,10 @@ const callerToolSet = {
       };
     });
   },
-  async execute(toolName: string, args: Record<string, unknown>, context: { conversationId: string; signal?: AbortSignal }): Promise<ToolSetOutcome> {
+  async execute(toolName: string, args: Record<string, unknown>, context: { conversationId: string; toolCallId?: string; signal?: AbortSignal }): Promise<ToolSetOutcome> {
     const callerName = callerToolOffer(context.conversationId)?.names.get(toolName);
     if (!callerName) return { success: false, error: `The tool "${toolName}" is not available in this step right now.` };
-    return outcomeOf(await waitForCaller(context.conversationId, callerName, args, context.signal));
+    return outcomeOf(await waitForCaller(context.conversationId, callerName, args, context));
   },
 };
 

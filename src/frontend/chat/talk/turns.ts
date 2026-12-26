@@ -5,6 +5,7 @@ import type { AnsweredBy, ChatRun, Matter, MessagePage, StepLine, TurnBegin } fr
 import { isHandoffToolName, SUBFLOW_TOOL_PREFIX } from '@/shared/utils/handoffNaming';
 import { stepLineOf } from '@/shared/utils/stepLineOf';
 import { belongsToTalk, startsTurn, stepsIn, withFiles } from '@/shared/utils/talkTurns';
+import { isStoppedCallText } from '@/shared/utils/stoppedCall';
 import { isFailedToolResult } from '@/shared/utils/toolResult';
 import { HUMAN_STEP_REJECTED_RESULT } from '@/utils/shared/humanStep';
 import { isSummary, mediaOf, savedFileOf, saysSomething, textOf } from './messageContent';
@@ -206,8 +207,8 @@ function createWork(isLive: boolean, done: number) {
     if (!step) return;
     step.result = message;
     step.endedAt = message.timestamp;
-    const isDenied = textOf(message) === HUMAN_STEP_REJECTED_RESULT;
-    step.state = isDenied ? 'stopped' : isFailedToolResult(message) ? 'failed' : 'done';
+    const text = textOf(message);
+    step.state = text === HUMAN_STEP_REJECTED_RESULT || isStoppedCallText(text) ? 'stopped' : isFailedToolResult(message) ? 'failed' : 'done';
     if (isHandoffToolName(step.toolName)) step.goesTo = stepIn(message);
     if (isHelperCall(step)) step.helpers = helpersIn(message);
     const answered = answeredIn(message, step);

@@ -97,7 +97,7 @@ export async function readUltrateamSummaryView(
     ...(record.pausedBy ? { pausedBy: record.pausedBy } : {}), createdAt: record.createdAt,
     ...(record.finishedAt ? { finishedAt: record.finishedAt } : {}), ...(record.result ? { result: record.result } : {}),
     ...(goal?.checklist ? { checklist: goal.checklist } : {}),
-    members, tasks: viewTasks.filter((task) => task.status !== 'cancelled'), ...(takenBack.length ? { takenBack } : {}), messages: [],
+    members, tasks: viewTasks.filter((task) => task.status !== 'cancelled'), ...(takenBack.length ? { takenBack } : {}),
   };
   return { view, boardRead: Boolean(board) };
 }

@@ -2,6 +2,7 @@ import { SharedState } from './types';
 import { dropPendingInputs, isWaitingForPerson, parkWaitingChat } from './pendingInputs';
 import { workspaceCacheKey } from '@/utils/workspace';
 import type { AloneAutomation } from '@/shared/types/execution/events';
+import { CallStopped } from '@/shared/utils/stoppedCall';
 
 /** Abort reason used when a background child stops making progress (a failure, not a user stop). */
 export const BACKGROUND_CHILD_STALLED_REASON = 'background-child-stalled';
@@ -15,10 +16,9 @@ export class RunParkedError extends Error {
 }
 
 /** Abort reason of the work an EMERGENCY automation ends. */
-export class EndedByAutomationError extends Error {
-  constructor(readonly automation: AloneAutomation, message: string) {
-    super(message);
-    this.name = 'EndedByAutomationError';
+export class EndedByAutomationError extends CallStopped {
+  constructor(readonly automation: AloneAutomation) {
+    super('emergency');
   }
 }
 

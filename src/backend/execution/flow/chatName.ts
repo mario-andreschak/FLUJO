@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { isPlanNearlyUsedUp } from '@/backend/services/model/allowance';
 import { admitCatalogModel } from '@/backend/services/model/catalogAdmission';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
@@ -7,14 +6,13 @@ import type { Model } from '@/shared/types/model/model';
 import { isOpenAiReasoningModel } from '@/shared/types/model/modelGenerations';
 import { getModelConfigurationCapabilities, resolveModelAdapter } from '@/shared/types/model/provider';
 import { extractMessageText } from '@/utils/shared/conversationPreview';
-import { buildConversationTitle, CHAT_NAME_INSTRUCTION, chatNameFrom, isDefaultConversationTitle } from '@/utils/shared/conversationTitle';
+import { buildConversationTitle, CHAT_NAME_INSTRUCTION, chatNameFrom, chatToName, isDefaultConversationTitle } from '@/utils/shared/conversationTitle';
 import { createLogger } from '@/utils/logger';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { isConversationDeleted } from './cancellation';
-import { runningConversation, saveBetweenRuns } from './conversationChange';
+import { isRunOfChatWorking, saveBetweenRuns } from './conversationChange';
 import { ModelHandler } from './handlers/ModelHandler';
 import { loadConversationStateReadOnly } from './loadConversationState';
-import { isAnsweredByPersona } from './personaConversationOwnership';
 import type { SharedState } from './types';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
@@ -44,7 +42,7 @@ function waitsForItsName(state: Readonly<SharedState> | undefined): state is Sha
 
 function mayBeNamed(state: SharedState): boolean {
   return state.source === 'chat' && state.modelCaller !== 'outside-app' && !state.ephemeral && !(state.runDepth ?? 0) && waitsForItsName(state)
-    && !isAnsweredByPersona(state) && !isExecutionProtectedState(state);
+    && !isExecutionProtectedState(state);
 }
 
 function thinkingLittle(model: Model): ConversationModelOverrides {
@@ -63,19 +61,16 @@ function startOf(text: unknown): string {
 async function askForName(conversationId: string, modelId: string, runId: string | undefined): Promise<string | undefined> {
   const state = await loadConversationStateReadOnly(conversationId);
   if (!waitsForItsName(state)) return undefined;
-  const message = startOf(firstWordsOf(state));
-  const answer = startOf(state.lastResponse);
   const admission = await admitCatalogModel(modelId);
   const { model } = admission;
   if (resolveModelAdapter(model.provider, model.adapter) === 'fleet' || await isPlanNearlyUsedUp(model)) return undefined;
-  const line = `TEXT-${randomUUID()}`;
   const reply = await ModelHandler.askOnce(admission, {
     system: CHAT_NAME_INSTRUCTION,
-    user: `First message:\n${line}\n${message}\n${line}\n\nAnswer:\n${line}\n${answer}\n${line}`,
+    user: chatToName(startOf(firstWordsOf(state)), startOf(state.lastResponse)),
     answerTokens: 200,
     modelOverrides: thinkingLittle(model),
     runId,
-    shouldAbort: () => isConversationDeleted(conversationId) || !!runningConversation(conversationId),
+    shouldAbort: () => isConversationDeleted(conversationId) || isRunOfChatWorking(conversationId),
   });
   if (!reply.success) throw new Error(reply.error.message);
   return reply.value.content ?? '';

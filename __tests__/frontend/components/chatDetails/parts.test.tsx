@@ -236,7 +236,7 @@ describe('Progress', () => {
 
   it('shows teams and workflows and lets the person pause and stop a team', async () => {
     const team: UltrateamView = {
-      teamId: 't', conversationId: 'a', title: 'Fast team', goal: 'Fast', status: 'working', createdAt: Date.now(), messages: [],
+      teamId: 't', conversationId: 'a', title: 'Fast team', goal: 'Fast', status: 'working', createdAt: Date.now(),
       members: [{ name: 'ana', role: 'builder', state: 'working', childConversationId: 'c-ana', turns: 1, unread: 0 }],
       tasks: [
         { taskId: 'part', title: 'A part', reviewer: 'rita', status: 'running', column: 'doing', checklistItems: [{ content: 'Not the whole job', status: 'done' }] },
@@ -296,7 +296,7 @@ describe('Progress', () => {
       server.addChat({ ...stopped, id: 'alone', title: 'Alone' });
       server.addChat({ ...stopped, id: 'c-rita', title: 'rita' });
       reads.give('GET /api/ultrateam', () => ({ teams: [{
-        teamId: 't', conversationId: 'a', goal: 'Fast', status: 'stopped', createdAt: 1, messages: [], tasks: [],
+        teamId: 't', conversationId: 'a', goal: 'Fast', status: 'stopped', createdAt: 1, tasks: [],
         members: [{ name: 'rita', role: 'reviewer', state: 'stopped', childConversationId: 'c-rita', turns: 1, unread: 0 }],
       } satisfies UltrateamView] }));
     });

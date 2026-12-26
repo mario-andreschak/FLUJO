@@ -1,5 +1,5 @@
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
-import { askingRun, askerHeaders, flujoBaseUrl, flujoWorkspace } from './client.js';
+import { askingCall, askerHeaders, flujoBaseUrl, flujoWorkspace } from './client.js';
 import { patientFetch, type PatientFetch } from './patientFetch.js';
 
 /**
@@ -55,7 +55,7 @@ export function fleetToolDefinitions(): Tool[] {
           model: { type: 'string', description: 'Name of a model on that machine (used when no agent is named).' },
           message: { type: 'string', description: 'What to ask or ask for. Include everything the other side needs: it cannot see this conversation.' },
           conversationId: { type: 'string', description: 'Continue this conversation on that machine (from an earlier fleet_ask).' },
-          timeoutSeconds: { type: 'number', description: 'Stop waiting after this many seconds. Leave it out to wait as long as the other machine works.' },
+          timeoutSeconds: { type: 'number', description: 'Stop waiting after this many seconds. The other machine goes on working then. Leave it out to wait as long as it works.' },
         },
         required: ['machine', 'message'],
         additionalProperties: false,
@@ -415,6 +415,7 @@ async function run(name: FleetToolName, args: Record<string, unknown>, signal?: 
             ...(optionalText(args.model, 'model') ? { model: args.model } : {}),
             ...(optionalText(args.conversationId, 'conversationId') ? { conversationId: args.conversationId } : {}),
             ...(timeoutSeconds === undefined ? {} : { timeoutSeconds }),
+            ...(askingCall().toolCallId ? { call: askingCall() } : {}),
           },
           timeoutMs: null,
           signal,
@@ -452,7 +453,7 @@ async function run(name: FleetToolName, args: Record<string, unknown>, signal?: 
       if (!Array.isArray(args.items) || args.items.length === 0) throw new FleetToolError('Say what to copy (items).');
       const items = (args.items as Array<Record<string, unknown> | null>).map(item => ({ kind: kindOf(COPY_KINDS, item?.kind), id: nameOf(item?.name) }));
       const answer = await fleetRequest<CopyAnswer>(`/api/fleet/machines/${machine.machineId}/copy`, {
-        method: 'POST', body: { items, withSecrets: args.with_keys === true, withMemories: args.with_memories !== false, agent: { run: askingRun() } }, timeoutMs: null, signal,
+        method: 'POST', body: { items, withSecrets: args.with_keys === true, withMemories: args.with_memories !== false, agent: askingCall() }, timeoutMs: null, signal,
       });
       return text({
         machine: machine.name, items: copied(answer),

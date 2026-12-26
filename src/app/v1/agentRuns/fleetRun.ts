@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Flow } from '@/shared/types/flow';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
@@ -65,12 +66,17 @@ function shortened(text: string): { content: string; dropped?: number } {
   return { content: `${text.slice(0, FLEET_STEP_RESULT_CHARS)}${shortenedResultNote(dropped)}`, dropped };
 }
 
+const stepIdOf = (conversationId: string, toolCallId: string): string =>
+  `mcp_${createHash('sha256').update(JSON.stringify([conversationId, toolCallId])).digest('hex').slice(0, 32)}`;
+
 /**
  * The tool step a message of this machine's agent shows to the machine that asked, or null for an answer. A call of
  * one of the asking machine's own tools (`isCallersTool`) is no step of this machine: it reaches that machine as a
  * call to run, and shows there as its own step.
  */
-export function fleetAgentStep(message: FlujoChatMessage, isCallersTool: (name: string) => boolean = () => false): FleetAgentStep | null {
+export function fleetAgentStep(
+  message: FlujoChatMessage, isCallersTool: (name: string) => boolean = () => false, conversationId?: string,
+): FleetAgentStep | null {
   if (message.role === 'assistant') {
     const calls = requireFunctionToolCalls(message.tool_calls).filter(call => !isCallersTool(call.function.name));
     if (!calls.length) return null;
@@ -80,6 +86,7 @@ export function fleetAgentStep(message: FlujoChatMessage, isCallersTool: (name: 
         const destination = message.mcpToolCalls?.[call.id];
         return {
           id: call.id,
+          ...(conversationId ? { stepId: stepIdOf(conversationId, call.id) } : {}),
           name: call.function.name,
           arguments: call.function.arguments,
           ...(destination ? { server: destination.serverName, tool: destination.toolName } : {}),

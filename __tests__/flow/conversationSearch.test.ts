@@ -116,6 +116,17 @@ describe.each(waysToSearch)('finding chats %s', (_way, prepare) => {
     expect(nextCursor).toBeUndefined();
   });
 
+  it('finds and shows what a person wrote, not the lines FLUJO wrote behind it for the AI', async () => {
+    const clock = '[FLUJO] Sent Fri 2026-12-25 18:55 (UTC+00:00)';
+    await addChat('sent', [`The hotel was cheap\n\n${clock}\n[FLUJO] Working folder: /home/hotel/secret`]);
+    await addChat('about', [`This hotel wrote "${clock}" on the bill`]);
+    expect((await search('hotel')).hits.map(({ hit }) => hit!.text)).toEqual([
+      `This hotel wrote "${clock}" on the bill`, 'The hotel was cheap',
+    ]);
+    expect((await search('secret')).hits).toEqual([]);
+    expect((await search('sent fri')).hits.map(({ chat: { id } }) => id)).toEqual(['about']);
+  });
+
   it('puts chats with the words in their title first, each chat once', async () => {
     await addChat('titled', ['The budget is fine'], { title: 'Budget 2026' });
     await addChat('said', ['Our budget, please']);
