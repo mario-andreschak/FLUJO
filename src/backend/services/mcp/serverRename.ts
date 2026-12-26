@@ -4,6 +4,7 @@ import { renameAppInConsents } from '@/backend/mcpApps/appConsent';
 import { renameAppInPermissions } from '@/backend/services/approvals/permissions';
 import { appsOfPersona, releasePersonaApp } from '@/backend/services/enduringAgents/personaAppGrants';
 import { listPersonaAppGrants, listPersonas } from '@/backend/services/enduringAgents/store';
+import { renameAppInStep } from '@/backend/services/fleet/inStepStore';
 import { flowService } from '@/backend/services/flow';
 import { rewriteSavedFlow } from '@/backend/services/flow/flowRewrite';
 import { renameAppInPackages } from '@/backend/services/packages/installRecords';
@@ -58,7 +59,7 @@ const renameInHistory = (from: string, to: string): Promise<void> => renameHisto
 async function follow(from: string, to: string): Promise<void> {
   renameAppInChats(from, to);
   await eachByItself([
-    renameAppInPermissions, renameAppInSkillApprovals, renameAppInConsents, renameInHistory, renameAppInPackages,
+    renameAppInPermissions, renameAppInSkillApprovals, renameAppInConsents, renameInHistory, renameAppInPackages, renameAppInStep,
     renameInAgents, renameInAgentsWithMemory, renameInAutomations,
   ], (rename) => rename(from, to));
 }

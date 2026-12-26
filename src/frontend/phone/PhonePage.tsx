@@ -4,8 +4,7 @@ import React, { useId, useState } from 'react';
 import { Alert, Box, FormControl, InputLabel, Link, MenuItem, Select, Stack, Typography } from '@mui/material';
 import { useMay } from '@/frontend/access/rights';
 import { MORE } from '@/frontend/components/Help/guides';
-import { useNewsWords, whatHappensToWork } from '@/frontend/components/NewVersion/NewVersionLine';
-import { useVersionNews, type KnownNews } from '@/frontend/components/NewVersion/useVersionNews';
+import { StartAgain } from '@/frontend/components/NewVersion/StartAgain';
 import { TurnOnForm } from '@/frontend/components/Settings/accounts/SignIn';
 import WhenRead from '@/frontend/components/shared/WhenRead';
 import { MainButton, PageHead, QuietButton, Section } from '@/frontend/components/ui';
@@ -25,37 +24,6 @@ const EXPOSURE = '/api/network-exposure';
 /** The button that led here is gone, and the keyboard goes on from this place. */
 const focusOnce = (place: HTMLElement | null) => place?.focus();
 const VERSIONS: readonly ChangeTopic[] = ['versions'];
-
-/** What was chosen counts after a new start. FLUJO does that by itself where whatever started it can start it again. */
-function StartAgain({ installMode }: Pick<NetworkExposure, 'installMode'>) {
-  const { t, tp } = useI18n();
-  const { reading, ...doings } = useVersionNews();
-  return (
-    <WhenRead from={reading}>
-      {(news) => (
-        <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
-          <Starting news={news} {...doings} />
-          {!news.renewal && (
-            <>
-              <Typography>{[t('phone.open.restart'), news.canStartAgain ? whatHappensToWork(news, { t, tp }) : t('phone.open.restartByHand')].filter(Boolean).join(' ')}</Typography>
-              {news.canStartAgain && (
-                <MainButton disabled={doings.doing !== undefined} onClick={() => void doings.act('startAgain')}>{t('phone.open.restartNow')}</MainButton>
-              )}
-            </>
-          )}
-          {installMode === 'container' && <Alert severity="warning">{t('settings.network.containerPorts')}</Alert>}
-        </Stack>
-      )}
-    </WhenRead>
-  );
-}
-
-function Starting({ news, isAway, notDone }: KnownNews) {
-  const { t } = useI18n();
-  const words = useNewsWords({ news, isAway });
-  if (notDone) return <Typography role="alert" color="error">{t('newVersion.notAnswering')}</Typography>;
-  return news.renewal ? <Typography role="status">{words}</Typography> : null;
-}
 
 /** Lets the devices at home in. The rules are those of Settings: first a sign-in, then a new start. */
 function OpenForHome() {
@@ -79,7 +47,14 @@ function OpenForHome() {
   return (
     <WhenRead from={exposure}>
       {({ chosen, active, isSignInSetUp, installMode }) => {
-        if (chosen !== 'localhost' && active === 'localhost' && isSignInSetUp) return <StartAgain installMode={installMode} />;
+        if (chosen !== 'localhost' && active === 'localhost' && isSignInSetUp) {
+          return (
+            <Stack spacing={2}>
+              <StartAgain why={t('phone.open.restart')} />
+              {installMode === 'container' && <Alert severity="warning">{t('settings.network.containerPorts')}</Alert>}
+            </Stack>
+          );
+        }
         if (asksForSignIn) {
           return (
             <>

@@ -1419,7 +1419,10 @@ export interface SharedState extends DebuggerStateView {
     endBefore?: Pick<SharedState, 'lastError' | 'lastResponse' | 'recovery'>;
     // --- Added fields for UI listing ---
     title: string;
-    /** The title FLUJO made from the first message. While it is still the title, the AI that answers may name the chat. */
+    /**
+     * The title FLUJO made: from the first message, or the name of the automation. While it is still the title of a
+     * person's chat, the AI that answers may name the chat. Empty once a person named it.
+     */
     firstWordsTitle?: string;
     createdAt: number; // Timestamp (Date.now())
     updatedAt: number; // Timestamp (Date.now())
