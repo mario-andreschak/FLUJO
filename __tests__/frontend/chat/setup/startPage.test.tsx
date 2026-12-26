@@ -564,8 +564,8 @@ test('the chooser shows that a folder is the right one, keeps hidden folders clo
   fireEvent.click(folders.getByRole('button', { name: '2 hidden folders' }));
   expect(folders.getByRole('button', { name: '.cache' })).toBeTruthy();
   fireEvent.click(folders.getByRole('button', { name: 'Invoices' }));
-  expect(await folders.findByText('3 files: R-0900.txt, R-1001.pdf, Shop.jpg')).toBeTruthy();
-  expect(folders.queryByText('This folder is empty.')).toBeNull();
+  expect(await screen.findByText('3 files: R-0900.txt, R-1001.pdf, Shop.jpg')).toBeTruthy();
+  expect(screen.queryByText('This folder is empty.')).toBeNull();
 });
 
 test('a new chat works in the separate copy that was just made, also when Git cannot be read then', async () => {
