@@ -5,7 +5,8 @@ import { flujoFor } from '../support/flujo';
 const flujo = flujoFor(test);
 const PIXEL = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Mobile Safari/537.36';
 
-test.use({ viewport: { width: 390, height: 844 }, userAgent: PIXEL, isMobile: true, hasTouch: true, permissions: ['notifications'] });
+// The small browser Playwright starts by itself shows no messages.
+test.use({ channel: 'chromium', viewport: { width: 390, height: 844 }, userAgent: PIXEL, isMobile: true, hasTouch: true, permissions: ['notifications'] });
 
 /** Stands in for the maker of the phone: a browser in a test gets no address from Google. */
 async function withMaker(page: Page) {

@@ -126,7 +126,7 @@ test('a page is there within 100 ms', async ({ page }) => {
   const work = {};
   for (const [name, path] of [...PLACES, ...PLACES]) {
     const tasks = await workWithoutBreak(page, `async () => {
-      const link = [...document.querySelectorAll('nav a')].find(({ textContent }) => textContent === '${name}');
+      const link = [...document.querySelectorAll('nav a')].find(({ ariaLabel, textContent }) => (ariaLabel ?? textContent) === '${name}');
       const before = document.querySelector('main').firstElementChild;
       link.click();
       while (before.isConnected || location.pathname !== '${path}') {
