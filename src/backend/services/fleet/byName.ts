@@ -3,6 +3,7 @@ import { listPersonas } from '@/backend/services/enduringAgents/store';
 import { flowService } from '@/backend/services/flow';
 import { mcpService } from '@/backend/services/mcp';
 import { modelService } from '@/backend/services/model';
+import { agentsToChoose } from '@/shared/utils/agentsToChoose';
 import { FleetError } from './errors';
 import { shownServerNames } from './fleetServerNames';
 import { listLinks } from './links';
@@ -23,7 +24,7 @@ const named = (id: string, ...names: Array<string | undefined>): NamedItem => ({
 async function itemsOf(kind: NamedKind): Promise<NamedItem[]> {
   switch (kind) {
     case 'model': return (await modelService.loadModels()).map(model => named(model.id, model.displayName, model.name));
-    case 'flow': return (await flowService.loadFlows()).filter(flow => !flow.personaOwnership).map(flow => named(flow.id, flow.name));
+    case 'flow': return agentsToChoose(await flowService.loadFlows()).map(flow => named(flow.id, flow.name));
     case 'persona': return (await listPersonas()).map(persona => named(persona.id, persona.name));
     case 'mcp-server': {
       const [configs, links] = await Promise.all([mcpService.loadServerConfigs(), listLinks()]);

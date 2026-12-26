@@ -5,14 +5,6 @@ import { dayName, dayNumber } from './files';
 const DAY_MS = 86_400_000;
 const formats = new Map<string, Intl.DateTimeFormat>();
 
-export function isTimeZone(value: string): boolean {
-  try {
-    return Boolean(formatOf(value));
-  } catch {
-    return false;
-  }
-}
-
 function formatOf(timeZone: string): Intl.DateTimeFormat {
   let format = formats.get(timeZone);
   if (!format) {

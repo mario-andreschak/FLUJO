@@ -51,6 +51,7 @@ jest.mock('@/backend/services/enduringAgents/runtimeLock', () => ({
 }));
 
 jest.mock('@/backend/services/scheduler/triggers/schedule', () => ({
+  ...jest.requireActual('@/backend/services/scheduler/triggers/schedule'),
   validateSchedule: jest.fn(() => ({ valid: true })),
   armSchedule: jest.fn((
     _config: unknown,

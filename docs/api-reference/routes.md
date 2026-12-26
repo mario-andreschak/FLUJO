@@ -259,6 +259,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/snapshots` | GET, PATCH | [source](../../src/app/api/snapshots/route.ts) | |
 | `/api/snapshots/cleanup` | POST | [source](../../src/app/api/snapshots/cleanup/route.ts) | |
 | `/api/snapshots/open-folder` | POST | [source](../../src/app/api/snapshots/open-folder/route.ts) | |
+| `/api/start-with-computer` | GET, PUT | [source](../../src/app/api/start-with-computer/route.ts) | |
 | `/api/statistics` | GET | [source](../../src/app/api/statistics/route.ts) | |
 | `/api/storage` | DELETE, GET, POST | [source](../../src/app/api/storage/route.ts) | |
 | `/api/storage-status` | GET | [source](../../src/app/api/storage-status/route.ts) | |

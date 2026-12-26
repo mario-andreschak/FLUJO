@@ -25,6 +25,7 @@ export interface DayPlanProps {
   filter: ReactNode;
   onOpen: (id: string) => void;
   whenOf: (id: string) => string | undefined;
+  whoOf: (id: string) => string | undefined;
 }
 
 function DayPicker({ day, today, onDay }: { day: Date; today: Date; onDay: (day: Date) => void }) {
@@ -53,23 +54,25 @@ function DayPicker({ day, today, onDay }: { day: Date; today: Date; onDay: (day:
   );
 }
 
-function PlannedRow({ automation, time, isPast, isPaused, onOpen, when }: {
+function PlannedRow({ automation, time, isPast, isPaused, onOpen, when, who }: {
   automation: PlannedAutomation;
   time?: string;
   isPast?: boolean;
   isPaused: boolean;
   onOpen: (id: string) => void;
   when?: string;
+  /** Who does the work. */
+  who?: string;
 }) {
   const { t, formatList } = useI18n();
-  const { id, name, agent, after, onlyLooks, isOff } = automation;
+  const { id, name, after, onlyLooks, isOff } = automation;
   const state = isOff ? t('automations.state.off') : isPaused ? t('automations.state.paused') : onlyLooks ? t('automations.plan.onlyLooks') : undefined;
   return (
     <ItemRow
       onSelect={() => onOpen(id)}
       leading={time && <Typography component="span" color={isPast ? 'textSecondary' : 'textPrimary'} sx={{ minWidth: 72, fontVariantNumeric: 'tabular-nums' }}>{time}</Typography>}
       primary={<Typography component="span" color={isOff || isPast ? 'textSecondary' : 'textPrimary'} sx={{ fontWeight: 600 }}>{name}</Typography>}
-      secondary={[when, agent, after.length ? t('automations.plan.then', { names: formatList(after) }) : undefined].filter(Boolean).join(' · ')}
+      secondary={[when, who, after.length ? t('automations.plan.then', { names: formatList(after) }) : undefined].filter(Boolean).join(' · ')}
       state={state && <Typography component="span" variant="body2" color="textSecondary">{state}</Typography>}
     />
   );
@@ -78,7 +81,7 @@ function PlannedRow({ automation, time, isPast, isPaused, onOpen, when }: {
 const NOW = 'now';
 
 /** One day: what starts when, what starts all the time, and what waits for something. */
-export default function DayPlan({ map, chosenDay, onDay, isShown, filter, onOpen, whenOf }: DayPlanProps) {
+export default function DayPlan({ map, chosenDay, onDay, isShown, filter, onOpen, whenOf, whoOf }: DayPlanProps) {
   const i18n = useI18n();
   const { t } = i18n;
   const now = useServerNow(MINUTE);
@@ -104,17 +107,17 @@ export default function DayPlan({ map, chosenDay, onDay, isShown, filter, onOpen
             <Stack direction="row" useFlexGap spacing={1} sx={{ alignItems: 'center', px: 1, py: 0.5, color: 'primary.main', '&::after': { content: '""', flex: 1, borderTop: 1, borderColor: 'primary.main' } }}>
               <Typography component="span" variant="body2" sx={{ fontWeight: 600 }}>{t('automations.plan.now', { time: clockText(now, i18n) })}</Typography>
             </Stack>
-          ) : <PlannedRow automation={line} time={clockText(line.at, i18n)} isPast={line.at < now} {...row} />}
+          ) : <PlannedRow automation={line} time={clockText(line.at, i18n)} who={whoOf(line.id)} isPast={line.at < now} {...row} />}
         </LongList>
       </Section>
       {plan.often.length > 0 && (
         <Section title={t('automations.plan.often')}>
-          <LongList main items={plan.often} itemKey={({ id }) => id}>{automation => <PlannedRow automation={automation} when={whenOf(automation.id)} {...row} />}</LongList>
+          <LongList main items={plan.often} itemKey={({ id }) => id}>{automation => <PlannedRow automation={automation} when={whenOf(automation.id)} who={whoOf(automation.id)} {...row} />}</LongList>
         </Section>
       )}
       {plan.waiting.length > 0 && (
         <Section title={t('automations.plan.waiting')}>
-          <LongList main items={plan.waiting} itemKey={({ id }) => id}>{automation => <PlannedRow automation={automation} when={whenOf(automation.id)} {...row} />}</LongList>
+          <LongList main items={plan.waiting} itemKey={({ id }) => id}>{automation => <PlannedRow automation={automation} when={whenOf(automation.id)} who={whoOf(automation.id)} {...row} />}</LongList>
         </Section>
       )}
     </Stack>

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import {
   Divider,
   ListItemIcon,
@@ -16,7 +16,8 @@ import PushPinOutlined from '@mui/icons-material/PushPinOutlined';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
-import type { ConversationListItem } from '@/shared/types/chatPage';
+import { isAutomationRow, type ConversationListItem } from '@/shared/types/chatPage';
+import { AUTOMATION_TELLS } from '@/shared/types/plannedExecution';
 import { actionsFor, type RowAction } from './rowActions';
 import type { ListActions } from './useListActions';
 
@@ -52,6 +53,7 @@ export interface MenuEntry {
 
 export function RowMenu({ place, rows, actions, onRename, onClose, before = [] }: RowMenuProps) {
   const { t } = useI18n();
+  const tellId = useId();
   const isTouched = useMediaQuery('(pointer: coarse)', { noSsr: true });
   const [copied, setCopied] = useState(false);
   useTimeout(onClose, copied ? COPIED_IS_SEEN_MS : null);
@@ -73,6 +75,7 @@ export function RowMenu({ place, rows, actions, onRename, onClose, before = [] }
     { key: 'stop', name: t('chat.list.stop'), icon: <ActionIcon.Stop />, act: () => actions.stop(ids[0]) },
     { key: 'duplicate', name: t('chat.list.duplicate'), icon: <ActionIcon.Copy />, act: () => void actions.duplicate(ids[0]) },
   ];
+  const tells = single?.automation && isAutomationRow(single) && can.has('delete') && !can.has('restore') ? single.automation.tell : undefined;
   const link: MenuEntry | undefined = single && !can.has('restore') ? {
     key: 'link',
     name: t(copied ? 'chat.list.linkCopied' : 'chat.list.copyLink'),
@@ -117,6 +120,27 @@ export function RowMenu({ place, rows, actions, onRename, onClose, before = [] }
       {before.length > 0 && <Divider />}
       {all.filter(({ key }) => can.has(key)).map(item)}
       {link && item(link)}
+      {tells && <Divider />}
+      {tells && (
+        <Typography component="li" role="presentation" variant="body2" color="textSecondary" id={tellId} sx={{ px: 2, py: 0.5 }}>
+          {t('automations.tell.title')}
+        </Typography>
+      )}
+      {tells && AUTOMATION_TELLS.map(tell => (
+        <MenuItem
+          key={tell}
+          role="menuitemradio"
+          aria-checked={tell === tells}
+          aria-describedby={tellId}
+          onClick={() => {
+            onClose();
+            void actions.tell(ids[0], tell);
+          }}
+        >
+          <ListItemIcon>{tell === tells && <CheckRounded />}</ListItemIcon>
+          <ListItemText>{t(`automations.tell.${tell}`)}</ListItemText>
+        </MenuItem>
+      ))}
       {can.has('delete') && <Divider />}
       {can.has('delete') && item({
         key: 'delete', name: t(can.has('restore') ? 'trash.deleteForGood' : 'chat.list.delete'), icon: <ActionIcon.Delete />, act: () => actions.delete(ids),

@@ -1,10 +1,9 @@
-import union from 'lodash/union';
 import without from 'lodash/without';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import type { ChatListQuery } from '@/shared/types/chatPage';
 import { useChatActions } from '../store/react';
-import type { GroupBy } from './listEntries';
+import type { GroupBy, GroupShows } from './listEntries';
 
 export type ListFilter = Omit<ChatListQuery, 'q'>;
 
@@ -18,6 +17,7 @@ export function useListView() {
   const [by, setBy] = useWorkspaceUiPreference<GroupBy>('flujo-ui:chat-list:group', 'day');
 
   const [openGroups, setOpenGroups] = useWorkspaceUiPreference<string[]>('flujo-ui:chat-list:open-groups', []);
+  const [closedGroups, setClosedGroups] = useWorkspaceUiPreference<string[]>('flujo-ui:chat-list:closed-groups', []);
 
   const words = text?.trim() ?? '';
   /** What needs the person and comes into view, once, because a link from somewhere else led to it. */
@@ -26,7 +26,15 @@ export function useListView() {
     setFilter(everything);
     setText(undefined);
   };
-  const openGroup = (key: string, isOpen: boolean) => setOpenGroups(now => isOpen ? union(now, [key]) : without(now, key));
+  const showsOf = useCallback(
+    (key: string): GroupShows => closedGroups.includes(key) ? 'none' : openGroups.includes(key) ? 'all' : 'first',
+    [openGroups, closedGroups],
+  );
+  const showOfGroup = (key: string, shows: GroupShows) => {
+    const put = (isIn: boolean) => (now: string[]) => [...without(now, key), ...(isIn ? [key] : [])];
+    setOpenGroups(put(shows === 'all'));
+    setClosedGroups(put(shows === 'none'));
+  };
   const query = useMemo<ChatListQuery>(() => {
     const chosen = Object.fromEntries(Object.entries(filter).filter(([, value]) => value !== undefined));
     return words ? { view: 'all', ...chosen, q: words } : chosen;
@@ -42,13 +50,12 @@ export function useListView() {
     setText,
     by,
     setBy,
-    /** The groups on top that show all their chats. */
-    openGroups,
-    openGroup,
+    showsOf,
+    showOfGroup,
     sought,
     showNeedsYou(from: 'needs-you' | 'failed') {
       showEverything();
-      openGroup('needs-you', true);
+      showOfGroup('needs-you', 'all');
       setSought(from);
     },
     onFound: () => setSought(undefined),

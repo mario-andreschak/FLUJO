@@ -150,6 +150,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/human-tasks': 'workspace',
   '/api/human-tasks/[requestId]': 'workspace',
   '/api/init': 'workspace',
+  '/api/start-with-computer': 'admin', // whether FLUJO starts together with the computer it runs on
   '/api/keep-awake': 'admin', // whether the computer FLUJO runs on may fall asleep while agents work
   '/api/local-models/capability': 'workspace',
   '/api/local-models/pull': 'host', // downloads a model onto the server
