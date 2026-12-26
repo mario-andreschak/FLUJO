@@ -53,13 +53,13 @@ async function nextName({ title, branchOf }: Readonly<SharedState>): Promise<str
   return `${name} ${number}`;
 }
 
-type Origin = Pick<SharedState, 'title' | 'firstWordsTitle' | 'branchOf' | 'versionOf'>;
+type Origin = Pick<SharedState, 'title' | 'firstWordsTitle' | 'branchOf' | 'versionOf' | 'isTry'>;
 
 async function originOf(source: Readonly<SharedState>, part: readonly FlujoChatMessage[], { title, corrects }: Copy): Promise<Origin> {
   const chat = source.conversationId!;
   if (corrects) {
-    const { firstWordsTitle, branchOf, versionOf } = source;
-    return { title: source.title, firstWordsTitle, branchOf, versionOf: { first: versionOf?.first ?? chat, chat, replaces: corrects } };
+    const { title: sameTitle, firstWordsTitle, branchOf, versionOf, isTry } = source;
+    return { title: sameTitle, firstWordsTitle, branchOf, isTry, versionOf: { first: versionOf?.first ?? chat, chat, replaces: corrects } };
   }
   const name = title ?? await nextName(source);
   const upTo = part.at(-1)?.id;

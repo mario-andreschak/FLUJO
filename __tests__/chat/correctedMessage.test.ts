@@ -4,6 +4,7 @@ import { POST as DELETE } from '@/app/v1/chat/conversations/delete/route';
 import { POST as RESTORE } from '@/app/v1/chat/conversations/restore/route';
 import { PATCH as MARK } from '@/app/v1/chat/conversations/marks/route';
 import { PATCH as CHANGE } from '@/app/v1/chat/conversations/[conversationId]/route';
+import { createChat } from '@/backend/execution/flow/chatSetup/createChat';
 import { chatsInList, rowMaker } from '@/backend/execution/flow/conversationList';
 import { loadConversationMarks } from '@/backend/execution/flow/conversationMarks';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
@@ -53,6 +54,15 @@ async function correct(chat: string, before: string, after: string, id: string) 
   await makeVersion(chat, before, id);
   await chats.ask(id, after);
 }
+
+it('stays a try of the agent, and so out of the list of chats, when a message in a try is corrected', async () => {
+  await createChat('tried', { answerer: { kind: 'ai', id: 'one', name: '' }, apps: [], level: 'matters', isTry: true }, 'New Conversation');
+  await chats.ask('tried', 'Say hello');
+  await correct('tried', 'Say hello', 'Say good morning', 'tried-b');
+
+  expect(await rowIn(['tried', 'tried-b'])).toEqual([]);
+  expect((await loadConversationState('tried-b'))!.isTry).toBe(true);
+});
 
 it('is one chat in the list however often a message is corrected, with its own name, and leads to every version', async () => {
   const family = ['trip', 'trip-b', 'trip-c', 'trip-d'];
