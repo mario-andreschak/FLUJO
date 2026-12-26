@@ -2086,8 +2086,8 @@ export class SchedulerService {
   }
 
   /** What a run came to, once the person has answered what it asked. */
-  private afterAnswer(record: RunRecord): Promise<RunRecord> {
-    return this.answers.get(record.conversationId) ?? Promise.resolve(record);
+  private async afterAnswer(record: RunRecord): Promise<RunRecord> {
+    return await this.answers.get(record.conversationId) ?? record;
   }
 
   /** Days can lie between a question and its answer, and FLUJO can be closed meanwhile. The run ends when its chat does. */

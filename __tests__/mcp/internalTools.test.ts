@@ -27,6 +27,9 @@ jest.mock('@/backend/services/ticket', () => ({
     createTicket: jest.fn(),
   },
 }));
+jest.mock('@/backend/services/enduringAgents/store', () => ({
+  ...jest.requireActual('@/backend/services/enduringAgents/store'), listPersonas: jest.fn(async () => []),
+}));
 jest.mock('@/backend/services/scheduler', () => {
   const list = jest.fn();
   const runNow = jest.fn();
@@ -108,7 +111,7 @@ jest.mock('@/utils/workspace', () => {
   };
 });
 
-import * as enduringAgentStore from '@/backend/services/enduringAgents/store';
+import { listPersonas } from '@/backend/services/enduringAgents/store';
 import { promises as fsp } from 'fs';
 import os from 'os';
 import path from 'path';
@@ -354,7 +357,7 @@ describe('list_flows', () => {
   });
 
   it('says which ones are only a part of an agent with memory', async () => {
-    jest.spyOn(enduringAgentStore, 'listPersonas').mockResolvedValue([{ id: 'mia', name: 'Mia' }] as never);
+    jest.mocked(listPersonas).mockResolvedValueOnce([{ id: 'mia', name: 'Mia' }] as never);
     flows.loadFlows.mockResolvedValue([{ id: 'flow-1', name: 'Alpha', nodes: [] }, { id: 'mia-core', name: 'Mia_Core', nodes: [], personaOwnership: { personaId: 'mia', kind: 'core' } }]);
     const listed = JSON.parse(text(await internalCallTool(makeService(), 'list_flows', {})));
     expect(listed).toEqual([{ id: 'flow-1', name: 'Alpha', nodeCount: 0 }, { id: 'mia-core', name: 'Mia_Core', innerPartOf: 'Mia', nodeCount: 0 }]);

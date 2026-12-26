@@ -219,7 +219,7 @@ function createWork(isLive: boolean, done: number) {
     if (file) saved.set(file.name, file);
     const teamId = step.toolName.endsWith('team_start') && /"teamId"\s*:\s*"([^"]+)"/.exec(textOf(message))?.[1];
     if (teamId) addSlot({ kind: 'team', id: `team:${teamId}`, teamId });
-    const note = step.toolName.endsWith('remember') && keptNoteIn(textOf(message));
+    const note = step.toolName.endsWith('remember') && keptNoteIn(message);
     if (note) addSlot({ kind: 'kept-note', id: `kept-note:${note.id}`, note });
     if (message.ui) {
       addSlot({ kind: 'app', id: `app:${message.ui.serverName}:${message.ui.uri}`, message, step });

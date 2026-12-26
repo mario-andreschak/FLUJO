@@ -103,7 +103,7 @@ it('counts what the inner parts of an agent with memory do under the name of the
   const core = parts.find(({ personaOwnership }) => personaOwnership?.kind === 'core')!;
   await appendStatisticsEvent(createStatisticsEvent({
     type: 'model.attempt', runId: 'by-mia', model: { id: 'ai', name: 'Claude' }, provider: { id: 'openrouter' }, attempt: 1, outcome: 'completed', durationMs: 5,
-    usage: { totalTokens: 3 }, flow: { id: core.id, name: core.name },
+    usage: { totalTokens: 3 }, run: { source: 'chat', flow: { id: core.id, name: core.name } },
   }));
   expect(await table('by=flows')).toEqual([['Mia', 3]]);
 });

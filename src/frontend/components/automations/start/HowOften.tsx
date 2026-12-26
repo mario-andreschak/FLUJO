@@ -92,7 +92,7 @@ function WeekdaysField({ value, onChange }: { value: number[]; onChange: (days: 
       label={i18n.t('automations.start.weekdays')}
       value={value}
       onChange={event => {
-        const days = inOrder(event.target.value as unknown as number[]);
+        const days = inOrder([event.target.value].flat().map(Number));
         if (days.length) onChange(days);
       }}
       slotProps={{ select: { multiple: true, renderValue: days => i18n.formatList(inOrder(days as number[]).map(day => weekdayName(day, i18n))) } }}

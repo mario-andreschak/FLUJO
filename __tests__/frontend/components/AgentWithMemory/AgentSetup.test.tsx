@@ -4,7 +4,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { useMcpAppsDiscovery } from '@/frontend/components/mcp/useMcpAppsDiscovery';
 import { flowService } from '@/frontend/services/flow';
 import { mcpService } from '@/frontend/services/mcp';
-import { modelService } from '@/frontend/services/model';
+import { getModelService } from '@/frontend/services/model';
 import { personasService } from '@/frontend/services/personas';
 import { personaSettingsService } from '@/frontend/services/personas/settings';
 import type { BehaviorProposalWithOutcome, PersonaAppGrant, PersonaComposition, PersonaVersion } from '@/shared/types/enduringAgent';
@@ -330,7 +330,7 @@ describe('its AI', () => {
     };
     const bound = new Map<string, Pick<PersonaComposition['behaviorCards'][number], 'effectiveFlowRef' | 'binding'>>();
     serveSetup();
-    jest.spyOn(modelService, 'loadModels').mockResolvedValue([model('Claude'), model('Qwen'), model('Gemma')]);
+    jest.spyOn(getModelService(), 'loadModels').mockResolvedValue([model('Claude'), model('Qwen'), model('Gemma')]);
     jest.mocked(personasService.getComposition).mockImplementation(async () => made());
     const copy = jest.spyOn(personasService, 'copyCompositionFlow').mockImplementation(async (_agent, { sourceFlowRef, behaviorRef }) => {
       flows.set(`own-${sourceFlowRef}`, { ...flows.get(sourceFlowRef)!, id: `own-${sourceFlowRef}` });
