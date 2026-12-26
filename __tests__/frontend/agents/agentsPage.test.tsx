@@ -263,6 +263,7 @@ describe('the page of an agent', () => {
     const name = screen.getByRole('textbox', { name: 'Name of the agent' });
     type(name, 'Monthly report');
     fireEvent.keyDown(name, { key: 'Enter' });
+    expect(button('Monthly report')).toHaveFocus();
     await waitFor(() => expect(flujo.agents[0].name).toBe('Monthly report'), { timeout: 3_000 });
     click(button('More for Monthly report'));
     click(screen.getByRole('menuitem', { name: 'Undo' }));
@@ -537,6 +538,22 @@ describe('the page of an agent', () => {
     click(await screen.findByRole('button', { name: 'Add an app' }));
     click(await screen.findByRole('menuitem', { name: /calendar/ }));
     await waitFor(() => expect(flujo.agents[0].nodes.map(node => (node.data.properties as { boundServer?: string } | undefined)?.boundServer)).toContain('calendar'), { timeout: 3_000 });
+    const remove = screen.getByRole('button', { name: 'Remove calendar' });
+    act(() => remove.focus());
+    click(remove);
+    expect(button('Add an app')).toHaveFocus();
+  });
+
+  it('finds an app by keyboard alone where there are many: into the search, down into the list, and up again', async () => {
+    renderAgents({ agents: [report()], apps: Array.from({ length: 12 }, (_, index) => app(`app ${index}`)), address: `${page}&step=write` });
+    click(await screen.findByRole('button', { name: 'Add an app' }));
+    const field = await screen.findByRole('searchbox');
+    await waitFor(() => expect(field).toHaveFocus());
+    type(field, 'app 11');
+    fireEvent.keyDown(field, { key: 'ArrowDown' });
+    expect(screen.getByRole('menuitem', { name: /app 11/ })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
+    expect(field).toHaveFocus();
   });
 
   it('shows ways that cross as a map and says why', async () => {
@@ -597,6 +614,8 @@ describe('a new agent', () => {
     click(await screen.findByRole('button', { name: /Start with an empty agent/ }));
     await waitFor(() => expect(flujo.agents).toHaveLength(1));
     expect(window.location.search).toContain(`flow=${flujo.agents[0].id}&mode=edit`);
+    await waitFor(() => expect(button(flujo.agents[0].name)).toHaveFocus());
+    expect(screen.queryByText(/no longer exists/)).not.toBeInTheDocument();
     expect(flujo.agents[0].nodes.map(node => (node.data.properties as { boundModel?: string } | undefined)?.boundModel)).toContain('Claude');
   });
 

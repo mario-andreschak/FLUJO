@@ -7,6 +7,7 @@ import { CutText, Field, MainButton, MoreMenu, PageHead, Sheet, type MoreMenuIte
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { copyText } from '@/frontend/components/shared/CopyLinkButton';
 import { useTimeout } from '@/frontend/hooks/timing';
+import { useFocusNext } from '@/frontend/hooks/useFocusNext';
 import type { AgentDocument } from './agentDocument';
 import { useAgentState } from './useAgentDocument';
 
@@ -24,11 +25,13 @@ function useTyped(value: string, onChange: (value: string) => void, isRequired: 
 }
 
 /** A text that turns into a field when somebody chooses it. */
-function TextToChange({ value, label, placeholder, isRequired = false, onChange, onAsk, variant }: {
+function TextToChange({ value, label, placeholder, isRequired = false, isNew = false, onChange, onAsk, variant }: {
   value: string;
   label: string;
   placeholder?: string;
   isRequired?: boolean;
+  /** Of something just made: the person goes on here. */
+  isNew?: boolean;
   onChange: (value: string) => void;
   /** Where there is no room to write in this place: opens another one. */
   onAsk?: () => void;
@@ -36,6 +39,7 @@ function TextToChange({ value, label, placeholder, isRequired = false, onChange,
 }) {
   const isLookOnly = useIsLookOnly();
   const { typed, setTyped, keep } = useTyped(value, onChange, isRequired);
+  const [button, focusButton] = useFocusNext(isNew);
   const isName = variant === 'h3';
   if (typed !== undefined) {
     return (
@@ -50,8 +54,11 @@ function TextToChange({ value, label, placeholder, isRequired = false, onChange,
         onChange={event => setTyped(event.target.value)}
         onBlur={keep}
         onKeyDown={event => {
-          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) keep();
-          if (event.key === 'Escape') setTyped(undefined);
+          const isKept = event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing;
+          if (isKept) keep();
+          else if (event.key === 'Escape') setTyped(undefined);
+          else return;
+          focusButton();
         }}
         slotProps={{ htmlInput: { 'aria-label': label } }}
         sx={{ width: isName ? 'min(360px, 100%)' : 'min(560px, 100%)' }}
@@ -61,7 +68,7 @@ function TextToChange({ value, label, placeholder, isRequired = false, onChange,
   const text = (shown: string) => <CutText lines={2} variant={variant} color={isName ? undefined : 'textSecondary'}>{shown}</CutText>;
   if (isLookOnly) return value && text(value);
   return (
-    <ButtonBase onClick={onAsk ?? (() => setTyped(value))} title={label} sx={{ font: 'inherit', textAlign: 'left', minWidth: 0, borderRadius: 1, px: 0.75, mx: -0.75, minHeight: 24, '&:hover': { bgcolor: 'action.hover' } }}>
+    <ButtonBase ref={button} onClick={onAsk ?? (() => setTyped(value))} title={label} sx={{ font: 'inherit', textAlign: 'left', minWidth: 0, borderRadius: 1, px: 0.75, mx: -0.75, minHeight: 24, '&:hover': { bgcolor: 'action.hover' } }}>
       {text(value || placeholder || '')}
     </ButtonBase>
   );
@@ -104,8 +111,10 @@ function AboutSheet({ open, name, description, onRename, onDescribe, onClose }: 
   );
 }
 
-export default function AgentHead({ work, back, onTry, onChangeWithAi, onCheck, onDuplicate, onDelete }: {
+export default function AgentHead({ work, isNew, back, onTry, onChangeWithAi, onCheck, onDuplicate, onDelete }: {
   work: AgentDocument;
+  /** It was made a moment ago. */
+  isNew: boolean;
   back: { label: string; href?: string; onClick?: () => void };
   onTry: () => void;
   onChangeWithAi: () => void;
@@ -139,7 +148,7 @@ export default function AgentHead({ work, back, onTry, onChangeWithAi, onCheck, 
       <PageHead
         back={back}
         compact
-        title={<TextToChange key={agent.id} variant="h3" isRequired value={agent.name} label={t('agentEdit.rename')} onChange={rename} onAsk={isPhone ? () => setAboutOpen(true) : undefined} />}
+        title={<TextToChange key={agent.id} variant="h3" isRequired isNew={isNew} value={agent.name} label={t('agentEdit.rename')} onChange={rename} onAsk={isPhone ? () => setAboutOpen(true) : undefined} />}
         badge={<Typography role="status" variant="body2" color={saving === 'not-saved' ? 'error' : 'textSecondary'}>{note}</Typography>}
         description={<TextToChange variant="body2" value={agent.description ?? ''} label={t('agentEdit.changeDescription')} placeholder={t('agentEdit.addDescription')} onChange={describe} />}
         action={(

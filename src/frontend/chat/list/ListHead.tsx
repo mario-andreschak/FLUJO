@@ -99,6 +99,7 @@ export function ListHead({ view, actions, onChoose, newChat, firstChat }: ListHe
       ) : (
         <div className={styles.search} role="search">
           <SearchRounded aria-hidden />
+          {/* eslint-disable-next-line flujo/heard-as-seen -- FoundNote above the list says it */}
           <input
             type="search"
             autoFocus
