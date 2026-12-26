@@ -69,7 +69,7 @@ function TextToChange({ value, label, placeholder, isRequired = false, isNew = f
   const text = (shown: string) => <CutText lines={2} variant={variant} color={isName ? undefined : 'textSecondary'}>{shown}</CutText>;
   if (isLookOnly) return value && text(value);
   return (
-    <ButtonBase ref={button} onClick={onAsk ?? (() => setTyped(value))} title={label} sx={{ font: 'inherit', textAlign: 'left', minWidth: 0, borderRadius: 1, px: 0.75, mx: -0.75, minHeight: 24, '&:hover': { bgcolor: 'action.hover' } }}>
+    <ButtonBase ref={button} onClick={onAsk ?? (() => setTyped(value))} title={label} sx={{ font: 'inherit', textAlign: 'left', minWidth: 0, borderRadius: 1, px: 0.75, mx: -0.75, minHeight: 24, '&:hover': { bgcolor: 'action.hover' }, '&:focus-visible': { outlineOffset: -2 } }}>
       {text(value || placeholder || '')}
     </ButtonBase>
   );

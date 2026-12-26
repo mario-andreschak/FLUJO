@@ -137,6 +137,7 @@ export default function AppsPage() {
   };
   const saveTogether = async (name: string, changes: AppChanges) => (await store.saveTogether(name, changes)).problem;
   const rename = async (name: string, wantedName: string) => {
+    setAddedName(undefined);
     const problem = await saveTogether(name, { name: wantedName });
     if (problem) setFailed({ text: t('apps.notSaved'), reason: problem.needsHostAccess ? NEEDS_HOST_ACCESS : problem.message });
   };

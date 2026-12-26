@@ -294,7 +294,7 @@ export default function AiModelsPage() {
                 repairing={wanted && repairing?.id === wanted.id ? repairing : undefined}
                 draft={drafts[open.id]}
                 onDraft={draft => setDrafts(others => ({ ...others, [open.id]: draft }))}
-                onChange={changes => change(open.id, changes)}
+                onChange={changes => { setAddedId(undefined); change(open.id, changes); }}
                 onSaveConnection={changes => saveTogether(open.id, changes).then(({ problem }) => problem?.message)}
                 onRepair={() => { if (openState) repair(open, openState); }}
                 onTest={test.openTest}

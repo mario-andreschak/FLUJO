@@ -97,6 +97,49 @@ test('a chat is a few stops from its title to the message box, however long it i
   await expect(page.locator(`[data-message="${last}"]`)).not.toBeFocused();
 });
 
+/** The message with the focus, and which of its edges can be seen once the talk stands still. */
+const focusedMessage = (page: Page) => page.getByTestId('talk-scroller').evaluate(async scroller => {
+  for (let still = 0, before = scroller.scrollTop; still < 5; still = scroller.scrollTop === before ? still + 1 : 0) {
+    before = scroller.scrollTop;
+    await new Promise(requestAnimationFrame);
+  }
+  const message = document.activeElement!.closest('[data-message]')!;
+  const { top, bottom, height } = message.getBoundingClientRect();
+  const view = scroller.getBoundingClientRect();
+  return {
+    id: message.getAttribute('data-message'), isTall: height > view.height,
+    showsBegin: top >= view.top - 1 && top < view.bottom, showsEnd: bottom <= view.bottom + 1 && bottom > view.top,
+  };
+});
+
+test('the arrow keys show all of a long answer before they go on', async ({ page }, { project }) => {
+  test.skip(project.name !== 'desktop', 'The size is set here.');
+  await page.setViewportSize({ width: 640, height: 360 });
+  await openTalk(page, flujo.baseURL, 'picture');
+  await expect(page.locator('[data-message]').last()).toBeVisible();
+  await box(page).focus();
+  const message = page.locator('[data-message]:focus');
+  for (let step = 0; step < 12 && !await message.count(); step += 1) await page.keyboard.press('Shift+Tab');
+
+  const goThrough = async (key: 'ArrowUp' | 'ArrowDown') => {
+    const start = await focusedMessage(page);
+    for (let now = start; ;) {
+      await page.keyboard.press(key);
+      const next = await focusedMessage(page);
+      if (next.id !== start.id) return { left: now, next };
+      now = next;
+    }
+  };
+  const last = await goThrough('ArrowUp');
+  expect(last.left).toMatchObject({ isTall: true, showsBegin: true });
+  const earlier = await goThrough('ArrowUp');
+  expect(earlier.next).toMatchObject({ isTall: true, showsBegin: false, showsEnd: true });
+  await goThrough('ArrowUp');
+  const down = await goThrough('ArrowDown');
+  expect(down.next).toMatchObject({ isTall: true, showsBegin: true, showsEnd: false });
+  expect((await goThrough('ArrowDown')).left).toMatchObject({ isTall: true, showsEnd: true });
+});
+
 test('leads to the message box with the second link of the page', async ({ page }) => {
   await openChat(page);
   await page.getByRole('link', { name: 'Skip to content' }).focus();

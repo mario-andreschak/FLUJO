@@ -12,10 +12,14 @@ export const isPartOfWord = ({ nativeEvent, keyCode }: ReactKeyboardEvent) => na
 export const isSendKey = ({ key, shiftKey, altKey, ctrlKey, metaKey }: ReactKeyboardEvent) =>
   key === 'Enter' && !shiftKey && !altKey && (ctrlKey || metaKey || !isTouchDevice());
 
-const FIELDS = 'input, textarea, [contenteditable="true"]';
+const NOT_TYPED_IN = ['button', 'checkbox', 'color', 'file', 'radio', 'range', 'reset', 'submit'].map(type => `[type="${type}"]`);
+const FIELDS = `input:not(${NOT_TYPED_IN}), textarea, [contenteditable="true"]`;
+
+/** The field somebody types text in. */
+export const fieldOf = (target: EventTarget | null) => target instanceof Element ? target.closest(FIELDS) : null;
 
 function hasOwnUndo(target: EventTarget | null): boolean {
-  const field = target instanceof Element ? target.closest(FIELDS) : null;
+  const field = fieldOf(target);
   if (!field) return false;
   return field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement ? field.value !== '' : Boolean(field.textContent);
 }

@@ -205,7 +205,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
     <TalkContext value={talk}>
       <div className={styles.column}>
         <span id={keysId} hidden>{t('chat.talk.keys')}</span>
-        <span {...edge.before} />
+        {turns.length > 0 && <span {...edge.before} />}
         <div ref={scroller} className={styles.scroller} tabIndex={-1} data-testid="talk-scroller">
           <div
             ref={content}
@@ -242,7 +242,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
             {end && <div role="listitem" className={styles.work}>{end}</div>}
           </div>
         </div>
-        <span {...edge.after} />
+        {turns.length > 0 && <span {...edge.after} />}
         {(!isFollowing || !hasEnd) && (
           <button
             type="button"

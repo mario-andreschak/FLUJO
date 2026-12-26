@@ -21,7 +21,7 @@ export { default as ButtonRow } from './ButtonRow';
 export { default as CutText } from './CutText';
 export { default as EmptyState } from './EmptyState';
 export { default as UndoToast } from './UndoToast';
-export type { UndoToastItem } from './UndoToast';
+export type { UndoToastItem } from './undoPile';
 export { default as Sheet } from './Sheet';
 export { default as Question } from './Question';
 export { default as Fold } from './Fold';
