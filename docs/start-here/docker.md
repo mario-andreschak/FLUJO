@@ -101,7 +101,8 @@ If you use another port of this computer, change it in both lines: `"127.0.0.1:8
 `FLUJO_PORT_ON_THIS_COMPUTER: "127.0.0.1:8080"`.
 
 To open FLUJO for others, delete the setting, turn on sign-in under **Settings → Signing in**, choose who can open it under
-**Settings → Who can open FLUJO**, and only then take the `127.0.0.1` out of the line of the port. Read
+**Settings → Who can open FLUJO**, and only then take the `127.0.0.1` out of the line of the port. Delete the setting
+also when another program on this computer, such as a reverse proxy, passes FLUJO on to others. Read
 [Network access](network.md) and the [security policy](../../SECURITY.md) first.
 
 ## Link it with other machines
