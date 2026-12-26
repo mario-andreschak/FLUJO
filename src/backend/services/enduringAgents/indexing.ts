@@ -304,11 +304,6 @@ export const getActivityIndex = (personaId: string) => getIndex<PersonaActivityI
 export const getWorkItemIndex = (personaId: string) => getIndex<PersonaWorkItemIndexEntry>(ENDURING_AGENT_COLLECTIONS.workItems, personaId);
 export const getLeaseHistoryIndex = (personaId: string) => getIndex<PersonaLeaseIndexEntry>(ENDURING_AGENT_COLLECTIONS.leaseHistory, personaId);
 
-/** Whether the Persona has this record, for whoever holds its lock: until then others may add one. */
-export async function isIndexed(collection: PersonaShardedCollection, personaId: string, id: string): Promise<boolean> {
-  return (await getIndex(collection, personaId)).entries.some(entry => entry.id === id);
-}
-
 /** An id is given once: what another Persona has under it must neither be hidden nor be deleted. */
 async function assertNotOfAnotherPersona(collection: IndexedCollection, personaId: string, ids: Iterable<string>): Promise<void> {
   const known = new Set((await getIndex(collection, personaId)).entries.map(entry => entry.id));

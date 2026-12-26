@@ -77,7 +77,6 @@ import {
   getWorkItemIndex,
   saveIndexedCollectionItem,
   saveIndexedCollectionItems,
-  isIndexed,
   syncIndexEntry,
 } from './indexing';
 import { leaseEnd } from './leaseEnd';
@@ -119,11 +118,9 @@ function recordLabel(value: unknown, index: number): string {
   return `item ${index + 1}`;
 }
 
-/** Under the lock of the Persona nobody adds a record meanwhile, so the index tells that there is none. */
 async function loadRecordOfPersona(collection: PersonaShardedCollection, personaId: string, id: string): Promise<unknown | null> {
-  if (lockOfPersona(personaId)) return await isIndexed(collection, personaId, id) ? loadShardedCollectionItem(collection, personaId, id, null) : null;
   const file = getShardedCollectionItemPath(collection, personaId, id);
-  const known = await recallUnderKeptLock(personaId, (files) => files.known(file) ?? undefined);
+  const known = lockOfPersona(personaId) ? undefined : await recallUnderKeptLock(personaId, (files) => files.known(file) ?? undefined);
   return known === undefined ? loadShardedCollectionItem(collection, personaId, id, null) : parsePersonaShardRecord(known, collection, personaId, id);
 }
 

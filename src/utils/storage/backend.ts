@@ -849,9 +849,8 @@ function readFlatRecord(collection: PersonaShardedCollection, personaId: string,
 function readShardedRecord(collection: PersonaShardedCollection, personaId: string, recordId: string): Promise<string | null> {
   const shardedPath = getShardedCollectionItemPath(collection, personaId, recordId);
   return readUnderLock(shardedPath, async () => {
-    const shardDir = await assertLinkFreeDirectory(collection, personaId, false);
     const [sharded, flat] = await Promise.all([
-      shardDir ? readTextOrNull(shardedPath) : null,
+      readTextOrNull(shardedPath),
       readFlatRecord(collection, personaId, recordId),
     ]);
     if (sharded !== null && flat !== null && sharded !== flat) throw new PersonaShardCollisionError(collection, personaId, recordId);
