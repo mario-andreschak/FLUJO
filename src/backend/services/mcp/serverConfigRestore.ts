@@ -8,12 +8,11 @@ import { readTrashItems } from '@/backend/services/trash';
 import type { SharedValues } from '@/backend/utils/resolveGlobalVars';
 import { createLogger } from '@/utils/logger';
 import { missingStart } from '@/utils/mcp/values';
-import { currentAppNames } from './appNames';
+import { currentAppNames, withFreeName } from './appNames';
 import { appsKeepingSharedValues, launchChangeRefused } from './launchChange';
 import { settleNames } from './connectionNames';
 import { repairBuiltInApps } from './shippedServerMigration';
 import { withServerConfigTurn } from './serverConfigTurn';
-import { withFreeName } from './serverConfigUpdate';
 
 const log = createLogger('backend/services/mcp/serverConfigRestore');
 

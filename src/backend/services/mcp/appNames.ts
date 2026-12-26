@@ -5,6 +5,7 @@ import { StorageKey } from '@/shared/types/storage';
 import type { StoredTrashItem } from '@/backend/services/trash';
 import { agentWithAppNames, appsNamedInAgent } from '@/utils/shared/appNamesInAgent';
 import { collectionIndex, rememberedItem } from '@/utils/storage/collectionIndex';
+import { freeName } from '@/shared/apiNames';
 import { retiringServerConfig } from './retiringServers';
 
 type NamedApp = Pick<MCPServerConfig, 'name' | 'formerNames' | 'nameSince'>;
@@ -26,6 +27,23 @@ export const namesStillUsed = async (): Promise<{ from: string; to: string; unti
   (await savedApps())
     .flatMap(({ name: to, formerNames = [] }) => formerNames.filter(({ stillUsed }) => stillUsed).map(({ name: from, until }) => ({ from, to, until })))
     .sort((left, right) => left.until - right.until);
+
+/** Agents and other programs address a server by `name`, so that one stays unique while people name servers as they like. */
+export function freeNames(asked: string, others: readonly Pick<MCPServerConfig, 'name'>[]): Pick<MCPServerConfig, 'name' | 'givenName'> {
+  const taken = new Set(others.map(config => config.name.toLowerCase()));
+  const name = freeName(asked, candidate => taken.has(candidate.toLowerCase()));
+  return { name, givenName: name === asked ? undefined : asked };
+}
+
+/** An app that comes back. Another one that has its name by now keeps it; this one then gets another, and what means it by its old name finds it. */
+export function withFreeName<App extends MCPServerConfig>(app: App, others: readonly MCPServerConfig[]): App {
+  const { name, givenName = app.givenName } = freeNames(app.name, others);
+  const inItsPlace = others.find((other) => other.name === app.name);
+  return {
+    ...app, name, ...(givenName ? { givenName } : {}),
+    ...(name === app.name ? {} : { formerNames: formerNamesOf(app, { until: (inItsPlace && namedAt(inItsPlace)) || Date.now() }) }),
+  };
+}
 
 const savedApps = async (): Promise<NamedApp[]> =>
   Object.entries(await rememberedItem<Record<string, Omit<NamedApp, 'name'>>>(StorageKey.MCP_SERVERS, {}))

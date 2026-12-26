@@ -7,12 +7,11 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { createLogger } from "@/utils/logger";
 import { isMcpTransport, MCP_TRANSPORT_INVALID } from './transportAdmission';
 import { MCPServerConfig, MCPStreamableConfig, MCPSSEConfig, MCPServiceResponse } from "@/shared/types/mcp";
-import { freeName } from '@/shared/apiNames';
 import { saveConfig } from "./config";
 import { noteItemSave } from "@/backend/services/fleet/machineChanges";
 import { withServerConfigTurn, type ServerConfigTurn } from "./serverConfigTurn";
 import { mayRunBeside, pinServer, retireServer, unpinServer } from "./mcpLeasePool";
-import { appCalled, formerNamesOf, namedAt, namesStillUsed } from "./appNames";
+import { appCalled, formerNamesOf, freeNames, namesStillUsed, withFreeName } from "./appNames";
 import { forgetRetiringServer, retiringServerConfig } from "./retiringServers";
 import { ALWAYS_ON_PIN, forgetRuntime, peekRuntime } from "./lifecycleCoordinator";
 import { connectionGoesOnAs, connectionName, forgetName, isSameApp, laterNames } from "./connectionNames";
@@ -55,23 +54,6 @@ export type ServerConfigUpdateHost = {
  * `addBeside`: always add a server; when its name is in use, it gets a free `name-2` and keeps the person's name as `givenName`.
  */
 export type UpdateServerConfigOptions = { readonly add?: boolean; readonly createOnly?: boolean; readonly addBeside?: boolean };
-
-/** Agents and other programs address a server by `name`, so that one stays unique while people name servers as they like. */
-function freeNames(asked: string, others: readonly Pick<MCPServerConfig, 'name'>[]): Pick<MCPServerConfig, 'name' | 'givenName'> {
-  const taken = new Set(others.map(config => config.name.toLowerCase()));
-  const name = freeName(asked, candidate => taken.has(candidate.toLowerCase()));
-  return { name, givenName: name === asked ? undefined : asked };
-}
-
-/** An app that comes back. Another one that has its name by now keeps it; this one then gets another, and what means it by its old name finds it. */
-export function withFreeName<App extends MCPServerConfig>(app: App, others: readonly MCPServerConfig[]): App {
-  const { name, givenName = app.givenName } = freeNames(app.name, others);
-  const inItsPlace = others.find((other) => other.name === app.name);
-  return {
-    ...app, name, ...(givenName ? { givenName } : {}),
-    ...(name === app.name ? {} : { formerNames: formerNamesOf(app, { until: (inItsPlace && namedAt(inItsPlace)) || Date.now() }) }),
-  };
-}
 
 /** What a page adds to an app while showing it. None of it belongs to the saved config. */
 const SHOWN_ONLY = ['shownName', 'status', 'error', 'stderrOutput', 'stdioOAuth', 'tools', 'path'];
