@@ -128,8 +128,10 @@ async function writeTalk(state: SharedState, saved: readonly ConversationMessage
   };
   for await (const part of inOrder(source.talk(reading))) {
     signal.throwIfAborted();
-    check.update(markOfPart(part));
-    count.parts += 1;
+    if (part.by !== 'step') {
+      check.update(markOfPart(part));
+      count.parts += 1;
+    }
     if (before && count.parts <= before.parts) {
       if (count.parts === before.parts && check.copy().digest('hex') !== before.check) return undefined;
       continue;

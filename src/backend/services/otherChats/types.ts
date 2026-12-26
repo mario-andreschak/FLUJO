@@ -43,7 +43,10 @@ export const startReading = (): Reading => ({ bytes: 0, damaged: 0, unknown: 0 }
 
 /** What a brought in chat keeps to find out whether it went on here, and over there. */
 export interface BroughtInAs extends BroughtIn {
-  /** How many parts of the talk came, and what is the same as long as they are. */
+  /**
+   * How many parts of the talk came, and what is the same as long as they are. The results of steps do not count: a step
+   * that was still open then can have one by now.
+   */
   parts: number;
   check: string;
   /** How many messages that made, and the last of them. */

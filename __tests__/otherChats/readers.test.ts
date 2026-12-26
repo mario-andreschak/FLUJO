@@ -70,7 +70,7 @@ describe('Claude Code', () => {
       'person: This way is right',
       'ai: You said: This way is right',
       'person: Wait long',
-      'ai: I wait. [Bash]',
+      'ai: I wait. [Bash]', 'step: This step had no result when the chat was brought in.',
     ]);
     expect(parts.find(({ by }) => by === 'ai')).toMatchObject({ ai: 'claude-sonnet-4-5' });
     const helpers = await chat!.helpers!();
@@ -164,7 +164,7 @@ describe('Codex', () => {
       'person: This is a long talk',
       'ai: You said: This is a long talk',
       'person: Wait long',
-      'ai: [exec_command]',
+      'ai: [exec_command]', 'step: This step had no result when the chat was brought in.',
     ]);
     expect(parts[2].text).toContain('Tea, cups');
     expect(parts[1]).toMatchObject({ ai: 'flujo-fixture-model' });

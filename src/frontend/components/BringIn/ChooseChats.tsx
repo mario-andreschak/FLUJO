@@ -1,3 +1,4 @@
+import countBy from 'lodash/countBy';
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
@@ -27,12 +28,16 @@ export const useOtherChats = () => {
 const isNew = ({ here }: OtherChat) => !here || here.grown === true;
 const folderName = (folder: string) => folder.split(/[\\/]/).filter(Boolean).at(-1) ?? folder;
 
-interface Group { folder: string; chats: OtherChat[] }
+interface Group { folder: string; name: string; chats: OtherChat[] }
 
 function byFolder(chats: readonly OtherChat[]): Group[] {
   const groups = new Map<string, OtherChat[]>();
   for (const chat of chats) groups.set(chat.folder ?? '', [...groups.get(chat.folder ?? '') ?? [], chat]);
-  return [...groups].map(([folder, inside]) => ({ folder, chats: inside }));
+  const named = countBy([...groups.keys()], folderName);
+  return [...groups].map(([folder, inside]) => {
+    const name = folderName(folder);
+    return { folder, name: named[name] > 1 ? folder : name, chats: inside };
+  });
 }
 
 /** Says which version FLUJO cannot read, and offers a report that holds nothing of any chat. */
@@ -84,6 +89,7 @@ export function ChooseChats({ chats: { chats, unreadable, isReading }, onOpenCha
     return (
       <Checkbox
         size="small"
+        sx={{ p: 0.75 }}
         checked={open.length > 0 && count === open.length}
         indeterminate={count > 0 && count < open.length}
         disabled={open.length === 0}
@@ -94,21 +100,23 @@ export function ChooseChats({ chats: { chats, unreadable, isReading }, onOpenCha
   };
   const date = (at: number) => formatDate(at, { dateStyle: 'medium' });
 
-  const row = (chat: OtherChat) => (
-    <div className={styles.row}>
-      {isNew(chat) ? (
-        <label>
-          {tickFor([chat], chat.title)}
-          <span className={styles.name} title={chat.title}>{chat.title}</span>
-        </label>
-      ) : (
-        <Link href={chatAddress(chat.here!.chat)} onClick={onOpenChat} className={styles.name} title={chat.title}>{chat.title}</Link>
-      )}
-      <span className={styles.side}>
-        {[chat.here && t(chat.here.grown ? 'bringIn.grown' : 'bringIn.alreadyHere'), date(chat.at), size(chat.bytes)].filter(Boolean).join(' · ')}
+  const row = (chat: OtherChat) => {
+    const text = (
+      <span className={styles.text}>
+        <span className={styles.name} title={chat.title}>{chat.title}</span>
+        <span className={styles.side}>
+          {[chat.here && t(chat.here.grown ? 'bringIn.grown' : 'bringIn.alreadyHere'), date(chat.at), size(chat.bytes)].filter(Boolean).join(' · ')}
+        </span>
       </span>
-    </div>
-  );
+    );
+    return (
+      <div className={styles.row}>
+        {isNew(chat)
+          ? <label>{tickFor([chat], chat.title)}{text}</label>
+          : <Link href={chatAddress(chat.here!.chat)} onClick={onOpenChat} className={styles.here}>{text}</Link>}
+      </div>
+    );
+  };
 
   const start = async () => {
     setIsStarting(true);
@@ -128,9 +136,9 @@ export function ChooseChats({ chats: { chats, unreadable, isReading }, onOpenCha
       </div>
       <div>
         <GrowingList items={groups}>
-          {({ folder, chats: inside }, index) => {
+          {({ folder, name: named, chats: inside }, index) => {
             const isOpen = toggled.get(folder) ?? (index === 0 || search.trim() !== '');
-            const name = folder ? folderName(folder) : t('chat.list.group.noFolder');
+            const name = named || t('chat.list.group.noFolder');
             return (
               <li key={folder}>
                 <div className={`${styles.row} ${styles.folder}`} title={folder || undefined}>

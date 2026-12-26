@@ -4,6 +4,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { knownConversationSummaries } from '@/backend/execution/flow/conversationIndex';
+import { readChatList } from '@/backend/execution/flow/conversationList';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { shownMessages } from '@/backend/execution/flow/shownMessages';
@@ -15,6 +16,7 @@ import { modelService } from '@/backend/services/model';
 import { listBringingIn, resumeBringingIn, startBringingIn, stopBringingIn, type ChatsFrom } from '@/backend/services/otherChats';
 import { appsWithChats, otherChatsHere } from '@/backend/services/otherChats/here';
 import { newUploadPath } from '@/backend/services/uploads';
+import { isUnread } from '@/shared/types/chatPage';
 import { isAtWork, type BringingIn, type OtherChats } from '@/shared/types/broughtChats';
 import { addAndSave, keepLogsNextToChats, newChat, restartFlujo, says } from '../helpers/chatOnDisk';
 import { waitUntil } from '../helpers/waitFor';
@@ -84,7 +86,11 @@ it('brings in recorded chats of Claude Code and Codex with their helpers, files,
   expect(job.came).toHaveLength(2);
 
   const summaries = await knownConversationSummaries();
+  const { rows } = await readChatList({}, { limit: 10 }, true);
   for (const { chat } of job.came) {
+    const row = rows.find(({ id }) => id === chat)!;
+    expect(row.broughtIn).toMatchObject({ goneFolder: expect.stringContaining('/home/somebody') });
+    expect(isUnread(row)).toBe(false);
     const state = (await loadConversationState(chat))!;
     const shown = shownMessages(state);
     expect(shown.filter(({ content }) => String(content).startsWith('[FLUJO conversation summary]'))).toHaveLength(1);
@@ -113,6 +119,7 @@ it('brings the same chat once, adds what is new, and leaves alone what went on h
   expect((await loadProjectState()).activeProject).toBeUndefined();
 
   expect(await bringAllHere()).toMatchObject({ came: [], alreadyHere: 1 });
+  expect(await listBringingIn()).toHaveLength(1);
 
   await writeTalk('s1', ['Hello', 'Hi', 'More', 'Sure']);
   expect((await otherChatsHere()).chats).toEqual([expect.objectContaining({ here: { chat, grown: true } })]);
@@ -128,6 +135,25 @@ it('brings the same chat once, adds what is new, and leaves alone what went on h
   expect(second.chat).not.toBe(chat);
   expect(await textsOf(chat)).toEqual(['Hello', 'Hi', 'More', 'Sure', 'Said in FLUJO']);
   expect(await textsOf(second.chat)).toHaveLength(6);
+});
+
+it('ends a step that was still open, at its own time, and goes on when it has ended over there', async () => {
+  const line = (index: number, type: 'user' | 'assistant', content: unknown) => `${JSON.stringify({
+    uuid: `o${index}`, parentUuid: index ? `o${index - 1}` : null, sessionId: 'open', cwd: shop, version: '2.1.0', type,
+    timestamp: new Date(TIME + index * 1000).toISOString(), message: { role: type, content, ...(type === 'assistant' ? { id: `m${index}`, model: 'claude-opus-5' } : {}) },
+  })}\n`;
+  const file = path.join(claude, 'open.jsonl');
+  await fs.writeFile(file, line(0, 'user', 'Look') + line(1, 'assistant', [{ type: 'tool_use', id: 'look', name: 'Bash', input: {} }]));
+  const [{ chat }] = (await bringAllHere()).came;
+  await restartFlujo(chat);
+  const state = (await loadConversationState(chat))!;
+  expect(state.recovery).toBeUndefined();
+  expect(shownMessages(state).map(({ role, timestamp }) => [role, timestamp])).toEqual([['user', TIME], ['assistant', TIME + 1000], ['tool', TIME + 1000]]);
+
+  await fs.appendFile(file, line(2, 'user', [{ type: 'tool_result', tool_use_id: 'look', content: 'Tea' }]) + line(3, 'assistant', [{ type: 'text', text: 'There is tea.' }]));
+  expect((await bringAllHere()).came).toEqual([{ chat, title: 'Look', isNew: false }]);
+  await restartFlujo(chat);
+  expect(shownMessages((await loadConversationState(chat))!).map(({ role }) => role)).toEqual(['user', 'assistant', 'tool', 'assistant']);
 });
 
 it('never touches the files of the other app, also when the copy is deleted, and can bring it again', async () => {

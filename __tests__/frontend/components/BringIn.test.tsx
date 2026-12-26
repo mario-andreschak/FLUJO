@@ -1,9 +1,10 @@
 /** Bringing in the chats of other apps: the line on the start page, the panel, the progress and the file. */
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { Origin } from '@/frontend/chat/details/progress/Origin';
 import { BringInLine } from '@/frontend/components/BringIn/BringInLine';
 import { BringInSheet } from '@/frontend/components/BringIn/BringInSheet';
 import { ComingInLine } from '@/frontend/components/BringIn/ComingInLine';
-import type { BringingIn, OtherChat, OtherChats } from '@/shared/types/broughtChats';
+import type { BringingIn, BroughtIn, OtherChat, OtherChats } from '@/shared/types/broughtChats';
 
 const mockSettings: { otherChatsLine?: 'gone' } = {};
 jest.mock('@/frontend/contexts/StorageContext', () => ({
@@ -11,6 +12,11 @@ jest.mock('@/frontend/contexts/StorageContext', () => ({
     settings: mockSettings, settingsHydrated: true,
     updateSettings: async (change: (now: object) => object) => { Object.assign(mockSettings, change(mockSettings)); },
   }),
+}));
+
+const mockRow: { broughtIn?: BroughtIn } = {};
+jest.mock('@/frontend/chat/store/react', () => ({
+  useChatStore: (read: (state: object) => unknown) => read({ rows: new Map([['c1', mockRow]]) }),
 }));
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -106,7 +112,7 @@ it('ticks the last 30 days, folder by folder, and brings in what is ticked', asy
   expect(screen.getByRole('button', { name: 'Bring in 3 chats' })).toBeEnabled();
   expect(screen.getByRole('checkbox', { name: 'shop' })).toHaveAttribute('data-indeterminate', 'true');
   expect(screen.queryByRole('checkbox', { name: 'Chat d' })).toBeNull();
-  expect(screen.getByRole('link', { name: 'Chat d' })).toHaveAttribute('href', '/chat?conversation=copy-d');
+  expect(screen.getByRole('link', { name: /^Chat d Already here/ })).toHaveAttribute('href', '/chat?conversation=copy-d');
 
   fireEvent.click(screen.getByRole('checkbox', { name: 'shop' }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'garden' }));
@@ -167,4 +173,11 @@ it('says that it waits while the disk is full, and stops when the person wants i
   fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
   await later();
   expect(server.calls).toContainEqual(expect.objectContaining({ method: 'DELETE', path: '/api/chat-imports/j1' }));
+});
+
+it('says in the details where a chat is from, and which folder is not there any more', () => {
+  mockRow.broughtIn = { app: 'claude-code', at: NOW, mark: 'm', goneFolder: '/home/anna/old-shop' };
+  render(<Origin chatId="c1" />);
+  expect(screen.getByText('From Claude Code, December 24, 2026')).toBeInTheDocument();
+  expect(screen.getByText('Worked in /home/anna/old-shop, which is not there any more')).toBeInTheDocument();
 });
