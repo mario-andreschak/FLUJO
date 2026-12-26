@@ -5,7 +5,7 @@ import { Stack, Typography } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import type { PackageToInstall } from '@/frontend/components/Packages/packageToInstall';
 import { readMorePackages, type PackagePages } from '@/frontend/components/Packages/registryPages';
-import { CutText, Field, ItemRow, LongList, MainButton, MoreMenu, QuietButton, Section } from '@/frontend/components/ui';
+import { CutText, Field, Found, ItemRow, LongList, MainButton, MoreMenu, QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDebouncedCallback } from '@/frontend/hooks/timing';
 import { useMoreOnScroll } from '@/frontend/hooks/useMoreOnScroll';
@@ -67,6 +67,7 @@ export default function FindPackages({ search, onSearch, onInstall }: { search: 
     <Section title={t('agents.package.find')} description={t('agents.package.find.about')}>
       <Stack spacing={1.5}>
         <Field type="search" label={t('agents.package.search')} value={search} onChange={event => { onSearch(event.target.value); findSoon(event.target.value); }} />
+        <Found search={search} count={isBusy || failed ? undefined : pages?.items.length} />
         <Failed reason={failed}>{t('agents.package.notFound')}</Failed>
         {failed && <QuietButton onClick={() => find(search)} sx={{ alignSelf: 'flex-start' }}>{t('ui.tryAgain')}</QuietButton>}
         {leaving && (

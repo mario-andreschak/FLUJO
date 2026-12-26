@@ -205,6 +205,27 @@ test('a chat is renamed, chosen, deleted and brought back', async ({ page }) => 
   await change('chat-5', 'Chat 5');
 });
 
+test('a deleted chat leaves the person in the box of a new one, and one key brings it back', async ({ page }) => {
+  const row = list(page).locator('[data-chat="chat-5"]');
+  await open(page);
+  await row.getByRole('link').click();
+  await expect(page).toHaveURL(/chat-5/);
+  await page.locator('main h1 button').press('Enter');
+  await page.getByRole('textbox', { name: 'Name of the chat' }).fill('Chat 5, renamed');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('main h1').getByRole('button', { name: 'Chat 5, renamed' })).toBeFocused();
+  await openList(page);
+  await row.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Delete' }).press('Enter');
+  await expect(row).toHaveCount(0);
+  await expect(page.locator('main').getByLabel('Message', { exact: true })).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+z');
+  await openList(page);
+  await expect(row).toBeVisible();
+  // The row is back at once, the chat on the server a moment later.
+  await expect(() => change('chat-5', 'Chat 5')).toPass();
+});
+
 test('the search finds a chat far below, and the arrows open it', async ({ page }) => {
   await open(page);
   await page.getByRole('button', { name: 'Search chats' }).click();

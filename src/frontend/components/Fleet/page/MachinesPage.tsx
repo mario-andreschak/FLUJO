@@ -225,7 +225,7 @@ export default function MachinesPage() {
         <FactoryConnection fleetIds={known.filter((team) => team.kind === 'factory-fleet' && team.machineId === thisId).map(({ swarmId }) => swarmId)} onSaved={() => { void refresh({ fresh: true }); }} />
       </Sheet>
       <RecentlyDeletedDialog kind="outside-agent" open={isTrashOpen} onClose={() => setIsTrashOpen(false)} onRestored={outside.load} />
-      <UndoToast items={[...unlessUndone.toasts, ...outside.deletion.toasts]} onDismiss={(id) => { unlessUndone.dismiss(id); outside.deletion.dismiss(id); }} />
+      <UndoToast endsByItself items={[...unlessUndone.toasts, ...outside.deletion.toasts]} onDismiss={(id) => { unlessUndone.dismiss(id); outside.deletion.dismiss(id); }} />
     </>
   );
 }

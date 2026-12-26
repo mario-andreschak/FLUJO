@@ -35,7 +35,7 @@ export function Notices() {
     <>
       {hasChats && <CountingNotice />}
       {maySetPassword && keysHaveNoPassword && (
-        <Alert severity="warning" action={<QuietButton href="/settings?section=encryption">{t('chat.start.setPassword')}</QuietButton>}>
+        <Alert role="note" severity="warning" action={<QuietButton href="/settings?section=encryption">{t('chat.start.setPassword')}</QuietButton>}>
           {t('chat.start.noPassword')}
         </Alert>
       )}
