@@ -1,19 +1,12 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { useSetupServices } from '@/frontend/chat/setup/services';
 import { nameOfModel } from '@/frontend/components/models/page/modelOrder';
-import { useModelStates, useStateText, type ModelState, type TestOutcome } from '@/frontend/components/models/page/modelState';
+import { useWhyNoAnswer } from '@/frontend/components/models/page/modelState';
 import { PickField } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useReading } from '@/frontend/hooks/useReading';
 import type { Model } from '@/shared/types/model';
-import type { DetectedSubscription } from '@/shared/types/model/subscriptions';
 import { compareNames } from '@/utils/shared/compareNames';
-
-const NOT_TESTED: Readonly<Record<string, TestOutcome>> = {};
-const NOTHING_FOUND: readonly DetectedSubscription[] = [];
-const CANNOT_ANSWER: ReadonlySet<ModelState['kind']> = new Set(['signedOut', 'noKey', 'usedUp']);
 
 interface AiFieldProps {
   label: string;
@@ -30,13 +23,7 @@ interface AiFieldProps {
 /** Which AI. The list is in the order of their names and says which ones cannot answer now. */
 export default function AiField({ models, onPick, onConnect, ...field }: AiFieldProps) {
   const { t } = useI18n();
-  const found = useReading('found', useSetupServices().subscriptions);
-  const stateOf = useModelStates(found.value ?? NOTHING_FOUND, NOT_TESTED);
-  const textOf = useStateText();
-  const problemOf = (model: Model) => {
-    const state = stateOf(model);
-    return state && CANNOT_ANSWER.has(state.kind) ? textOf(state) : undefined;
-  };
+  const problemOf = useWhyNoAnswer();
   return (
     <PickField
       {...field}

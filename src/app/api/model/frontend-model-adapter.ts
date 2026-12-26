@@ -7,6 +7,7 @@ import {
 } from '@/shared/types/model/response';
 import { MASKED_API_KEY } from '@/shared/types/constants';
 import { modelService } from '@/backend/services/model';
+import { withRefusedKeys } from '@/backend/services/model/refusedKeys';
 
 // Create a logger instance for this file
 const log = createLogger('app/api/model/model-adapter');
@@ -42,7 +43,7 @@ export async function loadModels(): Promise<ModelListResponse> {
   
   // Sanitize models before sending to frontend
   if (result.success && result.models) {
-    result.models = result.models.map(sanitizeModelForFrontend);
+    result.models = (await withRefusedKeys(result.models)).map(sanitizeModelForFrontend);
   }
   
   return result;
@@ -106,7 +107,9 @@ export async function updateModel(model: Model): Promise<ModelOperationResponse>
 /** Change some fields of a model, or its place in the list. */
 export async function changeModel(id: string, changes: ModelChanges): Promise<ModelOperationResponse> {
   const result = await modelService.changeModel(id, changes);
-  return result.model ? { ...result, model: sanitizeModelForFrontend(result.model) } : result;
+  if (!result.model) return result;
+  const [model] = await withRefusedKeys([result.model]);
+  return { ...result, model: sanitizeModelForFrontend(model) };
 }
 
 /**

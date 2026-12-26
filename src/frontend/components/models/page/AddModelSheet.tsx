@@ -19,7 +19,7 @@ import { modelService } from '@/frontend/services/model';
 import type { Model } from '@/shared/types/model';
 import { changedModel, type ModelChanges } from '@/shared/types/model/changes';
 import type { DetectedSubscription } from '@/shared/types/model/subscriptions';
-import type { ConnectionDraft } from './connectionDraft';
+import { useConnectionDrafts } from './useConnectionDrafts';
 import ConnectionForm from './ConnectionForm';
 import { connectionOf } from '@/shared/types/model/connection';
 import { nameOfModel } from './modelOrder';
@@ -46,6 +46,9 @@ export function isSignInOf(at: AddPage | undefined, model: Model): boolean {
 
 const PLAN_OF = { 'claude-subscription': 'claude', codex: 'chatgpt', 'antigravity-cli': 'google' } as const;
 
+/** The place of an AI that is not connected yet among the connections as typed. */
+const NEW = 'new';
+
 const blank = (): Model => ({ id: uuid(), name: '', ApiKey: '', provider: 'openai', adapter: 'openai-responses', baseUrl: 'https://api.openai.com/v1' });
 
 /** Any other service: its address, a key and the model. */
@@ -53,7 +56,7 @@ function OtherWay({ onAdded }: { onAdded: (id: string) => void }) {
   const { t } = useI18n();
   const [model] = useState(blank);
   const [name, setName] = useState('');
-  const [draft, setDraft] = useState<ConnectionDraft>();
+  const { drafts, setDraft } = useConnectionDrafts();
   const connect = async (changes: ModelChanges) => {
     const wanted = changedModel(model, changes);
     const answer = await modelService.addModel({ ...wanted, displayName: name.trim() || wanted.name });
@@ -64,7 +67,7 @@ function OtherWay({ onAdded }: { onAdded: (id: string) => void }) {
   return (
     <Stack spacing={2}>
       <Field name="displayName" label={t('aiModels.name.label')} help={t('aiModels.add.nameHelp')} value={name} onChange={event => setName(event.target.value)} />
-      <ConnectionForm model={model} isNew draft={draft} onDraft={setDraft} onSave={connect} />
+      <ConnectionForm model={model} isNew draft={drafts[NEW]} onDraft={draft => setDraft(NEW, draft)} onSave={connect} />
     </Stack>
   );
 }

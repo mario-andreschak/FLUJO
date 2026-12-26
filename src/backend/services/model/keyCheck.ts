@@ -1,4 +1,6 @@
-import type { KeyCheck, KeyService } from '@/shared/types/model/keyCheck';
+import { isKeyService, type KeyAnswer, type KeyCheck, type KeyService } from '@/shared/types/model/keyCheck';
+import type { Model } from '@/shared/types/model';
+import { resolveModelAdapter } from '@/shared/types/model/provider';
 import { propertyOf } from '@/shared/utils/records';
 import { createLogger } from '@/utils/logger';
 import { ANTHROPIC_API_VERSION } from './adapters/anthropicApiVersion';
@@ -59,19 +61,52 @@ function namesIn(body: string): string[] {
   });
 }
 
+async function ask(service: Service, apiKey: string, signal?: AbortSignal): Promise<{ answer: KeyAnswer; ais: string[] }> {
+  const headers = headersFor(service, apiKey);
+  if (!headers) return { answer: 'refused', ais: [] };
+  try {
+    const response = await fetch(service.address, { headers, redirect: 'error', cache: 'no-store', signal });
+    const body = await response.text();
+    if (response.ok) return { answer: 'works', ais: namesIn(body) };
+    log.info('A service did not accept the question about a key.', { address: service.address, status: response.status });
+    return { answer: service.refuses(response.status, body) ? 'refused' : 'unknown', ais: [] };
+  } catch {
+    log.info('A service could not be asked about a key.', { address: service.address });
+    return { answer: 'unknown', ais: [] };
+  }
+}
+
 /** Asks a service whether it knows a key, before anything is saved. One that cannot be reached now refuses nothing. */
 export async function checkKey(service: KeyService, apiKey: string, signal?: AbortSignal): Promise<KeyCheck> {
-  const { address, refuses } = SERVICES[service];
-  const headers = headersFor(SERVICES[service], apiKey);
-  if (!headers) return { isRefused: true, ais: [] };
-  try {
-    const answer = await fetch(address, { headers, redirect: 'error', cache: 'no-store', signal });
-    const body = await answer.text();
-    if (answer.ok) return { isRefused: false, ais: namesIn(body) };
-    log.info('A service did not accept the question about a key.', { service, status: answer.status });
-    return { isRefused: refuses(answer.status, body), ais: [] };
-  } catch {
-    log.info('A service could not be asked about a key.', { service });
-    return { isRefused: false, ais: [] };
+  const { answer, ais } = await ask(SERVICES[service], apiKey, signal);
+  return { isRefused: answer === 'refused', ais };
+}
+
+const withPath = (address: string, path: string) => `${address.replace(/\/+$/, '')}${path}`;
+
+/** Where the key of an AI goes, and nowhere else. Nothing for programs that sign in by themselves. */
+function serviceOf({ provider, adapter: saved, baseUrl = '', azureApiVersion }: Model): Service | undefined {
+  const adapter = resolveModelAdapter(provider, saved);
+  if (adapter === 'codex-cli') return SERVICES.openai;
+  if (adapter === 'gemini' || adapter === 'antigravity-cli') return SERVICES.gemini;
+  if (adapter === 'claude-cli' || !URL.canParse(baseUrl)) return undefined;
+  const { origin } = new URL(baseUrl);
+  if (isKeyService(provider) && new URL(SERVICES[provider].address).origin === origin) return SERVICES[provider];
+  if (adapter === 'azure') {
+    const address = `${origin}/openai/models?api-version=${encodeURIComponent(azureApiVersion ?? '')}`;
+    return { address, headers: key => ({ 'api-key': key }), refuses: unknown };
   }
+  return { address: withPath(baseUrl, '/models'), headers: adapter === 'anthropic' ? SERVICES.anthropic.headers : bearer, refuses: unknown };
+}
+
+const answersWithoutKey = async ({ address }: Service, signal?: AbortSignal) =>
+  (await fetch(address, { redirect: 'error', cache: 'no-store', signal })).ok;
+
+/** Asks the service of a saved AI about its key without using the AI. Some list their AIs to everybody, which says nothing. */
+export async function checkKeyOf(model: Model, apiKey: string, signal?: AbortSignal): Promise<KeyAnswer> {
+  const service = serviceOf(model);
+  if (!service) return 'unknown';
+  const { answer } = await ask(service, apiKey, signal);
+  if (answer !== 'works' || Object.values(SERVICES).includes(service)) return answer;
+  return await answersWithoutKey(service, signal).catch(() => true) ? 'unknown' : 'works';
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ListItemText, Menu, MenuItem } from '@mui/material';
 import { Field, QuietButton } from '@/frontend/components/ui';
 import { useStorage } from '@/frontend/contexts/StorageContext';
@@ -16,7 +16,7 @@ export default function KeyField({ name = 'ApiKey', label, value, help, error, o
   /** "Key" when missing. */
   label?: string;
   value: string;
-  help: string;
+  help: ReactNode;
   error?: string;
   onType: (key: string) => void;
   onChooseShared: (key: string) => void;

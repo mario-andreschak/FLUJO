@@ -2,6 +2,7 @@
 import { type Model } from '@/shared/types/model';
 import { classifyStatisticsError, createStatisticsEvent, recordStatisticsEvent } from '@/backend/services/statistics';
 import { statisticsAttemptId, statisticsCacheOutcomeFromUsage, statisticsRevisionId } from '@/backend/services/statistics/metadata';
+import { noteKeyAnswer } from '@/backend/services/model/refusedKeys';
 import { serviceNameOf } from '@/shared/types/model/serviceNames';
 import type { StatisticsRevisions } from '@/shared/types/statistics';
 import type { GuidanceLevel } from '@/shared/types/model/guidanceChoice';
@@ -79,7 +80,8 @@ export async function wireRevisions(material: NonNullable<ProviderAttemptContext
 /**
  * Records `model.attempt` statistics for one logical provider call. Attempts
  * are numbered in order. Recording never affects the provider call: any
- * failure is swallowed, and runs without a run id record nothing.
+ * failure is swallowed, and runs without a run id record nothing. What the
+ * attempt says about the key of the AI is remembered in any case.
  */
 export function createProviderAttemptRecorder(context: ProviderAttemptContext): (observation: ProviderAttemptObservation) => void {
   let providerAttemptOrdinal = 0;
@@ -90,9 +92,13 @@ export function createProviderAttemptRecorder(context: ProviderAttemptContext): 
     void wireRevisions(context.revisionMaterial).then((value) => { revisions = value; }, () => undefined);
   }
   return (observation) => {
+    const errorClass = observation.outcome === 'error' ? classifyStatisticsError(observation.error) : undefined;
+    const { model: routingModel, credentialId } = context.routing();
+    if (credentialId) {
+      void noteKeyAnswer(routingModel.id, credentialId, errorClass === 'authentication' ? 'refused' : observation.outcome === 'completed' ? 'works' : 'unknown');
+    }
     if (!context.runId) return;
     try {
-      const { model: routingModel, credentialId: opaqueCredentialId } = context.routing();
       const providerId = routingModel.provider || routingModel.adapter || 'unknown';
       const attemptOrdinal = ++providerAttemptOrdinal;
       const attemptUsage = observation.usage ?? usageFromProviderResult(observation.result, context.contextWindow)
@@ -103,7 +109,7 @@ export function createProviderAttemptRecorder(context: ProviderAttemptContext): 
         node: context.nodeId ? { id: context.nodeId } : undefined,
         model: { id: routingModel.id, name: routingModel.displayName || routingModel.name },
         provider: { id: providerId, name: serviceNameOf(providerId) },
-        credentialId: opaqueCredentialId,
+        credentialId,
         attempt: attemptOrdinal,
         invocationId: context.invocationId,
         attemptId: statisticsAttemptId(context.invocationId, attemptOrdinal),
@@ -112,9 +118,7 @@ export function createProviderAttemptRecorder(context: ProviderAttemptContext): 
         // Provider phase == the measured provider/network call for THIS
         // attempt. Nothing is inferred when a boundary is unavailable.
         phases: { provider: observation.durationMs },
-        errorClass: observation.outcome === 'error'
-          ? classifyStatisticsError(observation.error)
-          : undefined,
+        errorClass,
         // Cache semantics are only claimed for a completed call: a failed or
         // cancelled attempt reports no cache outcome at all.
         cacheOutcome: observation.outcome === 'completed'

@@ -1,6 +1,7 @@
 import { readDeletedHeader, type DeletedSummary } from '@/shared/types/trash';
 import { Model } from '@/shared/types';
 import type { ModelChanges } from '@/shared/types/model/changes';
+import type { KeyAnswer, SavedKeyCheck } from '@/shared/types/model/keyCheck';
 import { ModelTestResult, NormalizedModel } from '@/shared/types/model/response';
 import {
   antigravityProblemReply,
@@ -295,6 +296,7 @@ export class ModelService {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(changes),
+        keepalive: true,
       });
       this.notifyCatalogChanged();
       return { success: true, model };
@@ -327,6 +329,20 @@ export class ModelService {
    * failure of the test endpoint itself (not on a model that simply failed the
    * test — that is reported inside the result).
    */
+  /** What the service says about the saved key of an AI. Nobody is stopped while FLUJO cannot tell. */
+  async checkSavedKey(modelId: string): Promise<KeyAnswer> {
+    try {
+      const { answer } = await this.fetchWithErrorHandling<SavedKeyCheck>('/api/model/key', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ modelId }),
+      });
+      return answer;
+    } catch {
+      return 'unknown';
+    }
+  }
+
   async testModel(params: {
     modelId?: string;
     name?: string;

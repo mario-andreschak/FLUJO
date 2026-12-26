@@ -8,6 +8,7 @@ import CheckBoxRounded from '@mui/icons-material/CheckBoxRounded';
 import CheckRounded from '@mui/icons-material/CheckRounded';
 import SearchRounded from '@mui/icons-material/SearchRounded';
 import { connectionLine } from '@/frontend/components/models/page/modelFacts';
+import { useWhyNoAnswer } from '@/frontend/components/models/page/modelState';
 import { connectionOf } from '@/shared/types/model/connection';
 import { CutText, Found, ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -27,6 +28,8 @@ interface Row {
   /** Tells those apart that have the same name. */
   name: string;
   about?: string;
+  /** Why it cannot answer now. */
+  problem?: string;
 }
 
 const CHOICES = 'choices';
@@ -54,13 +57,18 @@ function Group({ title, rows, chosen, several = false, onChoose, more }: Choosin
     <section aria-label={title} className={styles.group}>
       <Typography component="h3" variant="body2" color="textSecondary" className={styles.groupTitle}>{title}</Typography>
       <div data-part={CHOICES}>
-        {rows.map(({ answerer, name, about }) => {
+        {rows.map(({ answerer, name, about, problem }) => {
           const isChosen = chosen.has(answerer.id);
           return (
             <div key={answerer.id} data-answerer={answerer.id}>
               <ItemRow
                 primary={name}
-                secondary={about && <CutText variant="inherit">{about}</CutText>}
+                secondary={(about || problem) && (
+                  <>
+                    {about && <CutText variant="inherit">{about}</CutText>}
+                    {problem && <Typography component="span" variant="inherit" color="error" sx={{ display: 'block' }}>{problem}</Typography>}
+                  </>
+                )}
                 selected={isChosen}
                 checked={several ? isChosen : undefined}
                 trailing={<Mark several={several} isChosen={isChosen} />}
@@ -96,9 +104,10 @@ export function AnswererChooser({ meeting, onConnect, onInOrder, ...choosing }: 
   const found = (rows: Row[]) => wanted
     ? rows.filter(({ name, about }) => `${name} ${about ?? ''}`.toLocaleLowerCase().includes(wanted))
     : rows;
+  const problemOf = useWhyNoAnswer();
   const nameById = useMemo(() => distinctModelNames(ais.value ?? []), [ais.value]);
   const rowOfAi = (model: Model): Row => ({
-    answerer: answererOfAi(model), name: nameById.get(model.id)!, about: connectionLine(connectionOf(model), { t }),
+    answerer: answererOfAi(model), name: nameById.get(model.id)!, about: connectionLine(connectionOf(model), { t }), problem: problemOf(model),
   });
   const rowOfOrder = (model: Model): Row => ({
     answerer: answererOfAi(model),
