@@ -15,7 +15,8 @@ import type { StepSentence } from '../utils/stepLineOf';
 import type { MeetingPlan } from './meeting';
 
 export type ChatState = 'needs-you' | 'working' | 'paused' | 'done' | 'failed';
-export type ChatWaitingFor = 'question' | 'form' | 'approval' | 'decision';
+/** `note`: the agent is done and wants to remember something; the person keeps it or not. */
+export type ChatWaitingFor = 'question' | 'form' | 'approval' | 'decision' | 'note';
 export type ChatRunStatus =
   | 'running'
   | 'awaiting_tool_approval'
@@ -43,6 +44,8 @@ export interface ConversationListItem {
   parentConversationId?: string | null;
   rootConversationId?: string | null;
   sessionKey?: string;
+  /** An agent looks through a talk for things to remember. It stands in the agent's history, not among the chats. */
+  isMemoryUpkeep?: true;
   waitingFor?: ChatWaitingFor;
   waitingSince?: number;
   waitingText?: string;
@@ -86,7 +89,7 @@ export function chatStateOf(row: ConversationListItem): ChatState {
     || row.recovery?.classification === 'permanent_failure'
     || row.recovery?.manualActionRequired === true
   )) return 'failed';
-  if (row.waitingFor !== undefined || row.status === 'awaiting_tool_approval') return 'needs-you';
+  if ((row.waitingFor !== undefined && row.waitingFor !== 'note') || row.status === 'awaiting_tool_approval') return 'needs-you';
   if (row.resumesAt !== undefined || row.status === 'paused_debug' || row.recovery?.classification === 'paused') {
     return 'paused';
   }
@@ -112,7 +115,7 @@ const groupRank: Record<ChatGroup, number> = { 'needs-you': 0, working: 1, pinne
 
 export function chatGroupOf(row: ConversationListItem): ChatGroup {
   const state = chatStateOf(row);
-  if (state === 'needs-you' || (state === 'failed' && row.waitingFor !== undefined)) return 'needs-you';
+  if (state === 'needs-you' || row.waitingFor === 'note' || (state === 'failed' && row.waitingFor !== undefined)) return 'needs-you';
   if (state === 'working' || state === 'paused') return 'working';
   return row.pinned ? 'pinned' : 'others';
 }
@@ -131,6 +134,8 @@ export function sourceOf(row: ConversationListItem): NonNullable<ConversationLis
 }
 
 function compareInGroup(group: ChatGroup, left: ConversationListItem, right: ConversationListItem): number {
+  const notesLast = group === 'needs-you' ? Number(left.waitingFor === 'note') - Number(right.waitingFor === 'note') : 0;
+  if (notesLast !== 0) return notesLast;
   const byTime = group === 'needs-you'
     ? (left.waitingSince ?? left.updatedAt) - (right.waitingSince ?? right.updatedAt)
     : chatTimeOf(right) - chatTimeOf(left);
@@ -172,7 +177,7 @@ export type ChatFilterChoices = Record<'agent' | 'ai' | 'folder' | 'machine', Ar
 
 /** Which chats a list holds. Shared, so that a changed chat enters and leaves a list without asking the server. */
 export function isInChatList(row: ConversationListItem, query: ChatListQuery): boolean {
-  if (row.parentConversationId) return false;
+  if (row.parentConversationId || row.isMemoryUpkeep) return false;
   const view = query.view ?? 'active';
   if ((view === 'deleted') !== (row.deletedAt !== undefined)) return false;
   if (view === 'active' && row.archivedAt !== undefined) return false;
@@ -428,7 +433,7 @@ export interface SendAnswer extends ChangeAnswer {
 
 export interface Matter {
   id: string;
-  kind: 'question' | 'form' | 'approval' | 'decision' | 'task' | 'ticket';
+  kind: 'question' | 'form' | 'approval' | 'decision' | 'task' | 'ticket' | 'note';
   source: 'chat' | 'automation' | 'persona' | 'meeting';
   /** The chat it stands under in the list. */
   chat: string;
@@ -460,6 +465,15 @@ export const matterOfEnd = (chat: string): string => `${chat}${END}`;
 /** The chat whose end a matter is about. */
 export const chatOfEnd = (matterId: string): string | undefined =>
   matterId.endsWith(END) ? matterId.slice(0, -END.length) : undefined;
+
+const NOTE = 'note.';
+export const matterOfNote = (chat: string, noteId: string): string => `${chat}~${NOTE}${noteId}`;
+
+/** The note a matter is about. */
+export function noteOfMatter(matterId: string): string | undefined {
+  const asked = matterId.slice(matterId.lastIndexOf('~') + 1);
+  return asked.startsWith(NOTE) ? asked.slice(NOTE.length) : undefined;
+}
 
 export const chatNameOf = ({ chatTitle, title }: Matter): string => chatTitle ?? title;
 
@@ -503,6 +517,8 @@ export interface MatterOptions {
   /** With `url` the app asks for something on that page instead of a form. */
   form: { app?: string; url?: string };
   task: HumanTaskCallArguments;
+  /** `instead`: what the agent has noted until now. */
+  note: { agent: string; instead?: string };
   /** Work that stopped: an error, FLUJO that was closed, or a call of which nobody knows whether it happened. */
   decision: { error?: NormalizedChatError; recovery?: RecoveryRecord; ai?: { id: string; name: string } } & Partial<MatterOptions['approval'] & CutOffCall>;
 }

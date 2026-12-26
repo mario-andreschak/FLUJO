@@ -14,6 +14,7 @@ import { usePart } from '../usePart';
 import { useShownSection } from '../useShownSection';
 import ChosenNotes from './ChosenNotes';
 import ConfirmsByItself from './ConfirmsByItself';
+import Copies from './Copies';
 import DecideSheet from './DecideSheet';
 import NoteRow from './NoteRow';
 import NoteSheet from './NoteSheet';
@@ -84,6 +85,7 @@ export default function Memory({ section }: { section?: string }) {
           <Typography role="status" color="textSecondary" sx={{ '&:empty': { display: 'none' } }}>
             {actions.progress ?? (noMatch ? t('agentPage.memory.noMatch') : null)}
           </Typography>
+          <Copies merge={actions.merge} />
           {look.count > 0 ? (
             <Section title={counted(t('agentPage.memory.look'), look.count)} description={t('agentPage.memory.lookHelp')} anchor="look">
               <ChosenNotes

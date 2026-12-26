@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import ImproveAgents from '@/frontend/components/HarnessLab';
 import CaseEditor from '@/frontend/components/HarnessLab/CaseEditor';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
@@ -20,7 +20,9 @@ let answers: Record<string, unknown>;
 let requests: Array<{ path: string; body?: Record<string, unknown> }>;
 beforeEach(() => {
   requests = [];
+  window.localStorage.clear();
   answers = {
+    '/api/accounts/session': { mode: 'off', user: null },
     '/api/harness': { models: [{ id: 'ai', name: 'AI', label: 'AI' }], runs: [row('new test', 9)], next: 'older' },
     '/api/harness?cursor=older': { runs: [row('old test', 3)], next: null },
     '/api/harness/profiles': { targets: [option], profiles: [] },
@@ -72,6 +74,69 @@ describe('Improve agents', () => {
     await click('Start the test');
     expect(screen.getByText(/Your AI plan is used up for now/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+  });
+
+  describe('a test that is not started yet', () => {
+    const asked = () => screen.queryAllByRole('textbox', { name: 'What is asked' }).map(box => (box as HTMLTextAreaElement).value);
+    const write = async (text: string) => {
+      await click('Add an example');
+      fireEvent.change(screen.getAllByRole('textbox', { name: 'What is asked' }).at(-1)!, { target: { value: text } });
+    };
+    const openAgain = async () => { cleanup(); await open(); };
+
+    it('is still there after another tab of the page or a reload, with the instructions the step has now', async () => {
+      await open();
+      await write('When do you open?');
+      answers['/api/harness/profiles'] = { targets: [{ ...option, prompt: 'Answer briefly.' }], profiles: [] };
+      await openAgain();
+      expect(asked()).toEqual(['When do you open?']);
+      answers['POST /api/harness'] = view();
+      await click('Start the test');
+      expect(requests.find(request => request.path === '/api/harness' && request.body)!.body).toMatchObject({ input: { basePrompt: 'Answer briefly.' } });
+      await openAgain();
+      expect(asked()).toEqual([]);
+    });
+
+    it('belongs to its step only', async () => {
+      answers['/api/harness/profiles'] = { targets: [option, { ...option, id: 'other', target: { ...target, flowId: 'other' } }], profiles: [] };
+      await open();
+      await write('When do you open?');
+      window.history.replaceState(null, '', '/harness?flowId=other');
+      await openAgain();
+      expect(asked()).toEqual([]);
+    });
+
+    it('goes when the person starts over, and comes back with one click', async () => {
+      await open();
+      expect(screen.queryByRole('button', { name: 'Start over' })).not.toBeInTheDocument();
+      await write('When do you open?');
+      await click('Start over');
+      expect(asked()).toEqual([]);
+      await click('Bring back what stood here before');
+      expect(asked()).toEqual(['When do you open?']);
+      await openAgain();
+      expect(asked()).toEqual(['When do you open?']);
+    });
+
+    it.each(['{"cases":', '"text"', '{"name":"Hours"}'])('does not keep the page from opening when what is saved is damaged: %s', async (damaged) => {
+      await open();
+      await write('When do you open?');
+      window.localStorage.setItem(Object.keys(window.localStorage)[0], damaged);
+      await openAgain();
+      expect(asked()).toEqual([]);
+      await write('Are you open on Sunday?');
+      expect(asked()).toEqual(['Are you open on Sunday?']);
+    });
+
+    it('follows what another window writes', async () => {
+      await open();
+      await write('When do you open?');
+      const [key] = Object.keys(window.localStorage);
+      const saved = JSON.parse(window.localStorage.getItem(key)!);
+      window.localStorage.setItem(key, JSON.stringify({ ...saved, cases: [{ ...saved.cases[0], input: 'Are you open on Sunday?' }] }));
+      act(() => { window.dispatchEvent(new StorageEvent('storage', { key })); });
+      expect(asked()).toEqual(['Are you open on Sunday?']);
+    });
   });
 
   it('shows older tests on request', async () => {

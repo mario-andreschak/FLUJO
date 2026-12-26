@@ -1,10 +1,6 @@
 import { flowService } from '@/backend/services/flow';
 import { rewriteSavedFlow } from '@/backend/services/flow/flowRewrite';
 import {
-  PersonaDomainConflictError,
-  PersonaDomainNotFoundError,
-} from '@/backend/services/enduringAgents/domainMutation';
-import {
   personaFlowPlaces,
   personaRoleSlots,
   personaUsesFlow,
@@ -267,32 +263,31 @@ function rewriteSubflowSteps(parent: Flow, flowId: string, choice: FlowUseChoice
   };
 }
 
-function notDeleted(reason: string): string {
-  return `${reason} The flow was not deleted. Places that were already switched stay switched.`;
-}
-
-/** One Persona record write each; stops at the first Persona that cannot change now. */
+/** One Persona record write each. A Persona that cannot be changed keeps the flow, and is named with what needs another one. */
 async function releasePersonas(
   flowId: string,
   personaAnswers: Map<string, { name: string; answers: PersonaFlowAnswers }>,
   summary: FlowDeleteSummary,
-): Promise<FlowDeleteOutcome | null> {
+): Promise<void> {
   for (const [personaId, { name, answers }] of personaAnswers) {
-    try {
-      const released = await releasePersonaFlow(personaId, flowId, answers);
-      if (released.changed && !summary.personas.includes(name)) summary.personas.push(name);
-      if (released.paused) summary.pausedPersonas.push(name);
-    } catch (error) {
-      if (error instanceof PersonaDomainConflictError && error.code === 'FLOW_USE_CHANGED') {
-        const fresh = await findFlowUsage(flowId);
-        return fresh ? { status: 'in-use', usage: fresh, changed: true } : { status: 'not-found' };
-      }
-      if (error instanceof PersonaDomainConflictError) return { status: 'refused', error: notDeleted(error.message) };
-      if (error instanceof PersonaDomainNotFoundError) continue;
-      throw error;
-    }
+    const released = await orKept(`Persona "${name}"`, () => releasePersonaFlow(personaId, flowId, answers));
+    if (released?.changed && !summary.personas.includes(name)) summary.personas.push(name);
+    if (released?.paused) summary.pausedPersonas.push(name);
   }
-  return null;
+}
+
+/**
+ * Once places are being switched, nothing stops the delete any more: one that cannot be switched keeps the deleted
+ * flow, exactly as after a delete without a plan, and says that it needs another one.
+ */
+async function orKept<T>(place: string, change: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await change();
+  } catch (error) {
+    if (error instanceof BundledFlujoWorkloadError) throw error;
+    log.warn(`${place} could not be switched and needs another flow`, error);
+    return undefined;
+  }
 }
 
 /** What needs another flow once this one is gone, by name. */
@@ -338,10 +333,11 @@ async function moveFlowToTrash(
  * Moves a flow to the trash. Without a plan nothing else changes: what still
  * names the flow says that it needs another one, and works again as soon as
  * the flow is restored. With a plan the person's choices are carried out first.
+ * What cannot be done is told before the first change; after it, the delete always ends.
  */
 export async function deleteFlowAndMoveUses(
   flowId: string,
-  plan: FlowDeletePlan | null,
+  plan: FlowDeletePlan | ((usage: FlowUsage) => FlowDeletePlan) | null,
   editor: SharedEditor | null,
   trashParentId?: string,
 ): Promise<FlowDeleteOutcome> {
@@ -352,8 +348,9 @@ export async function deleteFlowAndMoveUses(
   }
   const usage = await findFlowUsage(flowId);
   if (!usage) return { status: 'not-found' };
-  const effectivePlan: FlowDeletePlan = plan;
-  if (!planAnswersEvery(usage.uses, effectivePlan)) return { status: 'in-use', usage, changed: true };
+  const effectivePlan = typeof plan === 'function' ? plan(usage) : plan;
+  const mayAll = usage.uses.every((use) => use.canRemove || 'replaceWith' in (effectivePlan.choices[use.key] ?? {}));
+  if (!mayAll || !planAnswersEvery(usage.uses, effectivePlan)) return { status: 'in-use', usage, changed: true };
   const replacementError = await checkReplacements(usage, effectivePlan);
   if (replacementError) return { status: 'refused', error: replacementError };
 
@@ -371,8 +368,7 @@ export async function deleteFlowAndMoveUses(
     else entry.answers.behaviors[use.place.behaviorRef] = effectivePlan.choices[use.key];
     personaAnswers.set(use.place.personaId, entry);
   }
-  const personasStopped = await releasePersonas(flowId, personaAnswers, summary);
-  if (personasStopped) return personasStopped;
+  await releasePersonas(flowId, personaAnswers, summary);
 
   const automationAnswers = new Map<string, Map<FlowAutomationRole, FlowUseChoice>>();
   for (const use of usage.uses) {
@@ -387,34 +383,36 @@ export async function deleteFlowAndMoveUses(
       const execution = await scheduler.get(executionId);
       if (!execution) continue;
       const patch = automationPatch(execution, flowId, answers);
-      const result = await scheduler.update(executionId, patch);
-      if (result.error) {
-        return { status: 'refused', error: notDeleted(`Could not change automation "${execution.name}": ${result.error}.`) };
-      }
-      summary.automations.push(execution.name);
-      if (patch.enabled === false && execution.enabled) summary.turnedOffAutomations.push(execution.name);
+      await orKept(`Automation "${execution.name}"`, async () => {
+        const { error } = await scheduler.update(executionId, patch);
+        if (error) throw new Error(error);
+        summary.automations.push(execution.name);
+        if (patch.enabled === false && execution.enabled) summary.turnedOffAutomations.push(execution.name);
+      });
     }
   }
 
   for (const use of usage.uses) {
     if (use.place.kind !== 'subflow') continue;
+    const { flowId: parentId, flowName } = use.place;
     const choice = effectivePlan.choices[use.key];
-    const error = await rewriteSavedFlow(
-      use.place.flowId,
-      (parent) => parent.nodes.some((node) => subflowStepTargets(node).includes(flowId)),
-      (parent) => rewriteSubflowSteps(parent, flowId, choice),
-      editor,
-    );
-    if (error) return { status: 'refused', error: notDeleted(error) };
-    summary.flows.push(use.place.flowName);
+    await orKept(`Flow "${flowName}"`, async () => {
+      const error = await rewriteSavedFlow(
+        parentId,
+        (parent) => parent.nodes.some((node) => subflowStepTargets(node).includes(flowId)),
+        (parent) => rewriteSubflowSteps(parent, flowId, choice),
+        editor,
+      );
+      if (error) throw new Error(error);
+      summary.flows.push(flowName);
+    });
   }
 
   const remaining = await findFlowUsage(flowId);
   if (!remaining) return { status: 'not-found' };
-  const lateCopies = await releasePersonas(flowId, new Map(remaining.copySources.map((source) => (
+  await releasePersonas(flowId, new Map(remaining.copySources.map((source) => (
     [source.personaId, { name: source.personaName, answers: { behaviors: {} } }]
   ))), summary);
-  if (lateCopies) return lateCopies;
 
   const outcome = await moveFlowToTrash(flowId, needingAnotherFlow(remaining), editor, trashParentId);
   if (outcome.status !== 'deleted') return outcome;

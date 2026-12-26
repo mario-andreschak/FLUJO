@@ -1,8 +1,11 @@
+import { folderProblemTexts } from '@/shared/folderProblemTexts';
 import { notSavedTexts } from '@/shared/notSavedTexts';
 import type { MessageRow } from '../schema';
 
 export const globalMessageRows = {
   ...notSavedTexts,
+  ...folderProblemTexts,
+  'folders.unknown': ['FLUJO cannot open its data folder yet.', 'FLUJO aún no puede abrir su carpeta de datos.', 'FLUJO kann seinen Datenordner noch nicht öffnen.', 'FLUJO ne peut pas encore ouvrir son dossier de données.', 'FLUJO non riesce ancora ad aprire la sua cartella dei dati.', 'O FLUJO ainda não consegue abrir sua pasta de dados.', 'FLUJO 暂时无法打开其数据文件夹。'],
   'storage.keepOpen': ['Keep FLUJO open until this message is gone.', 'Deja FLUJO abierto hasta que desaparezca este mensaje.', 'Lass FLUJO geöffnet, bis diese Meldung weg ist.', 'Laissez FLUJO ouvert jusqu’à ce que ce message disparaisse.', 'Tieni FLUJO aperto finché questo messaggio non scompare.', 'Deixe o FLUJO aberto até esta mensagem sumir.', '请保持 FLUJO 打开，直到此消息消失。'],
   'storage.workWaitsForMemory': [
     'New work waits: FLUJO has too little free memory right now. It starts by itself as soon as there is room. If this message stays, stop some of the work that is running, or restart FLUJO when nothing is running.',

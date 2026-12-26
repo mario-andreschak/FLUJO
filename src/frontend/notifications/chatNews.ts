@@ -16,9 +16,8 @@ export function createChatNews(): (rows: Iterable<ConversationListItem>) => Chat
     }
     const from = start;
     return all.flatMap((row) => {
-      if (chatNewsAt(row) <= (told.get(row.id) ?? from)) return [];
       const news = newsOf(row);
-      if (!news) return [];
+      if (!news || news.at <= (told.get(row.id) ?? from)) return [];
       told.set(row.id, news.at);
       return [news];
     });

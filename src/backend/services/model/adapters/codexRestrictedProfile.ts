@@ -10,6 +10,7 @@ import { readCodexAuthForTransfer } from './codexAuth';
 import { admitCodexDirectory, writeCodexRuntimeFile } from './codexRuntimeFiles';
 import { readStableFile } from '@/utils/readStableFile';
 import { canonicalRealpath } from '@/utils/realpath';
+import { newFolder } from '@/utils/newFolder';
 
 /** Evidence supplied by the trusted integration after exercising this exact binary. */
 export interface RestrictedCodexProfile {
@@ -242,7 +243,7 @@ export async function prepareRestrictedCodexRuntimeEnvironment(
   const parent = path.resolve(getWorkspaceDataDir(), 'db');
   const parentGuard = await admitCodexDirectory(parent, true);
   await parentGuard();
-  const home = await fs.mkdtemp(path.join(parent, 'codex-private-'));
+  const home = await newFolder(path.join(parent, 'codex-private-'));
   const guard = await admitCodexDirectory(home, true);
   let cleanupPromise: Promise<void> | undefined;
   const cleanup = () => cleanupPromise ??= (async () => {

@@ -5,7 +5,7 @@ import { Background, BackgroundVariant, Controls, getViewportForBounds, ReactFlo
 import { Box, MenuItem, Stack, TextField, Typography, useMediaQuery } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { edgeTypes as agentEdgeTypes, nodeTypes as agentNodeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes';
-import { FlowNamesContext } from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomNodes/flowNamesContext';
+import { NamesContext, useNames } from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomNodes/names';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDebouncedCallback } from '@/frontend/hooks/timing';
@@ -56,6 +56,8 @@ function Drawing({ map, isShown, mode, followedId, onFollow, whenOf }: Omit<Auto
   const drawing = useRef<ReactFlowInstance>(undefined);
   const frame = useRef<HTMLDivElement>(null);
   const followed = useMemo(() => followedId ? followedFrom(map, followedId) : undefined, [map, followedId]);
+  const agentNames = useMemo(() => new Map(map.flows.map(({ flow }) => [flow.id, flow.name])), [map.flows]);
+  const names = useNames(agentNames);
   const graph = useMemo(() => (mode === 'simple' ? buildSimpleMap : buildStepsMap)(map, followed, isShown, {
     workspaceLabel: t('automations.plan.own'),
     workspaceDescription: '',
@@ -66,8 +68,8 @@ function Drawing({ map, isShown, mode, followedId, onFollow, whenOf }: Omit<Auto
     relationCompletedOrError: t('automations.map.always'),
     relationSubflow: t('automations.map.helper'),
     relationParallelSubflow: t('automations.map.helpers'),
-  }), [mode, map, followed, isShown, t, tp]);
-  const flowNames = useMemo(() => new Map(map.flows.map(({ flow }) => [flow.id, flow.name])), [map.flows]);
+    appNames: names.apps,
+  }), [mode, map, followed, isShown, t, tp, names]);
   const actions = useMemo<MapActionsValue>(() => ({
     followedId,
     whenOf,
@@ -93,7 +95,7 @@ function Drawing({ map, isShown, mode, followedId, onFollow, whenOf }: Omit<Auto
   useEffect(() => { if (isLarge && followedId) fit(); }, [isLarge, followedId, fit]);
 
   return (
-    <FlowNamesContext.Provider value={flowNames}>
+    <NamesContext value={names}>
       <MapActions.Provider value={actions}>
         <ReactFlow
           ref={frame}
@@ -119,7 +121,7 @@ function Drawing({ map, isShown, mode, followedId, onFollow, whenOf }: Omit<Auto
           <Controls showInteractive={false} position="bottom-left" />
         </ReactFlow>
       </MapActions.Provider>
-    </FlowNamesContext.Provider>
+    </NamesContext>
   );
 }
 

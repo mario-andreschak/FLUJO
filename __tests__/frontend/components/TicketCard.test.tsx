@@ -257,7 +257,7 @@ describe('tickets FLUJO files itself (#2020)', () => {
 
   it.each(SUPPORTED_LOCALES.map(({ code }) => code))('leaves no gap and no English behind in %s', (locale) => {
     speak(locale);
-    const damaged = (['saved-values-damaged', 'waiting-messages-damaged'] as const).map(kind =>
+    const damaged = (['saved-values-damaged', 'waiting-messages-damaged', 'owner-accounts-damaged'] as const).map(kind =>
       ticket({ id: kind, title: 'It could not be read', message: 'A file …', event: { kind, file: 'C:\\db\\index.json.bak' } }));
     render(<><TicketCard onAsk={onAsk} ticket={{ ...problem, id: 'a' }} />{damaged.map(one => <TicketCard onAsk={onAsk} key={one.id} ticket={one} />)}</>);
     const [first, ...others] = screen.getAllByRole('article');

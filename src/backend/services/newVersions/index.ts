@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { terminalText } from '../../../../bin/terminal-texts.mjs';
 import {
   readChoice, readJson, versionsFolder, writeChoice, writeJson, type Choice, type Version,
 } from '../../../../bin/versions.mjs';
@@ -7,7 +8,7 @@ import { runningChatsWith, workspacesWithConversations } from '@/backend/executi
 import type { NewestVersion, VersionNews } from '@/shared/types/newVersions';
 import { allWaitingSaves, everythingSaved } from '@/utils/durableSave';
 import { isUserEncryptionEnabled } from '@/utils/encryption/secure';
-import { createLogger, LOG_LEVEL } from '@/utils/logger';
+import { createLogger } from '@/utils/logger';
 import { getDataDir } from '@/utils/paths';
 import { processAlive } from '@/utils/process/processAlive';
 import { runWithWorkspace } from '@/utils/workspace';
@@ -20,7 +21,6 @@ import { findNewest } from './newest';
 import { allowPrograms, endPrograms, RenewalFailure, untilEnded } from './programs';
 
 const log = createLogger('backend/services/newVersions');
-const announce = createLogger('versions', LOG_LEVEL.INFO);
 
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -124,8 +124,9 @@ export async function newestKnownVersion(): Promise<string> {
 function tellTerminal(saved: Saved): void {
   const { newest, saysNew } = saved;
   if (!newest || saysNew === false || isLater(saved, newest.version)) return;
-  const what = newest.changes ? `FLUJO has ${newest.changes} newer changes.` : `FLUJO ${newest.version} is there, this is ${runningVersion().version}.`;
-  announce.info(`${what} ${canRenewItself(saved) ? 'Renew it on the start page, or' : 'Renew it'} with: ${RENEW_BY_HAND[installationKind()]}`);
+  const what = newest.changes ? terminalText('newerChanges', { count: newest.changes }) : terminalText('newerVersion', { version: newest.version });
+  const command = RENEW_BY_HAND[installationKind()];
+  console.info(command ? `${what} ${terminalText(canRenewItself(saved) ? 'renewOnPage' : 'renewWith', { command })}` : what);
 }
 
 /** Looks now. Without a network nothing changes, and the next look comes within the hour. */
