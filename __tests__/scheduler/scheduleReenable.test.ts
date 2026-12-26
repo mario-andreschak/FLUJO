@@ -114,6 +114,30 @@ describe('cron occurrence accounting across re-enable/reconcile (#539)', () => {
     expect(mockRunFlow.mock.calls[0][0].prompt).toContain('2026-10-01T13:00:00.000Z');
   });
 
+  it.each([
+    ['was switched off', (): Promise<unknown> => scheduler.update(execution.id, { enabled: false }), (): Promise<unknown> => scheduler.update(execution.id, { enabled: true })],
+    ['was paused with all others', (): Promise<unknown> => scheduler.setPaused(true), (): Promise<unknown> => scheduler.setPaused(false)],
+    ['had other times', async (): Promise<unknown> => undefined, (): Promise<unknown> => scheduler.update(execution.id, { trigger: { ...input.trigger, cron: '10 * * * *' } })],
+  ] as const)('makes up for no start from the time it %s', async (_what, stop, goOn) => {
+    execution = (await scheduler.create({ ...input, trigger: { ...input.trigger, cron: '50 14 * * *' } })).execution!;
+    await stop();
+    await jest.advanceTimersByTimeAsync(24 * 60 * 60_000);
+    mockRunFlow.mockClear();
+    await goOn();
+    await flush();
+    expect(mockRunFlow).not.toHaveBeenCalled();
+  });
+
+  it('makes up for the start it missed while FLUJO was not there', async () => {
+    execution = (await scheduler.create(input)).execution!;
+    jest.clearAllTimers();
+    jest.setSystemTime(new Date('2026-10-01T13:20:00Z'));
+    scheduler = new SchedulerService();
+    await scheduler.reconcile();
+    await flush();
+    expect(rows(execution.id)).toEqual([expect.objectContaining({ status: 'completed', cause: { kind: 'schedule-catchup', due: '2026-10-01T13:00:00.000Z' } })]);
+  });
+
   it('still admits the first future tick after a normal disable and re-enable', async () => {
     execution = (await scheduler.create(input)).execution!;
     await scheduler.update(execution.id, { enabled: false });

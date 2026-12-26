@@ -23,6 +23,7 @@ type RowFact =
   | { kind: 'failed'; row: ConversationListItem }
   | { kind: 'paused'; until?: number }
   | { kind: 'step'; step: ChatActivity }
+  | { kind: 'answer'; text: string }
   | { kind: 'held'; name: string }
   | { kind: 'unanswered'; retryAt: number }
   | { kind: 'archived' }
@@ -44,7 +45,8 @@ function stateFact(row: ConversationListItem, state: ChatState): RowFact | undef
       if (row.waitsForAutomation) return { kind: 'held', name: row.waitsForAutomation };
       if (row.retryAt) return { kind: 'unanswered', retryAt: row.retryAt };
       return row.activity ? { kind: 'step', step: row.activity } : undefined;
-    case 'done': return row.waitingFor === 'note' ? { kind: 'asks', row } : undefined;
+    case 'done': return row.waitingFor === 'note' ? { kind: 'asks', row }
+      : row.automation?.answer ? { kind: 'answer', text: row.automation.answer } : undefined;
   }
 }
 
@@ -92,6 +94,7 @@ function sayFact(fact: RowFact, today: number, i18n: I18n, whole: boolean): stri
       if (fact.until === undefined || fact.until <= serverNow()) return t('chat.list.state.paused');
       return t(startOfDay(fact.until) === today ? 'chat.list.goesOn' : 'chat.list.goesOnLater', { time: timeWords(fact.until, today, i18n) });
     case 'step': return sayStep(fact.step, t, true);
+    case 'answer': return fact.text;
     case 'held': return t('chat.list.waitsForAutomation', { name: fact.name });
     case 'unanswered': return t('chat.list.noAnswer', { time: timeWords(fact.retryAt, today, i18n) });
     case 'archived': return t('chat.list.archivedMark');
@@ -114,7 +117,7 @@ export function signOf(row: ConversationListItem): RowSign | undefined {
     case 'failed': return 'failed';
     case 'working': return 'working';
     case 'paused': return 'paused';
-    case 'done': return isUnread(row) ? 'unread' : undefined;
+    case 'done': return isUnread(row) ? 'unread' : row.automation?.atWork ? 'working' : undefined;
   }
 }
 

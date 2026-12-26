@@ -4,6 +4,7 @@ import { assertFlowExecutionCurrent } from '@/backend/execution/flow/executionAu
 import type { SharedState } from '@/backend/execution/flow/types';
 import { flowService } from '@/backend/services/flow/index';
 import { latestAnswer } from './conversationMessages';
+import { withoutHelperNotes } from '@/shared/utils/helperResult';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('backend/execution/flow/runFlowEvents');
@@ -24,7 +25,7 @@ export async function publishRunFlowEvent(
 ): Promise<void> {
   try {
     const answer = latestAnswer(state.messages);
-    const outputText = answer?.role === 'assistant' && typeof answer.content === 'string' ? answer.content : undefined;
+    const outputText = answer?.role === 'assistant' && typeof answer.content === 'string' ? withoutHelperNotes(answer.content) : undefined;
     const flowId = state.flowId;
     if (!flowId) {
       return;

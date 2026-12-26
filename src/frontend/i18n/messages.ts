@@ -16,6 +16,7 @@ import { mcpBundleMessageRows } from './catalogs/mcpBundles';
 import { flowMessageRows } from './catalogs/flows';
 import { chatMessageRows } from './catalogs/chat';
 import { approvalMessageRows } from './catalogs/approvals';
+import { flujoToolMessageRows } from './catalogs/flujoTools';
 import { chatBoxMessageRows } from './catalogs/chatBox';
 import { chatCardMessageRows } from './catalogs/chatCards';
 import { chatDetailsMessageRows } from './catalogs/chatDetails';
@@ -150,6 +151,7 @@ export const messageRows = {
   ...flowMessageRows,
   ...chatMessageRows,
   ...approvalMessageRows,
+  ...flujoToolMessageRows,
   ...chatBoxMessageRows,
   ...chatCardMessageRows,
   ...chatDetailsMessageRows,

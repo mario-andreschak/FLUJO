@@ -5,11 +5,11 @@ import type { FlowInvocationSource } from './execution/invocation';
 
 /**
  * Persisted conversation-list sidecar version, shared by its writer and recovery.
- * Version 14 says more about why a chat ended, and which chats are the memory
- * upkeep of an agent. Sidecars of other versions are shown until their chat has
+ * Version 15 says in which runs of an automation a person went on, and gives each
+ * of its runs a place of its own. Sidecars of other versions are shown until their chat has
  * been read again.
  */
-export const CONVERSATION_SUMMARY_VERSION = 14;
+export const CONVERSATION_SUMMARY_VERSION = 15;
 
 export type ConversationStatus = ChatRunStatus;
 
@@ -43,6 +43,8 @@ export interface ConversationSummary {
   updatedAt: number;
   lastUserMessageAt?: number | null;
   plannedExecutionId?: string | null;
+  /** A run of an automation in which a person went on. */
+  hasPerson?: true;
   parentConversationId?: string | null;
   rootConversationId?: string | null;
   sessionKey?: string;

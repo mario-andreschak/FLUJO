@@ -7,7 +7,8 @@ import { loadRunHistoryPage } from '@/backend/services/scheduler/runHistory';
 import { parseHistoryCursor } from '@/utils/storage/packedPages';
 import { json } from '../../_helpers';
 import { assertLocalRequest } from '@/utils/http/localRequest';
-import { isPersonaControlledPlannedExecution } from '@/shared/types/plannedExecution';
+import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
+import { isPersonaControlledPlannedExecution, type ShownRun } from '@/shared/types/plannedExecution';
 
 const log = createLogger('app/api/planned-executions/[id]/runs/route');
 
@@ -42,7 +43,9 @@ async function GET_handler(
       const notLocal = assertLocalRequest(request, { strictLoopback: true });
       if (notLocal) return notLocal;
     }
-    return json({ runs, older }, 200);
+    const chats = await openConversationIndex();
+    const shown = runs.map((run): ShownRun => chats.get(run.conversationId) ? { ...run, hasChat: true } : run);
+    return json({ runs: shown, older }, 200);
   } catch (error) {
     log.error('Error handling GET request', error);
     return json({ error: 'Internal server error' }, 500);

@@ -2,7 +2,7 @@ import castArray from 'lodash/castArray';
 import { createChatPageApi, type ChatPageApi, type MessagePageQuery } from '@/frontend/chat/api';
 import { holdLock } from '@/frontend/utils/windowLock';
 import { workspaceLocalStorageKey } from '@/frontend/utils/workspaceSelection';
-import type { ChatHelper, ChatNewsCount, ChatPageWord, ConversationListItem, Positions } from '@/shared/types/chatPage';
+import { chatTimeOf, type ChatHelper, type ChatNewsCount, type ChatPageWord, type ConversationListItem, type Positions } from '@/shared/types/chatPage';
 import { createActions } from './actions';
 import { createAsking, detailOf } from './asking';
 import { createChanges } from './changes';
@@ -269,9 +269,25 @@ export function createChatStore(
     async newsBetween(newsFrom: number, newsTo: number): Promise<ChatNewsCount | undefined> {
       return (await api.list({ newsFrom, newsTo, limit: 1 })).news;
     },
+    /** The chat with the newest answer of an automation. */
+    async findAnswerOf(automation: string): Promise<string | undefined> {
+      const { groups, rows } = await api.list({ automation, view: 'all', limit: 1 });
+      return [...Object.values(groups).flat(), ...rows][0]?.automation?.newest;
+    },
+    /** Every chat an automation made, the newest first. */
+    async chatsOf(automation: string): Promise<ConversationListItem[]> {
+      const found: ConversationListItem[] = [];
+      let cursor: string | undefined;
+      do {
+        const { groups, rows, nextCursor } = await api.list({ automation, view: 'all', cursor });
+        found.push(...Object.values(groups).flat(), ...rows);
+        cursor = nextCursor;
+      } while (cursor !== undefined);
+      return found.sort((left, right) => chatTimeOf(right) - chatTimeOf(left));
+    },
     async findChats(q: string): Promise<ConversationListItem[]> {
       const { groups, rows } = await api.list({ q });
-      return [...groups.needsYou, ...groups.working, ...rows];
+      return [...groups.needsYou, ...groups.working, ...groups.automations, ...rows];
     },
     /** The newest messages of a chat and its run, for a part that shows more of them than the talk keeps. */
     readContent: async (chatId: string, limit: number) => contentOf(await api.openChat(chatId, { limit }), undefined),

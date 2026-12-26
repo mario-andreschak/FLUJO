@@ -1,10 +1,14 @@
-import { chatGroupOf, chatNewsAt, chatStateOf, isInChatList, type ChatState, type ConversationListItem } from '@/shared/types/chatPage';
+import { chatGroupOf, chatNewsAt, chatStateOf, isAutomationRow, isInChatList, type ChatState, type ConversationListItem } from '@/shared/types/chatPage';
 
 /** What a person is told about a chat, by an open page and by a message to their phone. */
 export interface ChatNews {
   state: Extract<ChatState, 'needs-you' | 'done' | 'failed'>;
   at: number;
   row: ConversationListItem;
+  /** News with the same key take the place of each other. */
+  key: string;
+  /** Nothing more is said under this key until the person has looked, because the next answer comes soon. */
+  once?: true;
 }
 
 const PERSONAL = new Set<ConversationListItem['source']>([undefined, null, 'chat', 'meeting']);
@@ -14,8 +18,12 @@ export function newsOf(row: ConversationListItem): ChatNews | undefined {
   const state = chatStateOf(row);
   const at = row.waitingFor === 'note' ? row.finishedAt ?? 0 : chatNewsAt(row);
   if (!isInChatList(row, {}) || state === 'working' || state === 'paused' || at <= (row.seenAt ?? 0)) return undefined;
-  if (state === 'done' && !PERSONAL.has(row.source)) return undefined;
-  return { state, at, row };
+  if (state === 'done' && !row.automation && !PERSONAL.has(row.source)) return undefined;
+  const isAutomation = isAutomationRow(row);
+  return {
+    state, at, row, key: isAutomation ? `automation ${row.plannedExecutionId}` : row.id,
+    ...(isAutomation && state === 'done' && row.automation?.isFrequent ? { once: true } : {}),
+  };
 }
 
 /** Whether it counts in the number of chats that wait for the person. */

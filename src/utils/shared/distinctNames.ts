@@ -1,6 +1,7 @@
 import { nameWithDetail } from '@/shared/apiNames';
 import { getProviderProfile } from '@/shared/types/model/provider';
 import type { Model } from '@/shared/types/model';
+import type { AgentToChoose } from '@/shared/utils/agentsToChoose';
 
 /**
  * Names for a list to choose from. Things may have the same name; those that do
@@ -36,7 +37,8 @@ export const distinctModelNames = (models: readonly ListedModel[]): Map<string, 
     model => model.folder,
   ]);
 
-export const distinctFlowNames = (flows: ReadonlyArray<{ id: string; name: string; folder?: string; apiName?: string }>): Map<string, string> =>
+/** For agents of their own, as `agentsToChoose` gives them. */
+export const distinctFlowNames = (flows: ReadonlyArray<AgentToChoose<{ id: string; name: string; folder?: string; apiName?: string }>>): Map<string, string> =>
   distinctNames(flows, flow => flow.name, [flow => flow.folder]);
 
 /** A workspace is addressed by the name of its folder; people see and change its title. */

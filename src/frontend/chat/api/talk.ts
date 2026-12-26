@@ -11,6 +11,7 @@ import type { CreateMeetingParticipantInput, MeetingSummary } from '@/shared/typ
 import type { UltrateamAction, UltrateamView } from '@/shared/types/ultrateam';
 import type { WorkflowRunView } from '@/shared/types/workflow';
 import { distinctFlowNames, distinctModelNames } from '@/utils/shared/distinctNames';
+import { agentsToChoose } from '@/shared/utils/agentsToChoose';
 import type { Ask } from './ask';
 import { meetingPath } from './meetings';
 
@@ -139,12 +140,12 @@ export function createTalkApi(ask: Ask, chat: (chatId: string) => string): TalkA
       else await personasService.update(agentId, { lifecycleState: 'idle' });
     },
     async answerers() {
-      const [models, agents] = await Promise.all([modelService.tryLoadModels(), flowService.readFlows()]);
+      const [models, agents] = await Promise.all([modelService.tryLoadModels(), flowService.readFlows().then(agentsToChoose)]);
       if (!models) throw new Error('The AIs could not be loaded.');
       const names = new Map([...distinctModelNames(models), ...distinctFlowNames(agents)]);
       return [
         ...models.map(({ id, fallbackPolicy }) => ({ kind: fallbackPolicy ? 'choice' as const : 'ai' as const, id })),
-        ...agents.filter(({ personaOwnership }) => !personaOwnership).map(({ id }) => ({ kind: 'agent' as const, id })),
+        ...agents.map(({ id }) => ({ kind: 'agent' as const, id })),
       ].map(answerer => ({ ...answerer, name: names.get(answerer.id)! }));
     },
   };

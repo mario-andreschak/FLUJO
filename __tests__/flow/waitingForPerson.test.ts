@@ -1761,7 +1761,7 @@ it('goes on from every write after which FLUJO can be killed', async () => {
 
 it('says what comes before a question of a step only once when FLUJO is closed before the question is saved', async () => {
   const id = 'closed-before-asking';
-  script = {};
+  script = { 'Ask main.': [] };
   const flow = chatFlow(id, 'Ask main.', {
     nodes: [node('fixed', 'static', { entries: [{ kind: 'message', role: 'assistant', content: 'First note.' }, { kind: 'humanGate', text: 'Shall it go on?' }] })],
     edges: [edge('fixed', 'work')],

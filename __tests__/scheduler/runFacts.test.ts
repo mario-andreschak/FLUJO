@@ -162,7 +162,7 @@ describe('a change to an automation with rules from before', () => {
     const file = store.get('planned_executions') as { executions: PlannedExecution[] };
     store.set('planned_executions', { ...file, executions: [{ ...file.executions[0], ...saved }] });
     const before = (await scheduler.get(id))!;
-    const { personaId: _personaId, behaviorSlotKey: _behaviorSlotKey, ...patch } = changesOf({ ...draftOf(before), ...changes }, before.name, before);
+    const { personaId: _personaId, behaviorSlotKey: _behaviorSlotKey, modelId: _modelId, given: _given, ...patch } = changesOf({ ...draftOf(before), ...changes }, before.name, before);
     return scheduler.update(id, patch);
   };
   const poll = { type: 'mcp-poll' as const, serverName: 'gmail', toolName: 'list', args: {}, cron: '*/5 * * * *' };

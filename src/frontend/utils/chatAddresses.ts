@@ -11,6 +11,8 @@ export const AT_MESSAGE = 'message';
 export const WITH_AGENT = 'flow';
 const WITH_AI = 'ai';
 export const DETAILS = 'details';
+/** The chat with the newest answer of this automation. */
+export const ANSWER_OF = 'automation';
 /** The part of the details with all chats that belong together. */
 export const CONNECTED_CHATS = 'map';
 

@@ -112,7 +112,7 @@ export function createDemoServer(chatId: string, chat: DemoChat): DemoServer {
   };
 
   const api: Partial<ChatPageApi> = {
-    list: async () => ({ groups: { needsYou: [], working: [] }, rows: [row], total: 1, version: 0 }),
+    list: async () => ({ groups: { needsYou: [], working: [], automations: [] }, rows: [row], total: 1, version: 0 }),
     ...createDemoTalk(chat, {
       total,
       messageAt,

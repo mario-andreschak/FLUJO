@@ -7,7 +7,7 @@ import { startOfDay } from '../store/timeWords';
 
 export type GroupBy = 'day' | 'folder' | 'agent' | 'source';
 
-type GroupKind = 'needs-you' | 'working' | 'paused' | 'working-and-paused' | 'pinned' | 'said' | 'today' | 'yesterday' | 'week' | 'month' | Exclude<GroupBy, 'day'>;
+type GroupKind = 'needs-you' | 'working' | 'paused' | 'working-and-paused' | 'pinned' | 'automations' | 'said' | 'today' | 'yesterday' | 'week' | 'month' | Exclude<GroupBy, 'day'>;
 
 export interface ListGroup {
   key: string;
@@ -39,8 +39,9 @@ const paused: ListGroup = { key: 'working', kind: 'paused' };
 const workingAndPaused: ListGroup = { key: 'working', kind: 'working-and-paused' };
 const needsYou = plainGroup('needs-you');
 const pinned = plainGroup('pinned');
+const automations = plainGroup('automations');
 /** The groups that stand first however the list is grouped. */
-const standing: ReadonlySet<ListGroup> = new Set([needsYou, working, paused, workingAndPaused, pinned]);
+const standing: ReadonlySet<ListGroup> = new Set([needsYou, working, paused, workingAndPaused, pinned, automations]);
 const said = plainGroup('said');
 const today = plainGroup('today');
 const yesterday = plainGroup('yesterday');
@@ -89,7 +90,7 @@ export function entriesOf({ order, foundIn, rows, by, startOfToday, hasTwoLines 
   const chats = order.map(id => rows.get(id)!);
   const states = new Set(chats.filter(row => chatGroupOf(row) === 'working').map(chatStateOf));
   const groupsOnTop = {
-    'needs-you': needsYou, working: states.size > 1 ? workingAndPaused : states.has('paused') ? paused : working, pinned,
+    'needs-you': needsYou, working: states.size > 1 ? workingAndPaused : states.has('paused') ? paused : working, pinned, automations,
   };
   const entries = byTrouble(chats.map(row => {
     const group = chatGroupOf(row);
@@ -111,18 +112,24 @@ function byTrouble(entries: ListEntry[], rows: Rows): ListEntry[] {
     others.length ? { ...first, id, twoLines: true, runs: [first, ...others].map(entry => entry.id) } : first);
 }
 
-const ROWS_AT_MOST: Readonly<Record<string, number>> = { [needsYou.key]: 5, [working.key]: 3 };
+const ROWS_AT_MOST: Readonly<Record<string, number>> = { [needsYou.key]: 5, [working.key]: 3, [automations.key]: 5 };
 
+/** How much of a group the person wants to see: its first rows, all of them, or only its heading. */
+export type GroupShows = 'first' | 'all' | 'none';
+
+export const GROUPS_THAT_FOLD = Object.keys(ROWS_AT_MOST);
 export const canFold = (group: ListGroup, rows: number): boolean => rows > (ROWS_AT_MOST[group.key] ?? Infinity);
 
-/** The groups on top with their first rows only, except those the person opened. The opened chat is always there. */
-export function foldedEntries(entries: ListEntry[], open: readonly string[], openedChat?: string): ListEntry[] {
+/** The groups on top with their first rows only, except those the person opened or closed. The opened chat is always there. */
+export function foldedEntries(entries: ListEntry[], shows: (group: string) => GroupShows, openedChat?: string): ListEntry[] {
   return Object.values(groupBy(entries, entry => entry.group.key)).flatMap(rows => {
     const [{ group }] = rows;
-    if (!canFold(group, rows.length) || open.includes(group.key)) return rows;
-    const [first, rest] = [rows.slice(0, ROWS_AT_MOST[group.key]), rows.slice(ROWS_AT_MOST[group.key])];
+    const isClosed = shows(group.key) === 'none';
+    if (!isClosed && (!canFold(group, rows.length) || shows(group.key) === 'all')) return rows;
+    const atMost = isClosed ? 0 : ROWS_AT_MOST[group.key];
+    const [first, rest] = [rows.slice(0, atMost), rows.slice(atMost)];
     const opened = rest.filter(row => openedChat !== undefined && chatsOf(row).includes(openedChat));
-    if (opened.length === rest.length) return rows;
+    if (!isClosed && opened.length === rest.length) return rows;
     return [...first, ...opened, { id: `all ${group.key}`, group, twoLines: false, all: sumBy(rows, row => chatsOf(row).length) }];
   });
 }

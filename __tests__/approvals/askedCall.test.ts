@@ -5,6 +5,7 @@
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import pick from 'lodash/pick';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { ApprovalLevel, AskedCall } from '@/shared/types/approval';
 import type { ToolNameMap } from '@/backend/execution/flow/handlers/toolNamespace';
@@ -143,6 +144,15 @@ it('judges a tool called through FLUJO\'s own app like the tool itself, in the f
   expect(await through('shop', 'refund_order', {})).toMatchObject({ app: 'shop', reason: 'appPay' });
   expect(await through('filesystem', 'write_file', { path: 'a.txt' })).toMatchObject({ reason: 'change' });
   expect(await through('flujo', 'call_mcp_tool', { server: 'bash', tool: 'run', args: { command: 'git push', shell: 'bash' } })).toMatchObject({ reason: 'publish' });
+});
+
+it('names a chat, agent or automation as the person does, also when the AI gives its id', async () => {
+  mockChats.set('chat-2', { title: 'Open invoices' });
+  const about = async (tool: string, args: object) => pick(await asks('mcp_flujo_call', { server: 'flujo', tool, args }, 'ask'), 'own', 'about');
+  expect(await about('read_conversation', { conversation: 'chat-2' })).toEqual({ own: 'read_conversation', about: 'Open invoices' });
+  expect(await about('update_flow', { flow: 'Writer', spec: { name: 'Other' } })).toEqual({ own: 'update_flow', about: 'Writer' });
+  expect(await about('delete_planned_execution', { execution: 'gone' })).toEqual({ own: 'delete_planned_execution', about: 'gone' });
+  expect(await asks('mcp_flujo_call', { server: 'flujo', tool: 'list_flows', args: {} }, 'ask')).toBeUndefined();
 });
 
 it('asks about a tool it does not know, and about an app that says nothing', async () => {

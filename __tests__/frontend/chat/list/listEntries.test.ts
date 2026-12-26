@@ -1,4 +1,4 @@
-import { entriesOf, foldedEntries, heldEntries, isSameList, type GroupBy, type ListEntry } from '@/frontend/chat/list/listEntries';
+import { entriesOf, foldedEntries, heldEntries, isSameList, type GroupBy, type GroupShows, type ListEntry } from '@/frontend/chat/list/listEntries';
 import { layoutOf, rowsBetween, shiftOf } from '@/frontend/chat/list/listLayout';
 import { compareChats, type ChatHelper, type ConversationListItem } from '@/shared/types/chatPage';
 
@@ -111,7 +111,7 @@ describe('the groups on top', () => {
     chat('done', now),
   ];
   const shown = (open: string[] = [], openedChat?: string) =>
-    foldedEntries(entriesFor(many), open, openedChat).map(({ id, all }) => all === undefined ? id : `all ${all}`);
+    foldedEntries(entriesFor(many), group => open.includes(group) ? 'all' : 'first', openedChat).map(({ id, all }) => all === undefined ? id : `all ${all}`);
 
   it('show five and three rows, and how many there are', () => {
     expect(shown()).toEqual([
@@ -126,7 +126,18 @@ describe('the groups on top', () => {
 
   it('are no longer than before when there is nothing to fold', () => {
     const few = entriesFor(many.slice(35));
-    expect(foldedEntries(few.filter(({ group }) => group.key === 'needs-you'), [])).toHaveLength(5);
+    expect(foldedEntries(few.filter(({ group }) => group.key === 'needs-you'), () => 'first')).toHaveLength(5);
+  });
+
+  it('hold sixty automations in one that can be closed, those that seldom start in front', () => {
+    const automations = Array.from({ length: 60 }, (_, index) => chat(`${100 + index}`, now + index, {
+      source: 'schedule', automation: { tell: 'always', newest: `${100 + index}`, ...(index === 7 ? {} : { isFrequent: true }) },
+    }));
+    const idsWhen = (shows: GroupShows) => foldedEntries(entriesFor([...automations, chat('talk', now)]), group => group === 'automations' ? shows : 'first')
+      .map(({ group, id, all }) => [group.key, all ?? id]);
+    expect(idsWhen('first')).toEqual([...['107', '100', '101', '102', '103', 60].map(id => ['automations', id]), ['today', 'talk']]);
+    expect(idsWhen('none')).toEqual([['automations', 60], ['today', 'talk']]);
+    expect(idsWhen('all')).toHaveLength(61);
   });
 
   it('say whether the work goes on or is paused', () => {

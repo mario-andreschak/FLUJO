@@ -4,7 +4,7 @@ import { loadConversationMarks, markOf } from '@/backend/execution/flow/conversa
 import { followMatters, type MatterView } from '@/backend/services/pendingInputs/matterNews';
 import { newsOf, waitsForPerson, type ChatNews } from '@/shared/chat/chatNews';
 import { rowsElsewhere } from '@/shared/chat/rowsElsewhere';
-import { chatNewsAt, type ConversationListItem, type Matter } from '@/shared/types/chatPage';
+import { chatNewsAt, isAutomationRow, type ConversationListItem, type Matter } from '@/shared/types/chatPage';
 import { shortTurn } from '@/utils/shortTurn';
 import { runWithWorkspace } from '@/utils/workspace';
 import type { Hearing } from './whoHears';
@@ -15,6 +15,10 @@ export interface PhoneNews extends Pick<ChatNews, 'state' | 'at'> {
   title: string;
   chat: string;
   workspace: string;
+  /** The answer of this automation: its newest one is meant, whichever chat that is by then. */
+  automation?: string;
+  /** One message about it is enough until the person has looked. */
+  once?: true;
   /** It is on a linked machine, whose clock may differ from the one here. */
   isElsewhere?: true;
 }
@@ -44,9 +48,11 @@ interface WorkspaceNews {
 const newsFrom = (row: ConversationListItem, workspace: string): PhoneNews | undefined => {
   const news = newsOf(row);
   return news && {
-    key: row.elsewhere ? row.id : `${workspace}/${row.id}`,
+    key: row.elsewhere ? row.id : `${workspace}/${news.key}`,
     chat: row.id, title: row.title, state: news.state, at: news.at, workspace,
     ...(row.elsewhere ? { isElsewhere: true } : {}),
+    ...(isAutomationRow(row) && row.plannedExecutionId ? { automation: row.plannedExecutionId } : {}),
+    ...(news.once ? { once: true } : {}),
   };
 };
 
