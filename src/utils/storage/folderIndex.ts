@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { inParallel } from '@/utils/inParallel';
 import { createLogger } from '@/utils/logger';
 import { shortTurn } from '@/utils/shortTurn';
 import { fileErrorCode, retryTransientFileOperation } from '@/utils/transientFileRetry';
@@ -10,8 +11,6 @@ import type { FileMark } from './storedChanges';
 const log = createLogger('utils/storage/folderIndex');
 const WRITE_EVERY_MS = 2_000;
 const LONGEST_PAUSE_MS = 30_000;
-const FILES_AT_ONCE = 8;
-export const FILES_AT_ONCE_WHEN_SOMEBODY_WAITS = 64;
 
 export interface ChangedFile { id: string; file?: FileMark }
 
@@ -56,13 +55,6 @@ export async function markOf(file: string): Promise<FileMark | undefined> {
 }
 
 const isSameFile = (left: FileMark | undefined, right: FileMark) => left?.mtimeMs === right.mtimeMs && left.size === right.size;
-
-export async function inParallel<Item>(items: readonly Item[], task: (item: Item) => Promise<void>, atOnce = FILES_AT_ONCE): Promise<void> {
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(atOnce, items.length) }, async () => {
-    while (next < items.length) await task(items[next++]);
-  }));
-}
 
 /**
  * A small list of what the files of one folder hold, so nobody opens them all to show a few or to count them. It is

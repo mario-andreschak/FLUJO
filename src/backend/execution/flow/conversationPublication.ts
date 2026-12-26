@@ -278,12 +278,14 @@ export function retryConversationPublication<T>(attempt: () => Promise<T>): Prom
  * of messages at once) become one durable write instead of one queued write per
  * event. An item joins a batch only while that batch is still the tail of the
  * key's order and has not begun writing, so cross-publication order is kept.
+ * It begins when `task` takes the items: until then, also while `task` waits
+ * for its right to write, more of them join.
  * Items join only a batch opened for the same `owner` (e.g. the run state whose
  * authority commits the write). Every item is captured and byte-charged
  * individually; the batch releases all charges when it settles. Returns the
  * batch's settlement.
  */
-export function publishConversationBatch<E>(key: string, item: E, task: (owned: E[]) => Promise<void>, owner?: unknown): Promise<void> {
+export function publishConversationBatch<E>(key: string, item: E, task: (take: () => E[]) => Promise<void>, owner?: unknown): Promise<void> {
   const inherited = ledger.context.getStore();
   const parent = inherited?.live && inherited.owner.live && inherited.owner.key === key ? inherited : undefined;
   const open = ledger.batches.get(key);
@@ -295,10 +297,12 @@ export function publishConversationBatch<E>(key: string, item: E, task: (owned: 
     return open.settled as Promise<void>;
   }
   const batch: Batch = { items: [], started: false, parent, owner, bytes: 0, retained: 0 };
-  const settled = publishConversation(key, [item], async owned => {
+  const close = () => {
     batch.started = true;
     if (ledger.batches.get(key) === batch) ledger.batches.delete(key);
-    await task(owned);
+  };
+  const settled = publishConversation(key, [item], async owned => {
+    try { await task(() => { close(); return owned; }); } finally { close(); }
   }, undefined, owned => { batch.items = owned; });
   batch.settled = settled;
   ledger.batches.set(key, batch);

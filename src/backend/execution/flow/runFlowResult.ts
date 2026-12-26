@@ -2,12 +2,22 @@
 // text and tool calls, and the decisions of this stretch of the run.
 import type { FlowDecision } from '@/utils/shared/decisionRules';
 import { TOOL_CALL_ACTION, type ErrorDetails, type SharedState } from '@/backend/execution/flow/types';
-import { latestAssistantMedia } from './conversationMessages';
+import { latestAssistantMedia, upsertMessageById } from './conversationMessages';
+import type { FlowRunInput } from './runFlowContract';
 
 /** Resuming after an approval starts a new logical run, so each response reports only its own stretch. */
 export function decisionsOfThisRun(sharedState: SharedState): FlowDecision[] | undefined {
   const decisions = sharedState.decisionLog?.filter((entry) => entry.runId === sharedState.logicalRunId);
   return decisions?.length ? decisions : undefined;
+}
+
+/** Puts what whoever started the run has to say under its answer. False when there is nothing to say, or no answer. */
+export async function addLastWord(sharedState: SharedState, status: string, say: FlowRunInput['lastWord']): Promise<boolean> {
+  if (!say || sharedState.isCancelled || (status !== 'completed' && status !== 'capped')) return false;
+  const lastWord = await say();
+  if (!lastWord) return false;
+  upsertMessageById(sharedState.messages, { processNodeId: sharedState.currentNodeId, ...lastWord });
+  return true;
 }
 
 /** The message, details and HTTP status runFlow reports for a run that ended in error. */
