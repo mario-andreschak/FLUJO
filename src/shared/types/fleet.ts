@@ -446,6 +446,8 @@ export interface FleetMachineView {
   managed?: Omit<FleetProviderMachineRef, 'resources'>;
   cost?: FleetCostHint;
   resources?: FleetResourceCounts;
+  /** Chats at work there go on by themselves after a restart, as its owner chose. Left out: the machine did not say. */
+  goesOnAfterRestart?: boolean;
   swarms: FleetSwarmSummary[];
   controls: Record<FleetMachineControl, FleetControlState>;
   problem?: FleetProblem;
@@ -538,6 +540,7 @@ export interface FleetEvent {
     | 'change'
     | 'in-step'
     | 'answer'
+    | 'keys'
     | 'problem';
   text: string;
   problem?: FleetProblem;
@@ -560,6 +563,10 @@ export interface FleetEvent {
   changed?: Pick<MachineChangeView, 'kind' | 'what' | 'name'>;
   /** `answer`: an answer from here reached the machine in `machineId` too late. `by`: the machine it was answered on, when that is known. */
   answer?: { chat: string; by?: string };
+  /** `keys`: the file that opens the saved keys was damaged or missing. It is back, or what it opened is lost. */
+  keys?: 'restored' | 'lost';
+  /** `keys`: whose saved keys they are, where this FLUJO has several workspaces. */
+  workspace?: string;
   /** `in-step`: how many things the machine in `machineId` got, or kept as they are there, and the only one's name. */
   inStep?: { outcome: 'sent' | 'left-alone'; count: number; only?: { kind: FleetKeptKind; name: string } };
 }
@@ -1158,6 +1165,8 @@ export interface FleetLocalDescription extends SignedFleetMachineCard, FleetLoca
   swarms: FleetSwarmSummary[];
   /** FLUJO there could not save something for lack of room, and there is still none. */
   diskFull?: true;
+  /** Chats at work go on by themselves after this FLUJO restarts, as its owner chose. Older FLUJOs do not say. */
+  goesOnAfterRestart?: boolean;
   /** When a linked machine last used this one (status reads excluded). */
   lastFleetCallAt?: string;
   /** Parts that could not be read; everything else is still filled in. */

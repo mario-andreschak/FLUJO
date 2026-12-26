@@ -293,6 +293,7 @@ export default defineConfig([
     ignores: ['src/utils/oneAfterTheOther.ts', 'src/vendor/**'],
     rules: {
       'flujo/queue-through-helper': 'error',
+      'flujo/handoff-name-through-helper': 'error',
     },
   },
   {

@@ -124,7 +124,7 @@ describe('a machine whose description runs out of time', () => {
       card: link.card, signature: 'not-needed-for-this-view', busy: false,
       counts: { models: 1, agents: 0, tools: 0, chats: 0, runningChats: 0, personas: 0, swarms: 0 },
       resources: { models: [{ id: 'gpt', name: 'GPT' }], agents: [], tools: [], chats: [], personas: [] },
-      swarms: [],
+      swarms: [], goesOnAfterRestart: false,
     };
     mockFleetJson.mockResolvedValueOnce(description);
     const wasManaged = mockManagedState;
@@ -139,7 +139,7 @@ describe('a machine whose description runs out of time', () => {
 
   it('stays online and quiet with what it said before while the machine itself answers', async () => {
     const view = await viewAfterTimeout(laptopLink());
-    expect(view).toMatchObject({ state: 'online', slowDescriptionAt: new Date(started).toISOString(), resources: { models: 1 } });
+    expect(view).toMatchObject({ state: 'online', slowDescriptionAt: new Date(started).toISOString(), resources: { models: 1 }, goesOnAfterRestart: false });
     expect(view.problem).toBeUndefined();
   });
 

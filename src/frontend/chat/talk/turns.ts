@@ -1,4 +1,5 @@
 import isEqual from 'lodash/isEqual';
+import { waitsForItsTurn } from '@/shared/chatRun';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { AnsweredBy, ChatRun, Matter, MessagePage, StepLine, TurnBegin } from '@/shared/types/chatPage';
 import { SUBFLOW_TOOL_PREFIX } from '@/shared/utils/handoffNaming';
@@ -161,6 +162,11 @@ function createWork(isLive: boolean, done: number) {
     for (const step of steps.values()) if (!step.result && step.endedAt === undefined && isAsked(step)) take(step);
   };
 
+  /** The person has answered, and the agent only waits for its turn to read it. */
+  const passAnswered = () => {
+    for (const step of steps.values()) if (step.state === 'working' && stepLineOf(step).key === 'chat.step.askedYou') step.state = 'done';
+  };
+
   const addAnswer = (message: FlujoChatMessage, by: string | undefined) => {
     const { id, timestamp, subflowResult } = message;
     if (subflowResult) {
@@ -249,7 +255,7 @@ function createWork(isLive: boolean, done: number) {
     }
   };
 
-  return { parts, addSlot, addAnswer, addMachine, addResult, addFact, addGap, passMissing, takeAsked, finish, stepCount: () => count - decided };
+  return { parts, addSlot, addAnswer, addMachine, addResult, addFact, addGap, passMissing, takeAsked, passAnswered, finish, stepCount: () => count - decided };
 }
 
 function isHelperCall({ toolName }: TalkStep): boolean {
@@ -304,6 +310,7 @@ function workOf(
     work.addFact(step, () => step.startedAt >= allLoadedSince && !isOfEarlierTurn(step.id));
   }
   work.takeAsked(asked);
+  if (waitsForItsTurn(run)) work.passAnswered();
   const files = [begin, ...gaps.map(gap => gap.begin)].map(done => done?.files)
     .concat(messages.map(message => message.changedFiles))
     .reduce<TurnBegin['files']>(withFiles, []);

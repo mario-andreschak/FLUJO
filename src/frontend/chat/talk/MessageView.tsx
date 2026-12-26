@@ -72,7 +72,7 @@ function useMessageTime(timestamp: number): { time: string; when: string } {
   };
 }
 
-function SendingState({ own }: { own: OwnMessage }) {
+function SendingState({ own, isHeld }: { own: OwnMessage; isHeld?: boolean }) {
   const { t, formatNumber } = useI18n();
   const { onAction } = useTalk();
   const { clientId, state, why, problem, uploaded } = own;
@@ -92,7 +92,7 @@ function SendingState({ own }: { own: OwnMessage }) {
       data-failed={isFailed || undefined}
       role={problem || isFailed ? 'status' : undefined}
     >
-      <span>{words()}</span>
+      {!(isHeld && isOverSoon) && <span>{words()}</span>}
       <span className={styles.together}>
         {isFailed && <QuietButton onClick={() => onAction('try-again', clientId)}>{t('chat.talk.tryAgain')}</QuietButton>}
         <QuietButton onClick={() => onAction('edit', clientId)}>{t('chat.talk.edit')}</QuietButton>
@@ -110,11 +110,13 @@ interface MessageViewProps {
   /** It is being written, so there is nothing to do with it yet. */
   isOpen?: boolean;
   own?: OwnMessage;
+  /** What it waits for stands below it. */
+  isHeld?: boolean;
   /** Who writes it, where somebody else goes on. */
   name?: string;
 }
 
-export const MessageView = memo(function MessageView({ message, as, isOpen, own, name }: MessageViewProps) {
+export const MessageView = memo(function MessageView({ message, as, isOpen, own, isHeld, name }: MessageViewProps) {
   const { t } = useI18n();
   const { editor, meeting } = useTalk();
   const { time, when } = useMessageTime(message.timestamp);
@@ -167,7 +169,7 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own,
       </div>
       {message.meetingTo && <p className={styles.remark}>{t('chat.meeting.saidTo', { name: message.meetingTo.name })}</p>}
       {message.disabled && <p className={styles.remark}>{t('chat.talk.leftOut')}</p>}
-      {own && <SendingState own={own} />}
+      {own && <SendingState own={own} isHeld={isHeld} />}
       {hasActions && (
         <div className={styles.below}>
           {(isActive || menuAt) && (

@@ -6,12 +6,12 @@ import { APPROVAL_LEVELS, type ApprovalLevel } from '@/shared/types/approval';
 import styles from './Setup.module.css';
 
 /** How much the agent may do on its own. */
-export function LevelChooser({ level, onChange }: { level: ApprovalLevel; onChange: (level: ApprovalLevel) => void }) {
+export function LevelChooser({ level, onChange }: { level?: ApprovalLevel; onChange: (level: ApprovalLevel) => void }) {
   const { t } = useI18n();
   return (
     <RadioGroup
       aria-label={t('chat.box.level')}
-      value={level}
+      value={level ?? ''}
       onChange={event => onChange(event.target.value as ApprovalLevel)}
     >
       {APPROVAL_LEVELS.map(value => (

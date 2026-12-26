@@ -1,3 +1,4 @@
+import { isHandoffToolName } from '@/shared/utils/handoffNaming';
 import type OpenAI from 'openai';
 import { v4 as uuidv4 } from 'uuid';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -24,7 +25,7 @@ import { folderToTell } from '@/backend/execution/flow/workingFolder';
 import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 import { localOrigin } from '@/backend/services/fleet/localOrigin';
 import { patientFetch } from '@/backend/services/fleet/patientFetch';
-import { assertEveryToolCanRun, isHandoffName, runCallerTool } from './fleetCallerTools';
+import { assertEveryToolCanRun, runCallerTool } from './fleetCallerTools';
 import { FleetModelError } from './fleetModelError';
 import { readFleetResponse, type FleetApprovalRequest, type FleetFunctionCall, type FleetResponseOutcome } from './fleetResponsesClient';
 import { modelCallerOf } from './modelCaller';
@@ -486,7 +487,7 @@ export class FleetAdapter implements CompletionAdapter {
     signal: AbortSignal | undefined,
   ): Promise<Json[]> {
     const runSignal = signal ?? new AbortController().signal;
-    const steps = calls.filter(call => !isHandoffName(call.name));
+    const steps = calls.filter(call => !isHandoffToolName(call.name));
     if (steps.length) {
       turn.step(steps.map(call => {
         const decoded = input.toolNameMap?.[call.name];

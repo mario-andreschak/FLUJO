@@ -2,6 +2,7 @@
 
 import { useId } from 'react';
 import { FormControlLabel, MenuItem, Radio, RadioGroup, Stack, Switch, Typography } from '@mui/material';
+import { LevelChooser } from '@/frontend/chat/setup/LevelChooser';
 import { Field, Fold } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Flow } from '@/frontend/types/flow/flow';
@@ -10,6 +11,9 @@ import Condition from '../start/Condition';
 import type { AutomationDraft } from './automationDraft';
 
 const OVERLAPS: readonly OverlapStrategy[] = ['queue', 'skip', 'parallel', 'error'];
+/** The same three choices as in a chat. One that ends when it would have to ask has none of them. */
+const LEVELS = { auto: 'never', matters: 'matters', pause: 'ask', fail: undefined } as const;
+const POLICIES = { never: 'auto', matters: 'matters', ask: 'pause' } as const;
 const FOR_OTHERS = ['queue', 'skip', 'error'] as const;
 
 interface RulesPartProps {
@@ -34,12 +38,16 @@ function Choice({ label, help, checked, onChange }: { label: string; help: strin
 /** What most automations never need. The defaults lose no start. */
 export default function RulesPart({ draft, onChange, flows }: RulesPartProps) {
   const { t } = useI18n();
-  const { condition, overlapStrategy, startRestriction, superExclusive, emergency, nonExclusiveBehavior, saveConversations } = draft;
+  const { condition, overlapStrategy, startRestriction, superExclusive, emergency, nonExclusiveBehavior, saveConversations, approvalPolicy } = draft;
   const isAlone = startRestriction === 'exclusive';
   return (
     <Stack spacing={0.5}>
       <Fold title={t('automations.form.fold.condition')} defaultOpen={condition !== null}>
         <Condition condition={condition} onChange={next => onChange({ condition: next })} flows={flows} />
+      </Fold>
+      <Fold title={t('chat.box.level')} defaultOpen={approvalPolicy !== 'auto'}>
+        {approvalPolicy === 'fail' && <Typography variant="body2" sx={{ mb: 1 }}>{t('automations.form.endsWhenAsking')}</Typography>}
+        <LevelChooser level={LEVELS[approvalPolicy]} onChange={level => onChange({ approvalPolicy: POLICIES[level] })} />
       </Fold>
       <Fold title={t('automations.form.fold.overlap')} defaultOpen={overlapStrategy !== 'queue'}>
         <RadioGroup

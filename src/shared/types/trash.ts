@@ -13,7 +13,7 @@ export interface TrashEntry {
   parentId?: string;
   /** What it belonged to and is listed under, like the agent whose task this was. */
   ownerId?: string;
-  /** `more`: how many others were deleted together with the one the label names. `automations`: how many rest until it is back. */
+  /** `more`: how many others were deleted together with the one the label names. `automations`: how many rest until it is back. `starts`: how many starts of it were cleared. */
   counts?: Record<string, number>;
 }
 
@@ -30,6 +30,8 @@ export interface DeletedSummary {
   restingAutomations?: number;
   /** The AI that answers instead of the deleted one from now on, in this many agents. */
   standIn?: { name: string; agents: number };
+  /** Only this many waiting starts of it were cleared; it is still there itself. */
+  waitingStarts?: number;
 }
 
 /** Carries the summary on routes whose answer to a delete has no body. */

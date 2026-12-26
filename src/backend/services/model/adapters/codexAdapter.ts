@@ -1,3 +1,4 @@
+import { isHandoffToolName } from '@/shared/utils/handoffNaming';
 import { refusalText } from '@/backend/services/approvals/refusalText';
 import type { ToolDecision } from '@/shared/types/approval';
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
@@ -118,10 +119,6 @@ function buildReadableName(server: string, tool: string, used: Set<string>): str
   }
   used.add(name);
   return name;
-}
-
-function isHandoffName(name: string): boolean {
-  return name.startsWith('handoff_to_') || name === 'handoff';
 }
 
 function codexImageExtension(mimeType: string | undefined): string {
@@ -439,7 +436,7 @@ export class CodexAdapter implements CompletionAdapter {
       .filter(t => t.type === 'function')
       .map((t): BridgeTool => {
         const fnName = t.function.name;
-        const handoff = isHandoffName(fnName);
+        const handoff = isHandoffToolName(fnName);
         const decoded = toolNameMap?.[fnName];
         const localExec = localToolExecutors?.[fnName];
         const inputSchema = t.function.parameters as Record<string, unknown> | undefined;
