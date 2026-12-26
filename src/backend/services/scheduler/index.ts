@@ -7,6 +7,7 @@ import {
 import { hasExecutionExtensionContext } from '@/backend/execution/extensions';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError, getAuthorizedBundledFlujoWorkloadToolNames } from '@/backend/services/security/bundledFlujoWorkload';
 import isEqual from 'lodash/isEqual';
+import uniq from 'lodash/uniq';
 import { v4 as uuidv4 } from 'uuid';
 import { FILE_RECORD_ID_RULE, newRecordId } from '@/shared/recordId';
 import { createHash } from 'crypto';
@@ -89,6 +90,8 @@ import {
   type StableTerminalPublicationReceipt,
 } from './runHistory';
 import { runInfoOf } from './runInfo';
+import { inFolderOf, nameOfWorker, whoRuns } from './choicesOfAutomation';
+import { isGiven } from '@/backend/execution/flow/chatSetup/requestedSetup';
 import {
   listPersonaSchedulerProjections,
   markPersonaSchedulerProjectionAdmitted,
@@ -169,9 +172,15 @@ function hasOwn(value: object, field: PropertyKey): boolean {
 
 const appOf = ({ trigger }: PlannedExecution): string | undefined =>
   trigger.type === 'mcp-poll' || trigger.type === 'mcp-event' ? trigger.serverName : undefined;
+const appsOf = (execution: PlannedExecution): string[] =>
+  uniq([appOf(execution), ...(execution.given?.apps ?? []).map(({ server }) => server)].filter(app => app !== undefined));
 
-const withApp = (execution: PlannedExecution, serverName: string): PlannedExecution =>
-  ({ ...execution, trigger: { ...execution.trigger, serverName } as PlannedExecution['trigger'], updatedAt: new Date().toISOString() });
+const withApp = (execution: PlannedExecution, from: string, to: string): PlannedExecution => ({
+  ...execution,
+  ...(appOf(execution) === from ? { trigger: { ...execution.trigger, serverName: to } as PlannedExecution['trigger'] } : {}),
+  ...(execution.given?.apps ? { given: { ...execution.given, apps: execution.given.apps.map(app => app.server === from ? { ...app, server: to } : app) } } : {}),
+  updatedAt: new Date().toISOString(),
+});
 
 function runtimeConfiguration(execution: PlannedExecution): string {
   const config: Partial<PlannedExecution> = { ...execution };
@@ -1566,7 +1575,7 @@ export class SchedulerService {
   async renameApp(from: string, to: string): Promise<void> {
     const renamed = await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
       const file = await this.loadFile();
-      const changed = new Map(file.executions.filter(execution => appOf(execution) === from).map(execution => [execution, withApp(execution, to)]));
+      const changed = new Map(file.executions.filter(execution => appsOf(execution).includes(from)).map(execution => [execution, withApp(execution, from, to)]));
       if (changed.size > 0) {
         await lock.assertOwned();
         await this.saveFile({ ...file, executions: file.executions.map(execution => changed.get(execution) ?? execution) });
@@ -1610,11 +1619,9 @@ export class SchedulerService {
 
   /** Brings a deleted automation back. A new one under the same id keeps it; the old one then gets its own. */
   async restore(deleted: PlannedExecution, at: number): Promise<void> {
-    const app = appOf(deleted);
-    if (app) {
-      const [now] = await appNamesAsNow([app], at);
-      if (now !== app) deleted = withApp(deleted, now);
-    }
+    const apps = appsOf(deleted);
+    const now = await appNamesAsNow(apps, at);
+    apps.forEach((app, index) => { if (now[index] !== app) deleted = withApp(deleted, app, now[index]); });
     const restored = await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
       const file = await this.loadFile();
       const taken = file.executions.some((execution) => execution.id === deleted.id);
@@ -1804,8 +1811,17 @@ export class SchedulerService {
     if (input.folder && input.folder.trim().length > 120) {
       return 'Folder must be 120 characters or fewer';
     }
-    if (!input.flowId) {
-      return 'A flow is required';
+    if (!input.flowId && !input.modelId) {
+      return 'A flow or a model is required';
+    }
+    if (input.modelId !== undefined && typeof input.modelId !== 'string') {
+      return 'modelId must be the id of a model';
+    }
+    if (input.workFolder != null && typeof input.workFolder !== 'string') {
+      return 'workFolder must be the path of a folder, or null for none';
+    }
+    if (input.given !== undefined && !isGiven(input.given)) {
+      return 'given holds instructions, apps and options as the setup of a chat does';
     }
     if (input.personaId !== undefined && !EnduringAgentIdSchema.safeParse(input.personaId).success) {
       return 'Persona id must be a safe 1-64 character identifier';
@@ -3611,7 +3627,8 @@ export class SchedulerService {
         userTurn: true,
       } as const;
 
-      if (execution.personaId) {
+      const { personaId } = execution;
+      if (personaId) {
         // Persona work is admitted durably before execution. The dispatcher
         // resolves the immutable Behavior snapshot only after it owns the
         // Activity lease; the mutable planned-execution flowId is provenance
@@ -3624,8 +3641,8 @@ export class SchedulerService {
           throw new Error('Schedule changed before Persona dispatch');
         }
         await assertBundledFlujoWorkloadEffectCurrent();
-        const submission = await submitPersonaFlowDispatch({
-          personaId: execution.personaId,
+        const submission = await inFolderOf(execution, { conversationId, mode: 'conversation' }, () => submitPersonaFlowDispatch({
+          personaId,
           idempotencyKey: `planned:${execution.id}:${payload.deliveryId ?? runId}`,
           kind: scheduled ? 'scheduled' : 'triggered',
           source: {
@@ -3638,7 +3655,7 @@ export class SchedulerService {
           relationKey: `planned-execution:${execution.id}`,
           summary: `${execution.name}: ${payload.summary}`.slice(0, 20_000),
           flowInput,
-        });
+        }));
         const dispatch = await (await import('./whenAtRest')).dispatchAtRest(submission.dispatch);
         record = this.recordFromPersonaDispatch(execution, dispatch, {
           runId,
@@ -3667,10 +3684,10 @@ export class SchedulerService {
           await assertBundledFlujoWorkloadEffectCurrent();
           await this.markStarted(live, conversationId);
           const { whenAtRest } = await import('./whenAtRest');
-          const result = await whenAtRest(await runFlow({
-            flowId: execution.flowId,
+          const result = await inFolderOf(execution, flowInput, async () => whenAtRest(await runFlow({
+            ...await whoRuns(execution, conversationId),
             ...flowInput,
-          }));
+          })));
           record = await this.recordFromResult(execution, result, {
             runId,
             conversationId,
@@ -3689,6 +3706,7 @@ export class SchedulerService {
         status: 'error',
         ...whatStarted(payload),
         error: error instanceof Error ? error.message : String(error),
+        ...(error instanceof AutomationProblem ? { reason: error.reason } : {}),
       };
       log.error(`Run crashed for "${execution.name}":`, error);
     } finally {
@@ -3723,8 +3741,8 @@ export class SchedulerService {
    * approval inbox until somebody answers, and the run is saved for that. 'fail' ends the run instead. 'auto' asks
    * nothing itself, but a call that a step of the flow requires approval for never runs unasked.
    */
-  private async approvalOf({ approvalPolicy = 'auto', flowId }: PlannedExecution) {
-    const waits = approvalPolicy === 'matters' || (approvalPolicy === 'auto' && await this.flowHasStepApproval(flowId));
+  private async approvalOf({ approvalPolicy = 'auto', flowId, modelId }: PlannedExecution) {
+    const waits = approvalPolicy === 'matters' || (approvalPolicy === 'auto' && !modelId && await this.flowHasStepApproval(flowId));
     return {
       requireApproval: approvalPolicy === 'matters' ? approvalPolicy : approvalPolicy !== 'auto',
       onApprovalRequired: waits ? 'pause' : approvalPolicy,
@@ -3933,8 +3951,7 @@ export class SchedulerService {
     try {
       let flowName: string | undefined;
       try {
-        const { flowService } = await import('@/backend/services/flow');
-        flowName = (await flowService.getFlow(execution.flowId))?.name ?? undefined;
+        flowName = await nameOfWorker(execution);
       } catch (error) {
         log.debug(`Could not resolve flow name for pending approval (${execution.flowId}):`, error);
       }
@@ -4048,8 +4065,7 @@ export class SchedulerService {
   ): Promise<FlowRunEvent> {
     let flowName: string | undefined;
     try {
-      const { flowService } = await import('@/backend/services/flow');
-      flowName = (await flowService.getFlow(execution.flowId))?.name ?? undefined;
+      flowName = await nameOfWorker(execution);
     } catch (error) {
       log.debug(`Could not resolve flow name for run event (${execution.flowId}):`, error);
     }

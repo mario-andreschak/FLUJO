@@ -7,11 +7,13 @@ import type { SupportedLocale } from '@/frontend/i18n/locales';
 import { automationMapService } from '@/frontend/services/automationMap';
 import { flowService } from '@/frontend/services/flow';
 import { mcpService } from '@/frontend/services/mcp';
+import { ModelService } from '@/frontend/services/model';
 import { personasService } from '@/frontend/services/personas';
 import { plannedExecutionsService, type PlannedExecutionListEntry, type PlannedExecutionPatch } from '@/frontend/services/plannedExecutions';
 import { trashService } from '@/frontend/services/trash';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
 import type { Flow } from '@/frontend/types/flow/flow';
+import type { Model } from '@/shared/types/model';
 import type { Persona } from '@/shared/types/enduringAgent';
 import type { PlannedExecution, RunRecord } from '@/shared/types/plannedExecution';
 import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
@@ -40,11 +42,12 @@ export const flows = [{ id: 'research', name: 'Research assistant' }, { id: 'wri
 const emptyMap = { paused: false, flows: [], executions: [], relations: [], waves: [] } as unknown as AutomationMapResponse;
 
 /** A FLUJO that keeps what the page changes. */
-export function renderPage(saved: PlannedExecutionListEntry[], { address = '/automation/triggers', before, runs = [], map = emptyMap, locale = 'en', timezone, readFlows, withMemory = [], startsWithComputer = null }: {
+export function renderPage(saved: PlannedExecutionListEntry[], { address = '/automation/triggers', before, runs = [], map = emptyMap, locale = 'en', timezone, readFlows, withMemory = [], startsWithComputer = null, ais = [] }: {
   address?: string; /** Where the person was before. */ before?: string; runs?: RunRecord[]; map?: AutomationMapResponse; locale?: SupportedLocale; timezone?: string;
   /** For a window that knows no agents yet. */
   readFlows?: () => Promise<Flow[]>;
   withMemory?: Persona[];
+  ais?: Model[];
   /** `null` without the desktop app. */
   startsWithComputer?: boolean | null;
 } = {}) {
@@ -72,6 +75,7 @@ export function renderPage(saved: PlannedExecutionListEntry[], { address = '/aut
   jest.spyOn(automationMapService, 'load').mockResolvedValue(map);
   jest.spyOn(flowService, 'loadFlows').mockResolvedValue(readFlows ? [] : flows);
   if (readFlows) jest.spyOn(flowService, 'readFlows').mockImplementation(readFlows);
+  jest.spyOn(ModelService.prototype, 'tryLoadModels').mockResolvedValue(ais);
   jest.spyOn(personasService, 'list').mockResolvedValue(withMemory);
   jest.spyOn(mcpService, 'loadServerConfigs').mockResolvedValue([]);
   let starts = startsWithComputer;

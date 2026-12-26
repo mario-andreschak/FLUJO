@@ -7,6 +7,7 @@ import type { PlannedExecutionInput, PlannedExecutionPatch } from '@/frontend/se
 import {
   automationAiGate,
   mcpEventSource,
+  POLICY_OF_LEVEL,
   tellOf,
   validateAutomationAiGate,
   withoutLegacyAiGate,
@@ -18,6 +19,7 @@ import {
   type TriggerConfig,
   type TriggerType,
 } from '@/shared/types/plannedExecution';
+import { readLastSetup } from '@/frontend/chat/setup/lastSetup';
 import { ownTimeZone } from '@/utils/shared/timeZone';
 
 /** What a person fills in, before it is an automation. */
@@ -30,6 +32,10 @@ export interface AutomationDraft {
   flowId: string;
   personaId?: string;
   behaviorSlotKey?: string;
+  /** An AI that works without an agent. */
+  modelId?: string;
+  given?: PlannedExecution['given'];
+  workFolder?: string | null;
   prompt: string;
   tell: AutomationTell;
   approvalPolicy: NonNullable<PlannedExecution['approvalPolicy']>;
@@ -66,6 +72,9 @@ export function draftOf(execution?: PlannedExecution): AutomationDraft {
     flowId: execution?.flowId ?? '',
     personaId: execution?.personaId,
     behaviorSlotKey: execution?.behaviorSlotKey,
+    modelId: execution?.modelId,
+    given: execution?.given,
+    workFolder: execution?.workFolder,
     prompt: execution?.prompt ?? '',
     tell: execution ? tellOf(execution) : 'always',
     approvalPolicy: execution?.approvalPolicy ?? 'auto',
@@ -76,6 +85,12 @@ export function draftOf(execution?: PlannedExecution): AutomationDraft {
     emergency,
     nonExclusiveBehavior: execution?.nonExclusiveBehavior ?? 'queue',
   };
+}
+
+/** A new one begins with the folder of the last new chat, and asks when that one did. */
+export function newDraft(): AutomationDraft {
+  const { folder, level } = readLastSetup();
+  return { ...draftOf(), workFolder: folder?.path ?? null, ...(level ? { approvalPolicy: POLICY_OF_LEVEL[level] } : {}) };
 }
 
 /** The same work under its own name, with its own address and secrets. */
@@ -119,10 +134,10 @@ export function missingInStart(trigger: TriggerConfig): MissingInStart | undefin
 }
 
 /** The first thing FLUJO still needs to know. */
-export function missingIn({ trigger, condition, flowId }: AutomationDraft): Missing | undefined {
+export function missingIn({ trigger, condition, flowId, modelId }: AutomationDraft): Missing | undefined {
   const start = missingInStart(trigger);
   if (start) return start;
-  if (!flowId) return 'agent';
+  if (!flowId && !modelId) return 'agent';
   if (!validateAutomationAiGate(condition)) return undefined;
   return condition?.condition.trim() ? 'checker' : 'condition';
 }
@@ -146,8 +161,8 @@ export function inputOf({ condition, personaId, behaviorSlotKey, ...draft }: Aut
 }
 
 /** Says also what is no longer there, because a change leaves out what it does not name. */
-export function patchOf({ condition, personaId, behaviorSlotKey, ...draft }: AutomationDraft, name: string): PlannedExecutionPatch {
-  return { ...draft, name, aiGate: condition, personaId: personaId ?? null, behaviorSlotKey: (personaId && behaviorSlotKey) || null };
+export function patchOf({ condition, personaId, behaviorSlotKey, modelId, given, ...draft }: AutomationDraft, name: string): PlannedExecutionPatch {
+  return { ...draft, name, modelId: modelId ?? null, given: given ?? null, aiGate: condition, personaId: personaId ?? null, behaviorSlotKey: (personaId && behaviorSlotKey) || null };
 }
 
 /** Only what differs from what is saved, so what somebody else changed meanwhile stays. */

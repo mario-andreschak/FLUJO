@@ -12,7 +12,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { plannedExecutionsService, type PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
 import { whenText } from '@/frontend/utils/automationText';
-import { copyOf, draftOf } from './form/automationDraft';
+import { copyOf, draftOf, newDraft } from './form/automationDraft';
 import type { AutomationWork } from './form/AutomationForm';
 import AutomationSheet from './form/AutomationSheet';
 import ListTab from './page/ListTab';
@@ -40,7 +40,7 @@ export default function AutomationsPage() {
   const i18n = useI18n();
   const { t, tp } = i18n;
   const address = useAutomationAddress();
-  const { entries, paused, at, timezone, isStale, load, save, change, refused, forgetRefusal, setPaused, pauseInDoubt } = useAutomations();
+  const { entries, paused, at, timezone, folder, isStale, load, save, change, refused, forgetRefusal, setPaused, pauseInDoubt } = useAutomations();
   const { agents, names } = useAutomationNames(entries, timezone);
   const [isTrashOpen, setIsTrashOpen] = useState(false);
   /** The id the next new automation gets, so its form can show its address before it is saved. */
@@ -71,7 +71,7 @@ export default function AutomationsPage() {
     if (resumed && !resumed.isSaved) return resumed;
     const source = find(sourceId);
     if (sourceId && !source) return undefined;
-    const draft = source ? copyOf(source, t('automations.page.copyName', { name: source.name })) : draftOf();
+    const draft = source ? copyOf(source, t('automations.page.copyName', { name: source.name })) : newDraft();
     return { id: newId, isSaved: false, source, draft };
   };
   const work = workOf();
@@ -188,6 +188,7 @@ export default function AutomationsPage() {
         work={work}
         agents={agents}
         timezone={timezone}
+        standardFolder={folder}
         save={save}
         onLeft={leave}
         onSaved={saved}

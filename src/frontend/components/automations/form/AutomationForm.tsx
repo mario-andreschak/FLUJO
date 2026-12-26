@@ -13,8 +13,9 @@ import RunsWhileOpen from '../RunsWhileOpen';
 import { changesOf, inputOf, missingIn, patchOf, suggestedName, type AutomationDraft } from './automationDraft';
 import RulesPart from './RulesPart';
 import { useMemoryAgent } from './useMemoryAgent';
-import WhatPart, { useAgentChoices } from './WhatPart';
+import WhatPart, { doneBy, useFirstWorker, useWorkerChoices, workerOf } from './WhatPart';
 import WhenPart from './WhenPart';
+import WherePart from './WherePart';
 
 /** One automation while a person fills it in. */
 export interface AutomationWork {
@@ -36,13 +37,14 @@ export interface AutomationFormProps {
   onCancel: () => void;
   /** The time zone of FLUJO's computer. */
   timezone?: string;
+  /** Where an automation works that says nothing about it. */
+  standardFolder?: string;
   save: (send: () => Promise<SaveAnswer>) => Promise<SaveAnswer>;
 }
 
 const NO_FLOWS: readonly Flow[] = [];
-const NO_ONE: NonNullable<Agents['withMemory']> = [];
 
-export default function AutomationForm({ work, agents, onWork, onSaved, onCancel, timezone, save }: AutomationFormProps) {
+export default function AutomationForm({ work, agents, onWork, onSaved, onCancel, timezone, standardFolder, save }: AutomationFormProps) {
   const { t } = useI18n();
   const [opened] = useState(work);
   const [filledIn, setFilledIn] = useState(work.draft);
@@ -51,11 +53,13 @@ export default function AutomationForm({ work, agents, onWork, onSaved, onCancel
   const [refused, setRefused] = useState<string>();
   const whatPart = useRef<HTMLDivElement>(null);
   const known = agents.flows ?? NO_FLOWS;
-  const choices = useAgentChoices(known, agents.withMemory ?? NO_ONE);
-  const memoryAgent = useMemoryAgent(filledIn.personaId);
-  const skill = memoryAgent.skills?.find(({ key }) => key === filledIn.behaviorSlotKey);
-  const draft = memoryAgent.skills ? { ...filledIn, flowId: skill?.isReady ? skill.flowId : '' } : filledIn;
-  const agent = choices.find(({ id }) => id === (draft.personaId ?? draft.flowId))?.name;
+  const choices = useWorkerChoices(agents);
+  const first = useFirstWorker(choices);
+  const started = !work.isSaved && first && !workerOf(filledIn) ? { ...filledIn, ...doneBy(first, filledIn) } : filledIn;
+  const memoryAgent = useMemoryAgent(started.personaId);
+  const skill = memoryAgent.skills?.find(({ key }) => key === started.behaviorSlotKey);
+  const draft = memoryAgent.skills ? { ...started, flowId: skill?.isReady ? skill.flowId : '' } : started;
+  const agent = choices.find(({ id }) => id === workerOf(draft)?.id)?.name;
   const name = draft.name.trim() || suggestedName(draft, agent) || t(`automations.form.when.${draft.trigger.type}`);
   const isAskingSkills = Boolean(draft.personaId) && !memoryAgent.skills && !memoryAgent.isFailed;
   const missing = missingIn(draft);
@@ -97,6 +101,7 @@ export default function AutomationForm({ work, agents, onWork, onSaved, onCancel
       <div ref={whatPart}>
         <WhatPart draft={draft} onChange={change} choices={choices} agents={agents} memoryAgent={memoryAgent} isMissing={isAsked && missing === 'agent'} />
       </div>
+      <WherePart draft={draft} onChange={change} standardFolder={standardFolder} />
       <RulesPart draft={draft} onChange={change} flows={known} />
       <Field label={t('automations.form.name')} placeholder={name} help={t('automations.form.nameHelp')} value={draft.name} onChange={({ target }) => change({ name: target.value })} />
       {isAsked && missing && missing !== 'agent' && <Alert severity="error">{t(`automations.form.missing.${missing}`)}</Alert>}

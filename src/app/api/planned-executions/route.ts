@@ -6,6 +6,7 @@ import { getSchedulerService } from '@/backend/services/scheduler';
 import { flowService } from '@/backend/services/flow';
 import { appProblemOf } from '@/backend/services/flow/appsAgentsNeed';
 import { mcpService } from '@/backend/services/mcp';
+import { loadProjectState } from '@/backend/services/projects/projectStore';
 import { missingTargets } from '@/backend/services/scheduler/missingTargets';
 import { OWN_ZONE } from '@/backend/services/scheduler/ownZone';
 import { startBackendInBackground } from '@/backend/init';
@@ -40,14 +41,15 @@ async function GET_handler(request: Request) {
     const ownWork = all.filter(entry => !isPersonaControlledPlannedExecution(entry.execution));
     const entries = ownWork.length < all.length && assertLocalRequest(request, { strictLoopback: true }) ? ownWork : all;
     if (entries === all) startBackendInBackground();
-    const [missing, flows, apps] = await Promise.all([
-      missingTargets(entries.map(({ execution }) => execution)), flowService.loadFlows(), mcpService.loadServerConfigs(),
+    const [missing, flows, apps, projects] = await Promise.all([
+      missingTargets(entries.map(({ execution }) => execution)), flowService.loadFlows(), mcpService.loadServerConfigs(), loadProjectState(),
     ]);
     const appProblem = ({ execution }: typeof entries[number]) =>
-      isPersonaControlledPlannedExecution(execution) || !Array.isArray(apps) ? undefined : appProblemOf(execution.flowId, flows, apps);
+      isPersonaControlledPlannedExecution(execution) || !execution.flowId || !Array.isArray(apps) ? undefined : appProblemOf(execution.flowId, flows, apps);
     return json({
       paused,
       timezone: OWN_ZONE,
+      folder: projects.activeProject,
       executions: entries.map(entry => ({
         ...entry,
         ...(entry.execution.personaRetired || entry.execution.personaArchived ? {} : peopleOf(entry.execution.startedBy)),
@@ -87,7 +89,7 @@ async function POST_handler(request: NextRequest) {
       const status = result.conflict ? 409 : 400;
       return json({ error: result.error ?? 'Failed to create planned execution' }, status);
     }
-    const validation = await validateFlowAdvisory(result.execution.flowId);
+    const validation = result.execution.flowId ? await validateFlowAdvisory(result.execution.flowId) : undefined;
     return json({ execution: result.execution, status: scheduler.getStatus(result.execution), validation }, 201);
   } catch (error) {
     log.error('Error handling POST request', error);

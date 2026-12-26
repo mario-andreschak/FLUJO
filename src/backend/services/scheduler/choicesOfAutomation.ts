@@ -1,0 +1,71 @@
+/** An automation has the choices of a chat: who answers, with what, in which folder, and when it asks. */
+import type { FlowRunInput } from '@/backend/execution/flow/runFlowContract';
+import type { SharedState } from '@/backend/execution/flow/types';
+import { forgetFolderOfChat, placeInFolder, withFolderOfChat } from '@/backend/services/projects/chatFolder';
+import { AutomationProblem, POLICY_OF_LEVEL, type PlannedExecution } from '@/shared/types/plannedExecution';
+import { WorkspaceMutationError } from '@/utils/workspace';
+
+export type ChosenForAutomation = Pick<PlannedExecution, 'flowId' | 'modelId' | 'given' | 'workFolder' | 'approvalPolicy'>;
+
+/** What an automation takes over from the chat it is made in. Without `flowId` nobody answers there who could work alone. */
+export async function choicesOfChat(chat: SharedState): Promise<Omit<ChosenForAutomation, 'flowId'> & { flowId?: string }> {
+  const { setupOfChat } = await import('@/backend/execution/flow/chatSetup/setupOfChat');
+  const { answerer: { kind, id }, folder, level, instructions, apps, options } = await setupOfChat(chat.conversationId!, chat);
+  const isAi = kind === 'ai' || kind === 'choice';
+  const given = { ...(instructions ? { instructions } : {}), ...(apps.length > 0 ? { apps } : {}), ...(options ? { options } : {}) };
+  return {
+    ...(id && isAi ? { flowId: '', modelId: id } : id && kind === 'agent' ? { flowId: id } : {}),
+    ...(Object.keys(given).length > 0 ? { given } : {}),
+    workFolder: folder?.path ?? null,
+    approvalPolicy: POLICY_OF_LEVEL[level],
+  };
+}
+
+/** Who does this run, as the chat of the run will keep it. */
+export async function whoRuns(
+  { name, flowId, modelId, given }: PlannedExecution,
+  conversationId: string,
+): Promise<Pick<FlowRunInput, 'flowId' | 'flowDefinition' | 'modelOverrides' | 'chosen'>> {
+  if (!modelId && !given) return { flowId };
+  const [{ prepareSetup }, { emptyChat }, { modelService }, { standInModel }] = await Promise.all([
+    import('@/backend/execution/flow/chatSetup/prepareSetup'), import('@/backend/execution/flow/chatSetup/createChat'),
+    import('@/backend/services/model'), import('@/utils/shared/flowModelReplacement'),
+  ]);
+  const models = modelId ? await modelService.loadModels() : [];
+  const ai = models.some(({ id }) => id === modelId) ? modelId : standInModel(models)?.id ?? modelId;
+  const { flowSnapshot, modelOverrides, chosen } = await prepareSetup(conversationId, emptyChat(conversationId, name), {
+    answerer: ai ? { kind: 'ai', id: ai, name: '' } : { kind: 'agent', id: flowId, name: '' },
+    apps: [], level: 'never', ...given,
+  });
+  return { ...(flowSnapshot ? { flowDefinition: flowSnapshot } : { flowId }), ...(modelOverrides ? { modelOverrides } : {}), ...(chosen ? { chosen } : {}) };
+}
+
+/** The run works in the folder of its automation. One that keeps no chat leaves no note about it either. */
+export async function inFolderOf<T>(
+  { workFolder }: PlannedExecution,
+  { conversationId, mode }: Pick<FlowRunInput, 'mode'> & { conversationId: string },
+  run: () => Promise<T>,
+): Promise<T> {
+  if (workFolder === undefined) return run();
+  const folder = workFolder === null ? null : await placeInFolder(workFolder).catch((error: unknown) => {
+    if (!(error instanceof WorkspaceMutationError)) throw error;
+    throw new AutomationProblem(`It cannot work in "${workFolder}": ${error.message}`, { kind: 'folder-gone', folder: workFolder });
+  });
+  await withFolderOfChat(conversationId, folder, async () => undefined);
+  try {
+    return await run();
+  } finally {
+    if (mode === 'ephemeral') await forgetFolderOfChat(conversationId);
+  }
+}
+
+/** What the agent or the AI of an automation is called. */
+export async function nameOfWorker({ flowId, modelId }: PlannedExecution): Promise<string | undefined> {
+  if (modelId) {
+    const { modelService } = await import('@/backend/services/model');
+    const model = (await modelService.loadModels()).find(({ id }) => id === modelId);
+    return model && (model.displayName || model.name);
+  }
+  const { flowService } = await import('@/backend/services/flow');
+  return (await flowService.getFlow(flowId))?.name;
+}

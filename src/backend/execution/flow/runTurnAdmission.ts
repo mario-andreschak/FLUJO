@@ -67,6 +67,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
       sharedState.flowSnapshot = input.flowDefinition;
       sharedState.flowId = input.flowDefinition.id;
     }
+    if (input.chosen) sharedState.chosen = input.chosen;
     // Resolve the flow: prefer an explicit flowId, else the "flow-<name>" model.
     let resolvedFlowId = input.flowDefinition ? input.flowDefinition.id : input.flowId;
     let resolvedFlow: Flow | undefined;

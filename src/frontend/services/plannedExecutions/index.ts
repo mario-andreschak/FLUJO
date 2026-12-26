@@ -44,6 +44,8 @@ export interface PlannedExecutionListEntry extends PeopleOfAutomation {
 export interface PlannedExecutionListResponse {
   /** The time zone of the computer where FLUJO runs. */
   timezone?: string;
+  /** Where an automation works that names no folder. */
+  folder?: string;
   paused: boolean;
   executions: PlannedExecutionListEntry[];
 }
@@ -74,14 +76,16 @@ export type PlannedExecutionInput = Omit<
 };
 
 /**
- * Updates accept null for the two Persona routing fields so a JSON client can
+ * Updates accept null for who does the work so a JSON client can
  * deliberately switch an existing Persona Automation back to a Flow. The API
  * translates null to the scheduler's existing undefined-as-clear semantics.
  */
 export type PlannedExecutionPatch = Omit<
   Partial<PlannedExecutionInput>,
-  'personaId' | 'behaviorSlotKey'
+  'personaId' | 'behaviorSlotKey' | 'modelId' | 'given'
 > & {
+  modelId?: string | null;
+  given?: PlannedExecution['given'] | null;
   personaId?: string | null;
   behaviorSlotKey?: string | null;
 };

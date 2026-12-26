@@ -1,6 +1,7 @@
 import type { AppProblem } from '@/shared/types/execution/errors';
 import type { UsageTotals } from '@/shared/types/execution/events';
 import type { WorkerRecoveryStatus } from './workerRecovery';
+import type { ChatSetup } from '@/shared/types/chatPage';
 import { isAtMostDaily } from '@/utils/shared/cron';
 
 /**
@@ -301,6 +302,9 @@ export const tellOf = ({ tell, saveConversations }: Pick<PlannedExecution, 'tell
 
 const DAY_MS = 24 * 60 * 60_000;
 
+/** When an automation asks, in the levels of a chat. */
+export const POLICY_OF_LEVEL = { never: 'auto', matters: 'matters', ask: 'pause' } as const satisfies Record<ChatSetup['level'], PlannedExecution['approvalPolicy']>;
+
 /** One start of the day or the week is worth making up for. Of many a day the next one comes soon anyway. */
 export const catchesUp = ({ catchUp, cron }: Pick<ScheduleTriggerConfig, 'catchUp' | 'cron'>): boolean => catchUp ?? isAtMostDaily(cron);
 
@@ -334,8 +338,14 @@ export interface PlannedExecution {
   /** Starred by the user, so it stands at the top of the list. */
   favorite?: boolean;
   enabled: boolean;
-  /** The flow to run when the trigger fires. */
+  /** The flow to run when the trigger fires. Empty when an AI does the work. */
   flowId: string;
+  /** The AI that does the work when no agent does. Another one stands in for it when it is gone, as in a chat. */
+  modelId?: string;
+  /** What the chat it was made in gives whoever answers there. */
+  given?: Partial<Pick<ChatSetup, 'instructions' | 'apps' | 'options'>>;
+  /** The folder it works in, `null` for none. Missing on older ones: the folder chosen for new chats. */
+  workFolder?: string | null;
   /**
    * Optional trusted Persona target. When present the scheduler admits work to
    * this Persona's durable mailbox and the claimed Behavior revision, not the
@@ -480,6 +490,7 @@ export type AutomationReason =
   /** An app of the agent does not run, and the person of the automation may not start it. */
   | { kind: 'host-only' }
   | { kind: 'agent-gone' }
+  | { kind: 'folder-gone'; folder: string }
   | { kind: 'had-to-ask' }
   | { kind: 'ai-signed-out'; modelId?: string }
   | { kind: 'ai-limit'; modelId?: string }

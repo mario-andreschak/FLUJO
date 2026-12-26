@@ -138,6 +138,11 @@ export async function writeChatProjectRecord(chatId: string, binding: ChatProjec
   await runInWriteChain(chainKey(chatId), () => writeFileAtomic(bindingFile(chatId), serialize(binding)));
 }
 
+export async function removeChatProjectRecord(chatId: string): Promise<void> {
+  if (!isStorableChatId(chatId)) return;
+  await runInWriteChain(chainKey(chatId), () => fs.rm(bindingFile(chatId), { force: true }));
+}
+
 /**
  * Store a first choice only when the chat has none yet, checked inside the
  * chat's write queue so a choice made meanwhile is never overwritten.
