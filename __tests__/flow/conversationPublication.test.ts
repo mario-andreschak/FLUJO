@@ -41,7 +41,7 @@ it('group-commits a burst of events into one ordered write', async () => {
   const head = publishConversation('burst', null, async () => blocked.promise);
   const writes: number[][] = [];
   const pending = Array.from({ length: 150 }, (_, index) =>
-    publishConversationBatch('burst', { index }, async owned => { writes.push(owned.map(item => item.index)); }));
+    publishConversationBatch('burst', { index }, async take => { writes.push(take().map(item => item.index)); }));
   expect(new Set(pending).size).toBe(1);
   expect(getConversationPublicationDiagnostics()).toMatchObject({ owners: 2, openBatches: 1 });
   blocked.release(); await Promise.all([head, ...pending]);
@@ -51,29 +51,38 @@ it('group-commits a burst of events into one ordered write', async () => {
 it('never lets a batch overtake a later publication or join a write already in progress', async () => {
   const blocked = gate(); const order: string[] = [];
   const head = publishConversation('order', null, async () => blocked.promise);
-  const first = publishConversationBatch('order', 'a', async owned => { order.push(...owned); });
+  const first = publishConversationBatch('order', 'a', async take => { order.push(...take()); });
   const between = publishConversation('order', null, async () => { order.push('snapshot'); });
-  const second = publishConversationBatch('order', 'b', async owned => { order.push(...owned); });
+  const second = publishConversationBatch('order', 'b', async take => { order.push(...take()); });
   expect(second).not.toBe(first);
   blocked.release(); await Promise.all([head, first, between, second]);
   expect(order).toEqual(['a', 'snapshot', 'b']);
 
   const writing = gate(); const writes: string[][] = [];
-  const started = publishConversationBatch('started', 'x', async owned => { writes.push([...owned]); await writing.promise; });
+  const started = publishConversationBatch('started', 'x', async take => { writes.push([...take()]); await writing.promise; });
   await new Promise(resolve => setImmediate(resolve));
-  const later = publishConversationBatch('started', 'y', async owned => { writes.push([...owned]); });
+  const later = publishConversationBatch('started', 'y', async take => { writes.push([...take()]); });
   expect(later).not.toBe(started);
   writing.release(); await Promise.all([started, later]);
   expect(writes).toEqual([['x'], ['y']]);
+});
+
+it('writes what is said while a batch waits for its right to write together with it', async () => {
+  const right = gate(); const writes: string[][] = [];
+  const first = publishConversationBatch('waiting', 'x', async take => { await right.promise; writes.push([...take()]); });
+  await new Promise(resolve => setImmediate(resolve));
+  expect(publishConversationBatch('waiting', 'y', async take => { writes.push([...take()]); })).toBe(first);
+  right.release(); await first;
+  expect(writes).toEqual([['x', 'y']]);
 });
 
 it('only batches items committed by the same owner', async () => {
   const blocked = gate(); const writes: string[][] = [];
   const head = publishConversation('owners', null, async () => blocked.promise);
   const runA = {}, runB = {};
-  const a = publishConversationBatch('owners', 'a1', async owned => { writes.push([...owned]); }, runA);
-  expect(publishConversationBatch('owners', 'a2', async owned => { writes.push([...owned]); }, runA)).toBe(a);
-  const b = publishConversationBatch('owners', 'b1', async owned => { writes.push([...owned]); }, runB);
+  const a = publishConversationBatch('owners', 'a1', async take => { writes.push([...take()]); }, runA);
+  expect(publishConversationBatch('owners', 'a2', async take => { writes.push([...take()]); }, runA)).toBe(a);
+  const b = publishConversationBatch('owners', 'b1', async take => { writes.push([...take()]); }, runB);
   expect(b).not.toBe(a);
   blocked.release(); await Promise.all([head, a, b]);
   expect(writes).toEqual([['a1', 'a2'], ['b1']]);

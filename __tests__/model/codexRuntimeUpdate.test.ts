@@ -6,7 +6,8 @@ const mockRun = jest.fn();
 let mockWorkspace: string;
 let mockBundled: string;
 jest.mock('node:child_process', () => ({ execFile: Object.assign(jest.fn(), {
-  [Symbol.for('nodejs.util.promisify.custom')]: (...args: unknown[]) => mockRun(...args),
+  [Symbol.for('nodejs.util.promisify.custom')]: async (file: string, ...args: unknown[]) =>
+    file.endsWith('powershell.exe') ? { stdout: '639000000000000000' } : mockRun(file, ...args),
 }) }));
 jest.mock('@/utils/workspace', () => ({ getWorkspaceDataDir: () => mockWorkspace }));
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({ info: jest.fn(), warn: jest.fn() }) }));

@@ -998,14 +998,14 @@ async function syncState(personaId: string): Promise<PersonaRuntimeEventLogState
 const enqueue = <T>(personaId: string, task: () => Promise<T>): Promise<T> =>
   oneAfterTheOther(appendChains, cacheKey(personaId), task);
 
-async function appendRecord(
+async function appendRecords(
   personaId: string,
   state: PersonaRuntimeEventLogState,
-  event: PersonaRuntimeEvent,
+  events: readonly PersonaRuntimeEvent[],
 ): Promise<number> {
-  const record = `${state.needsSeparator ? '\n' : ''}${JSON.stringify(event)}\n`;
-  await fs.appendFile(segmentPath(personaId, state.activeSegmentName), record, 'utf8');
-  return Buffer.byteLength(record, 'utf8');
+  const records = `${state.needsSeparator ? '\n' : ''}${events.map((event) => `${JSON.stringify(event)}\n`).join('')}`;
+  await fs.appendFile(segmentPath(personaId, state.activeSegmentName), records, 'utf8');
+  return Buffer.byteLength(records, 'utf8');
 }
 
 async function rotateIfNeeded(
@@ -1075,32 +1075,45 @@ export async function appendPersonaRuntimeEvent(
   personaId: string,
   value: unknown,
 ): Promise<AppendPersonaRuntimeEventResult> {
+  return (await appendPersonaRuntimeEvents(personaId, [value]))[0];
+}
+
+/** Appends several events in one go. An event that was appended before is left out. */
+export async function appendPersonaRuntimeEvents(
+  personaId: string,
+  values: readonly unknown[],
+): Promise<AppendPersonaRuntimeEventResult[]> {
   assertSafeCollectionId(personaId);
-  const raw = RawPersonaRuntimeEventSchema.parse(value);
+  const raws = values.map((value) => RawPersonaRuntimeEventSchema.parse(value));
   return withPersonaRuntimeLock(eventWriterLockId(personaId), () =>
     enqueue(personaId, async () => {
       await assertEventLogNotDeleting(personaId);
       const state = await syncState(personaId);
-      const existing = state.recentEventIds.get(raw.eventId);
-      if (existing) return { event: existing, appended: false };
-
-      const event = PersonaRuntimeEventSchema.parse({
-        ...raw,
-        version: PERSONA_RUNTIME_EVENT_VERSION,
-        workspaceId: getCurrentWorkspace(),
-        personaId,
-        seq: state.nextSeq,
-        timestamp: runtimeClock.now(),
+      const fresh = new Map<string, PersonaRuntimeEvent>();
+      const results = raws.map((raw): AppendPersonaRuntimeEventResult => {
+        const existing = state.recentEventIds.get(raw.eventId) ?? fresh.get(raw.eventId);
+        if (existing) return { event: existing, appended: false };
+        const event = PersonaRuntimeEventSchema.parse({
+          ...raw,
+          version: PERSONA_RUNTIME_EVENT_VERSION,
+          workspaceId: getCurrentWorkspace(),
+          personaId,
+          seq: state.nextSeq + fresh.size,
+          timestamp: runtimeClock.now(),
+        });
+        fresh.set(raw.eventId, event);
+        return { event, appended: true };
       });
+      if (!fresh.size) return results;
+      const events = [...fresh.values()];
       let bytesWritten: number;
       try {
-        bytesWritten = await appendRecord(personaId, state, event);
+        bytesWritten = await appendRecords(personaId, state, events);
       } catch (error) {
         logStates.delete(cacheKey(personaId));
         try {
           const recovered = await syncState(personaId);
-          const durable = recovered.recentEventIds.get(raw.eventId);
-          if (durable) return { event: durable, appended: true };
+          if (events.every(({ eventId }) => recovered.recentEventIds.get(eventId))) return results;
         } catch {
           // Preserve the append error; a retry will reconcile from disk.
         }
@@ -1109,13 +1122,13 @@ export async function appendPersonaRuntimeEvent(
       state.parsedBytes += state.tailBytes.length + bytesWritten;
       state.tailBytes = EMPTY_BUFFER;
       state.needsSeparator = false;
-      state.nextSeq = event.seq + 1;
-      state.activeEventCount += 1;
-      state.recentEventIds.remember(event);
+      state.nextSeq += events.length;
+      state.activeEventCount += events.length;
+      events.forEach((event) => state.recentEventIds.remember(event));
       const active = state.manifest.segments[state.manifest.segments.length - 1];
       active.eventCount = state.activeEventCount;
       active.bytes = state.parsedBytes;
-      active.lastSeq = event.seq;
+      active.lastSeq = state.nextSeq - 1;
       state.manifest.nextSeq = state.nextSeq;
       if (state.dev === UNKNOWN_FILE_IDENTITY) {
         try {
@@ -1132,7 +1145,7 @@ export async function appendPersonaRuntimeEvent(
       }
       await rotateIfNeeded(personaId, state);
       cacheLogState(cacheKey(personaId), state);
-      return { event, appended: true };
+      return results;
     })
   );
 }
