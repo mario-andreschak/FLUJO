@@ -268,7 +268,7 @@ async function undoFiles(change: MachineChange): Promise<string[]> {
   return left.map(file => path.relative(change.itemId, file));
 }
 
-async function settle(change: MachineChange, filesLeft: readonly string[] = []): Promise<void> {
+async function settle(change: MachineChange, filesLeft: string[] = []): Promise<void> {
   if (filesLeft.length > 0) await keepOnlyFiles(change.id, filesLeft);
   else await forgetMachineChanges(change.kind, [change.itemId]);
 }
