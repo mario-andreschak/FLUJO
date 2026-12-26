@@ -1056,6 +1056,10 @@ repeated in one direction, not a merge:
 - What was replaced is listed there under "Changed by other machines", where
   "Undo" brings the old one back, settings included.
 - Deleting something here deletes nothing there.
+- An app that gets another name here gets it there too, together with the
+  agents that use it there. The item goes over with the name it had when it
+  last went over (`formerly`). An app that was changed there keeps its name
+  until "Replace there"; "Undo" there brings the old name back.
 - Two machines may keep each other in step. The receiver writes down the
   sender's fingerprint, so nothing goes back and forth.
 - Keys and passwords go along only after the person said yes for this machine;
