@@ -12,7 +12,6 @@ process.on('message', message => {
   const names = ['events-legacy', 'events-modern'];
   process.send?.({ type: 'subscription-state', requestId: message.requestId, servers: names.map(name => ({
     name, connected: registries?.get('clients')?.has(name) ?? false,
-    pendingUris: [...(registries?.get('pendingResourceUpdates')?.get(name) ?? [])],
   })) });
 });
 startServer({ dir: process.cwd(), isDev: false, hostname: '127.0.0.1', port: Number(process.argv[2]), allowRetry: false })
