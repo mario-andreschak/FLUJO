@@ -298,7 +298,7 @@ describe('Progress', () => {
       server.addChat({ ...stopped, id: 'alone', title: 'Alone' });
       server.addChat({ ...stopped, id: 'c-rita', title: 'rita' });
       reads.give('GET /api/ultrateam', () => ({ teams: [{
-        teamId: 't', conversationId: 'a', goal: 'Fast', status: 'stopped', createdAt: 1, messages: [], tasks: [],
+        teamId: 't', conversationId: 'a', goal: 'Fast', status: 'stopped', createdAt: 1, tasks: [],
         members: [{ name: 'rita', role: 'reviewer', state: 'stopped', childConversationId: 'c-rita', turns: 1, unread: 0 }],
       } satisfies UltrateamView] }));
     });

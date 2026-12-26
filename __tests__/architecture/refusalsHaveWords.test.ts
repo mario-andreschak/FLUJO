@@ -80,7 +80,7 @@ describe('a page can tell the person every reason FLUJO names', () => {
       .map((file) => fs.readFileSync(file, 'utf8')).join('\n');
     const beginnings = [...new Set([...server.matchAll(/refusal\(`([\w-]+-)\$\{/g)].map(([, beginning]) => beginning))];
     const isGiven = (code: string) => server.includes(`'${code}'`)
-      || beginnings.some((beginning) => code.startsWith(beginning) && server.includes(`'${code.slice(beginning.length)}'`));
+      || beginnings.some((beginning) => code.startsWith(beginning) && new RegExp(`'${code.slice(beginning.length)}'|\\b${code.slice(beginning.length)}:`).test(server));
     expect(PROBLEM_CODES.filter((code) => !isGiven(code))).toEqual([]);
   });
 
