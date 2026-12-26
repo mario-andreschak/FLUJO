@@ -2,6 +2,7 @@
 import type { ComponentProps } from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { ChatPage } from '@/frontend/chat/ChatPage';
+import { AppFrame } from '@/frontend/components/ui';
 import type { SetupComputer } from '@/frontend/chat/setup/connecting';
 import type { SetupServices } from '@/frontend/chat/setup/services';
 import { NEW_CHAT } from '@/frontend/chat/store';
@@ -186,6 +187,23 @@ test('on a computer without an AI the main ways stand right there, and the messa
   expect(sheet.getAllByRole('button', { name: /key/ })[0].textContent).toMatch(/^Claude/);
   fireEvent.click(sheet.getByRole('button', { name: 'Back' }));
   expect(sheet.getByRole('button', { name: /^Google Antigravity/ })).toBeTruthy();
+});
+
+test('Antigravity is only asked for its sign-in after a press, because it can open the page of Google', async () => {
+  const checkGoogleSignIn = jest.fn(async () => undefined);
+  const connectSubscription = jest.fn(async () => undefined);
+  await start({ isNew: true, services: { subscriptions: async () => [], checkGoogleSignIn, connectSubscription } });
+  write('Hello');
+  send();
+  const ways = within(await question());
+  fireEvent.click(await ways.findByRole('button', { name: 'All ways' }));
+  const sheet = await sheetOf('Connect an AI');
+  fireEvent.click(await sheet.findByRole('button', { name: /^Google Antigravity/ }));
+  expect(await sheet.findByRole('button', { name: 'Sign in with Google' })).toBeTruthy();
+  expect(checkGoogleSignIn).not.toHaveBeenCalled();
+  fireEvent.click(sheet.getByRole('button', { name: 'I am signed in' }));
+  expect(await sheet.findByText(/^FLUJO does not see your sign-in yet\./)).toBeTruthy();
+  expect(connectSubscription).toHaveBeenCalledWith('antigravity-cli');
 });
 
 test('a program that is here without a sign-in does not hide the other ways, and stands there once', async () => {
@@ -862,7 +880,17 @@ test('a meeting that could not finish offers no "Try again", which is for chats'
   const card = within((await region()).getByRole('group', { name: 'Talk' }));
   expect(card.getByRole('heading', { name: /^Nobody could answer\./ })).toBeTruthy();
   expect(card.queryByRole('button', { name: 'Try again' })).toBeNull();
+  expect(card.getByRole('link', { name: 'Open the meeting' }).getAttribute('href')).toBe('/chat?conversation=Talk');
   expect(card.getByRole('button', { name: 'Put away' })).toBeTruthy();
+});
+
+test('a meeting that could not finish for a reason nobody knows says what the person can do there', async () => {
+  const server = failedChats();
+  server.addChat({ id: 'Talk', title: 'Talk', source: 'meeting', status: 'error', finishedAt: 5, lastError: { message: 'x' } });
+  await start({ server });
+  const card = within((await region()).getByRole('group', { name: 'Talk' }));
+  expect(card.getByText('In the meeting you see what happened and can let it go on.')).toBeTruthy();
+  expect(card.queryByText(/Try again/)).toBeNull();
 });
 
 test('a question of a chat that could not finish stands there as a question', async () => {
@@ -978,6 +1006,23 @@ test.each([[false, 'search'], [true, 'body']])('who chooses who answers can type
   const sheet = await sheetOf('Who answers');
   const search = sheet.getByRole('searchbox');
   await waitFor(() => expect(document.activeElement === search).toBe(focused === 'search'));
+  giveBack();
+});
+
+test.each([true, false])('says how far chats of other apps are where the list of chats is out of sight (phone: %s)', async isPhone => {
+  const giveBack = stubMatchMedia(query => !isPhone && query.includes('min-width'));
+  const usualFetch = global.fetch;
+  const imports = [{ id: 'j', createdAt: 1, state: 'running', progress: 0.42, came: [], alreadyHere: 0, damaged: 0, notRead: [] }];
+  const looks = jest.fn(() => ({ imports }));
+  global.fetch = jest.fn(async (address: unknown) => (
+    { ok: true, status: 200, json: async () => String(address).split('?')[0] === '/api/chat-imports' ? looks() : {} } as Response
+  ));
+  window.history.replaceState(null, '', '/');
+  await showPart(<AppFrame column={null} waiting={0} isWorld={false}><ChatPage /></AppFrame>);
+  await screen.findByRole('button', { name: 'Who answers: Claude Sonnet' });
+  if (isPhone) await screen.findByRole('button', { name: 'Bringing in chats, 42%' });
+  expect(looks.mock.calls.length > 0).toBe(isPhone);
+  global.fetch = usualFetch;
   giveBack();
 });
 

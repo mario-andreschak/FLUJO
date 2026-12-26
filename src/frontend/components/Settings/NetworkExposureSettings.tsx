@@ -3,17 +3,20 @@
 import React, { useState } from 'react';
 import { Alert, Box } from '@mui/material';
 import { sandboxEndpointCache } from '@/frontend/components/Chat/appViewEndpoints';
+import { StartAgain } from '@/frontend/components/NewVersion/StartAgain';
 import WhenRead from '@/frontend/components/shared/WhenRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReading } from '@/frontend/hooks/useReading';
 import NotSaved from '@/frontend/components/shared/NotSaved';
 import { request } from '@/frontend/utils/request';
+import type { ChangeTopic } from '@/shared/types/changes';
 import type { ExposureMode, NetworkExposure } from '@/shared/types/storage';
 import { TurnOnForm } from './accounts/SignIn';
 import { ChoiceRow, SwitchRow } from './SavedRow';
 import ServerAddressField from './ServerAddressField';
 
 const ADDRESS = '/api/network-exposure';
+const VERSIONS: readonly ChangeTopic[] = ['versions'];
 
 const EXPLANATIONS = {
   localhost: 'settings.network.localhostDescription',
@@ -30,7 +33,7 @@ function reloadWholePage() {
 /** Who can open this FLUJO: this computer, the devices at home, or everybody. */
 export default function NetworkExposureSettings({ reloadPage = reloadWholePage }: { open?: boolean; reloadPage?: () => void }) {
   const { t } = useI18n();
-  const reading = useReading<NetworkExposure>(ADDRESS);
+  const reading = useReading<NetworkExposure>(ADDRESS, request, VERSIONS);
   const [waiting, setWaiting] = useState<ExposureMode>();
   const [notSaved, setNotSaved] = useState<unknown>();
   const running = reading.value;
@@ -82,7 +85,7 @@ export default function NetworkExposureSettings({ reloadPage = reloadWholePage }
           <TurnOnForm reloadPage={() => void saveWhatWaits()} />
         </Box>
       )}
-      {!needsSignIn && running.active !== chosen && <Alert severity="info">{t('settings.network.restartRequired')}</Alert>}
+      {!needsSignIn && running.active !== chosen && <Box sx={{ mt: 1 }}><StartAgain why={t('settings.network.restartRequired')} /></Box>}
       {running.installMode === 'container' && isOpen && <Alert severity="warning" sx={{ mt: 1 }}>{t('settings.network.containerPorts')}</Alert>}
       {needsAppViewAddress && (
         <ServerAddressField

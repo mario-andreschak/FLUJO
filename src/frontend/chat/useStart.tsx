@@ -3,6 +3,8 @@
 import { useCallback, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useCanUseFolders, useMay } from '@/frontend/access/rights';
 import { BringInLine } from '@/frontend/components/BringIn/BringInLine';
+import { ComingInLine } from '@/frontend/components/BringIn/ComingInLine';
+import { useFrame } from '@/frontend/components/ui';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { useKeyChange, useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -61,6 +63,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
 }): Start {
   const { t } = useI18n();
   const isInside = useBrowserValue(isInsideOtherPage, false);
+  const column = useFrame()?.column;
   const tried = useBrowserValue(triedAgent, undefined);
   const { changeDraft, getState } = useChatActions();
   const { isLooking, beginMeeting, leaveMeeting, ...inHand } = useSetupOfNewChat(isShown);
@@ -140,6 +143,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
           </div>
         )}
         {tried !== undefined && <PartToTry agent={tried} inHand={inHand} onWrite={text => { changeDraft(NEW_CHAT, { text }); box.current?.focus(); }} onOpenChat={onOpenChat} />}
+        {column && column !== 'open' && <ComingInLine />}
         {!isInside && !isAsking && <BringInLine />}
         {!isInside && <StartNews isAsking={isAsking} onAsk={writeAbout} onOpenChat={onOpenChat} />}
         <SetupSheet

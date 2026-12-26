@@ -88,11 +88,13 @@ export function useListWindow(scroller: HTMLElement | null, { name, isWhole, lay
     };
   }, [scroller, list, look]);
 
-  /** Whether the row could be brought into view. */
+  /** Whether the row could be brought into view. The heading of its group may stand still above the rows. */
   const showRow = useCallback((row: PlacedRow, where?: 'at the top'): boolean => {
-    if (!scroller || !list) return false;
+    if (!scroller || !list || !last.current) return false;
     const { from, to } = lookAt(scroller, list);
-    const top = row.place === 0 ? 0 : row.top;
+    const { rows, groups } = last.current.shown.layout;
+    const { top: groupTop, first } = groups[row.group];
+    const top = row.top - (rows[first].top - groupTop);
     if (top < from || where) scrollOn(scroller, top - from);
     else if (row.top + row.height > to) scrollOn(scroller, row.top + row.height - to);
     look(scroller, list);

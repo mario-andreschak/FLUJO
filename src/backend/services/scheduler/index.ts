@@ -60,7 +60,7 @@ import type { McpEventOccurrence } from '@/backend/services/mcp/serverEvents';
 import type { McpEventStreamHandlers } from '@/backend/services/mcp/serverEventStream';
 import { subscribeInboundEvents } from '@/backend/services/mcp/inboundEvents';
 import { healDeadConnection, withLiveConnection } from '@/backend/services/mcp/liveConnection';
-import { composeTriggerPrompt } from './triggerPrompt';
+import { composeTriggerPrompt } from '@/shared/utils/automationMessage';
 import { ToldMap, tellChange } from '@/utils/workspaceChanges';
 import { intervalMsToCron } from '@/utils/shared/cron';
 import { armUrlWatch } from './triggers/urlWatch';

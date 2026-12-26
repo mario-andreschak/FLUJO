@@ -854,6 +854,8 @@ export interface FleetTransferItem {
   leftOut?: string[];
   /** The person chose "Replace there". A text tells this choice from an earlier one, so a repeated send is no new choice. */
   replace?: true | string;
+  /** The name an app had when it last went over: over there it gets its new name instead of standing there twice. */
+  formerly?: string;
 }
 
 export interface FleetReceiveRequest {

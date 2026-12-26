@@ -22,6 +22,11 @@ if (typeof globalThis.TextDecoder === 'undefined') Object.defineProperty(globalT
 // Starting a program takes many times longer on Windows, and one test starts dozens. This only ends a test that hangs.
 jest.setTimeout(process.platform === 'win32' ? 120_000 : 15_000);
 
+// A page on a busy computer needs longer than the usual second. What never comes still fails, with a picture of the page.
+if (typeof document !== 'undefined') {
+  jest.requireActual<typeof import('@testing-library/dom')>('@testing-library/dom').configure({ asyncUtilTimeout: 10_000 });
+}
+
 deriveEachKeyOnce();
 beforeAll(writesDoNotWaitForTheDisk);
 

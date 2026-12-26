@@ -6,7 +6,8 @@
 // #1954), lists B's tool servers and uses one, starts a team on B, sees it on A's map, pauses it from there, changes its members from A (add, set, replace, retire)
 // and its tasks (add, another text, another owner, take back, bring back; #1918), and resumes and stops it, and runs
 // a team on A with one member on B until it finishes. A step that waits on B is answered on A, and whoever answers it
-// on B afterwards reads that (#1914). Last, on A alone, the
+// on B afterwards reads that (#1914). An automation that fails on B stands in A's list, and once it was seen on A it counts as
+// seen on B. Last, on A alone, the
 // stand-in AI fails one member's agent three times: the seat gets a fresh agent, which claims and finishes the
 // seat's task on the real FACTORY board (#1880). A also keeps an agent and an AI model up to date on B: a change arrives by itself, and
 // one that was changed on both stays until it is replaced (#1892). Prints one line per check and exits 1 when any check fails. Both instances and
@@ -189,10 +190,12 @@ async function steps(a, b, cardA, cardB, helpers) {
 
   if (keep) {
     await letAStepWaitOn(b);
+    await letAnAutomationFailOn(b, helpers);
     return;
   }
   await keepsInStep(a, b, cardA, cardB);
   await answersFromA(a, b, cardA, cardB);
+  await seesAFailedAutomationOfB(a, b, cardB, helpers);
   await workAcrossMachines(a, b, cardA, cardB, helpers);
 
   const unlinked = await call(a.port, `/api/fleet/links/${cardB.machineId}`, { method: 'DELETE', headers: OWNER_WRITE });
@@ -204,6 +207,7 @@ async function steps(a, b, cardA, cardB, helpers) {
 // ---------- Work across the two machines ----------
 
 const MODEL_NAME = 'Fleet stand-in AI';
+const REFUSING_AI = 'refusing-ai';
 const JOB = 'Write a two-part guide for new bakers: why bread rises, and how to knead.';
 const B_TEAM = { lead: 'quinn', builder: 'cleo', reviewer: 'remy' };
 
@@ -222,6 +226,7 @@ function firstUserText(body) {
 async function startHelpers() {
   const failing = { seat: null, failed: 0 };
   const stub = await startStubModel({ plan: (body) => {
+    if (body.model === REFUSING_AI) throw new Error('This stand-in AI refuses on purpose.');
     const first = failing.seat ? firstUserText(body) : '';
     if (first.includes(`You are ${failing.seat}, one agent of a FACTORY team`) && !first.includes(`You take over the seat ${failing.seat}`)) {
       failing.failed += 1;
@@ -433,6 +438,47 @@ async function answersFromA(a, b, cardA, cardB) {
   const second = await postJson(b, `/api/needs-you/${encodeURIComponent(onB.id)}`, { ...answer, action: 'reject' }, { owner: true });
   check('the second answer, on B, is told that A answered and what counts', second.status === 200 && second.json?.answer?.action === 'approve' && second.json.by === cardA.name,
     `${second.status} ${second.text.slice(0, 200)}`);
+}
+
+/** Runs an automation on B twice whose AI refuses every question. */
+async function letAnAutomationFailOn(b, helpers) {
+  const flowId = 'fleet-failing-agent';
+  const ai = await postJson(b, '/api/model', { name: REFUSING_AI, displayName: 'Refusing AI', provider: 'openai', adapter: 'openai', baseUrl: helpers.baseUrl, ApiKey: helpers.key }, { owner: true });
+  await postJson(b, '/api/flow', {
+    id: flowId, name: 'Fleet failing agent', edges: [{ id: 'e1', source: 's', target: 'p' }],
+    nodes: [
+      { id: 's', type: 'start', position: { x: 0, y: 0 }, data: { label: 'Begin', type: 'start', properties: {} } },
+      { id: 'p', type: 'process', position: { x: 0, y: 200 }, data: { label: 'Write', type: 'process', properties: { promptTemplate: 'Collect the news.', boundModel: ai.json?.id } } },
+    ],
+  }, { owner: true });
+  const made = await postJson(b, '/api/planned-executions', {
+    name: 'Morning news', enabled: false, saveConversations: true, flowId, prompt: 'Collect the news.', trigger: { type: 'schedule', cron: '0 8 * * *' },
+  }, { owner: true });
+  const runs = [];
+  for (let run = 0; run < 2; run += 1) {
+    const ended = await patiently('the automation on B', () => postJson(b, `/api/planned-executions/${made.json?.execution?.id}/run`, {}, { owner: true, timeoutMs: 600_000 }));
+    runs.push(ended.json?.record?.conversationId);
+  }
+  return runs;
+}
+
+/** An automation that failed on B is one entry of A's list, and once it was seen on A, B knows that (#1914). */
+async function seesAFailedAutomationOfB(a, b, cardB, helpers) {
+  const [older, newest] = await letAnAutomationFailOn(b, helpers);
+  const seenOnB = async () => {
+    const { rows } = (await call(b.port, '/v1/chat/conversations/list?limit=50')).json;
+    return Object.fromEntries(rows.filter(({ id }) => id === older || id === newest).map(({ id, seenAt }) => [id, seenAt]));
+  };
+  const entries = async () => ((await call(a.port, '/api/needs-you')).json?.matters ?? []).filter(({ chat }) => chat.endsWith(older) || chat.endsWith(newest));
+  const listed = await waitFor('the failed automation of B on A', entries, (found) => Array.isArray(found) && found.length > 0, 90_000);
+  const entry = listed?.[0];
+  if (!check('A lists the failed automation of B once, with its name and machine',
+    listed?.length === 1 && entry.chat === `${cardB.machineId}~${newest}` && entry.title === 'Morning news' && entry.machine?.name === 'machine B', json(listed))) return;
+  const seenAt = Date.now();
+  await call(a.port, '/v1/chat/conversations/marks', { method: 'PATCH', headers: OWNER_WRITE, body: json({ updates: [{ id: entry.chat, marks: { seenAt } }] }) });
+  const isKnown = (seen) => seen?.[older] === seenAt && seen[newest] === seenAt;
+  const known = await waitFor('B to know that it was seen', seenOnB, isKnown, 90_000);
+  check('what was seen on A counts as seen on B, for both runs', isKnown(known), json(known));
 }
 
 async function workAcrossMachines(a, b, cardA, cardB, helpers) {
