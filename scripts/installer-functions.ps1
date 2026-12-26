@@ -745,11 +745,16 @@ function Stop-FlujoOnceSaved {
     $pipe = New-Object System.IO.Pipes.NamedPipeClientStream '.', "flujo-stop-$ProcessId", InOut, Asynchronous
     try {
         try { $pipe.Connect(1000) } catch { return }
+        $pipe.WriteByte(10)
         $reader = New-Object System.IO.StreamReader $pipe, ([System.Text.Encoding]::UTF8)
         $notSaved = ''
         while ($true) {
             $line = $reader.ReadLineAsync()
-            if ($notSaved) { $line.Wait() } elseif (-not $line.Wait(45000)) { return }
+            # In short steps, so that Ctrl+C ends the setup meanwhile.
+            $asked = [System.Diagnostics.Stopwatch]::StartNew()
+            while (-not $line.Wait(500)) {
+                if (-not $notSaved -and $asked.Elapsed.TotalSeconds -gt 45) { return }
+            }
             if ($null -eq $line.Result) { return }
             if ($line.Result -and $line.Result -ne $notSaved) {
                 Write-Host "    $($line.Result)" -ForegroundColor Yellow

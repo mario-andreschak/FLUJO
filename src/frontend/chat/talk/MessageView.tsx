@@ -8,7 +8,7 @@ import ShowMachine from '@/frontend/components/Fleet/ShowMachine';
 import { RichText } from '@/frontend/components/ui/RichText';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
-import { causeText, dayAndTime, type Words } from '@/frontend/utils/automationText';
+import { causeText, type Words } from '@/frontend/utils/automationText';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { MissingApp } from '@/shared/types/mcp/missingApp';
@@ -119,12 +119,14 @@ interface MessageViewProps {
   name?: string;
 }
 
-/** "Started by hand · Next: tomorrow 08:00" */
-function startOf({ cause, nextRun }: AutomationMessage, at: number, i18n: Words): string {
+/** "Started by hand · Next: Mon, Dec 28, 08:00". With the date it stays true, whenever the chat is read. */
+function startOf({ cause, nextRun }: AutomationMessage, i18n: Words): string {
   const unnamed = { agent: () => undefined, automation: () => undefined, app: () => '' };
   return [
     causeText({ cause, triggerSummary: '' }, i18n, unnamed),
-    ...(nextRun ? [i18n.t('automations.state.next', { when: dayAndTime(nextRun, at, i18n) })] : []),
+    ...(nextRun ? [i18n.t('automations.state.next', {
+      when: i18n.formatDate(nextRun, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }),
+    })] : []),
   ].join(' · ');
 }
 
@@ -134,7 +136,7 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own,
   const { editor, meeting } = useTalk();
   const { time, when } = useMessageTime(message.timestamp);
   const automation = useMemo(() => byAutomation(message), [message]);
-  const speaker = speakerOf(message, t) ?? (automation ? startOf(automation, message.timestamp, i18n) : name);
+  const speaker = speakerOf(message, t) ?? (automation ? startOf(automation, i18n) : name);
   const [isActive, setActive] = useState(false);
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const isMine = as === 'request' && speaker === undefined;

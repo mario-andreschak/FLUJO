@@ -58,7 +58,7 @@ export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?
     && ['authentication', 'authorization', 'configuration'].includes(error?.errorClass ?? '');
   const isMeeting = matter.source === 'meeting' && !matter.actions.length;
   const isHelpful = !ended || ended.help !== undefined;
-  const help = isMeeting ? isHelpful && t('chat.meeting.openHelp') : offers('retry') && ended?.help;
+  const help = isMeeting ? isHelpful && t('chat.meeting.openHelp') : (offers('retry') || !ended?.isHelpToTryAgain) && ended?.help;
   const solution = !isHere ? undefined
     : isMeeting ? { label: t('chat.meeting.open'), href: chatAddress(matter.chat) }
       : canSignIn ? { label: t('chat.card.openAi'), href: ai ? `/models?edit=${encodeURIComponent(ai.id)}` : '/models' }

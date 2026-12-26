@@ -25,14 +25,19 @@ export const withLauncher = () => ({ FLUJO_LAUNCHER: String(process.pid), [OWN_M
 
 /**
  * Windows has no signal with which another program asks one to end. Its setup asks here (Stop-FlujoOnceSaved in
- * scripts/installer-functions.ps1), at an address with the number of the launcher, and stays until FLUJO is gone.
+ * scripts/installer-functions.ps1), at an address with the number of the launcher, and stays until FLUJO is gone. Every
+ * account of the computer may listen there, but only the one that started FLUJO may write, so what counts is a written line.
  * @param {(asker: Socket) => void} onAsked
  */
 function whenSetupAsks(onAsked) {
-  const door = createServer(onAsked);
+  const door = createServer((asker) => {
+    asker.on('error', () => {});
+    asker.once('data', () => onAsked(asker));
+  });
   door.on('error', () => {});
   door.listen(`\\\\.\\pipe\\flujo-stop-${process.pid}`);
   door.unref();
+  return door;
 }
 
 /** What cannot be ended now is tried again at the next start (src/backend/ownPrograms.ts). @param {string | undefined} run @param {string} [dataRoot] */
@@ -73,6 +78,10 @@ export function stopServerWithLauncher(child, { startedAt, run, dataRoot, hearsM
   child.once('exit', (code) => {
     tree?.rootHasEnded();
     clearTimeout(patience);
+    if (code === START_AGAIN) {
+      door?.close();
+      askers.forEach((asker) => asker.destroy());
+    }
     if (code !== START_AGAIN && (code !== 0 || !wasAsked)) ending = Promise.resolve(ending).then(() => endLeft(run, dataRoot));
   });
 
@@ -119,16 +128,12 @@ export function stopServerWithLauncher(child, { startedAt, run, dataRoot, hearsM
     else stopOnceSaved();
   }
 
-  if (parent.platform === 'win32') {
-    whenSetupAsks((asker) => {
-      askers.add(asker);
-      asker.on('error', () => {});
-      asker.on('close', () => askers.delete(asker));
-      asker.resume();
-      tell(asker);
-      stopOnceSaved();
-    });
-  }
+  const door = parent.platform === 'win32' ? whenSetupAsks((asker) => {
+    askers.add(asker);
+    asker.on('close', () => askers.delete(asker));
+    tell(asker);
+    stopOnceSaved();
+  }) : undefined;
 
   for (const signal of SIGNALS) parent.on(signal, () => signalled(signal));
   if (hearsMessages) {

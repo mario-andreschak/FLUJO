@@ -1,6 +1,6 @@
 import groupBy from 'lodash/groupBy';
 import maxBy from 'lodash/maxBy';
-import { openChats, rootOf, rowMaker } from '@/backend/execution/flow/conversationList';
+import { conversationNow, openChats, rootOf, rowMaker, type Chats } from '@/backend/execution/flow/conversationList';
 import { loadConversationMarks } from '@/backend/execution/flow/conversationMarks';
 import {
   chatNewsAt, chatStateOf, chatTimeOf, isInChatList, isUnread, matterOfEnd,
@@ -10,15 +10,29 @@ import { shortTurn } from '@/utils/shortTurn';
 
 const hasFailed = (row: ConversationListItem) => chatStateOf(row) === 'failed';
 
-/** The chats of automations in the list, by their automation. */
+function mayHaveFailed(chats: Chats, id: string): boolean {
+  const { status, recovery } = conversationNow(chats.get(id)!);
+  return status === 'error' || recovery?.classification === 'permanent_failure' || recovery?.manualActionRequired === true;
+}
+
+/** The chats in the list of the automations that have a failed run, by their automation. */
 async function runsByAutomation(personas: boolean): Promise<Record<string, ConversationListItem[]>> {
   const [chats, marks] = await Promise.all([openChats(personas), loadConversationMarks()]);
   const rowOf = rowMaker(chats, marks);
-  const rows: ConversationListItem[] = [];
+  const runs: Array<{ id: string; automation: string }> = [];
+  const failing = new Set<string>();
   for (const id of chats.ids()) {
-    if (!chats.get(id)?.plannedExecutionId) continue;
     await shortTurn();
-    if (rootOf(chats, id) !== id) continue;
+    const automation = chats.get(id)?.plannedExecutionId;
+    if (!automation) continue;
+    runs.push({ id, automation });
+    if (!failing.has(automation) && mayHaveFailed(chats, id)) failing.add(automation);
+  }
+  const rows: ConversationListItem[] = [];
+  for (const { id, automation } of runs) {
+    if (!failing.has(automation)) continue;
+    await shortTurn();
+    if (!chats.get(id) || rootOf(chats, id) !== id) continue;
     const row = rowOf(id);
     if (isInChatList(row, {})) rows.push(row);
   }
@@ -44,13 +58,16 @@ export async function failedAutomations(personas: boolean): Promise<Matter[]> {
   });
 }
 
-/** A linked machine shows only the newest failure of an automation. Whoever has seen that has seen the older ones too. */
+/** A linked machine shows only the newest failure of an automation. Whoever has seen that has seen the older ones too, and whoever takes that back takes it back for all of them. */
 export async function withOlderFailures(updates: Array<{ id: string; marks: ChatMarks }>, personas: boolean): Promise<Array<{ id: string; marks: ChatMarks }>> {
   const runs = Object.values(await runsByAutomation(personas));
   return updates.flatMap(update => {
     const { id, marks: { seenAt } } = update;
-    const older = seenAt ? runs.find(rows => rows.some(row => row.id === id))?.filter(row =>
-      row.id !== id && hasFailed(row) && isUnread(row) && chatNewsAt(row) <= seenAt) : undefined;
-    return [update, ...(older ?? []).map(row => ({ id: row.id, marks: { seenAt } }))];
+    if (seenAt === undefined) return [update];
+    const rows = runs.find(run => run.some(row => row.id === id)) ?? [];
+    const seenBefore = rows.find(row => row.id === id)?.seenAt;
+    const older = rows.filter(row => row.id !== id && hasFailed(row)
+      && (seenAt ? isUnread(row) && chatNewsAt(row) <= seenAt : row.seenAt === seenBefore));
+    return [update, ...older.map(row => ({ id: row.id, marks: { seenAt } }))];
   });
 }
