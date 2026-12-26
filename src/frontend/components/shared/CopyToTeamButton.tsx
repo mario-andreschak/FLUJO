@@ -21,6 +21,7 @@ import { isMultiUserMode, type SharedItemKind } from '@/frontend/services/shared
 import { copyToWorkspace, listCopyTargets, type CopyDependency, type CopyResult, type CopyTarget } from '@/frontend/services/teamCopy';
 import type { Translator } from '@/frontend/i18n/core';
 import { reasonOf } from '@/frontend/utils/request';
+import { leftOutHint, leftOutPlace } from './leftOutWords';
 
 /**
  * "Copy to a team workspace" (#575). Shows nothing unless sign-in for several
@@ -186,8 +187,8 @@ export default function CopyToTeamButton({ kind, itemId, itemName, size = 'small
                   <Typography variant="subtitle2" component="h3">{t('teamCopy.enterValues')}</Typography>
                   <Box component="ul" sx={{ m: 0, pl: 3 }}>
                     {step.result.missingValues.map(item => (
-                      <li key={item.field}>
-                        <Typography variant="body2"><strong>{item.field}</strong>: {item.hint}</Typography>
+                      <li key={`${item.field} ${item.why}`}>
+                        <Typography variant="body2"><strong>{leftOutPlace(item.field, t)}</strong>: {leftOutHint(item, t)}</Typography>
                       </li>
                     ))}
                   </Box>

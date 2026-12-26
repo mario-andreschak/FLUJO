@@ -164,7 +164,7 @@ describe('gatherCopy', () => {
     jest.mocked(readCodexLogin).mockResolvedValue({ bytes: Buffer.from('{}'), refreshedAt: 1, hash: 'h', refreshTokenHash: 'r' });
     const plain = await gatherCopy({ items: [{ kind: 'model', id: 'codex' }], withSecrets: false });
     expect(plain.items.map(item => item.item.kind)).toEqual(['model']);
-    expect(plain.items[0].notice).toMatch(/Codex login/);
+    expect(plain.items[0]).toMatchObject({ notice: expect.stringMatching(/Codex login/), note: { code: 'codex-login' } });
     const secret = await gatherCopy({ items: [{ kind: 'model', id: 'codex' }], withSecrets: true });
     expect(secret.items.map(item => `${item.item.kind}:${item.item.id}`)).toEqual(['login:codex', 'model:codex']);
     expect(secret.items[0]).toMatchObject({ carriesSecrets: true, neededBy: { kind: 'model', id: 'codex' } });
@@ -176,13 +176,13 @@ describe('gatherCopy', () => {
       withSecrets: true,
     });
     const claude = items.find(item => item.item.id === 'claude:sub')!;
-    expect(claude.notice).toMatch(/your own Claude subscription/);
+    expect(claude).toMatchObject({ notice: expect.stringMatching(/your own Claude subscription/), note: { code: 'claude-login' } });
     expect((claude.data as { ApiKey: string }).ApiKey).toBe('plain-tok');
     expect(failures).toEqual([expect.objectContaining({
       item: { kind: 'login', id: 'antigravity' },
       problem: expect.objectContaining({ code: 'LOGIN_NOT_COPYABLE', action: 'Sign in on that machine.' }),
     })]);
-    expect(items.find(item => item.item.id === 'agy')!.notice).toMatch(/Sign in on that machine/);
+    expect(items.find(item => item.item.id === 'agy')).toMatchObject({ notice: expect.stringMatching(/Sign in on that machine/), note: { code: 'antigravity-login' } });
   });
 
   it('reports items that cannot be copied instead of dropping them', async () => {

@@ -1,4 +1,5 @@
 import type { SharedItemKind } from '@/frontend/services/sharedItems';
+import type { LeftOutValue } from '@/shared/types/teamCopy';
 import { answerOf, reasonOf, RequestError } from '@/frontend/utils/request';
 
 /**
@@ -17,11 +18,6 @@ export interface CopyTarget {
   readonly mine: boolean;
 }
 
-export interface CopyMissingValue {
-  readonly field: string;
-  readonly hint: string;
-}
-
 export interface CopyDependency {
   readonly kind: SharedItemKind;
   readonly id: string;
@@ -31,7 +27,7 @@ export interface CopyDependency {
 export interface CopyResult {
   readonly copied: { readonly kind: SharedItemKind; readonly id: string; readonly name: string };
   readonly targetWorkspace: string;
-  readonly missingValues: readonly CopyMissingValue[];
+  readonly missingValues: readonly LeftOutValue[];
   readonly missingDependencies: readonly CopyDependency[];
 }
 
@@ -51,12 +47,6 @@ function dependencies(value: unknown): CopyDependency[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap(item => isRecord(item) && isKind(item.kind) && typeof item.id === 'string' && typeof item.name === 'string'
     ? [{ kind: item.kind, id: item.id, name: item.name }] : []);
-}
-
-function missingValues(value: unknown): CopyMissingValue[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap(item => isRecord(item) && typeof item.field === 'string' && typeof item.hint === 'string'
-    ? [{ field: item.field, hint: item.hint }] : []);
 }
 
 /** The workspaces the signed-in person may copy into. `null` while multi-user mode is off. */
@@ -110,7 +100,7 @@ export async function copyToWorkspace(kind: SharedItemKind, id: string, targetWo
         name: typeof copied.name === 'string' ? copied.name : id,
       },
       targetWorkspace: typeof body.targetWorkspace === 'string' ? body.targetWorkspace : targetWorkspace,
-      missingValues: missingValues(body.missingValues),
+      missingValues: Array.isArray(body.missingValues) ? body.missingValues as LeftOutValue[] : [],
       missingDependencies: dependencies(body.missingDependencies),
     },
   };

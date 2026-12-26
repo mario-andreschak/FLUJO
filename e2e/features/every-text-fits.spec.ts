@@ -1,0 +1,130 @@
+import { test, expect, type Page } from '@playwright/test';
+import { createFleetMock } from '../../__tests__/fixtures/fleet/fleetRoutes';
+import { fleetFixture, IDS } from '../../__tests__/fixtures/fleet/fleetFixture';
+import { cutTexts } from '../support/cutTexts';
+import { settled, walkThrough } from '../support/everyDialog';
+import { showLongestWords } from '../support/longestWords';
+import { createDetailsDemo } from '../support/talks/detailsDemo';
+import { openTalk } from '../support/talks/openTalk';
+import { answerForDetails } from './detailsServer.mjs';
+import { writeUsage } from './usage-records.mjs';
+
+const MINUTE = 60_000;
+const step = (id: string, type: string, label: string, properties = {}, y = 0) => ({ id, type, position: { x: 0, y }, data: { label, type, properties } });
+const way = (source: string, sourceHandle: string, target: string, targetHandle: string) => ({ id: `${source}-${target}`, type: 'custom', source, sourceHandle, target, targetHandle });
+const AGENT = {
+  id: 'report', name: 'Weekly report',
+  nodes: [step('start', 'start', 'Start'), step('ai', 'process', 'Write it', { promptTemplate: 'Write the weekly report.' }, 180), step('end', 'finish', 'End', {}, 360)],
+  edges: [way('start', 'start-bottom', 'ai', 'process-top'), way('ai', 'process-bottom', 'end', 'finish-top')],
+};
+const AIS = [
+  { id: 'claude', name: 'claude-sonnet', displayName: 'Claude', provider: 'openrouter', adapter: 'openai', baseUrl: 'https://openrouter.ai/api/v1', ApiKey: 'saved' },
+  { id: 'nokey', name: 'gpt', displayName: 'GPT', provider: 'openrouter', adapter: 'openai', baseUrl: 'https://openrouter.ai/api/v1', ApiKey: '' },
+];
+const AUTOMATIONS = [
+  { id: 'news', name: 'Morning news', trigger: { type: 'schedule', cron: '0 8 * * *' }, prompt: 'Say good morning.' },
+  { id: 'letters', name: 'Weekly letter', trigger: { type: 'webhook', token: 'only-in-this-check' }, enabled: false },
+];
+
+let environment: Awaited<ReturnType<typeof import('../../scripts/feature-surface-acceptance/browser-environment.mjs')['createFeatureBrowserEnvironment']>>;
+let persona = '';
+
+test.beforeAll(async ({ playwright }) => {
+  test.setTimeout(5 * MINUTE);
+  const { createFeatureBrowserEnvironment } = await import('../../scripts/feature-surface-acceptance/browser-environment.mjs');
+  environment = await createFeatureBrowserEnvironment({ applicationRoot: process.env.FEATURE_BROWSER_APP_DIR, seed: (folder: string) => writeUsage(folder) });
+  const flujo = await playwright.request.newContext({ baseURL: environment.baseURL });
+  const add = async (address: string, data: object) => {
+    const answer = await flujo.post(address, { data });
+    expect(answer.ok(), `${address}: ${await answer.text()}`).toBe(true);
+    return answer.json();
+  };
+  for (const ai of AIS) await add('/api/model', ai);
+  await add('/api/flow', AGENT);
+  for (const automation of AUTOMATIONS) await add('/api/planned-executions', { enabled: true, prompt: '', flowId: AGENT.id, ...automation });
+  const role = await add('/v1/roles', { name: 'Reader', prompt: 'You read books aloud.' });
+  ({ persona: { id: persona } } = await add('/v1/personas', { name: 'Mia', mission: 'Reads books aloud.', roleVersionId: role.currentVersionId, idempotencyKey: 'mia' }));
+  await flujo.dispose();
+});
+
+test.afterAll(async () => { await environment?.close(); });
+
+const settings = ['general', 'notifications', 'access', 'storage', 'people', 'running'];
+const goTo = (address: string) => (page: Page) => page.goto(environment.baseURL + address);
+
+async function showMachines(page: Page, address: string) {
+  const machines = createFleetMock(fleetFixture());
+  await page.route(/\/api\/(?:fleet|a2a|ultrateam)/, async route => {
+    const request = route.request();
+    const answer = machines.answer(request.method(), request.url().replace(/[?&]workspace=[^&]*/, ''), request.postDataJSON());
+    return answer && !answer.lines ? route.fulfill({ status: answer.status, json: answer.body }) : route.abort();
+  });
+  await page.goto(environment.baseURL + address);
+}
+
+interface Place { open: (page: Page) => Promise<unknown>; within?: string }
+const PARTS: Record<string, () => Record<string, Place>> = {
+  frame: () => ({ '/': { open: goTo('/'), within: 'body' } }),
+  chat: () => ({
+    '/chat': {
+      open: async page => { await answerForDetails(page); await openTalk(page, environment.baseURL, 'details', createDetailsDemo()); },
+      within: 'main, #chat-details',
+    },
+  }),
+  agents: () => Object.fromEntries([
+    '/flows', '/flows?flow=report', '/flows?flow=report&mode=edit', '/flows?flow=report&mode=edit&step=ai', '/flows?flow=report&mode=edit&step=start',
+    `/personas/${persona}`, '/roles', '/roles/new', '/packages', '/harness',
+  ].map(address => [address, { open: goTo(address) }])),
+  apps: () => Object.fromEntries(['/mcp', '/mcp?server=Feature%20HTTP%20fixture', '/models', '/models?edit=claude', '/models?edit=nokey']
+    .map(address => [address, { open: goTo(address) }])),
+  work: () => Object.fromEntries(['/automation/triggers', '/automation/triggers?automation=news', '/automation/triggers?automation=letters', '/automation/waves', '/executions', '/statistics', '/statistics/all', '/meetings']
+    .map(address => [address, { open: goTo(address) }])),
+  machines: () => Object.fromEntries(['/fleet', `/fleet?machine=${IDS.studio}`].map(address => [address, { open: (page: Page) => showMachines(page, address) }])),
+  settings: () => Object.fromEntries([...settings.map(section => `/settings?section=${section}`), '/docs', '/docs/api', '/phone', '/owner/login', '/world']
+    .map(address => [address, { open: goTo(address) }])),
+};
+
+for (const words of ['German', 'longest'] as const) {
+  for (const part of Object.keys(PARTS)) {
+    test(`every text of ${part} can be read, in the ${words} words`, async ({ browser }, { project }) => {
+      test.setTimeout(40 * MINUTE);
+      const widths = project.name === 'desktop' ? [1440, 1024] : [390];
+      const cut = new Map<string, string>();
+      for (const width of widths) {
+        const context = await browser.newContext({ viewport: { width, height: 900 }, locale: 'de-DE', reducedMotion: 'reduce' });
+        const page = await context.newPage();
+        page.setDefaultTimeout(15_000);
+        let isOnlyLooking = false;
+        const prepare = async () => {
+          if (words === 'longest') await showLongestWords(page);
+          await page.route(url => url.origin === environment.baseURL, route => (
+            isOnlyLooking && !['GET', 'HEAD'].includes(route.request().method()) ? route.abort() : route.fallback()));
+        };
+        for (const [address, { open, within }] of Object.entries(PARTS[part]())) {
+          await walkThrough(page, address, {
+            within,
+            open: async () => {
+              await page.goto('about:blank');
+              await page.unrouteAll({ behavior: 'ignoreErrors' });
+              await prepare();
+              await open(page);
+              await expect(page.locator('h1, h2').first()).toBeAttached();
+            },
+            onlyLook: isOn => { isOnlyLooking = isOn; },
+            look: async where => {
+              const isKnown = (text: string) => [...cut.keys()].some(known => known.includes(text.slice(0, 160)));
+              const found = await cutTexts(page, isKnown);
+              if (found.length === 0) return;
+              await settled(page);
+              for (const text of await cutTexts(page, isKnown)) cut.set(text, `${width} px, ${where}`);
+            },
+          });
+        }
+        await context.close();
+      }
+      const all = [...cut].map(([text, where]) => `${where}: ${text}`);
+      if (all.length > 0) console.log(all.join('\n'));
+      expect(all).toEqual([]);
+    });
+  }
+}
