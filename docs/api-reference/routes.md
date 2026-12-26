@@ -310,6 +310,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/v1/chat/conversations/ids` | GET | [source](../../src/app/v1/chat/conversations/ids/route.ts) | |
 | `/v1/chat/conversations/list` | GET | [source](../../src/app/v1/chat/conversations/list/route.ts) | |
 | `/v1/chat/conversations/marks` | PATCH | [source](../../src/app/v1/chat/conversations/marks/route.ts) | |
+| `/v1/chat/conversations/people` | POST | [source](../../src/app/v1/chat/conversations/people/route.ts) | |
 | `/v1/chat/conversations/restore` | POST | [source](../../src/app/v1/chat/conversations/restore/route.ts) | |
 | `/v1/chat/conversations/search` | GET | [source](../../src/app/v1/chat/conversations/search/route.ts) | |
 | `/v1/chat/conversations/{conversationId}` | DELETE, GET, PATCH | [source](../../src/app/v1/chat/conversations/[conversationId]/route.ts) | |
