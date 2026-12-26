@@ -8,6 +8,7 @@ import { newMeeting } from '@/frontend/utils/chatAddresses';
 import { chatsWhereSaid } from '../store';
 import type { ChatProblem, ProblemAbout } from '../store/state';
 import { useChatActions, useChatStore } from '../store/react';
+import { sayDayOf, useStartOfToday } from '../store/timeWords';
 import type { ListView } from './listView';
 import { sourceName } from './rowFacts';
 import styles from './ListHead.module.css';
@@ -59,7 +60,7 @@ export function ListProblems() {
 
 /** Above the chats: which ones they are, when these are not all. */
 export function FoundNote({ view, children }: { view: ListView; children: ReactNode }) {
-  const { t, tp, formatList, formatNumber } = useI18n();
+  const { t, tp, formatDate, formatList, formatNumber } = useI18n();
   const frame = useFrame();
   const list = useChatStore(state => state.list);
   const said = useChatStore(state => state.said);
@@ -70,12 +71,13 @@ export function FoundNote({ view, children }: { view: ListView; children: ReactN
     : said?.isRefused ? t('chat.list.onlyTitles')
     : said?.more ? t('chat.list.foundAtLeast', { count: formatNumber(count) }) : tp('chat.list.found', count);
   const name = { active: '', all: '', archived: t('chat.list.menu.archived'), deleted: t('chat.list.menu.deleted') };
-  const { view: part = 'active', source } = view.filter;
+  const today = useStartOfToday();
+  const { view: part = 'active', source, newsFrom, only } = view.filter;
 
   return (
     <div className={view.isWhole ? undefined : styles.found}>
       <div role="status">
-        {!view.isWhole && <span>{[name[part], source && t(sourceName[source]), found, said?.isReading && t('chat.list.readingOlder')].filter(Boolean).join(' · ')}</span>}
+        {!view.isWhole && <span>{[name[part], newsFrom !== undefined && sayDayOf(newsFrom, today, { t, formatDate }), source && t(sourceName[source]), only && t('chat.list.menu.connected'), found, said?.isReading && t('chat.list.readingOlder')].filter(Boolean).join(' · ')}</span>}
       </div>
       {!view.isWhole && (
         <>

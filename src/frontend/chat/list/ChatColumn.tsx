@@ -7,6 +7,7 @@ import type { usePeopleNews } from '@/frontend/access/PeopleNews';
 import { useWorkspaces } from '@/frontend/hooks/useWorkspaces';
 import WorkspaceMenu from '@/frontend/components/WorkspaceMenu';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { TranslationKey } from '@/frontend/i18n';
 import { lazyOptional } from '@/frontend/lazy/LazyPiece';
 import { useChatStore } from '../store/react';
 import { ChatRows } from './ChatRows';
@@ -29,6 +30,12 @@ const AlsoInFlujo = lazyOptional(() => import('./AlsoInFlujo'), { name: 'AlsoInF
 export interface ChatColumnProps extends ListPlace {
   view: ListView;
   people: ReturnType<typeof usePeopleNews>;
+}
+
+function whyEmpty({ isWhole, query }: ListView): TranslationKey {
+  if (isWhole) return 'chat.list.empty';
+  if (isEqual(query, { source: 'meeting' })) return 'chat.meeting.none';
+  return isEqual(query, { only: 'with-helpers' }) ? 'chat.page.noneConnected' : 'chat.list.nothingFound';
 }
 
 /** The left column of the app: the chats with everything that is done with them, among the other pages of FLUJO. */
@@ -125,7 +132,7 @@ export function ChatColumn({ view, people, ...place }: ChatColumnProps) {
               <QuietButton className={styles.toOpened} onClick={() => setOpenedWanted(true)}>{t('chat.list.showOpened')}</QuietButton>
             )}
             {!shown.entries.length && (isNothingFound
-              ? <p className={styles.note}>{t(view.isWhole ? 'chat.list.empty' : isEqual(view.query, { source: 'meeting' }) ? 'chat.meeting.none' : 'chat.list.nothingFound')}</p>
+              ? <p className={styles.note}>{t(whyEmpty(view))}</p>
               : view.isWhole && <p className={`${styles.note} ${styles.soon}`} role="status">{t('chat.list.reading')}</p>)}
             <ChatRows
               shown={shown}

@@ -136,8 +136,7 @@ export function useListActions(place: ListPlace, onDone: (ids: readonly string[]
       /** The copy opens when the person is still where the copy was asked for. Else it only stands in the list. */
       async duplicate(id: string) {
         const address = window.location.href;
-        const name = store.getState().rows.get(id)?.title ?? '';
-        const answer = store.copyChat(id, latest.current.t('chat.list.nameOfCopy', { name }));
+        const answer = store.copyChat(id);
         done([id]);
         const copy = await answer;
         if (copy === undefined || window.location.href !== address) return;

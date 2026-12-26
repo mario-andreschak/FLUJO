@@ -9,7 +9,8 @@ person is described in [human-input-waiting.md](human-input-waiting.md).
 | --- | --- | --- |
 | FLUJO was closed, killed or crashed | Goes on after the next start | One line in the talk: "FLUJO was closed while this chat worked. It goes on from here." |
 | … and one of its apps was deleted meanwhile | Brings the app back from the trash until the run ends (`appsOfRun.ts`) | Nothing. When the app is gone for good: "Works without <app>: this app is not here." |
-| … while a tool ran that may have changed something | Waits. The call is never made again by itself. | "Needs you": the call, since when it ran, what it showed last and which files have changed since its step began, with "It happened, go on", "Do it again" and "Stop" |
+| … while a tool ran that may have changed something here | Goes on. The AI is told that nobody knows whether the call finished, what it showed last and which files have changed, and looks before it does it again. | The same line in the talk |
+| … while a tool ran that sends, pays, publishes or changes a service, in a chat that asks | Waits. The call is never made again by itself. | "Needs you": the call, since when it ran, what it showed last and which files have changed since its step began, with "It happened, go on", "Do it again" and "Stop". One answer can count for all chats that ask this. |
 | The plan of its AI is used up | Is saved as paused and goes on when the plan is full again, also days later and after a restart | "The chat goes on by itself at 14:05.", with "Use another AI" and "Stop" |
 | Its AI does not answer: overloaded, starting, no network, machine away | Its step asks again, with growing pauses of at most five minutes, for as long as it takes | "The AI does not answer. FLUJO tries again at 14:05.", with "Use another AI" |
 | Its AI says no for good: there is no such AI, the key is wrong, the account may not use it, or the AI asks itself | Ends with the reason (`retryAfter.ts`, `ownRequests.ts`) | "There is no such AI at this address", with what helps |
@@ -37,9 +38,9 @@ the plan of its AI still goes on once that is over.
   because FLUJO 3.51.4 refuses a lease with a field it does not know (`leaseEnd.ts`).
 - **What is known of a call.** While a call goes on that may not be repeated, the end of its
   output goes into the log every five seconds (`callOutput.ts`), and how the files were before
-  it is kept ([earlier files](earlier-files.md)). When the call is cut off, both tell the
-  person more: the last output, and the files that are different now. How a program ended that
-  FLUJO did not hear of is not known.
+  it is kept ([earlier files](earlier-files.md)). When the call is cut off, both tell the AI or
+  the person more: the last output, and the files that are different now (`changedBy` in
+  `cutOffCalls.ts`). How a program ended that FLUJO did not hear of is not known.
 
 `recoveryRecord.ts` holds the one rule how the record follows from these events. The run
 uses it while it works, and a chat that is loaded uses it on the log lines that came after
@@ -63,7 +64,15 @@ later, leaves that chat alone and goes on with the others.
 2. What had ended stays as it is. The run goes on behind the last finished step.
 3. A call that had begun and has no result is made again when it only reads or may be
    repeated: the AI is told that the call has no result and calls again if it still needs
-   it. Every other one asks the person. An approval that was given before is used up.
+   it. Of every other one nobody knows whether it finished (`cutOffCalls.ts`). The AI hears
+   exactly that as the result of the call: look first, also whether what it started still runs (a command
+   whose app was killed with FLUJO does), do only what is missing, and never
+   repeat what you cannot check and what would reach somebody else. The person is asked only
+   where a second time could hurt somebody outside: the call sends, pays, publishes, clicks on
+   a page or uses a tool of an app that does not say it only reads or stays on this computer
+   (`reachesOthers` in `needsApproval.ts`, the same reading of a call that approvals use). A
+   chat that never asks is not asked here either, unless this computer asks in every chat.
+   An approval that was given before is used up.
    FLUJO can be killed again before that question is saved, so the call counts as begun
    until then (`foldRecoveryEvent` in `recoveryRecord.ts`).
 4. The helpers of a run are taken over with it. Each goes on where it stood, and what a
@@ -72,14 +81,18 @@ later, leaves that chat alone and goes on with the others.
    nothing of was lost with the last save of that chat. It ends as stopped, because the
    chat asks for a helper again.
 5. A Static step notes at which entry it stands (`staticHold`), so its calls follow the
-   same rules.
+   same rules. A call that was cut off counts there as one that did not work. The step goes on
+   with "nobody knows" as the result, which the AI after it reads, or ends when it shall end then.
 
 **Two FLUJO that use the same data** see what the other one saved. A copy in memory that
 is older than the work of another FLUJO is dropped (`forgetOlderThan` in
 `conversationStateCache.ts`): when the list looks at the files, and before a run, a
-delivery, a change or an answer. An answer to an agent with memory is given in the FLUJO
-where it was clicked. When the other one holds that work at this moment, the answer waits
-until it is free (`whenWorkIsFree` in `answerPendingInput.ts`). It also waits while a FLUJO takes over the chat of a helper
+delivery, a change or an answer. An answer is given in the FLUJO where it was clicked. When a
+run of that chat has not come to its rest in the other one, or that one holds the work of the
+agent with memory, the answer waits until it is free (`whenWorkIsFree` in
+`answerPendingInput.ts`): saved earlier, it would be written over there. A run there that waits
+with an open line for the answer does not rest, so in the end the person reads that they can
+answer there, and the question stays. It also waits while a FLUJO takes over the chat of a helper
 that asks already (`chatStillTakenOver`), and then looks at both chats once more, as they are saved by then. An answer to a helper
 brings its chat here too. The chat is saved before the helper (`saveAnswered`), so the other
 FLUJO never sees an answered helper without seeing who goes on with it.
@@ -182,6 +195,7 @@ AI its check that it still works.
 - `__tests__/flow/goesOnByItselfProcess.test.ts` starts FLUJO as a real process and kills
   it at random moments of runs with reading and writing tools, half of the time right after a
   tool did something, with one process and with two on the same data. A server beside it counts what the writing tools did.
+  One chat asks its person, the others never ask and their AI looks for itself.
   `GOES_ON_KILLS=200` sets how often.
 - `__tests__/flow/loadInterruptedChats.test.ts`: where a chat goes on whose log says more
   than its file, and what a FLUJO does with a copy that another one made outdated.

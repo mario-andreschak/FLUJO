@@ -3,7 +3,7 @@ import { CallStopped } from '@/shared/utils/stoppedCall';
 import type { FlujoChatMessage, McpAppModelContextMap } from '@/shared/types/chat';
 import { loadChatGoal } from '@/backend/services/chatGoals/chatGoalStore';
 import { runForAutomationStarter } from '@/backend/services/accounts/context';
-import { limitedMachine, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
+import { continueLinkedWork, limitedMachine, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { endWaitsForNewMessage } from '@/backend/services/pendingInputs/openMatters';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { chatAdmissionWaitMs } from '@/utils/http/chatIngress';
@@ -34,6 +34,7 @@ import { recordFailedRun } from './recordFailedRun';
 import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission, type FlowRunAdmissionPermit } from './runAdmission';
 import { waitForTurnOfChat } from './runTurn';
 import { enqueueSteeringMessage, withdrawSteeringMessage } from './steeringInbox';
+import { letGo, letPersonaGoOn } from './pausedWork';
 import { pausesNextWork } from './runDebugPause';
 import { isOwnerAlive } from './runOwner';
 import { savedWaitOf } from './summarizeConversation';
@@ -355,8 +356,34 @@ async function goOnWithMeeting(chat: string, waiting: WaitingMessage, stop: Abor
   return true;
 }
 
+/** The person wrote into work they had held before a step. It goes on with that step, and hears the message while it works. */
+async function letHeldWorkGoOn(chat: string, stop: AbortSignal): Promise<void> {
+  const permit = await freePlace(chat, [], stop);
+  const { runFlow } = await import('./runFlow');
+  await withFlowRunAdmission(permit, () => withConversationExecutionLock(chat, async () => {
+    const state = await loadConversationState(chat, { throwOnReadError: true });
+    if (state?.status !== 'paused_debug' || stop.aborted) return;
+    await letGo(chat, state);
+    try {
+      await continueLinkedWork(state, () => runFlow({
+        conversationId: chat, mode: 'conversation', flujo: true, requireApproval: approvalLevelOf(state), userTurn: false, continueDebug: true,
+        source: isWorkerMode() ? 'internal' : 'chat', abortSignal: stop,
+      }));
+    } catch (error) {
+      await recordFailedRun(chat, error);
+    }
+    await bringResult(chat);
+  }));
+}
+
 async function startWith(chat: string, state: SharedState, waiting: WaitingMessage, stop: AbortSignal): Promise<boolean> {
   if (state.meetingRoom) return goOnWithMeeting(chat, waiting, stop);
+  if (state.status === 'paused_debug') {
+    const goesOn = isAnsweredByPersona(state) ? letPersonaGoOn(chat, state) : letHeldWorkGoOn(chat, stop);
+    if (!goesOn) throw new Error('Nobody knows any more which work of its agent this chat was held in.');
+    await goesOn;
+    return false;
+  }
   const message = await abortable(talkMessageOf(chat, waiting), stop);
   const next = await chatForNextMessage(chat, state);
   const personaId = next && memoryAgentOf(next);

@@ -50,9 +50,15 @@ function Preview({ chatId, preview, mode, isMine, onMode }: {
   isMine: boolean;
   onMode: (mode: RestoreMode) => void;
 }) {
-  const { t, tp } = useI18n();
-  const { messageId, files, isElsewhere, chatMessageCount } = preview;
+  const { t, tp, formatList } = useI18n();
+  const { messageId, files, isElsewhere, seen } = preview;
   const hasFiles = files.length > 0;
+  const goes = [
+    ...(seen.own ? [tp('chat.goBack.own', seen.own)] : []),
+    ...(seen.others ? [tp('chat.goBack.others', seen.others)] : []),
+    ...(seen.answers ? [tp('chat.goBack.answers', seen.answers)] : []),
+    ...(seen.steps ? [tp('chat.talk.stepCount', seen.steps)] : []),
+  ];
   return (
     <>
       {hasFiles && (
@@ -68,7 +74,7 @@ function Preview({ chatId, preview, mode, isMine, onMode }: {
       )}
       {mode !== 'files-only' && (
         <p>
-          {tp('chat.goBack.messagesGo', chatMessageCount)}
+          {goes.length > 0 && t('chat.goBack.goes', { what: formatList(goes) })}
           {isMine && ` ${t('chat.goBack.wordsReturn')}`}
         </p>
       )}

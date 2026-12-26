@@ -1,19 +1,35 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { withLoggedMessages } from '@/backend/execution/flow/conversationLog';
+import { conversationNow, openChat } from '@/backend/execution/flow/conversationList';
 import { copyConversation } from '@/backend/execution/flow/copyConversation';
 import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
 import { isStorableChatId } from '@/backend/services/projects/chatProjectBindings';
 import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { shownMessages } from '@/backend/execution/flow/shownMessages';
+import { stopChat } from '@/backend/execution/flow/stopChat';
+import { isUnderWay } from '@/backend/execution/flow/stopConversationRun';
+import { hasPlaceOfItsOwn } from '@/backend/execution/flow/summarizeConversation';
+import { answerEndedChat } from '@/backend/services/pendingInputs/endedChat';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
 import { NextRequest, NextResponse } from 'next/server';
 
+/** What the corrected message replaces is over: its work ends, and the person need not look at how it had ended. */
+async function endReplaced(conversationId: string): Promise<void> {
+  const chat = await openChat(conversationId, true);
+  if (!chat) return;
+  const { status, waitingFor } = conversationNow(chat);
+  if (status === 'error' && waitingFor) await answerEndedChat(conversationId, { action: 'put-away' });
+  else if (isUnderWay({ status })) await stopChat(conversationId, `corrected-${conversationId}`);
+}
+
 /**
  * Copies a chat up to a message (`head`) or from it on (`tail`) into a new chat. A run that is
  * going on is not waited for: the copy holds what the chat shows at this moment. With an `id` the copy
- * gets that one, and the same request again answers with the same copy.
+ * gets that one, and the same request again answers with the same copy. `corrects: true`: the copy is another version
+ * of the same chat, with everything before the message, and the next message in it stands in place of that one. A run of an
+ * automation and a helper have no versions: there the copy is a chat of its own.
  */
 async function POST_handler(
   request: NextRequest,
@@ -25,8 +41,8 @@ async function POST_handler(
   if (notLocal) return notLocal;
 
   const { conversationId } = await params;
-  const { messageId, half = 'head', title, id } = await readJsonBodyOr(request, {}) as {
-    messageId?: unknown; half?: unknown; title?: unknown; id?: unknown;
+  const { messageId, half = 'head', title, id, corrects } = await readJsonBodyOr(request, {}) as {
+    messageId?: unknown; half?: unknown; title?: unknown; id?: unknown; corrects?: unknown;
   };
   if (typeof messageId !== 'string' || !messageId || (half !== 'head' && half !== 'tail')) {
     return NextResponse.json({ error: 'messageId and half ("head" or "tail") are required' }, { status: 400 });
@@ -47,11 +63,17 @@ async function POST_handler(
   const messages = shownMessages(source);
   const index = messages.findIndex(message => message.id === messageId);
   if (index < 0) return NextResponse.json({ error: 'Message not found in conversation' }, { status: 404 });
+  const isVersion = corrects === true && !hasPlaceOfItsOwn(saved);
   const copyId = await copyConversation(
     source,
-    half === 'head' ? messages.slice(0, index + 1) : messages.slice(index),
-    { id, title: typeof title === 'string' && title.trim() ? title.trim().slice(0, 200) : undefined },
+    corrects === true ? messages.slice(0, index) : half === 'head' ? messages.slice(0, index + 1) : messages.slice(index),
+    {
+      id,
+      title: typeof title === 'string' && title.trim() ? title.trim().slice(0, 200) : undefined,
+      corrects: isVersion ? messageId : undefined,
+    },
   );
+  if (isVersion) await endReplaced(conversationId);
   return NextResponse.json({ conversationId: copyId }, { status: 201 });
 }
 

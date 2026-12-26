@@ -207,9 +207,24 @@ Whoever cancels going back while it is on its way has it undone with the same
 id, because the server may have done it. 404 means that it never happened. What
 the person sends meanwhile goes out after that.
 
-A changed message never replaces the old one: it is sent in a branch that ends
-before it. A changed first message is sent in a new chat with the same setup.
-Whoever cancels gets no branch: one that was made anyway is deleted.
+A changed message never overwrites the old one: it is sent in another version of
+the chat, a copy that ends before it (`corrects` of the fork route). To the
+person all versions are one chat. The list shows the version that asks, works or
+was written in last; the rows of the others name it in `shownAs`. All of them
+carry the same name and marks, and are searched, deleted and brought back
+together. `versions` of a row names all of them and says which message stands in
+place of which one, and `versionsOfMessage` makes the arrows "2 of 3" from it. What
+the corrected message had begun is ended. Whoever cancels gets no version: one that
+was made anyway is deleted. A version without its corrected message, because the
+person went back before it or the page was closed too early, never takes the place of
+one with words.
+
+A run of an automation, a helper and a part of a meeting have their own place in the
+list, so they have no versions: a message corrected there begins a chat of its own.
+
+A branch the person asks for is a chat of its own. `branchOf` says where it began,
+also when that chat is gone. It is called "Shop 2" until its AI names it after the
+first answer in it.
 
 ## Work beside a talk
 
@@ -217,6 +232,13 @@ Workflows, teams and other AIs that were asked stand in `work`, by chat. They ar
 read when somebody shows them, when the stream says that they moved, and every
 few seconds only while something works and the page is seen. There is one request
 at a time, and none after a real no.
+
+## The last visit
+
+`visits.ts` notes in this browser when the person was last here (`useIsPersonHere`), once a minute and when they go. Who
+comes back after half an hour or more was away from that note until now. Start asks the server how many chats ended or
+began to wait in this time (`newsFrom` and `newsTo` of the list, `countNews`), and the same two times are the filter of
+the list the line leads to, so the number and the list always agree.
 
 ## The list
 
@@ -235,7 +257,13 @@ somebody else, and it is forgotten as soon as the server refuses the list.
 
 A working chat's row says its last step. The server sends the step as a sentence
 of the catalogs with its values (`ChatActivity`), so every window says it in its
-own language.
+own language. While its AI does not answer, the row has `retryAt` and says that
+instead.
+
+Work that the person holds before a step (`waitsFor: 'test'`) is known after a
+restart too: nobody works then, so `heldRunOf` reads it from the saved chat. A
+message to it lets the held step run first (`letHeldWorkGoOn`) and then comes to
+the agent like any other message.
 
 The parts in `src/frontend/chat/list` place the rows by known heights without
 asking the browser and draw only those near the view. While the pointer rests over

@@ -10,6 +10,7 @@ import { buildConversationTitle, CHAT_NAME_INSTRUCTION, chatNameFrom, chatToName
 import { createLogger } from '@/utils/logger';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { isConversationDeleted } from './cancellation';
+import { nameOtherVersions } from './chatVersions';
 import { isRunOfChatWorking, saveBetweenRuns } from './conversationChange';
 import { ModelHandler } from './handlers/ModelHandler';
 import { loadConversationStateReadOnly } from './loadConversationState';
@@ -25,7 +26,8 @@ const host = globalThis as typeof globalThis & { __flujoChatsBeingNamed?: Map<st
 const beingNamed = host.__flujoChatsBeingNamed ??= new Map<string, Promise<void>>();
 
 function firstWordsOf(state: Readonly<SharedState>): string {
-  return extractMessageText(state.messages.find(message => message.role === 'user')?.content);
+  const own = state.messages.slice(state.messages.findIndex(({ id }) => id === state.branchOf?.upTo) + 1);
+  return extractMessageText((own.length ? own : state.messages).find(message => message.role === 'user')?.content);
 }
 
 /** Gives a chat that has no name yet the first words of its first message. */
@@ -78,12 +80,15 @@ async function askForName(conversationId: string, modelId: string, runId: string
 
 async function giveName(conversationId: string, reply: string | undefined): Promise<void> {
   if (reply === undefined) return;
+  let name: string | undefined;
   await saveBetweenRuns(conversationId, saved => {
     if (!waitsForItsName(saved)) return false;
     saved.title = chatNameFrom(reply) ?? saved.title;
     saved.firstWordsTitle = undefined;
+    name = saved.title;
     return true;
   });
+  if (name !== undefined) nameOtherVersions(conversationId, name);
 }
 
 /**
