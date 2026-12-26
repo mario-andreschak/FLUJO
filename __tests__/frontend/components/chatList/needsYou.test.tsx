@@ -155,7 +155,7 @@ describe('Try again', () => {
     expect(screen.queryByText(/begin again|begins again/)).toBeNull();
     const [problem, ...others] = screen.getAllByRole('alert');
     expect(others).toEqual([]);
-    expect(problem).toHaveTextContent(/^2 chats/);
+    expect(problem).toHaveTextContent(/^2 chatsThat did not work\. Nothing has changed\./);
     await click('Details', within(problem));
     expect(problem).toHaveTextContent('This agent was deleted.');
     await click('Close', within(problem));

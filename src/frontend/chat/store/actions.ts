@@ -253,8 +253,7 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
           request: () => api.answerMatter(matterId, answer),
           about: 'again',
           id: chatId,
-          refused: 'chat.page.answerNotTaken',
-          refusedWith: { 404: 'chat.page.nobodyWaits' },
+          refused: 'chat.list.staysAsItWas',
         });
         return isTaken ? [] : [chatId];
       };

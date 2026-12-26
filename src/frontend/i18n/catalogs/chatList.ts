@@ -52,6 +52,7 @@ export const chatListMessageRows = {
   'chat.list.thisMany.other': ['{count} chats', '{count} chats', '{count} Chats', '{count} chats', '{count} chat', '{count} chats', '{count} 个聊天'],
   'chat.list.tryAgain.one': ['The chat begins again', 'El chat vuelve a empezar', 'Der Chat versucht es noch einmal', 'Le chat recommence', 'La chat ricomincia', 'O chat recomeça', '聊天正在重试'],
   'chat.list.tryAgain.other': ['{count} chats begin again', '{count} chats vuelven a empezar', '{count} Chats versuchen es noch einmal', '{count} chats recommencent', '{count} chat ricominciano', '{count} chats recomeçam', '{count} 个聊天正在重试'],
+  'chat.list.staysAsItWas': ['That did not work. Nothing has changed.', 'No funcionó. No ha cambiado nada.', 'Das hat nicht geklappt. Es bleibt, wie es war.', 'Cela n’a pas marché. Rien n’a changé.', 'Non ha funzionato. Non è cambiato nulla.', 'Não deu certo. Nada mudou.', '未能成功。一切保持原样。'],
   'chat.list.goesOn': ['Goes on at {time}', 'Continúa a las {time}', 'Geht um {time} weiter', 'Reprend à {time}', 'Continua alle {time}', 'Continua às {time}', '将于 {time} 继续'],
   'chat.list.goesOnLater': ['Goes on: {time}', 'Continúa: {time}', 'Geht weiter: {time}', 'Reprend : {time}', 'Continua: {time}', 'Continua: {time}', '继续时间：{time}'],
   'chat.list.archivedMark': ['Archived', 'Archivado', 'Archiviert', 'Archivé', 'Archiviata', 'Arquivado', '已归档'],
