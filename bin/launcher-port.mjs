@@ -24,7 +24,7 @@ function answers(host, port) {
   });
 }
 
-function canListen(port) {
+export function canListen(port) {
   return new Promise((resolve) => {
     const server = createServer();
     server.once('error', () => resolve(false));

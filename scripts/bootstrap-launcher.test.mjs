@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { terminalText } from '../bin/terminal-texts.mjs';
@@ -259,6 +260,8 @@ test('a FLUJO started through a link finds the one that already works with the s
   t.after(() => { second.kill('SIGKILL'); });
   const [message] = await once(second, 'message');
   assert.deepEqual(message, { type: 'flujo:running', url: starting.url });
+  const inTerminal = await promisify(execFile)(process.execPath, ['bin/flujo.mjs', '--port', '43554'], { cwd: f.app, env: { ...f.env, FLUJO_DATA_DIR: link }, windowsHide: true });
+  assert.equal(inTerminal.stdout.trim(), terminalText('alreadyRuns', { url: starting.url }));
   const ended = once(first, 'exit');
   first.send({ type: 'flujo:stop' });
   await ended;
@@ -286,6 +289,21 @@ function startForDesktop(t) {
     return { launcher, message, closed, output: () => output };
   };
 }
+
+test('a start in a terminal says that another program holds the port, and which one is free', async (t) => {
+  const other = createServer((socket) => socket.destroy());
+  await new Promise((resolve) => other.listen(0, '127.0.0.1', resolve));
+  t.after(() => other.close());
+  const { port } = other.address();
+  const f = fixture(t);
+  const { code, stdout, stderr } = await promisify(execFile)(process.execPath, ['bin/flujo.mjs', '--port', String(port)], { cwd: f.app, env: f.env, windowsHide: true })
+    .catch((error) => error);
+  assert.equal(code, 1);
+  assert.equal(stdout, '');
+  const free = Number(/\d+$/.exec(stderr.trim())[0]);
+  assert.ok(free > port, stderr);
+  assert.equal(stderr.trim(), terminalText('portTaken', { port, free }));
+});
 
 test('the desktop app gets a free port when another program holds the usual one, and a clean stop', async (t) => {
   const other = createServer((socket) => socket.destroy());

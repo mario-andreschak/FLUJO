@@ -37,7 +37,7 @@ import nextEnv from '@next/env';
 import { bootstrapDirectory, defaultDataDirectory, loadBootstrapEnvironment } from '../scripts/bootstrap-directory.mjs';
 import { LinkToNowhereError, prepareRealFolder } from '../scripts/canonical-data-root.mjs';
 import { isKept, keep } from './keeper.mjs';
-import { launcherPort, nextFreePort } from './launcher-port.mjs';
+import { canListen, launcherPort, nextFreePort } from './launcher-port.mjs';
 import { OWN_MARK } from './process-tree.mjs';
 import { stopServerWithLauncher, withLauncher } from './server-stop.mjs';
 import { terminalText } from './terminal-texts.mjs';
@@ -178,15 +178,20 @@ const tellDesktop = (message) => new Promise((resolve) => {
   if (!process.connected) resolve();
   else process.send(message, () => resolve());
 });
-if (desktop) {
+if (desktop || !await canListen(port)) {
   const running = await findLocalInstance({ dataRoot: process.env.FLUJO_DATA_DIR, port });
   if (running) {
-    console.log(`[FLUJO] Already running on http://localhost:${running.port}`);
-    await tellDesktop({ type: 'flujo:running', url: `http://localhost:${running.port}` });
+    const url = `http://localhost:${running.port}`;
+    console.log(terminalText('alreadyRuns', { url }));
+    await tellDesktop({ type: 'flujo:running', url });
     process.exit(0);
   }
   const wanted = port;
   port = await nextFreePort(wanted);
+  if (!desktop) {
+    console.error(terminalText('portTaken', { port: wanted, free: port }));
+    process.exit(1);
+  }
   if (port !== wanted) console.log(`[FLUJO] Port ${wanted} is in use by another program; using ${port}.`);
 }
 
