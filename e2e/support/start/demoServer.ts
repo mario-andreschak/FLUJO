@@ -1,10 +1,11 @@
 import groupBy from 'lodash/groupBy';
-import type { ChatPageApi, ChatPageStreamHandlers } from '@/frontend/chat/api';
+import type { ChatPageApi } from '@/frontend/chat/api';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import {
   chatGroupOf, compareChats, type ChatSetup, type ConversationListItem, type Matter, type OutboxEntry, type Positions,
 } from '@/shared/types/chatPage';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
+import { createListeners } from '../listeners';
 
 interface DemoTalk {
   row: ConversationListItem;
@@ -23,7 +24,7 @@ export interface DemoStart {
 /** A server with a few chats that answers every message at once, for looking at Start and the setup of a chat. */
 export function createDemoServer({ rows, matters, setup }: DemoStart): ChatPageApi {
   const talks = new Map<string, DemoTalk>(rows.map(row => [row.id, { row, setup, messages: [], seq: 0 }]));
-  let open: { chat?: string; handlers: ChatPageStreamHandlers } | undefined;
+  const listeners = createListeners();
 
   const at = (chat = 0): Required<Positions> => ({ list: 0, matters: 0, chat });
   const say = (chatId: string, message: Partial<FlujoChatMessage>) => {
@@ -33,7 +34,7 @@ export function createDemoServer({ rows, matters, setup }: DemoStart): ChatPageA
     talk.messages.push(full);
     talk.seq += 1;
     const event = { type: 'message', conversationId: chatId, timestamp: full.timestamp, seq: talk.seq, message: full } as ExecutionEvent;
-    if (open?.chat === chatId) open.handlers.onWord({ type: 'chat', data: { from: talk.seq - 1, event } });
+    listeners.say({ type: 'chat', data: { from: talk.seq - 1, event } });
   };
 
   const api: Partial<ChatPageApi> = {
@@ -72,18 +73,12 @@ export function createDemoServer({ rows, matters, setup }: DemoStart): ChatPageA
       const talk = talks.get(chatId)!;
       talk.setup = next;
       talk.seq += 1;
-      open?.handlers.onWord({ type: 'setup', data: { chat: chatId, from: talk.seq - 1, seq: talk.seq, setup: next } });
+      listeners.say({ type: 'setup', data: { chat: chatId, from: talk.seq - 1, seq: talk.seq, setup: next } });
       return { at: { chat: talk.seq } };
     },
     stream(request, handlers) {
       const { chat } = request();
-      const own = { chat, handlers };
-      open = own;
-      void Promise.resolve().then(() => handlers.onWord({
-        type: 'hello',
-        data: { life: 'demo', pingEvery: 0, now: Date.now(), from: at(chat === undefined ? 0 : talks.get(chat)?.seq) },
-      }));
-      return () => { if (open === own) open = undefined; };
+      return listeners.listen(handlers, () => at(chat === undefined ? 0 : talks.get(chat)?.seq));
     },
   };
   return api as ChatPageApi;
