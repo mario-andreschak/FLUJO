@@ -6,10 +6,12 @@ import ServerAddressField from '@/frontend/components/Settings/ServerAddressFiel
 import { Loaded } from '@/frontend/components/shared/Loaded';
 import { Fold, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useReading } from '@/frontend/hooks/useReading';
 import type { LocalAiCapability, LocalAiLoading, LocalAiOffer } from '@/shared/types/model/localAis';
 import { answererOfAi, type Answerer } from './answerers';
-import { ConnectFailed, Failed } from './Failed';
+import type { SetupComputer } from './connecting';
+import { Failed } from './Failed';
 import { LocalRows } from './LocalRows';
 import { useSetupServices } from './services';
 import { useDoing } from './useDoing';
@@ -87,20 +89,21 @@ function Offers({ offers, freeDiskBytes, isMain = false, onLoad }: Pick<LocalAiC
   const { t } = useI18n();
   const gigabytes = useGigabytes();
   const hasRoom = ({ downloadBytes }: LocalAiOffer) => freeDiskBytes === null || freeDiskBytes > downloadBytes;
+  const main = isMain ? offers.find(hasRoom) ?? offers[0] : undefined;
   const about = (offer: LocalAiOffer) => {
     const download = gigabytes(offer.downloadBytes);
     if (!hasRoom(offer)) return t('chat.connect.local.noRoom', { download, free: gigabytes(freeDiskBytes ?? 0) });
     return t(offer.isQuick ? 'chat.connect.local.quick' : 'chat.connect.local.slow', { download, memory: gigabytes(offer.memoryBytes, 0) });
   };
-  return offers.map((offer, index) => {
-    const Load = isMain && index === 0 ? MainButton : QuietButton;
+  return offers.map(offer => {
+    const Load = offer === main ? MainButton : QuietButton;
     return (
       <li key={offer.model}>
         <span>
           <strong>{offer.name}</strong>
           <span className={styles.value}>{about(offer)}</span>
         </span>
-        {onLoad && hasRoom(offer) && (
+        {onLoad && (
           <Load
             className={styles.wayButton}
             aria-label={`${offer.name}: ${t('chat.connect.local.load')}`}
@@ -114,17 +117,16 @@ function Offers({ offers, freeDiskBytes, isMain = false, onLoad }: Pick<LocalAiC
   });
 }
 
-function GetOllama() {
+function GetOllama({ computer, address }: { computer: SetupComputer | undefined; address: string }) {
   const { t } = useI18n();
-  const { computer, installOllama } = useSetupServices();
-  const { value } = useReading('computer', computer);
+  const { installOllama } = useSetupServices();
   const installing = useDoing();
   return (
     <>
-      <Typography>{t('chat.connect.local.needsOllama')}</Typography>
+      <Typography>{t(computer?.isContainer ? 'chat.connect.local.needsOllamaOutside' : 'chat.connect.local.needsOllama', { address })}</Typography>
       <Failed reason={installing.failed}>{t('chat.connect.local.notInstalled')}</Failed>
       <div className={styles.actions}>
-        {value?.canInstall && installing.failed === undefined
+        {computer?.canInstall && installing.failed === undefined
           ? <MainButton loading={installing.isBusy} onClick={() => void installing.run(installOllama)}>{t('chat.connect.local.installOllama')}</MainButton>
           : <MainButton href={OLLAMA_PAGE} target="_blank" rel="noreferrer">{t('chat.connect.local.getOllama')}</MainButton>}
       </div>
@@ -132,8 +134,9 @@ function GetOllama() {
   );
 }
 
-function OnThisComputer({ local, onOpenFree, onLookAgain, onConnected }: {
+function OnThisComputer({ local, computer, onOpenFree, onLookAgain, onConnected }: {
   local: LocalAiCapability;
+  computer: SetupComputer | undefined;
   onOpenFree?: () => void;
   onLookAgain: () => void;
   onConnected: OnConnected;
@@ -141,24 +144,26 @@ function OnThisComputer({ local, onOpenFree, onLookAgain, onConnected }: {
   const { t, formatList } = useI18n();
   const gigabytes = useGigabytes();
   const { ollamaReachable, isOllamaHere, installedModels, wholeContext, offers, freeDiskBytes, loading } = local;
-  const [chosen, setChosen] = useState<string>();
+  const underWay = loading[0]?.model;
+  /** It stays until it is connected, also when Ollama has it before that. */
+  const [chosen, setChosen] = useState<string | undefined>(underWay);
   const [failed, setFailed] = useState<string>();
+  useResetOnChange(underWay, model => { if (model && failed === undefined) setChosen(before => before ?? model); });
   const nameOf = (model: string) => offers.find(offer => offer.model === model)?.name ?? model;
-  const loadingModel = chosen ?? (failed === undefined ? loading[0]?.model : undefined);
   const others = offers.filter(({ model }) => !wholeContext.includes(model));
   const load = (model: string) => {
     setFailed(undefined);
     setChosen(model);
   };
 
-  if (ollamaReachable && loadingModel) {
+  if (ollamaReachable && chosen) {
     return (
       <ul className={styles.ways}>
         <LoadingRow
-          key={loadingModel}
-          model={loadingModel}
-          name={nameOf(loadingModel)}
-          onStopped={() => { setChosen(undefined); onLookAgain(); }}
+          key={chosen}
+          model={chosen}
+          name={nameOf(chosen)}
+          onStopped={onLookAgain}
           onFailed={reason => { setChosen(undefined); setFailed(reason); }}
           onConnected={onConnected}
         />
@@ -194,7 +199,7 @@ function OnThisComputer({ local, onOpenFree, onLookAgain, onConnected }: {
   }
   return (
     <>
-      {!ollamaReachable && <GetOllama />}
+      {!ollamaReachable && <GetOllama computer={computer} address={local.ollamaUrl} />}
       {installedModels.length > 0 && <Typography>{t('chat.connect.local.forgetful', { names: formatList(installedModels) })}</Typography>}
       {loadFailed}
       <section className={styles.chooser} aria-label={t('chat.connect.local.fits')}>
@@ -216,8 +221,9 @@ export function LocalAis({ onOpenFree, onConnected }: {
   onConnected: OnConnected;
 }) {
   const { t } = useI18n();
-  const { localAis } = useSetupServices();
+  const { localAis, computer: readComputer } = useSetupServices();
   const loaded = useReading('local', localAis);
+  const { value: computer } = useReading('computer', readComputer);
   const [looks, setLooks] = useState(0);
   const lookAgain = async () => {
     await loaded.readAgain();
@@ -230,20 +236,25 @@ export function LocalAis({ onOpenFree, onConnected }: {
   });
   return (
     <div className={styles.chooser}>
-      <Typography color="textSecondary">{t('chat.connect.localHelp')}</Typography>
       <Loaded from={loaded} failed={t('chat.connect.localNotLoaded')}>
         {local => (
           <>
-            <OnThisComputer key={looks} {...{ local, onOpenFree, onConnected }} onLookAgain={lookAgain} />
+            <Typography color="textSecondary">
+              {t(local.isOllamaHere ? 'chat.connect.localHelp' : 'chat.connect.localHelpAt', { address: local.ollamaUrl })}
+            </Typography>
+            <OnThisComputer key={looks} {...{ local, computer, onOpenFree, onConnected }} onLookAgain={lookAgain} />
             <QuietButton className={styles.flush} onClick={lookAgain}>
               {t(loaded.isReadingAgain ? 'common.loading' : 'chat.connect.lookAgain')}
             </QuietButton>
-            <Fold title={t('chat.connect.local.elsewhere')} defaultOpen={!local.isOllamaHere && !local.wholeContext.length}>
+            <Fold
+              title={t('chat.connect.local.elsewhere')}
+              defaultOpen={!local.wholeContext.length && (!local.isOllamaHere || Boolean(computer?.isContainer && !local.ollamaReachable))}
+            >
               <ServerAddressField
                 name="FLUJO_OLLAMA_URL"
                 label={t('models.wizard.ollamaAddress')}
                 help={t('models.wizard.ollamaAddressHelp')}
-                placeholder="http://localhost:11434"
+                placeholder={computer?.isContainer ? local.ollamaUrl : 'http://localhost:11434'}
                 onSaved={lookAgain}
               />
             </Fold>

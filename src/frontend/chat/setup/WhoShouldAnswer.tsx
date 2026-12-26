@@ -103,7 +103,8 @@ export function WhoShouldAnswer({ found, isSending, onUse, onConnect }: {
           <>
             <LocalRows
               names={ready}
-              about={t('chat.connect.localReady')}
+              about={local.value && t(local.value.isOllamaHere ? 'chat.connect.localReady' : 'chat.connect.localReadyAt', { address: local.value.ollamaUrl })}
+              isMain={isNothingReady}
               action={isSending ? 'chat.connect.useAndSend' : 'chat.connect.use'}
               onConnected={onUse}
             />

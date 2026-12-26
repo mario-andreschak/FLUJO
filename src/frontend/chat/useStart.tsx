@@ -73,12 +73,17 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
   const { isLooking, rememberSetup, beginMeeting, ...inHand } = useSetupOfNewChat(isShown);
   const { setup, change } = inHand;
   const mayWrite = useMay('edit');
+  const mayUseComputer = useMay('host');
   const isFirstVisit = useChatStore(({ list, rows }) => list.loaded && rows.size === 0);
   const isBoxEmpty = useChatStore(({ drafts }) => !drafts.get(NEW_CHAT)?.text && !drafts.get(NEW_CHAT)?.files.length);
   const hasAnswerer = isSomebody(setup.answerer);
   const nobodyYet = !hasAnswerer && !isLooking;
   const found = useReading(isShown && nobodyYet ? 'subscriptions' : null, services.subscriptions);
   const [question, setQuestion] = useState<'before writing' | 'before sending'>();
+  const hasExamples = isShown && isFirstVisit && isBoxEmpty && !question && mayWrite;
+  /** Who may not add a folder can only take one that is there. */
+  const folders = useReading(hasExamples && !mayUseComputer ? 'folders' : null, services.projects);
+  const canHaveFolder = mayUseComputer || setup.folder !== undefined || Boolean(folders.value?.length);
   const [connectAt, setConnectAt] = useState<ConnectPlace>();
   const [setupAt, setSetupAt] = useState<SetupPlace>();
   /** What the person asked for as soon as somebody can answer. A message that waits for it goes out as it was sent. */
@@ -122,7 +127,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
     if (changes.folder && needsFolder.current) {
       closeSetup();
       next.current = { act: 'send' };
-      if (nobodyYet) setQuestion('before sending');
+      if (!hasAnswerer) setQuestion('before sending');
     }
     return change(changes);
   };
@@ -184,9 +189,9 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
             )}
           </Situation>
         )}
-        {isFirstVisit && isBoxEmpty && !question && mayWrite && (
+        {hasExamples && (
           <div className={styles.examples} role="group" aria-label={t('chat.start.examples')}>
-            {examples.map(example => (
+            {examples.filter(({ needsFolder: asksForFolder }) => canHaveFolder || !asksForFolder).map(example => (
               <button key={example.words} type="button" onClick={() => tryExample(example)}>{t(example.words)}</button>
             ))}
           </div>

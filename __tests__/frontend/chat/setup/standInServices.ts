@@ -53,7 +53,7 @@ export const waitingFor = (way: ChatGptSignInWay): ChatGptSignInNow => way === '
   : { state: 'waiting', way, address: 'https://auth.openai.com/codex/device', code: 'ABCD-12345' };
 
 /** The computer of somebody who uses FLUJO alone. */
-export const thisComputer: SetupComputer = { platform: 'win32', canInstall: true, hasClaude: true, isContainer: false, mayUsePrograms: true, maySignIn: true };
+export const thisComputer: SetupComputer = { platform: 'win32', canInstall: true, hasClaude: true, claudeLogin: 'claude auth login', isContainer: false, mayUsePrograms: true, maySignIn: true };
 
 /** What FLUJO finds out about AIs that run on this computer. Ollama answers there, and nothing is loaded yet. */
 export const localAisNow = (more: Partial<LocalAiCapability> = {}): LocalAiCapability => ({

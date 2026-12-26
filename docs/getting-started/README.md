@@ -53,7 +53,7 @@ Success means an actual assistant reply appears and the run completes. A saved a
 | No model / missing model binding | Open the agent, choose its AI step and choose an existing one under **AI model** |
 | Authentication or permission error | Edit and test the connection; verify key/login and model access |
 | Quota or rate limit error | Check provider allowance; retry when available |
-| Ollama unreachable | Start Ollama on the server running FLUJO; a container's localhost is not the host computer |
+| Ollama unreachable | Start Ollama on the computer FLUJO runs on. For FLUJO in Docker see [Docker](../start-here/docker.md#an-ai-that-runs-on-this-computer) |
 | CLI/runtime missing | Follow the server OS installation guidance; restart the runtime if PATH changed |
 | App/tool failure | Return to an AI-only agent, then try the tool on the page **Apps** |
 | Workspace initializing | Allow migration to finish; retain data and inspect errors rather than deleting it |

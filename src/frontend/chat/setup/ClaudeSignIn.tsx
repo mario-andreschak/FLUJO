@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { Typography } from '@mui/material';
-import { Field, Fold, MainButton, QuietButton } from '@/frontend/components/ui';
+import { Field, Fold, MainButton, MainThingIsElsewhere, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { Loaded } from '@/frontend/components/shared/Loaded';
@@ -23,7 +23,7 @@ const openTerminal: Record<string, TranslationKey> = {
   darwin: 'chat.connect.openTerminal.darwin',
 };
 
-type ClaudeHere = Pick<SetupComputer, 'hasClaude' | 'canInstall' | 'platform'>;
+type ClaudeHere = Pick<SetupComputer, 'hasClaude' | 'claudeLogin' | 'canInstall' | 'platform'>;
 
 /**
  * Looks whether Claude Code is signed in, which stays unknown until the first answer. Goes on by itself when somebody
@@ -61,14 +61,18 @@ function Install({ onInstalled }: { onInstalled: () => void }) {
 }
 
 /** Every step to a sign-in with Claude Code, from a computer that does not have it yet. */
-function SignInSteps({ hasClaude, canInstall, platform, onConnected }: ClaudeHere & Pick<SignInProps, 'onConnected'>) {
+function SignInSteps({ hasClaude, claudeLogin, canInstall, platform, onConnected }: ClaudeHere & Pick<SignInProps, 'onConnected'>) {
   const { t } = useI18n();
   const { computer } = useSetupServices();
+  const [login, setLogin] = useState(claudeLogin);
   const [isInstalled, setIsInstalled] = useState(false);
   const isMissing = !hasClaude && !isInstalled;
   useLooking(isMissing, async signal => {
     const now = await computer();
-    if (now.hasClaude && !signal.aborted) setIsInstalled(true);
+    if (now.hasClaude && !signal.aborted) {
+      setIsInstalled(true);
+      setLogin(now.claudeLogin);
+    }
     return now.hasClaude;
   });
   return (
@@ -90,7 +94,7 @@ function SignInSteps({ hasClaude, canInstall, platform, onConnected }: ClaudeHer
         )}
         <li>
           <span>{t('chat.connect.claudeSignIn')}</span>
-          <Command command="claude auth login" />
+          <Command command={login} />
         </li>
       </ol>
       <CheckSignIn provider="claude-subscription" isMain={!isMissing} onConnected={onConnected} />
@@ -186,7 +190,7 @@ export function ClaudeSignIn({ isAgain, onWithKey, onConnected }: SignInProps & 
               </>
             )}
             {isHere
-              ? <SignInHere {...{ isAgain, onConnected, ...claudeHere }} />
+              ? <MainThingIsElsewhere value={Boolean(isKeyEasier)}><SignInHere {...{ isAgain, onConnected, ...claudeHere }} /></MainThingIsElsewhere>
               : <WithToken isMain onConnected={onConnected} />}
             {onWithKey && !isKeyEasier && <div><QuietButton className={styles.flush} onClick={onWithKey}>{t('chat.connect.claudeWithKey')}</QuietButton></div>}
           </div>

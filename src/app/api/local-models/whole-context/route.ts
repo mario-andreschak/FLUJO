@@ -1,10 +1,9 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { NextRequest, NextResponse } from 'next/server';
 import { createLogger } from '@/utils/logger';
-import { WHOLE_CONTEXT, withWholeContext } from '@/backend/services/ollama';
+import { findOllama, WHOLE_CONTEXT, withWholeContext } from '@/backend/services/ollama';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
-import { getOllamaUrl } from '@/utils/paths';
 
 const log = createLogger('app/api/local-models/whole-context/route');
 
@@ -26,11 +25,8 @@ async function POST_handler(request: NextRequest) {
     return NextResponse.json({ error: 'Missing or invalid model name' }, { status: 400 });
   }
   try {
-    return NextResponse.json({
-      model: await withWholeContext(model),
-      contextWindow: WHOLE_CONTEXT,
-      url: getOllamaUrl(),
-    });
+    const url = await findOllama();
+    return NextResponse.json({ model: await withWholeContext(url, model), contextWindow: WHOLE_CONTEXT, url });
   } catch (error) {
     log.warn('A local model could not be prepared', error);
     return NextResponse.json({ error: error instanceof Error ? error.message : String(error) }, { status: 502 });

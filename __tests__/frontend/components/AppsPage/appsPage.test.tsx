@@ -62,8 +62,9 @@ it('shows starred apps first, then folders, and the first app beside the list', 
   expect(window.location.search).toBe('?server=mail');
 });
 
+const shipped = (name: string) => namedInWords(app(name, { source: { type: 'marketplace', id: `@mario.andreschak/mcp-${name}` } }));
+
 it('shows what comes with FLUJO in plain words, files first, and wakes nothing before a person wants to see every tool', async () => {
-  const shipped = (name: string) => namedInWords(app(name, { source: { type: 'marketplace', id: `@mario.andreschak/mcp-${name}` } }));
   renderPage(['bash', 'browser', 'filesystem', 'flujo'].map(shipped));
   expect(await heading('Files')).toBeInTheDocument();
   expect(rows().map(row => row.textContent)).toEqual([
@@ -75,6 +76,24 @@ it('shows what comes with FLUJO in plain words, files first, and wakes nothing b
   expect(mcpService.listServerTools).not.toHaveBeenCalled();
   click(screen.getByRole('button', { name: 'What it can do, one by one' }));
   expect(await screen.findByText('find')).toBeInTheDocument();
+});
+
+it('opens the first app where a person has added some, and finds what comes with FLUJO by what it does', async () => {
+  renderPage([app('accounts'), shipped('browser'), shipped('filesystem')]);
+  expect(await heading('accounts')).toBeInTheDocument();
+  type(screen.getByRole('searchbox'), 'forms');
+  expect(rowNames()).toEqual(['browser']);
+});
+
+it('keeps the list of tools open when the tool an address names is closed', async () => {
+  renderPage(three(), { address: '/mcp?server=mail&tool=find' });
+  const fold = await screen.findByRole('button', { name: 'What it can do, one by one' });
+  await screen.findByText('words');
+  click(screen.getByRole('button', { name: /^Close: / }));
+  await waitFor(() => expect(window.location.search).toBe('?server=mail'));
+  expect(fold).toHaveAttribute('aria-expanded', 'true');
+  click(fold);
+  expect(fold).toHaveAttribute('aria-expanded', 'false');
 });
 
 it('keeps the name a person gave to an app that comes with FLUJO', () => {

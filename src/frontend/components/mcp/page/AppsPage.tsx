@@ -74,7 +74,11 @@ export default function AppsPage() {
   const stateOfApp = useCallback((app: AppConfig) => stateOf(app, statuses[app.name], starting.has(app.name)), [statuses, starting]);
   const sections = useMemo(() => {
     const words = search.trim().toLowerCase();
-    const shown = words ? apps.filter(app => [nameOfApp(app), app.name, folderOf(app), addressOf(app) ?? ''].some(text => text.toLowerCase().includes(words))) : apps;
+    const textsOf = (app: AppConfig) => {
+      const shipped = shippedAppOf(app);
+      return [nameOfApp(app), app.name, folderOf(app), addressOf(app) ?? '', shipped ? t(`apps.shipped.${shipped}.about`) : ''];
+    };
+    const shown = words ? apps.filter(app => textsOf(app).some(text => text.toLowerCase().includes(words))) : apps;
     return sectionsOf(shown, view, {
       stateOf: stateOfApp,
       stateTitle: group => t(`apps.group.${group}`),
@@ -89,7 +93,7 @@ export default function AppsPage() {
   const [last, setLast] = useState<{ name?: string; nextName?: string; visit: number }>({ visit: 0 });
   const lastOpened = appNamed(last.name, apps, newNames);
   const opened = wanted ?? lastOpened ?? appNamed(last.nextName, apps, newNames)
-    ?? shown.find(app => shippedAppOf(app) === 'filesystem') ?? shown[0];
+    ?? (shown.every(shippedAppOf) ? shown.find(app => shippedAppOf(app) === 'filesystem') : undefined) ?? shown[0];
   const nextName = rowAfter(shown, app => app === opened)?.name;
   if (opened?.name !== last.name || nextName !== last.nextName) setLast({ name: opened?.name, nextName, visit: opened === lastOpened ? last.visit : last.visit + 1 });
   const { openApp } = address;

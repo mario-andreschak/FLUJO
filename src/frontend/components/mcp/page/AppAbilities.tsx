@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Stack, Typography } from '@mui/material';
 import { Fold, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
 import { mcpAppsEnabled, mcpSkillsEnabled } from '@/shared/utils/mcpClientFeatures';
 import AbilityList, { roomFor } from './AbilityList';
@@ -28,10 +29,11 @@ export default function AppAbilities({ app, state, status, tool, onTool }: {
   onTool: (name: string | undefined) => void;
 }) {
   const { t } = useI18n();
-  const [isUnfolded, setIsUnfolded] = useState(false);
-  const isWanted = isUnfolded || tool !== undefined;
+  const hasTool = tool !== undefined;
+  const [isUnfolded, setIsUnfolded] = useState(hasTool);
+  useResetOnChange(hasTool, isOpened => { if (isOpened) setIsUnfolded(true); });
   const [open, setOpen] = useState<string>();
-  const isAsked = isWanted && (state?.kind === 'works' || state?.kind === 'sleeps');
+  const isAsked = isUnfolded && (state?.kind === 'works' || state?.kind === 'sleeps');
   const name = isAsked ? app.name : null;
   const { value: known, readAgain } = useAbilities(name, `${status?.toolCount} ${status?.resourceListVersion}`);
   const skills = useAppSkills(isAsked && mcpSkillsEnabled(app) ? app.name : null);
@@ -44,7 +46,7 @@ export default function AppAbilities({ app, state, status, tool, onTool }: {
     && !value.tools.length && !value.views.length && !value.files.length && !value.patterns.length && !value.prompts.length;
 
   return (
-    <Fold title={t('apps.abilities')} open={isWanted} onToggle={open => { setIsUnfolded(open); if (!open && tool) onTool(undefined); }}>
+    <Fold title={t('apps.abilities')} open={isUnfolded} onToggle={open => { setIsUnfolded(open); if (!open && hasTool) onTool(undefined); }}>
       <Stack spacing={2}>
         {isOff && <Typography color="textSecondary">{t('apps.abilities.off')}</Typography>}
         {isAsked && !value && <Typography role="status" color="textSecondary" sx={{ minHeight: roomFor(status?.toolCount ?? 0) }}>{t('common.loading')}</Typography>}

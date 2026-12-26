@@ -1,5 +1,6 @@
 import { offersFor, suggestModel } from '@/backend/services/ollama/capability';
-import { isOllamaHere } from '@/utils/paths';
+import { findOllama } from '@/backend/services/ollama';
+import { isOnThisComputer } from '@/utils/paths';
 
 const GB = 1024 * 1024 * 1024;
 const offered = (ramGB: number, gpu: Parameters<typeof offersFor>[0]['gpu'] = null) =>
@@ -36,21 +37,41 @@ describe('the AIs a computer can run itself', () => {
 });
 
 describe('the computer Ollama runs on', () => {
-  const before = process.env.FLUJO_OLLAMA_URL;
-  afterEach(() => {
-    if (before === undefined) delete process.env.FLUJO_OLLAMA_URL;
-    else process.env.FLUJO_OLLAMA_URL = before;
+  const { FLUJO_OLLAMA_URL, FLUJO_CONTAINER } = process.env;
+  const realFetch = global.fetch;
+  beforeEach(() => {
+    delete process.env.FLUJO_OLLAMA_URL;
+    delete process.env.FLUJO_CONTAINER;
+  });
+  afterEach(() => { global.fetch = realFetch; });
+  afterAll(() => {
+    if (FLUJO_OLLAMA_URL !== undefined) process.env.FLUJO_OLLAMA_URL = FLUJO_OLLAMA_URL;
+    if (FLUJO_CONTAINER !== undefined) process.env.FLUJO_CONTAINER = FLUJO_CONTAINER;
   });
 
   it.each([
-    ['', true],
-    ['http://127.0.0.1:11434', true],
-    ['http://ollama:11434', true],
-    ['http://host.docker.internal:11434', true],
-    ['http://192.168.1.20:11434', false],
-    ['https://ollama.example.com', false],
-  ])('%s is this one: %s', (address, isHere) => {
-    process.env.FLUJO_OLLAMA_URL = address;
-    expect(isOllamaHere()).toBe(isHere);
+    ['http://127.0.0.1:11434', true, true],
+    ['http://host.docker.internal:11434', true, true],
+    ['http://gpu-box:11434', false, true],
+    ['http://192.168.1.20:11434', false, false],
+    ['https://ollama.example.com', false, false],
+  ])('%s is this one: %s, and for a container: %s', (address, isHere, isBesideContainer) => {
+    expect(isOnThisComputer(address)).toBe(isHere);
+    process.env.FLUJO_CONTAINER = '1';
+    expect(isOnThisComputer(address)).toBe(isBesideContainer);
+  });
+
+  it('is found from inside a container on the computer around it, and later in the container itself', async () => {
+    process.env.FLUJO_CONTAINER = '1';
+    let running = 'nowhere';
+    global.fetch = jest.fn(async (address: string) => {
+      if (!address.startsWith(running)) throw new TypeError('fetch failed');
+      return Response.json({ models: [] });
+    }) as unknown as typeof fetch;
+    expect(await findOllama()).toBe('http://host.docker.internal:11434');
+    running = 'http://localhost:11434';
+    expect(await findOllama()).toBe('http://localhost:11434');
+    process.env.FLUJO_OLLAMA_URL = 'http://192.168.1.20:11434/';
+    expect(await findOllama()).toBe('http://192.168.1.20:11434');
   });
 });
