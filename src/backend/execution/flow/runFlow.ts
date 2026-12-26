@@ -9,6 +9,7 @@ import {
   runWithExecutionConversationAccess,
   assertExecutionExtensionCurrent,
 } from '@/backend/execution/extensions';
+import { isStorageError } from '@/utils/durableSave';
 import { createLogger } from '@/utils/logger';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
@@ -1687,7 +1688,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     log.debug(`Saved final state for conversation ${effectiveConvId} before returning.`);
   } catch (error) {
     log.error(`Failed to save final state for conversation ${effectiveConvId}:`, error);
-    if (isConversationDurabilityFailure(error)) finalSnapshotFailure = error;
+    if (isConversationDurabilityFailure(error) && !isStorageError(error)) finalSnapshotFailure = error;
   }
   // A conversation deleted mid-run must not be resurrected: the persist above is
   // already refused by the tombstone; drop the in-memory state too instead of

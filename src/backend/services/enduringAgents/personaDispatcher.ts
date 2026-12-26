@@ -68,6 +68,7 @@ import { buildBehaviorToolRegistry } from '@/backend/execution/flow/handlers/beh
 import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
 import { lendExecutionAuthority } from '@/backend/execution/flow/executionAuthority';
 import { isInterruptedRun } from '@/backend/execution/flow/interruptedRun';
+import { chatSaved } from '@/backend/execution/flow/saveChatLater';
 import { isWaitingForPerson } from '@/backend/execution/flow/pendingInputs';
 import {
   enqueueSteeringMessage,
@@ -113,6 +114,7 @@ import {
   loadCollectionItem,
   saveCollectionItem,
 } from '@/utils/storage/backend';
+import { isStorageError, saveUntilStored } from '@/utils/durableSave';
 import { createLogger } from '@/utils/logger';
 import { waitWhileProgressing, type ProgressWaitOutcome } from '@/utils/progressWait';
 import {
@@ -1973,7 +1975,7 @@ export class PersonaFlowDispatcher {
             }
             held = renewal.value;
           } catch (error) {
-            if (isPersonaActivityLost(error, fence) || runtimeClock.now() >= leaseTerm(held)) {
+            if (isPersonaActivityLost(error, fence) || (runtimeClock.now() >= leaseTerm(held) && !isStorageError(error))) {
               lose();
               abortController.abort();
               inFlight = undefined;
@@ -2203,6 +2205,11 @@ export class PersonaFlowDispatcher {
     }
   }
 
+  /** Puts work away. The right to work is kept meanwhile, so nobody takes over what a full disk keeps from being saved. */
+  private untilStored<T>(record: PersonaFlowDispatchRecord, save: () => Promise<T>): Promise<T> {
+    return saveUntilStored(save, { kind: 'chat', id: record.flowInput?.conversationId ?? record.id });
+  }
+
   private async commitTerminal(
     record: PersonaFlowDispatchRecord,
     fence: PersonaLeaseFence,
@@ -2210,6 +2217,7 @@ export class PersonaFlowDispatcher {
   ): Promise<PersonaFlowDispatchRecord> {
     this.terminalCommits.set(record.id, (this.terminalCommits.get(record.id) ?? 0) + 1);
     try {
+      if (record.flowInput?.conversationId) await chatSaved(record.flowInput.conversationId);
       return await this.performTerminalCommit(record, fence, requested);
     } finally {
       const remaining = (this.terminalCommits.get(record.id) ?? 1) - 1;
@@ -2226,7 +2234,8 @@ export class PersonaFlowDispatcher {
   ): Promise<PersonaFlowDispatchRecord> {
     let completion: CompletedPersonaActivity | undefined;
     let assignmentSynchronized = false;
-    let terminal = await this.inWorkspace(() => withPersonaRuntimeLock(
+    const decidedAt = runtimeClock.now();
+    let terminal = await this.untilStored(record, () => this.inWorkspace(() => withPersonaRuntimeLock(
       record.personaId,
       async (lock) => {
         const latest = (await this.get(record.id)) ?? record;
@@ -2249,7 +2258,7 @@ export class PersonaFlowDispatcher {
           status: effectiveStatus,
           outcome: requested.outcome,
           activityId: fence.activityId,
-          decidedAt: runtimeClock.now(),
+          decidedAt,
           reportedOutcome: reportedActivity?.reportedOutcome,
         });
         completion = await this.dependencies.completePersonaActivityWithinRuntimeLock({
@@ -2310,7 +2319,7 @@ export class PersonaFlowDispatcher {
           error: undefined,
         });
       },
-    ));
+    )));
     if (completion) {
       try {
         await this.inWorkspace(() => this.dependencies.observeCompletedPersonaActivity(completion!));
@@ -3310,7 +3319,8 @@ export class PersonaFlowDispatcher {
       || result.status === 'running'
     ) {
       let cancellation: PersonaFlowDispatchRecord | undefined;
-      const waitingRecord = await this.inWorkspace(() => withPersonaRuntimeLock(
+      await chatSaved(result.conversationId);
+      const waitingRecord = await this.untilStored(record, () => this.inWorkspace(() => withPersonaRuntimeLock(
         record.personaId,
         async () => {
           const latest = (await this.get(record.id)) ?? record;
@@ -3333,13 +3343,13 @@ export class PersonaFlowDispatcher {
             updatedAt: now,
           });
         },
-      ));
+      )));
       if (cancellation) {
         await this.completeCancellation(cancellation, fence);
         return false;
       }
       try {
-        await this.inWorkspace(() => this.dependencies.releasePersonaActivityLease(fence));
+        await this.untilStored(record, () => this.inWorkspace(() => this.dependencies.releasePersonaActivityLease(fence)));
       } catch {
         await this.saveTerminalError(waitingRecord, leaseLostDispatchError());
         return false;
