@@ -45,7 +45,7 @@ export interface MachineChange {
   parts?: PersonaParts;
   files?: Array<{ path: string; was: string | null; now: string | null }>;
   /** The others are settled. */
-  left?: string[];
+  left?: readonly string[];
   by: MachineChangeView['by'];
 }
 
@@ -204,7 +204,7 @@ export async function itemChangedBy(kind: MachineChangeKind, itemId: string): Pr
 }
 
 /** The other files of a change are settled. */
-export async function keepOnlyFiles(id: string, left: string[]): Promise<void> {
+export async function keepOnlyFiles(id: string, left: readonly string[]): Promise<void> {
   await inChangeQueue(async () => {
     const change = await readChange(id);
     if (change) await saveCollectionItem<MachineChange>(COLLECTION, id, { ...change, left });

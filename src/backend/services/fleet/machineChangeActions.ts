@@ -263,7 +263,14 @@ async function undoFiles(change: MachineChange): Promise<string[]> {
   if (files.every(({ outcome }) => outcome === 'notKept')) {
     throw refused(`The files in "${change.name}"`, 'Their state before the change is no longer stored.');
   }
-  return files.filter(({ outcome }) => outcome === 'held').map(({ path: file }) => file);
+  const left = files.filter(({ outcome }) => outcome === 'held').map(({ path: file }) => file);
+  await settle(change, left);
+  return left.map(file => path.relative(change.itemId, file));
+}
+
+async function settle(change: MachineChange, filesLeft: readonly string[] = []): Promise<void> {
+  if (filesLeft.length > 0) await keepOnlyFiles(change.id, filesLeft);
+  else await forgetMachineChanges(change.kind, [change.itemId]);
 }
 
 const TRASH_KINDS: Partial<Record<MachineChange['kind'], FleetRemoveKind>> = { agent: 'flow', model: 'model', app: 'mcp-server' };
@@ -276,28 +283,27 @@ async function leaveTrash({ kind, itemId }: MachineChange): Promise<void> {
 
 /**
  * Puts the item back to how it was before the first change; saving it settles the change. Returns the files that could
- * not be put back: the change goes on with only these, so another try leaves the others alone.
+ * not be put back: the change goes on with only these, so another try leaves the others alone. What has changed since
+ * somebody last looked at the change was never shown, so it stays and becomes a change of its own.
  */
 export async function undoMachineChange(id: string): Promise<string[]> {
   const change = await getMachineChange(id);
   if (!change) throw gone();
-  let filesLeft: string[] = [];
   switch (change.kind) {
     case 'agent': await undoAgent(change); break;
     case 'model': await undoModel(change); break;
     case 'app': await undoApp(change); break;
     case 'persona': await undoPersona(change); break;
-    case 'files': filesLeft = await undoFiles(change); break;
+    case 'files': return undoFiles(change);
     case 'setting': await undoSetting(change); break;
   }
   if (change.deleted) await leaveTrash(change);
-  if (filesLeft.length > 0) await keepOnlyFiles(id, filesLeft);
-  else await forgetMachineChanges(change.kind, [change.itemId]);
-  return filesLeft.map(file => path.relative(change.itemId, file));
+  await settle(change);
+  return [];
 }
 
 /** The person looked at the change and leaves it as it is. */
 export async function keepMachineChange(id: string): Promise<void> {
   const change = await getMachineChange(id);
-  if (change) await forgetMachineChanges(change.kind, [change.itemId]);
+  if (change) await settle(change);
 }
