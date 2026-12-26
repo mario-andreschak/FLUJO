@@ -35,7 +35,7 @@ import { publishConversation } from './conversationPublication';
 import { getConversationStates } from './conversationStateRegistry';
 import { withConversationPublicationIntent } from './conversationPublicationIO';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
-import { isNotThere, retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { isNotThere, removeWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { createLogger } from '@/utils/logger';
 
 /**
@@ -316,6 +316,37 @@ export async function writeConversationFile(conversationId: string, metadata: ob
     const named = new Set(groups.map(group => group.saved!.segment.file));
     await removeFiles(home, present.filter(file => !named.has(file)));
   }));
+}
+
+/**
+ * Writes the next messages of a chat that comes piece by piece, because all of it may be more than the memory holds.
+ * `position`: how many files it has. `saveConversationOfFiles` makes a chat of them.
+ */
+export async function saveMessageFiles(
+  conversationId: string, messages: readonly FlujoChatMessage[], position: number,
+): Promise<ConversationMessageSegment[]> {
+  const home = conversationMessageFiles(conversationId);
+  const groups = await groupMessages(home, messages, new Set());
+  await eachAtOnce(groups, (group, index) => saveGroup(conversationId, home, position + index, group));
+  return groups.map(group => group.saved!.segment);
+}
+
+/** Saves a chat whose messages and log are on the disk already. */
+export async function saveConversationOfFiles(
+  conversationId: string, state: object, messageSegments: readonly ConversationMessageSegment[],
+): Promise<void> {
+  const saved = { ...withoutSavedForm(state as SavedChat), messages: [], messageSegments, coveredLogPosition: chatHistory(state).covered };
+  await publishConversation(publicationKey(conversationId), null, () => withWorkspaceMutation(
+    () => withConversationPublicationIntent(conversationId, async () => {
+      await saveItem(conversationStorageKey(conversationId), saved);
+      await removeUnnamedFiles(conversationId, conversationMessageFiles(conversationId));
+    })));
+  getConversationStates().delete(conversationId);
+}
+
+/** Removes the messages of a chat that never became one. */
+export function removeMessageFiles(conversationId: string): Promise<void> {
+  return removeWithRetry(conversationMessageFiles(conversationId));
 }
 
 /** Files a save no longer names. One that cannot be removed now is found again by the next save. */
