@@ -12,7 +12,7 @@ export class ChatRequestError extends Error {
 /** Two FLUJO with the same data folder never work on the same chat. */
 export class ChatWorksElsewhereError extends ChatRequestError {
   constructor() {
-    super(409, 'Another FLUJO that uses the same data works on this chat right now. Write to it there, or close it and try again here.');
+    super(409, 'Another FLUJO that uses the same data works on this chat right now. Write or answer there, or close it and try again here.');
     this.name = 'ChatWorksElsewhereError';
   }
 }

@@ -25,7 +25,7 @@ interface SeenChat {
   matters: Array<{ id: string; kind: string; actions: string[]; options: { arguments?: string } }>;
   messages: Array<{ id: string; role: string; content: unknown; calls?: Array<[string, string, string]>; call?: string; flujoNotice?: string; outOfContext?: true }>;
 }
-type Report = { seen?: Record<string, SeenChat>; started?: true; failed?: string; answered?: string; outcome?: string };
+type Report = { seen?: Record<string, SeenChat>; started?: true; failed?: string; refused?: string };
 
 const reads = (key: string): Call => ({ name: 'read_it', key });
 const sends = (key: string): Call => ({ name: 'send_it', key });
@@ -140,17 +140,18 @@ function startFlujo(chats: string[]) {
     env: {
       PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, TMP: process.env.TMP, NODE_PATH: process.env.NODE_PATH,
       HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, NODE_ENV: 'test',
-      FLUJO_TEST_COMPILED_SOURCES: compiled, NODE_COMPILE_CACHE: compiled && path.join(compiled, 'node'), FLUJO_DATA_DIR: folder, EFFECTS: effects, TOOL_MS: '60',
+      FLUJO_TEST_COMPILED_SOURCES: compiled, NODE_COMPILE_CACHE: compiled && path.join(compiled, 'node'), FLUJO_DATA_DIR: folder, EFFECTS: effects, TOOL_MS: '60', FLUJO_CHAT_ADMISSION_WAIT_MS: '3000',
     },
   });
   running.add(child);
   let output = '';
   child.stdout!.on('data', (part) => { output += String(part); });
   child.stderr!.on('data', (part) => { output += String(part); });
-  const flujo = { child, started: false, seen: {} as Record<string, SeenChat>, failed: undefined as string | undefined, output: () => output };
+  const flujo = { child, started: false, seen: {} as Record<string, SeenChat>, failed: undefined as string | undefined, refused: new Set<string>(), output: () => output };
   child.on('message', (report: Report) => {
     if (report.failed) flujo.failed = report.failed;
     if (report.started) flujo.started = true;
+    if (report.refused) flujo.refused.add(report.refused);
     if (report.seen) flujo.seen = report.seen;
   });
   return flujo;
@@ -175,20 +176,26 @@ class Round {
     throw new Error([why, ...this.story, talkOf(seen), output().slice(-6_000)].join('\n'));
   }
 
-  /** The person looks where it should have happened and says what they see. */
-  private async answer(flujo: Flujo): Promise<void> {
+  /** The person looks where it should have happened and says what they see. Where that FLUJO says that another one works on it, they answer there. */
+  private async answer(flujos: Flujo[]): Promise<void> {
+    const [flujo] = flujos;
     const done = await sentKeys();
     for (const { id, kind, actions, options } of Object.values(flujo.seen).flatMap(({ matters }) => matters)) {
       const asksFirst = kind === 'approval' && actions.includes('approve');
       if (!asksFirst && (kind !== 'decision' || actions.join() !== 'happened,again,stop')) this.fail(`It asks for something else: ${id} ${kind} ${actions}`, flujo);
       if (!id.startsWith(this.chats[0]) && this.chats.some((chat) => id.startsWith(chat))) this.fail(`A chat that never asks asks: ${id}`, flujo);
       const { key } = JSON.parse(options.arguments!) as Call;
-      const asked = `${flujo.child.pid} ${id} ${kind}`;
+      if (flujos.every(({ refused }) => refused.has(id))) for (const { refused } of flujos) {
+        refused.delete(id);
+        this.answered.clear();
+      }
+      const { child } = flujos.find(({ refused }) => !refused.has(id))!;
+      const asked = `${child.pid} ${id} ${kind}`;
       if (this.answered.has(asked)) continue;
       this.answered.add(asked);
       const action = asksFirst ? 'approve' : done.includes(key!) ? 'happened' : 'again';
       this.story.push(`${action} ${key}`);
-      flujo.child.send({ id, action });
+      child.send({ id, action });
     }
   }
 
@@ -224,7 +231,7 @@ class Round {
       if (Date.now() >= end || flujos.every((flujo) => this.isDone(flujo))) return true;
       if (Date.now() > stuckAt) this.fail('Nothing goes on any more', flujos[0]);
       if (atOnce === 1) this.look(flujos[0]);
-      await this.answer(flujos[0]);
+      await this.answer(flujos);
       return false;
     }, { waitingFor: 'the end of this FLUJO' });
     const last = flujos.every((flujo) => this.isDone(flujo)) ? flujos[0] : undefined;

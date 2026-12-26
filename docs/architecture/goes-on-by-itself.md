@@ -87,9 +87,12 @@ later, leaves that chat alone and goes on with the others.
 **Two FLUJO that use the same data** see what the other one saved. A copy in memory that
 is older than the work of another FLUJO is dropped (`forgetOlderThan` in
 `conversationStateCache.ts`): when the list looks at the files, and before a run, a
-delivery, a change or an answer. An answer to an agent with memory is given in the FLUJO
-where it was clicked. When the other one holds that work at this moment, the answer waits
-until it is free (`whenWorkIsFree` in `answerPendingInput.ts`). An answer to a helper
+delivery, a change or an answer. An answer is given in the FLUJO where it was clicked. When a
+run of that chat has not come to its rest in the other one, or that one holds the work of the
+agent with memory, the answer waits until it is free (`whenWorkIsFree` in
+`answerPendingInput.ts`): saved earlier, it would be written over there. A run there that waits
+with an open line for the answer does not rest, so in the end the person reads that they can
+answer there, and the question stays. An answer to a helper
 brings its chat here too. The chat is saved before the helper (`saveAnswered`), so the other
 FLUJO never sees an answered helper without seeing who goes on with it.
 
