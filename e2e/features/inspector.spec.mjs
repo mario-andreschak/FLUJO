@@ -8,7 +8,7 @@ let environment;
 const toolNames = Array.from({ length: 128 }, (_, index) => `fixture_tool_${String(index + 1).padStart(3, '0')}`);
 const locales = [
   ['en', { unfold: /^What it can do/, showAll: /^Show all /, open: 'Try' }],
-  ['es', { unfold: /^Lo que puede hacer/, showAll: /^Mostrar /, open: 'Probar' }],
+  ['es', { unfold: /en detalle$/, showAll: /^Mostrar /, open: 'Probar' }],
   ['de', { unfold: /^Was sie im Einzelnen kann/, showAll: /anzeigen$/, open: 'Ausprobieren' }],
   ['fr', { unfold: /sait faire/, showAll: /^Afficher les/, open: 'Essayer' }],
   ['it', { unfold: /sa fare/, showAll: /^Mostra /, open: 'Prova' }],
