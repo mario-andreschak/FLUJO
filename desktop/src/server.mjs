@@ -167,6 +167,7 @@ export class FlujoServer extends EventEmitter {
   /** Ends only the FLUJO this app started, and waits until it and its tool servers are gone. */
   async stop() {
     this.#round += 1;
+    this.#setNotSaved(undefined);
     const child = this.#child;
     if (child && child.exitCode === null && child.signalCode === null) {
       const gone = new Promise((resolve) => { child.once('exit', resolve); });

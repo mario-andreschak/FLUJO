@@ -3,9 +3,8 @@
 import { BrowserWindow, Menu, Notification, Tray, app, dialog, nativeImage, powerMonitor, screen, session, shell, systemPreferences } from 'electron';
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { CHOICES, mayClose } from './closing.mjs';
+import { CHOICES, mayClose, tellWhoAsked, waitUntilGone } from './closing.mjs';
 import { installedFlujo, isNewer, loginShellPath, serverEnvironment } from './environment.mjs';
 import { isFleetView, isFlujo, mayUse, navigationFor, windowFor } from './links.mjs';
 import { loadingPage } from './loading-page.mjs';
@@ -17,8 +16,6 @@ import { RELEASES_URL, Updates } from './updates.mjs';
 
 const APP_ID = 'co.flujo.desktop';
 const SLOW_START_MS = 20_000;
-// Longer than the 30 seconds after which src/server.mjs ends a FLUJO that does not stop.
-const QUIT_WAIT_MS = 45_000;
 const UPDATE_HINT_EVERY_MS = 7 * 24 * 60 * 60_000;
 const SAFE_PAGE = Object.freeze({ contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false, spellcheck: true });
 
@@ -280,11 +277,19 @@ const wantsToQuit = (argv) => argv.includes('--quit');
 if (wantsToQuit(process.argv)) void quitOtherApp();
 else if (!app.requestSingleInstanceLock()) app.exit(0);
 else {
-  app.on('second-instance', (_event, argv) => {
-    // The setup that asks for this lies above everything else.
-    if (wantsToQuit(argv) && server?.notSaved) show();
-    if (wantsToQuit(argv)) app.quit();
-    else if (life === 'running' && server) show();
+  let askedToQuitBy;
+  app.on('second-instance', (_event, argv, _directory, asker) => {
+    if (!wantsToQuit(argv)) {
+      if (life === 'running' && server) show();
+      return;
+    }
+    // The setup asks again and again until this app is gone.
+    if (asker.address === askedToQuitBy) return;
+    askedToQuitBy = asker.address;
+    if (server) tellWhoAsked(server, asker.address);
+    // The setup lies above everything else.
+    if (server?.notSaved) show();
+    app.quit();
   });
   app.on('activate', () => { if (life === 'running' && server) show(); });
   app.on('window-all-closed', () => { /* FLUJO goes on in the tray; only Quit ends it. */ });
@@ -307,8 +312,8 @@ else {
 /** "--quit" ends the running app and returns once it is gone; the Windows setup waits for that. */
 async function quitOtherApp() {
   // Asking for the lock hands the running app this start's "--quit". The lock is free once that app has ended.
-  for (const until = Date.now() + QUIT_WAIT_MS; !app.requestSingleInstanceLock() && Date.now() < until;) await delay(500);
-  app.exit(app.hasSingleInstanceLock() ? 0 : 1);
+  const isGone = await waitUntilGone((address) => app.requestSingleInstanceLock({ address }));
+  app.exit(isGone ? 0 : 1);
 }
 
 async function begin() {
