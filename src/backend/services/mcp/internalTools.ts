@@ -676,6 +676,17 @@ async function requireFlow(ref: string, flows?: readonly Flow[]): Promise<Flow> 
   );
 }
 
+/** An agent that can work for an automation by itself. An inner part of an agent with memory would work without the memory. */
+async function requireOwnAgent(ref: string): Promise<Flow> {
+  const flow = await requireFlow(ref);
+  if (!flow.personaOwnership) return flow;
+  const { getPersona } = await import('@/backend/services/enduringAgents/store');
+  const owner = await getPersona(flow.personaOwnership.personaId);
+  throw new NotOneMeantError(
+    `"${flow.name}" is an inner part of the agent with memory "${owner?.name ?? flow.personaOwnership.personaId}" and would work without its memory. The person can choose that agent on the page Automations.`,
+  );
+}
+
 async function executeFlow(args: Record<string, unknown>, ownerScope?: string): Promise<CallToolResult> {
   const ref = String(args?.flow ?? '').trim();
   if (!ref) {
@@ -1577,7 +1588,7 @@ async function updatePlannedExecution(args: Record<string, unknown>, ownerScope?
 
   const flowRef = String(args?.flowId ?? args?.flow ?? '').trim();
   if (flowRef) {
-    const flow = await requireFlow(flowRef);
+    const flow = await requireOwnAgent(flowRef);
     patch.flowId = flow.id;
     patch.modelId = undefined;
   }
@@ -1636,7 +1647,7 @@ async function createPlannedExecution(args: Record<string, unknown>, ownerScope?
   if (!flowRef && fromChat?.flowId === undefined) {
     return textResult({ error: 'Provide "flow": a flow name or id to run.' }, true);
   }
-  const flow = flowRef ? await requireFlow(flowRef) : fromChat?.flowId ? await requireFlow(fromChat.flowId) : undefined;
+  const flow = flowRef ? await requireOwnAgent(flowRef) : fromChat?.flowId ? await requireOwnAgent(fromChat.flowId) : undefined;
   const whoAndWhere: ChosenForAutomation = flow && flow.id !== fromChat?.flowId
     ? { flowId: flow.id, workFolder: fromChat?.workFolder, approvalPolicy: fromChat?.approvalPolicy }
     : { ...fromChat, flowId: flow?.id ?? '' };

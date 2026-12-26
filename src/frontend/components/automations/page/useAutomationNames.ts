@@ -13,6 +13,7 @@ import { useNeedsAgent } from '@/frontend/chat/setup/NeedsAgent';
 import { useSetupServices } from '@/frontend/chat/setup/services';
 import { useWhenAisChange } from '@/frontend/chat/setup/useWhenAisChange';
 import type { Model } from '@/shared/types/model';
+import { agentsToChoose, type AgentToChoose } from '@/shared/utils/agentsToChoose';
 import { readApps } from '../start/apps';
 
 export interface PageNames extends AutomationNames {
@@ -22,7 +23,7 @@ export interface PageNames extends AutomationNames {
 
 /** Who can work. A list is missing until it is read, which is not the same as empty. */
 export interface Agents {
-  flows?: readonly Flow[];
+  flows?: readonly AgentToChoose<Flow>[];
   ais?: readonly Model[];
   withMemory?: readonly Persona[];
   isFailed: boolean;
@@ -49,7 +50,7 @@ export function useAutomationNames(entries: readonly PlannedExecutionListEntry[]
   const { value: ais } = aiList;
   const { value: withMemory } = memoryList;
   const names = useMemo<PageNames>(() => ({
-    agent: id => nameIn(flows, id),
+    agent: id => nameIn(withMemory, flows?.find(flow => flow.id === id)?.personaOwnership?.personaId) ?? nameIn(flows, id),
     automation: id => entries?.find(({ execution }) => execution.id === id)?.execution.name,
     app: name => shownServerName(apps ?? [], name),
     timezone,
@@ -60,7 +61,7 @@ export function useAutomationNames(entries: readonly PlannedExecutionListEntry[]
     },
   }), [ais, flows, withMemory, apps, entries, timezone]);
   const agents: Agents = {
-    flows,
+    flows: useMemo(() => flows && agentsToChoose(flows), [flows]),
     ais,
     withMemory,
     isFailed: Boolean(flowList.failure || memoryList.failure || aiList.failure),

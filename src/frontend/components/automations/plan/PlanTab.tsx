@@ -26,10 +26,12 @@ export interface PlanTabProps {
   onFollow: (id: string | null) => void;
   /** "Every day at 08:00", as the list says it. */
   whenOf: (id: string) => string | undefined;
+  /** Who does its work, as the list says it. */
+  whoOf: (id: string) => string | undefined;
 }
 
 /** The day and the map show the same automations, so they are read once and share the choice of packages. */
-export default function PlanTab({ view, day, onDay, openId, onOpen, onFollow, whenOf }: PlanTabProps) {
+export default function PlanTab({ view, day, onDay, openId, onOpen, onFollow, whenOf, whoOf }: PlanTabProps) {
   const { t } = useI18n();
   const { map, problem, read } = useAutomationMap();
   const [choice, setChoice] = useState(ALL);
@@ -65,7 +67,7 @@ export default function PlanTab({ view, day, onDay, openId, onOpen, onFollow, wh
     <>
       {problem && <Alert severity="warning" action={problem === 'failed' && again} sx={{ mb: 2 }}>{t(problem === 'localOnly' ? 'automations.plan.localOnly' : 'automations.page.stale')}</Alert>}
       {view === 'day'
-        ? <DayPlan map={map} chosenDay={day} onDay={onDay} isShown={isShown} filter={filter} onOpen={onOpen} whenOf={whenOf} />
+        ? <DayPlan map={map} chosenDay={day} onDay={onDay} isShown={isShown} filter={filter} onOpen={onOpen} whenOf={whenOf} whoOf={whoOf} />
         : <AutomationMap map={map} isShown={isShown} filter={filter} openId={openId} onFollow={onFollow} whenOf={whenOf} />}
     </>
   );

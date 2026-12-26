@@ -7,6 +7,7 @@ import { chatService } from '@/frontend/services/chat';
 import { mcpService } from '@/frontend/services/mcp';
 import { personasService } from '@/frontend/services/personas';
 import { plannedExecutionsService, type PlannedExecutionListResponse } from '@/frontend/services/plannedExecutions';
+import type { Flow } from '@/frontend/types/flow/flow';
 import type { Model } from '@/shared/types/model';
 import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
 import { installChangeStream } from '../../helpers/changeStream';
@@ -574,6 +575,13 @@ describe('the form', () => {
     await changed();
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Who answers' })).toHaveValue('Research assistant'));
     expect(screen.queryByText('The agents could not be loaded.')).not.toBeInTheDocument();
+  });
+
+  it('offers an agent with memory, never its inner parts', async () => {
+    const flows = [{ id: 'write', name: 'Writer' }, { id: 'core', name: 'Rosa Core', personaOwnership: { personaId: 'rosa' } }] as Flow[];
+    renderPage([], { address: '/automation/triggers?add=1', readFlows: async () => flows, withMemory: [{ id: 'rosa', name: 'Rosa', lifecycleState: 'idle' }] as never });
+    fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Who answers' }));
+    await waitFor(() => expect(screen.getAllByRole('option').map(({ textContent }) => textContent)).toEqual(['Writer', 'Rosa']));
   });
 
   it('lets an agent with memory that is turned off be chosen, and says so', async () => {

@@ -93,6 +93,7 @@ import {
 } from './runHistory';
 import { runInfoOf } from './runInfo';
 import { runsNow } from './runsNow';
+import { forTheWholeAgent } from './wholeAgent';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { inFolderOf, nameOfWorker, whoRuns } from './choicesOfAutomation';
 import { isGiven } from '@/backend/execution/flow/chatSetup/requestedSetup';
@@ -499,6 +500,7 @@ export class SchedulerService {
     let armed!: () => void;
     this.ready = new Promise(resolve => { armed = resolve; });
     try {
+      await this.leadPartsToTheirAgents().catch((error: unknown) => log.error('Automations of inner parts keep their agent until the next start', error));
       await this.resumeStartLine();
       await this.reconcile();
     } finally {
@@ -509,6 +511,20 @@ export class SchedulerService {
     await this.drainTerminalPublications();
     await this.reconcileDurableFileWatchIntents(false);
     await this.reconcilePersonaSchedulerProjections(false);
+  }
+
+  /** Automations from before inner parts could no longer be chosen go on with the whole agent. */
+  private async leadPartsToTheirAgents(): Promise<void> {
+    await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
+      const file = await this.loadFile();
+      const executions = await Promise.all(file.executions.map(async (execution) => {
+        const whole = await forTheWholeAgent(execution);
+        return whole === execution || await this.validatePersonaTarget(whole) ? execution : whole;
+      }));
+      if (executions.every((execution, index) => execution === file.executions[index])) return;
+      await lock.assertOwned();
+      await this.saveFile({ ...file, executions });
+    });
   }
 
   /**
@@ -1461,7 +1477,7 @@ export class SchedulerService {
       | 'personaRetired'
     > & { id?: string }
   ): Promise<{ execution?: PlannedExecution; error?: string; conflict?: boolean }> {
-    input = withAutomationStarter(input);
+    input = await forTheWholeAgent(withAutomationStarter(input));
     const restrictionError = this.validateRestrictionFields(input);
     if (restrictionError) return { error: restrictionError };
     const normalizedInput = { ...withStartRestrictions(input), trigger: this.normalizeTrigger(input.trigger) };
@@ -1558,7 +1574,7 @@ export class SchedulerService {
       if (current.personaRetired || current.personaArchived) {
         return { error: 'A retired Persona planned execution is read-only' };
       }
-      const merged = omitUndefinedPersonaTargetFields(withStartRestrictions({
+      const merged = omitUndefinedPersonaTargetFields(await forTheWholeAgent(withStartRestrictions({
         ...current,
         ...patch,
         // An explicit blank folder clears the assignment. When folder is absent
@@ -1571,7 +1587,7 @@ export class SchedulerService {
         generationId: this.executionGenerationId(current),
         createdAt: current.createdAt,
         updatedAt: new Date().toISOString(),
-      }));
+      })));
       const error = this.validateInput(merged);
       if (error) return { error };
       const personaTargetError = await this.validatePersonaTarget(merged);
@@ -1639,7 +1655,7 @@ export class SchedulerService {
 
   /** Brings a deleted automation back. A new one under the same id keeps it; the old one then gets its own. */
   async restore(deleted: PlannedExecution, at: number): Promise<void> {
-    const back = await withAppsAsNow(deleted, at);
+    const back = await forTheWholeAgent(await withAppsAsNow(deleted, at));
     const restored = await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
       const file = await this.loadFile();
       const taken = file.executions.some((execution) => execution.id === back.id);
@@ -1664,7 +1680,7 @@ export class SchedulerService {
       const executions = new Map(file.executions.map(execution => [execution.id, execution]));
       const added: string[] = [];
       for (const entry of archived) {
-        const saved = withAutomationStarter(entry) as PlannedExecution;
+        const saved = await forTheWholeAgent(withAutomationStarter(entry) as PlannedExecution);
         const id = newRecordId(saved?.id);
         const current = id.ok ? executions.get(id.id) : undefined;
         const known = current ?? deleted.find(({ itemId }) => itemId === saved?.id)?.payload;

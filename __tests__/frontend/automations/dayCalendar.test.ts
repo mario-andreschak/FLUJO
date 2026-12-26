@@ -31,7 +31,7 @@ it('says once what starts many times a day, without counting every start', () =>
 it('keeps apart what waits for something, says who starts it and never leaves one out', () => {
   const plan = planOfDay(mapOf([planned('mail', { trigger: { type: 'webhook' } }), planned('morning'), planned('then', agentStart), planned('last', agentStart)], [after('morning', 'then'), after('then', 'last'), after('last', 'morning')]), DAY);
   expect(plan.waiting.map(({ name }) => name)).toEqual(['last', 'mail', 'then']);
-  expect(plan.starts[0]).toMatchObject({ name: 'morning', agent: 'Writer', after: ['then', 'last'] });
+  expect(plan.starts[0]).toMatchObject({ name: 'morning', after: ['then', 'last'] });
 });
 
 it('tells apart starting and only looking, and uses the schedule of an older automation', () => {

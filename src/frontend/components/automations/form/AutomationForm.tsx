@@ -5,7 +5,6 @@ import { Alert, Stack } from '@mui/material';
 import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { plannedExecutionsService, type SaveAnswer } from '@/frontend/services/plannedExecutions';
-import type { Flow } from '@/frontend/types/flow/flow';
 import type { PlannedExecution, TriggerConfig } from '@/shared/types/plannedExecution';
 import TechnicalText from '../page/TechnicalText';
 import type { Agents } from '../page/useAutomationNames';
@@ -42,7 +41,7 @@ export interface AutomationFormProps {
   save: (send: () => Promise<SaveAnswer>) => Promise<SaveAnswer>;
 }
 
-const NO_FLOWS: readonly Flow[] = [];
+const NO_FLOWS: readonly never[] = [];
 
 export default function AutomationForm({ work, agents, onWork, onSaved, onCancel, timezone, standardFolder, save }: AutomationFormProps) {
   const { t } = useI18n();
