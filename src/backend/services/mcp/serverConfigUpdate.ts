@@ -34,6 +34,9 @@ const log = createLogger('backend/services/mcp/serverConfigUpdate');
 export type ServerConfigUpdateHost = {
   clients(): Map<string, Client>;
   connectionRetryAttempts(): Map<string, number>;
+  stderrLogs(): Map<string, string[]>;
+  lastConnectionError(): Map<string, string>;
+  namedFailures(): Map<string, MCPServiceResponse>;
   loadServerConfigs(): Promise<MCPServerConfig[] | MCPServiceResponse>;
   getClient(serverName: string): Client | undefined;
   connectServer(configOrName: MCPServerConfig | string): Promise<MCPServiceResponse>;

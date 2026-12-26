@@ -84,7 +84,7 @@ beforeEach(async () => {
   refusal = undefined;
   await flujo.withApps((apps) => apps.updateServerConfig(app, {
     name: app, transport: 'streamable', serverUrl: `http://127.0.0.1:${(relay.address() as AddressInfo).port}/api/fleet/machines/${LAPTOP}/mcp/echo`, disabled: false,
-  } as never));
+  } as never, { add: true }));
   const node = (name: string, type: string, properties: object = {}) => ({ id: name, type, position: { x: 0, y: 0 }, data: { label: name, type, properties } });
   expect(await flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow').flowService.saveFlow({
     id: agent, name: agent,

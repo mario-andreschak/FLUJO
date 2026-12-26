@@ -5,7 +5,7 @@ import { gunzip, gzip } from 'node:zlib';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { createLogger } from '@/utils/logger';
 import { writePrivateFile } from '@/utils/privateFile';
-import { isNotThere, retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { isNotThere, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 
 const log = createLogger('utils/storage/packedPages');
 const pack = promisify(gzip);
