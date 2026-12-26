@@ -552,6 +552,19 @@ describe('SchedulerService Persona dispatch adapter', () => {
     expect(mockSubmitPersonaFlowDispatch).not.toHaveBeenCalled();
   });
 
+  it('takes the cleared starts of a deleted Persona out of the trash, and leaves those of others', async () => {
+    for (const [id, personaId] of [['execution_of_it', PERSONA_ID], ['execution_of_nobody', undefined]] as const) {
+      const { execution } = await scheduler.create(scheduleInput({ id, personaId }));
+      await scheduler.setPaused(true);
+      const { waits } = await scheduler.queueFire(execution!, { kind: 'webhook', summary: 'Private words' });
+      await waits;
+      expect(await scheduler.clearStarts(id)).toMatchObject({ cleared: 1 });
+    }
+    expect(await listTrash()).toHaveLength(2);
+    await scheduler.retirePersonaByPersonaId(PERSONA_ID);
+    expect((await listTrash()).map(({ itemId }) => itemId)).toEqual(['execution_of_nobody']);
+  });
+
   it('lets the automations of an agent in the trash rest, and goes on with their starts when it is back', async () => {
     const { execution } = await scheduler.create(scheduleInput({ personaId: PERSONA_ID }));
     await scheduler.start();

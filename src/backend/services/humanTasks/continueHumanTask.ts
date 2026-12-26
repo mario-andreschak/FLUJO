@@ -15,7 +15,11 @@ import {
   approvalActionFor, decideHumanTask, delegatedHumanTasks, expireHumanTask, receiptOf, type HumanDecisionResult, type HumanTaskReceipt,
 } from '@/backend/execution/flow/humanTask';
 import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
-import { acquireFlowRunAdmission, isFlowRunPressureError, withFlowRunAdmission } from '@/backend/execution/flow/runAdmission';
+import {
+  acquireFlowRunAdmission, isFlowRunPressureError, withFlowRunAdmission, type FlowRunAdmissionPermit,
+} from '@/backend/execution/flow/runAdmission';
+import { isHeldBack } from '@/backend/execution/flow/runBarrier';
+import { waitForTurnOfChat } from '@/backend/execution/flow/runTurn';
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import type { HumanTaskDecision, SharedState } from '@/backend/execution/flow/types';
 import { getPendingApproval, putPendingApproval, removePendingApproval } from '@/backend/services/scheduler/pendingApprovals';
@@ -183,6 +187,32 @@ function recordAnswer(state: SharedState, requestId: string, answer: HumanTaskAn
   if (result.kind === 'refused') throw new Error(result.error);
 }
 
+/** The place for a chat that goes on now, or why there is none. */
+function placeFor({ messages }: SharedState, conversationId: string): FlowRunAdmissionPermit | 'held' | 'busy' {
+  if (isHeldBack()) return 'held';
+  try {
+    return acquireFlowRunAdmission({ conversationId, messages });
+  } catch (error) {
+    if (!isFlowRunPressureError(error)) throw error;
+    log.info('FLUJO is busy; the answer stays saved for the next try', { conversationId });
+    return 'busy';
+  }
+}
+
+/**
+ * Goes on with a chat under its lock. While an automation works alone the chat says that it waits for it, and it waits
+ * without the lock and with its answer saved, so that Stop works and a restart loses nothing.
+ */
+async function goOnAtItsTurn(
+  conversationId: string, goOn: () => Promise<HumanTaskContinuation | { status: 'held' }>,
+): Promise<HumanTaskContinuation> {
+  for (;;) {
+    const result = await withConversationExecutionLock(conversationId, goOn);
+    if (result.status !== 'held') return result;
+    await waitForTurnOfChat(conversationId, {});
+  }
+}
+
 /**
  * Go on with the top run that waits for its sub-flows' Human steps (#1095). Its Subflow
  * step looks at each waiting child again: a child with an answer goes on from where it
@@ -198,7 +228,7 @@ export async function continueWaitingParent(
     consumeChild?: (installAuthority: (state: SharedState) => void) => Promise<void>;
   } = {},
 ): Promise<HumanTaskContinuation> {
-  const result = await withConversationExecutionLock(rootId, async (): Promise<HumanTaskContinuation> => {
+  const result = await goOnAtItsTurn(rootId, async () => {
     const parent = await loadConversationState(rootId);
     if (!parent || parent.status !== 'awaiting_tool_approval' || isWaitingForPerson(parent)) return { status: 'idle' };
     const waits = delegatedHumanTasks(parent);
@@ -238,17 +268,9 @@ export async function continueWaitingParent(
       return { status: 'dispatched', dispatchState: dispatch.state };
     }
 
-    let permit;
-    try {
-      permit = acquireFlowRunAdmission({ conversationId: rootId, messages: parent.messages });
-    } catch (error) {
-      if (isFlowRunPressureError(error)) {
-        log.info('FLUJO is busy; the waiting parent goes on at the next try', { conversationId: rootId });
-        return { status: 'busy' };
-      }
-      throw error;
-    }
-    const run = await withFlowRunAdmission(permit, async () => {
+    const place = placeFor(parent, rootId);
+    if (typeof place === 'string') return { status: place };
+    const run = await withFlowRunAdmission(place, async () => {
       await options.consumeChild?.(() => undefined);
       return continueWorkOf(parent, () => runFlow({
         conversationId: rootId,
@@ -292,7 +314,7 @@ export async function continueHumanTask(
   let handOff: { consumeChild?: (install: (state: SharedState) => void) => Promise<void>; source: FlowInvocationSource } | undefined;
   let requestId = options.requestId;
 
-  const result = await withConversationExecutionLock(conversationId, async (): Promise<HumanTaskContinuation> => {
+  const result = await goOnAtItsTurn(conversationId, async () => {
     const state = await loadConversationState(conversationId);
     const task = state?.humanTask;
     if (!state || !task || (options.requestId && task.requestId !== options.requestId)) return { status: 'idle' };
@@ -363,18 +385,12 @@ export async function continueHumanTask(
       return { status: 'dispatched', dispatchState: dispatch.state };
     }
 
-    let permit;
-    try {
-      permit = acquireFlowRunAdmission({ conversationId, messages: state.messages });
-    } catch (error) {
-      if (isFlowRunPressureError(error)) {
-        log.info('FLUJO is busy; the Human step answer stays saved for the next try', { conversationId });
-        if (options.answer) await persistConversationState(`conversations/${conversationId}` as StorageKey, state);
-        return { status: 'busy' };
-      }
-      throw error;
+    const place = placeFor(state, conversationId);
+    if (typeof place === 'string') {
+      if (options.answer) await persistConversationState(`conversations/${conversationId}` as StorageKey, state);
+      return { status: place };
     }
-    const run = await withFlowRunAdmission(permit, async () => {
+    const run = await withFlowRunAdmission(place, async () => {
       await consume(state);
       return continueWorkOf(state, () => runFlow({
         conversationId,

@@ -28,5 +28,6 @@ Enforced by:
 - `__tests__/chat/runFlow.test.ts` (a subflow of the holder and an unrelated run)
 - `__tests__/scheduler/personaScheduler.test.ts` (the work ahead in the mailbox)
 - `__tests__/scheduler/approvalsRoute.test.ts` (after an approval)
+- `__tests__/flow/humanStep.test.ts`, `__tests__/flow/humanStepWaits.test.ts` (an answer given meanwhile)
 - `__tests__/scheduler/worksAlone.test.ts` (own web address, places, EMERGENCY with memory, what the person sees)
 - `withWorkspaceRunAdmission` in `src/backend/execution/flow/runTurn.ts`

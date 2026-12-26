@@ -211,8 +211,8 @@ class EffectReader {
         continue;
       }
       const fits = SPECIAL_PATTERN.test(step) ? /^/ : patternOf(step);
-      // Some shells find the folder above with `.*`.
-      if (/^[.[]/.test(step) && fits.test('..')) return [undefined];
+      // Some shells find the folder above with `.*`, and folders at any depth with `**`.
+      if (step.includes('**') || (/^[.[]/.test(step) && fits.test('..'))) return [undefined];
       const names = await Promise.all(found.map((at) => this.place.foldersIn(at)));
       if (names.includes(undefined)) return [undefined];
       found = found.flatMap((at, place) => names[place]!.filter((name) => fits.test(name)).map((name) => this.path.join(at, name)));

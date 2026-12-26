@@ -74,7 +74,11 @@ jest.mock('@/utils/http/localRequest', () => ({
 }));
 
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { acquireWorkspaceRunBarrier } from '@/backend/execution/flow/runBarrier';
 import { runFlow } from '@/backend/execution/flow/runFlow';
+import { chatRunOf } from '@/backend/execution/flow/chatWork';
+import { conversationNow } from '@/backend/execution/flow/conversationList';
+import { summarizeConversation } from '@/backend/execution/flow/summarizeConversation';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { StorageKey } from '@/shared/types/storage';
@@ -223,6 +227,26 @@ describe('Human steps where a run used to give up', () => {
       expect((await saved(entry.conversationId)).status).toBe('completed');
       expect(drafts()).toBe(1);
       expect(await getHumanTaskEntry(view.requestId)).toMatchObject({ status: 'applied', outcome: 'submitted' });
+    });
+
+    it('answered while an automation works alone, the parent says so and goes on by itself at the end of it', async () => {
+      store(draftReviewSend('child-held', { mode: 'approval', prompt: 'Send?' }, 'Sent.'));
+      const result = await start('parent-held', store(parentFlow('parent-held', { subflowId: 'child-held' })));
+      const view = parseHumanTaskCall(result.pendingToolCalls![0])!;
+      const child = (await getHumanTaskEntry(view.requestId))!.conversationId;
+      const row = async () => conversationNow(summarizeConversation(await saved('parent-held'), 'parent-held'));
+      expect(await row()).toMatchObject({ status: 'awaiting_tool_approval', waitingFor: 'approval' });
+      const lift = acquireWorkspaceRunBarrier('nightly', { automation: { id: 'nightly', name: 'Backup' } });
+      await answerHumanTask({
+        requestId: view.requestId, accept: true, answer: { digest: view.digest }, channel: 'chat', conversationId: 'parent-held', fromThisComputer: true,
+      });
+      const goesOn = continueHumanTask(child, { requestId: view.requestId });
+      await waitFor(() => chatRunOf('parent-held')?.waitsFor === 'automation', 'the parent to say what it waits for');
+      expect(await row()).toMatchObject({ status: 'running' });
+      expect(await row()).not.toHaveProperty('waitingFor', expect.anything());
+      lift();
+      expect(await goesOn).toMatchObject({ status: 'continued', runStatus: 'completed' });
+      expect(lastText(await saved('parent-held')).at(-1)).toBe('Parent done.');
     });
 
     it('picks up a child\'s saved answer after FLUJO stopped before the parent went on', async () => {

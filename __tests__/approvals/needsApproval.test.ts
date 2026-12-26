@@ -509,6 +509,8 @@ const LINUX_COMMANDS: Example[] = [
   ['for d in locked/*; do (cd "$d" && npm test); done', 'unclear'],
   ['for d in .*; do (cd "$d" && rm -rf dist); done', 'unclear'],
   ['for d in packages/*; do (cd "$d/.." && npm test); done', 'unclear'],
+  ['rm -rf packages/**/*/dist', 'unclear'],
+  ['for d in packages/**/*/; do (cd "$d" && rm -rf dist); done', 'unclear'],
   ['for d in ../*; do (cd "$d" && rm -rf dist); done', 'delete'],
   ['2>../x eval "cd a/b"', 'change'],
   // What keys are called

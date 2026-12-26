@@ -15,7 +15,7 @@ import type { ChatProjectBinding } from '@/backend/services/projects/chatProject
 import type { SavedChat } from './chatSetup/setupOfChat';
 import { findLastSavedMessage } from './conversationFiles';
 import { deriveLastErrorFromLastResponse } from './normalizeError';
-import { hasAllAnswers, pausedUntil, plainToolName, shownStatus } from './pendingInputs';
+import { needsNobody, pausedUntil, plainToolName, shownStatus } from './pendingInputs';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { tellsMachine } from './shownMessages';
 import type { SharedState } from './types';
@@ -67,7 +67,7 @@ export function savedWaitOf(state: SavedChat): ChatWait {
   if (error && isLedByPerson(state)) {
     return { waitingFor: 'decision', waitingSince: state.lastError?.occurredAt ?? state.updatedAt ?? 0, waitingText: lineOf(error.message) };
   }
-  if (state.status !== 'awaiting_tool_approval' || hasAllAnswers(state)) return {};
+  if (state.status !== 'awaiting_tool_approval' || needsNobody(state)) return {};
   const held = state.pendingToolCalls?.[0];
   const text = lineOf(state.humanTask?.prompt || state.humanTask?.title);
   return {

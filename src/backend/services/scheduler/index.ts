@@ -1,7 +1,9 @@
 import { AsyncResource } from 'node:async_hooks';
 import { withAutomationStarter } from '@/backend/services/accounts/automationStarter';
 import { backgroundWorkPause } from '@/backend/services/accounts/background';
-import { currentAccountPrincipal, currentStarter, runForAutomationStarter } from '@/backend/services/accounts/context';
+import {
+  currentAccountPrincipal, currentStarter, runForAutomationStarter, runWithoutAccountPrincipal,
+} from '@/backend/services/accounts/context';
 import { hasExecutionExtensionContext } from '@/backend/execution/extensions';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError, getAuthorizedBundledFlujoWorkloadToolNames } from '@/backend/services/security/bundledFlujoWorkload';
 import isEqual from 'lodash/isEqual';
@@ -1324,9 +1326,11 @@ export class SchedulerService {
         await this.dropStarts(affectedExecutionIds, 'agent-gone');
         for (const id of affectedExecutionIds) this.startProblems.delete(id);
       }
-      for (const deleted of await readTrashItems<PlannedExecution>({ kind: 'automation' })) {
-        if (deleted.payload.personaId === personaId) await deleteTrashItemForGood(deleted.id);
-      }
+      const inTrash = [
+        ...(await readTrashItems<PlannedExecution>({ kind: 'automation' })).map(({ id, payload }) => ({ id, execution: payload })),
+        ...(await readTrashItems<ClearedStarts>({ kind: 'automation-starts' })).map(({ id, payload }) => ({ id, execution: payload.execution })),
+      ];
+      for (const { id, execution } of inTrash) if (execution.personaId === personaId) await deleteTrashItemForGood(id);
       const [pendingApprovals, pendingFileWatchIntents] = await Promise.all([
         removePendingApprovalsForPersonaId(personaId),
         removeDurableFileWatchIntentsForPersonaId(personaId),
@@ -1619,13 +1623,14 @@ export class SchedulerService {
     return { cleared: cleared.length, undoId };
   }
 
+  /** Each of them runs for the person it belongs to, not for the one who brings it back. */
   async restoreStarts({ execution, starts }: ClearedStarts): Promise<void> {
     await removeRunRecords(execution.id, starts.map(({ runId }) => runId));
     const current = await this.get(execution.id) ?? execution;
     for (const cleared of starts) {
       const start: SchedulerStart = { ...cleared, broughtBack: true };
       if (this.isWrittenDown(start)) await addSchedulerStart(start);
-      void this.launchStart(start, current).completion.catch(error =>
+      void runWithoutAccountPrincipal(() => this.launchStart(start, current)).completion.catch(error =>
         log.error(`Start ${start.runId} failed after it was brought back:`, error));
     }
   }

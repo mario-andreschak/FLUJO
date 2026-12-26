@@ -26,9 +26,12 @@ import { getConversationStates } from './conversationStateRegistry';
 import { deletedConversations, type DeletedConversation } from './conversationTrash';
 import { executionEventBus } from './engine/ExecutionEventBus';
 import { isInterruptedRun } from './interruptedRun';
-import { hasAllAnswers } from './pendingInputs';
+import { delegatedHumanTasks } from './humanTask';
+import { needsNobody } from './pendingInputs';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { hasRunHere } from './runsHere';
+import { humanWaitOfChild } from './subflowHumanWait';
+import type { SharedState } from './types';
 import { lineOf } from '@/shared/utils/lineOf';
 import { shortTurn } from '@/utils/shortTurn';
 import { chatAboveOf, conversationSidebarTitle, savedWaitOf, waitOfCall, waitOfQuestions, type ChatWait } from './summarizeConversation';
@@ -46,13 +49,22 @@ export interface Chats {
   learn(ids: Iterable<string>): Promise<void>;
 }
 
+/** The helpers whose Human steps this chat waits for have their answers. */
+function haveHelpersAnswers(chat: SharedState): boolean {
+  const steps = delegatedHumanTasks(chat);
+  return chat.status === 'awaiting_tool_approval' && steps.length > 0 && steps.every(({ conversationId }) => {
+    const helper = getConversationStates().get(conversationId);
+    return helper !== undefined && !humanWaitOfChild(helper, conversationId);
+  });
+}
+
 /** The saved summary with what is true at this moment. A saved "running" that nobody works on was interrupted. */
 export function conversationNow(summary: ConversationSummary): ConversationSummary {
   const live = getConversationStates().get(summary.id);
   const run = chatRunOf(summary.id);
   const beginsAgain = isBeginningAgain(run) || (isHeldBeforeItBegan(run) && summary.waitingFor === undefined);
   const saved = live?.status ?? summary.status;
-  const answered = live !== undefined && hasAllAnswers(live);
+  const answered = live !== undefined && (needsNobody(live) || haveHelpersAnswers(live));
   const recovery = beginsAgain ? undefined : live?.recovery ?? summary.recovery;
   // The run of a FLUJO that is gone goes on by itself soon (goOnAfterRestart).
   const runIsGone = saved === 'running' && !hasRunHere(summary.id) && !isInterruptedRun({ status: saved, recovery })

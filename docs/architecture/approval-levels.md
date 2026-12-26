@@ -89,7 +89,7 @@ PowerShell there is no such test; compare with its own `Parser.ParseInput`, whic
 Paths are followed to where they really lead, step by step (`link/../x` lies beside what the link leads to), before they
 are compared with the folder. A name behind a wildcard folder (`packages/*/dist`, `for d in packages/*`) may be a link
 that leads anywhere, so FLUJO looks up which folders the pattern finds and follows each of them: only one that leads out
-of the folder, or a pattern FLUJO cannot read as every shell does (`.*`, `*/..`), asks. Looking at `\\server\share` alone signs in to the other computer, so such a path is never
+of the folder, or a pattern FLUJO cannot read as every shell does (`**`, `.*`, `*/..`), asks. Looking at `\\server\share` alone signs in to the other computer, so such a path is never
 followed, only judged by its name.
 
 ## "Always allow here"

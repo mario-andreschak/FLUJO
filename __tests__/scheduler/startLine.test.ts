@@ -44,11 +44,12 @@ jest.mock('@/backend/services/scheduler/eventSteering', () => ({
   steerEventWithRuntime: (...args: unknown[]) => mockSteer(...args),
 }));
 
-interface StartedRun { prompt: string; runId: string; finish: () => void }
+interface StartedRun { prompt: string; runId: string; actsFor?: string; finish: () => void }
 const mockRuns: StartedRun[] = [];
 jest.mock('@/backend/execution/flow/runFlow', () => ({
   runFlow: jest.fn(({ prompt, runId }: { prompt: string; runId: string }) => new Promise(resolve => {
-    mockRuns.push({ prompt, runId, finish: () => resolve({
+    const { currentStarter } = jest.requireActual<typeof import('@/backend/services/accounts/context')>('@/backend/services/accounts/context');
+    mockRuns.push({ prompt, runId, actsFor: currentStarter(), finish: () => resolve({
       status: 'completed', outputText: 'Done', messages: [], conversationId: runId, sharedState: {},
     }) });
   })),
@@ -211,6 +212,21 @@ describe('starts that a person clears', () => {
     await undo(undoId!);
     await waitUntil(() => mockRuns.length === 2);
     expect(mockRuns[1].prompt).toContain('first');
+  });
+
+  it('run for the person who pressed "Run now", whoever clears them and brings them back', async () => {
+    const as = <T>(userId: string, task: () => T) => runWithAccountPrincipal({ kind: 'session', userId, sessionId: `s_${userId}`, generation: 1 }, task);
+    const execution = await create();
+    void scheduler.fire(execution, webhook('running'));
+    await waitUntil(() => mockRuns.length === 1);
+    await as('u_anna', () => scheduler.queueRunNow(execution.id));
+    await waitUntil(() => waiting(execution) === 1);
+    const { undoId } = (await as('u_ben', () => scheduler.clearStarts(execution.id)))!;
+    await as('u_ben', () => undo(undoId!));
+    await waitUntil(() => waiting(execution) === 1);
+    mockRuns[0].finish();
+    await waitUntil(() => mockRuns.length === 2);
+    expect(mockRuns[1].actsFor).toBe('u_anna');
   });
 
   it('are not found again by the poll that found them, and stay when Undo brought them back', async () => {
