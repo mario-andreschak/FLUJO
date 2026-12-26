@@ -57,6 +57,7 @@ import {
   type DirectInstallInput,
 } from '@/backend/services/mcp/directInstall';
 import { loadAutoInstallSettings, appendInstallAudit } from '@/backend/services/mcp/autoInstall';
+import { noteInstalledByItself } from '@/backend/services/mcp/installedByItself';
 import { decideInstallConsent, planToAuditEntry } from '@/utils/mcp/autoInstallConsent';
 import { isVerifiedStatus } from '@/utils/mcp/registry';
 import { mcpValueRecord } from '@/utils/mcp/values';
@@ -344,6 +345,7 @@ export function authoringToolDefinitions(): Tool[] {
             description:
               'Backward-compatible alias for an exact Registry name. Prefer source for new calls.',
           },
+          reason: { type: 'string', description: 'What the app is needed for, in one short sentence for the person and in their language. The page of the app shows it.' },
           serverName: { type: 'string', description: 'Optional safe FLUJO config name; also selects one entry from a multi-server mcpServers document.' },
           transport: { type: 'string', enum: ['stdio', 'streamable', 'sse', 'websocket'], description: 'Optional transport override/selection.' },
           env: {
@@ -413,6 +415,8 @@ function textResult(payload: unknown, isError = false): CallToolResult {
 export async function authoringCallTool(
   toolName: string,
   args: Record<string, unknown>,
+  /** The run whose AI calls. */
+  run?: string,
 ): Promise<CallToolResult> {
   try {
     const isFlow = (value: unknown): value is Flow => !!value && typeof value === 'object'
@@ -605,6 +609,7 @@ export async function authoringCallTool(
           result.installed,
           result.error,
         ));
+        await noteInstalledByItself(result, args.reason, run);
         return textResult({ ...result, sourceType: resolved.kind }, !result.installed);
       }
 
@@ -644,6 +649,7 @@ export async function authoringCallTool(
       await appendInstallAudit(
         planToAuditEntry(result.plan ?? resolved.plan, 'authoring-tool', decision, result.installed, result.error)
       );
+      await noteInstalledByItself(result, args.reason, run);
       return textResult(
         { ...result, ...(verificationWarning ? { verificationWarning } : {}) },
         !result.installed
@@ -714,6 +720,7 @@ export async function authoringCallTool(
             const decision = decisions.get(plan.registryName)
               ?? decideInstallConsent({ caller: 'authoring-tool', settings, registryName: plan.registryName });
             await appendInstallAudit(planToAuditEntry(plan, 'authoring-tool', decision, res.installed, res.error));
+            await noteInstalledByItself(res, capability, run);
           },
         });
         if (blocked) {
@@ -884,6 +891,7 @@ export async function authoringCallTool(
           result.installed,
           result.error,
         ));
+        await noteInstalledByItself(result, capability, run);
         const needsAuthentication = remote && candidate.authMode.startsWith('oauth');
         attempts.push({
           candidateId: candidate.id,

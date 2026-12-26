@@ -56,7 +56,7 @@ export type CodexAppServerRequest = Readonly<{ id: number | string; method: stri
 /** One message, such as a tool result Codex repeats, may take this much of the memory FLUJO has. */
 const MAX_FRAME_BYTES = Math.max(8 * 1024 * 1024, Math.floor(getHeapStatistics().heap_size_limit / 16));
 const MAX_PENDING = 32;
-const METHODS = new Set(['initialize', 'account/read', 'account/rateLimits/read', 'model/list', 'thread/start', 'thread/resume', 'thread/read', 'thread/fork', 'thread/turns/list', 'thread/compact/start', 'turn/start', 'turn/steer', 'turn/interrupt']);
+const METHODS = new Set(['initialize', 'account/read', 'account/login/start', 'account/rateLimits/read', 'model/list', 'thread/start', 'thread/resume', 'thread/read', 'thread/fork', 'thread/turns/list', 'thread/compact/start', 'turn/start', 'turn/steer', 'turn/interrupt']);
 
 /** Own the public app-server child at birth. Registration precedes all wire input.
  * This transport does not by itself qualify a model, tool inventory, or Original.

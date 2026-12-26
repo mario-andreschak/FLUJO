@@ -187,6 +187,9 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/model/antigravity/sign-in` | POST | [source](../../src/app/api/model/antigravity/sign-in/route.ts) | |
 | `/api/model/antigravity/sign-in/{attemptId}` | DELETE, POST | [source](../../src/app/api/model/antigravity/sign-in/[attemptId]/route.ts) | |
 | `/api/model/antigravity/sign-out` | POST | [source](../../src/app/api/model/antigravity/sign-out/route.ts) | |
+| `/api/model/codex/sign-in` | POST | [source](../../src/app/api/model/codex/sign-in/route.ts) | |
+| `/api/model/codex/sign-in/{id}` | DELETE, GET | [source](../../src/app/api/model/codex/sign-in/[id]/route.ts) | |
+| `/api/model/key` | POST | [source](../../src/app/api/model/key/route.ts) | |
 | `/api/model/provider` | POST | [source](../../src/app/api/model/provider/route.ts) | |
 | `/api/model/subscriptions` | GET, POST | [source](../../src/app/api/model/subscriptions/route.ts) | |
 | `/api/model/test` | POST | [source](../../src/app/api/model/test/route.ts) | |

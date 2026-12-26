@@ -5,9 +5,10 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
-  FLEET_TOOL_NAMES, POWER_WAIT_MS, callFleetTool, fleetToolDefinitions, isFleetTool, patientFetch, setFleetFetchForTests,
+  FLEET_TOOL_NAMES, POWER_WAIT_MS, callFleetTool, fleetToolDefinitions, isFleetTool, setFleetFetchForTests,
 } from '../../mcp-servers/flujo/src/fleetTools';
 import { a2aToolDefinitions, callA2ATool } from '../../mcp-servers/flujo/src/a2aTools';
+import { patientFetch } from '../../mcp-servers/flujo/src/patientFetch';
 import { fleetToolsEnabled, withFleetCaller } from '../../mcp-servers/flujo/src/client';
 import { FLEET_TOOL_NAMES as GUARDED_TOOL_NAMES, FLEET_TOOL_SECONDS, toolTimeoutFor } from '@/backend/services/fleet/fleetCaller';
 import { SHIPPED_MCP_SERVERS, createShippedServerConfig } from '@/backend/services/mcp/shippedServers';

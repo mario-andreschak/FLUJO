@@ -15,7 +15,7 @@ const KILLS = Number(process.env.GOES_ON_KILLS ?? 12);
 const CHATS = 3;
 /** After this many kills the chats of a round may come to their end, so that every kill meets chats that still work. */
 const KILLS_IN_A_ROUND = 3;
-jest.setTimeout(120_000 + KILLS * 15_000);
+jest.setTimeout(120_000 + KILLS_IN_A_ROUND * 15_000);
 
 type Call = { name: string; key?: string; task?: string };
 interface Wire { role: string; content?: unknown; tool_call_id?: string; tool_calls?: Array<{ id: string; function: { name: string; arguments: string } }> }
@@ -124,12 +124,13 @@ async function kill(child: ChildProcess): Promise<void> {
 
 function startFlujo(chats: string[]) {
   const home = path.join(folder, 'home');
-  const child = spawn(process.execPath, [path.resolve(__dirname, 'fixtures/goesOnProcess.cjs'), aiAddress, ...chats], {
+  const compiled = process.env.FLUJO_TEST_COMPILED_SOURCES;
+  const child = spawn(process.execPath, [...process.execArgv, path.resolve(__dirname, 'fixtures/goesOnProcess.cjs'), aiAddress, ...chats], {
     cwd: process.cwd(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     env: {
       PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, TMP: process.env.TMP, NODE_PATH: process.env.NODE_PATH,
       HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, NODE_ENV: 'test',
-      FLUJO_TEST_COMPILED_SOURCES: process.env.FLUJO_TEST_COMPILED_SOURCES, FLUJO_DATA_DIR: folder, EFFECTS: effects, TOOL_MS: '60',
+      FLUJO_TEST_COMPILED_SOURCES: compiled, NODE_COMPILE_CACHE: compiled && path.join(compiled, 'node'), FLUJO_DATA_DIR: folder, EFFECTS: effects, TOOL_MS: '60',
     },
   });
   running.add(child);
@@ -245,22 +246,25 @@ class Round {
 
 const newChats = (round: number) => Array.from({ length: CHATS }, (_, index) => `chat-${index + 1}${round}`);
 
+const rounds = Array.from({ length: Math.ceil(KILLS / KILLS_IN_A_ROUND) }, (_, index) => index + 1);
+
 /** `atOnce`: how many FLUJO work with the same folder. */
-async function killAgainAndAgain(atOnce: number): Promise<Round[]> {
-  const rounds: Round[] = [];
-  for (let kills = 0; kills < KILLS;) {
-    const round = new Round(newChats(rounds.length + 1));
-    rounds.push(round);
-    for (let left = Math.min(KILLS_IN_A_ROUND, KILLS - kills); !await round.live(left > 0, atOnce); left -= 1) kills += 1;
-  }
-  return rounds;
+async function killAgainAndAgain(number: number, atOnce: number): Promise<Round> {
+  const round = new Round(newChats(number));
+  for (let left = KILLS_IN_A_ROUND; !await round.live(left > 0, atOnce);) left -= 1;
+  return round;
 }
 
-it('does nothing twice and loses nothing, however often it is killed', async () => {
-  const rounds = await killAgainAndAgain(1);
-  expect(rounds.some((round) => round.tellsOfRestart)).toBe(true);
+describe('one FLUJO', () => {
+  let someTellOfRestart = false;
+
+  it.each(rounds)('does nothing twice and loses nothing, however often it is killed (round %i)', async (number) => {
+    someTellOfRestart = (await killAgainAndAgain(number, 1)).tellsOfRestart || someTellOfRestart;
+  });
+
+  it('tells in its chats that it was started again', () => expect(someTellOfRestart).toBe(true));
 });
 
-it('goes on only once when two FLUJO start with the same folder', async () => {
-  await killAgainAndAgain(2);
+it.each(rounds)('goes on only once when two FLUJO start with the same folder (round %i)', async (number) => {
+  await killAgainAndAgain(number, 2);
 });

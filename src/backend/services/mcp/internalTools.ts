@@ -40,11 +40,12 @@ import type { MCPServerConfig, MCPServiceResponse, MCPToolResponse } from '@/sha
 import type { ToolCallSource, ToolListAudience } from './appsProtocol';
 import type { ToolCallProgress } from './tools';
 import type { SharedState } from '@/backend/execution/flow/types';
+import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignals';
 import {
   systemScreenshotToolDefinition,
   systemScreenshotHandler,
 } from './systemScreenshot';
-import { SeveralMeantError, theOneMeant } from '@/shared/apiNames';
+import { closestNamesHint, NotOneMeantError, theOneMeant } from '@/shared/apiNames';
 import type { Flow } from '@/shared/types/flow';
 import { flowsMeantBy } from '@/shared/types/flow/apiName';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -59,6 +60,9 @@ import { randomUUID } from 'node:crypto';
 import { runMayWaitForPerson } from '@/backend/services/approvals/permissions';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { handOverWaitingRun } from './flowToolContinuations';
+import { runOfOwnerScope } from './ownerScope';
+import { toolCallInFlightOf, withToolCallOfRun } from './toolCallsInFlight';
+import { whyAgentCannotRun } from '@/backend/services/flow/appsAgentsNeed';
 import { compileSpec } from '@/backend/services/flow/compileFlow';
 import { deleteFlowAndMoveUses, findFlowUsage, flowInUseBody } from '@/backend/services/flow/flowDeletion';
 import { explainCompiledFlow } from '@/backend/services/flow/explainFlow';
@@ -187,6 +191,8 @@ export interface InternalDispatchService {
     callerNodeId?: string,
     signal?: AbortSignal,
     source?: ToolCallSource,
+    ownerScope?: string,
+    trustedContext?: { conversationId: string },
   ): Promise<MCPServiceResponse>;
   forceReconnect(serverName: string): Promise<MCPServiceResponse>;
   updateServerConfig(
@@ -646,15 +652,22 @@ async function resolveFlow(ref: string) {
   return theOneMeant(ref, flowsMeantBy(ref, await flowService.loadFlows()));
 }
 
+/** The flow a caller asks for; one that does not exist answers with the names that come close. */
+async function requireFlow(ref: string, flows?: readonly Flow[]): Promise<Flow> {
+  const all = flows ?? await flowService.loadFlows();
+  const flow = theOneMeant(ref, flowsMeantBy(ref, all));
+  if (flow) return flow;
+  throw new NotOneMeantError(
+    `No flow named or with id "${ref}".${closestNamesHint(ref, all.map(({ name }) => name))} Use list_flows to see all of them.`,
+  );
+}
+
 async function executeFlow(args: Record<string, unknown>, ownerScope?: string): Promise<CallToolResult> {
   const ref = String(args?.flow ?? '').trim();
   if (!ref) {
     return textResult({ error: 'Provide "flow": a flow name or id.' }, true);
   }
-  const flow = await resolveFlow(ref);
-  if (!flow) {
-    return textResult({ error: `No flow named or with id "${ref}". Use list_flow_building_blocks to see the available flows.` }, true);
-  }
+  const flow = await requireFlow(ref);
 
   const chain = [...executeFlowChain.getStore() ?? [], flow.id];
   if (callsGoInACircle(chain)) return textResult({ error: CIRCLE_MESSAGE }, true);
@@ -692,15 +705,9 @@ async function deleteFlow(args: Record<string, unknown>): Promise<CallToolResult
   if (!ref) {
     return textResult({ error: 'Provide "flow": a flow name or id.' }, true);
   }
-  const flow = await resolveFlow(ref);
-  if (!flow) {
-    return textResult({ error: `No flow named or with id "${ref}".` }, true);
-  }
+  const flow = await requireFlow(ref);
   const replacementRef = String(args?.replace_with ?? '').trim();
-  const replacement = replacementRef ? await resolveFlow(replacementRef) : undefined;
-  if (replacementRef && !replacement) {
-    return textResult({ error: `No flow named or with id "${replacementRef}" to use instead.` }, true);
-  }
+  const replacement = replacementRef ? await requireFlow(replacementRef) : undefined;
   await assertBundledFlujoWorkloadEffectCurrent();
   const usage = await findFlowUsage(flow.id);
   const plan = replacement && usage
@@ -768,10 +775,7 @@ async function readFlow(args: Record<string, unknown>): Promise<CallToolResult> 
   if (!ref) {
     return textResult({ error: 'Provide "flow": a flow name or id.' }, true);
   }
-  const flow = await resolveFlow(ref);
-  if (!flow) {
-    return textResult({ error: `No flow named or with id "${ref}". Use list_flow_building_blocks to see the available flows.` }, true);
-  }
+  const flow = await requireFlow(ref);
   return textResult({
     ...formatFlowDefinition(flow),
     note: 'This is the compiled flow (node ids, not FlowSpec keys). To change it, author a fresh FlowSpec and call update_flow — it replaces the whole definition while keeping this flow id.',
@@ -789,10 +793,7 @@ async function listFlowVersionsTool(args: Record<string, unknown>): Promise<Call
   if (!ref) {
     return textResult({ error: 'Provide "flow": a flow name or id.' }, true);
   }
-  const flow = await resolveFlow(ref);
-  if (!flow) {
-    return textResult({ error: `No flow named or with id "${ref}".` }, true);
-  }
+  const flow = await requireFlow(ref);
   const savedAfter = optionalFiniteNumber(args, 'savedAfter');
   const savedBefore = optionalFiniteNumber(args, 'savedBefore');
   let versions = await flowService.listFlowVersions(flow.id);
@@ -823,8 +824,7 @@ async function explainFlow(args: Record<string, unknown>): Promise<CallToolResul
   const ref = String(args?.flow ?? '').trim();
   if (!ref) return textResult({ error: 'Provide "flow": a flow name or id.' }, true);
   const flows = await flowService.loadFlows();
-  const flow = theOneMeant(ref, flowsMeantBy(ref, flows));
-  if (!flow) return textResult({ error: `No flow named or with id "${ref}". Use list_flows or discover_capabilities.` }, true);
+  const flow = await requireFlow(ref, flows);
   const executions = await getSchedulerService().list().catch((error) => {
     log.warn('explain_flow could not load planned executions; omitting Waves context', error);
     return [];
@@ -838,10 +838,7 @@ async function readFlowVersion(args: Record<string, unknown>): Promise<CallToolR
   if (!ref || !versionId) {
     return textResult({ error: 'Provide "flow" (name or id) and "version" (see list_flow_versions).' }, true);
   }
-  const flow = await resolveFlow(ref);
-  if (!flow) {
-    return textResult({ error: `No flow named or with id "${ref}".` }, true);
-  }
+  const flow = await requireFlow(ref);
   const record = await flowService.getFlowVersion(flow.id, versionId);
   if (!record) {
     return textResult({ error: `No version "${versionId}" of flow "${flow.name}". Use list_flow_versions to see the archived versions.` }, true);
@@ -859,10 +856,7 @@ async function revertFlowTool(args: Record<string, unknown>): Promise<CallToolRe
   if (!ref || !versionId) {
     return textResult({ error: 'Provide "flow" (name or id) and "version" (see list_flow_versions).' }, true);
   }
-  const flow = await resolveFlow(ref);
-  if (!flow) {
-    return textResult({ error: `No flow named or with id "${ref}".` }, true);
-  }
+  const flow = await requireFlow(ref);
   await assertBundledFlujoWorkloadEffectCurrent();
   const result = await flowService.revertFlow(flow.id, versionId);
   if (!result.success) {
@@ -898,10 +892,7 @@ async function updateFlow(args: Record<string, unknown>): Promise<CallToolResult
   if (!spec) {
     return textResult({ error: 'Provide a "spec" argument: a FlowSpec object (or a JSON string of one).' }, true);
   }
-  const flow = await resolveFlow(ref);
-  if (!flow) {
-    return textResult({ error: `No flow named or with id "${ref}". Use list_flow_building_blocks to see the available flows.` }, true);
-  }
+  const flow = await requireFlow(ref);
 
   await assertBundledFlujoWorkloadEffectCurrent();
   const result = await compileSpec(spec, { save: true, updateFlowId: flow.id });
@@ -1194,10 +1185,13 @@ async function discoverCapabilities(
   };
 }
 
+/** The app's tool is called for the chat whose AI asked, so the app and its questions belong to that chat. */
 async function callMcpTool(
   service: InternalDispatchService,
   args: Record<string, unknown>,
   source: ToolCallSource,
+  ownerScope?: string,
+  signal?: AbortSignal,
 ): Promise<CallToolResult> {
   const server = String(args?.server ?? '').trim();
   const tool = String(args?.tool ?? '').trim();
@@ -1211,16 +1205,21 @@ async function callMcpTool(
   const timeout = typeof args?.timeout === 'number' ? args.timeout : undefined;
 
   await assertBundledFlujoWorkloadEffectCurrent();
-  const result = await service.callTool(
+  const run = runOfOwnerScope(ownerScope);
+  const asking = run && toolCallInFlightOf(run, 'call_mcp_tool');
+  const call = () => service.callTool(
     server,
     tool,
     toolArgs,
     timeout,
     undefined,
     undefined,
-    undefined,
-    source,
+    combineAbortSignals(asking?.signal, signal),
+    asking ? 'model' : source,
+    ownerScope,
+    asking?.conversationId ? { conversationId: asking.conversationId } : undefined,
   );
+  const result = await (asking ? withToolCallOfRun(asking, call) : call());
   if (!result.success) {
     return textResult({ error: result.error ?? `Tool call failed on ${server}.` }, true);
   }
@@ -1541,6 +1540,9 @@ function assertCadenceAllowed(trigger: TriggerConfig): string | null {
   return null;
 }
 
+const staysOff = (agent: Flow, problem: string) =>
+  `It is switched off, because the flow "${agent.name}" cannot do its work: ${problem} Repair the flow with update_flow (list_flow_building_blocks shows every app and tool), then call update_planned_execution with enabled: true.`;
+
 async function updatePlannedExecution(args: Record<string, unknown>): Promise<CallToolResult> {
   const ref = String(args?.execution ?? '').trim();
   if (!ref) {
@@ -1560,12 +1562,13 @@ async function updatePlannedExecution(args: Record<string, unknown>): Promise<Ca
 
   const flowRef = String(args?.flowId ?? args?.flow ?? '').trim();
   if (flowRef) {
-    const flow = await resolveFlow(flowRef);
-    if (!flow) {
-      return textResult({ error: `No flow named or with id "${flowRef}". Use list_flow_building_blocks to see the flows.` }, true);
-    }
+    const flow = await requireFlow(flowRef);
     patch.flowId = flow.id;
   }
+  const switchesOn = patch.enabled ?? (patch.flowId !== undefined && target.enabled);
+  const agent = switchesOn ? await flowService.getFlow(patch.flowId ?? target.flowId) : null;
+  const problem = agent ? await whyAgentCannotRun(agent) : undefined;
+  if (problem) patch.enabled = false;
 
   // Trigger changes: a full trigger object (escape hatch) and/or a bare cron
   // convenience layered on top of the effective trigger.
@@ -1601,7 +1604,7 @@ async function updatePlannedExecution(args: Record<string, unknown>): Promise<Ca
   if (result.error || !result.execution) {
     return textResult({ error: result.error ?? 'Update failed.' }, true);
   }
-  return textResult({ updated: true, ...redactExecution(result.execution) });
+  return textResult({ updated: true, ...redactExecution(result.execution), ...(agent && problem ? { note: staysOff(agent, problem) } : {}) });
 }
 
 async function createPlannedExecution(args: Record<string, unknown>): Promise<CallToolResult> {
@@ -1613,10 +1616,7 @@ async function createPlannedExecution(args: Record<string, unknown>): Promise<Ca
   if (!flowRef) {
     return textResult({ error: 'Provide "flow": a flow name or id to run.' }, true);
   }
-  const flow = await resolveFlow(flowRef);
-  if (!flow) {
-    return textResult({ error: `No flow named or with id "${flowRef}". Use list_flow_building_blocks to see the flows.` }, true);
-  }
+  const flow = await requireFlow(flowRef);
 
   let trigger: TriggerConfig;
   if (args?.trigger && typeof args.trigger === 'object' && !Array.isArray(args.trigger)) {
@@ -1633,9 +1633,11 @@ async function createPlannedExecution(args: Record<string, unknown>): Promise<Ca
     return textResult({ error: cadenceError }, true);
   }
 
+  const wantsOn = typeof args?.enabled === 'boolean' ? args.enabled : true;
+  const problem = wantsOn ? await whyAgentCannotRun(flow) : undefined;
   const input = {
     name,
-    enabled: typeof args?.enabled === 'boolean' ? args.enabled : true,
+    enabled: wantsOn && !problem,
     flowId: flow.id,
     prompt: typeof args?.prompt === 'string' ? args.prompt : '',
     trigger,
@@ -1645,7 +1647,7 @@ async function createPlannedExecution(args: Record<string, unknown>): Promise<Ca
   if (result.error || !result.execution) {
     return textResult({ error: result.error ?? 'Create failed.' }, true);
   }
-  return textResult({ created: true, ...redactExecution(result.execution) });
+  return textResult({ created: true, ...redactExecution(result.execution), ...(problem ? { note: staysOff(flow, problem) } : {}) });
 }
 
 async function deletePlannedExecution(args: Record<string, unknown>): Promise<CallToolResult> {
@@ -1958,10 +1960,11 @@ export async function internalCallTool(
   args: Record<string, unknown>,
   source: ToolCallSource = 'host',
   ownerScope?: string,
+  signal?: AbortSignal,
 ): Promise<CallToolResult> {
   try {
     if (isAuthoringTool(toolName)) {
-      return await authoringCallTool(toolName, args);
+      return await authoringCallTool(toolName, args, ownerScope);
     }
     if (isHarnessTool(toolName)) return await callHarnessTool(toolName, args);
     if (isPersonaCompositionTool(toolName)) {
@@ -1997,7 +2000,7 @@ export async function internalCallTool(
       case 'list_mcp_server_tools':
         return await listMcpServerTools(service, args, source);
       case 'call_mcp_tool':
-        return await callMcpTool(service, args, source);
+        return await callMcpTool(service, args, source, ownerScope, signal);
       case 'restart_mcp_server':
         return await restartMcpServer(service, args);
       case 'set_mcp_server_enabled':
@@ -2029,7 +2032,7 @@ export async function internalCallTool(
     }
   } catch (err) {
     if (err instanceof BundledFlujoWorkloadError) throw err;
-    if (err instanceof SeveralMeantError) return textResult({ error: err.message }, true);
+    if (err instanceof NotOneMeantError) return textResult({ error: err.message }, true);
     log.error('internalCallTool failed', { toolName, err });
     return textResult(
       { error: `Tool failed: ${err instanceof Error ? err.message : String(err)}` },
