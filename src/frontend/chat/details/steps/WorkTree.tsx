@@ -3,6 +3,7 @@
 import { CutText, QuietButton, Raw } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { sayStep, stepLineOf } from '@/shared/utils/stepLineOf';
+import { isHeldBeforeStep } from '../../store';
 import { useChatStore } from '../../store/react';
 import { useCostWords } from '../Cost';
 import { Buttons, EarlierWork, Fold, Mark, Quiet, Took, Trouble, Waiting } from '../pieces';
@@ -69,7 +70,10 @@ function Step({ step, ...rest }: TreeProps & { step: WorkStep }) {
 
 function StepsOf({ turn, ...rest }: TreeProps & { turn: WorkTurn }) {
   const { t } = useI18n();
-  if (!turn.steps.length) return <Quiet>{t(turn.live ? 'chat.details.steps.thinking' : 'chat.details.steps.none')}</Quiet>;
+  const isHeld = useChatStore(state => isHeldBeforeStep(state, rest.openedChatId));
+  if (!turn.steps.length) {
+    return <Quiet>{t(!turn.live ? 'chat.details.steps.none' : isHeld ? 'chat.talk.state.test' : 'chat.details.steps.thinking')}</Quiet>;
+  }
   return <ul className={styles.steps}>{turn.steps.map(step => <Step key={step.id} step={step} {...rest} />)}</ul>;
 }
 

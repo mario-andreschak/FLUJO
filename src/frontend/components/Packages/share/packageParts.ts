@@ -4,6 +4,7 @@ import { mcpService } from '@/frontend/services/mcp';
 import { modelService } from '@/frontend/services/model';
 import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
 import type { PackageSelection } from '@/frontend/services/packages';
+import { isPersonaControlledPlannedExecution } from '@/shared/types/plannedExecution/plannedExecution';
 import { distinctFlowNames, distinctModelNames } from '@/utils/shared/distinctNames';
 import { agentsToChoose } from '@/shared/utils/agentsToChoose';
 
@@ -19,6 +20,13 @@ export const PART_TITLES: Record<PartKind, TranslationKey> = {
   modelIds: 'packages.wizard.models',
   mcpServerNames: 'packages.wizard.servers',
   plannedExecutionIds: 'packages.wizard.planned',
+};
+
+export const PART_OTHERS: Record<PartKind, TranslationKey> = {
+  flowIds: 'packages.wizard.flows.others',
+  modelIds: 'packages.wizard.models.others',
+  mcpServerNames: 'packages.wizard.servers.others',
+  plannedExecutionIds: 'packages.wizard.planned.others',
 };
 
 export type PartType = 'flow' | 'model' | 'mcpServer' | 'plannedExecution';
@@ -56,7 +64,7 @@ export async function readParts(): Promise<AllParts> {
     flowIds: named(distinctFlowNames(agentsToChoose(flows))),
     modelIds: named(distinctModelNames(models)),
     mcpServerNames: Array.isArray(servers) ? servers.map(({ name }: { name: string }) => ({ id: name, label: name })) : [],
-    plannedExecutionIds: planned.executions.map(({ execution }) => ({ id: execution.id, label: execution.name || execution.id })),
+    plannedExecutionIds: planned.executions.filter(({ execution }) => execution.flowId && !isPersonaControlledPlannedExecution(execution)).map(({ execution }) => ({ id: execution.id, label: execution.name || execution.id })),
   };
 }
 
@@ -64,6 +72,7 @@ const REASONS: [RegExp, TranslationKey][] = [
   [/^used by planned execution "(.+)"$/, 'packages.wizard.reason.planned'],
   [/^subflow of "(.+)"$/, 'packages.wizard.reason.subflow'],
   [/^used by flow "(.+)"$/, 'packages.wizard.reason.flow'],
+  [/^stands in for "(.+)"$/, 'packages.wizard.reason.standIn'],
 ];
 
 /** The words for why something comes along, and who needs it. */

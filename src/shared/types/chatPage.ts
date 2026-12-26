@@ -35,6 +35,13 @@ export type ChatActivity = string | StepSentence & { startedAt?: number };
 export const END_REASON = ['message', 'code', 'errorClass', 'httpStatus', 'providerType', 'provider', 'app', 'fleet'] as const;
 export type EndReason = Pick<NormalizedChatError, typeof END_REASON[number]>;
 
+/** The AI team of a chat: how many of its tasks are done. */
+export interface TeamOfChat {
+  isPaused: boolean;
+  done: number;
+  total: number;
+}
+
 /** The chat is a run of an automation. All its runs together have one row in the list, that of the newest. */
 export interface RunInList {
   tell: AutomationTell;
@@ -91,6 +98,8 @@ export interface ConversationListItem {
     working: number;
     waiting: number;
   };
+  /** It works for this chat, or is paused. */
+  team?: TeamOfChat;
   folder?: {
     path: string;
     name: string;
@@ -126,7 +135,8 @@ export function chatStateOf(row: ConversationListItem): ChatState {
   }
   if (row.status === 'running' || row.recovery?.classification === 'running') return 'working';
   if (row.status === 'error' || row.recovery?.classification === 'permanent_failure') return 'failed';
-  return 'done';
+  if (row.helpers?.working || row.team?.isPaused === false) return 'working';
+  return row.team ? 'paused' : 'done';
 }
 
 /** The newest thing in this chat a person has to have seen. */
@@ -455,6 +465,15 @@ export interface StepLine {
   retryAt?: number;
 }
 
+/** What comes next in work that is held before each step. */
+export interface HeldWork {
+  does: 'starts' | 'begins' | 'uses' | 'goesOn' | 'answered' | 'ends';
+  /** The name of the step it is about, or what kind of step it is when nobody named it. */
+  step?: string;
+  kind?: string;
+  call?: { tool: string; app?: string; arguments: string };
+}
+
 export interface ChatRun {
   /** `run-` and the number of its `run:start`. Before that, `begins-` or `held-`. */
   id: string;
@@ -470,6 +489,7 @@ export interface ChatRun {
   aiSaid?: string;
   /** What keeps the AI from going on with its answer. */
   waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent' | 'app' | 'machine' | 'place' | 'memory' | 'automation' | 'test';
+  held?: HeldWork;
   /** The app that is updated, or the computer that has to be reachable, before the work can go on. */
   app?: string;
   /** The automation that works alone, so that everything else waits. */
@@ -639,7 +659,8 @@ export interface MatterOptions {
   approval: { tool: string; app?: string; arguments?: string; asks?: AskedCall };
   /** With `url` the app asks for something on that page instead of a form. */
   form: { app?: string; url?: string };
-  task: HumanTaskCallArguments;
+  /** `goesBack`: what the person writes about the work goes back to the AI that did it. `goesOnAfterNo`: a no does not end the agent. */
+  task: HumanTaskCallArguments & { goesBack?: true; goesOnAfterNo?: true };
   missing: MissingThing;
   /** `instead`: what the agent has noted until now. */
   note: { agent: string; instead?: string };

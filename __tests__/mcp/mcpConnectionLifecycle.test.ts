@@ -50,7 +50,7 @@ import { endStdioServer, endStdioServersNow } from "@/backend/services/mcp/stdio
 import { killProcessTreeAndWait } from "@/utils/process/killProcessTree";
 import { installTrustedHostProfile } from './fixtures/trustedHostProfile';
 import { PRIVATE_READ_TEST_MS } from '../helpers/privateReadTime';
-import { isRunning } from '../helpers/isRunning';
+import { endIfRunning, isRunning } from '../helpers/isRunning';
 import { waitUntil } from '../helpers/waitFor';
 
 const killProcessTreeAndWaitMock = jest.mocked(killProcessTreeAndWait);
@@ -379,7 +379,7 @@ describe.each([["v1", createStdioTransport], ["v2", createNegotiatingTransport]]
       return { transport, wrapper, client: { transport, close: () => transport.close() } as unknown as Client };
     }
 
-    afterEach(() => { for (const pid of pids.splice(0)) if (isRunning(pid)) process.kill(pid, "SIGKILL"); });
+    afterEach(() => { pids.splice(0).forEach(endIfRunning); });
 
     it("ends the tool and what it opened when the server is switched off", async () => {
       const { client } = await startWrapped("stays");

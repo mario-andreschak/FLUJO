@@ -86,36 +86,79 @@ it('works on after the computer slept', async () => {
   await isTold('first for slept', 'Done.');
 });
 
-it('goes on with a helper that has its answer when FLUJO was killed before he was told', async () => {
+const saved = async (id: string) => JSON.parse(await fs.readFile(jim.flujo.inDb('conversations', `${id}.json`), 'utf8')) as SharedState;
+const write = (chat: SharedState) => fs.writeFile(jim.flujo.inDb('conversations', `${chat.conversationId}.json`), JSON.stringify(chat));
+
+/** He waits for a helper, and that one asks the person. */
+async function hisHelperAsks(name: string): Promise<{ asked: string; helper: string }> {
   const { flujo } = jim;
   const step = (id: string, type: string, properties: object) => ({ id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } });
   const line = (source: string, target: string) => ({ id: `${source}-${target}`, source, target, data: { edgeType: 'standard' } });
   const flows = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow').flowService;
   await flows.saveFlow({
-    id: 'asks-helper', name: 'Asks a helper',
+    id: `asks-helper-${name}`, name: `Asks a helper ${name}`,
     nodes: [
       step('start', 'start', {}), step('work', 'process', { boundModel: 'played', promptTemplate: 'You ask the helper.' }),
       step('helper_step', 'subflow', { subflowId: 'agent', name: 'helper_step' }),
     ],
     edges: [line('start', 'work'), line('work', 'helper_step')],
   } as unknown as Flow);
-  await begin('has-helper', { coreFlowRef: 'asks-helper', autonomyLevel: 'locked' });
-  await flujo.ai.goOn('first for has-helper', [{ name: 'call_subflow_helper_step', args: { task: 'Look at the garden.' } }]);
+  await begin(name, { coreFlowRef: `asks-helper-${name}`, autonomyLevel: 'locked' });
+  await flujo.ai.goOn(`first for ${name}`, [{ name: 'call_subflow_helper_step', args: { task: 'Look at the garden.' } }]);
   await flujo.ai.goOn('Look at the garden.', [{ name: 'question', args: { questions: [{ prompt: 'Which one?', options: ['Mine'] }] } }]);
-  const saved = async (id: string) => JSON.parse(await fs.readFile(flujo.inDb('conversations', `${id}.json`), 'utf8')) as SharedState;
   await waitUntil(async () => (await saved(jim.chat)).pendingInputs?.length === 1, { waitingFor: 'the question of the helper in the chat' });
   const [{ id: asked, helper }] = (await saved(jim.chat)).pendingInputs!;
+  return { asked, helper: helper!.conversationId };
+}
+
+const heGoesOnWithTheAnswer = async (told: string) => {
+  await jim.flujo.ai.goOn(told, 'The garden is fine.');
+  await jim.flujo.ai.goOn('The garden is fine.', 'All is well.');
+  await waitUntil(async () => (await talk()).at(-1) === 'All is well.', { waitingFor: 'Jim to say what the helper found' });
+  expect(await jim.flujo.api().needsYou()).toMatchObject({ matters: [] });
+};
+
+it('goes on with a helper that has its answer when FLUJO was killed before he was told', async () => {
+  const { flujo } = jim;
+  const { asked, helper } = await hisHelperAsks('has-helper');
 
   await flujo.restart(async () => {
     const { settlePendingInput } = require('@/backend/execution/flow/pendingInputs') as typeof import('@/backend/execution/flow/pendingInputs');
-    const chat = await saved(helper!.conversationId);
+    const chat = await saved(helper);
     settlePendingInput(chat, asked, { action: 'answer', toolResult: 'The person says "Mine"' });
-    await fs.writeFile(flujo.inDb('conversations', `${chat.conversationId}.json`), JSON.stringify(chat));
+    await write(chat);
   });
-  await flujo.ai.goOn('The person says', 'The garden is fine.');
-  await flujo.ai.goOn('The garden is fine.', 'All is well.');
-  await waitUntil(async () => (await talk()).at(-1) === 'All is well.', { waitingFor: 'Jim to say what the helper found' });
-  expect(await flujo.api().needsYou()).toMatchObject({ matters: [] });
+  await heGoesOnWithTheAnswer('The person says');
+});
+
+it('takes the answer to a helper that asks before the chat that waits for it was taken over', async () => {
+  const { flujo } = jim;
+  const { asked, helper } = await hisHelperAsks('is-taken-over');
+  jest.spyOn(flujo, 'goOnWithLeftWork').mockResolvedValueOnce(undefined);
+  await flujo.restart(async () => write({ ...await saved(jim.chat), status: 'running', pendingInputs: undefined }));
+  const answer = flujo.api().answerMatter(`${helper}~${asked}`, { action: 'answer', answers: [['Mine']] });
+  const looksWhetherItIsFree = jest.spyOn(jim.dispatcher().PersonaFlowDispatcher.prototype, 'pump');
+  await Promise.race([answer, waitUntil(() => looksWhetherItIsFree.mock.calls.length > 0, { waitingFor: 'the answer to wait' })]);
+  await flujo.goOnWithLeftWork({ full: true });
+  await answer;
+  await heGoesOnWithTheAnswer('User has answered your questions');
+});
+
+it('takes the answer to a helper whose chat was read again while the answer waited for the work', async () => {
+  const { flujo } = jim;
+  const { asked, helper } = await hisHelperAsks('is-read-again');
+  await flujo.restart();
+  await waitUntil(async () => (await flujo.api().needsYou()).matters.length === 1 && (await saved(jim.chat)).status === 'awaiting_tool_approval',
+    { waitingFor: 'the question after the restart' });
+  const { getConversationStates } = flujo.part<typeof import('@/backend/execution/flow/conversationStateRegistry')>('backend/execution/flow/conversationStateRegistry');
+  const { prototype } = jim.dispatcher().PersonaFlowDispatcher;
+  const { resume } = prototype;
+  jest.spyOn(prototype, 'resume').mockImplementationOnce(function (this: typeof prototype, ...input) {
+    getConversationStates().delete(jim.chat);
+    return resume.apply(this, input);
+  });
+  await flujo.api().answerMatter(`${helper}~${asked}`, { action: 'answer', answers: [['Mine']] });
+  await heGoesOnWithTheAnswer('User has answered your questions');
 });
 
 describe('FLUJO is killed while he works', () => {

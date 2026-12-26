@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { messageText } from '@/utils/shared/edgeConditions';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 
@@ -108,6 +109,10 @@ export function addToolResult(messages: FlujoChatMessage[], result: FlujoChatMes
   while (messages[at]?.role === 'tool' && order.indexOf(callOf(messages[at])) < order.indexOf(callOf(result))) at += 1;
   messages.splice(at, 0, result);
 }
+
+/** What the person says about work that goes on: every step gets it, whatever else of the chat it reads. */
+export const wordsOfPerson = (content: string): FlujoChatMessage =>
+  ({ id: randomUUID(), role: 'user', content, timestamp: Date.now(), injected: true });
 
 export const latestAssistantMedia = (messages: readonly FlujoChatMessage[]) =>
   latestAnswer(messages, ({ role, media }) => role === 'assistant' && media?.length)?.media;
