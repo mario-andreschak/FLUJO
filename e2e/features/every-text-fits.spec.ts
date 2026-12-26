@@ -106,11 +106,19 @@ test('the check sees each way a text can be cut, and nothing else', async ({ pag
   ]);
 });
 
+test('the check leaves out what lies behind another layer, also further down', async ({ page }) => {
+  const cut = '<div style="height: 3000px"></div><p style="width: 90px; overflow: hidden; white-space: nowrap">Cut at the side of its box</p>';
+  await page.setContent(`${cut}<div style="position: fixed; inset: 0; background: white">In front</div>`);
+  expect(await cutTexts(page, new Set())).toEqual([]);
+  await page.setContent(cut);
+  expect(await cutTexts(page, new Set())).toEqual(['„Cut at the side of its box“ is cut at the side']);
+});
+
 for (const words of ['German', 'longest'] as const) {
   for (const part of Object.keys(PARTS)) {
-    test(`every text of ${part} can be read, in the ${words} words`, async ({ browser }, { project, outputPath }) => {
+    test(`every text of ${part} can be read, in the ${words} words`, async ({ browser }, testInfo) => {
       test.setTimeout(40 * MINUTE);
-      const widths = project.name === 'desktop' ? [1440, 1024] : [390];
+      const widths = testInfo.project.name === 'desktop' ? [1440, 1024] : [390];
       const cut: string[] = [];
       const known = new Set<string>();
       for (const width of widths) {
@@ -139,7 +147,7 @@ for (const words of ['German', 'longest'] as const) {
             const found = await cutTexts(page, known);
             if (found.length === 0) return;
             cut.push(...found.map(text => `${width} px, ${where}: ${text}`));
-            await page.screenshot({ path: outputPath(`${cut.length}.png`) });
+            await page.screenshot({ path: testInfo.outputPath(`${cut.length}.png`) });
           };
           if (words === 'longest' && width !== 1440) {
             await walkThrough(page, address, { within, look, seen, ...goTo });

@@ -26,8 +26,9 @@ import {
 import { McpRuntimeAuthorityRetirementError } from "./connection";
 import { launchChangeRefused } from './launchChange';
 import { isResting } from './restingApps';
-import { hasNoProgramYet } from './startRefusal';
 import { refusal } from '@/shared/refusal';
+import { appGone } from './appRefusals';
+import { hasNoProgramYet } from './startRefusal';
 
 const log = createLogger('backend/services/mcp/serverConfigUpdate');
 
@@ -232,7 +233,7 @@ async function saveUpdate(
     config = created;
   } else if (!config) {
     log.warn(`updateServerConfig: Server ${serverName} not found`);
-    return { success: false, ...refusal('app-gone', `Server ${serverName} not found`), statusCode: 404 };
+    return { success: false, ...appGone(serverName), statusCode: 404 };
   }
 
   // Partial edits also inherit old headers when the field is omitted. Neither that
@@ -417,7 +418,7 @@ export async function removeServerConfig(host: ServerConfigUpdateHost, serverNam
     const index = configs.findIndex((c) => c.name === serverName);
     if (index === -1) {
       log.warn(`deleteServerConfig: Server ${serverName} not found in configs`);
-      return { saveResult: { success: false, ...refusal('app-gone', `Server ${serverName} not found`) }, close: undefined };
+      return { saveResult: { success: false, ...appGone(serverName) }, close: undefined };
     }
     const [removed] = configs.splice(index, 1);
     log.debug(`deleteServerConfig: Saving updated configs after deleting ${serverName}`);

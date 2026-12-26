@@ -28,7 +28,7 @@ import {
 import { getApprovedMcpSkill } from "./skillApprovalRegistry";
 import { McpRuntimeAuthorityRetirementError } from "./connection";
 import { withLiveConnection } from "./liveConnection";
-import { refusal } from '@/shared/refusal';
+import { appOff } from './appRefusals';
 
 /** What the skills functions use from the MCP service. */
 export type McpSkillsHost = {
@@ -61,7 +61,7 @@ export async function prepareMcpSkillsClient(
   if (config.disabled) {
     return {
       success: false,
-      ...refusal('app-off', `Server '${serverName}' is disabled. Enable it on the MCP page to use it.`, { name: serverName }),
+      ...appOff(serverName),
       statusCode: 409,
       errorType: "disabled",
     };

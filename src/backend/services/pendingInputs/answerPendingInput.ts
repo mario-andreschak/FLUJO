@@ -17,6 +17,7 @@ import {
 import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
 import { withDecidedRun } from '@/backend/execution/flow/decidedRun';
 import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterApproval';
+import { refusalOf } from '@/shared/refusal';
 import { isAtWorkElsewhere } from '@/backend/execution/flow/runOwner';
 import { listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -57,7 +58,7 @@ export type AnswerOutcome =
   /** `answer` is the one that counts: this one, or with `repeat` the one given before. It is missing for a run that saves no chat. */
   | { outcome: 'answered'; conversationId: string; answer?: PendingInputAnswer; repeat?: boolean }
   | { outcome: 'not_waiting' }
-  | { outcome: 'refused'; status: 400 | 403 | 409; error: string };
+  | { outcome: 'refused'; status: 400 | 403 | 409; error: string; code?: string };
 
 const refused = (status: 400 | 409, error: string): AnswerOutcome => ({ outcome: 'refused', status, error });
 
@@ -281,7 +282,7 @@ export async function answerPendingInput(conversationId: string, inputId: string
     return receipt ? { outcome: 'answered', conversationId: chat, ...receipt } : { outcome: 'not_waiting' };
   } catch (error) {
     if (error instanceof InvalidQuestionAnswerError || error instanceof InvalidElicitationResponseError) return refused(400, error.message);
-    if (error instanceof ChatWorksElsewhereError) return refused(409, error.message);
+    if (error instanceof ChatWorksElsewhereError) return { outcome: 'refused', status: 409, ...refusalOf(error) };
     if (persona) {
       return refused(409, 'This agent cannot take the answer right now. Try again in a moment.');
     }
