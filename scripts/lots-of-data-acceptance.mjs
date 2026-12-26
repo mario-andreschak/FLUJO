@@ -17,8 +17,8 @@ const SCREENS = [{ width: 1440, height: 900 }, { width: 390, height: 844 }];
 const LONGEST_WAIT_MS = 5_000;
 /** In the longest chat a place or a word is there within a second, and what the page holds does not grow with reading. */
 const PLACE_MS = 1_000;
-/** A longer stop of the page is felt while a person reads or types. */
-const FELT_STOP_MS = 100;
+/** A page that answers a click or a key later than this no longer counts as quick (https://web.dev/articles/inp). */
+const FELT_STOP_MS = 200;
 const MOST_PAGE_MB = 400;
 const MOST_GROWTH = 1.1;
 const SERVER_BLOCKED_MS = 1_000;
