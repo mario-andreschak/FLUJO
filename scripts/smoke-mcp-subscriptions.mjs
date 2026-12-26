@@ -236,20 +236,20 @@ try {
       edges: [edge('start', 'process'), edge('process', 'finish'), edge('resource', 'process', 'resource')], updatedAt: Date.now() });
     await runFlow(generation); await runFlow(generation);
     await waitFor(() => state[generation].subscribes > 0, 'resource subscription');
+    const read = async () => (await api(`/api/mcp/servers/events-${generation}/resources/read?uri=${encodeURIComponent(uri)}`)).data.contents[0].text;
     state[generation].contentEpoch = 2;
     if (generation === 'modern') {
       assert.equal(state.modern.subscribes, 1, 'Repeated resource reads must reuse the URI stream');
       assert.equal(state.modern.reads, 1, 'Fresh resource content must actually be cached');
       assert.equal(bus.listenerCount, 2); assert.equal(streams.size, 2);
       assert.deepEqual([...streams].find(stream => stream.filter.resourceSubscriptions)?.filter, { resourceSubscriptions: [uri] });
-      modern.notify.resourceUpdated(otherUri); modern.notify.resourceUpdated(uri);
+      modern.notify.resourceUpdated(otherUri); await delay(150);
+      assert.equal(await read(), 'modern content 1', 'An update of another resource must leave the cached content alone');
+      modern.notify.resourceUpdated(uri);
     } else { const session = [...sessions.values()].at(-1); assert.ok(session.subscribed.has(uri)); await session.server.sendResourceUpdated({ uri });
       receipt.traces.push({ generation, method: 'notifications/resources/updated', uri }); }
-    await waitFor(async () => (await inspect(generation)).pendingUris.includes(uri), 'subscribed URI reaches application');
-    assert.deepEqual((await inspect(generation)).pendingUris, [uri], 'Unsubscribed resources must not enter application state');
-    const updated = await api(`/api/mcp/servers/events-${generation}/resources/read?uri=${encodeURIComponent(uri)}`);
-    assert.equal(updated.data.contents[0].text, `${generation} content 2`);
-    if (generation === 'modern') assert.equal(state.modern.reads, 2, 'The subscribed URI update must evict cached content');
+    await waitFor(async () => await read() === `${generation} content 2`, 'the new content of the resource');
+    if (generation === 'modern') assert.equal(state.modern.reads, 2, 'The subscribed URI update must evict cached content once');
     const oldId = [...streams].find(stream => stream.filter.resourceSubscriptions)?.id;
     await api(`/api/mcp/servers/events-${generation}`, { disabled: true }, 'PUT');
     await waitFor(async () => !(await inspect(generation)).connected, 'generation deregistration');
@@ -272,7 +272,7 @@ try {
     await catalogs(generation, 2); await api(`/api/mcp/servers/events-${generation}`, { disabled: true }, 'PUT');
     if (generation === 'modern') await waitFor(() => streams.size === 0 && bus.listenerCount === 0, 'final stream teardown');
     else await waitFor(() => legacyStreams.size === 0, 'final legacy SSE teardown');
-    receipt.groups.push({ generation, catalogUpdates: 2, uriDelivered: true, resourceListVersion: retiredVersion + 1,
+    receipt.groups.push({ generation, catalogUpdates: 2, newContentRead: true, resourceListVersion: retiredVersion + 1,
       subscriptions: state[generation].subscribes, catalogReads: state[generation].lists, generationRetired: true });
     console.log(JSON.stringify({ subscriptionGroup: receipt.groups.at(-1) }));
   }
