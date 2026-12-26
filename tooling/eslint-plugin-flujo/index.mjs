@@ -36,8 +36,10 @@ import noWorkaroundComment from './rules/no-workaround-comment.mjs';
 import ownerOnlyModeThroughHelper from './rules/owner-only-mode-through-helper.mjs';
 import pageTestsShareEnvironment from './rules/page-tests-share-environment.mjs';
 import personReturnsThroughHelper from './rules/person-returns-through-helper.mjs';
+import handoffNameThroughHelper from './rules/handoff-name-through-helper.mjs';
 import queueThroughHelper from './rules/queue-through-helper.mjs';
 import platformSkipNeedsBaseline from './rules/platform-skip-needs-baseline.mjs';
+import newFolderThroughHelper from './rules/new-folder-through-helper.mjs';
 import realpathThroughHelper from './rules/realpath-through-helper.mjs';
 import routeOriginThroughHelper from './rules/route-origin-through-helper.mjs';
 import routeRequestRequired from './rules/route-request-required.mjs';
@@ -85,8 +87,10 @@ const flujoPlugin = {
     'owner-only-mode-through-helper': ownerOnlyModeThroughHelper,
     'page-tests-share-environment': pageTestsShareEnvironment,
     'person-returns-through-helper': personReturnsThroughHelper,
+    'handoff-name-through-helper': handoffNameThroughHelper,
     'queue-through-helper': queueThroughHelper,
     'platform-skip-needs-baseline': platformSkipNeedsBaseline,
+    'new-folder-through-helper': newFolderThroughHelper,
     'realpath-through-helper': realpathThroughHelper,
     'route-origin-through-helper': routeOriginThroughHelper,
     'route-request-required': routeRequestRequired,

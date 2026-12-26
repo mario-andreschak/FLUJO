@@ -10,12 +10,12 @@
 import { createLogger, LOG_LEVEL } from '@/utils/logger';
 import { migrateWorkspaceLayout } from '@/backend/services/workspace/migration';
 import { waitForWorkspaceLayoutReady } from '@/backend/services/workspace/layoutReadiness';
+import { tellHowToOpen } from '@/backend/startMessage';
 import { assertOwnerStartup } from '@/backend/services/security/ownerStartup';
 
 const log = createLogger('instrumentation');
 const announce = createLogger('instrumentation', LOG_LEVEL.INFO);
 
-export const STARTUP_SUCCESS = 'Server startup: all workspaces initialized';
 const FIRST_RETRY_MS = 1_000;
 const LONGEST_RETRY_MS = 30_000;
 
@@ -65,6 +65,7 @@ export async function initializeNodeRuntime(): Promise<void> {
   // A failed preparation is tried again on its own (#1452); the startup sweep
   // waits for the attempt that succeeds instead of giving up with the first.
   void waitForWorkspaceLayoutReady({ deadline: Number.POSITIVE_INFINITY }).then(() => {
+    tellHowToOpen();
     // MCP Apps (#97): bring up the separate-origin sandbox proxy listener only
     // after the storage barrier. If its port is unavailable, the main app stays
     // usable and reports the sandbox error normally.
@@ -109,6 +110,12 @@ export async function initializeNodeRuntime(): Promise<void> {
     return untilItWorks('workspace initialization', async () => {
       const { ensureAllWorkspacesInitialized } = await import('@/backend/init');
       await ensureAllWorkspacesInitialized();
-    }).then(() => announce.info(STARTUP_SUCCESS));
+    }).then(async () => {
+      log.info('Server startup: all workspaces initialized');
+      const { isWorkerMode } = await import('@/backend/services/workspace/workerMode');
+      if (isWorkerMode()) return;
+      const { fetchToolBrowser } = await import('@/backend/services/toolBrowser');
+      await untilItWorks('looking for the browser of the browser app', fetchToolBrowser);
+    });
   }).catch(error => log.error('Server startup: workspace initialization failed', error));
 }

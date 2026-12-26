@@ -217,6 +217,13 @@ export default defineConfig([
   },
   {
     files: ['src/**/*.{js,jsx,ts,tsx}'],
+    ignores: ['src/utils/newFolder.ts'],
+    rules: {
+      'flujo/new-folder-through-helper': 'error',
+    },
+  },
+  {
+    files: ['src/**/*.{js,jsx,ts,tsx}'],
     ignores: ['src/utils/realpath.ts'],
     rules: {
       'flujo/realpath-through-helper': 'error',
@@ -290,6 +297,7 @@ export default defineConfig([
     ignores: ['src/utils/oneAfterTheOther.ts', 'src/vendor/**'],
     rules: {
       'flujo/queue-through-helper': 'error',
+      'flujo/handoff-name-through-helper': 'error',
     },
   },
   {

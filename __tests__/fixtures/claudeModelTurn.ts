@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 
 /** Serve a stored model turn the way the chunked model-turn route does. */
 export function modelTurnArchiveResponse(value: unknown): Response {
@@ -7,7 +6,7 @@ export function modelTurnArchiveResponse(value: unknown): Response {
   for (let offset = 0; offset < bytes.length; offset += 65536) {
     wire += JSON.stringify({ kind: 'chunk', data: bytes.subarray(offset, offset + 65536).toString('base64') }) + '\n';
   }
-  wire += JSON.stringify({ kind: 'end', bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }) + '\n';
+  wire += JSON.stringify({ kind: 'end', bytes: bytes.length }) + '\n';
   return new Response(wire, { headers: { 'X-Flujo-Model-Turn-Format': 'json-chunks-v1' } });
 }
 

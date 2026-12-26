@@ -1,3 +1,4 @@
+import { isHandoffToolName } from '@/shared/utils/handoffNaming';
 import { refusalText } from '@/backend/services/approvals/refusalText';
 import type { ToolDecision } from '@/shared/types/approval';
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
@@ -12,6 +13,7 @@ import { createLogger } from '@/utils/logger';
 import { rethrowFlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
+import { newFolder } from '@/utils/newFolder';
 import { liveSessionToolIdentities } from '@/backend/execution/flow/handlers/liveToolIdentities';
 import { mcpService } from '@/backend/services/mcp';
 import { withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
@@ -118,10 +120,6 @@ function buildReadableName(server: string, tool: string, used: Set<string>): str
   }
   used.add(name);
   return name;
-}
-
-function isHandoffName(name: string): boolean {
-  return name.startsWith('handoff_to_') || name === 'handoff';
 }
 
 function codexImageExtension(mimeType: string | undefined): string {
@@ -434,12 +432,12 @@ export class CodexAdapter implements CompletionAdapter {
     // dispatch to their executor. Every other tool belongs to whoever asked and
     // goes to them through clientToolRelay.
     const usedNames = new Set<string>(callerNames);
-    const toolIdentities = liveSessionToolIdentities(toolNameMap, Boolean(executionExtensionContext));
+    const toolIdentities = liveSessionToolIdentities(toolNameMap, executionExtensionContext ? 'protected' : { conversationId, signal: abortController.signal });
     const bridgeTools: BridgeTool[] = (nativeToolPort ? [] : tools ?? [])
       .filter(t => t.type === 'function')
       .map((t): BridgeTool => {
         const fnName = t.function.name;
-        const handoff = isHandoffName(fnName);
+        const handoff = isHandoffToolName(fnName);
         const decoded = toolNameMap?.[fnName];
         const localExec = localToolExecutors?.[fnName];
         const inputSchema = t.function.parameters as Record<string, unknown> | undefined;
@@ -644,7 +642,7 @@ export class CodexAdapter implements CompletionAdapter {
             log.debug('Codex tool call', { server, tool: originalTool, exposedAs: readableName });
             const toolStartedAt = Date.now();
             const result = await withToolCallOfRun({ toolCallId: callId, conversationId, runId, ...(nodeId ? { node: { nodeId } } : {}) }, () => mcpService.callTool(
-              server,
+              freshness.tool.server,
               originalTool,
               effectiveArgs,
               timeout ?? DEFAULT_TOOL_CALL_TIMEOUT_SECONDS,
@@ -840,7 +838,7 @@ export class CodexAdapter implements CompletionAdapter {
     const tempFiles: string[] = [];
     let scratchDir: string | undefined;
     const ensureScratchDir = async (): Promise<string> => {
-      if (!scratchDir) scratchDir = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-codex-'));
+      if (!scratchDir) scratchDir = await newFolder(path.join(os.tmpdir(), 'flujo-codex-'));
       return scratchDir;
     };
 

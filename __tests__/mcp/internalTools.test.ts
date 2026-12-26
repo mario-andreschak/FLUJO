@@ -33,9 +33,10 @@ jest.mock('@/backend/services/scheduler', () => {
   const create = jest.fn();
   const update = jest.fn();
   const del = jest.fn();
+  const clearStarts = jest.fn();
   return {
-    getSchedulerService: () => ({ list, runNow, create, update, delete: del }),
-    __mocks: { list, runNow, create, update, delete: del },
+    getSchedulerService: () => ({ list, runNow, create, update, delete: del, clearStarts }),
+    __mocks: { list, runNow, create, update, delete: del, clearStarts },
   };
 });
 jest.mock('@/backend/execution/flow/runFlow', () => ({
@@ -136,7 +137,7 @@ const flows = flowService as unknown as {
 const models = modelService as unknown as { loadModels: jest.Mock };
 const scheduler = (
   jest.requireMock('@/backend/services/scheduler') as {
-    __mocks: { list: jest.Mock; runNow: jest.Mock; create: jest.Mock; update: jest.Mock; delete: jest.Mock };
+    __mocks: { list: jest.Mock; runNow: jest.Mock; create: jest.Mock; update: jest.Mock; delete: jest.Mock; clearStarts: jest.Mock };
   }
 ).__mocks;
 const runFlowMock = runFlow as jest.Mock;
@@ -196,6 +197,7 @@ describe('internalToolDefinitions', () => {
         'update_planned_execution',
         'create_planned_execution',
         'delete_planned_execution',
+        'clear_waiting_starts',
         'list_conversations',
         'read_conversation',
       ])
@@ -1352,6 +1354,17 @@ describe('delete_planned_execution', () => {
     expect(r.isError).toBe(true);
     expect(scheduler.delete).not.toHaveBeenCalled();
   });
+});
+
+test('clear_waiting_starts clears the line of the named execution', async () => {
+  scheduler.list.mockResolvedValue([
+    { execution: { id: 'pe1', name: 'Nightly', trigger: { type: 'schedule', cron: '0 3 * * *' } }, status: { waitingStarts: 3 }, lastRun: null },
+  ]);
+  scheduler.clearStarts.mockResolvedValue({ cleared: 3, undoId: 'undo' });
+  expect(text(await internalCallTool(makeService(), 'list_planned_executions', {}))).toContain('"waitingStarts": 3');
+  expect(text(await internalCallTool(makeService(), 'clear_waiting_starts', { execution: 'Nightly' }))).toContain('"cleared": 3');
+  expect(scheduler.clearStarts).toHaveBeenCalledWith('pe1');
+  expect((await internalCallTool(makeService(), 'clear_waiting_starts', { execution: 'ghost' })).isError).toBe(true);
 });
 
 describe('list_conversations', () => {

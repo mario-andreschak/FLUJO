@@ -4,7 +4,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import AppTrouble from '@/frontend/components/mcp/page/AppTrouble';
 import type { AppConfig } from '@/frontend/components/mcp/page/appFacts';
-import { findStartupFailureHint } from '@/utils/mcp/startupFailureHint';
+import { findStartupFailureHint, folderTooLong, otherPackagesInTheWay } from '@/utils/mcp/startupFailureHint';
 
 jest.mock('@/frontend/components/mcp/page/AppHelper', () => () => null);
 
@@ -73,6 +73,11 @@ describe('findStartupFailureHint', () => {
     expect(findStartupFailureHint(output)).toEqual({ kind: 'portInUse', target });
   });
 
+  it('names the folder that keeps FLUJO from starting the program', () => {
+    expect(findStartupFailureHint(folderTooLong('C:\\srv\\a very long name', 258))).toEqual({ kind: 'folderTooLong', target: 'C:\\srv\\a very long name' });
+    expect(findStartupFailureHint(otherPackagesInTheWay('C:\\Users\\Ann B\\node_modules'))).toEqual({ kind: 'packagesInTheWay', target: 'C:\\Users\\Ann B\\node_modules' });
+  });
+
   it('returns null for output it does not recognise', () => {
     expect(findStartupFailureHint(undefined)).toBeNull();
     expect(findStartupFailureHint('')).toBeNull();
@@ -121,6 +126,7 @@ describe('why an app does not start', () => {
     [app, { output: 'KeyError: x', reason: 'KeyError: x' }, 'The app stopped with an error. Its details show what it wrote.'],
     [app, {}, 'The app gave no reason.'],
     [web, { reason: 'Error POSTing to endpoint (HTTP 503): try later' }, 'https://web.example/mcp answers, but something is wrong there. Try again later.'],
+    [web, { reason: 'Error POSTing to endpoint: bad request: Authorization header is badly formatted' }, 'https://web.example/mcp does not accept the key. Check the key.'],
     [web, { reason: 'Error POSTing to endpoint: <!DOCTYPE html>' }, 'https://web.example/mcp answers, but not like an app. Check the address.'],
   ])('says in a sentence what happened and never in the words of a program: %#', (config, state, text) => {
     render(<AppTrouble app={config} state={{ kind: 'broken', ...state }} onRestart={jest.fn()} onSave={jest.fn()} />);

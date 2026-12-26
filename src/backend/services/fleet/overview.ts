@@ -283,6 +283,7 @@ async function buildLocalDescription(workspace: string, tick: number): Promise<F
     meetings: meetings.value.total - meetings.value.meetings.length,
   };
   const lastCall = lastIncomingFleetCallAt();
+  const { goesOnAfterRestart } = await import('@/backend/execution/flow/interruptedRun');
   return {
     ...signed,
     busy: await isWorking(teamsAtWork),
@@ -292,6 +293,7 @@ async function buildLocalDescription(workspace: string, tick: number): Promise<F
       models: models.value, agents: agents.value, tools, chats: chats.value.chats, personas: personas.value, meetings: meetings.value.meetings, older,
     },
     swarms: swarms.value,
+    goesOnAfterRestart: await goesOnAfterRestart(),
     ...(lastCall ? { lastFleetCallAt: new Date(lastCall).toISOString() } : {}),
     ...(problems.length ? { problems } : {}),
     ...(stillReading.length ? { stillReading } : {}),
@@ -550,7 +552,7 @@ function viewOf(link: FleetLinkRecord, myPublicKey: string, answer: Omit<Machine
     scopesHeld: link.scopesHeld,
     ...(link.managed ? { managed: managedView(link.managed) } : {}),
     ...(cost ? { cost } : {}),
-    ...(description ? { resources: description.counts } : {}),
+    ...(description ? { resources: description.counts, goesOnAfterRestart: description.goesOnAfterRestart } : {}),
     ...(peer?.slow ? { slowDescriptionAt: new Date(peer.valueAt ?? peer.at).toISOString() } : {}),
     ...(description && isWorkStillRead(description) ? { stillReading: true } : {}),
     swarms: description?.swarms ?? [],

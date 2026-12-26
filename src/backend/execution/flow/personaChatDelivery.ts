@@ -83,6 +83,11 @@ export async function untilPersonaTookIt(personaId: string, chat: string, client
   if (stop.aborted) await cancel(personaId, id, 'The person stopped this work.');
 }
 
+/** The message is in the inbox of the agent, and the work on it has not ended. */
+export async function liesWithPersona(personaId: string, chat: string, clientId: string): Promise<boolean> {
+  return (await entryOf(personaId, chat, clientId)).saved !== undefined;
+}
+
 /** Takes a message out of the inbox of the agent again. False when the agent has begun with it. */
 export async function takeFromPersona(personaId: string, chat: string, clientId: string): Promise<boolean> {
   const { id, saved } = await entryOf(personaId, chat, clientId);

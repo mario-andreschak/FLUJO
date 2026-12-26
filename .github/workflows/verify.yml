@@ -266,6 +266,9 @@ jobs:
       - name: Verify that ending a command ends every program it started
         timeout-minutes: 10
         run: node --test scripts/bash-ends-started-programs.test.mjs
+      - name: Verify that a killed FLUJO leaves none of its programs running
+        timeout-minutes: 5
+        run: node --test scripts/programs-end-with-flujo.test.mjs
 
   typecheck:
     name: typecheck

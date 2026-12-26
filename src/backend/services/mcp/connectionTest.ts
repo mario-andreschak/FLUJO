@@ -10,7 +10,7 @@ import { isMcpTransport, MCP_TRANSPORT_INVALID } from './transportAdmission';
 import { MCPServerConfig, MCPStreamableConfig, MCPSSEConfig, MCPServiceResponse } from "@/shared/types/mcp";
 import { TestConnectionEvent } from "@/shared/types/streaming";
 import { resolveRuntimeHomeIsolation } from "./runtimeHomeIsolation";
-import { noteStdioConnectFailure, takeClassicHandshakeRetry } from "./stdioNegotiation";
+import { ConnectionTestTimeoutError, noteConnectFailure, takeClassicHandshakeRetry } from "./versionNegotiation";
 import { enhanceConnectionErrorMessage, formatErrorChain, isAuthRequiredError } from "@/utils/mcp/utils";
 import { hydrateMaskedHeaders } from "@/utils/mcp/headers";
 import { hasMaskedStoredHeaders, isSameMcpHeaderDestination, MCP_HEADER_DESTINATION_CHANGED } from "@/utils/mcp/headerDestination";
@@ -213,7 +213,7 @@ async function testConnectionAttempt(
       timeoutHandle = setTimeout(
         () =>
           reject(
-            new Error(
+            new ConnectionTestTimeoutError(
               `Connection timeout after ${timeoutMs / 1000}s` +
                 (isRunner
                   ? " — the package may still be downloading via npx/uvx. Try running the Test again (the package is cached after the first download), or verify the command and network access."
@@ -263,10 +263,8 @@ async function testConnectionAttempt(
   } catch (error) {
     if (error instanceof BundledFlujoWorkloadError || error instanceof McpRuntimeAuthorityRetirementError) throw error;
     finishDiagnostics();
-    if (config.transport === "stdio") {
-      noteStdioConnectFailure(config, error);
-      if (takeClassicHandshakeRetry(config.name)) return RETRY_WITH_CLASSIC_HANDSHAKE;
-    }
+    noteConnectFailure(config, error);
+    if (takeClassicHandshakeRetry(config.name)) return RETRY_WITH_CLASSIC_HANDSHAKE;
     const approvalFailure = executionApprovalFailure(error);
     if (approvalFailure) {
       emit({ type: 'result', success: false, error: approvalFailure.error });

@@ -92,6 +92,14 @@ describe('signalTopics — reachableTopics', () => {
   });
 });
 
+test('signalTopics finds a signal thirty helpers down', () => {
+  const flows = Array.from({ length: 31 }, (_, level) => flow(`f${level}`, `F${level}`, [
+    level < 30 ? subflowNode('call', { subflowId: `f${level + 1}` }) : signalNode('send', 'deep'),
+  ]));
+  expect([...reachableTopics('f0', new Map(flows.map((item) => [item.id, item])))]).toEqual(['deep']);
+  expect(buildTopicEmitterIndex(flows).get('deep')).toHaveLength(31);
+});
+
 describe('signalTopics — buildTopicEmitterIndex', () => {
   it('records direct emitters with node counts', () => {
     const f = flow('f1', 'Review Bot', [signalNode('s1', 'review-blocked'), signalNode('s2', 'review-blocked')]);

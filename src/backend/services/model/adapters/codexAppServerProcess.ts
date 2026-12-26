@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import { getHeapStatistics } from 'node:v8';
+import { assertFolderForPrograms } from '@/utils/process/assertFolderForPrograms';
+import { endsWithFlujo } from '@/utils/process/endsWithFlujo';
 import { endProcessGroup, killProcessTree } from '@/utils/process/killProcessTree';
 import { endWindowsOrphans } from '@/utils/process/windowsPrograms';
 import { createProgressSignal } from '@/utils/progressWait';
@@ -74,11 +76,12 @@ export async function startOwnedCodexAppServer(input: {
   // when it exits. On POSIX it leads its own process group, so a forced stop
   // reaches them; Windows stops the tree. What it left behind is ended once it
   // exited, and nobody waits for that.
+  assertFolderForPrograms(input.cwd);
   const spawnedAt = performance.now();
   const startedAt = Date.now();
   const progress = createProgressSignal();
   const child = spawn(input.executable, input.args ?? ['app-server', '--stdio'], {
-    env: input.env, cwd: input.cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32',
+    env: { ...input.env, ...endsWithFlujo() }, cwd: input.cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32',
   });
   let exited = false, closed = false, stopping = false, registered = false, sequence = 0, chunks = 0, startupMs = 0;
   let unfinished: Buffer[] = [], unfinishedBytes = 0;

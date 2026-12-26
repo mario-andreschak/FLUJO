@@ -88,6 +88,14 @@ async function readJson(filename: string): Promise<Record<string, unknown>> {
   } finally { bytes?.fill(0); await handle.close(); }
 }
 
+/** npm looks for a program in this folder before it looks among the approved ones. */
+export class OtherPackagesInTheWayError extends Error {
+  constructor(readonly folder: string) {
+    super(`The programs in ${folder} come before the approved ones.`);
+    this.name = 'OtherPackagesInTheWayError';
+  }
+}
+
 /** npm prepends the working directory and EVERY ancestor's .bin to PATH.
  * --prefix does not fence these candidates. They must stay absent at admission.
  * This is host consent and fresh resolution checking, not an OS containment claim. */
@@ -95,7 +103,7 @@ export async function assertPackageRunnerResolution(sourceRoot: string, entryPoi
   runtime?: { command: string; home: string; inspectClosure?: boolean }) {
   for (let current = path.resolve(cwd); ; current = path.dirname(current)) {
     if ((await fs.lstat(current)).isSymbolicLink() || !equal(await realpath(current), current)) throw new Error('Unsafe package runner working directory');
-    if (await exists(path.join(current, 'node_modules', '.bin'))) throw new Error('Unreviewed npm ancestor resolution candidate');
+    if (await exists(path.join(current, 'node_modules', '.bin'))) throw new OtherPackagesInTheWayError(path.join(current, 'node_modules'));
     if (path.dirname(current) === current) break;
   }
   const npm = await readJson(path.join(path.dirname(path.dirname(entryPoint)), 'package.json'));

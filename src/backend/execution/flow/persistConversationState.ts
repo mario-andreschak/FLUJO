@@ -68,6 +68,7 @@ async function persistConversationStateUntraced(key: StorageKey, state: SharedSt
   }
   const authority = state.executionAuthority;
   const extension = state.executionExtensionContext;
+  state.appNamesAt ??= Date.now();
   const chat = captureChat(state);
   return publishConversation(workspaceCacheKey('conversation-publication', idFromKey), hasSubflowFoldFence(state) ? null : state, async snapshot => {
     // A prior ambiguous fold owns the live state. Reconcile it before using the
@@ -106,6 +107,7 @@ async function persistConversationStateUntraced(key: StorageKey, state: SharedSt
  */
 export async function persistConversationAtRest(conversationId: string, state: SharedState): Promise<void> {
   if (!state.personaAttribution) return persistConversationState(`conversations/${conversationId}` as StorageKey, state);
+  state.appNamesAt ??= Date.now();
   const chat = captureChat(state);
   await publishConversation(workspaceCacheKey('conversation-publication', conversationId), state, snapshot => withWorkspaceMutation(async () => {
     await writeConversationFile(conversationId, snapshot, chat);

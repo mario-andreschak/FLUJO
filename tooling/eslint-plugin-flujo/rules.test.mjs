@@ -513,6 +513,16 @@ tester.run('realpath-through-helper', rules['realpath-through-helper'], {
   ],
 });
 
+tester.run('new-folder-through-helper', rules['new-folder-through-helper'], {
+  valid: ["import { newFolder } from '@/utils/newFolder'; const folder = await newFolder(prefix);", "import { promises as fs } from 'node:fs'; await fs.mkdir(folder);"],
+  invalid: [
+    { code: "import { promises as fs } from 'node:fs'; const folder = await fs.mkdtemp(prefix);", errors: [{ messageId: 'direct' }] },
+    { code: "import fs from 'node:fs'; await fs.promises.mkdtemp(prefix);", errors: [{ messageId: 'direct' }] },
+    { code: "import { mkdtemp as make } from 'node:fs/promises';", errors: [{ messageId: 'direct' }] },
+    { code: "const { mkdtemp } = await import('node:fs/promises');", errors: [{ messageId: 'direct' }] },
+  ],
+});
+
 tester.run('free-memory-through-helper', rules['free-memory-through-helper'], {
   valid: [
     "import { freeMemoryBytes } from '@/utils/freeMemory'; const room = freeMemoryBytes();",
@@ -963,6 +973,19 @@ tester.run('person-returns-through-helper', rules['person-returns-through-helper
     "window.addEventListener('blur', leave);",
   ],
   invalid: [{ code: "window.addEventListener('focus', load);", errors: [{ messageId: 'ownListener' }] }],
+});
+
+tester.run('handoff-name-through-helper', rules['handoff-name-through-helper'], {
+  valid: [
+    'isHandoffToolName(name) || isSubflowToolName(name);',
+    "if (!name.startsWith('handoff_to_')) skip();",
+    "const handoff = kind === 'tool' && server === 'handoff';",
+  ],
+  invalid: [
+    { code: "const passes = name === 'handoff' || name.startsWith('handoff_to_');", errors: [{ messageId: 'ownCheck' }] },
+    { code: "const passes = tool.name.startsWith(PREFIX) || tool.name === 'handoff' || other;", errors: [{ messageId: 'ownCheck' }] },
+    { code: "calls.filter(call => call.name !== 'handoff' && !call.name.startsWith('handoff_to_'));", errors: [{ messageId: 'ownCheck' }] },
+  ],
 });
 
 tester.run('queue-through-helper', rules['queue-through-helper'], {

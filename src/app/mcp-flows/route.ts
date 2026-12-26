@@ -22,6 +22,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { isLocalRequest } from '@/backend/services/mcp/proxyForward';
 import { flowToolsListTools, flowToolsCallTool, ownerScopeOf } from '@/backend/services/mcp/flowTools';
+import { runWithPassOf } from '@/backend/services/mcp/runPass';
 import { handleStatelessMcpRequest } from '@/backend/services/mcp/statelessHttpTransport';
 import {
   authoringToolDefinitions,
@@ -74,7 +75,7 @@ function buildFlowsServer(): Server {
     if (isAuthoringTool(req.params.name)) {
       return authoringCallTool(req.params.name, args);
     }
-    return flowToolsCallTool(req.params.name, args, { ownerScope: ownerScopeOf(req.params._meta) });
+    return runWithPassOf(req.params._meta, () => flowToolsCallTool(req.params.name, args, { ownerScope: ownerScopeOf(req.params._meta) }));
   });
   return server;
 }
