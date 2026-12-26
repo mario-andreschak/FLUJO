@@ -20,7 +20,7 @@ import { getHarnessExecution, harnessResourceSnapshot, withHarnessOutsideWork } 
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } from '../security/bundledFlujoWorkload';
 import { awayFailure } from './appsThere';
 import { executionApprovalFailure } from './executionApproval';
-import { executionRefusal, startRefusal } from './startRefusal';
+import { executionRefusal, refusalOfGoneApp, refusalOfOffApp, startRefusal } from './startRefusal';
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { v4 as uuidv4 } from "uuid";
@@ -155,7 +155,6 @@ import {
   serverSupportsExternalAuthorization,
 } from "./externalAuthorization";
 import { revokeMcpAppRuntimeBrokerForServer } from '@/backend/mcpApps/runtimeBroker';
-import { refusal } from '@/shared/refusal';
 
 // Define a type for tool arguments
 type ToolArgs = Record<string, unknown>;
@@ -636,10 +635,7 @@ export class MCPService {
       // Disabled servers must not keep retry machinery alive either.
       this.clearRetryTimer(config.name);
       this.connectionRetryAttempts.delete(config.name);
-      return {
-        success: false,
-        ...refusal('app-off', `Server '${config.name}' is disabled. Enable it on the MCP page to use it.`, { name: config.name }),
-      };
+      return refusalOfOffApp(config.name);
     }
 
     const requestId = uuidv4();
@@ -1240,7 +1236,7 @@ export class MCPService {
       // Even without a live client, purge any lingering references so a stale entry
       // can never be observed by another instance after this call.
       this.deregisterClient(serverName);
-      return { success: false, ...refusal('app-gone', `Server ${serverName} not found`) };
+      return refusalOfGoneApp(serverName);
     }
 
     let retirementFailure: McpRuntimeAuthorityRetirementError | undefined;

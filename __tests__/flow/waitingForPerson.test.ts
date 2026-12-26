@@ -1190,12 +1190,15 @@ describe('an agent asked for a second opinion', () => {
     expect(askedGuest()).toHaveLength(1);
   });
 
-  it('goes on by itself when the tool ran that was allowed after a restart, and does not run it again', async () => {
+  it('asks in the chat whether the tool happened that was allowed after a restart, and goes on with the answer', async () => {
     const chat = 'opinion-started-later';
     const guest = await askGuest(chat);
     await restartWithMeeting(guest.id);
     await flujo.meetingEngine.healMeetings();
     await closedWhileItsToolRan(guest);
+    const [open] = await matters();
+    expect(open).toMatchObject({ chat, kind: 'decision', actions: ['happened', 'again', 'stop'] });
+    await answer(open.id, { action: 'happened' });
     await reaches('the end of the second opinion', async () => (await flujo.getMeeting(guest.id))?.status === 'completed');
     expect(await answers(chat)).toEqual([expect.stringContaining('Take the short way.')]);
     expect(toolCalls('send_it')).toHaveLength(1);

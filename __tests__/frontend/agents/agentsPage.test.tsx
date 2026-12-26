@@ -683,7 +683,9 @@ describe('choosing for a step', () => {
     type(await screen.findByLabelText('What should be different?'), 'Ask me first.');
     click(button('Change it'));
     expect(await screen.findByText(/^The AI could not make this change\. Say it differently or choose another AI\./)).toBeInTheDocument();
-    expect(screen.getByText('No usable specification.').closest('details')).not.toHaveAttribute('open');
+    expect(screen.queryByText('No usable specification.')).not.toBeInTheDocument();
+    await showDetails();
+    expect(screen.getByText('No usable specification.')).toBeInTheDocument();
   });
 });
 
