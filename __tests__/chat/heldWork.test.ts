@@ -45,8 +45,10 @@ it.each([
 ])('does the held steps and then answers a message that was written to it,%s', async (name, meanwhile) => {
   const chat = name ? 'held-over-restart' : 'held';
   await holdBeforeItsSteps(chat);
+  const { held } = (await open(chat)).run!;
+  expect(held?.does).toBeTruthy();
   await meanwhile();
-  expect((await open(chat)).run).toMatchObject({ waitsFor: 'test' });
+  expect((await open(chat)).run).toMatchObject({ waitsFor: 'test', held });
   expect(await results(chat)).toEqual([]);
 
   flujo.ai.thinks = true;

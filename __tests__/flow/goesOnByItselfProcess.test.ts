@@ -172,8 +172,8 @@ class Round {
 
   constructor(private readonly chats: string[]) {}
 
-  private fail(why: string, { seen, output }: Flujo): never {
-    throw new Error([why, ...this.story, talkOf(seen), output().slice(-6_000)].join('\n'));
+  private fail(why: string, { seen, refused, output }: Flujo): never {
+    throw new Error([why, ...this.story, `refused ${[...refused]}`, talkOf(seen), output().slice(-6_000)].join('\n'));
   }
 
   /** The person looks where it should have happened and says what they see. Where that FLUJO says that another one works on it, they answer there. */

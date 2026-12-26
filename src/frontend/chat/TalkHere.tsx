@@ -60,7 +60,7 @@ export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onFollowUp, o
         open({ part: 'progress', section: 'people' });
         break;
       case 'test':
-        open({ part: 'test' });
+        open({ part: 'steps' });
         break;
       case 'follow-up':
         await onFollowUp(chatId);

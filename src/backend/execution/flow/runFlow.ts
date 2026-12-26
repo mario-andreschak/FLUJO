@@ -88,6 +88,7 @@ import { validateFlowRunInput } from './runInputValidation';
 import { assertLoadedStateMayRun, loadRunState } from './runStateLoading';
 import { createRunStatistics, resolveRunFlowRevision } from './runStatistics';
 import { admitTurnMessages } from './runTurnAdmission';
+import { takeMessageAsAnswer } from './messageAsAnswer';
 import { routeTurnStart } from './runTurnRouting';
 import { runPreflightChecks, withFlowRunCaller } from './runPreflight';
 import { installRunInputs, isPausedRunContinued, openRunState } from './runStateSetup';
@@ -256,6 +257,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     sharedState, stateSource, input, data, effectiveConvId, storageKey, userTurn, flujodebug, admittedMessageIds, finalizeRun,
   });
   if (flowNotResolved) return flowNotResolved;
+  const goesOnAt = userTurn ? await takeMessageAsAnswer(sharedState, input) : undefined;
 
   await resolveRunFlowRevision(sharedState);
   if (!(resumingPausedLogicalRun && sharedState.answer) && !ephemeral && !input.parentRunId) await noteWhoAnswers(effectiveConvId, sharedState);
@@ -288,7 +290,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
 
   await routeTurnStart({
     sharedState, effectiveConvId, userTurn, stateSource, ephemeral,
-    processNodeId: data.processNodeId, resumingAfterError, messagesBeforeTurn,
+    processNodeId: data.processNodeId, goesOnAt, resumingAfterError, messagesBeforeTurn,
   });
 
   // --- 2. Main Execution Logic ---
@@ -583,7 +585,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         // Consume that action exactly once on resume instead of calling the
         // model again and potentially producing a different decision.
         let actionReadyFromDebugPause = false;
-        let steppedThroughControlNode = false;
         if (sharedState.debugPendingAction) {
           currentAction = sharedState.debugPendingAction.action;
           sharedState.debugPendingAction = undefined;
@@ -619,36 +620,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         // Debug step granularity: execute tool calls a previous step paused before.
         if (!actionReadyFromDebugPause && sharedState.debugPendingToolCalls && sharedState.debugPendingToolCalls.length > 0) {
           const pendingCalls = sharedState.debugPendingToolCalls;
-          // After one call in a model-produced batch, expose the next call as its
-          // own BEFORE boundary. Advancing from AFTER call N to BEFORE call N+1
-          // intentionally performs no side effect.
-          if (
-            singleStep
-            && sharedState.debugBoundary?.operation === 'tool'
-            && sharedState.debugBoundary.phase === 'after'
-          ) {
-            const nextCall = pendingCalls[0];
-            pauseForDebug(sharedState, emit, {
-              phase: 'before-tool',
-              boundary: {
-                operation: 'tool',
-                phase: 'before',
-                nodeId: sharedState.currentNodeId,
-                toolCalls: [nextCall],
-                ...(toolNodeIdsFor(sharedState, [nextCall]) ? { toolNodeIds: toolNodeIdsFor(sharedState, [nextCall]) } : {}),
-                ...(latestModelInput(sharedState) ? { modelInput: latestModelInput(sharedState) } : {}),
-              },
-            });
-            FlowExecutor.conversationStates.set(effectiveConvId, sharedState);
-            try {
-              sharedState.updatedAt = Date.now();
-              await persistState(storageKey, sharedState);
-            } catch (error) {
-              log.error(`Failed to save before-tool debugger boundary for conv ${effectiveConvId}:`, error);
-            }
-            break;
-          }
-
           const callsToExecute = singleStep ? pendingCalls.slice(0, 1) : pendingCalls;
           const remainingCalls = pendingCalls.slice(callsToExecute.length);
           sharedState.debugPendingToolCalls = remainingCalls.length > 0 ? remainingCalls : undefined;
@@ -671,12 +642,14 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
           const nextModelPreview = remainingCalls.length === 0
             ? await previewNextModelInput(sharedState, effectiveConvId)
             : null;
-          const afterToolBoundary: BoundaryDetails = {
+          const phase = singleStep && remainingCalls.length > 0 ? 'before' : 'after';
+          const callsAtPause = phase === 'before' ? remainingCalls.slice(0, 1) : callsToExecute;
+          const atPause: BoundaryDetails = {
             operation: 'tool',
-            phase: 'after',
+            phase,
             nodeId: sharedState.currentNodeId,
-            toolCalls: callsToExecute,
-            ...(toolNodeIdsFor(sharedState, callsToExecute) ? { toolNodeIds: toolNodeIdsFor(sharedState, callsToExecute) } : {}),
+            toolCalls: callsAtPause,
+            ...(toolNodeIdsFor(sharedState, callsAtPause) ? { toolNodeIds: toolNodeIdsFor(sharedState, callsAtPause) } : {}),
             ...(remainingCalls.length === 0 ? { nextOperation: 'model' as const } : {}),
             ...(nextModelPreview?.modelInput
               ? { modelInput: nextModelPreview.modelInput }
@@ -684,10 +657,10 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
                 ? { modelInput: latestModelInput(sharedState) }
                 : {}),
           };
-          const attachedAfterTool = await pauseForAttachAtSafePoint(sharedState, emit, effectiveConvId, storageKey, 'after-tool', afterToolBoundary);
+          const attachedAfterTool = await pauseForAttachAtSafePoint(sharedState, emit, effectiveConvId, storageKey, `${phase}-tool`, atPause);
           if (singleStep && !attachedAfterTool) {
             log.info(`[Debug Step] Paused after tool execution for conv ${effectiveConvId}.`);
-            pauseForDebug(sharedState, emit, { phase: 'after-tool', boundary: afterToolBoundary });
+            await pauseForDebug(sharedState, emit, { phase: `${phase}-tool`, boundary: atPause });
           }
           if (singleStep || attachedAfterTool) break;
           continue;
@@ -710,7 +683,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
           if (nextNodeId && (attached || nodeHit)) {
             log.info(`Breakpoint hit at node ${nextNodeId}${attached ? ' (attach)' : ''} for conv ${effectiveConvId}. Pausing.`);
             sharedState.lastBreakNodeId = nextNodeId;
-            pauseForDebug(sharedState, emit, {
+            await pauseForDebug(sharedState, emit, {
               reason: 'breakpoint',
               phase: 'before-node',
               nodeId: nextNodeId,
@@ -744,7 +717,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
           const nextNodeId = await FlowExecutor.peekNextNodeId(sharedState);
           if (nextNodeId) {
             const modelPreview = await previewNextModelInput(sharedState, effectiveConvId);
-            pauseForDebug(sharedState, emit, {
+            await pauseForDebug(sharedState, emit, {
               phase: 'before-node',
               nodeId: nextNodeId,
               boundary: {
@@ -848,22 +821,17 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
           ].includes(currentAction)
             ? await FlowExecutor.resolveHandoff(sharedState, currentAction)
             : undefined;
+          const isHandoff = debugHandoff?.isSuccessorEdge === true;
+          // A pause somebody asked for comes right before the next node, where its input can be looked at.
           // Used up only now, right before the pause: a debugger closed during
           // the hand-off lookup has withdrawn its attach (#1648).
-          const attached = consumeAttachRequest(sharedState);
-          const isHandoff = debugHandoff?.isSuccessorEdge === true;
-          // Start/static/control nodes have no meaningful internal work to stop
-          // between their AFTER boundary and their outgoing edge. A Step across
-          // one of those nodes therefore applies the graph transition and parks
-          // at the target node, where the next Process input can be inspected.
-          const transparentControlHandoff = singleStep && !completedModelTurn && isHandoff;
-          steppedThroughControlNode = transparentControlHandoff;
+          const attached = !isHandoff && consumeAttachRequest(sharedState);
 
           // Without approvals, the next Step executes exactly this captured
           // batch and pauses after its results. With approvals enabled, retain
           // the action instead so resuming still passes through the approval
           // approval gate rather than accidentally bypassing it.
-          if ((singleStep || attached || !!toolBreakpointName) && !transparentControlHandoff) {
+          if ((singleStep && !isHandoff) || attached || !!toolBreakpointName) {
             if (await runsWithoutAsking(sharedState, pendingCalls)) {
               sharedState.debugPendingToolCalls = pendingCalls;
             } else {
@@ -903,7 +871,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
                   nodeId: checkpointNodeId,
                   ...(completedModelTurn && latestModelInput(sharedState) ? { modelInput: latestModelInput(sharedState) } : {}),
                 };
-            pauseForDebug(sharedState, emit, {
+            await pauseForDebug(sharedState, emit, {
               reason: attached || toolBreakpointName ? 'breakpoint' : 'debug',
               phase: isHandoff
                 ? 'before-handoff'
@@ -1283,6 +1251,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
                   content: JSON.stringify({
                     status: 'Handoff processed',
                     targetNodeId: nextNodeId,
+                    step: handoff.targetStep,
                     ...(callsToAnswer.length > 1 ? { lane: laneIdx + 1, laneCount: callsToAnswer.length } : {}),
                   }),
                   timestamp: Date.now(),
@@ -1424,30 +1393,18 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
             if (singleStep) {
               const modelPreview = await previewNextModelInput(sharedState, effectiveConvId);
               log.info(`[Debug Step] Paused at handoff target node ${sharedState.currentNodeId} for conv ${effectiveConvId}.`);
-              pauseForDebug(sharedState, emit, {
-                phase: steppedThroughControlNode ? 'before-node' : 'after-handoff',
-                nodeId: steppedThroughControlNode ? nextNodeId : fromNodeId,
-                boundary: steppedThroughControlNode
-                  ? {
-                      operation: 'node',
-                      phase: 'before',
-                      nodeId: nextNodeId,
-                      edgeId: currentAction,
-                      ...(modelPreview?.nodeId === nextNodeId
-                        ? { modelInput: modelPreview.modelInput }
-                        : {}),
-                    }
-                  : {
-                      operation: 'handoff',
-                      phase: 'after',
-                      nodeId: fromNodeId,
-                      targetNodeId: nextNodeId,
-                      edgeId: currentAction,
-                      ...(handoffCallsForBoundary?.length ? { toolCalls: handoffCallsForBoundary } : {}),
-                      ...(modelPreview?.nodeId === nextNodeId
-                        ? { modelInput: modelPreview.modelInput, nextOperation: 'model' }
-                        : { nextOperation: 'node' }),
-                    },
+              await pauseForDebug(sharedState, emit, {
+                phase: 'before-node',
+                nodeId: nextNodeId,
+                boundary: {
+                  operation: 'node',
+                  phase: 'before',
+                  nodeId: nextNodeId,
+                  edgeId: currentAction,
+                  ...(modelPreview?.nodeId === nextNodeId
+                    ? { modelInput: modelPreview.modelInput }
+                    : {}),
+                },
               });
               break;
             }

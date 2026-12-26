@@ -107,6 +107,9 @@ export function scopeMessagesForInput(
   // Steering messages are re-appended verbatim at the end of every branch below.
   const { base: messages_, injectedTail } = splitTrailingInjected(messages);
   const system = messages_.filter((m) => m.role === 'system');
+  const tail = currentToolTail(messages_);
+  // Words that steer the step hold for all of its tool rounds, not only for the first.
+  const { base: settled, injectedTail: steering } = splitTrailingInjected(messages_.slice(0, messages_.length - tail.length));
 
   if (inputMode === 'isolated') {
     const userMsg: FlujoChatMessage = {
@@ -118,7 +121,7 @@ export function scopeMessagesForInput(
       timestamp: 0,
       ...latestFlujoLines(messages_),
     };
-    return [...system, userMsg, ...currentToolTail(messages_), ...injectedTail];
+    return [...system, userMsg, ...steering, ...tail, ...injectedTail];
   }
 
   // 'latest-message': the most recent EXCHANGE — the last user message and the
@@ -132,22 +135,21 @@ export function scopeMessagesForInput(
   // tool_calls survive without their results — a settled region always ends on a
   // plain/handoff turn, and a trailing handoff turn's prose still reaches the
   // model via the tail + stripHandoffPlumbing.
-  const tail = currentToolTail(messages_);
-  const settledEnd = messages_.length - tail.length;
   let lastUserIdx = -1;
-  for (let i = settledEnd - 1; i >= 0; i--) {
-    if (messages_[i].role === 'user') { lastUserIdx = i; break; }
+  for (let i = settled.length - 1; i >= 0; i--) {
+    if (settled[i].role === 'user') { lastUserIdx = i; break; }
   }
   if (lastUserIdx === -1) return messages; // no user turn — keep everything
   let lastAnswer: FlujoChatMessage[] = [];
-  for (let i = settledEnd - 1; i > lastUserIdx; i--) {
-    const m = messages_[i];
-    if (m.role === 'assistant' && !isToolCallTurn(m)) { lastAnswer = answerEndingAt(messages_, i); break; }
+  for (let i = settled.length - 1; i > lastUserIdx; i--) {
+    const m = settled[i];
+    if (m.role === 'assistant' && !isToolCallTurn(m)) { lastAnswer = answerEndingAt(settled, i); break; }
   }
   return [
     ...system,
-    messages_[lastUserIdx],
+    settled[lastUserIdx],
     ...lastAnswer,
+    ...steering,
     ...tail,
     ...injectedTail,
   ];

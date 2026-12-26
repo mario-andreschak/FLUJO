@@ -12,7 +12,7 @@ type HeldChat = Pick<SharedState, 'status' | 'debugBoundary' | 'statisticsRunSta
 export function heldRunOf({ status, debugBoundary, statisticsRunStartedAt, updatedAt }: HeldChat): ChatRun | undefined {
   if (status !== 'paused_debug') return undefined;
   return {
-    id: `held-${debugBoundary?.timestamp ?? updatedAt}`, startedAt: statisticsRunStartedAt ?? updatedAt ?? 0, steps: [], waitsFor: 'test',
+    id: `held-${debugBoundary?.timestamp ?? updatedAt}`, startedAt: statisticsRunStartedAt ?? updatedAt ?? 0, steps: [], waitsFor: 'test', held: debugBoundary?.held,
   };
 }
 

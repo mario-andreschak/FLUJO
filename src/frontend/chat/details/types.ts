@@ -31,6 +31,8 @@ export interface TalkForDetails {
   renderChat: (chatId: string) => ReactNode;
   /** Asks what goes back before the chat returns to a message of the person. */
   renderGoBack: (message: FlujoChatMessage, onClose: () => void) => ReactNode;
+  /** What comes next in work that is held before each step, with the ways to let it go on. */
+  renderHeld: (chatId: string) => ReactNode;
   /** Makes the work of messages, again and again for one chat. */
   createWorkReader: () => (pages: readonly MessagePage[], run: ChatRun | undefined) => readonly WorkTurn[];
   /** Who answers in the opened chat, and how. */

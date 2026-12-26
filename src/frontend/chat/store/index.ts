@@ -358,7 +358,6 @@ export function createChatStore(
     followWork: work.follow,
     askAnotherAi: talk.askAnotherAi,
     stopStep: talk.stopStep,
-    letGoOn: talk.letGoOn,
     stateOfAgent: talk.stateOfAgent,
     wakeAgent: talk.wakeAgent,
     actOnSecondOpinion: talk.actOnSecondOpinion,

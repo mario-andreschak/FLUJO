@@ -1,4 +1,4 @@
-/** Data read by Chat and DebuggerCanvas; runtime capabilities stay in backend. */
+/** Data read by the details of a chat; runtime capabilities stay in backend. */
 import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { Flow, NodeType } from '@/shared/types/flow/flow';

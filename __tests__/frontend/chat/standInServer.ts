@@ -1125,10 +1125,6 @@ export class StandInNetwork {
       correctMessage: (id, messageId, version) => ask('correctMessage', () => server.correctMessage(id, messageId, version)),
       dropVersion: id => ask('dropVersion', () => server.purge(id)),
       leaveOut: (id, messageId, disabled) => ask('leaveOut', () => server.leaveOut(id, messageId, disabled)),
-      letGoOn: id => ask('letGoOn', () => {
-        server.endRun(id);
-        server.startRun(id);
-      }),
       stopStep: (id, step) => ask('stopStep', () => { server.stoppedSteps.push([id, step]); }),
       stateOfAgent: id => ask('stateOfAgent', () => server.agents.get(id)),
       wakeAgent: id => ask('wakeAgent', () => { server.agents.set(id, 'idle'); }),
