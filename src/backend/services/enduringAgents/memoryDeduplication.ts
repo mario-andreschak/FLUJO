@@ -105,7 +105,7 @@ export function buildReinforcedMemoryItem(
 }
 
 /** One spelling for what can be typed in several ways without saying anything else. */
-function oneSpelling(content: string): string {
+export function oneSpelling(content: string): string {
   return content
     .normalize('NFC')
     .replace(/[\uFF01-\uFF5E]/g, (wide) => wide.normalize('NFKC'))
@@ -142,6 +142,16 @@ export function findConfirmedSameNote<
     .sort((left, right) => right.updatedAt - left.updatedAt || left.id.localeCompare(right.id))[0];
 }
 
+/** What an agent is told when notes may say the same already. It decides whether its note is another one. */
+export function describeNotesAlike(alike: readonly Pick<MemoryItem, 'id' | 'content' | 'status'>[]) {
+  return {
+    proposed: false,
+    outcome: 'may_be_noted_already',
+    message: 'Nothing was saved yet, because these notes may say it already. When one of them does, leave it. When it needs a change, call remember with its id as note_id and the whole new text. When yours is about something else, call remember with is_another_note: true.',
+    notes: alike.map(({ id, content, status }) => ({ id, content, ...(status === 'candidate' ? { waits_for_user: true } : {}) })),
+  };
+}
+
 /** What an agent is told about a note it proposed. */
 export function describeProposedMemory(
   note: { readonly status: string },
@@ -151,15 +161,15 @@ export function describeProposedMemory(
     return {
       proposed: true,
       outcome: 'waits_for_review',
-      message: 'Saved as a new note. It waits for review and is not used before it is confirmed.',
+      message: 'Noted. It counts once the user keeps it: FLUJO shows it to them now. Say just that, and do not promise that you will know it next time.',
     };
   }
   return {
     proposed: false,
     outcome: note.status === 'active' ? 'already_confirmed' : 'already_waiting',
     message: note.status === 'active'
-      ? 'No new note was saved: a confirmed note already says exactly this.'
-      : 'No new note was saved: a note that says exactly this already waits for review.',
+      ? 'No new note was saved: a note that counts already says exactly this.'
+      : 'No new note was saved: a note that says exactly this already waits for the user to keep it.',
   };
 }
 

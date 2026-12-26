@@ -18,6 +18,7 @@ import { withConversationExecutionLock } from '@/backend/execution/flow/conversa
 import { persistConversationSummaryStrict } from '@/backend/execution/flow/conversationSummaryStore';
 import { emptyConversationTrash } from '@/backend/execution/flow/conversationTrash';
 import { deleteModelTurnArchive } from '@/backend/execution/flow/modelTurnArchive';
+import { StorageKey } from '@/shared/types/storage';
 import { deleteCollectionItem } from '@/utils/storage/backend';
 import {
   listConversationFileMetadata,
@@ -56,7 +57,6 @@ import { listPersonaFlowDispatches } from './personaDispatcher';
 import { withPersonaRuntimeLock } from './runtimeLock';
 import { deletePersonaRuntimeEvents } from './runtimeEvents';
 import { deleteWholeRecords } from './wholeRecords';
-import { deletePersonaEmbeddings, countPersonaEmbeddings } from './memoryEmbeddingStore';
 import { forgetVersions } from './personaVersions';
 import {
   getPersona,
@@ -248,7 +248,6 @@ async function buildPreview(personaId: string): Promise<PersonaDeletionPreview> 
     behaviorOutcomeMetrics,
     appGrants,
     memoryItems,
-    memoryEmbeddingsCount,
     workItems,
     activities,
     mailboxItems,
@@ -267,7 +266,6 @@ async function buildPreview(personaId: string): Promise<PersonaDeletionPreview> 
     listBehaviorOutcomeMetrics(personaId),
     listPersonaAppGrants(personaId),
     listMemoryItems(personaId),
-    countPersonaEmbeddings(personaId),
     listPersonaWorkItems(personaId),
     listPersonaActivities(personaId),
     listPersonaMailboxItems(personaId),
@@ -298,7 +296,6 @@ async function buildPreview(personaId: string): Promise<PersonaDeletionPreview> 
     behaviorOutcomeMetrics: behaviorOutcomeMetrics.length,
     appGrants: appGrants.length,
     memoryItems: memoryItems.length,
-    memoryEmbeddings: memoryEmbeddingsCount,
     workItems: workItems.length,
     liveActivities: activities.length - archivedActivities,
     archivedActivities,
@@ -325,7 +322,6 @@ async function buildPreview(personaId: string): Promise<PersonaDeletionPreview> 
     ]),
     appGrants: appGrants.map((item) => [item.id, item.updatedAt, item.mcpServerName]),
     memoryItems: memoryItems.map((item) => [item.id, item.updatedAt, item.status]),
-    memoryEmbeddingsCount,
     workItems: workItems.map((item) => [item.id, item.updatedAt, item.status]),
     activities: activities.map((item) => [item.id, item.updatedAt, item.status]),
     mailboxItems: mailboxItems.map((item) => [item.id, item.updatedAt, item.status]),
@@ -481,7 +477,7 @@ async function erasePersonaOwnedState(personaId: string): Promise<void> {
     deletePersonaHome(personaId),
     forgetVersions('persona', personaId),
     ...workItems.map(({ id }) => forgetVersions('persona-task', id)),
-    deletePersonaEmbeddings(personaId),
+    deleteCollectionItem(StorageKey.MEMORY_EMBEDDINGS, personaId),
   ]);
   for (const task of await listTrash({ kind: 'persona-task', ownerId: personaId })) {
     await deleteTrashItemForGood(task.id);

@@ -28,6 +28,8 @@ export interface HarnessExecutionScope {
   realTools?: readonly string[];
   /** Set to false, attached documents are not read from their apps. */
   realReads?: boolean;
+  /** Of a choice between several AIs: the ones that answered. */
+  answeredBy?: Set<string>;
   /** The run does something: it has not gone quiet. */
   activity?: () => void;
   outsideWork?: OutsideWork;
@@ -188,25 +190,68 @@ function reachLimit(current: HarnessExecutionScope): never {
   throw new Error(current.failed);
 }
 
-export function guardHarnessAdapter(adapter: CompletionAdapter): CompletionAdapter {
+type Complete = CompletionAdapter['createCompletion'];
+const asAdapter = (complete: Complete): CompletionAdapter => ({ createCompletion: complete, createStreamCompletion: complete });
+
+/**
+ * Counts and records the requests to one AI. `ofChoice`: the AI is one of several that stand in for each other, so the
+ * test says which of them answered.
+ */
+export function recordHarnessRequests(adapter: CompletionAdapter, ofChoice = false): CompletionAdapter {
   const current = getHarnessExecution();
   if (!current) return adapter;
   const maxCalls = current.runtime.maxModelCallsPerProbe ?? Infinity;
-  const complete = async (input: CompletionInput) => {
+  return asAdapter(async (input) => {
+    current.signal.throwIfAborted();
+    if (current.failed || ++current.calls > maxCalls) {
+      if (!current.failed) reachLimit(current);
+      throw new Error(current.failed);
+    }
+    await current.authorize(input.model);
+    await current.beforeCall();
+    current.activity?.();
+    let dispatched = 1;
+    const text = input.messages.filter(message => message.role === 'system' || message.role === 'developer')
+      .map(message => typeof message.content === 'string' ? message.content : JSON.stringify(message.content)).join('\n\n');
+    current.prompts.push({ nodeId: input.nodeId ?? 'model', hash: harnessDigest(text), text });
+    const toolChars = JSON.stringify(input.tools ?? []).length;
+    let sdkEstimateUsd: number | undefined;
+    const onSessionEvent: CompletionInput['onSessionEvent'] = current.comparison ? event => {
+      if (typeof event.accounting?.estimatedCostUsd === 'number') sdkEstimateUsd = event.accounting.estimatedCostUsd;
+      input.onSessionEvent?.(event);
+    } : input.onSessionEvent;
+    const result = await adapter.createCompletion({ ...input,
+      ...(Number.isFinite(maxCalls) ? { maxTurns: Math.min(input.maxTurns ?? maxCalls, maxCalls - current.calls + 1) } : {}),
+      onSessionEvent,
+      beforeModelDispatch: async () => {
+        if (current.failed) throw new Error(current.failed);
+        if (++current.calls > maxCalls) reachLimit(current);
+        await current.authorize(input.model);
+        await input.beforeModelDispatch?.();
+        await current.beforeCall();
+        current.activity?.();
+        dispatched++;
+      },
+    });
+    await current.afterCall(result.completion.usage?.total_tokens ?? null, dispatched);
+    current.comparison?.recordCall?.({ model: input.model, dispatched, usage: result.completion.usage, sdkEstimateUsd,
+      systemChars: text.length * dispatched, toolChars: toolChars * dispatched });
+    current.activity?.();
+    if (ofChoice) (current.answeredBy ??= new Set()).add(input.model.displayName || input.model.name);
+    if (result.completion.model) current.comparison?.reportedModels.add(result.completion.model);
+    return result;
+  });
+}
+
+export const guardHarnessAdapter = (adapter: CompletionAdapter): CompletionAdapter => keepHarnessRequestsInside(recordHarnessRequests(adapter));
+
+/** Keeps a request of a test inside the test, and ends the test when no AI answered it. */
+export function keepHarnessRequestsInside(adapter: CompletionAdapter): CompletionAdapter {
+  const current = getHarnessExecution();
+  if (!current) return adapter;
+  return asAdapter(async (input) => {
     try {
-      current.signal.throwIfAborted();
-      if (current.failed || ++current.calls > maxCalls) {
-        if (!current.failed) reachLimit(current);
-        throw new Error(current.failed);
-      }
-      await current.authorize(input.model);
-      await current.beforeCall();
-      current.activity?.();
-      let dispatched = 1;
-      const text = input.messages.filter(message => message.role === 'system' || message.role === 'developer')
-        .map(message => typeof message.content === 'string' ? message.content : JSON.stringify(message.content)).join('\n\n');
-      current.prompts.push({ nodeId: input.nodeId ?? 'model', hash: harnessDigest(text), text });
-      const toolChars = JSON.stringify(input.tools ?? []).length;
+      if (current.failed) throw new Error(current.failed);
       const localToolExecutors = { ...input.localToolExecutors };
       const names = new Set([...Object.keys(localToolExecutors), ...(input.tools ?? []).map(tool => tool.function.name)]);
       for (const name of names) {
@@ -217,38 +262,17 @@ export function guardHarnessAdapter(adapter: CompletionAdapter): CompletionAdapt
           localToolExecutors[name] = (args, context) => { noteHarnessToolRun(name, args); return own(args, context); };
         }
       }
-      let sdkEstimateUsd: number | undefined;
-      const onSessionEvent: CompletionInput['onSessionEvent'] = current.comparison ? event => {
-        if (typeof event.accounting?.estimatedCostUsd === 'number') sdkEstimateUsd = event.accounting.estimatedCostUsd;
-        input.onSessionEvent?.(event);
-      } : input.onSessionEvent;
       // Keep the engine's assembled messages, model settings and tool definitions.
       // Every executor with an effect outside this run is replaced where it is dispatched.
-      const result = await adapter.createCompletion({ ...input,
-        ...(Number.isFinite(maxCalls) ? { maxTurns: Math.min(input.maxTurns ?? maxCalls, maxCalls - current.calls + 1) } : {}),
+      return await adapter.createCompletion({ ...input,
         signal: current.signal, localToolExecutors, nativeToolPort: undefined, nativeOriginalProcessHost: undefined,
         codexSession: undefined, sessionResume: false, responsesSession: undefined,
-        requestToolApproval: undefined, steering: undefined, consumeSteeringMessages: undefined, onSessionEvent,
-        beforeModelDispatch: async () => {
-          if (current.failed) throw new Error(current.failed);
-          if (++current.calls > maxCalls) reachLimit(current);
-          await current.authorize(input.model);
-          await input.beforeModelDispatch?.();
-          await current.beforeCall();
-          current.activity?.();
-          dispatched++;
-        },
+        requestToolApproval: undefined, steering: undefined, consumeSteeringMessages: undefined,
         onModelDelta: delta => {
           current.activity?.();
           input.onModelDelta?.(delta);
         },
       });
-      await current.afterCall(result.completion.usage?.total_tokens ?? null, dispatched);
-      current.comparison?.recordCall?.({ model: input.model, dispatched, usage: result.completion.usage, sdkEstimateUsd,
-        systemChars: text.length * dispatched, toolChars: toolChars * dispatched });
-      current.activity?.();
-      if (result.completion.model) current.comparison?.reportedModels.add(result.completion.model);
-      return result;
     } catch (error) {
       // An outer engine retry must never issue a second physical request after an uncertain result.
       current.failed ??= `The request to the AI failed: ${error instanceof Error ? error.message : String(error)}`;
@@ -256,6 +280,5 @@ export function guardHarnessAdapter(adapter: CompletionAdapter): CompletionAdapt
       current.failureKind ??= 'dispatch';
       throw error;
     }
-  };
-  return { createCompletion: complete, createStreamCompletion: complete };
+  });
 }

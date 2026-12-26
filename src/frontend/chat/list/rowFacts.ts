@@ -40,7 +40,7 @@ function stateFact(row: ConversationListItem, state: ChatState): RowFact | undef
     case 'failed': return { kind: 'failed', row };
     case 'paused': return { kind: 'paused', until: row.resumesAt };
     case 'working': return row.waitsForAutomation ? { kind: 'held', name: row.waitsForAutomation } : row.activity === undefined ? undefined : { kind: 'step', step: row.activity };
-    case 'done': return undefined;
+    case 'done': return row.waitingFor === 'note' ? { kind: 'asks', row } : undefined;
   }
 }
 
@@ -65,7 +65,7 @@ export function sayAsked(asked: Asked, i18n: I18n): string {
   const { t } = i18n;
   const text = waitingWords(asked, i18n);
   if (!text) return t('chat.list.asksYou');
-  return asked.waitingFor === 'approval' || asked.missing ? text : t('chat.list.asks', { text });
+  return asked.waitingFor === 'approval' || asked.waitingFor === 'note' || asked.missing ? text : t('chat.list.asks', { text });
 }
 
 /** Why a chat could not finish, in a few words. `whole`: as a sentence. */

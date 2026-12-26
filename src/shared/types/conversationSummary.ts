@@ -5,8 +5,9 @@ import type { FlowInvocationSource } from './execution/invocation';
 
 /**
  * Persisted conversation-list sidecar version, shared by its writer and recovery.
- * Version 14 adds more about why a chat ended. Sidecars of
- * other versions are shown until their chat has been read again.
+ * Version 14 says more about why a chat ended, and which chats are the memory
+ * upkeep of an agent. Sidecars of other versions are shown until their chat has
+ * been read again.
  */
 export const CONVERSATION_SUMMARY_VERSION = 14;
 
@@ -35,6 +36,7 @@ export interface ConversationSummary {
   personaArchived?: true;
   personaId?: string;
   personaBehaviorSlotKey?: string;
+  isMemoryUpkeep?: true;
   activityId?: string;
   behaviorRevisionId?: string;
   waitingFor?: ConversationListItem['waitingFor'];

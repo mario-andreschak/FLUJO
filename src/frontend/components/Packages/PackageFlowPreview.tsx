@@ -54,7 +54,7 @@ function previewEdge(value: unknown): Edge | null {
 /** The name of a step, and its kind when the name does not say it already. */
 function stepLine({ type, label }: PackageFlowInfo['nodeSummary'][number], t: Translator): string {
   const kind = kindName(type, t);
-  const name = stepName({ data: { type: type as NodeType, label } }, t);
+  const name = stepName({ data: { type: type as NodeType, label } }, t, undefined);
   return name === kind ? kind : `${name} · ${kind}`;
 }
 

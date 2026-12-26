@@ -4,7 +4,7 @@ import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { agentDifferences } from '@/backend/services/fleet/machineChangeActions';
 import { flowService } from '@/backend/services/flow';
-import { json } from '../../../_helpers';
+import { failed, json } from '../../../_helpers';
 
 const log = createLogger('app/api/flow/[id]/versions/[versionId]/route');
 
@@ -33,7 +33,7 @@ async function GET_handler(_request: NextRequest, { params }: RouteContext) {
     return json({ ...record, values: now ? await agentDifferences(record.flow, now) : [] }, 200);
   } catch (error) {
     log.error('Error handling GET request', error);
-    return json({ error: 'Internal server error' }, 500);
+    return failed(error);
   }
 }
 

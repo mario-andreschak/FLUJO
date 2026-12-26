@@ -94,7 +94,7 @@ export enum StorageKey {
   TELEMETRY_STATE = 'telemetry_state',
   /** Workspace-scoped retention policy for derived filesystem snapshots (#414). */
   SNAPSHOT_RETENTION_POLICY = 'snapshot_retention_policy',
-  /** Memory embeddings sidecar collection (issue #451), keyed by safe Persona id. */
+  /** FLUJO up to 3.51 kept numbers about notes here. Nothing writes them any more. */
   MEMORY_EMBEDDINGS = 'memory_embeddings',
   /** Persona history cleanup rollout: measuring or cleaning up, and why (#481). */
   PERSONA_RUNTIME_RETENTION_STATE = 'persona_runtime_retention_state',

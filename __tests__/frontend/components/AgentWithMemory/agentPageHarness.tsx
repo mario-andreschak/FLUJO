@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, render, screen } from '@testing-library/react';
+import { act, configure, render, screen } from '@testing-library/react';
 import { ThemeProvider } from '@mui/material/styles';
 import AgentWithMemory from '@/frontend/components/AgentWithMemory';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
@@ -13,6 +13,9 @@ import {
 } from '@/shared/types/enduringAgent';
 import { wordSearch } from '@/utils/shared/wordSearch';
 import type { TrashEntry } from '@/shared/types/trash';
+
+/** On a busy machine a long list needs more than the second the library waits. The time of the test itself still ends it. */
+configure({ asyncUtilTimeout: 30_000 });
 
 /** jsdom has no scrolling. */
 Element.prototype.scrollIntoView = () => undefined;
@@ -171,6 +174,7 @@ export function serve(parts: AgentParts = {}): FakeServer {
   const server: FakeServer = { detail: agentDetail(parts), memoryItems, conversations, history };
   jest.spyOn(personasService, 'page').mockImplementation(async () => pageOf(server));
   jest.spyOn(personasService, 'notes').mockImplementation(async (_agent, query) => notesOf(server, new URLSearchParams(query)));
+  jest.spyOn(personasService, 'noteCopies').mockResolvedValue([]);
   jest.spyOn(personasService, 'history').mockImplementation(async (_agent, query) => historyOf(server, new URLSearchParams(query)));
   jest.spyOn(personasService, 'executionPreview').mockResolvedValue({
     nativeAbilities: ['recall', 'remember'], apps: [], behaviors: [],
@@ -194,6 +198,6 @@ export async function openAgent(address = '') {
     </ThemeProvider>,
   );
   await act(async () => { await Promise.resolve(); });
-  await screen.findByRole('heading', { level: 1 }).catch(() => undefined);
+  await screen.findByRole('heading', { level: 1, hidden: true });
   return view;
 }

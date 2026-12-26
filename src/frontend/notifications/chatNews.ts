@@ -9,7 +9,8 @@ const PERSONAL = new Set<ConversationListItem['source']>([undefined, null, 'chat
 
 function newsOf(row: ConversationListItem): ChatNews | undefined {
   const state = chatStateOf(row);
-  if (row.parentConversationId || state === 'working' || state === 'paused') return undefined;
+  if (row.parentConversationId || row.isMemoryUpkeep || state === 'working' || state === 'paused') return undefined;
+  if (row.waitingFor === 'note' && row.waitingSince === chatNewsAt(row)) return undefined;
   if (state === 'done' && !PERSONAL.has(row.source)) return undefined;
   return { state, row };
 }

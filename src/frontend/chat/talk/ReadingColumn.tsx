@@ -80,7 +80,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
   const isNewDay = useMemo(() => daysBetween(turns), [turns]);
   const live = isHeld ? turns.at(-1) : loaded.at(-1)?.live ? loaded.at(-1) : undefined;
   const hasEnd = pages.at(-1)?.after === undefined;
-  const isWaiting = Boolean(matters?.length);
+  const isWaiting = matters?.some(({ kind }) => kind !== 'note') ?? false;
 
   const [lastVisit] = useState(seen);
   const [firstNew, setFirstNew] = useState<string | null | undefined>(lastVisit ? undefined : null);

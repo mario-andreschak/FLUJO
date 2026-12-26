@@ -5,7 +5,7 @@ import type { StorageKey } from '@/shared/types/storage';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import { FlowExecutor } from './FlowExecutor';
 import { loadConversationState, mayRepairSavedState } from './loadConversationState';
-import { persistConversationState } from './persistConversationState';
+import { saveWhileAnswering } from './saveChatLater';
 import { isInterruptedRun } from './interruptedRun';
 import type {
   FlowInvocationSource,
@@ -94,7 +94,7 @@ export async function persistSubflowParent(state: SharedState, options?: { publi
   // independent snapshots. Coalesce only progress of a running parent (or the
   // final transition of an already active cohort), never a resume lease write.
   if (options?.publishLive === false || (!existing && state.status !== 'running')) {
-    return persistConversationState(storageKey(conversationId), state);
+    return saveWhileAnswering(storageKey(conversationId), state);
   }
   if (existing) {
     existing.dirty = true;
@@ -111,7 +111,7 @@ export async function persistSubflowParent(state: SharedState, options?: { publi
           || state.executionExtensionContext !== extension) {
           throw new FlowExecutionAuthorityError('Parent checkpoint ownership changed.');
         }
-        await persistConversationState(storageKey(conversationId), state);
+        await saveWhileAnswering(storageKey(conversationId), state);
         // Every caller waits for the trailing checkpoint containing its progress
         // or a later state of the same owned run. No caller is acknowledged after
         // only the older snapshot; one dirty bit replaces a queue of histories.

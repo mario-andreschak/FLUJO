@@ -4,6 +4,7 @@ import { chatGroupOf, compareChats, groupChats, isInChatList, type ConversationL
 const kinds: Array<Partial<ConversationListItem>> = [
   { status: 'completed' }, { status: 'completed', pinned: true }, { status: 'running' }, { status: 'error', finishedAt: 7 },
   { status: 'completed', waitingFor: 'question', waitingSince: 5 }, { status: 'paused_debug' }, { status: 'error', waitingFor: 'form' },
+  { status: 'completed', waitingFor: 'note', waitingSince: 1 },
 ];
 const rows = Array.from({ length: 140 }, (_, at): ConversationListItem => ({
   id: `chat-${(at * 37) % 140}`, title: '', flowId: null, createdAt: 0, updatedAt: (at * 13) % 9,
@@ -13,6 +14,8 @@ const rows = Array.from({ length: 140 }, (_, at): ConversationListItem => ({
 it('is the same both ways', () => {
   const groups = groupChats(rows);
   expect(Object.values(groups).flat().map(({ id }) => id)).toEqual([...rows].sort(compareChats).map(({ id }) => id));
+  const notes = groups['needs-you'].map(({ waitingFor }) => waitingFor === 'note');
+  expect(notes).toEqual([...notes].sort());
   expect(groups.pinned.every(({ pinned }) => pinned)).toBe(true);
 });
 
