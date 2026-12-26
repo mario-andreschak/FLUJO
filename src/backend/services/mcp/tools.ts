@@ -164,6 +164,7 @@ export async function callTool(
     return {
       success: false,
       ...refusal('app-gone', `Server ${serverName} not found`),
+      errorType: 'server-gone',
       statusCode: 404,
     };
   }

@@ -11,7 +11,11 @@ agree on what is shown. How the server keeps its side is in
 
 - `src/shared/types/chatPage.ts`: requests, answers and stream words, and the
   one order of the chat list (`compareChats`, `isInChatList`), used by the
-  server to cut pages and by the page to place a changed chat.
+  server to cut pages and by the page to place a changed chat. `chatGroupOf`
+  alone says which chats need the person: the group, its number, the window
+  title, the menu button of a phone, Start and the filter all ask it. A failure
+  needs the person until its news were seen (`isNewFailure`); a question until
+  it is answered.
 - `src/frontend/chat/api`: typed requests and the one stream of a window.
 - `src/frontend/chat/store`: what the page knows. Plain TypeScript, no React.
   `store/react.tsx` connects it with React parts.
@@ -238,6 +242,26 @@ the list every chat and every opened helper keeps its place (`heldEntries`,
 `heldHelpers`); what changed shows inside the rows. The order follows when the
 pointer leaves, when the person writes somewhere or goes to another window, and
 when an action was done with a chat.
+
+A row can stand for several chats: `troubleOf` names what fails again and again,
+and `entriesOf` makes one row of all with the same name in the same group.
+`foldedEntries` then leaves out what is too much for the groups on top. Only what
+is shown is folded: counts, "choose all" and "Put away everything that failed" go
+by the whole list. "Put away" in the list and on Start sets the mark `seenAt` of
+each chat, for this person, so "Undo" takes the mark back and nothing about the
+chat itself has changed. "Put away" on the card inside a chat ends the question
+for everybody. "Try again" lets the chats begin again; its "Undo" is the answer
+`take-back`: the work stops and the chat ends again for the reason it had before
+(`endBefore` in its state). `canTryAgain` says for which chats there is a "Try
+again": not for a meeting, which goes on in its own way.
+
+A chat that is opened comes into view once. What happens to its row afterwards
+moves nothing, so a person can open one failure after the other.
+
+A chat of a linked machine has no row on this machine's server. What was seen of
+it here is kept in the same marks under its id (`PATCH
+/v1/chat/conversations/marks` takes it), and stands in its matter as `seenAt`
+(`matterNews.ts`); the page makes its row from that.
 
 The rows of helpers are not in the list. They come when a person opens the helpers
 of a chat (`helpersOf`) and stand among the other rows of the state, so that a

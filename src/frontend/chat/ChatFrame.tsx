@@ -8,9 +8,8 @@ import { WORLD } from '@/frontend/components/ui/columnWidth';
 import { useOpenedChatId } from '@/frontend/hooks/useOpenedChatId';
 import { useSearchOf, writeAddress } from '@/frontend/hooks/useSearchOf';
 import { rememberPage } from '@/frontend/utils/bugReportContext';
-import { CHAT_PAGES, chatAddress, isChatPage, isLinkToMeetings } from '@/frontend/utils/chatAddresses';
-import { ChatColumn, useChatsThatNeedYou, useListView } from './list';
-import type { ListView } from './list/listView';
+import { CHAT_PAGES, chatAddress, isChatPage, listOfLink } from '@/frontend/utils/chatAddresses';
+import { ChatColumn, useChatsThatNeedYou, useListView, type ListView } from './list';
 import { ChatStoreProvider } from './store/react';
 import { Undos } from './Undos';
 import { useWindowTitle } from './useWindowTitle';
@@ -25,17 +24,18 @@ export interface ChatFrameProps {
 
 const addressOf = (chatId?: string, message?: string) => chatAddress(chatId, { message });
 
-/** A link to all meetings shows them in the list, and the list, wherever it is. */
-function MeetingsOfLink({ setFilter }: Pick<ListView, 'setFilter'>) {
+/** A link to all meetings, or to all that needs the person, shows them in the list, and the list, wherever it is. */
+function PartOfLink({ setFilter, showNeedsYou }: Pick<ListView, 'setFilter' | 'showNeedsYou'>) {
   const frame = useFrame();
-  const isWanted = isLinkToMeetings(useSearchOf(...CHAT_PAGES));
-  const show = useEffectEvent(() => {
-    setFilter({ source: 'meeting' });
+  const wanted = listOfLink(useSearchOf(...CHAT_PAGES));
+  const show = useEffectEvent((part: NonNullable<typeof wanted>) => {
+    if (part === 'meetings') setFilter({ source: 'meeting' });
+    else showNeedsYou(part);
     if (frame?.column === 'narrow') frame.setNarrow(false);
     if (frame?.column === 'away') frame.openColumn();
     writeAddress('replaceState', addressOf());
   });
-  useEffect(() => { if (isWanted) show(); }, [isWanted]);
+  useEffect(() => { if (wanted) show(wanted); }, [wanted]);
   return null;
 }
 
@@ -81,7 +81,7 @@ export function FrameWithChats({ above, below, children }: ChatFrameProps) {
     <AppFrame
       waiting={waiting}
       isWorld={pathname === WORLD}
-      notices={<><Undos /><MeetingsOfLink setFilter={view.setFilter} /></>}
+      notices={<><Undos /><PartOfLink setFilter={view.setFilter} showNeedsYou={view.showNeedsYou} /></>}
       above={above}
       below={below}
       column={<ChatColumn view={view} openedChat={openedChat} addressOf={addressOf} onOpen={open} />}

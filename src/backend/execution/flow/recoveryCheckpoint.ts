@@ -381,7 +381,8 @@ export function markDanglingToolEffectsUnknown(
   const recovery = state.recovery ?? initializeRecovery(state, state.logicalRunId ?? randomUUID());
   const now = Date.now();
   recovery.currentCheckpoint = unknownEffects(state, recovery);
-  recovery.classification = classification;
+  const hasOwnReason = classification === 'interrupted' && state.status === 'error' && state.lastError !== undefined;
+  if (!hasOwnReason) recovery.classification = classification;
   recovery.failure = {
     category: 'tool_failure',
     message: 'A dangling tool call was repaired after interruption; its external effect is unknown.',

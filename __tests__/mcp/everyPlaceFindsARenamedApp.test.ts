@@ -32,6 +32,7 @@ const PLACES: Readonly<Record<string, readonly string[]>> = {
     'services/backups/readBackup.ts', 'services/fleet/machineChangeActions.ts', 'services/fleet/receive.ts', 'services/workspace/snapshotRestore.ts',
   ],
   'was given to exactly this name by a person, who is asked again for another': ['services/security/bundledMcpConsent.ts'],
+  'names only apps that are gone, and those get no other name': ['services/pendingInputs/missingThings.ts'],
   'shows the name an app had when something happened': ['services/statistics/index.ts'],
   'saves something else and only speaks of apps': [
     'services/agentPermissions.ts', 'services/model/adapters/antigravityAcpProfile.ts', 'services/model/adapters/codexAdapter.ts',

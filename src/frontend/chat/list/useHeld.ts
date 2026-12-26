@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from 'react';
 
 /**
  * Whether the person is about to click in this place: the pointer is over it, and the person neither writes somewhere
@@ -27,6 +27,25 @@ export function usePointerIsHere() {
       handlers: { ref, onPointerMove: stay, onPointerDown: stay, onWheel: stay, onPointerLeave: letGo },
     };
   }, [isHere, letGo, ref]);
+}
+
+/**
+ * Whether the focus is in this place. React says nothing when it takes the focused element away itself, so after every
+ * change it is looked for.
+ */
+export function useFocusIsHere() {
+  const [isHere, setIsHere] = useState(false);
+  const place = useRef<HTMLElement>(null);
+  const look = useCallback(() => setIsHere(place.current?.contains(document.activeElement) ?? false), []);
+  useEffect(look);
+  const handlers = useMemo(() => ({
+    onFocus(event: FocusEvent<HTMLElement>) {
+      place.current = event.currentTarget;
+      look();
+    },
+    onBlur(event: FocusEvent) { setIsHere(event.currentTarget.contains(event.relatedTarget)); },
+  }), [look]);
+  return { isHere, handlers };
 }
 
 interface Holding<T> {

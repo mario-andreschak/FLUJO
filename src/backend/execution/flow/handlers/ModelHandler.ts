@@ -1337,12 +1337,12 @@ export class ModelHandler {
           attemptProducedOutput = false;
           const attemptResult = await attempt(attemptMessages, attemptTools, attemptTemperature);
           discardedUsage.note(attemptResult);
+          if (!attemptResult.success && !model.fallbackPolicy) attemptResult.error.details = { provider: model.provider, ...attemptResult.error.details };
           if (attemptResult.success || isConversationDurabilityCode(attemptResult.error.code)) return attemptResult;
           if (singlePhysicalAttempt || getHarnessExecution()) return attemptResult;
 
           if (abortController.signal.aborted || opts?.shouldAbort?.()) return attemptResult;
-          if (opts?.nativeBrokerAuthority) return attemptResult;
-          if (attemptProducedOutput) return attemptResult;
+          if (opts?.nativeBrokerAuthority || attemptProducedOutput) return attemptResult;
           const left = leftToStandIn(model, opts, attemptResult.error);
           if (left) return left;
           const plan = planAutomaticRetry(attemptResult.error, { retriesUsed: automaticRetryAttempts });

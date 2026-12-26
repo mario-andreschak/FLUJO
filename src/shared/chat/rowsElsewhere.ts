@@ -1,4 +1,5 @@
-import { chatNameOf, type ConversationListItem, type Matter, type MatterOptions, type MissingThing } from '@/shared/types/chatPage';
+import sortBy from 'lodash/sortBy';
+import { chatNameOf, placeOfMatter, type ConversationListItem, type Matter, type MatterOptions, type MissingThing } from '@/shared/types/chatPage';
 import { lineOf } from '@/shared/utils/lineOf';
 
 type Asked = Pick<ConversationListItem, 'waitingFor' | 'waitingAbout' | 'waitingText' | 'status' | 'lastError' | 'recovery' | 'missing'>;
@@ -25,14 +26,13 @@ export function askedBy({ kind, text, options }: Matter): Asked {
  */
 export function rowsElsewhere(matters: Iterable<Matter>): Map<string, ConversationListItem> {
   const rows = new Map<string, ConversationListItem>();
-  const openFirst = [...matters].sort((left, right) =>
-    Number(left.answeredAt !== undefined) - Number(right.answeredAt !== undefined) || left.askedAt - right.askedAt);
+  const openFirst = sortBy([...matters], [({ answeredAt }) => answeredAt !== undefined, placeOfMatter, 'askedAt']);
   for (const matter of openFirst) {
-    const { chat: id, machine, askedAt, answeredAt } = matter;
+    const { chat: id, machine, askedAt, answeredAt, seenAt } = matter;
     if (!(machine || matter.kind === 'missing') || rows.has(id) || (answeredAt !== undefined && machine?.knownAt === undefined)) continue;
     const row = { id, title: chatNameOf(matter), flowId: null, createdAt: askedAt, ...(machine ? { machine: machine.name } : {}) };
     rows.set(id, machine && answeredAt !== undefined ? { ...row, updatedAt: answeredAt, elsewhere: { ...machine, isAnswered: true } } : {
-      ...row, updatedAt: askedAt, ...(machine ? { elsewhere: machine } : {}), waitingSince: askedAt, ...askedBy(matter),
+      ...row, updatedAt: askedAt, ...(machine ? { elsewhere: machine } : {}), waitingSince: askedAt, ...(seenAt === undefined ? {} : { seenAt }), ...askedBy(matter),
     });
   }
   return rows;

@@ -59,9 +59,8 @@ function projectMessages(messages: Conversation['messages']): WorldMessage[] {
 }
 
 export function useAvatarWork({ modelId, context }: { modelId: string | null; context: () => Promise<AskFlujoPageContext> }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const tRef = useLatest(t);
-  const localeRef = useLatest(locale);
   const [target, setTarget] = useState<AvatarWorkTarget>({ kind: 'guide' });
   const targetRef = useRef<AvatarWorkTarget>({ kind: 'guide' });
   const [conversation, setConversation] = useState<Conversation | null>(null);
@@ -104,7 +103,7 @@ export function useAvatarWork({ modelId, context }: { modelId: string | null; co
     if (!pending) { setActivity(null); awaitingControl.current = false; }
     setPhase(canonical.status === 'running' ? awaitingControl.current ? 'waiting' : 'thinking' : canonical.status === 'awaiting_tool_approval' || canonical.status === 'paused_debug' ? 'waiting' : canonical.status === 'error' && !isStoppedConversation(canonical) ? 'error' : 'idle');
     if (canonical.lastError && !isStoppedConversation(canonical)) {
-      const words = fleetErrorWords(canonical.lastError.fleet, tRef.current, localeRef.current);
+      const words = fleetErrorWords(canonical.lastError.fleet, tRef.current);
       setError(words ? [words.message, words.said].filter(Boolean).join(' ') : canonical.lastError.message);
     }
     return canonical;

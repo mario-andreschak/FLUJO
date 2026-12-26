@@ -1,6 +1,9 @@
+import groupBy from 'lodash/groupBy';
 import type { ChatPageApi, ChatPageStreamHandlers } from '@/frontend/chat/api';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { ChatSetup, ConversationListItem, Matter, OutboxEntry, Positions } from '@/shared/types/chatPage';
+import {
+  chatGroupOf, compareChats, type ChatSetup, type ConversationListItem, type Matter, type OutboxEntry, type Positions,
+} from '@/shared/types/chatPage';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
 
 interface DemoTalk {
@@ -16,8 +19,6 @@ export interface DemoStart {
   /** What every chat of `rows` is set to. */
   setup: ChatSetup;
 }
-
-const byGroup = (rows: readonly ConversationListItem[], isIn: (row: ConversationListItem) => boolean) => rows.filter(isIn);
 
 /** A server with a few chats that answers every message at once, for looking at Start and the setup of a chat. */
 export function createDemoServer({ rows, matters, setup }: DemoStart): ChatPageApi {
@@ -37,11 +38,10 @@ export function createDemoServer({ rows, matters, setup }: DemoStart): ChatPageA
 
   const api: Partial<ChatPageApi> = {
     async list() {
-      const needsYou = byGroup(rows, row => row.waitingFor !== undefined);
-      const working = byGroup(rows, row => row.waitingFor === undefined && row.status === 'running');
+      const { 'needs-you': needsYou = [], working = [], pinned = [], others = [] } = groupBy([...rows].sort(compareChats), chatGroupOf);
       return {
         groups: { needsYou, working },
-        rows: byGroup(rows, row => !needsYou.includes(row) && !working.includes(row)),
+        rows: [...pinned, ...others],
         total: rows.length,
         version: 0,
       };

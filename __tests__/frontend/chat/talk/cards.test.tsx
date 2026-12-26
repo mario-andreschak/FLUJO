@@ -281,7 +281,7 @@ describe('what waits for the person', () => {
       kind: 'decision', text: 'Failed', actions: ['retry'],
       options: { error: { message: 'The app "files" does not answer.', code: 'app-silent', httpStatus: 409, app: { kind: 'app-silent', app: 'files', agentId: 'letters' } } },
     });
-    const card = screen.getByRole('region', { name: 'files does not answer' });
+    const card = screen.getByRole('region', { name: 'App files does not answer' });
     expect(within(card).getByRole('link', { name: 'Open files' }).getAttribute('href')).toBe('/mcp?server=files');
   });
 
@@ -710,6 +710,20 @@ describe('work that ended before it was done', () => {
     const card = within(screen.getByRole('region', { name: 'FLUJO was closed while this chat worked' }));
     expect(card.getByText('A step may have been done already. Have a look before you try again.')).toBeTruthy();
     expect(card.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('says the reason a linked computer had in a short sentence, and leads to no sign-in', async () => {
+    const lastError = {
+      message: 'English', errorClass: 'authentication', fleet: { code: 'fleet-problem', problem: 'CLOCK_SKEW', said: 'The caller\'s time was 12:00.' },
+    } as const;
+    await openTalk(undefined, on => on.changeRow('chat', {
+      status: 'error', lastError, recovery: { classification: 'retryable_failure' } as ConversationListItem['recovery'],
+    }));
+    const card = within(screen.getByRole('region', { name: 'The clocks of the two machines are too far apart.' }));
+    expect(card.queryByRole('link', { name: 'Open the AI' })).toBeNull();
+    expect(card.queryByText(/caller's time/)).toBeNull();
+    await click('Details', card);
+    expect(card.getByText(/The caller's time was 12:00/)).toBeTruthy();
   });
 
   it('goes on after Stop', async () => {

@@ -70,6 +70,9 @@ export const SECOND_OPINION_TITLE = 'Second opinion';
 export type MeetingErrorCode =
   | 'answer-cut-off' | 'round-cut-off' | 'waiting-for-guests' | 'gone' | 'switched-off' | 'one-failed' | 'all-failed';
 
+/** Why nobody works in the chat of a meeting. `rests`: nothing is wrong, it waits until the person lets it go on. */
+export type MeetingRestCode = MeetingErrorCode | 'rests';
+
 export interface MeetingParticipant {
   id: string;
   name: string;

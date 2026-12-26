@@ -28,6 +28,10 @@ export type ChatRunStatus =
 /** The last step of a working chat: a sentence of the catalogs, or the words of the program that works. */
 export type ChatActivity = string | StepSentence;
 
+/** What a list needs to know of an error to say in a few words why a chat ended. */
+export const END_REASON = ['message', 'code', 'errorClass', 'httpStatus', 'providerType', 'provider', 'app', 'fleet'] as const;
+export type EndReason = Pick<NormalizedChatError, typeof END_REASON[number]>;
+
 export interface ConversationListItem {
   id: string;
   title: string;
@@ -56,7 +60,7 @@ export interface ConversationListItem {
   waitsForAutomation?: string;
   finishedAt?: number;
   /** Why it ended, when it ended with an error. */
-  lastError?: Pick<NormalizedChatError, 'message' | 'code' | 'errorClass' | 'app'>;
+  lastError?: EndReason;
   helpers?: {
     total: number;
     working: number;
@@ -86,7 +90,7 @@ export interface ConversationListItem {
 }
 
 export function chatStateOf(row: ConversationListItem): ChatState {
-  if (row.waitingFor === 'decision' && (
+  if (row.waitingFor === 'decision' && row.status !== 'awaiting_tool_approval' && (
     row.status === 'error'
     || row.recovery?.classification === 'permanent_failure'
     || row.recovery?.manualActionRequired === true
@@ -95,10 +99,7 @@ export function chatStateOf(row: ConversationListItem): ChatState {
   if (row.resumesAt !== undefined || row.status === 'paused_debug' || row.recovery?.classification === 'paused') {
     return 'paused';
   }
-  if (row.status === 'running'
-    || row.recovery?.classification === 'running' || row.recovery?.classification === 'retryable_failure') {
-    return 'working';
-  }
+  if (row.status === 'running' || row.recovery?.classification === 'running') return 'working';
   if (row.status === 'error' || row.recovery?.classification === 'permanent_failure') return 'failed';
   return 'done';
 }
@@ -115,11 +116,28 @@ export function isUnread(row: ConversationListItem): boolean {
 export type ChatGroup = 'needs-you' | 'working' | 'pinned' | 'others';
 const groupRank: Record<ChatGroup, number> = { 'needs-you': 0, working: 1, pinned: 2, others: 3 };
 
+/** A question stands under "Needs you" until it is answered, a chat that could not finish until somebody has seen that. */
 export function chatGroupOf(row: ConversationListItem): ChatGroup {
   const state = chatStateOf(row);
-  if (state === 'needs-you' || row.waitingFor === 'note' || (state === 'failed' && row.waitingFor !== undefined)) return 'needs-you';
+  if (state === 'needs-you' || row.waitingFor === 'note' || isNewFailure(row)) return 'needs-you';
   if (state === 'working' || state === 'paused') return 'working';
   return row.pinned ? 'pinned' : 'others';
+}
+
+/** Chats that could not finish and that nobody has looked at. */
+export const isNewFailure = (row: ConversationListItem): boolean => chatStateOf(row) === 'failed' && isUnread(row);
+
+/** A helper goes on from the chat it helps, and a meeting has its own way to go on. */
+export const canTryAgain = (row: ConversationListItem): boolean =>
+  chatStateOf(row) === 'failed' && !row.parentConversationId && sourceOf(row) !== 'meeting';
+
+/** What runs without the person has the same trouble again and again: all of it for one automation or one agent is one. */
+export function troubleOf(row: ConversationListItem): string | undefined {
+  if (chatStateOf(row) !== 'failed' || row.elsewhere) return undefined;
+  if (row.plannedExecutionId) return `automation ${row.plannedExecutionId}`;
+  const source = sourceOf(row);
+  const agent = source === 'chat' || source === 'meeting' ? undefined : row.flowId ?? row.agentName;
+  return agent && `agent ${agent}`;
 }
 
 /** A helper that is called again and again has one chat for each thing it works on. */
@@ -135,12 +153,17 @@ export function sourceOf(row: ConversationListItem): NonNullable<ConversationLis
   return row.source ?? 'chat';
 }
 
+/** What could not finish and what is paused stand behind the others of their group, what an agent wants to remember at the end. */
+const placeInGroup = (row: ConversationListItem): number =>
+  row.waitingFor === 'note' ? 2 : Number(['failed', 'paused'].includes(chatStateOf(row)));
+
 function compareInGroup(group: ChatGroup, left: ConversationListItem, right: ConversationListItem): number {
-  const notesLast = group === 'needs-you' ? Number(left.waitingFor === 'note') - Number(right.waitingFor === 'note') : 0;
-  if (notesLast !== 0) return notesLast;
-  const byTime = group === 'needs-you'
-    ? (left.waitingSince ?? left.updatedAt) - (right.waitingSince ?? right.updatedAt)
-    : chatTimeOf(right) - chatTimeOf(left);
+  if (group === 'needs-you' || group === 'working') {
+    const byKind = placeInGroup(left) - placeInGroup(right);
+    if (byKind !== 0) return byKind;
+  }
+  const timeOf = group === 'needs-you' ? (row: ConversationListItem) => chatNewsAt(row) || row.updatedAt : chatTimeOf;
+  const byTime = timeOf(right) - timeOf(left);
   if (byTime !== 0) return byTime;
   if (left.id === right.id) return 0;
   return left.id < right.id ? -1 : 1;
@@ -184,7 +207,7 @@ export function isInChatList(row: ConversationListItem, query: ChatListQuery): b
   if ((view === 'deleted') !== (row.deletedAt !== undefined)) return false;
   if (view === 'active' && row.archivedAt !== undefined) return false;
   if (view === 'archived' && row.archivedAt === undefined) return false;
-  if (query.state !== undefined && chatStateOf(row) !== query.state) return false;
+  if (query.state !== undefined && (query.state === 'needs-you' ? chatGroupOf(row) : chatStateOf(row)) !== query.state) return false;
   if (query.source !== undefined && sourceOf(row) !== query.source) return false;
   if (query.agent !== undefined && row.agentName !== query.agent) return false;
   if (query.ai !== undefined && row.ai !== query.ai) return false;
@@ -460,6 +483,8 @@ export interface Matter {
   workspace?: string;
   /** Of a linked machine: when it was answered here. The answer is on its way to that machine. */
   answeredAt?: number;
+  /** Of a chat that could not finish: up to when the person has seen it, here or on its machine. */
+  seenAt?: number;
 }
 
 /** The matter of a chat that ended before its work was done. It may be answered also when nobody is asked: after Stop. */
@@ -469,6 +494,10 @@ export const matterOfEnd = (chat: string): string => `${chat}${END}`;
 /** The chat whose end a matter is about. */
 export const chatOfEnd = (matterId: string): string | undefined =>
   matterId.endsWith(END) ? matterId.slice(0, -END.length) : undefined;
+
+/** A chat asks its questions before it says why it ended, and what an agent wants to remember comes last. */
+export const placeOfMatter = ({ id, kind }: Pick<Matter, 'id' | 'kind'>): number =>
+  kind === 'note' ? 2 : Number(chatOfEnd(id) !== undefined);
 
 const NOTE = 'note.';
 export const matterOfNote = (chat: string, noteId: string): string => `${chat}~${NOTE}${noteId}`;
@@ -548,7 +577,7 @@ export interface MatterOptions {
 
 export interface MatterAnswer {
   action: string;
-  /** Of the end of a chat, made by the page: the same answer sent again changes nothing. */
+  /** Of the end of a chat, made by the page: the same answer sent again changes nothing. `take-back` has the id of the answer that is taken back. */
   id?: string;
   answers?: string[][];
   content?: Record<string, unknown>;

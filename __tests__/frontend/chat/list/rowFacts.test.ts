@@ -16,8 +16,11 @@ const i18n = (locale: 'en' | 'de') => ({
   formatNumber: (value: number) => formatNumber(locale, value),
 }) as unknown as Parameters<typeof timeOf>[2];
 const nothing = { folder: false, archived: false };
+const sayWhole = (more: Partial<ConversationListItem>) => secondLineOf(chat(more), nothing, today, i18n('en'), true);
 const say = (more: Partial<ConversationListItem>, worth = nothing, locale: 'en' | 'de' = 'en') =>
   secondLineOf(chat(more), worth, today, i18n(locale));
+
+const clock = { code: 'fleet-problem', problem: 'CLOCK_SKEW', said: 'The caller\'s time was 12:00.' } as const;
 
 describe('what a row says', () => {
   it('is only its name when there is nothing else to say', () => {
@@ -34,17 +37,34 @@ describe('what a row says', () => {
     [{ waitingFor: 'approval', waitingText: 'call_subflow_k_che', waitingAbout: { helper: 'Köche' } }, 'Wants to ask helper Köche', 'approval'],
     [{ waitingFor: 'decision', waitingText: 'send_it' }, 'Asks: FLUJO was closed while this ran. Did it happen?', 'approval'],
     [{ waitingFor: 'question' }, 'Asks you something', 'question'],
-    [{ status: 'error', waitingFor: 'decision', waitingText: '401', lastError: { message: '401', errorClass: 'network' } }, 'Could not finish: The AI could not be reached', 'failed'],
-    [{ status: 'error', lastError: { message: 'E_RAW' } }, 'Could not finish: Something went wrong', 'failed'],
-    [{ status: 'error', lastError: { message: 'E_RAW', app: { kind: 'app-missing', app: 'files' } } }, 'Could not finish: The app files is missing', 'failed'],
-    [{ status: 'error', recovery: { classification: 'interrupted' } }, 'Could not finish: FLUJO was closed while this chat worked', 'failed'],
-    [{ status: 'error' }, 'Could not finish', 'failed'],
+    [{ status: 'error', waitingFor: 'decision', waitingText: '401', lastError: { message: '401', errorClass: 'network' } }, 'The AI could not be reached', 'failed'],
+    [{ status: 'error', lastError: { message: 'E_RAW' } }, 'Not finished', 'failed'],
+    [{ status: 'error', recovery: { classification: 'interrupted' } }, 'Stopped with FLUJO', 'failed'],
+    [{ status: 'error', lastError: { message: 'offline', code: 'static_mcp_timeout', app: { kind: 'app-silent', app: 'broken-3' }, errorClass: 'timeout' } }, 'App broken-3 does not answer', 'failed'],
+    [{ status: 'error', lastError: { message: 'E_RAW', app: { kind: 'app-missing', app: 'files' } } }, 'The app files is missing', 'failed'],
+    [{ status: 'error', lastError: { message: 'Insufficient credits', httpStatus: 402, provider: 'openrouter' } }, 'No credit left at OpenRouter', 'failed'],
+    [{ status: 'error', lastError: { message: 'Quota.', code: 'insufficient_quota', httpStatus: 429, provider: 'openai', errorClass: 'rate_limit' } }, 'No credit left at OpenAI', 'failed'],
+    [{ status: 'error', lastError: { message: 'Your credit balance is too low to access the API.', httpStatus: 400 } }, 'No credit left for this AI', 'failed'],
+    [
+      { status: 'error', lastError: { message: 'The clocks differ.', errorClass: 'authentication', fleet: clock }, recovery: { classification: 'retryable_failure' } },
+      'The clocks of the two machines are too far apart.', 'failed',
+    ],
+    [{ status: 'error', lastError: { message: '429', errorClass: 'rate_limit' }, recovery: { classification: 'retryable_failure' } }, 'The AI takes no more messages for now', 'failed'],
+    [{ status: 'error' }, 'Not finished', 'failed'],
     [{ status: 'running', activity: 'Half done' }, 'Half done', 'working'],
     [{ status: 'running', activity: { key: 'chat.step.read', values: { target: 'page.tsx' } } }, 'Reading page.tsx', 'working'],
   ] as Array<[Partial<ConversationListItem>, string, string]>)('%j', (more, line, sign) => {
     expect(hasTwoLines(chat(more), nothing)).toBe(true);
     expect(say(more)).toBe(line);
     expect(signOf(chat(more))).toBe(sign);
+  });
+
+  it('says why a chat could not finish in a few words, and as a whole sentence to whoever wants it', () => {
+    expect(sayWhole({ status: 'error', recovery: { classification: 'interrupted' } as never })).toBe('Could not finish: FLUJO was closed while this chat worked');
+    expect(sayWhole({ status: 'error', source: 'meeting', recovery: { classification: 'interrupted' } as never, lastError: { message: 'x', code: 'rests' } })).toBe('Could not finish: The meeting rests until you let it go on');
+    expect(sayWhole({ status: 'error', lastError: { message: 'E_RAW' } })).toBe('Could not finish: Something went wrong');
+    expect(sayWhole({ status: 'error' })).toBe('Could not finish');
+    expect(say({ status: 'error', lastError: { message: 'x', httpStatus: 402, provider: 'openrouter' } }, nothing, 'de')).toBe('Kein Guthaben mehr bei OpenRouter');
   });
 
   it('names the time at which a paused chat goes on only as long as it lies ahead', () => {
@@ -62,8 +82,8 @@ describe('what a row says', () => {
 
   it('has the folder and the archive only where they tell chats apart', () => {
     const more = { archivedAt: 5, folder: { name: 'work', path: '/work' }, status: 'error' } as const;
-    expect(say(more, { folder: true, archived: true })).toBe('Could not finish · Archived · work');
-    expect(say(more, nothing)).toBe('Could not finish');
+    expect(say(more, { folder: true, archived: true })).toBe('Not finished · Archived · work');
+    expect(say(more, nothing)).toBe('Not finished');
   });
 
   it('says on which machine, then what is asked, and since when nothing was heard of it', () => {
@@ -96,6 +116,11 @@ describe('the beginning of a day', () => {
 });
 
 describe('the name of a group', () => {
+  it('fits what is under it', () => {
+    const name = (kind: 'working' | 'paused' | 'working-and-paused') => groupNameOf({ key: 'working', kind }, today, i18n('en'));
+    expect([name('working'), name('paused'), name('working-and-paused')]).toEqual(['Working', 'Paused', 'Working and paused']);
+  });
+
   it('says the year only of another year', () => {
     const month = (year: number) => groupNameOf(
       { key: 'm', kind: 'month', month: new Date(year, 10, 5).getTime() }, today, i18n('en'),
