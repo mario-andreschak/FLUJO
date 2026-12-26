@@ -11,7 +11,7 @@ export const runtime = 'nodejs';
 
 /** What FLUJO could not store yet, and why, whether new work waits for memory, and what is missing in Docker. Answered from memory. */
 async function GET_handler(request: Request): Promise<Response> {
-  const locked = await assertUnlocked();
+  const locked = await assertUnlocked({ toRead: true });
   if (locked) return locked;
   const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;

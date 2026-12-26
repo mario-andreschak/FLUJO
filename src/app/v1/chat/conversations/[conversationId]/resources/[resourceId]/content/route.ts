@@ -42,7 +42,7 @@ async function GET_handler(
     params: Promise<{ conversationId: string; resourceId: string }>;
   },
 ) {
-  const lock = await assertUnlocked({ openai: true });
+  const lock = await assertUnlocked({ openai: true, toRead: true });
   if (lock) return lock;
 
   const { conversationId, resourceId } = await params;

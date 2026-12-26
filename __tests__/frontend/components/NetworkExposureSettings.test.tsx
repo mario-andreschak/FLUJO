@@ -189,6 +189,25 @@ describe('HeldBackNotice', () => {
     expect(await screen.findByRole('note')).toHaveTextContent(/once FLUJO has started again/);
   });
 
+  it('goes at once when the person wants this computer only, chosen in Settings or here', async () => {
+    running = { ...running, chosen: 'network', isHeldBack: true, isSignInSetUp: false };
+    const { unmount } = render(<HeldBackNotice />);
+    await screen.findByRole('note');
+    running = { ...running, chosen: 'localhost' };
+    act(() => {
+      stream.open()[0].hello();
+      stream.changed('versions');
+    });
+    await waitFor(() => expect(screen.queryByRole('note')).not.toBeInTheDocument());
+    unmount();
+
+    running.chosen = 'network';
+    render(<HeldBackNotice />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Leave it closed' }));
+    await waitFor(() => expect(screen.queryByRole('note')).not.toBeInTheDocument());
+    expect(sent).toEqual([{ url: '/api/network-exposure', body: { chosen: 'localhost' } }]);
+  });
+
   it('is quiet once the person wants this computer only', async () => {
     render(<HeldBackNotice />);
     await act(async () => undefined);

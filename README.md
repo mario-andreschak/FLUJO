@@ -271,7 +271,7 @@ The detailed instructions remain available for each setup:
 ## Privacy and workspace controls
 
 - **Local workspace storage:** models, agents, chats and settings live on your computer. Cloud providers and remote tools receive the data required for their requests and may charge separately.
-- **Credential protection:** set your own encryption password. The public default is obfuscation, not a private vault; historical plaintext records need explicit repair. [Encryption and migration](src/utils/encryption/README.md).
+- **Credential protection:** give your workspace a password of its own. The public default is obfuscation, not a private vault; historical plaintext records need explicit repair. [Encryption and migration](src/utils/encryption/README.md).
 - **Shared values:** store a credential or value once in **Settings → Running and limits → Values apps share**, then bind it into model and app configurations.
 - **Workspaces and backups:** organize projects separately, back up and restore them. Backups and portable-worker snapshots can contain credentials. [Workspaces](docs/features/workspaces.md) · [Transfer rules](docs/features/hot-clone-workspace.md).
 - **Usage sharing:** an anonymous daily-active pulse is on by default. It contains version/platform/install metadata and a daily-changing identifier, not prompts, keys or conversation content. The start page says so once before the first one is sent; the switch is in **Settings → Privacy and access**.
