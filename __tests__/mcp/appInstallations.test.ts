@@ -413,7 +413,7 @@ it.each([
 
 it('leaves the files of a deleted app while another one starts a program in there', async () => {
   await installed();
-  await mcpService.updateServerConfig('other', { name: 'other', transport: 'stdio', command: 'node', args: [folder('app.js')], disabled: true } as never);
+  await mcpService.updateServerConfig('other', { name: 'other', transport: 'stdio', command: 'node', args: [folder('app.js')], disabled: true } as never, { add: true });
   await deleteTrashItemForGood((await remove()).id);
   expect(await isThere('app.js')).toBe(true);
 }, 90_000);
