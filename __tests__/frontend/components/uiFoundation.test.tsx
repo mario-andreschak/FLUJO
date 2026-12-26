@@ -380,6 +380,7 @@ describe('UndoToast', () => {
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Undo' })[1]);
     expect(onUndo).toHaveBeenCalledWith('second');
+    expect(screen.getByText('Brought back').closest('[aria-live]')).not.toBeNull();
     fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[1]);
     expect(onDismiss).toHaveBeenCalledWith('second');
 

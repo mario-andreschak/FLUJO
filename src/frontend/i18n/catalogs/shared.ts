@@ -149,5 +149,6 @@ export const sharedMessageRows = {
   'ui.moreOptions': ['More options', 'Más opciones', 'Weitere Optionen', 'Plus d’options', 'Altre opzioni', 'Mais opções', '更多选项'],
   'ui.tryAgain': ['Try again', 'Intentar de nuevo', 'Noch einmal versuchen', 'Réessayer', 'Riprova', 'Tentar de novo', '重试'],
   'ui.undo': ['Undo', 'Deshacer', 'Rückgängig', 'Annuler', 'Annulla', 'Desfazer', '撤销'],
+  'ui.undone': ['Brought back', 'Recuperado', 'Zurückgeholt', 'Rétabli', 'Ripristinato', 'Recuperado', '已恢复'],
   'ui.undoKey': ['Ctrl+Z', 'Ctrl+Z', 'Strg+Z', 'Ctrl+Z', 'Ctrl+Z', 'Ctrl+Z', 'Ctrl+Z'],
 } satisfies Record<string, MessageRow>;
