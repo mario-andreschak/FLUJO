@@ -486,11 +486,7 @@ export function buildInstallSteps(
       server.error ??
       (server.needsEnv && server.needsEnv.length > 0
         ? waitsFor(server.needsEnv)
-        : server.alreadyExisted && !server.replaced
-          ? 'Already installed — existing server reused'
-          : server.disabled
-            ? 'Installed disabled until its configuration is complete'
-            : undefined);
+        : status === 'disabled' ? 'Switched off, as in the package' : undefined);
     next({
       phase: 'server',
       entityType: 'server',
@@ -498,7 +494,7 @@ export function buildInstallSteps(
       status,
       ...(server.serverName ? { id: server.serverName } : {}),
       ...(status === 'needs-key' ? { needs: server.needsEnv } : {}),
-      ...(server.keptOld ? { note: 'old-app-stays' as const } : server.error && isRepositoryGone(server.error) ? { note: 'address-gone' as const } : {}),
+      ...(server.keptOld ? { note: 'old-app-stays' as const } : server.error && isRepositoryGone(server.error) ? { note: 'address-gone' as const } : status === 'disabled' ? { note: 'app-is-off' as const } : {}),
       ...(detail ? { detail } : {}),
     });
   }

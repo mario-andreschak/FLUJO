@@ -33,6 +33,13 @@ export type ChatActivity = string | StepSentence & { startedAt?: number };
 export const END_REASON = ['message', 'code', 'errorClass', 'httpStatus', 'providerType', 'provider', 'app', 'fleet'] as const;
 export type EndReason = Pick<NormalizedChatError, typeof END_REASON[number]>;
 
+/** The AI team of a chat: how many of its tasks are done. */
+export interface TeamOfChat {
+  isPaused: boolean;
+  done: number;
+  total: number;
+}
+
 /** The chat is a run of an automation. All its runs together have one row in the list, that of the newest. */
 export interface RunInList {
   tell: AutomationTell;
@@ -50,13 +57,6 @@ export interface RunInList {
   hasTrouble?: true;
   /** A person went on here. */
   hasPerson?: true;
-}
-
-/** The AI team of a chat: how many of its tasks are done. */
-export interface TeamOfChat {
-  isPaused: boolean;
-  done: number;
-  total: number;
 }
 
 export interface ConversationListItem {
@@ -461,8 +461,9 @@ export interface StepLine {
 /** What comes next in work that is held before each step. */
 export interface HeldWork {
   does: 'starts' | 'begins' | 'uses' | 'goesOn' | 'answered' | 'ends';
-  /** The name of the step it is about. */
+  /** The name of the step it is about, or what kind of step it is when nobody named it. */
   step?: string;
+  kind?: string;
   call?: { tool: string; app?: string; arguments: string };
 }
 
@@ -649,7 +650,8 @@ export interface MatterOptions {
   approval: { tool: string; app?: string; arguments?: string; asks?: AskedCall };
   /** With `url` the app asks for something on that page instead of a form. */
   form: { app?: string; url?: string };
-  task: HumanTaskCallArguments;
+  /** `goesBack`: what the person writes about the work goes back to the AI that did it. `goesOnAfterNo`: a no does not end the agent. */
+  task: HumanTaskCallArguments & { goesBack?: true; goesOnAfterNo?: true };
   missing: MissingThing;
   /** `instead`: what the agent has noted until now. */
   note: { agent: string; instead?: string };

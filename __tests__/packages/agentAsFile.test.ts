@@ -33,7 +33,7 @@ const agent = {
   ],
 } as unknown as Flow;
 const weekly = {
-  id: 'weekly', name: 'Every Monday', flowId: 'reporter', prompt: 'Go', enabled: true, startedBy: 'mario', aiGate: { mode: 'llm-gate', modelId: 'spare', condition: 'Is it needed?' },
+  id: 'weekly', name: 'Every Monday', flowId: 'reporter', prompt: 'Go', enabled: true, startedBy: 'mario', tell: 'never', workFolder: 'C:/private', aiGate: { mode: 'llm-gate', modelId: 'spare', condition: 'Is it needed?' },
   trigger: { type: 'flow-event', source: { flowId: 'reporter' }, on: ['completed'] },
 } as unknown as PlannedExecution;
 
@@ -80,7 +80,8 @@ it('works in the other FLUJO with the AIs, their stand-ins, and an automation th
   expect(installed.allowedModels).toEqual([first.id, second.id]);
 
   const [automation] = (await getSchedulerService().list()).map((entry) => 'execution' in entry ? entry.execution as PlannedExecution : entry as PlannedExecution);
-  expect(automation).toMatchObject({ enabled: false, flowId: installed.id, aiGate: { modelId: second.id }, trigger: { source: { flowId: installed.id } } });
+  expect(automation).not.toHaveProperty('workFolder');
+  expect(automation).toMatchObject({ enabled: false, tell: 'never', flowId: installed.id, aiGate: { modelId: second.id }, trigger: { source: { flowId: installed.id } } });
 });
 
 it('names what a newer FLUJO wrote and this one does not know, and installs the rest', async () => {

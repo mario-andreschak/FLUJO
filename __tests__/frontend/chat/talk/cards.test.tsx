@@ -10,6 +10,7 @@ import { mcpService } from '@/frontend/services/mcp';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ConversationListItem, Matter } from '@/shared/types/chatPage';
 import { SEND_KEYS } from '@/shared/types/fleet';
+import { HUMAN_STEP_MESSAGE_RESULT, HUMAN_STEP_TOOL_NAME } from '@/utils/shared/humanStep';
 import type { UltrateamView } from '@/shared/types/ultrateam';
 import type { WorkflowRunView } from '@/shared/types/workflow';
 import type { StandInServer } from '../standInServer';
@@ -287,9 +288,16 @@ describe('what waits for the person', () => {
       options: { requestId: 'r', nodeId: 'n', mode: 'approval', title: '', prompt: '', candidate: 'Dear Ben', digest: 'd1' },
     });
     await click('Reject');
+    expect(screen.getByText('If you leave this empty, the agent ends here.')).toBeTruthy();
     write('What should be different?', 'Friendlier');
     await click('Reject');
     expect(given()).toEqual({ action: 'reject', reason: 'Friendlier' });
+  });
+
+  it('shows a message written instead of deciding neither as a yes nor as a no', async () => {
+    await openTalk([asks('1'), calls('2', 'q', HUMAN_STEP_TOOL_NAME, { title: 'Is it right?' }), results('3', 'q', HUMAN_STEP_MESSAGE_RESULT), asks('4', 'Yes, send it.')]);
+    expect(screen.getByText('You wrote a message and have not decided yet: Is it right?')).toBeTruthy();
+    expect(screen.queryByText(/You declined/)).toBeNull();
   });
 
   it('says what an error means and what the person can do', async () => {

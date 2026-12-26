@@ -161,7 +161,8 @@ export class HumanNode extends BaseNode<HumanNodeParams, SharedState, Record<str
     }
 
     const now = new Date();
-    const timeoutMinutes = humanTimeoutMinutes(properties, Object.values(node_params?.humanRoutes ?? {}).includes('timed_out'));
+    const routes = Object.values(node_params?.humanRoutes ?? {});
+    const timeoutMinutes = humanTimeoutMinutes(properties, routes.includes('timed_out'));
     const task: HumanTaskState = {
       requestId: randomUUID(),
       toolCallId: `call_human_${randomUUID().replace(/-/g, '').slice(0, 20)}`,
@@ -175,6 +176,8 @@ export class HumanNode extends BaseNode<HumanNodeParams, SharedState, Record<str
       ...(mode === 'input' ? { fields: properties.fields ?? [] } : {}),
       outputVariable: properties.outputVariable ?? DEFAULT_HUMAN_OUTPUT_VARIABLE,
       onReject: properties.onReject ?? 'stop',
+      ...(mode !== 'input' && await stepBehind(sharedState) ? { goesBack: true } : {}),
+      ...(properties.onReject === 'continue' || routes.includes('rejected') ? { goesOnAfterNo: true } : {}),
       onTimeout: properties.onTimeout ?? 'stop',
       ...(properties.rejectedText ? { rejectedText: properties.rejectedText } : {}),
       ...(properties.timedOutText ? { timedOutText: properties.timedOutText } : {}),
@@ -256,7 +259,7 @@ export class HumanNode extends BaseNode<HumanNodeParams, SharedState, Record<str
     // A connection drawn for this very answer (yes, no or timed out) is the author's choice.
     if (drawn.length > 0) return this.route(drawn, node_params, sharedState);
 
-    if (task.onReject === 'stop' && (decision.reason || decision.isMessage) && await stepBehind(sharedState)) return BACK_TO_WORK_ACTION;
+    if (task.onReject === 'stop' && decision.reason && await stepBehind(sharedState)) return BACK_TO_WORK_ACTION;
 
     const choice = decision.outcome === 'timed_out' ? task.onTimeout : task.onReject;
     if (!accepted && choice === 'stop') {

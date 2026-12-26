@@ -54,8 +54,10 @@ answer endpoints.
    `review.outcome`. A no can carry a `reason`. It is then said in the chat as the
    person's words, and unless a **No** connection is drawn or `continue` is chosen,
    the run goes back to the step that did the work (`stepBehind.ts`) instead of
-   stopping. A message the person writes while an approval or an edit is open is
-   such a no (`messageAsAnswer.ts`): the message is the reason.
+   stopping. A message the person writes while an approval or an edit is open goes
+   to that step as well (`messageAsAnswer.ts`), but it is no decision: nothing is
+   written to the output variable, the request ends as `cancelled`, and the step
+   asks again with the next answer of the AI.
 5. **Expiry.** Without a time limit the step waits until somebody answers. The
    author can set one (1 minute to 1 year); a step that says what a time-out does
    but not when keeps 7 days. The deadline is fixed once, when the wait starts

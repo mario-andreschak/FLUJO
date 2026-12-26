@@ -1,5 +1,6 @@
 'use client';
 
+import { kindName } from '@/frontend/components/Agents/steps/stepWords';
 import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
@@ -17,7 +18,7 @@ export function HeldCard({ chatId }: { chatId: string }) {
   const step = useChatStore(state => {
     const answerer = state.chats.get(chatId)?.setup?.answerer;
     return answerer?.kind === 'ai' ? answerer.name : held?.step;
-  });
+  }) || (held?.kind && kindName(held.kind, t));
   const isNamed = held && (step || held.does === 'starts' || held.does === 'ends');
   const call = held?.call;
   return (

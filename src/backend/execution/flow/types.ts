@@ -736,8 +736,6 @@ export interface HumanTaskDecision {
     decidedAt: string;
     /** What should be different, when the person said no. The step that did the work goes on with it. */
     reason?: string;
-    /** A message in the chat was the answer. It stands there already. */
-    isMessage?: true;
     /** Where the answer came from. `expiry` is the deadline, never a person. */
     channel: 'chat' | 'api' | 'approvals' | 'mcp' | 'expiry' | 'evaluation';
     /** The linked machine the answer came from. */
@@ -763,6 +761,10 @@ export interface HumanTaskState {
     fields?: HumanField[];
     outputVariable: string;
     onReject: HumanNoChoice;
+    /** An AI did work before this question. What the person writes about it goes back to that AI. */
+    goesBack?: true;
+    /** The agent goes on after a no, with or without words. */
+    goesOnAfterNo?: true;
     onTimeout: HumanNoChoice;
     rejectedText?: string;
     timedOutText?: string;

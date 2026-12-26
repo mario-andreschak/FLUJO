@@ -3,7 +3,6 @@
 import { Suspense } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { lazyOptional } from '@/frontend/lazy';
-import { isHeldBeforeStep } from '../../store';
 import { useChatStore } from '../../store/react';
 import { useCostWords } from '../Cost';
 import { Quiet, Section } from '../pieces';
@@ -54,17 +53,14 @@ export default function Steps({ chatId, talk }: PartProps) {
     ...Object.keys(usage?.byNode ?? {}),
     ...work.pages.flatMap(({ messages }) => messages.flatMap(({ processNodeId }) => processNodeId ?? [])),
   ])];
-  const isHeld = useChatStore(state => isHeldBeforeStep(state, chatId));
-  const stepByStep = <StepByStep chatId={chatId} talk={talk} since={work.turns.at(-1)?.startedAt} />;
   return (
     <>
-      {isHeld && stepByStep}
+      <StepByStep chatId={chatId} talk={talk} since={work.turns.at(-1)?.startedAt} />
       {answerer?.kind === 'agent' && <Path chatId={chatId} agentId={answerer.id} visited={visited} />}
       <Section title={t('chat.details.steps.title')}>
         {cost && <Quiet>{cost}</Quiet>}
         <WorkTree work={work} talk={talk} openedChatId={chatId} />
       </Section>
-      {!isHeld && stepByStep}
     </>
   );
 }

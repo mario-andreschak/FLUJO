@@ -1,6 +1,8 @@
 'use client';
 
 import { Activity, useEffect, useEffectEvent, useState, type ReactNode } from 'react';
+import isEqual from 'lodash/isEqual';
+import uniqWith from 'lodash/uniqWith';
 import { useRouter } from 'next/navigation';
 import { v4 as uuidv4 } from 'uuid';
 import { Alert } from '@mui/material';
@@ -65,8 +67,8 @@ export default function AgentsPage() {
   const { messageOf } = useDeletedNotices();
   const [isConnecting, setConnecting] = useState(false);
   const [changing, setChanging] = useState<string[]>();
-  const [toInstall, setToInstall] = useState<PackageToInstall>();
-  const isFileOver = useFileDrop(([file]) => { if (file && !opened) void packageInFile(file).then(setToInstall); }) && !navigation.isPage;
+  const [toInstall, setToInstall] = useState<PackageToInstall[]>([]);
+  const isFileOver = useFileDrop(files => { if (!opened) void Promise.all(files.map(packageInFile)).then(dropped => setToInstall(waiting => uniqWith([...waiting, ...dropped], isEqual))); }) && !navigation.isPage;
   const [sharing, setSharing] = useState<string[]>();
   const [trash, setTrash] = useState<{ kind: string; onRestored: () => void }>();
   const [undos, setUndos] = useState<Undo[]>([]);
@@ -194,8 +196,8 @@ export default function AgentsPage() {
         apps={apps.apps ?? []}
         unfinished={memory.found?.unfinished}
         isAway={isConnecting || trash !== undefined}
-        toInstall={toInstall}
-        onInstall={setToInstall}
+        toInstall={toInstall[0]}
+        onInstall={chosen => setToInstall(waiting => chosen ? [chosen] : waiting.slice(1))}
         onConnectAi={() => setConnecting(true)}
         onChanged={() => { void readAgain(); void ais.readAgain(); void apps.readAgain(); }}
         onMade={setMade}

@@ -3,7 +3,7 @@ import type { SharedState } from '@/backend/execution/flow/types';
 import { chatRunAfter } from '@/shared/chatRun';
 import type { ExecutionEvent, RawExecutionEvent } from '@/shared/types/execution/events';
 
-const nodes = [['start', 'start', 'Start'], ['write', 'process', 'Write the notes'], ['check', 'process', 'Check them'], ['end', 'finish', 'Done']]
+const nodes = [['start', 'start', 'Start'], ['write', 'process', 'Write the notes'], ['check', 'process', 'Check them'], ['ask', 'human', 'Human step'], ['end', 'finish', 'Done']]
   .map(([id, type, label]) => ({ id, type, position: { x: 0, y: 0 }, data: { label, type, properties: {} } }));
 
 async function heldAt(boundary: BoundaryDetails) {
@@ -23,6 +23,7 @@ describe('work that is held before each step', () => {
     expect(await heldAt({ operation: 'node', phase: 'before', nodeId: 'write' })).toEqual({ does: 'begins', step: 'Write the notes' });
     expect(await heldAt({ operation: 'handoff', phase: 'before', nodeId: 'write', targetNodeId: 'check' })).toEqual({ does: 'begins', step: 'Check them' });
     expect(await heldAt({ operation: 'node', phase: 'after', nodeId: 'check' })).toEqual({ does: 'answered', step: 'Check them' });
+    expect(await heldAt({ operation: 'node', phase: 'before', nodeId: 'ask' })).toEqual({ does: 'begins', kind: 'human' });
     expect(await heldAt({ operation: 'node', phase: 'before', nodeId: 'end' })).toEqual({ does: 'ends' });
   });
 

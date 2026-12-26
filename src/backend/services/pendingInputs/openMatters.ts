@@ -138,8 +138,11 @@ function mattersOf(conversationId: string, state: WaitingChat, { waitingFor, wai
   if (!task) return matters;
   return [...matters, {
     ...placeOf(conversationId, state), id: matterId(conversationId, task.requestId), kind: 'task', title: task.title, text: task.prompt, askedAt: Date.parse(task.createdAt),
-    options: { ...humanTaskView(task), digest: task.digest, expiresAt: task.expiresAt } satisfies MatterOptions['task'],
-    ...(task.mode === 'approval' ? { actions: ['approve', 'reject'], takesReason: true } : { actions: ['submit', 'decline'] }),
+    options: {
+      ...humanTaskView(task), digest: task.digest, expiresAt: task.expiresAt, goesBack: task.goesBack, goesOnAfterNo: task.goesOnAfterNo,
+    } satisfies MatterOptions['task'],
+    ...(task.mode !== 'approval' ? { actions: ['submit', 'decline'] }
+      : { actions: ['approve', 'reject'], ...(task.goesBack || task.goesOnAfterNo ? { takesReason: true } : {}) }),
   }];
 }
 

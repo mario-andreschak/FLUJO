@@ -27,6 +27,8 @@ interface DecideProps {
   no: string;
   /** Asks for the words that go with the no. */
   askWhy?: string;
+  /** What happens without these words. */
+  withoutWords?: string;
   /** What the button "Always allow here" would allow. */
   always?: string;
   digest?: string;
@@ -34,7 +36,7 @@ interface DecideProps {
 }
 
 /** Yes, always yes, or no. Where the server takes a word to the AI with the no, the card asks for it. */
-function Decide({ matter, title, why, yes, no, askWhy, always, digest, children }: DecideProps) {
+function Decide({ matter, title, why, yes, no, askWhy, withoutWords, always, digest, children }: DecideProps) {
   const { t } = useI18n();
   const { from, problem, answer, offers } = useMatter(matter);
   const [{ saysNo, reason }, keep] = useTyped(matter, () => ({ saysNo: false, reason: '' }));
@@ -67,7 +69,7 @@ function Decide({ matter, title, why, yes, no, askWhy, always, digest, children 
         <Field
           autoFocus={wasPressed}
           label={askWhy ?? t('chat.card.wordToTheAi')}
-          help={t('chat.card.wordIsOptional')}
+          help={withoutWords ?? t('chat.card.wordIsOptional')}
           value={reason}
           onChange={event => keep({ saysNo, reason: event.target.value })}
         />
@@ -171,7 +173,7 @@ export function ApprovalCard({ matter }: { matter: Matter }) {
 /** A step of an agent waits for a yes or a no to its result. */
 export function TaskApprovalCard({ matter }: { matter: Matter }) {
   const { t } = useI18n();
-  const { candidate, digest, expiresAt } = matter.options as MatterOptions['task'];
+  const { candidate, digest, expiresAt, goesOnAfterNo } = matter.options as MatterOptions['task'];
   return (
     <Decide
       matter={matter}
@@ -180,6 +182,7 @@ export function TaskApprovalCard({ matter }: { matter: Matter }) {
       yes={t('chat.approval.approve')}
       no={t('chat.approval.reject')}
       askWhy={t('chat.card.whatElse')}
+      withoutWords={goesOnAfterNo ? undefined : t('chat.card.emptyEndsWork')}
       digest={digest}
     >
       <Deadline at={expiresAt} />

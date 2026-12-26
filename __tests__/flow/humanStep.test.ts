@@ -45,7 +45,10 @@ import { summarizeConversation } from '@/backend/execution/flow/summarizeConvers
 import { decideHumanTask } from '@/backend/execution/flow/humanTask';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { flowRequiresStepApproval } from '@/utils/shared/flowApproval';
-import { HUMAN_STEP_TOOL_NAME, parseHumanTaskCall, type HumanStepProperties } from '@/utils/shared/humanStep';
+import {
+  HUMAN_STEP_MESSAGE_RESULT, HUMAN_STEP_REJECTED_RESULT, HUMAN_STEP_TOOL_NAME, parseHumanTaskCall, type HumanStepProperties,
+} from '@/utils/shared/humanStep';
+import { openMattersOf } from '@/backend/services/pendingInputs/openMatters';
 import { loadConversationFile, saveConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { getHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex';
 import { continueHumanTask } from '@/backend/services/humanTasks/continueHumanTask';
@@ -422,19 +425,40 @@ describe('a Human step', () => {
       expect(await resume(conversationId)).toMatchObject({ status: 'completed', outputText: 'Sent.' });
     });
 
-    it('takes a message written while it asks as the answer, and says it once', async () => {
+    it.each([
+      ['Friendlier, please.', 'latest-message'], ['Yes, that is good. Please send it.', 'latest-message'],
+      ['Yes, that is good. Please send it.', 'isolated'], ['Yes, that is good. Please send it.', 'full-history'],
+    ])('hands a message written while it asks to the AI, as neither a yes nor a no: "%s" (%s)', async (said, inputMode) => {
       const conversationId = 'reason-message';
-      const definition = writeReviewSend(conversationId, { mode: 'approval', prompt: 'Send?' }, 'latest-message');
+      const definition = writeReviewSend(conversationId, { mode: 'approval', prompt: 'Send?' }, inputMode);
       await start(conversationId, definition);
       const { view } = waitingCall(conversationId);
 
-      const again = await start(conversationId, definition, { prompt: undefined, resumeAsNewTurn: true, messages: [{ role: 'user', content: 'Friendlier, please.' }] });
+      const again = await start(conversationId, definition, { prompt: undefined, resumeAsNewTurn: true, messages: [{ role: 'user', content: said }] });
 
       expect(again.status).toBe('awaiting_tool_approval');
-      expect(readBy(write, 1)).toEqual([expect.stringContaining('Go.'), 'Draft 1', expect.stringContaining('Friendlier, please.')]);
-      expect(await getHumanTaskEntry(view.requestId)).toMatchObject({ status: 'applied', outcome: 'rejected' });
-      expect(stateOf(conversationId).messages.filter(({ content }) => content === 'Friendlier, please.')).toHaveLength(1);
+      expect(readBy(write, 1)).toEqual(inputMode === 'isolated'
+        ? [expect.stringContaining('Write to Ben.'), expect.stringContaining(said)]
+        : [expect.stringContaining('Go.'), 'Draft 1', expect.stringContaining(said)]);
+      const read = JSON.stringify(write.mock.calls[1][0].wireMessages ?? write.mock.calls[1][0].messages);
+      expect(read).toContain(HUMAN_STEP_MESSAGE_RESULT);
+      expect(read).not.toContain(HUMAN_STEP_REJECTED_RESULT);
+      expect(await getHumanTaskEntry(view.requestId)).toMatchObject({ status: 'cancelled' });
+      expect(stateOf(conversationId).variables?.review).toBeUndefined();
+      expect(stateOf(conversationId).messages.filter(({ content }) => content === said)).toHaveLength(1);
       expect(waitingCall(conversationId).view.candidate).toBe('Draft 2');
+      await answer(conversationId, 'approve');
+      expect(await resume(conversationId)).toMatchObject({ status: 'completed', outputText: 'Sent.' });
+    });
+
+    it('asks for words only where they lead to an AI or on to the next step', async () => {
+      const matterOf = async (id: string) => (await openMattersOf(id, async () => new Map())).matters[0];
+      await start('words-ai', writeReviewSend('words-ai', { mode: 'approval', prompt: 'Send?' }, 'full-history'));
+      expect(await matterOf('words-ai')).toMatchObject({ takesReason: true, options: { goesBack: true } });
+      await start('words-none', draftReviewSend('words-none', { mode: 'approval', prompt: 'Send?' }));
+      expect((await matterOf('words-none')).takesReason).toBeUndefined();
+      await start('words-on', draftReviewSend('words-on', { mode: 'approval', prompt: 'Send?', onReject: 'continue' }));
+      expect(await matterOf('words-on')).toMatchObject({ takesReason: true, options: { goesOnAfterNo: true } });
     });
 
     it('takes the connection drawn for a no, and ends without words', async () => {

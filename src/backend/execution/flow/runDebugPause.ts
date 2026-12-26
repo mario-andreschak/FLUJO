@@ -141,7 +141,7 @@ async function whatComesNext(sharedState: SharedState, { operation, phase, nodeI
   const agent = await agentOfChat(sharedState).catch(() => null);
   const node = agent?.nodes.find(({ id }) => id === (operation === 'handoff' ? targetNodeId : nodeId));
   const name = ownStepName(node?.data.label);
-  const step = name ? { step: name } : {};
+  const step = name ? { step: name } : { kind: node?.type };
   if (operation === 'handoff' || (operation === 'node' && phase === 'before')) {
     if (node?.type === 'start') return { does: 'starts' };
     return node?.type === 'finish' ? { does: 'ends' } : { does: 'begins', ...step };

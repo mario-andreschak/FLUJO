@@ -256,7 +256,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     sharedState, stateSource, input, data, effectiveConvId, storageKey, userTurn, flujodebug, admittedMessageIds, finalizeRun,
   });
   if (flowNotResolved) return flowNotResolved;
-  if (userTurn) await takeMessageAsAnswer(sharedState, input);
+  const goesOnAt = userTurn ? await takeMessageAsAnswer(sharedState, input) : undefined;
 
   await resolveRunFlowRevision(sharedState);
   if (!(resumingPausedLogicalRun && sharedState.answer) && !ephemeral && !input.parentRunId) await noteWhoAnswers(effectiveConvId, sharedState);
@@ -289,7 +289,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
 
   await routeTurnStart({
     sharedState, effectiveConvId, userTurn, stateSource, ephemeral,
-    processNodeId: data.processNodeId, resumingAfterError, messagesBeforeTurn,
+    processNodeId: data.processNodeId, goesOnAt, resumingAfterError, messagesBeforeTurn,
   });
 
   // --- 2. Main Execution Logic ---

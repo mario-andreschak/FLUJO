@@ -65,6 +65,7 @@ export const chatCardMessageRows = {
   'chat.card.dontAllow': ['Don’t allow', 'No permitir', 'Nicht erlauben', 'Ne pas autoriser', 'Non consentire', 'Não permitir', '不允许'],
   'chat.card.wordToTheAi': ['What should the AI do instead?', '¿Qué debería hacer la IA en su lugar?', 'Was soll die KI stattdessen tun?', 'Que doit faire l’IA à la place ?', 'Che cosa deve fare invece l’IA?', 'O que a IA deve fazer em vez disso?', '希望 AI 改做什么？'],
   'chat.card.whatElse': ['What should be different?', '¿Qué debería ser diferente?', 'Was soll anders sein?', 'Qu’est-ce qui doit changer ?', 'Che cosa deve essere diverso?', 'O que deve ser diferente?', '应该改成什么样？'],
+  'chat.card.emptyEndsWork': ['If you leave this empty, the agent ends here.', 'Si lo dejas vacío, el agente termina aquí.', 'Wenn du das leer lässt, hört der Agent hier auf.', 'Si vous laissez ce champ vide, l’agent s’arrête ici.', 'Se lo lasci vuoto, l’agente si ferma qui.', 'Se você deixar em branco, o agente termina aqui.', '如果留空，智能体将在此结束。'],
   'chat.card.wordIsOptional': ['You can leave this empty.', 'Puedes dejarlo vacío.', 'Du kannst das leer lassen.', 'Vous pouvez laisser ce champ vide.', 'Puoi lasciarlo vuoto.', 'Você pode deixar em branco.', '可以留空。'],
   'chat.card.wholeRequest': ['Show the whole request', 'Mostrar la solicitud completa', 'Ganze Anfrage anzeigen', 'Afficher la demande complète', 'Mostra la richiesta completa', 'Mostrar o pedido completo', '显示完整请求'],
 
@@ -134,6 +135,7 @@ export const chatCardMessageRows = {
   'chat.card.youAnsweredMany.other': ['You answered {count} questions', 'Respondiste {count} preguntas', 'Du hast {count} Fragen beantwortet', 'Vous avez répondu à {count} questions', 'Hai risposto a {count} domande', 'Você respondeu a {count} perguntas', '你回答了 {count} 个问题'],
   'chat.card.youDidNotAnswer': ['You did not answer', 'No respondiste', 'Du hast nicht geantwortet', 'Vous n’avez pas répondu', 'Non hai risposto', 'Você não respondeu', '你没有回答'],
   'chat.card.youSaidYes': ['You approved: {question}', 'Aprobaste: {question}', 'Du hast zugestimmt: {question}', 'Vous avez approuvé : {question}', 'Hai approvato: {question}', 'Você aprovou: {question}', '你同意了：{question}'],
+  'chat.card.youWroteInstead': ['You wrote a message and have not decided yet: {question}', 'Escribiste un mensaje y aún no has decidido: {question}', 'Du hast eine Nachricht geschrieben und noch nicht entschieden: {question}', 'Vous avez écrit un message sans décider encore : {question}', 'Hai scritto un messaggio e non hai ancora deciso: {question}', 'Você escreveu uma mensagem e ainda não decidiu: {question}', '你写了一条消息，尚未决定：{question}'],
   'chat.card.youSaidNo': ['You declined: {question}', 'Rechazaste: {question}', 'Du hast abgelehnt: {question}', 'Vous avez refusé : {question}', 'Hai rifiutato: {question}', 'Você recusou: {question}', '你拒绝了：{question}'],
   'chat.card.yes': ['Yes', 'Sí', 'Ja', 'Oui', 'Sì', 'Sim', '是'],
   'chat.card.no': ['No', 'No', 'Nein', 'Non', 'No', 'Não', '否'],
