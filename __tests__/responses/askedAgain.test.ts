@@ -7,6 +7,8 @@ import path from 'node:path';
 import { FLEET_ASK_METADATA, FLEET_ASK_NOT_KNOWN } from '@/shared/fleetModels';
 import { FLEET_HEADERS } from '@/shared/types/fleet';
 import type { ResponseObject } from '@/shared/openaiResponses/wire';
+import { matterOfEnd } from '@/shared/types/chatPage';
+import type { StorageKey } from '@/shared/types/storage';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -97,6 +99,23 @@ it('goes on after a restart, with the tools of the machine that asked, and hands
   expect([textOf(await rest), (await rest).status, callsOf(await rest)]).toEqual(['All noted.', 'completed', []]);
   expect(askedAbout('WRITTEN-1')).toBe(1);
   expect((await ask('resp_first', {})).status).toBe(404);
+});
+
+it('says that the work waits there for a person when nothing goes on by itself after a restart, and tells the answer once it did', async () => {
+  const goesOn = (goOnAfterRestart: boolean) => server.part<typeof import('@/utils/storage/backend')>('utils/storage/backend')
+    .saveItem('speech_settings' as StorageKey, { goOnAfterRestart });
+  await goesOn(false);
+  try {
+    await askAndLoseTheLine('resp_held', { input: 'about holding' }, 'about holding');
+    await server.restart();
+    const held = await endOf(await ask('resp_held', {})) as ResponseObject & { flujo_fleet_agent: { conversationId: string } };
+    expect(held).toMatchObject({ status: 'incomplete', flujo_fleet_agent: { status: 'paused' } });
+    await server.api().answerMatter(matterOfEnd(held.flujo_fleet_agent.conversationId), { action: 'retry' });
+    await server.ai.goOn('about holding', 'Held, and done.');
+    expect(textOf(await endOf(await ask('resp_held', {})))).toBe('Held, and done.');
+  } finally {
+    await goesOn(true);
+  }
 });
 
 it('brings a request into the conversation it names, with only the new message', async () => {

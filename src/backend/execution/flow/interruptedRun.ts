@@ -156,7 +156,7 @@ export async function mayGoOn(state: SharedState): Promise<boolean> {
   const isBroughtBack = isFromTrash(state.recovery);
   if (!isBroughtBack && !await goesOnAfterRestart()) return false;
   if (hasAllAnswers(state)) return true;
-  if (!isBroughtBack && !state.recovery?.owner || isBoundElsewhere(state)) return false;
+  if (!(isBroughtBack || state.recovery?.owner) || isBoundElsewhere(state)) return false;
   return (state.modelCaller !== 'outside-app' || await askOf(state) !== undefined) && isExpected(state);
 }
 
