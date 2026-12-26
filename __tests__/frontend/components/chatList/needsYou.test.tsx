@@ -109,19 +109,6 @@ describe('a long "Needs you"', () => {
     await waitFor(() => expect(within(needsYou()).getAllByRole('link')).toHaveLength(12));
     expect(window.location.search).toBe('');
   });
-
-  it('is opened at the first failure by the link of the failures', async () => {
-    window.history.replaceState(null, '', '/?list=failed');
-    const asks = Array.from({ length: 30 }, (_, index) => ({ id: `Asks ${index}`, waitingFor: 'question' as const, waitingSince: hoursAgo(1) - index }));
-    await openPage(serverWith(...asks, ...failures(12)));
-    const scroller = document.querySelector('.scroller')!;
-    await waitFor(() => expect(scroller.scrollTop).toBeGreaterThan(0));
-    fireEvent.scroll(scroller);
-    await pass();
-    const top = Number.parseFloat(rowOf('Failed 1').style.top);
-    expect(top).toBeGreaterThan(scroller.scrollTop);
-    expect(top).toBeLessThan(scroller.scrollTop + 700);
-  });
 });
 
 it('several chosen chats are put away together', async () => {

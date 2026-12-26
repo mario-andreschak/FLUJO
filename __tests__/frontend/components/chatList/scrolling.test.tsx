@@ -1,6 +1,7 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 
 import { act, fireEvent, screen } from '@testing-library/react';
+import type { ConversationListItem } from '@/shared/types/chatPage';
 import { installScrollStubs, type ScrollStubHandle } from '../../../helpers/scrollStub';
 import { StandInServer } from '../../chat/standInServer';
 import { closeBrowser, hoursAgo, openBrowser, openPage, pass, searchFor, shownNames, today } from './listPage';
@@ -123,4 +124,42 @@ it('what is looked at stands still when a chat above it gets one more helper', a
   await pass();
   expect(placeOnScreen('Chat 110')).toBe(place);
   expect(scroller().scrollTop).toBe(111 * ROW);
+});
+
+/** Whether all of a chat's row is seen. */
+function isSeen(chat: string) {
+  const row = document.querySelector<HTMLElement>(`[data-chat="${chat}"]`);
+  if (!row) return false;
+  const top = Number.parseFloat(row.style.top) + Number.parseFloat(row.closest('section')!.style.top);
+  return top >= scroller().scrollTop && top + Number.parseFloat(row.style.height) <= scroller().scrollTop + 10 * ROW;
+}
+const failed = (index: number, more: Partial<ConversationListItem> = {}) => (
+  { id: `Failed ${index}`, title: `Failed ${index}`, status: 'error' as const, source: 'chat' as const, createdAt: hoursAgo(1), finishedAt: hoursAgo(1) - index, ...more });
+
+it('the link to the failures opens "Needs you" and shows the first of them, behind all questions', async () => {
+  window.history.replaceState(null, '', '/?list=failed');
+  const server = new StandInServer();
+  for (let index = 0; index < 30; index += 1) {
+    server.addChat({ id: `Asks ${index}`, title: `Asks ${index}`, waitingFor: 'question', waitingSince: hoursAgo(1) - index });
+    server.addChat(failed(index));
+  }
+  await openPage(server);
+  await pass(1_000);
+  fireEvent.scroll(scroller());
+  await pass();
+  expect(isSeen('Asks 0')).toBe(false);
+  expect(isSeen('Failed 0')).toBe(true);
+});
+
+it('the chat that is opened comes into view once, and what changes afterwards moves nothing', async () => {
+  const { server } = await openLongList();
+  act(() => window.history.pushState(null, '', '/chat?conversation=Chat%20200'));
+  await pass(1_000);
+  fireEvent.scroll(scroller());
+  await pass();
+  expect(isSeen('Chat 200')).toBe(true);
+  await scrollTo(50 * ROW);
+  act(() => server.changeRow('Chat 200', { title: 'Another name' }));
+  await pass(1_000);
+  expect(scroller().scrollTop).toBe(50 * ROW);
 });
