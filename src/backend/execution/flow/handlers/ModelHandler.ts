@@ -107,6 +107,8 @@ const log = createLogger('backend/flow/execution/handlers/ModelHandler'
 // so polling is cheap; 250ms keeps Stop feeling immediate.
 const CANCEL_POLL_MS = 250;
 
+const wireMessage = (role: 'system' | 'user', content: string): FlujoChatMessage => ({ id: uuidv4(), role, content, timestamp: Date.now() });
+
 export class ModelHandler {
   /** MCP Apps (#97): the `ui://` resource a tool links to. See resolveToolUiLink in toolCallProcessing.ts. */
   static async resolveToolUiLink(
@@ -147,11 +149,7 @@ export class ModelHandler {
     runId: string | undefined,
     executionAuthority?: import('../types').FlowExecutionAuthority,
   ): Promise<string> {
-    const callMessages: FlujoChatMessage[] = [
-      { id: uuidv4(), role: 'system', content: prompt.system, timestamp: Date.now() } as FlujoChatMessage,
-      ...messages,
-      { id: uuidv4(), role: 'user', content: prompt.user, timestamp: Date.now() } as FlujoChatMessage,
-    ];
+    const callMessages = [wireMessage('system', prompt.system), ...messages, wireMessage('user', prompt.user)];
     const response = await ModelHandler.generateCompletion(modelId, '', callMessages, undefined, {
       answerTokens: 4000,
       runId,
@@ -178,10 +176,7 @@ export class ModelHandler {
     const supportsSchema = model.adapter === 'codex-cli'
       || ((!model.adapter || model.adapter === 'openai' || model.adapter === 'openai-responses')
         && !!model.supportedParameters?.includes('structured_outputs'));
-    const callMessages: FlujoChatMessage[] = [
-      { id: uuidv4(), role: 'system', content: input.system, timestamp: Date.now() } as FlujoChatMessage,
-      { id: uuidv4(), role: 'user', content: input.user, timestamp: Date.now() } as FlujoChatMessage,
-    ];
+    const callMessages = [wireMessage('system', input.system), wireMessage('user', input.user)];
     letRequestGoFirst(model);
     return ModelHandler.generateCompletion(model.id, '', callMessages, undefined, {
       modelCatalogAdmission: admission,

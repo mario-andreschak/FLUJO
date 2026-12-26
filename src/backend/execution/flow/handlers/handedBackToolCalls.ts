@@ -1,6 +1,6 @@
 import type { ToolDefinition } from '../types';
 import type { EmitFn, RawExecutionEvent } from '@/shared/types/execution/events';
-import { withOutput } from '../callOutput';
+import { withOutput } from '@/shared/utils/stoppedCall';
 import { cancelToolCall } from '../toolCancelRegistry';
 
 /**
@@ -204,7 +204,7 @@ export async function executeHandBackTool(
   if (!call) return { success: false, content: unknownCall(toolCallId) };
 
   if (name === CANCEL_TOOL_CALL_TOOL_NAME) {
-    const cancelled = !call.done && cancelToolCall(conversationId, toolCallId);
+    const cancelled = !call.done && cancelToolCall(conversationId, toolCallId, 'ai');
     return {
       success: true,
       content: JSON.stringify(call.done

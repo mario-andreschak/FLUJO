@@ -7,7 +7,9 @@ import { cancelAllToolCalls } from '@/backend/execution/flow/toolCancelRegistry'
 import { clearPendingQuestions } from '@/backend/services/questionRegistry';
 import { clearPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
-import { repairDanglingToolCalls, appendRawForState } from '@/backend/execution/flow/conversationLog';
+import { appendRawForState } from '@/backend/execution/flow/conversationLog';
+import { answerStoppedCalls } from '@/backend/execution/flow/stoppedCalls';
+import { CallStopped } from '@/shared/utils/stoppedCall';
 import { stopStart } from '@/backend/execution/flow/chatDelivery';
 import { holdMessages } from '@/backend/execution/flow/chatOutbox';
 import { abortConversationRuns } from '@/backend/execution/flow/cancellationCoordinator';
@@ -114,7 +116,7 @@ export async function stopConversationRun(
   }, executionEventBus.emitterFor(conversationId));
   log.info(`Setting cancellation flag for conversation`, { requestId, conversationId });
   sharedState.isCancelled = true;
-  if (sharedState.meetingRoom) abortConversationRuns(conversationId, new Error(STOPPED_BY_PERSON.failure.message));
+  if (sharedState.meetingRoom) abortConversationRuns(conversationId, new CallStopped('person'));
   if (endedBy === 'stop') void stopStart(conversationId);
   stopWaitingRuns(conversationId);
   const askingHelpers = dropQuestions(sharedState);
@@ -158,7 +160,7 @@ export async function stopConversationRun(
     // result for each dangling call and fold it into the append-only log so
     // the conversation is left well-formed and the repair is auditable.
     try {
-      const repaired = repairDanglingToolCalls(sharedState, 'Tool execution cancelled by user before it finished.');
+      const repaired = answerStoppedCalls(sharedState, new CallStopped('person'));
       if (repaired.length) {
         log.info(`Synthesized ${repaired.length} tool result(s) for cancelled parked run`, { requestId, conversationId });
         await appendRawForState(sharedState, repaired.map(m => ({ type: 'message', message: m })));

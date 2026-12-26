@@ -218,7 +218,7 @@ describe('cancel route', () => {
 
     expect(state.debugPendingToolCalls).toBeUndefined();
     expect(state.messages.filter(m => m.role === 'tool').map(m => [m.tool_call_id, m.content]))
-      .toEqual([['tc-1', 'Tool execution cancelled by user before it finished.']]);
+      .toEqual([['tc-1', "Tool 'some_tool' call was cancelled. The person stopped it."]]);
     expect(state.recovery?.manualActionRequired).toBeFalsy();
   });
 

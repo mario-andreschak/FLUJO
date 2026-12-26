@@ -55,6 +55,8 @@ import { noteWhoAnswers } from '@/backend/execution/flow/chatSetup/recordOfAnswe
 import { releaseUnsavedRunStore, resolveStepToolResults } from './stepToolResults';
 import { StorageKey } from '@/shared/types/storage';
 import { createRunAbortGuard, endsWithoutError, isConversationDeleted } from '@/backend/execution/flow/cancellation';
+import { answerStoppedCalls } from '@/backend/execution/flow/stoppedCalls';
+import { CallStopped } from '@/shared/utils/stoppedCall';
 import { endBeforeFirstStep } from '@/backend/execution/flow/runsThatEndAtOnce';
 import { nameChatByItsAi } from './chatName';
 import { setElicitationContext, clearElicitationContext } from '@/backend/services/mcp/elicitationContext';
@@ -1586,14 +1588,12 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   // Existing status values remain unchanged for backward compatibility.
   try {
     if (sharedState.isCancelled) {
+      const byAncestor = abortGuard.wasCancelledByAncestor();
+      answerStoppedCalls(sharedState, byAncestor || runtimeAbortSignal?.aborted ? runtimeAbortSignal?.reason : new CallStopped('person'));
       await commitRecoveryTransition(storageKey, sharedState, 'cancelled', {
-        failure: {
-          category: abortGuard.wasCancelledByAncestor() ? 'ancestor_cancelled' : 'user_cancelled',
-          message: abortGuard.wasCancelledByAncestor()
-            ? 'Execution was cancelled because an ancestor run was cancelled.'
-            : 'Execution was cancelled by the user.',
-          retryable: false,
-        },
+        failure: byAncestor
+          ? { category: 'ancestor_cancelled', message: 'Execution was cancelled because an ancestor run was cancelled.', retryable: false }
+          : { category: 'user_cancelled', message: 'Execution was cancelled by the user.', retryable: false },
         cancellationRequestedAt: sharedState.recovery?.cancellationRequestedAt ?? Date.now(),
       }, terminalRecoveryEmit);
     } else if (finalStatus === 'completed') {

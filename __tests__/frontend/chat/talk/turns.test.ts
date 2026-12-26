@@ -4,6 +4,7 @@ import type { ChatContent } from '@/frontend/chat/store/state';
 import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
 import { answersOf, canFold, stepsOf, turnsOf } from '@/frontend/chat/talk/turns';
 import type { TalkPart, TalkTurn } from '@/frontend/chat/talk/types';
+import { CallStopped, stoppedCallText } from '@/shared/utils/stoppedCall';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatRun, ChatSnapshot, Matter } from '@/shared/types/chatPage';
 import { DECLINED_QUESTION_REPLY, LATE_QUESTION_REPLY, NEW_MESSAGE_REPLY, UNATTENDED_QUESTION_REPLY } from '@/shared/questionTool';
@@ -47,10 +48,13 @@ describe('turnsOf', () => {
   it('knows which steps failed, which were stopped and which go on', () => {
     const messages = [
       asks('1'), calls('2', 'a'), results('3', 'a', '{"error":"no such file"}'), calls('4', 'b'),
-      results('5', 'b', '{"error":null,"text":"fine"}'), calls('6', 'c'),
+      results('5', 'b', '{"error":null,"text":"fine"}'),
+      calls('6', 'c'), results('7', 'c', `Error: ${stoppedCallText('run', new CallStopped('person'), 'second 0')}`),
+      calls('8', 'd'), results('9', 'd', JSON.stringify({ ok: false, error: stoppedCallText('run_tool_script', undefined) })), calls('10', 'e'),
     ];
-    expect(stepsOf(turnsIn(messages)[0]).map(step => step.state)).toEqual(['failed', 'done', 'stopped']);
-    expect(stepsOf(turnsIn(messages, run())[0]).map(step => step.state)).toEqual(['failed', 'done', 'working']);
+    const ended = ['failed', 'done', 'stopped', 'stopped'];
+    expect(stepsOf(turnsIn(messages)[0]).map(step => step.state)).toEqual([...ended, 'stopped']);
+    expect(stepsOf(turnsIn(messages, run())[0]).map(step => step.state)).toEqual([...ended, 'working']);
   });
 
   it('says that a step failed when the server says so or the saved result does, also in the next picture', () => {

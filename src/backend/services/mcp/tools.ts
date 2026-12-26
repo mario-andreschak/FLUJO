@@ -45,6 +45,7 @@ import type { ToolCallFolders } from './roots';
 import { MAX_TIMEOUT_MS, serverGoneMessage, toolTimeoutMessage } from './toolTimeout';
 import { watchServerLife } from './serverSignOfLife';
 import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignals';
+import { stoppedCallText, withOutput } from '@/shared/utils/stoppedCall';
 import { linkedMachineMark } from '@/backend/services/fleet/fleetCaller';
 import { watchToolCallFiles, type WatchedToolCall } from '@/backend/services/snapshot/toolCallFiles';
 import { workerToolPlaces } from './workerToolPlaces';
@@ -179,6 +180,7 @@ export async function callTool(
   let life: ReturnType<typeof watchServerLife> | undefined;
   let watched: WatchedToolCall | undefined;
   const ownCall = ownToolCallInFlight();
+  let output = '';
 
   try {
     const privateExecution = Boolean(executionExtensionContext) || isProtectedExecutionServer(serverName);
@@ -248,6 +250,7 @@ export async function callTool(
           if (!isolated && !trustedHost) log.debug(
             `Progress for tool ${toolName}: ${progress.progress}${progress.total !== undefined ? `/${progress.total}` : ""}${progress.message ? ` — ${progress.message}` : ""}`,
           );
+          if (progress.message) output = withOutput(output, progress.message);
           onProgress?.(progress);
         }
       },
@@ -452,7 +455,7 @@ export async function callTool(
     if (signal?.aborted) {
       return {
         success: false,
-        error: `Tool '${toolName}' call was cancelled.`,
+        error: stoppedCallText(toolName, signal.reason, output),
         errorType: "cancelled",
         toolName,
       };
