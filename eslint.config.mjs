@@ -167,6 +167,11 @@ export default defineConfig([
           importNames: ['FactoryTeam'],
           allowTypeImports: true,
           message: 'Each look at a board opens files, and on a slow disk all of FLUJO stands still for as long (#1972). BesideTeam has the same methods and works beside.',
+        }, {
+          name: 'flujo-factory/workflows',
+          importNames: ['FactoryWorkflow'],
+          allowTypeImports: true,
+          message: 'It opens the board of a team in the thread that answers everybody, and on a slow disk all of FLUJO stands still for as long (#1972). Ask BesideTeam; what it does not offer yet is added to flujo-factory.',
         }],
         patterns: [{
           group: ['**/i18n/loadedWords'],

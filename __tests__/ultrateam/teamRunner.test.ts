@@ -32,18 +32,9 @@ jest.mock('@/backend/services/ultrateam/teamStore', () => ({
 const writeRunResource = jest.fn();
 jest.mock('@/backend/services/runResources', () => ({ writeRunResource: (...args: unknown[]) => writeRunResource(...args) }));
 jest.mock('node:fs/promises', () => ({ ...jest.requireActual<object>('node:fs/promises'), mkdir: jest.fn(async () => undefined) }));
-const runs = { ended: jest.fn(), recorded: jest.fn() };
+const runs = { ended: jest.fn() };
 jest.mock('@/backend/services/ultrateam/testPrograms', () => ({
   programsOfRunner: async () => [], endLeftPrograms: async () => undefined, endRunner: async (runner: number) => { runs.ended(runner); },
-}));
-jest.mock('@/backend/services/ultrateam/testRuns', () => ({
-  runnerOf: async () => undefined,
-  recordFailedTest: (_database: string, candidateId: string, _gate: unknown, given: Record<string, unknown>) => {
-    runs.recorded(candidateId, given);
-    const task = jest.requireActual<typeof import('./fakeFactoryTeam')>('./fakeFactoryTeam').board.tasks.find((one) => (one.candidate as { id: string }).id === candidateId)!;
-    task.status = 'revision_required';
-    return { ...given, diagnosticsRef: 'sha256:none' };
-  },
 }));
 const chat = {
   requireApproval: false, apps: [{ name: 'shell', tools: ['run'] }] as Array<{ name: string; tools: string[] }>,

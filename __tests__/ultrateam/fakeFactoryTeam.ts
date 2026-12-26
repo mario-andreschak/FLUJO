@@ -109,6 +109,11 @@ export class BesideTeam {
     const { tasks } = await (board.listTasks?.() ?? { tasks: board.tasks }) as { tasks: unknown[] };
     return { tasks, workers: board.workers, agents: [...board.pending].map(([id, { done = false }]) => ({ id, unread: 0, done })) };
   }
+  async testRun() { return null; }
+  async recordFailedTest({ candidateId, ...given }: { candidateId: string; gate: unknown; runId: string; reason: string }) {
+    board.tasks.find((task) => (task.candidate as { id: string }).id === candidateId)!.status = 'revision_required';
+    return { ...given, outcome: 'failed', diagnosticsRef: 'sha256:none' };
+  }
   notify() { /* nothing */ }
   async close() { /* nothing */ }
   async create(input: Record<string, unknown>) { board.created.push(input); }

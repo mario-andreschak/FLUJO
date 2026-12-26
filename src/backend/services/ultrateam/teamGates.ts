@@ -20,7 +20,6 @@ import type { AskedCall } from '@/shared/types/approval';
 import type { UltrateamViewTask } from '@/shared/types/ultrateam';
 import { loadUltrateam, mutateUltrateam, type TestAnswer, type UltrateamRecord } from './teamStore';
 import { endLeftPrograms, endRunner, programsOfRunner } from './testPrograms';
-import { recordFailedTest, runnerOf } from './testRuns';
 
 /**
  * Runs the tests a team's lead declared for a task (FACTORY calls them gates), once the reviewer accepted the hand-in
@@ -260,8 +259,8 @@ export class TeamGates {
     const { task, gate, key } = due;
     const times = (this.lost.get(key)?.times ?? 0) + 1;
     if (task.candidate!.source && task.candidate!.source.kind !== 'workspace') {
-      await this.tellBuilder(task, gate, recordFailedTest(this.team.database, task.candidate!.id, gate, {
-        runId: `${key}-0`, reason: 'FLUJO runs tests on handed-in files, and this hand-in is a Git commit. Hand in the files with factory_submit_workspace.',
+      await this.tellBuilder(task, gate, await this.team.recordFailedTest({
+        candidateId: task.candidate!.id, gate, runId: `${key}-0`, reason: 'FLUJO runs tests on handed-in files, and this hand-in is a Git commit. Hand in the files with factory_submit_workspace.',
       }));
       return;
     }
@@ -340,7 +339,7 @@ export class TeamGates {
     const over = AbortSignal.any([this.ended.signal, outdated]);
     const verify = (args: Record<string, unknown>) => this.root.call('factory_verification', { ...args, runId }) as Promise<RunState>;
     let state = await verify({ action: 'start', candidateId: task.candidate!.id, gateId: gate.id });
-    const runner = await runnerOf(this.team.database, runId);
+    const runner = await this.runnerOf(runId);
     /** Of a run from before a restart only the process number is known, and another program may have that by now. */
     const believedUntil = runner || !gate.timeoutMs ? Infinity : Date.now() + gate.timeoutMs + RETRY_BASE_MS;
     let programs: WindowsProgram[] = [];
@@ -367,6 +366,15 @@ export class TeamGates {
       }
     }
     return state;
+  }
+
+  /**
+   * The process that runs a test, when this FLUJO started it. After a restart the number on the board may belong to
+   * another program by now, so it is not given then.
+   */
+  private async runnerOf(runId: string): Promise<number | undefined> {
+    const run = await this.team.testRun(runId);
+    return run?.pid && run.startedAt >= Date.now() - process.uptime() * 1_000 ? run.pid : undefined;
   }
 
   /** Whoever has the task by now hears of the failure, or the lead when nobody has it. */
