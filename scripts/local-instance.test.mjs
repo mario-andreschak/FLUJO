@@ -159,6 +159,7 @@ test('recognises a FLUJO opened to the network by the note in its data folder, o
   const dataRoot = path.join(root, 'data');
   const server = http.createServer((_request, response) => { response.writeHead(401); response.end(); });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
   const port = String(server.address().port);
   await mkdir(path.join(dataRoot, 'running'), { recursive: true });
   await writeFile(path.join(dataRoot, 'running', 'damaged.json'), '{');

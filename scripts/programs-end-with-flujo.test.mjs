@@ -12,6 +12,7 @@ import { pathToFileURL } from 'node:url';
 
 const onWindows = process.platform === 'win32';
 const bin = pathToFileURL(path.join(import.meta.dirname, '..', 'bin', '/')).href;
+const launchers = [];
 let sandbox;
 
 const isRunning = (pid) => {
@@ -64,6 +65,7 @@ async function atWork() {
   const folder = await fs.mkdtemp(path.join(sandbox, 'flujo-'));
   await Promise.all(Object.entries(FILES).map(([name, text]) => fs.writeFile(path.join(folder, name), text)));
   const launcher = spawn(process.execPath, ['launcher.mjs'], { cwd: folder, stdio: ['ignore', 'inherit', 'inherit', 'ipc'], windowsHide: true, detached: !onWindows });
+  launchers.push(launcher);
   const [{ server }] = await once(launcher, 'message');
   const pids = { server };
   for (const name of ['tool', 'second', 'window']) {
@@ -79,6 +81,7 @@ const running = (pids) => Object.keys(pids).filter((name) => isRunning(pids[name
 
 before(async () => { sandbox = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-ends-'))); });
 after(async () => {
+  for (const launcher of launchers) launcher.kill('SIGKILL');
   await fs.writeFile(path.join(sandbox, 'test-is-over'), '');
   await delay(1_000);
   await fs.rm(sandbox, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
