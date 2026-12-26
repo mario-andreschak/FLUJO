@@ -9,6 +9,8 @@ function stateOfRun(conversationId: string): SharedState | undefined {
   return live?.status === 'running' && !live.ephemeral ? live : undefined;
 }
 
+export const isRunOfChatWorking = (conversationId: string): boolean => stateOfRun(conversationId) !== undefined;
+
 /** The state a run works with right now, when others may change its settings. */
 export function runningConversation(conversationId: string): SharedState | undefined {
   const live = stateOfRun(conversationId);

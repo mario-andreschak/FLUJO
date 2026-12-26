@@ -192,7 +192,8 @@ through the messages it has. It says both.
 Going back takes out a message and everything behind it. The person's own
 message returns into the box with its files, in front of what stands there. Undo
 puts the messages back and takes those words and files out of the box again. When
-the person changed the words since, both stay. Undo is offered (`wentBack`) until
+the person changed the words since, both stay. Files that another program holds
+open are named in the answer (`filesLeft`), and "Try again" puts back only these. Undo is offered (`wentBack`) until
 the server has done it or the person puts it away. Once the chat went on it
 cannot be undone any more: the server says 410 and the page says so. A chat at
 work is stopped first.

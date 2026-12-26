@@ -8,24 +8,8 @@
  * text on every request: the same bytes each time, so the history stays
  * append-only. Older messages without a line are sent as they always were.
  */
-import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const CLOCK_LINE = /^\[FLUJO\] Sent (Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{4}-\d{2}-\d{2} \d{2}:\d{2} \(UTC[+-]\d{2}:\d{2}\)$/;
-
-const pad = (value: number) => String(value).padStart(2, '0');
-
-/** `[FLUJO] Sent Thu 2026-12-11 14:03 (UTC-06:00)`, in this computer's time zone. */
-export function clockLine(date: Date = new Date(Date.now())): string {
-  const offset = -date.getTimezoneOffset();
-  const sign = offset < 0 ? '-' : '+';
-  const zone = `UTC${sign}${pad(Math.floor(Math.abs(offset) / 60))}:${pad(Math.abs(offset) % 60)}`;
-  return `[FLUJO] Sent ${WEEKDAYS[date.getDay()]} ${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} `
-    + `${pad(date.getHours())}:${pad(date.getMinutes())} (${zone})`;
-}
-
-export const isClockLine = (value: unknown): value is string => typeof value === 'string' && CLOCK_LINE.test(value);
+import { AFTER_CUT_OFF_LINE, FOLDER_LINE, OWN_LINES, clockLine, isClockLine, withoutOwnLines } from '@/utils/shared/ownLines';
 
 /**
  * Keeps the lines saved earlier (a client may send history without them) and writes
@@ -59,8 +43,6 @@ export function stampTurnClock(
   return incoming;
 }
 
-const FOLDER_LINE = '[FLUJO] Working folder: ';
-
 /**
  * Writes the chat's folder on the message sent now: the last one, when nothing answered it
  * yet. The others keep the folder `previous` has for them, like their time.
@@ -93,10 +75,6 @@ export function withoutWorkingFolder(messages: readonly FlujoChatMessage[]): Flu
 
 export const isFolderLine = (line: string): boolean => line.startsWith(FOLDER_LINE);
 
-/** Sent before the time line of the message that follows a cut-off reply. */
-export const AFTER_CUT_OFF_LINE = '[FLUJO] Your previous reply reached its output limit and was cut off. '
-  + 'If it was writing a tool call, that call did not run.';
-
 /** A message that arrives while a run is working (a correction, an event) gets its line when it arrives. */
 export function stampArrival(message: FlujoChatMessage, now: Date = new Date(Date.now())): FlujoChatMessage {
   return message.role === 'user' && !isClockLine(message.clock)
@@ -105,22 +83,23 @@ export function stampArrival(message: FlujoChatMessage, now: Date = new Date(Dat
 }
 
 /**
- * A user message's content as the model gets it: its own text, then FLUJO's lines. Where several took part in a
- * meeting, each of their messages says whose it is.
+ * A message another FLUJO sent has that FLUJO's lines in its text. They go where this FLUJO keeps its own, so the AI
+ * reads the same and nobody else does. The folder is one of the other computer and is not kept.
  */
-export function withFlujoLines(
-  said: OpenAI.ChatCompletionUserMessageParam['content'],
-  { clock, afterCutOff, workingFolder, agentMessage }: Pick<FlujoChatMessage, 'clock' | 'afterCutOff' | 'workingFolder' | 'agentMessage'>,
-): OpenAI.ChatCompletionUserMessageParam['content'] {
-  const content = agentMessage?.kind === 'voice' && typeof said === 'string' ? `[${agentMessage.senderName} in the meeting]\n${said}` : said;
-  const lines = [
-    afterCutOff ? AFTER_CUT_OFF_LINE : undefined,
-    isClockLine(clock) ? clock : undefined,
-    workingFolder === undefined ? undefined : `${FOLDER_LINE}${workingFolder || 'none'}`,
-  ].filter(Boolean).join('\n');
-  if (!lines) return content;
-  if (typeof content === 'string') return content ? `${content}\n\n${lines}` : lines;
-  return [...content, { type: 'text', text: lines }];
+export function withLinesApart<Message extends Pick<FlujoChatMessage, 'role' | 'content' | 'clock' | 'afterCutOff'>>(message: Message): Message {
+  if (message.role !== 'user') return message;
+  const { content } = message;
+  const text = typeof content === 'string' ? content : content?.at(-1);
+  const end = typeof text === 'string' ? text : text?.type === 'text' ? text.text : '';
+  const lines = OWN_LINES.exec(end)?.[0].trim().split('\n');
+  if (!lines) return message;
+  const said = withoutOwnLines(end);
+  return {
+    ...message,
+    content: typeof content === 'string' ? said : [...content!.slice(0, -1), ...(said ? [{ type: 'text', text: said }] : [])],
+    clock: message.clock ?? lines.find(isClockLine),
+    ...(lines.includes(AFTER_CUT_OFF_LINE) ? { afterCutOff: true } : {}),
+  };
 }
 
 /** The time and folder of the newest user message that has them: an isolated step's brief was sent then. */

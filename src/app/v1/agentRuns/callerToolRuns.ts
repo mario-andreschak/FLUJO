@@ -29,12 +29,12 @@ const isFunctionTool = (tool: OpenAI.ChatCompletionTool): tool is OpenAI.ChatCom
  * Offer the request's tools on the run's steps while it runs. `follow` keeps
  * the run's answer for the app's next request; the tools stay on offer until
  * the run ends, and while it waits for a person's approval, for as long as an
- * app's wait lasts.
+ * app's wait lasts. `lasting`: the app can ask after the run.
  */
-export function offerToRun(conversationId: string, tools: readonly OpenAI.ChatCompletionTool[] | undefined) {
+export function offerToRun(conversationId: string, tools: readonly OpenAI.ChatCompletionTool[] | undefined, lasting = false) {
   const functions = (tools ?? []).filter(isFunctionTool);
   const withdraw = functions.length
-    ? offerCallerTools(conversationId, functions, () => { void stopWaitingRun(conversationId); })
+    ? offerCallerTools(conversationId, functions, () => { void stopWaitingRun(conversationId); }, lasting)
     : undefined;
   return {
     follow(run: Promise<Response>): Promise<Response> {

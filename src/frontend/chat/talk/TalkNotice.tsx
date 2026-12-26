@@ -36,7 +36,7 @@ export function TalkNotice({ chatId, problem: own, onClose }: {
   if (!problem) return null;
   return (
     <div className={styles.notice}>
-      <Trouble problem={problem} />
+      <Trouble problem={problem} onAgain={problem.again} />
       <IconButton aria-label={t('ui.close')} onClick={own ? onClose : () => dismissProblem(about!, id)}>
         <CloseRounded />
       </IconButton>

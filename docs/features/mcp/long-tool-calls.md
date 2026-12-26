@@ -26,7 +26,11 @@ running call has printed so far, and decide for itself whether it hangs.
 
 A handed-back call ends with its run: when the AI gives its final answer, what
 is still running is cancelled (`runOwnedWork.ts`). Stop in the chat cancels it
-like any running call. A program (`run_tool_script`, `call_tool`) is
+like any running call. The answer of a stopped call says who stopped it (the
+person, an EMERGENCY automation, or the AI itself) and gives its last output
+until then (`src/shared/utils/stoppedCall.ts`), so the AI can say later what it
+had printed. That also holds for the calls an AI program of a subscription left
+open (`stoppedCalls.ts`). A program (`run_tool_script`, `call_tool`) is
 cancellable by its own id too, and cancelling it stops the tool it is waiting
 for. A connected-app tool has no time limit by default. While a call is
 silent, FLUJO asks the app every minute whether it is still there; the call ends
@@ -45,7 +49,8 @@ newest output, so the real output is not crowded out.
 - AI runtimes that run their own tool loop (Claude subscription, Codex,
   Antigravity) decide this themselves.
 - A FLUJO restart loses the running calls; `wait_tool_call` then says so and
-  the AI runs the tool again if it still needs it.
+  the AI runs the tool again if it still needs it. `fleet_ask` is the exception:
+  the other machine keeps its run, so `wait_tool_call` goes on waiting for it.
 
 ## Bash commands
 

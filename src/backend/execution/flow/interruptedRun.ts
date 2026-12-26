@@ -1,6 +1,7 @@
 // A run whose FLUJO was closed, crashed or lost its power. It goes on by itself from what it had saved
 // (docs/architecture/goes-on-by-itself.md).
 import type OpenAI from 'openai';
+import { askOfConversation, isAskersTool, type KeptAsk } from '@/app/v1/responses/waitingResponses';
 import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import type { RecoveryClassification } from '@/shared/types/execution/events';
 import { isHelperAtWork } from '@/backend/services/subflowTasks';
@@ -22,7 +23,7 @@ import { commitRecoveryTransition, markCallsCutOff, setRecoveryTransition } from
 import { isAtWorkElsewhere, isOwnerAlive, markOwnRun, recoveryOwnerId } from './runOwner';
 import { shownMessages } from './shownMessages';
 import { FINAL_RESPONSE_ACTION, TOOL_CALL_ACTION, type SharedState, type SubflowInvocationLane } from './types';
-import { isLedElsewhere } from './whenToAskAgain';
+import { isBoundElsewhere } from './whenToAskAgain';
 
 const log = createLogger('backend/execution/flow/interruptedRun');
 
@@ -85,11 +86,19 @@ export async function goesOnAfterRestart(): Promise<boolean> {
   }
 }
 
+/** The request of a linked machine that this chat, or the chat it helps, works on. That machine asks later what became of it. */
+async function askOf({ conversationId, parentRunId, modelCaller }: SavedChat): Promise<KeptAsk | undefined> {
+  if (modelCaller !== 'outside-app') return undefined;
+  const parent = parentRunId ? await loadConversationFileMetadata<SharedState>(parentRunId) : undefined;
+  return parent ? askOf(parent) : askOfConversation(conversationId!);
+}
+
 /** A helper goes on with the chat that waits for it. */
 export async function mayGoOn(state: SharedState): Promise<boolean> {
   if (!await goesOnAfterRestart()) return false;
   if (hasAllAnswers(state)) return true;
-  return Boolean(state.recovery?.owner) && !isLedElsewhere(state) && isExpected(state);
+  if (!state.recovery?.owner || isBoundElsewhere(state)) return false;
+  return (state.modelCaller !== 'outside-app' || await askOf(state) !== undefined) && isExpected(state);
 }
 
 type SavedChat = Omit<SharedState, 'messages'>;
@@ -170,10 +179,15 @@ async function keepForGoingOn(state: SharedState): Promise<boolean> {
     state.debugPendingAction = { action: next, nodeId: state.currentNodeId, phase: 'after-model' };
     state.wasClosed = undefined;
   }
-  const waits = new Set([...state.pendingInputs.map(({ toolCallId }) => toolCallId), ...Object.keys(state.helperCalls ?? {})]);
+  const ask = await askOf(state);
+  state.callsElsewhere = openCalls(state).flatMap(({ id, function: { name } }) =>
+    state.linkedCalls?.[id] || (ask && isAskersTool(name, ask, state.toolNameMap)) ? [id] : []);
+  const waits = new Set([
+    ...state.pendingInputs.map(({ toolCallId }) => toolCallId), ...Object.keys(state.helperCalls ?? {}), ...(state.callsElsewhere ?? []),
+  ]);
   const began = new Map(recovery.startedTools?.map((tool) => [tool.toolCallId, tool]));
   const open = openCalls(state).filter(({ id }) => !waits.has(id));
-  const goOn = new Set(recovery.startedTools?.flatMap(({ toolCallId, goesOn }) => goesOn && !waits.has(toolCallId) ? [toolCallId] : []));
+  const goOn = new Set(recovery.startedTools?.flatMap(({ toolCallId, goesOn }) => goesOn && !waits.has(toolCallId) && !state.linkedCalls?.[toolCallId] ? [toolCallId] : []));
   const unknown = [...open, ...toolCalls(state).filter(({ id }) => goOn.has(id))].filter(({ id }) => began.has(id));
   const isTold = await settleCutOffCalls(state, unknown, began);
   const cutOff = state.pendingInputs.flatMap((input) => input.kind === 'approval' && input.cutOff && !input.helper ? [input.toolCall] : []);

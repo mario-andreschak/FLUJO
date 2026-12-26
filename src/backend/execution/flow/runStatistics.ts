@@ -8,9 +8,8 @@ import {
 import { queueSubflowRunOutcome, type SubflowRunner } from '@/backend/execution/flow/subflowRecovery';
 import type { FlowRunInput, FlowRunResult } from './runFlowContract';
 import { traceSpan } from './turnTrace';
-import { currentAccountPrincipal, currentAutomationStarter } from '@/backend/services/accounts/context';
 import { describeStatisticsRun, forgetStatisticsRun } from '@/backend/services/statistics/runContext';
-import { STATISTICS_WORKSPACE_OWNER } from '@/shared/types/statistics';
+import { currentStatisticsPerson } from '@/backend/services/statistics/callsWithoutRun';
 import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { statisticsRevisionId } from '@/backend/services/statistics/metadata';
 import { fileProblemReportTicket } from './problemReportTickets';
@@ -64,7 +63,7 @@ export function createRunStatistics(context: RunStatisticsContext): {
       flow: flowSnapshot(),
       plannedExecution,
       conversationId: effectiveConvId,
-      personId: currentAccountPrincipal()?.userId ?? currentAutomationStarter() ?? STATISTICS_WORKSPACE_OWNER,
+      personId: currentStatisticsPerson(),
       parentRunId: state().parentRunId,
       flowRevisionId: state().statisticsFlowRevisionId,
       startedAt: new Date(startedAt()).toISOString(),

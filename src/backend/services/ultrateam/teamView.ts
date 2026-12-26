@@ -1,5 +1,5 @@
 import type { TeamEvent } from 'flujo-factory/team';
-import type { UltrateamView } from '@/shared/types/ultrateam';
+import type { UltrateamView, UltrateamViewMessage } from '@/shared/types/ultrateam';
 import { listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import { addTaskChanges } from './taskChanges';
 import { readUltrateamSummaryView } from './teamFleetSummary';
@@ -8,8 +8,8 @@ import type { UltrateamRecord } from './teamStore';
 
 /**
  * What a team looks like right now (#1706 step 5): its members and what each is
- * doing, the board's tasks in four columns, and the latest messages. Read from
- * the team's FACTORY board, so it is the same after a restart.
+ * doing, and the board's tasks in four columns. Read from the team's FACTORY
+ * board, so it is the same after a restart.
  */
 
 const MESSAGES_SHOWN = 50;
@@ -21,7 +21,12 @@ export async function viewUltrateam(record: UltrateamRecord, changesOf?: string)
     if (changesOf) await addTaskChanges(view, record, team, changesOf);
     return view;
   });
-  const messages = (await recentUltrateamEvents(record.teamId))
+  return { ...view, waitingCalls: listPendingToolCalls(record.conversationId).map((call) => call.id) };
+}
+
+/** What the members wrote to each other last. */
+export async function latestTeamMessages(teamId: string): Promise<UltrateamViewMessage[]> {
+  return (await recentUltrateamEvents(teamId))
     .filter((event): event is Extract<TeamEvent, { type: 'message_sent' }> => event.topic === 'message' && event.type === 'message_sent')
     // A team message is one row per recipient on the board; show it once.
     .filter((event, index, all) => !event.groupId || all.findIndex((other) => other.groupId === event.groupId) === index)
@@ -36,5 +41,4 @@ export async function viewUltrateam(record: UltrateamRecord, changesOf?: string)
       ...(event.replyTo ? { replyTo: event.replyTo } : {}),
       at: event.at,
     }));
-  return { ...view, messages, waitingCalls: listPendingToolCalls(record.conversationId).map((call) => call.id) };
 }

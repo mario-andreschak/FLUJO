@@ -179,9 +179,9 @@ export function newResponseId(prefix: 'resp' | 'msg' | 'fc' | 'ctc' | 'call' | '
   return `${prefix}_${globalThis.crypto.randomUUID().replace(/-/g, '')}`;
 }
 
-export function createResponseContext(model: string, echo: ResponseEcho, previousResponseId?: string): ResponseContext {
+export function createResponseContext(model: string, echo: ResponseEcho, previousResponseId?: string, id = newResponseId('resp')): ResponseContext {
   return {
-    id: newResponseId('resp'), model, createdAt: Math.floor(Date.now() / 1000), echo,
+    id, model, createdAt: Math.floor(Date.now() / 1000), echo,
     ...(previousResponseId ? { previousResponseId } : {}),
   };
 }

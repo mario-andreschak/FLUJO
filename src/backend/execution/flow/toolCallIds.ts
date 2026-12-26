@@ -168,14 +168,15 @@ export function answersOpenToolCallsItself(state: SharedState): boolean {
  * Continue leaves the debugger before the run picks up its parked calls, so
  * the run is already `running` then. Those calls are still waiting, not lost
  * (#1649). A stopped run never runs them, so it answers them like any other.
- * A call that waits for a person waits in both states, and a chat that goes on goes on with its helpers.
+ * A call that waits for a person waits in both states, and a chat that goes on goes on with its helpers and with the
+ * calls that a linked machine works on.
  */
 export function parkedToolCallIds(state: SharedState): Set<string> {
   if (state.status !== 'running' && state.status !== 'awaiting_tool_approval') return new Set();
   const waitsForPerson = (state.pendingInputs ?? []).flatMap(({ toolCallId }) => toolCallId ? [toolCallId] : []);
   const goesOn = state.status === 'running' ? state.debugPendingToolCalls : state.pendingToolCalls;
   return new Set([
-    ...waitsForPerson, ...(goesOn ?? []).map((call) => call.id), ...(state.status === 'running' ? [] : Object.keys(state.helperCalls ?? {})),
+    ...waitsForPerson, ...(goesOn ?? []).map((call) => call.id), ...(state.status === 'running' ? [] : [...Object.keys(state.helperCalls ?? {}), ...(state.callsElsewhere ?? [])]),
   ]);
 }
 

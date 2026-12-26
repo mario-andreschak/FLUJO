@@ -317,7 +317,7 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
     return result;
   };
 
-  const settleSchema = async (signal: AbortSignal, touch: BackgroundAttempt['touch'], answer: string): Promise<{ ok: true; text: string } | { ok: false; error: string }> => {
+  const settleSchema = async (signal: AbortSignal, touch: BackgroundAttempt['touch'], { outputText: answer, runId }: FlowRunResult): Promise<{ ok: true; text: string } | { ok: false; error: string }> => {
     const schema = request.outputSchema!;
     let text = answer;
     let check = checkAgainstSchema(text, schema);
@@ -334,6 +334,7 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
             system: 'Put the answer below into JSON that matches the given schema. Keep every fact; invent nothing.',
             user: `Schema:\n${JSON.stringify(schema)}\n\nAnswer:\n${text}`,
             outputSchema: schema,
+            runId,
             shouldAbort: () => signal.aborted,
           },
         );
@@ -388,7 +389,7 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
         return { status: 'failed', error: first.error?.message ?? 'The helper stopped before it answered.' };
       }
       if (!request.outputSchema) return { status: 'completed', outputText: first.outputText };
-      const settled = await settleSchema(signal, touch, first.outputText);
+      const settled = await settleSchema(signal, touch, first);
       if (settled.ok) return { status: 'completed', outputText: settled.text };
       schemaFailure = settled.error;
       return { status: 'failed', error: settled.error };

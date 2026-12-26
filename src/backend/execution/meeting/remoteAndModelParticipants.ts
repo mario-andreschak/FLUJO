@@ -1,5 +1,3 @@
-import { setTimeout as pause } from 'node:timers/promises';
-import { tryAgainMs } from '@/backend/services/a2a/client';
 import { a2aPeerIsThere } from '@/backend/services/a2a/peers';
 import { fleetFetch } from '@/backend/services/fleet/client';
 import { problemFrom } from '@/backend/services/fleet/errors';
@@ -16,7 +14,7 @@ import { deleteCopiedChat, loadCopiedChat } from '@/backend/services/meetings/st
 import { chatAbove } from './participantTargets';
 import { modelService } from '@/backend/services/model';
 import { A2A_UNREACHABLE_STATUS } from '@/shared/a2aModels';
-import type { FleetRunInfo, FleetRunNotice } from '@/shared/fleetModels';
+import { FLEET_UNREACHABLE_STATUS, type FleetRunInfo } from '@/shared/fleetModels';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { UsageTotals } from '@/shared/types/execution/events';
 import type { ModelMediaPart } from '@/shared/types/model/media';
@@ -60,16 +58,9 @@ export function textFromMessage(message: FlujoChatMessage): string {
     .trim();
 }
 
-const NO_ANSWER: Partial<Record<FleetRunNotice, (machine: string) => string>> = {
-  'awaiting-approval': (machine) => `${machine} waits for a tool approval before it can answer. Open this run on ${machine} and approve or reject the tool there, then ask again.`,
-  stopped: (machine) => `The run was stopped on ${machine} before it answered. Ask again to get its answer.`,
-  paused: (machine) => `The run is paused on ${machine}. Open it there to let it go on, then ask again.`,
-  'cut-off': (machine) => `The connection to ${machine} ended before its answer arrived. Ask again to get it.`,
-};
-
 /**
- * What a finished participant run contributes: its last answer, or the reason there is none. An answer whose run did
- * not finish carries that reason in its own words, so the other participants and the chat it came from do not take
+ * What a finished participant run contributes: its last answer, or the reason there is none. An answer whose run waits
+ * for a person carries that reason in its own words, so the other participants and the chat it came from do not take
  * half an answer for a whole one.
  */
 export function participantTurnOutcome(
@@ -77,11 +68,15 @@ export function participantTurnOutcome(
   previousIds: ReadonlySet<string>,
   seat: { participantId: string; turnId: string },
 ): ParticipantTurnOutcome {
-  if (result.status === 'error') throw new Error(result.error?.message ?? 'Participant flow failed.');
   const turn = result.messages.filter((message) => !previousIds.has(message.id));
   const answers = turn.filter((message) => message.role === 'assistant').reverse();
   const answer = finalAnswerOfTurn(turn, result.sharedState.handoffTargetTypes);
   const fleetRun = (answer ?? answers[0])?.fleetRun;
+  if (result.status === 'error') {
+    const error = result.error?.message ?? 'Participant flow failed.';
+    if (!fleetRun) throw new Error(error);
+    return { ...seat, content: '', actions: [], usage: result.usage, error, fleetRun };
+  }
   const actions = [...(result.sharedState.meetingTurn?.actions ?? [])];
   const outcome: ParticipantTurnOutcome = {
     ...seat,
@@ -93,7 +88,7 @@ export function participantTurnOutcome(
   };
   const reason = result.status === 'awaiting_tool_approval'
     ? 'This participant waits for a tool approval. Open its conversation to approve or reject the tool, then ask again.'
-    : fleetRun?.notice && NO_ANSWER[fleetRun.notice]?.(fleetRun.machineName);
+    : undefined;
   if (!reason) return outcome;
   if (!outcome.content && !outcome.media?.length && !actions.length) return { ...outcome, error: reason };
   return { ...outcome, content: [outcome.content, `[This answer is not finished: ${reason}]`].filter(Boolean).join('\n\n') };
@@ -151,7 +146,7 @@ export async function withLivenessChecks<T>(
     goOnAfterMs?: number;
     quietMs?: number;
   },
-  run: (signal: AbortSignal, report: (reachable: boolean) => void) => Promise<T>,
+  run: (signal: AbortSignal) => Promise<T>,
 ): Promise<T> {
   const quietMs = turn.quietMs ?? QUIET_BEFORE_ASKING_MS;
   const goOnAfterMs = turn.goOnAfterMs ?? Infinity;
@@ -183,7 +178,7 @@ export async function withLivenessChecks<T>(
   };
   const unsubscribe = executionEventBus.subscribe(turn.conversationId, (event) => {
     if (event.type === 'model:status') {
-      if (event.kind === A2A_UNREACHABLE_STATUS) report(event.state === 'back');
+      if (event.kind === A2A_UNREACHABLE_STATUS || event.kind === FLEET_UNREACHABLE_STATUS) report(event.state === 'back');
       return;
     }
     report(true);
@@ -191,7 +186,7 @@ export async function withLivenessChecks<T>(
   });
   listen();
   try {
-    const result = await run(AbortSignal.any([turn.signal, gone.signal]), report);
+    const result = await run(AbortSignal.any([turn.signal, gone.signal]));
     if (gone.signal.aborted) throw gone.signal.reason;
     return result;
   } catch (error) {
@@ -205,48 +200,14 @@ export async function withLivenessChecks<T>(
 
 const MACHINE_CHECK_MS = 30_000;
 
-/**
- * Whether a linked machine is there (any answer counts), away and may come back, or lost, such as one that is no longer
- * linked: waiting does not bring that one back. `wake` wakes a machine that sleeps when it has nothing to do.
- */
-async function stateOfMachine(machineId: string, wake = false): Promise<'there' | 'away' | 'lost'> {
+/** Whether a linked machine is there: any answer counts. One that is lost, such as one that is no longer linked, is not waited for either. */
+async function machineIsThere(machineId: string): Promise<boolean> {
   try {
-    const answer = await fleetFetch(machineId, '/v1/models', { background: !wake, timeoutMs: MACHINE_CHECK_MS });
+    const answer = await fleetFetch(machineId, '/v1/models', { background: true, timeoutMs: MACHINE_CHECK_MS });
     await answer.body?.cancel();
-    return 'there';
+    return true;
   } catch (error) {
-    return isPassingProblem(problemFrom(error)) ? 'away' : 'lost';
-  }
-}
-
-/**
- * Runs a turn on a linked machine. When the machine goes away before it has answered, it is asked again once it is back;
- * when only the line broke, it is asked once more at once.
- */
-async function runOnMachine(
-  machineId: string,
-  run: () => Promise<FlowRunResult>,
-  signal: AbortSignal,
-  report: (reachable: boolean) => void,
-): Promise<FlowRunResult> {
-  let tries = 0;
-  let askedAgainWhileThere = false;
-  for (;;) {
-    const result = await run();
-    const cutOff = result.messages.findLast((message) => message.fleetRun)?.fleetRun?.notice === 'cut-off';
-    if (!(cutOff || result.status === 'error') || signal.aborted) return result;
-    const state = await stateOfMachine(machineId);
-    if (state !== 'away') {
-      if (state === 'lost' || !cutOff || askedAgainWhileThere) return result;
-      askedAgainWhileThere = true;
-      continue;
-    }
-    report(false);
-    do {
-      tries += 1;
-      await pause(tryAgainMs(tries), undefined, { signal, ref: false });
-    } while (await stateOfMachine(machineId, true) === 'away');
-    report(true);
+    return !isPassingProblem(problemFrom(error));
   }
 }
 
@@ -318,7 +279,7 @@ export async function runModelParticipantTurn(params: {
     meetingTurn: { turnId, roundId: round.id, actions: before.goesOnWith ?? [] },
   });
   const { fleet, a2a } = participant;
-  const isThere = fleet ? async () => await stateOfMachine(fleet.machineId) !== 'away' : a2a ? () => a2aPeerIsThere(a2a.peerId) : undefined;
+  const isThere = fleet ? () => machineIsThere(fleet.machineId) : a2a ? () => a2aPeerIsThere(a2a.peerId) : undefined;
   const result = isThere
     ? await withLivenessChecks({
         conversationId: participant.conversationId,
@@ -327,7 +288,7 @@ export async function runModelParticipantTurn(params: {
         isThere,
         onReachable,
         ...(meeting.mode === 'consult' ? {} : { goOnAfterMs: GONE_BEFORE_GOING_ON_MS }),
-      }, (signal, report) => (fleet ? runOnMachine(fleet.machineId, () => run(signal), signal, report) : run(signal)))
+      }, run)
     : await run(abortSignal);
   const outcome = participantTurnOutcome(result, previousIds, { participantId: participant.id, turnId });
   if (!existing) await copiedChatIsUsed(participant);

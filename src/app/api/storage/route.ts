@@ -40,6 +40,7 @@ const RESERVED_INTERNAL_KEYS = new Set<StorageKey>([
   StorageKey.FACTORY_FLEETS,
   // Clearing it would bring back a subscription model the person deleted (#1740).
   StorageKey.SUBSCRIPTION_AUTO_SETUP,
+  StorageKey.SAVED_CHATS_TIDIED,
   // Their own routes check who may allow the screen, what the administrator set and the shape of the value.
   StorageKey.AGENT_PERMISSIONS,
   StorageKey.TOOL_PERMISSIONS,

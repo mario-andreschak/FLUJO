@@ -24,7 +24,7 @@ let post: jest.Mock;
 beforeEach(() => {
   changes = [change()];
   shown = detail();
-  post = jest.fn(() => ({ status: 200, body: { ok: true } }));
+  post = jest.fn(() => ({ status: 200, body: { filesLeft: [] } }));
   global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
     const { status, body } = init?.method === 'POST' ? post(url, JSON.parse(String(init.body)))
       : { status: 200, body: String(url).endsWith('/changes') ? { changes } : shown };
@@ -33,6 +33,20 @@ beforeEach(() => {
 });
 
 const show = (node: React.ReactNode) => render(<I18nProvider>{node}</I18nProvider>);
+
+it('says that the work of the other machine still goes on, until it has ended', async () => {
+  const files = { id: `files-${'b'.repeat(40)}`, kind: 'files', itemId: 'C:/garden', name: 'garden' } as const;
+  changes = [change({ ...files, goesOn: true })];
+  shown = detail({ ...files, goesOn: true, values: [], patch: '' });
+  const view = show(<MachineChangesList onNotice={jest.fn()} />);
+  fireEvent.click(await screen.findByText(/^Changed by Studio PC, .* · still at work$/));
+  expect(await screen.findByText(/^The work of Studio PC, or a program it started here, still goes on\./)).toBeInTheDocument();
+  view.unmount();
+  shown = detail({ ...files, values: [], patch: '' });
+  show(<MachineChangesList onNotice={jest.fn()} />);
+  fireEvent.click(await screen.findByText(/still at work$/));
+  await waitFor(() => expect(screen.queryByText(/still goes on/)).toBeNull());
+});
 
 describe('the mark on a card', () => {
   it('names the machine, shows the difference and takes it back with one click, then lets the page load again', async () => {
@@ -97,6 +111,23 @@ describe('the list on the Fleet page', () => {
     expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Keep it' }));
     await waitFor(() => expect(onNotice).toHaveBeenCalledWith('"site" stays as it is.'));
+  });
+
+  it('names the files that could not be put back, and tries them again', async () => {
+    const folder = change({ id: `files-${'b'.repeat(40)}`, kind: 'files', itemId: '/work/site', name: 'site' });
+    changes = [folder];
+    shown = { ...folder, values: [], canUndo: true, patch: '-old\n+new' };
+    const onNotice = jest.fn();
+    show(<MachineChangesList onNotice={onNotice} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Files in "site"/ }));
+    await screen.findByText('-old');
+    post.mockReturnValueOnce({ status: 200, body: { filesLeft: ['plan.docx'] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText(/^These files could not be put back: plan\.docx\. Another program/)).toBeInTheDocument();
+    expect(onNotice).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(onNotice).toHaveBeenCalledWith('"site" is back to how it was.'));
+    expect(post).toHaveBeenCalledTimes(2);
   });
 
   it('draws a very long difference in few pieces and says what else an undo of files takes back', async () => {
