@@ -107,6 +107,7 @@ export const MCP_FIELDS = {
   _buildCommand: 'copy',
   _installCommand: 'copy',
   source: 'copy',
+  installedByItself: 'drop',
   icons: 'copy',
   hostPathAccess: 'drop',
   exposeAsMcpServer: 'drop',

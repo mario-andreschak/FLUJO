@@ -10,7 +10,9 @@ import {
   type AgentPermissionView,
   type ScreenUnavailable,
 } from '@/shared/agentPermissions';
+import { mayUseTool } from '@/shared/utils/enabledTools';
 import { abortable } from '@/utils/abortable';
+import type { FlowShape } from '@/utils/shared/flowApproval';
 import { loadItem, runInWriteChain, saveItem } from '@/utils/storage/backend';
 import { getExposureMode } from '@/utils/http/exposureMode';
 import { isParkAbortSignal } from '@/backend/execution/flow/cancellation';
@@ -20,7 +22,7 @@ import { askQuestions, isAllowed } from '@/backend/execution/flow/handlers/runQu
 import { askingChatOf } from '@/backend/execution/flow/pendingInputs';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { calledFromAnotherComputer } from '@/backend/services/accounts/outsideCaller';
-import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
+import { isBuiltInFlujoServer, linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { toolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
 import {
@@ -176,11 +178,13 @@ async function askPerson(capability: AgentCapability, conversationId: string | u
   const question = open.get(capability) ?? ask(capability, state, chatId, everyone);
   open.set(capability, question);
   question.callers += 1;
+  const goOn = toolCallOfRun()?.pauseLimit?.();
   try {
     const verdict = await abortable(question.verdict, signal);
     signal?.throwIfAborted();
     return verdict;
   } finally {
+    goOn?.();
     question.callers -= 1;
     if (!question.callers) {
       if (open.get(capability) === question) open.delete(capability);
@@ -222,6 +226,21 @@ export async function permissionRefusal(
   if (capability === 'browser' && permission.everyone) return null;
   const verdict = await askPerson(capability, conversationId, signal);
   return verdict === 'allowed' ? null : REFUSALS[verdict];
+}
+
+/** Tells which agents have to ask before they use the browser: they reach it, and nobody allowed it to them yet. */
+export async function asksForBrowser(): Promise<(flow: FlowShape) => boolean> {
+  const { everyone, agents } = (await readPermissions()).browser;
+  if (everyone || administratorChoice('browser')) return () => false;
+  const { mcpService } = await import('@/backend/services/mcp');
+  const configs = await mcpService.loadServerConfigs();
+  const apps = new Map((Array.isArray(configs) ? configs : []).map((config) => [config.name, config]));
+  return (flow) => !agents.includes(flow?.id ?? '') && (flow?.nodes ?? []).some(({ type, data }) => {
+    if (type !== 'mcp') return false;
+    const { boundServer, enabledTools } = (data?.properties ?? {}) as { boundServer?: string; enabledTools?: unknown };
+    const app = apps.get(boundServer ?? '');
+    return isShippedBrowser(app) || (isBuiltInFlujoServer(app ?? null) && mayUseTool(enabledTools, 'call_mcp_tool'));
+  });
 }
 
 /**

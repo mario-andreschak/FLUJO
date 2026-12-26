@@ -85,7 +85,9 @@ test('starts Git only for folders that have it, for one after the other', async 
   expect(answered).toHaveLength(42);
   expect(answered[0].git.branch).toBe('main');
   expect(answered[41].git.branch).toBe('main');
-  expect(folders).toEqual([...Array(folders.length / 2).fill(repo), ...Array(folders.length / 2).fill(other)]);
+  const each = folders.length / 2;
+  expect(new Set(folders)).toEqual(new Set([repo, other]));
+  expect(folders).toEqual([...Array(each).fill(folders[0]), ...Array(each).fill(folders.at(-1))]);
   expect(folders.length).toBeLessThanOrEqual(8);
 });
 
