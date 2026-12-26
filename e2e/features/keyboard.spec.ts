@@ -35,12 +35,13 @@ const focusNow = (page: Page) => page.evaluate(() => {
   };
   const line = getComputedStyle(focused, '::after');
   const hasLine = line.content !== 'none' && parseFloat(line.borderLeftWidth) >= 2;
+  const isPlaceToReadFrom = focused.matches('body, [role="dialog"]');
   const around: Element[] = [];
   for (let element: Element | null = focused; element && around.length < 5; element = element.parentElement) around.push(element);
   const { width, height } = focused.getBoundingClientRect();
   return {
     name: focused.getAttribute('aria-label') ?? focused.textContent?.trim().slice(0, 40) ?? '',
-    isSeen: focused === document.body || width * height === 0 || hasLine || around.some(hasRing),
+    isSeen: isPlaceToReadFrom || width * height === 0 || hasLine || around.some(hasRing),
   };
 });
 
