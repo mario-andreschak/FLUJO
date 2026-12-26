@@ -48,7 +48,7 @@ export const isSameFolder = (a: ChatSetup['folder'] | null, b: ChatSetup['folder
   a && b ? sameFilesystemPath(a.path, b.path) : !a && !b;
 
 /** `null` is no folder at all. A project that is gone by now stays the choice, and then means no folder too. */
-async function setFolderOfChat(conversationId: string, folder: ChatProjectBinding | null): Promise<void> {
+export async function setFolderOfChat(conversationId: string, folder: ChatProjectBinding | null): Promise<void> {
   await writeChatProjectRecord(conversationId, folder ?? 'none');
   tellConversationIndex({ type: 'folder:changed', conversationId });
 }

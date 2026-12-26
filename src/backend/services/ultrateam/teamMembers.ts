@@ -4,6 +4,9 @@ import type { ModelReasoningEffort } from '@/shared/types/model/provider';
 import type { UltrateamMachineChoice, UltrateamStartResponse } from '@/shared/types/ultrateam';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { getLink, listLinks } from '@/backend/services/fleet/links';
+import { placeInFolder, setFolderOfChat } from '@/backend/services/projects/chatFolder';
+import type { ChatProjectBinding } from '@/backend/services/projects/chatProjectBindings';
+import { WorkspaceMutationError } from '@/utils/workspace';
 import { isQuickChatEnabled } from '@/backend/services/workspace/modelAccess';
 import { getMeeting } from '@/backend/services/meetings/store';
 import { MeetingActionError, meetingWorkCaller } from '@/backend/execution/meeting/meetingAccess';
@@ -359,6 +362,14 @@ async function startMeetingTeam(raw: Record<string, unknown>, motionId: string |
   });
 }
 
+async function folderForTeam(folder: unknown): Promise<ChatProjectBinding | null> {
+  const { set, value } = stringChange(folder, 'folder');
+  if (!set || !value) return null;
+  return placeInFolder(value).catch((error: unknown) => {
+    throw error instanceof WorkspaceMutationError ? new UltrateamActionError(error.message, 409) : error;
+  });
+}
+
 function noTeamModel(wanted: string | undefined): UltrateamActionError {
   return new UltrateamActionError(wanted ? `There is no AI called "${wanted}" here.` : 'This FLUJO has no AI that can use tools yet. Add one on the Models page first.', 409);
 }
@@ -383,7 +394,9 @@ export async function startUltrateamTeam(input: unknown, options: { motionId?: s
     const wanted = lead.model ?? team.members.find((member) => member.model && !member.machineId)?.model;
     const model = await resolveTeamModel(wanted);
     if (!model) throw noTeamModel(wanted);
+    const folder = await folderForTeam(raw.folder);
     conversationId = await createTeamChat({ title: (title.set && title.value) || `Team: ${team.goal.split('\n')[0].slice(0, 80)}`, modelId: model.id, agentTools: true });
+    await setFolderOfChat(conversationId, folder);
   }
   const record = await startUltrateam(conversationId, team, title.set && title.value ? { title: title.value } : {});
   enableUltrateamChat(conversationId);

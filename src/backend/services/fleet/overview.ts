@@ -523,6 +523,13 @@ function knownMachineView(link: FleetLinkRecord, myPublicKey: string): FleetMach
   return asOf ? { ...view, asOf } : view;
 }
 
+function teamsOf(peer: MachineAnswer['peer'], state: FleetMachineState): FleetSwarmSummary[] {
+  const teams = peer?.value?.swarms ?? [];
+  if (state !== 'offline' || !peer?.valueAt) return teams;
+  const asOf = new Date(peer.valueAt).toISOString();
+  return teams.map(team => ({ ...team, asOf }));
+}
+
 function viewOf(link: FleetLinkRecord, myPublicKey: string, answer: Omit<MachineAnswer, 'at'>): FleetMachineView {
   const { state: managedState, cost } = answer.managed ?? {};
   const peer = isAsleep(managedState) ? undefined : answer.peer;
@@ -552,7 +559,7 @@ function viewOf(link: FleetLinkRecord, myPublicKey: string, answer: Omit<Machine
     ...(description ? { resources: description.counts, goesOnAfterRestart: description.goesOnAfterRestart } : {}),
     ...(peer?.slow ? { slowDescriptionAt: new Date(peer.valueAt ?? peer.at).toISOString() } : {}),
     ...(description && isWorkStillRead(description) ? { stillReading: true } : {}),
-    swarms: description?.swarms ?? [],
+    swarms: teamsOf(peer, state),
     controls: controlsFor(link, state),
     ...(problem ? { problem } : {}),
     ...(told ? { told } : {}),

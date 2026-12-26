@@ -168,6 +168,7 @@ export function validateTeamStart(value: unknown): FleetTeamStartRequest {
     ...(body.checklist ? { checklist: body.checklist } : {}),
     ...(typeof body.title === 'string' && body.title ? { title: body.title } : {}),
     ...(typeof body.conversationId === 'string' && body.conversationId ? { conversationId: body.conversationId } : {}),
+    ...(typeof body.folder === 'string' && body.folder ? { folder: body.folder } : {}),
   };
 }
 

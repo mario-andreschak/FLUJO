@@ -1,5 +1,6 @@
 import type { TeamEvent } from 'flujo-factory/team';
 import type { UltrateamView } from '@/shared/types/ultrateam';
+import { folderOfChat } from '@/backend/services/projects/chatFolder';
 import { listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import { addHandIn } from './handIn';
 import { addTaskChanges } from './taskChanges';
@@ -40,5 +41,6 @@ export async function viewUltrateam(record: UltrateamRecord, changesOf?: string)
       ...(event.replyTo ? { replyTo: event.replyTo } : {}),
       at: event.at,
     }));
-  return { ...view, messages, waitingCalls: listPendingToolCalls(record.conversationId).map((call) => call.id) };
+  const folder = await folderOfChat(record.conversationId) ?? null;
+  return { ...view, folder, messages, waitingCalls: listPendingToolCalls(record.conversationId).map((call) => call.id) };
 }

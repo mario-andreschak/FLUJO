@@ -103,7 +103,8 @@ describe('askMachine', () => {
 describe('teams on another machine', () => {
   it('starts a team through the other machine\'s team API', async () => {
     jest.mocked(fleetJson).mockResolvedValue({ teamId: TEAM, conversationId: 'c-9' });
-    const request = validateTeamStart({ goal: 'Ship it', members: [{ name: 'Ada', role: 'tests', model: 'Qwen' }], checklist: ['green'] });
+    const request = validateTeamStart({ goal: 'Ship it', members: [{ name: 'Ada', role: 'tests', model: 'Qwen' }], checklist: ['green'], folder: '/home/me/docs' });
+    expect(request.folder).toBe('/home/me/docs');
     expect(await startTeamOn(MACHINE, request)).toEqual({ machineId: MACHINE, teamId: TEAM, conversationId: 'c-9' });
     expect(fleetJson).toHaveBeenCalledWith(MACHINE, '/api/ultrateam', expect.objectContaining({ method: 'POST' }));
     expect(JSON.parse(jest.mocked(fleetJson).mock.calls[0][2]!.body as string)).toEqual(request);

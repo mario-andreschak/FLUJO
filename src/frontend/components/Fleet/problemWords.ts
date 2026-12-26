@@ -65,10 +65,12 @@ export function clockWords(aheadMs: number | undefined, machine: string | undefi
 
 export const isDisconnected = (code: FleetErrorCode): boolean => code === 'NOT_LINKED' || code === 'LINK_REVOKED';
 
+export const isAway = (code: FleetErrorCode | undefined): boolean => code === 'PEER_UNREACHABLE' || code === 'PEER_TIMEOUT';
+
 /** What is wrong with a machine, in one sentence with its name. */
 export function machineProblem(code: FleetErrorCode, machine: string, t: Translator): string {
   if (isDisconnected(code)) return t('fleet.notConnected', { machine });
-  return code === 'PEER_UNREACHABLE' || code === 'PEER_TIMEOUT' ? t('fleet.away', { machine }) : `${machine}: ${t((PROBLEM_KEYS[code] ?? PROBLEM_KEYS.INTERNAL).message)}`;
+  return isAway(code) ? t('fleet.away', { machine }) : `${machine}: ${t((PROBLEM_KEYS[code] ?? PROBLEM_KEYS.INTERNAL).message)}`;
 }
 
 /** Why an app on another machine cannot be used right now. */

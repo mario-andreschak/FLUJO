@@ -13,6 +13,15 @@ jest.mock('@/backend/services/fleet/links', () => ({
   getLink: async (id: string) => links.get(id) ?? null,
   listLinks: async () => [...links.values()].filter((link) => !link.revokedAt),
 }));
+const folders = new Map<string, string | null>();
+jest.mock('@/backend/services/projects/chatFolder', () => ({
+  placeInFolder: async (folder: string) => {
+    const { WorkspaceMutationError } = jest.requireActual('@/utils/workspace');
+    if (folder === '/gone') throw new WorkspaceMutationError('WORKSPACE_INVALID_ROOTS', 'That folder is not a project of this workspace.');
+    return folder;
+  },
+  setFolderOfChat: async (id: string, folder: string | null) => { folders.set(id, folder); },
+}));
 const createTeamChat = jest.fn(async () => 'new-chat');
 const resolveTeamModel = jest.fn(async (ref?: string) => (ref === 'missing' ? null : { id: ref ?? 'first-model' }));
 jest.mock('@/backend/services/ultrateam/teamChat', () => ({
@@ -293,6 +302,12 @@ describe('changing an Ultrateam while it works (#1870, #1880, #1889)', () => {
       const started = await startUltrateamTeam({ goal: 'Write a guide', members, title: 'Guide team' });
       expect(started.conversationId).toBe('new-chat');
       expect(createTeamChat).toHaveBeenCalledWith({ title: 'Guide team', modelId: 'smart', agentTools: true });
+      expect(folders).toEqual(new Map([['new-chat', null]]));
+      await startUltrateamTeam({ goal: 'Write a guide', members, folder: '/projects/docs' });
+      expect(folders.get('new-chat')).toBe('/projects/docs');
+      createTeamChat.mockClear();
+      await refused(startUltrateamTeam({ goal: 'x', members, folder: '/gone' }), /not a project/, 409);
+      expect(createTeamChat).not.toHaveBeenCalled();
       expect(records.get(started.teamId)).toMatchObject({ conversationId: 'new-chat', title: 'Guide team', goal: 'Write a guide', status: 'working' });
       expect(records.get(started.teamId)!.members[1]).toMatchObject({ effort: 'high' });
     });

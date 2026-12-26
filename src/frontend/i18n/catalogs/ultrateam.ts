@@ -236,6 +236,15 @@ export const ultrateamMessageRows = {
     "Não foi possível ler a equipe: {error}",
     "无法读取团队：{error}",
   ],
+  'ultrateam.view.away': [
+    '{machine} is not reachable. This is how it stood at {time}.',
+    'No se puede contactar con {machine}. Así estaba a las {time}.',
+    '{machine} ist nicht erreichbar. So stand es um {time}.',
+    '{machine} est injoignable. Voici où on en était à {time}.',
+    '{machine} non è raggiungibile. Questa era la situazione alle {time}.',
+    '{machine} não está acessível. Era assim às {time}.',
+    '无法连接到 {machine}。这是 {time} 时的情况。',
+  ],
   "ultrateam.view.historyFailed": [
     "The team’s history could not be read: {error}",
     "No se pudo leer el historial del equipo: {error}",

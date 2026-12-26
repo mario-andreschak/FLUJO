@@ -499,6 +499,8 @@ export interface FleetSwarmSummary {
   updatedAt?: string;
   /** The workspace an Ultrateam belongs to, when it is not the default one (open it with `?workspace=`). */
   workspace?: string;
+  /** Its machine does not answer now: everything here is from then. */
+  asOf?: string;
 }
 
 export type FleetAccountStatus = 'linked' | 'invalid' | 'unchecked';
@@ -1029,6 +1031,8 @@ export interface FleetTeamStartRequest {
   checklist?: string[];
   title?: string;
   conversationId?: string;
+  /** A folder of that machine. Left out: none. */
+  folder?: string;
 }
 
 export interface FleetTeamStartResult {

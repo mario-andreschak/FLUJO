@@ -48,6 +48,7 @@ export default function TeamDetails({ team, page, factoryTree, onProblem, onShow
       teamId={swarmId}
       workspace={workspace}
       machineId={isHere ? undefined : machineId}
+      title={team.title}
       about={about}
       more={more}
       onChanged={() => { void refresh(); }}

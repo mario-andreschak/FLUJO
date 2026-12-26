@@ -143,6 +143,8 @@ export interface UltrateamView {
   title?: string;
   goal: string;
   status: UltrateamViewStatus;
+  /** Where it works, `null` for no folder. An older machine does not say it. */
+  folder?: { path: string; name: string; branch?: string } | null;
   pausedBy?: 'person' | 'chat-stopped';
   createdAt: number;
   finishedAt?: number;
@@ -171,6 +173,13 @@ export interface UltrateamMachineChoice {
   name: string;
 }
 
+/** `GET /api/ultrateam/models`: what a team on one machine can use. */
+export interface UltrateamChoices {
+  models: UltrateamModelChoice[];
+  /** The folders a team started there can work in. An older machine does not say them and cannot take one. */
+  folders?: Array<{ path: string; name: string }>;
+}
+
 export interface UltrateamModelChoice {
   id: string;
   name: string;
@@ -194,8 +203,10 @@ export interface UltrateamStartRequest {
   members: UltrateamMemberInput[];
   checklist?: string[];
   title?: string;
-  /** The chat the team reports to; a new chat is created when it is left out (unless meetingId is provided). */
+  /** The chat the team reports to, in whose folder it works; a new chat is created when it is left out (unless meetingId is provided). */
   conversationId?: string;
+  /** The folder a new chat works in, and with it the team. Left out: none. */
+  folder?: string;
   /** Optional meeting or consult the team reports to as a breakout team. */
   meetingId?: string;
 }
