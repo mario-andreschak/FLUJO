@@ -37,6 +37,8 @@ import {
   createNegotiatingTransport,
   getStdioOAuthMrtrController,
 } from "@/backend/services/mcp/negotiatingClient";
+import { listServerPrompts } from "@/backend/services/mcp/prompts";
+import { listServerResources, listServerResourceTemplates } from "@/backend/services/mcp/resources";
 import type { MCPServerConfig, MCPStdioConfig } from "@/shared/types/mcp";
 import { installTrustedHostProfile } from './fixtures/trustedHostProfile';
 import { fingerprintTrustedHostExecutable } from './fixtures/trustedHostFingerprint';
@@ -201,13 +203,15 @@ describe("v2 factories", () => {
     await client.close();
   });
 
-  it("leaves the terminal alone when a server has no prompts", async () => {
+  it("does not ask a server for what it has not, and so says nothing in the terminal", async () => {
     const debug = jest.spyOn(console, "debug").mockImplementation(() => undefined);
     const client = createNegotiatingClient(stdio());
     const server = new Server({ name: "srv", version: "1" }, { capabilities: { tools: {} } });
     const [clientSide, serverSide] = V2InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(serverSide), client.connect(clientSide as never)]);
-    expect(await client.listPrompts()).toEqual({ prompts: [] });
+    expect(await listServerPrompts(client, "srv")).toEqual({ prompts: [] });
+    expect(await listServerResources(client, "srv")).toEqual({ resources: [] });
+    expect(await listServerResourceTemplates(client, "srv")).toEqual({ resourceTemplates: [] });
     expect(debug).not.toHaveBeenCalled();
     debug.mockRestore();
     await client.close();
