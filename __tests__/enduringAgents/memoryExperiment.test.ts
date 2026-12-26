@@ -33,12 +33,13 @@ const candidate = (
 
 function score(
   item: MemoryRankingCandidate,
-  terms: readonly string[],
+  hits: readonly number[],
   variant = CURRENT_MEMORY_VARIANT,
 ): number {
   return scoreMemoryCandidate({
     item,
-    terms,
+    query: 'release',
+    hits,
     core: false,
     asOf,
     weights: variant.ranking,
@@ -50,12 +51,12 @@ describe('memory ranking experiment harness (issue #466)', () => {
     const baselineCandidate = candidate();
     expect(scoreMemoryCandidate({
       item: baselineCandidate,
-      terms: ['release'],
+      hits: [1],
       core: false,
       asOf,
     })).toBe(scoreMemoryCandidate({
       item: baselineCandidate,
-      terms: ['release'],
+      hits: [1],
       core: false,
       asOf,
       weights: MEMORY_RANKING_WEIGHTS,
@@ -63,7 +64,6 @@ describe('memory ranking experiment harness (issue #466)', () => {
 
     const [result] = runMemoryExperiment(fixture, [CURRENT_MEMORY_VARIANT]);
 
-    expect(result.mode).toBe('lexical-only');
     expect(result.queryOutcomes.every((outcome) => (
       outcome.hit && outcome.exactOrderMatch !== false
     ))).toBe(true);
@@ -147,12 +147,12 @@ describe('memory ranking experiment harness (issue #466)', () => {
       .toBeGreaterThan(score(candidate({ importance: 1 }), []));
     expect(score(candidate({ confidence: 1 }), [], variants.confidence))
       .toBeGreaterThan(score(candidate({ confidence: 1 }), []));
-    expect(score(candidate({ content: 'release' }), ['release'], variants.exact))
-      .toBeGreaterThan(score(candidate({ content: 'release' }), ['release']));
-    expect(score(baselineItem, ['release'], variants.hit))
-      .toBeGreaterThan(score(baselineItem, ['release']));
-    expect(score(baselineItem, ['release', 'stable'], variants.coverage))
-      .toBeGreaterThan(score(baselineItem, ['release', 'stable']));
+    expect(score(candidate({ content: 'release' }), [1], variants.exact))
+      .toBeGreaterThan(score(candidate({ content: 'release' }), [1]));
+    expect(score(baselineItem, [1], variants.hit))
+      .toBeGreaterThan(score(baselineItem, [1]));
+    expect(score(baselineItem, [1, 1], variants.coverage))
+      .toBeGreaterThan(score(baselineItem, [1, 1]));
     expect(score(candidate({ updatedAt: asOf - 180 * day }), [], variants.recency))
       .toBeGreaterThan(score(candidate({ updatedAt: asOf - 180 * day }), []));
     expect(score(baselineItem, [], variants.trust))

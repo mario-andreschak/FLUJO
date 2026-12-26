@@ -5,7 +5,8 @@ import { z } from 'zod';
 import { PersonaDeletionTombstoneSchema, type PersonaDeletionTombstone } from '@/shared/types/enduringAgent';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { writeFileAtomic } from '@/utils/storage/backend';
-import { assertValidWorkspaceName, getCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
+import { assertValidWorkspaceName, getCurrentWorkspace, getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
+import { UnchangedAnswers } from '@/utils/unchangedAnswer';
 import { PersonaRecoveryFileReader } from './personaRecoveryFiles';
 import { canonicalJson } from './behaviorRevisions';
 import { personaDeletionTombstoneId } from './ids';
@@ -58,8 +59,13 @@ export async function forgetRecoveredPersonaDeletion(personaId: string): Promise
   await withWorkspaceMutation(() => writeFileAtomic(path.join(root, ORIGIN_FILE), JSON.stringify({ ...origins, tombstones })));
 }
 
+const recoveredTombstones = new UnchangedAnswers<PersonaDeletionTombstone | null>();
+
 /** Only examine origin evidence physically installed in the selected workspace. */
-export async function getRecoveredPersonaDeletionTombstone(personaId: string): Promise<PersonaDeletionTombstone | null> {
+export const getRecoveredPersonaDeletionTombstone = (personaId: string): Promise<PersonaDeletionTombstone | null> =>
+  recoveredTombstones.ask(workspaceCacheKey('recovered-persona-deletion', personaId), () => readRecoveredTombstone(personaId));
+
+async function readRecoveredTombstone(personaId: string): Promise<PersonaDeletionTombstone | null> {
   const reader = new PersonaRecoveryFileReader(getWorkspaceDataDir());
   const stored = await reader.read(ORIGIN_FILE);
   if (!stored) {

@@ -3,6 +3,6 @@ process.argv.push(
   '--selectProjects',
   'node',
   '--runInBand',
-  '__tests__/enduringAgents/memorySemanticRecallPerf.test.ts',
+  '__tests__/enduringAgents/memoryRecallPerf.test.ts',
 );
 require('./run-local-jest.cjs').main();

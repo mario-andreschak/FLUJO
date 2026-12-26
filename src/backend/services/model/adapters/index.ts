@@ -1,5 +1,5 @@
 import type { Model } from '@/shared/types/model';
-import { guardHarnessAdapter } from '@/backend/services/harness/executionScope';
+import { guardHarnessAdapter, keepHarnessRequestsInside, recordHarnessRequests } from '@/backend/services/harness/executionScope';
 import { getModelConfigurationCapabilities, resolveModelAdapter } from '@/shared/types/model/provider';
 import type { CompletionAdapter, CompletionInput } from './types';
 import { OpenAiAdapter } from './openaiAdapter';
@@ -64,8 +64,15 @@ export type {
  * Gateway profiles also resolve older Chat Completions records to Responses.
  */
 export function getCompletionAdapter(model: Model, requiredRoute?: CompletionAdapterRoute): CompletionAdapter {
-  return guardHarnessAdapter(guardCutOffToolCalls(withoutUnusedTemperature(model, createCompletionAdapter(model, requiredRoute))));
+  const adapter = checkedAdapter(model, requiredRoute);
+  return model.fallbackPolicy ? keepHarnessRequestsInside(adapter) : guardHarnessAdapter(adapter);
 }
+
+const checkedAdapter = (model: Model, requiredRoute?: CompletionAdapterRoute): CompletionAdapter =>
+  guardCutOffToolCalls(withoutUnusedTemperature(model, createCompletionAdapter(model, requiredRoute)));
+
+/** One AI of a choice. That it does not answer is not the end: the next one is asked. */
+const adapterOfMember = (model: Model): CompletionAdapter => recordHarnessRequests(checkedAdapter(model), true);
 
 /**
  * A model without a Creativity control never receives a temperature, whoever
@@ -96,7 +103,7 @@ function createCompletionAdapter(model: Model, requiredRoute?: CompletionAdapter
   }
   switch (route) {
     case 'fallback-policy':
-      return denyAssessment(new FallbackAdapter(getCompletionAdapter));
+      return denyAssessment(new FallbackAdapter(adapterOfMember));
     case 'openrouter-media':
       return denyAssessment(new OpenRouterMediaAdapter());
     case 'azure':

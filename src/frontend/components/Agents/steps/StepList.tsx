@@ -46,6 +46,7 @@ function ForEveryStep({ selected }: { selected?: string }) {
 
 function Items({ items, selected, way, before }: { items: readonly ListItem[]; selected?: string; way?: Way; before?: FlowNode }) {
   const { t } = useI18n();
+  const { apps } = useAgentEditor();
   const last = items.at(-1);
   const lastStep = last?.kind === 'done' ? items.at(-2) : last;
   const end = lastStep?.kind === 'step' ? lastStep.step : undefined;
@@ -57,7 +58,7 @@ function Items({ items, selected, way, before }: { items: readonly ListItem[]; s
           return (
             <Box component="li" key={item.step.id}>
               <StepCard step={item.step} isSelected={selected === item.step.id} />
-              {next?.kind === 'step' && <Between name={stepName(item.step, t)} after={item.step.id} />}
+              {next?.kind === 'step' && <Between name={stepName(item.step, t, apps)} after={item.step.id} />}
             </Box>
           );
         }
@@ -85,7 +86,7 @@ function StepCard({ step, isSelected }: { step: FlowNode; isSelected: boolean })
   const editor = useAgentEditor();
   const actionsFor = useStepActions();
   const problem = stepProblem(step, editor, t);
-  const name = stepName(step, t);
+  const name = stepName(step, t, editor.apps);
   return (
     <Card isSelected={isSelected}>
       <ItemRow
@@ -123,8 +124,8 @@ function Between({ name, after }: { name: string; after: string }) {
 
 function BackTo({ to }: { to: FlowNode }) {
   const { t } = useI18n();
-  const { open } = useAgentEditor();
-  return <QuietButton onClick={() => open(to.id)} sx={{ textAlign: 'left' }}>{t('agentEdit.goesBackTo', { name: stepName(to, t) })}</QuietButton>;
+  const { apps, open } = useAgentEditor();
+  return <QuietButton onClick={() => open(to.id)} sx={{ textAlign: 'left' }}>{t('agentEdit.goesBackTo', { name: stepName(to, t, apps) })}</QuietButton>;
 }
 
 function WayGroup({ way, from, selected }: { way: Way; from: FlowNode; selected?: string }) {

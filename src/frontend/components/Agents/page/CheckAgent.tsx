@@ -15,7 +15,7 @@ import { checkAgent } from './whatIsMissing';
 /** Says what keeps the agent from working, and opens the step it is about. */
 export default function CheckAgent({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
-  const { agent, agents, open } = useAgentEditor();
+  const { agent, agents, apps, open } = useAgentEditor();
   const latest = useLatest({ agent, agents });
   const [issues, setIssues] = useState<FlowValidationIssue[] | 'checking' | 'failed'>('checking');
   const check = useCallback(() => checkAgent(latest.current.agent, latest.current.agents).then(setIssues, () => setIssues('failed')), [latest]);
@@ -34,7 +34,7 @@ export default function CheckAgent({ onClose }: { onClose: () => void }) {
             <ItemRow
               key={index}
               primary={localizeFlowIssue(issue, t)}
-              secondary={step && stepName(step, t)}
+              secondary={step && stepName(step, t, apps)}
               state={<StatusLabel state={issue.severity === 'error' ? 'failed' : 'needs-you'} label={t(`agentEdit.check.${issue.severity}`)} />}
               onSelect={step && (() => { open(step.id); onClose(); })}
             />

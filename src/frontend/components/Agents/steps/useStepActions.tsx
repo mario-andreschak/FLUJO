@@ -13,10 +13,10 @@ import { stepName } from './stepWords';
 /** What can be done with a step besides changing it. Undo brings everything back. */
 export function useStepActions(): (step: FlowNode) => MoreMenuItem[] {
   const { t } = useI18n();
-  const { agent, change, changeWithUndo, tellFailure, open } = useAgentEditor();
+  const { agent, apps, change, changeWithUndo, tellFailure, open } = useAgentEditor();
 
   const makeAgent = async (step: FlowNode) => {
-    const name = stepName(step, t);
+    const name = stepName(step, t, apps);
     const { made, asker } = stepAsAgent(agent, step.id, name);
     const saved = await flowService.addFlow(made);
     if (saved.success) changeWithUndo(current => mergeFlows(agent, asker, current).flow, name, t('agentEdit.makeAgent.done'));
@@ -32,6 +32,6 @@ export function useStepActions(): (step: FlowNode) => MoreMenuItem[] {
       open(copy?.id);
     } },
     ...(canBeAgent(agent, step.id) ? [{ key: 'agent', label: t('agentEdit.makeAgent'), onSelect: () => void makeAgent(step) }] : []),
-    { key: 'remove', label: t('agentEdit.remove'), onSelect: () => changeWithUndo(current => removeSteps(current, [step.id]), stepName(step, t), t('agentEdit.removed')) },
+    { key: 'remove', label: t('agentEdit.remove'), onSelect: () => changeWithUndo(current => removeSteps(current, [step.id]), stepName(step, t, apps), t('agentEdit.removed')) },
   ];
 }

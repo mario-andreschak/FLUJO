@@ -81,6 +81,7 @@ jest.mock('@/backend/services/enduringAgents/store', () => ({
 jest.mock('@/backend/services/model', () => ({ modelService: { getModel: async () => model } }));
 jest.mock('@/backend/services/originalOwner/store', () => ({
   readOriginalOwnerBook: async () => book,
+  readOriginalOwnerEnrollments: async () => book.enrollments,
   readOriginalOwnerRuns: async () => runs,
   addOriginalOwnerRun: async (run: OriginalOwnerRun) => { expect(bookLock.isHeld()).toBe(true); runs.push(run); },
   mutateOriginalOwnerBook: async <T>(_task: unknown, task: (value: OriginalOwnerBook) => Promise<T>): Promise<T> => {
@@ -320,6 +321,14 @@ it('preserves an existing claim creation time and appends a genuinely distinct r
   expect(runs).toHaveLength(2); expect(runs[0]).toEqual(prior);
   expect(runs[1]).toMatchObject({ id: authority.binding.originalRunId, runId: 'next-run' });
   expect(authority.binding.originalRunId).not.toBe(prior.id);
+});
+
+it('says in plain words that the owner account of a task is gone', async () => {
+  book.accounts = [];
+  await expect(captureOriginalOwnerAuthority(genuineRoot(), input())).rejects.toMatchObject({
+    code: 'original_owner_account_missing', message: expect.stringContaining('Connect its AI model again'),
+  });
+  expect(runs).toEqual([]);
 });
 
 it('leaves ordinary unenrolled tasks without a capability and separates captured Native authority', async () => {

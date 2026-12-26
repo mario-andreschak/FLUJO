@@ -6,6 +6,7 @@ import { withConversationLogReadAdmission } from '@/backend/execution/flow/conve
 import { readAhead } from '@/utils/readAhead';
 import { PlainFileReadError, readPlainFile, sameFile } from '@/utils/readPlainFile';
 import { isNotThere, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { noteFileChanged, noteFileOfAnswer } from '@/utils/unchangedAnswer';
 import { openPersonaRecordFolder, readPersonaRecordText, type PersonaRecordText } from './readPersonaRecord';
 import { PersonaShardIdentityError } from './personaShardIdentity';
 import { StorageKey } from '../../shared/types/storage';
@@ -127,6 +128,7 @@ const writeChains = chainHost.__flujoWriteChainsV1 ??= new Map();
 
 /** Reads a stored file, waiting out a short-lived lock by antivirus, the indexer or a writer's rename. */
 function readStoredText(filePath: string): Promise<string> {
+  noteFileOfAnswer(filePath);
   return retryTransientFileOperation(() => fs.readFile(filePath, 'utf8'), { label: 'storage-read' });
 }
 
@@ -337,6 +339,8 @@ export async function writeFileAtomic(filePath: string, content: string | Iterab
       // that exact value; only storage failures receive the durable I/O type.
       if (authorityFailed && error === authorityFailure) throw error;
       return io(async () => { throw error; });
+    } finally {
+      noteFileChanged(filePath);
     }
   });
 }
@@ -506,7 +510,7 @@ export async function clearItem(key: StorageKey): Promise<void> {
   await withWorkspaceMutation(async () => {
     await assertCredentialStoreReady(filePath);
     try {
-      await fs.unlink(filePath);
+      await fs.unlink(filePath).finally(() => noteFileChanged(filePath));
       tellStoredChange(key);
       log.verbose(`Successfully cleared item: ${filePath}`); // Added verbose log
     } catch (error) {
@@ -788,7 +792,7 @@ export async function saveShardedCollectionItem<T extends { id: string; personaI
     tellStoredChange(collection, recordId, value, file);
     try {
       await assertBundledFlujoWorkloadEffectCurrent();
-      await fs.unlink(legacyPath);
+      await fs.unlink(legacyPath).finally(() => noteFileChanged(legacyPath));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
@@ -815,7 +819,7 @@ export async function deleteShardedCollectionItem(
     if (legacy !== null) parsePersonaShardRecord(legacy, collection, personaId, recordId);
     await Promise.all([shardedPath, legacyPath].map(async (filePath) => {
       try {
-        await fs.unlink(filePath);
+        await fs.unlink(filePath).finally(() => noteFileChanged(filePath));
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
@@ -990,7 +994,7 @@ export async function migrateLegacyCollectionItem(
         }
       }
       await assertBundledFlujoWorkloadEffectCurrent();
-      await fs.unlink(legacyPath);
+      await fs.unlink(legacyPath).finally(() => noteFileChanged(legacyPath));
       return 'migrated';
     },
   );
@@ -1013,7 +1017,7 @@ export async function deletePersonaCollectionShard(
         );
       }
     }
-    await fs.rm(shardDir, { recursive: true });
+    await fs.rm(shardDir, { recursive: true }).finally(() => noteFileChanged(shardDir));
     tellStoredChange(collection);
   });
 }
@@ -1093,7 +1097,7 @@ export async function deleteCollectionItem(collection: string, id: string): Prom
   await runInWriteChain(`${collection}/${id}`, async () => {
     try {
       await assertBundledFlujoWorkloadEffectCurrent();
-      await fs.unlink(filePath);
+      await fs.unlink(filePath).finally(() => noteFileChanged(filePath));
       log.verbose(`Successfully deleted collection item: ${filePath}`);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
@@ -1108,7 +1112,8 @@ export async function deleteCollectionItem(collection: string, id: string): Prom
 /** Removes a collection with everything in it. */
 export async function deleteCollection(collection: string): Promise<void> {
   const ids = await listCollectionItemIds(collection);
-  await withWorkspaceMutation(() => fs.rm(getCollectionDir(collection), { recursive: true, force: true }));
+  const folder = getCollectionDir(collection);
+  await withWorkspaceMutation(() => fs.rm(folder, { recursive: true, force: true })).finally(() => noteFileChanged(folder));
   for (const id of ids) tellStoredChange(collection, id);
 }
 
@@ -1198,6 +1203,7 @@ export async function listCollectionItemEntriesStrict<T>(
  */
 export async function listCollectionItemsWithStats<T>(
   collection: string,
+  onUnread?: (id: string, error: unknown) => void,
 ): Promise<Array<{ id: string; item: T; mtimeMs: number; sizeBytes: number }>> {
   const dirPath = getCollectionDir(collection);
   const results: Array<{ id: string; item: T; mtimeMs: number; sizeBytes: number }> = [];
@@ -1211,6 +1217,7 @@ export async function listCollectionItemsWithStats<T>(
       log.warn(`Collection item file ${filePath} is empty; skipping.`);
     } catch (error) {
       log.error(`Failed to read collection item ${filePath}; skipping.`, error);
+      onUnread?.(id, error);
     }
     return undefined;
   })) if (read) results.push(read);

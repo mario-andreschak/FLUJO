@@ -34,6 +34,7 @@ export function waitingWords(asked: Asked, t: Translator): string | undefined {
   if (waitingAbout?.permission) return t(`chat.permission.${waitingAbout.permission}`);
   if (waitingAbout?.skill) return t('chat.card.wantsSkill', { name: waitingAbout.skill.name });
   if (waitingFor === 'decision') return endedWords(asked, t) ?? t('chat.card.cutOff');
+  if (waitingFor === 'note' && waitingText) return t('chat.list.wantsToRemember', { text: waitingText });
   if (waitingAbout?.helper) return t('chat.list.wantsHelper', { helper: waitingAbout.helper });
   if (waitingFor !== 'approval' || !waitingText) return waitingText;
   return t('chat.list.wants', { tool: waitingText.replaceAll(/_+/g, ' ') });

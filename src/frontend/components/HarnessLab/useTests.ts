@@ -1,11 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import isEqual from 'lodash/isEqual';
 import { useInterval } from '@/frontend/hooks/timing';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import type { HarnessInput, HarnessInputDraft, HarnessRun, HarnessRunPage, HarnessRunRow, HarnessRunView } from '@/shared/types/harness';
 import type { RunAction } from './RunEvidence';
 import { newDraft } from './NewTest';
+import { keptTests, type KeptTests } from './keptTests';
 import { harnessRequest, problemOf, type ModelOption, type Problem, type ProfileAction, type ProfileView, type TargetOption } from './harnessApi';
 
 const REFRESH_MS = 2_000;
@@ -21,6 +23,15 @@ function startOption(targets: TargetOption[], { flowId, nodeId }: Partial<Improv
     : target.personaId === query.get('personaId') && (!query.get('behaviorId') || target.behaviorId === query.get('behaviorId')));
 }
 
+/** What was written for this step before, with the instructions the step has now. */
+function draftFor(option: TargetOption | undefined, models: ModelOption[], kept: KeptTests): HarnessInput {
+  const fresh = newDraft(option, models), saved = kept.read(option?.id);
+  if (!saved) return fresh;
+  const { modelId, basePrompt, ...rest } = { ...fresh, ...saved };
+  return { ...rest, target: fresh.target, basePrompt: option ? fresh.basePrompt : basePrompt,
+    modelId: models.some(({ id }) => id === modelId) ? modelId : fresh.modelId };
+}
+
 /** The tests of one step, or of every agent, and what can be done with them. */
 export function useTests({ flowId, nodeId }: Partial<ImprovedStep>) {
   const [workspace] = useState(getSelectedWorkspace);
@@ -31,6 +42,8 @@ export function useTests({ flowId, nodeId }: Partial<ImprovedStep>) {
   const [next, setNext] = useState<string | null>(null);
   const [selected, setSelected] = useState('');
   const [draft, setDraft] = useState<HarnessInput>();
+  const [replaced, setReplaced] = useState<HarnessInput>();
+  const kept = useRef<KeptTests>(undefined);
   const [run, setRun] = useState<HarnessRunView>();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -40,6 +53,7 @@ export function useTests({ flowId, nodeId }: Partial<ImprovedStep>) {
   /** On the page of an agent only the tests of its step are shown. */
   const onlyOf = useRef<string | undefined>(undefined);
   const option = targets.find(item => item.id === selected);
+  const isBegun = draft !== undefined && !isEqual(draft, newDraft(option, models));
 
   const loadProfiles = useCallback((signal?: AbortSignal) =>
     harnessRequest<{ targets: TargetOption[]; profiles: ProfileView[] }>(workspace, '/profiles', { signal }).then(data => {
@@ -60,13 +74,22 @@ export function useTests({ flowId, nodeId }: Partial<ImprovedStep>) {
     void loadProfiles(controller.signal).then(async data => {
       const start = startOption(data.targets, { flowId, nodeId });
       if (nodeId) onlyOf.current = start?.id;
-      const list = await loadRuns(controller.signal);
+      const [list, saved] = await Promise.all([loadRuns(controller.signal), keptTests()]);
+      kept.current = saved;
       setSelected(start?.id ?? '');
-      setDraft(newDraft(start, list.models));
+      setDraft(draftFor(start, list.models, saved));
     }).catch(cause => { if (!controller.signal.aborted) setProblem(problemOf(cause)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [loadRuns, loadProfiles, flowId, nodeId]);
+
+  useEffect(() => {
+    const onOtherWindow = ({ key }: StorageEvent) => {
+      if (kept.current && key === kept.current.keyOf(option?.id)) setDraft(draftFor(option, models, kept.current));
+    };
+    window.addEventListener('storage', onOtherWindow);
+    return () => window.removeEventListener('storage', onOtherWindow);
+  }, [option, models]);
 
   const working = run?.status === 'pending' && !run.paused;
   useInterval(() => {
@@ -85,6 +108,12 @@ export function useTests({ flowId, nodeId }: Partial<ImprovedStep>) {
     catch (cause) { setProblem(problemOf(cause)); }
     finally { setBusy(false); }
   }
+  /** Writes the test, or an empty one, and keeps it on this device. */
+  function write(test: HarnessInput | undefined, of = option) {
+    setDraft(test ?? newDraft(of, models));
+    try { kept.current!.write(of?.id, test); }
+    catch (cause) { setProblem(problemOf(cause)); }
+  }
   const open = (id: string) => perform(async () => setRun(await harnessRequest<HarnessRunView>(workspace, `/${id}`)));
   const act = (action: RunAction) => perform(async () => {
     setRun(await harnessRequest<HarnessRunView>(workspace, `/${run!.id}`, { body: { action } }));
@@ -101,17 +130,21 @@ export function useTests({ flowId, nodeId }: Partial<ImprovedStep>) {
     const { targets: found } = await loadProfiles();
     const same = found.find(item => JSON.stringify(item.target) === JSON.stringify(full.input.target));
     setSelected(same?.id ?? '');
-    setDraft({ ...full.input, target: same?.target, basePrompt: same?.prompt ?? full.input.basePrompt });
+    setReplaced(kept.current!.read(same?.id) && draftFor(same, models, kept.current!));
+    write({ ...full.input, target: same?.target, basePrompt: same?.prompt ?? full.input.basePrompt }, same);
     setRun(undefined);
   });
   const start = (request: { id: string; input: HarnessInputDraft }) => perform(async () => {
     setRun(await harnessRequest<HarnessRunView>(workspace, '', { body: request }));
+    write(undefined);
+    setReplaced(undefined);
     await loadRuns();
   });
   const choose = (id: string) => {
     setSelected(id);
     setRun(undefined);
-    setDraft(newDraft(targets.find(item => item.id === id), models));
+    setReplaced(undefined);
+    setDraft(draftFor(targets.find(item => item.id === id), models, kept.current!));
   };
   const showOlder = () => perform(async () => {
     const page = await harnessRequest<HarnessRunPage>(workspace, `?${new URLSearchParams({ cursor: next!, ...(onlyOf.current ? { profileId: onlyOf.current } : {}) })}`);
@@ -127,7 +160,10 @@ export function useTests({ flowId, nodeId }: Partial<ImprovedStep>) {
   });
 
   return {
-    workspace, models, targets, profiles, runs, hasOlder: next !== null, option, draft, setDraft, run, loading, busy, problem, deleted,
+    workspace, models, targets, profiles, runs, hasOlder: next !== null, option, draft, isBegun, replaced, run, loading, busy, problem, deleted,
+    write,
+    startOver: () => { setReplaced(draft); write(undefined); },
+    bringBack: () => { setReplaced(isBegun ? draft : undefined); write(replaced); },
     closeRun: () => setRun(undefined),
     closeProblem: () => setProblem(undefined),
     closeDeleted: (trashId: string) => setDeleted(shown => shown.filter(notice => notice.trashId !== trashId)),

@@ -28,7 +28,7 @@ export default function ImproveTab({ shown }: { shown?: string }) {
       {steps.length > 1 && (
         <ForOneself>
           <Field select label={t('agentEdit.improve.step')} value={step.id} onChange={event => setChosen(event.target.value)}>
-            {steps.map(item => <MenuItem key={item.id} value={item.id}>{stepName(item, t)}</MenuItem>)}
+            {steps.map(item => <MenuItem key={item.id} value={item.id}>{stepName(item, t, undefined)}</MenuItem>)}
           </Field>
         </ForOneself>
       )}
