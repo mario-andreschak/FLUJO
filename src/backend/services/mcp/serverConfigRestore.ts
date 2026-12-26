@@ -13,6 +13,7 @@ import { appsKeepingSharedValues, launchChangeRefused } from './launchChange';
 import { settleNames } from './connectionNames';
 import { repairBuiltInApps } from './shippedServerMigration';
 import { withServerConfigTurn } from './serverConfigTurn';
+import { withFreeName } from './serverConfigUpdate';
 
 const log = createLogger('backend/services/mcp/serverConfigRestore');
 
@@ -43,12 +44,14 @@ export async function restoreServerConfigs(data: unknown, madeAt: number): Promi
     const saved = new Map(Object.entries(await loadItem<Record<string, StoredApp>>(StorageKey.MCP_SERVERS, {})));
     const deleted = new Map((await readTrashItems<MCPServerConfig>({ kind: 'mcp-server' })).map(({ payload }) => [payload.name, payload] as const).reverse());
     const now = await currentAppNames(Object.keys(data), madeAt);
+    const renamed = new Set(now.values());
+    const others = () => [...[...saved].map(([name, stored]) => asConfig(name, stored)), ...deleted.values()];
     for (const [nameThen, entry] of Object.entries(data)) {
       if (!isStoredApp(entry)) continue;
-      const { signedIn: _signedIn, name: _name, ...archived } = entry;
+      const { signedIn: _signedIn, ...then } = entry;
       void _signedIn;
-      void _name;
-      const name = now.get(nameThen) ?? nameThen;
+      const isNameOfAnother = !now.has(nameThen) && renamed.has(nameThen);
+      const { name, ...archived } = isNameOfAnother ? withFreeName(asConfig(nameThen, then), others()) : { ...then, name: now.get(nameThen) ?? nameThen };
       const stored = saved.get(name);
       const here = stored && asConfig(name, stored);
       const known = here ?? deleted.get(name);

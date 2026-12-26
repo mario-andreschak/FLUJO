@@ -13,6 +13,7 @@ import { anonymizePersonaConversationState } from '@/backend/services/enduringAg
 import { flowService } from '@/backend/services/flow';
 import { ensureDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
+import { agentAsNow } from '@/backend/services/mcp/appNames';
 import { restoreServerConfigs, restoredSharedValues } from '@/backend/services/mcp/serverConfigRestore';
 import { decryptApiKey } from '@/backend/services/model/encryption';
 import { restoreModels } from '@/backend/services/model/restoredModels';
@@ -253,7 +254,7 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
       if (!Array.isArray(data)) throw new Error('Invalid flow collection');
       const flows = data.filter((flow): flow is Flow => isRecord(flow));
       result.failed += data.length - flows.length;
-      const answers = await flowService.restoreFlows(flows);
+      const answers = await flowService.restoreFlows(await Promise.all(flows.map(flow => agentAsNow(flow, madeAt))));
       const refused = answers.filter(({ success }) => !success);
       result.failed += refused.length;
       for (const { error } of refused) log.warn('A flow was not restored', { error });
@@ -263,7 +264,7 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
     }
     if (key === StorageKey.PLANNED_EXECUTIONS) {
       if (!Array.isArray(data)) throw new Error('Invalid automations');
-      const { count, refused, ...back } = await getSchedulerService().bringBack(data);
+      const { count, refused, ...back } = await getSchedulerService().bringBack(data, madeAt);
       automations = back;
       result.failed += refused.length;
       for (const name of refused) leftOut.add({ selection, name, reason: 'unreadable' });

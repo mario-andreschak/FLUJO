@@ -227,7 +227,7 @@ describe('An agent while a person works on it', () => {
       const all = server(long);
       const save = all.save.getMockImplementation()!;
       all.save.mockImplementationOnce(async (...edit) => { await save(...edit); throw new Error('no answer'); });
-      const document = new AgentDocument(long, all.save);
+      const document = new AgentDocument(long, all.save, always);
       document.change(text('look', 'Be kind. Say hello. Answer briefly.'));
       await document.flush();
       document.change(text('look', 'Be kind. Say hello. Answer briefly. Use lists.'));
