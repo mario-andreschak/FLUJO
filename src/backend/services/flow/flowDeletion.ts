@@ -1,4 +1,5 @@
 import { flowService } from '@/backend/services/flow';
+import { AgentNotReadableError } from '@/backend/services/flow/agentNotReadable';
 import { rewriteSavedFlow } from '@/backend/services/flow/flowRewrite';
 import {
   flowsOfPersona,
@@ -91,6 +92,16 @@ export async function findFlowUsage(flowId: string): Promise<FlowUsage | null> {
   return flow && usageOf(flowId, flow.name || flowId);
 }
 
+/** The list leaves out a flow whose file cannot be read. That one is not gone. */
+async function isGone(flowId: string): Promise<boolean> {
+  try {
+    return !await flowService.getFlow(flowId);
+  } catch (error) {
+    if (error instanceof AgentNotReadableError) return false;
+    throw error;
+  }
+}
+
 /** Every place that uses a flow which is not here, for each such flow. */
 export async function findUsesOfMissingFlows(): Promise<FlowUsage[]> {
   const [flows, personas, executions] = await Promise.all([
@@ -102,8 +113,8 @@ export async function findUsesOfMissingFlows(): Promise<FlowUsage[]> {
     ...executions.flatMap(flowsOfAutomation),
   ]);
   for (const { id } of flows) named.delete(id);
-  const usages = await Promise.all([...named].map((flowId) => usageOf(flowId, flowId)));
-  return usages.filter(({ uses }) => uses.length > 0);
+  const usages = await Promise.all([...named].map(async (flowId) => await isGone(flowId) ? [await usageOf(flowId, flowId)] : []));
+  return usages.flat().filter(({ uses }) => uses.length > 0);
 }
 
 async function usageOf(flowId: string, flowName: string): Promise<FlowUsage> {
@@ -427,8 +438,8 @@ export async function replaceMissingFlow(flowId: string, replaceWith: string, ed
   const replacementError = await checkReplacements(usage, plan);
   if (replacementError) return replacementError;
   await moveUses(usage, plan, editor, { personas: [], pausedPersonas: [], automations: [], turnedOffAutomations: [], flows: [] });
-  const left = await usesNow();
-  return left ? `Could not change ${needingAnotherFlow(left).join(', ')}. Try again.` : true;
+  const kept = await usesNow();
+  return kept ? `Could not change ${needingAnotherFlow(kept).join(', ')}.` : true;
 }
 
 /**
