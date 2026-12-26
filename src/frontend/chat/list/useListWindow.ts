@@ -89,11 +89,11 @@ export function useListWindow(scroller: HTMLElement | null, { name, isWhole, lay
   }, [scroller, list, look]);
 
   /** Whether the row could be brought into view. */
-  const showRow = useCallback((row: PlacedRow): boolean => {
+  const showRow = useCallback((row: PlacedRow, where?: 'at the top'): boolean => {
     if (!scroller || !list) return false;
     const { from, to } = lookAt(scroller, list);
     const top = row.place === 0 ? 0 : row.top;
-    if (top < from) scrollOn(scroller, top - from);
+    if (top < from || where) scrollOn(scroller, top - from);
     else if (row.top + row.height > to) scrollOn(scroller, row.top + row.height - to);
     look(scroller, list);
     return true;

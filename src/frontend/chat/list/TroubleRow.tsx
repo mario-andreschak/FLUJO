@@ -39,7 +39,6 @@ export const TroubleRow = memo(function TroubleRow({ placed, top, startOfToday, 
 
   const [newest] = rows;
   const name = nameOfTrouble(newest);
-  const times = t('chat.list.times', { count: formatNumber(runs.length) });
   const tabIndex = reachable ? 0 : -1;
   const className = [
     styles.row,
@@ -76,10 +75,12 @@ export const TroubleRow = memo(function TroubleRow({ placed, top, startOfToday, 
         <span id={`${words}-second`} className={styles.second} data-part="second" data-whole={sayWhyFailed(newest, i18n, true)}>
           {sayWhyFailed(newest, i18n)}
         </span>
-        <span id={`${words}-times`} className={styles.times} data-open={props.open || undefined}>
-          {times}
-          <ExpandMoreRounded aria-hidden />
-        </span>
+      </span>
+      <span id={`${words}-times`} className={styles.times} data-open={props.open || undefined}>
+        {t('chat.list.timesSince', {
+          count: formatNumber(runs.length), time: timeWords(Math.min(...rows.map(chatNewsAt)), startOfToday, i18n),
+        })}
+        <ExpandMoreRounded aria-hidden />
       </span>
       <button
         type="button"
@@ -93,7 +94,6 @@ export const TroubleRow = memo(function TroubleRow({ placed, top, startOfToday, 
         <MoreHorizRounded aria-hidden />
       </button>
       <span id={`${words}-end`} className={styles.end}>
-        {t('chat.list.since', { time: timeWords(Math.min(...rows.map(chatNewsAt)), startOfToday, i18n) })}
         <span className={`${styles.mark} ${styles.markFailed}`} aria-hidden>!</span>
         <span className="sr-only">{t('chat.list.state.failed')}</span>
       </span>

@@ -210,8 +210,9 @@
 }
 
 .times {
-  display: inline-flex;
-  flex: none;
+  grid-row: 3;
+  grid-column: 2 / -1;
+  display: flex;
   align-items: center;
   color: var(--text-2);
   font-size: var(--font-small);

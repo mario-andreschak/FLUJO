@@ -39,7 +39,7 @@ export const chatListMessageRows = {
   'chat.list.notDone': ['Not finished', 'Sin terminar', 'Nicht fertig', 'Pas terminé', 'Non finita', 'Não concluído', '未完成'],
   'chat.list.stoppedWithFlujo': ['Stopped with FLUJO', 'Se detuvo con FLUJO', 'Mit FLUJO beendet', 'Arrêté avec FLUJO', 'Fermata con FLUJO', 'Parou com o FLUJO', '随 FLUJO 一起停止'],
   'chat.list.times': ['{count} times', '{count} veces', '{count}-mal', '{count} fois', '{count} volte', '{count} vezes', '{count} 次'],
-  'chat.list.since': ['since {time}', 'desde {time}', 'seit {time}', 'depuis {time}', 'dalle {time}', 'desde {time}', '自 {time}'],
+  'chat.list.timesSince': ['{count} times since {time}', '{count} veces desde {time}', '{count}-mal seit {time}', '{count} fois depuis {time}', '{count} volte da {time}', '{count} vezes desde {time}', '自 {time} 起 {count} 次'],
   'chat.list.showRuns': ['Show the runs of {name}', 'Mostrar las ejecuciones de {name}', 'Läufe von {name} anzeigen', 'Afficher les exécutions de {name}', 'Mostra le esecuzioni di {name}', 'Mostrar as execuções de {name}', '显示 {name} 的各次运行'],
   'chat.list.showFewer': ['Show fewer', 'Mostrar menos', 'Weniger anzeigen', 'Afficher moins', 'Mostra meno', 'Mostrar menos', '收起'],
   'chat.list.putAwayFailed': ['Put away everything that failed', 'Quitar de aquí todo lo que falló', 'Alles Fehlgeschlagene weglegen', 'Ranger tout ce qui a échoué', 'Metti via tutto ciò che non è riuscito', 'Guardar tudo o que falhou', '收起所有失败的聊天'],

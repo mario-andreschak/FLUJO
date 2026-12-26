@@ -7,6 +7,8 @@ export interface ListHeights {
   heading: number;
   oneLine: number;
   twoLines: number;
+  /** Of a row for several chats. */
+  threeLines: number;
 }
 
 export interface PlacedRow extends Pick<ListEntry, 'id' | 'twoLines' | 'runs' | 'all'> {
@@ -57,7 +59,7 @@ export function layoutOf(
   let top = 0;
 
   const place = (row: Omit<PlacedRow, 'top' | 'height' | 'place' | 'group'>) => {
-    const height = row.twoLines ? heights.twoLines : heights.oneLine;
+    const height = row.runs ? heights.threeLines : row.twoLines ? heights.twoLines : heights.oneLine;
     rows.push({ ...row, top, height, place: rows.length, group: groups.length - 1 });
     top += height;
   };

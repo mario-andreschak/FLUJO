@@ -22,8 +22,8 @@ import type { RowMenuPlace } from './RowMenu';
 import { actionsFor } from './rowActions';
 import styles from './ChatList.module.css';
 
-const forMouse = { heading: 32, oneLine: 32, twoLines: 52 };
-const forFingers = { heading: 36, oneLine: 44, twoLines: 58 };
+const forMouse = { heading: 32, oneLine: 32, twoLines: 52, threeLines: 71 };
+const forFingers = { heading: 36, oneLine: 44, twoLines: 58, threeLines: 77 };
 /** So much of the list is still below what is drawn when the next chats are asked for. */
 const LOAD_AHEAD = 3_000;
 
@@ -93,7 +93,7 @@ export function ChatRows(props: ChatRowsProps) {
     const { rows } = getState();
     const row = layout.rows.find(row => layout.groups[row.group].group.key === 'needs-you'
       && (sought === 'needs-you' || chatsOf(row).some(id => isNewFailure(rows.get(id)!))));
-    if (row ? showRow(row) : shown.list.loaded) onFound();
+    if (row ? showRow(row, 'at the top') : shown.list.loaded) onFound();
   }, [sought, shown, layout, showRow, onFound, getState]);
   useOpenedInView({ openedChat, shown, layout, showRow });
 

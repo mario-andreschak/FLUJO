@@ -143,7 +143,7 @@ describe('the list under the pointer', () => {
 });
 
 describe('where the rows stand', () => {
-  const heights = { heading: 30, oneLine: 30, twoLines: 50 };
+  const heights = { heading: 30, oneLine: 30, twoLines: 50, threeLines: 70 };
   const helper = (id: string, children: ChatHelper[] = []): ChatHelper => ({ ...chat(id, now), children });
   const pinned = { key: 'pinned', kind: 'pinned' } as const;
   const closed: ReadonlySet<string> = new Set();
@@ -167,7 +167,7 @@ describe('where the rows stand', () => {
     const entries = [entry('runs', { twoLines: true, runs: ['r1', 'r2', 'r3'] }), entry('a')];
     const layout = layoutOf(entries, new Map(), new Set(['runs']), heights);
     expect(layout.rows.map(({ id, top, runOf }) => [id, top, runOf])).toEqual([
-      ['runs', 30, undefined], ['r1', 80, 'runs'], ['r2', 110, 'runs'], ['r3', 140, 'runs'], ['a', 170, undefined],
+      ['runs', 30, undefined], ['r1', 100, 'runs'], ['r2', 130, 'runs'], ['r3', 160, 'runs'], ['a', 190, undefined],
     ]);
     expect(layout.groups).toMatchObject([{ chats: 4, own: 2, first: 0, end: 5 }]);
     expect(layoutOf(entries, new Map(), closed, heights).rows.map(({ id }) => id)).toEqual(['runs', 'a']);

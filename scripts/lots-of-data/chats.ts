@@ -250,7 +250,10 @@ export class ChatSeeder {
     return Promise.all(Array.from({ length: size.failedOverNight }, (_, index) => {
       const { automation, error } = NIGHT[(NIGHT.length - 1 + index) % NIGHT.length];
       return this.chat(`night-${index}`, undefined, today - 10 * MINUTE - Math.round(index * 9 * 60 * MINUTE / size.failedOverNight), 2, state => ({
-        status: 'error', source: automation === undefined ? 'chat' : 'schedule', plannedExecutionId: automation === undefined ? undefined : automations[automation].id,
+        status: 'error', source: 'chat',
+        ...(automation === undefined ? {} : {
+          source: 'schedule', plannedExecutionId: automations[automation].id, statisticsPlannedExecutionName: automations[automation].name,
+        }),
         lastError: error, lastResponse: { success: false, error: error?.message ?? 'Execution was interrupted before it reached a terminal boundary.' },
         recovery: recoveryOf(state, error ? 'retryable_failure' : 'interrupted', { terminalAt: state.updatedAt }),
       }));
