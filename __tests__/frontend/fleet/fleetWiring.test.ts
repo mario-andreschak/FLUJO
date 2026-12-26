@@ -5,6 +5,7 @@ import {
 import { eventMachineId, splitOnName } from '@/frontend/components/Fleet/fleetText';
 import { layoutFleet, swarmNodeId } from '@/frontend/components/Fleet/layout';
 import { litLinks } from '@/frontend/components/Fleet/map/litLinks';
+import { withOutages } from '@/frontend/components/Fleet/page/outages';
 import { offerSections } from '@/frontend/components/Fleet/offers';
 import { chatPath } from '@/frontend/components/Fleet/openMachine';
 import { PROBLEM_KEYS, eventLine, problemWords } from '@/frontend/components/Fleet/problemWords';
@@ -12,6 +13,7 @@ import { adapterOf, type LocalItems } from '@/frontend/components/Fleet/sheets/l
 import { secretsToSend, travelsAnything, withoutSecrets } from '@/frontend/components/Fleet/sheets/secretsToSend';
 import type { Translator } from '@/frontend/i18n/core';
 import { translate } from '@/frontend/i18n/messages';
+import { SUPPORTED_LOCALES } from '@/frontend/i18n/locales';
 import type { FleetErrorCode, FleetEvent, FleetProblem } from '@/shared/types/fleet';
 import { IDS, fleetFixture } from '../../fixtures/fleet/fleetFixture';
 
@@ -25,6 +27,16 @@ function event(extra: Partial<FleetEvent>): FleetEvent {
 }
 
 describe('problems in the person\'s language', () => {
+  it.each(SUPPORTED_LOCALES)('a full disk is not said to be the one of this computer, because linked ones say it too ($code)', ({ code }) => {
+    const { title } = problemWords({ code: 'DISK_FULL', message: 'raw', at: '' }, (key, values) => translate(code, key, values), code);
+    expect(title).not.toMatch(/\b(?:this|dieser?|diesem|ce|cet|este|deste|questo)\b|这/i);
+  });
+
+  it('keeps problems apart that name no machine', () => {
+    const gone = (code: FleetErrorCode) => event({ kind: 'problem', problem: { code, message: 'gone', at: '' } });
+    expect(withOutages([gone('PEER_UNREACHABLE'), gone('PEER_TIMEOUT')])).toHaveLength(2);
+  });
+
   const refusal: FleetProblem = {
     code: 'PROVIDER_AUTH_REJECTED', message: 'RunPod did not accept this API key.', action: 'Paste a new RunPod key.', detail: '401 Unauthorized', at: new Date(NOW).toISOString(),
   };
@@ -49,6 +61,13 @@ describe('problems in the person\'s language', () => {
     expect(words.title).toBe(es('fleet.problemCode.PROVIDER_AUTH_REJECTED'));
     expect(words.action).toBe(es('fleet.problemCode.PROVIDER_AUTH_REJECTED.action'));
     expect(words.details).toEqual([refusal.message, refusal.action, refusal.detail]);
+  });
+
+  it('says which clock is wrong by how much, and leaves the exact times to the details', () => {
+    const wrong = { code: 'CLOCK_SKEW' as const, message: 'The clocks differ.', detail: 'Both times.', at: '', clockAheadMs: 61 * 60_000 };
+    expect(problemWords(wrong, en, 'en', 'Laptop')).toEqual({ title: 'The clocks differ.', action: `Laptop is 1 hour ahead of this computer. ${en('fleet.problemCode.CLOCK_SKEW.action')}`, details: ['Both times.'] });
+    expect(problemWords({ ...wrong, clockAheadMs: -9 * 60_000 }, es, 'es').action).toMatch(/^El otro ordenador: el reloj va 9 minutos atrasado\. /);
+    expect(problemWords({ ...wrong, clockAheadMs: undefined }, en, 'en').action).toBe(en('fleet.problemCode.CLOCK_SKEW.action'));
   });
 
   it('shows a problem this page wrote as it is: it is already translated', () => {

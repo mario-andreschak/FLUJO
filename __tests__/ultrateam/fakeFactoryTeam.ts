@@ -15,7 +15,7 @@ export const board = {
   added: [] as Array<Record<string, unknown>>,
   created: [] as Array<Record<string, unknown>>,
   tasks: [] as Array<Record<string, unknown>>,
-  /** Board history: `changes({after})` yields the batch whose `after` matches. */
+  /** Board history: `events({after})` gives the batch whose `after` matches. */
   history: new Map<string | 0, Batch>(),
   /** How many boards were opened. */
   opened: 0,
@@ -44,11 +44,13 @@ export const board = {
 
 class FakeMember {
   constructor(public agentId: string) {}
-  tools = [{ name: 'factory_workflow', description: 'The job board.', inputSchema: { type: 'object' } }];
-  prompt(options: { instructions?: string; rolePrompt?: string } = {}) {
+  async about() {
+    return { tools: [{ name: 'factory_workflow', description: 'The job board.', inputSchema: { type: 'object' } }] };
+  }
+  async prompt(options: { instructions?: string; rolePrompt?: string } = {}) {
     return `You are ${this.agentId}, one agent of a FACTORY team.\n${options.rolePrompt ?? 'role'}\n${options.instructions ?? ''}`;
   }
-  pending() {
+  async pending() {
     const pending = board.pending.get(this.agentId);
     return { open: 1, actions: pending?.actions ?? [], unread: 0, fingerprint: '', done: pending?.done ?? false };
   }
@@ -93,19 +95,24 @@ class FakeMember {
   }
 }
 
-export class FactoryTeam {
+export class BesideTeam {
   constructor(public database: string) { board.opened += 1; }
   member(id: string) { return new FakeMember(id); }
   supervisor() { return new FakeMember('root'); }
   subscribe(listener: (batch: { events: unknown[] }) => void) { board.listeners.push(listener); return () => undefined; }
-  async *changes(options: { after?: string | 0; signal?: AbortSignal } = {}) {
-    const batch = board.history.get(options.after ?? 0);
-    if (batch) yield batch;
+  async events({ after = 0, last }: { after?: string | 0; last?: number } = {}): Promise<Batch> {
+    const batches = [...board.history.values()];
+    if (last !== undefined) return { events: batches.flatMap((batch) => batch.events).slice(-last), cursor: batches.at(-1)?.cursor ?? 'tf1:start', more: false };
+    return { more: false, ...(board.history.get(after) ?? { events: [], cursor: after || 'tf1:start' }) };
+  }
+  async overview() {
+    const { tasks } = await (board.listTasks?.() ?? { tasks: board.tasks }) as { tasks: unknown[] };
+    return { tasks, workers: board.workers, agents: [...board.pending].map(([id, { done = false }]) => ({ id, unread: 0, done })) };
   }
   notify() { /* nothing */ }
-  close() { /* nothing */ }
-  create(input: Record<string, unknown>) { board.created.push(input); }
-  addMember(input: Record<string, unknown>) {
+  async close() { /* nothing */ }
+  async create(input: Record<string, unknown>) { board.created.push(input); }
+  async addMember(input: Record<string, unknown>) {
     if (board.addRefusal) throw new Error(board.addRefusal);
     if (board.paused) throw new Error('Factory is paused.');
     board.added.push(input);

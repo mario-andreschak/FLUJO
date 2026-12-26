@@ -58,6 +58,15 @@ describe('the list', () => {
     expect(within(part).queryByText(/Which place/)).not.toBeInTheDocument();
   });
 
+  it('says that a disk is full, of this computer and of another one, also while a chat works there', async () => {
+    const problem = { code: 'DISK_FULL' as const, message: 'The disk is full.', at: new Date().toISOString() };
+    showPage({ prepare: ({ overview }) => { for (const machine of [overview.thisMachine, overview.machines.find(({ name }) => name === 'Travel laptop')!]) Object.assign(machine, { state: 'online', problem, resources: { ...machine.resources, runningChats: 1 } }); } });
+    expect(await row('This computer')).toHaveTextContent(t('fleet.problemCode.DISK_FULL'));
+    expect(await row('Travel laptop')).toHaveTextContent(t('fleet.problemCode.DISK_FULL'));
+    openRow('This computer');
+    expect(await details('This computer')).toHaveTextContent(t('fleet.problemCode.DISK_FULL.action'));
+  });
+
   it('names only the day for a machine that has been away for longer', async () => {
     showPage({ prepare: ({ overview }) => { Object.assign(overview.machines[1], { state: 'offline', lastSeenAt: '2026-05-13T00:00:00.000Z', problem: undefined }); } });
     expect(await row('Home server')).toHaveTextContent(/since May 1[23], 2026$/);
@@ -279,6 +288,60 @@ describe('what this computer says', () => {
   it('says how other machines reach it when a link leads there', async () => {
     showPage({ at: `${at}&show=reach` });
     expect(await screen.findByRole('switch', { name: t('fleet.reach.tailscale.label') })).toBeInTheDocument();
+  });
+});
+
+describe('a machine that does not answer', () => {
+  const SEEN = new Date(new Date().setHours(0, 5)).toISOString();
+  const unwell = (state: 'offline' | 'unknown', code: 'PEER_UNREACHABLE' | 'CLOCK_SKEW' | 'LOCKED', message: string, action: string) => showPage({
+    at: `?machine=${IDS.home}`,
+    prepare: ({ overview }) => {
+      const problem = { code, message, action, at: SEEN };
+      answerAlways(`GET /api/fleet/machines/${IDS.home}/resources`, () => ({ status: 502, body: { error: message, problem } }));
+      Object.assign(overview.machines.find(({ machineId }) => machineId === IDS.home)!, {
+        state, problem, lastSeenAt: SEEN, controls: { ...overview.machines[0].controls, open: { available: false, reason: 'unreachable', why: 'That machine can’t be reached right now.' } },
+      });
+    },
+  });
+
+  it.each([
+    ['away', () => unwell('offline', 'PEER_UNREACHABLE', 'Home server cannot be reached right now.', 'Check that it is switched on.'), /^Not reachable since/],
+    ['has a wrong clock', () => unwell('unknown', 'CLOCK_SKEW', 'The clocks of the two machines differ.', 'Set the clock.'), /^The clocks of the two machines differ/],
+    ['is locked', () => unwell('unknown', 'LOCKED', 'FLUJO is locked on that machine.', 'Unlock FLUJO on that machine.'), /^FLUJO is locked on that machine/],
+  ])('says once why, with a way to try again, and what it had, when it %s', async (_, show, why) => {
+    show();
+    const part = await details('Home server');
+    expect(within(part).getAllByRole('alert')).toHaveLength(1);
+    expect(within(part).getAllByText(why)).toHaveLength(1);
+    expect(part).not.toHaveTextContent(/can(’|no)t be reached right now/);
+    const has = within(part).getByRole('region', { name: t('machines.has.title') });
+    expect(has).toHaveTextContent(/\d+ AI models?, .*As of/);
+
+    const asked = () => mock.calls.filter(({ path, search }) => path === '/api/fleet' && search === '?refresh=1').length;
+    expect(asked()).toBe(0);
+    fireEvent.click(within(part).getByRole('button', { name: t('ui.tryAgain') }));
+    await waitFor(() => expect(asked()).toBe(1));
+  });
+
+  it('says one line for one outage, with its end', async () => {
+    const at = (minute: number) => new Date(new Date().setHours(0, minute, 0, 0)).toISOString();
+    const problem = (code: 'PEER_TIMEOUT' | 'PEER_UNREACHABLE', minute: number) => ({
+      id: `p${minute}`, at: at(minute), kind: 'problem' as const, machineId: IDS.home, text: 'Home server: gone', problem: { code, message: 'gone', at: at(minute) },
+    });
+    showPage({
+      at: `?machine=${IDS.home}`,
+      prepare: ({ overview }) => {
+        overview.events = [
+          problem('PEER_TIMEOUT', 1), problem('PEER_UNREACHABLE', 2), { id: 'b', at: at(4), kind: 'machine.reachable', machineId: IDS.home, recoveredFrom: 'away', text: 'Home server can be reached again.' },
+          problem('PEER_TIMEOUT', 6), { id: 'c', at: at(7), kind: 'machine.reachable', machineId: IDS.home, recoveredFrom: 'slow', text: 'Home server answers again.' },
+          problem('PEER_UNREACHABLE', 9),
+        ];
+      },
+    });
+    const happened = await within(await details('Home server')).findByRole('region', { name: t('machines.happened.title') });
+    expect(within(happened).getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual([
+      expect.stringMatching(/^Home server: gone/), expect.stringMatching(/^Answered slowly from .*06.* to .*07/), expect.stringMatching(/^Not reachable from .*01.* to .*04/),
+    ]);
   });
 });
 

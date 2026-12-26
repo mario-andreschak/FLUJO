@@ -2,6 +2,7 @@ import type { MCPServerConfig } from '@/shared/types/mcp';
 import { HOST_ACCESS_REQUIRED } from '@/shared/types/accountRules';
 import { isInstalling, type AppInstallation } from '@/shared/types/mcp/appInstallation';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
+import type { AppAway } from '@/shared/types/mcp/missingApp';
 import { missingRequiredValues, missingStart } from '@/utils/mcp/values';
 
 export type AppConfig = MCPServerConfig;
@@ -14,7 +15,7 @@ export type AppState =
   | { kind: 'notInstalled'; isUpdate: boolean; hasFailed: boolean; isGone?: boolean; needsFile?: boolean }
   | { kind: 'signIn'; isAgain: boolean }
   | { kind: 'needsValues'; names: string[] }
-  | { kind: 'broken'; reason?: string; output?: string; errorCode?: string };
+  | { kind: 'broken'; reason?: string; output?: string; errorCode?: string; away?: AppAway };
 
 /** Nothing is said about an app FLUJO has not asked yet. */
 export function stateOf(app: AppConfig, status: AppStatus | undefined, isStarting: boolean): AppState | undefined {
@@ -37,7 +38,7 @@ export function stateOf(app: AppConfig, status: AppStatus | undefined, isStartin
       const names = status.waitsFor ?? missingRequiredValues(app);
       return names.length ? { kind: 'needsValues', names } : { kind: 'signIn', isAgain: 'oauthTokens' in app && app.oauthTokens !== undefined };
     }
-    default: return { kind: 'broken', reason: status.message, output: status.stderrOutput, errorCode: status.errorCode };
+    default: return { kind: 'broken', reason: status.message, output: status.stderrOutput, errorCode: status.errorCode, away: status.away };
   }
 }
 

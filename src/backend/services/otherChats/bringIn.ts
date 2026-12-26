@@ -8,7 +8,7 @@ import { prepareSetup } from '@/backend/execution/flow/chatSetup/prepareSetup';
 import { nameOfAi, standardAnswerer } from '@/backend/execution/flow/chatSetup/setupOfChat';
 import type { SetupFields } from '@/backend/execution/flow/chatSetup/types';
 import { isConversationDeleted } from '@/backend/execution/flow/cancellation';
-import { isDiskFull } from '@/backend/execution/flow/chatRequestError';
+import { isDiskFull } from '@/utils/transientFileRetry';
 import { saveBetweenRuns } from '@/backend/execution/flow/conversationChange';
 import { isConversationExecutionLocked, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import {

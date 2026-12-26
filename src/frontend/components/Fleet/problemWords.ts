@@ -1,5 +1,7 @@
 import { KEPT_AS, type FleetErrorCode, type FleetEvent, type FleetProblem } from '@/shared/types/fleet';
-import type { Translator } from '@/frontend/i18n/core';
+import type { AppAway } from '@/shared/types/mcp/missingApp';
+import { formatNumber, type Translator } from '@/frontend/i18n/core';
+import type { SupportedLocale } from '@/frontend/i18n/locales';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { isMadeHere } from './api';
 import { changedItem } from './settingNames';
@@ -17,6 +19,8 @@ export const PROBLEM_KEYS: Record<FleetErrorCode, { message: TranslationKey; act
   INVITE_EXPIRED: { message: 'fleet.problemCode.INVITE_EXPIRED', action: 'fleet.problemCode.INVITE_EXPIRED.action' },
   INVITE_USED: { message: 'fleet.problemCode.INVITE_USED', action: 'fleet.problemCode.INVITE_USED.action' },
   CLOCK_SKEW: { message: 'fleet.problemCode.CLOCK_SKEW', action: 'fleet.problemCode.CLOCK_SKEW.action' },
+  DISK_FULL: { message: 'fleet.problemCode.DISK_FULL', action: 'fleet.problemCode.DISK_FULL.action' },
+  LOCKED: { message: 'fleet.problemCode.LOCKED', action: 'fleet.problemCode.LOCKED.action' },
   REPLAYED: { message: 'fleet.problemCode.REPLAYED', action: 'fleet.problemCode.REPLAYED.action' },
   VERSION_MISMATCH: { message: 'fleet.problemCode.VERSION_MISMATCH', action: 'fleet.problemCode.VERSION_MISMATCH.action' },
   SELF_LINK: { message: 'fleet.problemCode.SELF_LINK', action: 'fleet.problemCode.SELF_LINK.action' },
@@ -46,6 +50,28 @@ export const PROBLEM_KEYS: Record<FleetErrorCode, { message: TranslationKey; act
   KEY_SECRET_MISSING: { message: 'fleet.problemCode.KEY_SECRET_MISSING', action: 'fleet.problemCode.KEY_SECRET_MISSING.action' },
 };
 
+const UNITS = [['day', 24 * 60 * 60_000], ['hour', 60 * 60_000], ['minute', 60_000]] as const;
+
+/** Which clock is wrong by how much: "Laptop is 1 hour ahead of this computer." An older FLUJO does not say it. */
+export function clockWords(aheadMs: number | undefined, machine: string | undefined, t: Translator, locale: SupportedLocale): string | undefined {
+  if (!aheadMs) return undefined;
+  const gap = Math.abs(aheadMs);
+  const [unit, length] = UNITS.find(([, ms]) => gap >= ms) ?? UNITS[2];
+  return t(aheadMs > 0 ? 'fleet.clock.ahead' : 'fleet.clock.behind', {
+    machine: machine || t('fleet.clock.other'), time: formatNumber(locale, Math.round(gap / length), { style: 'unit', unit, unitDisplay: 'long' }),
+  });
+}
+
+/** What is wrong with a machine, in one sentence with its name. */
+export function machineProblem(code: FleetErrorCode, machine: string, t: Translator): string {
+  return code === 'PEER_UNREACHABLE' || code === 'PEER_TIMEOUT' ? t('fleet.away', { machine }) : `${machine}: ${t((PROBLEM_KEYS[code] ?? PROBLEM_KEYS.INTERNAL).message)}`;
+}
+
+/** Why an app on another machine cannot be used right now. */
+export function awayWords({ code, machine, clockAheadMs }: AppAway, t: Translator, locale: SupportedLocale): string {
+  return [machineProblem(code, machine ?? t('fleet.clock.other'), t), clockWords(clockAheadMs, machine, t, locale)].filter(Boolean).join(' ');
+}
+
 export interface ProblemWords {
   title: string;
   action?: string;
@@ -58,14 +84,15 @@ export interface ProblemWords {
  * specific) words are shown; in every other language the code's plain message and next step are shown, and the
  * server's words move behind "Show details". Problems this page wrote itself are already translated.
  */
-export function problemWords(problem: FleetProblem, t: Translator, locale: string): ProblemWords {
+export function problemWords(problem: FleetProblem, t: Translator, locale: SupportedLocale, machine?: string): ProblemWords {
   const keys = PROBLEM_KEYS[problem.code] ?? PROBLEM_KEYS.INTERNAL;
   if (isMadeHere(problem)) return { title: problem.message, action: problem.action, details: problem.detail ? [problem.detail] : [] };
+  const withClock = (action: string) => [clockWords(problem.clockAheadMs, machine, t, locale), action].filter(Boolean).join(' ');
   if (locale === 'en') {
-    return { title: problem.message || t(keys.message), action: problem.action ?? t(keys.action), details: problem.detail ? [problem.detail] : [] };
+    return { title: problem.message || t(keys.message), action: withClock(problem.action ?? t(keys.action)), details: problem.detail ? [problem.detail] : [] };
   }
   const own = [problem.message, problem.action, problem.detail].filter((part): part is string => Boolean(part?.trim()));
-  return { title: t(keys.message), action: t(keys.action), details: own };
+  return { title: t(keys.message), action: withClock(t(keys.action)), details: own };
 }
 
 /** Who took a new name, and from whom: this FLUJO (named by a linked machine, or on its own page) or a linked machine. */
@@ -86,7 +113,7 @@ function keysLine(keys: NonNullable<FleetEvent['keys']>, workspace: string | und
 }
 
 /** An activity line in the person's language; the server's own English line stays available as `own`. */
-export function eventLine(event: FleetEvent, name: string | null, t: Translator, locale: string, stepLabel: (step: NonNullable<FleetEvent['step']>) => string): string {
+export function eventLine(event: FleetEvent, name: string | null, t: Translator, locale: SupportedLocale, stepLabel: (step: NonNullable<FleetEvent['step']>) => string): string {
   if (locale === 'en') return event.text;
   const who = name ?? t('fleet.activity.someMachine');
   switch (event.kind) {

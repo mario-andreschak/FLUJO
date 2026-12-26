@@ -1,6 +1,6 @@
 import path from 'path';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
-import type { FleetSwarmSummary } from '@/shared/types/fleet';
+import type { FleetErrorCode, FleetSwarmSummary } from '@/shared/types/fleet';
 import { HeldCollection } from '@/utils/storage/heldRecords';
 import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
 import type { UltrateamChangeMaker, UltrateamSink } from '@/shared/types/ultrateam';
@@ -53,6 +53,8 @@ export interface UltrateamMemberRecord extends UltrateamMember {
   instructionsSeen?: string;
   usage?: { inputTokens: number; outputTokens: number };
   lastError?: string;
+  /** The code of the last error, where the person gets words of their own for it. */
+  lastProblem?: FleetErrorCode;
   /** Failed turns in a row; a working turn resets it. */
   failures?: number;
   /** The seat already got one automatic fresh agent during this run of failures. */

@@ -4,6 +4,7 @@ import { Box, Stack } from '@mui/material';
 import { ItemRow, QuietButton, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
+import type { SupportedLocale } from '@/frontend/i18n/locales';
 import type { FleetCopyItem, FleetCopyResult, FleetCopyResultItem } from '@/shared/types/fleet';
 import FleetProblemAlert from '../FleetProblemAlert';
 import { problemWords } from '../problemWords';
@@ -19,7 +20,7 @@ function localItemOf(item: FleetCopyItem, items: LocalItems | null) {
  * The note for a copied item in the person's language when the page knows what it means (an Antigravity model, a
  * Claude login); otherwise the server's own words.
  */
-function noticeText(entry: FleetCopyResultItem, items: LocalItems | null, t: Translator, locale: string): string | undefined {
+function noticeText(entry: FleetCopyResultItem, items: LocalItems | null, t: Translator, locale: SupportedLocale): string | undefined {
   if (!entry.notice) return undefined;
   if (locale === 'en') return entry.notice;
   const hint = localItemOf(entry.item, items)?.hint;

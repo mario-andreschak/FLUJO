@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { isDiskFull } from '@/backend/services/backups/layout';
+import { isDiskFull } from '@/utils/transientFileRetry';
 import { startBringingIn } from '@/backend/services/otherChats';
 import { appsWithChats, otherChatsHere } from '@/backend/services/otherChats/here';
 import { assertUnlocked } from '@/utils/encryption/lockGate';

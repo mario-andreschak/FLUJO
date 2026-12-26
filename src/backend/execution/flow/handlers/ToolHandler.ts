@@ -12,6 +12,7 @@ import { serverConfigInUse } from '@/backend/services/mcp/retiringServers';
 import { untilAppIsReady } from '@/backend/services/mcp/untilAppIsReady';
 import { ToolDefinition } from '../types';
 import { encodeToolName, hashSchema } from './toolNamespace';
+import { isBackSoon } from './isBackSoon';
 import { buildMCPResourceTools } from './mcpResourceTools';
 import { buildMcpSkillTools } from './mcpSkillTools';
 import { extractUiResourceUri } from '@/shared/utils/mcpApps';
@@ -54,17 +55,21 @@ export interface SanitizedToolSchema extends OpenAI.FunctionParameters {
   allOf?: SanitizedToolSchema[];
 }
 
-/** Why an app cannot be used, as far as that is known without starting it. */
-function missingWithoutStart(name: string, config: MCPServerConfig | undefined, isListKnown: boolean, tried: readonly MissingApp[] = []): MissingApp | undefined {
+/** Why an app cannot be used, as far as that is known without starting it. A try to reach a computer that is away takes many seconds. */
+async function missingWithoutStart(name: string, config: MCPServerConfig | undefined, isListKnown: boolean, work: MCPNodeProcessingInput): Promise<MissingApp | undefined> {
   if (!config) return isListKnown ? { name, why: 'not_here' } : undefined;
   if (config.disabled) return { name, why: 'off' };
-  const before = tried.find((app) => app.name === name && ['broken', 'values', 'sign_in'].includes(app.why));
+  const { away } = await mcpService.getServerStatus(name);
+  const before = work.triedApps?.find((app) => app.name === name && ['broken', 'values', 'sign_in', 'away'].includes(app.why))
+    ?? (away?.code === 'PEER_UNREACHABLE' && !await isBackSoon(name, work) ? { name, why: 'away' as const, away } : undefined);
   if (!before || mcpService.getClient(name)) return undefined;
   void mcpService.connectServer(name).catch((error: unknown) => log.debug(`${name} still does not start`, error));
   return before;
 }
 
-async function missingAfterStart(name: string, config: MCPServerConfig | undefined, { requiresAuthentication, errorType, errorCode }: MCPServiceResponse): Promise<MissingApp> {
+async function missingAfterStart(name: string, config: MCPServerConfig | undefined, { requiresAuthentication, errorType, errorCode }: Partial<MCPServiceResponse> = {}): Promise<MissingApp> {
+  const { away } = await mcpService.getServerStatus(name);
+  if (away) return { name, why: 'away', away };
   if (errorCode === HOST_ACCESS_REQUIRED) return { name, why: 'host_only' };
   const values = config ? await valuesAppWaitsFor(config) : [];
   if (values.length > 0) return { name, why: 'values', values };
@@ -296,7 +301,7 @@ export class ToolHandler {
           const serverConfig = serverConfigInUse(serverConfigs ?? [], boundServer);
 
           const goesOnWithout = !input.executionExtensionContext && !isProtectedExecutionServer(boundServer);
-          const missing = goesOnWithout && missingWithoutStart(boundServer, serverConfig, serverConfigs !== undefined, input.triedApps);
+          const missing = goesOnWithout && await missingWithoutStart(boundServer, serverConfig, serverConfigs !== undefined, input);
           if (missing) {
             missingApps.push(missing);
             continue;
@@ -320,7 +325,9 @@ export class ToolHandler {
           // changed; listServerTools below additionally self-heals a dead transport by
           // reconnecting and retrying. We deliberately do NOT gate this on getServerStatus:
           // that only reports map presence, not liveness, so it cannot detect a stale session.
-          const connectResult = await mcpService.connectServer(boundServer, input.executionExtensionContext);
+          const connect = () => mcpService.connectServer(boundServer, input.executionExtensionContext);
+          let connectResult = await connect();
+          if (!connectResult.success && goesOnWithout && await isBackSoon(boundServer, input)) connectResult = await connect();
           await assertCurrent();
 
           if (!connectResult.success) {
@@ -341,13 +348,15 @@ export class ToolHandler {
           }
 
           // List server tools
-          const toolsResult = await mcpService.listServerTools(boundServer, 'model', input.executionExtensionContext);
+          const list = () => mcpService.listServerTools(boundServer, 'model', input.executionExtensionContext);
+          let toolsResult = await list();
+          if (toolsResult.error && goesOnWithout && await isBackSoon(boundServer, input)) toolsResult = await list();
           await assertCurrent();
 
           if (toolsResult.error) {
             if (goesOnWithout) {
               log.warn(`The step goes on without ${boundServer}, which does not answer: ${toolsResult.error}`);
-              missingApps.push({ name: boundServer, why: 'broken' });
+              missingApps.push(await missingAfterStart(boundServer, serverConfig));
               continue;
             }
             return {

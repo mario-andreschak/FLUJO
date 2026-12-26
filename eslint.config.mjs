@@ -162,6 +162,12 @@ export default defineConfig([
     ignores: ['src/frontend/i18n/**', 'src/frontend/contexts/I18nContext.tsx'],
     rules: {
       '@typescript-eslint/no-restricted-imports': ['error', {
+        paths: [{
+          name: 'flujo-factory/team',
+          importNames: ['FactoryTeam'],
+          allowTypeImports: true,
+          message: 'Each look at a board opens files, and on a slow disk all of FLUJO stands still for as long (#1972). BesideTeam has the same methods and works beside.',
+        }],
         patterns: [{
           group: ['**/i18n/loadedWords'],
           message: "Here are the words an open page has loaded, so on the server there are none. A page shows them with `useI18n()`. The server translates with `await import('@/frontend/i18n/messages')`.",

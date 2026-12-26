@@ -35,7 +35,7 @@ export type ServerConfigUpdateHost = {
   connectionRetryAttempts(): Map<string, number>;
   stderrLogs(): Map<string, string[]>;
   lastConnectionError(): Map<string, string>;
-  approvalFailures(): Map<string, MCPServiceResponse>;
+  namedFailures(): Map<string, MCPServiceResponse>;
   loadServerConfigs(): Promise<MCPServerConfig[] | MCPServiceResponse>;
   getClient(serverName: string): Client | undefined;
   connectServer(configOrName: MCPServerConfig | string): Promise<MCPServiceResponse>;

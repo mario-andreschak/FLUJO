@@ -849,7 +849,7 @@ describe('saved execution definitions', () => {
         expect(result.sharedState.flowId).toBe(original.id);
         expect(result.sharedState.flowSnapshot).toEqual(original);
         expect(persistedStates.every(state => state.flowSnapshot?.id === state.flowId)).toBe(true);
-        expect(validateFlowObjectForRun).toHaveBeenCalledWith(original);
+        expect(validateFlowObjectForRun).toHaveBeenCalledWith(original, { beginsNow: true });
         if (launch === 'named root') {
           expect(getByName).toHaveBeenCalledWith('Research');
           expect(getById).not.toHaveBeenCalled();
