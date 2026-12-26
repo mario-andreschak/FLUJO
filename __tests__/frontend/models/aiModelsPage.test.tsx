@@ -5,6 +5,7 @@ import '@testing-library/jest-dom';
 import { machineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
 import type { Flow } from '@/shared/types/flow';
 import { getModelService } from '@/frontend/services/model';
+import { reach } from '@/frontend/services/reach';
 import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
 import { installChangeStream } from '../../helpers/changeStream';
 import { model, renderPage, rowNames, rows, startAfresh } from './aiModelsPage';
@@ -38,6 +39,13 @@ beforeEach(startAfresh);
 afterEach(() => {
   jest.useRealTimers();
   jest.restoreAllMocks();
+});
+
+it.each([[true, 1], [false, 0]])('says that the AIs could not be read only while FLUJO can be reached (%s)', async (isReached, count) => {
+  jest.spyOn(reach, 'is').mockReturnValue(isReached);
+  renderPage([], { readModels: async () => null });
+  await act(async () => {});
+  expect(screen.queryAllByRole('button', { name: 'Try again' })).toHaveLength(count);
 });
 
 it('says where one is before the AIs are read', async () => {
@@ -92,6 +100,15 @@ it('chooses which other AI answers when this one cannot', async () => {
   openChoices(await screen.findByRole('combobox', { name: 'When it cannot answer' }));
   expect(screen.queryByRole('option', { name: 'Use Claude instead' })).not.toBeInTheDocument();
   click(screen.getByRole('option', { name: 'Use GPT instead' }));
+  await waitFor(() => expect(flujo.models[0].standInId).toBe('GPT'));
+});
+
+it('says when AIs replace each other in a circle', async () => {
+  const { flujo } = renderPage([model('Claude', { standInId: undefined }), model('GPT', { standInId: 'Claude' })]);
+  openChoices(await screen.findByRole('combobox', { name: 'When it cannot answer' }));
+  expect(screen.queryByText(/in a circle/)).not.toBeInTheDocument();
+  click(screen.getByRole('option', { name: 'Use GPT instead' }));
+  expect(await screen.findByText('Claude and GPT replace each other in a circle. When none of them can answer, the run waits.')).toBeInTheDocument();
   await waitFor(() => expect(flujo.models[0].standInId).toBe('GPT'));
 });
 

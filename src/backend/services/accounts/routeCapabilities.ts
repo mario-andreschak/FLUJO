@@ -29,6 +29,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/accounts/mode': 'admin', // turns multi-user mode on (allowed to anyone while it is off) or off
   '/api/accounts/session': 'account', // sign in and sign out with a name and password
   '/api/accounts/teams': 'account', // teams the signed-in person is in; each change checks the team (#575)
+  '/api/accounts/devices': 'account', // where the signed-in person is signed in
   '/api/accounts/tokens': 'account', // the signed-in person's own API tokens
   '/api/accounts/users': 'admin', // people and workspace owners
   '/api/agent-permissions': 'host', // which agents may use the browser and see the screen of the server machine
@@ -60,6 +61,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/credential-transfer': 'workspace',
   '/api/credential-transfer/restore': 'workspace',
   '/api/cwd': 'host', // shows server folders
+  '/api/data-folder': 'admin', // the folder all workspaces lie in
   '/api/diagnostics/report': 'workspace',
   '/api/edit-locks': 'workspace', // "Anna is editing" notes on shared items (#575)
   '/api/encryption/secure': 'workspace',
@@ -124,6 +126,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/flow/[id]': 'workspace',
   '/api/flow/[id]/changes': 'workspace',
   '/api/flow/[id]/models': 'workspace',
+  '/api/flow/[id]/tries': 'workspace',
   '/api/flow/[id]/use': 'workspace',
   '/api/flow/[id]/versions': 'workspace',
   '/api/flow/[id]/versions/[versionId]': 'workspace',

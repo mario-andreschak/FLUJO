@@ -2,10 +2,17 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import CredentialMigrationRecovery from '@/frontend/components/CredentialMigrationRecovery';
 import EncryptionAuthDialog from '@/frontend/components/EncryptionAuthDialog';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
+import { installChangeStream } from '../../helpers/changeStream';
 
 const mockVerify = jest.fn();
+const mockPush = jest.fn();
+let mockPath = '/';
+jest.mock('next/navigation', () => ({ usePathname: () => mockPath, useRouter: () => ({ push: mockPush }) }));
 jest.mock('@/frontend/contexts/StorageContext', () => ({ useStorage: () => ({ verifyKey: mockVerify }) }));
-jest.mock('@/frontend/contexts/I18nContext', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
+jest.mock('@/frontend/contexts/I18nContext', () => ({ useI18n: () => ({
+  t: (key: string, values?: object) => values ? `${key} ${Object.values(values).join(' ')}` : key,
+  formatList: (names: string[]) => names.join(' or '),
+}) }));
 jest.mock('@/frontend/utils/encryptionLock', () => ({
   installEncryptionLockInterceptor: jest.fn(), ENCRYPTION_LOCKED_EVENT: 'fixture-locked',
   ENCRYPTION_UNLOCKED_EVENT: 'fixture-unlocked',
@@ -32,7 +39,7 @@ test('fresh local use has no password modal or initialization request', async ()
 async function locked() {
   mockFetch.mockResolvedValue(response({ initialized: true, locked: true, protection: 'passphrase' }));
   render(<EncryptionAuthDialog />);
-  return screen.findByLabelText('encryption.unlock.password');
+  return screen.findByLabelText(/^encryption.unlock.password/);
 }
 
 test('password visibility works and Escape cannot bypass an existing password', async () => {
@@ -49,7 +56,7 @@ test('password visibility works and Escape cannot bypass an existing password', 
 test('unlock rejects an empty password before sending a request', async () => {
   await locked();
   fireEvent.click(screen.getByRole('button', { name: 'encryption.unlock.action' }));
-  expect(await screen.findByText('encryption.unlock.required')).toBeInTheDocument();
+  expect(await screen.findByText(/^encryption.unlock.required/)).toBeInTheDocument();
   expect(mockVerify).not.toHaveBeenCalled();
 });
 
@@ -57,13 +64,27 @@ test('unlock broadcasts reload without storing or replacing the password', async
   const password = await locked();
   const storage = jest.spyOn(Storage.prototype, 'setItem');
   const unlocked = jest.fn(); window.addEventListener('fixture-unlocked', unlocked);
+  mockFetch.mockResolvedValue(response({ initialized: true, locked: false, protection: 'passphrase' }));
   fireEvent.change(password, { target: { value: 'long-owner-passphrase' } });
   fireEvent.click(screen.getByRole('button', { name: 'encryption.unlock.action' }));
   await waitFor(() => expect(mockVerify).toHaveBeenCalledWith('long-owner-passphrase'));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  expect(mockFetch).toHaveBeenCalledTimes(1);
   expect(storage).not.toHaveBeenCalled(); expect(unlocked).toHaveBeenCalledTimes(1);
   window.removeEventListener('fixture-unlocked', unlocked); storage.mockRestore();
+});
+
+test('goes within a second when somebody else unlocks, also with a half typed password', async () => {
+  const stream = installChangeStream();
+  const password = await locked();
+  act(() => stream.open()[0].hello());
+  const unlocked = jest.fn(); window.addEventListener('fixture-unlocked', unlocked);
+  fireEvent.change(password, { target: { value: 'half of the pass' } });
+  mockFetch.mockResolvedValue(response({ initialized: true, locked: false, protection: 'passphrase' }));
+  act(() => stream.changed('keys'));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument(), { timeout: 1_000 });
+  expect(mockVerify).not.toHaveBeenCalled();
+  expect(unlocked).toHaveBeenCalledTimes(1);
+  window.removeEventListener('fixture-unlocked', unlocked);
 });
 
 test('failed unlock ignores raw diagnostics and clears the password', async () => {
@@ -71,7 +92,7 @@ test('failed unlock ignores raw diagnostics and clears the password', async () =
   mockVerify.mockRejectedValueOnce(new Error('private-server-secret'));
   fireEvent.change(password, { target: { value: 'long-owner-passphrase' } });
   fireEvent.click(screen.getByRole('button', { name: 'encryption.unlock.action' }));
-  expect(await screen.findByText('encryption.unlock.error')).toBeInTheDocument();
+  expect(await screen.findByText(/^encryption.unlock.error/)).toBeInTheDocument();
   expect(password).toHaveValue('');
   expect(screen.queryByText('private-server-secret')).not.toBeInTheDocument();
   expect(screen.getByRole('dialog')).toBeInTheDocument();
@@ -81,14 +102,13 @@ test('a browser authentication flag cannot hide a server lock after restart', as
   sessionStorage.setItem('encryption_authenticated', 'true');
   mockFetch.mockResolvedValue(response({ initialized: true, locked: true, protection: 'passphrase' }));
   render(<EncryptionAuthDialog />);
-  expect(await screen.findByLabelText('encryption.unlock.password')).toBeInTheDocument();
+  expect(await screen.findByLabelText(/^encryption.unlock.password/)).toBeInTheDocument();
 });
-test('operator mount failure gives operator remediation and disables browser password attempts', async () => {
+test('operator mount failure gives operator remediation and no field for a password that would not help', async () => {
   mockFetch.mockResolvedValue(response({ initialized: true, locked: true, protection: 'operator-file' }));
   render(<EncryptionAuthDialog />);
   expect(await screen.findByText('encryption.operator.unavailable')).toBeInTheDocument();
-  expect(screen.getByLabelText('encryption.unlock.password')).toBeDisabled();
-  expect(screen.getByRole('button', { name: 'encryption.unlock.action' })).toBeDisabled();
+  expect(screen.queryByLabelText(/^encryption.unlock.password/)).not.toBeInTheDocument();
   expect(mockVerify).not.toHaveBeenCalled();
 });
 test('a missing first-start operator mount does not offer a passphrase downgrade', async () => {
@@ -96,7 +116,7 @@ test('a missing first-start operator mount does not offer a passphrase downgrade
   render(<EncryptionAuthDialog />);
   expect(await screen.findByText('encryption.operator.unavailable')).toBeInTheDocument();
   expect(screen.queryByLabelText('settings.encryption.newPassword')).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'encryption.unlock.action' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'encryption.unlock.action' })).not.toBeInTheDocument();
 });
 test('unlocked operator and existing legacy profiles remain usable', async () => {
   mockFetch.mockResolvedValue(response({ initialized: true, locked: false, protection: 'operator-file' }));
@@ -116,16 +136,61 @@ test('asks for no password when FLUJO refused or did not answer, and asks again 
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   mockFetch.mockResolvedValue(response({ initialized: true, locked: true, protection: 'passphrase' }));
   await act(() => jest.advanceTimersByTimeAsync(10_000));
-  expect(screen.getByLabelText('encryption.unlock.password')).toBeInTheDocument();
+  expect(screen.getByLabelText(/^encryption.unlock.password/)).toBeInTheDocument();
   jest.useRealTimers();
 });
 test('a person who may only look reads that the keys are locked, without a password field', async () => {
   knownWorkspaces.set([{ name: 'default-workspace', color: '#6656E8', isDefault: true, roots: [], may: ['read'] }]);
-  mockFetch.mockResolvedValue(response({ initialized: true, locked: true, protection: 'passphrase' }));
+  mockFetch.mockResolvedValue(response({ initialized: true, locked: true, protection: 'passphrase', unlockedBy: ['Ravi', 'Sara'] }));
   render(<EncryptionAuthDialog />);
-  expect(await screen.findByText('people.lookOnly.locked')).toBeInTheDocument();
-  expect(screen.queryByLabelText('encryption.unlock.password')).not.toBeInTheDocument();
+  expect(await screen.findByText('encryption.unlock.who Ravi or Sara')).toBeInTheDocument();
+  expect(screen.queryByLabelText(/^encryption.unlock.password/)).not.toBeInTheDocument();
   act(() => knownWorkspaces.set([]));
+});
+
+describe('a member of a team whose keys are locked', () => {
+  const places = [
+    { name: 'default-workspace', title: 'office', color: '#6656E8', isDefault: true, roots: [], may: ['read', 'edit'] as const },
+    { name: 'eva', color: '#123456', isDefault: false, roots: [], may: ['read', 'edit', 'admin'] as const },
+  ];
+  beforeEach(() => {
+    knownWorkspaces.set(places);
+    mockFetch.mockImplementation(async (address: string) => response(address === '/api/workspaces'
+      ? { workspaces: places }
+      : { initialized: true, locked: true, protection: 'passphrase', unlockedBy: ['Ravi', 'Sara'] }));
+  });
+  afterEach(() => { mockPath = '/'; act(() => knownWorkspaces.set([])); });
+
+  test('reads whose keys they are, who can unlock them, and finds the way to another workspace', async () => {
+    render(<EncryptionAuthDialog />);
+    expect(await screen.findByRole('heading', { name: 'encryption.unlock.title office' })).toBeInTheDocument();
+    expect(screen.getByText('encryption.unlock.who Ravi or Sara')).toBeInTheDocument();
+    mockVerify.mockResolvedValue(false);
+    fireEvent.change(screen.getByLabelText('encryption.unlock.password office'), { target: { value: 'a guess' } });
+    fireEvent.click(screen.getByRole('button', { name: 'encryption.unlock.action' }));
+    expect(await screen.findByText('encryption.unlock.invalid office')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'workspace.selected office' }));
+    expect(await screen.findByRole('button', { name: 'eva' })).toBeInTheDocument();
+  });
+
+  test('reads the chats meanwhile, and still sees that the keys are locked', async () => {
+    mockPath = '/agents';
+    const { rerender } = render(<EncryptionAuthDialog />);
+    fireEvent.click(await screen.findByRole('button', { name: 'encryption.unlock.read' }));
+    expect(mockPush).toHaveBeenCalledWith('/');
+    mockPath = '/';
+    rerender(<EncryptionAuthDialog />);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('note')).toHaveTextContent('encryption.unlock.title office. encryption.unlock.who Ravi or Sara');
+    fireEvent(window, new CustomEvent('fixture-locked'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'encryption.unlock.action' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+});
+test('without people who sign in there is no way past the lock', async () => {
+  await locked();
+  expect(screen.queryByRole('button', { name: 'encryption.unlock.read' })).not.toBeInTheDocument();
 });
 
 const pending = { initialized: true, locked: true, protection: 'migration-pending' };
@@ -140,7 +205,7 @@ function confirmRecovery(field: HTMLElement) {
 }
 test('pending migration never offers ordinary setup or unlock and requires explicit confirmation', async () => {
   const field = await recovery();
-  expect(screen.queryByLabelText('encryption.unlock.password')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(/^encryption.unlock.password/)).not.toBeInTheDocument();
   expect(screen.queryByLabelText('settings.encryption.newPassword')).not.toBeInTheDocument();
   fireEvent.change(field, { target: { value: 'private-recovery-passphrase' } });
   expect(screen.getByRole('button', { name: 'encryption.recovery.resume' })).toBeDisabled();
@@ -153,7 +218,7 @@ test.each(['resume', 'rollback'])('confirmed %s sends only explicit recovery and
     .mockResolvedValueOnce(response({ initialized: true, locked: true, protection: 'passphrase' }));
   confirmRecovery(field);
   fireEvent.click(screen.getByRole('button', { name: `encryption.recovery.${action}` }));
-  expect(await screen.findByLabelText('encryption.unlock.password')).toHaveValue('');
+  expect(await screen.findByLabelText(/^encryption.unlock.password/)).toHaveValue('');
   expect(mockFetch.mock.calls[1][0]).toBe('/api/credential-migration?workspace=default-workspace');
   expect(JSON.parse(mockFetch.mock.calls[1][1].body)).toEqual({ action, recoveryPassphrase: 'private-recovery-passphrase', confirmMigration: true });
   expect(mockVerify).not.toHaveBeenCalled(); expect(unlocked).not.toHaveBeenCalled();
@@ -193,9 +258,9 @@ test('double Enter admits only one unlock mutation', async () => {
   mockFetch.mockResolvedValue(response({ initialized: true, locked: true, protection: 'passphrase' }));
   mockVerify.mockImplementation(() => new Promise(() => {}));
   render(<EncryptionAuthDialog />);
-  const field = await screen.findByLabelText('encryption.unlock.password');
+  const field = await screen.findByLabelText(/^encryption.unlock.password/);
   fireEvent.change(field, { target: { value: 'private-owner-passphrase' } });
-  fireEvent.keyDown(field, { key: 'Enter' }); fireEvent.keyDown(field, { key: 'Enter' });
+  fireEvent.submit(field.closest('form')!); fireEvent.submit(field.closest('form')!);
   expect(mockVerify).toHaveBeenCalledTimes(1);
 });
 
@@ -221,7 +286,7 @@ test('a workspace locked by the system key asks for the recovery key and says wh
     systemKey: { available: 'windows', keptIn: 'windows', recoveryKeySaved: true, problem: 'Windows no longer has FLUJO\'s key.', retryAt: null } }));
   render(<EncryptionAuthDialog />);
   const field = await screen.findByLabelText('encryption.systemKey.label');
-  expect(screen.getByText('encryption.systemKey.description')).toBeInTheDocument();
+  expect(screen.getByText(/^encryption.systemKey.description/)).toBeInTheDocument();
   expect(screen.getByText('Windows no longer has FLUJO\'s key.')).toBeInTheDocument();
   fireEvent.change(field, { target: { value: 'the recovery key' } });
   fireEvent.click(screen.getByRole('button', { name: 'encryption.unlock.action' }));

@@ -32,7 +32,7 @@ function answer(change: ChatGoalChange, status = 200) {
 
 /** Unlock and local-only checks shared by every method, plus a safe chat id. */
 async function admit(request: NextRequest, { params }: Params): Promise<{ conversationId: string } | NextResponse> {
-  const locked = await assertUnlocked({ openai: true });
+  const locked = await assertUnlocked({ openai: true, toRead: request.method === 'GET' });
   if (locked) return locked;
   const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;

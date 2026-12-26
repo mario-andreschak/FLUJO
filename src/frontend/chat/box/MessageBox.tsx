@@ -21,7 +21,8 @@ import { BoxText } from './BoxText';
 import { Chooser } from './Chooser';
 import { Files } from './Files';
 import { Notes } from './Notes';
-import { optionId } from './OptionList';
+import { optionId } from '@/frontend/components/ui/OptionList';
+import { useOptionKeys } from '@/frontend/components/ui/useOptionKeys';
 import { PlusMenu } from './PlusMenu';
 import { SendButton, WhenChoice } from './SendButton';
 import { SkillChips } from './SkillChips';
@@ -30,7 +31,6 @@ import { ToWhom } from './ToWhom';
 import { useAddedFiles } from './useAddedFiles';
 import { useBoxText } from './useBoxText';
 import { useCommands } from './useCommands';
-import { useOptionKeys } from './useOptionKeys';
 import { usePicks } from './usePicks';
 import { useRecorder } from './useRecorder';
 import { useSkills } from './useSkills';
@@ -235,8 +235,9 @@ export function MessageBox({
           box={box}
           note={remark ? {
             title: t(remark),
-            isBad: remark === 'chat.box.noMicrophone',
-            link: remark === 'chat.box.noSpeechAi' ? { text: t('nav.settings'), href: '/settings?section=speech' } : undefined,
+            isBad: remark === 'chat.box.noMicrophone' || remark === 'chat.box.microphoneNeedsSecure',
+            link: remark === 'chat.box.noSpeechAi' ? { text: t('nav.settings'), href: '/settings?section=speech' }
+              : remark === 'chat.box.microphoneNeedsSecure' ? { text: t('phone.menu'), href: '/phone' } : undefined,
           } : commands.note && {
             ...commands.note,
             isBad: commands.note.tone === 'error',

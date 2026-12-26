@@ -265,6 +265,7 @@ export function evaluateCondition(
   if (!cond) return false;
   const text = typeof message === 'string' ? message : '';
   const value = typeof cond.value === 'string' ? cond.value : String(cond.value ?? '');
+  if (value === '' && !VALUELESS_CONDITION_KINDS.includes(cond.kind)) return false;
 
   let matched: boolean;
   switch (cond.kind) {

@@ -69,7 +69,7 @@ export default function ThisComputer({ page, showsReach, onInvite, onShowOnMap }
         </DetailsHead>
       )}
       {problem && <FleetProblemAlert dense problem={problem} />}
-      <NeedsYou matters={page.mattersOf(thisMachine.machineId)} />
+      <NeedsYou chats={page.waitingOn(thisMachine.machineId)} />
       <WorkingThere machine={thisMachine} page={page} actions={actions} there={there} />
       <OthersMayUse page={page} />
       <MachineChangesList onNotice={page.say} />

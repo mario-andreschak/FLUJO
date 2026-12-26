@@ -7,6 +7,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { useNotSavedWords } from '@/frontend/hooks/useRefusalWords';
 import { useSavedValue } from '@/frontend/hooks/useSavedValue';
+import { SAVES_ITSELF } from '@/frontend/services/pageBuild';
 import { mayWorkLater } from '@/frontend/services/personas/unsavedValues';
 
 const SAVED_SHOWS_MS = 2_500;
@@ -57,7 +58,7 @@ function SavedRow<Value>({ name, label, description, stored, save, isTyped = fal
       ) : undefined}
     >
       {(ids) => (
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', maxWidth: '100%' }}>
+        <Box {...{ [SAVES_ITSELF]: true }} sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', maxWidth: '100%' }}>
           <Typography component="span" role="status" variant="body2" color="textSecondary" sx={{ '&:not(:empty)': { mr: 1.5 } }}>
             {isSaved && !problem ? t('settings.save.saved') : ''}
           </Typography>

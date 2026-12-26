@@ -30,6 +30,7 @@ const log = createLogger('backend/execution/flow/conversationTrash');
 
 const LONGEST_TIMER_MS = 2_147_483_647;
 const FIRST_RETRY_MS = 60_000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** One deletion of one chat: a folder `<time>-<id>` with the files at the places they had. */
 interface TrashRecord { id: string; deletedAt: number; folder: string; summary?: ConversationSummary }
@@ -353,10 +354,23 @@ async function sweep(trash: Trash): Promise<void> {
   sweepLater(trash, trash.failures ? Math.min(LONGEST_TIMER_MS, FIRST_RETRY_MS * 2 ** trash.failures) : 0);
 }
 
+/** Nobody looks for a try of an agent long after it. Then it goes the way of every deleted chat. */
+async function putOldTriesAway(): Promise<void> {
+  const old = (await listConversationSummaries())
+    .filter(({ isTry, updatedAt }) => isTry && updatedAt + TRASH_RETENTION_MS <= Date.now())
+    .map(({ id }) => id);
+  if (old.length === 0) return;
+  const { deleteConversations } = await import('./deleteConversations');
+  await deleteConversations(old, 'never', 'helpers-too');
+}
+
 /** Runs beside the start of the server: a trash that cannot be read or emptied never holds anything up. */
 export function startConversationTrash(): void {
+  setInterval(bindToCurrentWorkspace(() => void putOldTriesAway()
+    .catch(error => log.warn('Old tries of agents stay for another day.', error))), DAY_MS).unref();
   void openTrash().then(async trash => {
     await sweep(trash);
+    await putOldTriesAway();
     const { deleteOwnerRunsWithoutChat } = await import('@/backend/services/storageCare/chatRecords');
     const inTrash = new Set([...trash.records.values()].map(({ id }) => id));
     await deleteOwnerRunsWithoutChat(id => inTrash.has(id));

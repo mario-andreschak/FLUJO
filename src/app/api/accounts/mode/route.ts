@@ -1,7 +1,8 @@
 import { listWorkspaces } from '@/utils/workspace';
 import { createLogger } from '@/utils/logger';
 import { readOwnerPolicy } from '@/backend/services/security/ownerPolicy';
-import { disableMultiUser, enableMultiUser, mayAdminister, publicUser } from '@/backend/services/accounts/admin';
+import { enableMultiUser, mayAdminister, publicUser } from '@/backend/services/accounts/admin';
+import { turnSignInOff } from '@/backend/services/security/networkExposure';
 import { accountRequestUser } from '@/backend/services/accounts/requestAccess';
 import { clearSessionCookieHeader, createAccountSession, sessionCookieHeader } from '@/backend/services/accounts/sessions';
 import { accountErrorResponse, adminRequired, json, readJsonObject, sameOriginChange, signInRequired } from '../_shared';
@@ -26,7 +27,8 @@ async function ownerPolicy() {
 /**
  * `{ enabled: true, name, displayName?, password }` turns multi-user mode on
  * and signs this browser in as the first admin. `{ enabled: false }` turns it
- * off (admins only); nothing moves and everyone is signed out.
+ * off (admins only); nothing moves and everyone is signed out. While other computers can open FLUJO, that comes with a
+ * new start which closes it for them; `off` says when.
  */
 export async function POST(request: Request): Promise<Response> {
   if (!sameOriginChange(request)) return json({ error: 'Forbidden' }, 403);
@@ -39,8 +41,9 @@ export async function POST(request: Request): Promise<Response> {
       if (!mayAdminister(current.user)) return adminRequired();
     }
     if (!body.enabled) {
-      await disableMultiUser(current?.user?.id ?? null);
-      return json({ mode: 'off' }, 200, { 'Set-Cookie': clearSessionCookieHeader(request) });
+      const off = await turnSignInOff(current?.user?.id ?? null);
+      if (off === 'given-outside') return json({ error: 'Who can open FLUJO is set where FLUJO is started.', code: 'REACH_GIVEN_OUTSIDE' }, 409);
+      return off === 'now' ? json({ mode: 'off', off }, 200, { 'Set-Cookie': clearSessionCookieHeader(request) }) : json({ mode: 'on', off });
     }
     if (current) return json({ mode: 'on', user: publicUser(current.user!) });
     const { createdAdmin: admin } = await enableMultiUser(body, {
@@ -49,9 +52,9 @@ export async function POST(request: Request): Promise<Response> {
     });
     // Turned on again with the people from last time: they sign in as usual.
     if (!admin) return json({ mode: 'on', user: null });
-    const { token, session } = await createAccountSession(admin);
+    const { token } = await createAccountSession(admin, request.headers.get('user-agent'));
     return json({ mode: 'on', user: publicUser(admin) }, 200, {
-      'Set-Cookie': sessionCookieHeader(request, token, session.expiresAt - session.issuedAt),
+      'Set-Cookie': sessionCookieHeader(request, token),
     });
   } catch (error) {
     return accountErrorResponse(error);

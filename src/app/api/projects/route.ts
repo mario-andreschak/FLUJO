@@ -135,7 +135,7 @@ function stringField(body: Record<string, unknown>, key: string): string | undef
 }
 
 async function GET_handler(request: NextRequest) {
-  const _lock = await assertUnlocked();
+  const _lock = await assertUnlocked({ toRead: true });
   if (_lock) return _lock;
   const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;

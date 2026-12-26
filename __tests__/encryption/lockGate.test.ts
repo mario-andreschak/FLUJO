@@ -14,6 +14,7 @@ import { promises as fs } from 'fs';
 import fsSync from 'fs';
 import os from 'os';
 import path from 'path';
+import { NextRequest } from 'next/server';
 import ts from 'typescript';
 import { seedLegacyDefault } from './fixtures/legacyDefault';
 import { makeLocalRequest } from '../utils/localRequest';
@@ -141,6 +142,28 @@ describe('OpenAI-compatible /v1 route (models)', () => {
   });
 });
 
+describe('a window in front of the lock', () => {
+  it('hears that the keys were unlocked, on the stream that says only what changed', async () => {
+    const { secure } = await load();
+    const { followWorkspaceChanges } = await import('@/utils/workspaceChanges');
+    const { GET } = await import('@/app/v1/chat/stream/route');
+    await secure.initializeEncryption('pw');
+    const controller = new AbortController();
+    const ask = (query: string) => GET(new NextRequest(`http://localhost/v1/chat/stream${query}`, { headers: { host: 'localhost' }, signal: controller.signal }));
+    expect((await ask('')).status).toBe(423);
+    expect((await ask('?changes=only')).status).toBe(200);
+    controller.abort();
+
+    const told: string[] = [];
+    const stop = followWorkspaceChanges((topic) => { told.push(topic); });
+    await secure.authenticate('not it');
+    expect(told).toEqual([]);
+    await secure.authenticate('pw');
+    expect(told).toContain('keys');
+    stop();
+  });
+});
+
 describe('SSE endpoint returns 423 immediately (no open stream)', () => {
   it('gates the conversation events stream while locked', async () => {
     const { secure } = await load();
@@ -172,6 +195,7 @@ describe('deny-by-default coverage guard', () => {
       // Multi-user accounts (#574, #575) live in <data>/accounts/, outside every
       // workspace and its keyring. Signing in, tokens, people and teams must
       // work before anyone unlocks a workspace; they return no workspace data.
+      'src/app/api/accounts/devices/route.ts',
       'src/app/api/accounts/mode/route.ts',
       'src/app/api/accounts/session/route.ts',
       'src/app/api/accounts/teams/route.ts',

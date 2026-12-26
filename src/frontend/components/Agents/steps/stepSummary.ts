@@ -8,7 +8,7 @@ import { isUnfinished, type FixedEntry } from './forms/fixedEntries';
 import { appsOf, helpersOf } from './stepEdits';
 import { aboutStep, hasOwnName, kindName, stepName, type Words } from './stepWords';
 
-type Known = Pick<AgentEditor, 'agent' | 'models' | 'apps' | 'agents'>;
+type Known = Pick<AgentEditor, 'agent' | 'models' | 'apps' | 'agents' | 'justAdded'>;
 
 /** One line that says what a step does. */
 export function stepSummary(step: FlowNode, { agent, models, apps, agents }: Known, words: Words): string {
@@ -31,7 +31,8 @@ export function stepText(step: FlowNode, known: Known, words: Words): StepText {
 }
 
 /** What a person must still do so that the step works. */
-export function stepProblem(step: FlowNode, { agent, models, apps, agents }: Known, t: Translator): string | undefined {
+export function stepProblem(step: FlowNode, { agent, models, apps, agents, justAdded }: Known, t: Translator): string | undefined {
+  if (step.id === justAdded) return undefined;
   const { properties = {}, type } = step.data;
   if (type === 'process') {
     if (models && !models.some(({ id }) => id === properties.boundModel) && (!properties.boundModel || !models.length)) return t('agentEdit.model.needed');

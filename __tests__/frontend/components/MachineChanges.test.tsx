@@ -156,7 +156,8 @@ describe('the words', () => {
   it('names fields plainly, and keeps the name of a variable', () => {
     expect(fieldName('properties.promptTemplate', t)).toBe('Anweisungen');
     expect(fieldName('env.GITHUB_TOKEN.value', t)).toBe('GITHUB_TOKEN');
-    expect(fieldName('maxTurns', t)).toBe('Max turns');
+    expect(fieldName('maxTurns', t)).toBe('Höchstens so viele Runden');
+    expect(fieldName('someNewValue', t)).toBe('Some new value');
     expect(fieldName('constructor', t)).toBe('Constructor');
   });
 

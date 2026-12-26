@@ -252,7 +252,7 @@ export default function QuickActionsMenu({
         mcpItems.push(
           <MenuItem
             key={`app-${server.name}-${app.uri}`}
-            onClick={() => handleMcpTarget({ serverName: app.serverName, uri: app.uri })}
+            onClick={() => handleMcpTarget({ serverName: app.serverName, name: app.name, uri: app.uri })}
             onKeyDown={(event) => {
               if (event.key !== 'ArrowRight' || app.toolNames.length === 0) return;
               event.preventDefault();
@@ -380,6 +380,7 @@ export default function QuickActionsMenu({
             key={toolName}
             onClick={() => handleMcpTarget({
               serverName: toolsMenu.app.serverName,
+              name: toolsMenu.app.name,
               uri: toolsMenu.app.uri,
               toolName,
             })}

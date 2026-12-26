@@ -1,5 +1,6 @@
 import type { Model } from '@/shared/types/model';
 import type { ModelChanges } from '@/shared/types/model/changes';
+import { compareNames } from '@/utils/shared/compareNames';
 
 /** One choice for what the list shows and how it is grouped. */
 export const MODEL_VIEWS = ['order', 'name', 'connection', 'size'] as const;
@@ -31,7 +32,7 @@ export function inOrder([first, ...others]: readonly Model[]): ModelSection[] {
   if (!first) return [];
   const starredFirst = [...others.filter(({ favorite }) => favorite), ...others.filter(({ favorite }) => !favorite)];
   const folders = grouped(starredFirst.filter(folderOf), folderOf)
-    .sort((a, b) => a.title!.localeCompare(b.title!, undefined, { sensitivity: 'base', numeric: true }));
+    .sort((a, b) => compareNames(a.title!, b.title!));
   return [{ models: [first, ...starredFirst.filter(model => !folderOf(model))] }, ...folders];
 }
 
@@ -40,12 +41,12 @@ export function sectionsOf(
   view: ModelView,
   { connectionOf, sizeOf }: { connectionOf: (model: Model) => string; sizeOf: (model: Model) => string },
 ): ModelSection[] {
-  const byName = (a: Model, b: Model) => nameOfModel(a).localeCompare(nameOfModel(b), undefined, { sensitivity: 'base', numeric: true });
+  const byName = (a: Model, b: Model) => compareNames(nameOfModel(a), nameOfModel(b));
   switch (view) {
     case 'order': return inOrder(models);
     case 'name': return models.length ? [{ models: [...models].sort(byName) }] : [];
     case 'connection': return grouped([...models].sort(byName), connectionOf)
-      .sort((a, b) => a.title!.localeCompare(b.title!, undefined, { sensitivity: 'base' }));
+      .sort((a, b) => compareNames(a.title!, b.title!));
     case 'size': return grouped(
       [...models].sort((a, b) => (b.contextWindow ?? 0) - (a.contextWindow ?? 0) || byName(a, b)),
       sizeOf,

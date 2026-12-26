@@ -1,16 +1,15 @@
 'use client';
 
 import { Stack } from '@mui/material';
-import { Field } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { PersonEntry } from './fixedEntries';
-import { Choice, SavedName } from './parts';
+import { Choice, NeededText, SavedName } from './parts';
 
 export default function FixedPerson({ entry, onChange }: { entry: PersonEntry; onChange: (patch: Partial<PersonEntry>) => void }) {
   const { t } = useI18n();
   return (
     <Stack spacing={2}>
-      <Field label={t('flows.human.prompt')} multiline value={entry.text} error={entry.text.trim() ? undefined : t('flows.human.issue.prompt')} onChange={event => onChange({ text: event.target.value })} />
+      <NeededText label={t('flows.human.prompt')} needed={t('flows.human.issue.prompt')} value={entry.text} onChange={text => onChange({ text })} />
       <Choice
         label={t('flows.human.onReject')}
         value={entry.onReject ?? 'stop'}

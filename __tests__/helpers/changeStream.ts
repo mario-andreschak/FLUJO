@@ -21,13 +21,18 @@ export class ChangeStream extends EventTarget {
     this.dispatchEvent(new MessageEvent(name, { data: JSON.stringify(data) }));
   }
 
-  hello(sameFor: Partial<Record<ChangeTopic, number>> = {}): void {
-    this.say('hello', { life: 'one', pingEvery: PING_EVERY_MS, now: Date.now(), from: {} });
+  hello(sameFor: Partial<Record<ChangeTopic, number>> = {}, pingEvery = PING_EVERY_MS): void {
+    this.say('hello', { life: 'one', pingEvery, now: Date.now(), from: {} });
     this.say('unchanged', { ...Object.fromEntries(CHANGE_TOPICS.map((topic) => [topic, Number.MAX_SAFE_INTEGER])), ...sameFor });
   }
 
   changed(...topics: ChangeTopic[]): void {
     this.say('changed', { topics });
+  }
+
+  /** FLUJO ends, and starts again at another port. */
+  moves(from: string, to: string): void {
+    this.say('changed', { topics: ['address'], moves: { from, to } });
   }
 
   ping(): void {

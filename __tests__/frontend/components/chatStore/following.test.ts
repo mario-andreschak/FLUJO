@@ -1,4 +1,5 @@
 import { chatStateOf, type ChatPageWord } from '@/shared/types/chatPage';
+import { chatsThatAsk } from '@/frontend/chat/goesOn';
 import { createChatStore, mattersOf } from '@/frontend/chat/store';
 import { aWhile, openWindow, settle } from '../../chat/chatWindow';
 import { StandInServer } from '../../chat/standInServer';
@@ -442,6 +443,23 @@ describe('when the connection breaks', () => {
     expect(page.content()?.open?.content).toBe('unheard');
   });
 
+  it('goes on with a half answer at once when the device wakes up and the stream from before is dead', async () => {
+    const server = new StandInServer();
+    server.addChat({ id: 'a' });
+    server.startRun('a');
+    const page = await openWindow(server, { chat: 'a' });
+    server.write('a', 'answer', 'half ');
+    await settle();
+    server.silent = true;
+    server.write('a', 'answer', 'an answer');
+    await settle(5_000);
+    server.silent = false;
+    expect(page.content()?.open?.content).toBe('half ');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settle(1_000);
+    expect(page.content()?.open?.content).toBe('half an answer');
+  });
+
   it('fetches what happened meanwhile: messages, waiting messages, setup, questions', async () => {
     const server = new StandInServer();
     server.addChats(2);
@@ -595,6 +613,16 @@ describe('what needs the person', () => {
     expect(page.state().rows.get('m_studio~trip')).toMatchObject({ waitingFor: 'question', waitingText: 'May it be sent?' });
     await page.store.answerMatter('m_studio~step', { action: 'approve' });
     expect([...page.state().rows.keys()]).toEqual(['a']);
+  });
+
+  it('does not count a try of an agent on a linked machine among what needs the person', async () => {
+    const server = new StandInServer();
+    const studio = { id: 'm_studio', name: 'Studio' };
+    const page = await openWindow(server);
+    server.askElsewhere(studio, 'trip', 'day');
+    server.askElsewhere(studio, 'try', 'good', { isTry: true });
+    await settle();
+    expect(chatsThatAsk(page.state()).map(({ chat }) => chat)).toEqual(['m_studio~trip']);
   });
 
   it('keeps the row of a chat whose machine is away once all is answered', async () => {

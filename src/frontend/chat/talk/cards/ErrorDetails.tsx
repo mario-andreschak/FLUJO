@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
-import { copyText } from '@/frontend/components/shared/CopyLinkButton';
+import { copyText } from '@/frontend/utils/copyText';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { LineCard, Mark } from './Card';

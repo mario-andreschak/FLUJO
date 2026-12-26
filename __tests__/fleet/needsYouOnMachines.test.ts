@@ -31,6 +31,7 @@ import { mutateLinks } from '@/backend/services/fleet/linkStore';
 import { updateFleetState } from '@/backend/services/fleet/store';
 import { fleetSavesSettled, installState } from '@/backend/services/fleet/store';
 import { followMatters } from '@/backend/services/pendingInputs/matterNews';
+import { PersonNews } from '@/backend/services/phones/personNews';
 import type { Matter, MattersAnswer } from '@/shared/types/chatPage';
 import type { FleetEvent, FleetLinkRecord } from '@/shared/types/fleet';
 import { StorageKey } from '@/shared/types/storage';
@@ -112,6 +113,16 @@ it('opens at once with 40 linked machines of which half never answer, and has th
   expect(matters[1].machine).not.toHaveProperty('knownAt');
   expect(mockFleetJson).toHaveBeenCalledTimes(40);
   expect(mockFleetJson).toHaveBeenCalledWith(machineId(0), '/api/needs-you?machines=none&workspaces=all', { background: true });
+});
+
+it('says nothing to a phone about a question in a try of an agent on another machine', async () => {
+  await setLinks([link(1)]);
+  mockFleetJson.mockResolvedValue(says({ ...matter('tried'), chat: 'try', isTry: true }, matter('q')));
+  await list();
+  await waitUntil(async () => (await ids()).length === 2, { waitingFor: 'the first answer' });
+  const { news, waiting } = await new PersonNews().look({ personas: true, machines: true, workspaces: [{ name: 'default-workspace', onlyOwn: false }] });
+  expect(news.map(({ chat }) => chat)).toEqual([`${machineId(1)}~chat-9`]);
+  expect(waiting).toBe(1);
 });
 
 it('keeps what a machine said last, with the time, when it goes away and after a restart, until it answers again', async () => {

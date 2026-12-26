@@ -2,13 +2,15 @@
 
 import { useState, type FormEvent } from 'react';
 import { Alert, Box, Stack, TextField, Typography } from '@mui/material';
+import { StartAgain } from '@/frontend/components/NewVersion/StartAgain';
+import { useWorkWords } from '@/frontend/components/NewVersion/useWorkWords';
 import Trans from '@/frontend/components/shared/Trans';
 import { Fold, Question, QuietButton } from '@/frontend/components/ui';
 import { accessWatch } from '@/frontend/access/accessWatch';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReading } from '@/frontend/hooks/useReading';
 import { PASSWORD_MIN_LENGTH } from '@/shared/types/accountRules';
-import type { ExposureMode } from '@/shared/types/storage';
+import type { NetworkExposure } from '@/shared/types/storage';
 import { type Person } from './types';
 import { NoticeAlert, useAccountRequest } from './useAccountRequest';
 
@@ -66,25 +68,38 @@ export function TurnOnForm({ reloadPage }: { reloadPage: () => void }) {
   );
 }
 
-export function SignedInPanel({ user }: { user: Person }) {
+function SignOutButton({ address }: { address: '/api/accounts/session' | '/api/owner/session' }) {
   const { t } = useI18n();
   const { busy, notice, send } = useAccountRequest();
   const signOut = async () => {
-    const result = await send('/api/accounts/session', 'DELETE');
+    const result = await send(address, 'DELETE');
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full page load drops everything the signed-out person loaded in this tab
     if (result?.ok) window.location.assign('/owner/login');
   };
+  return (
+    <>
+      <Box><QuietButton disabled={busy} onClick={() => void signOut()}>{t('settings.users.signedIn.signOut')}</QuietButton></Box>
+      <NoticeAlert notice={notice} />
+    </>
+  );
+}
+
+/** Where people have no accounts of their own, a sign-in that is set up is the one of the owner. */
+export function OwnerSignOut() {
+  const { value } = useReading<NetworkExposure>('/api/network-exposure');
+  return value?.isSignInSetUp ? <SignOutButton address="/api/owner/session" /> : null;
+}
+
+export function SignedInPanel({ user }: { user: Person }) {
+  const { t } = useI18n();
   return (
     <Stack spacing={1.5}>
       <Typography>
         <Trans message={user.role === 'admin' ? 'settings.users.signedIn.asAdmin' : 'settings.users.signedIn.as'}
           values={{ name: <strong>{user.displayName}</strong> }} />
       </Typography>
-      <Box>
-        <QuietButton disabled={busy} onClick={() => void signOut()}>{t('settings.users.signedIn.signOut')}</QuietButton>
-      </Box>
-      <NoticeAlert notice={notice} />
-      <Fold title={t('settings.encryption.changeTitle')}><OwnPasswordForm /></Fold>
+      <SignOutButton address="/api/accounts/session" />
+      <Fold title={t('settings.users.changePassword')}><OwnPasswordForm /></Fold>
     </Stack>
   );
 }
@@ -129,24 +144,28 @@ function OwnPasswordForm() {
 
 export function TurnOffPanel({ reloadPage }: { reloadPage: () => void }) {
   const { t } = useI18n();
-  const { value: reach } = useReading<{ active: ExposureMode }>('/api/network-exposure');
+  const { value: reach } = useReading<NetworkExposure>('/api/network-exposure');
   const isOpenToOthers = reach !== undefined && reach.active !== 'localhost';
+  const work = useWorkWords(isOpenToOthers);
+  const [isClosing, setIsClosing] = useState(false);
   const { busy, notice, send } = useAccountRequest();
   const [confirming, setConfirming] = useState(false);
   const turnOff = async () => {
     const result = await send('/api/accounts/mode', 'POST', { enabled: false });
-    if (result?.ok) reloadPage();
+    if (result?.ok && result.body.mode === 'on') setIsClosing(true);
+    else if (result?.ok) reloadPage();
   };
   return (
     <Stack spacing={1.5}>
       <Typography variant="h3" component="h3">{t('settings.users.turnOff.title')}</Typography>
+      {isClosing && <StartAgain why={t('people.reach.turnOffLater')} />}
       <Box>
         <QuietButton disabled={busy} onClick={() => setConfirming(true)}>{t('settings.users.turnOff.open')}</QuietButton>
       </Box>
       <Question
         open={confirming}
         title={t('settings.users.turnOff.title')}
-        description={[t('settings.users.turnOff.confirm'), ...(isOpenToOthers ? [t('people.reach.turnOff')] : [])].join(' ')}
+        description={[t('settings.users.turnOff.confirm'), isOpenToOthers && t('people.reach.turnOff'), work].filter(Boolean).join(' ')}
         actionLabel={t('settings.users.turnOff.yes')}
         safeLabel={t('settings.users.cancel')}
         onAction={() => { setConfirming(false); void turnOff(); }}

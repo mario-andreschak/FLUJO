@@ -41,6 +41,8 @@ function fileSearchAnswer(steps: Array<ReferenceFileMatches | Promise<void>>) {
   }) } };
 }
 
+Element.prototype.scrollIntoView = () => undefined;
+
 describe('GlobalReferenceEditor (#318)', () => {
   it('round-trips mixed and adjacent references as the original plain string', () => {
     const value = 'A ${tool:files__read}${global:API_KEY}\n${res:artifact} Z';
@@ -62,6 +64,11 @@ describe('GlobalReferenceEditor (#318)', () => {
     expect(findAtCompletion('before @@repo')).toEqual({ query: '@repo', start: 7, end: 13 });
     expect(findAtCompletion('email@example.com')).toBeNull();
     expect(findAtCompletion('${global:@name')).toBeNull();
+    expect(findAtCompletion('Read /rep')).toBeNull();
+    expect(findAtCompletion('Read /rep', undefined, true)).toEqual({ query: 'rep', start: 5, end: 9 });
+    expect(findAtCompletion('/', undefined, true)).toEqual({ query: '', start: 0, end: 1 });
+    expect(findAtCompletion('yes/no', undefined, true)).toBeNull();
+    expect(findAtCompletion('/etc/hosts', undefined, true)).toBeNull();
 
     const tool = createPromptReferenceSuggestion(
       { kind: 'tool', server: 'files', name: 'read' },
@@ -109,11 +116,12 @@ describe('GlobalReferenceEditor (#318)', () => {
     expect(parseHitlistQuery('model.updated')).toEqual({ scope: 'model', query: '', field: 'updated' });
     expect(parseHitlistQuery('node.name')).toEqual({ scope: 'node', query: '', field: 'name' });
     expect(parseHitlistQuery('app.created')).toEqual({ scope: 'app', query: '', field: 'created' });
-    expect(parseHitlistQuery('file')).toEqual({ scope: 'file', query: '' });
-    expect(parseHitlistQuery('folder')).toEqual({ scope: 'folder', query: '' });
+    expect(parseHitlistQuery('file:')).toEqual({ scope: 'file', query: '' });
+    expect(parseHitlistQuery('folder:a')).toEqual({ scope: 'folder', query: 'a' });
+    expect(parseHitlistQuery('changes')).toEqual({ scope: 'all', query: 'changes' });
     expect(parseHitlistQuery('flo')).toEqual({ scope: 'all', query: 'flo' });
     for (const [command, scope] of [['c', 'conversation'], ['f', 'flow'], ['m', 'model'], ['a', 'app']]) {
-      expect(parseHitlistQuery(command)).toEqual({ scope, query: '' });
+      expect(parseHitlistQuery(command)).toEqual({ scope: 'all', query: command });
       expect(parseHitlistQuery(`${command}:report`)).toEqual({ scope, query: 'report' });
     }
   });
@@ -272,7 +280,32 @@ describe('GlobalReferenceEditor (#318)', () => {
     act(() => editorRef.current?.insertText('@'));
 
     const hitlist = await waitFor(() => screen.getByRole('listbox'));
-    expect(hitlist).toHaveStyle({ bottom: '100%' });
-    expect(hitlist).not.toHaveStyle({ top: '100%' });
+    expect(hitlist.parentElement).toHaveStyle({ bottom: '100%' });
+    expect(hitlist.parentElement).not.toHaveStyle({ top: '100%' });
+  });
+
+  it('opens with a slash, offers what steps kept and tools first, and technical things only when asked for them', async () => {
+    const editor = createRef<GlobalReferenceEditorRef>();
+    const onChange = jest.fn();
+    render(<GlobalReferenceEditor ref={editor} value="" onChange={onChange} enhancedHitlist opensWithSlash globalNames={['KEY']} ariaLabel="Test editor"
+      suggestions={[
+        createPromptReferenceSuggestion({ kind: 'tool', server: 'files', name: 'read' }, 'read', 'Files'),
+        createPromptReferenceSuggestion({ kind: 'var', server: '', name: 'changes' }, 'changes', 'Saved by “Ask me”'),
+      ]} />);
+    fireEvent.mouseDown(document.querySelector('.global-reference-editor') as HTMLElement);
+    act(() => editor.current?.insertText('/'));
+    const names = () => screen.getAllByRole('option').map(option => option.textContent);
+    await screen.findByRole('listbox');
+    expect(names()).toEqual(['changesSaved by “Ask me”', 'readFiles', 'KEY', expect.stringContaining('Facts about the run')]);
+    fireEvent.click(screen.getByRole('option', { name: /Facts about the run/ }));
+    await screen.findByRole('option', { name: /Monthly report/ });
+    expect(names().slice(0, 3)).toEqual(['changesSaved by “Ask me”', 'readFiles', 'KEY']);
+
+    act(() => { for (const letter of 'chan') editor.current?.insertText(letter); });
+    await waitFor(() => expect(names()).toEqual(['changesSaved by “Ask me”']));
+    fireEvent.click(screen.getByRole('option', { name: /changes/ }));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith('${var:changes}'));
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(document.querySelector('[aria-invalid="true"]')).toBeNull();
   });
 });

@@ -4,9 +4,10 @@ import { Field, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStateFromProp } from '@/frontend/hooks/useResetOnChange';
 import type { TranslationKey } from '@/frontend/i18n';
-import type { ChatFilterChoices, ChatState } from '@/shared/types/chatPage';
+import type { ChatFilterChoices } from '@/shared/types/chatPage';
 import { distinctNames } from '@/utils/shared/distinctNames';
 import { useChatActions } from '../store/react';
+import { stateName } from '../store/stateName';
 import type { GroupBy } from './listEntries';
 import type { ListFilter, ListView } from './listView';
 import { startOfDay } from '../store/timeWords';
@@ -26,13 +27,6 @@ const views: Record<NonNullable<ListFilter['view']>, TranslationKey> = {
   archived: 'chat.list.menu.archived',
   all: 'chat.list.filter.withArchived',
   deleted: 'chat.list.menu.deleted',
-};
-const states: Record<ChatState, TranslationKey> = {
-  'needs-you': 'chat.list.state.needsYou',
-  working: 'chat.list.state.working',
-  paused: 'chat.list.state.paused',
-  failed: 'chat.list.state.failed',
-  done: 'chat.list.state.done',
 };
 
 /** Folders of the same name show where they are. */
@@ -133,7 +127,7 @@ function FilterFields({ view }: { view: ListView }) {
       <Choices
         label={t('chat.list.filter.state')}
         value={filter.state}
-        choices={translated(states)}
+        choices={translated(stateName)}
         any={any}
         onChoose={state => choose({ state: state as ListFilter['state'] })}
       />

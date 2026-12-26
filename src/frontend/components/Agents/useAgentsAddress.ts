@@ -1,4 +1,5 @@
 import { useSearchOf, writeAddress } from '@/frontend/hooks/useSearchOf';
+import { stepBack } from '@/frontend/utils/onTop';
 
 const PAGE = '/flows';
 
@@ -116,29 +117,27 @@ export function useAgentsAddress() {
     change: (next: Partial<AgentsAddress>, covers = false) => {
       const changed = { ...address, ...next };
       const { before, inside, from } = stepsBack();
-      if (before === hrefOf(changed)) window.history.back();
+      if (before === hrefOf(changed)) stepBack();
       else if (covers) push(changed, { inside: inside + 1, before: hrefOf(address), from });
       else replace(changed);
     },
     close: (next: Partial<AgentsAddress> = {}) => {
       const { all, inside } = stepsBack();
-      if (all > inside) window.history.go(-inside - 1);
+      if (all > inside) stepBack(inside + 1);
       else replace(next);
     },
     /** Closes "New agent", however many pages were opened in it. */
     closeSheet: () => {
       const { sheet } = stepsBack();
-      if (sheet > 0) window.history.go(-sheet);
+      if (sheet > 0) stepBack(sheet);
       else replace({ ...address, creating: undefined, template: undefined, unfinished: undefined });
     },
     /** Shows the page of an agent in the place of the sheet it was made in. From there the list is next. */
     become: (agent: string) => {
       const { sheet } = stepsBack();
       const show = () => replace({ agent, isPage: true }, NO_STEPS);
-      if (sheet > 1) {
-        window.addEventListener('popstate', show, { once: true });
-        window.history.go(1 - sheet);
-      } else show();
+      if (stepBack(Math.max(0, sheet - 1), true)) window.addEventListener('popstate', show, { once: true });
+      else show();
     },
   };
 }

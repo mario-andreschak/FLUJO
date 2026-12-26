@@ -6,7 +6,7 @@ import { assertLocalRequest } from '@/utils/http/localRequest';
 
 /** What the list of the chats can be filtered by. */
 async function GET_handler(request: NextRequest) {
-  const locked = await assertUnlocked({ openai: true });
+  const locked = await assertUnlocked({ openai: true, toRead: true });
   if (locked) return locked;
   const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;

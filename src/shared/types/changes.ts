@@ -3,10 +3,17 @@
  * part of the workspace is different now. The window then reads that part again; the words never carry the content.
  */
 export const CHANGE_TOPICS = [
+  // FLUJO ends now, and starts again at another port.
+  'address',
   'agents', 'allowance', 'automations', 'chats',
+  // FLUJO ends now, and starts again only for the computer it runs on.
+  'closed',
   // Cloud machines being made, and what linked machines and provider accounts said last.
   'fleet',
-  'goals', 'meetings', 'models', 'personas',
+  'goals',
+  // The saved keys of the workspace were locked or unlocked.
+  'keys',
+  'meetings', 'models', 'personas',
   // The phones that get messages from here.
   'phones',
   'projects', 'saving', 'servers', 'teams',
@@ -20,7 +27,10 @@ export const CHANGE_TOPICS = [
 ] as const;
 export type ChangeTopic = (typeof CHANGE_TOPICS)[number];
 
+/** The port FLUJO had, and the one it starts again at. */
+export interface Moves { from: string; to: string }
+
 export type ChangeWord =
   /** The first word: for how long (ms) each part has certainly been the same. */
   | { type: 'unchanged'; data: Record<ChangeTopic, number> }
-  | { type: 'changed'; data: { topics: ChangeTopic[] } };
+  | { type: 'changed'; data: { topics: ChangeTopic[]; moves?: Moves } };

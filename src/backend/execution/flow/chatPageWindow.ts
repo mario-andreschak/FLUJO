@@ -1,10 +1,13 @@
 import { watchMachineMatters } from '@/backend/services/fleet/askForMatters';
-import { runningBuild } from '@/backend/services/newVersions/installation';
+import { pageBuild } from '@/backend/services/newVersions/installation';
 import { followMatters, type MatterViewer } from '@/backend/services/pendingInputs/matterNews';
 import type { ChatPageStreamRequest, ChatPageWord, Positions } from '@/shared/types/chatPage';
+import { followWorkspaceChanges } from '@/utils/workspaceChanges';
 import { followChatList } from './chatListWindow';
 import type { FollowedEvent } from './chatNews';
+import { tellSetup } from './chatSetup/tellSetup';
 import { serverLife } from './conversationIndex';
+import { openChats } from './conversationList';
 import { currentSequence, warmConversationSequence } from './conversationLog';
 import { displayedMessage } from './shownMessages';
 import { snapshotEventPayload } from './engine/eventPayload';
@@ -83,6 +86,10 @@ function missedIn(chat: string, asked: number | undefined, now: number): Followe
 }
 
 async function followChat(chat: string, asked: number | undefined, session: ExecutionStreamSession): Promise<WindowPart> {
+  const chats = await openChats(true);
+  session.onCleanup(followWorkspaceChanges((topic, agent) => {
+    if (topic === 'agents' && (agent === undefined || agent === chats.get(chat)?.flowId)) void tellSetup(chat);
+  }));
   await warmConversationSequence(chat);
   const now = currentSequence(chat);
   const missed = missedIn(chat, asked, now);
@@ -106,7 +113,7 @@ export async function followChatPage(
     ...(chat === undefined ? {} : { chat: await followChat(chat, from, session) }),
   };
   const positions = (): Positions => Object.fromEntries(Object.entries(parts).map(([name, part]) => [name, part.position]));
-  say(session, { type: 'hello', data: { life: serverLife, build: runningBuild(), pingEvery: PING_EVERY_MS, now: Date.now(), from: positions() } });
+  say(session, { type: 'hello', data: { life: serverLife, build: pageBuild(), pingEvery: PING_EVERY_MS, now: Date.now(), from: positions() } });
   Object.values(parts).forEach(part => part.begin());
   const ping = () => say(session, { type: 'ping', data: { now: Date.now(), from: positions() } });
   ping();
