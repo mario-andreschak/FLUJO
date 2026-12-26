@@ -10,7 +10,6 @@ import {
   compileFlowSpec,
   flowToSpec,
   applyGenerationDefaults,
-  sanitizeFlowName,
   FlowSpec,
   CompileContext,
 } from '@/utils/shared/flowSpecCompiler';
@@ -544,19 +543,37 @@ describe('compileFlowSpec — servers and tools', () => {
     expect(mcp.data.properties!.enabledTools).toEqual(['read_file', 'write_file', 'list_directory']);
   });
 
-  it('unknown server → warning, node still emitted with empty enabledTools', () => {
-    const { flow, issues, errorCount } = compileFlowSpec(serverSpec([{ name: 'ghost-server' }]), context);
-    expect(errorCount).toBe(0);
-    expect(issues).toContainEqual(expect.objectContaining({ code: 'server-unknown', severity: 'warning' }));
-    const mcp = flow!.nodes.find((n) => n.type === 'mcp')!;
-    expect(mcp.data.properties).toEqual({ boundServer: 'ghost-server' });
+  it('unknown server → error with the names that come close', () => {
+    const { issues } = compileFlowSpec(serverSpec([{ name: 'filesystems' }]), context);
+    expect(issues).toContainEqual(expect.objectContaining({ code: 'server-unknown', severity: 'error', message: expect.stringContaining('"filesystem"') }));
   });
 
-  it('unknown tool name → warning, tool kept (server may just be offline)', () => {
-    const { flow, issues } = compileFlowSpec(serverSpec([{ name: 'brave-search', tools: ['web_search', 'imaginary'] }]), context);
-    expect(issues).toContainEqual(expect.objectContaining({ code: 'tool-unknown', severity: 'warning' }));
-    const mcp = flow!.nodes.find((n) => n.type === 'mcp')!;
-    expect(mcp.data.properties!.enabledTools).toEqual(['web_search', 'imaginary']);
+  it.each([['Brave-Search', 'web_search'], ['brave-search', 'brave-search__web_search']])('understands %s with %s also in a real tool call and a resource', (serverName, toolName) => {
+    const { flow, issues } = compileFlowSpec({
+      name: 'looks',
+      nodes: [
+        { key: 's', type: 'start' },
+        { key: 't', type: 'static', entries: [{ kind: 'toolCall', toolName, serverName, argumentsJson: '{}', result: '', executionMode: 'real' }] },
+        { key: 'r', type: 'resource', server: serverName, uri: 'file://a' },
+        { key: 'f', type: 'finish' },
+      ],
+      edges: [{ from: 's', to: 't' }, { from: 't', to: 'f' }],
+    }, context);
+    expect(issues.map(({ code }) => code)).not.toContain('server-unknown');
+    const properties = (type: string) => flow!.nodes.find((node) => node.type === type)!.data.properties!;
+    expect(properties('static').entries).toEqual([expect.objectContaining({ serverName: 'brave-search', toolName: 'web_search' })]);
+    expect(properties('mcp')).toMatchObject({ boundServer: 'brave-search', enabledTools: ['web_search'] });
+    expect(properties('resource').boundServer).toBe('brave-search');
+  });
+
+  it('without a list of servers, nothing is said about them', () => {
+    const { issues } = compileFlowSpec(serverSpec([{ name: 'ghost-server' }]), { models: context.models });
+    expect(issues.map(({ code }) => code)).not.toContain('server-unknown');
+  });
+
+  it('unknown tool name → error with the names that come close', () => {
+    const { issues } = compileFlowSpec(serverSpec([{ name: 'brave-search', tools: ['web_search', 'web_serch'] }]), context);
+    expect(issues).toContainEqual(expect.objectContaining({ code: 'tool-unknown', severity: 'error', message: expect.stringContaining('"web_search"') }));
   });
 
   it('duplicate server refs on one process node are collapsed', () => {
@@ -637,28 +654,6 @@ describe('compileFlowSpec — pill stripping', () => {
     const { flow, issues } = compileFlowSpec(spec, context);
     expect(flow!.nodes.find((n) => n.type === 'start')!.data.properties!.promptTemplate).toBe('Hello ${global:USER_NAME}!');
     expect(issues.map((i) => i.code)).not.toContain('pill-stripped');
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Flow name sanitizing + dedupe
-// ---------------------------------------------------------------------------
-
-describe('sanitizeFlowName', () => {
-  it('conforms to the builder rule ^[\\w-]+$', () => {
-    expect(sanitizeFlowName('My Cool Flow!', [])).toBe('My_Cool_Flow');
-    expect(sanitizeFlowName('  spaced  ', [])).toBe('spaced');
-    expect(sanitizeFlowName('ok-name_1', [])).toBe('ok-name_1');
-  });
-
-  it('falls back when empty or fully invalid', () => {
-    expect(sanitizeFlowName(undefined, [])).toBe('generated_flow');
-    expect(sanitizeFlowName('???', [])).toBe('generated_flow');
-  });
-
-  it('dedupes case-insensitively against existing flow names', () => {
-    expect(sanitizeFlowName('Research', ['research'])).toBe('Research_2');
-    expect(sanitizeFlowName('Research', ['research', 'research_2'])).toBe('Research_3');
   });
 });
 
@@ -1041,7 +1036,7 @@ describe('compileFlowSpec — nested subflows (bundle)', () => {
     expect(result.flows[0]).toBe(result.flow);
   });
 
-  it('compiles grandchildren too and dedupes generated flow names across the bundle', () => {
+  it('compiles grandchildren too', () => {
     const deep: FlowSpec = {
       nodes: [
         { key: 's', type: 'start' },
@@ -1070,8 +1065,7 @@ describe('compileFlowSpec — nested subflows (bundle)', () => {
     const result = compileFlowSpec(deep, context, { maxDepth: 3 });
     expect(result.errorCount).toBe(0);
     expect(result.flows).toHaveLength(3);
-    const names = result.flows.map((f) => f.name);
-    expect(new Set(names.map((n) => n.toLowerCase())).size).toBe(3);
+    expect(new Set(result.flows.map((f) => f.id)).size).toBe(3);
   });
 
   it('rejects nesting deeper than maxDepth and does not compile the child', () => {

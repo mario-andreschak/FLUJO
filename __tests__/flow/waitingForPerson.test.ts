@@ -277,9 +277,14 @@ async function allSaved(): Promise<void> {
   await waitUntil(async () => (await Promise.all([...chats].map(isSaved))).every(Boolean)
     && flujo.getConversationPublicationDiagnostics().owners === 0 && await isAtRest(), { waitingFor: 'the chats to be saved' });
 }
-/** Kills FLUJO once all is saved. */
+/** Kills FLUJO: what is on disk is all that remains, and its runs neither go on nor write anything. */
 async function restart(): Promise<void> {
   await allSaved();
+  for (const chat of flujo.getConversationStates().values()) {
+    chat.executionAuthority = {
+      signal: new AbortController().signal, assertCurrent: () => new Promise(() => undefined), commitWhileCurrent: async () => undefined as never,
+    };
+  }
   startFlujo();
 }
 

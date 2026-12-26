@@ -244,6 +244,25 @@ describe('what waits for the person', () => {
     expect(given()).toEqual({ action: 'retry' });
   });
 
+  it('asks for a helper by its name, not by the name of a tool', async () => {
+    const asks = { tool: 'call_subflow_k_che', reason: 'every' as const, helper: 'Köche' };
+    await withMatter({
+      ...mayRun, options: { tool: asks.tool, arguments: '{"task":"Say one word."}', asks: { ...asks, always: { ...asks, place: { chat: 'chat' } } } },
+    });
+    const card = screen.getByRole('region', { name: 'Ask helper Köche?' });
+    expect(within(card).getByText(/Say one word\./)).toBeTruthy();
+    expect(card.textContent).not.toContain('call_subflow');
+  });
+
+  it('says which app could not be prepared and leads to it', async () => {
+    await withMatter({
+      kind: 'decision', text: 'Failed', actions: ['retry'],
+      options: { error: { message: 'The app "files" does not answer.', code: 'app-silent', httpStatus: 409, app: { kind: 'app-silent', app: 'files', agentId: 'letters' } } },
+    });
+    const card = screen.getByRole('region', { name: 'files does not answer' });
+    expect(within(card).getByRole('link', { name: 'Open files' }).getAttribute('href')).toBe('/mcp?server=files');
+  });
+
   it('shows what is known of a call FLUJO was closed in, before the person says whether it happened', async () => {
     const { given } = await withMatter({
       kind: 'decision', text: 'run', actions: ['happened', 'again', 'stop'],

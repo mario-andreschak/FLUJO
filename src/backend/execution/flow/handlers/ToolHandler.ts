@@ -263,6 +263,7 @@ export class ToolHandler {
       return emptyResult;
     }
     
+    let appInHand = '';
     try {
       await assertCurrent();
       const allTools: ToolDefinition[] = [];
@@ -284,6 +285,7 @@ export class ToolHandler {
         if (properties && properties.boundServer) {
           await assertCurrent();
           const boundServer = properties.boundServer;
+          appInHand = boundServer;
           if (input.executionExtensionContext
             && boundServer !== executionExtensionProtectedServer(input.executionExtensionContext)) {
             throw new ExecutionExtensionError('execution_mcp_server_forbidden');
@@ -401,6 +403,8 @@ export class ToolHandler {
         }
       }
       
+      appInHand = '';
+
       // Build the list_mcp_resources synthetic tool (issue #239).
       // This is additive (read-only); a listing failure logs a warning but does
       // NOT abort the step — tool availability must not be blocked by resources.
@@ -443,7 +447,7 @@ export class ToolHandler {
         error: createMCPError(
           'mcp_processing_failed',
           error instanceof Error ? error.message : String(error),
-          'unknown',
+          appInHand,
           'processMCPNodes'
         )
       };

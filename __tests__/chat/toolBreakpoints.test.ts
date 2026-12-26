@@ -49,6 +49,7 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => {
       processNodeId: P,
       tool_calls: final ? undefined : [
         { id: 'tc1', type: 'function', function: { name: handoff ? 'handoff_to_finish' : 'mcp_filesystem_ab12cd', arguments: '{}' } },
+        ...(sharedState.__debugTestOtherCalls ?? []),
       ],
     });
     return { sharedState, action: final ? 'FINAL_RESPONSE' : handoff ? 'process->finish' : TOOL_CALL };
@@ -234,6 +235,19 @@ describe('tool breakpoints pause a normal (non-single-step) run', () => {
       false,
     );
     expect(conversationStates.get(CONV_ID)?.status).toBe('awaiting_tool_approval');
+  });
+
+  it('keeps a yes that was given before while another call of the batch still asks', async () => {
+    const state = seedRunningState([ANY_TOOL_BREAKPOINT]);
+    state.allowedCalls = [{ name: WIRE_TOOL_NAME, arguments: '{}' }];
+    (state as any).__debugTestOtherCalls = [{ id: 'tc2', type: 'function', function: { name: WIRE_TOOL_NAME, arguments: '{"path":"b"}' } }];
+
+    await processChatCompletion(request, true, true, false, CONV_ID, false, false);
+    const paused = conversationStates.get(CONV_ID)!;
+    expect(paused.status).toBe('paused_debug');
+
+    await processChatCompletion({ ...request, messages: paused.messages } as any, true, true, false, CONV_ID, true, false);
+    expect(conversationStates.get(CONV_ID)?.pendingToolCalls?.map(({ id }) => id)).toEqual(['tc2']);
   });
 
   it('catches handoff tool calls before the graph transition is applied', async () => {

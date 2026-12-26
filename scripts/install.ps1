@@ -541,7 +541,7 @@ function Install-ClaudeCli {
             npm install -g '@anthropic-ai/claude-code' | Out-Host
             Update-SessionEnvironment
             if (Test-Command 'claude') {
-                Write-Ok "Claude CLI installed. Authenticate your subscription later with: claude setup-token"
+                Write-Ok "Claude CLI installed. Sign in with your plan later with: claude auth login"
             } else {
                 Write-Warn2 "Claude CLI installed but 'claude' is not yet on PATH. Reopen the terminal."
             }
