@@ -19,7 +19,7 @@ const INPUT_EXPANSION = 4;
 const HELPER_WAIT_MS = 30_000;
 /** Waiting for memory is normal while other work ends. Only when it takes longer does every page say it. */
 const TELL_WAIT_AFTER_MS = 10_000;
-const CAPABILITY_FIELDS = new Set(['emit', 'abortSignal', 'executionAuthority', 'executionExtensionContext', 'behaviorToolRegistry']);
+const CAPABILITY_FIELDS = new Set(['emit', 'abortSignal', 'executionAuthority', 'executionExtensionContext', 'behaviorToolRegistry', 'lastWord']);
 
 /** Structural subset: all enumerable data fields are estimated, not just these examples. */
 export interface FlowRunAdmissionInput {

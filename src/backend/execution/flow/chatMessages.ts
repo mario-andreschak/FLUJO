@@ -16,6 +16,7 @@ import { ChatRequestError } from './chatRequestError';
 import { createChat } from './chatSetup/createChat';
 import { noteWhoWasHere, rememberNewChat } from './chatSetup/lastChoices';
 import { requestedSetup } from './chatSetup/requestedSetup';
+import { asNextAnswerFinds, memoryAgentOf } from './chatSetup/setupOfChat';
 import { skillSelectionsOf } from './chatSkills';
 import { chatRunOf, isWorkingOn, isWorkOf } from './chatWork';
 import { withConversationExecutionLock } from './conversationExecutionLock';
@@ -118,6 +119,7 @@ async function take(chat: string, sent: SendMessage, { sentBy, from }: Pick<Wait
   const withoutIt = (now: WaitingMessage[]) => now.filter(other => other.clientId !== clientId);
   if (existing) {
     if (when === 'after' && goesOutAtOnce(chat, existing, outbox)) message.when = 'now';
+    if (!existing.meetingRoom) message.inboxOf = memoryAgentOf(asNextAnswerFinds(existing));
     await changeOutbox(chat, outbox, { messages: now => [...now, message] });
   } else {
     message.when = 'now';

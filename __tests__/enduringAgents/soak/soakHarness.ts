@@ -781,7 +781,7 @@ async function exerciseLeaseExpiry(
   if (!recovered) {
     const [activity, expiredLease] = await Promise.all([
       getPersonaActivity(personaId, first.activity.id),
-      getPersonaLeaseRecord(first.lease.id),
+      getPersonaLeaseRecord(first.lease.personaId, first.lease.id),
     ]);
     throw new Error(`Lease-expiry fault did not transfer the Activity to a later owner: ${JSON.stringify({
       activityId: first.activity.id,

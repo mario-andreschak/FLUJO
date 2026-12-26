@@ -5,7 +5,8 @@ again for as long as something had changed meanwhile, and agents with memory sav
 something all the time. A reading looks at each thing once and answers. What
 changes meanwhile is one more look, however many changes there were. A chat that
 is opened waits only for the chats, not for the slower look at what was deleted.
-That look follows only what it reads, not each step that an agent saves.
+That look follows only what it reads, not each step that an agent saves, and not
+that an agent with memory begins or ends its work.
 
 Enforced by:
 - `__tests__/flow/openMattersWhileAgentsWork.test.ts`
