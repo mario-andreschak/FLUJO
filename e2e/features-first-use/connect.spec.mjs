@@ -34,10 +34,11 @@ for (const [transport, title, endpoint] of [
     const url = `${environment.fixture.url}${endpoint}`;
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    const own = new Set([environment.baseURL, environment.fixture.url, `http://127.0.0.1:${environment.snapshot().sandboxPort}`]
-      .map(address => new URL(address).origin));
+    const own = new Set([environment.baseURL, environment.fixture.url].map(address => new URL(address).origin));
+    const { sandboxPort } = environment.snapshot();
+    const isPageOfAnApp = ({ hostname, port }) => hostname.endsWith('.localhost') && port === String(sandboxPort);
     const askedElsewhere = [];
-    await page.route(({ protocol, origin }) => /^https?:$/.test(protocol) && !own.has(origin), async route => {
+    await page.route(address => /^https?:$/.test(address.protocol) && !own.has(address.origin) && !isPageOfAnApp(address), async route => {
       askedElsewhere.push(route.request().url());
       await route.abort('blockedbyclient');
     });

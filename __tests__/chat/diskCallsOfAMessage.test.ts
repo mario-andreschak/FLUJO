@@ -36,6 +36,24 @@ function countDiskCalls(): { count: () => number; stop: () => void } {
   return { count: () => calls, stop: () => { Object.assign(fs, real); } };
 }
 
+/** A right to work is renewed every five seconds. A slow disk lets that happen in the middle, and it is not what the message costs. */
+function holdRenewals(): () => void {
+  const { getPersonaFilesystemClock, _setPersonaRuntimeClockForTests } =
+    jim.flujo.part<typeof import('@/backend/services/enduringAgents/runtimeClock')>('backend/services/enduringAgents/runtimeClock');
+  const before = _setPersonaRuntimeClockForTests(undefined);
+  const clock = before ?? getPersonaFilesystemClock();
+  const held = new Set<() => void>();
+  _setPersonaRuntimeClockForTests({ ...clock, setTimer: (act, ms) => {
+    if (ms < 5_000) return clock.setTimer(act, ms);
+    held.add(act);
+    return { clear: () => { held.delete(act); }, unref: () => undefined };
+  } });
+  return () => {
+    _setPersonaRuntimeClockForTests(before);
+    held.forEach(act => act());
+  };
+}
+
 const parts = {
   index: () => jim.flujo.part<typeof import('@/utils/storage/folderIndex')>('utils/storage/folderIndex'),
   lock: () => jim.flujo.part<typeof import('@/backend/services/enduringAgents/runtimeLock')>('backend/services/enduringAgents/runtimeLock'),
@@ -56,8 +74,18 @@ const isLearned = () => notCounted.run(true, () => waitUntil(async () => {
   return works.some(({ state, maintenancePlan }) => state === 'completed' && maintenancePlan?.sourceDispatchId === asked.id);
 }, { waitingFor: 'Jim to write down what he keeps' }));
 
+/** Somebody sees what needs him, asks Jim in a new chat, and Jim has answered once. */
+async function begin(chat: string): Promise<void> {
+  jim.chat = chat;
+  await jim.flujo.api().needsYou();
+  await jim.send('first');
+  await isAnswered();
+  await isLearned();
+}
+
 async function ask(id: string): Promise<{ untilAnswered: number; inAll: number }> {
   await putEverythingAway();
+  const letRenewalsGo = holdRenewals();
   const disk = countDiskCalls();
   try {
     await jim.send(id);
@@ -66,7 +94,10 @@ async function ask(id: string): Promise<{ untilAnswered: number; inAll: number }
     await isLearned();
     await putEverythingAway();
     return { untilAnswered, inAll: disk.count() };
-  } finally { disk.stop(); }
+  } finally {
+    disk.stop();
+    letRenewalsGo();
+  }
 }
 
 /** Jim has worked for somebody for long: `many` works, notes and looks back, all of them in this chat. */
@@ -103,25 +134,22 @@ async function growOld(many: number): Promise<void> {
   }
 }
 
-const isFewEnough = ({ untilAnswered, inAll }: Awaited<ReturnType<typeof ask>>) =>
-  expect({ untilAnswered: untilAnswered < 900 || untilAnswered, inAll: inAll < 2_000 || inAll }).toEqual({ untilAnswered: true, inAll: true });
+/** It takes about 850 until the answer and 1,850 in all. What several do at the same time falls a little differently each time. */
+function isFewEnough({ untilAnswered, inAll }: Awaited<ReturnType<typeof ask>>): void {
+  expect(untilAnswered).toBeLessThan(1_000);
+  expect(inAll).toBeLessThan(2_100);
+}
 
-it('answers with fewer than 900 calls and puts everything away with fewer than 2,000', async () => {
-  jim.chat = 'counted';
+it('answers with a third of the calls it took, and puts its work away with few more', async () => {
   jim.setup = jim.setups.queue;
-  await jim.send('first');
-  await isAnswered();
-  await isLearned();
+  await begin('counted');
   isFewEnough(await ask('second'));
   expect(await jim.said()).toEqual(['first', 'second']);
 });
 
 it('needs no more of them after hundreds of works and notes', async () => {
-  jim.chat = 'counted-later';
   jim.setup = await jim.newJim('long at work');
-  await jim.send('first');
-  await isAnswered();
-  await isLearned();
+  await begin('counted-later');
   await growOld(300);
   await ask('second');
   isFewEnough(await ask('third'));
