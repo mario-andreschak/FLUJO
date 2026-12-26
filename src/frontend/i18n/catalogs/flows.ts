@@ -92,7 +92,6 @@ export const flowMessageRows = {
   'flows.human.unit.hours': ['Hours', 'Horas', 'Stunden', 'Heures', 'Ore', 'Horas', '小时'],
   'flows.human.unit.minutes': ['Minutes', 'Minutos', 'Minuten', 'Minutes', 'Minuti', 'Minutos', '分钟'],
   'flows.human.onReject': ['If the person says no', 'Si la persona dice que no', 'Wenn die Person Nein sagt', 'Si la personne dit non', 'Se la persona dice no', 'Se a pessoa disser não', '如果此人拒绝'],
-  'flows.human.onTimeout': ['If nobody answers in time', 'Si nadie responde a tiempo', 'Wenn niemand rechtzeitig antwortet', 'Si personne ne répond à temps', 'Se nessuno risponde in tempo', 'Se ninguém responder a tempo', '如果无人按时回答'],
   'flows.human.choiceStop': ['Stop with a message', 'Detener con un mensaje', 'Mit einer Nachricht beenden', 'Arrêter avec un message', 'Fermati con un messaggio', 'Parar com uma mensagem', '停止并显示消息'],
   'flows.human.rejectedText': ['Message after a no', 'Mensaje tras un no', 'Nachricht nach einem Nein', 'Message après un non', 'Messaggio dopo un no', 'Mensagem após um não', '拒绝后的消息'],
   'flows.human.rejectedTextDefault': ['Not approved.', 'No aprobado.', 'Nicht freigegeben.', 'Non approuvé.', 'Non approvato.', 'Não aprovado.', '未获批准。'],

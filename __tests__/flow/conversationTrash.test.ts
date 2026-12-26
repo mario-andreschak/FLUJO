@@ -398,7 +398,7 @@ it('reads no chat of the trash again while many chats are deleted', async () => 
 it('puts a try of an agent away once nobody used it for as long as deleted things are kept', async () => {
   const long = Date.now() - 31 * 24 * 60 * 60 * 1000;
   await saveChat(server, 'old-try', { isTry: true, updatedAt: long });
-  await saveChat(server, 'new-try', { isTry: true });
+  await saveChat(server, 'new-try', { isTry: true, updatedAt: Date.now() });
   await saveChat(server, 'old-work', { updatedAt: long });
   server.trash.startConversationTrash();
   await waitUntil(async () => (await deleted()).includes('old-try'), { waitingFor: 'the old try to be deleted' });
