@@ -12,11 +12,11 @@ let workspaces = 0;
 const inFreshWorkspace = (task: () => Promise<void>) => () => runWithWorkspace(`dispatch-index-${process.pid}-${workspaces += 1}`, task);
 
 const work = (id: string, personaId: string, conversationId: string, more: object = {}) => saveCollectionItem(COLLECTION, id, {
-  id, personaId, state: 'completed', activityId: `activity_${id}`, terminalProjectionsSettledAt: 1, flowInput: { conversationId },
+  id, personaId, state: 'completed', completedAt: 1, activityId: `activity_${id}`, terminalProjectionsSettledAt: 1, flowInput: { conversationId },
   admission: { kind: 'assignment', source: { kind: 'assignment', sourceId: 'ticket' } }, ...more,
 });
-const upkeep = (id: string, personaId: string, ofWork: string) => work(id, personaId, `chat_of_${id}`, {
-  admission: { kind: 'maintenance', source: { kind: 'maintenance', sourceId: `activity_${ofWork}` } },
+const upkeep = (id: string, personaId: string, ofWork: string, more: object = {}) => work(id, personaId, `chat_of_${id}`, {
+  admission: { kind: 'maintenance', source: { kind: 'maintenance', sourceId: `activity_${ofWork}` } }, ...more,
 });
 const IDS = ['one', 'two', 'other_chat', 'other_persona', 'upkeep_of_one', 'upkeep_of_other_chat', 'damaged'];
 const wanted = (isWanted: (id: string) => boolean) => IDS.filter(isWanted);
@@ -30,10 +30,26 @@ async function someWork(): Promise<void> {
   await upkeep('upkeep_of_other_chat', 'ada', 'other_chat');
 }
 
-it('names the work of one chat, the upkeep that read it, and what is damaged', inFreshWorkspace(async () => {
+it('names the finished work of one chat, the upkeep that read it, and what is damaged', inFreshWorkspace(async () => {
   await someWork();
-  expect(wanted(await dispatchesOfUpkeep('ada', 'chat'))).toEqual(['one', 'two', 'upkeep_of_one', 'damaged']);
+  expect(wanted(await dispatchesOfUpkeep('ada', 'chat'))).toEqual(['one', 'upkeep_of_one', 'damaged']);
   expect(wanted(await dispatchesOfUpkeep('ada', 'another'))).toEqual(['other_chat', 'upkeep_of_other_chat', 'damaged']);
+}));
+
+it('names no more of a chat after thousands of messages than after a few', inFreshWorkspace(async () => {
+  const messages = Array.from({ length: 40 }, (_, index) => index);
+  const all = messages.flatMap((index) => [`work_${index}`, `run_${index}`]);
+  for (const index of messages) {
+    await work(`work_${index}`, 'ada', 'chat', { completedAt: index * 10 });
+    await upkeep(`run_${index}`, 'ada', `work_${index}`, {
+      completedAt: index * 10 + 5,
+      ...(index === 12 ? { maintenancePlan: { read: { passedOver: 3 } } } : {}),
+      ...(index === 20 ? { state: 'error' } : {}),
+      ...(index === 39 ? { state: 'queued' } : {}),
+    });
+  }
+  const isWanted = await dispatchesOfUpkeep('ada', 'chat');
+  expect(all.filter(isWanted)).toEqual(['work_12', 'run_12', 'work_20', 'run_20', 'work_38', 'run_38', 'work_39', 'run_39']);
 }));
 
 it('follows what is saved', inFreshWorkspace(async () => {

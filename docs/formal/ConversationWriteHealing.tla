@@ -71,7 +71,7 @@ VARIABLES
   fence,       \* fence[p][c]: ledger.fences entry, reported by the next flush
   intent,      \* intent[c]: owner of the publication intent file, or NoOwner
   aged,        \* aged[c]: the intent file is older than ABANDONED_INTENT_AGE_MS
-  lease,       \* lease[p]: "none" | "open": the shared writer registration and its lock file
+  lease,       \* lease[p]: "none" | "open" | "closing": the shared writer registration and its lock file
   stale,       \* writer lock files left by a dead instance or a failed unlink (abandoned)
   admission,   \* owner of the workspace capture admission lock file, or NoOwner
   capture,     \* capture[p]: "none" | "waiting" | "draining" | "running"
@@ -93,8 +93,8 @@ IntentLive(c) == Alive(intent[c]) /\ phase[intent[c][1]][c] \in Writing
 Reclaimable(p, c) == intent[c] # NoOwner /\ ~IntentLive(c)
                      /\ (intent[c] = Me(p) \/ ~Alive(intent[c]) \/ aged[c])
                      /\ "intentNeverReclaimed" \notin Legacy
-\* joinWriterLease(): only while no capture waits, here or in another process.
-CanJoin(p) == lease[p] = "open" /\ capture[p] = "none" /\ admission = NoOwner
+\* joinWriterLease(): only while no capture waits here, and until one of another process was seen.
+CanJoin(p) == lease[p] = "open" /\ capture[p] = "none"
 
 TypeOK ==
   /\ up \in [Proc -> BOOLEAN]
@@ -108,7 +108,7 @@ TypeOK ==
   /\ fence \in [Proc -> [Conv -> BOOLEAN]]
   /\ intent \in [Conv -> Owner \cup {NoOwner}]
   /\ aged \in [Conv -> BOOLEAN]
-  /\ lease \in [Proc -> {"none", "open"}]
+  /\ lease \in [Proc -> {"none", "open", "closing"}]
   /\ stale \subseteq Owner
   /\ admission \in Owner \cup {NoOwner}
   /\ capture \in [Proc -> {"none", "waiting", "draining", "running"}]
@@ -170,7 +170,8 @@ JoinLease(p, c) ==
 
 \* registerWorkspaceWriter(): briefly holds capture admission (recovering it
 \* from a dead owner), publishes a writer lock, and installs it as the shared
-\* registration when none exists and no local capture waits.
+\* registration when none exists and no local capture waits. One that closes is
+\* released by its last user; here the write then takes a private registration.
 Register(p, c) ==
   /\ up[p] /\ phase[p][c] = "admit" /\ ~CanJoin(p)
   /\ admission = NoOwner \/ ~Alive(admission)
@@ -284,10 +285,18 @@ SaveAgain(p, c) ==
 -----------------------------------------------------------------------------
 (* The shared writer registration                                          *)
 
+\* hasSeenCapture(): a process looks for the capture of another one only so
+\* often. Writes join until it has looked, and from then on none does.
+SeeCapture(p) ==
+  /\ up[p] /\ lease[p] = "open" /\ admission # NoOwner
+  /\ lease' = [lease EXCEPT ![p] = "closing"]
+  /\ UNCHANGED <<up, inc, demand, phase, cover, ok, uncertain, quarantine, fence, intent,
+                 aged, stale, admission, capture, faults, crashes, captures>>
+
 \* The idle timer fires (or a capture asked for it). Unlinking its lock file
 \* may fail; the file is then abandoned and retried in the background.
 RetireLease(p) ==
-  /\ up[p] /\ lease[p] = "open" /\ LeaseUsers(p) = 0
+  /\ up[p] /\ lease[p] # "none" /\ LeaseUsers(p) = 0
   /\ lease' = [lease EXCEPT ![p] = "none"]
   /\ \/ UNCHANGED <<stale, faults>>
      \/ /\ faults > 0 /\ faults' = faults - 1
@@ -310,7 +319,7 @@ StartCapture(p) ==
   /\ captures' = captures - 1
   /\ capture' = [capture EXCEPT ![p] = "waiting"]
   \* retireIdleWriterLease(): retire this process's idle registration first.
-  /\ lease' = IF lease[p] = "open" /\ LeaseUsers(p) = 0 THEN [lease EXCEPT ![p] = "none"] ELSE lease
+  /\ lease' = IF lease[p] # "none" /\ LeaseUsers(p) = 0 THEN [lease EXCEPT ![p] = "none"] ELSE lease
   /\ UNCHANGED <<up, inc, demand, phase, cover, ok, uncertain, quarantine, fence, intent,
                  aged, stale, admission, faults, crashes>>
 
@@ -363,7 +372,7 @@ Crash(p) ==
   /\ up[p] /\ crashes > 0
   /\ crashes' = crashes - 1
   /\ up' = [up EXCEPT ![p] = FALSE]
-  /\ stale' = IF lease[p] = "open" \/ \E c \in Conv : cover[p][c] = "own"
+  /\ stale' = IF lease[p] # "none" \/ \E c \in Conv : cover[p][c] = "own"
                 THEN stale \cup {Me(p)} ELSE stale
   /\ demand' = [demand EXCEPT ![p] = [c \in Conv |-> demand[p][c] \/ phase[p][c] # "idle"]]
   /\ phase' = [phase EXCEPT ![p] = [c \in Conv |-> "idle"]]
@@ -395,7 +404,7 @@ Next ==
        \/ Settle(p, c) \/ SaveAgain(p, c)
   \/ \E c \in Conv : Age(c)
   \/ \E p \in Proc :
-       \/ RetireLease(p) \/ RetryUnlink(p)
+       \/ SeeCapture(p) \/ RetireLease(p) \/ RetryUnlink(p)
        \/ StartCapture(p) \/ CaptureAdmit(p) \/ CaptureRetireStale(p) \/ CaptureRun(p)
        \/ CaptureEnd(p) \/ CaptureTimeout(p)
        \/ Crash(p) \/ Restart(p)
@@ -418,6 +427,7 @@ Fairness ==
        /\ WF_vars(SaveAgain(p, c))
   /\ \A c \in Conv : WF_vars(Age(c))
   /\ \A p \in Proc :
+       /\ WF_vars(SeeCapture(p))
        /\ WF_vars(RetireLease(p))
        /\ WF_vars(RetryUnlink(p))
        /\ WF_vars(CaptureAdmit(p))
@@ -465,7 +475,7 @@ FencesHeal == \A p \in Proc, c \in Conv : fence[p][c] ~> ~fence[p][c]
 QuarantinesHeal == \A p \in Proc, c \in Conv : quarantine[p][c] ~> ~quarantine[p][c]
 
 \* The shared registration is retired once its writes are done.
-LeasesRetire == \A p \in Proc : lease[p] = "open" ~> lease[p] = "none"
+LeasesRetire == \A p \in Proc : lease[p] # "none" ~> lease[p] = "none"
 
 \* A failed unlink is retried until the lock file is gone.
 AbandonedLocksCleared == \A p \in Proc : (up[p] /\ Me(p) \in stale) ~> Me(p) \notin stale
