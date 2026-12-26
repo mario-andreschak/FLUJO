@@ -12,7 +12,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SAVED_BEGIN, SAVED_END } from '../bin/start-values.mjs';
 import { terminalText } from '../bin/terminal-texts.mjs';
-import { TRY_AGAIN } from '../bin/versions.mjs';
+import { START_AGAIN, TRY_AGAIN } from '../bin/versions.mjs';
+import { CAN_BEGIN_ANEW } from './launch-next.mjs';
 import { unusedPort } from './packaged-acceptance/targets.mjs';
 
 // FLUJO names the real place of its data, and the temporary folder of macOS is a link.
@@ -135,11 +136,11 @@ for (const cliArgs of [['-p', PORT], [`--port=${PORT}`]]) {
 const LAUNCHERS = {
   npm: { args: ['bin/flujo.mjs', '--no-open'], env: {} },
   source: { args: ['scripts/launch-next.mjs', 'start'], env: {} },
-  desktop: { args: ['bin/flujo.mjs', '--no-open'], env: { FLUJO_DESKTOP: '1' } },
-  ...(process.execve ? { container: { args: ['scripts/launch-next.mjs', 'start'], env: { FLUJO_CONTAINER: '1' } } } : {}),
+  desktop: { args: ['bin/flujo.mjs', '--no-open'], env: { FLUJO_DESKTOP: '1' }, isStartedAgain: true },
+  container: { args: ['scripts/launch-next.mjs', 'start'], env: { FLUJO_CONTAINER: '1' }, isStartedAgain: !CAN_BEGIN_ANEW },
 };
 for (const [name, launcher] of Object.entries(LAUNCHERS)) {
-  /** What the server was started with, once it could start. The desktop app starts a FLUJO that ended by itself again. */
+  /** What the server was started with, once it could start. Some are started again by what holds them when FLUJO ended by itself. */
   const startsWith = async ({ app, env }) => {
     for (let tries = 0; tries < 3; tries += 1) {
       const child = spawn(process.execPath, launcher.args, {
@@ -148,7 +149,7 @@ for (const [name, launcher] of Object.entries(LAUNCHERS)) {
       const [stdout, stderr] = await Promise.all([text(child.stdout), text(child.stderr), once(child, 'close')]);
       const said = stdout.split(/\r?\n/).find((line) => line.startsWith('BOOTSTRAP_CHILD '));
       if (said) return { ...JSON.parse(said.slice('BOOTSTRAP_CHILD '.length)), stderr };
-      if (name !== 'desktop') assert.fail(stderr);
+      if (!launcher.isStartedAgain || ![START_AGAIN, TRY_AGAIN].includes(child.exitCode)) assert.fail(stderr);
     }
     return assert.fail('FLUJO did not start');
   };

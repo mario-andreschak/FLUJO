@@ -123,10 +123,14 @@ describe('while the agent works', () => {
   it('does not say that a message goes to the agent before FLUJO has it', async () => {
     const isReached = jest.spyOn(reach, 'is').mockReturnValue(false);
     const { store, server, network } = await openBox({ server: openedChat({}, true), chat: 'a' });
-    network.offline = true;
+    network.held = [];
     act(() => { store.send('a', { text: 'Quick', when: 'now' }); });
     const waiting = await screen.findByRole('list', { name: 'Waiting messages' });
     expect(waiting).toHaveTextContent('Not with FLUJO yet. It goes there by itself.');
+    expect(waiting).not.toHaveTextContent('next good moment');
+    network.offline = true;
+    await act(async () => network.release());
+    await waitFor(() => expect(waiting).toHaveTextContent('Not sent yet. FLUJO keeps trying.'));
     expect(waiting).not.toHaveTextContent('next good moment');
     isReached.mockRestore();
     network.offline = false;
