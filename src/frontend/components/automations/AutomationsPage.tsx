@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import { Alert, Box, Stack } from '@mui/material';
 import { v4 as uuid } from 'uuid';
 import { Failed } from '@/frontend/chat/setup/Failed';
+import { ListNotLoaded } from '@/frontend/components/shared/Loaded';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import { useDeletion } from '@/frontend/components/trash/useDeletion';
@@ -39,7 +40,7 @@ export default function AutomationsPage() {
   const i18n = useI18n();
   const { t, tp } = i18n;
   const address = useAutomationAddress();
-  const { entries, paused, at, timezone, isStale, load, save, change, refused, forgetRefusal, setPaused, pauseInDoubt } = useAutomations();
+  const { entries, paused, at, timezone, failed, load, save, change, refused, forgetRefusal, setPaused, pauseInDoubt } = useAutomations();
   const { agents, names } = useAutomationNames(entries, timezone);
   const [isTrashOpen, setIsTrashOpen] = useState(false);
   /** The id the next new automation gets, so its form can show its address before it is saved. */
@@ -107,8 +108,8 @@ export default function AutomationsPage() {
 
   const list = () => {
     if (!entries) {
-      return isStale
-        ? <EmptyState title={t('automations.page.notRead')} action={<QuietButton onClick={() => void load()}>{t('common.tryAgain')}</QuietButton>} />
+      return failed !== undefined
+        ? <ListNotLoaded title={t('automations.page.notRead')} reason={failed} onAgain={load} />
         : <Spinner />;
     }
     if (entries.length === 0) {
@@ -163,7 +164,7 @@ export default function AutomationsPage() {
                 {t(pauseInDoubt ? 'automations.page.pauseInDoubt' : 'automations.page.goOnInDoubt')}
               </Alert>
             )}
-            {isStale && entries && (
+            {failed !== undefined && entries && (
               <Alert severity="warning" action={<QuietButton size="small" onClick={() => void load()}>{t('common.tryAgain')}</QuietButton>}>
                 {t('automations.page.stale')}
               </Alert>

@@ -10,6 +10,7 @@ import { useSetupServices } from '@/frontend/chat/setup/services';
 import { useReading } from '@/frontend/hooks/useReading';
 import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
 import { useModelTest } from '@/frontend/components/models/list/useModelTest';
+import { ListNotLoaded } from '@/frontend/components/shared/Loaded';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import { EmptyState, ListAndDetails, ListTools, MainButton, PageHead, QuietButton, Said, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
@@ -136,8 +137,8 @@ export default function AiModelsPage() {
       <>
         <PageHead title={t('aiModels.title')} description={t('aiModels.lead')} />
         <Box sx={{ mt: 3 }}>
-          {loadFailed
-            ? <EmptyState title={t('models.error.description')} action={<QuietButton onClick={() => void load()}>{t('common.tryAgain')}</QuietButton>} />
+          {loadFailed !== undefined
+            ? <ListNotLoaded title={t('models.error.description')} reason={loadFailed} onAgain={load} />
             : <Spinner className="after-a-second" />}
         </Box>
       </>

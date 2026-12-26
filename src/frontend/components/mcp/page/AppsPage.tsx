@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Box, Typography } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
+import { ListNotLoaded } from '@/frontend/components/shared/Loaded';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import {
@@ -193,8 +194,8 @@ export default function AppsPage() {
           <SaveNotices apps={apps} problems={problems} onTryAgain={() => void store.saveRefusedAgain()} onForget={store.forgetRefused} />
         </Box>
         {!isLoaded ? (
-          loadFailed
-            ? <EmptyState title={t('apps.notLoaded')} action={<QuietButton onClick={() => void load()}>{t('ui.tryAgain')}</QuietButton>} />
+          loadFailed !== undefined
+            ? <ListNotLoaded title={t('apps.notLoaded')} reason={loadFailed} onAgain={load} />
             : <Spinner />
         ) : apps.length === 0 ? <EmptyState title={t('apps.empty')} action={addButton} /> : (
           <ListAndDetails

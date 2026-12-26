@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import { Alert } from '@mui/material';
 import { Reason } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
 
 /** Nothing until there is a reason. */
 export function Failed({ reason, children, action, onClose }: {

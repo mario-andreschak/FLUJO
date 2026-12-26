@@ -12,7 +12,7 @@ import type { AgentRow } from '@/shared/types/agents';
 import type { PersonaCreationDraft } from '@/shared/types/enduringAgent';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { Model } from '@/shared/types/model';
-import { RequestError } from '@/frontend/utils/request';
+import { reasonOf, RequestError } from '@/frontend/utils/request';
 
 /** "2 minutes ago" grows older although nothing is read. */
 const MINUTE_MS = 60_000;
@@ -20,14 +20,14 @@ const MINUTE_MS = 60_000;
 /** The agents with what they do now. */
 export function useAgents() {
   const [{ agents, at }, setRead] = useState<{ agents?: AgentRow[]; at: number }>({ at: 0 });
-  const [hasFailed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string>();
   const { readNow } = useFreshRead(() => flowService.listAgents(), rows => {
     setRead({ agents: rows, at: serverNow() });
-    setFailed(false);
-  }, () => setFailed(true));
+    setFailed(undefined);
+  }, error => setFailed(reasonOf(error)));
   useUpToDate(['agents', 'chats', 'models'], readNow);
   useInterval(() => setRead(shown => ({ ...shown, at: serverNow() })), MINUTE_MS);
-  return { agents, at, hasFailed, readAgain: readNow };
+  return { agents, at, failed, readAgain: readNow };
 }
 
 /** The AI models of the workspace. Missing until they are read. */

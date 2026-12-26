@@ -1,9 +1,10 @@
 import type { ModelService } from '@/frontend/services/model';
 import { ChangesStore, type SaveAnswer } from '@/frontend/utils/changesStore';
+import { reasonOf } from '@/frontend/utils/request';
 import { changedModel, movedBefore, type ModelChanges } from '@/shared/types/model/changes';
 import type { Model } from '@/shared/types/model';
 
-type Service = Pick<ModelService, 'tryLoadModels' | 'changeModel'>;
+type Service = Pick<ModelService, 'readModels' | 'changeModel'>;
 
 const inPlace = (models: Model[], id: string, { before }: ModelChanges): Model[] =>
   before === undefined ? models : movedBefore(models, id, before);
@@ -18,8 +19,8 @@ export class ModelsStore extends ChangesStore<Model, ModelChanges> {
     return id;
   }
 
-  protected async read(): Promise<Model[] | undefined> {
-    return await this.service.tryLoadModels() ?? undefined;
+  protected read(): Promise<Model[] | { error: string }> {
+    return this.service.readModels().catch((error: unknown) => ({ error: reasonOf(error) }));
   }
 
   protected async save(id: string, changes: ModelChanges): Promise<SaveAnswer<Model>> {

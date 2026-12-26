@@ -68,7 +68,7 @@ it('allows an app beside the sentence that says it needs that, after showing wha
 });
 
 it.each([
-  [401, 'The credential is invalid, expired or revoked.'],
+  [401, 'This access code is wrong, too old or was taken back.'],
   [503, 'Nobody can allow apps in this FLUJO, because its owner has no access code. Delete this app and add it again to use it here.'],
 ])('says why it could not be allowed (%i)', async (status, words) => {
   openApp('HOST_SOURCE_CHANGED', () => ({ status, body: {} }));

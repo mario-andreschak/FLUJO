@@ -34,7 +34,7 @@ export function renderPage(saved: Model[], { address = '/models', agents = [], s
     if (changes.before !== undefined) flujo.models = movedBefore(flujo.models, id, changes.before);
     return { success: true, model: flujo.models.find(item => item.id === id) };
   });
-  jest.spyOn(getModelService(), 'tryLoadModels').mockImplementation(async () => flujo.models);
+  jest.spyOn(getModelService(), 'readModels').mockImplementation(async () => flujo.models);
   jest.spyOn(getModelService(), 'fetchProviderModels').mockResolvedValue([]);
   const addModel = jest.spyOn(getModelService(), 'addModel').mockImplementation(async added => {
     flujo.models = [...flujo.models, added];
