@@ -1,6 +1,7 @@
 import { createChatPageApi } from '@/frontend/chat/api';
 import { detectBrowserLocale, getLocaleInfo, LOCALE_STORAGE_KEY, resolveLocale } from '@/frontend/i18n/locales';
 import { WORD_FILES } from '@/frontend/i18n/wordFiles';
+import { flowService } from '@/frontend/services/flow';
 import { modelService } from '@/frontend/services/model';
 import { startScript } from '@/frontend/utils/startScript';
 import { discoverWorkspaces } from '@/frontend/utils/workspaceDiscovery';
@@ -57,13 +58,14 @@ describe('the language of the person', () => {
 describe('what the first picture shows', () => {
   it('is asked for once, before the page asks itself', async () => {
     const early = open('/chat?conversation=c%201');
-    expect(early).toHaveLength(5);
+    expect(early).toHaveLength(6);
     initializeWorkspaceSelection();
     const chats = createChatPageApi();
     await Promise.all([
-      discoverWorkspaces(), chats.list({ limit: 60 }), chats.needsYou(), modelService.tryLoadModels(), chats.openChat('c 1', { limit: 60 }),
+      discoverWorkspaces(), chats.list({ limit: 60 }), chats.needsYou(), chats.openChat('c 1', { limit: 60 }),
+      modelService.tryLoadModels(), flowService.loadFlows({ refresh: true }),
     ]);
-    expect(open('/world').slice(0, 5)).toEqual(early);
+    expect(open('/world').slice(0, 6)).toEqual(early);
   });
 
   it('is asked anew the second time', async () => {

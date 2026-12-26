@@ -4,6 +4,7 @@
  */
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import '@/frontend/components/Ultrateam/TalkGraph';
 import { installChangeStream } from '../../helpers/changeStream';
 import type { UltrateamEvent, UltrateamView } from '@/shared/types/ultrateam';
 

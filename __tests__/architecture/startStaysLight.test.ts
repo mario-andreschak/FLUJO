@@ -3,13 +3,22 @@ import path from 'node:path';
 import ts from 'typescript';
 
 const src = path.resolve(__dirname, '../../src');
-const START = ['app/layout.tsx', 'app/(chats)/layout.tsx', 'app/(chats)/page.tsx'].map(file => path.join(src, file));
+const START = ['app/layout.tsx', 'app/(chats)/layout.tsx', 'app/(chats)/page.tsx'];
+const VIEW_OF_AN_APP = 'src/frontend/components/Chat/McpAppFrame.tsx';
 
-/** What only some pages need, or a chat that is open. The start carried most of it before. */
-const TOO_HEAVY = [
-  'src/frontend/i18n/messages.ts', 'src/frontend/chat/talk/ChatTalk.tsx', 'src/frontend/chat/setup/SetupSheet.tsx',
-  'src/frontend/chat/setup/ConnectSheet.tsx', 'src/frontend/components/Chat/McpAppFrame.tsx',
-  'react-markdown', 'highlight.js', 'js-yaml', 'zod', '@modelcontextprotocol', 'crypto-js', '@xyflow/react', 'three',
+/** What a page shows only after a click, or not at all. Each of them was in the scripts of that page before. */
+const TOO_HEAVY: Array<[page: string, files: string[], parts: string[]]> = [
+  ['the start', START, [
+    'src/frontend/i18n/messages.ts', 'src/frontend/chat/talk/ChatTalk.tsx', 'src/frontend/chat/setup/SetupSheet.tsx',
+    'src/frontend/chat/setup/ConnectSheet.tsx', VIEW_OF_AN_APP,
+    'react-markdown', 'highlight.js', 'js-yaml', 'zod', '@modelcontextprotocol', 'crypto-js', '@xyflow/react', 'three', 'slate',
+  ]],
+  ['the agents', ['frontend/components/Agents/AgentsPage.tsx'], ['@xyflow/react', 'src/frontend/components/Packages/PackageWizard.tsx']],
+  ['the automations', ['frontend/components/automations/AutomationsPage.tsx'], ['@xyflow/react', 'slate']],
+  ['the apps', ['frontend/components/mcp/page/AppsPage.tsx'], [VIEW_OF_AN_APP, 'slate']],
+  ['the AI models', ['frontend/components/models/page/AiModelsPage.tsx'], ['slate']],
+  ['the machines', ['frontend/components/Fleet/page/MachinesPage.tsx'], ['@xyflow/react']],
+  ['the settings', ['frontend/components/Settings/index.tsx'], ['zod']],
 ];
 
 /** Without what is only imported for its types: a script does not hold it either. */
@@ -18,7 +27,7 @@ const importsOf = (file: string): string[] => {
     fileName: file,
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext, jsx: ts.JsxEmit.ReactJSX },
   });
-  return [...outputText.matchAll(/^(?:import|export)\b[^'";]*['"]([^'"]+)['"]/gm)].map(([, asked]) => asked);
+  return [...outputText.matchAll(/^(?:import|export)\b[^'";(]*['"]([^'"]+)['"]/gm)].map(([, asked]) => asked);
 };
 
 const fileOf = (from: string, asked: string): string | undefined => {
@@ -27,18 +36,21 @@ const fileOf = (from: string, asked: string): string | undefined => {
   return ['', '.ts', '.tsx', '/index.ts', '/index.tsx'].map(end => base + end).find(file => existsSync(file) && statSync(file).isFile());
 };
 
-/** Everything the scripts of the start hold, each with the file that first brought it. */
-const broughtBy = new Map<string, string | undefined>(START.map(file => [file, undefined]));
-for (const file of broughtBy.keys()) {
-  if (!path.isAbsolute(file) || !/\.tsx?$/.test(file)) continue;
-  for (const asked of importsOf(file)) {
-    const brought = fileOf(file, asked) ?? asked;
-    if (!broughtBy.has(brought)) broughtBy.set(brought, file);
+/** Everything the scripts of these files hold, each with the file that first brought it. */
+const holds = (files: string[]) => {
+  const broughtBy = new Map<string, string | undefined>(files.map(file => [path.join(src, file), undefined]));
+  for (const file of broughtBy.keys()) {
+    if (!path.isAbsolute(file) || !/\.tsx?$/.test(file)) continue;
+    for (const asked of importsOf(file)) {
+      const brought = fileOf(file, asked) ?? asked;
+      if (!broughtBy.has(brought)) broughtBy.set(brought, file);
+    }
   }
-}
+  return broughtBy;
+};
 
 const nameOf = (brought: string) => (path.isAbsolute(brought) ? path.relative(path.dirname(src), brought).split(path.sep).join('/') : brought);
-const wayTo = (name: string) => {
+const wayTo = (name: string, broughtBy: ReturnType<typeof holds>) => {
   const way: string[] = [];
   let step = [...broughtBy.keys()].find(brought => nameOf(brought) === name || nameOf(brought).startsWith(`${name}/`));
   while (step) {
@@ -49,11 +61,14 @@ const wayTo = (name: string) => {
 };
 
 it('knows what the start holds', () => {
-  expect(wayTo('src/frontend/components/AppWrapper.tsx')).toEqual(['src/app/layout.tsx', 'src/frontend/components/AppWrapper.tsx']);
-  expect(wayTo('src/frontend/chat/ChatPage.tsx')).not.toEqual([]);
-  expect(wayTo('react')).not.toEqual([]);
+  const start = holds(START);
+  expect(wayTo('src/frontend/components/AppWrapper.tsx', start)).toEqual(['src/app/layout.tsx', 'src/frontend/components/AppWrapper.tsx']);
+  expect(wayTo('src/frontend/chat/ChatPage.tsx', start)).not.toEqual([]);
+  expect(wayTo('react', start)).not.toEqual([]);
 });
 
-it.each(TOO_HEAVY)('does not load %s with the start: `lazyOptional` or `lazyEssential` brings it where it is shown', name => {
-  expect(wayTo(name)).toEqual([]);
+it.each(TOO_HEAVY)('%s bring what a click opens with `lazyOptional` or `lazyEssential`, where it is shown', (_page, files, parts) => {
+  const broughtBy = holds(files);
+  expect(wayTo('react', broughtBy)).not.toEqual([]);
+  expect(parts.map(part => wayTo(part, broughtBy)).filter(way => way.length > 0)).toEqual([]);
 });

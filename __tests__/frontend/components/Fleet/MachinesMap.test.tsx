@@ -1,5 +1,6 @@
 /** The map on the page Machines: every machine and team is a link, and a line lights up when something runs along it. */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import '@/frontend/components/Fleet/map/MachinesMap';
 import { IDS } from '../../../fixtures/fleet/fleetFixture';
 import { FakeEventSource, details, openedAt, row, showPage, startsWith, t } from '../../../fixtures/fleet/fleetPage';
 
