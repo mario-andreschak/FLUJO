@@ -33,15 +33,26 @@ const workerOf = async (page: Page): Promise<Worker> => {
   return page.context().serviceWorkers().find((worker) => worker.url().endsWith('/phone-worker.js'))!;
 };
 
-/** Hands a message to the script of the page, as the maker of a phone does. */
-async function deliver(page: Page) {
+/**
+ * Hands messages to the script of the page, as the maker of a phone does, and waits until the number on the icon is set,
+ * which is the last the script does. Chromium drops a message when its list is read while the message appears.
+ */
+async function deliver(page: Page, worker: Worker) {
+  await worker.evaluate(`self.numbers = []; Object.defineProperty(navigator, 'setAppBadge', { value: async (number) => { self.numbers.push(number); } });`);
   const devtools = await page.context().newCDPSession(page);
   const registration = new Promise<string>((resolve) => {
     devtools.on('ServiceWorker.workerRegistrationUpdated', ({ registrations }) => { if (registrations[0]) resolve(registrations[0].registrationId); });
   });
   await devtools.send('ServiceWorker.enable');
   const registrationId = await registration;
-  return (message: object) => devtools.send('ServiceWorker.deliverPushMessage', { origin: flujo.baseURL, registrationId, data: JSON.stringify(message) });
+  const numbers: number[] = [];
+  return async (...messages: { waiting: number; [name: string]: unknown }[]) => {
+    for (const message of messages) {
+      numbers.push(message.waiting);
+      await devtools.send('ServiceWorker.deliverPushMessage', { origin: flujo.baseURL, registrationId, data: JSON.stringify({ web_push: 8030, mutable: true, ...message }) });
+    }
+    await expect.poll(() => worker.evaluate('self.numbers')).toEqual(numbers);
+  };
 }
 
 const shown = (page: Page) => page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications())
@@ -70,12 +81,12 @@ test('a message is shown, replaced, taken back, and a touch opens its chat', asy
   await page.addInitScript(() => { document.hasFocus = () => false; });
   await page.goto(`${flujo.baseURL}/docs`);
   const worker = await workerOf(page);
-  const send = await deliver(page);
+  const send = await deliver(page, worker);
   const note = { title: 'Trip to Rome', body: 'Needs you', navigate: `${flujo.baseURL}/settings?section=chatNotes`, tag: 'default/a', silent: true, app_badge: '1' };
-  await send({ web_push: 8030, mutable: true, notification: note, waiting: 1 });
-  await expect.poll(() => shown(page)).toEqual([{ title: 'Trip to Rome', body: 'Needs you', tag: 'default/a', silent: true }]);
-  await send({ web_push: 8030, mutable: true, notification: { ...note, body: 'Finished' }, waiting: 0 });
-  await expect.poll(() => shown(page)).toMatchObject([{ body: 'Finished' }]);
+  await send({ notification: note, waiting: 1 });
+  expect(await shown(page)).toEqual([{ title: 'Trip to Rome', body: 'Needs you', tag: 'default/a', silent: true }]);
+  await send({ notification: { ...note, body: 'Finished' }, waiting: 0 });
+  expect(await shown(page)).toMatchObject([{ body: 'Finished' }]);
 
   /** Resolves to whether the script does something with the touch. */
   const touch = (address: string) => worker.evaluate<number>(`(async () => {
@@ -89,15 +100,17 @@ test('a message is shown, replaced, taken back, and a touch opens its chat', asy
     return work.length;
   })()`);
   expect(await touch('https://somewhere-else.example/')).toBe(0);
-  await send({ web_push: 8030, mutable: true, notification: { ...note, tag: 'default/b' }, waiting: 1 });
-  await expect.poll(() => shown(page)).toMatchObject([{ tag: 'default/b' }]);
+  await send({ notification: { ...note, tag: 'default/b' }, waiting: 1 });
+  expect(await shown(page)).toMatchObject([{ tag: 'default/b' }]);
   expect(await touch(note.navigate)).toBe(1);
   await expect(page).toHaveURL(/\/settings\?section=chatNotes$/);
 
-  await send({ web_push: 8030, mutable: true, notification: { ...note, tag: 'default/c' }, waiting: 2 });
-  await send({ web_push: 8030, mutable: true, close: 'default/c', waiting: 1 });
-  await send({ web_push: 8030, mutable: true, notification: { ...note, tag: 'default/d' }, waiting: 1 });
-  await expect.poll(async () => (await shown(page)).map(({ tag }) => tag)).toEqual(['default/d']);
+  await send(
+    { notification: { ...note, tag: 'default/c' }, waiting: 2 },
+    { close: 'default/c', waiting: 1 },
+    { notification: { ...note, tag: 'default/d' }, waiting: 1 },
+  );
+  expect((await shown(page)).map(({ tag }) => tag)).toEqual(['default/d']);
 });
 
 test('while FLUJO cannot be reached the phone says so, and goes on by itself', async ({ page, context }) => {
