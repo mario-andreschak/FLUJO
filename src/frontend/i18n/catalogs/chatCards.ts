@@ -145,7 +145,7 @@ export const chatCardMessageRows = {
   'chat.card.paused': ['Paused', 'En pausa', 'Angehalten', 'En pause', 'In pausa', 'Pausado', '已暂停'],
   'chat.card.finished': ['Finished', 'Terminado', 'Fertig', 'Terminé', 'Finito', 'Concluído', '已完成'],
   'chat.card.failed': ['Failed', 'Falló', 'Fehlgeschlagen', 'Échec', 'Non riuscito', 'Falhou', '失败'],
-  'chat.card.endedByAutomation': ['The automation “{name}” ended this work because it is an emergency', 'La automatización “{name}” terminó este trabajo porque es una emergencia', 'Die Automatisierung „{name}“ hat diese Arbeit beendet, weil sie ein Notfall ist', 'L’automatisation « {name} » a arrêté ce travail car c’est une urgence', 'L’automazione “{name}” ha terminato questo lavoro perché è un’emergenza', 'A automação “{name}” encerrou este trabalho porque é uma emergência', '自动化“{name}”因紧急情况结束了这项工作'],
+  'chat.card.endedByAutomation': ['The automation “{name}” ended this work because it is an emergency', 'La automatización “{name}” terminó este trabajo porque es una emergencia', 'Die Automation „{name}“ hat diese Arbeit beendet, weil sie ein Notfall ist', 'L’automatisation « {name} » a arrêté ce travail car c’est une urgence', 'L’automazione “{name}” ha terminato questo lavoro perché è un’emergenza', 'A automação “{name}” encerrou este trabalho porque é uma emergência', '自动化“{name}”因紧急情况结束了这项工作'],
   'chat.card.stopped': ['Stopped', 'Detenido', 'Gestoppt', 'Arrêté', 'Interrotto', 'Parado', '已停止'],
   'chat.card.left': ['Left the team', 'Dejó el equipo', 'Hat das Team verlassen', 'A quitté l’équipe', 'Ha lasciato il team', 'Saiu da equipe', '已离开团队'],
 
