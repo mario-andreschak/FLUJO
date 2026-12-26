@@ -30,6 +30,8 @@ export interface CanvasAppEntry {
   /** `${serverName}::${uri}` — the stable identity of this canvas app. */
   key: string;
   serverName: string;
+  /** What the person knows it by. */
+  name?: string;
   uri: string;
   /** Raw tool name that most recently fed this app (context/label only). */
   toolName?: string;
@@ -80,6 +82,7 @@ export function canvasKey(serverName: string, uri: string): string {
 /** Input describing a tool result that carries a `ui://` canvas app link. */
 export interface CanvasAppInput {
   serverName: string;
+  name?: string;
   uri: string;
   /** Optional stable identity for multiple instances of the same app URI. */
   instanceKey?: string;
@@ -137,6 +140,7 @@ export function openCanvasApp(
   const entry: CanvasAppEntry = {
     key,
     serverName: input.serverName,
+    name: input.name ?? existing?.name,
     uri: input.uri,
     toolName: input.toolName ?? existing?.toolName,
     latestToolArgs: input.toolArgs ?? existing?.latestToolArgs,

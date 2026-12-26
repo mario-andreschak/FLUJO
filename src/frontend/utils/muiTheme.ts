@@ -1,4 +1,5 @@
 import { createTheme, type Palette, type PaletteMode, type Shadows } from '@mui/material/styles';
+import { modalDefaults } from '@/frontend/components/ui/ModalRoot';
 import { themeColors } from './paletteTokens';
 import { spacesInNames } from './spacesInNames';
 
@@ -163,6 +164,7 @@ export function createAppTheme(mode: PaletteMode) {
           },
         },
       },
+      MuiModal: { defaultProps: modalDefaults },
       MuiPaper: {
         styleOverrides: {
           root: {

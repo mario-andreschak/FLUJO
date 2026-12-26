@@ -82,6 +82,8 @@ function planOf(key: StepSentence['key'], given: unknown): Plan | undefined {
 export interface ToolRequest {
   key: TranslationKey;
   values?: Record<string, string>;
+  /** What a tool of FLUJO's own app gets, also when the call goes through another one. */
+  given: Record<string, unknown>;
   /** The app that does it with the name of its tool, where the question does not say it. */
   by?: string;
   plan?: Plan;
@@ -92,6 +94,9 @@ export interface ToolRequest {
 function partsOf(toolName: string): string[] {
   return toolName.replace(/^mcp__/, '').split('__');
 }
+
+const fieldsOf = (value: unknown): Record<string, unknown> =>
+  value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 
 type ToolCall = MatterOptions['approval'];
 
@@ -104,11 +109,13 @@ export function toolRequestOf(call: ToolCall): ToolRequest {
   const { tool: toolName, arguments: args } = call;
   const given = givenIn(args);
   const whole = wholeOf(given);
+  const fields = fieldsOf(given);
+  const base = { whole, given: call.asks?.own && fields.tool === call.asks.own ? fieldsOf(fields.args) : fields };
   const { key, values } = stepLineOf({ toolName, app: call.app, arguments: args, helperName: call.asks?.helper });
   const question = questions[key];
   const [tool, app = call.app] = partsOf(toolName).reverse();
-  if (question) return { key: question, values, plan: planOf(key, given), whole, by: app && toolWithApp(call) };
+  if (question) return { ...base, key: question, values, plan: planOf(key, given), by: app && toolWithApp(call) };
   return app
-    ? { key: 'chat.card.mayUseInApp', values: { tool, app }, whole }
-    : { key: 'chat.card.mayUse', values: { tool }, whole };
+    ? { ...base, key: 'chat.card.mayUseInApp', values: { tool, app } }
+    : { ...base, key: 'chat.card.mayUse', values: { tool } };
 }

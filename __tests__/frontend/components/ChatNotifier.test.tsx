@@ -127,6 +127,31 @@ it('opens the chat it tells about on a page that can show it, also one of anothe
   expect(mockPush).toHaveBeenLastCalledWith(chatAddress(elsewhere));
 });
 
+it('opens the run that waits and not a newer answer of its automation, and for an answer the newest one', async () => {
+  jest.spyOn(window, 'focus').mockReturnValue();
+  const server = new StandInServer();
+  const run = (newest: string) => ({ source: 'schedule' as const, plannedExecutionId: 'mail', automation: { tell: 'always' as const, newest } });
+  server.addChat({ id: 'answer', title: 'Mail', ...run('answer') });
+  server.addChat({ id: 'waits', title: 'Mail', ...run('answer') });
+  await openWindow(server);
+  await ask(server, 'waits');
+  notes.at(-1)?.onclick?.();
+  expect(mockPush).toHaveBeenLastCalledWith(chatAddress('waits'));
+
+  await act(async () => {
+    await settle(1_000);
+    server.changeRow('answer', { finishedAt: server.now() });
+    await settle();
+  });
+  await act(async () => {
+    server.addChat({ id: 'later', title: 'Mail', ...run('later') });
+    server.changeRow('answer', run('later'));
+    await settle();
+  });
+  notes.at(-1)?.onclick?.();
+  expect(mockPush).toHaveBeenLastCalledWith(chatAddress('later'));
+});
+
 it('says why a chat could not finish, and has one note for an automation however often it fails', async () => {
   const server = new StandInServer();
   await openWindow(server);

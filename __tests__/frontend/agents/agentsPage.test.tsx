@@ -21,6 +21,7 @@ import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import { addHelper } from '@/frontend/components/Agents/steps/stepEdits';
 import { ai, answered, app, notFound, renderAgents, template } from './agentsPage';
 import { agentOf, simpleAgent, step } from './testAgent';
+import { recentlyDeleted } from '../../helpers/missingThings';
 
 jest.mock('next/navigation', () => {
   let navigation: ReturnType<typeof navigationOfTheWindow> | undefined;
@@ -609,18 +610,17 @@ describe('the page of an agent', () => {
   });
 
   it('brings an agent back that was deleted meanwhile, and offers it only for one that was there', async () => {
+    recentlyDeleted.push({ kind: 'agent', id: 'report', name: 'Weekly report', trashId: 'trash-report' });
     const { flujo } = renderAgents({ agents: [], address: page });
     flujo.trash.set('trash-report', report());
-    const list = jest.spyOn(trashService, 'list').mockResolvedValue([{ id: 'trash-report', kind: 'flow', itemId: 'report', name: 'Weekly report' } as unknown as TrashEntry]);
-    expect(await screen.findByText('This agent does not exist any more')).toBeInTheDocument();
-    click(await screen.findByRole('button', { name: 'Bring back' }));
+    expect(await screen.findByRole('heading', { level: 1, name: '“Weekly report” was deleted.' })).toBeInTheDocument();
+    click(screen.getByRole('button', { name: 'Bring it back' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Weekly report' })).toBeInTheDocument();
     cleanup();
-    list.mockResolvedValue([]);
+    recentlyDeleted.length = 0;
     renderAgents({ agents: [], address: page });
-    expect(await screen.findByText('This agent does not exist any more')).toBeInTheDocument();
-    await act(async () => { await list.mock.results.at(-1)?.value; });
-    expect(screen.queryByRole('button', { name: 'Bring back' })).not.toBeInTheDocument();
+    expect(await screen.findByText('This agent does not exist any more.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Bring it back' })).not.toBeInTheDocument();
   });
 });
 
@@ -640,7 +640,7 @@ describe('a new agent', () => {
     const { flujo } = renderAgents({ models: [ai('Claude'), ai('GPT')], address: '/flows?create=1' });
     click(await screen.findByRole('button', { name: /Start with an empty agent/ }));
     await waitFor(() => expect(flujo.agents).toHaveLength(1));
-    expect(window.location.search).toContain(`flow=${flujo.agents[0].id}&mode=edit`);
+    await waitFor(() => expect(window.location.search).toContain(`flow=${flujo.agents[0].id}&mode=edit`));
     await waitFor(() => expect(button(flujo.agents[0].name)).toHaveFocus());
     expect(screen.queryByText(/no longer exists/)).not.toBeInTheDocument();
     expect(flujo.agents[0].nodes.map(node => (node.data.properties as { boundModel?: string } | undefined)?.boundModel)).toContain('Claude');

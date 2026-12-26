@@ -40,6 +40,7 @@ import {
   type SeenMessage,
   type SendMessage,
   type StopChat,
+  type ChatPageStreamRequest,
 } from '@/shared/types/chatPage';
 import type { ExecutionEvent, TodoEventItem } from '@/shared/types/execution/events';
 import type { MeetingNote, MeetingRecord } from '@/shared/types/meeting';
@@ -498,13 +499,14 @@ export class StandInServer {
     const last = cursor === undefined ? undefined : JSON.parse(cursor) as ConversationListItem;
     const needsYou = last ? [] : all.filter(row => chatGroupOf(row) === 'needs-you');
     const working = last ? [] : all.filter(row => chatGroupOf(row) === 'working');
+    const automations = last ? [] : all.filter(row => chatGroupOf(row) === 'automations');
     const others = all
-      .filter(row => chatGroupOf(row) !== 'needs-you' && chatGroupOf(row) !== 'working')
+      .filter(row => ['pinned', 'others'].includes(chatGroupOf(row)))
       .filter(row => !last || compareChats(row, last) > 0);
     const rows = others.slice(0, limit);
     const archivedThatWait = [...this.rows.values()].filter(row => chatGroupOf(row) === 'needs-you' && isInChatList(row, { view: 'archived' }));
     return {
-      groups: { needsYou, working },
+      groups: { needsYou, working, automations },
       archivedThatWait,
       rows,
       ...(rows.length < others.length ? { nextCursor: JSON.stringify(rows.at(-1)) } : {}),
@@ -793,7 +795,7 @@ export class StandInServer {
     return { at: { matters: this.mattersVersion, list: this.listVersion }, answer, ...(by && { by }) };
   }
 
-  listen(request: Parameters<ChatPageApi['stream']>[0], say: Listener['deliver'], end: () => void): () => void {
+  listen(request: ChatPageStreamRequest, say: Listener['deliver'], end: () => void): () => void {
     let dead = this.silent;
     const deliver = (word: ChatPageWord) => {
       dead ||= this.silent;
@@ -995,7 +997,7 @@ export class StandInNetwork {
   heldWords: ChatPageWord[] | undefined;
   /** What stops each search that was made. */
   readonly searches: Array<AbortSignal | undefined> = [];
-  readonly lastRequests: Array<Parameters<ChatPageApi['stream']>[0]> = [];
+  readonly lastRequests: ChatPageStreamRequest[] = [];
   private refusals = new Map<Route, Error[]>();
   private lostAnswers = new Map<Route, number>();
   private handlers: ChatPageStreamHandlers | undefined;
@@ -1129,7 +1131,7 @@ export class StandInNetwork {
         }
       }),
       answerers: () => ask('answerers', () => server.answerers),
-      stream: (request, handlers) => this.stream(request, handlers),
+      stream: (request, handlers) => this.stream(request(), handlers),
     };
   }
 
@@ -1155,7 +1157,7 @@ export class StandInNetwork {
     });
   }
 
-  private stream(request: Parameters<ChatPageApi['stream']>[0], handlers: ChatPageStreamHandlers): () => void {
+  private stream(request: ChatPageStreamRequest, handlers: ChatPageStreamHandlers): () => void {
     this.calls.stream = this.count('stream') + 1;
     this.lastRequests.push(request);
     let open = true;

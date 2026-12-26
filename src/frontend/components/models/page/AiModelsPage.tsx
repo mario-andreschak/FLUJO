@@ -7,16 +7,19 @@ import { newChatWithAi } from '@/frontend/utils/chatAddresses';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { forgetLastAnswerer } from '@/frontend/chat/setup/lastSetup';
 import { useSetupServices } from '@/frontend/chat/setup/services';
+import { useIsReached } from '@/frontend/hooks/useIsReached';
 import { useReading } from '@/frontend/hooks/useReading';
 import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
 import { useModelTest } from '@/frontend/components/models/list/useModelTest';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import { EmptyState, ListAndDetails, ListTools, MainButton, PageHead, QuietButton, Said, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
+import { GoneHere } from '@/frontend/components/trash/Gone';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { useUiPreference } from '@/frontend/hooks/useUiPreference';
 import { flowService } from '@/frontend/services/flow';
+import { personasService } from '@/frontend/services/personas';
 import { modelService } from '@/frontend/services/model';
 import { rowAfter } from '@/frontend/utils/rowAfter';
 import type { Flow } from '@/shared/types/flow';
@@ -48,6 +51,7 @@ const NO_SIGN_INS: DetectedSubscription[] = [];
 const NO_AGENTS: Flow[] = [];
 const SETUP_OF_PLAN = { claude: 'claude-subscription', chatgpt: 'codex-subscription', google: 'antigravity-cli' } as const;
 
+const loadWithMemory = () => personasService.list();
 const loadFlows = () => flowService.loadFlows({ refresh: true });
 
 /** The AIs chats and agents use: the list on the left, the open one on the right. */
@@ -55,14 +59,16 @@ export default function AiModelsPage() {
   const i18n = useI18n();
   const { t, formatNumber } = i18n;
   const { settings } = useStorage();
+  const isReached = useIsReached();
   const address = useModelAddress();
   const { models: known, isLoaded, loadFailed, problems, gone, load, save, change, saveTogether, forgetGone } = useModels();
   useAfterMachineChangeUndone('model', load);
   const { subscriptions } = useSetupServices();
   const found = useReading('found', subscriptions);
   const flows = useReading('flows', loadFlows);
+  const withMemory = useReading('withMemory', loadWithMemory);
   const [tested, setTested] = useState<Record<string, TestOutcome>>({});
-  const stateOf = useModelStates(found.value ?? NO_SIGN_INS, tested);
+  const stateOf = useModelStates(known, found.value ?? NO_SIGN_INS, tested);
   const [focusId, setFocusId] = useState<string>();
   const onFocused = useCallback(() => setFocusId(undefined), []);
   const deletion = useModelDeletion({ save, reload: load, onBack: ([first]) => setFocusId(first) });
@@ -98,7 +104,7 @@ export default function AiModelsPage() {
       sizeOf: ({ contextWindow }) => contextWindow ? t('aiModels.size', { count: formatNumber(contextWindow, { notation: 'compact' }) }) : t('aiModels.sizeUnknown'),
     });
   }, [models, search, view, t, formatNumber]);
-  const usage = useMemo(() => flows.value && modelUsage(flows.value, [...models]), [flows.value, models]);
+  const usage = useMemo(() => flows.value && modelUsage(flows.value, models, withMemory.value), [flows.value, models, withMemory.value]);
   const folders = useMemo(() => collectFolders([...models], folderOf), [models]);
 
   const wanted = models.find(({ id }) => id === address.openId);
@@ -136,7 +142,7 @@ export default function AiModelsPage() {
       <>
         <PageHead title={t('aiModels.title')} description={t('aiModels.lead')} />
         <Box sx={{ mt: 3 }}>
-          {loadFailed
+          {isReached && loadFailed
             ? <EmptyState title={t('models.error.description')} action={<QuietButton onClick={() => void load()}>{t('common.tryAgain')}</QuietButton>} />
             : <Spinner className="after-a-second" />}
         </Box>
@@ -204,8 +210,7 @@ export default function AiModelsPage() {
   const openState = open && stateOf(open);
   const missingId = wanted ? undefined : address.openId;
   const moving = models.find(({ id }) => id === movingId);
-  const forgetMissing = () => { forgetGone(); if (missingId) address.close(); };
-  const isMissing = missingId !== undefined && !gone && !leaving.has(missingId);
+  const isMissing = missingId !== undefined && !leaving.has(missingId);
   const added = models.find(({ id }) => id === addedId);
 
   return (
@@ -217,22 +222,21 @@ export default function AiModelsPage() {
       />
       <Box sx={{ mt: 3 }}>
         {gone && (
-          <Alert severity="warning" sx={{ mb: 2 }} onClose={forgetMissing}>
+          <Alert severity="warning" sx={{ mb: 2 }} onClose={forgetGone}>
             {t('aiModels.goneElsewhere', { name: nameOfModel(gone) })}
             <div><QuietButton onClick={() => setIsTrashOpen(true)}>{t('trash.recentlyDeleted')}</QuietButton></div>
           </Alert>
         )}
-        {isMissing && <Alert severity="error" sx={{ mb: 2 }} onClose={address.close}>{t('magicLink.notFound')}</Alert>}
         <Failed reason={deletion.failed?.reason} onClose={deletion.forgetFailure}>{deletion.failed?.text}</Failed>
         <Failed reason={failed}>{t('models.saveFailed')}</Failed>
-        {models.length === 0 ? (
+        {models.length === 0 && !isMissing ? (
           <EmptyState
             title={t('aiModels.empty')}
             action={<MainButton data-tour="add-model" onClick={() => address.add()}>{t('aiModels.add')}</MainButton>}
           />
         ) : (
           <ListAndDetails
-            detailsOpen={wanted !== undefined}
+            detailsOpen={wanted !== undefined || isMissing}
             suggested={open !== undefined}
             onBack={address.close}
             list={(
@@ -254,7 +258,7 @@ export default function AiModelsPage() {
                   key={`${view}:${search}`}
                   sections={sections}
                   models={models}
-                  openId={open?.id}
+                  openId={isMissing ? undefined : open?.id}
                   answererId={answerer?.id}
                   focusId={focusId}
                   onFocused={onFocused}
@@ -280,7 +284,7 @@ export default function AiModelsPage() {
                 )}
               </>
             )}
-            details={open && (
+            details={isMissing ? <GoneHere key={missingId} kind="ai" id={missingId} onBack={load} /> : open && (
               <ModelDetails
                 key={open.id}
                 model={open}
@@ -313,7 +317,7 @@ export default function AiModelsPage() {
         onSignedIn={() => void load().then(() => { void found.readAgain(); address.closeAdd(); })}
         onAdded={id => void load().then(() => { void found.readAgain(); address.openModel(id); setFocusId(id); setAddedId(id); })}
       />
-      <RecentlyDeletedDialog kind="model" open={isTrashOpen} onClose={() => { setIsTrashOpen(false); if (gone) forgetMissing(); }} onRestored={load} />
+      <RecentlyDeletedDialog kind="model" open={isTrashOpen} onClose={() => { setIsTrashOpen(false); forgetGone(); }} onRestored={load} />
       {aiOfAgent && <MakeAgentDialog model={aiOfAgent} onClose={() => setAiOfAgent(undefined)} />}
       {moving && (
         <MoveSheet

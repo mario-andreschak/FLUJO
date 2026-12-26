@@ -172,6 +172,7 @@ describe('deny-by-default coverage guard', () => {
       // Multi-user accounts (#574, #575) live in <data>/accounts/, outside every
       // workspace and its keyring. Signing in, tokens, people and teams must
       // work before anyone unlocks a workspace; they return no workspace data.
+      'src/app/api/accounts/devices/route.ts',
       'src/app/api/accounts/mode/route.ts',
       'src/app/api/accounts/session/route.ts',
       'src/app/api/accounts/teams/route.ts',
@@ -187,6 +188,10 @@ describe('deny-by-default coverage guard', () => {
       // Installation-wide namespace discovery contains no workspace content and
       // must remain reachable so the locked shell can validate its active tab.
       'src/app/api/workspaces/route.ts',
+      // The same for deleted workspaces: only their names and dates. A window
+      // that was open in one offers it back before anybody unlocks another.
+      'src/app/api/workspaces/deleted/route.ts',
+      'src/app/api/workspaces/deleted/[name]/route.ts',
       // Strict-loopback instance proof contains no workspace data or bearer and
       // must permit discovery before storage migration/unlock has completed.
       'src/app/api/cloud/instance/route.ts',

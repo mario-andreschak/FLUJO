@@ -79,6 +79,16 @@ async function lookAfter(conversationId: string): Promise<void> {
   await bringResult(conversationId);
 }
 
+/** Goes on with one chat that says it works while nothing works on it here. The next look tries again when it cannot yet. */
+export async function goOnWith(conversationId: string): Promise<void> {
+  const key = workspaceCacheKey(conversationId);
+  if (lookedAfter.has(key)) return;
+  lookedAfter.add(key);
+  await lookAfter(conversationId)
+    .catch((error) => log.warn('A chat could not go on yet; the next look tries again', { conversationId, error }))
+    .finally(() => lookedAfter.delete(key));
+}
+
 /**
  * Chats that say they work while nothing works on them here, longest waiting first. Each one goes on, asks the person or
  * says that it stopped; one that is paused goes on when its time has come, and one that has ended brings its result to the
@@ -96,12 +106,7 @@ export async function goOnAfterRestart({ full }: { full: boolean }): Promise<voi
     return row && isDue && (row.status === 'running' || row.owesResult || isInterruptedRun(row)) && !hasRunHere(id) ? [row] : [];
   }).sort((a, b) => a.updatedAt - b.updatedAt);
   for (const { id, recovery } of left) {
-    const key = workspaceCacheKey(id);
-    if (await isAtWorkElsewhere(recovery) || lookedAfter.has(key)) continue;
-    lookedAfter.add(key);
-    await lookAfter(id)
-      .catch((error) => log.warn('A chat could not go on after the start yet; the next look tries again', { conversationId: id, error }))
-      .finally(() => lookedAfter.delete(key));
+    if (!await isAtWorkElsewhere(recovery)) await goOnWith(id);
   }
   await startChatDelivery();
 }

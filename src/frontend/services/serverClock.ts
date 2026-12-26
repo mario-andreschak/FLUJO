@@ -2,6 +2,7 @@
 
 import { useState, useSyncExternalStore } from 'react';
 import { useInterval } from '@/frontend/hooks/timing';
+import { useIsReached } from '@/frontend/hooks/useIsReached';
 
 /** What a word loses on its way is no other time. */
 const SAME_CLOCK_MS = 1000;
@@ -40,9 +41,9 @@ export const watchServerClock = (onChange: () => void) => {
   };
 };
 
-/** `serverNow` for the page, read again every so many milliseconds. `null`: only once. */
+/** `serverNow` for the page, read again every so many milliseconds. `null`: only once. It stands still while FLUJO does not answer. */
 export function useServerNow(everyMs: number | null): number {
   const [now, setNow] = useState(() => Date.now());
-  useInterval(() => setNow(Date.now()), everyMs);
+  useInterval(() => setNow(Date.now()), useIsReached() ? everyMs : null);
   return now + useSyncExternalStore(watchServerClock, () => ahead, () => 0);
 }

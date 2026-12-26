@@ -1,8 +1,11 @@
+import type { GoneThing } from '@/shared/types/gone';
 import {
   PeopleOfAutomation,
   PlannedExecution,
   PlannedExecutionStatus,
+  RunNow,
   RunRecord,
+  ShownRun,
 } from '@/shared/types/plannedExecution';
 import type { AppProblem } from '@/shared/types/execution/errors';
 import { createLogger } from '@/utils/logger';
@@ -34,8 +37,10 @@ export interface PlannedExecutionListEntry extends PeopleOfAutomation {
   execution: PlannedExecution;
   status: PlannedExecutionStatus;
   lastRun: RunRecord | null;
+  /** The runs that go on, the newest first. */
+  now?: RunNow[];
   /** Its agent or its app was deleted, so it needs another one. */
-  missing?: 'agent' | 'app';
+  missing?: GoneThing;
   /** Its agent, or a helper of it, has an app that is gone or switched off. */
   appProblem?: AppProblem;
 }
@@ -43,6 +48,8 @@ export interface PlannedExecutionListEntry extends PeopleOfAutomation {
 export interface PlannedExecutionListResponse {
   /** The time zone of the computer where FLUJO runs. */
   timezone?: string;
+  /** Where an automation works that names no folder. */
+  folder?: string;
   paused: boolean;
   executions: PlannedExecutionListEntry[];
 }
@@ -73,14 +80,16 @@ export type PlannedExecutionInput = Omit<
 };
 
 /**
- * Updates accept null for the two Persona routing fields so a JSON client can
+ * Updates accept null for who does the work so a JSON client can
  * deliberately switch an existing Persona Automation back to a Flow. The API
  * translates null to the scheduler's existing undefined-as-clear semantics.
  */
 export type PlannedExecutionPatch = Omit<
   Partial<PlannedExecutionInput>,
-  'personaId' | 'behaviorSlotKey'
+  'personaId' | 'behaviorSlotKey' | 'modelId' | 'given'
 > & {
+  modelId?: string | null;
+  given?: PlannedExecution['given'] | null;
   personaId?: string | null;
   behaviorSlotKey?: string | null;
 };
@@ -239,7 +248,7 @@ class PlannedExecutionsService {
   }
 
   /** Oldest first. `older` asks for the runs before these; null at the first run ever. */
-  async loadRuns(id: string, before?: number): Promise<{ runs: RunRecord[]; older: number | null } | null> {
+  async loadRuns(id: string, before?: number): Promise<{ runs: ShownRun[]; older: number | null } | null> {
     try {
       const response = await fetch(`/api/planned-executions/${id}/runs${before === undefined ? '' : `?before=${before}`}`);
       if (!response.ok) {

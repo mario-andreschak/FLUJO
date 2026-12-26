@@ -110,7 +110,7 @@ it.each(['?server=search', '?app=search&appUri=ui%3A%2F%2Fsearch'])('opens the a
 
 it('says so when the app an address names is gone', async () => {
   renderPage(three(), { address: '/mcp?server=gone' });
-  expect(await screen.findByRole('alert')).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'This app does not exist any more.' })).toBeInTheDocument();
   expect(rowNames()).toHaveLength(3);
 });
 
@@ -211,6 +211,17 @@ it('leaves the open app open while a new state, a search or a new name moves its
   fireEvent.blur(name);
   expect(await heading('days')).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it('says at the name why it was not taken, and shows the name the app has', async () => {
+  const { update } = renderPage([app('mail')], { address: '/mcp?server=mail' });
+  await heading('mail');
+  update.mockResolvedValueOnce({ success: false, error: 'The disk is full.', isRefused: true, isGone: false, hostAccessRequired: false });
+  const name = screen.getByRole('textbox', { name: 'Name' });
+  type(name, 'post');
+  fireEvent.blur(name);
+  await waitFor(() => expect(name).toHaveAccessibleDescription('Not saved: The disk is full.'));
+  expect(name).toHaveValue('mail');
 });
 
 describe('while a new name is being saved', () => {
@@ -401,6 +412,17 @@ describe('adding', () => {
     expect(screen.getByText('There already is an app called mail, so this one is mail-2.')).toBeInTheDocument();
     click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(flujo.apps).toHaveLength(3));
+  });
+
+  it('takes a chosen file, also where nothing can be dropped', async () => {
+    renderPage(three(), { address: '/mcp?add=menu' });
+    const picker = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const opened = jest.spyOn(picker, 'click');
+    click(await screen.findByRole('button', { name: 'Choose a file' }));
+    expect(opened).toHaveBeenCalled();
+    const text = JSON.stringify({ mcpServers: { chosen: { command: 'chosen' } } });
+    fireEvent.change(picker, { target: { files: [Object.assign(new File([text], 'apps.json'), { text: async () => text })] } });
+    expect(await heading('chosen')).toBeInTheDocument();
   });
 
   it('adds every app of a pasted config', async () => {

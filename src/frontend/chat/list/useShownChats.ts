@@ -4,7 +4,7 @@ import { hasNoChatHere } from '@/shared/types/chatPage';
 import { chatsWhereSaid } from '../store';
 import { useChatStore } from '../store/react';
 import { useStartOfToday } from '../store/timeWords';
-import { chatsOf, entriesOf, foldedEntries, heldEntries, isSameList, type ListEntry } from './listEntries';
+import { chatsOf, entriesOf, foldedEntries, GROUPS_THAT_FOLD, heldEntries, isSameList, type ListEntry } from './listEntries';
 import type { ListView } from './listView';
 import { hasTwoLines, type WorthSaying } from './rowFacts';
 import { useHeld } from './useHeld';
@@ -44,18 +44,18 @@ export function useShownChats(view: ListView, held: boolean, openedChat?: string
     hasTwoLines: row => doing.has(row.id) || said?.places.get(row.id)?.text !== undefined || hasTwoLines(row, worthSaying),
   }), [list.order, foundIn, said, rows, doing, view.by, startOfToday, worthSaying]);
   const isWhole = !Object.keys(list.query).length;
-  const { openGroups } = view;
+  const { showsOf } = view;
   const newest = useMemo(
-    () => isWhole ? foldedEntries(all, openGroups, openedChat) : all,
-    [all, isWhole, openGroups, openedChat],
+    () => isWhole ? foldedEntries(all, showsOf, openedChat) : all,
+    [all, isWhole, showsOf, openedChat],
   );
   const name = `${view.by} ${JSON.stringify(list.query)}`;
-  const entries = useHeld(newest, { held, of: `${name} ${openGroups}`, hold: heldEntries, isSame: isSameList });
+  const entries = useHeld(newest, { held, of: `${name} ${GROUPS_THAT_FOLD.map(showsOf)}`, hold: heldEntries, isSame: isSameList });
   const ids = useMemo(() => chatsHere(entries), [entries]);
   const known = useMemo(() => chatsHere(all), [all]);
   const more = list.more || said?.more;
   const read = list.order.length + (said?.places.size ?? 0);
-  return { list, more, read, name, isWhole, held, entries, ids, known, openGroups, startOfToday, worthSaying };
+  return { list, more, read, name, isWhole, held, entries, ids, known, showsOf, startOfToday, worthSaying };
 }
 
 export type ShownChats = ReturnType<typeof useShownChats>;

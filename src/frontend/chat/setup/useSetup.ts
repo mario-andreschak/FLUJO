@@ -4,13 +4,15 @@ import { useCallback, useMemo, useState } from 'react';
 import isEqual from 'lodash/isEqual';
 import maxBy from 'lodash/maxBy';
 import omit from 'lodash/omit';
+import { useGone } from '@/frontend/hooks/useGone';
 import { useKeyChange } from '@/frontend/hooks/useKeyedState';
 import { chatTimeOf, type ChatSetup, type ConversationListItem } from '@/shared/types/chatPage';
+import type { GoneKind, MissingInChat } from '@/shared/types/gone';
 import { NEW_CHAT, problemId, type ChatProblem } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
 import { answererOfAi, isAi, isMeeting, isSomebody, MEETING, NOBODY, type Answerer } from './answerers';
 import { folderAt, folderOf, isSamePath, projectOf, type Folder } from './folders';
-import { readLastSetup, rememberSetup } from './lastSetup';
+import { readLastSetup, rememberSetup, USUAL_LEVEL } from './lastSetup';
 import { EMPTY_PLAN, everybody, memberOf, readyPlan } from './meeting/plan';
 import { useNeedsAgent } from './NeedsAgent';
 import { useSetupServices, type SetupServices } from './services';
@@ -28,6 +30,8 @@ export interface SetupInHand {
   saveAsAgent(creationId: string, name: string): Promise<{ id: string; name: string }>;
   /** Somebody answers in this chat right now, so a change counts from the next message. */
   isWorking: boolean;
+  /** Something the next answer needs was deleted. */
+  missing?: MissingInChat;
   problem?: ChatProblem;
 }
 
@@ -87,6 +91,8 @@ function rememberFolder(services: SetupServices, folder: Folder | undefined): vo
   else rememberSetup({ folder: undefined });
 }
 
+const GONE_KIND: Record<Answerer['kind'], GoneKind | undefined> = { ai: 'ai', choice: 'ai', agent: 'agent', memory: 'memory', meeting: undefined };
+
 /** The chat this person started or used last. */
 const lastOwnChat = (rows: Iterable<ConversationListItem>) => maxBy(
   [...rows].filter(({ source, parentConversationId, deletedAt }) =>
@@ -113,16 +119,18 @@ export function useSetupOfNewChat(isWanted = true): SetupInHand & {
 
   const usualLevel = useReading(isWanted && listIsRead && !last.level ? 'level' : null, async () => {
     const chat = lastOwnChat(getState().rows.values());
-    return chat ? (await setupOf(chat.id)).level : 'matters';
-  }).value ?? 'matters';
+    return chat ? (await setupOf(chat.id)).level : USUAL_LEVEL;
+  }).value ?? USUAL_LEVEL;
   const first = useMemo(
     (): ChatSetup => ({ answerer: NOBODY, apps: [], level: usualLevel, ...last }),
     [last, usualLevel],
   );
   const chosen = useMemo(() => completed(own, first), [own, first]);
 
+  const goneKind = GONE_KIND[chosen.answerer.kind];
+  const { gone } = useGone(goneKind ?? 'ai', isWanted && goneKind ? chosen.answerer.id : undefined);
   const { value: answerer, readAgain: lookAgain } = useReading(
-    isWanted ? JSON.stringify([chosen.answerer, needsAgent]) : null,
+    isWanted ? JSON.stringify([chosen.answerer, needsAgent, Boolean(gone)]) : null,
     () => answererNow(services, chosen.answerer, needsAgent),
   );
   useWhenAisChange(lookAgain, isWanted && answerer !== undefined && !isSomebody(answerer));
@@ -158,6 +166,7 @@ export function useSetupOfNewChat(isWanted = true): SetupInHand & {
     change,
     saveAsAgent: (creationId, name) => services.saveAsAgent(creationId, name, setup),
     isWorking: false,
+    ...(gone ? { missing: { ...gone, ...(isSomebody(setup.answerer) ? { goesOnWith: { kind: 'ai', name: setup.answerer.name } } : {}) } } : {}),
     isLooking: !isSomebody(setup.answerer) && answerer === undefined,
     beginMeeting,
     rememberSetup: () => {
@@ -188,6 +197,7 @@ export function useSetupOfChat(chatId: string | undefined): SetupInHand | undefi
     change,
     saveAsAgent: (creationId: string, name: string) => saveAsAgent(chatId!, creationId, name),
     isWorking,
+    ...(setup.missing ? { missing: setup.missing } : {}),
     ...(problem ? { problem } : {}),
   }, [setup, change, saveAsAgent, chatId, isWorking, problem]);
 }

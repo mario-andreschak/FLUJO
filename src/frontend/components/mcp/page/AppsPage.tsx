@@ -9,6 +9,7 @@ import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions'
 import {
   ChosenBar, EmptyState, ListAndDetails, ListTools, MainButton, PageHead, QuietButton, Said, Sheet, UndoToast,
 } from '@/frontend/components/ui';
+import { GoneHere } from '@/frontend/components/trash/Gone';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useUiPreference } from '@/frontend/hooks/useUiPreference';
 import { isMcpbFileName } from '@/frontend/services/mcp/bundles';
@@ -142,11 +143,6 @@ export default function AppsPage() {
     void deletion.remove(apps.filter(({ name }) => names.includes(name)));
   };
   const saveTogether = async (name: string, changes: AppChanges) => (await store.saveTogether(name, changes)).problem;
-  const rename = async (name: string, wantedName: string) => {
-    setAddedName(undefined);
-    const problem = await saveTogether(name, { name: wantedName });
-    if (problem) setFailed({ text: t('apps.notSaved'), reason: problem.needsHostAccess ? NEEDS_HOST_ACCESS : problem.message });
-  };
   const switchAll = (names: readonly string[], isOn: boolean) => {
     names.forEach(name => store.change(name, { disabled: !isOn }));
     void store.flush();
@@ -172,8 +168,7 @@ export default function AppsPage() {
   const usedBy = (app: AppConfig) => usage && (usage[app.name] ?? []);
   const lineOfApp = (app: AppConfig) => lineOf(statuses[app.name], usedBy(app));
   const missingName = wanted ? undefined : address.openName;
-  const isMissing = missingName !== undefined && isLoaded && !gone && !leaving.has(missingName);
-  const forgetMissing = () => { store.forgetGone(); if (missingName) address.close(); };
+  const isMissing = missingName !== undefined && isLoaded && !leaving.has(missingName);
   const failure = failed ?? deletion.failed;
   const addButton = <MainButton data-tour="add-mcp-server" onClick={() => address.add()}>{t('apps.add')}</MainButton>;
 
@@ -184,12 +179,11 @@ export default function AppsPage() {
         <Box aria-live="polite" sx={{ position: 'sticky', top: 'var(--page-top)', zIndex: 2, display: 'grid', gap: 1, '&:not(:empty)': { mb: 2 } }}>
           {isFileOver && <Alert severity="info">{t('apps.drop')}</Alert>}
           {gone && (
-            <Alert severity="warning" onClose={forgetMissing}>
+            <Alert severity="warning" onClose={store.forgetGone}>
               {t('apps.goneElsewhere', { name: nameOfApp(gone) })}
               <div><QuietButton onClick={() => setIsTrashOpen(true)}>{t('trash.recentlyDeleted')}</QuietButton></div>
             </Alert>
           )}
-          {isMissing && <Alert severity="error" onClose={address.close}>{t('magicLink.notFound')}</Alert>}
           <AddFailed reason={failure?.reason} onClose={() => { setFailed(undefined); deletion.forgetFailure(); }}>{failure?.text}</AddFailed>
           <SaveNotices apps={apps} problems={problems} onTryAgain={() => void store.saveRefusedAgain()} onForget={store.forgetRefused} />
         </Box>
@@ -197,9 +191,9 @@ export default function AppsPage() {
           loadFailed
             ? <EmptyState title={t('apps.notLoaded')} action={<QuietButton onClick={() => void load()}>{t('ui.tryAgain')}</QuietButton>} />
             : <Spinner />
-        ) : apps.length === 0 ? <EmptyState title={t('apps.empty')} action={addButton} /> : (
+        ) : apps.length === 0 && !isMissing ? <EmptyState title={t('apps.empty')} action={addButton} /> : (
           <ListAndDetails
-            detailsOpen={wanted !== undefined}
+            detailsOpen={wanted !== undefined || isMissing}
             suggested={opened !== undefined}
             onBack={address.close}
             list={(
@@ -219,23 +213,11 @@ export default function AppsPage() {
                     { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: () => setIsTrashOpen(true), onlyLooks: true },
                   ]}
                 />
-                <input
-                  ref={picker}
-                  hidden
-                  multiple
-                  type="file"
-                  accept=".mcpb,.dxt,.json,application/json"
-                  aria-label={t('apps.import')}
-                  onChange={event => {
-                    void takeFiles([...event.target.files ?? []]);
-                    event.target.value = '';
-                  }}
-                />
                 {sections.length === 0 && <Typography color="textSecondary" sx={{ px: 2, py: 3 }}>{t('apps.nothingFound')}</Typography>}
                 <AppList
                   key={view}
                   sections={sections}
-                  openName={opened?.name}
+                  openName={isMissing ? undefined : opened?.name}
                   focusName={focusName}
                   onFocused={onFocused}
                   chosen={chosen}
@@ -262,7 +244,7 @@ export default function AppsPage() {
                 )}
               </>
             )}
-            details={opened && (
+            details={isMissing ? <GoneHere key={missingName} kind="app" id={missingName} onBack={load} /> : opened && (
               <AppDetails
                 key={last.visit}
                 app={opened}
@@ -287,7 +269,7 @@ export default function AppsPage() {
                 onSwitch={isOn => switchAll([opened.name], isOn)}
                 onChange={changes => change(opened.name, changes)}
                 onSave={changes => saveTogether(opened.name, changes)}
-                onRename={name => void rename(opened.name, name)}
+                onRename={name => { setAddedName(undefined); return saveTogether(opened.name, { name }); }}
                 onRestart={() => void restart(opened.name)}
                 onInstall={kind => void install(opened.name, kind)}
                 onChooseFile={() => picker.current?.click()}
@@ -300,7 +282,20 @@ export default function AppsPage() {
           />
         )}
       </Box>
+      <input
+        ref={picker}
+        hidden
+        multiple
+        type="file"
+        accept=".mcpb,.dxt,.json,application/json"
+        aria-label={t('apps.import')}
+        onChange={event => {
+          void takeFiles([...event.target.files ?? []]);
+          event.target.value = '';
+        }}
+      />
       <AddAppSheet
+        onChooseFile={() => picker.current?.click()}
         at={bundle ?? address.addPage}
         onClose={bundle ? () => forgetBundle(bundle) : address.closeAdd}
         onAdd={adding.add}
@@ -308,7 +303,7 @@ export default function AppsPage() {
         onOpen={address.openApp}
       />
       <Sheet open={isComputerOpen} title={t('apps.computer')} onClose={() => setIsComputerOpen(false)}><ComputerPermissions /></Sheet>
-      <RecentlyDeletedDialog kind="mcp-server" open={isTrashOpen} onClose={() => { setIsTrashOpen(false); if (gone) forgetMissing(); }} onRestored={load} />
+      <RecentlyDeletedDialog kind="mcp-server" open={isTrashOpen} onClose={() => { setIsTrashOpen(false); store.forgetGone(); }} onRestored={load} />
       <Said>{newApp && t('apps.isAdded', { name: nameOfApp(newApp) })}</Said>
       <UndoToast
         items={[...deletion.toasts, ...adding.added.map(({ id, message, names }) => ({ id, message, onUndo: () => { adding.dismiss(id); remove(names); } }))]}

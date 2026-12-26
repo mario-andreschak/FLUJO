@@ -15,6 +15,7 @@ export function groupNameOf(
     case 'paused': return t('chat.list.state.paused');
     case 'working-and-paused': return t('chat.list.group.workingAndPaused');
     case 'pinned': return t('chat.list.group.pinned');
+    case 'automations': return t('chat.list.source.schedule');
     case 'said': return t('chat.list.group.said');
     case 'today': return t('chat.talk.today');
     case 'yesterday': return t('chat.talk.yesterday');

@@ -1,0 +1,45 @@
+'use client';
+
+import { Stack, Typography } from '@mui/material';
+import { FolderChooser } from '@/frontend/chat/setup/FolderChooser';
+import { isSamePath } from '@/frontend/chat/setup/folders';
+import { LevelChooser } from '@/frontend/chat/setup/LevelChooser';
+import { folderName, type ProjectInfo } from '@/frontend/chat/setup/projects';
+import { useSetupServices } from '@/frontend/chat/setup/services';
+import { Fold } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useReading } from '@/frontend/hooks/useReading';
+import { POLICY_OF_LEVEL } from '@/shared/types/plannedExecution';
+import type { AutomationDraft } from './automationDraft';
+
+/** The same three choices as in a chat. One that ends when it would have to ask has none of them. */
+const LEVELS = { auto: 'never', matters: 'matters', pause: 'ask', fail: undefined } as const;
+
+const nameOfFolder = (path: string, projects: readonly ProjectInfo[] = []) =>
+  projects.find(project => isSamePath(project.path, path))?.name ?? folderName(path);
+
+/** Where it works and when it asks, as under the message box of a chat. */
+export default function WherePart({ draft: { workFolder, approvalPolicy }, onChange, standardFolder }: {
+  draft: AutomationDraft;
+  onChange: (changes: Partial<AutomationDraft>) => void;
+  /** Where one works that says nothing about it. */
+  standardFolder?: string;
+}) {
+  const { t } = useI18n();
+  const { projects } = useSetupServices();
+  const { value: known } = useReading('folders', projects);
+  const path = workFolder === undefined ? standardFolder : workFolder ?? undefined;
+  const folder = path === undefined ? undefined : { path, name: nameOfFolder(path, known) };
+  const level = LEVELS[approvalPolicy];
+  return (
+    <Stack spacing={0.5}>
+      <Fold title={t('automations.form.choice', { what: t('chat.setup.folder'), chosen: folder?.name ?? t('chat.setup.noFolder') })}>
+        <FolderChooser folder={folder} onChange={next => onChange({ workFolder: next?.path ?? null })} />
+      </Fold>
+      <Fold title={level ? t('automations.form.choice', { what: t('chat.box.level'), chosen: t(`chat.box.level.${level}`) }) : t('chat.box.level')} defaultOpen={!level}>
+        {!level && <Typography variant="body2" sx={{ mb: 1 }}>{t('automations.form.endsWhenAsking')}</Typography>}
+        <LevelChooser level={level} onChange={next => onChange({ approvalPolicy: POLICY_OF_LEVEL[next] })} />
+      </Fold>
+    </Stack>
+  );
+}

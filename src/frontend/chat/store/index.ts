@@ -1,8 +1,9 @@
 import castArray from 'lodash/castArray';
 import { createChatPageApi, type ChatPageApi, type MessagePageQuery } from '@/frontend/chat/api';
 import { holdLock } from '@/frontend/utils/windowLock';
+import { onCameBack } from '@/frontend/services/changes';
 import { workspaceLocalStorageKey } from '@/frontend/utils/workspaceSelection';
-import type { ChatHelper, ChatPageWord, ConversationListItem, Positions } from '@/shared/types/chatPage';
+import { chatTimeOf, type ChatHelper, type ChatPageWord, type ConversationListItem, type Positions } from '@/shared/types/chatPage';
 import { createActions } from './actions';
 import { createAsking, detailOf } from './asking';
 import { createChanges } from './changes';
@@ -189,6 +190,11 @@ export function createChatStore(
     };
   });
 
+  const comeBack = () => {
+    connection.doubt();
+    asking.wake();
+  };
+
   let started = false;
   let triedDevice: () => void;
   const deviceIsRead = new Promise<void>(resolve => { triedDevice = resolve; });
@@ -238,15 +244,17 @@ export function createChatStore(
       const onVisibility = () => {
         core.publish();
         connectWhenNeeded();
-        if (document.visibilityState === 'visible') asking.wake();
+        if (document.visibilityState === 'visible') comeBack();
         else keepOnDevice();
       };
       document.addEventListener('visibilitychange', onVisibility);
-      window.addEventListener('online', asking.wake);
+      const stopReturns = onCameBack(comeBack);
+      window.addEventListener('online', comeBack);
       window.addEventListener('pagehide', leave);
       return () => {
         document.removeEventListener('visibilitychange', onVisibility);
-        window.removeEventListener('online', asking.wake);
+        stopReturns();
+        window.removeEventListener('online', comeBack);
         window.removeEventListener('pagehide', leave);
         list.keepForNextVisit();
         forgetNews();
@@ -269,11 +277,27 @@ export function createChatStore(
     /** The chat with helpers that was used last. */
     async findConnected(): Promise<ConversationListItem | undefined> {
       const { groups, rows } = await api.list({ only: 'with-helpers', limit: 1 });
-      return [...groups.needsYou, ...groups.working, ...rows].sort((a, b) => b.updatedAt - a.updatedAt).at(0);
+      return [...groups.needsYou, ...groups.working, ...groups.automations, ...rows].sort((a, b) => b.updatedAt - a.updatedAt).at(0);
+    },
+    /** The chat with the newest answer of an automation. */
+    async findAnswerOf(automation: string): Promise<string | undefined> {
+      const { groups, rows } = await api.list({ automation, view: 'all', limit: 1 });
+      return [...Object.values(groups).flat(), ...rows][0]?.automation?.newest;
+    },
+    /** Every chat an automation made, the newest first. */
+    async chatsOf(automation: string): Promise<ConversationListItem[]> {
+      const found: ConversationListItem[] = [];
+      let cursor: string | undefined;
+      do {
+        const { groups, rows, nextCursor } = await api.list({ automation, view: 'all', cursor });
+        found.push(...Object.values(groups).flat(), ...rows);
+        cursor = nextCursor;
+      } while (cursor !== undefined);
+      return found.sort((left, right) => chatTimeOf(right) - chatTimeOf(left));
     },
     async findChats(q: string): Promise<ConversationListItem[]> {
       const { groups, rows } = await api.list({ q });
-      return [...groups.needsYou, ...groups.working, ...rows];
+      return [...groups.needsYou, ...groups.working, ...groups.automations, ...rows];
     },
     /** The newest messages of a chat and its run, for a part that shows more of them than the talk keeps. */
     readContent: async (chatId: string, limit: number) => contentOf(await api.openChat(chatId, { limit }), undefined),

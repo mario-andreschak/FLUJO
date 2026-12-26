@@ -16,13 +16,21 @@ const CLOCK_LINE = /^\[FLUJO\] Sent (Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{4}-\d{2}-\d
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
-/** `[FLUJO] Sent Thu 2026-12-11 14:03 (UTC-06:00)`, in this computer's time zone. */
-export function clockLine(date: Date = new Date(Date.now())): string {
-  const offset = -date.getTimezoneOffset();
+/** How far the clocks of a time zone are ahead of UTC then, in minutes. */
+function offsetIn(timeZone: string, date: Date): number {
+  const [, sign, hours = '0', minutes = '0'] = /GMT(?:([+-])(\d{2}):(\d{2}))?/.exec(
+    new Intl.DateTimeFormat('en', { timeZone, timeZoneName: 'longOffset' }).format(date)) ?? [];
+  return (sign === '-' ? -1 : 1) * (Number(hours) * 60 + Number(minutes));
+}
+
+/** `[FLUJO] Sent Thu 2026-12-11 14:03 (UTC-06:00)`, on the clock of who wrote it, or on that of this computer. */
+export function clockLine(date: Date = new Date(Date.now()), timeZone?: string): string {
+  const offset = timeZone ? offsetIn(timeZone, date) : -date.getTimezoneOffset();
+  const there = new Date(date.getTime() + offset * 60_000);
   const sign = offset < 0 ? '-' : '+';
   const zone = `UTC${sign}${pad(Math.floor(Math.abs(offset) / 60))}:${pad(Math.abs(offset) % 60)}`;
-  return `[FLUJO] Sent ${WEEKDAYS[date.getDay()]} ${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} `
-    + `${pad(date.getHours())}:${pad(date.getMinutes())} (${zone})`;
+  return `[FLUJO] Sent ${WEEKDAYS[there.getUTCDay()]} ${there.getUTCFullYear()}-${pad(there.getUTCMonth() + 1)}-${pad(there.getUTCDate())} `
+    + `${pad(there.getUTCHours())}:${pad(there.getUTCMinutes())} (${zone})`;
 }
 
 export const isClockLine = (value: unknown): value is string => typeof value === 'string' && CLOCK_LINE.test(value);
@@ -51,7 +59,7 @@ export function stampTurnClock(
   if (newest >= 0 && !incoming[newest].clock) {
     incoming[newest] = {
       ...incoming[newest],
-      clock: clockLine(now),
+      clock: clockLine(now, incoming[newest].timeZone),
       ...(previous.findLast((message) => message.role === 'assistant')?.cutOff === 'length'
         ? { afterCutOff: true as const } : {}),
     };
@@ -100,7 +108,7 @@ export const AFTER_CUT_OFF_LINE = '[FLUJO] Your previous reply reached its outpu
 /** A message that arrives while a run is working (a correction, an event) gets its line when it arrives. */
 export function stampArrival(message: FlujoChatMessage, now: Date = new Date(Date.now())): FlujoChatMessage {
   return message.role === 'user' && !isClockLine(message.clock)
-    ? { ...message, clock: clockLine(now) }
+    ? { ...message, clock: clockLine(now, message.timeZone) }
     : message;
 }
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { Stack, Typography } from '@mui/material';
+import { Stack, Typography, useMediaQuery } from '@mui/material';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
@@ -64,15 +64,17 @@ function OfferRow({ offer, onOpen }: { offer: AppOffer; onOpen: () => void }) {
 const shortAddress = (url: string) => url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
 
 /** One field that understands what is pasted into it and searches while the person types. */
-export default function AddMenu({ onOffer, onGithub, onApps, onAi, onMyself }: {
+export default function AddMenu({ onOffer, onGithub, onApps, onAi, onMyself, onChooseFile }: {
   onOffer: (offer: AppOffer) => void;
   onGithub: (repositoryUrl: string) => void;
   /** Adds what was pasted. */
   onApps: (apps: NewApp[], skipped?: string[]) => Promise<void>;
   onAi: (wish: string) => void;
   onMyself: () => void;
+  onChooseFile: () => void;
 }) {
   const { t } = useI18n();
+  const isTouched = useMediaQuery('(hover: none) and (pointer: coarse)');
   const [text, setText] = useState('');
   const pasted = readPastedSource(text);
   const words = pasted.kind === 'search' ? pasted.text : '';
@@ -103,7 +105,7 @@ export default function AddMenu({ onOffer, onGithub, onApps, onAi, onMyself }: {
           autoFocus
           name="wanted"
           label={t('apps.add.field')}
-          help={t('apps.add.fieldHelp')}
+          help={isTouched ? undefined : t('apps.add.fieldHelp')}
           multiline
           maxRows={8}
           value={text}
@@ -127,6 +129,7 @@ export default function AddMenu({ onOffer, onGithub, onApps, onAi, onMyself }: {
       )}
       <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', columnGap: 1 }}>
         <QuietButton onClick={() => onAi(words)}>{t('apps.add.ai')}</QuietButton>
+        <QuietButton onClick={onChooseFile}>{t('apps.add.chooseFile')}</QuietButton>
         <QuietButton onClick={onMyself}>{t('apps.add.myself')}</QuietButton>
       </Stack>
       {pasted.kind === 'search' && readyMatches.length > 0 && (

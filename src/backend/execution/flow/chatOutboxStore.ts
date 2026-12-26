@@ -17,6 +17,7 @@ export interface WaitingMessage extends OutboxEntry {
   state: 'waiting' | 'failed';
   skills?: string[];
   appContexts?: McpAppModelContextMap;
+  timeZone?: string;
   /** Who sent it, where several people use this FLUJO. Its work is done for this person. */
   sentBy?: string;
   /** The linked machine that sent it (`fleetCaller.ts`). Its work may do no more than that machine may. */

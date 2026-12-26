@@ -4,14 +4,16 @@ import { serverSaysItIs } from './serverClock';
 import { ENCRYPTION_UNLOCKED_EVENT } from '@/frontend/utils/encryptionLock';
 import { onWorkspaceChanged } from '@/frontend/utils/workspaceSelection';
 import { CHANGE_TOPICS, type ChangeTopic } from '@/shared/types/changes';
-import { hearChanges, type HeardWord } from './changeConnection';
+import { listen, type HeardWord } from './oneStream';
 import { answeredBy } from './pageBuild';
+import { reach } from './reach';
 
 /**
  * What FLUJO says changed, for everything on the page. The window listens while something watches and
  * it can be seen. When the connection breaks or falls silent it listens again after longer and longer
  * pauses; until FLUJO answers again, each try also lets the page read for itself, so it stays right
- * without the connection.
+ * without the connection. How long the window may hear nothing before it asks whether FLUJO can be reached at all
+ * is measured by the signs of life FLUJO sends.
  */
 interface Watcher {
   topics: () => readonly ChangeTopic[];
@@ -24,16 +26,18 @@ interface Watcher {
 
 const FIRST_PAUSE_MS = 1_000;
 const LONGEST_PAUSE_MS = 60_000;
-/** Until FLUJO has said how often it sends a sign of life. */
 const PATIENCE_MS = 30_000;
 /** A word about something this recent may still have been on its way when the last connection ended. */
 const ON_ITS_WAY_MS = 2_000;
 
 const watchers = new Set<Watcher>();
+const returns = new Set<() => void>();
 let stopHearing: (() => void) | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let upToDateAt = 0;
-let patience = PATIENCE_MS;
+/** Until FLUJO has said how often it sends one. */
+let signOfLifeEvery = 2_000;
+let saidHello = false;
 let failures = 0;
 let stopWatchingWindow: (() => void) | undefined;
 
@@ -46,7 +50,27 @@ function tell(topics: readonly ChangeTopic[]): void {
 
 function waitForAWord(): void {
   clearTimeout(timer);
-  timer = setTimeout(broke, patience);
+  timer = setTimeout(broke, PATIENCE_MS);
+  expectWord();
+}
+
+/** When FLUJO answers a question while nothing comes over the connection, only the connection is dead. */
+function expectWord(): void {
+  reach.expectWord(signOfLifeEvery * 1.5, (cameBack) => {
+    if (cameBack) tryAtOnce();
+    else if (saidHello) broke();
+    else expectWord();
+  });
+}
+
+const askWhetherItIsThere = () => void reach.ask((cameBack) => {
+  if (cameBack) tryAtOnce();
+  else if (stopHearing) expectWord();
+});
+
+function sayItIsBack(cameBack: boolean): void {
+  for (const watcher of [...watchers]) watcher.reachable(cameBack);
+  if (cameBack) for (const back of [...returns]) back();
 }
 
 function heard(): void {
@@ -55,15 +79,17 @@ function heard(): void {
 }
 
 function hear(word: HeardWord): void {
+  reach.heard();
   switch (word.type) {
     case 'hello': {
       const cameBack = failures > 0;
       serverSaysItIs(word.data.now);
       answeredBy(word.data.build);
-      patience = word.data.pingEvery * 2;
+      signOfLifeEvery = word.data.pingEvery;
+      saidHello = true;
       failures = 0;
       waitForAWord();
-      for (const watcher of [...watchers]) watcher.reachable(cameBack);
+      sayItIsBack(cameBack);
       return;
     }
     case 'unchanged': {
@@ -83,15 +109,17 @@ function hear(word: HeardWord): void {
 }
 
 function open(): void {
-  stopHearing = hearChanges(hear, broke);
+  stopHearing = listen({ wish: () => ({ changes: true }), hear, lost: broke });
   waitForAWord();
 }
 
 function close(): void {
   clearTimeout(timer);
   timer = undefined;
+  reach.rest();
   stopHearing?.();
   stopHearing = undefined;
+  saidHello = false;
 }
 
 function broke(): void {
@@ -101,6 +129,7 @@ function broke(): void {
     open();
   }, pauseAfter(failures, FIRST_PAUSE_MS));
   failures += 1;
+  askWhetherItIsThere();
 }
 
 function look(): void {
@@ -113,7 +142,7 @@ function tryAtOnce(): void {
   close();
   failures = 0;
   look();
-  for (const watcher of [...watchers]) watcher.reachable(true);
+  sayItIsBack(true);
 }
 
 function watchWindow(): () => void {
@@ -130,12 +159,20 @@ function watchWindow(): () => void {
   document.addEventListener('visibilitychange', onVisibility);
   window.addEventListener(ENCRYPTION_UNLOCKED_EVENT, tryAtOnce);
   window.addEventListener('online', tryAtOnce);
+  window.addEventListener('offline', askWhetherItIsThere);
   return () => {
     stopWorkspace();
     document.removeEventListener('visibilitychange', onVisibility);
     window.removeEventListener(ENCRYPTION_UNLOCKED_EVENT, tryAtOnce);
     window.removeEventListener('online', tryAtOnce);
+    window.removeEventListener('offline', askWhetherItIsThere);
   };
+}
+
+/** Calls each time FLUJO answers again after the connection was broken, until the returned function is called. */
+export function onCameBack(callback: () => void): () => void {
+  returns.add(callback);
+  return () => { returns.delete(callback); };
 }
 
 /**

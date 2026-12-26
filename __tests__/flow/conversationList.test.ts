@@ -9,7 +9,7 @@ let server: ChatServer;
 const everything = { limit: 1_000 };
 const rows = async (query = {}, personas = true) => {
   const { groups, rows: others } = await server.list.readChatList(query, everything, personas);
-  return [...groups.needsYou, ...groups.working, ...others];
+  return [...groups.needsYou, ...groups.working, ...groups.automations, ...others];
 };
 const row = async (id: string) => (await rows({ view: 'all' })).find(item => item.id === id) as ConversationListItem;
 const works = (id: string, state = {}) => {
@@ -206,7 +206,7 @@ describe('the pages', () => {
     await saveChat(server, 'chat-new', { updatedAt: 9_500 });
     const second = await server.list.readChatList({}, { limit: 4, cursor: first.nextCursor }, true);
     expect(second.rows.map(item => item.id)).toEqual(['chat-5', 'chat-4', 'chat-3', 'chat-2']);
-    expect(second.groups).toEqual({ needsYou: [], working: [] });
+    expect(second.groups).toEqual({ needsYou: [], working: [], automations: [] });
     const third = await server.list.readChatList({}, { limit: 4, cursor: second.nextCursor }, true);
     expect(third.rows.map(item => item.id)).toEqual(['chat-1']);
     expect(third.nextCursor).toBeUndefined();
@@ -276,4 +276,29 @@ it('keeps two people apart', async () => {
   });
   expect(await row('chat')).toMatchObject({ pinned: true });
   expect((await row('chat')).archivedAt).toBeUndefined();
+});
+
+it('leaves everything from before the sign-in with the one who turned it on, and nobody else', async () => {
+  const accounts = jest.requireActual<typeof import('@/backend/services/accounts/admin')>('@/backend/services/accounts/admin');
+  const { runWithAccountPrincipal } =
+    jest.requireActual<typeof import('@/backend/services/accounts/context')>('@/backend/services/accounts/context');
+  const needsYou = async () => (await server.list.readChatList({}, everything, true)).groups.needsYou.map(({ id }) => id);
+  await rows();
+  await saveChat(server, 'failed', { status: 'error', lastError: { message: 'The connection was lost' }, updatedAt: Date.now() + 1_000 } as never);
+  await saveChat(server, 'liked', {});
+  await server.marks.changeConversationMarks([{ id: 'liked', marks: { pinned: true } }]);
+  expect(await needsYou()).toEqual(['failed']);
+
+  const { createdAdmin } = await accounts.enableMultiUser({ name: 'ana', password: 'a long test pass phrase' }, { workspaces: ['default-workspace'] });
+  const guest = await accounts.addUser({ name: 'ben', password: 'another long test phrase' }, createdAdmin!.id, Date.now() + 1);
+  jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
+  await runWithAccountPrincipal({ userId: createdAdmin!.id } as never, async () => {
+    expect(await needsYou()).toEqual(['failed']);
+    expect(await row('liked')).toMatchObject({ pinned: true });
+  });
+  await runWithAccountPrincipal({ userId: guest.id } as never, async () => {
+    expect(await needsYou()).toEqual([]);
+    expect(await row('liked')).not.toMatchObject({ pinned: true });
+  });
+  jest.restoreAllMocks();
 });

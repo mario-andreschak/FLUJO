@@ -3,6 +3,8 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { groupAllowances } from '@/frontend/components/shared/AllowanceBar';
 import { useNearTime } from '@/frontend/components/shared/allowanceWords';
 import { usePlanReadings } from '@/frontend/components/shared/planReadings';
+import { useGoneOf } from '@/frontend/hooks/useGone';
+import type { GoneThing } from '@/shared/types/gone';
 import { serverNow } from '@/frontend/services/serverClock';
 import { tightestLimit, type ModelAllowance } from '@/shared/types/model/allowance';
 import type { Model } from '@/shared/types/model';
@@ -17,6 +19,8 @@ export type ModelState =
   | { kind: 'usedUp'; until: string | null }
   | { kind: 'signedOut'; provider: SubscriptionProvider }
   | { kind: 'noKey' }
+  /** The machine it runs on is not connected any more. */
+  | { kind: 'noMachine'; machine: GoneThing }
   | { kind: 'noAddress' }
   | { kind: 'works' }
   | { kind: 'noTools' }
@@ -30,13 +34,16 @@ export const isBroken = (state: ModelState | undefined): state is BrokenState =>
 
 const PLAN_PROVIDERS = { claude: 'claude-subscription', chatgpt: 'codex', google: 'antigravity-cli' } as const;
 
-export function stateOf(model: Model, { allowance, now, signIns, tested }: {
+export function stateOf(model: Model, { allowance, now, signIns, tested, goneMachines = [] }: {
   allowance: ModelAllowance | undefined;
   now: number;
   signIns: readonly DetectedSubscription[];
   /** What the last test in this window said. */
   tested: TestOutcome | undefined;
+  goneMachines?: readonly GoneThing[];
 }): ModelState | undefined {
+  const machine = goneMachines.find(({ id }) => id === model.fleet?.machineId);
+  if (machine) return { kind: 'noMachine', machine };
   const missing = missingOf(model);
   if (missing === 'address') return { kind: 'noAddress' };
   if (tested === 'fails' || tested === 'noTools') return { kind: tested };
@@ -60,12 +67,13 @@ export function stateOf(model: Model, { allowance, now, signIns, tested }: {
 }
 
 /** What is left of the plans, read again while the page is open. */
-export function useModelStates(signIns: readonly DetectedSubscription[], tested: Readonly<Record<string, TestOutcome>>) {
+export function useModelStates(models: readonly Model[], signIns: readonly DetectedSubscription[], tested: Readonly<Record<string, TestOutcome>>) {
   const { rows, now } = usePlanReadings();
+  const { gone: goneMachines } = useGoneOf('machine', models.flatMap(({ fleet }) => fleet?.machineId ?? []));
   return useMemo(() => {
     const plans = new Map(rows.map(row => [row.modelId, row]));
-    return (model: Model) => stateOf(model, { allowance: plans.get(model.id), now, signIns, tested: tested[model.id] });
-  }, [rows, now, signIns, tested]);
+    return (model: Model) => stateOf(model, { allowance: plans.get(model.id), now, signIns, tested: tested[model.id], goneMachines });
+  }, [rows, now, signIns, tested, goneMachines]);
 }
 
 /** "until Friday", "until 14:00": as near as a person thinks of it. */

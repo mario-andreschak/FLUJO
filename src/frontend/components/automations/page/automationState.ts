@@ -11,6 +11,7 @@ import {
   type Fix,
   type Words,
 } from '@/frontend/utils/automationText';
+import { waitsWords } from '@/frontend/utils/workWords';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import type { AutomationReason, PlannedExecutionStatus, RunRecord } from '@/shared/types/plannedExecution';
 
@@ -28,6 +29,8 @@ export interface Shown {
 /** A run that had to ask although nobody could answer has a reason: it has ended. */
 const waitsForAnswer = ({ status, reason }: RunRecord) => status === 'needs_approval' && !reason;
 
+const isStopped = ({ reason }: RunRecord) => reason?.kind === 'stopped';
+
 /** How one run ended. */
 export function runState(record: RunRecord, words: Words, names: AutomationNames): Shown {
   const { t } = words;
@@ -44,14 +47,15 @@ export function runState(record: RunRecord, words: Words, names: AutomationNames
     case 'capped': return { state: 'done', text: t('automations.run.capped'), detail: t(`automations.run.capped.${record.cappedReason ?? 'maxTurns'}`) };
     case 'skipped': return { ...facts, text: t('automations.run.skipped'), detail: facts.detail ?? record.error };
     case 'needs_approval':
-    case 'error': return record.interrupted
+    case 'error': if (isStopped(record)) return { text: t('automations.run.stopped'), detail: reason?.text };
+      return record.interrupted
       ? { state: 'failed', text: t('automations.run.interrupted'), detail: t('automations.run.interrupted.why') }
       : { ...facts, state: 'failed', text: t('automations.run.failed'), detail: facts.detail ?? t('automations.run.noReason') };
   }
 }
 
 const LAST = { completed: 'lastDone', capped: 'lastCapped', skipped: 'lastSkipped', error: 'lastFailed', needs_approval: 'lastFailed' } as const;
-const lastWord = (run: RunRecord) => waitsForAnswer(run) ? 'lastAsks' : LAST[run.status];
+const lastWord = (run: RunRecord) => waitsForAnswer(run) ? 'lastAsks' : isStopped(run) ? 'lastStopped' : LAST[run.status];
 const joined = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(' · ') || undefined;
 
 const waitsForOther = ({ exclusiveHolderName: name }: PlannedExecutionStatus, { t }: Words) =>
@@ -62,7 +66,7 @@ const GOES_ON: ReadonlySet<AutomationReason['kind']> = new Set(['events-lost', '
 
 /** What the list says about an automation: what it does now, and how it went last time. */
 export function automationState(
-  { execution, status, lastRun, missing, mayNotRun, appProblem }: PlannedExecutionListEntry,
+  { execution, status, lastRun, now: runs = [], missing, mayNotRun, appProblem }: PlannedExecutionListEntry,
   now: number,
   words: Words,
   names: AutomationNames,
@@ -79,15 +83,16 @@ export function automationState(
   /** Starts in line begin as soon as it may work again, so they count more than how it went last time. */
   const below = waiting ?? last;
   if (status.running) {
-    const since = status.runningSince && sentence(agoText(status.runningSince, now, words));
-    return { state: 'working', text: t('automations.state.working'), detail: joined(since, waiting) };
+    const since = status.runningSince && sentence(t('automations.state.begun', { ago: agoText(status.runningSince, now, words) }));
+    const waits = runs.find(run => run.waits && waitsWords(run.waits, words))?.waits;
+    return { state: 'working', text: t('automations.state.working'), detail: joined(since, waits && waitsWords(waits, words), waiting) };
   }
   if (status.waitsForExclusive) return { text: waitsForOther(status, words), detail: below };
   if (missing) return {
     state: 'failed',
     text: t('automations.state.cannotStart'),
-    detail: joined(t(missing === 'agent' ? 'automations.reason.agentDeleted' : 'automations.reason.appDeleted'), waiting),
-    fix: { label: t(missing === 'agent' ? 'automations.fix.agent' : 'automations.fix.otherApp') },
+    detail: joined(t(missing.kind === 'app' ? 'automations.reason.appDeleted' : 'automations.reason.agentDeleted'), waiting),
+    fix: { label: t(missing.kind === 'app' ? 'automations.fix.otherApp' : 'automations.fix.agent') },
   };
   const needs = appProblem && reasonOf(appProblem, words, names);
   if (!execution.enabled) return { text: t('automations.state.off'), detail: joined(needs?.text, below), fix: needs?.fix };
@@ -102,7 +107,7 @@ export function automationState(
     if (status.startProblem && GOES_ON.has(status.startProblem.kind)) return { state: 'failed', text, detail: below, fix, technical: status.lastTriggerError };
     return { state: 'failed', text: t('automations.state.cannotStart'), detail: joined(text, waiting), fix, technical: status.lastTriggerError };
   }
-  if (lastRun?.status === 'needs_approval' || lastRun?.status === 'error') {
+  if (lastRun && !isStopped(lastRun) && lastRun.reason?.kind !== 'agent-gone' && (lastRun.status === 'needs_approval' || lastRun.status === 'error')) {
     const run = runState(lastRun, words, names);
     const shown = { ...run, detail: joined(run.detail, waiting) };
     if (waitsForAnswer(lastRun)) return shown;

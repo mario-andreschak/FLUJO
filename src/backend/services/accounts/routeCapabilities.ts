@@ -29,6 +29,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/accounts/mode': 'admin', // turns multi-user mode on (allowed to anyone while it is off) or off
   '/api/accounts/session': 'account', // sign in and sign out with a name and password
   '/api/accounts/teams': 'account', // teams the signed-in person is in; each change checks the team (#575)
+  '/api/accounts/devices': 'account', // where the signed-in person is signed in
   '/api/accounts/tokens': 'account', // the signed-in person's own API tokens
   '/api/accounts/users': 'admin', // people and workspace owners
   '/api/agent-permissions': 'host', // which agents may use the browser and see the screen of the server machine
@@ -84,6 +85,8 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/fleet/invites': 'admin', // an invite links another machine with the whole installation (#1883)
   '/api/fleet/links': 'admin', // linked machines (#1883)
   '/api/fleet/links/[machineId]': 'admin', // rename, narrow or remove a link (#1883)
+  '/api/fleet/links/deleted': 'admin', // machines that were disconnected here
+  '/api/fleet/links/deleted/[machineId]': 'admin', // connects one again, or lets go of it
   '/api/fleet/links/preview': 'admin', // reads the card an invite leads to before linking (#1894)
   '/api/fleet/local/describe': 'admin', // what this machine tells linked machines; they act as an admin here (#1883)
   '/api/fleet/logins/codex': 'protocol', // a linked machine sends a refreshed Codex login; the fleet principal is checked (#1887)
@@ -148,6 +151,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/human-tasks': 'workspace',
   '/api/human-tasks/[requestId]': 'workspace',
   '/api/init': 'workspace',
+  '/api/start-with-computer': 'admin', // whether FLUJO starts together with the computer it runs on
   '/api/keep-awake': 'admin', // whether the computer FLUJO runs on may fall asleep while agents work
   '/api/local-models/capability': 'workspace',
   '/api/local-models/pull': 'host', // downloads a model onto the server
@@ -199,6 +203,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/mcp/test-connection': 'workspace',
   '/api/mcp/test-connection/stream': 'workspace',
   '/api/mcp/usage': 'workspace',
+  '/api/missing': 'workspace', // what was deleted although something still names it
   '/api/model': 'workspace',
   '/api/model/[id]': 'workspace',
   '/api/model/allowance': 'workspace',
@@ -300,6 +305,8 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/worker/status': 'protocol', // worker bearer
   '/api/workflow-commands': 'workspace', // workflows saved as chat commands (#1706)
   '/api/workspaces': 'account', // the own workspace list; rename and delete check the named workspace
+  '/api/workspaces/deleted': 'account', // lists only what the person may bring back
+  '/api/workspaces/deleted/[name]': 'account', // bringing back and deleting for good check the named workspace
   '/mcp-flows': 'workspace',
   '/mcp-proxy/[server]': 'workspace',
   '/v1/a2a': 'workspace', // A2A JSON-RPC 2.0 endpoint
@@ -466,6 +473,7 @@ export const WORKSPACE_ADMIN_STEPS: ReadonlyArray<{ readonly route: RoutePattern
   { route: '/api/env', step: 'GET with includeSecrets=true (shows stored secrets in plain text)' },
   { route: '/api/storage', step: 'POST and DELETE of the settings when that changes folder access, model access or network access (settingsReach.ts); every other setting stays open to editors' },
   { route: '/api/workspaces', step: 'PATCH and DELETE (rename or delete the named workspace)' },
+  { route: '/api/workspaces/deleted/[name]', step: 'POST and DELETE (bring the named workspace back, or remove it for good)' },
 ]);
 
 export interface RouteCapability {

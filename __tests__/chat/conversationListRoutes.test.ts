@@ -49,7 +49,7 @@ async function call(name: string, method: string, body?: unknown, search = '') {
 }
 const listed = async (search = '') => {
   const { json } = await call('conversations/list', 'GET', undefined, search);
-  return [...json.groups.needsYou, ...json.groups.working, ...json.rows].map((row: ConversationListItem) => row.id).sort();
+  return [...Object.values(json.groups).flat(), ...json.rows].map((row: ConversationListItem) => row.id).sort();
 };
 const remove = (body: unknown) => call('conversations/delete', 'POST', body);
 
@@ -229,7 +229,7 @@ it('says that a sub-agent works while its AI has not said anything yet, and that
   const statuses = async () => {
     const { json: page } = await call('conversations/list', 'GET');
     const { json: old } = await call('conversations', 'GET');
-    const rows = [...page.groups.needsYou, ...page.groups.working, ...page.rows] as ConversationListItem[];
+    const rows = [...Object.values(page.groups).flat(), ...page.rows] as ConversationListItem[];
     return ['chat-turn', 'chat-cut'].map(id => [rows, old as ConversationListItem[]].map(list => list.find(row => row.id === id)?.status));
   };
   expect(await statuses()).toEqual([['running', 'running'], ['error', 'error']]);
@@ -242,7 +242,7 @@ describe('why a chat could not finish', () => {
     ({ version: 1, runId: 'run', attempt: 1, ownerId: 'gone', classification }) as unknown as SharedState['recovery'];
   const reasonOf = async () => {
     const { json } = await call('conversations/list', 'GET');
-    const [{ lastError, recovery: known, waitingFor }] = [...json.groups.needsYou, ...json.groups.working, ...json.rows] as ConversationListItem[];
+    const [{ lastError, recovery: known, waitingFor }] = [...Object.values(json.groups).flat(), ...json.rows] as ConversationListItem[];
     return { lastError, classification: known?.classification, waitingFor };
   };
   const clock = { code: 'fleet-problem', problem: 'CLOCK_SKEW', said: 'The clocks differ.' } as const;
@@ -478,7 +478,7 @@ describe('the stream of a window', () => {
     const window = open();
     await said(window);
     expect(window.words[0]).toEqual({
-      type: 'hello', data: { life: server.index.serverLife, build: packageJson.version, pingEvery: 15_000, now: expect.any(Number), from: { list: server.index.touchConversationsInIndex([]), matters: expect.any(Number) } },
+      type: 'hello', data: { life: server.index.serverLife, build: packageJson.version, pingEvery: 15_000, now: expect.any(Number), from: { list: server.index.touchConversationsInIndex([]), matters: expect.any(Number), chats: {} } },
     });
     jest.useFakeTimers({ doNotFake: [
       'Date', 'hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval',
@@ -524,7 +524,7 @@ describe('the stream of a window', () => {
       await saveChat(server, 'chat-a', { updatedAt: 9_000 });
       jest.advanceTimersByTime(15_000);
       await said(window, 2);
-      const from = (list: number) => ({ type: 'ping', data: { now: expect.any(Number), from: { list, matters: expect.any(Number) } } });
+      const from = (list: number) => ({ type: 'ping', data: { now: expect.any(Number), from: { list, matters: expect.any(Number), chats: {} } } });
       jest.advanceTimersByTime(15_000);
       await waitUntil(() => window.pings.length === 3, { waitingFor: 'the next ping' });
       expect(window.pings.map(({ word }) => word)).toEqual(window.pings.map(({ listTold }) => from(listTold)));

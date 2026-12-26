@@ -8,6 +8,9 @@ import type { ChatSetup } from '@/shared/types/chatPage';
 /** What a new chat begins with: the choices of the last one. */
 type LastSetup = Partial<Pick<ChatSetup, 'answerer' | 'folder' | 'level' | 'meeting'>>;
 
+/** When it asks until somebody chose something else. */
+export const USUAL_LEVEL: ChatSetup['level'] = 'matters';
+
 const PLACE = 'flujo-new-chat-setup';
 
 export const readLastSetup = () => readWorkspaceUiPreference<LastSetup>(PLACE, {});

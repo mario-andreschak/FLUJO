@@ -326,17 +326,34 @@ describe('MCP REST API', () => {
     expect(read.status).toBe(200);
   });
 
-  it('rejects names that break URL routing on create (400)', async () => {
-    for (const name of ['a/b', 'a\\b', '..', '.']) {
-      const res = await createServer(req(serverFixture({ name })));
-      expect(res.status).toBe(400);
-    }
+  it.each([
+    ['a slash', 'Kim/slow "tools" 😀 שלום', 'Kim-slow "tools" 😀 שלום'],
+    ['a backslash', 'a\\b', 'a-b'],
+    ['a new line', 'a\nb', 'a-b'],
+    ['what ends its place in the text of an agent', 'my__{app}', 'my-app-'],
+    ['only dots', '..', 'app'],
+    ['very many letters', 'ä'.repeat(1000), 'ä'.repeat(200)],
+  ])('takes a name with %s, from the start and later, and has one of its own for addresses', async (_, name, address) => {
+    const made = await createServer(req(serverFixture({ name })));
+    expect(made.status).toBe(201);
+    await expect(made.json()).resolves.toMatchObject({ name: address, givenName: name });
+    await createServer(req(serverFixture()));
+    const renamed = await updateServer(req({ name }), ctx('srv1'));
+    await expect(renamed.json()).resolves.toMatchObject({ name: `${address}-2`, givenName: name });
+    const shown = await (await listServers()).json() as { name: string; shownName?: string }[];
+    expect(shown.find(app => app.name === address)?.shownName).toBe(`${name} (${address})`);
+    await deleteServer(req(), ctx(`${address}-2`));
+    const [alone] = await (await listServers()).json() as { name: string; shownName?: string }[];
+    expect(alone).toMatchObject({ name: address, shownName: name });
+
+    const plain = await (await updateServer(req({ name: address }), ctx(address))).json();
+    expect(plain).toMatchObject({ name: address });
+    expect(plain.givenName).toBeUndefined();
   });
 
-  it('rejects a rename to an invalid name on PUT (400)', async () => {
+  it('PUT needs a name when it changes it', async () => {
     await createServer(req(serverFixture()));
-    const res = await updateServer(req({ name: 'a/b' }), ctx('srv1'));
-    expect(res.status).toBe(400);
+    expect((await updateServer(req({ name: ' ' }), ctx('srv1'))).status).toBe(400);
   });
 
   // --- Rename: addressed by the OLD name (path), the NEW name lives in the body ---

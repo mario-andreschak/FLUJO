@@ -15,8 +15,8 @@ had to write "go on". What a tool had done was gone with it, so the AI did it ag
 - A chat in memory can be older than its file, because another FLUJO with the same data
   worked in it. Call `forgetOutdatedCopy` before something is done in a chat. An error
   while a chat is read is an error, never a new, empty chat.
-- What comes back from a backup, a copy or the trash rests (`bringToRest`). Only a chat that was
-  cut off where it stands goes on by itself.
+- What comes back from a backup or a copy rests (`bringToRest`). A chat that was cut off where it
+  stands goes on by itself, and so does one that was deleted while it worked and is brought back.
 - What the version before cannot read goes into a file of its own, never into a record it
   checks strictly. `readByTheVersionBefore` reads new records with the rules of 3.51.4.
 - What waits in a chat is changed on what its file says at that moment (`changeSavedOutbox`), never
@@ -34,6 +34,7 @@ Enforced by:
 - `__tests__/chat/memoryAgentGoesOn.test.ts`
 - `__tests__/chat/memoryAgentGivesPlaceAfterRestart.test.ts`
 - `__tests__/chat/twoFlujoOneChat.test.ts`
+- `__tests__/chat/undoOfAChatAtWork.test.ts`
 - `__tests__/flow/whatACutOffCallDid.test.ts`
 - `takeOverInterruptedRun` in `src/backend/execution/flow/interruptedRun.ts`
 - `nextTryOf` in `src/backend/execution/flow/whenToAskAgain.ts`

@@ -28,16 +28,29 @@ export const namesStillUsed = async (): Promise<{ from: string; to: string; unti
     .flatMap(({ name: to, formerNames = [] }) => formerNames.filter(({ stillUsed }) => stillUsed).map(({ name: from, until }) => ({ from, to, until })))
     .sort((left, right) => left.until - right.until);
 
+const MOST_LETTERS_OF_AN_ADDRESS = 200;
+
+/** A server stands in web addresses and in the text of agents, as `${tool:server__name}`: what would end or split its name there becomes a dash. */
+function addressable(asked: string): string {
+  const letters = [...asked.replace(/(?:[/\\{}\p{Cc}\p{Cs}]|_{2,})+/gu, '-')].slice(0, MOST_LETTERS_OF_AN_ADDRESS).join('').trim();
+  return /^\.*$/.test(letters) ? 'app' : letters;
+}
+
+const freeBeside = (wanted: string, others: readonly Pick<MCPServerConfig, 'name'>[]): string => {
+  const taken = new Set(others.map(config => config.name.toLowerCase()));
+  return freeName(wanted, candidate => taken.has(candidate.toLowerCase()));
+};
+
 /** Agents and other programs address a server by `name`, so that one stays unique while people name servers as they like. */
 export function freeNames(asked: string, others: readonly Pick<MCPServerConfig, 'name'>[]): Pick<MCPServerConfig, 'name' | 'givenName'> {
-  const taken = new Set(others.map(config => config.name.toLowerCase()));
-  const name = freeName(asked, candidate => taken.has(candidate.toLowerCase()));
+  const name = freeBeside(addressable(asked), others);
   return { name, givenName: name === asked ? undefined : asked };
 }
 
 /** An app that comes back. Another one that has its name by now keeps it; this one then gets another, and what means it by its old name finds it. */
 export function withFreeName<App extends MCPServerConfig>(app: App, others: readonly MCPServerConfig[]): App {
-  const { name, givenName = app.givenName } = freeNames(app.name, others);
+  const name = freeBeside(app.name, others);
+  const givenName = app.givenName ?? (name === app.name ? undefined : app.name);
   const inItsPlace = others.find((other) => other.name === app.name);
   return {
     ...app, name, ...(givenName ? { givenName } : {}),

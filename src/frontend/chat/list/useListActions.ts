@@ -1,13 +1,16 @@
 import difference from 'lodash/difference';
 import isEqual from 'lodash/isEqual';
 import { useMemo, useState } from 'react';
-import { copyText } from '@/frontend/components/shared/CopyLinkButton';
+import { copyText } from '@/frontend/utils/copyText';
 import { useI18n, type I18nContextValue } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { getSelectedWorkspace, workspacePageUrl } from '@/frontend/utils/workspaceSelection';
+import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
 import type { ChatListQuery } from '@/shared/types/chatPage';
+import type { AutomationTell } from '@/shared/types/plannedExecution';
 import { chatsWhereSaid, putAway } from '../store';
 import { useChatActions } from '../store/react';
+import type { ChangeOffer } from '../store/undo';
 
 /** More chats than this are asked about before they are deleted. Fewer go at once, with Undo. */
 const WITHOUT_QUESTION = 10;
@@ -140,6 +143,18 @@ export function useListActions(place: ListPlace, onDone: (ids: readonly string[]
         if (copy === undefined || window.location.href !== address) return;
         done([copy]);
         latest.current.onOpen(copy);
+      },
+      async tell(id: string, tell: AutomationTell) {
+        const { title: name, plannedExecutionId: automation, automation: run } = store.getState().rows.get(id) ?? {};
+        if (!name || !automation || !run || run.tell === tell) return;
+        const save = async (next: AutomationTell, say: ChangeOffer, again: () => void) => {
+          const { success } = await plannedExecutionsService.update(automation, { tell: next });
+          if (!success) say({ says: ({ t }) => t('automations.tell.notSaved'), undo: again });
+        };
+        const undo = () => void save(run.tell, problem => { if (problem) store.offerUndo(problem); }, undo);
+        const change = store.offerUndo({ says: ({ t }) => t(`automations.tell.now.${tell}`, { name }), undo });
+        done([id]);
+        await save(tell, change, () => void this.tell(id, tell));
       },
       copyLink: (id: string) => copyText(workspacePageUrl(
         getSelectedWorkspace(),

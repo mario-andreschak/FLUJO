@@ -15,6 +15,10 @@ interface Options {
   onNewLife: () => void;
 }
 
+const HEARD_JUST_NOW_MS = 2_000;
+/** Signs of life may come late, so the stream is not given up for one that is missing. */
+const PATIENCE_MS = 30_000;
+
 /** The one stream of this window. When it breaks or falls silent it is opened again, with longer and longer pauses. */
 export function createConnection({ api, asking, request, onWord, onConnected, onNewLife }: Options) {
   let wanted = false;
@@ -22,7 +26,8 @@ export function createConnection({ api, asking, request, onWord, onConnected, on
   let endStream: ((lost: boolean) => void) | undefined;
   let followed: string | undefined;
   let life: string | undefined;
-  let longestSilence: number | undefined;
+  let longestSilence = PATIENCE_MS;
+  let heardAt = 0;
 
   const oneStream = (onHello: () => void) => new Promise<boolean>(resolve => {
     let silence: ReturnType<typeof setTimeout> | undefined;
@@ -35,26 +40,28 @@ export function createConnection({ api, asking, request, onWord, onConnected, on
     };
     const waitForWord = () => {
       clearTimeout(silence);
-      if (longestSilence) silence = setTimeout(() => end(true), longestSilence);
+      silence = setTimeout(() => end(true), longestSilence);
     };
-    const asked = request();
+    const { chat } = request();
+    heardAt = Date.now();
     endStream = end;
-    followed = asked.chat;
+    followed = chat;
     waitForWord();
-    const close = api.stream(asked, {
+    const close = api.stream(request, {
       onLost: () => end(true),
       onWord(word) {
         if (ended) return;
+        heardAt = Date.now();
         if (word.type === 'hello' || word.type === 'ping') serverSaysItIs(word.data.now);
         if (word.type === 'hello') {
           answeredBy(word.data.build);
-          longestSilence = word.data.pingEvery * 2;
+          longestSilence = Math.max(PATIENCE_MS, word.data.pingEvery * 2);
           if (life !== undefined && life !== word.data.life) onNewLife();
           life = word.data.life;
           onHello();
         }
         waitForWord();
-        onWord(word, asked.chat);
+        onWord(word, chat);
       },
     });
   });
@@ -85,6 +92,10 @@ export function createConnection({ api, asking, request, onWord, onConnected, on
       const follows = request().chat === followed;
       if (!follows) endStream?.(false);
       return follows;
+    },
+    /** A stream from before the device slept, or from before the network changed, may be dead without having ended. */
+    doubt() {
+      if (Date.now() - heardAt > HEARD_JUST_NOW_MS) endStream?.(true);
     },
     close() {
       wanted = false;

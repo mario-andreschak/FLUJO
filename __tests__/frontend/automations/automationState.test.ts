@@ -14,7 +14,7 @@ describe('what the list says about an automation', () => {
   });
 
   it('says how long it works and how many starts wait behind it', () => {
-    expect(stateOf('a', {}, { status: { running: true, runningSince: minutesAgo(5), waitingStarts: 2 } })).toEqual({ state: 'working', text: 'Working', detail: '5 minutes ago · 2 starts are waiting' });
+    expect(stateOf('a', {}, { status: { running: true, runningSince: minutesAgo(5), waitingStarts: 2 } })).toEqual({ state: 'working', text: 'Working', detail: 'Began 5 minutes ago · 2 starts are waiting' });
   });
 
   it('shows a failed run with its reason and the way to the solution, and what a program said apart from it', () => {
@@ -56,7 +56,7 @@ describe('what the list says about an automation', () => {
     ['unable to start', {}, { status: { lastTriggerError: 'x' } }],
     ['failed', {}, { lastRun: run('1', { status: 'error' }) }],
     ['asking', {}, { lastRun: run('1', { status: 'needs_approval' }) }],
-    ['without its agent', {}, { missing: 'agent' as const }],
+    ['without its agent', {}, { missing: { kind: 'agent' as const, id: 'x', name: 'Kim' } }],
   ])('says how many starts wait and since when while it is %s', (_name, more, facts: Parameters<typeof entry>[2] = {}) => {
     const { detail } = stateOf('a', more, { ...facts, status: { ...facts.status, waitingStarts: 7, oldestWaitingAt: minutesAgo(24 * 60) } });
     expect(detail).toMatch(/7 starts waiting since yesterday /);
@@ -86,7 +86,9 @@ describe('what the list says about an automation', () => {
   });
 
   it('asks for another agent when its agent was deleted', () => {
-    expect(stateOf('a', {}, { missing: 'agent' })).toMatchObject({ state: 'failed', fix: { label: 'Choose another agent' } });
+    const lastRun = run('1', { status: 'error', reason: { kind: 'agent-gone' } });
+    expect(stateOf('a', {}, { missing: { kind: 'agent', id: 'x', name: 'Kim' }, lastRun })).toMatchObject({ state: 'failed', fix: { label: 'Choose another agent' } });
+    expect(stateOf('a', {}, { lastRun })).not.toHaveProperty('state');
   });
 });
 

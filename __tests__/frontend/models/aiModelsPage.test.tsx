@@ -5,9 +5,11 @@ import '@testing-library/jest-dom';
 import { machineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
 import type { Flow } from '@/shared/types/flow';
 import { getModelService } from '@/frontend/services/model';
+import { reach } from '@/frontend/services/reach';
 import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
 import { installChangeStream } from '../../helpers/changeStream';
 import { model, renderPage, rowNames, rows, startAfresh } from './aiModelsPage';
+import { recentlyDeleted } from '../../helpers/missingThings';
 
 jest.mock('next/navigation', () => {
   let navigation: ReturnType<typeof import('../navigationOfTheWindow').navigationOfTheWindow> | undefined;
@@ -38,6 +40,13 @@ beforeEach(startAfresh);
 afterEach(() => {
   jest.useRealTimers();
   jest.restoreAllMocks();
+});
+
+it.each([[true, 1], [false, 0]])('says that the AIs could not be read only while FLUJO can be reached (%s)', async (isReached, count) => {
+  jest.spyOn(reach, 'is').mockReturnValue(isReached);
+  renderPage([], { readModels: async () => null });
+  await act(async () => {});
+  expect(screen.queryAllByRole('button', { name: 'Try again' })).toHaveLength(count);
 });
 
 it('says where one is before the AIs are read', async () => {
@@ -71,7 +80,8 @@ it('opens the AI an old address names, and says so when it is gone', async () =>
   expect(await screen.findByRole('heading', { level: 2, name: 'Qwen' })).toBeInTheDocument();
   first.unmount();
   renderPage(three(), { address: '/models?edit=gone' });
-  expect(await screen.findByRole('alert')).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { level: 2, name: 'This AI does not exist any more.' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Bring it back' })).not.toBeInTheDocument();
 });
 
 it('saves a new name by itself, also one that another AI has', async () => {
@@ -209,6 +219,7 @@ it('shows an AI that another window added', async () => {
 it('says that a changed AI was deleted somewhere else, and where to find it', async () => {
   const { flujo } = renderPage(three(), { address: '/models?edit=GPT' });
   const name = await screen.findByRole('textbox', { name: 'Name' });
+  recentlyDeleted.push({ kind: 'ai', id: 'GPT', name: 'GPT', trashId: 'trash-GPT' });
   flujo.models = flujo.models.filter(({ id }) => id !== 'GPT');
   jest.spyOn(getModelService(), 'changeModel').mockResolvedValue({ success: false, isGone: true, error: 'Model not found' });
   type(name, 'Mine');
@@ -216,8 +227,8 @@ it('says that a changed AI was deleted somewhere else, and where to find it', as
   expect(rowNames()).toEqual(['Claude', 'Qwen']);
   expect(screen.queryByText(/Model not found/)).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Recently deleted' })).toBeInTheDocument();
-  expect(rows()[1]).toHaveFocus();
-  expect(screen.getByRole('heading', { level: 2, name: 'Qwen' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { level: 2, name: '“GPT” was deleted.' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Bring it back' })).toBeInTheDocument();
 });
 
 it('moves an AI far up a long list in one step, and back with Undo', async () => {
@@ -288,20 +299,14 @@ it('brings back a name that was typed just before deleting', async () => {
 });
 
 it('says below the row that another machine changed an AI, and reads the AIs again once that is taken back', async () => {
-  const realFetch = global.fetch;
-  global.fetch = jest.fn(async (address: string) => ({ ok: true, status: 200, json: async () => (String(address).endsWith('/changes') ? {
+  const { flujo } = renderPage(three(), { answer: async address => ({ ok: true, status: 200, json: async () => (address.endsWith('/changes') ? {
     changes: [{ id: 'model-1', kind: 'model', itemId: 'GPT', name: 'GPT', what: 'changed', by: [{ machineId: 'm', name: 'Studio PC', at: Date.now() }] }],
-  } : {}) })) as unknown as typeof fetch;
-  try {
-    const { flujo } = renderPage(three());
-    const mark = await screen.findByRole('button', { name: /^Changed by Studio PC/ });
-    expect(mark.closest('[data-model-id]')).toHaveAttribute('data-model-id', 'GPT');
-    flujo.models = [model('Claude'), model('GPT', { displayName: 'GPT as before' })];
-    act(() => machineChangeUndone('model'));
-    await waitFor(() => expect(rowNames()).toEqual(['Claude', 'GPT as before']));
-  } finally {
-    global.fetch = realFetch;
-  }
+  } : {}) }) });
+  const mark = await screen.findByRole('button', { name: /^Changed by Studio PC/ });
+  expect(mark.closest('[data-model-id]')).toHaveAttribute('data-model-id', 'GPT');
+  flujo.models = [model('Claude'), model('GPT', { displayName: 'GPT as before' })];
+  act(() => machineChangeUndone('model'));
+  await waitFor(() => expect(rowNames()).toEqual(['Claude', 'GPT as before']));
 });
 
 it('does one thing with several chosen ones', async () => {

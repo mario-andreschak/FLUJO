@@ -4,6 +4,7 @@ import AiModelsPage from '@/frontend/components/models/page/AiModelsPage';
 import { SetupServicesContext, createSetupServices, type SetupServices } from '@/frontend/chat/setup/services';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { flowService } from '@/frontend/services/flow';
+import { personasService } from '@/frontend/services/personas';
 import { getModelService } from '@/frontend/services/model';
 import { trashService } from '@/frontend/services/trash';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
@@ -13,6 +14,7 @@ import { thisComputer } from '../chat/setup/standInServices';
 import { installChangeStream } from '../../helpers/changeStream';
 import type { Model } from '@/shared/types/model';
 import { changedModel, movedBefore } from '@/shared/types/model/changes';
+import { withMissing } from '../../helpers/missingThings';
 
 export const model = (id: string, more: Partial<Model> = {}): Model => ({
   id, name: `${id}-technical`, displayName: id, ApiKey: 'saved', provider: 'openrouter', adapter: 'openai', baseUrl: 'https://openrouter.ai/api/v1', ...more,
@@ -27,14 +29,14 @@ export function startAfresh() {
 }
 
 /** A FLUJO that keeps what the page saves. */
-export function renderPage(saved: Model[], { address = '/models', agents = [], setup = {} }: { address?: string; agents?: Flow[]; setup?: Partial<SetupServices> } = {}) {
+export function renderPage(saved: Model[], { address = '/models', agents = [], setup = {}, readModels, answer = async () => ({ ok: false, status: 404, json: async () => ({}) }) }: { address?: string; agents?: Flow[]; setup?: Partial<SetupServices>; readModels?: () => Promise<Model[] | null>; answer?: (address: string) => Promise<Pick<Response, 'ok' | 'status' | 'json'>> } = {}) {
   const flujo = { models: saved, agents, trash: new Map<string, { model: Model; at: number }>() };
   const changeModel = jest.spyOn(getModelService(), 'changeModel').mockImplementation(async (id, changes) => {
     flujo.models = flujo.models.map(item => item.id === id ? changedModel(item, changes) : item);
     if (changes.before !== undefined) flujo.models = movedBefore(flujo.models, id, changes.before);
     return { success: true, model: flujo.models.find(item => item.id === id) };
   });
-  jest.spyOn(getModelService(), 'tryLoadModels').mockImplementation(async () => flujo.models);
+  jest.spyOn(getModelService(), 'tryLoadModels').mockImplementation(readModels ?? (async () => flujo.models));
   jest.spyOn(getModelService(), 'fetchProviderModels').mockResolvedValue([]);
   const addModel = jest.spyOn(getModelService(), 'addModel').mockImplementation(async added => {
     flujo.models = [...flujo.models, added];
@@ -50,7 +52,9 @@ export function renderPage(saved: Model[], { address = '/models', agents = [], s
     const kept = flujo.trash.get(trashId)!;
     flujo.models = [...flujo.models.slice(0, kept.at), kept.model, ...flujo.models.slice(kept.at)];
   });
+  jest.spyOn(personasService, 'list').mockResolvedValue([]);
   jest.spyOn(flowService, 'loadFlows').mockImplementation(async () => flujo.agents);
+  global.fetch = withMissing(jest.fn(answer) as unknown as typeof fetch);
   window.history.replaceState(null, '', address);
   const services = { ...createSetupServices(), subscriptions: async () => [], computer: async () => thisComputer, ...setup };
   const page = () => (

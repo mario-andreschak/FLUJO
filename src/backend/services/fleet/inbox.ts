@@ -555,10 +555,11 @@ export function idleWindowMs(power: FleetCardPower): number {
 /**
  * An inbox is kept on a peer that has an address while it cannot reach this machine. A machine that sleeps when idle
  * (as this machine set it up, or as its own card says) only gets one while it was used within its idle window, or
- * while an answer to it is still on its way, so the open line never keeps it awake for nothing.
+ * while an answer to it is still on its way, so the open line never keeps it awake for nothing. A machine that
+ * disconnected this one refuses the line until it wants this one back; that is how this machine hears of it.
  */
 export function inboxWanted(link: FleetLinkRecord, me: FleetMachineCard, now = Date.now()): boolean {
-  if (link.revokedAt) return false;
+  if (link.revokedAt && link.ended?.by !== 'there') return false;
   const peer = linkAddresses(link);
   if (peer.length === 0 || peerReachesUs(me.addresses, peer)) return false;
   if (answeringThrough(link.machineId) > 0) return true;

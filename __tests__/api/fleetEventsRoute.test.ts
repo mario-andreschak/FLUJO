@@ -1,5 +1,5 @@
 const mockStartFleetEvents = jest.fn();
-const mockRecentFleetEvents = jest.fn();
+const mockFleetEventsAfter = jest.fn();
 const mockSubscribeFleetEvents = jest.fn();
 
 jest.mock('@/app/api/_workspace', () => ({ withWorkspaceRoute: (handler: unknown) => handler }));
@@ -7,7 +7,7 @@ jest.mock('@/app/api/fleet/_access', () => ({ fleetReadDenied: jest.fn(async () 
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: jest.fn(async () => null) }));
 jest.mock('@/backend/services/fleet/events', () => ({
   startFleetEvents: (...args: unknown[]) => mockStartFleetEvents(...args),
-  recentFleetEvents: (...args: unknown[]) => mockRecentFleetEvents(...args),
+  fleetEventsAfter: (...args: unknown[]) => mockFleetEventsAfter(...args),
   subscribeFleetEvents: (...args: unknown[]) => mockSubscribeFleetEvents(...args),
 }));
 
@@ -47,10 +47,10 @@ beforeEach(() => {
 it('waits for the saved activity and goes on after the last line the page saw before the restart', async () => {
   const seen = event('seen', 'Machine A was linked.');
   const missed = event('missed', 'Machine A answers again.');
-  mockRecentFleetEvents.mockReturnValue([]);
+  mockFleetEventsAfter.mockReturnValue([]);
   mockStartFleetEvents.mockImplementationOnce(async () => {
     await new Promise(resolve => { setImmediate(resolve); });
-    mockRecentFleetEvents.mockReturnValue([seen, missed]);
+    mockFleetEventsAfter.mockReturnValue([missed]);
   });
 
   const response = await (GET as unknown as (request: Request) => Promise<Response>)(

@@ -3,6 +3,7 @@
 import type { FlowDecision } from '@/utils/shared/decisionRules';
 import { TOOL_CALL_ACTION, type ErrorDetails, type SharedState } from '@/backend/execution/flow/types';
 import { latestAssistantMedia, upsertMessageById } from './conversationMessages';
+import { withoutHelperNotes } from '@/shared/utils/helperResult';
 import type { FlowRunInput } from './runFlowContract';
 
 /** Resuming after an approval starts a new logical run, so each response reports only its own stretch. */
@@ -105,5 +106,5 @@ export function runSuccessOutput(
   // to promote them into the parent run. Preserve the most recent assistant
   // artifact set instead; this also naturally prefers a later replacement over
   // an earlier draft without returning every historical attachment.
-  return { responseContent, toolCalls, outputMedia: latestAssistantMedia(sharedState.messages) };
+  return { responseContent: withoutHelperNotes(responseContent), toolCalls, outputMedia: latestAssistantMedia(sharedState.messages) };
 }

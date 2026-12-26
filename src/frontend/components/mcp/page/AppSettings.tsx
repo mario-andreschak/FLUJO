@@ -12,13 +12,17 @@ import { nameOfApp, runsHere, type AppConfig } from './appFacts';
 import type { AppChanges, AppProblem } from './appsStore';
 import SaveFailed from './SaveFailed';
 
-function NameField({ name, onRename }: { name: string; onRename: (name: string) => void }) {
+function NameField({ name, onRename }: { name: string; onRename: (name: string) => Promise<AppProblem | undefined> }) {
   const { t } = useI18n();
   const [typed, setTyped] = useStateFromProp(name);
-  const save = () => {
+  const [problem, setProblem] = useState<AppProblem>();
+  const save = async () => {
     const wanted = typed.trim();
     if (!wanted) setTyped(name);
-    else if (wanted !== name) onRename(wanted);
+    if (!wanted || wanted === name) return;
+    const refused = await onRename(wanted);
+    if (refused?.refused) setTyped(name);
+    setProblem(refused);
   };
   return (
     <Field
@@ -26,8 +30,9 @@ function NameField({ name, onRename }: { name: string; onRename: (name: string) 
       label={t('apps.name')}
       value={typed}
       onChange={event => setTyped(event.target.value)}
-      onBlur={save}
-      onKeyDown={event => { if (event.key === 'Enter') save(); }}
+      error={problem && (problem.needsHostAccess ? t('apps.needsHostAccess') : t('settings.save.refused', { reason: problem.message }))}
+      onBlur={() => void save()}
+      onKeyDown={event => { if (event.key === 'Enter') void save(); }}
     />
   );
 }
@@ -48,8 +53,8 @@ function valuesOf(app: AppConfig, place: ValuePlace): { own: Values; fixed: Save
 /** What the app is called and what it needs to know: keys, addresses, choices. */
 export default function AppSettings({ app, onRename, onSave }: {
   app: AppConfig;
-  onRename: (name: string) => void;
-  /** Resolves to what went wrong, or to nothing. */
+  /** Both resolve to what went wrong, or to nothing. */
+  onRename: (name: string) => Promise<AppProblem | undefined>;
   onSave: (changes: AppChanges) => Promise<AppProblem | undefined>;
 }) {
   const { t } = useI18n();
