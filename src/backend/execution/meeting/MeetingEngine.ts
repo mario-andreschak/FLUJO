@@ -1875,6 +1875,7 @@ export class MeetingEngine {
         return current;
       });
       initializeRun(meeting);
+      void this.bringAnswersToChat(meetingId);
 
       const loop = runForLinkedMachine(handle.workOfMachine, () => this.runLoop(meeting!, handle))
       .catch(async (error) => {

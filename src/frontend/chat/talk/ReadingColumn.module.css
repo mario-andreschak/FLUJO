@@ -146,6 +146,10 @@
   font-weight: 620;
 }
 
+.mine > .speaker {
+  text-align: end;
+}
+
 .mine > .remark {
   margin-top: 4px;
   text-align: end;

@@ -231,6 +231,7 @@ export const chatMessageRows = {
   'chat.messages.you': ['You', 'Tú', 'Du', 'Vous', 'Tu', 'Você', '你'],
   'chat.messages.agent': ['Agent', 'Agente', 'Agent', 'Agent', 'Agente', 'Agente', '智能体'],
   'chat.messages.agentMessage': ['Message from {sender}', 'Mensaje de {sender}', 'Nachricht von {sender}', 'Message de {sender}', 'Messaggio da {sender}', 'Mensagem de {sender}', '来自 {sender} 的消息'],
+  'chat.messages.youAsked': ['You asked {names} for an opinion', 'Pediste la opinión de {names}', 'Du hast {names} nach der Meinung gefragt', 'Vous avez demandé son avis à {names}', 'Hai chiesto un parere a {names}', 'Você pediu a opinião de {names}', '你请 {names} 发表看法'],
   'chat.messages.agentCompletion': ['Result from {sender}', 'Resultado de {sender}', 'Ergebnis von {sender}', 'Résultat de {sender}', 'Risultato da {sender}', 'Resultado de {sender}', '来自 {sender} 的结果'],
   'chat.messages.triggerEvent': ['Event from {server}', 'Evento de {server}', 'Ereignis von {server}', 'Événement de {server}', 'Evento da {server}', 'Evento de {server}', '来自 {server} 的事件'],
   'chat.messages.goalTurn': ['Goal, round {round}', 'Objetivo, ronda {round}', 'Ziel, Runde {round}', 'Objectif, tour {round}', 'Obiettivo, giro {round}', 'Objetivo, rodada {round}', '目标，第 {round} 轮'],

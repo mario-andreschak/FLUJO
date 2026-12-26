@@ -77,9 +77,9 @@ async function saveChat(messages: Array<Partial<FlujoChatMessage> & { id: string
 
 const savedAnswers = async () => {
   forget();
-  return (await loadConversationState(CHAT))!.messages.filter((message) => message.agentMessage).map((message) => message.agentMessage!.senderName);
+  return (await loadConversationState(CHAT))!.messages.filter((message) => message.agentMessage?.kind === 'opinion').map((message) => message.agentMessage!.senderName);
 };
-const queuedAnswers = () => peekSteeringMessages(CHAT).map((message) => message.agentMessage!.senderName);
+const queuedAnswers = () => peekSteeringMessages(CHAT).filter((message) => message.agentMessage!.kind === 'opinion').map((message) => message.agentMessage!.senderName);
 const isDue = async (id: string) => {
   const meeting = (await getMeeting(id))!;
   return (meeting.mirroredSeq ?? -1) < meeting.lastEventSeq;
@@ -188,6 +188,36 @@ describe('what the guests may do', () => {
     await meetingEngine.resume(id, 'And now?');
     await waitUntil(async () => (await folderOfChat(conversationId))?.path === garden);
     await waitUntil(async () => (await getMeeting(id))?.status === 'completed');
+  });
+});
+
+describe('what the chat says about it afterwards', () => {
+  const guests = [{ name: 'One', flowId: 'flow-one' }, { name: 'Two', flowId: 'flow-one' }];
+  const said = async () => {
+    forget();
+    return (await loadConversationState(CHAT))!.messages.slice(1).map(({ content, agentMessage }) => [agentMessage!.kind, agentMessage!.asked ?? agentMessage!.senderName, content]);
+  };
+
+  it('is the question, whom it went to, and the answers below it, once each, also when they are asked again', async () => {
+    await saveChat([{ id: 'first' }]);
+    const { id } = await meetingEngine.createConsult({ conversationId: CHAT, ask: 'Is 7 % right for tea?', autoStart: false, participants: guests });
+    await meetingEngine.runToCompletion(id);
+    const answers = guests.map(({ name }) => ['opinion', name, `[Second opinion from ${name}]\n${name} says yes.`]);
+    const before = [['asked', ['One', 'Two'], '[The person asked One, Two for a second opinion]\nIs 7 % right for tea?'], ...answers];
+    expect(await said()).toEqual(before);
+    await mirrorAnswersToOriginChat(id);
+    expect(await said()).toEqual(before);
+
+    await meetingEngine.resume(id, 'And for coffee?');
+    await waitUntil(async () => (await said()).length === 6);
+    expect((await said()).slice(3)).toEqual([['asked', ['One', 'Two'], '[The person asked One, Two for a second opinion]\nAnd for coffee?'], ...answers]);
+  });
+
+  it('is only whom they asked when they wrote no question', async () => {
+    await saveChat([{ id: 'first' }]);
+    const { id } = await meetingEngine.createConsult({ conversationId: CHAT, autoStart: false, participants: [guests[0]] });
+    await meetingEngine.runToCompletion(id);
+    expect((await said())[0]).toEqual(['asked', ['One'], '[The person asked One for a second opinion]\n']);
   });
 });
 
