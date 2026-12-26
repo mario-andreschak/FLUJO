@@ -230,6 +230,16 @@ Describe 'Updating over a running FLUJO (#1283)' {
         @($selected | ForEach-Object { $_.ProcessId }) | Should -Be @(10, 11, 14, 16)
     }
 
+    It 'finds a FLUJO that was started with the short names of its folder' {
+        $folder = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'A FLUJO folder with a long name')
+        $short = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($folder.FullName).ShortPath
+        $processes = @([PSCustomObject]@{ ProcessId = 20; ExecutablePath = 'C:\Program Files\nodejs\node.exe'; CommandLine = "node $short\server.js" })
+        $selected = Select-FlujoInstallProcesses -Processes $processes -InstallDir $short
+        @($selected | ForEach-Object { $_.ProcessId }) | Should -Be @(20)
+        $elsewhere = @([PSCustomObject]@{ ProcessId = 21; ExecutablePath = 'C:\Program Files\nodejs\node.exe'; CommandLine = 'node .\server.js' })
+        (Select-FlujoInstallProcesses -Processes $elsewhere -InstallDir '.').Count | Should -Be 0
+    }
+
     It 'removes npm folder links before reinstalling and keeps what they point at' {
         $nodeModules = Join-Path $TestDrive 'app\node_modules'
         $target = Join-Path $nodeModules 'flujo-ai\packages\avatar-sdk'
