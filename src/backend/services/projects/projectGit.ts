@@ -11,6 +11,7 @@
 import path from 'path';
 import fs from 'fs/promises';
 import { simpleGit, type SimpleGit } from 'simple-git';
+import { LONG_PATHS } from '@/utils/git/longPaths';
 import { isSafeBranchName } from '@/utils/git/validation';
 import { sameFilesystemPath } from '@/utils/workspace';
 import { realpath } from '@/utils/realpath';
@@ -74,7 +75,7 @@ export interface ProjectGitStatus {
 
 /** Git for read-only queries (bounded) or, with `mutation`, for changes (never killed mid-way). */
 function git(baseDir: string, mutation = false): SimpleGit {
-  return mutation ? simpleGit({ baseDir }) : simpleGit({ baseDir, timeout: { block: GIT_READ_TIMEOUT_MS } });
+  return simpleGit({ baseDir, config: [LONG_PATHS], ...(!mutation && { timeout: { block: GIT_READ_TIMEOUT_MS } }) });
 }
 
 interface WorkingTreeStatus {

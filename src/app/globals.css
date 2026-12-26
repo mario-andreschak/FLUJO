@@ -249,7 +249,7 @@ a {
 }
 
 body {
-  animation: opening-sign 0s 1s both;
+  animation: opening-sign 0s 1s backwards;
 }
 
 @keyframes opening-sign {
@@ -263,7 +263,7 @@ body {
 }
 
 .after-a-second {
-  animation: after-a-second 0s 1s both;
+  animation: after-a-second 0s 1s backwards;
 }
 
 @keyframes after-a-second {
