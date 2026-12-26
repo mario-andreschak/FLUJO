@@ -6,6 +6,7 @@ import { MainThingIsElsewhere, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useOptionalTheme } from '@/frontend/contexts/ThemeContext';
 import { Notices } from './setup/Notices';
+import { SinceLastVisit } from './SinceLastVisit';
 import { problemId, type ChatPageState } from './store';
 import { useChatStore } from './store/react';
 import { WhatGoesOn } from './WhatGoesOn';
@@ -35,6 +36,7 @@ export function StartNews({ isAsking, onAsk, onOpenChat }: {
   return (
     <>
       <MainThingIsElsewhere value={true}>
+        <SinceLastVisit />
         <WhatGoesOn onOpenChat={onOpenChat} />
       </MainThingIsElsewhere>
       <div className={styles.notices}><TicketsSection tickets={tickets} onAsk={onAsk} /></div>

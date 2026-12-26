@@ -15,6 +15,7 @@ import { isEmptyDraft, type ChatDraft, type DraftFile } from '@/frontend/chat/st
 import {
   chatGroupOf,
   compareChats,
+  countNews,
   isInChatList,
   chatOfEnd,
   isUnread,
@@ -521,6 +522,7 @@ export class StandInServer {
       rows,
       ...(rows.length < others.length ? { nextCursor: JSON.stringify(rows.at(-1)) } : {}),
       total: all.length,
+      ...(query.newsFrom === undefined ? {} : { news: countNews(all) }),
       version: this.listVersion,
     };
   }

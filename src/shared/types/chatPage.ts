@@ -153,13 +153,21 @@ export function sourceOf(row: ConversationListItem): NonNullable<ConversationLis
   return row.source ?? 'chat';
 }
 
-/** What could not finish and what is paused stand behind the others of their group, what an agent wants to remember at the end. */
-const placeInGroup = (row: ConversationListItem): number =>
-  row.waitingFor === 'note' ? 2 : Number(['failed', 'paused'].includes(chatStateOf(row)));
+/** The person began it: no automation, no other program and no other chat did, and it is no thing that is missing. */
+export const isOwnChat = (row: ConversationListItem): boolean =>
+  ['chat', 'meeting'].includes(sourceOf(row)) && !row.plannedExecutionId && !row.from && !row.missing;
+
+/**
+ * What the person began stands before all else that needs them, and what an agent wants to remember at the end. What could
+ * not finish and what is paused stand behind the others.
+ */
+const placeInGroup = (group: ChatGroup, row: ConversationListItem): number =>
+  row.waitingFor === 'note' ? 4
+    : Number(['failed', 'paused'].includes(chatStateOf(row))) + (group === 'needs-you' && !isOwnChat(row) ? 2 : 0);
 
 function compareInGroup(group: ChatGroup, left: ConversationListItem, right: ConversationListItem): number {
   if (group === 'needs-you' || group === 'working') {
-    const byKind = placeInGroup(left) - placeInGroup(right);
+    const byKind = placeInGroup(group, left) - placeInGroup(group, right);
     if (byKind !== 0) return byKind;
   }
   const timeOf = group === 'needs-you' ? (row: ConversationListItem) => chatNewsAt(row) || row.updatedAt : chatTimeOf;
@@ -194,7 +202,25 @@ export interface ChatListQuery {
   only?: 'with-helpers';
   from?: number;
   to?: number;
+  /** Chats that ended or began to wait after this time, and not after the other one. */
+  newsFrom?: number;
+  newsTo?: number;
   q?: string;
+}
+
+/** How many chats of a list ended, wait or could not go on, and how many of them nobody has looked at. */
+export type ChatNewsCount = Record<'finished' | 'waiting' | 'failed' | 'unread', number>;
+
+export function countNews(rows: readonly ConversationListItem[]): ChatNewsCount {
+  const count = { finished: 0, waiting: 0, failed: 0, unread: 0 };
+  for (const row of rows) {
+    const state = chatStateOf(row);
+    if (state === 'needs-you') count.waiting += 1;
+    else if (state === 'failed') count.failed += 1;
+    else if (state === 'done') count.finished += 1;
+    if (isUnread(row)) count.unread += 1;
+  }
+  return count;
 }
 
 /** What the chats have that a list can be filtered by. `name` is what a person reads. */
@@ -216,6 +242,8 @@ export function isInChatList(row: ConversationListItem, query: ChatListQuery): b
   if (query.only === 'with-helpers' && !row.helpers) return false;
   if (query.from !== undefined && chatTimeOf(row) < query.from) return false;
   if (query.to !== undefined && chatTimeOf(row) > query.to) return false;
+  if (query.newsFrom !== undefined && chatNewsAt(row) <= query.newsFrom) return false;
+  if (query.newsTo !== undefined && chatNewsAt(row) > query.newsTo) return false;
   return !query.q || holdsWords(row.elsewhere ? `${row.title} ${row.elsewhere.name}` : row.title, searchWords(query.q));
 }
 
@@ -253,6 +281,8 @@ export interface ChatListAnswer {
   /** Goes on after the last row of this answer, whatever changed in between. */
   nextCursor?: string;
   total: number;
+  /** Of the whole list, when it was asked for by the time of its news. */
+  news?: ChatNewsCount;
   version: number;
 }
 

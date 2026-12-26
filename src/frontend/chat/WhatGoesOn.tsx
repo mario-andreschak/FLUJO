@@ -11,7 +11,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { CHATS_THAT_FAILED, CHATS_THAT_NEED_YOU } from '@/frontend/utils/chatAddresses';
 import { nameOfRow } from '@/frontend/utils/waitingWords';
 import {
-  chatNameOf, chatNewsAt, chatOfEnd, chatStateOf, compareChats, isInChatList, isNewFailure, matterOfEnd, placeOfMatter, troubleOf,
+  chatNameOf, chatNewsAt, chatOfEnd, chatStateOf, compareChats, isInChatList, isNewFailure, isOwnChat, matterOfEnd, placeOfMatter, troubleOf,
   type ConversationListItem, type Matter,
 } from '@/shared/types/chatPage';
 import { sayStep } from '@/shared/utils/stepLineOf';
@@ -33,7 +33,9 @@ const chatsThatAsk = ({ matters, rows }: ChatPageState): Matter[] => {
   const open = [...matters.values()].filter(({ id, chat, answeredAt }) =>
     answeredAt === undefined && chatOfEnd(id) === undefined && isListed(rows.get(chat)));
   const timeOf = ({ chat, askedAt }: Matter) => rows.has(chat) ? chatNewsAt(rows.get(chat)!) : askedAt;
-  return orderBy(uniqBy(sortBy(open, [placeOfMatter, 'askedAt']), 'chat'), [placeOfMatter, timeOf], ['asc', 'desc']);
+  const isOthers = ({ chat, source, kind }: Matter) => rows.has(chat) ? !isOwnChat(rows.get(chat)!) : source === 'automation' || kind === 'missing';
+  const isNote = ({ kind }: Matter) => kind === 'note';
+  return orderBy(uniqBy(sortBy(open, [placeOfMatter, 'askedAt']), 'chat'), [isNote, isOthers, timeOf], ['asc', 'asc', 'desc']);
 };
 
 /** The chats of the whole list that are so, whatever it shows now. */
@@ -41,6 +43,9 @@ const chatsThat = (are: (row: ConversationListItem) => boolean) => ({ rows }: Ch
   [...rows.values()].filter(row => isInChatList(row, {}) && are(row)).sort(compareChats);
 const chatsThatFailed = chatsThat(isNewFailure);
 const chatsThatWork = chatsThat(row => chatStateOf(row) === 'working');
+
+/** Something waits for the person, so Start gives it all the room it has. */
+export const hasSomethingToAnswer = (state: ChatPageState): boolean => chatsThatAsk(state).length > 0 || chatsThatFailed(state).length > 0;
 
 interface Shown {
   asks: readonly Matter[];

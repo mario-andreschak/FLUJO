@@ -69,14 +69,14 @@ describe('the same trouble many times', () => {
   const run = (id: string, minutesAgo: number, more: Partial<ConversationListItem> = {}) =>
     failure(id, minutesAgo, { source: 'schedule', plannedExecutionId: 'hourly', ...more });
 
-  it('is one row for one automation or one agent, and never for chats of the person', () => {
+  it('is one row for one automation or one agent, never for chats of the person, and those stand first', () => {
     const entries = entriesFor([
       run('run 1', 180), run('run 2', 120), run('run 3', 1), run('other', 60, { plannedExecutionId: 'weekly' }),
       failure('mine 1', 2), failure('mine 2', 3),
       failure('api 1', 4, { source: 'api', flowId: 'shop' }), failure('api 2', 5, { source: 'api', flowId: 'shop' }),
     ]);
     expect(entries.map(({ id, runs }) => runs ?? id)).toEqual([
-      ['run 3', 'run 2', 'run 1'], 'mine 1', 'mine 2', ['api 1', 'api 2'], 'other',
+      'mine 1', 'mine 2', ['run 3', 'run 2', 'run 1'], ['api 1', 'api 2'], 'other',
     ]);
   });
 
@@ -93,6 +93,15 @@ describe('the same trouble many times', () => {
     expect(isSameList(before, entriesFor([run('a', 1), run('b', 2)]))).toBe(true);
     expect(isSameList(before, after)).toBe(false);
   });
+});
+
+it('what the person began stands before what automations and other programs ask, and notes stand last', () => {
+  const asks = (id: string, minutesAgo: number, more: Partial<ConversationListItem> = {}) =>
+    chat(id, now, { waitingFor: 'question', waitingSince: now - minutesAgo * 60_000, ...more });
+  expect(entriesFor([
+    asks('automation', 1, { source: 'schedule', plannedExecutionId: 'daily' }), asks('note', 0, { waitingFor: 'note' }),
+    asks('program', 2, { source: 'api' }), failure('mine, failed', 1), asks('mine, new', 30), asks('mine, old', 2 * 24 * 60),
+  ]).map(({ id }) => id)).toEqual(['mine, new', 'mine, old', 'mine, failed', 'automation', 'program', 'note']);
 });
 
 describe('the groups on top', () => {

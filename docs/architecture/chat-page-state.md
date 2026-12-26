@@ -218,6 +218,13 @@ read when somebody shows them, when the stream says that they moved, and every
 few seconds only while something works and the page is seen. There is one request
 at a time, and none after a real no.
 
+## The last visit
+
+`visits.ts` notes in this browser when the person was last here (`useIsPersonHere`), once a minute and when they go. Who
+comes back after half an hour or more was away from that note until now. Start asks the server how many chats ended or
+began to wait in this time (`newsFrom` and `newsTo` of the list, `countNews`), and the same two times are the filter of
+the list the line leads to, so the number and the list always agree.
+
 ## The list
 
 The list is read in pages. Only the first one is read when the page opens, the

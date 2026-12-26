@@ -8,11 +8,12 @@ import { WORLD } from '@/frontend/components/ui/columnWidth';
 import { useOpenedChatId } from '@/frontend/hooks/useOpenedChatId';
 import { useSearchOf, writeAddress } from '@/frontend/hooks/useSearchOf';
 import { rememberPage } from '@/frontend/utils/bugReportContext';
-import { CHAT_PAGES, chatAddress, isChatPage, listOfLink } from '@/frontend/utils/chatAddresses';
+import { CHAT_PAGES, chatAddress, isChatPage, listOfLink, newsOfLink } from '@/frontend/utils/chatAddresses';
 import { ChatColumn, useChatsThatNeedYou, useListView, type ListView } from './list';
 import { ChatStoreProvider } from './store/react';
 import { Undos } from './Undos';
 import { useWindowTitle } from './useWindowTitle';
+import { useAway } from './visits';
 
 export interface ChatFrameProps {
   /** Lines at the top that concern every page. */
@@ -24,18 +25,22 @@ export interface ChatFrameProps {
 
 const addressOf = (chatId?: string, message?: string) => chatAddress(chatId, { message });
 
-/** A link to all meetings, or to all that needs the person, shows them in the list, and the list, wherever it is. */
+/** A link to a part of the chats shows them in the list, and the list, wherever it is. */
 function PartOfLink({ setFilter, showNeedsYou }: Pick<ListView, 'setFilter' | 'showNeedsYou'>) {
   const frame = useFrame();
-  const wanted = listOfLink(useSearchOf(...CHAT_PAGES));
-  const show = useEffectEvent((part: NonNullable<typeof wanted>) => {
-    if (part === 'meetings') setFilter({ source: 'meeting' });
-    else showNeedsYou(part);
+  const search = useSearchOf(...CHAT_PAGES);
+  const show = useEffectEvent(() => {
+    const part = listOfLink(search);
+    const news = newsOfLink(search);
+    if (!part && !news) return;
+    if (news) setFilter(news);
+    else if (part === 'meetings') setFilter({ source: 'meeting' });
+    else if (part) showNeedsYou(part);
     if (frame?.column === 'narrow') frame.setNarrow(false);
     if (frame?.column === 'away') frame.openColumn();
     writeAddress('replaceState', addressOf());
   });
-  useEffect(() => { if (wanted) show(wanted); }, [wanted]);
+  useEffect(() => show(), [search]);
   return null;
 }
 
@@ -68,6 +73,7 @@ export function FrameWithChats({ above, below, children }: ChatFrameProps) {
   const view = useListView();
   const waiting = useChatsThatNeedYou();
   useWindowTitle({ pathname, openedChat, waiting });
+  useAway();
   useEffect(() => rememberPage(pathname), [pathname]);
 
   const open = useCallback((chatId?: string, message?: string) => {

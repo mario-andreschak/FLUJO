@@ -11,6 +11,7 @@ import {
   chatTimeOf,
   compareChats,
   groupChats,
+  countNews,
   isInChatList,
   type ChatFilterChoices,
   type ChatGroup,
@@ -386,6 +387,7 @@ export async function readChatList(
     ...(place || !archivedThatWait.length ? {} : { archivedThatWait }),
     ...(shown.length < others.length ? { nextCursor: cursorBehind(shown[shown.length - 1]) } : {}),
     total: rows.length,
+    ...(query.newsFrom === undefined ? {} : { news: countNews(rows) }),
     version,
   };
 }
@@ -425,7 +427,7 @@ const CHOICES = {
   only: ['with-helpers'],
 } as const;
 const TEXTS = ['agent', 'ai', 'folder', 'machine', 'q'];
-const TIMES = ['from', 'to'];
+const TIMES = ['from', 'to', 'newsFrom', 'newsTo'];
 
 /** One reading of a filter for the list and for deleting: what is not understood is refused, never left out. */
 export function chatListQueryOf(input: unknown): ChatListQuery {

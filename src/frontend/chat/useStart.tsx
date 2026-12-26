@@ -5,7 +5,7 @@ import { Typography } from '@mui/material';
 import { useMay } from '@/frontend/access/rights';
 import { BringInLine } from '@/frontend/components/BringIn/BringInLine';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
-import { useKeyChange } from '@/frontend/hooks/useKeyedState';
+import { useKeyChange, useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isInsideOtherPage } from '@/frontend/utils/insideOtherPage';
 import { AboutMeeting } from './AboutMeeting';
@@ -19,6 +19,7 @@ import { Situation } from './setup/useDoing';
 import { useSetupOfNewChat, type SetupInHand } from './setup/useSetup';
 import { WhoShouldAnswer } from './setup/WhoShouldAnswer';
 import { StartNews } from './StartNews';
+import { hasSomethingToAnswer } from './WhatGoesOn';
 import { NEW_CHAT } from './store';
 import { useChatActions, useChatStore } from './store/react';
 import styles from './Start.module.css';
@@ -46,6 +47,8 @@ export interface Start {
   openMeeting(withWhom?: Answerer): void;
   above: ReactNode;
   below: ReactNode;
+  /** What waits for the person needs the room above the box. */
+  isFull: boolean;
 }
 
 /**
@@ -69,6 +72,9 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
   const mayWrite = useMay('edit');
   const isFirstVisit = useChatStore(({ list, rows }) => list.loaded && rows.size === 0);
   const isBoxEmpty = useChatStore(({ drafts }) => !drafts.get(NEW_CHAT)?.text && !drafts.get(NEW_CHAT)?.files.length);
+  const hasToAnswer = useChatStore(hasSomethingToAnswer);
+  const [isFull, setIsFull] = useKeyedState(isShown, false);
+  if (isShown && hasToAnswer && isBoxEmpty && !isFull) setIsFull(true);
   const hasAnswerer = isSomebody(setup.answerer);
   const nobodyYet = !hasAnswerer && !isLooking;
   const found = useReading(isShown && nobodyYet ? 'subscriptions' : null, services.subscriptions);
@@ -139,6 +145,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
     },
     openSetup,
     openMeeting,
+    isFull,
     above: <h1 className={styles.title}>{t('chat.start.title')}</h1>,
     below: (
       <div className={styles.below}>

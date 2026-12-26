@@ -2,7 +2,7 @@ import castArray from 'lodash/castArray';
 import { createChatPageApi, type ChatPageApi, type MessagePageQuery } from '@/frontend/chat/api';
 import { holdLock } from '@/frontend/utils/windowLock';
 import { workspaceLocalStorageKey } from '@/frontend/utils/workspaceSelection';
-import type { ChatHelper, ChatPageWord, ConversationListItem, Positions } from '@/shared/types/chatPage';
+import type { ChatHelper, ChatNewsCount, ChatPageWord, ConversationListItem, Positions } from '@/shared/types/chatPage';
 import { createActions } from './actions';
 import { createAsking, detailOf } from './asking';
 import { createChanges } from './changes';
@@ -269,6 +269,9 @@ export function createChatStore(
     async findConnected(): Promise<ConversationListItem | undefined> {
       const { groups, rows } = await api.list({ only: 'with-helpers', limit: 1 });
       return [...groups.needsYou, ...groups.working, ...rows].sort((a, b) => b.updatedAt - a.updatedAt).at(0);
+    },
+    async newsBetween(newsFrom: number, newsTo: number): Promise<ChatNewsCount | undefined> {
+      return (await api.list({ newsFrom, newsTo, limit: 1 })).news;
     },
     async findChats(q: string): Promise<ConversationListItem[]> {
       const { groups, rows } = await api.list({ q });

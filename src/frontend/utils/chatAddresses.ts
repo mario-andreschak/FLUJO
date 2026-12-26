@@ -47,6 +47,16 @@ export const CHATS_THAT_FAILED = listOf(FAILED);
 export const listOfLink = (params: URLSearchParams) =>
   ([MEETINGS, NEEDS_YOU, FAILED] as const).find(part => part === params.get(LIST_OF));
 
+const NEWS_FROM = 'newsFrom';
+const NEWS_TO = 'newsTo';
+/** The chats that ended or began to wait in this time. */
+export const chatsWithNews = ({ from, to }: { from: number; to: number }): string =>
+  `${START}?${new URLSearchParams({ [NEWS_FROM]: String(from), [NEWS_TO]: String(to) })}`;
+export function newsOfLink(params: URLSearchParams): { newsFrom: number; newsTo: number } | undefined {
+  const [newsFrom, newsTo] = [NEWS_FROM, NEWS_TO].map(name => Number(params.get(name)));
+  return newsFrom && newsTo ? { newsFrom, newsTo } : undefined;
+}
+
 const WITH_MEETING = 'meeting';
 /** Where a meeting is set up. An agent with memory takes part in it already. */
 export const newMeeting = (agentWithMemory = ''): string => `${START}?${new URLSearchParams({ [WITH_MEETING]: agentWithMemory })}`;
