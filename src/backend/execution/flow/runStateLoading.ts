@@ -6,7 +6,7 @@ import {
 } from '@/backend/execution/extensions';
 import { createLogger } from '@/utils/logger';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
-import { recoverMessagesFromLog } from '@/backend/execution/flow/conversationLog';
+import { learnLoadedChat, recoverMessagesFromLog } from '@/backend/execution/flow/conversationLog';
 import { SharedState } from '@/backend/execution/flow/types';
 import { loadConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { StorageKey } from '@/shared/types/storage';
@@ -80,6 +80,7 @@ export async function loadRunState(
         const settled = await takeOverInterruptedRun(storageKey, loadedState);
         if (!settled) throw new ChatWorksElsewhereError();
         loadedState = settled;
+        await learnLoadedChat(loadedState);
         FlowExecutor.conversationStates.set(effectiveConvId, loadedState);
       }
     } else {

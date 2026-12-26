@@ -36,6 +36,7 @@ export class LoggedMessages {
 
   /** Learns in short turns where each message stands. The first question would find it out in one go. */
   async learnPlaces(): Promise<this> {
+    if (this.indexById) return this;
     const places = new Map<string, number>();
     await inShortTurns(this.messages, (message, index) => { if (message?.id) places.set(message.id, index); });
     this.indexById = places;

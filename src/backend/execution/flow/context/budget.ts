@@ -1,7 +1,7 @@
 import type OpenAI from 'openai';
 import { resolveModelAdapter, type ModelAdapter, type ModelProvider } from '@/shared/types/model/provider';
 import { effectiveInputBudget } from '../handlers/contextWindowFit';
-import { estimateWireInputTokens } from '../handlers/wireTokenEstimate';
+import { wireInputEstimator } from '../handlers/wireTokenEstimate';
 import {
   ANTIGRAVITY_TARGET_INPUT_CHARS,
   estimateAntigravityInputCharacters,
@@ -47,12 +47,12 @@ export function resolveContextBudget(
   tools: OpenAI.ChatCompletionFunctionTool[] | undefined,
   maxTokens: number | undefined,
 ): ContextBudget {
-  const wireModel = { provider: model.provider, adapter: model.adapter, name: model.name ?? '' } as Parameters<typeof estimateWireInputTokens>[2];
+  const wireModel = { provider: model.provider, adapter: model.adapter, name: model.name ?? '' } as Parameters<typeof wireInputEstimator>[1];
   const window = effectiveInputBudget(model.id, model.contextWindow ?? UNKNOWN_WINDOW_TOKENS, maxTokens);
   const limits: BudgetLimit[] = [{
     name: 'model-window',
     limit: Math.max(1, window ?? UNKNOWN_WINDOW_TOKENS),
-    measure: messages => estimateWireInputTokens(messages, tools, wireModel),
+    measure: wireInputEstimator(tools, wireModel),
   }];
   const route = resolveModelAdapter(model.provider, model.adapter);
   if (route === 'antigravity-cli') {

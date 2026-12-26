@@ -112,13 +112,18 @@ export function standingRule(id: string, text: string): StandingRule {
   return { id, text, ...(prohibitsOrPermits(text) ? { prohibitsOrPermits: true as const } : {}) };
 }
 
+/** A message of the person that says how to work from now on. */
+export function setsLastingRule(message: FlujoChatMessage): boolean {
+  return isTurnStart(message) && Boolean(classifyStandingInstruction(message));
+}
+
 /** User messages that set lasting rules, newest last, each rule once. */
 export function ruleCandidates(messages: readonly FlujoChatMessage[]): StandingRule[] {
   const seen = new Set<string>();
   const rules: StandingRule[] = [];
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index];
-    if (!isTurnStart(message) || !classifyStandingInstruction(message)) continue;
+    if (!setsLastingRule(message)) continue;
     const text = clip(oneLine(messageText(message)), 4_000, 'the archive');
     const key = ruleKey(text);
     if (!key || seen.has(key)) continue;

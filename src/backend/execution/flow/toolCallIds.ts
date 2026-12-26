@@ -5,7 +5,7 @@ import { parseToolArgs } from '@/backend/services/model/adapters/messageUtils';
 import type { ModelStreamDelta } from '@/backend/services/model/adapters/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { FlujoFunctionToolCall } from '@/shared/types/openai';
-import { LookedThrough, PlacesInChats, resultsInChat } from './grownChat';
+import { callsInChat, LookedThrough, resultsInChat } from './grownChat';
 import { isHandoffToolCall } from './stagedHandoff';
 import type { SharedState } from './types';
 
@@ -34,11 +34,9 @@ function createIdClaimer(isUsed: (id: string) => boolean) {
   };
 }
 
-const callsInChats = new PlacesInChats(message => message.role === 'assistant' ? (message.tool_calls ?? []).map(({ id }) => id) : []);
-
 /** Tells where an id stands first. Also that of a result whose call is gone: a new call with that id would look answered. */
 function placeOfCallIn(messages: readonly FlujoChatMessage[]): (id: string) => number {
-  const calls = callsInChats.of(messages), results = resultsInChat(messages);
+  const calls = callsInChat(messages), results = resultsInChat(messages);
   return id => Math.min(calls.get(id) ?? Infinity, results.get(id) ?? Infinity);
 }
 
@@ -158,6 +156,12 @@ export function withOwnToolCallIds(messages: FlujoChatMessage[], start = 0): Flu
 
 const chatsWithOwnIds = new LookedThrough();
 
+/** No call or result before this message has the id of one of its calls. */
+function hasOwnCallIds({ role, tool_calls: calls }: FlujoChatMessage, index: number, placeOf: (id: string) => number): boolean {
+  if (role !== 'assistant' || !calls?.length) return true;
+  return new Set(calls.map(({ id }) => id)).size === calls.length && calls.every(({ id }) => id && placeOf(id) === index);
+}
+
 function startOfTurn(messages: readonly FlujoChatMessage[], index: number): number {
   while (index > 0 && messages[index]?.role !== 'user') index--;
   return index;
@@ -206,12 +210,16 @@ export function parkedToolCallIds(state: SharedState): Set<string> {
  */
 export function giveToolCallsOwnIds(state: SharedState): void {
   if (answersOpenToolCallsItself(state) || parkedToolCallIds(state).size > 0) return;
-  const messages = state.messages ?? [], known = chatsWithOwnIds.count(messages);
-  if (known === messages.length) return;
-  const start = startOfTurn(messages, known);
-  const turns = messages.slice(start), kept = withoutHandoffCopies(turns);
-  state.messages = withOwnToolCallIds(kept === turns ? messages : [...messages.slice(0, start), ...kept], start);
-  chatsWithOwnIds.note(state.messages);
+  const messages = state.messages ?? [];
+  const placeOf = placeOfCallIn(messages);
+  let known = chatsWithOwnIds.count(messages);
+  while (known < messages.length && hasOwnCallIds(messages[known], known, placeOf)) known++;
+  if (known < messages.length) {
+    const start = startOfTurn(messages, known);
+    const turns = messages.slice(start), kept = withoutHandoffCopies(turns);
+    state.messages = withOwnToolCallIds(kept === turns ? messages : [...messages.slice(0, start), ...kept], start);
+  }
+  chatsWithOwnIds.note(state.messages ?? messages);
 }
 
 const chatsWithAnswers = new LookedThrough();

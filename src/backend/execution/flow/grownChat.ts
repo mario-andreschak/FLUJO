@@ -1,5 +1,6 @@
 // A chat only grows, and a finished message never changes. Whoever looks through one again and again looks only at what came since.
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import { inShortTurns } from '@/utils/shortTurn';
 
 type Messages = readonly FlujoChatMessage[];
 
@@ -40,19 +41,38 @@ export class PlacesInChats {
     for (const gone of seen.slice(same)) {
       for (const name of this.namesOf(gone)) if ((places.get(name) ?? -1) >= same) places.delete(name);
     }
-    for (let index = same; index < messages.length; index++) {
-      for (const name of this.namesOf(messages[index])) if (!places.has(name)) places.set(name, index);
-    }
+    for (let index = same; index < messages.length; index++) this.note(places, messages[index], index);
     this.chats.set(messages[0], { messages: messages.slice(), places });
     return places;
+  }
+
+  private note(places: Map<string, number>, message: FlujoChatMessage, index: number): void {
+    for (const name of this.namesOf(message)) if (!places.has(name)) places.set(name, index);
+  }
+
+  /** The first question would look through a whole chat in one go. This does it in short turns. */
+  async learn(messages: Messages): Promise<void> {
+    if (messages.length === 0 || this.chats.has(messages[0])) return;
+    const learned = { messages: messages.slice(), places: new Map<string, number>() };
+    await inShortTurns(learned.messages, (message, index) => this.note(learned.places, message, index));
+    this.chats.set(messages[0], learned);
   }
 }
 
 const ids = new PlacesInChats(({ id }) => id ? [id] : []);
 const results = new PlacesInChats((message) => message.role === 'tool' && message.tool_call_id ? [message.tool_call_id] : []);
 
+const calls = new PlacesInChats((message) => message.role === 'assistant' ? (message.tool_calls ?? []).map(({ id }) => id) : []);
+
 /** Where the message with an id stands. */
 export const placesInChat = (messages: Messages) => ids.of(messages);
 
 /** Where the result of a tool call stands, by the id of the call. */
 export const resultsInChat = (messages: Messages) => results.of(messages);
+
+/** Where a tool call stands, by its id. */
+export const callsInChat = (messages: Messages) => calls.of(messages);
+
+export async function learnChat(messages: Messages): Promise<void> {
+  for (const places of [ids, results, calls]) await places.learn(messages);
+}

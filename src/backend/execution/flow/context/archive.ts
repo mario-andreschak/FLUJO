@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import { shortTurn } from '@/utils/shortTurn';
 import { toolCalls } from './turns';
 
 /** `read_resource` search reads each stored file with a 16 MiB ceiling; smaller leaves keep every read well inside it. */
@@ -62,8 +63,8 @@ function slices(text: string, maxBytes: number): string[] {
   return out.length ? out : [''];
 }
 
-/** A chat message as archive entries: itself, or its text in parts when it is larger than a leaf. */
-export function archiveEntries(message: FlujoChatMessage): ArchiveEntry[] {
+/** A chat message as archive entries, each with its size: itself, or its text in parts when it is larger than a leaf. */
+function archiveEntries(message: FlujoChatMessage): Array<{ entry: ArchiveEntry; size: number }> {
   const whole: ArchiveEntry = {
     id: message.id,
     role: message.role,
@@ -73,30 +74,36 @@ export function archiveEntries(message: FlujoChatMessage): ArchiveEntry[] {
     ...(message.timestamp ? { timestamp: message.timestamp } : {}),
   };
   const budget = MAX_LEAF_BYTES - 1_024;
-  if (bytesOf(whole) <= budget) return [whole];
-  return slices(flatText(message), budget - 512).map((content, part) => ({
-    id: message.id,
-    role: message.role,
-    content,
-    ...(message.role === 'tool' ? { tool_call_id: message.tool_call_id } : {}),
-    ...(message.timestamp ? { timestamp: message.timestamp } : {}),
-    part,
-  }));
+  const size = bytesOf(whole);
+  if (size <= budget) return [{ entry: whole, size }];
+  return slices(flatText(message), budget - 512).map((content, part) => {
+    const entry = {
+      id: message.id,
+      role: message.role,
+      content,
+      ...(message.role === 'tool' ? { tool_call_id: message.tool_call_id } : {}),
+      ...(message.timestamp ? { timestamp: message.timestamp } : {}),
+      part,
+    };
+    return { entry, size: bytesOf(entry) };
+  });
 }
 
-async function writeLeaves(entries: readonly ArchiveEntry[], persist: PersistArchiveNode): Promise<ArchiveNode[]> {
+async function writeLeaves(messages: readonly FlujoChatMessage[], persist: PersistArchiveNode): Promise<ArchiveNode[]> {
   const leaves: ArchiveNode[] = [];
   let chunk: ArchiveEntry[] = [];
   let bytes = 2;
-  for (const entry of entries) {
-    const size = bytesOf(entry);
-    if (chunk.length && bytes + size > MAX_LEAF_BYTES) {
-      leaves.push(await persist(chunk, chunk.length));
-      chunk = [];
-      bytes = 2;
+  for (const message of messages) {
+    await shortTurn();
+    for (const { entry, size } of archiveEntries(message)) {
+      if (chunk.length && bytes + size > MAX_LEAF_BYTES) {
+        leaves.push(await persist(chunk, chunk.length));
+        chunk = [];
+        bytes = 2;
+      }
+      chunk.push(entry);
+      bytes += size;
     }
-    chunk.push(entry);
-    bytes += size;
   }
   if (chunk.length) leaves.push(await persist(chunk, chunk.length));
   return leaves;
@@ -114,7 +121,7 @@ async function parentsOf(nodes: readonly ArchiveNode[], persist: PersistArchiveN
 
 /** Messages as one balanced tree, at most 32 children per node. */
 export async function writeArchiveTree(messages: readonly FlujoChatMessage[], persist: PersistArchiveNode): Promise<ArchiveNode | undefined> {
-  let nodes = await writeLeaves(messages.flatMap(archiveEntries), persist);
+  let nodes = await writeLeaves(messages, persist);
   if (!nodes.length) return undefined;
   while (nodes.length > 1) nodes = await parentsOf(nodes, persist);
   return nodes[0];

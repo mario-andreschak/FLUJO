@@ -31,7 +31,7 @@ import { traceSpan } from './turnTrace';
 import { isStorageError } from '@/utils/durableSave';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { freezeFinishedMessages } from './conversationMessages';
-import { LookedThrough, placesInChat, resultsInChat, sameAtStart } from './grownChat';
+import { learnChat, LookedThrough, placesInChat, resultsInChat, sameAtStart } from './grownChat';
 import {
   chatHistory,
   displayedMessage,
@@ -859,6 +859,15 @@ function messageSignature(m: FlujoChatMessage): string {
 }
 
 const chatsInTheLog = new LookedThrough();
+
+/** What a run asks of its chat first is learned in short turns after a load. */
+export async function learnLoadedChat(state: SharedState): Promise<void> {
+  const { messages = [] } = state;
+  await learnChat(messages);
+  const { logged, holdsChat } = chatHistory(state);
+  await logged.learnPlaces();
+  if (holdsChat) chatsInTheLog.note(messages);
+}
 
 /**
  * Turn-start reconcile: bring the log in line with the state's just-configured
