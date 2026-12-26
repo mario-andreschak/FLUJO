@@ -3,7 +3,7 @@ import type { PersonaApps } from '@/backend/services/enduringAgents/personaCopy'
 import type { MemoryItem } from '@/shared/types/enduringAgent';
 import type { MachineChangeKind, MachineChangeView } from '@/shared/types/fleet';
 import { MCP_SIGN_IN_FIELDS } from '@/backend/services/sharedItems/secrets';
-import { shadowRepoService, type FileVersions } from '@/backend/services/snapshot/ShadowRepoService';
+import { askEarlierFiles, type Selection } from '@/backend/services/earlierFiles/earlierFilesWorker';
 import { deleteCollectionItem, listCollectionItems, loadCollectionItem, runInWriteChain, saveCollectionItem } from '@/utils/storage/backend';
 import { createLogger } from '@/utils/logger';
 import { linkedMachineAtWork } from './fleetCaller';
@@ -37,13 +37,15 @@ export interface MachineChange {
   itemId: string;
   name: string;
   /**
-   * The item before the first change, as it was stored, or null for a new one. `files`: the id of a saved state that
-   * holds each changed file as it was just before this work first touched it.
+   * The item before the first change, as it was stored, or null for a new one. `files`: the first call that changed
+   * something there (`services/earlierFiles`); FLUJO 3.52 and older noted a saved state of the folder and `files`.
    */
   before: unknown;
   deleted?: true;
   parts?: PersonaParts;
-  files?: FileVersions[];
+  files?: Array<{ path: string; was: string | null; now: string | null }>;
+  /** The others are settled. */
+  left?: string[];
   by: MachineChangeView['by'];
 }
 
@@ -161,47 +163,33 @@ export async function notePersonaParts({ itemId, name, settings }: { itemId: str
   }
 }
 
-/**
- * Called after the work of a linked machine changed files in the project folder `root`. A file the person changed since
- * that work last touched it starts anew, as an item does when the person saves it: how they left it is what comes back.
- */
-export async function noteFileChanges(root: string, changed: readonly FileVersions[]): Promise<void> {
-  const machineId = linkedMachineAtWork();
-  if (!machineId || changed.length === 0) return;
-  const id = recordId('files', root);
-  try {
-    await inChangeQueue(async () => {
-      const noted = await readChange(id);
-      const earlier = noted && await shadowRepoService.isAvailable(root, String(noted.before)) ? noted : null;
-      const files = new Map(earlier?.files?.map(file => [file.path, file]));
-      const added: FileVersions[] = [];
-      for (const file of changed) {
-        const first = files.get(file.path);
-        const goesOn = first?.now === file.was;
-        const was = first && goesOn ? first.was : file.was;
-        if (was === file.now) files.delete(file.path);
-        else files.set(file.path, { ...file, was });
-        if (!goesOn && was !== file.now) added.push(file);
-      }
-      if (files.size === 0) {
-        await deleteCollectionItem(COLLECTION, id);
-        return;
-      }
-      const save = (state: string) => saveChange({
-        kind: 'files', itemId: root, name: root.split(/[\\/]/).filter(Boolean).at(-1) ?? root,
-        before: state, files: [...files.values()],
-      }, earlier?.by ?? [], machineId);
-      if (earlier && added.length === 0) await save(String(earlier.before));
-      else await shadowRepoService.addToState(root, earlier ? String(earlier.before) : null, added, save);
-    });
-  } catch (error) {
-    log.warn(`Could not note who changed files in ${root}`, error);
-  }
+/** What linked machines changed in the folder of this change since the person last looked. */
+export async function filesOfMachines({ itemId, before, files = [], by }: MachineChange): Promise<Extract<Selection, { machine: true }>> {
+  const { takeOverMachineChange } = await import('@/backend/services/earlierFiles/oldFileStates');
+  const from = typeof before === 'number' ? before : await takeOverMachineChange(itemId, String(before), files, by[0].machineId, by[0].at);
+  return { machine: true, folder: itemId, from };
 }
 
-/** The saved states that notes about changed files need. */
-export async function notedFileStates(): Promise<string[]> {
-  return (await listCollectionItems<MachineChange>(COLLECTION)).filter(change => change.kind === 'files').map(change => String(change.before));
+/** Called after a call of a linked machine's work changed files in `folder`. */
+export async function noteFileChanges(folder: string, call: number): Promise<void> {
+  const machineId = linkedMachineAtWork();
+  if (!machineId) return;
+  const id = recordId('files', folder);
+  try {
+    await inChangeQueue(async () => {
+      const earlier = await readChange(id);
+      const selection: Selection = earlier ? await filesOfMachines(earlier) : { machine: true, folder, from: call };
+      const { files } = await askEarlierFiles('list', { selection });
+      if (files.length === 0) await deleteCollectionItem(COLLECTION, id);
+      else {
+        await saveChange({
+          kind: 'files', itemId: folder, name: folder.split(/[\\/]/).filter(Boolean).at(-1) ?? folder, before: selection.from,
+        }, earlier?.by ?? [], machineId);
+      }
+    });
+  } catch (error) {
+    log.warn(`Could not note who changed files in ${folder}`, error);
+  }
 }
 
 /** The change `id` names, or null when there is none (any more). */
@@ -216,11 +204,10 @@ export async function itemChangedBy(kind: MachineChangeKind, itemId: string): Pr
 }
 
 /** The other files of a change are settled. */
-export async function keepOnlyFiles(id: string, paths: readonly string[]): Promise<void> {
+export async function keepOnlyFiles(id: string, left: string[]): Promise<void> {
   await inChangeQueue(async () => {
     const change = await readChange(id);
-    const files = change?.files?.filter(file => paths.includes(file.path));
-    if (change) await saveCollectionItem<MachineChange>(COLLECTION, id, { ...change, files });
+    if (change) await saveCollectionItem<MachineChange>(COLLECTION, id, { ...change, left });
   });
 }
 
@@ -232,9 +219,8 @@ export async function forgetMachineChanges(kind: MachineChangeKind, itemIds: rea
 }
 
 export async function machineChangeView(change: MachineChange): Promise<MachineChangeView> {
-  const { goesOnIn } = await import('@/backend/services/snapshot/toolCallFiles');
   return {
-    ...(change.kind === 'files' && goesOnIn(change.itemId) ? { goesOn: true } : {}),
+    ...(change.kind === 'files' ? { goesOn: await askEarlierFiles('isAtWork', { folder: change.itemId }) } : {}),
     id: change.id, kind: change.kind, itemId: change.itemId, name: change.name, what: whatChanged(change),
     by: await Promise.all(change.by.map(async entry => ({ ...entry, name: await machineName(entry.machineId) ?? entry.name }))),
   };

@@ -97,6 +97,27 @@ describe('filesystem creation permissions', () => {
     expect(await fs.readFile(file, 'utf8')).toBe('\uFEFFfirst\r\nchanged\r\n');
   });
 
+  it.each(operations.slice(1).flatMap(([name, tool, args]) => ['UTF-16LE', 'UTF-16BE'].map(writing => [name, writing, tool, args] as const)))('keeps %s of a text in %s in that writing', async (name, writing, tool, args) => {
+    const bytesOf = (text: string) => {
+      const bytes = Buffer.from(`\uFEFF${text}`, 'utf16le');
+      return writing === 'UTF-16BE' ? bytes.swap16() : bytes;
+    };
+    await fs.writeFile(file, bytesOf('first\r\nsecond\r\nGrüße'));
+    const read = JSON.parse(((await filesystemCallTool('read_file', { path: file })).content as Array<{ text: string }>)[0].text) as { contentHash: string };
+    expect(await filesystemCallTool(tool, { path: file, expectedHash: read.contentHash, ...args, ...(name === 'diff edit' ? { diff: '@@ -1,3 +1,3 @@\n first\n-second\n+changed\n Grüße' } : {}) })).not.toMatchObject({ isError: true });
+    const after = { append: 'first\r\nsecond\r\nGrüße\r\nchanged', insert: 'first\r\nchanged\r\nsecond\r\nGrüße' }[name] ?? 'first\r\nchanged\r\nGrüße';
+    expect((await fs.readFile(file)).equals(bytesOf(after))).toBe(true);
+  });
+
+  posixIt('does not add to a file it cannot read, which would leave only the new text', async () => {
+    await fs.writeFile(file, 'first\n');
+    jest.spyOn(fs, 'readFile').mockRejectedValue(Object.assign(new Error('EIO: i/o error, read'), { code: 'EIO' }));
+    const result = await filesystemCallTool('write_file', { path: file, content: 'changed', mode: 'append' });
+    jest.restoreAllMocks();
+    expect(result.isError).toBe(true);
+    expect(await fs.readFile(file, 'utf8')).toBe('first\n');
+  });
+
   it.each(operations.filter(([, , args]) => 'edits' in args || 'diff' in args))('keeps stale expectedHash rejection for %s', async (_name, tool, args) => {
     await fs.writeFile(file, 'first\nsecond\n', { mode: 0o600 });
     const staleHash = createHash('sha256').update('old content').digest('hex');

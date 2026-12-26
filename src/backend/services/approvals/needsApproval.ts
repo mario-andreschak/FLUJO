@@ -2,7 +2,9 @@
 // and automation (docs/architecture/approval-levels.md).
 import path from 'node:path';
 import { flujoToolIsAbout, whatFlujoToolDoes } from '@/shared/flujoTools';
-import { APPROVAL_LEVELS, type ApprovalLevel, type AskedKind, type PermissionScope } from '@/shared/types/approval';
+import type { LostFiles } from '@/backend/services/earlierFiles/earlierFilesWorker';
+import { APPROVAL_LEVELS, type ApprovalLevel, type AskedCall, type AskedKind, type PermissionScope } from '@/shared/types/approval';
+import type { FileFate } from '@/shared/types/earlierFiles';
 import { changesWhatRuns, HOLDS_VARIABLES, lastingPattern, lineEffects, type Effect } from './commandRules';
 import { SOME_FOLDER, type ShellGrammar, type Word } from './shellLine';
 
@@ -33,13 +35,14 @@ export interface ChatPlace {
   exists(file: string): Promise<boolean>;
   /** The names of the folders in a folder, and of the links, which may lead to one; `undefined` when nobody can tell. */
   foldersIn(folder: string): Promise<string[] | undefined>;
+  /** Of what is about to be deleted, what FLUJO could not bring back. */
+  goneForGood(files: TouchedFiles['files']): Promise<LostFiles | undefined>;
   /** The port FLUJO itself answers on. */
   ownPort?: string;
 }
 
-export interface Question {
+export interface Question extends Pick<AskedCall, 'about' | 'lost'> {
   reason: AskedKind;
-  about?: string;
   /** What of it can be allowed for good. Missing: it is asked every time. */
   lasting?: { only?: string };
 }
@@ -84,7 +87,7 @@ const SECRET_FOLDERS = ['.ssh', '.aws', '.gnupg', '.kube', '.azure'];
 const SECRET_NAMES = [...SECRET_FOLDERS, '.env', '.env.local', 'prod.env', '.npmrc', '.netrc', '.git-credentials', 'id_rsa', 'id_ed25519', 'credentials.json'];
 
 /** Like `.e*`. One that nobody can read, like `[z-a]`, fits everything. */
-function patternOf(step: string): RegExp {
+export function patternOf(step: string): RegExp {
   const readable = `^${step.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*+/g, '.*').replace(/\?/g, '.').replace(/\[!/g, '[^')}$`.replace(/\[(?![^\]]*\])/g, '\\[');
   try {
     return new RegExp(readable, 'i');
@@ -111,6 +114,9 @@ function isSecret(word: string): boolean {
 /** A repository keeps here where a push goes, and programs that git runs by itself. */
 const DECIDES_FOR_GIT = /[\\/]\.git[\\/](.*[\\/])?(config(\.worktree)?|hooks)([\\/]|$)/i;
 
+/** What of a command line says by itself which files it changes. */
+const HAS_NAMED_ALL = new Set<Effect['kind']>(['delete', 'change', 'read', 'names', 'goTo', 'goesOn', 'open', 'close', 'block', 'loop', 'end']);
+
 const NO_FILE = /^(\/dev\/(null|stdout|stderr|stdin|tty|fd\/\d)|nul|con|\$null|-)$/i;
 
 const holds = (paths: path.PlatformPath, folder: string, file: string): boolean => {
@@ -121,6 +127,19 @@ const holds = (paths: path.PlatformPath, folder: string, file: string): boolean 
 /** Signing in, paying and handing out secrets is asked every time. */
 const EVERY_TIME = new Set<AskedKind>(['secret', 'signIn', 'appPay']);
 
+/** What a call changes, as far as its arguments say it. */
+export interface TouchedFiles {
+  /**
+   * Whole paths. The last step of one can be a pattern such as `*.txt`; `isDeep`: also in the folders below.
+   * `isTarget`: what the call moves gets this name, or lies in it when it is a folder.
+   */
+  files: Array<{ file: string; how: FileFate; isDeep?: boolean; isTarget?: boolean }>;
+  /** Where its commands run. */
+  folders: string[];
+  /** It runs something that can change more than it names. */
+  isOpenEnded: boolean;
+}
+
 type Folder = string | undefined;
 /** The folders a line may be in now, and the ones it may have been in since the running chain of commands began. */
 interface Whereabouts { folders: Folder[]; before: Folder[] }
@@ -129,6 +148,8 @@ const together = (...folders: Folder[][]): Folder[] => [...new Set(folders.flat(
 class EffectReader {
   private readonly path: path.PlatformPath;
   readonly questions: Question[] = [];
+  readonly touched: TouchedFiles = { files: [], folders: [], isOpenEnded: false };
+  private readonly deleted: TouchedFiles['files'] = [];
   /** The most folders a pattern has found. */
   private mostFound = 0;
 
@@ -149,6 +170,10 @@ class EffectReader {
     let now: Whereabouts = { folders: start, before: start };
     const outer: Array<Whereabouts & { at: number }> = [];
     for (const [at, effect] of effects.entries()) {
+      if (!HAS_NAMED_ALL.has(effect.kind)) {
+        this.touched.isOpenEnded = true;
+        this.touched.folders.push(...now.folders.filter((folder) => folder !== undefined));
+      }
       switch (effect.kind) {
         case 'open': case 'block': case 'loop': {
           outer.push({ ...now, at });
@@ -175,7 +200,7 @@ class EffectReader {
         case 'downloads': break;
         case 'runsPackage': for (const folder of now.folders) await this.runsPackage(effect.name, folder); break;
         case 'read': case 'names': for (const folder of now.folders) await this.reads(effect.path, folder, effect.kind === 'names'); break;
-        default: for (const folder of now.folders) await this.touches(effect.kind, effect.path, folder);
+        default: for (const folder of now.folders) await this.touches(effect.kind, effect.path, folder, effect.kind === 'runs' ? {} : effect);
       }
     }
   }
@@ -269,11 +294,30 @@ class EffectReader {
     return only === undefined ? undefined : { only };
   }
 
-  async touches(kind: 'delete' | 'change' | 'runs', word: Word, folder: Folder): Promise<void> {
+  async touches(kind: 'delete' | 'change' | 'runs', word: Word, folder: Folder, { isMoved, isTarget, isDeep }: { isMoved?: boolean; isTarget?: boolean; isDeep?: boolean } = {}): Promise<void> {
     if (kind === 'change' && word !== undefined && NO_FILE.test(word)) return;
     // Some shells find the folder above with `.*`.
     const isAbove = word === '-' || /^\.{1,2}[*?[]/.test((word ?? '').split(/[\\/]/).at(-1)!);
-    for (const real of isAbove ? [undefined] : await this.places(word, folder)) this.touchesPlace(kind, word, real);
+    const places = isAbove ? [undefined] : await this.places(word, folder);
+    if (kind !== 'runs') this.notes(isAbove ? places : [...places, await this.written(word, folder)], { how: kind === 'delete' ? 'deleted' : isMoved ? 'moved' : 'changed', isTarget, isDeep });
+    if (kind === 'delete') this.deleted.push(...together(places).flatMap((file) => file === undefined ? [] : [{ file, how: 'deleted' as const, isDeep }]));
+    for (const real of places) this.touchesPlace(kind, word, real);
+  }
+
+  /** What matters about it; first, when something would be gone for good. */
+  async answer(): Promise<Question[]> {
+    const gone = this.deleted.length > 0 ? await this.place.goneForGood(this.deleted) : undefined;
+    if (!gone) return this.questions;
+    const { folder } = this.place;
+    const { path: file, count, isWhole } = gone;
+    const about = folder !== undefined && holds(this.path, folder, file) && this.path.relative(folder, file);
+    return [{ reason: 'deleteForGood', about: about || file, lost: { count, isWhole } }, ...this.questions];
+  }
+
+  /** Where a path leads to and where it stands: a link can be deleted, and so can what it leads to. */
+  private notes(places: Folder[], how: Omit<TouchedFiles['files'][number], 'file'>): void {
+    this.touched.isOpenEnded ||= places.includes(undefined);
+    for (const file of together(places)) if (file) this.touched.files.push({ file, ...how });
   }
 
   private touchesPlace(kind: 'delete' | 'change' | 'runs', word: Word, real: Folder): void {
@@ -330,6 +374,20 @@ function lastingCommand({ args }: ToolAction, { isWindows, start }: ChatPlace): 
   return only ? { only } : undefined;
 }
 
+async function readCommand(action: ToolAction, place: ChatPlace): Promise<EffectReader> {
+  const { args } = action;
+  const command = textOf(args.command) ?? '';
+  const reader = new EffectReader(place, lastingCommand(action, place));
+  const start = args.cwd === undefined ? place.start : await reader.really(pathOf(args.cwd), place.start);
+  if (start) reader.touched.folders.push(start);
+  for (const name of args.env && typeof args.env === 'object' ? Object.keys(args.env) : []) {
+    if (changesWhatRuns(name)) reader.questions.push({ reason: 'unclear', about: name });
+  }
+  if (args.outputFile !== undefined) await reader.touches('change', pathOf(args.outputFile), start);
+  for (const grammar of grammarsOf(args.shell, command, place.isWindows)) await reader.read(lineEffects(command, grammar), [start]);
+  return reader;
+}
+
 async function shellQuestions(action: ToolAction, place: ChatPlace): Promise<Question[]> {
   const { tool, args } = action;
   if (SHELL_TYPES.has(tool)) return [{ reason: 'typing', about: textOf(args.data) ?? textOf(args.input) ?? textOf(args.text) }];
@@ -337,27 +395,29 @@ async function shellQuestions(action: ToolAction, place: ChatPlace): Promise<Que
   if (!SHELL_RUNS.has(tool)) return [{ reason: 'appUnknown', lasting: {} }];
   if (args.command !== undefined && textOf(args.command) === undefined) return [{ reason: 'unclear', about: 'command' }];
   const command = textOf(args.command) ?? '';
-  const grammars = grammarsOf(args.shell, command, place.isWindows);
-  const reader = new EffectReader(place, lastingCommand(action, place));
-  const start = [args.cwd === undefined ? place.start : await reader.really(pathOf(args.cwd), place.start)];
-  for (const name of args.env && typeof args.env === 'object' ? Object.keys(args.env) : []) {
-    if (changesWhatRuns(name)) reader.questions.push({ reason: 'unclear', about: name });
-  }
-  if (args.outputFile !== undefined) await reader.touches('change', pathOf(args.outputFile), start[0]);
-  for (const grammar of grammars) await reader.read(lineEffects(command, grammar), start);
-  return reader.questions.map((question) => question.reason === 'unclear' && !question.about ? { reason: 'unclear', about: command.trim().split(/\s/, 1)[0] } : question);
+  const reader = await readCommand(action, place);
+  return (await reader.answer()).map((question) => question.reason === 'unclear' && !question.about ? { reason: 'unclear', about: command.trim().split(/\s/, 1)[0] } : question);
 }
 
-async function fileQuestions({ tool, args, readOnly }: ToolAction, place: ChatPlace): Promise<Question[]> {
+async function readFileCall({ tool, args, readOnly }: ToolAction, place: ChatPlace): Promise<EffectReader> {
   const reader = new EffectReader(place, {});
   const named = (names: string[]) => names.flatMap((name) => args[name] === undefined ? [] : [args[name]].flat().map(pathOf));
-  const changed = named(['path', 'paths', 'source', 'from', 'destination', 'to', 'target']);
+  const targets = named(['destination', 'to', 'target']);
+  const changed = [...named(['path', 'paths', 'source', 'from']), ...targets];
   if (['read_file', 'get_file_info', 'search', 'list_dir', 'dir_tree', 'file_browser_ui', 'get_allowed_directories'].includes(tool)) {
     for (const file of named(['path', 'paths'])) await reader.reads(file, place.start);
   } else if (['write_file', 'edit_file', 'create_directory', 'move', 'delete'].includes(tool)) {
-    for (const file of changed.length > 0 ? changed : [undefined]) await reader.touches(tool === 'delete' ? 'delete' : 'change', file, place.start);
+    for (const file of changed.length > 0 ? changed : [undefined]) await reader.touches(tool === 'delete' ? 'delete' : 'change', file, place.start, tool === 'move' ? { [targets.includes(file) ? 'isTarget' : 'isMoved']: true } : {});
   } else if (!readOnly) reader.questions.push({ reason: 'appUnknown' });
-  return reader.questions;
+  return reader;
+}
+
+/** What a call of FLUJO's own apps for files and commands changes; `undefined` when it changes nothing. */
+export async function filesTouchedBy(action: ToolAction, place: ChatPlace): Promise<TouchedFiles | undefined> {
+  const { kind, tool } = action;
+  if (kind === 'files') return (await readFileCall(action, place)).touched;
+  if (SHELL_TYPES.has(tool)) return { files: [], folders: [place.start], isOpenEnded: true };
+  return SHELL_RUNS.has(tool) ? (await readCommand(action, place)).touched : undefined;
 }
 
 /** The browser app shows the files of this computer too. */
@@ -393,7 +453,7 @@ async function questionsOf(action: ToolAction, place: ChatPlace): Promise<Questi
   switch (action.kind) {
     case 'own': return [];
     case 'shell': return shellQuestions(action, place);
-    case 'files': return fileQuestions(action, place);
+    case 'files': return (await readFileCall(action, place)).answer();
     case 'browser': return browserQuestions(action, place);
     case 'flujo': return flujoQuestions(action);
     default: return appQuestion(action);
@@ -425,7 +485,7 @@ export async function needsApproval(
   const every = (): Question => ({ reason: 'every', lasting: action.kind === 'shell' ? lastingCommand(action, place) : {} });
   const asked = (at: ApprovalLevel): Question[] => at === 'never' ? [] : matters.length > 0 || at === 'matters' ? matters : [every()];
   const [demanded] = asked(atLeast);
-  if (demanded) return { ask: true, isDemanded: true, question: { reason: demanded.reason, ...(demanded.about ? { about: demanded.about } : {}) } };
+  if (demanded) return { ask: true, isDemanded: true, question: { reason: demanded.reason, ...(demanded.about ? { about: demanded.about } : {}), ...(demanded.lost ? { lost: demanded.lost } : {}) } };
   let changed: Question | undefined;
   for (const question of asked(level)) {
     const given = question.lasting && permissions.filter(({ reason, only }) => reason === question.reason && covers(only, question, place.isWindows));

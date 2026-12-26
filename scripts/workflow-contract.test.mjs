@@ -638,6 +638,13 @@ for (const [label, change, expected] of [
     const upload = journeyJob(files).steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
     upload.with.path = upload.with.path.split('\n').filter(line => !line.includes('/evidence/tool-approval-journey/')).join('\n');
   }, /tool approvals in the browser/],
+  ['a first-use job without the files journey', files => {
+    journeyJob(files).steps = journeyJob(files).steps.filter(step => step.run !== 'npm run journey:files');
+  }, /did to a folder/],
+  ['a files journey that drops its evidence', files => {
+    const upload = journeyJob(files).steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
+    upload.with.path = upload.with.path.split('\n').filter(line => !line.includes('/evidence/files-journey/')).join('\n');
+  }, /did to a folder/],
   ['a first-use job without the tool result size limit check', files => {
     journeyJob(files).steps = journeyJob(files).steps.filter(step => step.run !== 'npm run check:tool-result-limit');
   }, /tool result size limit/],

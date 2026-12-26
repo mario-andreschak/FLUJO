@@ -7,6 +7,8 @@ import { refreshMachineChanges, useAfterMachineChangeUndone } from '@/frontend/c
 import { eventLine } from '@/frontend/components/Fleet/problemWords';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { translate } from '@/frontend/i18n/messages';
+import type { ChangedLine } from '@/shared/types/earlierFiles';
+import { changedFile } from '../../helpers/changedFile';
 import type { FleetEvent, MachineChangeDetail, MachineChangeView } from '@/shared/types/fleet';
 
 const change = (extra: Partial<MachineChangeView> = {}): MachineChangeView => ({
@@ -32,17 +34,20 @@ beforeEach(() => {
   }) as unknown as typeof fetch;
 });
 
+const added = (text: string, number = 1): ChangedLine => ({ kind: 'added', text, number });
+const removed = (text: string, number = 1): ChangedLine => ({ kind: 'removed', text, number });
+
 const show = (node: React.ReactNode) => render(<I18nProvider>{node}</I18nProvider>);
 
 it('says that the work of the other machine still goes on, until it has ended', async () => {
   const files = { id: `files-${'b'.repeat(40)}`, kind: 'files', itemId: 'C:/garden', name: 'garden' } as const;
   changes = [change({ ...files, goesOn: true })];
-  shown = detail({ ...files, goesOn: true, values: [], patch: '' });
+  shown = detail({ ...files, goesOn: true, values: [], files: [] });
   const view = show(<MachineChangesList onNotice={jest.fn()} />);
   fireEvent.click(await screen.findByText(/^Changed by Studio PC, .* · still at work$/));
   expect(await screen.findByText(/^The work of Studio PC, or a program it started here, still goes on\./)).toBeInTheDocument();
   view.unmount();
-  shown = detail({ ...files, values: [], patch: '' });
+  shown = detail({ ...files, values: [], files: [] });
   show(<MachineChangesList onNotice={jest.fn()} />);
   fireEvent.click(await screen.findByText(/still at work$/));
   await waitFor(() => expect(screen.queryByText(/still goes on/)).toBeNull());
@@ -101,7 +106,7 @@ describe('the list on the Fleet page', () => {
   it('shows deleted items and folders too, and offers no undo when the earlier files are gone', async () => {
     const folder = change({ id: `files-${'b'.repeat(40)}`, kind: 'files', itemId: '/work/site', name: 'site' });
     changes = [change({ what: 'deleted' }), folder];
-    shown = { ...folder, values: [], canUndo: false, patch: '' };
+    shown = { ...folder, values: [], canUndo: false, files: [] };
     const onNotice = jest.fn();
     show(<MachineChangesList onNotice={onNotice} />);
     expect(await screen.findByText('Changed by other machines (2)')).toBeInTheDocument();
@@ -116,11 +121,11 @@ describe('the list on the Fleet page', () => {
   it('names the files that could not be put back, and tries them again', async () => {
     const folder = change({ id: `files-${'b'.repeat(40)}`, kind: 'files', itemId: '/work/site', name: 'site' });
     changes = [folder];
-    shown = { ...folder, values: [], canUndo: true, patch: '-old\n+new' };
+    shown = { ...folder, values: [], canUndo: true, files: [changedFile('page.html', { added: 1, removed: 1 })].map(file => ({ ...file, lines: [removed('old'), added('new')] })) };
     const onNotice = jest.fn();
     show(<MachineChangesList onNotice={onNotice} />);
     fireEvent.click(await screen.findByRole('button', { name: /Files in "site"/ }));
-    await screen.findByText('-old');
+    await screen.findByText('old');
     post.mockReturnValueOnce({ status: 200, body: { filesLeft: ['plan.docx'] } });
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(await screen.findByText(/^These files could not be put back: plan\.docx\. Another program/)).toBeInTheDocument();
@@ -130,15 +135,23 @@ describe('the list on the Fleet page', () => {
     expect(post).toHaveBeenCalledTimes(2);
   });
 
-  it('draws a very long difference in few pieces and says what else an undo of files takes back', async () => {
+  it('shows each file with what an undo does to it, and a very long difference piece by piece', async () => {
     const folder = change({ id: `files-${'b'.repeat(40)}`, kind: 'files', itemId: '/work/site', name: 'site' });
     changes = [folder];
-    shown = { ...folder, values: [], canUndo: true, patch: `@@ -1 +1,20000 @@\n-old\n${'+new\n'.repeat(20_000)} end` };
+    shown = { ...folder, values: [], canUndo: true, files: [
+      { ...changedFile('long.txt', { added: 1_000 }), lines: Array.from({ length: 1_000 }, (_, index) => added(`line ${index + 1}`, index + 1)) },
+      { ...changedFile('new.html', { kind: 'moved', from: 'old.html', isChangedSince: true }), lines: [] },
+      { ...changedFile('photo.jpg', { isUnsure: true, canComeBack: false }), lines: [], noLines: 'binary' },
+    ] };
     show(<MachineChangesList onNotice={jest.fn()} />);
     fireEvent.click(await screen.findByRole('button', { name: /Files in "site"/ }));
-    const difference = (await screen.findByText('-old')).closest('pre')!;
-    expect(difference.children).toHaveLength(4);
-    expect(difference.children[2].textContent).toBe(Array(20_000).fill('+new').join('\n'));
+    await screen.findByText('line 400');
+    expect(screen.queryByText('line 401')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show more (600)' }));
+    expect(screen.getByText('line 800')).toBeInTheDocument();
+    expect(screen.getByText('Moved · Before: old.html · Changed again since then, not by this work.')).toBeInTheDocument();
+    expect(screen.getByText('stays as it is, because you may have changed it yourself · FLUJO does not keep how it was before.')).toBeInTheDocument();
+    expect(screen.getByText('This file is not a text, so its differences cannot be shown.')).toBeInTheDocument();
     expect(screen.getByText(/before that work first touched it/)).toBeInTheDocument();
   });
 

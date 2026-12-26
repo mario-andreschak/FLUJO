@@ -169,6 +169,7 @@ export const sharedMessageRows = {
   'notRead.error': ['FLUJO ran into a problem (error {status}). It keeps trying.', 'FLUJO tuvo un problema (error {status}). Lo sigue intentando.', 'In FLUJO ist ein Fehler aufgetreten (Fehler {status}). Es wird weiter versucht.', 'FLUJO a rencontré un problème (erreur {status}). Il continue d’essayer.', 'FLUJO ha avuto un problema (errore {status}). Continua a provare.', 'O FLUJO teve um problema (erro {status}). Ele continua tentando.', 'FLUJO 遇到了问题（错误 {status}）。它会继续尝试。'],
   'ui.tryAgain': ['Try again', 'Intentar de nuevo', 'Noch einmal versuchen', 'Réessayer', 'Riprova', 'Tentar de novo', '重试'],
   'ui.undo': ['Undo', 'Deshacer', 'Rückgängig', 'Annuler', 'Annulla', 'Desfazer', '撤销'],
+  'ui.redo': ['Redo', 'Rehacer', 'Wiederholen', 'Rétablir', 'Ripeti', 'Refazer', '重做'],
   'ui.undone': ['Brought back', 'Recuperado', 'Zurückgeholt', 'Rétabli', 'Ripristinato', 'Recuperado', '已恢复'],
   'ui.undoKey': ['Ctrl+Z', 'Ctrl+Z', 'Strg+Z', 'Ctrl+Z', 'Ctrl+Z', 'Ctrl+Z', 'Ctrl+Z'],
 } satisfies Record<string, MessageRow>;

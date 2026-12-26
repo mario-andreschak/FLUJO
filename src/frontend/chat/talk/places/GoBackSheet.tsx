@@ -1,10 +1,15 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { ButtonRow, MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
+import { FileLines } from '@/frontend/components/ChangedFiles/FileLines';
+import { Loaded } from '@/frontend/components/shared/Loaded';
+import { ButtonRow, Fold, LongList, MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import type { TranslationKey } from '@/frontend/i18n';
+import { useReading } from '@/frontend/hooks/useReading';
+import type { TranslationKey, Translator } from '@/frontend/i18n';
+import { chatService } from '@/frontend/services/chat';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { FileChange } from '@/shared/types/earlierFiles';
 import type { RestoreMode, RevertPreview } from '../../api';
 import { isAtWork, problemId } from '../../store';
 import { useChatActions, useChatStore } from '../../store/react';
@@ -20,22 +25,37 @@ const modes = [
   ['files-only', 'chat.goBack.onlyFiles'],
 ] as const satisfies Array<[RestoreMode, TranslationKey]>;
 
-/** What going back does to a file, by what happened to it since. */
-const fates: Record<string, TranslationKey | undefined> = { A: 'chat.goBack.fileGoes', D: 'chat.goBack.fileReturns' };
+const fates: Partial<Record<FileChange['kind'], TranslationKey>> = { new: 'chat.goBack.fileGoes', deleted: 'chat.goBack.fileReturns' };
+
+/** What going back does to a file. What somebody else made of it since stays. */
+function fateOf({ kind, from, canComeBack, isChangedSince, isUnsure }: FileChange, t: Translator): string {
+  if (isUnsure) return t('chat.goBack.fileUnsure');
+  if (!canComeBack) return t('chat.goBack.fileLost');
+  if (isChangedSince) return t(kind === 'new' ? 'chat.goBack.fileStays' : 'chat.goBack.fileBeside');
+  return from ? t('chat.goBack.fileMoves', { path: from }) : t(fates[kind] ?? 'chat.goBack.fileAsBefore');
+}
+
+/** What going back undoes in one file. */
+function Differences({ chatId, messageId, path }: { chatId: string; messageId: string; path: string }) {
+  const { t } = useI18n();
+  const reading = useReading(path, asked => chatService.previewRevertOfFile(chatId, messageId, asked));
+  return <Loaded from={reading} failed={t('chat.details.notRead')}>{lines => <FileLines of={lines} />}</Loaded>;
+}
 
 /** What goes and what comes back. */
-function Preview({ preview, mode, isMine, onMode }: {
+function Preview({ chatId, preview, mode, isMine, onMode }: {
+  chatId: string;
   preview: RevertPreview;
   mode: RestoreMode;
   isMine: boolean;
   onMode: (mode: RestoreMode) => void;
 }) {
   const { t, tp } = useI18n();
-  const [showsChanges, setShowsChanges] = useState(false);
-  const { files, diff, truncated, fileRestoreAvailable, fileRestoreUnavailableReason, chatMessageCount } = preview;
+  const { messageId, files, isElsewhere, chatMessageCount } = preview;
+  const hasFiles = files.length > 0;
   return (
     <>
-      {fileRestoreAvailable && (
+      {hasFiles && (
         <fieldset className={cards.choices}>
           <legend>{t('chat.goBack.what')}</legend>
           {modes.map(([value, name]) => (
@@ -52,29 +72,22 @@ function Preview({ preview, mode, isMine, onMode }: {
           {isMine && ` ${t('chat.goBack.wordsReturn')}`}
         </p>
       )}
-      {!fileRestoreAvailable && (
-        <p>{t(`chat.revert.fileUnavailable.${fileRestoreUnavailableReason ?? 'no-snapshotted-file-changes'}`)}</p>
-      )}
-      {fileRestoreAvailable && mode !== 'chat-only' && (
+      {!hasFiles && <p>{t('chat.goBack.noFiles')}</p>}
+      {hasFiles && mode !== 'chat-only' && (
         <>
           <h3>{tp('chat.goBack.files', files.length)}</h3>
-          <ul className={styles.files}>
-            {files.map(({ path, status }) => (
-              <li key={path}>
-                <span className={styles.path}>{path}</span>
-                <span>{t(fates[status[0]] ?? 'chat.goBack.fileAsBefore')}</span>
-              </li>
-            ))}
-          </ul>
-          {diff && (
-            <QuietButton className={styles.changesButton} aria-expanded={showsChanges} onClick={() => setShowsChanges(shown => !shown)}>
-              {t(showsChanges ? 'chat.goBack.hideChanges' : 'chat.goBack.showChanges')}
-            </QuietButton>
-          )}
-          {showsChanges && <pre className={styles.changes} tabIndex={0}>{diff}</pre>}
-          {showsChanges && truncated && <p>{t('chat.goBack.moreChanges')}</p>}
+          <div className={styles.files}>
+            <LongList items={files} itemKey={file => file.path} label={tp('chat.goBack.files', files.length)}>
+              {file => (
+                <Fold title={<span className={styles.fileLine}><span className={styles.path}>{file.shown}</span><span>{fateOf(file, t)}</span></span>}>
+                  <Differences chatId={chatId} messageId={messageId} path={file.path} />
+                </Fold>
+              )}
+            </LongList>
+          </div>
         </>
       )}
+      {isElsewhere && <p className={styles.note}>{t('files.elsewhere')}</p>}
       <p className={styles.note}>{t('chat.goBack.onlyFilesHere')}</p>
     </>
   );
@@ -107,7 +120,7 @@ export function GoBackSheet({ chatId, message, isMine, onDone, onClose }: GoBack
   useEffect(() => { if (!isWorking) void read(); }, [isWorking, read]);
 
   const known = isWorking || preview === 'nothing-behind' ? undefined : preview;
-  const mode = chosen ?? (known?.fileRestoreAvailable ? 'chat-and-files' : 'chat-only');
+  const mode = chosen ?? (known?.files.length ? 'chat-and-files' : 'chat-only');
   const start = () => {
     const words = isMine && mode !== 'files-only' ? { text: textOf(message), files: filesOf(message) } : undefined;
     void run(async waiting => {
@@ -135,10 +148,10 @@ export function GoBackSheet({ chatId, message, isMine, onDone, onClose }: GoBack
         {isWorking && <Trouble problem={notStopped} />}
         {!isWorking && !preview && !notRead && <p role="status">{t('chat.goBack.reading')}</p>}
         {!isWorking && preview === 'nothing-behind' && <p>{t('chat.goBack.nothingBehind')}</p>}
-        {known && <Preview preview={known} mode={mode} isMine={isMine} onMode={setChosen} />}
+        {known && <Preview chatId={chatId} preview={known} mode={mode} isMine={isMine} onMode={setChosen} />}
         {!isWorking && <Trouble problem={notRead} onAgain={() => void read()} />}
         <Trouble problem={problem} />
-        <ButtonRow>
+        <ButtonRow className={styles.buttons}>
           {isWorking && <MainButton disabled={wasStopped} onClick={stop}>{t('chat.goBack.stopFirst')}</MainButton>}
           {known && <MainButton disabled={isBusy} onClick={start}>{t('chat.goBack.start')}</MainButton>}
           <QuietButton onClick={close}>{t('chat.card.cancel')}</QuietButton>

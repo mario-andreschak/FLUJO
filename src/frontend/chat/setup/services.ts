@@ -62,6 +62,8 @@ export interface FolderContent {
   home: string;
   drives: string[];
   folders: Array<{ name: string; path: string }>;
+  /** The names of the files in it. */
+  files: string[];
 }
 
 /** An AI or agent another machine shares that nobody uses here yet. */
@@ -189,10 +191,14 @@ export function createSetupServices(): SetupServices {
     },
 
     async folder(path) {
-      const { entries, ...content } = await jsonOf<Omit<FolderContent, 'folders'> & {
+      const { entries, ...content } = await jsonOf<Omit<FolderContent, 'folders' | 'files'> & {
         entries: Array<{ name: string; path: string; isDirectory: boolean }>;
       }>(await fetch(`/api/browse?path=${encodeURIComponent(path)}`));
-      return { ...content, folders: entries.filter(({ isDirectory }) => isDirectory) };
+      return {
+        ...content,
+        folders: entries.filter(({ isDirectory }) => isDirectory),
+        files: entries.filter(({ isDirectory }) => !isDirectory).map(({ name }) => name),
+      };
     },
 
     async saveAsAgent(creationId, name, setup) {
