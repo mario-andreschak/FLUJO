@@ -201,8 +201,10 @@ describe('AllTicketsDialog', () => {
 
     render(<AllTicketsDialog onAsk={jest.fn()} open onClose={jest.fn()} onChanged={jest.fn()} />);
 
-    await waitFor(() => expect(screen.getByText('tickets.dialog.empty')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('tickets.dialog.none')).toBeInTheDocument());
     expect(screen.queryByText('tickets.bulk.selectAll')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'tickets.filter.done' }));
+    expect(await screen.findByText('tickets.dialog.empty')).toBeInTheDocument();
   });
 
   describe('with more tickets than the server gives at once', () => {
@@ -260,7 +262,7 @@ describe('AllTicketsDialog', () => {
       await screen.findByText('ticket 194');
       fireEvent.click(screen.getByRole('button', { name: 'tickets.bulk.deleteSelected' }));
       await waitFor(() => expect(deleteTickets).toHaveBeenCalledWith(many.map(({ id }) => id)));
-      expect(await screen.findByText('tickets.dialog.empty')).toBeInTheDocument();
+      expect(await screen.findByText('tickets.dialog.none')).toBeInTheDocument();
     });
   });
 

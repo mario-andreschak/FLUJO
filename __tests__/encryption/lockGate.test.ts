@@ -152,6 +152,11 @@ describe('a window in front of the lock', () => {
     const ask = (query: string) => GET(new NextRequest(`http://localhost/v1/chat/stream${query}`, { headers: { host: 'localhost' }, signal: controller.signal }));
     expect((await ask('')).status).toBe(423);
     expect((await ask('?changes=only')).status).toBe(200);
+    const forAllWindows = await ask('?list=0&chat=a&from=1&changes=too&fleet=');
+    const reader = forAllWindows.body!.pipeThrough(new TextDecoderStream()).getReader();
+    let said = '';
+    while (!said.includes('event: hello\n') || !said.endsWith('\n\n')) said += (await reader.read()).value;
+    expect(said).toContain('"from":{"chats":{}},"leftOut":["page","fleet"]');
     controller.abort();
 
     const told: string[] = [];
@@ -211,6 +216,10 @@ describe('deny-by-default coverage guard', () => {
       // Installation-wide namespace discovery contains no workspace content and
       // must remain reachable so the locked shell can validate its active tab.
       'src/app/api/workspaces/route.ts',
+      // The same for deleted workspaces: only their names and dates. A window
+      // that was open in one offers it back before anybody unlocks another.
+      'src/app/api/workspaces/deleted/route.ts',
+      'src/app/api/workspaces/deleted/[name]/route.ts',
       // Strict-loopback instance proof contains no workspace data or bearer and
       // must permit discovery before storage migration/unlock has completed.
       'src/app/api/cloud/instance/route.ts',

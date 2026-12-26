@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createLogger } from '@/utils/logger';
 import { FleetError } from './errors';
 import { isFleetLoopbackRequest } from './internalAuth';
-import { readActiveLink } from './linkStore';
+import { readActiveLink, readAllLinks } from './linkStore';
 import { readFleetState, updateFleetState } from './store';
 import { fleetProblemResponse } from './wire';
 
@@ -69,14 +69,14 @@ export async function withNewRelayToken<T>(machineId: string, holder: RelayToken
     saved = await save(token);
   } catch (error) {
     await changeTokens(tokens => tokens.filter(entry => entry.hash !== hash))
-      .catch(dropFailed => log.warn('A relay key nothing holds could not be dropped; it stays unused until the machine is unlinked.', dropFailed));
+      .catch(dropFailed => log.warn('A relay key nothing holds could not be dropped; nothing uses it.', dropFailed));
     throw error;
   }
   await changeTokens(tokens => tokens.filter(entry => entry.hash === hash || !heldBy(entry, machineId, holder)));
   return saved;
 }
 
-/** Whether what is saved here still has a key its relay accepts; unlinking a machine retires the keys, the models stay. */
+/** Whether what is saved here still has a key its relay accepts while the machine is connected. */
 export async function hasRelayToken(machineId: string, holder: RelayTokenHolder): Promise<boolean> {
   return (await readFleetState<RelayState>(STATE, EMPTY)).tokens.some(entry => heldBy(entry, machineId, holder));
 }
@@ -86,6 +86,8 @@ export async function retireRelayToken(machineId: string, holder: RelayTokenHold
   await changeTokens(tokens => tokens.filter(entry => !heldBy(entry, machineId, holder)));
 }
 
+const isDisconnected = async (machineId: string) => (await readAllLinks()).some(link => link.machineId === machineId && link.revokedAt);
+
 function bearerOf(request: Request): string {
   return /^Bearer\s+(\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1] ?? '';
 }
@@ -93,7 +95,7 @@ function bearerOf(request: Request): string {
 /** Throws NOT_LINKED or NOT_USED_HERE unless the request carries a relay token issued for `machineId`; answers that token. */
 export async function assertRelayToken(request: Request, machineId: string): Promise<RelayToken> {
   const token = bearerOf(request);
-  if (token.startsWith(PREFIX)) {
+  if (token.startsWith(PREFIX) && !await isDisconnected(machineId)) {
     const hash = Buffer.from(hashOf(token), 'hex');
     const { tokens } = await readFleetState<RelayState>(STATE, EMPTY);
     const found = tokens.filter(isHeld).find(entry => entry.machineId === machineId && timingSafeEqual(Buffer.from(entry.hash, 'hex'), hash));
@@ -105,7 +107,7 @@ export async function assertRelayToken(request: Request, machineId: string): Pro
   });
 }
 
-/** Forgets every relay token of a machine, e.g. after it was unlinked. */
+/** Forgets every relay token of a machine that does not come back. A disconnected one keeps them: they work only while it is connected. */
 export async function forgetRelayTokens(machineId: string): Promise<void> {
   await changeTokens(tokens => tokens.filter(entry => entry.machineId !== machineId));
 }

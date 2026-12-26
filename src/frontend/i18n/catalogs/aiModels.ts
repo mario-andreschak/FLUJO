@@ -85,7 +85,6 @@ export const aiModelsMessageRows = {
     '«{name}» è stata eliminata altrove, quindi la modifica non è stata salvata. Puoi recuperarla.', '“{name}” foi excluída em outro lugar, então sua alteração não foi salva. Você pode recuperá-la.',
     '“{name}”已在别处删除，因此你的更改没有保存。你可以恢复它。',
   ],
-  'aiModels.starred': ['Starred', 'Con estrella', 'Mit Stern', 'Avec une étoile', 'Con stella', 'Com estrela', '已加星标'],
 
   'aiModels.state.left': ['{percent} left', 'Queda el {percent}', 'Noch {percent}', 'Il reste {percent}', 'Resta il {percent}', 'Restam {percent}', '剩余 {percent}'],
   'aiModels.state.leftUntilDay': ['{percent} left until {day}', 'Queda el {percent} hasta el {day}', 'Noch {percent} bis {day}', 'Il reste {percent} jusqu’à {day}', 'Resta il {percent} fino a {day}', 'Restam {percent} até {day}', '{day}前剩余 {percent}'],
@@ -95,6 +94,7 @@ export const aiModelsMessageRows = {
   'aiModels.state.usedUpUntilTime': ['Used up until {time}', 'Agotado hasta las {time}', 'Aufgebraucht bis {time}', 'Épuisé jusqu’à {time}', 'Esaurito fino alle {time}', 'Esgotado até {time}', '已用完，{time} 恢复'],
   'aiModels.state.signedOut': ['Signed out', 'Sesión cerrada', 'Abgemeldet', 'Déconnecté', 'Disconnesso', 'Desconectado', '已退出登录'],
   'aiModels.state.noKey': ['The key is missing', 'Falta la clave', 'Der Schlüssel fehlt', 'La clé manque', 'Manca la chiave', 'Falta a chave', '缺少密钥'],
+  'aiModels.state.noMachine': ['Its machine is not connected', 'Su máquina no está conectada', 'Die Maschine ist nicht verbunden', 'Sa machine n’est pas connectée', 'La sua macchina non è collegata', 'A máquina dela não está conectada', '它所在的机器未连接'],
   'aiModels.state.noAddress': ['The address is missing', 'Falta la dirección', 'Die Adresse fehlt', 'L’adresse manque', 'Manca l’indirizzo', 'Falta o endereço', '缺少地址'],
   'aiModels.state.works': ['Works', 'Funciona', 'Funktioniert', 'Fonctionne', 'Funziona', 'Funciona', '可用'],
   'aiModels.state.noTools': ['Answers, but cannot use tools', 'Responde, pero no puede usar herramientas', 'Antwortet, kann aber keine Werkzeuge nutzen', 'Répond, mais ne peut pas utiliser d’outils', 'Risponde, ma non può usare strumenti', 'Responde, mas não consegue usar ferramentas', '能回答，但无法使用工具'],

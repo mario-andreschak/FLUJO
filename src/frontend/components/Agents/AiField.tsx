@@ -12,9 +12,9 @@ import type { DetectedSubscription } from '@/shared/types/model/subscriptions';
 import { compareNames } from '@/utils/shared/compareNames';
 
 const NOT_TESTED: Readonly<Record<string, TestOutcome>> = {};
-const NOTHING_FOUND: readonly DetectedSubscription[] = [];
 const NO_MODELS: readonly Model[] = [];
-const CANNOT_ANSWER: ReadonlySet<ModelState['kind']> = new Set(['signedOut', 'noKey', 'usedUp', 'away']);
+const NOTHING_FOUND: readonly DetectedSubscription[] = [];
+const CANNOT_ANSWER: ReadonlySet<ModelState['kind']> = new Set(['signedOut', 'noKey', 'usedUp', 'noMachine', 'away']);
 
 interface AiFieldProps {
   label: string;

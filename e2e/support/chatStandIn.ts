@@ -3,7 +3,9 @@ import type { AddressInfo } from 'node:net';
 import { json } from 'node:stream/consumers';
 import type { Page } from '@playwright/test';
 import type { ChatPageApi, MeetingWish, RestoreMode, WorkflowAction } from '@/frontend/chat/api';
-import type { ChatListQuery, ChatMarks, ChatPageStreamRequest, ChatSetup, MatterAnswer, SendMessage, StopChat } from '@/shared/types/chatPage';
+import type {
+  ChatListQuery, ChatMarks, ChatPageStreamRequest, ChatPageWord, ChatSetup, MatterAnswer, SendMessage, SharedPageWord, StopChat,
+} from '@/shared/types/chatPage';
 import type { UltrateamAction } from '@/shared/types/ultrateam';
 import { StandInNetwork, StandInServer } from '../../__tests__/frontend/chat/standInServer';
 import { installation, type Installation } from './installation';
@@ -125,6 +127,12 @@ function routes(api: ChatPageApi, arrived: Map<string, number>, others: Installa
   ];
 }
 
+/** The words that say how far the stream is have one number for each chat on it. */
+function onSharedStream({ type, data }: Extract<ChatPageWord, { type: 'hello' | 'ping' }>, id: string | undefined): SharedPageWord {
+  const { chat, ...from } = data.from;
+  return { type, data: { ...data, from: { ...from, chats: id !== undefined && chat !== undefined ? { [id]: chat } : {} } } } as SharedPageWord;
+}
+
 /** Everything the chat page asks for comes from `api`, through real requests. `others`: what other parts of FLUJO answer. */
 export async function serveChatPage(api: ChatPageApi, others = installation) {
   const arrived = new Map<string, number>();
@@ -132,14 +140,15 @@ export async function serveChatPage(api: ChatPageApi, others = installation) {
 
   const stream = (request: ChatPageStreamRequest, response: ServerResponse) => {
     response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
-    response.on('close', api.stream(request, {
-      onWord: word => response.write(`event: ${word.type}\ndata: ${JSON.stringify(word.data)}\n\n`),
+    const say = (word: SharedPageWord) => response.write(`event: ${word.type}\ndata: ${JSON.stringify(word.data)}\n\n`);
+    response.on('close', api.stream(() => request, {
+      onWord: word => say(word.type === 'hello' || word.type === 'ping' ? onSharedStream(word, request.chat) : word),
       onLost: () => response.end(),
     }));
   };
   const numbers = (query: Record<string, string>): ChatPageStreamRequest => ({
     chat: query.chat,
-    ...Object.fromEntries(['list', 'matters', 'from'].flatMap(name => name in query ? [[name, Number(query[name])]] : [])),
+    ...Object.fromEntries(['list', 'matters', 'from'].flatMap(name => query[name] ? [[name, Number(query[name])]] : [])),
   });
 
   const http = createServer((request, response) => {

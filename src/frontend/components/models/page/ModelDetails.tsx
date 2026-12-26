@@ -22,6 +22,7 @@ import MainSettings from './MainSettings';
 import { connectionLine } from './modelFacts';
 import { connectionOf } from '@/shared/types/model/connection';
 import { nameOfModel } from './modelOrder';
+import { GoneLine } from '@/frontend/components/trash/Gone';
 import { isBroken, useStateText, type ModelState } from './modelState';
 import type { SaveProblem } from '@/frontend/utils/changesStore';
 import MoreSettings from './MoreSettings';
@@ -96,8 +97,9 @@ export default function ModelDetails(props: ModelDetailsProps) {
           <Typography id={titleId} component="h2" variant="h2" sx={{ overflowWrap: 'anywhere' }}>{nameOfModel(model)}</Typography>
           <Typography variant="body2" color="textSecondary">
             {connectionLine(connection, { t })}
-            {state && !isBroken(state) ? `. ${stateText(state)}.` : ''}
+            {state && !isBroken(state) && state.kind !== 'noMachine' ? `. ${stateText(state)}.` : ''}
           </Typography>
+          {state?.kind === 'noMachine' && <GoneLine gone={state.machine} />}
           {isBroken(state) && (
             <Typography variant="body2" color="error">
               {stateText(state)}{' '}

@@ -3,6 +3,7 @@ import { FlujoChatMessage } from '@/shared/types/chat';
 import type { CompletionInput, ModelStreamDelta, ModelToolProgress } from '@/backend/services/model/adapters/types';
 import { commitFlowDurableMutation, type FlowDurableMutationContext } from '@/backend/execution/flow/executionAuthority';
 import { isParkAbortSignal } from '../cancellation';
+import { getConversationStates } from '../conversationStateRegistry';
 import { appendOpenMessageDelta, clearOpenMessage, persistStreamedMessage } from './streamedAssistantMessages';
 import { createReplyToolCallIds } from '../toolCallIds';
 import type { EmitFn } from '@/shared/types/execution/events';
@@ -54,11 +55,23 @@ export function createLiveModelProjection(context: LiveModelProjectionContext) {
       }
     });
   };
-  const finishLiveProjection = async (): Promise<void> => {
+  /** What stood there when the person ended the answer stays in the chat. */
+  const keepOpenWords = async (): Promise<void> => {
+    const open = conversationId ? getConversationStates().get(conversationId)?.openMessage : undefined;
+    if (!emit || !conversationId || !open || !liveMessageIds.has(open.id) || typeof open.content !== 'string' || !open.content.trim()) return;
+    const words = open as FlujoChatMessage;
+    await commitFlowDurableMutation(durableContext, async () => {
+      liveMessageIds.delete(words.id);
+      emit({ type: 'message', message: words, node: nodeId ? { nodeId } : undefined });
+      persistStreamedMessage(conversationId, words);
+    });
+  };
+  const finishLiveProjection = async (isEndedByPerson = false): Promise<void> => {
     // Close the callback gate before draining: an adapter that resolves and
     // then invokes a late callback cannot append to a newer generation.
     acceptLiveProjection = false;
     await liveProjectionChain;
+    if (isEndedByPerson && !isParkAbortSignal(signal)) await keepOpenWords();
     for (const messageId of liveMessageIds) clearOpenMessage(conversationId, messageId);
     // A parked chat keeps the open call it asked with: what the ending program still says is not its answer.
     if (isParkAbortSignal(signal)) throw signal!.reason;

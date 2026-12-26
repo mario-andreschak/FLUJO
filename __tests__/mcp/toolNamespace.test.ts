@@ -12,7 +12,7 @@ const OPENAI_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 
 describe('tool namespacing (#16)', () => {
   it('encodes OpenAI-valid names for hostile server/tool names', () => {
-    // All of these pass FLUJO validateServerName today but break the legacy
+    // A server can be called like this, but it breaks the legacy
     // _-_-_SERVER_-_-_TOOL scheme (spaces, dots, unicode, length > 64).
     const pairs = [
       { server: 'My File Server', tool: 'read_file' },

@@ -59,7 +59,7 @@ export function standOf(state: SharedState): AskedRunStands {
   if (asksWhetherItHappened(state) || approvalsOf(state).length > 0) return 'awaiting_tool_approval';
   if (hasAllAnswers(state) || pausedUntil(state) !== undefined) return 'at-work';
   if (state.status === 'completed' || state.status === 'capped') return 'completed';
+  if (state.status === 'paused_debug' || (state.status === 'error' && state.recovery?.classification === 'interrupted')) return 'paused';
   if (state.status === 'error') return 'error';
-  if (state.status === 'paused_debug') return 'paused';
   return state.status === 'awaiting_tool_approval' ? 'awaiting_tool_approval' : 'at-work';
 }

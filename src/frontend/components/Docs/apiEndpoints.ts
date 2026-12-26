@@ -117,17 +117,22 @@ const CURATED_GROUPS: ApiGroup[] = [
       { method: 'GET', path: '/api/workspaces', summary: 'List available workspaces and the default workspace.', response: '{ workspaces, defaultWorkspace }', notes: ['Returns 503 while the workspace layout is unavailable.'] },
       { method: 'POST', path: '/api/workspaces', summary: 'Create an empty workspace.', paramsLabel: 'Body', params: [{ name: 'name', type: 'string', required: true, description: 'Any text. FLUJO makes the folder name from it, adds a number when that is taken, and returns it as workspace.name; the text itself stays as workspace.title.' }], response: '201 { workspace, workspaces }' },
       { method: 'PATCH', path: '/api/workspaces', summary: 'Change the name people see for a workspace, or its configured filesystem roots.', notes: ['Every workspace can be renamed, also the default one. Its technical name (the folder) stays, and requests keep using it.', 'Names do not have to be different.'] },
-      { method: 'DELETE', path: '/api/workspaces', summary: 'Delete a non-default workspace and its stored data.', notes: ['Body contains name. Back up needed data first; this is an administrative operation.'] },
+      { method: 'DELETE', path: '/api/workspaces', summary: 'Delete a non-default workspace. It can be brought back for 30 days.', notes: ['Body contains name. What works in it stops, and goes on when it comes back.'] },
+      { method: 'GET', path: '/api/workspaces/deleted', summary: 'List the deleted workspaces that can still be brought back.', response: 'TrashEntry[]' },
+      { method: 'GET', path: '/api/workspaces/deleted/{name}', summary: 'One deleted workspace, by its technical name.', response: '{ name, keptUntil, trashId? } · 404' },
+      { method: 'POST', path: '/api/workspaces/deleted/{name}', summary: 'Bring a deleted workspace back as it was.', response: '{ ok } · 404' },
+      { method: 'DELETE', path: '/api/workspaces/deleted/{name}', summary: 'Remove a deleted workspace for good.', response: '{ ok } · 404' },
     ],
   },
   {
     id: 'trash',
     name: 'Recently deleted',
-    description: 'Deleted automations and tickets. They can be brought back for 30 days.',
+    description: 'What was deleted. It can be brought back for 30 days.',
     endpoints: [
       { method: 'GET', path: '/api/trash', summary: 'List what was deleted and can still be restored, newest first.', response: 'TrashEntry[] with id, kind, itemId, label, deletedAt and expiresAt.' },
       { method: 'DELETE', path: '/api/trash/{id}', summary: 'Delete one entry for good, with everything that was kept for it.', response: '{ deleted: true } or 404.' },
       { method: 'POST', path: '/api/trash/{id}/restore', summary: 'Bring one entry back.', response: '{ restored: true, item } or 404.' },
+      { method: 'GET', path: '/api/missing', summary: 'Which of these things are not here, how they were called last and what brings them back.', paramsLabel: 'Query', params: [{ name: 'kind', type: 'string', required: true, description: "'ai', 'agent', 'memory', 'app', 'automation' or 'machine'." }, { name: 'id', type: 'string', required: true, description: 'The id, or the name of an app. Repeat it for several.' }], response: '{ gone: [{ kind, id, name, trashId?, deletedAt?, keptUntil?, restingAutomations? }] }. Whatever is here is left out.' },
     ],
   },
   {
@@ -1077,7 +1082,8 @@ const p = (name: string, type: string, description: string, required = false): A
  */
 const REFERENCE_DETAILS: Record<string, Partial<ApiEndpoint>> = {
   'PATCH /api/workspaces': { paramsLabel: 'Body', params: [p('name', 'string', 'Technical workspace name (workspace.name).', true), p('title', 'string', 'New name for people; any text. Leave it out to change only roots.'), p('newName', 'string', 'Older field for title; with the same value as name and roots, only roots change.'), p('roots', 'string[]', 'Unique absolute folder paths (max 64); replaces the workspace roots.')], response: '{ workspace, workspaces } · 400 empty name or invalid roots · 404 · 503 layout unavailable' },
-  'DELETE /api/workspaces': { paramsLabel: 'Body', params: [p('name', 'string', 'Workspace to delete.', true)], response: '{ deleted, workspaces } · 400 · 403 default workspace · 404 · 409 · 503' },
+  'DELETE /api/workspaces': { paramsLabel: 'Body', params: [p('name', 'string', 'Workspace to delete.', true)], response: '{ deleted, workspaces } · 400 · 403 default workspace · 404 · 503' },
+  'POST /api/workspaces/deleted/{name}': { requestBody: 'none' },
   'GET /api/trash': { paramsLabel: 'Query', params: [p('kind', 'string', "Only this kind: 'automation', 'automation-starts', 'ticket', 'persona' or 'persona-task'."), p('ownerId', 'string', 'Only what belonged to this one thing, like the tasks of one agent with memory.')], response: 'TrashEntry[]' },
   'DELETE /api/trash/{id}': { response: '{ deleted: true } · 404' },
   'POST /api/trash/{id}/restore': { requestBody: 'none', response: '{ restored: true, item: TrashEntry } · 404' },

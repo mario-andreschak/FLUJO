@@ -71,6 +71,7 @@ import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConv
 import { lendExecutionAuthority } from '@/backend/execution/flow/executionAuthority';
 import { isInterruptedRun } from '@/backend/execution/flow/interruptedRun';
 import { chatSaved } from '@/backend/execution/flow/saveChatLater';
+import { isConversationDeleted } from '@/backend/execution/flow/cancellation';
 import { isWaitingForPerson } from '@/backend/execution/flow/pendingInputs';
 import {
   enqueueSteeringMessage,
@@ -112,7 +113,9 @@ import {
 import {
   assertSafeCollectionId,
   listCollectionItemEntriesStrict,
+  listCollectionItemIds,
   loadCollectionItem,
+  readCollectionItems,
   saveCollectionItem,
   saveTogether,
 } from '@/utils/storage/backend';
@@ -789,17 +792,24 @@ async function loadDispatchRecord(
 
 async function listDispatchRecords(
   workspaceId: string,
-  concerns: () => Promise<((id: string) => boolean) | undefined>,
+  concerns: () => Promise<(id: string) => boolean>,
+  leaveOutUnreadable = false,
 ): Promise<PersonaFlowDispatchRecord[]> {
   return runWithWorkspace(workspaceId, async () => {
-    const entries = await listCollectionItemEntriesStrict<unknown>(
-      ENDURING_AGENT_COLLECTIONS.flowDispatches,
-      await concerns(),
-    );
+    const collection = ENDURING_AGENT_COLLECTIONS.flowDispatches;
+    const isWanted = await concerns();
+    const entries = leaveOutUnreadable
+      ? readCollectionItems<unknown>(collection, (await listCollectionItemIds(collection)).filter(isWanted))
+      : await listCollectionItemEntriesStrict<unknown>(collection, isWanted);
     const records: PersonaFlowDispatchRecord[] = [];
-    for (const { id, item } of entries) {
+    for await (const { id, item } of entries) {
       await shortTurn();
-      records.push(parseDispatchRecord(id, item, workspaceId));
+      try {
+        records.push(parseDispatchRecord(id, item, workspaceId));
+      } catch (error) {
+        if (!leaveOutUnreadable) throw error;
+        log.warn('Left out work of an agent with memory that cannot be read', { dispatchId: id, error });
+      }
     }
     return records.sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id));
   });
@@ -1096,12 +1106,12 @@ export class PersonaFlowDispatcher {
   async list(
     personaId?: string,
     isWanted: Parameters<typeof dispatchesWhere>[0] = () => true,
-    options?: Parameters<typeof dispatchesWhere>[1],
+    { leaveOutUnreadable, ...options }: { forPage?: boolean; leaveOutUnreadable?: boolean } = {},
   ): Promise<PersonaFlowDispatchRecord[]> {
     if (personaId !== undefined) EnduringAgentIdSchema.parse(personaId);
     const records = await listDispatchRecords(this.workspaceId, () => dispatchesWhere(
       (facts) => (personaId === undefined || facts.personaId === personaId) && isWanted(facts), options,
-    ));
+    ), leaveOutUnreadable);
     return personaId === undefined
       ? records
       : records.filter((record) => record.personaId === personaId);
@@ -1373,6 +1383,72 @@ export class PersonaFlowDispatcher {
       throw new PersonaFlowDispatchIdNotFoundError(input.personaId, input.dispatchId);
     }
     return this.cancelExisting(existing, input.reason, input.controlId, options);
+  }
+
+  /**
+   * The chat of this work was deleted. What has begun stops where it is and waits, as after a restart of FLUJO, so that
+   * it goes on once the chat is back. What has not begun is over.
+   */
+  async putAside({ personaId, dispatchId }: { personaId: string; dispatchId: string }): Promise<void> {
+    const existing = await this.get(dispatchId);
+    if (!existing || isTerminalDispatch(existing.state)) return;
+    if (existing.startedAt === undefined) {
+      await this.cancelById({ personaId, dispatchId, reason: 'The chat was deleted.' }, { waitForCompletion: true });
+      return;
+    }
+    await this.inWorkspace(() => withPersonaRuntimeLock(personaId, async () => {
+      const record = await this.get(dispatchId);
+      if (record?.state === 'queued') await this.save(this.waitingForResume(record, record.resumeFromWaitingReason ?? 'running'));
+    }));
+    const control = this.pumps.get(personaId);
+    if (control?.activeDispatchId === dispatchId) control.activeAbort?.abort();
+    await this.until(dispatchId, ({ state }) => state !== 'running');
+  }
+
+  private waitingForResume(
+    record: PersonaFlowDispatchRecord,
+    waitingReason: PersonaFlowDispatchRecord['waitingReason'],
+  ): PersonaFlowDispatchRecord {
+    const now = Math.max(runtimeClock.now(), record.updatedAt);
+    return {
+      ...record,
+      state: 'waiting',
+      waitingReason,
+      resumePreparationRequired: false,
+      resumeSettledAt: record.resumeRequestedAt ? now : record.resumeSettledAt,
+      updatedAt: now,
+    };
+  }
+
+  /** Its run came to rest without an end. A waiting claimed item is not reacquired until an explicit resume. */
+  private async rest(
+    record: PersonaFlowDispatchRecord,
+    fence: PersonaLeaseFence,
+    waitingReason: PersonaFlowDispatchRecord['waitingReason'],
+    outcome?: PersonaFlowDispatchOutcome,
+  ): Promise<false> {
+    let cancellation: PersonaFlowDispatchRecord | undefined;
+    const waitingRecord = await this.untilStored(record, () => this.inWorkspace(() => withPersonaRuntimeLock(
+      record.personaId,
+      async () => {
+        const latest = (await this.get(record.id)) ?? record;
+        if (latest.cancellationRequestedAt) {
+          cancellation = latest;
+          return latest;
+        }
+        return this.save({ ...this.waitingForResume(latest, waitingReason), ...(outcome ? { outcome } : {}) });
+      },
+    )));
+    if (cancellation) {
+      await this.completeCancellation(cancellation, fence);
+      return false;
+    }
+    try {
+      await this.untilStored(record, () => this.inWorkspace(() => this.dependencies.releasePersonaActivityLease(fence)));
+    } catch {
+      await this.saveTerminalError(waitingRecord, leaseLostDispatchError());
+    }
+    return false;
   }
 
   /** Keep the durable dispatch and mailbox ordering bucket aligned with its Task. */
@@ -3152,6 +3228,7 @@ export class PersonaFlowDispatcher {
       }
     }
 
+    const isPutAside = () => this.inWorkspace(() => isConversationDeleted(conversationId));
     let result: FlowRunResult;
     let maintenanceResult: MemoryMaintenanceResult | undefined;
     const sayWhatWasRemembered = async (): Promise<FlujoChatMessage> => {
@@ -3261,6 +3338,7 @@ export class PersonaFlowDispatcher {
         await this.completeCancellation(latest ?? record, fence);
         return false;
       }
+      if (isPutAside()) return this.rest(record, fence, 'running');
       await authority.assertCurrent();
     } catch (error) {
       await heartbeat.stop();
@@ -3282,6 +3360,7 @@ export class PersonaFlowDispatcher {
         }
         return false;
       }
+      if (isPutAside()) return this.rest(record, fence, 'running');
       const failure = dispatchError(error instanceof OriginalOwnerError && error.code === OWNER_ACCOUNT_MISSING
         ? OWNER_ACCOUNT_MISSING : 'FLOW_EXECUTION_FAILED', error, 'Persona Flow execution failed.');
       try {
@@ -3301,45 +3380,13 @@ export class PersonaFlowDispatcher {
       || result.status === 'paused_debug'
       || result.status === 'running'
     ) {
-      let cancellation: PersonaFlowDispatchRecord | undefined;
       await chatSaved(result.conversationId);
-      const waitingRecord = await this.untilStored(record, () => this.inWorkspace(() => withPersonaRuntimeLock(
-        record.personaId,
-        async () => {
-          const latest = (await this.get(record.id)) ?? record;
-          if (latest.cancellationRequestedAt) {
-            cancellation = latest;
-            return latest;
-          }
-          const now = Math.max(runtimeClock.now(), latest.updatedAt);
-          return this.save({
-            ...latest,
-            state: 'waiting',
-            waitingReason: result.status === 'awaiting_tool_approval'
-              ? 'approval'
-              : result.status === 'paused_debug'
-                ? 'debug'
-                : 'running',
-            outcome,
-            resumePreparationRequired: false,
-            resumeSettledAt: latest.resumeRequestedAt ? now : latest.resumeSettledAt,
-            updatedAt: now,
-          });
-        },
-      )));
-      if (cancellation) {
-        await this.completeCancellation(cancellation, fence);
-        return false;
-      }
-      try {
-        await this.untilStored(record, () => this.inWorkspace(() => this.dependencies.releasePersonaActivityLease(fence)));
-      } catch {
-        await this.saveTerminalError(waitingRecord, leaseLostDispatchError());
-        return false;
-      }
-      // A waiting claimed item is intentionally not reacquired until an
-      // explicit resume changes its durable dispatch state.
-      return false;
+      const waitingReason = result.status === 'awaiting_tool_approval'
+        ? 'approval'
+        : result.status === 'paused_debug'
+          ? 'debug'
+          : 'running';
+      return this.rest(record, fence, waitingReason, outcome);
     }
 
     if (result.status === 'error') {
@@ -3727,8 +3774,17 @@ export class PersonaFlowDispatcher {
     return control.promise;
   }
 
-  async wait(
+  /** The terminal Activity is authoritative before its projections finish. */
+  wait(
     dispatchId: string,
+    options: WaitForPersonaFlowDispatchOptions = {},
+  ): Promise<PersonaFlowDispatchRecord> {
+    return this.until(dispatchId, ({ state }) => isTerminalDispatch(state), options);
+  }
+
+  private async until(
+    dispatchId: string,
+    isReached: (record: PersonaFlowDispatchRecord) => boolean,
     options: WaitForPersonaFlowDispatchOptions = {},
   ): Promise<PersonaFlowDispatchRecord> {
     assertSafeCollectionId(dispatchId);
@@ -3740,10 +3796,9 @@ export class PersonaFlowDispatcher {
       if (options.signal?.aborted) throw options.signal.reason ?? new Error('Dispatch wait aborted.');
       const record = await this.get(dispatchId);
       if (!record) throw new Error(`Persona Flow dispatch ${JSON.stringify(dispatchId)} not found.`);
-      // The terminal Activity is authoritative before its projections finish.
       // Let an in-flight local commit finish its bounded attempt before waking
       // the caller; failed projections remain retryable after that attempt.
-      if (isTerminalDispatch(record.state) && !this.terminalCommits.has(dispatchId)) return record;
+      if (isReached(record) && !this.terminalCommits.has(dispatchId)) return record;
       const remaining = deadline === undefined ? 1_000 : deadline - runtimeClock.now();
       if (remaining <= 0) throw new PersonaFlowDispatchTimeoutError(dispatchId);
       await new Promise<void>((resolve, reject) => {
@@ -3899,6 +3954,10 @@ export function cancelPersonaFlowDispatchById(
   options?: CancelPersonaFlowDispatchOptions,
 ): Promise<PersonaFlowDispatchRecord> {
   return currentDispatcher().cancelById(input, options);
+}
+
+export function putPersonaFlowDispatchAside(work: { personaId: string; dispatchId: string }): Promise<void> {
+  return currentDispatcher().putAside(work);
 }
 
 export function reprioritizePersonaWorkItemDispatches(

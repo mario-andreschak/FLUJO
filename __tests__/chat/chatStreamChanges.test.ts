@@ -79,7 +79,7 @@ it('says changes close together in one word', async () => {
 it('says at the start for how long each part has been the same', async () => {
   tellChange('teams');
   const window = await follow();
-  const sameFor = window.words[1].data as Record<ChangeTopic, number>;
+  const sameFor = window.words.find(({ name }) => name === 'unchanged')!.data as Record<ChangeTopic, number>;
   expect(sameFor.teams).toBeLessThan(5_000);
   expect(sameFor.projects).toBeGreaterThanOrEqual(sameFor.teams);
   await window.end();

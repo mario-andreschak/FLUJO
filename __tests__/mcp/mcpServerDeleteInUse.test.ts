@@ -163,7 +163,7 @@ describe('deleting a Connected App that is still used', () => {
     });
     expect(configs.map((config) => config.name)).not.toContain('github-old');
     expect((await appStep('triage')).properties).toMatchObject({ boundServer: 'github-old', enabledTools: ['list_issues'] });
-    expect((await missingTargets(executions.map((execution) => ({ ...execution, flowId: 'triage' })))).get('poll')).toBe('app');
+    expect((await missingTargets(executions.map((execution) => ({ ...execution, flowId: 'triage' })))).get('poll')).toMatchObject({ kind: 'app', id: 'github-old' });
     expect((await getPersona(personaId))!.composition?.appRefs).toContain('github-old');
     expect((await readPersonaComposition(personaId))!.appIssues)
       .toContainEqual({ name: 'github-old', problem: 'missing' });

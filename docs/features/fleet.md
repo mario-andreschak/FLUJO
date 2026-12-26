@@ -1736,7 +1736,7 @@ like every other owner write.
 | Route | Answer |
 |---|---|
 | `GET /api/fleet` (at once, with what is known; `?refresh=1` asks every machine first and waits for it) | `FleetOverview` |
-| `GET /api/fleet/events` (`?after=<event id>`) | server-sent events, `event: fleet`, `data: FleetEvent`; a `: ping` every 15 s; the stream ends after 10 minutes and the page's `EventSource` reopens it with `after` |
+| `GET /api/fleet/events` (`?after=<event id>`) | server-sent events, `event: fleet`, `data: FleetEvent`; a `: ping` every 15 s; the stream ends after 10 minutes. For programs: the page hears the same events on the one stream of its browser (`/v1/chat/stream?fleet=<event id>`) |
 | `POST /api/fleet/invites` `FleetInviteRequest {ttlMinutes?, scopes?, address?}` | 201 `FleetInvite` |
 | `GET /api/fleet/links` | `{links: FleetLinkRecord[]}` (revoked ones left out) |
 | `POST /api/fleet/links` `FleetLinkRequest` | 201 `FleetLinkResult {link, fingerprint, inviteFingerprint}` |
@@ -2284,7 +2284,7 @@ and reads every answer with the contract types in `src/shared/types/fleet.ts`.
 | Route | Body | Answer | Built in |
 |---|---|---|---|
 | `GET /api/fleet` | | `FleetOverview`, at once with what each machine said last (`lastSeenAt`); one that never answered has `stillReading: true`. A description older than 30 s is asked for again in the background, and the change stream tells `fleet` when the answer is different. The number of tools of each app comes from the last time FLUJO listed them, never from asking the app for this. `?refresh=1` asks every machine again and waits for the answers, which the page does after a `copy` or `swarm` event and after starting a team. Asked again while a read is on its way, the page reads once more after it (one more at most), so a change just saved always shows | #1883, #1894 |
-| `GET /api/fleet/events` | | Server-sent events (`event: fleet`, one `FleetEvent` per `data:`); the page reconnects with a growing pause (1 s … 30 s) and `?after=<last id>`, and reloads the overview after each reconnect | #1883 |
+| `GET /v1/chat/stream?fleet=<last id>` | | The one stream of a browser, which then also says `event: fleet` with one `FleetEvent`; the page reconnects with a growing pause (1 s … 30 s), and reloads the overview after each reconnect | #1883 |
 | `POST /api/fleet/invites` | `FleetInviteRequest` (`{}`) | `FleetInvite`. Without an address in `inviteLink` the page offers to switch on the home network (`PATCH /api/fleet/reach {network: true}`) and asks again | #1883, #1894 |
 | `GET /api/fleet/reach` | | `FleetReachView` ("How other machines reach this computer"; read when it is unfolded, then every 5 s while the tab is shown, skipping a tick while a read is on its way) | #1894 |
 | `PATCH /api/fleet/reach` | `FleetReachPatch` | `FleetReachView`; a refused change stays on screen until the next save. The invite's `{network: true}` reads `settings.network` and `addresses` from the answer: on without a `network` address means this computer has no home-network address | #1894 |
@@ -2376,7 +2376,9 @@ on any machine); the page calls the team and FACTORY routes above directly.
   needs it; "Copy logins" is needed on top to send keys and logins.
 - Nothing asks "are you sure" where it can be undone: disconnecting a machine and
   stopping a team wait for the ten seconds of "Undo" (`page/useUnlessUndone.ts`;
-  a team pauses meanwhile), and leaving the page does what was asked at once. Only
+  a team pauses meanwhile), and leaving the page does what was asked at once. A
+  disconnected machine stays under "Recently deleted" for 30 days and connects again
+  without an invitation, unless the other side has cut the connection itself. Only
   deleting a rented machine asks, because nothing brings it back. A cloud account
   can be removed while machines use it; connecting it again gives them back.
 - The cloud form (`sheets/CloudPart.tsx`) asks a RunPod machine where its data
