@@ -149,7 +149,8 @@ describe('another tab switching workspace (#1552)', () => {
 
     startAccessWatch(undefined);
     render(<AccessEnded />);
-    renderHook(() => useWorkspaces());
+    const { result } = renderHook(() => useWorkspaces());
+    await act(() => result.current.refresh());
 
     expect(await screen.findByRole('heading', { name: 'You can no longer open team-a.' })).toBeInTheDocument();
     expect(navigationAttempts).toEqual([]);
@@ -168,6 +169,7 @@ describe('another tab switching workspace (#1552)', () => {
       .mockResolvedValue(listOf('team-a', 'team-c'));
     Object.defineProperty(window, 'fetch', { configurable: true, writable: true, value: fetchMock });
     const { result } = renderHook(() => useWorkspaces());
+    act(() => { void result.current.refresh(); });
 
     await act(() => result.current.create('team-c'));
     await act(async () => { answer(listOf('team-a')); });

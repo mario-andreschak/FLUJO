@@ -26,8 +26,10 @@ export function ownMark(): OwnerMark {
   return { ownerId: OWNER_ID, owner: globalThis.__flujoRunOwner };
 }
 
+/** With the time, so that another FLUJO sees that its copy of the chat is outdated. */
 export function markOwnRun(recovery: RecoveryRecord): void {
-  Object.assign(recovery, ownMark(), { ownerHeartbeatAt: Date.now() });
+  const now = Date.now();
+  Object.assign(recovery, ownMark(), { ownerHeartbeatAt: now, updatedAt: now });
 }
 
 export async function isOwnerAlive({ ownerId, owner }: OwnerMark): Promise<boolean> {

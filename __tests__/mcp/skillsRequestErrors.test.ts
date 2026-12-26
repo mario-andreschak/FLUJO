@@ -7,7 +7,7 @@ import {
   McpGetSkillRequestSchema,
   McpListSkillsRequestSchema,
   McpReadSkillDirectoryRequestSchema,
-} from '@/shared/types/mcp/skills';
+} from '@/shared/types/mcp/skillSchemas';
 import {
   McpGetSkillRequestSchema as StandaloneGetSchema,
   McpListSkillsRequestSchema as StandaloneListSchema,

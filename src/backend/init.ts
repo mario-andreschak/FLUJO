@@ -55,6 +55,7 @@ import { resumeRemoteMcpTasks } from '@/backend/services/mcp/remoteTaskResume';
 import { untilItWorks } from '@/backend/startup';
 import { migrateWorkspaceLayout } from '@/backend/services/workspace/migration';
 import { endPrograms } from '@/backend/services/newVersions/programs';
+import { endToolBrowserFetch } from '@/backend/services/toolBrowser';
 import { isWorkerMode, setWorkerBootstrapStatus } from '@/backend/services/workspace/workerMode';
 import { START_AGAIN } from '../../bin/versions.mjs';
 import {
@@ -148,6 +149,7 @@ export function shutdownBackendServices(reason: string): Promise<void> {
   const promise = (async () => {
     log.info(`Shutting down backend services (${reason})`);
     endPrograms();
+    const downloadEnded = endToolBrowserFetch();
     global.__flujo_app_installation_cron?.stop();
     const activitySaved = saveActivity();
     if (isWorkerMode()) {
@@ -178,6 +180,7 @@ export function shutdownBackendServices(reason: string): Promise<void> {
     await settleMcpRuntimeRetirements();
     await activitySaved;
     await saveIndexesNow();
+    await downloadEnded;
     await ownProgramsEnded();
   })().catch(error => {
     log.warn('Backend shutdown encountered an error:', error);
