@@ -363,9 +363,9 @@ async function startMeetingTeam(raw: Record<string, unknown>, motionId: string |
 }
 
 async function folderForTeam(folder: unknown): Promise<ChatProjectBinding | null> {
-  const { set, value } = stringChange(folder, 'folder');
-  if (!set || !value) return null;
-  return placeInFolder(value).catch((error: unknown) => {
+  const change = stringChange(folder, 'folder');
+  if (!change.set || !change.value) return null;
+  return placeInFolder(change.value).catch((error: unknown) => {
     throw error instanceof WorkspaceMutationError ? new UltrateamActionError(error.message, 409) : error;
   });
 }
