@@ -39,7 +39,7 @@ function report(state: Floors, machineId: string | undefined, error: unknown, te
   log.warn(text, problem.detail ?? problem.message);
   if (Date.now() - state.reportedAt < REPORT_EVERY_MS) return;
   state.reportedAt = Date.now();
-  recordFleetEvent({ kind: 'problem', ...(machineId ? { machineId } : {}), text, problem });
+  recordFleetEvent({ kind: 'problem', ...(machineId ? { machineId } : {}), text: problem.code === 'DISK_FULL' ? problem.message : text, problem });
 }
 
 async function load(): Promise<Floors> {

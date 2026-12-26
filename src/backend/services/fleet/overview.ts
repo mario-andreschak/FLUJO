@@ -18,7 +18,7 @@ import { accountViewsKeptFresh } from './accounts';
 import { lastIncomingFleetCallAt } from './activity';
 import { isEncryptedRoute, isPlainHomeAddress } from './addressKinds';
 import { fleetJson, fleetReachability, machineAnswers } from './client';
-import { FleetError, fleetProblem, problemFrom } from './errors';
+import { FleetError, noRoom, problemFrom } from './errors';
 import { isDescriptionCurrent, noteDescriptionChanged, startDescribeRead } from './describeFreshness';
 import { fleetActivity, recordFleetEvent, startFleetEvents } from './events';
 import { fingerprint, getThisMachine, isValidCard, thisMachineId } from './identity';
@@ -525,8 +525,6 @@ function knownMachineView(link: FleetLinkRecord, myPublicKey: string): FleetMach
   if (!last) return { ...view, stillReading: true };
   return asOf ? { ...view, asOf } : view;
 }
-
-const noRoom = (): FleetProblem => fleetProblem('DISK_FULL', 'The disk is full.', { action: 'Make some room; FLUJO goes on by itself.' });
 
 function viewOf(link: FleetLinkRecord, myPublicKey: string, answer: Omit<MachineAnswer, 'at'>): FleetMachineView {
   const { state: managedState, cost } = answer.managed ?? {};

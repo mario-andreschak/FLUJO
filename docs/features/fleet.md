@@ -2157,10 +2157,11 @@ default one.
   - When the other machine is why such an app cannot be used (away, wrong
     clock, locked, too old, not allowed), the answer of the relay says so in
     `problem`, and the chat and the Apps page show that reason with a way to
-    the machine. A chat waits up to 30 seconds from the moment the line broke,
+    the machine. A chat waits up to 30 seconds after the break was noticed,
     then goes on without the app. When the machine answers again, its apps start
-    by themselves (`startAppsOf`), so the next step has them. A new chat may be started with it meanwhile. A locked
-    machine answers `/mcp-proxy/[server]` with 423 to linked machines.
+    by themselves (`startAppsOf`), so the next step has them. A new chat may be
+    started with it meanwhile. A locked machine answers `/mcp-proxy/[server]`
+    with 423 to linked machines.
   - Both relays accept only the relay token that "use here" created for that
     machine (`<data>/fleet/relay.json` keeps hashes only). Each token belongs
     to the one model or tool server it was made for, in its workspace: a

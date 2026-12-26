@@ -1,4 +1,5 @@
 import type { FleetErrorCode, FleetProblem } from '@/shared/types/fleet';
+import { isDiskFull } from '@/utils/transientFileRetry';
 
 /** HTTP status each fleet error answers with on FLUJO's own routes. */
 const STATUS: Record<FleetErrorCode, number> = {
@@ -90,10 +91,14 @@ export function isFleetError(value: unknown): value is FleetError {
   return value instanceof FleetError;
 }
 
+export const noRoom = (detail?: string): FleetProblem =>
+  fleetProblem('DISK_FULL', 'The disk is full.', { action: 'Make some room; FLUJO goes on by itself.', ...(detail ? { detail } : {}) });
+
 /** Turns any thrown value into a problem without losing its words. */
 export function problemFrom(error: unknown, fallback: FleetErrorCode = 'INTERNAL'): FleetProblem {
   if (isFleetError(error)) return error.problem;
   const detail = error instanceof Error ? error.message : String(error);
+  if (isDiskFull(error)) return noRoom(detail);
   return fleetProblem(fallback, 'Something went wrong.', { detail });
 }
 

@@ -182,13 +182,16 @@ describe('signed requests across a restart', () => {
     expect(floorWrites()).toBe(2);
   });
 
-  it('still runs the request when the floor cannot be saved, and the Fleet page says why', async () => {
+  it.each([
+    ['a full disk', Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }), 'The disk is full.', 'DISK_FULL'],
+    ['another error', new Error('EIO: i/o error'), expect.stringContaining('could not save'), 'INTERNAL'],
+  ])('still runs the request when the floor cannot be saved, and the Fleet page says why: %s', async (_, error, text, code) => {
     const pair = await linkedPair();
-    jest.mocked(writeFleetFile).mockRejectedValueOnce(new Error('ENOSPC: no space left on device'));
+    jest.mocked(writeFleetFile).mockRejectedValueOnce(error);
     expect(await codeOf((await send(pair, Date.now()))())).toBe('OK');
     expect(recentFleetEvents()).toContainEqual(expect.objectContaining({
-      kind: 'problem', machineId: pair.callerId, text: expect.stringContaining('could not save'),
-      problem: expect.objectContaining({ detail: expect.stringContaining('ENOSPC') }),
+      kind: 'problem', machineId: pair.callerId, text,
+      problem: expect.objectContaining({ code, detail: error.message }),
     }));
   });
 });
