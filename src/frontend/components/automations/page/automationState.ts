@@ -59,7 +59,7 @@ const GOES_ON: ReadonlySet<AutomationReason['kind']> = new Set(['events-lost', '
 
 /** What the list says about an automation: what it does now, and how it went last time. */
 export function automationState(
-  { execution, status, lastRun, missing }: PlannedExecutionListEntry,
+  { execution, status, lastRun, missing, appProblem }: PlannedExecutionListEntry,
   now: number,
   words: Words,
   names: AutomationNames,
@@ -85,7 +85,8 @@ export function automationState(
     detail: joined(t(missing === 'agent' ? 'automations.reason.agentDeleted' : 'automations.reason.appDeleted'), waiting),
     fix: { label: t(missing === 'agent' ? 'automations.fix.agent' : 'automations.fix.otherApp') },
   };
-  if (!execution.enabled) return { text: t('automations.state.off'), detail: below };
+  const needs = appProblem && reasonOf(appProblem, words, names);
+  if (!execution.enabled) return { text: t('automations.state.off'), detail: joined(needs?.text, below), fix: needs?.fix };
   if (status.startProblem?.kind === 'reconnecting') return { text: t('automations.reason.reconnecting'), detail: below };
   if (status.lastTriggerError) {
     const { text, fix } = status.startProblem ? reasonOf(status.startProblem, words, names) : unknownProblemOf(trigger, words, names);
@@ -105,6 +106,7 @@ export function automationState(
   if (status.notArmedReason === 'paused') return { state: 'paused', text: t('automations.state.paused'), detail: below };
   if (status.blockedByExclusive) return { text: t('automations.state.waitsInLine'), detail: below };
   if (waiting) return { text: waiting, detail: last };
-  if (status.nextRun) return { text: t('automations.state.next', { when: dayAndTime(status.nextRun, now, words) }), detail: last };
-  return { text: waitsForText(trigger, words, names) ?? t('automations.state.noNext'), detail: last };
+  const next = status.nextRun ? t('automations.state.next', { when: dayAndTime(status.nextRun, now, words) })
+    : waitsForText(trigger, words, names) ?? t('automations.state.noNext');
+  return needs ? { state: 'failed', text: next, detail: joined(needs.text, last), fix: needs.fix } : { text: next, detail: last };
 }

@@ -2,7 +2,7 @@
   { "do": "fill", "label": "Message", "value": "What can you do?" },
   { "do": "press", "key": "Enter" },
   { "do": "wait-for", "role": "region", "name": "Who should answer?" },
-  { "do": "expect-text", "text": "Another AI", "within": { "role": "region", "name": "Who should answer?" } },
+  { "do": "expect-text", "text": "Your message waits", "within": { "role": "region", "name": "Who should answer?" } },
   { "do": "expect-state", "role": "textbox", "name": "Message", "state": "filled" },
   { "do": "shot", "out": "talk/who-should-answer.png" },
   { "do": "aria", "out": "talk/who-should-answer.yml" }

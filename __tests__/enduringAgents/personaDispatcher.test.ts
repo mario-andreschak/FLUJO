@@ -744,6 +744,22 @@ describe('Persona Flow dispatcher', () => {
     expect(runInput.mcpSkillSelections).toEqual(selections);
   });
 
+  it('works on what the mailbox hands out before its place there is noted', async () => {
+    const harness = makeHarness(workspace('handed-out-at-once'));
+    const route = harness.dependencies.routePersonaMailboxItem as jest.Mock;
+    const putIntoMailbox = route.getMockImplementation()!;
+    route.mockImplementationOnce(async (...args: unknown[]) => {
+      const routed = await putIntoMailbox(...args);
+      await harness.dispatcher.pump('persona_test');
+      return routed;
+    });
+
+    const { dispatch } = await harness.dispatcher.submit(dispatchInput('persona_test', 'handed-out-at-once'));
+
+    expect(dispatch).toMatchObject({ state: 'completed', mailboxItemId: harness.routedClaims[0].mailboxItem.id });
+    expect(harness.dependencies.runFlow).toHaveBeenCalledTimes(1);
+  });
+
   it('preserves new-turn resume semantics across the durable Flow input boundary', async () => {
     const harness = makeHarness(workspace('resume-as-new-turn'));
     const input = dispatchInput('persona_test', 'resume-as-new-turn');

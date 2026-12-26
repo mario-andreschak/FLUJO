@@ -1,3 +1,4 @@
+import { findInTerminal } from '@/backend/services/fleet/programCheck';
 import { bundledCodexExecutable } from './codexRestrictedProfile';
 import { readOrdinaryCodexVersion } from './codexRuntimeUpdate';
 
@@ -13,7 +14,7 @@ export async function inspectBundledCodexSetup(): Promise<{ bundled: boolean; lo
   try {
     const executable = bundledCodexExecutable();
     await readOrdinaryCodexVersion(executable);
-    return { bundled: true, loginCommand: codexLoginCommand(executable) };
+    return { bundled: true, loginCommand: await findInTerminal('codex') ? 'codex login' : codexLoginCommand(executable) };
   } catch {
     return { bundled: false };
   }

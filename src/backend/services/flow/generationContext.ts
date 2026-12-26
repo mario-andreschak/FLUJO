@@ -69,8 +69,8 @@ export interface GenerationContext {
   compile: CompileContext;
   /** Text catalog for the generator's system prompt. */
   catalog: string;
-  /** Server status list in the shape validateFlow expects. */
-  validatorServers: Array<{ name: string; status?: string }>;
+  /** Server status list in the shape validateFlow expects; missing when it could not be read. */
+  validatorServers?: Array<{ name: string; status?: string }>;
 }
 
 const oneLine = (text: string): string => String(text).replace(/\s+/g, ' ').trim();
@@ -96,11 +96,17 @@ export async function gatherGenerationContext(contextWindow?: number): Promise<G
 
   const blockServers: BuildingBlockServer[] = [];
   const serverTools: Record<string, string[]> = {};
+  /** Unknown until the saved apps could be read. */
+  let servers: Array<{ name: string; status: string }> | undefined;
   try {
     const configs = await mcpService.loadServerConfigs();
     if (Array.isArray(configs)) {
+      servers = [];
       for (const config of configs) {
-        if (config.disabled) continue;
+        if (config.disabled) {
+          servers.push({ name: config.name, status: 'disabled' });
+          continue;
+        }
         let connected = false;
         try {
           const status = await mcpService.getServerStatus(config.name);
@@ -108,11 +114,16 @@ export async function gatherGenerationContext(contextWindow?: number): Promise<G
         } catch (error) {
           log.debug(`getServerStatus failed for ${config.name}; listing name only`, error);
         }
+        servers.push({ name: config.name, status: connected ? 'connected' : 'disconnected' });
         if (!connected) {
           blockServers.push({ name: config.name, connected: false });
           continue;
         }
-        const { tools } = await mcpService.listServerTools(config.name);
+        const { tools, error } = await mcpService.listServerTools(config.name);
+        if (error) {
+          blockServers.push({ name: config.name, connected: false });
+          continue;
+        }
         const toolList = (tools ?? [])
           .filter((t) => t.name)
           .map((t) => ({
@@ -147,15 +158,12 @@ export async function gatherGenerationContext(contextWindow?: number): Promise<G
     blocks,
     compile: {
       models: models.map((m) => ({ id: m.id, name: m.name, displayName: m.displayName, ...(m.apiName ? { apiName: m.apiName } : {}) })),
-      servers: blockServers.map((s) => ({ name: s.name })),
+      ...(servers ? { servers: servers.map(({ name }) => ({ name })) } : {}),
       serverTools,
       flows: flows.map((f) => ({ id: f.id, name: f.name, ...(f.apiName ? { apiName: f.apiName } : {}) })),
     },
     catalog: renderCatalog(blocks),
-    validatorServers: blockServers.map((s) => ({
-      name: s.name,
-      status: s.connected ? 'connected' : 'disconnected',
-    })),
+    validatorServers: servers,
   };
 }
 

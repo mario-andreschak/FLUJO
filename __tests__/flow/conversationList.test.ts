@@ -134,6 +134,20 @@ describe('how a chat is shown', () => {
     expect((await row('chat')).activity).toBeUndefined();
   });
 
+  it.each([
+    ['an AI over a key', { name: 'mcp_run_1w1ocya', tool: 'run', app: 'bash' }],
+    ['an AI over a key on a machine with an older FLUJO', { name: 'mcp_run_1w1ocya' }],
+    ['Claude', { name: 'mcp__bash__run', tool: 'run', app: 'bash' }],
+    ['Claude with its own tool', { name: 'Bash' }],
+    ['Codex', { name: 'exec_command' }],
+    ['Antigravity', { name: 'run_command' }],
+  ])('says in the same words what %s does', async (_ai, tool) => {
+    await saveChat(server, 'chat', { status: 'running' });
+    works('chat');
+    server.bus.emit('chat', { type: 'tool:call', toolCallId: 't', ...tool, args: JSON.stringify({ command: 'echo hello' }) } as never);
+    expect((await row('chat')).activity).toEqual({ key: 'chat.step.ran', values: { command: 'echo hello' } });
+  });
+
   it('is done, without news, when the person stopped it', async () => {
     await saveChat(server, 'chat', { status: 'error', recovery: { classification: 'cancelled' } as never, updatedAt: Date.now() + 1_000 });
     const stopped = await row('chat');

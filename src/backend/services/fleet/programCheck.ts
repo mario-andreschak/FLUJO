@@ -1,4 +1,5 @@
 import { promises as fs, constants } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 
@@ -30,6 +31,20 @@ export async function findProgram(command: string, env: NodeJS.ProcessEnv = proc
     : (env.PATH ?? env.Path ?? '').split(path.delimiter).filter(Boolean).flatMap(dir => extensions.map(ext => path.join(dir, name + ext)));
   for (const candidate of candidates) if (await isFile(candidate)) return candidate;
   return null;
+}
+
+/**
+ * Finds a program a person can start in a terminal of this computer. npm adds folders to FLUJO's PATH that no terminal
+ * has, and FLUJO does not hear of a folder an installer adds while it runs.
+ */
+export function findInTerminal(command: string, env: NodeJS.ProcessEnv = process.env): Promise<string | null> {
+  const folders = (env.PATH ?? env.Path ?? '').split(path.delimiter)
+    .filter(folder => !/node_modules[\\/]\.bin[\\/]?$/.test(folder));
+  const added = [
+    path.join(os.homedir(), '.local', 'bin'),
+    ...(env.LOCALAPPDATA ? [path.join(env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links')] : []),
+  ];
+  return findProgram(command, { ...env, PATH: [...folders, ...added].join(path.delimiter) });
 }
 
 /**

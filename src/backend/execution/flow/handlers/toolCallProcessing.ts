@@ -233,7 +233,8 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
       let toolFailed = false;
       const emit: NonNullable<typeof input.emit> = (event) => {
         if (event.type === 'tool:result' && event.toolCallId === id) toolFailed = event.isError === true;
-        emitRunEvent?.(event);
+        const isAboutTool = decodedForUi && (event.type === 'tool:call' || event.type === 'tool:result');
+        emitRunEvent?.(isAboutTool ? { ...event, tool: decodedForUi.tool, app: decodedForUi.server } : event);
       };
       const toolStartedAt = Date.now();
       // When the final authority check rejects, preserve that failure as a

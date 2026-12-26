@@ -498,7 +498,7 @@ it('saves the setup of a chat as an agent and leaves the chat as it is', async (
   expect(chats.asked.at(-1)).toMatchObject({ model: 'two', said: expect.stringContaining('Answer like a pirate.') });
   expect(await flowService.getFlow(made.id)).toMatchObject({ name: 'Pirate' });
   expect((await (await save('Pirate', creationId)).json()).agent).toEqual(made);
-  expect((await (await save('Pirate')).json()).agent.name).not.toBe('Pirate');
+  expect((await (await save('Pirate')).json()).agent).toMatchObject({ name: 'Pirate', id: expect.not.stringMatching(creationId) });
   expect((await save('Pirate', 'my-id')).status).toBe(400);
   expect((await save(' ')).status).toBe(400);
 });

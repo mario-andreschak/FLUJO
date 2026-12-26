@@ -53,7 +53,10 @@ describe('stepLineOf', () => {
     ['FLUJO', 'call_subflow_test_reader', { prompt: 'x' }, 'Asked helper test reader'],
     ['FLUJO', 'handoff_to_write_it_up', {}, 'Went on to write it up'],
     ['another app', 'whatsapp__start', { chat: '1' }, 'Used start in whatsapp'],
-    ['nobody', 'make_picture', undefined, 'Used make picture'],
+    ['an AI over a key', 'mcp_run_1w1ocya', { command: 'echo hello' }, 'Ran echo hello'],
+    ['an AI over a key', 'mcp_create_issue_0k2', {}, 'Used create issue'],
+    ['an old chat', '_-_-_files_-_-_read_file', { path: 'src/f.ts' }, 'Read src/f.ts'],
+    ['nobody', 'make_picture_x7', undefined, 'Used a tool'],
   ])('%s: %s', (_, toolName, args, sentence) => {
     expect(say(toolName, args)).toBe(sentence);
   });
@@ -62,6 +65,7 @@ describe('stepLineOf', () => {
     expect(say('subflow', undefined, { helperName: 'Tester' })).toBe('Asked helper Tester');
     expect(say('subflow')).toBe('Asked a helper');
     expect(say('start', {}, { app: 'crm' })).toBe('Used start in crm');
+    expect(say('mcp_add_server', {}, { app: 'flujo' })).toBe('Used mcp add server in flujo');
   });
 
   it('reads arguments whose end is missing, at every length', () => {

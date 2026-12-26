@@ -160,10 +160,10 @@ function appChangeText({ from = '', found = 'change' }: RunCause, count: number,
   return found === 'new-entries' ? tp('automations.cause.new-entries', count, { app }) : t(`automations.cause.${found}`, { app });
 }
 
-export type AppProblem = 'app-off' | 'app-signed-out' | 'app-silent';
+export type AppTrouble = 'app-off' | 'app-signed-out' | 'app-silent';
 
 /** Why an app cannot be asked, with the way to the app. */
-export function appReason(problem: AppProblem, id: string, app: string, t: Words['t']): { text: string; fix: Required<Fix> } {
+export function appReason(problem: AppTrouble, id: string, app: string, t: Words['t']): { text: string; fix: Required<Fix> } {
   return {
     text: t(`automations.reason.${problem}`, { app }),
     fix: { label: t('automations.fix.app', { app }), href: magicLinkPath({ kind: 'mcp-server', id }) },
@@ -180,7 +180,12 @@ export function reasonOf(reason: AutomationReason, { t, tp }: Pick<Words, 't' | 
       fix: reason.modelId ? { label: t('automations.fix.ai'), href: magicLinkPath({ kind: 'model', id: reason.modelId }) }
         : reason.kind === 'ai-limit' ? { label: t('automations.fix.usage'), href: '/statistics' } : { label: t('automations.fix.ai'), href: '/models' },
     };
+    case 'app-missing': return {
+      text: t('automations.reason.app-missing', { app: names.app(reason.app) }),
+      fix: { label: t('automations.fix.otherApp'), ...(reason.agentId ? { href: magicLinkPath({ kind: 'flow', id: reason.agentId }) } : {}) },
+    };
     case 'app-off':
+    case 'app-silent':
     case 'app-signed-out': return appReason(reason.kind, reason.app, names.app(reason.app), t);
     case 'app-refused': return { text: t('automations.reason.app-refused', { app: names.app(reason.app) }), fix: change };
     case 'agent-gone': return { text: t('automations.reason.agent-gone'), fix: { label: t('automations.fix.agent') } };

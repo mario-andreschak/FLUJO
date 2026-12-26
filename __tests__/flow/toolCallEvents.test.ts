@@ -48,14 +48,14 @@ describe('ModelHandler.processToolCalls events', () => {
     const types = emit.mock.calls.map(([e]) => e.type);
     expect(types).toEqual(['tool:call', 'tool:progress', 'tool:result']);
     expect(emit).toHaveBeenCalledWith({
-      type: 'tool:call', toolCallId: 'call1', name: 'mcp_srv_abc123', args: '{"a":1}',
+      type: 'tool:call', toolCallId: 'call1', name: 'mcp_srv_abc123', tool: 'long_op', app: 'srv', args: '{"a":1}',
     });
     expect(emit).toHaveBeenCalledWith({
       type: 'tool:progress', toolCallId: 'call1', name: 'mcp_srv_abc123',
       progress: 2, total: 5, message: 'halfway-ish',
     });
     expect(emit).toHaveBeenCalledWith(expect.objectContaining({
-      type: 'tool:result', toolCallId: 'call1', name: 'mcp_srv_abc123', isError: false,
+      type: 'tool:result', toolCallId: 'call1', name: 'mcp_srv_abc123', tool: 'long_op', app: 'srv', isError: false,
     }));
   });
 
