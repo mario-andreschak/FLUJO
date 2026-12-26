@@ -87,9 +87,10 @@ async function untilItIsStopped(machineId: string, id: string): Promise<void> {
  * unlocked, and FLUJO was closed meanwhile.
  */
 export async function stopLinkedRun(machineId: string, id: string): Promise<void> {
-  await saveCollectionItem(UNHEARD_STOPS, id, { machineId, id })
+  const isKept = saveCollectionItem(UNHEARD_STOPS, id, { machineId, id })
     .catch(error => log.warn('A stop is forgotten if FLUJO is closed before the other machine hears of it', { machineId, id, error }));
   await untilItIsStopped(machineId, id);
+  await isKept;
   await deleteCollectionItem(UNHEARD_STOPS, id).catch(error => log.warn('The other machine hears of a stop once more', { machineId, id, error }));
 }
 

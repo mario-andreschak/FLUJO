@@ -408,11 +408,11 @@ describe('files in a project folder', () => {
       const answer = await callTool(client, 'files', name, args, undefined, undefined, undefined, undefined, undefined, 'run:theirs', undefined, undefined, 'theirs');
       expect(answer).toMatchObject({ success: true });
     };
-    /** Writes `first.txt` at once and `later.txt` three seconds later. */
-    const program = "const fs=require('fs');fs.writeFileSync('first.txt','a');setTimeout(()=>fs.writeFileSync('later.txt','b'),3000)";
-    const startProgram = async () => {
+    const laterInThreeSeconds = "setTimeout(()=>fs.writeFileSync('later.txt','b'),3000)";
+    /** Writes `first.txt` at once. */
+    const startProgram = async (then = laterInThreeSeconds) => {
       getConversationStates().set('theirs', { ...newChat('theirs'), status: 'running' });
-      await asStudio(() => calls('start', { command: `node -e "${program}"`, cwd: folder, detached: true }));
+      await asStudio(() => calls('start', { command: `node -e "const fs=require('fs');fs.writeFileSync('first.txt','a');${then}"`, cwd: folder, detached: true }));
       await waitUntil(async () => (await listMachineChanges()).length > 0);
       releaseRunOwnedWork('run:theirs', 'theirs', { bash: false });
     };
@@ -435,6 +435,19 @@ describe('files in a project folder', () => {
       expect((await describeMachineChange(change.id)).files!.map(({ shown, isUnsure }) => [shown, isUnsure]).sort()).toEqual([['first.txt', false], ['later.txt', true]]);
       await undoMachineChange(change.id);
       expect([await read('first.txt'), await read('later.txt')]).toEqual([null, 'b']);
+      expect(await listMachineChanges()).toEqual([]);
+    }));
+
+    itWithRealShell('are apart from what somebody did after the person had looked, however long the program runs', inProject(async () => {
+      await write('mine.txt', 'old words\n');
+      await startProgram('setInterval(()=>{},1000)');
+      const [change] = await listMachineChanges();
+      expect(await filesOf(change.id)).toEqual(['first.txt']);
+      await write('mine.txt', 'new words\n');
+      await write('chapter.txt', 'a new chapter\n');
+
+      expect(await undoMachineChange(change.id)).toEqual([]);
+      expect([await read('first.txt'), await read('mine.txt'), await read('chapter.txt')]).toEqual([null, 'new words\n', 'a new chapter\n']);
       expect(await listMachineChanges()).toEqual([]);
     }));
 
