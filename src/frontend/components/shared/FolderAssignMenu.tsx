@@ -7,17 +7,12 @@ import {
   ListItemIcon,
   ListItemText,
   Divider,
-  Dialog,
-  DialogContent,
-  DialogActions,
-  TextField,
-  Button,
 } from '@mui/material';
-import DialogHeaderActions from './DialogHeaderActions';
 import CheckIcon from '@mui/icons-material/Check';
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import CreateNewFolderOutlinedIcon from '@mui/icons-material/CreateNewFolderOutlined';
 import FolderOffOutlinedIcon from '@mui/icons-material/FolderOffOutlined';
+import { Field, Question } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 
 export interface FolderAssignMenuProps {
@@ -105,39 +100,29 @@ const FolderAssignMenu = ({
         )}
       </Menu>
 
-      <Dialog
-        open={newFolderOpen}
-        onClose={() => setNewFolderOpen(false)}
-        maxWidth="xs"
-        fullWidth
-        // The dialog is opened from the portalled menu and remains a descendant
-        // of the owning card in React's event tree.
-        onClick={(event) => event.stopPropagation()}
-      >
-        <DialogHeaderActions title={t('folderAssign.newTitle')} onClose={() => setNewFolderOpen(false)} />
-        <DialogContent>
-          <TextField
+      <span onClick={(event) => event.stopPropagation()}>
+        <Question
+          open={newFolderOpen}
+          title={t('folderAssign.newTitle')}
+          actionLabel={t('common.create')}
+          safeLabel={t('common.cancel')}
+          isActionOff={!newFolderName.trim()}
+          onAction={confirmNewFolder}
+          onClose={() => setNewFolderOpen(false)}
+        >
+          <Field
             autoFocus
-            margin="dense"
             label={t('folderAssign.name')}
-            fullWidth
             value={newFolderName}
-            onChange={(e) => setNewFolderName(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                confirmNewFolder();
-              }
+            onChange={(event) => setNewFolderName(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter') return;
+              event.preventDefault();
+              confirmNewFolder();
             }}
           />
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setNewFolderOpen(false)}>{t('common.cancel')}</Button>
-          <Button variant="contained" disabled={!newFolderName.trim()} onClick={confirmNewFolder}>
-            {t('common.create')}
-          </Button>
-        </DialogActions>
-      </Dialog>
+        </Question>
+      </span>
     </>
   );
 };

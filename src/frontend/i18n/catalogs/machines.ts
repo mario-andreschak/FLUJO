@@ -122,7 +122,6 @@ export const machinesMessageRows = {
   'machines.mayDo.title': ['What it may do here', 'Qué puede hacer aquí', 'Was er hier darf', 'Ce qu’elle peut faire ici', 'Che cosa può fare qui', 'O que ela pode fazer aqui', '它在这里可以做什么'],
   'machines.change': ['Change', 'Cambiar', 'Ändern', 'Modifier', 'Cambia', 'Mudar', '更改'],
   'machines.happened.title': ['What happened', 'Qué ha pasado', 'Was geschehen ist', 'Ce qui s’est passé', 'Che cosa è successo', 'O que aconteceu', '发生了什么'],
-  'machines.happened.more': ['Show more', 'Mostrar más', 'Mehr zeigen', 'Afficher plus', 'Mostra altro', 'Mostrar mais', '显示更多'],
   'machines.about.title': ['About this machine', 'Sobre esta máquina', 'Über diesen Rechner', 'À propos de cette machine', 'Informazioni su questa macchina', 'Sobre esta máquina', '关于这台机器'],
   'machines.about.route': ['Way there', 'Cómo se llega', 'Weg dorthin', 'Chemin', 'Percorso', 'Caminho', '连接方式'],
   'machines.inStep.choose': ['Choose what is kept up to date', 'Elegir qué se mantiene al día', 'Wählen, was aktuell bleibt', 'Choisir ce qui reste à jour', 'Scegli che cosa resta aggiornato', 'Escolher o que fica atualizado', '选择要保持最新的内容'],
