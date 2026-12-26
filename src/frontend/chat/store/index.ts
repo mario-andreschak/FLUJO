@@ -265,11 +265,6 @@ export function createChatStore(
       return { ...row, children };
     },
     filterChoices: () => api.filterChoices(),
-    /** The chat with helpers that was used last. */
-    async findConnected(): Promise<ConversationListItem | undefined> {
-      const { groups, rows } = await api.list({ only: 'with-helpers', limit: 1 });
-      return [...groups.needsYou, ...groups.working, ...rows].sort((a, b) => b.updatedAt - a.updatedAt).at(0);
-    },
     async newsBetween(newsFrom: number, newsTo: number): Promise<ChatNewsCount | undefined> {
       return (await api.list({ newsFrom, newsTo, limit: 1 })).news;
     },
@@ -338,6 +333,7 @@ export function createChatStore(
     followWork: work.follow,
     askAnotherAi: talk.askAnotherAi,
     stopStep: talk.stopStep,
+    letGoOn: talk.letGoOn,
     stateOfAgent: talk.stateOfAgent,
     wakeAgent: talk.wakeAgent,
     actOnSecondOpinion: talk.actOnSecondOpinion,

@@ -14,6 +14,7 @@ import RemoveCircleOutlineIcon from '@mui/icons-material/RemoveCircleOutlined';
 import DeleteSweepOutlinedIcon from '@mui/icons-material/DeleteSweepOutlined';
 import BuildOutlinedIcon from '@mui/icons-material/BuildOutlined';
 import { useTheme } from '@mui/material/styles';
+import compact from 'lodash/compact';
 import { ReactFlow, useNodesState, useEdgesState, Node, Edge, ReactFlowProvider } from '@xyflow/react'; // Import ReactFlow components
 import type { DebuggerStateView, DebuggerStepView } from '@/shared/types/execution/debuggerState';
 import { Flow } from '@/shared/types/flow'; // Import shared Flow type
@@ -36,6 +37,7 @@ import {
   TOOL_NODE_BREAKPOINT_PREFIX,
 } from '@/utils/shared/debugBreakpoints';
 import { stepName, type StepData } from '@/frontend/components/Agents/steps/stepWords';
+import { sayStep, stepLineOf } from '@/shared/utils/stepLineOf';
 import { Raw } from '@/frontend/components/ui';
 import { loadChatAgent } from './chatAgent';
 import RunResourcesPanel from './RunResourcesPanel';
@@ -272,27 +274,17 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
   const boundaryColor = debugBoundary?.phase === 'before'
     ? theme.palette.warning.main
     : theme.palette.success.main;
-  const boundaryOperationLabel = (operation: NonNullable<typeof debugBoundary>['operation']) =>
-    t(`chat.debug.boundary.operation.${operation}` as Parameters<typeof t>[0]);
-  const boundaryPhaseLabel = (
-    phase: 'before' | 'after',
-    operation: NonNullable<typeof debugBoundary>['operation'],
-  ) => t(`chat.debug.boundary.${phase}` as Parameters<typeof t>[0], {
-    operation: boundaryOperationLabel(operation),
-  });
-  const boundaryTitle = debugBoundary
-    ? debugBoundary.previousOperation
-      ? t('chat.debug.boundary.transition', {
-          from: boundaryPhaseLabel('after', debugBoundary.previousOperation),
-          to: boundaryPhaseLabel('before', debugBoundary.operation),
-        })
-      : debugBoundary.nextOperation
-        ? t('chat.debug.boundary.transition', {
-            from: boundaryPhaseLabel('after', debugBoundary.operation),
-            to: boundaryPhaseLabel('before', debugBoundary.nextOperation),
-          })
-        : boundaryPhaseLabel(debugBoundary.phase, debugBoundary.operation)
-    : '';
+  /** Where the work stands: what it does next, or what it did last when nothing else is known. */
+  const boundaryTitle = () => {
+    if (!debugBoundary) return '';
+    const { phase, operation, nextOperation, toolCalls } = debugBoundary;
+    const next = phase === 'before' ? operation : nextOperation;
+    if (next === 'tool' && toolCalls?.length) {
+      const [{ function: { name, arguments: given } }] = toolCalls;
+      return `${t('chat.debug.boundary.before.tool')}: ${sayStep(stepLineOf({ toolName: name, arguments: given }), t, true)}`;
+    }
+    return next ? t(`chat.debug.boundary.before.${next}`) : t(`chat.debug.boundary.after.${operation}`);
+  };
 
   // Resolve the boundary to real graph edges. Graph transitions carry the
   // authored edge id directly; MCP tool calls carry the advertising MCP node
@@ -429,6 +421,11 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
   const toolBreakOn = activeBreakpoints.includes(ANY_TOOL_BREAKPOINT);
 
   const names = useNames();
+  const nameOfStep = (id: string | undefined): string | undefined => {
+    const step = flowDefinition?.nodes.find(node => node.id === id);
+    return step && stepName(step, t, names.apps);
+  };
+  const boundarySteps = compact([nameOfStep(debugBoundary?.nodeId), nameOfStep(debugBoundary?.targetNodeId)]).join(' → ');
   const handleNodeContextMenu = useCallback((event: React.MouseEvent, node: Node) => {
     event.preventDefault();
     const breakpointKey = breakpointKeyForNode(node);
@@ -470,7 +467,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
     const base = frame.key === DEBUGGER_ROOT_FRAME_KEY && cached?.status === 'ready'
       ? cached.flow.name
       : frame.displayName;
-    return frame.laneIndex == null ? base : `${base} · lane ${frame.laneIndex + 1}`;
+    return frame.laneIndex == null ? base : `${base} ${frame.laneIndex + 1}`;
   }, [flowCache]);
 
   const trackerBody = (
@@ -484,7 +481,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
                 selected={index === currentStepIndex}
                 onClick={() => handleStepSelect(index)}
               >
-                <ListItemText primary={`${step.stepIndex}: ${step.nodeName || step.nodeId}`} secondary={step.nodeType} />
+                <ListItemText primary={nameOfStep(step.nodeId) ?? step.nodeName} />
               </ListItemButton>
             </ListItem>
           ))}
@@ -499,12 +496,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
                   bgcolor: alpha(boundaryColor, 0.1),
                 }}
               >
-                <ListItemText
-                  primary={`B${debugBoundary.index}: ${boundaryTitle}`}
-                  secondary={debugBoundary.targetNodeId
-                    ? `${debugBoundary.nodeId ?? '?'} → ${debugBoundary.targetNodeId}`
-                    : debugBoundary.nodeId}
-                />
+                <ListItemText primary={boundaryTitle()} secondary={boundarySteps} />
               </ListItemButton>
             </ListItem>
           )}
@@ -517,7 +509,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
       </Box>
       <Box sx={{ position: 'relative', height: 320, my: 1 }}>
         <Box sx={{ height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-          <Box sx={{ px: 1, py: 0.5, borderBottom: `1px solid ${theme.palette.divider}`, flexShrink: 0 }}>
+          {frameState.order.length > 1 && <Box sx={{ px: 1, py: 0.5, borderBottom: `1px solid ${theme.palette.divider}`, flexShrink: 0 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25, overflowX: 'auto' }}>
               {selectedFrame.parentKey && (
                 <Tooltip title={t('chat.debug.backToParent')}>
@@ -544,7 +536,6 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
                 </React.Fragment>
               ))}
             </Box>
-            {frameState.order.length > 1 && (
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.25, overflowX: 'auto' }}>
                 <Typography variant="caption" color="textSecondary" sx={{ flexShrink: 0 }}>{t('chat.debug.frames')}</Typography>
                 {frameState.order.slice(1).map(key => {
@@ -558,13 +549,12 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
                       onClick={() => setSelectedFrameKey(frame.key)}
                       sx={{ minWidth: 0, py: 0, whiteSpace: 'nowrap', textTransform: 'none' }}
                     >
-                      {frameLabel(frame)} · {frame.status}
+                      {frameLabel(frame)}
                     </Button>
                   );
                 })}
               </Box>
-            )}
-          </Box>
+          </Box>}
           {childFlowNotice && (
             <Alert
               severity={selectedFlowEntry ? 'warning' : 'info'}
@@ -623,7 +613,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
                   nodeTypes={nodeTypes}
                   edgeTypes={edgeTypes}
                   fitView
-                  attributionPosition="bottom-right"
+                  proOptions={{ hideAttribution: true }}
                   nodesDraggable={false}
                   nodesConnectable={false}
                   elementsSelectable={false}
@@ -697,24 +687,8 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
             sx={{ alignItems: 'flex-start' }}
           >
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
-                <Chip
-                  size="small"
-                  color={debugBoundary.phase === 'before' ? 'warning' : 'success'}
-                  label={debugBoundary.phase.toUpperCase()}
-                />
-                <Typography variant="subtitle2">{boundaryTitle}</Typography>
-              </Box>
-              {debugBoundary.edgeId && (
-                <Typography variant="caption" sx={{ wordBreak: 'break-all' }}>
-                  {t('chat.debug.boundary.edge')}: {debugBoundary.edgeId}
-                </Typography>
-              )}
-              <Typography variant="caption" color="text.secondary">
-                {debugBoundary.targetNodeId
-                  ? `${debugBoundary.nodeId ?? '?'} → ${debugBoundary.targetNodeId}`
-                  : debugBoundary.nodeId ?? t('chat.debug.boundary.noNode')}
-              </Typography>
+              <Typography variant="subtitle2">{boundaryTitle()}</Typography>
+              {boundarySteps && <Typography variant="caption" color="text.secondary">{boundarySteps}</Typography>}
               <Typography variant="caption" color="text.secondary">
                 {t('chat.debug.boundary.conversationCount', {
                   count: debugBoundary.stateSnapshot.messageCount,
@@ -732,7 +706,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
                 {debugBoundary.toolCalls.map(call => (
                   <Box key={call.id} sx={{ minWidth: 0 }}>
                     <Typography variant="caption" sx={{ fontWeight: 700, wordBreak: 'break-all' }}>
-                      {call.function.name}
+                      {sayStep(stepLineOf({ toolName: call.function.name, arguments: call.function.arguments }), t, true)}
                     </Typography>
                     <Raw scrolls text={formatToolArguments(call.function.arguments)} />
                   </Box>
@@ -764,10 +738,8 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
       )}
       {currentStepData ? (
         <Box>
-          <Typography variant="body2"><b>{t('chat.debug.node')}</b> {currentStepData.nodeName} ({currentStepData.nodeId})</Typography>
-          <Typography variant="body2"><b>{t('chat.debug.type')}</b> {currentStepData.nodeType}</Typography>
+          <Typography variant="body2"><b>{t('chat.debug.node')}</b> {nameOfStep(currentStepData.nodeId) ?? currentStepData.nodeName}</Typography>
           <Typography variant="body2"><b>{t('chat.debug.timestamp')}</b> {formatLocalizedDate(new Date(currentStepData.timestamp), { dateStyle: 'medium', timeStyle: 'medium' })}</Typography>
-          <Typography variant="body2"><b>{t('chat.debug.actionTaken')}</b> {currentStepData.actionTaken}</Typography>
 
           {/* Model Input is rendered in the regular chat's model-input view. The
               raw JSON accordions below remain as the power-user fallback. */}
@@ -888,7 +860,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
                     variant="outlined"
                     color="error"
                     icon={<BuildOutlinedIcon />}
-                    label={t('chat.debug.toolNodeBreakpoint', { id: nodeId.slice(0, 8) })}
+                    label={t('chat.debug.toolNodeBreakpoint', { name: nameOfStep(nodeId) ?? '?' })}
                     onDelete={onSetBreakpoints
                       ? () => onSetBreakpoints(activeBreakpoints.filter(b => b !== `${TOOL_NODE_BREAKPOINT_PREFIX}${nodeId}`))
                       : undefined}

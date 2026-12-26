@@ -252,7 +252,13 @@ somebody else, and it is forgotten as soon as the server refuses the list.
 
 A working chat's row says its last step. The server sends the step as a sentence
 of the catalogs with its values (`ChatActivity`), so every window says it in its
-own language.
+own language. While its AI does not answer, the row has `retryAt` and says that
+instead.
+
+Work that the person holds before a step (`waitsFor: 'test'`) is known after a
+restart too: nobody works then, so `heldRunOf` reads it from the saved chat. A
+message to it lets the held step run first (`letHeldWorkGoOn`) and then comes to
+the agent like any other message.
 
 The parts in `src/frontend/chat/list` place the rows by known heights without
 asking the browser and draw only those near the view. While the pointer rests over

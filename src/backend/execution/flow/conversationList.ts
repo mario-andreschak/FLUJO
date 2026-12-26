@@ -308,6 +308,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       ...(chat.status ? { status: stopped ? 'completed' : chat.status } : {}),
       ...(run ? { run: run.id } : {}),
       ...(run?.automation ? { waitsForAutomation: run.automation } : {}),
+      ...(run?.retryAt ? { retryAt: run.retryAt } : {}),
       ...(chat.recovery ? {
         recovery: underWay || !['running', 'paused'].includes(chat.recovery.classification)
           ? chat.recovery : { ...chat.recovery, classification: chat.lastError ? 'retryable_failure' as const : 'interrupted' as const },

@@ -776,6 +776,21 @@ describe('an AI that does not answer', () => {
   });
 });
 
+describe('work that the person holds before a step', () => {
+  it('waits without a clock, and goes on from the talk', async () => {
+    const { server, onShow } = await openTalk(undefined, on => on.callTool('chat', 'one', 'read_file'));
+    server.event('chat', { type: 'run:paused', reason: 'debug' });
+    await wait(5_000);
+    const card = within(screen.getByRole('region', { name: 'Paused before the next step' }));
+    expect(screen.getByText('waits').closest('li')!.textContent).not.toMatch(/\ds/);
+    expect(screen.queryByText('still working')).toBeNull();
+    await click('Look at it', card);
+    expect(onShow).toHaveBeenCalledWith({ kind: 'test' });
+    await click('Go on', card);
+    expect(screen.queryByRole('region', { name: 'Paused before the next step' })).toBeNull();
+  });
+});
+
 describe('a plan that is used up', () => {
   it('says when the chat goes on by itself', async () => {
     const { server } = await openTalk(undefined, on => on.changeRow('chat', { resumesAt: Date.now() + 3 * 24 * 3600_000 }));

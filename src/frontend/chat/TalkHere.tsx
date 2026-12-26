@@ -58,6 +58,9 @@ export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onFollowUp, o
       case 'people':
         open({ part: 'progress', section: 'people' });
         break;
+      case 'test':
+        open({ part: 'test' });
+        break;
       case 'follow-up':
         await onFollowUp(chatId);
         break;

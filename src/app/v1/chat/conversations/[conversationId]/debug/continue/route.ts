@@ -14,7 +14,7 @@ import { continueLinkedWork } from '@/backend/services/fleet/fleetCaller';
 import { ChatCompletionRequest } from '@/app/v1/chat/completions/requestParser'; // Import request type
 import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { normalizeChatError } from '@/backend/execution/flow/normalizeError';
-import { resumePersonaFlowDispatch } from '@/backend/services/enduringAgents/personaDispatcher';
+import { letGo, letPersonaGoOn } from '@/backend/execution/flow/pausedWork';
 import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/debug/continue/route');
@@ -74,37 +74,12 @@ async function POST_handler(
     }
 
     if (sharedState.personaAttribution) {
-      const { personaId, activityId, behaviorRevisionId } = sharedState.personaAttribution;
-      if (!activityId || !behaviorRevisionId) {
+      const dispatch = await letPersonaGoOn(conversationId, sharedState);
+      if (!dispatch) {
         return NextResponse.json({
           error: 'Persona conversation attribution is incomplete; refusing an unfenced resume.',
         }, { status: 409 });
       }
-      const dispatch = await resumePersonaFlowDispatch({
-        personaId,
-        activityId,
-        behaviorRevisionId,
-        conversationId,
-        reason: 'debug',
-        flowInputPatch: {
-          requireApproval: approvalLevelOf(sharedState),
-          debug: false,
-          continueDebug: true,
-          userTurn: false,
-        },
-        prepare: async ({ installExecutionAuthority }) => {
-          installExecutionAuthority(sharedState);
-          sharedState.debugMode = false;
-          sharedState.debugPauseRequested = false;
-          sharedState.breakpoints = [];
-          sharedState.lastBreakNodeId = undefined;
-          sharedState.status = 'running';
-          sharedState.resumesPausedRun = true;
-          FlowExecutor.conversationStates.set(conversationId, sharedState);
-          await persistConversationState(storageKey, sharedState);
-          return 'resume' as const;
-        },
-      });
       const state = await loadConversationState(conversationId);
       if (dispatch.state === 'error' || dispatch.state === 'cancelled') {
         return NextResponse.json({
@@ -143,15 +118,7 @@ async function POST_handler(
     // 4. Atomically detach before resuming. "Continue" means leave debugging,
     // not "run freely but keep an invisible debug session alive". Preserve the
     // pending action/tool batch: runFlow consumes it exactly once on resume.
-    sharedState.debugMode = false;
-    sharedState.debugPauseRequested = false;
-    sharedState.debugBoundary = undefined;
-    sharedState.breakpoints = [];
-    sharedState.lastBreakNodeId = undefined;
-    sharedState.status = 'running';
-    sharedState.resumesPausedRun = true;
-    FlowExecutor.conversationStates.set(conversationId, sharedState);
-    await persistConversationState(storageKey, sharedState);
+    await letGo(conversationId, sharedState);
 
     // 5. Call processChatCompletion with debugger stepping disabled.
     // Use the conversation's persisted requireApproval setting.

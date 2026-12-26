@@ -425,6 +425,7 @@ function take(index: ConversationIndex, news: ConversationNews): void {
   switch (news.type) {
     case 'model:start':
       if (news.model) patch({ ai: news.model });
+      changed(index, id);
       break;
     case 'tool:call': {
       const folder = index.summaries.entries.get(id)?.folder?.path;

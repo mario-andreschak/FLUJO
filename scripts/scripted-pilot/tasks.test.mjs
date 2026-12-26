@@ -16,28 +16,28 @@ afterEach(() => {
   delete globalThis.document;
 });
 
-const on = [['Step next', false], ['Continue', false]];
-const off = [['Step next', true], ['Continue', true]];
+const on = [['One step further', false], ['Go on', false]];
+const off = [['One step further', true], ['Go on', true]];
 
 test('lit buttons on the same stop are not a new stop (#1647)', () => {
-  showDebugger({ stop: 'B3: After tool call', buttons: on });
-  assert.equal(debuggerMovedOn({ before: 'B3: After tool call' }), false);
+  showDebugger({ stop: 'Paused before the AI is asked', buttons: on });
+  assert.equal(debuggerMovedOn({ before: 'Paused before the AI is asked' }), false);
 });
 
 test('a new stop with its controls on counts as moved on', () => {
-  showDebugger({ stop: 'B4: Before model call', buttons: on });
-  assert.equal(debuggerMovedOn({ before: 'B3: After tool call' }), true);
-  assert.equal(debuggerStop(), 'B4: Before model call');
+  showDebugger({ stop: 'Paused before a tool is used: Reading note.md', buttons: on });
+  assert.equal(debuggerMovedOn({ before: 'Paused before the AI is asked' }), true);
+  assert.equal(debuggerStop(), 'Paused before a tool is used: Reading note.md');
 });
 
 test('a new stop whose controls are still off has not settled', () => {
-  showDebugger({ stop: 'B4: Before model call', buttons: off });
-  assert.equal(debuggerMovedOn({ before: 'B3: After tool call' }), false);
+  showDebugger({ stop: 'Paused before a tool is used: Reading note.md', buttons: off });
+  assert.equal(debuggerMovedOn({ before: 'Paused before the AI is asked' }), false);
 });
 
 test('a closed debugger counts as moved on only when the caller allows it', () => {
   showDebugger({});
-  assert.equal(debuggerMovedOn({ before: 'B3: After tool call' }), true);
+  assert.equal(debuggerMovedOn({ before: 'Paused before the AI is asked' }), true);
   assert.equal(debuggerMovedOn({ before: null, orClosed: false }), false);
   assert.equal(debuggerStop(), null);
 });

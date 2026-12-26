@@ -16,8 +16,8 @@ export interface TalkHelper {
 }
 
 export interface TalkStep extends Omit<StepLine, 'state' | 'helperChat' | 'helperName'> {
-  /** `stopped`: the work ended before this step had a result. */
-  state: StepLine['state'] | 'stopped';
+  /** `stopped`: the work ended before this step had a result. `waits`: the person had the work held before it. */
+  state: StepLine['state'] | 'stopped' | 'paused';
   /** The app runs on this other machine. */
   machine?: string;
   /** The chat it was done in, when it is the one of a helper. */
@@ -139,7 +139,9 @@ export type TalkTarget =
   | { kind: 'follow-up' }
   | { kind: 'chat'; id: string; title: string }
   /** What the AI was sent for this message. */
-  | { kind: 'request'; messageId: string };
+  | { kind: 'request'; messageId: string }
+  /** Everything about the step the work is held before. */
+  | { kind: 'test' };
 
 export interface TalkHandle {
   /** Shows this message at the top, for a moment with a colour. Loads it first when it is far away. */

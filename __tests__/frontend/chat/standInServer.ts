@@ -3,6 +3,7 @@
  * a real one: long lists and talks come in pages, waiting messages wait, a restart loses what was not saved yet, and
  * between it and a window lies a network that can hold, repeat and lose what travels.
  */
+import { seenPartOf } from '@/shared/utils/talkTurns';
 import type {
   AgentState, AskedForOpinion, ChatPageApi, ChatPageStreamHandlers, FileToUpload, MeetingWish, MessagePageQuery, RestoreMode,
   RevertPreview, SecondOpinion,
@@ -13,6 +14,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatGoal } from '@/shared/types/chatGoal';
 import { isEmptyDraft, type ChatDraft, type DraftFile } from '@/frontend/chat/store/state';
 import {
+  type AnsweredBy,
   chatGroupOf,
   compareChats,
   countNews,
@@ -305,7 +307,7 @@ export class StandInServer {
       truncated: false,
       fileRestoreAvailable: this.changedFiles.length > 0,
       ...(this.changedFiles.length ? {} : { fileRestoreUnavailableReason: 'no-snapshotted-file-changes' as const }),
-      chatMessageCount: messages.length - from,
+      seen: seenPartOf(messages.slice(from)),
     };
   }
 
@@ -314,7 +316,7 @@ export class StandInServer {
     if (this.wentBack.has(operationId)) return filesLeft;
     const preview = this.previewGoBack(chatId, messageId);
     if (preview.previewId !== previewId) throw new StandInApiError('The chat has changed. Look again.', 409);
-    const taken = mode === 'files-only' ? [] : this.chat(chatId).messages.slice(-preview.chatMessageCount);
+    const taken = mode === 'files-only' ? [] : this.chat(chatId).messages.slice(this.chat(chatId).messages.findIndex(({ id }) => id === messageId));
     if (taken.length) this.goBack(chatId, taken.length);
     this.wentBack.set(operationId, { taken, head: this.chat(chatId).messages.map(({ id }) => id) });
     return filesLeft;
@@ -391,11 +393,11 @@ export class StandInServer {
     }
   }
 
-  startRun(chatId: string): void {
+  startRun(chatId: string, answeredBy?: AnsweredBy): void {
     const chat = this.chat(chatId);
     if (chat.run && !isBeginningAgain(chat.run)) return;
-    chat.run = { id: `run-${chat.seq + 1}`, startedAt: this.clock + 1, steps: [] };
-    this.event(chatId, { type: 'run:start', flowId: 'flow-1' });
+    chat.run = { id: `run-${chat.seq + 1}`, startedAt: this.clock + 1, steps: [], ...(answeredBy ? { answeredBy } : {}) };
+    this.event(chatId, { type: 'run:start', flowId: 'flow-1', ...(answeredBy ? { answeredBy } : {}) });
     this.changeRow(chatId, { status: 'running', run: chat.run.id });
   }
 
@@ -884,7 +886,7 @@ export class StandInServer {
     return this.listeners.size;
   }
 
-  private endRun(chatId: string): boolean {
+  endRun(chatId: string): boolean {
     const chat = this.chat(chatId);
     if (!chat.run) return false;
     chat.run = undefined;
@@ -1121,6 +1123,10 @@ export class StandInNetwork {
       correctMessage: (id, messageId, version) => ask('correctMessage', () => server.correctMessage(id, messageId, version)),
       dropVersion: id => ask('dropVersion', () => server.purge(id)),
       leaveOut: (id, messageId, disabled) => ask('leaveOut', () => server.leaveOut(id, messageId, disabled)),
+      letGoOn: id => ask('letGoOn', () => {
+        server.endRun(id);
+        server.startRun(id);
+      }),
       stopStep: (id, step) => ask('stopStep', () => { server.stoppedSteps.push([id, step]); }),
       stateOfAgent: id => ask('stateOfAgent', () => server.agents.get(id)),
       wakeAgent: id => ask('wakeAgent', () => { server.agents.set(id, 'idle'); }),

@@ -58,6 +58,8 @@ export interface ConversationListItem {
   activity?: ChatActivity;
   /** Its work goes on when this automation, which works alone, is done. */
   waitsForAutomation?: string;
+  /** Its AI does not answer, and is asked again then. */
+  retryAt?: number;
   finishedAt?: number;
   /** Why it ended, when it ended with an error. */
   lastError?: EndReason;
@@ -450,7 +452,7 @@ export interface StepLine {
 }
 
 export interface ChatRun {
-  /** `run-` and the number of its `run:start`. Before that, `begins-` or `held-`. */
+  /** `run-` and the number of its `run:start`. Before that, and when it was held as FLUJO was closed, `begins-` or `held-`. */
   id: string;
   /** Who writes the next message. */
   answeredBy?: AnsweredBy;

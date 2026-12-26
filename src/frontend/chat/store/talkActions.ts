@@ -198,6 +198,7 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
       return version;
     },
     stopStep: (chatId: string, stepId: string) => api.stopStep(chatId, stepId),
+    letGoOn: (chatId: string) => api.letGoOn(chatId),
     stateOfAgent: (agentId: string) => api.stateOfAgent(agentId),
     wakeAgent: (agentId: string, state: AgentState) => api.wakeAgent(agentId, state),
     async askAnotherAi(chatId: string, messageId: string, asked: AskedForOpinion) {

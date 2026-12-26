@@ -1,3 +1,4 @@
+import { seenPartOf } from '@/shared/utils/talkTurns';
 import type { TalkApi } from '@/frontend/chat/api';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { hitsIn } from '@/frontend/chat/talk/places/findWords';
@@ -22,7 +23,7 @@ export function createDemoTalk(chat: DemoChat, { total, messageAt, setHidden, se
     async previewGoBack(_, messageId) {
       return {
         messageId, previewId: messageId, truncated: false, fileRestoreAvailable: true,
-        chatMessageCount: total() - messages().findIndex(({ id }) => id === messageId),
+        seen: seenPartOf(messages().slice(messages().findIndex(({ id }) => id === messageId))),
         files: [
           { path: 'src/shop/prices.json', status: 'M' }, { path: 'src/shop/overview.tsx', status: 'A' },
           { path: 'src/shop/old-prices.json', status: 'D' },
@@ -47,6 +48,7 @@ export function createDemoTalk(chat: DemoChat, { total, messageAt, setHidden, se
       return { at: {} };
     },
     stopStep: async () => undefined,
+    letGoOn: async () => undefined,
     stateOfAgent: async () => 'idle',
     wakeAgent: async () => undefined,
     async askAnotherAi(_chat, _message, { answerers }) { asked = answerers?.length ? answerers.map(({ name }) => name) : ['Gemini']; },
