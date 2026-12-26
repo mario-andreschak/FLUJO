@@ -34,7 +34,7 @@ import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 import { localOrigin } from '@/backend/services/fleet/localOrigin';
 import { patientFetch } from '@/backend/services/fleet/patientFetch';
 import { HANDING_OFF, assertEveryToolCanRun, runCallerTool } from './fleetCallerTools';
-import { FleetModelError, unfinishedRun } from './fleetModelError';
+import { FleetModelError, noLongerLinked, unfinishedRun } from './fleetModelError';
 import {
   readFleetResponse, refusalOf, type FleetApprovalRequest, type FleetFunctionCall, type FleetResponseOutcome, type Refusal,
 } from './fleetResponsesClient';
@@ -357,6 +357,7 @@ class FleetTalk {
         });
         if (!response.ok) {
           const refusal = await refusalOf(response);
+          if (!await machineNameOf(machine.id)) throw noLongerLinked();
           if (body && (refusal.isUndelivered || !refusal.fleetProblem)) this.runThere = wasRunning;
           throw this.refusal(response.status, refusal);
         }
@@ -548,7 +549,7 @@ export class FleetAdapter implements CompletionAdapter {
     }
     const machine = await machineNameOf(machineId);
     if (!machine) {
-      throw new FleetModelError('This FLUJO is no longer linked with the machine this model runs on. Link it again on the page Machines, then use the model again.', { code: 'not-linked' }, 403, 'NOT_LINKED');
+      throw noLongerLinked();
     }
     assertEveryToolCanRun(input);
     const tools = input.tools?.length ? fleetTools(input.tools, await thisMachineName(), await folderHere(input.conversationId)) : [];

@@ -823,6 +823,13 @@ describe('failures', () => {
       errorDetails: { code: shaped.error.code, ...shaped.error.details } }).classification).toBe(classification);
   });
 
+  it('says plainly when the machine was unlinked since the question', async () => {
+    machineAnswers(refusal(403, 'SCOPE_DENIED', 'This relay only answers AI models and apps that were set up on the page Machines.', 'fleet_error'));
+    const link = await getLink('any');
+    jest.mocked(getLink).mockResolvedValueOnce(link).mockResolvedValue(null);
+    await expect(run(fleetModel())).rejects.toMatchObject({ code: 'NOT_LINKED', text: { code: 'not-linked' } });
+  });
+
   it('says plainly when the machine is no longer linked, without calling it', async () => {
     jest.mocked(getLink).mockResolvedValue(null);
     await expect(run(fleetModel())).rejects.toMatchObject({ code: 'NOT_LINKED', message: expect.stringContaining('no longer linked'), text: { code: 'not-linked' } });
