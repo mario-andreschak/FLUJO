@@ -168,6 +168,9 @@ export const FLEET_ASK_METADATA = 'fleetAskId';
 /** What a machine answers to the number of a request it never got, or whose chat it deleted. */
 export const FLEET_ASK_NOT_KNOWN = 'fleet_ask_not_known';
 
+/** The model status event while FLUJO waits for the machine that works on a step. */
+export const FLEET_UNREACHABLE_STATUS = 'fleet_unreachable';
+
 /** The first FLUJO version whose machines run the tools a Fleet model's caller offers. */
 export const FLEET_CALLER_TOOLS_SINCE = '3.51.2';
 
@@ -247,6 +250,7 @@ export type FleetResultText =
 export type FleetErrorText =
   | { code: 'not-for-linked-work' | 'not-for-outside-apps' | 'no-machine' | 'not-linked' }
   | { code: 'too-old' | 'approval-gone' | 'not-offered' | 'tools-not-ready' | 'locked'; machineName: string }
+  | { code: 'cut-off' | 'run-gone' | 'stopped-there' | 'waits-there'; machineName: string }
   | { code: 'needs-update'; machineName: string; version: string }
   | { code: 'run-failed' | 'refused'; machineName: string; said?: string }
   | { code: 'fleet-problem'; problem: FleetErrorCode; said: string };

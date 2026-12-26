@@ -110,6 +110,8 @@ export interface FleetProblem {
    * carries keys or logins. The relay still passes other calls on, so the caller does not leave it out.
    */
   needsEncryptedRoute?: boolean;
+  /** The machine surely never got the call. */
+  undelivered?: true;
   at: string;
 }
 

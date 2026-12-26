@@ -1397,6 +1397,8 @@ export interface SharedState extends DebuggerStateView {
     pendingInputAnswers?: import('./pendingInputs').PendingInputAnswer[];
     // The helper chat behind an open call of this chat, so that the call goes on with that chat after a restart.
     helperCalls?: Record<string, string>;
+    // What the current step asked a linked machine and has no whole answer to yet.
+    linkedAsk?: import('./linkedAsk').LinkedAsk;
     // Open calls of tools of the linked machine that asked for this run. After a restart it gets them again.
     askersCalls?: string[];
     // The agents that hear what this chat came to when it has ended.
@@ -1882,7 +1884,7 @@ export interface RunRecord {
     toolCalls(
         calls: OpenAI.ChatCompletionMessageFunctionToolCall[],
         phase: 'before' | 'completed' | 'unknown',
-        options?: { effects?: RecoveryToolEffect[]; durability?: 'logged'; remembers?: StepMemory },
+        options?: { effects?: RecoveryToolEffect[]; durability?: 'logged' | 'durable'; remembers?: StepMemory },
     ): Promise<boolean>;
 }
 

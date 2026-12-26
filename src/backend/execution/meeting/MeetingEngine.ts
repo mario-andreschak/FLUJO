@@ -65,6 +65,7 @@ import type {
   RawMeetingEvent,
 } from '@/shared/types/meeting';
 import type { UltrateamStartRequest } from '@/shared/types/ultrateam';
+import { openLinkedAsk } from '@/backend/execution/flow/linkedAsk';
 import { isWaitingForA2AAnswer } from '@/backend/services/a2a/chatMemory';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { buildConsultPromptFromConversation, chatCharactersFor, mirrorAnswersToOriginChat } from './chatConsult';
@@ -1256,19 +1257,21 @@ async function wholeAnswer({ participants }: MeetingRecord, answer: ParticipantT
   return turn?.turnId === answer.turnId ? { ...answer, actions: turn.actions } : answer;
 }
 
-/** Whether the outside agent of a seat may still be working on its answer, from before FLUJO was restarted. */
-async function stillWorksElsewhere(seat: MeetingParticipant): Promise<boolean> {
-  return Boolean(seat.a2a) && isWaitingForA2AAnswer(seat.conversationId);
+/** Whether the outside agent or the linked machine of a seat may still be working on its answer, from before FLUJO was restarted. */
+async function stillWorksElsewhere({ a2a, fleet, conversationId }: MeetingParticipant): Promise<boolean> {
+  if (fleet) return openLinkedAsk(await loadConversationState(conversationId)) !== undefined;
+  return Boolean(a2a) && isWaitingForA2AAnswer(conversationId);
 }
 
 /**
- * Whether a guest can go on with a question FLUJO was restarted in without doing anything twice. It sees what its tools
- * already answered. A call that was cut off may have had its effect, unless the tool only reads or may be repeated. The
+ * Whether a guest can go on with a question FLUJO was restarted in without doing anything twice. A linked machine tells
+ * what it did. Any other guest sees what its tools already answered. A call that was cut off may have had its effect, unless the tool only reads or may be repeated. The
  * steps of an agent begin again, so none of them may have changed anything. What a Persona did, FLUJO reads only with
  * its next turn.
  */
 async function canGoOnByItself(seat: MeetingParticipant, round: MeetingRound): Promise<boolean> {
   if (seat.personaId) return false;
+  if (await stillWorksElsewhere(seat)) return true;
   const saved = await loadConversationState(seat.conversationId);
   if (!saved) return true;
   const messages = saved.messages.slice(saved.messages.findIndex(({ id }) => id === contextMessageId(round, seat)) + 1);
@@ -1313,7 +1316,7 @@ function isLetGoOn(events: readonly MeetingEvent[], { roundId }: RoundStartedMee
 
 /**
  * Whether a round FLUJO was restarted in can be brought to its end: a second opinion always, and a meeting when an
- * outside agent still works on an answer. Nobody else in a meeting is asked twice without being told to.
+ * outside agent or a linked machine still works on an answer. Nobody else in a meeting is asked twice without being told to.
  */
 async function canFinishRound(meeting: MeetingRecord, events: readonly MeetingEvent[]): Promise<boolean> {
   const round = meeting.activeRound;
