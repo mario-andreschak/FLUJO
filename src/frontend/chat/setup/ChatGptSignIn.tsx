@@ -91,7 +91,7 @@ function SignInWithCodex({ isAgain, canOpenHere, loginCommand, onConnected }: Si
       {now?.state === 'ended' ? (
         <>
           <Failed reason={now.details ?? ''}>{t(endings[now.reason])}</Failed>
-          <div className={styles.actions}><MainButton onClick={() => begin(attempt.way)}>{t('common.tryAgain')}</MainButton></div>
+          <div className={styles.actions}><MainButton ref={focusOnArrival} onClick={() => begin(attempt.way)}>{t('common.tryAgain')}</MainButton></div>
         </>
       ) : now?.state === 'signedIn' ? (
         <Typography role="status">{t('chat.connect.chatgpt.signedIn')}</Typography>

@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { ConnectPage } from '@/frontend/chat/setup/ConnectPages';
+import { ConnectSheet } from '@/frontend/chat/setup/ConnectSheet';
 import type { SetupComputer } from '@/frontend/chat/setup/connecting';
 import type { SetupServices } from '@/frontend/chat/setup/services';
 import type { ChatGptSignInNow } from '@/shared/types/model/chatGptSignIn';
@@ -179,12 +180,14 @@ describe('ChatGPT', () => {
   });
 
   test('the keyboard stays at the button that takes the place of the pressed one', async () => {
-    const { services } = codex();
+    const { attempts, services } = codex();
     await open(services);
     fireEvent.click(await link('Sign in with ChatGPT'));
     expect(await link('Open the page again')).toHaveFocus();
     fireEvent.click(await button('Cancel'));
     await waitFor(async () => expect(await link('Sign in with ChatGPT')).toHaveFocus());
+    attempts[1].say({ state: 'ended', reason: 'notFinished' });
+    expect(await button('Try again')).toHaveFocus();
   });
 
   test('the terminal is another way, with the command of this computer', async () => {
@@ -309,6 +312,21 @@ describe('Claude', () => {
     await open({}, { isAgain: true });
     await button('I am signed in');
     expect(screen.queryByRole('button', { name: 'Or use a key from the Claude Console' })).not.toBeInTheDocument();
+  });
+
+  test('while a key is typed over this page nothing goes on by itself, and Back leads here', async () => {
+    const isSignedIn = jest.fn(async () => false);
+    const onConnected = jest.fn();
+    await showPart(<ConnectSheet at="claude" isSending={false} onClose={jest.fn()} onConnected={onConnected} />, { services: { isSignedIn, connectSubscription: async () => claude } });
+    fireEvent.click(await button('Or use a key from the Claude Console'));
+    expect(await screen.findByLabelText('Claude Console key')).toBeVisible();
+    isSignedIn.mockResolvedValue(true);
+    await aMoment();
+    expect(onConnected).not.toHaveBeenCalled();
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Back' }))[0]);
+    expect(await screen.findByText('claude auth login')).toBeVisible();
+    await aMoment();
+    expect(onConnected).toHaveBeenCalledTimes(1);
   });
 
   test('a wrong key is said at the field', async () => {
