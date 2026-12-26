@@ -153,8 +153,10 @@ describe('a window in front of the lock', () => {
     expect((await ask('')).status).toBe(423);
     expect((await ask('?changes=only')).status).toBe(200);
     const forAllWindows = await ask('?list=0&chat=a&from=1&changes=too&fleet=');
-    const firstWords = new TextDecoder().decode((await forAllWindows.body!.getReader().read()).value);
-    expect(firstWords).toContain('"from":{"chats":{}},"leftOut":["page","fleet"]');
+    const reader = forAllWindows.body!.pipeThrough(new TextDecoderStream()).getReader();
+    let said = '';
+    while (!said.includes('event: hello\n') || !said.endsWith('\n\n')) said += (await reader.read()).value;
+    expect(said).toContain('"from":{"chats":{}},"leftOut":["page","fleet"]');
     controller.abort();
 
     const told: string[] = [];

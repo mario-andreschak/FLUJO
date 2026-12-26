@@ -12,8 +12,9 @@ import type { DetectedSubscription } from '@/shared/types/model/subscriptions';
 import { compareNames } from '@/utils/shared/compareNames';
 
 const NOT_TESTED: Readonly<Record<string, TestOutcome>> = {};
+const NO_MODELS: readonly Model[] = [];
 const NOTHING_FOUND: readonly DetectedSubscription[] = [];
-const CANNOT_ANSWER: ReadonlySet<ModelState['kind']> = new Set(['signedOut', 'noKey', 'usedUp']);
+const CANNOT_ANSWER: ReadonlySet<ModelState['kind']> = new Set(['signedOut', 'noKey', 'usedUp', 'noMachine']);
 
 interface AiFieldProps {
   label: string;
@@ -31,7 +32,7 @@ interface AiFieldProps {
 export default function AiField({ models, onPick, onConnect, ...field }: AiFieldProps) {
   const { t } = useI18n();
   const found = useReading('found', useSetupServices().subscriptions);
-  const stateOf = useModelStates(found.value ?? NOTHING_FOUND, NOT_TESTED);
+  const stateOf = useModelStates(models ?? NO_MODELS, found.value ?? NOTHING_FOUND, NOT_TESTED);
   const textOf = useStateText();
   const problemOf = (model: Model) => {
     const state = stateOf(model);
