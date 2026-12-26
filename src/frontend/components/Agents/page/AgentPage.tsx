@@ -5,10 +5,12 @@ import { Alert, Box, Typography, useMediaQuery } from '@mui/material';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
 import { useReading } from '@/frontend/hooks/useReading';
 import Spinner from '@/frontend/components/shared/Spinner';
-import { EmptyState, MainButton, QuietButton, Reason, TabbedContent } from '@/frontend/components/ui';
+import { EmptyState, QuietButton, Reason, TabbedContent } from '@/frontend/components/ui';
 import { newestOffer } from '@/frontend/components/ui/undoPile';
+import { BringItBack, GoneHere } from '@/frontend/components/trash/Gone';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useEditLease } from '@/frontend/hooks/useEditLease';
+import { useGone } from '@/frontend/hooks/useGone';
 import type { PartToTry } from '@/frontend/utils/chatAddresses';
 import { lazyEssential } from '@/frontend/lazy';
 import { fieldOf } from '@/frontend/utils/keyboard';
@@ -65,36 +67,9 @@ export default function AgentPage(props: AgentPageProps) {
   if (opened === 'loading') return <Spinner />;
   if (opened === 'failed') return <EmptyState wholePage title={t('agentEdit.failed')} action={<QuietButton onClick={openAgain}>{t('ui.tryAgain')}</QuietButton>} />;
   if (opened === 'missing') {
-    return (
-      <EmptyState
-        wholePage
-        title={t('agentEdit.missing')}
-        action={(
-          <>
-            <BringBack id={props.id} onBack={openAgain} />
-            <QuietButton onClick={() => props.navigation.close()}>{t('agentEdit.allAgents')}</QuietButton>
-          </>
-        )}
-      />
-    );
+    return <GoneHere kind="agent" id={props.id} isWholePage back={{ label: t('agentPage.toList'), onClick: () => props.navigation.close() }} onBack={openAgain} />;
   }
   return <OpenedAgent {...props} work={opened} />;
-}
-
-const findInTrash = async (id: string) => (await trashService.list('flow')).find(({ itemId }) => itemId === id)?.id;
-
-/** Takes a deleted agent out of the trash again. */
-function BringBack({ id, onBack }: { id: string; onBack: () => void }) {
-  const { t } = useI18n();
-  const { value: trashId } = useReading(id, findInTrash);
-  const { isBusy, failed, run } = useDoing();
-  if (!trashId) return null;
-  return (
-    <>
-      {failed !== undefined && <Typography role="alert" color="error">{t('agentEdit.bringBackFailed')}</Typography>}
-      <MainButton loading={isBusy} onClick={() => void run(() => trashService.restore(trashId), onBack)}>{t('ui.bringBack')}</MainButton>
-    </>
-  );
 }
 
 /** On `document`, so before the key of the messages with Undo: it is theirs when they are about something newer. */
@@ -119,6 +94,7 @@ function useUndoKeys({ changedAt, undo, redo }: AgentDocument) {
 function OpenedAgent({ id, isNew, work, navigation, agents, owner, ais, apps, onConnectAi, onDuplicate, onDelete, offerUndo, onFailed, built, onBuiltSeen }: AgentPageProps & { work: AgentDocument }) {
   const { t, formatList } = useI18n();
   const { agent, refused, isGone } = useAgentState(work);
+  const { gone } = useGone('agent', isGone ? id : undefined);
   const { others } = useEditLease('flow', id, true);
   const [sheet, setSheet] = useState<'change' | 'check'>();
   const trying = useTry();
@@ -183,7 +159,7 @@ function OpenedAgent({ id, isNew, work, navigation, agents, owner, ais, apps, on
             {built && <BuiltNote built={built} onCheck={() => setSheet('check')} onClose={onBuiltSeen} />}
             <PutAsideNote work={work} apps={apps.apps} />
             {refused && <Alert severity="error" sx={{ mt: 1.5 }}><Reason says={t('agentEdit.refused')}>{reasonOf(refused)}</Reason></Alert>}
-            {isGone && <Alert severity="warning" sx={{ mt: 1.5 }} action={<BringBack id={id} onBack={() => void work.flush()} />}>{t('agentEdit.gone')}</Alert>}
+            {isGone && <Alert severity="warning" sx={{ mt: 1.5 }} action={<BringItBack gone={gone ?? {}} onBack={() => void work.flush()} />}>{t('agentEdit.gone')}</Alert>}
           </div>
           <Box sx={{ mt: 2 }}>
             <TabbedContent

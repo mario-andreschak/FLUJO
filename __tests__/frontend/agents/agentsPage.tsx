@@ -17,6 +17,7 @@ import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { Model } from '@/shared/types/model';
 import { mergeFlows } from '@/shared/utils/mergeFlows';
+import { withMissing } from '../../helpers/missingThings';
 
 export const ai = (id: string): Model => ({ id, name: `${id}-technical`, displayName: id, ApiKey: 'saved', provider: 'openrouter', adapter: 'openai', baseUrl: 'https://openrouter.ai/api/v1' });
 export const app = (name: string): MCPServerConfig => ({ name, transport: 'stdio', command: 'node', args: [], env: {}, disabled: false }) as unknown as MCPServerConfig;
@@ -27,7 +28,7 @@ export const template = (id: string, name: string): PublicRole => ({
 const stepsWithAi = (flow: Flow) => flow.nodes.filter(node => node.data.type === 'process');
 const rowOf = (flow: Flow): AgentRow => {
   const chosen = stepsWithAi(flow).map(node => (node.data.properties as { boundModel?: string } | undefined)?.boundModel);
-  return { id: flow.id, name: flow.name, description: flow.description, favorite: flow.favorite, models: [...new Set(chosen.filter(id => id !== undefined))], needsAi: chosen.includes(undefined) };
+  return { id: flow.id, name: flow.name, description: flow.description, favorite: flow.favorite, models: [...new Set(chosen.filter(id => id !== undefined))], needsAi: chosen.includes(undefined), missingApps: [] };
 };
 
 interface Flujo {
@@ -47,7 +48,7 @@ export const notFound: Answered = { ok: false, status: 404, json: async () => ({
 export function renderAgents({ address = '/flows', answer = async () => notFound, ...saved }: Partial<Omit<Flujo, 'trash'>> & { address?: string; answer?: (address: string) => Promise<Answered> } = {}) {
   const flujo: Flujo = { agents: [], models: [ai('Claude')], apps: [], templates: [template('helper', 'Helper')], unfinished: [], trash: new Map(), ...saved };
   const agent = (id: string) => flujo.agents.find(flow => flow.id === id);
-  global.fetch = jest.fn((input: RequestInfo | URL) => answer(String(input))) as unknown as typeof fetch;
+  global.fetch = withMissing(jest.fn((input: RequestInfo | URL) => answer(String(input))) as unknown as typeof fetch);
   jest.spyOn(flowService, 'listAgents').mockImplementation(async () => flujo.agents.map(rowOf));
   jest.spyOn(flowService, 'agentUse').mockResolvedValue({ uses: [], teams: [], hasOutsidePrograms: false, chats: [] });
   jest.spyOn(flowService, 'listFlowVersions').mockResolvedValue([]);

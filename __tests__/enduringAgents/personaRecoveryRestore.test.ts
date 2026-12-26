@@ -20,7 +20,7 @@ import {
 import { saveCollectionItem, loadCollectionItem } from '@/utils/storage/backend';
 import {
   createWorkspace, ensureWorkspaceDirs, getCurrentWorkspace, getWorkspaceDataDir,
-  getWorkspaceDir, getWorkspacesDir, listWorkspaces, runWithWorkspace, workspaceExists,
+  getWorkspaceDir, getWorkspacesDir, listWorkspaces, markWorkspaceDeleted, removeWorkspace, runWithWorkspace, workspaceExists,
 } from '@/utils/workspace';
 import { createPersonaFromRole } from './fixtures/personaFactory';
 import {
@@ -205,6 +205,19 @@ describe('frozen Persona recovery publication', () => {
       expect(await restorePersonaRecovery(capture.bytes, destination)).toEqual({ workspace, kept: ['Renamed since'] });
       expect((await getPersona(persona.id))?.name).toBe('Renamed since');
     });
+  }));
+
+  it.each(['still in its folder', 'gone for good'])('makes a new workspace of the name when the one that had it was deleted (%s)', async (what) => fresh(async () => {
+    const { persona, destination, capture } = await fixture();
+    await restorePersonaRecovery(capture.bytes, destination);
+    await markWorkspaceDeleted(destination);
+    if (what === 'gone for good') await removeWorkspace(destination);
+    expect(await previewPersonaRecovery(capture.bytes, destination)).toMatchObject({ destinationExists: false, keptPersonas: [] });
+    const { workspace, kept } = await restorePersonaRecovery(capture.bytes, destination);
+    expect([workspace === destination, kept]).toEqual([false, []]);
+    expect((await listWorkspaces()).find(({ name }) => name === workspace)).toMatchObject({ title: destination });
+    expect(await runWithWorkspace(workspace, () => getPersona(persona.id))).toMatchObject({ name: persona.name });
+    expect(await restorePersonaRecovery(capture.bytes, destination)).toEqual({ workspace, kept: [persona.name] });
   }));
 
   it('brings an erased Persona back into its own workspace', async () => fresh(async () => {

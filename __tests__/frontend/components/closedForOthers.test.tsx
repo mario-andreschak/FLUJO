@@ -13,6 +13,7 @@ it('another device reads that FLUJO was closed for it, and goes on once it is op
   const stream = installChangeStream();
   global.fetch = jest.fn(async () => { throw new TypeError('Failed to fetch'); }) as never;
   render(<Page />);
+  await act(async () => undefined);
   await act(async () => { stream.open()[0].hello(); });
   await act(async () => { stream.changed('closed'); });
   expect(screen.queryByRole('status')).toBeNull();

@@ -54,7 +54,7 @@ export type ServerConfigUpdateHost = {
  * A change is for a server that is there; only these add one.
  * `add`: add the server when none has this name.
  * `createOnly`: the same, but refuse a name already in use (409) instead of changing that server.
- * `addBeside`: always add a server; when its name is in use, it gets a free `name-2` and keeps the person's name as `givenName`.
+ * `addBeside`: always add a server; when its name is in use, it gets a free `name-2`, and what the person called it stays as `givenName`.
  */
 export type UpdateServerConfigOptions = { readonly add?: boolean; readonly createOnly?: boolean; readonly addBeside?: boolean };
 
@@ -202,13 +202,12 @@ async function saveUpdate(
   // re-keys the entry, but the live connection and per-name state are still keyed by
   // the old name and must be migrated explicitly (see the connection handling at the
   // end of this method).
-  if (config?.givenName && updates.name === config.givenName) updates.name = serverName;
-  const isRename =
-    !!config &&
-    typeof updates.name === "string" &&
-    updates.name !== serverName;
-
-  if (isRename) Object.assign(updates, freeNames(updates.name!, configs.filter(c => c !== config)), { formerNames: formerNamesOf(config!, { until: Date.now(), stillUsed: true }) });
+  const takesItsAddress = config?.givenName !== undefined && Object.keys(updates).length === 1;
+  if (config?.givenName && updates.name === config.givenName) delete updates.name;
+  const isNamedAnew = !!config && typeof updates.name === "string" && (updates.name !== serverName || takesItsAddress);
+  if (isNamedAnew) Object.assign(updates, freeNames(updates.name!, configs.filter(c => c !== config)));
+  const isRename = isNamedAnew && updates.name !== serverName;
+  if (isRename) updates.formerNames = formerNamesOf(config!, { until: Date.now(), stillUsed: true });
 
   if (!config && updates.name && mayAdd) {
     // New HTTP servers must not inherit the stdio launch surface.

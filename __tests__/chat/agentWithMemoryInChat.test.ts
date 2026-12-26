@@ -124,7 +124,7 @@ it('leaves no trace of itself when it is deleted, and the chat goes on', async (
   await chats.ask('left', 'And now?');
   expect((await answersOf('left')).at(-1)).toEqual(['ai', 'one', 'AI one']);
 
-  expect((await chats.read('stayed')).setup.missing).toMatchObject({ kind: 'memory', instead: { id: 'one' } });
+  expect((await chats.read('stayed')).setup.missing).toEqual({ kind: 'memory', id: '', name: '' });
   expect((await chats.remove('left')).status).toBe(204);
   await chats.setup('stayed', { answerer: ai('one') });
   await chats.ask('stayed', 'Who is there?');

@@ -3,10 +3,10 @@
 import { Avatar, Box, Checkbox, Stack, Typography } from '@mui/material';
 import EditNoteRounded from '@mui/icons-material/EditNoteRounded';
 import PersonOutlineRounded from '@mui/icons-material/PersonOutlineRounded';
-import StarRounded from '@mui/icons-material/StarRounded';
 import MachineChangeMark from '@/frontend/components/MachineChanges/MachineChangeMark';
 import { relativeTime } from '@/frontend/components/Fleet/fleetText';
-import { CutText, ItemRow, QuietButton, SIDE_BY_SIDE, StatusLabel } from '@/frontend/components/ui';
+import { useGoneWords } from '@/frontend/components/trash/Gone';
+import { CutText, ItemRow, RowName, QuietButton, SIDE_BY_SIDE, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { AgentItem } from './agentItems';
 
@@ -45,6 +45,12 @@ function Now({ item, at }: { item: AgentItem; at: number }) {
   return used && <Typography component="span" variant="body2" color="textSecondary">{used}</Typography>;
 }
 
+function MissingApps({ missingApps: [first, ...others] }: AgentItem) {
+  const { t } = useI18n();
+  const wordsOf = useGoneWords();
+  return first && <CutText variant="body2" color="warning.main">{others.length ? t('agents.appsDeleted', { count: others.length + 1 }) : wordsOf(first)}</CutText>;
+}
+
 /** One agent: its name, what it does, who answers and what it does now. */
 export default function ListRow({ item, at, href, isOpen, isChosen, onSelect, onGoOn }: ListRowProps) {
   const { t } = useI18n();
@@ -69,12 +75,7 @@ export default function ListRow({ item, at, href, isOpen, isChosen, onSelect, on
             <Icon fontSize="small" />
           </Box>
         )}
-        primary={(
-          <Stack component="span" direction="row" spacing={0.75} sx={{ alignItems: 'center', fontWeight: 600 }}>
-            <Typography component="span" sx={{ fontWeight: 'inherit', overflowWrap: 'anywhere', minWidth: 0 }}>{name}</Typography>
-            {item.isStarred && <StarRounded titleAccess={t('ui.list.starred')} fontSize="inherit" sx={{ color: 'text.secondary' }} />}
-          </Stack>
-        )}
+        primary={<RowName isStarred={item.isStarred}>{name}</RowName>}
         secondary={(item.about || kind) && (
           <Box component="span" sx={{ display: 'flex', whiteSpace: 'pre' }}>
             {item.about && <CutText variant="body2">{item.about}</CutText>}
@@ -85,6 +86,7 @@ export default function ListRow({ item, at, href, isOpen, isChosen, onSelect, on
           <Box sx={{ minWidth: 0 }}>
             <div><Ais {...item} /></div>
             <div><Now item={item} at={at} /></div>
+            <MissingApps {...item} />
           </Box>
         )}
         trailing={isUnfinished && !isChoosing ? <QuietButton changes size="small" onClick={onGoOn}>{t('agents.goOn')}</QuietButton> : undefined}

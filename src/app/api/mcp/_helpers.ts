@@ -20,29 +20,9 @@ export function json(body: unknown, status = 200): Response {
   return bundledFlujoWorkloadJsonResponse(body, status);
 }
 
-/**
- * Validate a server name for use as a URL path segment (servers are addressed at
- * `/api/mcp/servers/{name}`). We only reject what genuinely breaks routing — `/`, `\`,
- * control characters, the dot-segments `.`/`..`, empty, and absurdly long names. Spaces
- * and unicode are allowed: they survive `encodeURIComponent` round-trips fine.
- *
- * Returns an error message when invalid, or `null` when the name is acceptable.
- */
-export function validateServerName(name: unknown): string | null {
-  if (typeof name !== 'string' || name.length === 0) {
-    return 'A non-empty server name is required';
-  }
-  if (name.length > 200) {
-    return 'Server name must be 200 characters or fewer';
-  }
-  if (name === '.' || name === '..') {
-    return 'Server name cannot be "." or ".."';
-  }
-  if (/[/\\\x00-\x1f]/.test(name)) {
-    return 'Server name cannot contain "/", "\\", or control characters';
-  }
-  return null;
-}
+/** Any name will do: `freeNames` finds what the server is addressed by. */
+export const withoutServerName = (name: unknown): Response | undefined =>
+  typeof name === 'string' && name.trim() !== '' ? undefined : json({ error: 'A non-empty server name is required' }, 400);
 
 /** A server config without its saved sign-in. The browser never gets the sign-in, so it cannot save an old one back. */
 export function withoutSignIn<T extends Partial<MCPServerConfig>>(config: T): T {

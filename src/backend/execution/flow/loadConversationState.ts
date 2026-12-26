@@ -1,3 +1,4 @@
+import { isConversationDeleted } from './cancellation';
 import { getConversationStates } from './conversationStateRegistry';
 import { assertSafeCollectionId } from '@/utils/storage/backend';
 import { loadConversationFileMetadata, withConversationFile, type ConversationMetadata } from './conversationFiles';
@@ -142,10 +143,14 @@ function validateSessions(state: SharedState, conversationId: string): void {
   state.responsesSessions = validateResponsesSessions(state.responsesSessions, { workspace: getCurrentWorkspace(), conversationId });
 }
 
-/** A run that began while this chat was read has its own copy, and that is the one that counts. */
+/**
+ * A run that began while this chat was read has its own copy, and that is the one that counts. A chat that is just being
+ * deleted is read anew when it is back.
+ */
 function keepInMemory(conversationId: string, state: SharedState): SharedState {
   const live = getConversationStates().get(conversationId);
   if (live) return live;
+  if (isConversationDeleted(conversationId)) return state;
   getConversationStates().set(conversationId, state);
   noteWrite(conversationId, state);
   return state;

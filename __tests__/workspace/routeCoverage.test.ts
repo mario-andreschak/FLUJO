@@ -17,6 +17,8 @@ const INSTALLATION_WIDE = new Set([
   '/api/fleet/invites',
   '/api/fleet/links',
   '/api/fleet/links/[machineId]',
+  '/api/fleet/links/deleted',
+  '/api/fleet/links/deleted/[machineId]',
   '/api/fleet/links/preview',
   '/api/fleet/machines/[machineId]/open',
   '/api/fleet/protocol/card',
@@ -36,6 +38,8 @@ const INSTALLATION_WIDE = new Set([
   '/api/update',
   '/api/worker/status',
   '/api/workspaces',
+  '/api/workspaces/deleted',
+  '/api/workspaces/deleted/[name]',
 ]);
 const MARKER = 'FLUJO_INSTALLATION_WIDE_ROUTE:';
 // The remote wrapper resolves owner authority before the ordinary workspace

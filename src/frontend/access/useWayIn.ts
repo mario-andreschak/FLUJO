@@ -5,6 +5,7 @@ import { useInterval } from '@/frontend/hooks/timing';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { discoverWorkspaces, type DiscoveryOutcome } from '@/frontend/utils/workspaceDiscovery';
 import type { FolderProblem } from '@/shared/folderProblemTexts';
+import type { GoneWorkspace } from '@/shared/types/gone';
 
 type Ready = Extract<DiscoveryOutcome, { kind: 'ready' }>;
 
@@ -15,6 +16,7 @@ export type NotInYet =
   | { kind: 'no-workspace' }
   /** A link named a workspace this person cannot open; `open` is where to go instead. */
   | { kind: 'link-not-found'; name: string | null; open: string }
+  | { kind: 'workspace-deleted'; gone: GoneWorkspace; open: string | null }
   | Exclude<DiscoveryOutcome, { kind: 'ready' | 'cancelled' }>;
 
 const LOOK_AGAIN_MS = 10_000;
@@ -22,7 +24,7 @@ const LOOK_AGAIN_MS = 10_000;
 const GOES_BY: ReadonlySet<NotInYet['kind']> = new Set(['unavailable', 'accounts-damaged', 'no-sign-in', 'not-open-here']);
 
 /** Asks whether this browser may open FLUJO until it may, and says meanwhile why not. `open` answers what is in the way after all. */
-export function useWayIn(open: (found: Ready) => NotInYet | void): { notInYet: NotInYet; lookAgain: () => void } {
+export function useWayIn(open: (found: Ready) => NotInYet | void | Promise<NotInYet | void>): { notInYet: NotInYet; lookAgain: () => void } {
   const [notInYet, setNotInYet] = useState<NotInYet>({ kind: 'loading' });
   const [round, setRound] = useState(0);
   const onReady = useLatest(open);
@@ -38,9 +40,9 @@ export function useWayIn(open: (found: Ready) => NotInYet | void): { notInYet: N
       onMigrating: () => say({ kind: 'migrating' }),
       onFolderProblem: (problem) => say({ kind: 'folders', problem }),
       onSlow: () => { if (!isOver) setNotInYet((now) => (now.kind === 'loading' ? { kind: 'slow' } : now)); },
-    }).then((outcome) => {
+    }).then(async (outcome) => {
       if (isOver || outcome.kind === 'cancelled') return;
-      const next = outcome.kind === 'ready' ? onReady.current(outcome) : outcome;
+      const next = outcome.kind === 'ready' ? await onReady.current(outcome) : outcome;
       if (next) say(next);
     });
     return () => { isOver = true; };

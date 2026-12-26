@@ -73,8 +73,8 @@ describe('TicketsSection', () => {
     }
   });
 
-  it('shows the newest open ticket and how many there are', async () => {
-    listTickets.mockResolvedValue({ items: [ticket()], total: 12, hasMore: true });
+  it('shows the newest open ticket and how many the list has that opens, also those that are done', async () => {
+    listTickets.mockImplementation(async ({ status }) => ({ items: [ticket()], total: status === 'open' ? 7 : 12, hasMore: true }));
 
     render(<Tickets />);
 

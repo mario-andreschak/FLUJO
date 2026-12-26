@@ -6,7 +6,10 @@ import type { MCPStdioConfig } from '@/shared/types/mcp';
 import { CREDENTIAL_STORES, StorageKey } from '@/shared/types/storage';
 import { readPlainFile } from '@/utils/readPlainFile';
 import { getDataDir } from '@/utils/paths';
-import { assertValidWorkspaceName, getCurrentWorkspace, getWorkspaceDataDir, getWorkspaceDir, getWorkspacesDir, WORKSPACE_SUBTREES, withWorkspaceNamespaceMutation } from '@/utils/workspace';
+import {
+  assertValidWorkspaceName, freeWorkspaceFolder, getCurrentWorkspace, getWorkspaceDataDir, getWorkspaceDir, getWorkspacesDir, listWorkspaces,
+  newWorkspaceMetadata, WORKSPACE_METADATA_FILE, WORKSPACE_SUBTREES, withWorkspaceNamespaceMutation,
+} from '@/utils/workspace';
 import { encodeOAuthValue, oauthTransferTag, OAUTH_CREDENTIAL_FORMAT, readSourceOAuthValue, readTransferredOAuthValue, type OAuthCredentialKind } from '@/utils/encryption/oauthCredentialEnvelope';
 import { decryptWithPassword } from '@/utils/encryption/secure';
 import { DEFAULT_PASSWORD, newKeyring, open, seal, wrapKeyring } from '@/utils/encryption/format';
@@ -118,7 +121,7 @@ export async function restoreCredentialTransfer(envelope: Uint8Array, transferPa
     /** Runs once the name is known to be free, right before anybody can see the workspace. */
     beforePublish?: (name: string) => Promise<void>;
   } = {}): Promise<string> {
-  const name = assertValidWorkspaceName(workspace);
+  const wanted = assertValidWorkspaceName(workspace);
   if (typeof localPassphrase !== 'string' || localPassphrase.length < 12
       || Buffer.byteLength(localPassphrase) > 1024 || localPassphrase === DEFAULT_PASSWORD || localPassphrase === transferPassphrase) throw new RecipientTransferError();
   const plaintext = await openRecipientTransfer(envelope, transferPassphrase);
@@ -132,6 +135,8 @@ export async function restoreCredentialTransfer(envelope: Uint8Array, transferPa
       || Object.keys(payload.records).some(key => !(CREDENTIAL_STORES as readonly string[]).includes(key))) throw new RecipientTransferError('other-file');
   if (payload.createdAt > now + 60_000) throw new RecipientTransferError('other-clock');
   if (payload.expiresAt <= now) throw new RecipientTransferError('too-old');
+  const isThere = (await listWorkspaces()).some(({ name: other }) => other.toLowerCase() === wanted.toLowerCase());
+  const name = isThere ? wanted : await freeWorkspaceFolder(wanted);
   const ring = newKeyring();
   const metadata = await wrapKeyring(ring, 'user', localPassphrase, 'passphrase');
   const prepared = new Map<string, Buffer>();
@@ -178,7 +183,7 @@ export async function restoreCredentialTransfer(envelope: Uint8Array, transferPa
   let published = false;
   try {
     for (const subtree of WORKSPACE_SUBTREES) await fs.mkdir(path.join(staging, subtree), { mode: 0o700 });
-    await atomicWriteWithoutLinks(staging, path.join(staging, '.workspace.json'), Buffer.from('{"roots":[]}'), { mode: 0o600 });
+    await atomicWriteWithoutLinks(staging, path.join(staging, WORKSPACE_METADATA_FILE), Buffer.from(newWorkspaceMetadata(name, wanted)), { mode: 0o600 });
     for (const [file, bytes] of prepared) {
       options.signal?.throwIfAborted();
       await atomicWriteWithoutLinks(staging, path.join(staging, 'db', file), bytes, { mode: 0o600 });

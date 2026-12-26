@@ -111,7 +111,7 @@ it.each(['?server=search', '?app=search&appUri=ui%3A%2F%2Fsearch'])('opens the a
 
 it('says so when the app an address names is gone', async () => {
   renderPage(three(), { address: '/mcp?server=gone' });
-  expect(await screen.findByRole('alert')).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'This app does not exist any more.' })).toBeInTheDocument();
   expect(rowNames()).toHaveLength(3);
 });
 
@@ -212,6 +212,17 @@ it('leaves the open app open while a new state, a search or a new name moves its
   fireEvent.blur(name);
   expect(await heading('days')).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it('says at the name why it was not taken, and shows the name the app has', async () => {
+  const { update } = renderPage([app('mail')], { address: '/mcp?server=mail' });
+  await heading('mail');
+  update.mockResolvedValueOnce({ success: false, error: 'The disk is full.', isRefused: true, isGone: false, hostAccessRequired: false });
+  const name = screen.getByRole('textbox', { name: 'Name' });
+  type(name, 'post');
+  fireEvent.blur(name);
+  await waitFor(() => expect(name).toHaveAccessibleDescription('Not saved: The disk is full.'));
+  expect(name).toHaveValue('mail');
 });
 
 describe('while a new name is being saved', () => {

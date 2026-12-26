@@ -10,7 +10,6 @@ const id = (value: string) => encodeURIComponent(value);
 /** Every route the Fleet page calls (docs/features/fleet.md, "Owner routes the Fleet page calls"). */
 export const FLEET_API = {
   overview: '/api/fleet',
-  events: '/api/fleet/events',
   thisMachine: '/api/fleet/this',
   invites: '/api/fleet/invites',
   links: '/api/fleet/links',

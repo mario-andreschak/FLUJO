@@ -6,6 +6,7 @@ import { v4 as uuid } from 'uuid';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { ListNotLoaded } from '@/frontend/components/shared/Loaded';
 import Spinner from '@/frontend/components/shared/Spinner';
+import { GoneHere } from '@/frontend/components/trash/Gone';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import { useDeletion } from '@/frontend/components/trash/useDeletion';
 import { EmptyState, MainButton, PageHead, QuietButton, Reason, TabbedContent, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
@@ -51,6 +52,7 @@ export default function AutomationsPage() {
   const [resumed, setResumed] = useState<AutomationWork>();
   const deletion = useDeletion({
     idOf, nameOf, deleteOne, severalText: ({ length }) => tp('automations.page.deletedSeveral', length), failedText: t('trash.deleteFailed'), reload: load,
+    onBack: ([first]) => address.openMade(first),
   });
   const clearing = useDeletion({
     idOf, nameOf, deleteOne: clearStartsOf, severalText: () => '', failedText: t('automations.page.startsNotCleared'), reload: load,
@@ -107,7 +109,7 @@ export default function AutomationsPage() {
   };
 
   const add = <MainButton data-tour="add-execution" onClick={() => address.add()}>{t('automations.page.add')}</MainButton>;
-  const isGone = entries && [openId, editId, sourceId].some(id => id && !entries.some(({ execution }) => execution.id === id));
+  const isGone = entries && [editId, sourceId].some(id => id && !entries.some(({ execution }) => execution.id === id));
   const { view } = address;
   const toasts: UndoToastItem[] = left.map(unsaved => ({ id: unsaved.id, message: t('automations.form.left'), onUndo: () => goOn(unsaved) }));
 
@@ -117,6 +119,7 @@ export default function AutomationsPage() {
         ? <ListNotLoaded title={t('automations.page.notRead')} reason={failed} onAgain={load} />
         : <Spinner />;
     }
+    if (entries.length === 0 && openId) return <GoneHere key={openId} kind="automation" id={openId} onBack={load} />;
     if (entries.length === 0) {
       return (
         <Stack sx={{ alignItems: 'center' }}>
@@ -136,6 +139,7 @@ export default function AutomationsPage() {
         onClearStarts={entry => void clearing.remove([entry])}
         onRecentlyDeleted={() => setIsTrashOpen(true)}
         onRan={() => void load()}
+        onRestored={load}
       />
     );
   };
@@ -174,7 +178,7 @@ export default function AutomationsPage() {
                 {t('automations.page.stale')}
               </Alert>
             )}
-            {isGone && <Alert severity="info" onClose={editId || sourceId ? address.closeForm : address.closeDetails}>{t('magicLink.notFound')}</Alert>}
+            {isGone && <Alert severity="info" onClose={address.closeForm}>{t('magicLink.notFound')}</Alert>}
             <Failed reason={deletion.failed?.reason} onClose={deletion.forgetFailure}>{deletion.failed?.text}</Failed>
             <Failed reason={clearing.failed?.reason} onClose={clearing.forgetFailure}>{clearing.failed?.text}</Failed>
             {refused !== undefined && (

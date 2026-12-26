@@ -205,6 +205,32 @@ describe('WorkspaceBootstrap deep links', () => {
     expect(await screen.findByRole('button', { name: 'Open “default-workspace”' })).toBeInTheDocument();
   });
 
+  it.each([
+    ['a link leads there', '/chat?workspace=garden'],
+    ['it was the last one', '/chat'],
+  ])('says that a workspace was deleted and opens it once it is back, when %s', async (_, address) => {
+    window.history.replaceState({}, '', address);
+    window.localStorage.setItem(WORKSPACE_STORAGE_KEY, 'garden');
+    let isBack = false;
+    const answer = (body: object) => ({ ok: true, status: 200, json: async () => body });
+    const fetchMock = jest.fn(async (asked: string, init?: RequestInit) => {
+      if (!asked.includes('/api/workspaces/deleted/garden')) {
+        return answer({ workspaces: [{ name: 'default-workspace' }, ...(isBack ? [{ name: 'garden', title: 'Garden & house' }] : [])] });
+      }
+      isBack ||= init?.method === 'POST';
+      return answer({ name: 'Garden & house', trashId: 'workspace~garden', keptUntil: Date.now() + 86_400_000 });
+    });
+    Object.defineProperty(window, 'fetch', { configurable: true, writable: true, value: fetchMock });
+
+    render(<WorkspaceBootstrap><div>garden opened</div></WorkspaceBootstrap>);
+
+    expect(await screen.findByRole('heading', { name: 'The workspace “Garden & house” was deleted.' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open “Main workspace”' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Bring it back' }));
+    expect(await screen.findByText('garden opened')).toBeInTheDocument();
+    expect(getSelectedWorkspace()).toBe('garden');
+  });
+
   it('uses a validated URL workspace when localStorage is unavailable without reloading', async () => {
     window.history.replaceState({}, '', '/chat?workspace=team-b');
     jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {

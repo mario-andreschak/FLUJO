@@ -99,10 +99,10 @@ when you rejected it.
 
 ### Task 5: watch the agent step by step
 
-1. Open the **Details** of the chat, choose **Test** and then **Pause at my next
+1. Open the **Details** of the chat, choose **Steps** and then **Pause at my next
    message**.
-2. Ask the question again. Stop at the step that calls the app, look at the
-   tool's result, then continue to the end.
+2. Ask the question again. Choose **Next step** until the app has answered, look
+   at its answer under **What the AI gets next**, then choose **Go on**.
 
 **It worked when** you could see which step was running, what the tool returned,
 and the run finished after you continued.

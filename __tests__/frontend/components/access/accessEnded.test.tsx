@@ -15,6 +15,7 @@ const answer = (status: number, body: object) => ({ ok: status < 400, status, ur
 const SIGN_IN = answer(401, { code: 'ACCOUNT_SIGN_IN_REQUIRED', error: 'Sign in to FLUJO.' });
 let lists: Response;
 let saves: Response;
+let deleted: Response;
 /** What the first look at the workspaces meets, when that is something else than `lists`. */
 let firstLook: (() => Response) | undefined;
 let sent: string[];
@@ -27,6 +28,12 @@ const network = jest.fn(async (address: RequestInfo | URL, init?: RequestInit) =
     lists = answer(200, { workspaces: [workspace('sales')], person: ANNA });
     saves = answer(200, { saved: true });
     return answer(200, {});
+  }
+  if (String(address).startsWith('/api/workspaces/deleted/')) {
+    if (init?.method !== 'POST') return deleted;
+    lists = answer(200, { workspaces: [workspace('sales')], person: ANNA });
+    saves = answer(200, { saved: true });
+    return answer(200, { ok: true });
   }
   if (address !== '/api/workspaces') return saves;
   const first = firstLook;
@@ -41,6 +48,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   sent = [];
+  deleted = answer(404, { error: 'No such workspace.' });
   network.mockClear();
   setSelectedWorkspace('sales');
   knownWorkspaces.set([workspace('sales'), workspace('anna')]);
@@ -78,6 +86,7 @@ it('listens again at once after signing in, however long the last pause was', as
   }
   jest.useFakeTimers();
   render(<Page />);
+  await act(async () => undefined);
   await act(async () => { stream.open()[0].hello(); });
   lists = SIGN_IN;
   await act(() => accessWatch.check());
@@ -160,6 +169,22 @@ it('names the workspace that is closed, hands over what was typed and leads to a
   jest.spyOn(console, 'error').mockImplementation(() => undefined);
   fireEvent.click(screen.getByRole('button', { name: 'To my workspace' }));
   expect(getSelectedWorkspace()).toBe('anna');
+});
+
+it('says that the workspace was deleted, brings it back, and saves what waited', async () => {
+  lists = answer(200, { workspaces: [workspace('anna')], person: ANNA });
+  saves = answer(404, { code: 'UNKNOWN_WORKSPACE', error: 'Unknown workspace: sales' });
+  deleted = answer(200, { name: 'Sales', trashId: 'workspace~sales', keptUntil: new Date(2027, 0, 25).getTime() });
+  const saving = save();
+  expect(await screen.findByRole('heading', { name: 'The workspace “sales” was deleted.' })).toBeInTheDocument();
+  expect(screen.getByText(/until January 25/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Open “anna”' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Copy my text' })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Bring it back' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect((await saving).status).toBe(200);
+  expect(screen.getByLabelText('Task')).toHaveValue('Write the weekly notes');
 });
 
 it.each(['beforeinput', 'paste'])('hands over a text the field put in by itself, known by %s only', async (kind) => {

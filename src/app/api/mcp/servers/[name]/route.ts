@@ -10,7 +10,7 @@ import { formatErrorResponse } from '@/utils/mcp/utils';
 import { checkBaseRevision, currentSharedEditor, recordChange } from '@/backend/services/sharedItems/guard';
 import { loadSharedItem } from '@/backend/services/sharedItems/load';
 import { parseDeletePlan } from '@/shared/types/deletePlan';
-import { json, getServerConfigByName, redactServerConfig, validateServerName, withoutSignIn } from '../../_helpers';
+import { json, getServerConfigByName, redactServerConfig, withoutServerName, withoutSignIn } from '../../_helpers';
 import { readJsonBody, readJsonBodyOr } from '@/utils/http/jsonBody';
 import { refusal, refusalOf } from '@/shared/refusal';
 
@@ -72,14 +72,8 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
       return json({ error: 'A config body is required' }, 400);
     }
 
-    // Only validate when the body renames the server; existing names predate validation
-    // and must keep working untouched.
-    if (typeof updates.name === 'string' && updates.name !== name) {
-      const nameError = validateServerName(updates.name);
-      if (nameError) {
-        return json({ error: nameError }, 400);
-      }
-    }
+    const unnamed = updates.name === undefined ? undefined : withoutServerName(updates.name);
+    if (unnamed) return unnamed;
 
     // Multi-user mode (#575): refuse to silently replace a newer save by
     // someone else. `editor` is null while the mode is off.

@@ -7,6 +7,7 @@ import { openOutbox, outboxEntries } from './chatOutbox';
 import { inOutboxLane } from './chatOutboxStore';
 import { ChatRequestError } from './chatRequestError';
 import { setupOfChat } from './chatSetup/setupOfChat';
+import { noteSetup } from './chatSetup/tellSetup';
 import { chatRunOf } from './chatWork';
 import {
   ConversationMessageNotFoundError, savedConversationMessages, type ConversationMessagePage, type ConversationMessagePageQuery,
@@ -99,6 +100,7 @@ export async function readChatSnapshot(
       const page = await readTalkPage(chat, query);
       if (!page) throw new ChatRequestError(404, 'There is no such chat.', 'chat-gone');
       const setup = await setupOfChat(chat, page.state as SharedState);
+      noteSetup(chat, setup);
       const matters = await followMatters({ personas, machines: false });
       const marks = await loadConversationMarks();
       const seen = await lastSeen(chat, page.state, rowMaker(await visibleChats(chat, personas), marks)(chat));
