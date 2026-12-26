@@ -19,6 +19,14 @@ async function tell({ notification, close, waiting }) {
   await count(waiting);
 }
 
+/** One after the other: a message that takes another one back must not overtake it. */
+let earlier = Promise.resolve();
+function tellInTurn(message) {
+  const told = earlier.then(() => tell(message));
+  earlier = told.catch(() => undefined);
+  return told;
+}
+
 async function open(address) {
   const windows = await self.clients.matchAll({ type: 'window' });
   const shown = windows.find((window) => window.focused) ?? windows.find((window) => window.visibilityState === 'visible') ?? windows[0];
@@ -45,7 +53,7 @@ async function openPage(request) {
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
-self.addEventListener('push', (event) => event.waitUntil(tell(event.data.json())));
+self.addEventListener('push', (event) => event.waitUntil(tellInTurn(event.data.json())));
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const address = new URL(event.notification.data, self.location.origin);

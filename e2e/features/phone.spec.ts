@@ -89,6 +89,7 @@ test('a message is shown, replaced, taken back, and a touch opens its chat', asy
     return work.length;
   })()`);
   expect(await touch('https://somewhere-else.example/')).toBe(0);
+  await expect.poll(() => shown(page)).toEqual([]);
   await send({ web_push: 8030, mutable: true, notification: note, waiting: 1 });
   await expect.poll(() => shown(page)).toHaveLength(1);
   expect(await touch(note.navigate)).toBe(1);
