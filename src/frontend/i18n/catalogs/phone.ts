@@ -4,7 +4,6 @@ import type { MessageRow } from '../schema';
 export const phoneMessageRows = {
   'phone.title': ['Use FLUJO on your phone', 'Usar FLUJO en tu teléfono', 'FLUJO auf dem Handy benutzen', 'Utiliser FLUJO sur votre téléphone', 'Usare FLUJO sul telefono', 'Usar o FLUJO no celular', '在手机上使用 FLUJO'],
   'phone.menu': ['Phone', 'Teléfono', 'Handy', 'Téléphone', 'Telefono', 'Celular', '手机'],
-  'phone.words': ['phone mobile smartphone iphone android home screen qr code app messages notifications', 'teléfono móvil celular iphone android pantalla de inicio código qr app mensajes avisos', 'handy telefon smartphone iphone android startbildschirm qr-code app nachrichten hinweise', 'téléphone portable mobile smartphone iphone android écran d’accueil code qr app messages notifications', 'telefono cellulare smartphone iphone android schermata home codice qr app messaggi notifiche', 'telefone celular smartphone iphone android tela de início código qr app mensagens avisos', '手机 电话 iphone android 主屏幕 二维码 应用 消息 通知'],
 
   'phone.message.several.one': ['{count} chat has something new', '{count} chat tiene novedades', '{count} Chat hat etwas Neues', '{count} chat a du nouveau', '{count} chat ha novità', '{count} chat tem novidades', '{count} 个聊天有新消息'],
   'phone.message.several.other': ['{count} chats have something new', '{count} chats tienen novedades', '{count} Chats haben etwas Neues', '{count} chats ont du nouveau', '{count} chat hanno novità', '{count} chats têm novidades', '{count} 个聊天有新消息'],
