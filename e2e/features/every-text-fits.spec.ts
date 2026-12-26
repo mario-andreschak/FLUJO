@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { createFleetMock } from '../../__tests__/fixtures/fleet/fleetRoutes';
 import { fleetFixture, IDS } from '../../__tests__/fixtures/fleet/fleetFixture';
 import { cutTexts } from '../support/cutTexts';
-import { settled, showPage, walkThrough } from '../support/everyDialog';
+import { showPage, walkThrough } from '../support/everyDialog';
 import { showLongestWords } from '../support/longestWords';
 import { createDetailsDemo } from '../support/talks/detailsDemo';
 import { openTalk } from '../support/talks/openTalk';
@@ -84,15 +84,39 @@ const PARTS: Record<string, () => Record<string, Place>> = {
     .map(address => [address, { open: goTo(address) }])),
 };
 
+test('the check sees each way a text can be cut, and nothing else', async ({ page }) => {
+  await page.setContent(`
+    <style>p, button { width: 90px; margin: 4px; font: 16px sans-serif }</style>
+    <p>This text has room</p>
+    <p style="overflow: hidden; white-space: nowrap">Cut at the side of its box</p>
+    <p style="overflow: hidden; height: 20px">Cut below because it has too many lines</p>
+    <p style="white-space: nowrap">Sticks out of its place</p>
+    <p style="overflow: auto; white-space: nowrap">Can be scrolled to its end</p>
+    <button style="height: 20px; padding: 0">Higher than its button</button>
+    <input placeholder="Does not fit in its field" style="width: 60px">
+    <span style="position: absolute; width: 1px; height: 1px; overflow: hidden">Only for screen readers</span>
+    <div style="position: fixed; bottom: 0; left: -30px; white-space: nowrap">Leaves the window</div>`);
+  expect(await cutTexts(page, new Set())).toEqual([
+    '„Cut at the side of its box“ is cut at the side',
+    '„Cut below because it has too many lines“ is cut below',
+    '„Sticks out of its place“ sticks out of its place',
+    '„Higher than its button“ is higher than its control',
+    '„Leaves the window“ leaves the window',
+    '„Does not fit in its field“ does not fit in its field',
+  ]);
+});
+
 for (const words of ['German', 'longest'] as const) {
   for (const part of Object.keys(PARTS)) {
     test(`every text of ${part} can be read, in the ${words} words`, async ({ browser }, { project }) => {
       test.setTimeout(40 * MINUTE);
       const widths = project.name === 'desktop' ? [1440, 1024] : [390];
-      const cut = new Map<string, string>();
+      const cut: string[] = [];
+      const known = new Set<string>();
       for (const width of widths) {
         const context = await browser.newContext({ viewport: { width, height: 900 }, locale: 'de-DE', reducedMotion: 'reduce' });
         const page = await context.newPage();
+        const seen = new Set<string>();
         page.setDefaultTimeout(15_000);
         let isOnlyLooking = false;
         const prepare = async () => {
@@ -112,14 +136,10 @@ for (const words of ['German', 'longest'] as const) {
             onlyLook: (isOn: boolean) => { isOnlyLooking = isOn; },
           };
           const look = async (where: string) => {
-            const isKnown = (text: string) => [...cut.keys()].some(known => known.includes(text.slice(0, 160)));
-            const found = await cutTexts(page, isKnown);
-            if (found.length === 0) return;
-            await settled(page);
-            for (const text of await cutTexts(page, isKnown)) cut.set(text, `${width} px, ${where}`);
+            for (const text of await cutTexts(page, known)) cut.push(`${width} px, ${where}: ${text}`);
           };
           if (words === 'longest' && width !== 1440) {
-            await walkThrough(page, address, { within, look, ...goTo });
+            await walkThrough(page, address, { within, look, seen, ...goTo });
           } else {
             await showPage(page, goTo);
             await look(address);
@@ -127,9 +147,7 @@ for (const words of ['German', 'longest'] as const) {
         }
         await context.close();
       }
-      const all = [...cut].map(([text, where]) => `${where}: ${text}`);
-      if (all.length > 0) console.log(all.join('\n'));
-      expect(all).toEqual([]);
+      expect(cut).toEqual([]);
     });
   }
 }

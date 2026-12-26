@@ -31,6 +31,8 @@ function findCutTexts(): CutText[] {
     range.selectNodeContents(text);
     const lines = [...range.getClientRects()].filter(({ width, height }) => width > 0.5 && height > 0.5);
     if (lines.length === 0) return undefined;
+    const onTop = document.elementFromPoint(lines[0].left + 3, lines[0].top + lines[0].height / 2);
+    if (onTop && !onTop.contains(element) && !element.contains(onTop)) return undefined;
     const [left, right] = [Math.min(...lines.map(line => line.left)), Math.max(...lines.map(line => line.right))];
     const [top, bottom] = [Math.min(...lines.map(line => line.top)), Math.max(...lines.map(line => line.bottom))];
     const lineHeight = Math.max(...lines.map(line => line.height));
@@ -82,11 +84,19 @@ function findCutTexts(): CutText[] {
   });
 }
 
+/** Nothing moves any more. */
+export async function stillness(page: Page) {
+  await page.waitForTimeout(120);
+  await page.waitForFunction(() => document.fonts.status === 'loaded'
+    && document.getAnimations().every(({ playState, effect }) => playState !== 'running' || effect?.getComputedTiming().endTime === Infinity), undefined, { timeout: 2_000 })
+    .catch(() => undefined);
+}
+
 /** A name that is shortened is fine when the pointer on it brings the whole one, as `CutText` does. */
 async function showsItAll(page: Page, { mark, text }: CutText): Promise<boolean> {
   const element = page.locator(`[data-cut-text="${mark}"]`).first();
   try {
-    await element.hover({ timeout: 1_000, force: true });
+    await element.hover({ timeout: 1_000 });
     await page.getByRole('tooltip').filter({ hasText: text }).first().waitFor({ timeout: 1_500 });
     return true;
   } catch {
@@ -96,16 +106,14 @@ async function showsItAll(page: Page, { mark, text }: CutText): Promise<boolean>
   }
 }
 
-/** Every text on the page that a person cannot read completely, with what cuts it. */
-export async function cutTexts(page: Page, isKnown: (text: string) => boolean = () => false): Promise<string[]> {
-  await page.evaluate(() => Promise.all([
-    document.fonts.ready,
-    ...document.getAnimations().filter(({ effect }) => Number.isFinite(effect?.getComputedTiming().endTime)).map(({ finished }) => finished.catch(() => undefined)),
-  ]));
-  const found = await page.evaluate(findCutTexts);
+/** Every text on the page that a person cannot read completely, with what cuts it. Each is told once: `known` keeps them. */
+export async function cutTexts(page: Page, known: Set<string>): Promise<string[]> {
+  const find = async () => (await page.evaluate(findCutTexts)).filter(({ text }) => !known.has(text));
+  if ((await find()).length > 0) await stillness(page);
   const cut: string[] = [];
-  for (const one of found) {
-    if (!isKnown(one.text) && !(await showsItAll(page, one))) cut.push(`„${one.text.slice(0, 160)}“ ${one.how}`);
+  for (const one of await find()) {
+    known.add(one.text);
+    if (!await showsItAll(page, one)) cut.push(`„${one.text.slice(0, 160)}“ ${one.how}`);
   }
   await page.evaluate(() => document.querySelectorAll<HTMLElement>('[data-cut-text]').forEach(element => { delete element.dataset.cutText; }));
   const wider = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
