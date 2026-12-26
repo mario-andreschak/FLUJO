@@ -11,7 +11,7 @@ export const isRequestedApproval = (value: unknown): value is RequestedApproval 
 
 /** What matters to a person, in the order the settings show it. */
 export const WHAT_MATTERS = [
-  'delete', 'change', 'system', 'publish', 'send', 'download', 'secret', 'signIn', 'unclear', 'typing', 'page',
+  'deleteForGood', 'delete', 'change', 'system', 'publish', 'send', 'download', 'secret', 'signIn', 'unclear', 'typing', 'page',
   'appDelete', 'appSend', 'appPay', 'appInvite', 'appChange', 'appUnknown', 'agent', 'flujo',
 ] as const;
 /** What a call does that asks: something that matters, or any call where a chat asks before everything. */

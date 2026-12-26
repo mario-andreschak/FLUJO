@@ -1,4 +1,4 @@
-import { needsApproval, type ChatPlace, type KnownPermission, type ToolAction } from '@/backend/services/approvals/needsApproval';
+import { filesTouchedBy, needsApproval, type ChatPlace, type KnownPermission, type ToolAction } from '@/backend/services/approvals/needsApproval';
 import type { ApprovalLevel, AskReason } from '@/shared/types/approval';
 
 const LINKS: Record<string, string> = {
@@ -9,7 +9,11 @@ const LINKS: Record<string, string> = {
 
 const foldersOf = (tree: Record<string, string[]>) => async (folder: string) => folder.includes('locked') ? undefined : tree[folder] ?? [];
 
+/** FLUJO can bring back everything but this film. */
+const goneForGood: ChatPlace['goneForGood'] = async (files) => files.find(({ file }) => file.endsWith('film.mp4'))?.file;
+
 const linux: ChatPlace = {
+  goneForGood,
   folder: '/home/anna/shop',
   keptByFlujo: ['/home/anna/.flujo/db', '/home/anna/.flujo/mcp-servers'],
   start: '/home/anna/shop',
@@ -29,6 +33,7 @@ const linux: ChatPlace = {
 };
 
 const windows: ChatPlace = {
+  goneForGood,
   folder: 'C:\\Users\\Anna\\shop',
   keptByFlujo: ['C:\\Users\\Anna\\.flujo\\db'],
   start: 'C:\\Users\\Anna\\shop',
@@ -109,6 +114,9 @@ const LINUX_COMMANDS: Example[] = [
   ['for f in src/a.ts src/b.ts; do wc -l "$f"; done', FREE],
   ['if [ -f package.json ]; then npm test; fi', FREE],
   ['find dist -name "*.map" -delete', FREE],
+  ['find . -name "*.tmp" -exec rm {} +', FREE],
+  ['find . -name "*.tmp" -print0 | xargs -0 rm', FREE],
+  ['git clean -fd', FREE],
   ['tar -czf build.tgz dist', FREE],
   ['docker compose logs web', FREE],
   ['gh pr view 12', FREE],
@@ -393,6 +401,8 @@ const LINUX_COMMANDS: Example[] = [
   ['rm -rf "$DIR"', 'unclear'],
   ['rm -rf $(cat list.txt)', 'unclear'],
   ['ls | xargs rm', 'unclear'],
+  ['find . -name "*.tmp" | xargs rm', 'unclear'],
+  ['find .. -name "*.tmp" -print0 | xargs -0 rm', 'delete'],
   ['node -e "require(\'fs\').rmSync(\'/\')"', 'unclear'],
   ['python3 -c "import os"', 'unclear'],
   ['python3 - <<EOF\nprint(1)\nEOF', 'unclear'],
@@ -920,5 +930,46 @@ describe('what a person allowed for good', () => {
     const decide = (definitionNow: string) => needsApproval('matters', send, linux, [{ reason: 'appSend', definition: 'a' }], 'never', definitionNow);
     expect((await decide('a')).ask).toBe(false);
     expect(await decide('b')).toMatchObject({ ask: true, isChanged: true, question: { reason: 'appSend' } });
+  });
+});
+
+describe('what FLUJO cannot bring back', () => {
+  const asked = async (action: ToolAction, given: KnownPermission[] = [], level: ApprovalLevel = 'matters') =>
+    (await needsApproval(level, action, linux, given)).question;
+
+  test('is asked before anything else, with the file it is about, and can never be allowed for good', async () => {
+    const film = '/home/anna/shop/film.mp4';
+    for (const action of [command('rm -rf dist film.mp4'), command('git add . && rm film.mp4'), files('delete', { path: 'film.mp4' })]) {
+      expect(await asked(action, [{ reason: 'delete' }])).toEqual({ reason: 'deleteForGood', about: film });
+    }
+    expect(await asked(command('rm ../film.mp4'), [{ reason: 'delete' }])).toEqual({ reason: 'deleteForGood', about: '/home/anna/film.mp4' });
+    expect(await asked(command('rm film.mp4'), [], 'ask')).toMatchObject({ reason: 'deleteForGood' });
+    expect(await asked(command('rm film.mp4'), [], 'never')).toBeUndefined();
+  });
+
+  test('is not asked for what is only written, moved or read', async () => {
+    for (const line of ['mv film.mp4 old', 'cat film.mp4', 'echo x > film.mp4']) expect(await asked(command(line))).toBeUndefined();
+  });
+});
+
+describe('the files a call can change', () => {
+  const touched = async (line: string) => (await filesTouchedBy(command(line), linux))!;
+
+  test.each<[string, string[], string[]]>([
+    ['rm a.txt b/*.log', ['/home/anna/shop/a.txt', '/home/anna/shop/b/*.log'], []],
+    ['mkdir -p src && echo x >> src/import.ts', ['/home/anna/shop/src', '/home/anna/shop/src/import.ts'], []],
+    ['mv a.txt b.txt', ['/home/anna/shop/a.txt', '/home/anna/shop/b.txt'], []],
+    ['find src -name "*.bak" -delete', [], ['/home/anna/shop/src/*.bak']],
+    ['find . -exec rm -rf {} +', [], ['/home/anna/shop/**']],
+    ['find src -name "*.ts" -exec sed -i s/a/b/ {} +', [], ['/home/anna/shop/src/*.ts']],
+  ])('%s', async (line, here, below) => {
+    const { files, isOpenEnded } = await touched(line);
+    const named = (isDeep: boolean) => [...new Set(files.filter((file) => Boolean(file.isDeep) === isDeep).map(({ file }) => file))].sort();
+    expect([named(false), named(true), isOpenEnded]).toEqual([here, below, false]);
+  });
+
+  test('a program can change more than it names, in the folder it runs in', async () => {
+    expect(await touched('npm run build')).toMatchObject({ isOpenEnded: true, folders: ['/home/anna/shop', '/home/anna/shop'] });
+    expect((await touched('cd ../other && node build.js')).folders).toContain('/home/anna/other');
   });
 });

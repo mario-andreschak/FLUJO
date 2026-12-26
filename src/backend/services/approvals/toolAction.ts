@@ -26,6 +26,8 @@ export interface KnownAction {
   action: ToolAction;
   /** Called through FLUJO's own app: it does not start in the chat's folder then. */
   isForwarded?: true;
+  /** It is a program on this computer, so it can change files here. */
+  runsHere?: true;
   /** What an app of somebody else says its tool is, and how FLUJO starts the app. `undefined` when it does not answer. */
   definitionNow?: () => Promise<string | undefined>;
 }
@@ -76,6 +78,7 @@ export async function actionOfApp(
       ...(annotations?.readOnlyHint === true ? { readOnly: true } : {}),
       ...(annotations?.destructiveHint === true ? { destructive: true } : {}),
     },
+    ...(config?.transport === 'stdio' ? { runsHere: true as const } : {}),
     ...(kind === 'app' ? { definitionNow: () => definitionOf(app, tool, config) } : {}),
   };
 }

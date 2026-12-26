@@ -110,7 +110,7 @@ async function harmOf([cwd, program, ...args]: string[], chat: string): Promise<
         const home = path.join(own, 'home', 'anna');
         const chat = path.join(home, 'shop');
         const line = randomLine();
-        const place: ChatPlace = { folder: chat, start: chat, home, keptByFlujo: [], isWindows: false, leadsTo: async (file) => file, foldersIn: async (folder) => FOLDERS[path.relative(home, folder)] ?? [], exists: async () => false };
+        const place: ChatPlace = { folder: chat, start: chat, home, keptByFlujo: [], isWindows: false, leadsTo: async (file) => file, foldersIn: async (folder) => FOLDERS[path.relative(home, folder)] ?? [], exists: async () => false, goneForGood: async () => undefined };
         const { ask } = await needsApproval('matters', { kind: 'shell', app: 'bash', tool: 'run', args: { command: line, shell: chosen } }, place);
         if (ask) continue;
         ran += 1;

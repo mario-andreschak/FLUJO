@@ -7,7 +7,10 @@ import { getDataDir } from '@/utils/paths';
 import { canonicalRealpath } from '@/utils/realpath';
 import { fileErrorCode } from '@/utils/transientFileRetry';
 import { getWorkspaceDataDir } from '@/utils/workspace';
-import type { ChatPlace } from './needsApproval';
+import { createLogger } from '@/utils/logger';
+import type { ChatPlace, TouchedFiles } from './needsApproval';
+
+const log = createLogger('backend/services/approvals/chatPlace');
 
 const isWindows = process.platform === 'win32';
 /** `\\server\share`: only looking there already signs in to the other computer. */
@@ -43,6 +46,21 @@ async function foldersIn(folder: string): Promise<string[] | undefined> {
   }
 }
 
+/** When nothing can be kept, everything that is there would be gone. */
+async function goneForGood(files: TouchedFiles['files']): Promise<string | undefined> {
+  const [{ askEarlierFiles }, { filesNamed }] = await Promise.all([
+    import('@/backend/services/earlierFiles/earlierFilesWorker'), import('@/backend/services/earlierFiles/namedFiles'),
+  ]);
+  const named = (await Promise.all(files.map(filesNamed))).flat().map(({ file }) => file);
+  try {
+    return (await askEarlierFiles('wouldBeGone', { files: named }))[0]?.path;
+  } catch (error) {
+    log.warn('Nobody could say whether FLUJO can bring these files back', error);
+    const areThere = await Promise.all(named.map((file) => fs.lstat(file).then(() => true, () => false)));
+    return named.find((_file, index) => areThere[index]);
+  }
+}
+
 function ownPort(): string | undefined {
   try {
     return new URL(localOrigin()).port;
@@ -72,6 +90,7 @@ export async function chatPlaceOf(conversationId: string | undefined, rootConver
     leadsTo: async (file) => (isOtherComputer(file) ? path.normalize(file) : leadsTo(file)),
     foldersIn: async (folder) => (isOtherComputer(folder) ? undefined : foldersIn(folder)),
     exists: (file) => fs.access(file).then(() => true, () => false),
+    goneForGood,
     ownPort: ownPort(),
   };
 }
