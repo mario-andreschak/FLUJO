@@ -46,7 +46,7 @@ beforeAll(async () => {
   await mcpService.updateServerConfig('shop', {
     name: 'shop', transport: 'streamable', serverUrl: `http://127.0.0.1:${(shop.address() as AddressInfo).port}/`,
     disabled: false, autoApprove: [], rootPath: '', env: {}, _buildCommand: '', _installCommand: '',
-  } as never);
+  } as never, { add: true });
   await flowService.saveFlow({
     id: 'seller', name: 'seller',
     nodes: [node('start', 'start'), node('work', 'process', { boundModel: 'played', promptTemplate: 'You sell.' }), node('app', 'mcp', { boundServer: 'shop', enabledTools: ['look', 'send_mail'] })],
