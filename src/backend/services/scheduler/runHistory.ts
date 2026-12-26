@@ -261,21 +261,52 @@ export async function loadRunHistoryPage(executionId: string, before?: number): 
   return historyPage(runPagesDir(executionId), await loadRunRecords(executionId), runIdOf, before);
 }
 
-export async function appendRunRecord(
-  executionId: string,
-  record: RunRecord
-): Promise<void> {
+export function appendRunRecord(executionId: string, record: RunRecord): Promise<void> {
+  return appendRunRecords(executionId, [record]);
+}
+
+export async function appendRunRecords(executionId: string, added: readonly RunRecord[]): Promise<void> {
   const append = bindToCurrentWorkspace(() => withPersonaRuntimeLock(
     TERMINAL_PUBLICATION_LOCK_ID,
     async (lock) => {
       const records = await loadRunRecords(executionId);
-      const index = records.findIndex((candidate) => candidate.runId === record.runId);
-      if (index < 0) records.push(record);
-      else records[index] = record;
+      for (const record of added) {
+        const index = records.findIndex((candidate) => candidate.runId === record.runId);
+        if (index < 0) records.push(record);
+        else records[index] = record;
+      }
       await saveRecentRuns(executionId, records, lock);
     },
   ));
   await oneAfterTheOther(appendChains, workspaceCacheKey(executionId), append);
+}
+
+/** For starts that are going to run after all. */
+export async function removeRunRecords(executionId: string, runIds: readonly string[]): Promise<void> {
+  const remove = bindToCurrentWorkspace(() => withPersonaRuntimeLock(
+    TERMINAL_PUBLICATION_LOCK_ID,
+    async (lock) => {
+      const missing = new Set(runIds);
+      const without = (records: RunRecord[]) => records.filter(({ runId }) => !missing.has(runId));
+      const recent = await loadRunRecords(executionId);
+      let kept = without(recent);
+      let left = missing.size - (recent.length - kept.length);
+      const directory = runPagesDir(executionId);
+      for (const page of await listPackedPages(directory)) {
+        if (left <= 0 && kept.length > 0) break;
+        const packed = await readPackedPage<RunRecord>(directory, page);
+        const stays = without(packed);
+        left -= packed.length - stays.length;
+        await lock.assertOwned();
+        if (stays.length < packed.length) await writePackedPage(directory, page, stays);
+        // The newest runs stand outside the pages, where the list of all automations finds the last one.
+        if (kept.length === 0) kept = stays;
+      }
+      await lock.assertOwned();
+      await saveRuns(executionId, kept);
+    },
+  ));
+  await oneAfterTheOther(appendChains, workspaceCacheKey(executionId), remove);
 }
 
 export interface StableRunRecordUpsertResult {

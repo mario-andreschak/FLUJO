@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
+import { followAppNames } from './appNamesInChat';
 import { withConversationExecutionLock } from './conversationExecutionLock';
 import { withConversationLogReadAdmission } from './conversationLogReadAdmission';
 import { freezeFinishedMessage, freezeFinishedMessages } from './conversationMessages';
@@ -431,7 +432,10 @@ function withMessageIds(chat: SavedChat): SavedChat {
  * kept and nothing counts as covered, so the log fills the gap.
  */
 export async function withSavedMessages<T>(conversationId: string, value: T): Promise<T> {
-  if (value === null || typeof value !== 'object') return value;
+  return value === null || typeof value !== 'object' ? value : followAppNames(await withMessagesOf(conversationId, value));
+}
+
+async function withMessagesOf<T extends object>(conversationId: string, value: T): Promise<T> {
   let saved = value as SavedChat;
   for (;;) {
     const segments = segmentsOf(saved);
@@ -578,8 +582,8 @@ export async function readConversationMessagePage(
   };
 }
 
-export function loadConversationFileMetadata<T>(conversationId: string): Promise<ConversationMetadata<T> | undefined> {
-  return loadItem<ConversationMetadata<T> | undefined>(conversationStorageKey(conversationId), undefined);
+export async function loadConversationFileMetadata<T>(conversationId: string): Promise<ConversationMetadata<T> | undefined> {
+  return followAppNames(await loadItem<ConversationMetadata<T> | undefined>(conversationStorageKey(conversationId), undefined));
 }
 
 export async function loadConversationFile<T>(conversationId: string, defaultValue: T): Promise<T> {

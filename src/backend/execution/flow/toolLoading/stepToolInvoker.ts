@@ -8,7 +8,7 @@ import { ownerScopeForRun } from '@/backend/services/mcp/ownerScope';
 import { withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
 import { applyPresetArguments } from '@/backend/utils/resolveDynamicReferences';
 import { classifyStatisticsError, createStatisticsEvent, recordStatisticsEvent } from '@/backend/services/statistics';
-import { assertToolIdentityFresh, type DecodedTool, type SessionToolIdentities, type ToolIdentityService } from '../handlers/toolNamespace';
+import { type DecodedTool, type SessionToolIdentities, type ToolIdentityService } from '../handlers/toolNamespace';
 import { registerToolCall, releaseToolCall } from '../toolCancelRegistry';
 import { combineAbortSignals } from '../combineAbortSignals';
 import type { ToolApprovalCall } from '../toolApprovalGate';
@@ -56,8 +56,7 @@ export interface StepToolInvokerOptions {
   beforeToolDispatch?: () => Promise<void>;
   afterToolDispatch?: () => Promise<void>;
   authorizePersonaCoreMcp?: (serverName: string, nodeId?: string) => Promise<void>;
-  /** Set when the caller keeps this tool map for a whole turn or run, so a reconnected server's unchanged tools come back. */
-  identities?: SessionToolIdentities;
+  identities: SessionToolIdentities;
   /** Live output of the running tool, e.g. a long command's lines, named by its `server.tool`. */
   onProgress?: (tool: string, progress: ToolCallProgress) => void;
 }
@@ -124,7 +123,7 @@ export async function invokeStepTool(
   const resolved = resolveStepToolName(wanted, options.toolNameMap, options.allowedNames);
   if ('error' in resolved) return { ok: false, name: wanted, error: resolved.error };
   const { name } = resolved;
-  const decoded = options.toolNameMap[name];
+  const offered = options.toolNameMap[name];
   const callId = `call_${uuidv4()}`;
 
   if (options.signal?.aborted) return { ok: false, name, error: 'The run stopped before this call.' };
@@ -139,13 +138,12 @@ export async function invokeStepTool(
   }
 
   const startedAt = Date.now();
-  const effectiveArgs = await applyPresetArguments(args, decoded.presetArgs, decoded.context);
+  const effectiveArgs = await applyPresetArguments(args, offered.presetArgs, offered.context);
   await options.beforeToolDispatch?.();
-  await options.authorizePersonaCoreMcp?.(decoded.server, decoded.nodeId);
-  const freshness = options.identities
-    ? await options.identities.check(name)
-    : assertToolIdentityFresh(name, decoded, options.service);
+  await options.authorizePersonaCoreMcp?.(offered.server, offered.nodeId);
+  const freshness = await options.identities.check(name);
   if (!freshness.ok) return { ok: false, name, error: freshness.reason };
+  const decoded = freshness.tool;
 
   const cancelScope = options.conversationId ?? options.runId;
   const perCall = cancelScope ? registerToolCall(cancelScope, callId) : undefined;

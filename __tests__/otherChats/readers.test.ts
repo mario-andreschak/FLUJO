@@ -102,6 +102,19 @@ describe('Claude Code', () => {
     expect(linesOf(await partsOf(helper))).toEqual(['person: Look around', 'ai: Looked']);
   });
 
+  it('keeps every word another agent wrote, and takes off only what the program puts around it', async () => {
+    const words = 'Return Promise<string> for <PR>, only when a < 3 and b > 2.\n<summary>Tea</summary> and <result>cups</result>';
+    const chat = await readClaudeCodeChat(await written('p/agents.jsonl', [
+      claudeLine('1', null, 'user', 'Begin'),
+      claudeLine('2', '1', 'user', `Another Claude session sent a message:\n<cross-session-message from="s1" from-name="shop">\n${words}\n</cross-session-message>`, { origin: { kind: 'peer' } }),
+      claudeLine('3', '2', 'user', `<agent-message from="a2">${words}</agent-message>`, { origin: { kind: 'peer' } }),
+      claudeLine('4', '3', 'user', words, { origin: { kind: 'coordinator' } }),
+    ]));
+    expect((await partsOf(chat!)).filter(({ by }) => by === 'helper').map(({ text }) => text)).toEqual([
+      `Another Claude session sent a message:\n\n${words}`, words, words,
+    ]);
+  });
+
   it('takes the last of several ways, and keeps steps that ran at the same time together', async () => {
     const two = (uuid: string, parent: string, content: unknown) => {
       const line = claudeLine(uuid, parent, 'assistant', content);

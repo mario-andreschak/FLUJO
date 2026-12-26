@@ -649,6 +649,35 @@ describe('meeting Persona reservation coordinator', () => {
     }
   });
 
+  it('holds one that left no longer, and the others as before', async () => {
+    jest.useFakeTimers();
+    try {
+      const heartbeat = startMeetingPersonaHeartbeat([reservation('persona_a'), reservation('persona_z')], new AbortController().signal);
+      renewMock.mockImplementation(async () => renewed());
+      await heartbeat.letGo('participant_z');
+      renewMock.mockClear();
+
+      await jest.advanceTimersByTimeAsync(5_000);
+      expect(renewMock.mock.calls.map(([{ personaId }]) => personaId)).toEqual(['persona_a']);
+      await heartbeat.stop();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('asks anew for an agent that came back, because the work from before is over', async () => {
+    claimMock.mockImplementation(async (input: { personaId: string }) => claimFor(input.personaId, 'participant_a'));
+    const [, ada] = meeting().participants;
+    const asked = async (cameBackSeq?: number) => {
+      routeMock.mockClear();
+      await reserveMeetingPersonas({ ...meeting(), participants: [{ ...ada, cameBackSeq }] }, { attemptId: 'attempt' });
+      return routeMock.mock.calls[0][0].idempotencyKey;
+    };
+
+    expect(new Set([await asked(), await asked(7), await asked(12)]).size).toBe(3);
+    expect(await asked(7)).toBe(await asked(7));
+  });
+
   it('gives a harmless failure to the caller and leaves the meeting alone', async () => {
     const abortController = new AbortController();
     const heartbeat = startMeetingPersonaHeartbeat([reservation()], abortController.signal);

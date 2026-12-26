@@ -9,6 +9,8 @@ import type { Model } from '@/shared/types/model';
 import type { DetectedSubscription, SubscriptionProvider } from '@/shared/types/model/subscriptions';
 import { connectionOf } from './modelFacts';
 
+export type TestOutcome = 'works' | 'noTools' | 'fails';
+
 /** What FLUJO knows about one AI right now. Nothing is said about one FLUJO knows nothing about. */
 export type ModelState =
   | { kind: 'left'; percent: number; until: string | null }
@@ -16,6 +18,7 @@ export type ModelState =
   | { kind: 'signedOut'; provider: SubscriptionProvider }
   | { kind: 'noKey' }
   | { kind: 'works' }
+  | { kind: 'noTools' }
   | { kind: 'fails' };
 
 const PLAN_PROVIDERS = { claude: 'claude-subscription', chatgpt: 'codex', google: 'antigravity-cli' } as const;
@@ -25,9 +28,9 @@ export function stateOf(model: Model, { allowance, now, signIns, tested }: {
   now: number;
   signIns: readonly DetectedSubscription[];
   /** What the last test in this window said. */
-  tested: boolean | undefined;
+  tested: TestOutcome | undefined;
 }): ModelState | undefined {
-  if (tested === false) return { kind: 'fails' };
+  if (tested === 'fails' || tested === 'noTools') return { kind: tested };
   const connection = connectionOf(model);
   if (connection.kind === 'key' && connection.isMissing) return { kind: 'noKey' };
   if (connection.kind === 'plan') {
@@ -44,11 +47,11 @@ export function stateOf(model: Model, { allowance, now, signIns, tested }: {
       return { kind: 'signedOut', provider };
     }
   }
-  return tested ? { kind: 'works' } : undefined;
+  return tested && { kind: tested };
 }
 
 /** What is left of the plans, read again while the page is open. */
-export function useModelStates(signIns: readonly DetectedSubscription[], tested: Readonly<Record<string, boolean>>) {
+export function useModelStates(signIns: readonly DetectedSubscription[], tested: Readonly<Record<string, TestOutcome>>) {
   const { rows, now } = usePlanReadings();
   return useMemo(() => {
     const plans = new Map(rows.map(row => [row.modelId, row]));

@@ -1,3 +1,4 @@
+import { isHandoffToolName } from '@/shared/utils/handoffNaming';
 import { refusalText } from '@/backend/services/approvals/refusalText';
 import type { ToolDecision } from '@/shared/types/approval';
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
@@ -118,10 +119,6 @@ function buildReadableName(server: string, tool: string, used: Set<string>): str
   }
   used.add(name);
   return name;
-}
-
-function isHandoffName(name: string): boolean {
-  return name.startsWith('handoff_to_') || name === 'handoff';
 }
 
 function codexImageExtension(mimeType: string | undefined): string {
@@ -434,12 +431,12 @@ export class CodexAdapter implements CompletionAdapter {
     // dispatch to their executor. Every other tool belongs to whoever asked and
     // goes to them through clientToolRelay.
     const usedNames = new Set<string>(callerNames);
-    const toolIdentities = liveSessionToolIdentities(toolNameMap, Boolean(executionExtensionContext));
+    const toolIdentities = liveSessionToolIdentities(toolNameMap, executionExtensionContext ? 'protected' : { conversationId, signal: abortController.signal });
     const bridgeTools: BridgeTool[] = (nativeToolPort ? [] : tools ?? [])
       .filter(t => t.type === 'function')
       .map((t): BridgeTool => {
         const fnName = t.function.name;
-        const handoff = isHandoffName(fnName);
+        const handoff = isHandoffToolName(fnName);
         const decoded = toolNameMap?.[fnName];
         const localExec = localToolExecutors?.[fnName];
         const inputSchema = t.function.parameters as Record<string, unknown> | undefined;
@@ -644,7 +641,7 @@ export class CodexAdapter implements CompletionAdapter {
             log.debug('Codex tool call', { server, tool: originalTool, exposedAs: readableName });
             const toolStartedAt = Date.now();
             const result = await withToolCallOfRun({ toolCallId: callId, conversationId, runId, ...(nodeId ? { node: { nodeId } } : {}) }, () => mcpService.callTool(
-              server,
+              freshness.tool.server,
               originalTool,
               effectiveArgs,
               timeout ?? DEFAULT_TOOL_CALL_TIMEOUT_SECONDS,

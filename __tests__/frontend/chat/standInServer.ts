@@ -732,9 +732,10 @@ export class StandInServer {
       return;
     }
     const chat = this.chat(chatId);
-    const place = this.isFull ? { waitsFor: 'place' as const } : {};
-    chat.run = { ...beginningAgain(id!, this.now()), ...place };
-    this.event(chatId, { type: 'run:begins', id, ...place });
+    const waits = this.isFull ? { waitsFor: 'place' as const } : undefined;
+    chat.run = { ...beginningAgain(id!, this.now()), ...waits };
+    this.event(chatId, { type: 'run:begins', id });
+    if (waits) this.event(chatId, { type: 'run:held', ...waits });
     this.changeRow(chatId, { ...asksNothing, status: 'running', run: chat.run.id, recovery: undefined });
     if (!this.isFull) this.startRun(chatId);
   }

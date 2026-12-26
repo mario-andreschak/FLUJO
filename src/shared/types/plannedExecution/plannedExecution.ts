@@ -348,8 +348,10 @@ export interface PlannedExecution {
    *              can resume it later via the approval inbox
    *              (GET/POST /api/approvals). Implies conversation mode so the
    *              paused state survives to be resumed.
+   *  - 'matters' — the same, but only calls that matter ask, as in a chat that
+   *              asks when it matters.
    */
-  approvalPolicy?: 'auto' | 'fail' | 'pause';
+  approvalPolicy?: 'auto' | 'fail' | 'pause' | 'matters';
   /**
    * Overlap policy when a fire arrives while a previous run for THIS execution
    * is still running (issue #121). Defaults to 'skip' (historical behavior)
@@ -435,6 +437,8 @@ export interface RunCause {
 export type AutomationReason =
   | { kind: 'changed' }
   | { kind: 'deleted' }
+  /** A person cleared it while it waited. */
+  | { kind: 'left-out' }
   | { kind: 'locked' }
   | { kind: 'still-running' }
   | { kind: 'exclusive-run' }
@@ -490,6 +494,8 @@ export interface RunRecord {
   status: RunRecordStatus;
   /** Set with status 'capped': which limit the run reached. */
   cappedReason?: RunCappedReason;
+  /** It stands in the debugger until a person lets it go on there. */
+  pausedInDebugger?: true;
   /** Set when a step ended without handing off, even after a reminder (#1701). */
   stalled?: true;
   /** FLUJO ended during the run. It was not started again by itself; "Run again" does that with the same data. */
@@ -622,6 +628,16 @@ export interface TriggerFirePayload {
 }
 
 /** Live (non-persisted) status of an execution's armed trigger, for the UI. */
+/** For whom an automation runs. Empty in a FLUJO with one person. */
+export interface PeopleOfAutomation {
+  /** The name of the person whose rights it has. */
+  runsFor?: string;
+  /** Nobody is recorded for this automation of a team, so it acts for the team's owners until somebody takes it over. */
+  needsStarter?: true;
+  /** Its starts wait: the person who set it up, or everybody the workspace belongs to, may not run things here now. */
+  mayNotRun?: { who: 'starter' | 'owner'; name?: string; canTakeOver?: true };
+}
+
 export interface PlannedExecutionStatus {
   armed: boolean;
   workerRecovery?: WorkerRecoveryStatus;
@@ -664,4 +680,8 @@ export interface PlannedExecutionStatus {
    * (non-exclusive) execution would be gated by it right now (issue #171).
    */
   blockedByExclusive?: boolean;
+  /** The name of that other automation. */
+  exclusiveHolderName?: string;
+  /** A start or a run of this one waits for it right now. A run that waits does not count as `running`. */
+  waitsForExclusive?: boolean;
 }

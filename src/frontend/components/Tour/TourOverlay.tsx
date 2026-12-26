@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { Box, Button, Paper, Typography, MobileStepper } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import IconButton from '@mui/material/IconButton';
@@ -10,8 +9,8 @@ import { useTour } from '@/frontend/contexts/TourContext';
 import { TOUR_STEPS, TourStep } from '@/frontend/components/Tour/tourSteps';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
-import { useOpenSheet } from '@/frontend/components/ui/toastPlace';
-import { followLayout, SPOTLIGHT_PADDING, useCardPlacement, visibleTargets, type Rect } from './cardPlacement';
+import { followLayout, useCardPlacement, visibleTargets, type Rect } from './cardPlacement';
+import Spotlight from './Spotlight';
 
 const CARD_WIDTH = 360;
 
@@ -21,7 +20,6 @@ export default function TourOverlay() {
   const pathname = usePathname();
   const router = useRouter();
   const [rect, setRect] = useState<Rect | null>(null);
-  const sheet = useOpenSheet();
 
   const step = isActive ? TOUR_STEPS[stepIndex] : undefined;
   // The step whose page the tour last opened, and whether that navigation is still on its way.
@@ -102,47 +100,8 @@ export default function TourOverlay() {
   const isFirst = stepIndex === 0;
   const isLast = stepIndex === TOUR_STEPS.length - 1;
 
-  return createPortal((
-    <Box
-      sx={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: (theme) => theme.zIndex.modal + 200,
-        pointerEvents: 'none',
-      }}
-    >
-      {/* Backdrop. When a target is spotlit we use the box-shadow cutout below
-          instead, so this full-screen dim only shows for centered steps. */}
-      {!showSpotlight && (
-        <Box
-          sx={{
-            position: 'absolute',
-            inset: 0,
-            backgroundColor: 'rgba(0,0,0,0.55)',
-            pointerEvents: 'auto',
-          }}
-        />
-      )}
-
-      {/* Spotlight cutout around the target element. */}
-      {showSpotlight && rect && (
-        <Box
-          sx={{
-            position: 'absolute',
-            top: rect.top - SPOTLIGHT_PADDING,
-            left: rect.left - SPOTLIGHT_PADDING,
-            width: rect.width + SPOTLIGHT_PADDING * 2,
-            height: rect.height + SPOTLIGHT_PADDING * 2,
-            borderRadius: 1.5,
-            boxShadow: '0 0 0 9999px rgba(0,0,0,0.55)',
-            outline: (theme) => `2px solid ${theme.palette.primary.main}`,
-            transition: 'all 0.2s ease',
-            pointerEvents: 'none',
-          }}
-        />
-      )}
-
-      {/* Step card */}
+  return (
+    <Spotlight rect={showSpotlight ? rect : null}>
       <Paper
         ref={cardRef}
         elevation={8}
@@ -202,6 +161,6 @@ export default function TourOverlay() {
           )}
         </Box>
       </Paper>
-    </Box>
-  ), sheet ?? document.body);
+    </Spotlight>
+  );
 }

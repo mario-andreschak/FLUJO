@@ -3,7 +3,7 @@
 //   reply (default) - answers "Method not found" like the official v1 SDKs
 //   exit            - quits, like servers whose SDK dies on an early request
 // It records its pid so tests can count the processes FLUJO started.
-// `echo` with `{ busy: true|false }` also sends a busy notice first.
+// `echo` answers with ECHO; with `{ busy: true|false }` also sends a busy notice first.
 import { appendFileSync } from 'node:fs';
 
 if (process.env.PID_FILE) appendFileSync(process.env.PID_FILE, `${process.pid}\n`);
@@ -34,7 +34,7 @@ process.stdin.on('data', chunk => {
       // `busy` reports work of the server's own, like the built-in Bash server does.
       const busy = message.params?.arguments?.busy;
       if (typeof busy === 'boolean') write({ method: 'notifications/io.flujo/busy', params: { busy } });
-      write({ id: message.id, result: { content: [{ type: 'text', text: 'classic echo' }] } });
+      write({ id: message.id, result: { content: [{ type: 'text', text: process.env.ECHO ?? 'classic echo' }] } });
     } else if (message.method === 'ping') {
       write({ id: message.id, result: {} });
     }

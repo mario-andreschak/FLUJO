@@ -19,6 +19,7 @@ export function chatGoalStateText(goal: ChatGoal, t: Translate, now = serverNow(
       case 'stopped': return t('chat.goal.state.stopped');
       case 'no_progress': return t('chat.goal.state.noProgress');
       case 'blocked': return t('chat.goal.state.blocked');
+      case 'nobody': return t('chat.goal.state.nobody');
       case 'error': return t('chat.goal.state.error');
       default: return t('chat.goal.state.pausedPerson');
     }

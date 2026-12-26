@@ -83,10 +83,15 @@ describe('what a machine can be told', () => {
     await waitFor(() => expect(actionsOn(IDS.flyBackup)).toEqual([expect.objectContaining({ body: { action: 'update' }, ownerHeader: true })]));
   });
 
-  it.each([['3.51.4', 'machines.updateHelp'], ['3.52.0', 'machines.updateGoesOn']] as const)('says what an update of FLUJO %s does to the chats at work there', async (version, words) => {
+  it.each([
+    ['3.51.4', undefined, 'machines.updateHelp'],
+    ['3.52.0', true, 'machines.updateGoesOn'],
+    ['3.52.0', false, 'machines.updateHelp'],
+    ['3.52.0', undefined, 'machines.updateTakes'],
+  ] as const)('says what an update of FLUJO %s does to the chats at work there when its owner chose %s', async (version, goesOnAfterRestart, words) => {
     const backup = await showMachine(IDS.flyBackup, { prepare: ({ overview }) => {
       overview.thisMachine.flujoVersion = '3.53.0';
-      overview.machines.find(({ machineId }) => machineId === IDS.flyBackup)!.flujoVersion = version;
+      Object.assign(overview.machines.find(({ machineId }) => machineId === IDS.flyBackup)!, { flujoVersion: version, goesOnAfterRestart });
     } });
     expect(within(backup).getByText(t(words, { version }))).toBeInTheDocument();
   });

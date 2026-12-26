@@ -1,15 +1,11 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import {
   Alert,
   Box,
   Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   IconButton,
   Menu,
   MenuItem,
@@ -17,7 +13,7 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import UndoToast from '@/frontend/components/ui/UndoToast';
+import { Sheet, UndoToast } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { trashService } from '@/frontend/services/trash';
@@ -110,15 +106,10 @@ export function RecentlyDeletedDialog({ kind, open, onClose, ...deleted }: Delet
   onClose: () => void;
 }) {
   const { t } = useI18n();
-  const titleId = useId();
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" aria-labelledby={titleId}>
-      <DialogTitle id={titleId}>{t('trash.recentlyDeleted')}</DialogTitle>
-      <DialogContent><DeletedItems kinds={[kind].flat().join()} {...deleted} /></DialogContent>
-      <DialogActions>
-        <Button onClick={onClose}>{t('common.close')}</Button>
-      </DialogActions>
-    </Dialog>
+    <Sheet open={open} title={t('trash.recentlyDeleted')} onClose={onClose}>
+      <DeletedItems kinds={[kind].flat().join()} {...deleted} />
+    </Sheet>
   );
 }
 
@@ -128,7 +119,7 @@ const listDeleted = async (kinds: string, ownerId?: string) => {
 };
 
 function DeletedItems({ kinds, ownerId, onRestored }: Omit<Deleted, 'kind'> & { kinds: string }) {
-  const { t, formatDate } = useI18n();
+  const { t, tp, formatDate } = useI18n();
   const [items, setItems] = useState<TrashEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -163,7 +154,8 @@ function DeletedItems({ kinds, ownerId, onRestored }: Omit<Deleted, 'kind'> & { 
   const nameOf = (item: TrashEntry) => {
     const event = readTicketEvent(item.ticketEvent);
     if (event) return ticketEventText(event, t).title;
-    return item.label || t('agents.untitled');
+    const name = item.label || t('agents.untitled');
+    return item.counts?.starts ? tp('trash.startsOf', item.counts.starts, { name }) : name;
   };
 
   return (

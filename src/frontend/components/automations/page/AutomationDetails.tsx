@@ -6,7 +6,7 @@ import { Alert, Box, Button, Link as TextLink, Stack, Switch, Typography } from 
 import { ItemRow, MainButton, QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { plannedExecutionsService, type PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
-import { whenText, type Fix } from '@/frontend/utils/automationText';
+import { sentence, whenText, type Fix } from '@/frontend/utils/automationText';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { automationAiGate, type PlannedExecution } from '@/shared/types/plannedExecution';
 import { automationState } from './automationState';
@@ -20,9 +20,10 @@ function useRules() {
   const { t } = useI18n();
   return (execution: PlannedExecution): string[] => {
     const gate = automationAiGate(execution);
-    const { overlapStrategy = 'queue', startRestriction, superExclusive, emergency } = execution;
+    const { overlapStrategy = 'queue', startRestriction, superExclusive, emergency, approvalPolicy = 'auto' } = execution;
     return [
       ...(gate ? [t('automations.rule.condition', { condition: gate.condition })] : []),
+      ...(approvalPolicy === 'auto' ? [] : [t(`automations.rule.asks.${approvalPolicy}`)]),
       ...(overlapStrategy === 'queue' ? [] : [t(`automations.rule.overlap.${overlapStrategy}`)]),
       ...(startRestriction === 'exclusive' ? [t('automations.rule.alone')] : []),
       ...(superExclusive ? [t('automations.rule.holdsOthers')] : []),
@@ -44,17 +45,18 @@ export interface AutomationDetailsProps {
   onSwitch: (enabled: boolean) => void;
   /** Saves it unchanged, so from now on it acts for the person who presses this. */
   onTakeOver: () => void;
+  onClearStarts: () => void;
   /** A run was asked for. */
   onRan: () => void;
 }
 
-export default function AutomationDetails({ entry, at, names, menu, onEdit, onSwitch, onTakeOver, onRan }: AutomationDetailsProps) {
+export default function AutomationDetails({ entry, at, names, menu, onEdit, onSwitch, onTakeOver, onClearStarts, onRan }: AutomationDetailsProps) {
   const i18n = useI18n();
-  const { t } = i18n;
+  const { t, tp } = i18n;
   const titleId = useId();
   const rulesOf = useRules();
   const [notStarted, setNotStarted] = useState<{ text: string; technical?: string }>();
-  const { execution, lastRun, needsStarter } = entry;
+  const { execution, status: { waitingStarts }, lastRun, needsStarter, mayNotRun, runsFor } = entry;
   const shown = automationState(entry, at, i18n, names);
   const agent = names.runs(execution);
 
@@ -85,7 +87,8 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
         />
       </Stack>
       <Box aria-live="polite">
-        <StateText shown={shown} align="left" />
+        <StateText shown={shown} />
+        {!!waitingStarts && <QuietButton size="small" onClick={onClearStarts}>{tp('automations.page.clearStarts', waitingStarts)}</QuietButton>}
         {shown.fix && <Solve fix={shown.fix} onEdit={onEdit} />}
         {shown.technical && <TechnicalText>{shown.technical}</TechnicalText>}
       </Box>
@@ -95,9 +98,9 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
           {notStarted.technical && <TechnicalText>{notStarted.technical}</TechnicalText>}
         </Alert>
       )}
-      {needsStarter && (
+      {(needsStarter || mayNotRun?.canTakeOver) && (
         <Alert severity="info" action={<QuietButton size="small" onClick={onTakeOver}>{t('automations.page.takeOver')}</QuietButton>}>
-          {t('automations.page.needsStarter')}
+          {t(needsStarter ? 'automations.page.needsStarter' : 'automations.page.needsOther')}
         </Alert>
       )}
       <Section title={t('automations.page.whatHappens')}>
@@ -106,13 +109,18 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
             <ItemRow
               href={execution.personaId ? `/personas/${encodeURIComponent(execution.personaId)}` : magicLinkPath({ kind: 'flow', id: execution.flowId })}
               primary={agent}
-              state={<Typography component="span" variant="body2" color="textSecondary">{t(execution.personaId ? 'automations.page.agentWithMemory' : 'automations.page.agent')}</Typography>}
+              state={<Typography component="span" variant="body2" color="textSecondary">{sentence(t(execution.personaId ? 'automations.page.agentWithMemory' : 'automations.page.agent'))}</Typography>}
             />
           </Box>
         )}
         {execution.prompt.trim() && (
           <Typography component="blockquote" color="textSecondary" sx={{ m: 0, mt: 1, pl: 2, borderLeft: 2, borderColor: 'divider', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
             {execution.prompt}
+          </Typography>
+        )}
+        {runsFor && (
+          <Typography variant="body2" color="textSecondary" sx={{ mt: 1, overflowWrap: 'anywhere' }}>
+            {t('automations.page.runsFor', { name: runsFor })}
           </Typography>
         )}
         {rulesOf(execution).map(rule => <Typography key={rule} variant="body2" color="textSecondary" sx={{ mt: 1, overflowWrap: 'anywhere' }}>{rule}</Typography>)}

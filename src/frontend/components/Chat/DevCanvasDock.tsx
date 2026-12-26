@@ -516,6 +516,7 @@ const DevCanvasDock: React.FC<DevCanvasDockProps> = ({
         overflow: 'hidden',
         ...(fullscreen
           ? {
+              // eslint-disable-next-line flujo/no-floating-over-content -- an app keeps its place in the page while its window moves; moved into a Sheet it would start anew
               position: 'fixed',
               left: (floatingRect?.x ?? 16) - fixedOffset.x,
               top: (floatingRect?.y ?? 16) - fixedOffset.y,
@@ -532,6 +533,7 @@ const DevCanvasDock: React.FC<DevCanvasDockProps> = ({
           : viewportDocked
             ? effectivePlacement === 'left' || effectivePlacement === 'right'
               ? {
+                  // eslint-disable-next-line flujo/no-floating-over-content -- stands beside the page, which leaves this room free
                   position: 'fixed',
                   top: 0,
                   bottom: 0,
@@ -544,6 +546,7 @@ const DevCanvasDock: React.FC<DevCanvasDockProps> = ({
                   ...(effectivePlacement === 'left' ? { borderLeft: 0 } : { borderRight: 0 }),
                 }
               : {
+                  // eslint-disable-next-line flujo/no-floating-over-content -- stands beside the page, which leaves this room free
                   position: 'fixed',
                   left: 'var(--page-left)',
                   right: 0,
@@ -723,7 +726,7 @@ const DevCanvasDock: React.FC<DevCanvasDockProps> = ({
                       {shortResource(e.uri)}
                     </Typography>
                   </Badge>
-                  <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem' }}>
+                  <Typography variant="caption" color="text.secondary">
                     {e.serverName}
                   </Typography>
                 </Box>
@@ -735,7 +738,7 @@ const DevCanvasDock: React.FC<DevCanvasDockProps> = ({
                     onClick={(ev) => { ev.stopPropagation(); toggleSplit(e.key); }}
                     aria-label={t('chat.canvas.toggleSplit')}
                   >
-                    <ViewColumnIcon sx={{ fontSize: 14 }} />
+                    <ViewColumnIcon fontSize="inherit" />
                   </IconButton>
                 </Tooltip>
                 <Tooltip title={t('common.close')}>
@@ -745,7 +748,7 @@ const DevCanvasDock: React.FC<DevCanvasDockProps> = ({
                     onClick={(ev) => { ev.stopPropagation(); onCloseTab(e.key); }}
                     aria-label={t('chat.canvas.closeTab')}
                   >
-                    <CloseIcon sx={{ fontSize: 14 }} />
+                    <CloseIcon fontSize="inherit" />
                   </IconButton>
                 </Tooltip>
               </Box>
@@ -890,7 +893,7 @@ const DevCanvasDock: React.FC<DevCanvasDockProps> = ({
                 borderColor: 'divider',
                 borderRadius: 1,
                 overflow: 'hidden',
-                bgcolor: theme.palette.mode === 'dark' ? '#111' : '#fff',
+                bgcolor: 'background.paper',
               }}
             >
               {!isResting(e.key) && <McpAppFrame
