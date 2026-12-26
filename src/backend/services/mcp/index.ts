@@ -133,6 +133,7 @@ import {
   negotiatedProtocolVersion,
 } from "./negotiatingClient";
 import { foldersForResourceList, foldersForToolCall, setNodeRoots as setNodeRootsOverlay } from "./roots";
+import { passForServer } from "./runPass";
 import { ToolCallSource, ToolListAudience } from "./appsProtocol";
 import {
   createdTicketIdFromMcpResult,
@@ -1776,11 +1777,13 @@ export class MCPService {
           errorType: 'mcp-isolation', statusCode: error instanceof McpIsolationError && error.code !== 'ISOLATION_UNAVAILABLE' ? 403 : 503 };
       }
       await assertBundledFlujoWorkloadEffectCurrent();
+      const runPass = await passForServer(() => this.getServerConfig(serverName));
       const result = await withToolCallInFlight(serverName, { timeout, signal, toolName }, async (limit, callSignal) => {
         for (let round = 0; ; round += 1) {
           const outcome = await withHarnessOutsideWork(() => callToolFunction(
             client, serverName, toolName, effectiveArgs, limit, onProgress, callSignal, source, callerNodeId, ownerScope,
-            executionExtensionContext, protectedDispatch ? verifyProtectedRecipient : undefined, trustedContext?.conversationId, folders,
+            executionExtensionContext, protectedDispatch ? verifyProtectedRecipient : undefined, trustedContext?.conversationId,
+            { ...folders, runPass },
           ));
           // URLElicitationRequiredError (-32042): the server needs the person to
           // open a link first. Ask in the calling run, then try the call again.

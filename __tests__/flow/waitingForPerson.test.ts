@@ -159,6 +159,7 @@ function loadFlujo() {
     ...require('@/backend/execution/flow/runFlow') as typeof import('@/backend/execution/flow/runFlow'),
     ...require('@/backend/execution/flow/runAdmission') as typeof import('@/backend/execution/flow/runAdmission'),
     ...require('@/backend/execution/flow/toolApprovalGate') as typeof import('@/backend/execution/flow/toolApprovalGate'),
+    ...require('@/backend/execution/flow/runTurn') as typeof import('@/backend/execution/flow/runTurn'),
     ...require('@/backend/execution/flow/cancellationCoordinator') as typeof import('@/backend/execution/flow/cancellationCoordinator'),
     ...require('@/backend/execution/flow/conversationExecutionLock') as typeof import('@/backend/execution/flow/conversationExecutionLock'),
     ...require('@/backend/execution/flow/loadConversationState') as typeof import('@/backend/execution/flow/loadConversationState'),

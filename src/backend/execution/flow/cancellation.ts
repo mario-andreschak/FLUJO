@@ -1,6 +1,7 @@
 import { SharedState } from './types';
 import { isWaitingForPerson, parkWaitingChat } from './pendingInputs';
 import { workspaceCacheKey } from '@/utils/workspace';
+import type { AloneAutomation } from '@/shared/types/execution/events';
 
 /** Abort reason used when a background child stops making progress (a failure, not a user stop). */
 export const BACKGROUND_CHILD_STALLED_REASON = 'background-child-stalled';
@@ -11,6 +12,18 @@ export class RunParkedError extends Error {
     super('This chat waits for a person. It goes on as soon as the answer is there.');
     this.name = 'RunParkedError';
   }
+}
+
+/** Abort reason of the work an EMERGENCY automation ends. */
+export class EndedByAutomationError extends Error {
+  constructor(readonly automation: AloneAutomation, message: string) {
+    super(message);
+    this.name = 'EndedByAutomationError';
+  }
+}
+
+export function automationThatEnded(signal: AbortSignal | undefined): AloneAutomation | undefined {
+  return signal?.reason instanceof EndedByAutomationError ? signal.reason.automation : undefined;
 }
 
 export function isParkAbortSignal(signal: AbortSignal | undefined): boolean {

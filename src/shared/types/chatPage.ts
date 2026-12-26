@@ -48,6 +48,8 @@ export interface ConversationListItem {
   /** FLUJO itself asks for this, so the page has its own words for it. */
   waitingAbout?: Pick<QuestionPrompt, 'permission' | 'skill'>;
   activity?: ChatActivity;
+  /** Its work goes on when this automation, which works alone, is done. */
+  waitsForAutomation?: string;
   finishedAt?: number;
   /** Why it ended, when it ended with an error. */
   lastError?: Pick<NormalizedChatError, 'message' | 'code' | 'errorClass'>;
@@ -365,6 +367,8 @@ export interface ChatRun {
   waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent' | 'app' | 'place' | 'automation' | 'test';
   /** The app that is updated before the work can go on. */
   app?: string;
+  /** The automation that works alone, so that everything else waits. */
+  automation?: string;
 }
 
 /**

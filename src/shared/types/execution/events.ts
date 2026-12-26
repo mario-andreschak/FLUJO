@@ -158,6 +158,8 @@ export interface RecoveryFailureDetails {
   code?: string;
   status?: number;
   retryable: boolean;
+  /** The EMERGENCY automation that ended the work. */
+  automation?: AloneAutomation;
 }
 
 /** Version 1 recovery record persisted additively on SharedState. */
@@ -284,9 +286,15 @@ export interface ExecutionEventBase {
   laneRun?: string;
 }
 
-/** An automation that runs alone holds this chat back. `over`: nobody waits for it any more. */
+/** An automation that works alone and holds everything else back. */
+export interface AloneAutomation {
+  id: string;
+  name: string;
+}
+/** An automation that works alone holds this chat back. `over`: nobody waits for it any more. */
 export interface RunHeldEvent extends ExecutionEventBase {
   type: 'run:held';
+  automation?: AloneAutomation;
   over?: true;
 }
 /**

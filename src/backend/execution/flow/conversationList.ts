@@ -19,7 +19,7 @@ import {
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { chatRunOf } from './chatWork';
-import { isBeginningAgain } from '@/shared/chatRun';
+import { isBeginningAgain, isHeldBeforeItBegan } from '@/shared/chatRun';
 import { conversationActivity, openConversationIndex } from './conversationIndex';
 import { loadConversationMarks, newestMarks, type PersonMarks } from './conversationMarks';
 import { getConversationStates } from './conversationStateRegistry';
@@ -49,7 +49,8 @@ export interface Chats {
 /** The saved summary with what is true at this moment. A saved "running" that nobody works on was interrupted. */
 export function conversationNow(summary: ConversationSummary): ConversationSummary {
   const live = getConversationStates().get(summary.id);
-  const beginsAgain = isBeginningAgain(chatRunOf(summary.id));
+  const run = chatRunOf(summary.id);
+  const beginsAgain = isBeginningAgain(run) || (isHeldBeforeItBegan(run) && summary.waitingFor === undefined);
   const saved = live?.status ?? summary.status;
   const answered = live !== undefined && hasAllAnswers(live);
   const recovery = beginsAgain ? undefined : live?.recovery ?? summary.recovery;
@@ -238,6 +239,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       lastUserMessageAt: chat.lastUserMessageAt,
       ...(chat.status ? { status: stopped ? 'completed' : chat.status } : {}),
       ...(run ? { run: run.id } : {}),
+      ...(run?.automation ? { waitsForAutomation: run.automation } : {}),
       ...(chat.recovery ? {
         recovery: underWay || !['running', 'paused', 'retryable_failure'].includes(chat.recovery.classification)
           ? chat.recovery : { ...chat.recovery, classification: 'interrupted' as const },

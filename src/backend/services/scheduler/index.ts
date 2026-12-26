@@ -1,7 +1,7 @@
 import { AsyncResource } from 'node:async_hooks';
 import { withAutomationStarter } from '@/backend/services/accounts/automationStarter';
 import { backgroundWorkPause } from '@/backend/services/accounts/background';
-import { currentAccountPrincipal, currentAutomationStarter, runForAutomationStarter } from '@/backend/services/accounts/context';
+import { currentAccountPrincipal, currentStarter, runForAutomationStarter } from '@/backend/services/accounts/context';
 import { hasExecutionExtensionContext } from '@/backend/execution/extensions';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError, getAuthorizedBundledFlujoWorkloadToolNames } from '@/backend/services/security/bundledFlujoWorkload';
 import isEqual from 'lodash/isEqual';
@@ -32,12 +32,10 @@ import {
 import { createLogger } from '@/utils/logger';
 import { isStorageError, saveUntilStored } from '@/utils/durableSave';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
+import { cancelAllRunningConversations } from '@/backend/execution/flow/cancellationCoordinator';
 import {
-  acquireWorkspaceRunBarrier,
-  acquireWorkspaceRunBarrierWhenAvailable,
-  cancelAllRunningConversations,
-  waitForWorkspaceRunAdmission,
-} from '@/backend/execution/flow/cancellationCoordinator';
+  acquireWorkspaceRunBarrier, automationAtWorkAlone, isHeldBack, isRunHeldBack, waitForWorkspaceRunAdmission,
+} from '@/backend/execution/flow/runBarrier';
 import { withPersonaRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import { DEFAULT_WORKSPACE, getCurrentWorkspace, runWithWorkspace } from '@/utils/workspace';
 import { ArmedTrigger } from './triggers/types';
@@ -1909,13 +1907,14 @@ export class SchedulerService {
   }
 
   /** Earliest start time among the in-flight runs (drives the live timer). */
-  private earliestRunningSince(id: string): string | undefined {
+  private earliestRunningSince(id: string, heldRuns: readonly string[]): string | undefined {
     const runs = this.running.get(id);
     if (!runs || runs.size === 0) {
       return undefined;
     }
     let earliest: string | undefined;
-    for (const startedAt of runs.values()) {
+    for (const [runId, startedAt] of runs) {
+      if (heldRuns.includes(runId)) continue;
       // ISO-8601 timestamps sort lexicographically, so a string compare is fine.
       if (earliest === undefined || startedAt < earliest) {
         earliest = startedAt;
@@ -1983,6 +1982,14 @@ export class SchedulerService {
       this.releaseExclusiveClaim(live);
       this.drainQueue(live.start.executionId);
     });
+  }
+
+  /** Lets a start wait in line while another automation works alone. */
+  private async waitForAutomationAlone(live: LiveStart, runId: string): Promise<void> {
+    const left = new AbortController();
+    void waitForWorkspaceRunAdmission({ runId }, left.signal).then(() => live.wake?.(), () => undefined);
+    await this.waitIn(this.held, live);
+    left.abort();
   }
 
   private async tryAgainLater(live: LiveStart, attempts: number): Promise<void> {
@@ -2120,6 +2127,10 @@ export class SchedulerService {
     };
   }
 
+  private isHeldBack(runId: string): boolean {
+    return this.inWorkspace(() => isRunHeldBack(runId));
+  }
+
   private moveTo(live: LiveStart, state: LiveStart['state']): void {
     live.state = state;
     tellChange('automations');
@@ -2159,7 +2170,8 @@ export class SchedulerService {
           && this.started
           && !paused)
       );
-    const runningSince = this.earliestRunningSince(execution.id);
+    const heldRuns = [...this.running.get(execution.id)?.keys() ?? []].filter(runId => this.isHeldBack(runId));
+    const runningSince = this.earliestRunningSince(execution.id, heldRuns);
     // When NOT armed, tell the UI *why* so it can render a truthful hint
     // instead of a bare "Not armed" (issue #118). A disabled execution is
     // never armed regardless of the global switch, so check it first; then
@@ -2176,10 +2188,16 @@ export class SchedulerService {
     // Exclusive-mode live state (issue #171): surface who holds the global lock
     // and whether this (non-exclusive) execution is currently gated by it, so
     // the UI can show an "Exclusive" badge and a "blocked by exclusive" hint.
-    const exclusiveHolderId = this.exclusiveHolder ?? undefined;
-    const blockedByExclusive = execution.id !== this.exclusiveHolder
-      && execution.startRestriction !== 'exclusive'
-      && this.isExclusiveActive();
+    const alone = this.inWorkspace(automationAtWorkAlone);
+    const lockHolder = this.exclusiveHolder ?? this.exclusiveWaiting[0]?.start.executionId;
+    const holder = alone ?? [...this.live.values()].find(({ start }) => start.executionId === lockHolder)?.execution;
+    const exclusiveHolderId = alone?.id ?? this.exclusiveHolder ?? undefined;
+    const waitsForExclusive = heldRuns.length > 0
+      || [...this.blockedByExclusive, ...this.exclusiveWaiting].some(({ start }) => start.executionId === execution.id)
+      || [...this.live.values()].some(({ start }) => start.executionId === execution.id && this.isHeldBack(start.runId));
+    const blockedByExclusive = waitsForExclusive
+      || (alone !== undefined && alone.id !== execution.id)
+      || (execution.id !== this.exclusiveHolder && execution.startRestriction !== 'exclusive' && this.isExclusiveActive());
     const waiting = waitingStarts.get(execution.id);
     const startProblem = this.startProblems.get(execution.id);
     return {
@@ -2189,12 +2207,14 @@ export class SchedulerService {
       nextRun: trigger?.nextRun ? trigger.nextRun() : notArmedReason === 'starting' ? plannedNextRun(execution.trigger) : undefined,
       lastTriggerError: startProblem?.message,
       ...(startProblem?.reason ? { startProblem: startProblem.reason } : {}),
-      running: runningSince !== undefined,
+      running: runningSince !== undefined || alone?.id === execution.id,
       runningSince,
       waitingStarts: waiting?.count ?? 0,
       oldestWaitingAt: waiting?.oldestAt,
       exclusiveHolderId,
+      ...(holder && holder.id !== execution.id ? { exclusiveHolderName: holder.name } : {}),
       blockedByExclusive,
+      waitsForExclusive,
     };
   }
 
@@ -2580,7 +2600,7 @@ export class SchedulerService {
     runId?: string,
     steer?: EventSteeringRequest,
   ): Promise<QueuedSchedulerFire> {
-    const pressedBy = payload.kind === 'manual' ? currentAccountPrincipal()?.userId ?? currentAutomationStarter() : undefined;
+    const pressedBy = payload.kind === 'manual' ? currentStarter() : undefined;
     return this.inWorkspace(async () => {
       let start: SchedulerStart = {
         schemaVersion: 1,
@@ -2826,7 +2846,7 @@ export class SchedulerService {
           '@/backend/services/enduringAgents/personaDispatcher'
         );
         const encryptionLocked = await isEncryptionLocked();
-        const startedBy = projection.payload.kind === 'manual' ? undefined : current?.startedBy;
+        const startedBy = projection.payload.kind === 'manual' ? projection.startedBy : current?.startedBy;
         const submission = await runForAutomationStarter(startedBy, () => submitPersonaFlowDispatch(projection.submission, {
           startPump: !encryptionLocked,
         }));
@@ -2859,6 +2879,7 @@ export class SchedulerService {
     superExclusive: boolean,
     admissionObserver?: PersonaAdmissionObserver,
     live?: LiveStart,
+    letOthersStart?: () => void,
   ): Promise<RunRecord | NotStarted> {
     const stableDelivery = this.stablePersonaDeliveryId(execution, payload);
     const generationId = this.executionGenerationId(execution);
@@ -2890,12 +2911,9 @@ export class SchedulerService {
               : null,
             nextPlannedRun: this.getStatus(execution).nextRun ?? null,
           };
-      const approvalPolicy = execution.approvalPolicy ?? 'auto';
-      const stepApproval = approvalPolicy === 'auto' && await this.flowHasStepApproval(execution.flowId);
+      const approval = await this.approvalOf(execution);
       const mode: 'conversation' | 'ephemeral' =
-        execution.saveConversations || approvalPolicy === 'pause' || stepApproval
-          ? 'conversation'
-          : 'ephemeral';
+        execution.saveConversations || approval.onApprovalRequired === 'pause' ? 'conversation' : 'ephemeral';
       const flowInput = {
         prompt: this.composePrompt(execution.prompt, payload, runInfo),
         mode,
@@ -2907,8 +2925,7 @@ export class SchedulerService {
         ...(superExclusive ? { superExclusive } : {}),
         parentRunId: payload.parentConversationId,
         chainDepth: payload.chainDepth ?? 0,
-        requireApproval: approvalPolicy !== 'auto',
-        onApprovalRequired: stepApproval ? 'pause' : approvalPolicy,
+        ...approval,
         debug: false,
         userTurn: true,
       } as const;
@@ -2932,6 +2949,7 @@ export class SchedulerService {
         flowInput,
       } as const;
       const projectionId = this.personaProjectionId(execution, runId);
+      const startedBy = currentStarter();
       const projection = await putPersonaSchedulerProjection({
         schemaVersion: 1,
         id: projectionId,
@@ -2951,6 +2969,7 @@ export class SchedulerService {
           deliveryId: payload.deliveryId,
         },
         submission: submissionInput,
+        ...(startedBy ? { startedBy } : {}),
         runId,
         conversationId,
         firedAt,
@@ -2958,7 +2977,7 @@ export class SchedulerService {
         updatedAt: firedAt,
       });
 
-      const { submitPersonaFlowDispatch } = await import(
+      const { pumpPersonaFlowDispatches, submitPersonaFlowDispatch } = await import(
         '@/backend/services/enduringAgents/personaDispatcher'
       );
       const encryptionLocked = await isEncryptionLocked();
@@ -2974,6 +2993,11 @@ export class SchedulerService {
       );
       admissionSettled = true;
       admissionObserver?.resolve({ runId, dispatchId: submission.dispatch.id });
+      // The agent has done or begun all it can do now. A run that could not begin holds nobody back.
+      if (letOthersStart) {
+        const atRest = encryptionLocked ? Promise.resolve() : pumpPersonaFlowDispatches(execution.personaId);
+        void atRest.catch(() => undefined).finally(letOthersStart);
+      }
       if (live) {
         this.moveTo(live, 'running');
         await this.leaveLine(live);
@@ -3209,11 +3233,14 @@ export class SchedulerService {
     const isChainedFire = payload.kind === 'flow-event';
     const bypassRestrictions = payload.kind === 'manual' || isChainedFire;
     let workspaceBarrierRelease: (() => void) | null = null;
+    const automation = { id: execution.id, name: execution.name };
+    const isEmergency = !bypassRestrictions && execution.emergency === true;
     const prepareEmergency = async (): Promise<() => void> => {
-      const release = acquireWorkspaceRunBarrier(runId, { force: true });
+      const release = acquireWorkspaceRunBarrier(runId, { automation, force: true, personaFirst: execution.personaId });
       const report = await cancelAllRunningConversations({
         exceptRunId: runId,
         reason: `Automation EMERGENCY initiated by planned execution ${execution.id}`,
+        by: automation,
       });
       if (report.failures.length > 0) {
         log.warn(
@@ -3223,30 +3250,35 @@ export class SchedulerService {
       return release;
     };
 
-    // Persona ordering remains durable-mailbox-owned. The workspace barrier is
-    // the only process-local gate applied before submission: it prevents fresh
-    // Persona work racing an EMERGENCY sweep without borrowing Flow overlap state.
-    // The mailbox decides when this run starts, so a Super-Exclusive run takes
-    // the barrier then. Held any earlier, it would stop the work ahead of the run.
+    // Persona ordering remains durable-mailbox-owned: the mailbox decides when
+    // this run starts, so a Super-Exclusive run takes the barrier then. Held any
+    // earlier, it would stop the work ahead of the run. An EMERGENCY has ended
+    // that work, so its barrier stays closed until the run has taken it over.
     const superExclusive = !bypassRestrictions && execution.superExclusive === true;
     if (execution.personaId) {
-      if (!bypassRestrictions) {
-        if (execution.emergency) {
-          const endSweep = await prepareEmergency();
-          endSweep();
-        } else {
-          await waitForWorkspaceRunAdmission(runId);
+      if (!bypassRestrictions && !isEmergency && isHeldBack({ runId })) {
+        if (live) {
+          await this.waitForAutomationAlone(live, runId);
+          return 'again';
         }
+        await waitForWorkspaceRunAdmission({ runId });
       }
-      return await this.firePersonaInternal(
-        execution as PlannedExecution & { personaId: string },
-        payload,
-        runId,
-        firedAt,
-        superExclusive,
-        admissionObserver,
-        live,
-      );
+      const letOthersStart = isEmergency ? await prepareEmergency() : undefined;
+      if (!superExclusive) letOthersStart?.();
+      try {
+        return await this.firePersonaInternal(
+          execution as PlannedExecution & { personaId: string },
+          payload,
+          runId,
+          firedAt,
+          superExclusive,
+          admissionObserver,
+          live,
+          letOthersStart,
+        );
+      } finally {
+        letOthersStart?.();
+      }
     }
     if (!live) throw new Error('Only a Persona start may skip the line');
 
@@ -3377,19 +3409,15 @@ export class SchedulerService {
       // strategy === 'parallel' — fall through and run concurrently.
     }
 
-    // A durable Persona Super-Exclusive run can own the workspace barrier
-    // without participating in this process-local scheduler lock. Wait before
-    // registering scheduler state so cards/history never claim a blocked run is
-    // already executing. The barrier holder passes by presenting its run id.
-    if (!bypassRestrictions) {
-      if (execution.superExclusive && !workspaceBarrierRelease) {
-        workspaceBarrierRelease = await acquireWorkspaceRunBarrierWhenAvailable(runId);
-      } else {
-        await waitForWorkspaceRunAdmission(runId);
-      }
+    // Another automation, also one of an agent with memory, can work alone
+    // without this scheduler's lock. Wait before registering scheduler state, so
+    // nobody claims that a blocked run is already going.
+    if (!bypassRestrictions && isHeldBack({ runId })) {
+      await this.waitForAutomationAlone(live, runId);
+      return 'again';
     }
-
     if (superExclusive) {
+      workspaceBarrierRelease ??= acquireWorkspaceRunBarrier(runId, { automation });
       this.exclusiveHolder = execution.id;
       this.exclusiveHolderBehavior = execution.nonExclusiveBehavior ?? 'queue';
       this.exclusiveHolderPersistent = true;
@@ -3445,18 +3473,9 @@ export class SchedulerService {
               : null,
             nextPlannedRun: this.getStatus(execution).nextRun ?? null,
           };
-      // Headless approval policy (#115): a scheduled run has no interactive
-      // approver. 'auto' (default) keeps the legacy silent auto-run; 'fail'/
-      // 'pause' send tools to the approval gate (requireApproval), and the
-      // onApprovalRequired policy decides what happens there. A 'pause' run must
-      // persist (conversation mode) so its paused state survives to be resumed
-      // via /api/approvals. 'auto' only skips the run-wide gate: a call that a flow
-      // step requires approval for still waits in that inbox and never runs unasked.
-      const approvalPolicy = execution.approvalPolicy ?? 'auto';
-      const requireApproval = approvalPolicy !== 'auto';
-      const stepApproval = approvalPolicy === 'auto' && await this.flowHasStepApproval(execution.flowId);
+      const approval = await this.approvalOf(execution);
       const mode: 'conversation' | 'ephemeral' =
-        execution.saveConversations || approvalPolicy === 'pause' || stepApproval ? 'conversation' : 'ephemeral';
+        execution.saveConversations || approval.onApprovalRequired === 'pause' ? 'conversation' : 'ephemeral';
       const flowInput = {
         prompt: this.composePrompt(execution.prompt, payload, runInfo),
         mode,
@@ -3479,9 +3498,7 @@ export class SchedulerService {
         // SharedState so a `signal` node inside this run emits at the right depth
         // and runaway chains trip maxChainDepth. Organic fires are depth 0.
         chainDepth: payload.chainDepth ?? 0,
-        // Headless approval handling (#115).
-        requireApproval,
-        onApprovalRequired: stepApproval ? 'pause' : approvalPolicy,
+        ...approval,
         debug: false,
         // Fresh user turn: routes from the Start node and runs preflight
         // flow validation.
@@ -3593,6 +3610,19 @@ export class SchedulerService {
       record.executionGenerationId = this.executionGenerationId(execution);
     }
     return this.finishFireRecord(execution, payload, record);
+  }
+
+  /**
+   * What the runs of an automation ask before they go on (#115). Nobody watches such a run, so a question waits in the
+   * approval inbox until somebody answers, and the run is saved for that. 'fail' ends the run instead. 'auto' asks
+   * nothing itself, but a call that a step of the flow requires approval for never runs unasked.
+   */
+  private async approvalOf({ approvalPolicy = 'auto', flowId }: PlannedExecution) {
+    const waits = approvalPolicy === 'matters' || (approvalPolicy === 'auto' && await this.flowHasStepApproval(flowId));
+    return {
+      requireApproval: approvalPolicy === 'matters' ? approvalPolicy : approvalPolicy !== 'auto',
+      onApprovalRequired: waits ? 'pause' : approvalPolicy,
+    } as const;
   }
 
   /**

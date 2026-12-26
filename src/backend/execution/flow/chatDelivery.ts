@@ -30,6 +30,7 @@ import { giveToPersona, hearsWhileItWorks, takeFromPersona, untilPersonaTookIt }
 import { isAnsweredByPersona } from './personaConversationOwnership';
 import { recordFailedRun } from './recordFailedRun';
 import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission, type FlowRunAdmissionPermit } from './runAdmission';
+import { waitForTurnOfChat } from './runTurn';
 import { enqueueSteeringMessage, withdrawSteeringMessage } from './steeringInbox';
 import { pausesNextWork } from './runDebugPause';
 import { isOwnerAlive } from './runOwner';
@@ -257,11 +258,12 @@ async function take(
   return found.state;
 }
 
-/** Waits until FLUJO has room for work with these messages. */
+/** Waits until no automation works alone and FLUJO has room for work with these messages. */
 export async function freePlace(
   chat: string, messages: FlujoChatMessage[], signal: AbortSignal, onWait?: () => void,
 ): Promise<FlowRunAdmissionPermit> {
   for (;;) {
+    await waitForTurnOfChat(chat, {}, signal);
     try {
       return await acquireFlowRunAdmissionWhenAvailable(
         { conversationId: chat, messages }, { deadline: Date.now() + chatAdmissionWaitMs(), signal, onWait });

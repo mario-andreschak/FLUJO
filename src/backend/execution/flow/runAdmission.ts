@@ -9,6 +9,7 @@ import { CapacityWaitQueue, type CapacityWaitOptions } from '@/utils/capacityWai
 import { tellChangeEverywhere } from '@/utils/workspaceChanges';
 import { testSetting } from '@/shared/testSetting';
 import { agentCapacityNow } from './agentCapacityNow';
+import { isHeldBack, whenOthersMayGoOn } from './runBarrier';
 
 const MiB = 1024 * 1024;
 const MIN_RESERVATION_BYTES = MiB;
@@ -62,6 +63,8 @@ interface Reservation {
   open: boolean;
   scoped: boolean;
   claimed: boolean;
+  /** Its run had to wait before it began and takes another one then. */
+  givenBack?: true;
   /** A helper runs in this place besides its owner. */
   shared: boolean;
   /** The runs its owner started that wait or work. */
@@ -91,6 +94,7 @@ const runtime: AdmissionRuntime = globalRuntime.__flujoFlowRunAdmission ??= {
 };
 setAllocationReservation('run', runtime.bytes);
 const waiting = runtime.waiting ??= new CapacityWaitQueue();
+whenOthersMayGoOn(() => waiting.wake());
 const shortOfMemory = runtime.shortOfMemory ??= new Set();
 const parents = runtime.parents ??= new Set();
 
@@ -256,7 +260,8 @@ function takePlace(input: FlowRunAdmissionInput, parent?: Reservation): FlowRunA
   const conversationId = conversationIdentity(input);
   const config = limits();
   let usage = runtime.workspaces.get(workspace);
-  if (!parent && (runtime.active >= config.maxProcessRuns || (usage?.active ?? 0) >= config.maxWorkspaceRuns
+  // What waits for an automation that works alone takes no place its helpers need.
+  if (!parent && (isHeldBack() || runtime.active >= config.maxProcessRuns || (usage?.active ?? 0) >= config.maxWorkspaceRuns
     || (conversationId !== undefined && (usage?.conversations.get(conversationId) ?? 0) >= config.maxConversationRuns))) {
     refuse('FLOW_RUN_BUSY');
   }
@@ -348,6 +353,22 @@ export function acquireFlowRunAdmissionWhenAvailable<T extends FlowRunAdmissionI
   return waitForPlace(input, options);
 }
 
+/**
+ * The place for a run that begins right after this. None while an automation works alone: such a run waits for its end
+ * without a place, and then takes one itself.
+ */
+export async function reserveRunPlace(
+  input: FlowRunAdmissionInput, options: CapacityWaitOptions,
+): Promise<FlowRunAdmissionPermit | undefined> {
+  if (isHeldBack()) return undefined;
+  try {
+    return await waitForPlace(input, options);
+  } catch (error) {
+    if (options.signal?.aborted || !isHeldBack()) throw error;
+    return undefined;
+  }
+}
+
 async function waitForPlace(input: FlowRunAdmissionInput, options: CapacityWaitOptions, spare?: () => FlowRunAdmissionPermit | undefined): Promise<FlowRunAdmissionPermit> {
   let freed = false;
   const run = {}, tellFrom = Date.now() + TELL_WAIT_AFTER_MS;
@@ -401,7 +422,7 @@ function joinParent(parent: Reservation | undefined): (() => void) | undefined {
 export async function claimFlowRunAdmission<T extends FlowRunAdmissionInput>(input: T, signal?: AbortSignal): Promise<FlowRunAdmissionPermit> {
   const inherited = runtime.scope.getStore();
   const reservation = inherited && runtime.reservations.get(inherited);
-  if (!inherited || reservation?.claimed) {
+  if (!inherited || reservation?.claimed || reservation?.givenBack) {
     const sharesFrom = Date.now() + HELPER_WAIT_MS;
     const hasEveryRunHelpers = () => parents.size === runtime.active && slotsTaken().full;
     const shareParentsPlace = () => (reservation?.open && !reservation.shared && (hasEveryRunHelpers() || Date.now() >= sharesFrom)
@@ -419,6 +440,15 @@ export async function claimFlowRunAdmission<T extends FlowRunAdmissionInput>(inp
   recheckFlowRunAdmission(inherited, input);
   reservation.claimed = true;
   return inherited;
+}
+
+/** A run that has to wait before it begins leaves the place that was taken for it to others. */
+export function giveBackUnusedPlace(): void {
+  const permit = runtime.scope.getStore();
+  const reservation = permit && runtime.reservations.get(permit);
+  if (!reservation?.open || reservation.claimed) return;
+  reservation.givenBack = true;
+  permit!.release();
 }
 
 /** Claim the place of one run for as long as `task` works. */
@@ -453,7 +483,8 @@ export function recheckFlowRunAdmission<T extends FlowRunAdmissionInput>(permit:
 }
 
 /** Scope owns preflight cleanup even when setup fails before runFlow claims it. */
-export async function withFlowRunAdmission<T>(permit: FlowRunAdmissionPermit, task: () => Promise<T>): Promise<T> {
+export async function withFlowRunAdmission<T>(permit: FlowRunAdmissionPermit | undefined, task: () => Promise<T>): Promise<T> {
+  if (permit === undefined) return task();
   const reservation = permit && runtime.reservations.get(permit);
   if (!reservation?.open || reservation.scoped || reservation.claimed) throw new Error('Flow run admission permit is invalid or already used.');
   if (reservation.workspace !== getCurrentWorkspace()) throw new Error('Flow run admission workspace mismatch.');

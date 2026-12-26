@@ -171,7 +171,8 @@ import { getFlowRunEventBus, type FlowEvent } from '@/backend/services/scheduler
 import { recordStatisticsEvent } from '@/backend/services/statistics';
 import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
 import { readConversationLog, projectMessages } from '@/backend/execution/flow/conversationLog';
-import { acquireWorkspaceRunBarrier, registerCancellableRun } from '@/backend/execution/flow/cancellationCoordinator';
+import { registerCancellableRun } from '@/backend/execution/flow/cancellationCoordinator';
+import { acquireWorkspaceRunBarrier } from '@/backend/execution/flow/runBarrier';
 import { withConversationExecutionLock, isConversationExecutionLocked } from '@/backend/execution/flow/conversationExecutionLock';
 import { acquireFlowRunAdmission, getFlowRunAdmissionDiagnostics } from '@/backend/execution/flow/runAdmission';
 import { saveItem } from '@/utils/storage/backend';
