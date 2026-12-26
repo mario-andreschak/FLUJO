@@ -5,6 +5,9 @@ for that work and then gave up, nobody could change a model or an app while any
 chat ran (#1766). A step works on the copy of the model it was given at its
 start, and a call to an app keeps its connection until it ends.
 
+An app that is still trying to start is not at work yet, so a change ends that
+start at once. Whoever waited for it gets the app as it is now, never an error.
+
 Enforced by:
 - `__tests__/model/modelCatalogEditWhileRunning.test.ts`
 - `__tests__/model/modelCatalogDispatch.test.ts`

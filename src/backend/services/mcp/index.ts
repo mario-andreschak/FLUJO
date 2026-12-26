@@ -116,7 +116,7 @@ import {
   McpRuntimeAuthorityRetirementError,
   assertMcpRuntimeAuthorityRetired, settleMcpRuntimeAuthorityRetirement,
 } from "./connection";
-import { connectUnlessEnded, endUnfinishedStart } from './unfinishedStart';
+import { APP_CHANGED, connectUnlessEnded, endDeniedStart, endedStart, endUnfinishedStart } from './unfinishedStart';
 import {
   type McpEventDescriptor,
   type McpEventPollRequest,
@@ -529,7 +529,7 @@ export class MCPService {
     // config. beginConnect also awaits any pending teardown first, so a
     // replacement connection can never be built while its predecessor's child is
     // still exiting.
-    return beginConnect(serverName, async (_runtime, ended) => {
+    const connected = await beginConnect(serverName, async (_runtime, ended) => {
       await assertBundledFlujoWorkloadEffectCurrent();
       assertMcpRuntimeAuthorityRetired(serverName);
       const previousClient = this.getClient(serverName);
@@ -563,6 +563,7 @@ export class MCPService {
       }
       return result;
     });
+    return connected.errorType === APP_CHANGED ? this.connectServer(serverName, executionExtensionContext) : connected;
   }
 
   private async assertProtectedConnectionIntent(
@@ -982,22 +983,9 @@ export class MCPService {
       return { success: true };
     } catch (error) {
       if (error instanceof BundledFlujoWorkloadError) {
-        // Once this attempt owns a transport, denial cannot cancel its cleanup.
-        const cleanupErrors: unknown[] = [];
         if (attemptClient && attemptTransport) {
           this.deregisterClient(config.name);
-          try {
-            if (attemptClient.transport === attemptTransport) {
-              await safelyCloseClient(attemptClient, config.name, config);
-            } else {
-              await attemptTransport.close();
-            }
-          } catch (cleanupError) { cleanupErrors.push(cleanupError); }
-          const retire = (attemptTransport as Transport & { __flujoRetireRuntimeAuthority?: () => Promise<void> }).__flujoRetireRuntimeAuthority;
-          try { await retire?.(); } catch (cleanupError) { cleanupErrors.push(cleanupError); }
-        }
-        if (cleanupErrors.length) {
-          throw new BundledFlujoWorkloadError(new AggregateError([error, ...cleanupErrors], 'MCP denied startup cleanup failed'));
+          await endDeniedStart(attemptClient, attemptTransport, config, error);
         }
         throw error;
       }
@@ -1005,7 +993,7 @@ export class MCPService {
         error: 'MCP_AUTHORITY_RETIREMENT_UNCERTAIN', errorType: 'mcp-authority-retirement', statusCode: 503 };
       if (ended?.aborted) {
         if (attemptClient && attemptTransport) await endUnfinishedStart(attemptClient, attemptTransport, config);
-        return { success: false, error: `${config.name} was changed, switched off or deleted while it was starting.` };
+        return endedStart(config.name, ended);
       }
       if (executionExtensionContext && pendingProtectedClient) {
         if (this.clients.get(config.name) === pendingProtectedClient) this.deregisterClient(config.name);

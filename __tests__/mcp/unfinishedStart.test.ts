@@ -75,6 +75,24 @@ it('starts with its new settings at once', async () => {
   expect(await service.getServerStatus('notes')).toMatchObject({ status: 'connected' });
 });
 
+it('who waited for it to start gets the one with the new settings', async () => {
+  const { attempt } = await silentProgram();
+  const waiting = [service.connectServer('notes'), service.connectServer(app('silentStdioServer.mjs'))];
+  await atOnce(service.updateServerConfig('notes', { args: [path.join(__dirname, 'fixtures', 'waitingStdioServer.mjs')] }));
+  expect(await atOnce(Promise.all(waiting))).toEqual([{ success: true }, { success: true }]);
+  await attempt;
+  expect(await started()).toHaveLength(2);
+});
+
+it('who waited for it hears that it is switched off, and nothing starts again', async () => {
+  const { attempt } = await silentProgram();
+  const waiting = service.connectServer('notes');
+  await service.updateServerConfig('notes', { disabled: true });
+  expect(await atOnce(waiting)).toMatchObject({ success: false });
+  await attempt;
+  expect(await started()).toHaveLength(1);
+});
+
 it('goes on trying when it is only shown differently or saved unchanged', async () => {
   const { pid } = await silentProgram();
   await service.updateServerConfig('notes', { favorite: true } as Partial<MCPServerConfig>);

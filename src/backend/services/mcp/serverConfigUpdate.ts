@@ -16,6 +16,7 @@ import { appCalled, formerNamesOf, freeNames, namesStillUsed, withFreeName } fro
 import { forgetRetiringServer, retiringServerConfig } from "./retiringServers";
 import { ALWAYS_ON_PIN, forgetRuntime, peekRuntime } from "./lifecycleCoordinator";
 import { connectionGoesOnAs, connectionName, forgetName, isSameApp, laterNames } from "./connectionNames";
+import { APP_CHANGED } from './unfinishedStart';
 import { getManagedTrustedHost } from "./trustedHost";
 import {
   hasMaskedStoredHeaders,
@@ -76,7 +77,9 @@ const startsDifferently = (before: MCPServerConfig, after: MCPServerConfig) =>
 
 /** An app that is still trying to start with what it was before gives up at once. */
 async function endOutdatedStart(host: ServerConfigUpdateHost, before: MCPServerConfig, after: MCPServerConfig): Promise<void> {
-  if (!peekRuntime(after.name)?.connectPromise || host.getClient(after.name) || !startsDifferently(before, after)) return;
+  const runtime = peekRuntime(after.name);
+  if (!runtime?.connectPromise || host.getClient(after.name) || !startsDifferently(before, after)) return;
+  runtime.endConnect?.abort(APP_CHANGED);
   await host.disconnectServer(after.name);
 }
 
