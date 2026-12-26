@@ -151,7 +151,11 @@ export default function AvatarWorld({ voiceTransport }: { voiceTransport?: Nativ
     return () => controller.abort();
   }, [narrationMessageId, work.busy, narrationConversationId, voice.connected, pocket.enabled,pocket.speak,voiceLocale, voice.sendTaskResult, voice.getSessionOwner, requestVoice]);
   useEffect(() => { if (work.messages.length) transcript.current?.scrollTo({ top: transcript.current.scrollHeight, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' }); }, [work.messages]);
-  useEffect(() => { if (!work.busy) void reload(); }, [work.busy, reload]);
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    if (wasBusy.current && !work.busy) void reload();
+    wasBusy.current = work.busy;
+  }, [work.busy, reload]);
   useEffect(() => {
     const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') { setSetup(false); setControls(false); setDetails(false); setPlace(null); setResource(null); panel.close(); input.current?.focus(); } };
     window.addEventListener('keydown', escape); return () => window.removeEventListener('keydown', escape);

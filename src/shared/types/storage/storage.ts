@@ -20,6 +20,7 @@ export enum StorageKey {
   TRASH = 'trash',
   /** Deleted things that something still needs, although the person said that it may rest: which places rest, by thing. */
   MISSING_THINGS_AT_REST = 'missing_things_at_rest',
+  MISSING_THINGS_SINCE = 'missing_things_since',
   CHAT_HISTORY = 'history',
   THEME = 'theme',
   // The Modern theme's animated landscape is an independent, default-on

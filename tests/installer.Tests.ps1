@@ -215,17 +215,19 @@ Describe 'Updating over a running FLUJO (#1283)' {
         Test-InstallerTransientLockFailure -Output '' | Should -BeFalse
     }
 
-    It 'selects only processes running from the install directory' {
+    It 'selects only processes running from the install directory, and the launcher that started them' {
         $processes = @(
-            [PSCustomObject]@{ ProcessId = 10; ExecutablePath = 'C:\Program Files\nodejs\node.exe'; CommandLine = '"node" "C:\Users\a\AppData\Local\FLUJO\node_modules\next\dist\bin\next" start' }
+            [PSCustomObject]@{ ProcessId = 10; ExecutablePath = 'C:\Program Files\nodejs\node.exe'; CommandLine = '"node" "C:\Users\a\AppData\Local\FLUJO\node_modules\next\dist\bin\next" start'; ParentProcessId = 16 }
             [PSCustomObject]@{ ProcessId = 11; ExecutablePath = 'C:\Program Files\nodejs\node.exe'; CommandLine = 'node C:\Users\a\AppData\Local\flujo\node_modules\@mario.andreschak\mcp-bash\dist\index.js' }
             [PSCustomObject]@{ ProcessId = 12; ExecutablePath = 'C:\Program Files\nodejs\node.exe'; CommandLine = 'node C:\Users\a\AppData\Local\FLUJO-cli\other.js' }
             [PSCustomObject]@{ ProcessId = 13; ExecutablePath = 'C:\Program Files\nodejs\node.exe'; CommandLine = 'node C:\work\unrelated\server.js' }
             [PSCustomObject]@{ ProcessId = 14; ExecutablePath = 'C:\Users\a\AppData\Local\FLUJO\node_modules\.bin\esbuild.exe'; CommandLine = $null }
             [PSCustomObject]@{ ProcessId = 15; ExecutablePath = 'C:\Program Files\nodejs\node.exe'; CommandLine = 'node C:\Users\a\AppData\Local\FLUJO\scripts\launch-next.mjs' }
+            [PSCustomObject]@{ ProcessId = 16; ExecutablePath = 'C:\Program Files\nodejs\node.exe'; CommandLine = 'node scripts/launch-next.mjs start' }
+            [PSCustomObject]@{ ProcessId = 17; ExecutablePath = 'C:\Program Files\nodejs\node.exe'; CommandLine = 'node scripts/launch-next.mjs start' }
         )
         $selected = Select-FlujoInstallProcesses -Processes $processes -InstallDir 'C:\Users\a\AppData\Local\FLUJO\' -ExcludeProcessIds @(15)
-        @($selected | ForEach-Object { $_.ProcessId }) | Should -Be @(10, 11, 14)
+        @($selected | ForEach-Object { $_.ProcessId }) | Should -Be @(10, 11, 14, 16)
     }
 
     It 'removes npm folder links before reinstalling and keeps what they point at' {

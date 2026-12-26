@@ -88,6 +88,7 @@ interface StoreGlobals {
   sessions?: CachedFile<SessionsFile>;
   chains: Map<string, Promise<unknown>>;
   reportedBackup?: string;
+  followers: Set<() => void>;
 }
 
 declare global {
@@ -96,7 +97,7 @@ declare global {
 
 /** Shared by every bundle in the process (Next.js may load this module more than once, for example in the proxy). */
 function globals(): StoreGlobals {
-  global.__flujo_accounts_store ??= { chains: new Map() };
+  global.__flujo_accounts_store ??= { chains: new Map(), followers: new Set() };
   return global.__flujo_accounts_store;
 }
 
@@ -175,6 +176,13 @@ export async function loadEnabledAccounts(): Promise<AccountsFile | null> {
   return state.mode === 'on' ? state.accounts : null;
 }
 
+/** Hears when somebody's rights may be different now. */
+export function followAccounts(follower: () => void): () => void {
+  const { followers } = globals();
+  followers.add(follower);
+  return () => { followers.delete(follower); };
+}
+
 /** Run writes to one file one after another inside this process. */
 const inChain = <T>(key: string, task: () => Promise<T>): Promise<T> => oneAfterTheOther(globals().chains, key, task);
 
@@ -208,6 +216,7 @@ export function mutateAccounts(change: (current: AccountsFile | null) => Account
     const signature = await statOrNull(file);
     if (signature) globals().accounts = { file, signature, value: stateOf(next) };
     tellChangeEverywhere('people');
+    for (const follower of [...globals().followers]) follower();
     return next;
   });
 }

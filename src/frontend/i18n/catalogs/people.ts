@@ -28,6 +28,7 @@ export const peopleMessageRows = {
   'people.devices.this': ['This device', 'Este dispositivo', 'Dieses Gerät', 'Cet appareil', 'Questo dispositivo', 'Este dispositivo', '此设备'],
   'people.devices.unknown': ['A device without a name', 'Un dispositivo sin nombre', 'Ein Gerät ohne Namen', 'Un appareil sans nom', 'Un dispositivo senza nome', 'Um dispositivo sem nome', '没有名称的设备'],
   'people.devices.used': ['Last used {date}', 'Último uso: {date}', 'Zuletzt benutzt: {date}', 'Dernière utilisation : {date}', 'Ultimo uso: {date}', 'Último uso: {date}', '上次使用：{date}'],
+  'people.devices.signOutOthers': ['Sign out everywhere else', 'Cerrar sesión en todos los demás', 'Überall sonst abmelden', 'Se déconnecter partout ailleurs', 'Esci da tutti gli altri', 'Sair de todos os outros', '在其他所有设备上退出登录'],
   'people.devices.signOutOf': ['Sign out on {device}', 'Cerrar sesión en {device}', 'Auf {device} abmelden', 'Se déconnecter sur {device}', 'Esci su {device}', 'Sair em {device}', '在 {device} 上退出登录'],
   'people.signIn.notKept': [
     'FLUJO let you in, but this browser did not keep it. Allow cookies for this address, then sign in again. If FLUJO also has an address that begins with https, open that one.',
