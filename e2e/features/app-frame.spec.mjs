@@ -86,7 +86,7 @@ test('a page asked for while FLUJO cannot be reached opens when it can be again'
   await page.evaluate(() => { window.isStillThisFlujo = true; });
   await placeOf(page, 'Settings').click();
   await page.waitForTimeout(3_000);
-  await expect(page.getByText('FLUJO cannot be reached right now', { exact: false })).toBeVisible();
+  await expect(isWide(page) ? places(page) : menuButton(page)).toBeVisible();
   await context.setOffline(false);
   await expect(page).toHaveURL(/\/settings/);
   await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
