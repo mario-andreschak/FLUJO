@@ -201,7 +201,7 @@ async function readJoined(input: OriginalOwnerCaptureInput) {
     || !head || head.id !== activity.leaseId) refuse('original_owner_dispatch_not_current');
   const [goal, lease] = await Promise.all([
     task.goal ? Promise.resolve(task) : getPersonaWorkItem(input.personaId, task.parentGoalId!),
-    getPersonaLeaseRecord(activity.leaseId),
+    getPersonaLeaseRecord(activity.personaId, activity.leaseId),
   ]);
   if (!goal?.goal || goal.personaId !== input.personaId || goal.goal.state !== 'active'
     || goal.goal.pendingTaskId !== task.id || goal.goal.pendingDispatchId !== input.dispatchId

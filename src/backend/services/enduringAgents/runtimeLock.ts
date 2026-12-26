@@ -6,9 +6,11 @@ import path from 'path';
 import { promisify } from 'util';
 
 import { assertSafeCollectionId, runInWriteChain } from '@/utils/storage/backend';
+import { endLockedFiles, LockedFiles, withLockedFiles } from '@/utils/storage/lockedFiles';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { sharedFreshCheck } from '@/utils/sharedFreshCheck';
 import { stableEnduringAgentId } from './ids';
+import { isFileOfPersona } from './filesOfPersona';
 import { traceSpan } from '@/backend/execution/flow/turnTrace';
 import {
   getPersonaRuntimeClock, getPersonaFilesystemClock, type PersonaRuntimeClock, type PersonaRuntimeTimer,
@@ -1119,6 +1121,8 @@ function scheduleOwnedCanonicalRetirement(
 
 interface AcquiredLock {
   lock: PersonaRuntimeLock;
+  /** What its holder knows of the files of the Persona. */
+  files?: LockedFiles;
   release: () => Promise<void>;
   /** Canonical directory holding the lock file. */
   lockRoot: string;
@@ -1313,9 +1317,10 @@ export function withPersonaRuntimeLock<T>(
   return runInWriteChain(`enduring-agent-runtime/${personaId}`, async () => {
     const key = keptLockKey(personaId);
     const acquired = await takeKeptLock(key) ?? await acquireFilesystemLock(personaId);
+    acquired.files ??= new LockedFiles(isFileOfPersona(personaId));
     const lock = issueRuntimeLock(acquired.lock, personaId, getCurrentWorkspace());
     try {
-      return await task(lock);
+      return await withLockedFiles(acquired.files, lock.assertOwned, () => task(lock));
     } finally {
       await closeIssuedPersonaRuntimeLock(lock);
       ISSUED_RUNTIME_LOCKS.delete(lock);
@@ -1349,11 +1354,15 @@ async function askForKeptLock(lockPath: string): Promise<void> {
 }
 
 /** Another process waits this long between its own looks, so looking more often helps nobody. */
-async function isAskedFor(acquired: AcquiredLock, askedFor: string): Promise<boolean> {
+function isTimeToLook(kept: { lookAgainAt?: number }): boolean {
   const now = systemClock.monotonicNow();
-  if (now < (acquired.lookAgainAt ?? 0)) return false;
-  acquired.lookAgainAt = now + LOCK_RETRY_MS;
-  return fs.lstat(askedFor).then(() => true, () => false);
+  if (now < (kept.lookAgainAt ?? 0)) return false;
+  kept.lookAgainAt = now + LOCK_RETRY_MS;
+  return true;
+}
+
+async function isAskedFor(acquired: AcquiredLock, askedFor: string): Promise<boolean> {
+  return isTimeToLook(acquired) && fs.lstat(askedFor).then(() => true, () => false);
 }
 
 async function takeKeptLock(key: string): Promise<AcquiredLock | undefined> {
@@ -1366,9 +1375,25 @@ async function takeKeptLock(key: string): Promise<AcquiredLock | undefined> {
     return kept.acquired;
   } catch {
     // A lost or unreadable lock serves nobody else.
-    await kept.acquired.release().catch(() => undefined);
+    await releaseLock(kept.acquired).catch(() => undefined);
     return undefined;
   }
+}
+
+/**
+ * What this process knows of the files of a Persona, when it keeps the lock and its registration as a writer and both
+ * still are its own: then nobody changed anything since. Asking costs one look at each instead of taking the lock.
+ */
+export async function recallUnderKeptLock<Known>(
+  personaId: string,
+  recall: (files: LockedFiles) => Known | undefined,
+): Promise<Known | undefined> {
+  const { acquired } = KEPT_LOCKS.get(keptLockKey(personaId)) ?? {};
+  const writer = SHARED_WRITER_LEASES.get(getWorkspaceDbDir());
+  const known = acquired?.files && recall(acquired.files);
+  if (known === undefined || !writer || writer.closing) return undefined;
+  const areOwned = await Promise.all([acquired!.lock.assertOwned(), writer.lock.assertOwned()]).then(() => true, () => false);
+  return areOwned ? known : undefined;
 }
 
 async function keepOrReleaseLock(key: string, acquired: AcquiredLock): Promise<void> {
@@ -1385,8 +1410,13 @@ async function keepOrReleaseLock(key: string, acquired: AcquiredLock): Promise<v
       return;
     }
   }
-  try { await acquired.release(); }
+  try { await releaseLock(acquired); }
   finally { if (isWanted) await fs.unlink(askedFor).catch(() => undefined); }
+}
+
+function releaseLock({ files, release }: AcquiredLock): Promise<void> {
+  if (files) endLockedFiles(files);
+  return release();
 }
 
 async function retireKeptLock(key: string): Promise<void> {
@@ -1394,7 +1424,7 @@ async function retireKeptLock(key: string): Promise<void> {
   if (!kept) return;
   KEPT_LOCKS.delete(key);
   kept.idleTimer.clear();
-  await kept.inContext(() => kept.acquired.release()).catch(() => undefined);
+  await kept.inContext(() => releaseLock(kept.acquired)).catch(() => undefined);
 }
 
 /**
@@ -1573,10 +1603,11 @@ export async function withWorkspaceProcessMutation<T>(task: () => Promise<T>): P
  * - A capture still sees a live writer until the last covered write finished,
  *   so it drains every write exactly as before.
  * - A write joins only while no capture waits: never while a capture of this
- *   process is pending, and never while the capture admission lock exists. A
- *   capture holds that lock throughout, so writes stop joining as soon as one
- *   starts and it cannot be starved. Registrations elsewhere hold it briefly;
- *   a write that sees it simply registers as before.
+ *   process is pending, and not once the capture admission lock was seen. A
+ *   capture of another process holds that lock throughout and drains the shared
+ *   registration like any other, so it stays coherent whoever joins; that it is
+ *   not starved takes one look as often as it looks itself. Registrations
+ *   elsewhere hold it briefly; a write that sees it simply registers as before.
  * - Ownership is verified before and after every covered write, as with a
  *   private writer lock, and a loss is reported to that write.
  * - An idle registration retires after WRITER_LEASE_IDLE_MS, and at once when
@@ -1590,6 +1621,7 @@ interface SharedWriterLease {
   readonly admissionPath: string;
   /** Restores the registering write's async context for a deferred release. */
   readonly inContext: <R>(fn: () => R) => R;
+  lookAgainAt?: number;
   users: number;
   closing: boolean;
   idleTimer?: PersonaRuntimeTimer;
@@ -1617,14 +1649,14 @@ function localCaptureWaiting(key: string): boolean {
   return (PENDING_LOCAL_CAPTURES.get(key) ?? 0) > 0;
 }
 
-async function captureAdmissionPresent(lease: SharedWriterLease): Promise<boolean> {
-  try {
-    await fs.lstat(lease.admissionPath);
-    return true;
-  } catch (error) {
-    // Only a definite absence admits a join; uncertainty registers normally.
-    return (error as NodeJS.ErrnoException).code !== 'ENOENT';
-  }
+/** Whether a capture waits. Once one was seen nobody joins any more, so the last write to leave lets it go on. */
+async function hasSeenCapture(lease: SharedWriterLease): Promise<boolean> {
+  if (!isTimeToLook(lease)) return false;
+  // Only a definite absence admits a join; uncertainty registers normally.
+  const isThere = await fs.lstat(lease.admissionPath)
+    .then(() => true, (error: NodeJS.ErrnoException) => error.code !== 'ENOENT');
+  if (isThere) lease.closing = true;
+  return isThere;
 }
 
 function installWriterLease(
@@ -1640,6 +1672,8 @@ function installWriterLease(
     users: 1,
     closing: false,
   };
+  // Before this registration a capture or a restore may have run, which asks for no lock of a Persona.
+  for (const kept of KEPT_LOCKS.values()) if (kept.workspaceKey === key) kept.acquired.files?.forgetAll();
   // Concurrent first writes each publish their own registration; one of them
   // becomes the shared one and the rest retire after their write, as before.
   const current = SHARED_WRITER_LEASES.get(key);
@@ -1669,7 +1703,7 @@ async function joinWriterLease(key: string): Promise<SharedWriterLease | undefin
   lease.idleTimer = undefined;
   let joined = false;
   try {
-    if (!await captureAdmissionPresent(lease) && !localCaptureWaiting(key)) {
+    if (!await hasSeenCapture(lease) && !localCaptureWaiting(key)) {
       await lease.lock.assertOwned();
       joined = !lease.closing;
     }
@@ -1687,7 +1721,7 @@ async function leaveWriterLease(lease: SharedWriterLease, retireNow = false): Pr
   if (lease.users > 0) return;
   let retire = retireNow || lease.closing || SHARED_WRITER_LEASES.get(lease.key) !== lease
     || localCaptureWaiting(lease.key) || writerLeaseIdleMs() === 0;
-  if (!retire) retire = await captureAdmissionPresent(lease);
+  if (!retire) retire = await hasSeenCapture(lease);
   // A write may have joined while that check ran; its own departure decides.
   if (lease.users > 0) return;
   if (retire || lease.closing) {

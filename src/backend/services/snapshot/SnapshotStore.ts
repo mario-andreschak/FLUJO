@@ -2,6 +2,7 @@ import path from 'node:path';
 import isEqual from 'lodash/isEqual';
 import { promises as fs } from 'node:fs';
 import { simpleGit, type SimpleGit } from 'simple-git';
+import { LONG_PATHS } from '@/utils/git/longPaths';
 import { createLogger } from '@/utils/logger';
 import { diskSpace } from '@/backend/services/storageCare/diskSpace';
 import { clearItem, loadItem, saveItem } from '@/utils/storage/backend';
@@ -103,7 +104,7 @@ function parseCountObjects(output: string, fallback: number): number {
 function gitForSnapshot(gitDir: string): SimpleGit {
   // v4 permits this otherwise blocked environment key only on an explicit
   // client. The value is the computed shadow repository path, never caller input.
-  return simpleGit({ baseDir: path.dirname(gitDir), allowEnvironment: ['GIT_DIR'] })
+  return simpleGit({ baseDir: path.dirname(gitDir), config: [LONG_PATHS], allowEnvironment: ['GIT_DIR'] })
     .env('GIT_DIR', gitDir);
 }
 

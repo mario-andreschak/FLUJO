@@ -1,10 +1,11 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { FILES_AT_ONCE_WHEN_SOMEBODY_WAITS, inParallel } from '@/utils/inParallel';
 import { createLogger } from '@/utils/logger';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { getWorkspaceDbDir } from '@/utils/workspace';
 import { openPersonaShard, runInWriteChain, type PersonaShardedCollection } from './backend';
-import { FILES_AT_ONCE_WHEN_SOMEBODY_WAITS, FolderIndex, inParallel } from './folderIndex';
+import { FolderIndex } from './folderIndex';
 import type { FileMark } from './storedChanges';
 
 const log = createLogger('utils/storage/personaCopies');
