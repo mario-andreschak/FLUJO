@@ -15,6 +15,7 @@
  */
 import path from 'path';
 import { promises as fs } from 'fs';
+import omit from 'lodash/omit';
 import type { MachineChangeView } from '@/shared/types/fleet';
 import { Flow } from '@/shared/types/flow';
 import { VERSION_IN_USE } from '@/shared/types/flow/versions';
@@ -36,6 +37,7 @@ import { lastChangeTo, listHistory } from '@/backend/services/sharedItems/histor
 import { itemRevision } from '@/backend/services/sharedItems/kinds';
 import { flowDifference, type FlowDifference } from '@/shared/utils/flowDifference';
 import type { FlowPlace } from '@/shared/utils/flowPlaces';
+import { isSame } from '@/shared/utils/mergeFlows';
 
 const log = createLogger('backend/services/flow/flowVersions');
 
@@ -141,12 +143,14 @@ async function pruneOldVersions(flowId: string): Promise<void> {
   }
 }
 
-/** Version summaries for a flow, newest first, with the agent as it is `now` before them. Empty when there is no history. */
+/** Version summaries for a flow, newest first, with the agent as it is `now` before them, once. Empty when there is no history. */
 export async function listFlowVersions(flowId: string, now?: Flow): Promise<FlowVersionSummary[]> {
-  const records = await listCollectionItems<FlowVersionRecord>(versionsCollection(flowId));
+  const [newest, ...older] = (await listCollectionItems<FlowVersionRecord>(versionsCollection(flowId))).sort((a, b) => b.savedAt - a.savedAt);
+  const contentOf = (flow: Flow) => omit(inTodaysForm(flow), 'updatedAt');
+  const records = !newest || (now && newest.flow && isSame(contentOf(newest.flow), contentOf(now))) ? older : [newest, ...older];
   const person = now && await personWhoMade(now);
   const inUse: FlowVersionRecord[] = now ? [{ versionId: VERSION_IN_USE, flowId, savedAt: now.updatedAt ?? Date.now(), flow: now, ...(person ? { person } : {}) }] : [];
-  return [...inUse, ...records.sort((a, b) => b.savedAt - a.savedAt)]
+  return [...inUse, ...records]
     .map((r, index, versions) => ({
       versionId: r.versionId,
       savedAt: r.savedAt,

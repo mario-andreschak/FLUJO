@@ -66,6 +66,15 @@ describe('two people change the same agent', () => {
   const agents = fc.array(fc.record({ id: fc.constantFrom('a', 'b', 'c', 'd'), text: fc.constantFrom('x', 'y', 'z') }), { maxLength: 4 })
     .map(items => agent([...new Map(items.map(item => [item.id, step(item.id, { text: item.text })])).values()]));
 
+  it('puts what an undo brings back where it stood', () => {
+    const whole = agent([step('one'), step('two'), step('three')], [edge('one', 'two'), edge('two', 'three'), edge('one', 'three')]);
+    const without = agent([step('one'), step('three')], [edge('one', 'three')]);
+    const undo = withoutSameSteps(without, whole);
+    expect(mergeFlows(undo.base, undo.mine, without).flow).toEqual(whole);
+    const theirs = agent([...without.nodes, step('theirs')], without.edges);
+    expect(mergeFlows(undo.base, undo.mine, theirs).flow.nodes.map(({ id }) => id)).toEqual(['one', 'two', 'three', 'theirs']);
+  });
+
   it('is my agent when nobody else changed anything, and theirs when I did not', () => {
     fc.assert(fc.property(agents, agents, (before, after) => {
       const sorted = ({ nodes }: Flow) => nodes.toSorted((left, right) => left.id.localeCompare(right.id));
