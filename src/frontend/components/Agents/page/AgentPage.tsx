@@ -31,6 +31,8 @@ import VersionsTab from './VersionsTab';
 
 export interface AgentPageProps {
   id: string;
+  /** It was made here a moment ago, so the person goes on with it. */
+  isNew: boolean;
   navigation: AgentsNavigation;
   agents: AgentRow[] | undefined;
   /** The agent with memory this one is a part of. The way back leads there. */
@@ -88,7 +90,7 @@ function useUndoKeys({ undo, redo }: AgentDocument) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const key = event.key.toLowerCase();
-      if (!(event.ctrlKey || event.metaKey) || event.altKey || (key !== 'z' && key !== 'y')) return;
+      if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey || (key !== 'z' && key !== 'y')) return;
       if ((event.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable="true"]')) return;
       event.preventDefault();
       if (key === 'y' || event.shiftKey) redo();
@@ -99,7 +101,7 @@ function useUndoKeys({ undo, redo }: AgentDocument) {
   }, [undo, redo]);
 }
 
-function OpenedAgent({ id, work, navigation, agents, owner, ais, apps, onConnectAi, onDuplicate, onDelete, offerUndo, onFailed }: AgentPageProps & { work: AgentDocument }) {
+function OpenedAgent({ id, isNew, work, navigation, agents, owner, ais, apps, onConnectAi, onDuplicate, onDelete, offerUndo, onFailed }: AgentPageProps & { work: AgentDocument }) {
   const { t, formatList } = useI18n();
   const { agent, refused, isGone } = useAgentState(work);
   const wordsOf = useRefusalWords();
@@ -144,6 +146,7 @@ function OpenedAgent({ id, work, navigation, agents, owner, ais, apps, onConnect
         <Box sx={{ flex: '1 1 0', minWidth: 0 }}>
           <AgentHead
             work={work}
+            isNew={isNew}
             back={owner ? { label: owner.name, href: owner.href } : { label: navigation.cameFrom() ?? t('agents.title'), onClick: () => navigation.close() }}
             onTry={() => void work.flush().then(() => navigation.change({ isTrying: true }, !isWide))}
             onChangeWithAi={() => setSheet('change')}

@@ -1,11 +1,13 @@
 "use client";
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import { Box, IconButton, Stack, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
+import { useLatest } from '@/frontend/hooks/useLatest';
+import { goesOnWorking, isAppleDevice, isUndoKey } from '@/frontend/utils/keyboard';
 import QuietButton from './QuietButton';
 import { useToastPlace } from './toastPlace';
 
@@ -21,30 +23,57 @@ export interface UndoToastItem {
 export interface UndoToastProps {
   items: UndoToastItem[];
   onDismiss: (id: string) => void;
+  /** For what is only done once Undo is gone: it goes after its time also while nobody does anything. */
+  endsByItself?: boolean;
 }
 
-function Toast({ item, onDismiss }: { item: UndoToastItem; onDismiss: (id: string) => void }) {
+function Toast({ item, onDismiss, endsByItself }: { item: UndoToastItem; onDismiss: (id: string) => void; endsByItself: boolean }) {
   const { t } = useI18n();
+  const toast = useRef<HTMLDivElement>(null);
+  const cameFrom = useRef<Element>(null);
+  const [wentOn, setWentOn] = useState(endsByItself);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [remaining, setRemaining] = useState(UNDO_TIME_MS);
   const running = !hovered && !focused;
 
   useEffect(() => {
+    if (wentOn) return undefined;
+    const notice = (event: Event) => {
+      if (!toast.current?.contains(event.target as Node) && goesOnWorking(event)) setWentOn(true);
+    };
+    document.addEventListener('pointerdown', notice, true);
+    document.addEventListener('keydown', notice, true);
+    return () => {
+      document.removeEventListener('pointerdown', notice, true);
+      document.removeEventListener('keydown', notice, true);
+    };
+  }, [wentOn]);
+
+  useEffect(() => {
     if (!running) return undefined;
     const startedAt = Date.now();
     return () => setRemaining((value) => Math.max(0, value - (Date.now() - startedAt)));
-  }, [running]);
+  }, [running, wentOn]);
 
-  useTimeout(() => onDismiss(item.id), running ? remaining : null);
+  useTimeout(() => onDismiss(item.id), running && wentOn ? remaining : null);
+
+  const goBackAnd = (act: (id: string) => void) => {
+    if (cameFrom.current instanceof HTMLElement) cameFrom.current.focus();
+    act(item.id);
+  };
 
   return (
     <Stack
+      ref={toast}
       direction="row"
       spacing={1}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      onFocus={() => setFocused(true)}
+      onFocus={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) cameFrom.current = event.relatedTarget;
+        setFocused(true);
+      }}
       onBlur={(event) => setFocused(event.currentTarget.contains(event.relatedTarget))}
       sx={{
         alignItems: 'center',
@@ -59,8 +88,11 @@ function Toast({ item, onDismiss }: { item: UndoToastItem; onDismiss: (id: strin
       }}
     >
       <Typography component="div" sx={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>{item.message}</Typography>
-      <QuietButton onClick={() => item.onUndo(item.id)} sx={{ flexShrink: 0 }}>{t('ui.undo')}</QuietButton>
-      <IconButton aria-label={t('ui.close')} onClick={() => onDismiss(item.id)}>
+      <QuietButton onClick={() => goBackAnd(item.onUndo)} sx={{ flexShrink: 0 }}>{t('ui.undo')}</QuietButton>
+      <Typography component="kbd" variant="body2" color="textSecondary" sx={{ flexShrink: 0, fontFamily: 'inherit', '@media (pointer: coarse)': { display: 'none' } }}>
+        {isAppleDevice() ? '⌘Z' : t('ui.undoKey')}
+      </Typography>
+      <IconButton aria-label={t('ui.close')} onClick={() => goBackAnd(onDismiss)}>
         <CloseRounded fontSize="small" />
       </IconButton>
     </Stack>
@@ -82,14 +114,27 @@ const ON_THE_PAGE = {
 /** Below the content, so it never lies over "Save". */
 const IN_A_SHEET = { display: 'grid', gap: 1, p: 1, '&:empty': { p: 0 } };
 
-export default function UndoToast({ items, onDismiss }: UndoToastProps) {
+/** Its key undoes the newest one, wherever the focus is. */
+export default function UndoToast({ items, onDismiss, endsByItself = false }: UndoToastProps) {
   const place = useToastPlace();
+  const newest = useLatest(items.at(-1));
+  const isOffered = items.length > 0;
+  useEffect(() => {
+    if (!isOffered) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !newest.current || !isUndoKey(event)) return;
+      event.preventDefault();
+      newest.current.onUndo(newest.current.id);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [isOffered, newest]);
   return place && createPortal(
     <Box
       aria-live="polite"
       sx={place === document.body ? ON_THE_PAGE : IN_A_SHEET}
     >
-      {items.map((item) => <Toast key={item.id} item={item} onDismiss={onDismiss} />)}
+      {items.map((item) => <Toast key={item.id} item={item} onDismiss={onDismiss} endsByItself={endsByItself} />)}
     </Box>,
     place,
   );

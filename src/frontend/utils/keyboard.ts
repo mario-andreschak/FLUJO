@@ -1,11 +1,29 @@
-import type { KeyboardEvent } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+
+export const isAppleDevice = () => /Mac|iPhone|iPad/.test(navigator.platform);
 
 /** The keyboard comes up over the page when a field gets the cursor. */
 export const isTouchDevice = () => window.matchMedia('(hover: none) and (pointer: coarse)').matches;
 
 /** The key belongs to a word that is still being put together, as in Chinese. Some browsers only say so by this number. */
-export const isPartOfWord = ({ nativeEvent, keyCode }: KeyboardEvent) => nativeEvent.isComposing || keyCode === 229;
+export const isPartOfWord = ({ nativeEvent, keyCode }: ReactKeyboardEvent) => nativeEvent.isComposing || keyCode === 229;
 
 /** Enter sends, except where the keyboard is on the screen: there it begins a new line, because it is easily hit. */
-export const isSendKey = ({ key, shiftKey, altKey, ctrlKey, metaKey }: KeyboardEvent) =>
+export const isSendKey = ({ key, shiftKey, altKey, ctrlKey, metaKey }: ReactKeyboardEvent) =>
   key === 'Enter' && !shiftKey && !altKey && (ctrlKey || metaKey || !isTouchDevice());
+
+const FIELDS = 'input, textarea, [contenteditable="true"]';
+
+function hasOwnUndo(target: EventTarget | null): boolean {
+  const field = target instanceof Element ? target.closest(FIELDS) : null;
+  if (!field) return false;
+  return field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement ? field.value !== '' : Boolean(field.textContent);
+}
+
+/** Ctrl+Z, except in a field with something in it: there it undoes what was typed. */
+export const isUndoKey = (event: KeyboardEvent) =>
+  event.key.toLowerCase() === 'z' && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && !hasOwnUndo(event.target);
+
+/** The person does something, and does not only look around with Tab, the arrows or a scroll key. */
+export const goesOnWorking = (event: Event) =>
+  !(event instanceof KeyboardEvent) || event.key.length === 1 || ['Enter', 'Backspace', 'Delete'].includes(event.key);
