@@ -14,7 +14,6 @@ import { inOutboxLane, outboxFile } from './chatOutboxStore';
 import { withConversationExecutionLock } from './conversationExecutionLock';
 import { CONVERSATION_FILE_FOLDERS, loadConversationFile } from './conversationFiles';
 import {
-  listConversationSummaries,
   openConversationIndex,
   refreshConversationInIndex,
   removeConversationFromIndex,
@@ -242,15 +241,13 @@ async function bringBackToRest(id: string): Promise<void> {
 
 /**
  * Brings chats back, with the helpers that were deleted together with them. A chat that is there already counts as
- * restored, so the same request can be made again. Returns the chats that were asked for and are there now. The list
- * may still name a chat that was deleted right before FLUJO ended, so the files are looked at first.
+ * restored, so the same request can be made again. Returns the chats that were asked for and are there now.
  */
 export async function restoreConversations(
   ids: string[],
   mayRestore: (summary: ConversationSummary) => boolean,
 ): Promise<string[]> {
   const trash = await openTrash();
-  await listConversationSummaries();
   const deleted = await deletedConversations();
   const back = new Set(ids.filter(id => { const found = deleted.get(id); return found && mayRestore(found.summary); }));
   const helpers = new Map<string, string[]>();
