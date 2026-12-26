@@ -184,6 +184,7 @@ export const packagesMessageRows = {
   'packages.install.setting.trigger': ['when it starts', 'cuándo empieza', 'wann sie startet', 'quand elle démarre', 'quando parte', 'quando começa', '何时开始'],
   'packages.install.setting.prompt': ['what it says to the agent', 'lo que dice al agente', 'was sie dem Agenten sagt', 'ce qu’elle dit à l’agent', 'cosa dice all’agente', 'o que diz ao agente', '对智能体说的话'],
   'packages.install.setting.flowId': ['its agent', 'su agente', 'ihr Agent', 'son agent', 'il suo agente', 'o agente dela', '其智能体'],
+  'packages.install.setting.modelId': ['its AI', 'su IA', 'ihre KI', 'son IA', 'la sua IA', 'a IA dela', '其 AI'],
   'packages.install.setting.ai': ['which AI it is', 'qué IA es', 'welche KI es ist', 'de quelle IA il s’agit', 'quale IA è', 'qual é a IA', '使用哪个 AI'],
   'packages.install.setting.name': ['the name', 'el nombre', 'der Name', 'le nom', 'il nome', 'o nome', '名称'],
   'packages.install.setting.folder': ['the folder', 'la carpeta', 'der Ordner', 'le dossier', 'la cartella', 'a pasta', '文件夹'],

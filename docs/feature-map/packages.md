@@ -38,6 +38,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. For sharing als
 ## Gotchas
 
 - "Next" stays off until something is chosen.
+- An automation in which an AI works without an agent goes into the package too, with its instructions and apps. The package names the AI, and whoever installs it chooses one of theirs. An older FLUJO cannot open a package with such an automation.
 - An app that exists only on this computer stays out of the package, and so does an AI of a linked computer. The second page names them, and the package is made without them.
 - "Search the directory" talks to the online directory. Without internet it says that the directory did not answer and offers "Try again"; everything else works. Do not sign in, sign up or publish during a test run.
 - Deleting a package puts one entry for the whole package in the trash; restoring it brings back everything in it. Running chats keep the copy they started with. What the person changed outside the package stays as it is.
