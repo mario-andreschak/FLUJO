@@ -32,6 +32,9 @@ describe('writeFileAtomic rename retries', () => {
     await fs.rm(dir, { recursive: true, force: true });
   });
 
+  /** The tests of one worker share `fs`, so what an earlier file is still finishing is seen here too. */
+  const attemptsFor = (target: string, { mock }: jest.SpiedFunction<typeof fs.rename>) => mock.calls.filter(([, to]) => to === target);
+
   function errno(code: string): NodeJS.ErrnoException {
     const error = new Error(`simulated ${code}`) as NodeJS.ErrnoException;
     error.code = code;
@@ -66,7 +69,7 @@ describe('writeFileAtomic rename retries', () => {
 
     await expect(writeFileAtomic(target, '{"n":1}')).rejects.toMatchObject({ code: 'ENOSPC' });
 
-    expect(rename).toHaveBeenCalledTimes(1);
+    expect(attemptsFor(target, rename)).toHaveLength(1);
     // A failed write must not leave its temp file behind.
     await expect(fs.readdir(dir)).resolves.toEqual([]);
   });
@@ -77,7 +80,7 @@ describe('writeFileAtomic rename retries', () => {
 
     await expect(writeFileAtomic(target, '{"n":1}')).rejects.toMatchObject({ code: 'EPERM' });
 
-    expect(rename).toHaveBeenCalledTimes(15);
+    expect(attemptsFor(target, rename)).toHaveLength(15);
     await expect(fs.readdir(dir)).resolves.toEqual([]);
   });
 
@@ -153,7 +156,7 @@ describe('writeFileAtomic rename retries', () => {
       throw errno('EPERM');
     });
     await expect(writeFileAtomic(target, 'replacement')).rejects.toBe(refusal);
-    expect(rename).toHaveBeenCalledTimes(1);
+    expect(attemptsFor(target, rename)).toHaveLength(1);
     expect(await fs.readFile(target, 'utf8')).toBe('original');
     expect(await fs.readdir(dir)).toEqual(['item.json']);
   });
