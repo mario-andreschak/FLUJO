@@ -186,16 +186,21 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
     },
     /**
      * The changed message stands in another version of the chat, with everything that was said before it. The version
-     * before stays. What stands in the message box goes along, because for the person it is the same chat.
+     * before stays. What stands in the message box goes along, because for the person it is the same chat. A version that
+     * nothing is sent to must not stay, also when the server made it and its answer got lost.
      */
     async sendCorrected(chatId: string, messageId: string, words: NewWords, waiting: Waiting = {}) {
       const id = uuid();
-      const version = await asking.until(() => api.correctMessage(chatId, messageId, id), { isFinal: isRefusal, ...waiting });
-      if (waiting.signal?.aborted) void api.dropVersion(version).catch(() => undefined);
-      waiting.signal?.throwIfAborted();
-      drafts.move(chatId, version);
-      sending.sendBeside(version, { ...words, files: words.files?.map(draftFileOf), when: 'now' });
-      return version;
+      try {
+        await asking.until(() => api.correctMessage(chatId, messageId, id), { isFinal: isRefusal, ...waiting });
+        waiting.signal?.throwIfAborted();
+      } catch (error) {
+        void asking.until(() => api.dropVersion(id), { isFinal: isRefusal }).catch(() => undefined);
+        throw error;
+      }
+      drafts.move(chatId, id);
+      sending.sendBeside(id, { ...words, files: words.files?.map(draftFileOf), when: 'now' });
+      return id;
     },
     stopStep: (chatId: string, stepId: string) => api.stopStep(chatId, stepId),
     stateOfAgent: (agentId: string) => api.stateOfAgent(agentId),

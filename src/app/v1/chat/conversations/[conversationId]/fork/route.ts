@@ -8,6 +8,7 @@ import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/
 import { shownMessages } from '@/backend/execution/flow/shownMessages';
 import { stopChat } from '@/backend/execution/flow/stopChat';
 import { isUnderWay } from '@/backend/execution/flow/stopConversationRun';
+import { hasPlaceOfItsOwn } from '@/backend/execution/flow/summarizeConversation';
 import { answerEndedChat } from '@/backend/services/pendingInputs/endedChat';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -27,7 +28,8 @@ async function endReplaced(conversationId: string): Promise<void> {
  * Copies a chat up to a message (`head`) or from it on (`tail`) into a new chat. A run that is
  * going on is not waited for: the copy holds what the chat shows at this moment. With an `id` the copy
  * gets that one, and the same request again answers with the same copy. `corrects: true`: the copy is another version
- * of the same chat, with everything before the message, and the next message in it stands in place of that one.
+ * of the same chat, with everything before the message, and the next message in it stands in place of that one. A run of an
+ * automation and a helper have no versions: there the copy is a chat of its own.
  */
 async function POST_handler(
   request: NextRequest,
@@ -61,16 +63,17 @@ async function POST_handler(
   const messages = shownMessages(source);
   const index = messages.findIndex(message => message.id === messageId);
   if (index < 0) return NextResponse.json({ error: 'Message not found in conversation' }, { status: 404 });
+  const isVersion = corrects === true && !hasPlaceOfItsOwn(saved);
   const copyId = await copyConversation(
     source,
     corrects === true ? messages.slice(0, index) : half === 'head' ? messages.slice(0, index + 1) : messages.slice(index),
     {
       id,
       title: typeof title === 'string' && title.trim() ? title.trim().slice(0, 200) : undefined,
-      corrects: corrects === true ? messageId : undefined,
+      corrects: isVersion ? messageId : undefined,
     },
   );
-  if (corrects === true) await endReplaced(conversationId);
+  if (isVersion) await endReplaced(conversationId);
   return NextResponse.json({ conversationId: copyId }, { status: 201 });
 }
 

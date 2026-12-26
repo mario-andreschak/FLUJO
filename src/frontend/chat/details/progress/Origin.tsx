@@ -1,5 +1,3 @@
-import compact from 'lodash/compact';
-import uniq from 'lodash/uniq';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { NAMES_OF_APPS } from '@/shared/types/broughtChats';
@@ -13,14 +11,13 @@ export function Origin({ chatId }: { chatId: string }) {
   const { openItem } = useDetails();
   const origin = useChatStore(state => state.rows.get(chatId)?.broughtIn);
   const branchOf = useChatStore(state => state.rows.get(chatId)?.branchOf);
-  const versions = useChatStore(state => state.rows.get(chatId)?.versions);
-  const chats = uniq(compact(versions?.flatMap(({ replaces, chat }) => [replaces.chat, chat])));
+  const versions = useChatStore(state => state.rows.get(chatId)?.versions) ?? [];
   return (
     <>
-      {chats.length > 1 && (
+      {versions.length > 1 && (
         <Section title={t('chat.details.versions')}>
           <Buttons>
-            {chats.map((chat, index) => {
+            {versions.map(({ chat }, index) => {
               const title = t('chat.details.version', { number: index + 1 });
               return (
                 <QuietButton key={chat} size="small" disabled={chat === chatId} onClick={() => openItem({ kind: 'chat', id: chat, title })}>

@@ -212,10 +212,15 @@ the chat, a copy that ends before it (`corrects` of the fork route). To the
 person all versions are one chat. The list shows the version that asks, works or
 was written in last; the rows of the others name it in `shownAs`. All of them
 carry the same name and marks, and are searched, deleted and brought back
-together. `versions` of a row says which message stands in place of which one in
-which version, and `versionsOfMessage` makes the arrows "2 of 3" from it. What the
-corrected message had begun is ended. Whoever cancels gets no version: one that
-was made anyway is deleted.
+together. `versions` of a row names all of them and says which message stands in
+place of which one, and `versionsOfMessage` makes the arrows "2 of 3" from it. What
+the corrected message had begun is ended. Whoever cancels gets no version: one that
+was made anyway is deleted. A version without its corrected message, because the
+person went back before it or the page was closed too early, never takes the place of
+one with words.
+
+A run of an automation, a helper and a part of a meeting have their own place in the
+list, so they have no versions: a message corrected there begins a chat of its own.
 
 A branch the person asks for is a chat of its own. `branchOf` says where it began,
 also when that chat is gone. It is called "Shop 2" until its AI names it after the

@@ -379,7 +379,9 @@ async function letHeldWorkGoOn(chat: string, stop: AbortSignal): Promise<void> {
 async function startWith(chat: string, state: SharedState, waiting: WaitingMessage, stop: AbortSignal): Promise<boolean> {
   if (state.meetingRoom) return goOnWithMeeting(chat, waiting, stop);
   if (state.status === 'paused_debug') {
-    await (letPersonaGoOn(chat, state) ?? letHeldWorkGoOn(chat, stop));
+    const goesOn = isAnsweredByPersona(state) ? letPersonaGoOn(chat, state) : letHeldWorkGoOn(chat, stop);
+    if (!goesOn) throw new Error('Nobody knows any more which work of its agent this chat was held in.');
+    await goesOn;
     return false;
   }
   const message = await abortable(talkMessageOf(chat, waiting), stop);

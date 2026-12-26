@@ -22,16 +22,18 @@ export function forgetCorrection(state: SharedState, removed: readonly FlujoChat
   }
 }
 
-/** All versions of a chat have one name. */
-export async function nameOtherVersions(id: string, title: string): Promise<void> {
+async function rename(id: string, title: string): Promise<void> {
   const settings = { title, firstWordsTitle: undefined };
   const { persistConversationState } = await import('./persistConversationState');
-  await Promise.all(chatVersionsOf(id).filter(version => version !== id).map(async version => {
-    try {
-      if (isRunOfChatWorking(version) && await saveDuringRun(version, settings, state => persistConversationState(`conversations/${version}` as StorageKey, state))) return;
-      await saveBetweenRuns(version, state => { Object.assign(state, settings); return true; });
-    } catch (error) {
-      log.warn(`The version ${version} of a chat keeps its old name.`, error);
-    }
-  }));
+  try {
+    if (isRunOfChatWorking(id) && await saveDuringRun(id, settings, state => persistConversationState(`conversations/${id}` as StorageKey, state))) return;
+    await saveBetweenRuns(id, state => { Object.assign(state, settings); return true; });
+  } catch (error) {
+    log.warn(`The version ${id} of a chat keeps its old name.`, error);
+  }
+}
+
+/** All versions of a chat have one name. Nobody waits for it: a version that waits for the person gets it when that is over. */
+export function nameOtherVersions(id: string, title: string): void {
+  for (const version of chatVersionsOf(id)) if (version !== id) void rename(version, title);
 }

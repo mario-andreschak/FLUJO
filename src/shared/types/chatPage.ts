@@ -118,8 +118,8 @@ export interface ConversationListItem {
   broughtIn?: BroughtIn;
   /** It began with what another chat had said. Without `chat` that one is gone. */
   branchOf?: { chat?: string; title: string };
-  /** The person corrected messages in it: all versions of these messages. */
-  versions?: MessageVersion[];
+  /** The person corrected messages in it: all its versions, the oldest first. */
+  versions?: ChatVersion[];
   /** The list has this version of the chat in its place. */
   shownAs?: string;
   resumesAt?: number;
@@ -129,25 +129,28 @@ export interface ConversationListItem {
   deletedAt?: number;
 }
 
-/** A message that stands in this chat in place of another one, which stands in the version of the chat it was corrected in. */
-export interface MessageVersion {
+/**
+ * One version of a chat. `corrected`: the message in it that stands in place of another one, which stands in the version it was
+ * corrected in. The first version has none, and neither has one the person wrote nothing in yet.
+ */
+export interface ChatVersion {
   chat: string;
-  message: string;
-  /** Without `chat` the version it stood in is gone. */
-  replaces: { chat?: string; message: string };
+  /** Without `replaces.chat` the version the other message stood in is gone. */
+  corrected?: { message: string; replaces: { chat?: string; message: string } };
 }
 
 /** The versions of one message, the oldest first, each with the chat it stands in. Nothing when it was never corrected. */
-export function versionsOfMessage(versions: readonly MessageVersion[], messageId: string): Array<{ chat: string; message: string }> {
+export function versionsOfMessage(versions: readonly ChatVersion[], messageId: string): Array<{ chat: string; message: string }> {
+  const corrections = versions.flatMap(({ chat, corrected }) => corrected ? [{ chat, ...corrected }] : []);
   const found = new Set([messageId]);
   for (let known = 0; known !== found.size;) {
     known = found.size;
-    for (const { message, replaces } of versions) {
+    for (const { message, replaces } of corrections) {
       if (found.has(message) || found.has(replaces.message)) found.add(message).add(replaces.message);
     }
   }
   if (found.size === 1) return [];
-  const own = versions.filter(({ message }) => found.has(message));
+  const own = corrections.filter(({ message }) => found.has(message));
   const isCorrection = new Set(own.map(({ message }) => message));
   const first = own.find(({ replaces }) => replaces.chat !== undefined && !isCorrection.has(replaces.message))?.replaces;
   return [...(first?.chat ? [{ chat: first.chat, message: first.message }] : []), ...own.map(({ chat, message }) => ({ chat, message }))];

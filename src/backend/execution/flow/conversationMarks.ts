@@ -128,7 +128,6 @@ export const markOfAutomation = (automation: string): string => `automation ${au
 
 /** A pin on the row of an automation is one on the automation. */
 async function withPinsOnAutomations(updates: MarkUpdate[]): Promise<MarkUpdate[]> {
-  if (!updates.some(({ marks }) => marks.pinned !== undefined)) return updates;
   const index = await openConversationIndex();
   return updates.flatMap((update): MarkUpdate[] => {
     const { pinned, ...others } = update.marks;
@@ -162,10 +161,11 @@ export const closeOtherChatsLine = () => change(currentPerson(), marks => ({ ...
 
 /** The person at work here, or whose automation it is, takes part in this chat. Needed only where several people sign in. */
 export async function noteOwnChat(chat: string): Promise<void> {
-  const id = firstVersionOf(chat);
   const person = currentAccountPrincipal()?.userId ?? currentAutomationStarter();
   if (person === undefined) return;
   try {
+    await openConversationIndex();
+    const id = firstVersionOf(chat);
     const { marks } = await runInWriteChain(fileOf(person), () => ownMarks(person));
     if (marks[id]?.own) return;
     await change(person, before => ({ ...before, marks: { ...before.marks, [id]: { ...before.marks[id], own: true } } }));

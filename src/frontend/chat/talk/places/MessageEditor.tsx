@@ -5,15 +5,16 @@ import { ButtonRow, Field, MainButton, QuietButton } from '@/frontend/components
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isPartOfWord, isSendKey } from '@/frontend/utils/keyboard';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import { sourceOf } from '@/shared/types/chatPage';
 import { boxIn, withNames } from '../../store';
-import { useChatActions } from '../../store/react';
+import { useChatActions, useChatStore } from '../../store/react';
 import { useKept } from '../cards/keep';
 import { filesOf, textOf } from '../messageContent';
 import { Trouble } from '../Trouble';
 import { useDoing } from '../useDoing';
 import styles from './Places.module.css';
 
-/** Changes a message that was already answered. The chat goes on from the changed message; the version before stays. */
+/** Changes a message that was already answered. The chat goes on from the changed message; the version before stays. What an automation or another chat began stays as it is: there it is a new chat. */
 export function MessageEditor({ chatId, message, onDone, onClose }: {
   chatId: string;
   message: FlujoChatMessage;
@@ -26,6 +27,10 @@ export function MessageEditor({ chatId, message, onDone, onClose }: {
   const [text, keep, forget] = useKept(boxIn(chatId, `edit:${message.id}`), () => said);
   const { isBusy, problem, run, cancel } = useDoing();
   const files = filesOf(message);
+  const startsNewChat = useChatStore(({ rows }) => {
+    const row = rows.get(chatId);
+    return row !== undefined && Boolean(row.automation || row.parentConversationId || sourceOf(row) === 'subflow');
+  });
   const send = () => {
     if (isBusy || (!text.trim() && !files.length)) return;
     void run(async waiting => {
@@ -52,7 +57,7 @@ export function MessageEditor({ chatId, message, onDone, onClose }: {
         multiline
         maxRows={14}
         label={t('chat.edit.title')}
-        help={t('chat.edit.help')}
+        help={t(startsNewChat ? 'chat.edit.helpNew' : 'chat.edit.help')}
         value={text}
         onChange={event => keep(event.target.value)}
         onKeyDown={onKeyDown}

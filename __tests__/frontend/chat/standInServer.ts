@@ -31,6 +31,7 @@ import {
   type ChatRun,
   type ChatSetup,
   type ChatSnapshot,
+  type ChatVersion,
   type ConversationListItem,
   type FileReference,
   type Matter,
@@ -355,8 +356,15 @@ export class StandInServer {
     const { messages, setup } = this.chat(chat);
     const index = messages.findIndex(known => known.id === message);
     if (index < 0) throw new StandInApiError('This message is gone.', 404);
-    this.addChat({ id, title: this.row(chat).title, setup, source: 'chat', shownAs: chat, messages: copy(messages.slice(0, index)) });
+    const { title, versions = [{ chat }], automation, parentConversationId } = this.row(chat);
+    const before = copy(messages.slice(0, index));
+    if (automation || parentConversationId) {
+      this.addChat({ id, title: `${title} 2`, setup, source: 'chat', branchOf: { chat, title }, messages: before });
+      return id;
+    }
+    this.addChat({ id, title, setup, source: 'chat', messages: before });
     this.corrections.set(id, { chat, message });
+    this.tellVersions([...versions, { chat: id }], chat);
     return id;
   }
 
@@ -364,10 +372,21 @@ export class StandInServer {
   private noteCorrection(chat: string, message: string): void {
     const replaces = this.corrections.get(chat);
     if (!replaces || !this.corrections.delete(chat)) return;
-    const versions = [...this.row(replaces.chat).versions ?? [], { chat, message, replaces }];
-    for (const id of new Set(versions.flatMap(version => [version.replaces.chat!, version.chat]))) {
-      this.changeRow(id, { versions, shownAs: id === chat ? undefined : chat });
+    this.tellVersions(this.row(chat).versions!.map(version => version.chat === chat ? { chat, corrected: { message, replaces } } : version), chat);
+  }
+
+  private tellVersions(versions: ChatVersion[], shown: string): void {
+    for (const { chat } of versions) {
+      this.changeRow(chat, { versions: versions.length > 1 ? versions : undefined, shownAs: chat === shown ? undefined : shown });
     }
+  }
+
+  dropVersion(id: string): void {
+    if (!this.chats.has(id)) return;
+    const { versions = [], shownAs } = this.row(id);
+    this.purge(id);
+    const others = versions.filter(({ chat }) => chat !== id);
+    if (others.length) this.tellVersions(others, shownAs ?? others.at(-1)!.chat);
   }
 
   leaveOut(chatId: string, messageId: string, disabled: boolean) {
@@ -1123,7 +1142,7 @@ export class StandInNetwork {
       putFilesBack: (_id, _operationId, files) => ask('putFilesBack', () => server.putFilesBack(files)),
       branchChat: (id, messageId, branch) => ask('branchChat', () => server.branchChat(id, messageId, branch)),
       correctMessage: (id, messageId, version) => ask('correctMessage', () => server.correctMessage(id, messageId, version)),
-      dropVersion: id => ask('dropVersion', () => server.purge(id)),
+      dropVersion: id => ask('dropVersion', () => server.dropVersion(id)),
       leaveOut: (id, messageId, disabled) => ask('leaveOut', () => server.leaveOut(id, messageId, disabled)),
       stopStep: (id, step) => ask('stopStep', () => { server.stoppedSteps.push([id, step]); }),
       stateOfAgent: id => ask('stateOfAgent', () => server.agents.get(id)),

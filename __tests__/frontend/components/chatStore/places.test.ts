@@ -1,6 +1,6 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { openWindow, settle } from '../../chat/chatWindow';
-import { StandInServer } from '../../chat/standInServer';
+import { StandInServer, type StandInNetwork } from '../../chat/standInServer';
 
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
@@ -66,6 +66,25 @@ describe('a place in a talk', () => {
     await expect(page.store.sendCorrected('a', 'gone', { text: 'Better' })).rejects.toThrow('gone');
     await settle();
     expect(server.wholeList()).toHaveLength(before);
+  });
+
+  it.each([
+    ['comes', () => {}], ['got lost', (network: StandInNetwork) => { network.loseNextAnswer('correctMessage'); }],
+  ])('leaves no empty version when the person cancels and the answer %s, also when the server is busy at first', async (_what, before) => {
+    const { server, page } = await openChat(talk(2));
+    const calledOff = new AbortController();
+    before(page.network);
+    page.network.refuseNext('dropVersion', 503);
+    const makesVersion = server.correctMessage.bind(server);
+    jest.spyOn(server, 'correctMessage').mockImplementation((...asked) => {
+      calledOff.abort();
+      return makesVersion(...asked);
+    });
+    await expect(page.store.sendCorrected('a', 'm-0', { text: 'Better' }, { signal: calledOff.signal })).rejects.toThrow();
+    await settle(5_000);
+    expect(page.network.count('dropVersion')).toBe(2);
+    expect(server.wholeList()).toEqual(['a']);
+    expect(server.row('a').versions).toBeUndefined();
   });
 
   it('sends a changed first message in a version that begins with it, with the same setup and what stands in the box', async () => {

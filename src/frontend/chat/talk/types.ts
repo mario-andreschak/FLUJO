@@ -4,7 +4,7 @@ import type { FleetRunInfo } from '@/shared/fleetModels';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { MeetingNews } from '@/shared/types/meeting';
 import type {
-  ChatRun, Matter, MessagePage, MessageVersion, SeenMessage, SetupChange, StepLine,
+  ChatRun, ChatVersion, Matter, MessagePage, SeenMessage, SetupChange, StepLine,
 } from '@/shared/types/chatPage';
 import type { OwnMessage, ReadingPlace } from '../store';
 import type { Answered } from './cards/answered';
@@ -187,7 +187,7 @@ export interface ReadingColumnProps {
   /** The past of this chat cannot be changed or branched: its agent remembers it. */
   onlyForward?: boolean;
   /** The messages the person corrected in this chat, in all its versions. */
-  versions?: readonly MessageVersion[];
+  versions?: readonly ChatVersion[];
   /** This chat is a meeting: several speak in it, and what was said stays said. */
   meeting?: { pictureOf: (name: string) => string | undefined };
   /** Cards at the end of the talk, below what waits for the person. */
