@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { watchEveryConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { runWithoutAccountPrincipal } from '@/backend/services/accounts/context';
 import { watchMachineMatters } from '@/backend/services/fleet/askForMatters';
@@ -13,7 +14,7 @@ import { changePhone, changePhones, openAddress, readPhones, removePhones, sealA
 import { digestOf } from './seal';
 import { nextFor, type ToTell, type Use } from './whatToTell';
 import { wordsFor } from './words';
-import { hearingOf, personOf, type PhoneOwner } from './whoHears';
+import { hearingOf, personOf, type Hearing, type PhoneOwner } from './whoHears';
 
 /**
  * Tells the phones of the people what the chats have for them, also while no page is open. Without a phone it follows
@@ -63,7 +64,7 @@ function lookAt(at: number): void {
 
 const lookSoon = (): void => lookAt(Date.now() + GATHER_MS);
 
-function useOf(person: string): Use {
+function usedBy(person: string): Use {
   const uses = [...running().uses.get(person)?.values() ?? []];
   return { usedAt: Math.max(0, ...uses.map(({ usedAt }) => usedAt)), until: Math.max(0, ...uses.map(({ until }) => until)) };
 }
@@ -118,7 +119,7 @@ async function bringUpToDate(id: string): Promise<void> {
     if (!phone || !known) return;
     const pause = pauses.get(id);
     if (pause && pause.until > Date.now()) return lookAt(pause.until);
-    const next = nextFor(phone, known, useOf(personOf(phone.owner)), await wordsFor(phone.choices.language), Date.now());
+    const next = nextFor(phone, known, usedBy(personOf(phone.owner)), await wordsFor(phone.choices.language), Date.now());
     if (next.tell) {
       if (!await tell(phone, next.tell)) return;
     } else if (next.changes) await changePhone(id, (saved) => ({ ...saved, ...next.changes }));
@@ -129,6 +130,14 @@ async function bringUpToDate(id: string): Promise<void> {
 
 /** Two phones of a person hear the same, unless one was set up where they may see more. */
 const newsKeyOf = ({ account, sees }: PhoneOwner): string => JSON.stringify([account?.userId, sees.personas, sees.machines]);
+
+async function newsFor(key: string, hearing: Hearing): Promise<NewsNow> {
+  const { people, now } = running();
+  if (!people.has(key)) people.set(key, new PersonNews());
+  const news = await people.get(key)!.look(hearing);
+  now.set(key, news);
+  return news;
+}
 
 async function lookNow(): Promise<void> {
   const state = running();
@@ -145,8 +154,7 @@ async function lookNow(): Promise<void> {
     const key = newsKeyOf(owner);
     if (heard.has(key)) continue;
     heard.add(key);
-    if (!state.people.has(key)) state.people.set(key, new PersonNews());
-    state.now.set(key, await state.people.get(key)!.look(hearing));
+    await newsFor(key, hearing);
   }
   for (const key of state.people.keys()) {
     if (heard.has(key)) continue;
@@ -168,8 +176,9 @@ function tryAgain(phone: string, error: unknown): void {
   lookAt(pauseAfter(phone, undefined));
 }
 
-const look = (): Promise<void> => runWithoutAccountPrincipal(() => oneAfterTheOther(running().turns, 'look', lookNow)
-  .catch((error) => tryAgain('look', error)));
+const inTurn = <T>(task: () => Promise<T>): Promise<T> => runWithoutAccountPrincipal(() => oneAfterTheOther(running().turns, 'look', task));
+
+const look = (): Promise<void> => inTurn(lookNow).catch((error) => tryAgain('look', error));
 
 function followMachines(isWanted: boolean): void {
   const state = running();
@@ -211,28 +220,42 @@ export async function startPhones(): Promise<void> {
 
 const isOf = (person: string) => ({ owner }: Phone): boolean => personOf(owner) === person;
 
+export const publicKey = async (): Promise<string> => (await senderKeys()).publicKey;
+
+const waitingFor = (owner: PhoneOwner): Promise<number | undefined> => inTurn(async () => {
+  const hearing = await hearingOf(owner);
+  return hearing && (await newsFor(newsKeyOf(owner), hearing)).waiting;
+});
+
 export async function phonesView(person: string): Promise<PhonesView> {
-  const { publicKey } = await senderKeys();
-  return { publicKey, phones: (await readPhones()).filter(isOf(person)).map(viewOf) };
+  const phones = (await readPhones()).filter(isOf(person));
+  return { phones: phones.map(viewOf), ...(phones.length ? { waiting: await waitingFor(phones[0].owner) } : {}) };
 }
+
+/** Whether a phone says again what is known of it already. */
+const saysTheSame = (known: Phone, next: Omit<Phone, 'address'>): boolean =>
+  (Object.keys(next) as (keyof typeof next)[]).every((name) => isDeepStrictEqual(known[name], next[name]));
 
 /** Takes a phone in, or takes over what changed about it. Returns its id. */
 export async function registerPhone({ address, name, choices, before }: PhoneRegistration, origin: string, owner: PhoneOwner): Promise<string> {
   const id = digestOf(address.endpoint);
   const sealed = await sealAddress(address);
+  let isNew = false;
   await changePhones((phones) => {
     const mine = isOf(personOf(owner));
     const known = phones.find((phone) => phone.id === id && mine(phone)) ?? phones.find((phone) => phone.id === before && mine(phone));
     const { from, told = {}, shown = {}, since = Date.now() } = known ?? {};
-    const phone: Phone = {
-      id, address: sealed, origin, name, since, choices, owner, from, told, shown,
+    const phone: Omit<Phone, 'address'> = {
+      id, origin, name, since, choices, owner, from, told, shown,
       ...(mustAlwaysShow(address.endpoint) ? { mustAlwaysShow: true } : {}),
       ...(known?.isWaiting ? { isWaiting: true } : {}),
     };
-    return [...phones.filter((other) => other.id !== id && other !== known), phone];
+    if (known && saysTheSame(known, phone)) return phones;
+    isNew = true;
+    return [...phones.filter((other) => other.id !== id && other !== known), { ...phone, address: sealed }];
   });
   running().pauses.delete(id);
-  tellPages();
+  if (isNew) tellPages();
   follow();
   return id;
 }

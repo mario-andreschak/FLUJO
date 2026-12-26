@@ -1,13 +1,15 @@
 import { NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { matterViewer } from '@/app/api/needs-you/_viewer';
-import { phonesView, registerPhone } from '@/backend/services/phones';
+import { phonesView, publicKey, registerPhone } from '@/backend/services/phones';
 import { isMakerAddress } from '@/backend/services/phones/maker';
 import { areReaderKeys } from '@/backend/services/phones/seal';
 import { personNow, phoneOwnerOf } from '@/backend/services/phones/whoHears';
 import type { PhoneChoices, PhoneRegistration } from '@/shared/types/phones';
 import { lineOf } from '@/shared/utils/lineOf';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { requestOrigin } from '@/utils/http/requestOrigin';
+import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { refusedForPhones } from './_shared';
 
 export const runtime = 'nodejs';
@@ -27,14 +29,21 @@ function registrationOf(value: Record<string, unknown>): PhoneRegistration | und
   return { address: { endpoint, keys }, name, choices, ...(typeof value.before === 'string' ? { before: value.before } : {}) };
 }
 
-/** The phones of this person, and the key a browser needs to let this FLUJO send messages. */
+/** The phones of this person, and with `?key=1` the key a browser needs to let this FLUJO send messages. */
 async function GET_handler(request: Request) {
-  return await refusedForPhones(request) ?? NextResponse.json(await phonesView(personNow()));
+  const locked = await assertUnlocked();
+  if (locked) return locked;
+  const refused = refusedForPhones(request);
+  if (refused) return refused;
+  const view = await phonesView(personNow());
+  return NextResponse.json(new URL(request.url).searchParams.has('key') ? { ...view, publicKey: await publicKey() } : view);
 }
 
 /** Turns messages on for the phone that asks, or takes over what changed about it. */
 async function PUT_handler(request: Request) {
-  const refused = await refusedForPhones(request);
+  const locked = await assertUnlocked();
+  if (locked) return locked;
+  const refused = refusedForPhones(request);
   if (refused) return refused;
   const body = await readJsonBody(request);
   if (!body.ok) return body.response;
@@ -42,7 +51,7 @@ async function PUT_handler(request: Request) {
   if (!registration) return NextResponse.json({ error: 'This is not an address messages can be sent to.' }, { status: 400 });
   const owner = await phoneOwnerOf(request, await matterViewer(request));
   if (!owner) return NextResponse.json({ error: 'Open FLUJO in the browser of the phone and sign in there.' }, { status: 403 });
-  const origin = request.headers.get('origin') ?? new URL(request.url).origin;
+  const origin = request.headers.get('origin') ?? requestOrigin(request);
   return NextResponse.json({ id: await registerPhone(registration, origin, owner) });
 }
 

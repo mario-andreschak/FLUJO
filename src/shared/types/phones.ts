@@ -31,9 +31,19 @@ export interface PhoneView {
 }
 
 export interface PhonesView {
-  /** The key a browser has to know to let this FLUJO send messages. */
-  publicKey: string;
+  /** The key a browser has to know to let this FLUJO send messages. Only for a page that asks for it. */
+  publicKey?: string;
   phones: PhoneView[];
+  /** How many chats wait for the person, in all their workspaces. Only for somebody with a phone. */
+  waiting?: number;
+}
+
+/** How a phone reaches this FLUJO. */
+export interface WayIn {
+  /** Other devices are let in, and they have to sign in. */
+  isOpen: boolean;
+  /** The best one first: a secure one, or the likeliest of the home network. */
+  addresses: { address: string; isSecure: boolean }[];
 }
 
 /**

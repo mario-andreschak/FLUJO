@@ -16,6 +16,7 @@ import { changeConversationMarks, loadConversationMarks } from '@/backend/execut
 import type { SharedState } from '@/backend/execution/flow/types';
 import { fleetSavesSettled, installState } from '@/backend/services/fleet/store';
 import { forgetPhonesOf, noteUse, phonesView, registerPhone, removePhone, startPhones, tryPhone } from '@/backend/services/phones';
+import { readPhones } from '@/backend/services/phones/phones';
 import { EVERYBODY } from '@/backend/services/phones/whoHears';
 import type { PhoneChoices } from '@/shared/types/phones';
 import type { StorageKey } from '@/shared/types/storage';
@@ -46,7 +47,7 @@ const asks = (id: string, askedAt = Date.now()) => chat(id, {
 } as unknown as Partial<SharedState>);
 const seen = (id: string) => changeConversationMarks([{ id, marks: { seenAt: Date.now() + 1 } }]);
 const until = (count: number) => waitUntil(() => sent.length >= count, { waitingFor: `${count} messages`, timeoutMs: 20_000 });
-const aWhile = (ms = 2_500) => new Promise((resolve) => { setTimeout(resolve, ms); });
+const sentTo = (to: string) => sent.filter((one) => one.to === to).map(({ message }) => message);
 const texts = () => sent.map(({ message }) => message.notification ? `${message.notification.title}: ${message.notification.body}` : `close ${message.close}`);
 /** As after a new start: nothing but the files is known. */
 async function restart(): Promise<void> {
@@ -57,7 +58,7 @@ async function restart(): Promise<void> {
   Object.assign(globalThis, { __flujoFleetStore: undefined });
 }
 /** What is in the chats already is old for a new phone, so the first look has to be over. */
-const firstLook = async () => { await aWhile(); };
+const firstLook = () => waitUntil(async () => (await readPhones()).every(({ from }) => from !== undefined), { waitingFor: 'the first look' });
 
 beforeEach(async () => {
   dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-phones-'));
@@ -109,8 +110,10 @@ it('takes the message back when the answer was given elsewhere, but never from a
   await until(2);
   await chat('a', { status: 'running' });
   await until(3);
-  await aWhile();
-  expect(sent.slice(2).map(({ to, message }) => [to, message])).toEqual([[GOOGLE, { web_push: 8030, mutable: true, close: 'default-workspace/a', waiting: 0 }]]);
+  expect(sent[2]).toMatchObject({ to: GOOGLE, message: { web_push: 8030, mutable: true, close: 'default-workspace/a', waiting: 0 } });
+  await asks('b');
+  await until(5);
+  expect(sentTo(APPLE).map(({ notification }) => notification?.title)).toEqual(['Chat a', 'Chat b']);
 }, 30_000);
 
 it('makes one message of several, in the language of the phone, and leaves the names out when asked to', async () => {
@@ -128,20 +131,18 @@ it('makes one message of several, in the language of the phone, and leaves the n
 
 it('tells nothing about a chat somebody saw, and waits while somebody uses FLUJO', async () => {
   await register();
+  await register(APPLE, { always: true });
   await firstLook();
   await chat('seen');
   await seen('seen');
-  await aWhile();
-  expect(sent).toEqual([]);
-
-  noteUse(EVERYBODY, 'window', { agoMs: 0, left: false });
-  await aWhile(50);
+  noteUse(EVERYBODY, 'window', { agoMs: 1_000, left: false });
   await asks('waits');
-  await aWhile();
-  expect(sent).toEqual([]);
-  noteUse(EVERYBODY, 'window', { agoMs: 5_000, left: true });
   await until(1);
+  expect(sent.map(({ to }) => to)).toEqual([APPLE]);
   expect(texts()).toEqual(['Chat waits: Needs you']);
+  noteUse(EVERYBODY, 'window', { agoMs: 60_000, left: true });
+  await until(2);
+  expect(sentTo(GOOGLE)).toHaveLength(1);
 }, 30_000);
 
 it('leaves out what came while the person used FLUJO, unless they want that told too', async () => {
@@ -151,7 +152,7 @@ it('leaves out what came while the person used FLUJO, unless they want that told
   await asks('a');
   noteUse(EVERYBODY, 'window', { agoMs: 0, left: true });
   await until(1);
-  await aWhile();
+  await waitUntil(async () => (await readPhones()).every(({ told }) => 'default-workspace/a' in told), { waitingFor: 'both phones to know it' });
   expect(sent.map(({ to }) => to)).toEqual([APPLE]);
 }, 30_000);
 
@@ -167,12 +168,10 @@ it('tries again without internet and when the maker is busy, forgets what is no 
   answers = [() => new Response(null, { status: 429, headers: { 'Retry-After': '1' } })];
   await until(1);
   expect(texts()).toEqual(['Chat b: Needs you']);
-  expect((await phonesView(EVERYBODY)).phones[0]).not.toHaveProperty('isWaiting');
+  await waitUntil(async () => !('isWaiting' in (await phonesView(EVERYBODY)).phones[0]), { waitingFor: 'the settings to say it no more' });
 
   await restart();
   await startPhones();
-  await aWhile();
-  expect(sent).toHaveLength(1);
   await asks('c');
   await until(2);
   expect(texts()[1]).toBe('Chat c: Needs you');

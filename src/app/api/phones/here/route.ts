@@ -3,13 +3,16 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { noteUse } from '@/backend/services/phones';
 import { personNow } from '@/backend/services/phones/whoHears';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { refusedForPhones } from '../_shared';
 
 export const runtime = 'nodejs';
 
 /** A window says that somebody uses it, or that they left it. Phones wait with their messages meanwhile. */
 async function POST_handler(request: Request) {
-  const refused = await refusedForPhones(request);
+  const locked = await assertUnlocked();
+  if (locked) return locked;
+  const refused = refusedForPhones(request);
   if (refused) return refused;
   const body = await readJsonBody(request);
   if (!body.ok) return body.response;

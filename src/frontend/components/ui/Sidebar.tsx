@@ -9,6 +9,8 @@ import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import { useMyRights } from '@/frontend/access/rights';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
+import { isOnHomeScreen } from '@/frontend/phone/thisPhone';
 import { useFrame, WaitingBadge } from './AppFrame';
 import { isAt, morePlaces, places, type Place } from './places';
 import styles from './Sidebar.module.css';
@@ -47,9 +49,10 @@ function PlaceLinks({ of, className, iconsOnly, onIcons }: {
   const going = useGoing();
   const pathname = usePathname();
   const rights = useMyRights();
+  const isThere = useBrowserValue(isOnHomeScreen, false);
   return (
     <ul className={className}>
-      {of.filter(({ needs }) => !needs || !rights || rights.includes(needs)).map(({ icon: Icon, tour, ...place }) => {
+      {of.filter(({ needs, isForOthers }) => (!needs || !rights || rights.includes(needs)) && !(isForOthers && isThere)).map(({ icon: Icon, tour, ...place }) => {
         const name = t(place.name);
         return (
           <li key={place.path}>

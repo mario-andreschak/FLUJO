@@ -10,7 +10,7 @@ import { createAccountSession } from '@/backend/services/accounts/sessions';
 import { mutateAccounts } from '@/backend/services/accounts/store';
 import { PersonNews } from '@/backend/services/phones/personNews';
 import { hearingOf, isSessionOf, personOf, phoneOwnerOf, type PhoneOwner } from '@/backend/services/phones/whoHears';
-import type { AccountUser } from '@/shared/types/accounts';
+import type { AccountsFile, AccountUser } from '@/shared/types/accounts';
 import type { StorageKey } from '@/shared/types/storage';
 import { runWithWorkspace } from '@/utils/workspace';
 import { TEST_LOG_N, useTemporaryDataDir } from '../accounts/helpers';
@@ -27,8 +27,9 @@ let users: Record<'boss' | 'anna' | 'ben' | 'cleo', AccountUser>;
 const owners = {} as Record<keyof typeof users, PhoneOwner>;
 const news = new Map<string, PersonNews>();
 
-const change = (name: keyof typeof ids, to: Partial<AccountUser>) => mutateAccounts((file) =>
-  ({ ...file, users: file.users.map((one) => one.id === ids[name] ? { ...one, ...to } : one) }));
+const edit = (to: (file: AccountsFile) => Partial<AccountsFile>) => mutateAccounts((file) => ({ ...file!, ...to(file!) }));
+const change = (name: keyof typeof ids, to: Partial<AccountUser>) => edit((file) =>
+  ({ users: file.users.map((one) => one.id === ids[name] ? { ...one, ...to } : one) }));
 
 async function asks(workspace: string, id: string, by: PhoneOwner): Promise<void> {
   await runWithWorkspace(workspace, async () => {
@@ -95,13 +96,13 @@ it('tells each person only of their own chats, and the one who runs FLUJO nothin
 
 it('ends at once for somebody who left the team, was shut out or whose rights changed', async () => {
   await asks('team-ws', 'ben-chat', owners.ben);
-  await mutateAccounts((file) => ({ ...file, teams: file.teams.map((team) => ({ ...team, members: team.members.filter(({ userId }) => userId !== ids.ben) })) }));
+  await edit((file) => ({ teams: file.teams.map((team) => ({ ...team, members: team.members.filter(({ userId }) => userId !== ids.ben) })) }));
   expect(await hears(owners.ben)).toEqual([]);
   await change('cleo', { disabled: true });
   expect(await hears(owners.cleo)).toBeUndefined();
   await change('anna', { generation: 2 });
   expect(await hears(owners.anna)).toBeUndefined();
-  await mutateAccounts((file) => ({ ...file, enabled: false }));
+  await edit(() => ({ enabled: false }));
   expect(await hears(owners.boss)).toBeUndefined();
 });
 

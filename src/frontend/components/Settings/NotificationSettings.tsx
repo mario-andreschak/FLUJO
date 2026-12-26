@@ -4,6 +4,9 @@ import React from 'react';
 import { Switch } from '@mui/material';
 import { SettingRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
+import { PhoneList, TellThisPhone } from '@/frontend/phone/PhoneMessages';
+import { isPhone } from '@/frontend/phone/thisPhone';
 import { askForNotifications, saveNotificationPreferences, useNotificationPreferences } from '@/frontend/notifications/preferences';
 
 const EXPLANATIONS = {
@@ -13,7 +16,7 @@ const EXPLANATIONS = {
   unavailable: 'settings.notifications.unavailable',
 } as const;
 
-export default function NotificationSettings() {
+function TellThisComputer() {
   const { t } = useI18n();
   const { permission, wanted, always, sound } = useNotificationPreferences();
   const isAllowed = permission === 'granted';
@@ -51,6 +54,16 @@ export default function NotificationSettings() {
           </SettingRow>
         </>
       )}
+    </>
+  );
+}
+
+export default function NotificationSettings() {
+  const isOnPhone = useBrowserValue(isPhone, false);
+  return (
+    <>
+      {isOnPhone ? <TellThisPhone /> : <TellThisComputer />}
+      <PhoneList />
     </>
   );
 }

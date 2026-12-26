@@ -82,7 +82,7 @@ export const SECTIONS: readonly SettingsSection[] = [
     id: 'chatNotes',
     group: 'notifications',
     title: 'settings.section.notifications',
-    words: ['settings.notifications.chats', 'settings.notifications.sound', 'settings.words.chatNotes'],
+    words: ['settings.notifications.chats', 'settings.notifications.sound', 'phone.tell', 'phone.list', 'settings.words.chatNotes'],
     Component: NotificationSettings,
     isPersonal: true,
   },
@@ -252,6 +252,7 @@ export const ELSEWHERE = [
   { id: 'problem', title: 'help.problem', words: 'settings.words.elsewhere.problem', href: '/docs#problem' },
   { id: 'models', title: 'settings.elsewhere.models', words: 'settings.words.elsewhere.models', href: '/models' },
   { id: 'apps', title: 'settings.elsewhere.apps', words: 'settings.words.elsewhere.apps', href: '/mcp' },
+  { id: 'phone', title: 'phone.title', words: 'phone.words', href: '/phone' },
   { id: 'usage', title: 'settings.elsewhere.usage', words: 'settings.words.elsewhere.usage', href: '/statistics' },
 ] as const satisfies readonly { id: string; title: TranslationKey; words: TranslationKey; href: string }[];
 

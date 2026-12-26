@@ -3,12 +3,15 @@
 import React, {
   createContext, useCallback, useContext, useMemo, useRef, useState, type CSSProperties,
 } from 'react';
+import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
 import MenuRounded from '@mui/icons-material/MenuRounded';
 import { useMediaQuery } from '@mui/material';
 import { usePathname } from 'next/navigation';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useUiPreference } from '@/frontend/hooks/useUiPreference';
+import { isOnHomeScreen, phoneKind } from '@/frontend/phone/thisPhone';
 import {
   COLUMN_BESIDE_PAGE, columnWidth, FOLDED, FOLDED_IN_WORLD, NARROWEST, PAGE_KEEPS, USUAL_WIDTH, WIDTH,
 } from './columnWidth';
@@ -47,8 +50,24 @@ export function WaitingBadge({ count }: { count: number }) {
   return count > 0 ? <span className={styles.badge} aria-hidden>{formatNumber(count)}</span> : null;
 }
 
-/** Opens the column where it does not stand beside the page. A page whose own head never scrolls away may put it there. */
+/** Opened from the home screen of an iPhone or iPad there is no way back but a gesture few people know. Android has its own button. */
+function BackButton() {
+  const { t } = useI18n();
+  const isWanted = useBrowserValue(() => isOnHomeScreen() && phoneKind() === 'apple', false);
+  if (!isWanted) return null;
+  return (
+    <button type="button" className={styles.menuButton} data-menu-button aria-label={t('common.back')} onClick={() => window.history.back()}>
+      <ArrowBackRounded aria-hidden />
+    </button>
+  );
+}
+
+/** Leads back and opens the column, where the window has no such thing. A page whose own head never scrolls away may put it there. */
 export function MenuButton() {
+  return <><ColumnButton /><BackButton /></>;
+}
+
+function ColumnButton() {
   const { t, tp } = useI18n();
   const frame = useFrame();
   if (frame?.column !== 'away') return null;
