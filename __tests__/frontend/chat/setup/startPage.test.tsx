@@ -199,6 +199,23 @@ test('on a computer without an AI the main ways stand right there, and the messa
   expect(sheet.getByRole('button', { name: /^Google Antigravity/ })).toBeTruthy();
 });
 
+test('Antigravity is only asked for its sign-in after a press, because it can open the page of Google', async () => {
+  const checkGoogleSignIn = jest.fn(async () => undefined);
+  const connectSubscription = jest.fn(async () => undefined);
+  await start({ isNew: true, services: { subscriptions: async () => [], checkGoogleSignIn, connectSubscription } });
+  write('Hello');
+  send();
+  const ways = within(await question());
+  fireEvent.click(await ways.findByRole('button', { name: 'All ways' }));
+  const sheet = await sheetOf('Connect an AI');
+  fireEvent.click(await sheet.findByRole('button', { name: /^Google Antigravity/ }));
+  expect(await sheet.findByRole('button', { name: 'Sign in with Google' })).toBeTruthy();
+  expect(checkGoogleSignIn).not.toHaveBeenCalled();
+  fireEvent.click(sheet.getByRole('button', { name: 'I am signed in' }));
+  expect(await sheet.findByText(/^FLUJO does not see your sign-in yet\./)).toBeTruthy();
+  expect(connectSubscription).toHaveBeenCalledWith('antigravity-cli');
+});
+
 test('a program that is here without a sign-in does not hide the other ways, and stands there once', async () => {
   await start({ isNew: true, services: {
     subscriptions: async () => [
@@ -761,7 +778,7 @@ test('a meeting that could not finish for a reason nobody knows says what the pe
   server.addChat({ id: 'Talk', title: 'Talk', source: 'meeting', status: 'error', finishedAt: 5, lastError: { message: 'x' } });
   await start({ server });
   const card = within((await region()).getByRole('group', { name: 'Talk' }));
-  expect(card.getByText('There you see what happened and can let it go on.')).toBeTruthy();
+  expect(card.getByText('In the meeting you see what happened and can let it go on.')).toBeTruthy();
   expect(card.queryByText(/Try again/)).toBeNull();
 });
 
