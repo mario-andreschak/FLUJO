@@ -259,7 +259,7 @@ describe('what waits for the person', () => {
       kind: 'decision', text: 'Failed', actions: ['retry'],
       options: { error: { message: 'The app "files" does not answer.', code: 'app-silent', httpStatus: 409, app: { kind: 'app-silent', app: 'files', agentId: 'letters' } } },
     });
-    const card = screen.getByRole('region', { name: 'files does not answer' });
+    const card = screen.getByRole('region', { name: 'App files does not answer' });
     expect(within(card).getByRole('link', { name: 'Open files' }).getAttribute('href')).toBe('/mcp?server=files');
   });
 
