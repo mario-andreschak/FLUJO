@@ -21,7 +21,7 @@ An agent with memory stays: it remembers what matters, keeps a list of tasks and
 - `personas-goal`: a goal can be paused, stopped and, with "Undo" or "Go on", continued. "When it ends and how often it works" holds its limits (900 seconds between two times and 48 times a day at first).
 - `personas-history`: "Chats" with this agent, and "What it did" with the filters "Kind", "Outcome" and "Since". "Details" on an entry opens what it was asked, its answer, what went wrong and what it was told to do, also years later; for something an earlier FLUJO removed it says so. While memory upkeep still reads a long chat, its entry says how far it is. Both lists show the newest first and "Show more" brings the next ones.
 - `personas-versions`: "Versions" at the end of "Setup", and inside every task and goal, shows what was there before each change, until when and, with several people, who changed it. "Bring back" makes the earlier version count again; the present one is then in the list, and "Undo" returns to it.
-- `personas-delete`: "Delete agent" deletes at once and shows "Bring back", which returns it with its memory, tasks and history for as long as "Recently deleted" keeps things. Its automations are paused until then, which the page says ("2 automations are paused until it is back."), and start again with it.
+- `personas-delete`: "Delete agent" deletes at once and shows "Bring it back", which returns it with its memory, tasks and history for as long as "Recently deleted" keeps things. Its automations are paused until then, which the page says ("2 automations are paused until it is back."), and start again with it.
 
 ## How to get to it (user POV)
 
@@ -39,7 +39,7 @@ Preconditions: a throwaway instance from the verify-flujo skill with a working A
 - **Forget a note and bring it back** (needs the stand-in model and an agent with memory "Mia" made from the template "Reader"): `node scripts/flujo-drive.mjs steps /personas --file docs/feature-map/steps/personas-memory-bring-back.json` → the note leaves "Remembered", stands under "Forgotten", and is remembered again after "Bring back".
 - **Delete a task and bring it back** (needs the stand-in model and an agent with memory "Mia" made from the template "Reader"): `node scripts/flujo-drive.mjs steps /personas --file docs/feature-map/steps/personas-task-bring-back.json` → "Read chapter one" leaves "Tasks", stands under "Recently deleted", and is a task again after "Restore".
 - **Change what it is for and bring the earlier text back** (needs the stand-in model and an agent with memory "Mia" made from the template "Reader"): `node scripts/flujo-drive.mjs steps /personas --file docs/feature-map/steps/personas-version-bring-back.json` → the earlier text stands under "Versions" and is in the field again after "Bring back".
-- **Delete an agent and bring it back** (needs the stand-in model and an agent with memory "Mia" made from the template "Reader"): `node scripts/flujo-drive.mjs steps /personas --file docs/feature-map/steps/personas-delete-bring-back.json` → "Mia is deleted", then the page of Mia again.
+- **Delete an agent and bring it back** (needs the stand-in model and an agent with memory "Mia" made from the template "Reader"): `node scripts/flujo-drive.mjs steps /personas --file docs/feature-map/steps/personas-delete-bring-back.json` → "“Mia” was deleted.", then the page of Mia again.
 - **Proof**: an ARIA snapshot and a screenshot of the new agent's page on "Overview".
 
 ## Gotchas

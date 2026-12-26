@@ -38,9 +38,9 @@ the plan of its AI still goes on once that is over.
   because FLUJO 3.51.4 refuses a lease with a field it does not know (`leaseEnd.ts`).
 - **What is known of a call.** While a call goes on that may not be repeated, the end of its
   output goes into the log every five seconds (`callOutput.ts`), and how the files were before
-  it is kept ([earlier files](earlier-files.md)). When the call is cut off, both tell the
-  AI or the person more: the last output, and the files that are different now. How a program ended that
-  FLUJO did not hear of is not known.
+  it is kept ([earlier files](earlier-files.md)). When the call is cut off, both tell the AI or
+  the person more: the last output, and the files that are different now (`changedBy` in
+  `cutOffCalls.ts`). How a program ended that FLUJO did not hear of is not known.
 
 `recoveryRecord.ts` holds the one rule how the record follows from these events. The run
 uses it while it works, and a chat that is loaded uses it on the log lines that came after

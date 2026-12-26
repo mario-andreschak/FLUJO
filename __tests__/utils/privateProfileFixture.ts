@@ -37,6 +37,8 @@ export async function installPrivateProfileFixture(persist?: (metadata: Encrypti
   return {
     root,
     async restore() {
+      const { saveIndexesNow } = await import('@/utils/storage/folderIndex');
+      await saveIndexesNow();
       global.__flujo_server_dek = priorDek;
       global.__flujo_encryption_sessions = priorSessions;
       for (const [key, value] of Object.entries(saved)) {

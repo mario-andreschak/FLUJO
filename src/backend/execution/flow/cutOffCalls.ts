@@ -19,9 +19,9 @@ type Call = OpenAI.ChatCompletionMessageFunctionToolCall;
 
 const NAMED_FILES = 50;
 
-/** The files that changed since this call began. */
-async function changedBy(conversation: string, call: string): Promise<Pick<CutOffCall, 'files' | 'fileCount'>> {
-  const files = await askEarlierFiles('cutOff', { conversation, toolCalls: [call] }).catch((error: unknown) => {
+/** The files that changed since the call began. */
+async function changedBy(toolCall: string, conversation = ''): Promise<Pick<CutOffCall, 'files' | 'fileCount'>> {
+  const files = await askEarlierFiles('cutOff', { conversation, toolCalls: [toolCall] }).catch((error: unknown) => {
     log.warn('Could not see what a call that was cut off had changed', error);
     return [];
   });
@@ -52,9 +52,8 @@ async function mustPersonSay(state: SharedState, calls: Call[]): Promise<Set<str
 export async function settleCutOffCalls(state: SharedState, calls: Call[], began: ReadonlyMap<string, RecoveryToolEffect>): Promise<boolean> {
   const asks = await mustPersonSay(state, calls);
   for (const call of calls) {
-    const changes = await changedBy(state.conversationId!, call.id);
     const { startedAt = state.recovery!.updatedAt, output } = began.get(call.id)!;
-    const cutOff: CutOffCall = { startedAt, ...(output ? { output } : {}), ...changes };
+    const cutOff: CutOffCall = { startedAt, ...(output ? { output } : {}), ...await changedBy(call.id, state.conversationId) };
     if (asks.has(call.id)) askWhetherItHappened(state, call, cutOff);
     else giveOpenCall(state, call, { content: lookFirst(cutOff), toolFailed: true });
   }
