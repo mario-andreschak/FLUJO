@@ -491,6 +491,21 @@ tester.run('no-adhoc-startup-error-match', rules['no-adhoc-startup-error-match']
   ],
 });
 
+tester.run('copy-through-helper', rules['copy-through-helper'], {
+  valid: [
+    "import { copyText } from '@/frontend/utils/copyText'; if (await copyText(link)) setCopied(true);",
+    "const { files } = filesOf(event.clipboardData);",
+    "stream.write(text);",
+    "document.execCommand('insertText', false, text);",
+  ],
+  invalid: [
+    { code: "await navigator.clipboard.writeText(link); setCopied(true);", errors: [{ messageId: 'direct' }] },
+    { code: "navigator.clipboard?.writeText?.(link);", errors: [{ messageId: 'direct' }] },
+    { code: "window.navigator.clipboard.write([item]);", errors: [{ messageId: 'direct' }] },
+    { code: "document.execCommand('copy');", errors: [{ messageId: 'direct' }] },
+  ],
+});
+
 tester.run('realpath-through-helper', rules['realpath-through-helper'], {
   valid: [
     "import { realpath } from '@/utils/realpath'; if (await realpath(folder) !== folder) refuse();",

@@ -5,9 +5,13 @@ import { ThemeProvider, createTheme } from '@mui/material/styles';
 import GlobalMcpAppsHost from '@/frontend/components/mcp/GlobalMcpAppsHost';
 import { emitLaunchGlobalMcpApp } from '@/frontend/utils/quickActions';
 
+let mockPath = '/mcp';
+jest.mock('next/navigation', () => ({ usePathname: () => mockPath }));
+
 jest.mock('@/frontend/components/Chat/McpAppFrame', () => {
   const MockMcpAppFrame = (props: any) => (
     <div
+      data-page={props.page && (props.page.isOpen ? 'open' : 'folded')}
       data-testid="global-inline-app"
       data-owner-scope={props.ownerScopeId}
       data-tool-name={props.toolName ?? ''}
@@ -55,6 +59,31 @@ const renderHost = () => render(
     <GlobalMcpAppsHost />
   </ThemeProvider>,
 );
+
+describe('on a phone', () => {
+  const { matchMedia } = window;
+  beforeEach(() => {
+    mockPath = '/mcp';
+    window.matchMedia = (query) => ({ matches: query.includes('max-width'), media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList;
+  });
+  afterEach(() => { window.matchMedia = matchMedia; });
+
+  it('has the window to itself, steps back to a row with its name on another page, and stays the same view', async () => {
+    const phone = <ThemeProvider theme={createTheme()}><GlobalMcpAppsHost /></ThemeProvider>;
+    const { rerender } = render(phone);
+    act(() => emitLaunchGlobalMcpApp({ serverName: '127-0-0-1', name: 'Shopping list', uri: 'ui://shopping/list' }));
+    const view = await screen.findByTestId('global-inline-app');
+    expect(view).toHaveAttribute('data-page', 'open');
+
+    mockPath = '/chat';
+    rerender(<ThemeProvider theme={createTheme()}><GlobalMcpAppsHost /></ThemeProvider>);
+    expect(view).toHaveAttribute('data-page', 'folded');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Shopping list' }));
+    expect(screen.getByTestId('global-inline-app')).toBe(view);
+    expect(view).toHaveAttribute('data-page', 'open');
+  });
+});
 
 describe('global MCP Apps host', () => {
   beforeEach(() => {

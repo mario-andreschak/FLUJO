@@ -487,7 +487,6 @@ export const fleetMessageRows = {
   'fleet.invite.linkLabel': ['Invite link', 'Enlace de invitación', 'Einladungslink', 'Lien d’invitation', 'Link di invito', 'Link de convite', '邀请链接'],
   'fleet.invite.copy': ['Copy link', 'Copiar enlace', 'Link kopieren', 'Copier le lien', 'Copia link', 'Copiar link', '复制链接'],
   'fleet.invite.copied': ['Link copied.', 'Enlace copiado.', 'Link kopiert.', 'Lien copié.', 'Link copiato.', 'Link copiado.', '链接已复制。'],
-  'fleet.invite.copyFailed': ['Couldn’t copy. Select the link and copy it yourself.', 'No se pudo copiar. Selecciona el enlace y cópialo tú.', 'Kopieren ging nicht. Markiere den Link und kopiere ihn selbst.', 'Copie impossible. Sélectionnez le lien et copiez-le vous-même.', 'Impossibile copiare. Seleziona il link e copialo tu.', 'Não foi possível copiar. Selecione o link e copie você mesmo.', '无法复制。请选中链接后自行复制。'],
   'fleet.invite.expiresIn': ['Works for {time} more', 'Funciona {time} más', 'Gilt noch {time}', 'Valable encore {time}', 'Valido ancora per {time}', 'Vale por mais {time}', '还可使用 {time}'],
   'fleet.invite.expired': ['This link has expired. Make a new one.', 'Este enlace caducó. Crea uno nuevo.', 'Dieser Link ist abgelaufen. Erstelle einen neuen.', 'Ce lien a expiré. Créez-en un nouveau.', 'Questo link è scaduto. Creane uno nuovo.', 'Este link expirou. Crie um novo.', '此链接已过期，请重新生成。'],
   'fleet.invite.newLink': ['New link', 'Enlace nuevo', 'Neuer Link', 'Nouveau lien', 'Nuovo link', 'Novo link', '新链接'],

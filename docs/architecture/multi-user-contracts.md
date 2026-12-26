@@ -98,7 +98,7 @@ Rules for the store (#574):
 | Stored | Only the SHA-256 digest, with session id, person, person's generation, start and end time (`accountSessionSchema`) |
 | Cookie over HTTPS | `__Host-flujo-session`; `Secure; HttpOnly; SameSite=Lax; Path=/`; no `Domain` |
 | Cookie over HTTP (this computer or a local network) | `flujo-session`; `HttpOnly; SameSite=Lax; Path=/` |
-| Lifetime | 8 hours from sign-in, no sliding renewal (`ACCOUNT_SESSION_MAX_AGE_MS`) |
+| Lifetime | 30 days from the last use on that device (`ACCOUNT_SESSION_IDLE_MS`). The server decides; the cookie stays as long as browsers keep one, 400 days |
 | Ends early | Sign-out (record deleted), password change or disabling (generation), turning the mode off (`sessions.json` is emptied) |
 | Changes from a browser | Need an `Origin` header that matches the installation's own browser address, the same rule as `ownerBrowserRequestAllowed` today. Forwarded headers are never trusted. |
 | Streams (SSE) | Recheck the session every second while open, like `bindOwnerStream`, and close the stream when it is no longer valid |

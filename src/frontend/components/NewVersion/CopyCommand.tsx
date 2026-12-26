@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { Box, Typography } from '@mui/material';
-import { copyText } from '@/frontend/components/shared/CopyLinkButton';
+import { copyText } from '@/frontend/utils/copyText';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';

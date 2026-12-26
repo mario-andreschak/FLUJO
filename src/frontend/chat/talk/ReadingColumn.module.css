@@ -443,6 +443,10 @@ button.step {
   cursor: pointer;
 }
 
+.column:has([data-asks]:focus-within) > .toEnd {
+  display: none;
+}
+
 .toEnd:hover {
   border-color: var(--strong);
 }

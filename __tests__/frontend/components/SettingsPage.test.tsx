@@ -79,7 +79,7 @@ it('opens with the first group and leads to the others', () => {
   expect(groups.getByRole('link', { name: 'General', hidden: true })).toHaveAttribute('aria-current', 'page');
   expect(headings()).toEqual(['Appearance', 'Updates']);
   fireEvent.click(groups.getByRole('link', { name: 'People', hidden: true }));
-  expect(push).toHaveBeenCalledWith(null, '', '/settings?section=people');
+  expect(push).toHaveBeenCalledWith(expect.anything(), '', '/settings?section=people');
   push.mockRestore();
 });
 
@@ -122,7 +122,7 @@ it('offers the groups as one choice where a list has no room', async () => {
   const push = jest.spyOn(window.history, 'pushState').mockImplementation(() => undefined);
   render(page());
   await chooseOption('Groups of settings', 'Storage and backup');
-  expect(push).toHaveBeenCalledWith(null, '', '/settings?section=storage');
+  expect(push).toHaveBeenCalledWith(expect.anything(), '', '/settings?section=storage');
   push.mockRestore();
 });
 

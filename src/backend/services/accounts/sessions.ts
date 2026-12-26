@@ -1,16 +1,24 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {
-  ACCOUNT_SESSION_COOKIE_HTTP, ACCOUNT_SESSION_COOKIE_HTTPS, ACCOUNT_SESSION_MAX_AGE_MS, SESSION_TOKEN_PATTERN,
-  accountSessionSchema, type AccountPrincipal, type AccountSession, type AccountUser,
+  ACCOUNT_SESSION_COOKIE_HTTP, ACCOUNT_SESSION_COOKIE_HTTPS, ACCOUNT_SESSION_IDLE_MS, SESSION_TOKEN_PATTERN,
+  accountSessionSchema, type AccountPrincipal, type AccountSession, type AccountUser, type SignedInDevice,
 } from '@/shared/types/accounts';
+import { createLogger } from '@/utils/logger';
+import { nameOfDevice } from './deviceName';
 import { loadSessions, mutateSessions } from './store';
+
+const log = createLogger('backend/services/accounts/sessions');
 
 /**
  * Browser sessions for multi-user sign-in (#574). The cookie holds a random
  * `flo_a1_` token; `sessions.json` stores only its SHA-256 digest. A session
- * lasts 8 hours and ends earlier at sign-out, a password change or when the
- * person is disabled (their `generation` changes).
+ * lasts for 30 days after its last use and ends earlier at sign-out, a password
+ * change or when rights of the person are taken away (their `generation` changes).
  */
+
+const NOTE_USE_EVERY_MS = 60 * 60 * 1000;
+/** As long as browsers keep a cookie. Whether the sign-in still holds is decided here. */
+const COOKIE_SECONDS = 400 * 24 * 60 * 60;
 
 export function tokenDigest(token: string): string {
   return createHash('sha256').update(token, 'utf8').digest('hex');
@@ -40,8 +48,8 @@ export function readSessionToken(request: Request): string | null {
   return null;
 }
 
-export function sessionCookieHeader(request: Request, token: string, maxAgeMs: number): string {
-  return `${sessionCookieName(request)}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.max(0, Math.floor(maxAgeMs / 1000))}${secure(request) ? '; Secure' : ''}`;
+export function sessionCookieHeader(request: Request, token: string): string {
+  return `${sessionCookieName(request)}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${COOKIE_SECONDS}${secure(request) ? '; Secure' : ''}`;
 }
 
 export function clearSessionCookieHeader(request: Request): string {
@@ -49,7 +57,7 @@ export function clearSessionCookieHeader(request: Request): string {
 }
 
 /** Start a session for a person who just proved their password. Returns the cookie token (shown nowhere else). */
-export async function createAccountSession(user: AccountUser, now = Date.now()): Promise<{ token: string; session: AccountSession }> {
+export async function createAccountSession(user: AccountUser, userAgent: string | null = null, now = Date.now()): Promise<{ token: string; session: AccountSession }> {
   const token = `flo_a1_${randomBytes(32).toString('base64url')}`;
   const session = accountSessionSchema.parse({
     id: randomBytes(16).toString('hex'),
@@ -57,10 +65,26 @@ export async function createAccountSession(user: AccountUser, now = Date.now()):
     userId: user.id,
     userGeneration: user.generation,
     issuedAt: now,
-    expiresAt: now + ACCOUNT_SESSION_MAX_AGE_MS,
+    usedAt: now,
+    expiresAt: now + ACCOUNT_SESSION_IDLE_MS,
+    device: nameOfDevice(userAgent),
   });
   await mutateSessions(current => ({ ...current, sessions: [...current.sessions, session] }), now);
   return { token, session };
+}
+
+const lastUse = (session: AccountSession): number => session.usedAt ?? session.issuedAt;
+
+async function noteUse(digest: string, now: number): Promise<void> {
+  try {
+    await mutateSessions(current => ({
+      ...current,
+      sessions: current.sessions.map(session => session.digest === digest && lastUse(session) < now
+        ? { ...session, usedAt: now, expiresAt: now + ACCOUNT_SESSION_IDLE_MS } : session),
+    }), now);
+  } catch (error) {
+    log.warn('The use of a sign-in could not be noted; the next request notes it.', error);
+  }
 }
 
 /** The signed-in person behind the request's cookie, or `null`. */
@@ -70,6 +94,7 @@ export async function resolveSessionPrincipal(request: Request, now = Date.now()
   const digest = tokenDigest(token);
   const session = (await loadSessions()).sessions.find(candidate => candidate.digest === digest);
   if (!session || session.issuedAt > now || session.expiresAt <= now) return null;
+  if (now - lastUse(session) >= NOTE_USE_EVERY_MS) await noteUse(digest, now);
   return Object.freeze({ kind: 'session', userId: session.userId, sessionId: session.id, generation: session.userGeneration });
 }
 
@@ -82,7 +107,25 @@ export async function endAccountSession(request: Request): Promise<void> {
   await mutateSessions(current => ({ ...current, sessions: current.sessions.filter(session => session.digest !== digest) }));
 }
 
-/** End every session of one person (disabled, or the password changed). Their generation already refuses them; this tidies the file. */
+/** Where a person is signed in now, the last used first. */
+export async function devicesOf(user: AccountUser, request: Request, now = Date.now()): Promise<SignedInDevice[]> {
+  const token = readSessionToken(request);
+  const here = token && tokenDigest(token);
+  return (await loadSessions()).sessions
+    .filter(session => session.userId === user.id && session.userGeneration === user.generation && session.expiresAt > now)
+    .map(session => ({ id: session.id, device: session.device, signedInAt: session.issuedAt, usedAt: lastUse(session), isThis: session.digest === here }))
+    .sort((a, b) => Number(b.isThis) - Number(a.isThis) || b.usedAt - a.usedAt);
+}
+
+/** Sign a person out on one device. Returns the digest of what the browser there holds, or `undefined` when it was signed out already. */
+export async function endDevice(userId: string, id: string): Promise<string | undefined> {
+  const isIt = (session: AccountSession) => session.userId === userId && session.id === id;
+  const ended = (await loadSessions()).sessions.find(isIt);
+  if (ended) await mutateSessions(current => ({ ...current, sessions: current.sessions.filter(session => !isIt(session)) }));
+  return ended?.digest;
+}
+
+/** End every session of one person (rights taken away, or the password changed). Their generation already refuses them; this tidies the file. */
 export async function endSessionsForUser(userId: string): Promise<void> {
   if (!(await loadSessions()).sessions.some(session => session.userId === userId)) return;
   await mutateSessions(current => ({ ...current, sessions: current.sessions.filter(session => session.userId !== userId) }));

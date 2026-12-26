@@ -5,7 +5,7 @@ import { ButtonBase, Stack, TextField, Typography, useMediaQuery, useTheme } fro
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { CutText, Field, MainButton, MoreMenu, PageHead, Sheet, type MoreMenuItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { copyText } from '@/frontend/components/shared/CopyLinkButton';
+import { copyText } from '@/frontend/utils/copyText';
 import { useTimeout } from '@/frontend/hooks/timing';
 import type { AgentDocument } from './agentDocument';
 import { useAgentState } from './useAgentDocument';

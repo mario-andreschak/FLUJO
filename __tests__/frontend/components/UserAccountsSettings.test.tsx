@@ -55,7 +55,44 @@ test('does not send a password that is too short or not repeated the same', asyn
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: PASSWORD } });
   fireEvent.click(screen.getByRole('button', { name: 'Turn on sign-in' }));
   expect(await screen.findByText('The two passwords are not the same.')).toBeInTheDocument();
-  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(fetchMock).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: 'POST' }));
+});
+
+test('the owner of a FLUJO without accounts signs out here', async () => {
+  const signOut = jest.fn(() => answer(503, { error: 'Owner authentication is unavailable.' }));
+  serve({
+    'GET /api/accounts/session': () => answer(200, { mode: 'off', user: null }),
+    'GET /api/network-exposure': () => answer(200, { isSignInSetUp: true }),
+    'DELETE /api/owner/session': signOut,
+  });
+  render(<UserAccountsSettings reloadPage={jest.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+  expect(await screen.findByText('Owner authentication is unavailable.')).toBeInTheDocument();
+  expect(signOut).toHaveBeenCalledTimes(1);
+});
+
+test('shows where a person is signed in, and signs one place out', async () => {
+  let devices = [
+    { id: 's1', device: 'Windows · Edge', signedInAt: 1, usedAt: 2, isThis: true },
+    { id: 's2', device: 'Android · Chrome', signedInAt: 1, usedAt: 2, isThis: false },
+  ];
+  serve({
+    'GET /api/accounts/session': () => answer(200, { mode: 'on', user: bob }),
+    'GET /api/accounts/tokens': () => answer(200, { tokens: [] }),
+    'GET /api/accounts/teams': () => answer(200, { teams: [], people: [] }),
+    'GET /api/accounts/devices': () => answer(200, { devices }),
+    'DELETE /api/accounts/devices': (body) => {
+      devices = devices.filter(({ id }) => id !== (body as { id: string }).id);
+      return answer(200, {});
+    },
+  });
+  render(<UserAccountsSettings reloadPage={jest.fn()} />);
+  expect(await screen.findByText('Windows · Edge')).toBeInTheDocument();
+  expect(screen.getByText('This device')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Sign out on Windows · Edge' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out on Android · Chrome' }));
+  await waitFor(() => expect(screen.queryByText('Android · Chrome')).not.toBeInTheDocument());
+  expect(screen.getByText('Windows · Edge')).toBeInTheDocument();
 });
 
 test('shows the server message when turning it on is refused', async () => {

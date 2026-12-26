@@ -88,7 +88,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
     const found = firstNewMessage(loaded, lastVisit!);
     if (found !== undefined && !(found === null && isCatchingUp)) setFirstNew(found);
   }
-  const [firstPlace] = useState(place);
+  const [firstPlace] = useState(isWaiting ? undefined : place);
   const [isFollowing, setFollowing] = useState(true);
   const [lastSeen, setLastSeen] = useState(lastVisit?.messageId);
   const told = useRef<{ place?: ReadingPlace; seen?: string }>({ place: firstPlace, seen: lastVisit?.messageId });
@@ -157,13 +157,14 @@ export function ReadingColumn(props: ReadingColumnProps) {
   useImperativeHandle(ref, () => ({ goTo: messageId => goTo(messageId, ROOM_ABOVE, true), goToEnd }), [goTo, goToEnd]);
 
   const [cameBack] = useState(isCatchingUp);
+  const [asksAtFirst] = useState(isWaiting);
   useLayoutEffect(() => {
     if (firstPlace) goTo(firstPlace.messageId, firstPlace.offset);
   }, [firstPlace, goTo]);
   useLayoutEffect(() => {
-    if (!firstNew || firstPlace || !scroll.current!.isFollowing()) return;
+    if (!firstNew || firstPlace || asksAtFirst || !scroll.current!.isFollowing()) return;
     if (cameBack || !scroll.current!.hasShownEnd()) goTo(firstNew, ROOM_FOR_MARK);
-  }, [firstNew, firstPlace, cameBack, goTo]);
+  }, [firstNew, firstPlace, asksAtFirst, cameBack, goTo]);
 
   useLayoutEffect(() => {
     scroll.current?.settle();
@@ -201,7 +202,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
   return (
     <TalkContext value={talk}>
       <div className={styles.column}>
-        <div ref={scroller} className={styles.scroller} tabIndex={-1} data-testid="talk-scroller">
+        <div ref={scroller} className={styles.scroller} tabIndex={-1} data-testid="talk-scroller" data-pictures>
           <div ref={content} className={styles.content} role="list" aria-label={t('chat.talk.messages')}>
             {turns.map((turn, index) => (
               <Fragment key={turn.key}>

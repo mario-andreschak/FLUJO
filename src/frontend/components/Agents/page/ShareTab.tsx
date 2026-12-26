@@ -7,7 +7,7 @@ import CopySheet from '@/frontend/components/Fleet/sheets/CopySheet';
 import { useFleetAction } from '@/frontend/components/Fleet/useFleetAction';
 import { useFleetOverview } from '@/frontend/components/Fleet/useFleetOverview';
 import PackageWizard from '@/frontend/components/Packages/PackageWizard';
-import { copyText } from '@/frontend/components/shared/CopyLinkButton';
+import { copyText } from '@/frontend/utils/copyText';
 import CopyToTeamButton from '@/frontend/components/shared/CopyToTeamButton';
 import { ItemRow, QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';

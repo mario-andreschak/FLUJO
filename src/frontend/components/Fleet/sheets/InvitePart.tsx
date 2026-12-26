@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, Box, Stack, Typography } from '@mui/material';
 import Spinner from '@/frontend/components/shared/Spinner';
-import { copyText } from '@/frontend/components/shared/CopyLinkButton';
+import { copyText } from '@/frontend/utils/copyText';
 import { Field, Fold, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
@@ -123,7 +123,6 @@ export default function InvitePart({ actions, onOpenReach }: { actions: FleetAct
         <QuietButton disabled={actions.isPending('invite')} onClick={again}>{t('fleet.invite.newLink')}</QuietButton>
         <MainButton disabled={isExpired} onClick={() => { void copyText(invite.inviteLink).then(setCopied); }}>{t(copied ? 'fleet.invite.copied' : 'fleet.invite.copy')}</MainButton>
       </SheetButtons>
-      {copied === false && <Typography role="alert" variant="body2" color="error">{t('fleet.invite.copyFailed')}</Typography>}
       <Box component="ol" sx={{ m: 0, pl: 2.5, '& li': { mb: 0.5 } }}>
         {(['fleet.invite.step1', 'fleet.invite.step2', 'fleet.invite.step3'] as const).map((step) => <Typography component="li" key={step}>{t(step)}</Typography>)}
       </Box>
