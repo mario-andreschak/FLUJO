@@ -1,6 +1,6 @@
 import { readDeletedHeader, type DeletedSummary } from '@/shared/types/trash';
 import { Model } from '@/shared/types';
-import type { ModelChanges } from '@/shared/types/model/changes';
+import type { ModelChangeRequest } from '@/shared/types/model/changes';
 import { ModelTestResult, NormalizedModel } from '@/shared/types/model/response';
 import {
   antigravityProblemReply,
@@ -289,7 +289,7 @@ export class ModelService {
   }
 
   /** Change some fields of a saved model, or its place in the list. Everything else stays as it is. */
-  async changeModel(id: string, changes: ModelChanges): Promise<ModelResult> {
+  async changeModel(id: string, changes: ModelChangeRequest): Promise<ModelResult> {
     try {
       const model = await this.fetchWithErrorHandling<Model>(`/api/model/${encodeURIComponent(id)}`, {
         method: 'PATCH',

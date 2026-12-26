@@ -109,6 +109,8 @@ export async function changeModel(id: string, changes: ModelChanges): Promise<Mo
   return result.model ? { ...result, model: sanitizeModelForFrontend(result.model) } : result;
 }
 
+export const othersWithSameKey = (id: string): Promise<string[]> => modelService.othersWithSameKey(id);
+
 /**
  * Delete a model by ID
  * This adapter delegates to the backend service

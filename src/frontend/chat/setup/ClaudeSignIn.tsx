@@ -105,6 +105,13 @@ function SignInSteps({ hasClaude, claudeLogin, canInstall, platform, isMain, onC
   );
 }
 
+function CountsForAll() {
+  const { t } = useI18n();
+  const ais = useReading('ais', useSetupServices().ais);
+  const withToken = ais.value?.filter(({ provider, ApiKey }) => provider === 'claude-subscription' && ApiKey);
+  return withToken && withToken.length > 1 ? <Typography color="textSecondary">{t('chat.connect.claudeForAll')}</Typography> : null;
+}
+
 function SignInHere({ isAgain, isMain, onConnected, ...claudeHere }: SignInProps & ClaudeHere & { isMain: boolean }) {
   const { t } = useI18n();
   const isFound = useNoticedSignIn(onConnected);
@@ -113,6 +120,7 @@ function SignInHere({ isAgain, isMain, onConnected, ...claudeHere }: SignInProps
   return (
     <>
       <Typography>{t(hasClaude ? 'chat.connect.claudeHere' : 'chat.connect.claudeMissing')}</Typography>
+      <CountsForAll />
       {isFound === undefined && !isAgain ? <Typography role="status" color="textSecondary">{t('chat.connect.looking')}</Typography>
         : isUsable ? (
           <>
