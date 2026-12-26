@@ -545,14 +545,15 @@ export async function listWorkspaces(): Promise<WorkspaceInfo[]> {
   return Promise.all((await readWorkspaceNames()).map(workspaceInfo));
 }
 
-const knownNames = globalThis as typeof globalThis & { __flujo_workspace_names?: { root: string; names: string[] } };
+/** Each change puts it away, so a look that began before the change writes its old list where nobody reads it. */
+const knownNames = globalThis as typeof globalThis & { __flujo_workspace_names?: { last?: { root: string; names: string[] } } };
 
 /**
  * The workspaces as they were at the last look at the disk, for jobs that ask every minute.
  * FLUJO's own changes to the workspaces make the next call look again.
  */
 export async function listKnownWorkspaceNames(): Promise<string[]> {
-  const known = knownNames.__flujo_workspace_names;
+  const known = knownNames.__flujo_workspace_names?.last;
   return known?.root === getWorkspacesDir() ? known.names : readWorkspaceNames();
 }
 
@@ -600,10 +601,11 @@ export async function listDeletedWorkspaces(): Promise<{ name: string; title?: s
 }
 
 async function readWorkspaceNames(): Promise<string[]> {
+  const known = knownNames.__flujo_workspace_names ??= {};
   const folders = await readWorkspaceFolders();
   const deleted = await Promise.all(folders.map(workspaceDeletedAt));
   const names = folders.filter((_name, index) => deleted[index] === undefined);
-  knownNames.__flujo_workspace_names = { root: getWorkspacesDir(), names };
+  known.last = { root: getWorkspacesDir(), names };
   return names;
 }
 

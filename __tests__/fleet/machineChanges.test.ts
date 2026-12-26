@@ -414,7 +414,8 @@ describe('files in a project folder', () => {
       expect(answer).toMatchObject({ success: true });
     };
     /** The clock of a disk runs in steps, so a change right behind an answer still counts as made by the call. */
-    const untilThePersonCanHaveSeenIt = () => new Promise(resolve => { setTimeout(resolve, 500); });
+    // eslint-disable-next-line flujo/no-fixed-sleep-in-tests -- the time between the answer and the change is what decides whose change it is; no work is waited for
+    const aMomentLater = () => new Promise(resolve => { setTimeout(resolve, 200); });
     const laterInThreeSeconds = "setTimeout(()=>fs.writeFileSync('later.txt','b'),3000)";
     /** Writes `first.txt` before the call answers. */
     const startProgram = async (then = laterInThreeSeconds) => {
@@ -450,7 +451,7 @@ describe('files in a project folder', () => {
       await startProgram('setInterval(()=>{},1000)');
       const [change] = await listMachineChanges();
       expect(await filesOf(change.id)).toEqual(['first.txt']);
-      await untilThePersonCanHaveSeenIt();
+      await aMomentLater();
       await write('mine.txt', 'new words\n');
       await write('chapter.txt', 'a new chapter\n');
 
