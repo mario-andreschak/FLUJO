@@ -2,6 +2,7 @@ import path from 'node:path';
 import pick from 'lodash/pick';
 import { MEMORY_UPKEEP_ROLE } from '@/shared/types/enduringAgent';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { HeldToolCall } from '@/shared/types/approval';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import type { NormalizedChatError } from '@/shared/types/execution/errors';
 import type { QuestionPrompt } from '@/shared/types/execution/events';
@@ -32,6 +33,12 @@ export function waitOfQuestions(questions: readonly QuestionPrompt[]): Pick<Chat
   };
 }
 
+/** What stands in the list for a call that needs a yes. */
+export function waitOfCall(state: Parameters<typeof plainToolName>[0], call: HeldToolCall): Pick<ChatWait, 'waitingText' | 'waitingAbout'> {
+  const helper = call.asks?.helper;
+  return { waitingText: lineOf(plainToolName(state, call)), ...(helper ? { waitingAbout: { helper } } : {}) };
+}
+
 /** What went wrong, when the chat ended with an error and nobody stopped it. */
 export function errorOf(state: SavedChat): NormalizedChatError | undefined {
   return state.status === 'error' && !isStoppedConversation(state)
@@ -54,6 +61,7 @@ export function savedWaitOf(state: SavedChat): ChatWait {
       waitingSince: asked.askedAt,
       ...(text ? { waitingText: text } : {}),
       ...(asked.kind === 'question' && asked.questions.length ? waitOfQuestions(asked.questions) : {}),
+      ...(asked.kind === 'approval' ? waitOfCall(state, asked.toolCall) : {}),
     };
   }
   const error = errorOf(state);
@@ -62,11 +70,11 @@ export function savedWaitOf(state: SavedChat): ChatWait {
   }
   if (state.status !== 'awaiting_tool_approval' || hasAllAnswers(state)) return {};
   const held = state.pendingToolCalls?.[0];
-  const text = lineOf(state.humanTask?.prompt || state.humanTask?.title || (held && plainToolName(state, held)));
+  const text = lineOf(state.humanTask?.prompt || state.humanTask?.title);
   return {
     waitingFor: state.humanTask ? 'question' : 'approval',
     waitingSince: state.updatedAt || 0,
-    ...(text ? { waitingText: text } : {}),
+    ...(text ? { waitingText: text } : held && !state.humanTask ? waitOfCall(state, held) : {}),
   };
 }
 
@@ -176,6 +184,6 @@ export function summarizeConversation(state: SharedState, fallbackId: string): C
     ...(state.meetingRoom?.from ? { meetingFrom: state.meetingRoom.from } : {}),
     ...(agentName && !isQuickChatFlowId(state.flowId) ? { agentName } : {}),
     ...(machine ? { machine } : {}),
-    ...(error ? { lastError: pick(error, 'message', 'code', 'errorClass') } : {}),
+    ...(error ? { lastError: pick(error, 'message', 'code', 'errorClass', 'app') } : {}),
   };
 }

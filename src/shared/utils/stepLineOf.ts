@@ -17,7 +17,7 @@ export interface StepSentence {
     | 'ran' | 'ranCommand' | 'waited' | 'stopped' | 'ranScript'
     | 'searched' | 'searchedFiles' | 'searchedWeb' | 'searchedWebFor' | 'looked' | 'lookedAround'
     | 'opened' | 'openedPage' | 'usedBrowser' | 'todo' | 'askedYou' | 'askedHelper' | 'askedNamedHelper'
-    | 'wentOn' | 'ranWorkflow' | 'startedTeam' | 'lookedForTools' | 'used' | 'usedInApp'}`;
+    | 'wentOn' | 'ranWorkflow' | 'startedTeam' | 'lookedForTools' | 'used' | 'usedInApp' | 'usedTool'}`;
   values?: Record<string, string>;
 }
 
@@ -83,9 +83,18 @@ function snake(name: string): string {
   return name.replace(/([a-z\d])([A-Z])/g, '$1_$2').replaceAll('-', '_').toLowerCase();
 }
 
-/** `mcp__files__read_file` and `files__read_file` are the tool `read_file` of the app `files`. */
+/** What an event of a run says about its tool. */
+export const factsOf = ({ name, tool, app }: { name: string; tool?: string; app?: string }): Pick<StepFacts, 'toolName' | 'app'> =>
+  ({ toolName: tool ?? name, ...(app ? { app } : {}) });
+
+/**
+ * `mcp__files__read_file` and `files__read_file` are the tool `read_file` of the app `files`, and so was
+ * `_-_-_files_-_-_read_file`. `mcp_read_file_1w1ocya` is the name an AI over a key gets for it: it does not say the app.
+ */
 export function toolAndAppOf({ toolName, app }: StepFacts): { tool: string; app?: string } {
-  const parts = toolName.replace(/^mcp__/, '').split('__');
+  const invented = app ? null : /^mcp_(?!_)(.+)_[\da-z]{1,7}$/.exec(toolName);
+  if (invented) return { tool: invented[1] };
+  const parts = toolName.replace(/^mcp__/, '').replace(/^_-_-_(.+)_-_-_(.+)$/, '$1__$2').split('__');
   if (parts.length === 1) return { tool: toolName, app };
   return { tool: parts.at(-1)!, app: app ?? parts.at(-2) };
 }
@@ -259,6 +268,6 @@ export function stepLineOf(facts: StepFacts, folder?: string): StepSentence {
       if (/browser|playwright|chrome/.test(`${app ?? ''} ${name}`.toLowerCase())) return { key: 'chat.step.usedBrowser' };
       return app
         ? { key: 'chat.step.usedInApp', values: { tool: plain(tool), app } }
-        : { key: 'chat.step.used', values: { tool: plain(tool) } };
+        : tool === facts.toolName ? { key: 'chat.step.usedTool' } : { key: 'chat.step.used', values: { tool: plain(tool) } };
   }
 }

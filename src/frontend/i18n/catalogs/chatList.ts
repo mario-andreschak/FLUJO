@@ -33,6 +33,7 @@ export const chatListMessageRows = {
   'chat.list.asksYou': ['Asks you something', 'Te pregunta algo', 'Fragt dich etwas', 'Vous demande quelque chose', 'Ti chiede qualcosa', 'Pergunta algo a você', '有问题问你'],
   'chat.list.wants': ['Wants to use {tool}', 'Quiere usar {tool}', 'Möchte {tool} benutzen', 'Veut utiliser {tool}', 'Vuole usare {tool}', 'Quer usar {tool}', '想使用 {tool}'],
   'chat.list.wantsToRemember': ['Wants to remember: {text}', 'Quiere recordar: {text}', 'Möchte sich merken: {text}', 'Veut retenir : {text}', 'Vuole ricordare: {text}', 'Quer lembrar: {text}', '想记住：{text}'],
+  'chat.list.wantsHelper': ['Wants to ask helper {helper}', 'Quiere preguntar al ayudante {helper}', 'Möchte Helfer {helper} beauftragen', 'Veut demander à l’assistant {helper}', 'Vuole chiedere all’aiutante {helper}', 'Quer pedir ao ajudante {helper}', '想请助手 {helper} 帮忙'],
   'chat.list.notFinished': ['Could not finish: {text}', 'No pudo terminar: {text}', 'Konnte nicht fertig werden: {text}', 'N’a pas pu terminer : {text}', 'Non è riuscita a finire: {text}', 'Não conseguiu terminar: {text}', '未能完成：{text}'],
   'chat.list.stoppedEarly': ['Could not finish', 'No pudo terminar', 'Konnte nicht fertig werden', 'N’a pas pu terminer', 'Non è riuscita a finire', 'Não conseguiu terminar', '未能完成'],
   'chat.list.goesOn': ['Goes on at {time}', 'Continúa a las {time}', 'Geht um {time} weiter', 'Reprend à {time}', 'Continua alle {time}', 'Continua às {time}', '将于 {time} 继续'],

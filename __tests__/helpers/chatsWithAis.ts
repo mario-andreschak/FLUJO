@@ -31,13 +31,14 @@ export interface AskedAi {
   tools: string[];
 }
 
+type UsedTool = string | { name: string; args: object };
 type RequestBody = { model: string; stream?: boolean; messages: Array<{ role: string; content: unknown }>; tools?: Array<{ function?: { name: string } }> };
 
 /** Chats through the real routes, storage and locks, answered by a server of the test's own. */
 export class ChatsWithAis {
   readonly asked: AskedAi[] = [];
-  /** The tools the AIs use next, one after the other, before they answer in words. `null`: words in between. */
-  toolsToUse: Array<string | { name: string; args: object } | null> = [];
+  /** The tools the AIs use next, one after the other, before they answer in words. A list is used in one answer. `null`: words in between. */
+  toolsToUse: Array<UsedTool | UsedTool[] | null> = [];
   /** These AIs answer that they have too much to do. */
   readonly busy = new Set<string>();
   private held: Array<() => void> | undefined;
@@ -132,10 +133,12 @@ export class ChatsWithAis {
     if (this.held) await new Promise<void>(resolve => this.held?.push(resolve));
     const next = this.toolsToUse.shift();
     if (!next) return { role, content: `Answer of ${model}` };
-    const wanted = typeof next === 'string' ? { name: next, args: {} } : next;
-    const name = tools.find(tool => tool.function?.name.includes(wanted.name))?.function?.name;
-    const call = { name, arguments: JSON.stringify(wanted.args) };
-    return { role, content: null, tool_calls: [{ index: 0, id: randomUUID(), type: 'function', function: call }] };
+    const calls = [next].flat().map((used, index) => {
+      const wanted = typeof used === 'string' ? { name: used, args: {} } : used;
+      const name = tools.find(tool => tool.function?.name.includes(wanted.name))?.function?.name;
+      return { index, id: randomUUID(), type: 'function', function: { name, arguments: JSON.stringify(wanted.args) } };
+    });
+    return { role, content: null, tool_calls: calls };
   }
 
   /** From now on every AI waits with its answer. */
