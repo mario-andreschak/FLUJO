@@ -194,6 +194,21 @@ it.each(['running', 'restarted'])('never takes a new app by the old name for it 
   await hearsFrom('again', `${app} new`, `answer of ${app}`);
 });
 
+it('is read the same each time, so that two backups of a chat nobody used are the same', async () => {
+  const read = () => flujo.part<typeof import('@/backend/execution/flow/conversationFiles')>('backend/execution/flow/conversationFiles').loadConversationFile<object>(chat, {});
+  await hasTalked();
+  const first = await read();
+  await flujo.restart();
+  expect(await read()).toEqual(first);
+
+  await rename(app, `${app} new`);
+  await flujo.restart();
+  const renamed = await read();
+  expect(renamed).not.toEqual(first);
+  await flujo.restart();
+  expect(await read()).toEqual(renamed);
+});
+
 it('does not give the new app by the old name what was allowed for the renamed one', async () => {
   const { allowForGood, permissionsFor } = flujo.part<typeof import('@/backend/services/approvals/permissions')>('backend/services/approvals/permissions');
   const place = { chat };
