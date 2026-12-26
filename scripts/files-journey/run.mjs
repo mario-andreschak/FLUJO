@@ -163,7 +163,7 @@ export const STAGES = [
       expectFile(folder, 'Shop.tiff', undefined);
       const list = visible(page.getByRole('list', { name: '5 files changed' }));
       await list.waitFor({ timeout: WAIT });
-      for (const line of ['New file: Open invoices.txt', 'Changed: R-1002 Schulz.txt', 'Moved: Letters/Letter Meyer.txt', 'Deleted: R-1003 Power.pdf', 'Deleted: Shop.tiff']) {
+      for (const line of ['New file: Open invoices.txt', 'Changed: R-1002 Schulz.txt', 'Moved: Letter Meyer.txt to Letters/Letter Meyer.txt', 'Deleted: R-1003 Power.pdf', 'Deleted: Shop.tiff']) {
         await list.getByText(line).waitFor({ timeout: WAIT });
       }
       if (await page.locator('iframe').count()) throw new Error('The app for files opened a window of its own.');
@@ -177,8 +177,16 @@ export const STAGES = [
       const files = await openDetails(page, 'Files');
       await files.getByText(/^Changed files · 5$/).waitFor({ timeout: WAIT });
       await files.getByRole('button', { name: /^R-1003 Power\.pdf/ }).click({ timeout: WAIT });
-      await detailsPanel(page).getByRole('button', { name: 'Undo', exact: true }).click({ timeout: WAIT });
-      await detailsPanel(page).getByText('This file is as it was before.').waitFor({ timeout: WAIT });
+      const press = (name) => detailsPanel(page).getByRole('button', { name, exact: true }).click({ timeout: WAIT });
+      const isAsBefore = detailsPanel(page).getByText('This file is as it was before.');
+      await press('Undo');
+      await isAsBefore.waitFor({ timeout: WAIT });
+      expectFile(folder, 'R-1003 Power.pdf', example('sample.pdf'));
+      await press('Redo');
+      await isAsBefore.waitFor({ state: 'detached', timeout: WAIT });
+      expectFile(folder, 'R-1003 Power.pdf', undefined);
+      await press('Undo');
+      await isAsBefore.waitFor({ timeout: WAIT });
       expectFile(folder, 'R-1003 Power.pdf', example('sample.pdf'));
       expectFile(folder, 'Shop.tiff', undefined);
     },
@@ -222,7 +230,7 @@ export const STAGES = [
       const mine = `${paid}He called on Monday.\n`;
       writeFileSync(path.join(folder, 'R-1002 Schulz.txt'), mine);
       const card = page.getByRole('list', { name: '1 file changed' }).filter({ visible: true }).last();
-      await card.getByRole('button', { name: 'Undo', exact: true }).click({ timeout: WAIT });
+      await card.getByRole('button', { name: 'Undo: R-1002 Schulz.txt' }).click({ timeout: WAIT });
       await card.getByText(/R-1002 Schulz \(\d{4}-\d\d-\d\d \d\d\.\d\d\)\.txt/).waitFor({ timeout: WAIT });
       expectFile(folder, 'R-1002 Schulz.txt', mine);
       expectFile(folder, readdirSync(folder).find((name) => /^R-1002 Schulz \(/.test(name)), OLD_INVOICE);

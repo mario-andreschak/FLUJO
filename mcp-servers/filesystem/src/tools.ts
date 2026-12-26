@@ -36,7 +36,7 @@ import {
 } from '@flujo-ai/mcp-shared';
 import { confineFilesystemPath } from './pathConfinement.js';
 import { recordTouchedFile } from './resources.js';
-import { decodeText, detectMediaFile, looksBinaryHeuristic } from './media.js';
+import { decodeText, detectMediaFile, encodeText, looksBinaryHeuristic } from './media.js';
 
 const FILESYSTEM_SERVER_NAME = 'filesystem';
 
@@ -921,6 +921,13 @@ async function readFileTool(args: Record<string, unknown>, roots: string[]): Pro
     : batch;
 }
 
+/** Writes the new text of a file that was read before; a file that is new is only for its owner. */
+async function saveText(filePath: string, text: string, before: Buffer): Promise<number> {
+  const bytes = encodeText(text, before);
+  await fs.writeFile(filePath, bytes, { mode: 0o600 });
+  return bytes.length;
+}
+
 async function writeFileTool(args: Record<string, unknown>, roots: string[]): Promise<CallToolResult> {
   const filePath = await resolvePath(args.path, roots);
   const content = typeof args.content === 'string' ? args.content : '';
@@ -939,12 +946,11 @@ async function writeFileTool(args: Record<string, unknown>, roots: string[]): Pr
   }
 
   // The remaining modes operate relative to the existing file (empty if absent).
-  let existing = '';
-  try {
-    existing = await fs.readFile(filePath, 'utf8');
-  } catch {
-    existing = '';
-  }
+  const before = await fs.readFile(filePath).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return Buffer.alloc(0);
+    throw error;
+  });
+  const existing = decodeText(before);
 
   // #254 TOCTOU guard: for the read-modify-write modes (append/insert/range-
   // overwrite) honor an optional expectedHash (the contentHash from read_file)
@@ -961,8 +967,7 @@ async function writeFileTool(args: Record<string, unknown>, roots: string[]): Pr
   if (mode === 'append') {
     const sep = existingBody.length && !existingBody.endsWith('\n') && !existingBody.endsWith('\r\n') ? detectEol(existingBody) : '';
     const next = bom + existingBody + sep + content;
-    await fs.writeFile(filePath, next, { encoding: 'utf8', mode: 0o600 });
-    return dualResult({ path: filePath, bytesWritten: Buffer.byteLength(next, 'utf8'), mode: 'append' });
+    return dualResult({ path: filePath, bytesWritten: await saveText(filePath, next, before), mode: 'append' });
   }
 
   const eol = detectEol(existingBody);
@@ -975,8 +980,7 @@ async function writeFileTool(args: Record<string, unknown>, roots: string[]): Pr
     const idx = Math.min(at - 1, total);
     lines.splice(idx, 0, ...insertLines);
     const next = bom + lines.join(eol);
-    await fs.writeFile(filePath, next, { encoding: 'utf8', mode: 0o600 });
-    return dualResult({ path: filePath, bytesWritten: Buffer.byteLength(next, 'utf8'), mode: 'insert', startLine: at, linesInserted: insertLines.length });
+    return dualResult({ path: filePath, bytesWritten: await saveText(filePath, next, before), mode: 'insert', startLine: at, linesInserted: insertLines.length });
   }
 
   // overwrite a specific line range
@@ -987,8 +991,7 @@ async function writeFileTool(args: Record<string, unknown>, roots: string[]): Pr
   const linesReplaced = Math.max(0, end - start + 1);
   lines.splice(start - 1, linesReplaced, ...insertLines);
   const next = bom + lines.join(eol);
-  await fs.writeFile(filePath, next, { encoding: 'utf8', mode: 0o600 });
-  return dualResult({ path: filePath, bytesWritten: Buffer.byteLength(next, 'utf8'), mode: 'overwrite', startLine: start, endLine: end, linesReplaced });
+  return dualResult({ path: filePath, bytesWritten: await saveText(filePath, next, before), mode: 'overwrite', startLine: start, endLine: end, linesReplaced });
 }
 
 /**
@@ -1019,7 +1022,8 @@ async function editFileTool(args: Record<string, unknown>, roots: string[]): Pro
     return errorResult('Provide either "diff" or "edits", not both.');
   }
 
-  const original = await fs.readFile(filePath, 'utf8');
+  const before = await fs.readFile(filePath);
+  const original = decodeText(before);
 
   // #254 TOCTOU guard: if the caller passed the contentHash it saw at read time
   // and the file has since changed on disk (e.g. during the approval window),
@@ -1048,7 +1052,7 @@ async function editFileTool(args: Record<string, unknown>, roots: string[]): Pro
       return errorResult(`Diff apply failed: ${err instanceof Error ? err.message : String(err)}. No changes written.`);
     }
     const finalContent = bom + (diffEol === '\r\n' ? out.result.replace(/\n/g, '\r\n') : out.result);
-    await fs.writeFile(filePath, finalContent, { encoding: 'utf8', mode: 0o600 });
+    await saveText(filePath, finalContent, before);
     recordTouchedFile(filePath, 'write');
     return dualResult({ path: filePath, applied: true, mode: 'diff', diff: { added: out.added, removed: out.removed } });
   }
@@ -1115,7 +1119,7 @@ async function editFileTool(args: Record<string, unknown>, roots: string[]): Pro
   // bytes and we don't rewrite the whole file just because EOLs differ (#187).
   // Re-attach any leading UTF-8 BOM that was stripped before matching (#254).
   const finalContent = bom + (eol === '\r\n' ? working.replace(/\n/g, '\r\n') : working);
-  await fs.writeFile(filePath, finalContent, { encoding: 'utf8', mode: 0o600 });
+  await saveText(filePath, finalContent, before);
   recordTouchedFile(filePath, 'write');
   return dualResult({ path: filePath, mode: 'edits', editsApplied: applied, diff });
 }
