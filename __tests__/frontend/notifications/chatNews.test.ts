@@ -32,14 +32,14 @@ it('tells of the answer, and not once more of what the agent wants to remember o
   const news = createChatNews();
   news([]);
   const done = row('talk', 5, { waitingFor: 'note', waitingSince: 4 });
-  expect(news([done])).toMatchObject([{ chat: 'talk', state: 'done' }]);
+  expect(news([done])).toMatchObject([{ row: { id: 'talk' }, state: 'done' }]);
   expect(news([{ ...done, waitingSince: 6 }, row('upkeep', 7, { isMemoryUpkeep: true })])).toEqual([]);
 });
 
 it('keeps what it said about an answer as it was while the agent asks to remember something, until the person saw the answer', () => {
   const done = row('talk', 5);
   const asks = { ...done, waitingFor: 'note' as const, waitingSince: 6 };
-  expect(newsOf(asks)).toEqual(newsOf(done));
+  expect(newsOf(asks)).toEqual({ ...newsOf(done), row: asks });
   expect(newsOf({ ...asks, seenAt: 5 })).toBeUndefined();
   expect(newsOf(row('put away', 5, { archivedAt: 6 }))).toBeUndefined();
 });
