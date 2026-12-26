@@ -7,6 +7,7 @@ import { emptyChat } from '@/backend/execution/flow/chatSetup/createChat';
 import { noteWhoWasHere, rememberChoices } from '@/backend/execution/flow/chatSetup/lastChoices';
 import { setupOfNewChat } from '@/backend/execution/flow/chatSetup/newChat';
 import { setupOfChat } from '@/backend/execution/flow/chatSetup/setupOfChat';
+import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { saveConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -31,11 +32,10 @@ const as = <T>(userId: string, work: () => Promise<T>) => runWithAccountPrincipa
 async function begin(setup: Partial<ChatSetup> = {}, more: Partial<SendMessage> = {}): Promise<string> {
   const chat = randomUUID();
   await sendMessage(chat, { clientId: randomUUID(), text: 'Hello', when: 'now', setup: { answerer: claude, apps: [], level: 'matters', ...setup }, ...more });
-  const isNamed = async () => {
-    const { status, title } = (await loadConversationState(chat)) ?? {};
+  await waitUntil(async () => {
+    const { status, title } = (await openConversationIndex()).get(chat) ?? {};
     return status === 'completed' && title === 'A chat with AIs';
-  };
-  await waitUntil(isNamed, { waitingFor: 'the answer and the name of the chat' });
+  }, { waitingFor: 'the answer and the name of the chat in the list' });
   await chats.settle();
   return chat;
 }
