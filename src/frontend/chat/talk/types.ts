@@ -48,6 +48,8 @@ export type TalkSlot =
   | { kind: 'summary'; id: string; message: FlujoChatMessage }
   /** The person changed who answers, or with what. */
   | { kind: 'setup'; id: string; change: SetupChange }
+  /** The AI that should answer could not, and another one did. */
+  | { kind: 'stand-in'; id: string; standIn: NonNullable<FlujoChatMessage['standIn']> }
   /** What happened in the meeting without anybody saying it. */
   | { kind: 'meeting'; id: string; news: MeetingNews };
 

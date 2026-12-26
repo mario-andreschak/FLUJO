@@ -122,6 +122,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/flow/{id}` | DELETE, GET, PATCH, PUT | [source](../../src/app/api/flow/[id]/route.ts) | |
 | `/api/flow/{id}/changes` | POST | [source](../../src/app/api/flow/[id]/changes/route.ts) | |
 | `/api/flow/{id}/models` | GET | [source](../../src/app/api/flow/[id]/models/route.ts) | |
+| `/api/flow/{id}/tries` | GET | [source](../../src/app/api/flow/[id]/tries/route.ts) | |
 | `/api/flow/{id}/use` | GET | [source](../../src/app/api/flow/[id]/use/route.ts) | |
 | `/api/flow/{id}/versions` | GET | [source](../../src/app/api/flow/[id]/versions/route.ts) | |
 | `/api/flow/{id}/versions/{versionId}` | GET | [source](../../src/app/api/flow/[id]/versions/[versionId]/route.ts) | |

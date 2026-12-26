@@ -9,11 +9,36 @@ import {
   defaultConditionTarget, isEdgeCondition, isRegexCompilable,
   type EdgeCondition, type EdgeConditionKind, type EdgeConditionTarget, type VariableSource,
 } from '@/utils/shared/edgeConditions';
+import type { FlowNode } from '@/shared/types/flow';
 import { useAgentEditor, withoutEmpty } from '../editor';
 import { ownWaysOf, withWordsOfWay } from '../instructions';
 import { helpersOf, withChoicesInInstructions } from '../stepEdits';
 import { stepName } from '../stepWords';
+import { useGoals } from '../useGoals';
+import { moveWay } from '../wayEdits';
 import { CheckedField, Choice } from './parts';
+
+/** Lets the way lead somewhere else, with the same rule. */
+function LeadsTo({ edge, from }: { edge: Edge; from: FlowNode }) {
+  const { t } = useI18n();
+  const { agent, change, open } = useAgentEditor();
+  const goals = useGoals(from, edge.id);
+  const isEnd = agent.nodes.some(({ id, data }) => id === edge.target && data.type === 'finish');
+  return (
+    <Choice
+      label={t('agentBuild.way.leadsTo')}
+      value={isEnd ? 'end' : edge.target}
+      options={goals.map(({ key, label }) => ({ value: key, label }))}
+      onChange={next => {
+        const goal = goals.find(({ key }) => key === next)?.goal;
+        if (!goal) return;
+        const moved = moveWay(agent, edge.id, goal);
+        change(() => moved.agent);
+        open(moved.edge?.id);
+      }}
+    />
+  );
+}
 
 /** When the agent takes this way. Without a rule an AI decides, and after any other step it is the way for everything else. */
 export default function WayForm({ edge }: { edge: Edge }) {
@@ -24,7 +49,8 @@ export default function WayForm({ edge }: { edge: Edge }) {
   const nodeOf = (id: string) => agent.nodes.find(node => node.id === id);
   const usual = defaultConditionTarget(nodeOf(edge.source)?.data.type);
   const target = rule?.target ?? usual;
-  const isAi = nodeOf(edge.source)?.data.type === 'process';
+  const source = nodeOf(edge.source);
+  const isAi = source?.data.type === 'process';
   const isToHelper = [[edge.source, edge.target], [edge.target, edge.source]].some(([id, helper]) => helpersOf(agent, id).some(node => node.id === helper));
   const decidedByAi = [[edge.source, edge.target], ...(bidirectional ? [[edge.target, edge.source]] : [])].flatMap(([from, to]) => {
     const [step, next] = [nodeOf(from), nodeOf(to)];
@@ -48,6 +74,9 @@ export default function WayForm({ edge }: { edge: Edge }) {
 
   return (
     <Stack spacing={2.5}>
+      {!isToHelper && !bidirectional && source && (
+        <LeadsTo edge={edge} from={source} />
+      )}
       {!isToHelper && (
         <Choice<EdgeConditionKind | 'otherwise'>
           label={t('agentEdit.way.when')}

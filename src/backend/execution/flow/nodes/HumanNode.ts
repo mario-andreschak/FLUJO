@@ -29,6 +29,7 @@ import {
   humanTimeoutMinutes,
   isAcceptingOutcome,
   humanRouteOf,
+  waysAfterAnswer,
 } from '@/utils/shared/humanStep';
 import { ownStepName } from '@/utils/shared/stepNames';
 import { addToolResult, latestAnswer, wordsOfPerson } from '../conversationMessages';
@@ -255,24 +256,17 @@ export class HumanNode extends BaseNode<HumanNodeParams, SharedState, Record<str
 
     const ordered = node_params?.orderedOutgoingEdges ?? Array.from(this.successors.keys());
     const routes = node_params?.humanRoutes ?? {};
-    const drawn = ordered.filter((edge) => routes[edge] === humanRouteOf(decision.outcome));
-    // A connection drawn for this very answer (yes, no or timed out) is the author's choice.
-    if (drawn.length > 0) return this.route(drawn, node_params, sharedState);
+    const ways = waysAfterAnswer(ordered, (edge) => routes[edge], humanRouteOf(decision.outcome), task);
+    if (ways) return this.route(ways, node_params, sharedState);
 
-    if (task.onReject === 'stop' && decision.reason && await stepBehind(sharedState)) return BACK_TO_WORK_ACTION;
+    if (decision.reason && await stepBehind(sharedState)) return BACK_TO_WORK_ACTION;
 
-    const choice = decision.outcome === 'timed_out' ? task.onTimeout : task.onReject;
-    if (!accepted && choice === 'stop') {
-      const output = decision.outcome === 'timed_out'
-        ? task.timedOutText || DEFAULT_HUMAN_TIMED_OUT_TEXT
-        : task.rejectedText || DEFAULT_HUMAN_REJECTED_TEXT;
-      sharedState.messages.push({ role: 'assistant', content: output, id: randomUUID(), timestamp: Date.now() } as FlujoChatMessage);
-      sharedState.lastResponse = output;
-      return FINAL_RESPONSE_ACTION;
-    }
-
-    // Otherwise the plain connections, the ones not drawn for a particular answer.
-    return this.route(ordered.filter((edge) => routes[edge] === undefined), node_params, sharedState);
+    const output = decision.outcome === 'timed_out'
+      ? task.timedOutText || DEFAULT_HUMAN_TIMED_OUT_TEXT
+      : task.rejectedText || DEFAULT_HUMAN_REJECTED_TEXT;
+    sharedState.messages.push({ role: 'assistant', content: output, id: randomUUID(), timestamp: Date.now() } as FlujoChatMessage);
+    sharedState.lastResponse = output;
+    return FINAL_RESPONSE_ACTION;
   }
 
   /** Take the first connection whose condition matches, or the only one when none has a condition. */

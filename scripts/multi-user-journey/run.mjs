@@ -161,8 +161,8 @@ export function teamStages(people) {
     { id: 'history-and-restore', who: 'anna', title: 'Versions names both, and Ben’s version comes back', steps: [
       click('tab', 'Versions'), see(`, ${anna.display}`), see(`, ${ben.display}`),
       // Newest first: Anna's text is in use, and Ben's is the first one that can come back.
-      click('button', 'Compare', { exact: true }), waitFor('dialog', 'compared with now'), see(BEN_TASK, { within: { role: 'dialog', name: 'compared with now' } }),
-      click('button', 'Use this version', { exact: true, within: { role: 'dialog', name: 'compared with now' } }),
+      click('button', 'Compare', { exact: true }), waitFor('dialog', 'Compare versions'), see(BEN_TASK, { within: { role: 'dialog', name: 'Compare versions' } }),
+      click('button', 'Use the version', { within: { role: 'dialog', name: 'Compare versions' } }),
       click('tab', 'Build'), see(BEN_TASK),
     ] },
     { id: 'ben-copies-into-team', who: 'ben', title: 'Ben copies an agent of his own into the team workspace, without his keys', steps: [

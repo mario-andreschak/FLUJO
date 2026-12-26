@@ -11,6 +11,9 @@ import type {
 } from '@/shared/types/flow/assistance';
 import {
   DEFAULT_VISUAL_GENERATION_DEPTH,
+  PLACES_TO_FINISH,
+  type LeftToDo,
+  type StartOfBuiltAgent,
   type StartVisualGenerationInput,
   type VisualGenerationAgent,
   type VisualGenerationDecision,
@@ -24,16 +27,20 @@ import { normalizeMaxTokens, type Model } from '@/shared/types/model';
 import { resolveModelAdapter, supportsLocalModelAuth } from '@/shared/types/model/provider';
 import {
   applyGenerationDefaults,
+  compileFlowSpec,
   type CompileIssue,
 } from '@/utils/shared/flowSpecCompiler';
+import { HUMAN_ROUTES } from '@/utils/shared/humanStep';
 import {
-  compileSimpleFlowSpec,
+  lowerSimpleFlowSpec,
   type SimpleFlowRoute,
   type SimpleFlowSpec,
 } from '@/utils/shared/simpleFlowSpec';
 import { validateFlow, type FlowValidationIssue } from '@/utils/shared/flowValidation';
 import { applyStepAgentSelections } from '@/utils/shared/flowAssistance';
+import { validateSchedule } from '@/backend/services/scheduler/triggers/schedule';
 import { gatherGenerationContext, type GenerationContext } from './generationContext';
+import { nodeToBuild, settingsFor, STEP_KIND_SCHEMA, STEP_SETTINGS_SCHEMA, stepKindOf } from './stepsToBuild';
 import {
   suggestAgentsForFlowStep,
   suggestToolsForFlowStep,
@@ -56,6 +63,7 @@ interface PendingSuggestions {
 }
 
 interface DraftStep extends VisualGenerationStep {
+  settings: ReturnType<typeof settingsFor>;
   acceptedAgents: Array<StepAgentSuggestion & { source: 'existing' | 'generated' }>;
 }
 
@@ -90,17 +98,20 @@ interface ControllerState {
   context: GenerationContext;
   storedFlows: Flow[];
   previewRevision: number;
+  start?: StartOfBuiltAgent;
+  leftToDo: LeftToDo[];
 }
 
 /** Tells one state of the draft from another. */
 function draftMark(state: ControllerState): string {
   const agents = [...state.agents.values()].map((agent) => ({ ...agent, pending: [...agent.pending.keys()] }));
-  return createHash('sha256').update(JSON.stringify([agents, state.installedServers])).digest('base64');
+  return createHash('sha256').update(JSON.stringify([agents, state.installedServers, state.start, state.leftToDo])).digest('base64');
 }
 
 function publicStep(step: DraftStep): VisualGenerationStep {
   return {
     id: step.id,
+    kind: step.kind,
     label: step.label,
     task: step.task,
     tools: [...step.tools],
@@ -180,17 +191,26 @@ function compilePreview(
   context: GenerationContext,
   modelId: string,
 ): { flow: Flow; processByStep: Map<string, string>; issues: CompileIssue[] } {
-  const compiled = compileSimpleFlowSpec(simpleSpec(agent, modelId), context.compile);
+  const { spec, issues } = lowerSimpleFlowSpec(simpleSpec(agent, modelId), context.compile);
+  const nodes = spec.nodes.map((node) => {
+    const step = agent.steps.find(({ id }) => id === node.key);
+    if (!step) return node;
+    return step.kind === 'process'
+      ? { ...node, ...step.settings }
+      : { key: node.key, label: node.label, ...nodeToBuild(step.kind, step.task, step.settings) };
+  });
+  const compiled = compileFlowSpec({ ...spec, nodes }, context.compile, { newSubflowDefaults: true });
   if (!compiled.flow) throw new Error(`Could not create a preview for ${agent.name}`);
   compiled.flow.id = agent.id;
   applyGenerationDefaults(compiled.flow);
   const processNodes = compiled.flow.nodes.filter((node) => node.type === 'process');
+  const processSteps = agent.steps.filter((step) => step.kind === 'process');
   const processByStep = new Map<string, string>();
-  agent.steps.forEach((step, index) => {
+  processSteps.forEach((step, index) => {
     const process = processNodes[index];
     if (process) processByStep.set(step.id, process.id);
   });
-  return { flow: compiled.flow, processByStep, issues: compiled.issues };
+  return { flow: compiled.flow, processByStep, issues: [...issues, ...compiled.issues] };
 }
 
 /**
@@ -313,7 +333,7 @@ function toolDefinitions(allowInstall: boolean): OpenAI.ChatCompletionFunctionTo
       type: 'function',
       function: {
         name: 'add_step',
-        description: 'Add one visible AI task to a draft agent. FLUJO returns real connected-tool and saved-agent suggestions for this step; decide them before adding another step.',
+        description: 'Add one visible step to a draft agent. For a process step FLUJO returns real connected-tool and saved-agent suggestions; decide them before adding another step.',
         parameters: {
           type: 'object',
           additionalProperties: false,
@@ -321,8 +341,10 @@ function toolDefinitions(allowInstall: boolean): OpenAI.ChatCompletionFunctionTo
           properties: {
             agentId: { type: 'string' },
             stepId: { type: 'string' },
+            kind: STEP_KIND_SCHEMA,
             label: { type: 'string' },
             task: { type: 'string' },
+            settings: STEP_SETTINGS_SCHEMA,
           },
         },
       },
@@ -384,6 +406,7 @@ function toolDefinitions(allowInstall: boolean): OpenAI.ChatCompletionFunctionTo
             stepId: { type: 'string' },
             label: { type: 'string' },
             task: { type: 'string' },
+            settings: STEP_SETTINGS_SCHEMA,
           },
         },
       },
@@ -392,7 +415,7 @@ function toolDefinitions(allowInstall: boolean): OpenAI.ChatCompletionFunctionTo
       type: 'function',
       function: {
         name: 'set_routes',
-        description: 'Set non-linear routes for an agent. Omit this tool for the default linear step order.',
+        description: 'Set non-linear routes for an agent, all of them at once. Omit this tool for the default linear step order. From a human step humanOutcome says for which answer a route is: without a route for rejected a no ends the run.',
         parameters: {
           type: 'object',
           additionalProperties: false,
@@ -419,9 +442,45 @@ function toolDefinitions(allowInstall: boolean): OpenAI.ChatCompletionFunctionTo
                       negate: { type: 'boolean' },
                     },
                   },
+                  humanOutcome: { type: 'string', enum: HUMAN_ROUTES },
                 },
               },
             },
+          },
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'set_start',
+        description: 'Make the root agent start by itself: at certain times (schedule), when a website changes (url-watch) or when files in a folder change (file-watch).',
+        parameters: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['type', 'message'],
+          properties: {
+            type: { type: 'string', enum: ['schedule', 'url-watch', 'file-watch'] },
+            cron: { type: 'string', description: 'For schedule and url-watch: when, as a cron pattern on the clock of the person, such as "0 8 * * *" for every day at 8:00.' },
+            url: { type: 'string', description: 'For url-watch.' },
+            path: { type: 'string', description: 'For file-watch: the folder or file.' },
+            message: { type: 'string', description: 'What the agent is told at every start, in the language of the person.' },
+          },
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'leave_to_person',
+        description: 'Name something the person asked for that you could not build, so they can do it by hand. One call for each thing.',
+        parameters: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['text', 'place'],
+          properties: {
+            text: { type: 'string', description: 'One short, plain sentence in the language of the person: what is missing and what to do, such as "Gmail is not connected yet. Connect it, then give it to the step “Read refunds”."' },
+            place: { type: 'string', enum: PLACES_TO_FINISH, description: 'Where they do it: apps, ais, automations, or the steps of this agent.' },
           },
         },
       },
@@ -487,17 +546,19 @@ Build the user's workflow incrementally. Every successful tool action is rendere
 RULES:
 1. Never emit ReactFlow JSON or a complete FlowSpec. Perform the work only with the supplied tools.
 2. Create exactly one root agent, then add one visible step at a time.
-3. After add_step, inspect its exact connected-tool and saved-agent suggestions and call decide_suggestions before continuing. Accept only suggestions that materially help; reject the rest with a short factual reason.
+3. Choose the kind of each step. When the person wants to be asked, to approve or to check something, add a human step at that place; never replace it by an instruction to an AI. After adding a process step, inspect its exact connected-tool and saved-agent suggestions and call decide_suggestions before continuing. Accept only suggestions that materially help; reject the rest with a short factual reason.
 4. Create a new helper with create_agent when work is independently understandable, needs its own context/tools, or is genuinely reusable. A helper must reference the parent process step that calls it.
 5. The user permits at most ${state.maxDepth} nested helper level(s), with the root at level 0. Decide the useful depth yourself; never add nesting just to approach the limit.
 6. Build and finish a child before completing its parent. Never create parent/child cycles.
-7. Keep each agent minimal and make every task directly executable. The selected model ${state.modelId} runs every process step.
+7. Keep each agent minimal and make every task directly executable. The default AI ${state.modelId} runs every process step whose settings name no other model. When the person asks for different AIs, for a second AI or for an AI by name, set the model of those steps to another one from AVAILABLE MODELS.
 8. Simple agents are linear by default. Use set_routes only for meaningful branches or conditional paths.
 9. Marketplace search is allowed. ${state.allowInstall
     ? 'The user opted into connector installation for this session, so install_mcp_server is available when a missing capability is essential.'
     : 'Installation is not allowed. Never reference an unconfigured server; a marketplace result may only be noted as unavailable.'}
 10. Call finish_agent for every agent, deepest first. Then call finish_session. If validation reports errors, repair them and call finish_session once more.
-11. Do not stop at advice, prose, or a plan. Continue until finish_session succeeds.
+11. When the person says when or how often it should run, or what should start it, call set_start. FLUJO then makes the automation.
+12. Build everything the person asked for. Whatever you cannot build, because an app or a second AI is not connected or FLUJO offers no way, name with leave_to_person; never leave it out silently.
+13. Do not stop at advice, prose, or a plan. Continue until finish_session succeeds.
 
 CURRENT REAL BUILDING BLOCKS:
 ${context.catalog}`;
@@ -522,7 +583,8 @@ function normalizeRoutes(agent: DraftAgent, value: unknown): SimpleFlowRoute[] {
         ...(rawWhen.negate === true ? { negate: true } : {}),
       };
     }
-    return [{ from, to, ...(when ? { when } : {}) }];
+    const humanOutcome = HUMAN_ROUTES.find((answer) => answer === entry.humanOutcome);
+    return [{ from, to, ...(when ? { when } : {}), ...(humanOutcome ? { humanOutcome } : {}) }];
   });
 }
 
@@ -625,6 +687,8 @@ async function compileSession(
       isRunnable: errorCount === 0,
     },
     attempts: state.attempts,
+    ...(state.start ? { start: state.start } : {}),
+    leftToDo: state.leftToDo,
     installedServers: state.installedServers,
   };
 }
@@ -641,6 +705,26 @@ async function autoRejectPending(state: ControllerState, emit: Emit): Promise<vo
       agent.pending.delete(stepId);
     }
   }
+}
+
+/** What does not fit about a step, such as an AI that is not there, for the AI to set right at once. */
+function problemsOf(state: ControllerState, agent: DraftAgent, step: DraftStep): { problems?: string[] } {
+  const problems = compilePreview(agent, state.context, state.modelId).issues.filter(({ nodeKey }) => nodeKey === step.id).map(({ message }) => message);
+  return problems.length ? { problems } : {};
+}
+
+function startOf(args: Record<string, unknown>): StartOfBuiltAgent {
+  const [message, cron, url, path] = [args.message, args.cron, args.url, args.path].map((value) => typeof value === 'string' ? value.trim() : '');
+  if (args.type === 'file-watch') {
+    if (!path) throw new Error('file-watch needs the path of a folder or file.');
+    return { type: args.type, path, message };
+  }
+  if (args.type !== 'schedule' && args.type !== 'url-watch') throw new Error('The type is schedule, url-watch or file-watch.');
+  const { valid, error } = validateSchedule(cron);
+  if (!cron || !valid) throw new Error(`"${cron}" is not a cron pattern: ${error ?? 'it is empty'}.`);
+  if (args.type === 'schedule') return { type: args.type, cron, message };
+  if (!URL.canParse(url)) throw new Error('url-watch needs the full address of the website.');
+  return { type: args.type, cron, url, message };
 }
 
 async function executeAction(
@@ -708,8 +792,11 @@ async function executeAction(
     for (let suffix = 2; agent.steps.some((step) => step.id === stepId); suffix += 1) stepId = `${baseId}_${suffix}`;
     const task = typeof args.task === 'string' ? args.task.trim() : '';
     if (!task) throw new Error('A step needs a non-empty task.');
+    const kind = stepKindOf(args.kind) ?? 'process';
     const step: DraftStep = {
       id: stepId,
+      kind,
+      settings: settingsFor(kind, args.settings),
       label: cleanName(args.label, `Step ${agent.steps.length + 1}`),
       task,
       tools: [],
@@ -720,6 +807,7 @@ async function executeAction(
     emit({ type: 'agent-focused', agentId: agent.id });
     emit({ type: 'step-added', agentId: agent.id, step: publicStep(step) });
     emitAgentPreview(state, agent, emit);
+    if (kind !== 'process') return { ok: true, agentId: agent.id, stepId: step.id, ...problemsOf(state, agent, step) };
     emit({ type: 'activity', agentId: agent.id, stepId: step.id, message: `Checking connected capabilities for “${step.label}”…` });
     const pending = await suggestionsForStep(state, agent, step);
     agent.pending.set(step.id, pending);
@@ -734,6 +822,7 @@ async function executeAction(
       ok: true,
       agentId: agent.id,
       stepId: step.id,
+      ...problemsOf(state, agent, step),
       toolSuggestions: pending.tools.suggestions,
       savedAgentSuggestions: pending.agents.suggestions,
       instruction: 'Call decide_suggestions for this exact step before continuing.',
@@ -792,10 +881,11 @@ async function executeAction(
     const step = getStep(agent, args.stepId);
     if (typeof args.label === 'string' && args.label.trim()) step.label = cleanName(args.label, step.label);
     if (typeof args.task === 'string' && args.task.trim()) step.task = args.task.trim();
+    step.settings = { ...step.settings, ...settingsFor(step.kind, args.settings) };
     emit({ type: 'agent-focused', agentId: agent.id });
     emit({ type: 'step-updated', agentId: agent.id, step: publicStep(step) });
     emitAgentPreview(state, agent, emit);
-    return { ok: true, step: publicStep(step) };
+    return { ok: true, step: publicStep(step), ...problemsOf(state, agent, step) };
   }
 
   if (name === 'set_routes') {
@@ -805,6 +895,19 @@ async function executeAction(
     emit({ type: 'routes-updated', agentId: agent.id, routes: agent.routes });
     emitAgentPreview(state, agent, emit);
     return { ok: true, routes: agent.routes };
+  }
+
+  if (name === 'set_start') {
+    state.start = startOf(args);
+    return { ok: true, start: state.start };
+  }
+
+  if (name === 'leave_to_person') {
+    const text = typeof args.text === 'string' ? args.text.trim() : '';
+    const place = PLACES_TO_FINISH.find((known) => known === args.place);
+    if (!text || !place) throw new Error(`Say what is missing in "text", and where it is done in "place": ${PLACES_TO_FINISH.join(', ')}.`);
+    if (!state.leftToDo.some((item) => item.text === text)) state.leftToDo.push({ text, place });
+    return { ok: true };
   }
 
   if (name === 'finish_agent') {
@@ -1024,6 +1127,7 @@ export async function generateFlowVisually(
     context,
     storedFlows,
     previewRevision: 0,
+    leftToDo: [],
   };
   emit({
     type: 'session-started',

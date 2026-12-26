@@ -77,8 +77,8 @@ import {
 } from '@/backend/execution/flow/executionAuthority';
 import { createLiveToolApproval, mayAskPerson } from '@/backend/execution/flow/toolApprovalGate';
 import { keepMessage, upsertMessageById } from '@/backend/execution/flow/conversationMessages';
-import { normaliseOllamaRoot, withOllamaLock, getLoadedModel, setLoadedModel } from '@/backend/services/ollama/modelRegistry';
-import { unloadModel } from '@/backend/services/ollama';
+import { oneOllamaModelAtATime } from './oneOllamaModelAtATime';
+import { tellWhoAnswers } from './tellWhoAnswers';
 import { v4 as uuidv4 } from 'uuid'; // Import uuid
 import { classifyStatisticsError, credentialFingerprint } from '@/backend/services/statistics';
 import { newStatisticsInvocationId } from '@/backend/services/statistics/metadata';
@@ -666,13 +666,6 @@ export class ModelHandler {
       // --- Prepare the exact request being sent ---
       log.debug('[ModelHandler.generateCompletion] Sending request via adapter', { adapter: model.adapter || 'openai', model: model.name });
 
-      // --- Auto-unload Ollama: resolve the root URL once, before the attempt
-      // closure captures it.  The lock is per root URL so parallel fan-out
-      // lanes that target DIFFERENT servers are not serialised. ---
-      const autoUnloadOllama = !ownerBound && model.provider === 'ollama' && Boolean(model.baseUrl);
-      const ollamaRootForUnload = autoUnloadOllama && model.baseUrl
-        ? normaliseOllamaRoot(model.baseUrl)
-        : null;
       let opaqueCredentialId = await credentialFingerprint(decryptedApiKey).catch(() => undefined);
       let routingModel = model;
       // One LOGICAL provider call; every retry below reuses this invocation id
@@ -821,15 +814,6 @@ export class ModelHandler {
           let media: ModelMediaPart[] | undefined;
           let contextUsage: ModelCallResult['contextUsage'];
           try {
-            // --- Auto-unload Ollama (opt-in feature, issue #242) ---
-            // When enabled and this is an Ollama model, wrap the completion
-            // inside a per-URL async lock so that:
-            //   1. Concurrent fan-out lanes on the SAME Ollama server are
-            //      serialised (prevents race on the loaded-model registry).
-            //   2. If a DIFFERENT model was the last to run on this server,
-            //      issue an explicit keep_alive:0 unload before loading the
-            //      new one — freeing VRAM on GPU-constrained hardware.
-            // When disabled (default), zero overhead: falls straight through.
             const issueCompletion = async () => {
               const hydratedMessages = await hydrateRunResourceMedia(
                 attemptMessages,
@@ -903,6 +887,7 @@ export class ModelHandler {
               onRoutingModel: async (member: Model) => {
                 routingModel = member;
                 opts?.onModelRouted?.(member.id);
+                tellWhoAnswers(opts, member);
                 const key = await modelService.resolveAndDecryptApiKey(member.ApiKey);
                 opaqueCredentialId = await credentialFingerprint(key ?? '').catch(() => undefined);
               },
@@ -1072,7 +1057,10 @@ export class ModelHandler {
               // lease/generation at the final dispatch boundary for EVERY
               // attempt, including bounded retries and summary calls.
               if (modelStepContext) await assertExecutionExtensionCurrent(modelStepContext);
-              if (!model.fallbackPolicy) await opts?.beforeModelDispatch?.();
+              if (!model.fallbackPolicy) {
+                await opts?.beforeModelDispatch?.();
+                tellWhoAnswers(opts, model);
+              }
               const nativeResult = await withTurnServersHeld(opts?.toolNameMap, () => (opts?.onModelDelta && adapter.createStreamCompletion
                 ? adapter.createStreamCompletion(input)
                 : adapter.createCompletion(input)));
@@ -1086,27 +1074,12 @@ export class ModelHandler {
               return nativeResult;
             };
 
-            if (autoUnloadOllama && ollamaRootForUnload) {
-              ({ completion: chatCompletion, transcript, liveMessageId, media, contextUsage, providerMetadata } = await withOllamaLock(
-                ollamaRootForUnload,
-                async () => {
-                  const prev = getLoadedModel(ollamaRootForUnload);
-                  if (prev && prev !== model.name) {
-                    await opts?.beforeModelDispatch?.();
-                    log.info(
-                      `[ModelHandler] Auto-unloading Ollama model "${prev}" to free VRAM for "${model.name}" on ${ollamaRootForUnload}`
-                    );
-                    await unloadModel(ollamaRootForUnload, prev);
-                  }
-                  const res = await issueCompletion();
-                  await assertFlowExecutionCurrent(opts?.durableContext ?? {});
-                  setLoadedModel(ollamaRootForUnload, model.name);
-                  return res;
-                }
-              ));
-            } else {
-              ({ completion: chatCompletion, transcript, liveMessageId, media, contextUsage, providerMetadata } = await issueCompletion());
-            }
+            ({ completion: chatCompletion, transcript, liveMessageId, media, contextUsage, providerMetadata } = ownerBound
+              ? await issueCompletion()
+              : await oneOllamaModelAtATime(model, issueCompletion, {
+                beforeUnload: opts?.beforeModelDispatch,
+                beforeNoting: () => assertFlowExecutionCurrent(opts?.durableContext ?? {}),
+              }));
           } finally {
             // Native terminalization remains part of the cancellable original
             // invocation. Keep Stop polling through its durable release write.

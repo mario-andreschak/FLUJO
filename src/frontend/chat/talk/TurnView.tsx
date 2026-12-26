@@ -1,6 +1,7 @@
 'use client';
 
 import { Fragment, memo, useMemo, useState, type ReactNode } from 'react';
+import compact from 'lodash/compact';
 import partition from 'lodash/partition';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDuration } from '@/frontend/hooks/useDuration';
@@ -52,6 +53,11 @@ function WorkLine({ turn, isOpen, onToggle }: { turn: TalkTurn; isOpen: boolean;
 
 const isWaiting = ({ retryAt, waitsFor }: ChatRun) => retryAt !== undefined || waitsFor !== undefined;
 
+/** In the work of an agent: its step, when it has several, and the AI that step asks. */
+function whoWorks({ at, answeredBy }: ChatRun): string[] {
+  return at && answeredBy?.kind === 'agent' ? compact([answeredBy.steps?.[at.step], at.ai]) : [];
+}
+
 /** What the AI does when no step and no text says it. */
 function WorkNow({ run, isStopping, isAfterText }: { run: ChatRun; isStopping: boolean; isAfterText: boolean }) {
   const i18n = useI18n();
@@ -61,7 +67,7 @@ function WorkNow({ run, isStopping, isAfterText }: { run: ChatRun; isStopping: b
       className={`${styles.step} ${styles.now} ${isAfterText && !isStopping && !isWaiting(run) ? styles.late : ''}`}
     >
       <span className={styles.mark} aria-hidden="true"><span className={styles.ring} /></span>
-      {isStopping ? i18n.t('chat.talk.stopping') : waitsWords(run, i18n) ?? i18n.t('chat.talk.thinking')}
+      {isStopping ? i18n.t('chat.talk.stopping') : waitsWords(run, i18n) ?? [...whoWorks(run), i18n.t('chat.talk.thinking')].join(' · ')}
     </div>
   );
 }
@@ -85,7 +91,7 @@ interface TurnViewProps {
 }
 
 /** Cards that need nobody are lines of a list. */
-const lines = new Set<TalkSlot['kind']>(['answered', 'workflow', 'team', 'checklist', 'summary']);
+const lines = new Set<TalkSlot['kind']>(['answered', 'workflow', 'team', 'checklist', 'summary', 'stand-in']);
 
 function isLine(part: TalkPart): boolean {
   return part.kind === 'slot' && lines.has(part.slot.kind);

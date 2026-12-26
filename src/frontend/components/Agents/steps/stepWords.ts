@@ -3,7 +3,7 @@ import type { Translator } from '@/frontend/i18n/core';
 import { shownServerName } from '@/frontend/utils/shownServerName';
 import type { FlowNode, NodeType } from '@/shared/types/flow';
 import { readPrompt } from '@/utils/shared/handoffPrompt';
-import { ownStepName } from '@/utils/shared/stepNames';
+import { kindOfGivenName, ownStepName } from '@/utils/shared/stepNames';
 
 export type StepData = FlowNode['data'];
 export type Words = Pick<ReturnType<typeof useI18n>, 't' | 'formatList'>;
@@ -32,6 +32,13 @@ const ownName = ({ data }: Pick<FlowNode, 'data'>) => ownStepName(data.label);
 
 export const stepName = (step: Pick<FlowNode, 'data'>, t: Translator, apps: NamedApps | undefined): string =>
   nameOfApp(step, apps) || ownName(step) || kindName(step.data.type, t);
+
+/** The name a step was saved under, as it is shown to a person. */
+export function shownName(saved: string, t: Translator, apps: NamedApps | undefined): string {
+  const given = kindOfGivenName(saved);
+  if (given) return kindName(given, t);
+  return apps?.some(({ name }) => name === saved) ? shownServerName(apps, saved) : saved;
+}
 
 export const hasOwnName = (step: Pick<FlowNode, 'data'>) => ownName(step) !== '';
 
