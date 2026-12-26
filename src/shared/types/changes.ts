@@ -8,6 +8,8 @@ export const CHANGE_TOPICS = [
   'agents', 'allowance', 'automations', 'chats',
   // FLUJO ends now, and starts again only for the computer it runs on.
   'closed',
+  // An app started or stopped, its tools were counted, or its installation went on. Its settings are the same.
+  'connections',
   // Cloud machines being made, and what linked machines and provider accounts said last.
   'fleet',
   'goals',

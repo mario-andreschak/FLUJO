@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { LOCALE_STORAGE_KEY } from '@/frontend/i18n';
+import { resetMultiUserModeCache, signedInPerson } from '@/frontend/services/sharedItems';
 import UserAccountsSettings from '@/frontend/components/Settings/UserAccountsSettings';
 
 const PASSWORD = 'a long enough test password';
@@ -36,7 +37,7 @@ const fillIn = (label: string, value: string) => fireEvent.change(screen.getByLa
 
 jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
 
-beforeEach(() => { jest.clearAllMocks(); global.fetch = fetchMock; window.history.replaceState(null, '', '/settings'); localStorage.clear(); });
+beforeEach(() => { jest.clearAllMocks(); resetMultiUserModeCache(); global.fetch = fetchMock; window.history.replaceState(null, '', '/settings'); localStorage.clear(); });
 afterAll(() => { global.fetch = originalFetch; });
 
 test('while multi-user mode is off it explains the option and turns it on with the form values', async () => {
@@ -57,6 +58,17 @@ test('while multi-user mode is off it explains the option and turns it on with t
   await waitFor(() => expect(reloadPage).toHaveBeenCalledTimes(1));
   expect(turnOn).toHaveBeenCalledWith({ enabled: true, name: 'ada', displayName: 'Ada', password: PASSWORD });
   expect(fetchMock).toHaveBeenCalledWith('/api/accounts/mode', expect.objectContaining({ method: 'POST', credentials: 'same-origin' }));
+});
+
+test('asks only once who is signed in when the page has just asked, and again after a change', async () => {
+  const session = jest.fn(() => answer(200, { mode: 'off', user: null }));
+  serve({ 'GET /api/accounts/session': session });
+  expect(await signedInPerson()).toBeUndefined();
+  render(<UserAccountsSettings reloadPage={jest.fn()} />);
+  expect(await screen.findByLabelText('Your sign-in name')).toBeInTheDocument();
+  expect(session).toHaveBeenCalledTimes(1);
+  await signedInPerson();
+  expect(session).toHaveBeenCalledTimes(2);
 });
 
 test('does not send a password that is too short or not repeated the same', async () => {
