@@ -402,6 +402,7 @@ function take(index: ConversationIndex, news: ConversationNews): void {
       index.activity.delete(id);
       changed(index, id);
       break;
+    case 'run:held':
     case 'run:begins':
     case 'run:awaiting_approval':
     case 'run:awaiting_question':

@@ -1,8 +1,10 @@
 import { createLogger } from '@/utils/logger';
 import type { MCPServerConfig, MCPServiceResponse, MCPToolResponse } from '@/shared/types/mcp';
+import type { MissingApp } from '@/shared/types/mcp/missingApp';
 import type { ToolListAudience } from '@/backend/services/mcp/appsProtocol';
 import { isProtectedExecutionServer } from '@/backend/execution/extensions';
 import type { MCPNodeReference, ToolDefinition } from '../types';
+import type { MCPNodeProcessingInput } from '../types/toolHandler';
 import { encodeToolName } from '../handlers/toolNamespace';
 import { ToolHandler } from '../handlers/ToolHandler';
 import { addLoadedDeferredTools } from './planStepTools';
@@ -266,16 +268,16 @@ export async function executeRegisterTools(
 /**
  * Resolve `SharedState.learnedTools` into concrete `ToolDefinition`s using the
  * standard `ToolHandler.processMCPNodes` pipeline, while skipping tools already
- * statically bound on the step and tolerating servers that later went offline
- * or were disabled so a stale learned server never bricks an existing chat.
+ * statically bound on the step. The step goes on without servers that cannot be
+ * used right now, and gets to know which ones these are.
  */
 export async function resolveLearnedToolsForStep(
   learnedTools: readonly LearnedToolEntry[] | undefined,
   existingTools: readonly ToolDefinition[],
   existingMcpNodes: readonly MCPNodeReference[],
-  service: Pick<RegisterToolsService, 'loadServerConfigs'>,
-): Promise<{ tools: ToolDefinition[]; mcpNodes: MCPNodeReference[] }> {
-  if (!learnedTools?.length) return { tools: [], mcpNodes: [] };
+  step: Omit<MCPNodeProcessingInput, 'mcpNodes'> = {},
+): Promise<{ tools: ToolDefinition[]; mcpNodes: MCPNodeReference[]; missingApps: MissingApp[] }> {
+  if (!learnedTools?.length) return { tools: [], mcpNodes: [], missingApps: [] };
 
   const alreadyBoundPairs = new Set(
     existingTools
@@ -289,31 +291,14 @@ export async function resolveLearnedToolsForStep(
       .filter((name): name is string => Boolean(name)),
   );
 
-  let enabledServers: Set<string> | undefined;
-  if (service.loadServerConfigs) {
-    try {
-      const configs = await service.loadServerConfigs();
-      if (Array.isArray(configs)) {
-        enabledServers = new Set(
-          configs.filter((config) => !config.disabled).map((config) => config.name),
-        );
-      }
-    } catch (error) {
-      log.warn('Could not load server configs while resolving learned tools', error);
-    }
-  }
-
   const resolvedTools: ToolDefinition[] = [];
   const addedNodes: MCPNodeReference[] = [];
+  const missingApps: MissingApp[] = [];
 
   for (const entry of learnedTools) {
     if (!entry?.server || !Array.isArray(entry.tools) || entry.tools.length === 0) continue;
     const server = entry.server;
     if (isProtectedExecutionServer(server)) continue;
-    if (enabledServers && !enabledServers.has(server)) {
-      log.debug(`Skipping learned tools for unavailable/disabled server ${server}`);
-      continue;
-    }
     const missingTools = entry.tools.filter((tool) => !alreadyBoundPairs.has(`${server}\0${tool}`));
     if (missingTools.length === 0) continue;
 
@@ -325,9 +310,13 @@ export async function resolveLearnedToolsForStep(
       },
     };
     try {
-      const result = await ToolHandler.processMCPNodes({ mcpNodes: [virtualNode] });
+      const result = await ToolHandler.processMCPNodes({ ...step, mcpNodes: [virtualNode] });
       if (!result.success) {
         log.warn(`Could not resolve learned tools for server ${server}: ${result.error.message}`);
+        continue;
+      }
+      if (result.value.missingApps?.length) {
+        missingApps.push(...result.value.missingApps);
         continue;
       }
       for (const tool of result.value.availableTools) {
@@ -349,7 +338,7 @@ export async function resolveLearnedToolsForStep(
     }
   }
 
-  return { tools: resolvedTools, mcpNodes: addedNodes };
+  return { tools: resolvedTools, mcpNodes: addedNodes, missingApps };
 }
 
 /** Tool-loading callbacks wired into ModelHandler.processToolCalls / approval resume. */

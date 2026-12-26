@@ -1,12 +1,15 @@
 import { createReadStream, promises as fs } from 'node:fs';
 import path from 'node:path';
+import { CREDENTIAL_STORES, StorageKey } from '@/shared/types/storage';
 import { getWorkspaceDbDir } from '@/utils/workspace';
+import { decryptLegacy, open, SECRET_PURPOSE, type Keyring } from './format';
 
 /**
  * Stored secrets are `encrypted:` values or bare v2 envelopes such as OAuth
  * tokens and MCP task payloads (see `seal` in ./format).
  */
 const CIPHERTEXT = /"encrypted:|v2:[0-9a-f]{24}:[0-9a-f]{32}:/;
+const VALUES = /"(?:encrypted:)?(v2:[0-9a-f]{24}:[0-9a-f]{32}:[A-Za-z0-9+/=]*)"|"encrypted:([0-9a-f]{32}:[A-Za-z0-9+/=]+)"/g;
 /** Longer than the longest marker, so a marker split between two reads is still found. */
 const CARRY = 96;
 /** Lock checks run often; a fixed or removed file is noticed within this time. */
@@ -37,21 +40,66 @@ async function fileHoldsCiphertext(file: string): Promise<boolean> {
   }
 }
 
-async function search(directory: string, workspaceRoot: string): Promise<string | null> {
+/** The key file, also a damaged or half-written one, holds a key and nothing the person saved. */
+const isKeyFile = (name: string) => name.startsWith(`${StorageKey.ENCRYPTION_KEY}.json`);
+
+/** Every file with an encrypted secret; those right in the folder, where the settings are, come before its subfolders. */
+async function* filesWithCiphertext(directory: string): AsyncGenerator<string> {
   let entries;
   try { entries = await fs.readdir(directory, { withFileTypes: true }); }
-  catch (error) { if (missing(error)) return null; throw error; }
+  catch (error) { if (missing(error)) return; throw error; }
+  // Dirent types come from lstat, so links are neither files nor directories here.
   for (const entry of entries) {
     const target = path.join(directory, entry.name);
-    // Dirent types come from lstat, so links are neither files nor directories here.
-    if (entry.isDirectory()) {
-      const found = await search(target, workspaceRoot);
-      if (found) return found;
-    } else if (entry.isFile() && await fileHoldsCiphertext(target)) {
-      return path.relative(workspaceRoot, target).split(path.sep).join('/');
+    if (entry.isFile() && !isKeyFile(entry.name) && await fileHoldsCiphertext(target)) yield target;
+  }
+  for (const entry of entries) if (entry.isDirectory()) yield* filesWithCiphertext(path.join(directory, entry.name));
+}
+
+async function search(db: string): Promise<string | null> {
+  for await (const file of filesWithCiphertext(db)) return path.relative(path.dirname(db), file).split(path.sep).join('/');
+  return null;
+}
+
+async function secretsIn(file: string): Promise<string[]> {
+  const text = await fs.readFile(file, 'utf8').catch((error: unknown) => { if (missing(error)) return ''; throw error; });
+  return [...text.matchAll(VALUES)].map(([, current, legacy]) => current ?? legacy);
+}
+
+function opens(secret: string, ring: Keyring): boolean {
+  try {
+    if (secret.startsWith('v2:')) open(secret, ring.activeKey, SECRET_PURPOSE);
+    else if (ring.legacyKey) decryptLegacy(secret, ring.legacyKey);
+    else return false;
+    return true;
+  } catch { return false; }
+}
+
+/**
+ * Whether these keys belong to what this workspace has saved. The old format proves nothing by one value that opens, so
+ * where nothing newer is saved, all of them have to open.
+ */
+export async function opensStoredSecret(ring: Keyring): Promise<boolean> {
+  let areAllOld = true;
+  let doAllOpen = true;
+  let isAnything = false;
+  for await (const file of filesWithCiphertext(getWorkspaceDbDir())) {
+    for (const secret of await secretsIn(file)) {
+      const isOld = !secret.startsWith('v2:');
+      const isOpen = opens(secret, ring);
+      if (!isOld && isOpen) return true;
+      isAnything = true;
+      areAllOld &&= isOld;
+      doAllOpen &&= isOpen;
     }
   }
-  return null;
+  return isAnything && areAllOld && doAllOpen;
+}
+
+/** Whether a saved key or password of an AI model, an app or a shared value does not open with these keys, or with none. */
+export async function holdsLostSecret(ring: Keyring | null): Promise<boolean> {
+  const stores = await Promise.all(CREDENTIAL_STORES.map(store => secretsIn(path.join(getWorkspaceDbDir(), `${store}.json`))));
+  return stores.flat().some(secret => !ring || !opens(secret, ring));
 }
 
 /**
@@ -61,12 +109,13 @@ async function search(directory: string, workspaceRoot: string): Promise<string 
  */
 export function findStoredCiphertext(options: { fresh?: boolean } = {}): Promise<string | null> {
   const db = getWorkspaceDbDir();
+  if (options.fresh) return search(db);
   const checks = global.__flujo_stored_ciphertext_checks ??= new Map();
   const now = Date.now();
   for (const [key, check] of checks) if (now - check.checkedAt >= RECHECK_MS) checks.delete(key);
   const cached = checks.get(db);
-  if (cached && !options.fresh) return cached.result;
-  const check: Check = { checkedAt: now, result: search(db, path.dirname(db)) };
+  if (cached) return cached.result;
+  const check: Check = { checkedAt: now, result: search(db) };
   checks.set(db, check);
   check.result.catch(() => { if (checks.get(db) === check) checks.delete(db); });
   return check.result;

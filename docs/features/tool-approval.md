@@ -130,19 +130,24 @@ The gate never says yes on its own.
 
 ## Automations and the approval inbox
 
-An automation sets the gate once, when it creates its conversation:
-`approvalPolicy: auto` means "Don’t ask", `pause` and `fail` mean "Ask first". After
+The form of an automation offers the same three choices as a chat, under "When it
+asks you". They count for an agent with memory too. An automation nobody changes
+keeps what it has. It sets the gate once, when it creates its conversation; after
 that the conversation's saved choice decides.
 
-| Run | A call that needs approval |
+| Choice | `approvalPolicy` | A call that needs approval |
+|---|---|---|
+| **Don’t ask** | `auto` (also when left out) | Runs, except where a step of the agent asks for approval itself: that waits |
+| **Ask when it matters** | `matters` | A call that matters waits under "Needs you" and in the approval inbox (`GET /api/approvals`). Everything else runs. |
+| **Ask first** | `pause` | Every call waits there |
+
+| Any other run | A call that needs approval |
 |---|---|
-| `approvalPolicy: pause` | Waits in the approval inbox (`GET /api/approvals`) |
-| `approvalPolicy: fail` | The run fails with `approval_required`. The tool does not run. |
+| `approvalPolicy: fail`, which only programs set | The run fails with `approval_required`. The tool does not run. |
 | Any other run that is not saved, such as the agent that checks a trigger | The run fails with `approval_required`. The tool does not run. |
 
 Where this computer asks in every chat, an agent another program starts as a tool
-is saved first, so its question waits in its chat. An automation has no "Ask when it
-matters" of its own yet.
+is saved first, so its question waits in its chat.
 
 `GET /api/approvals` lists each waiting batch with an `approvalId`. Send the
 decision to `POST /api/approvals/{approvalId}` with

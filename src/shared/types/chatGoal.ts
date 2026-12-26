@@ -9,7 +9,7 @@ export type ChatGoalState = 'active' | 'paused' | 'achieved';
  * Why a goal waits. Only `person` (typed `/goal pause`) needs `/goal resume`;
  * after any other reason the person's next message lets the goal go on.
  */
-export type ChatGoalPauseReason = 'person' | 'stopped' | 'no_progress' | 'blocked' | 'error';
+export type ChatGoalPauseReason = 'person' | 'stopped' | 'nobody' | 'no_progress' | 'blocked' | 'error';
 
 export interface ChatGoalPause {
   reason: ChatGoalPauseReason;
@@ -23,12 +23,17 @@ export interface ChatGoalTurn {
   messageId: string;
   round: number;
   startedAt: number;
+  /** The agent with memory that has the turn in its inbox. */
+  inboxOf?: string;
 }
 
 export interface ChatGoal {
   id: string;
   conversationId: string;
   text: string;
+  /** The person who set it, and the linked machine if one did. */
+  startedBy?: string;
+  linkedMachine?: string;
   state: ChatGoalState;
   createdAt: number;
   updatedAt: number;
@@ -63,4 +68,4 @@ export interface ChatGoalUpdate extends ChatGoalResponse {
 export type ChatGoalAction = 'pause' | 'resume';
 
 /** Why the goal route refused, so the chat can say it in its own words. */
-export type ChatGoalRefusal = 'persona_owned' | 'read_only' | 'protected' | 'not_found' | 'invalid_text' | 'no_goal';
+export type ChatGoalRefusal = 'protected' | 'not_found' | 'invalid_text' | 'no_goal';

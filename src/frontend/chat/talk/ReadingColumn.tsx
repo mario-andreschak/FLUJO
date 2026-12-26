@@ -6,6 +6,7 @@ import ArrowDownwardRounded from '@mui/icons-material/ArrowDownwardRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useBatchedCallback } from '@/frontend/hooks/timing';
 import { useLatest } from '@/frontend/hooks/useLatest';
+import { isHeldBeforeItBegan } from '@/shared/chatRun';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatRun, Matter, MessagePage } from '@/shared/types/chatPage';
 import type { OwnMessage, ReadingPlace } from '../store';
@@ -69,14 +70,15 @@ export function ReadingColumn(props: ReadingColumnProps) {
   const scroll = useRef<TalkScroll>(undefined);
 
   const [keepTurns] = useState(createTurnKeeper);
+  const isHeld = Boolean(own?.length) && isHeldBeforeItBegan(run);
   const loaded = useMemo(
-    () => keepTurns(pages, run, matters?.filter(({ helper, chat }) => (helper ?? chat) === chatId)),
-    [keepTurns, pages, run, matters, chatId],
+    () => keepTurns(pages, isHeld ? undefined : run, matters?.filter(({ helper, chat }) => (helper ?? chat) === chatId)),
+    [keepTurns, pages, run, isHeld, matters, chatId],
   );
   const turns = useMemo(() => own?.length ? [...loaded, ...own.map(turnOfOwn)] : loaded, [loaded, own]);
   const spokeBefore = useMemo(() => spokeBeforeEach(turns), [turns]);
   const isNewDay = useMemo(() => daysBetween(turns), [turns]);
-  const live = loaded.at(-1)?.live ? loaded.at(-1) : undefined;
+  const live = isHeld ? turns.at(-1) : loaded.at(-1)?.live ? loaded.at(-1) : undefined;
   const hasEnd = pages.at(-1)?.after === undefined;
   const isWaiting = Boolean(matters?.length);
 

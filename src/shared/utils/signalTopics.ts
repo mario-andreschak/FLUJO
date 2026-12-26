@@ -15,9 +15,6 @@
 
 import type { Flow, FlowNode } from '@/shared/types/flow/flow';
 
-/** Default recursion cap when walking the static subflow tree. */
-export const DEFAULT_MAX_TOPIC_DEPTH = 10;
-
 /** One flow that can emit a given topic. */
 export interface TopicEmitter {
   /** Id of the flow that (directly or via a subflow) emits the topic. */
@@ -70,23 +67,19 @@ export function directTopics(flow: Flow | undefined): string[] {
 
 /**
  * Compute the full set of topics a flow can emit at runtime: its own signal
- * nodes plus those of every statically-reachable subflow (depth/cycle-capped).
+ * nodes plus those of every statically-reachable subflow, each read once.
  */
 export function reachableTopics(
   flowId: string,
   flowsById: Map<string, Flow>,
-  maxDepth: number = DEFAULT_MAX_TOPIC_DEPTH,
 ): Set<string> {
   const topics = new Set<string>();
-  const visited = new Set<string>();
-  const walk = (id: string, depth: number): void => {
-    if (visited.has(id) || depth > maxDepth) return;
-    visited.add(id);
+  const reached = new Set([flowId]);
+  for (const id of reached) {
     const flow = flowsById.get(id);
-    for (const t of directTopics(flow)) topics.add(t);
-    for (const childId of directSubflowIds(flow)) walk(childId, depth + 1);
-  };
-  walk(flowId, 0);
+    for (const topic of directTopics(flow)) topics.add(topic);
+    for (const childId of directSubflowIds(flow)) reached.add(childId);
+  }
   return topics;
 }
 
@@ -102,7 +95,6 @@ export function reachableTopics(
  */
 export function buildTopicEmitterIndex(
   flows: Flow[],
-  maxDepth: number = DEFAULT_MAX_TOPIC_DEPTH,
 ): Map<string, TopicEmitter[]> {
   const flowsById = new Map<string, Flow>();
   for (const flow of flows) {
@@ -133,7 +125,7 @@ export function buildTopicEmitterIndex(
     }
 
     // Reachable-via-subflow: topics the flow can emit only through a subflow.
-    const reachable = reachableTopics(flow.id, flowsById, maxDepth);
+    const reachable = reachableTopics(flow.id, flowsById);
     for (const topic of reachable) {
       if (directCounts.has(topic)) continue; // already recorded as a direct emitter
       push(topic, {

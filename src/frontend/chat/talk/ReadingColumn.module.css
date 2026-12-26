@@ -189,6 +189,12 @@
   gap: 4px;
 }
 
+.worksWithout a {
+  min-width: 0;
+  padding-inline: 0;
+  white-space: nowrap;
+}
+
 .onItsWay button {
   min-width: 0;
   min-height: 28px;
@@ -328,6 +334,19 @@ button.step {
 
 .sentence {
   font: inherit;
+}
+
+.together {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 10px;
+}
+
+.between {
+  color: var(--text-3);
+  font-size: var(--font-small);
 }
 
 .lastLine {

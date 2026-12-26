@@ -186,7 +186,7 @@ describe('installPackage — happy path', () => {
     expect(installRegistryServerMock).toHaveBeenCalledWith(
       'ai.keenable/web-search',
       { WEB_KEY: 'sk-1' },
-      { serverName: 'web', preferredTransport: 'stdio', headerOverrides: {}, leaveOpen: [] },
+      { serverName: 'web', preferredTransport: 'stdio', headerOverrides: {}, leaveOpen: [], worksGate: false },
     );
     expect(summary.servers[0]).toEqual(expect.objectContaining({ localName: 'web', installed: true, serverName: 'web-search' }));
     expect(updateServerConfigMock).toHaveBeenCalledWith('web-search', { folder: 'my-pkg' });
@@ -396,7 +396,7 @@ describe('installPackage — GitHub servers', () => {
       argTemplates: undefined,
       disabled: undefined,
       folder: 'github-pkg',
-    });
+    }, { stays: true });
   });
 
   it('runs only the commands that were reviewed when the registry changes after the preview', async () => {
@@ -427,7 +427,7 @@ describe('installPackage — GitHub servers', () => {
     expect(installed.errors).toEqual([]);
     expect(installGithubServerMock).toHaveBeenCalledWith(expect.objectContaining({
       installCommand: 'pnpm install --frozen-lockfile', buildCommand: 'pnpm run build',
-    }));
+    }), { stays: true });
   });
 
   it('adopts and configures an existing GitHub server without rebuilding it', async () => {
@@ -1266,6 +1266,7 @@ describe('installPackage — adopt-and-configure', () => {
         serverName: 'web-search',
         headerOverrides: {},
         leaveOpen: [],
+        worksGate: false,
       },
     );
   });

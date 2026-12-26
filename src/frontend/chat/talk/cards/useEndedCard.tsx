@@ -33,10 +33,11 @@ export function useEndedCard(chatId: string) {
   const state = chatStateOf(row);
   if (state === 'failed') return <DecisionCard matter={matterOfRow(row, isLed ? [] : ['retry'], t)} />;
   if (isLed || state !== 'done' || row.recovery?.classification !== 'cancelled') return undefined;
+  const automation = row.recovery.failure?.automation;
   return (
     <AskCard
       tone="quiet"
-      title={t('chat.card.stopped')}
+      title={automation ? t('chat.card.endedByAutomation', { name: automation.name }) : t('chat.card.stopped')}
       problem={problem}
       buttons={<QuietButton onClick={() => void answerMatter(id, { action: 'retry' })}>{t('chat.card.goOn')}</QuietButton>}
     />

@@ -128,6 +128,7 @@ describe('ReadingColumn', () => {
 
   it.each<[NonNullable<ChatRun['waitsFor']>, string]>([
     ['app', 'Mail is being updated. The chat goes on by itself when that is done.'],
+    ['memory', 'FLUJO has too little free memory right now. This chat goes on by itself as soon as there is room, or when you stop another one.'],
     ['test', 'Paused before the next step. You let it go on in “Details” under “Test”.'],
   ])('says what holds the work (%s)', (waitsFor, says) => {
     show({ pages: pagesOf([asks('1')]), run: { id: 'r', startedAt: 1000, steps: [], waitsFor, app: 'Mail' } });
@@ -244,6 +245,19 @@ describe('ReadingColumn', () => {
     expect(onAction.mock.calls).toEqual([['try-again', 'mine'], ['edit', 'mine']]);
     change({ own: [own('delivered')] });
     expect(within(message).queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('says below a sent message which automation it waits for, and leaves the answer above it alone', () => {
+    const run = { id: 'held-1', startedAt: 9000, steps: [], waitsFor: 'automation' as const, automation: 'Nightly backup' };
+    const { change } = show({ own: [own('waiting')], run });
+    const turn = screen.getByText('And now?').closest<HTMLElement>('[data-turn]')!;
+    expect(within(turn).getByText(/Waits until the automation “Nightly backup”/)).toBeTruthy();
+    expect(within(turn).queryByText('Sending')).toBeNull();
+    expect(within(turn).getByRole('button', { name: 'Take back' })).toBeTruthy();
+    expect(screen.getAllByText(/Nightly backup/)).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /1 step · 1 file changed/ })).toBeTruthy();
+    change({ own: [own('waiting')], run: undefined });
+    expect(within(turn).getByText('Sending')).toBeTruthy();
   });
 
   it('announces when the work begins, waits, stops and ends, but not how it found the chat', () => {

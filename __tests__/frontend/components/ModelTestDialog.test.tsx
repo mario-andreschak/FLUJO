@@ -1,6 +1,6 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
-import ModelTestDialog from '@/frontend/components/models/list/ModelTestDialog';
+import ModelTestDialog, { outcomeOf } from '@/frontend/components/models/list/ModelTestDialog';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { LOCALE_STORAGE_KEY } from '@/frontend/i18n/locales';
 import type { ModelTestResult } from '@/shared/types/model/response';
@@ -39,6 +39,13 @@ it('shows tool failure independently of successful SDK and axios checks', () => 
   expect(screen.getByText(/tool_test_call_failed/)).toBeInTheDocument();
   expect(screen.getByText('Endpoint: /responses')).toBeInTheDocument();
   expect(screen.getByRole('alert')).toHaveClass('MuiAlert-colorWarning');
+});
+
+it('tells an AI that cannot use tools from one that does not answer', () => {
+  const failed = { ok: false, durationMs: 20 };
+  expect(outcomeOf({ ...baseResult, ok: false, tool: failed })).toBe('noTools');
+  expect(outcomeOf({ ...baseResult, ok: false, adapter: failed })).toBe('fails');
+  expect(outcomeOf({ ...baseResult, tool: { ...failed, skipped: true } })).toBe('works');
 });
 
 it('labels an unavailable tool test as skipped and explains why', () => {

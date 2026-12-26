@@ -202,6 +202,7 @@ describe('AllTicketsDialog', () => {
     render(<AllTicketsDialog onAsk={jest.fn()} open onClose={jest.fn()} onChanged={jest.fn()} />);
 
     await waitFor(() => expect(screen.getByText('tickets.dialog.empty')).toBeInTheDocument());
+    expect(screen.queryByText('tickets.bulk.selectAll')).not.toBeInTheDocument();
   });
 
   describe('with more tickets than the server gives at once', () => {
@@ -239,7 +240,7 @@ describe('AllTicketsDialog', () => {
       kept = many.slice(10);
       await act(async () => atTheEnd());
       expect(await screen.findByText('ticket 194')).toBeInTheDocument();
-      expect(screen.getAllByText(/^ticket \d+$/)).toHaveLength(185);
+      expect(screen.getAllByText(/^ticket \d+$/).map(({ textContent }) => textContent)).toEqual(many.slice(10).map(({ message }) => message));
     });
 
     it('goes on after a part did not come', async () => {

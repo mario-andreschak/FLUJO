@@ -173,15 +173,11 @@
 }
 
 .buttons {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
   margin-top: 14px;
 }
 
 /* Their words begin where the title begins, with no main button beside them. */
-.plain > .buttons {
+.plain > .buttons:not([data-below-each-other]) {
   margin-left: -12px;
 }
 

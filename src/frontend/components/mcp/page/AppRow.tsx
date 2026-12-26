@@ -28,7 +28,7 @@ export default function AppRow({ app, line, state, href, isOpen, isChosen, onSel
   const whyBroken = useWhyBroken();
   const reason = state?.kind === 'broken' ? whyBroken(app, state).text : undefined;
   return (
-    <Box component="li" data-app-name={app.name}>
+    <Box data-app-name={app.name}>
       <ItemRow
         roomy
         href={isChosen === undefined ? href : undefined}
@@ -52,7 +52,7 @@ export default function AppRow({ app, line, state, href, isOpen, isChosen, onSel
         )}
         state={state && <AppStateText state={state} />}
       />
-      {isChosen === undefined && <Box sx={{ pl: 7.5, pb: 1, '&:empty': { display: 'none' } }}><MachineChangeMark kind="app" itemId={app.name} />{state?.kind === 'notInstalled' && <QuietButton onClick={onInstall}>{t('apps.installNow')}</QuietButton>}</Box>}
+      {isChosen === undefined && <Box sx={{ pl: 7.5, pb: 1, '&:empty': { display: 'none' } }}><MachineChangeMark kind="app" itemId={app.name} />{state?.kind === 'notInstalled' && <QuietButton onClick={onInstall}>{t(state.hasFailed ? 'ui.tryAgain' : 'apps.installNow')}</QuietButton>}</Box>}
     </Box>
   );
 }

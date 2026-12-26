@@ -1420,9 +1420,11 @@ tool calls and screens never pass through it, so it keeps scaling to zero.
   machine that just came back arrives. Only a read that is sent again leaves
   out an address where nobody was found since the read began.
 - Relays are looked for side by side, already while the machine itself has not
-  answered its check for one second. So a call that finds nobody ends after
-  about 9 s, however many machines are linked. A machine last reached through a
-  relay is asked itself only after the relays, so there it can be twice as long.
+  answered its check for one second, and the machine itself already while the
+  relays it was last reached through have not. An address where no computer
+  takes the connection within four seconds counts as away; one that takes it has
+  eight seconds for its answer. So a call that finds nobody ends after about
+  five seconds, however many machines are linked.
 - Relays are tried in this order: up to three machines that keep an open line
   here, then up to three machines with an address (in both, the one that passed
   the call on last time first),

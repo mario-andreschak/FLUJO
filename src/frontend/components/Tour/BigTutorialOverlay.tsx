@@ -1,17 +1,11 @@
 "use client";
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
   Alert,
   Box,
   Button,
   CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogContentText,
-  DialogTitle,
   IconButton,
   LinearProgress,
   Paper,
@@ -30,8 +24,9 @@ import {
   type BigTutorialStep,
 } from './bigTutorialSteps';
 import { useInterval, useLater } from '@/frontend/hooks/timing';
-import { useOpenSheet } from '@/frontend/components/ui/toastPlace';
-import { followLayout, SPOTLIGHT_PADDING, useCardPlacement, visibleTargets, type Rect } from './cardPlacement';
+import { Question } from '@/frontend/components/ui';
+import { followLayout, useCardPlacement, visibleTargets, type Rect } from './cardPlacement';
+import Spotlight from './Spotlight';
 
 const CARD_WIDTH = 390;
 
@@ -61,7 +56,6 @@ export default function BigTutorialOverlay() {
   const pathname = usePathname();
   const router = useRouter();
   const [rect, setRect] = useState<Rect | null>(null);
-  const sheet = useOpenSheet();
   const [confirmRestart, setConfirmRestart] = useState(false);
   const [isAnswerMissing, setAnswerMissing] = useState(false);
   const step = isBigTutorialActive ? BIG_TUTORIAL_STEP_BY_ID.get(bigTutorialProgress.stepId) : undefined;
@@ -151,26 +145,25 @@ export default function BigTutorialOverlay() {
   const title = t(titleText.key, titleText.values);
   const body = t(bodyText.key, bodyText.values);
 
-  return createPortal((
-    <Box sx={{ position: 'fixed', inset: 0, zIndex: theme => theme.zIndex.modal + 220, pointerEvents: 'none' }}>
-      {!showSpotlight && (
-        <Box sx={{ position: 'absolute', inset: 0, bgcolor: 'rgba(0,0,0,.58)', pointerEvents: 'auto' }} />
-      )}
-      {showSpotlight && rect && (
-        <Box sx={{
-          position: 'absolute',
-          top: rect.top - SPOTLIGHT_PADDING,
-          left: rect.left - SPOTLIGHT_PADDING,
-          width: rect.width + SPOTLIGHT_PADDING * 2,
-          height: rect.height + SPOTLIGHT_PADDING * 2,
-          borderRadius: 2,
-          boxShadow: '0 0 0 9999px rgba(0,0,0,.58)',
-          outline: theme => `2px solid ${theme.palette.primary.main}`,
-          transition: 'all 180ms ease',
-          pointerEvents: 'none',
-        }} />
-      )}
+  if (confirmRestart) {
+    return (
+      <Question
+        open
+        title={t('tour.big.restartTitle')}
+        description={t('tour.big.restartBody')}
+        actionLabel={t('tour.big.restartConfirm')}
+        safeLabel={t('tour.big.keepTutorial')}
+        onAction={() => {
+          setConfirmRestart(false);
+          void restartBigTutorial();
+        }}
+        onClose={() => setConfirmRestart(false)}
+      />
+    );
+  }
 
+  return (
+    <Spotlight rect={showSpotlight ? rect : null}>
       <Paper
         ref={cardRef}
         elevation={10}
@@ -252,28 +245,6 @@ export default function BigTutorialOverlay() {
           </Button>
         </Box>
       </Paper>
-
-      <Dialog open={confirmRestart} onClose={() => setConfirmRestart(false)} sx={{ pointerEvents: 'auto' }}>
-        <DialogTitle>{t('tour.big.restartTitle')}</DialogTitle>
-        <DialogContent>
-          <DialogContentText>
-            {t('tour.big.restartBody')}
-          </DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setConfirmRestart(false)}>{t('tour.big.keepTutorial')}</Button>
-          <Button
-            color="primary"
-            variant="contained"
-            onClick={() => {
-              setConfirmRestart(false);
-              void restartBigTutorial();
-            }}
-          >
-            {t('tour.big.restartConfirm')}
-          </Button>
-        </DialogActions>
-      </Dialog>
-    </Box>
-  ), sheet ?? document.body);
+    </Spotlight>
+  );
 }

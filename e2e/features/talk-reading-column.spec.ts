@@ -238,7 +238,9 @@ for (const [demo, steps] of [['commands', '300'], ['many-commands', '10,000']] a
     await open(page, demo);
     await page.getByRole('button', { name: new RegExp(`${steps} steps`) }).click();
     const group = page.getByRole('button', { name: /^Ran \d+ commands/ });
+    await expect(group).toHaveCount(1);
     await expect(group).toHaveText(/more steps in between/);
+    expect(await group.evaluate(line => [line, ...line.querySelectorAll('span')].filter(part => part.scrollWidth > part.clientWidth).map(part => part.textContent))).toEqual([]);
     const before = requests;
     const [line] = await placesOfFirstVisible(page, () => page.waitForTimeout(5_000));
     expect(line).toBeDefined();

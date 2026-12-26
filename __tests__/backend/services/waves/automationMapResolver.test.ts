@@ -45,6 +45,59 @@ function execution(
   };
 }
 
+const schedule: TriggerConfig = { type: 'schedule', cron: '0 9 * * *' };
+const callTo = (flowId: string) => flowNode(`call-${flowId}`, 'subflow', { subflowId: flowId });
+
+describe('helpers of helpers', () => {
+  test('links a signal sent thirty levels down, once, although many ways lead to it', () => {
+    const flows = Array.from({ length: 30 }, (_, level) => ['a', 'b'].map((side) => flow(
+      `${side}${level}`,
+      level < 29 ? [callTo(`a${level + 1}`), callTo(`b${level + 1}`)] : [flowNode('signal', 'signal', { topic: `from-${side}` })],
+    ))).flat();
+    const map = resolveAutomationMap({
+      executions: [
+        execution('sender', 'a0', schedule),
+        execution('listener', 'listens', { type: 'flow-event', source: { topic: 'from-b' }, on: ['completed'] }),
+      ],
+      flows: [...flows, flow('listens', [])],
+      now: NOW,
+    });
+
+    const signals = map.relations.filter((relation) => relation.kind === 'signal');
+    expect(signals).toEqual([expect.objectContaining({
+      producerExecutionId: 'sender', consumerExecutionId: 'listener', source: { kind: 'flow-node', flowId: 'b29', nodeId: 'signal' }, waveIds: ['sender'],
+    })]);
+    expect(signals[0].kind === 'signal' && signals[0].subflowPath).toHaveLength(29);
+    expect(map.relations.filter((relation) => relation.kind === 'subflow')).toHaveLength(4 * 29);
+    expect(map.flows.find((entry) => entry.flow.id === 'b29')!.waveIds).toEqual(['sender']);
+  });
+
+  test('gives a helper that two hundred agents use one line from each of them', () => {
+    const users = Array.from({ length: 200 }, (_, index) => `user-${index}`);
+    const map = resolveAutomationMap({
+      executions: [
+        ...users.map((id) => execution(id, id, schedule)),
+        execution('listener', 'listens', { type: 'flow-event', source: { topic: 'done' }, on: ['completed'] }),
+      ],
+      flows: [...users.map((id) => flow(id, [callTo('helper')])), flow('helper', [flowNode('signal', 'signal', { topic: 'done' })]), flow('listens', [])],
+      now: NOW,
+    });
+
+    expect(map.flows.filter((entry) => entry.flow.id === 'helper')).toHaveLength(1);
+    expect(map.relations.flatMap((relation) => relation.kind === 'subflow' ? [relation.parentFlowId] : []).sort()).toEqual([...users].sort());
+    expect(map.relations.flatMap((relation) => relation.kind === 'signal' ? [relation.producerExecutionId] : []).sort()).toEqual([...users].sort());
+  });
+
+  test('keeps both lines of a circle', () => {
+    const map = resolveAutomationMap({
+      executions: [execution('one', 'a', schedule)],
+      flows: [flow('a', [callTo('b')]), flow('b', [callTo('a')])],
+      now: NOW,
+    });
+    expect(map.relations.map((relation) => relation.kind === 'subflow' && [relation.parentFlowId, relation.childFlowId])).toEqual([['a', 'b'], ['b', 'a']]);
+  });
+});
+
 describe('resolveAutomationMap', () => {
   test('keeps full flows and resolves an exact signal node to an exact Trigger node', () => {
     const producer = flow('producer', [

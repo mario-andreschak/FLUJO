@@ -1,7 +1,8 @@
 /**
  * A new FLUJO creates its key file with the first secret it stores. A request that read the key file just before
  * another request created it must read it again, not answer that the key file is broken (#1954 real check: the
- * "Use here" dialog of a fresh FLUJO showed an error 500 once). A key file that really is empty still fails closed.
+ * "Use here" dialog of a fresh FLUJO showed an error 500 once). A key file that really is empty counts as damaged, and
+ * reading it changes nothing (keyFileCopies.test.ts has what FLUJO does about it).
  */
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -69,11 +70,13 @@ test('a key file created by another request after this one read it is read again
   });
 });
 
-test('a key file that is still empty when read again stays an error', async () => {
+test('a key file that is still empty when read again is no key file, and stays as it is', async () => {
   await runWithWorkspace(workspace, async () => {
     await fs.mkdir(getWorkspaceDbDir(), { recursive: true });
-    await fs.writeFile(path.join(getWorkspaceDbDir(), `${StorageKey.ENCRYPTION_KEY}.json`), '');
+    const file = path.join(getWorkspaceDbDir(), `${StorageKey.ENCRYPTION_KEY}.json`);
+    await fs.writeFile(file, '');
 
-    await expect(getEncryptionType()).rejects.toThrow('Existing encryption metadata is empty or invalid');
+    await expect(getEncryptionType()).resolves.toBeNull();
+    expect(await fs.readFile(file, 'utf8')).toBe('');
   });
 });

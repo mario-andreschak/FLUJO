@@ -6,6 +6,10 @@ import { stopBackups } from '@/backend/services/backups';
 import { mcpService } from '@/backend/services/mcp';
 import { pauseInstallations } from '@/backend/services/mcp/appInstallations';
 import { stopBringingIn } from '@/backend/services/otherChats';
+import { forgetKeyFileCopies } from '@/utils/encryption/keyFileCopies';
+import { createLogger } from '@/utils/logger';
+
+const log = createLogger('backend/services/workspace/workspaceDeletion');
 
 /** Permanently delete a non-default workspace and all of its owned data. */
 export async function deleteWorkspace(workspace: string): Promise<void> {
@@ -18,6 +22,7 @@ export async function deleteWorkspace(workspace: string): Promise<void> {
       await stopWorkspaceRuntime();
       letSearchAgain = await pauseConversationSearch();
     });
+    await forgetKeyFileCopies(workspace).catch(error => log.warn(`Copies of the key file of the deleted workspace "${workspace}" are still there`, error));
   } finally { letSearchAgain?.(); }
 }
 

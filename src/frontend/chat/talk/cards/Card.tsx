@@ -4,7 +4,7 @@ import { useId, useLayoutEffect, useRef, type FormEvent, type MouseEvent, type R
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import ErrorOutlineRounded from '@mui/icons-material/ErrorOutlineRounded';
 import type { SvgIconComponent } from '@mui/icons-material';
-import { CutText } from '@/frontend/components/ui';
+import { ButtonRow, CutText } from '@/frontend/components/ui';
 import type { ChatProblem } from '../../store';
 import { useUnfold } from '../Steps';
 import { Trouble } from '../Trouble';
@@ -62,7 +62,7 @@ export function AskCard({ title, tone = 'needs-you', from, why, problem, buttons
     <>
       {children && <div className={styles.inside}>{children}</div>}
       {problem && <div className={styles.problem}><Trouble problem={problem} /></div>}
-      {buttons && <div className={styles.buttons} onClickCapture={ignoreSecondClick}>{buttons}</div>}
+      {buttons && <ButtonRow className={styles.buttons} onClickCapture={ignoreSecondClick}>{buttons}</ButtonRow>}
     </>
   );
   return (

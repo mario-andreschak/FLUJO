@@ -23,6 +23,7 @@ type RowFact =
   | { kind: 'failed'; row: ConversationListItem }
   | { kind: 'paused'; until?: number }
   | { kind: 'step'; step: ChatActivity }
+  | { kind: 'held'; name: string }
   | { kind: 'archived' }
   | { kind: 'from'; name: string }
   | { kind: 'folder'; name: string };
@@ -38,16 +39,17 @@ function stateFact(row: ConversationListItem, state: ChatState): RowFact | undef
     case 'needs-you': return { kind: 'asks', row };
     case 'failed': return { kind: 'failed', row };
     case 'paused': return { kind: 'paused', until: row.resumesAt };
-    case 'working': return row.activity === undefined ? undefined : { kind: 'step', step: row.activity };
+    case 'working': return row.waitsForAutomation ? { kind: 'held', name: row.waitsForAutomation } : row.activity === undefined ? undefined : { kind: 'step', step: row.activity };
     case 'done': return undefined;
   }
 }
 
+/** The machine comes first: the line is cut at its end, and what is asked can be long. */
 function factsOf(row: ConversationListItem, worthSaying: WorthSaying): RowFact[] {
   const state = stateFact(row, chatStateOf(row));
   return [
-    ...(state ? [state] : []),
     ...(row.elsewhere ? [{ kind: row.elsewhere.isAnswered ? 'answered' : 'elsewhere', machine: row.elsewhere } as const] : []),
+    ...(state ? [state] : []),
     ...(row.from ? [{ kind: 'from', name: row.from } as const] : []),
     ...(worthSaying.archived && row.archivedAt !== undefined ? [{ kind: 'archived' } as const] : []),
     ...(worthSaying.folder && row.folder ? [{ kind: 'folder', name: row.folder.name } as const] : []),
@@ -84,6 +86,7 @@ function sayFact(fact: RowFact, today: number, i18n: I18n, whole: boolean): stri
       if (fact.until === undefined || fact.until <= serverNow()) return t('chat.list.state.paused');
       return t(startOfDay(fact.until) === today ? 'chat.list.goesOn' : 'chat.list.goesOnLater', { time: timeWords(fact.until, today, i18n) });
     case 'step': return sayStep(fact.step, t, true);
+    case 'held': return t('chat.list.waitsForAutomation', { name: fact.name });
     case 'archived': return t('chat.list.archivedMark');
     case 'from': return t('chat.meeting.from', { name: fact.name });
     case 'folder': return fact.name;

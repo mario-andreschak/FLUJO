@@ -115,14 +115,16 @@ it('say what they do until each of them is done or has failed, in the list and i
 });
 
 it.each([
-  ['stop', '3.51.4', 'An update stops 2 chats that are working there.'],
-  ['go on', '3.52.0', '2 chats are working there. They go on after the update.'],
-])('say before an update that chats %s, when chats work on one of them that has FLUJO %s', async (_, flujoVersion, atWork) => {
+  ['stop', '3.51.4', undefined, 'An update stops 2 chats that are working there.'],
+  ['go on', '3.52.0', true, '2 chats are working there. They go on after the update.'],
+  ['stop', '3.52.0', false, 'An update stops 2 chats that are working there.'],
+  ['work', '3.52.0', undefined, '2 chats are working there.'],
+])('say before an update that chats %s, when chats work on one of them that has FLUJO %s and says %s', async (_, flujoVersion, goesOnAfterRestart, atWork) => {
   showPage({
     prepare: ({ overview }) => {
       for (const machine of [overview.thisMachine, ...overview.machines]) machine.flujoVersion = '3.53.0';
       const backup = overview.machines.find(({ machineId }) => machineId === IDS.flyBackup)!;
-      Object.assign(backup, { state: 'online', flujoVersion, resources: { ...overview.thisMachine.resources, runningChats: 2 } });
+      Object.assign(backup, { state: 'online', flujoVersion, goesOnAfterRestart, resources: { ...overview.thisMachine.resources, runningChats: 2 } });
     },
   });
   await row('Home server');

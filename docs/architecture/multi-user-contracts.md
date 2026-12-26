@@ -187,8 +187,9 @@ Kinds of route (`ROUTE_CAPABILITIES`, 249 routes after #575; the test counts the
   body) and pauses while that person lacks the `run` action there. The scheduler
   itself records it in `create` and `update` (`withAutomationStarter`), so no
   caller can forget it; a change of the folder alone does not. One without
-  `startedBy` in a team workspace runs for the team's owners, and the list
-  answers `needsStarter` so the page offers "Take over".
+  `startedBy` in a team workspace runs for the team's owners. `peopleOfAutomations`
+  gives the list `runsFor`, `needsStarter` and `mayNotRun` (it waits, for whom,
+  and whether the reader can take it over); the page offers "Use my rights".
 
 Starting a program on the server is also checked where it starts, because a
 workspace route can lead there: a local (stdio) MCP server outside a container

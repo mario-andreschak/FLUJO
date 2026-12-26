@@ -121,6 +121,8 @@ export interface MeetingParticipant {
   unreachable?: true;
   /** It left by itself, so a setup that still names it does not bring it back. */
   leftByItself?: true;
+  /** The event with which it came back after it had left. */
+  cameBackSeq?: number;
 }
 
 export type MeetingModeratorMode = 'none' | 'bookends' | 'facilitated';

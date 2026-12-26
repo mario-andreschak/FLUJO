@@ -20,6 +20,18 @@ Where the computer offers a protected store, the keyring is wrapped by a system 
 - **Recovery key**: the system key itself, shown in Settings → Encryption on the computer FLUJO runs on, to an admin when people sign in, and only while unlocked. Typed into the unlock dialog it opens the workspace and goes back into the store. A workspace restored from another FLUJO is re-protected with this computer's system key after its recovery key opens it once.
 - Setting a password on top goes through credential migration (it can replace the data key). Worker snapshots carry the keyring like password-protected workspaces do.
 
+## Copies of the key file
+
+FLUJO keeps a copy of each workspace's key file in `<data>/keys/key-files/` (`keyFileCopies.ts`): one for each key, always as the file is now, so a new password or a move to the system key replaces the copy as well. A copy is the file itself, as locked as the original: with the system key, the password of the person or the operator's secret. It is made whenever a key has been opened or saved, so an existing workspace has one after its next start. When a workspace gets another key, the copy of the earlier key stays until the new key has opened something that is saved; the sealed copies in `before-system-key` go at the same moment, because an own copy is as good and never weaker than the file. Workers keep none.
+
+When `db/encryption_key.json` is missing although something is saved, or is damaged (empty, cut off, no key file), `readMetadata` in `secure.ts` puts it back:
+
+- The newest copy that opens a saved value counts. A copy of another key is passed over. The sealed copies in `before-system-key` are tried last. A copy that did not fit is tried again after a pause a hundred times as long as the try took, or at once before a new key is made.
+- A copy that needs the password of the person is put in place when that password is typed; until then the workspace is locked as usual, and no older copy with another protection takes its place. A system store that does not answer is waited for. No new key is made meanwhile.
+- The damaged file stays beside it as `encryption_key.json.corrupted.<time>.bak`. A file that can be read is never replaced, nor is one of a newer FLUJO.
+- "What happened" on the page Machines says it once.
+- When nothing fits, the next saved secret gets a new key. "Password and keys" in the settings says what has to be typed again (`lostKeys` in the status) until every saved key opens.
+
 ## Legacy data and upgrades
 
 Version 1 used an eight-random-byte key represented as hexadecimal text and unauthenticated AES-CBC. It remains readable for compatibility, with exactly its original effective key representation. Legacy ciphertext cannot gain authentication retroactively.
@@ -36,7 +48,7 @@ Session and server unlock state are workspace-scoped and contain a serialized v2
 
 Worker snapshots carry the complete unlocked keyring inside their private bootstrap secret file, so old/new ciphertext remains readable in the restored workspace. Such snapshots contain credentials and must be handled as secrets.
 
-Upgrade worker hosts before transferring a migrated workspace. Older worker builds cannot interpret a v2 keyring. An existing empty or malformed metadata file is an error, not an empty workspace: restore it from a matching backup instead of deleting it or generating a replacement key.
+Upgrade worker hosts before transferring a migrated workspace. Older worker builds cannot interpret a v2 keyring. On a worker an empty or malformed metadata file is an error, not an empty workspace: restore it from a matching backup instead of deleting it or generating a replacement key.
 
 ## Code and verification
 
@@ -46,6 +58,7 @@ Upgrade worker hosts before transferring a migrated workspace. Older worker buil
 - `lockGate.ts`: HTTP 423 while a password-protected workspace is locked.
 - `systemKeyStore.ts` / `systemKey.ts`: the operating system stores, the per-data-folder record, retries and the recovery key.
 - `__tests__/encryption/systemKey.test.ts`: fresh install, automatic move, crash between backup and move, store down and back, lost key and recovery, restored workspaces, snapshot capture and the recovery-key route. `__tests__/encryption/secretServiceStore.test.ts`: a locked Linux keyring is reported as locked, never as a lost key.
+- `keyFileCopies.ts`, `storedCiphertext.ts`: the copies of the key file, and whether a key belongs to what is saved. `__tests__/encryption/keyFileCopies.test.ts`: every kind of damage with each protection, copies of other keys, a stop in the middle, and what is said when nothing fits.
 - `__tests__/encryption/systemKeyRealStore.test.ts`: the same journeys against the real store of the computer: store and read back, restart, data-key replacement, automatic move, lost-key recovery and restored workspaces; on Linux also a locked keyring, a session without a keyring service and no session at all. `npm run check:system-key-store` (`scripts/check-system-key-store.mjs`) runs it, on Linux inside a throwaway GNOME keyring under its own D-Bus session; CI runs it on macOS, Windows and Linux in `verify-full.yml`. Ordinary test runs never touch a real store.
 - `__tests__/encryption/dekInvariant.test.ts`: real temp-directory crypto tests for legacy/new reads, upgrade interruption, backup/restore, restart, password changes, tamper rejection and concurrent initialization.
 - `__tests__/encryption/credentialFailure.test.ts`: failure-path tests ensuring model and registry saves preserve previous credentials.

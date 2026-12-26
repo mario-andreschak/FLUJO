@@ -55,7 +55,7 @@ export function endedWords({ lastError, recovery }: Ended, t: Translator): Ended
   if (machine) return words(machine.message, machine.said);
   if (recovery?.classification === 'interrupted') return words(t('chat.card.wasClosed'), undefined, t('chat.list.stoppedWithFlujo'));
   if (!lastError) return undefined;
-  if (lastError.app) return words(t(`automations.reason.${lastError.app.kind}`, { app: lastError.app.app }), t(`chat.card.errorHelp.${lastError.app.kind}`));
+  if (lastError.app) return words(t(`automations.reason.${lastError.app.kind}`, { app: lastError.app.app }), t('chat.card.errorHelp.app-silent'));
   if (hasNoCredit(lastError)) {
     const service = lastError.provider && serviceNameOf(lastError.provider);
     return words(service ? t('chat.card.error.credit', { name: service }) : t('chat.card.error.someCredit'), t('chat.card.errorHelp.credit'));
