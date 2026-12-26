@@ -48,7 +48,7 @@ same steps as the code:
 | Step in the model | Code |
 |---|---|
 | Wait for a writer slot; a quarantined slot counts as taken | `writer()` in `src/backend/execution/flow/conversationPublication.ts` |
-| Join the process's shared writer registration, or publish a private one | `withWorkspaceProcessMutation` and `SharedWriterLease` in `src/backend/services/enduringAgents/runtimeLock.ts` |
+| Join the process's shared writer registration until a waiting backup was seen, or publish a private one | `withWorkspaceProcessMutation` and `SharedWriterLease` in `src/backend/services/enduringAgents/runtimeLock.ts` |
 | Take the conversation's intent file, reclaiming one that was left behind | `withConversationPublicationIntent` and `abandonedIntent` in `src/backend/execution/flow/conversationPublicationIO.ts` |
 | Append, roll back a failed append, or fence an unknown outcome | `withConversationLogWriter` in `conversationPublicationIO.ts` |
 | Write new message files, replace the state file, then remove the files it no longer names | `writeConversationFile` in `conversationFiles.ts` |

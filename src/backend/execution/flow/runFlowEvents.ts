@@ -3,6 +3,7 @@ import { getFlowRunEventBus, type FlowRunFiredBy } from '@/backend/services/sche
 import { assertFlowExecutionCurrent } from '@/backend/execution/flow/executionAuthority';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { flowService } from '@/backend/services/flow/index';
+import { latestAnswer } from './conversationMessages';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('backend/execution/flow/runFlowEvents');
@@ -19,10 +20,11 @@ const MAX_EVENT_OUTPUT_CHARS = 4096;
  */
 export async function publishRunFlowEvent(
   state: SharedState,
-  status: 'completed' | 'error',
-  outputText: string | undefined
+  status: 'completed' | 'error' | 'capped',
 ): Promise<void> {
   try {
+    const answer = latestAnswer(state.messages);
+    const outputText = answer?.role === 'assistant' && typeof answer.content === 'string' ? answer.content : undefined;
     const flowId = state.flowId;
     if (!flowId) {
       return;
@@ -52,7 +54,8 @@ export async function publishRunFlowEvent(
       executionId: state.plannedExecutionId,
       runId: state.conversationId || '',
       conversationId: state.conversationId || '',
-      status,
+      // The summary of a capped run is its output, so the flows that follow go on (issue #253).
+      status: status === 'capped' ? 'completed' : status,
       outputText: trimmed,
       firedBy,
       chainDepth: state.chainDepth ?? 0,
