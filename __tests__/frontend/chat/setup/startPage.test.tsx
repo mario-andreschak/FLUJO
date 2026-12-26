@@ -792,8 +792,8 @@ test('what failed and what works stays under the hand when more of it comes, and
   };
   ['Work 1', 'Work 2', 'Work 3'].forEach(work);
   await start({ server });
-  const place = screen.getByRole('region', { name: 'Waiting or working' });
-  const goesOn = await region();
+  const place = await screen.findByRole('region', { name: 'Waiting or working' });
+  const goesOn = within(place);
   const buttons = () => goesOn.getAllByRole('button').map(button => button.textContent);
   const before = buttons();
   expect(before.slice(0, 4)).toEqual(['One', 'Details', 'Try again', 'Put away']);
