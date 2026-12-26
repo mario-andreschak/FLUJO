@@ -99,7 +99,7 @@ export function SignedInPanel({ user }: { user: Person }) {
           values={{ name: <strong>{user.displayName}</strong> }} />
       </Typography>
       <SignOutButton address="/api/accounts/session" />
-      <Fold title={t('settings.encryption.changeTitle')}><OwnPasswordForm /></Fold>
+      <Fold title={t('settings.users.changePassword')}><OwnPasswordForm /></Fold>
     </Stack>
   );
 }

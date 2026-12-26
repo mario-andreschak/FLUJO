@@ -75,7 +75,7 @@ export async function turnSignInOff(actorUserId: string | null): Promise<SignInT
   const isOpen = getExposureMode() !== 'localhost';
   if (isOpen && await isGivenOutside()) return 'given-outside';
   if (!isOpen) {
-    await chooseExposure({ chosen: 'localhost' });
+    if ((await networkExposure()).chosen !== 'localhost') await chooseExposure({ chosen: 'localhost' });
     await disableMultiUser(actorUserId);
     return 'now';
   }
