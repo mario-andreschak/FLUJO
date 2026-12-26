@@ -58,6 +58,7 @@ export type FleetErrorCode =
   | 'PEER_REFUSED'
   | 'SIGNATURE_REJECTED'
   | 'NOT_LINKED'
+  | 'NOT_USED_HERE'
   | 'LINK_REVOKED'
   | 'SCOPE_DENIED'
   | 'INVITE_INVALID'

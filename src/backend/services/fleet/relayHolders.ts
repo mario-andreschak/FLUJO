@@ -68,17 +68,17 @@ async function stillHeld(machineId: string, holder: RelayTokenHolder): Promise<b
   });
 }
 
-/** Throws SCOPE_DENIED unless the request's relay token belongs to a model or tool server that uses this relay. */
+/** Throws NOT_USED_HERE unless the request's relay token belongs to a model or tool server that uses this relay. */
 export async function assertRelayTokenHeld(request: Request, machineId: string, route: RelayRoute): Promise<void> {
   const { holder } = await assertRelayToken(request, machineId);
   if (!await stillHeld(machineId, holder)) {
     await retireRelayToken(machineId, holder);
-    throw FleetError.of('SCOPE_DENIED', 'The model or app this relay key was made for is gone or was changed.', {
+    throw FleetError.of('NOT_USED_HERE', 'The model or app this relay key was made for is gone or was changed.', {
       action: 'Use the machine\'s model or app again on the page Machines.',
     });
   }
   if (relayPath(machineId, routeOf(holder)) !== relayPath(machineId, route)) {
-    throw FleetError.of('SCOPE_DENIED', 'This relay key belongs to another model or app of that machine.', {
+    throw FleetError.of('NOT_USED_HERE', 'This relay key belongs to another model or app of that machine.', {
       action: 'Use the machine\'s model or app again on the page Machines.',
     });
   }

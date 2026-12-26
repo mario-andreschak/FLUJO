@@ -1,6 +1,7 @@
 import { fallbackReason } from '@/backend/services/model/adapters/fallbackAdapter';
 import { leaveHarnessRequestToStandIn } from '@/backend/services/harness/executionScope';
 import { markAway } from '@/backend/services/model/awayModels';
+import type { FleetErrorText } from '@/shared/fleetModels';
 import type { Model } from '@/shared/types/model';
 import { createLogger } from '@/utils/logger';
 import type { ExecutionError, Result } from '../errors';
@@ -10,6 +11,8 @@ import type { GenerateCompletionOptions } from './modelCompletionContract';
 const log = createLogger('backend/execution/flow/handlers/providerRecovery');
 
 type FailedAttempt = Extract<Result<never>, { success: false }>;
+
+export const fleetErrorOf = ({ details }: ExecutionError): FleetErrorText | undefined => details?.fleet as FleetErrorText | undefined;
 
 export const mayLeaveToStandIn = (opts: GenerateCompletionOptions | undefined): boolean =>
   Boolean(opts?.modelCatalogAdmission?.hasStandIn && opts.leaveToStandIn);
@@ -47,6 +50,7 @@ export function tellAboutRetry(
         code: plan.code,
         status: plan.status,
         retryable: true,
+        fleet: fleetErrorOf(error),
       },
     });
   } catch (cause) {

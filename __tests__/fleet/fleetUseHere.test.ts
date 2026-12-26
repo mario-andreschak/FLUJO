@@ -53,6 +53,10 @@ jest.mock('@/backend/services/fleet/links', () => ({
   listLinks: jest.fn(),
   linkName: (link: { localName?: string; card: { name: string }; machineId: string }) => link.localName || link.card.name || link.machineId,
 }));
+jest.mock('@/backend/services/fleet/linkStore', () => ({
+  ...jest.requireActual<object>('@/backend/services/fleet/linkStore'),
+  readActiveLink: (machineId: string) => jest.requireMock<{ getLink: (id: string) => unknown }>('@/backend/services/fleet/links').getLink(machineId),
+}));
 jest.mock('@/backend/services/fleet/localOrigin', () => ({ localOrigin: () => 'http://127.0.0.1:4200' }));
 
 import type { FleetLinkRecord, FleetOffers } from '@/shared/types/fleet';
@@ -370,7 +374,7 @@ describe('relays', () => {
     const key = await token();
     const missing = await modelsRelay(new Request('http://x/v1/models'), params({ machineId: MACHINE }));
     expect(missing.status).toBe(403);
-    expect(await missing.json()).toEqual({ error: expect.objectContaining({ type: 'fleet_error', code: 'SCOPE_DENIED' }), problem: expect.objectContaining({ code: 'SCOPE_DENIED' }) });
+    expect(await missing.json()).toEqual({ error: expect.objectContaining({ type: 'fleet_error', code: 'NOT_USED_HERE' }), problem: expect.objectContaining({ code: 'NOT_USED_HERE' }) });
     const otherMachine = await modelsRelay(new Request('http://x/v1/models', { headers: { authorization: `Bearer ${key}` } }), params({ machineId: OTHER }));
     expect(otherMachine.status).toBe(403);
     expect(fleetFetch).not.toHaveBeenCalled();

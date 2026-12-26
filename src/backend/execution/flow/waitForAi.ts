@@ -1,6 +1,7 @@
 // An AI that gives no answer does not end the work (docs/architecture/goes-on-by-itself.md): its step asks again as soon
 // as the AI may be there. When that takes long, the chat is saved as paused and its run lets go of its place until then.
 import { randomUUID } from 'node:crypto';
+import { whenBack } from '@/backend/services/fleet/whenBack';
 import type { EmitFn } from '@/shared/types/execution/events';
 import { pushStepNotice } from './flujoControlMessage';
 import { savePendingInput, savePendingInputAnswer } from './pendingInputs';
@@ -37,7 +38,7 @@ export async function waitForAi(
   if (letsGo()) return true;
   emit({ type: 'recovery:retry', attempt: tries + 2, waitingSince: since, retryAt: next.at, failure: { ...failure, retryable: true }, node });
   const waited = await waitForRetryWindow(next.at - Date.now(), {
-    signal, shouldAbort: () => Boolean(state.isCancelled) || letsGo(), pollMs: LOOK_AGAIN_MS,
+    signal, shouldAbort: () => Boolean(state.isCancelled) || letsGo(), pollMs: LOOK_AGAIN_MS, wake: whenBack(failure.fleet?.machineId),
   });
   if (pauseId && waited === 'ready') await savePendingInputAnswer(state, pauseId, { action: 'answer', toolResult: '' });
   return true;

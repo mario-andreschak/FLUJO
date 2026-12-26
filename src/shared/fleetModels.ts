@@ -232,9 +232,10 @@ export type FleetResultText =
  * message for outside apps. `said` is what the other machine gave as its reason, or, for `fleet-problem`, FLUJO's own
  * English words.
  */
-export type FleetErrorText =
+export type FleetErrorText = { machineId?: string } & (
   | { code: 'not-for-linked-work' | 'not-for-outside-apps' | 'no-machine' | 'not-linked' }
   | { code: 'too-old' | 'approval-gone' | 'not-offered' | 'tools-not-ready' | 'locked'; machineName: string }
   | { code: 'needs-update'; machineName: string; version: string }
   | { code: 'run-failed' | 'refused'; machineName: string; said?: string }
-  | { code: 'fleet-problem'; problem: FleetErrorCode; machineName?: string; clockAheadMs?: number; said: string };
+  | { code: 'fleet-problem'; problem: FleetErrorCode; machineName?: string; clockAheadMs?: number; said: string }
+);

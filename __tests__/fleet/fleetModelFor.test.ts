@@ -35,7 +35,7 @@ jest.mock('@/backend/services/fleet/localOrigin', () => ({ localOrigin: () => 'h
 import type { FleetLinkRecord, FleetOffers, FleetScope } from '@/shared/types/fleet';
 import { fleetJson } from '@/backend/services/fleet/client';
 import { getLink } from '@/backend/services/fleet/links';
-import { fleetModelFor } from '@/backend/services/fleet/use';
+import { fleetModelFor, renewKeyOfModel } from '@/backend/services/fleet/use';
 import { modelService } from '@/backend/services/model';
 
 const MACHINE = 'm_abcdefghijklmnopqrstuvwxyz';
@@ -77,6 +77,15 @@ it('makes the saved model usable again when its key was retired, as unlinking do
   expect(again.id).toBe(made.id);
   expect(again.ApiKey).not.toBe(made.ApiKey);
   expect(store.models).toHaveLength(1);
+});
+
+it('gives a model one new key also when several of its chats ask at once', async () => {
+  const made = await fleetModelFor(MACHINE, { kind: 'agent', id: 'flow-Writer' });
+  store.relay = { tokens: [] };
+  const keys = await Promise.all([1, 2].map(() => renewKeyOfModel(MACHINE, made.id)));
+  expect(new Set(keys).size).toBe(1);
+  expect(store.models[0]).toMatchObject({ id: made.id, ApiKey: keys[0] });
+  expect(store.relay.tokens).toHaveLength(1);
 });
 
 it('says what to do when the machine is not linked or does not share its agents, with the name it has here', async () => {

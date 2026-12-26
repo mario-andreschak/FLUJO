@@ -14,6 +14,7 @@ import type {
   StepMemory,
 } from '@/shared/types/execution/events';
 import { PASSING_PROBLEMS } from '@/backend/services/fleet/errors';
+import type { FleetErrorText } from '@/shared/fleetModels';
 import type { RunRecord, SharedState, ToolAnnotations } from './types';
 import { appendRawForState, flushConversationLog, messagesNotLogged } from './conversationLog';
 import { persistConversationState } from './persistConversationState';
@@ -107,7 +108,7 @@ export function classifyRecoveryFailure(error: unknown): {
     parseRetryAfterMs(details.retryAfter);
   return {
     classification: retryable ? 'retryable_failure' : 'permanent_failure',
-    failure: { category, message, code, status, retryable },
+    failure: { category, message, code, status, retryable, ...(details.fleet ? { fleet: details.fleet as FleetErrorText } : {}) },
     retryAfterAt: retryAfterMs !== undefined ? Date.now() + Math.max(0, retryAfterMs) : undefined,
   };
 }

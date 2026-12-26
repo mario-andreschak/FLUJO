@@ -14,6 +14,7 @@ jest.mock('@/backend/services/fleet/links', () => ({
   listLinks: jest.fn(async () => []),
   linkName: (link: { localName?: string; card: { name: string }; machineId: string }) => link.localName || link.card.name || link.machineId,
 }));
+jest.mock('@/backend/services/fleet/use', () => ({ renewKeyOfModel: jest.fn(async () => 'a-new-key') }));
 jest.mock('@/backend/services/fleet/identity', () => ({ nameOfThisMachine: async () => 'Laptop' }));
 jest.mock('@/backend/services/mcp', () => ({ mcpService: { callTool: jest.fn(), loadServerConfigs: jest.fn(async () => []) } }));
 
@@ -34,6 +35,7 @@ import { tellWorkingFolder } from '@/backend/execution/flow/workingFolder';
 import { addProject, bindChatProject } from '@/backend/services/projects/projectStore';
 import { patientFetch } from '@/backend/services/fleet/patientFetch';
 import { getLink, listLinks } from '@/backend/services/fleet/links';
+import { renewKeyOfModel } from '@/backend/services/fleet/use';
 import { mcpService } from '@/backend/services/mcp';
 import { FleetAdapter, fleetHistory } from '@/backend/services/model/adapters/fleetAdapter';
 import { encodeToolName } from '@/shared/utils/toolNameForAi';
@@ -74,6 +76,11 @@ const echo = {
 
 /** The other machine's answer to one request: its run's chat chunks, as it sends them on /v1/responses. */
 interface There { chunks: Array<ChatStreamChunk | '[DONE]'>; mark?: FleetAgentMark | 'older'; continues?: boolean }
+
+const FLY = {
+  machineId: ONE, localName: 'Fly.io 1', scopesGranted: [], scopesHeld: ['models'], pairedAt: '',
+  card: { protocol: 1, machineId: ONE, publicKey: 'k', name: 'flujo-fly-1', kind: 'fly', flujoVersion: '3.51.1', platform: 'linux', addresses: [], issuedAt: '' },
+};
 
 let answered: string[] = [];
 let stillOpen: OpenFleetStep[] = [];
@@ -121,10 +128,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   answered = [];
   stillOpen = [];
-  jest.mocked(getLink).mockResolvedValue({
-    machineId: ONE, localName: 'Fly.io 1', scopesGranted: [], scopesHeld: ['models'], pairedAt: '',
-    card: { protocol: 1, machineId: ONE, publicKey: 'k', name: 'flujo-fly-1', kind: 'fly', flujoVersion: '3.51.1', platform: 'linux', addresses: [], issuedAt: '' },
-  } as never);
+  jest.mocked(getLink).mockResolvedValue(FLY as never);
 });
 
 function machineAnswers(...answers: Array<There | Response>): void {
@@ -723,7 +727,7 @@ describe('failures', () => {
     machineAnswers(answer());
     const failure = await run(fleetModel()).then(() => undefined, (error: unknown) => error as FleetModelError);
     expect(failure).toBeInstanceOf(FleetModelError);
-    expect(failure!.text).toEqual(text);
+    expect(failure!.text).toEqual(Object.assign({ machineId: ONE }, text));
     expect(failure!.message).toMatch(/\w/);
   });
 
@@ -756,7 +760,16 @@ describe('failures', () => {
 
   it('says plainly when the machine is no longer linked, without calling it', async () => {
     jest.mocked(getLink).mockResolvedValue(null);
-    await expect(run(fleetModel())).rejects.toMatchObject({ code: 'NOT_LINKED', message: expect.stringContaining('no longer linked'), text: { code: 'not-linked' } });
+    await expect(run(fleetModel())).rejects.toMatchObject({ code: 'NOT_LINKED', message: expect.stringContaining('no longer linked'), text: { code: 'fleet-problem', problem: 'NOT_LINKED', machineId: ONE } });
+    jest.mocked(getLink).mockResolvedValue({ ...FLY, revokedAt: '2026-12-26T08:00:00.000Z' } as never);
+    await expect(run(fleetModel())).rejects.toMatchObject({ code: 'NOT_LINKED', text: { problem: 'NOT_LINKED', machineName: 'Fly.io 1' } });
     expect(patientFetch).not.toHaveBeenCalled();
+  });
+
+  it('gets a new key when the old one was retired, and goes on with it', async () => {
+    machineAnswers(refusal(403, 'NOT_USED_HERE', 'Use it again.', 'fleet_error'), { chunks: [delta('Hello.'), ended('completed')], mark: {} });
+    await run(fleetModel());
+    expect(renewKeyOfModel).toHaveBeenCalledWith(ONE, fleetModel().id);
+    expect(jest.mocked(patientFetch).mock.calls.at(-1)![1]!.headers).toMatchObject({ authorization: 'Bearer a-new-key' });
   });
 });

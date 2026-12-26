@@ -314,7 +314,7 @@ export interface RunNow {
   /** Its chat can be opened. */
   hasChat?: true;
   /** What its chat says that it waits for. */
-  waits?: Pick<ChatRun, 'retryAt' | 'waitsFor' | 'app' | 'automation'>;
+  waits?: Pick<ChatRun, 'retryAt' | 'there' | 'waitsFor' | 'app' | 'automation'>;
 }
 
 /** One start of the day or the week is worth making up for. Of many a day the next one comes soon anyway. */

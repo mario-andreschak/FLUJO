@@ -13,6 +13,7 @@ export const PROBLEM_KEYS: Record<FleetErrorCode, { message: TranslationKey; act
   PEER_REFUSED: { message: 'fleet.problemCode.PEER_REFUSED', action: 'fleet.problemCode.PEER_REFUSED.action' },
   SIGNATURE_REJECTED: { message: 'fleet.problemCode.SIGNATURE_REJECTED', action: 'fleet.problemCode.SIGNATURE_REJECTED.action' },
   NOT_LINKED: { message: 'fleet.problemCode.NOT_LINKED', action: 'fleet.problemCode.NOT_LINKED.action' },
+  NOT_USED_HERE: { message: 'fleet.problemCode.NOT_USED_HERE', action: 'fleet.problemCode.NOT_USED_HERE.action' },
   LINK_REVOKED: { message: 'fleet.problemCode.LINK_REVOKED', action: 'fleet.problemCode.LINK_REVOKED.action' },
   SCOPE_DENIED: { message: 'fleet.problemCode.SCOPE_DENIED', action: 'fleet.problemCode.SCOPE_DENIED.action' },
   INVITE_INVALID: { message: 'fleet.problemCode.INVITE_INVALID', action: 'fleet.problemCode.INVITE_INVALID.action' },
@@ -62,8 +63,11 @@ export function clockWords(aheadMs: number | undefined, machine: string | undefi
   });
 }
 
+export const isDisconnected = (code: FleetErrorCode): boolean => code === 'NOT_LINKED' || code === 'LINK_REVOKED';
+
 /** What is wrong with a machine, in one sentence with its name. */
 export function machineProblem(code: FleetErrorCode, machine: string, t: Translator): string {
+  if (isDisconnected(code)) return t('fleet.notConnected', { machine });
   return code === 'PEER_UNREACHABLE' || code === 'PEER_TIMEOUT' ? t('fleet.away', { machine }) : `${machine}: ${t((PROBLEM_KEYS[code] ?? PROBLEM_KEYS.INTERNAL).message)}`;
 }
 

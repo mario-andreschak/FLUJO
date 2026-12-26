@@ -18,8 +18,8 @@ import { shownNameOf } from './shownServerName';
 import { getLink, linkName } from './links';
 import { localOrigin } from './localOrigin';
 import { machineOffers } from './offers';
-import { pointsAtRelay } from './relayHolders';
-import { hasRelayToken, withNewRelayToken } from './relayTokens';
+import { pointsAtRelay, serverRelayOf } from './relayHolders';
+import { hasRelayToken, withNewRelayToken, type RelayTokenHolder } from './relayTokens';
 
 /**
  * "Use here" (#1884): another machine's model, agent or tool server becomes usable on this FLUJO.
@@ -74,6 +74,8 @@ function distinctName(name: string, machineId: string, id: string, models: reado
   return taken(name) ? `${name} (${machineId.slice(2, 8)})` : name;
 }
 
+const withKey = (token: string) => ({ headers: { Authorization: { value: `Bearer ${token}`, metadata: { isSecret: true } } } });
+
 const SERVER_NAME_TAKEN = new Error('Another app took this name while this one was being saved.');
 
 async function saveServerHere(link: FleetLinkRecord, server: string): Promise<{ key: string; updated: boolean }> {
@@ -89,7 +91,7 @@ async function saveServerHere(link: FleetLinkRecord, server: string): Promise<{ 
           name: key,
           transport: 'streamable',
           serverUrl: relayMcpUrl(machineId, server),
-          headers: { Authorization: { value: `Bearer ${token}`, metadata: { isSecret: true } } },
+          ...withKey(token),
           disabled: false,
           ...(!pointing || hasAutomaticServerName(pointing, link) ? { fleet: { savedAs: key } } : {}),
         };
@@ -197,6 +199,33 @@ export async function fleetModelFor(machineId: string, wanted: FleetUseRequest &
   } finally {
     beingMade.delete(key);
   }
+}
+
+const renewing = new Map<string, Promise<string>>();
+
+/** Disconnecting a machine retires the keys of what is used here of it. Once it is connected again, each gets a new one. */
+function withRenewedKey(machineId: string, holder: Omit<RelayTokenHolder, 'workspace'>, save: (token: string) => Promise<unknown>): Promise<string> {
+  const key = workspaceCacheKey('fleet-key', JSON.stringify([machineId, holder.kind, holder.id]));
+  const running = renewing.get(key) ?? withNewRelayToken(machineId, { ...holder, workspace: getCurrentWorkspace() }, async token => {
+    await save(token);
+    return token;
+  }).finally(() => renewing.delete(key));
+  renewing.set(key, running);
+  return running;
+}
+
+export const renewKeyOfModel = (machineId: string, id: string): Promise<string> => withRenewedKey(machineId, { kind: 'model', id }, async ApiKey => {
+  const model = (await modelService.loadModels()).find(item => item.id === id);
+  const saved = model && await modelService.updateModel({ ...model, ApiKey });
+  if (!saved?.success) throw FleetError.of('INTERNAL', 'The new key of this AI could not be saved.', { detail: saved?.error, action: 'Try again in a moment.' });
+});
+
+export async function renewKeyOfApp({ name, serverUrl }: Pick<MCPStreamableConfig, 'name' | 'serverUrl'>): Promise<void> {
+  const { machineId, server } = serverRelayOf(serverUrl)!;
+  await withRenewedKey(machineId, { kind: 'tool-server', id: server }, async token => {
+    const saved = await mcpService.updateServerConfig(name, withKey(token));
+    if ('error' in saved) throw FleetError.of('INTERNAL', 'The new key of this app could not be saved.', { detail: String(saved.error), action: 'Try again in a moment.' });
+  });
 }
 
 // ---------- Relays ----------

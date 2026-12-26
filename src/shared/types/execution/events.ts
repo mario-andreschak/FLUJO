@@ -1,5 +1,6 @@
 import type { HeldToolCall } from '@/shared/types/approval';
 import OpenAI from 'openai';
+import type { FleetErrorText } from '@/shared/fleetModels';
 import type { AgentCapability } from '@/shared/agentPermissions';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import type { NormalizedChatError } from '@/shared/types/execution/errors';
@@ -160,6 +161,8 @@ export interface RecoveryFailureDetails {
   retryable: boolean;
   /** The EMERGENCY automation that ended the work. */
   automation?: AloneAutomation;
+  /** Why the AI of another machine does not answer. */
+  fleet?: FleetErrorText;
 }
 
 /** Version 1 recovery record persisted additively on SharedState. */

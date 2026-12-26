@@ -107,6 +107,16 @@ describe('the wait before asking again', () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
+  it('ends at once when the machine it waits for is back', async () => {
+    const stopListening = jest.fn();
+    let isBack = () => {};
+    const wait = waitForRetryWindow(60 * 60 * 1000, { shouldAbort: () => false, wake: goOn => { isBack = goOn; return stopListening; } });
+    isBack();
+    await expect(wait).resolves.toBe('ready');
+    expect(stopListening).toHaveBeenCalled();
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
   it('ends on the polled Stop flag too', async () => {
     let stopped = false;
     const wait = waitForRetryWindow(60 * 60 * 1000, { shouldAbort: () => stopped });

@@ -29,6 +29,7 @@ import { POST as cancelRelay } from '@/app/api/fleet/machines/[machineId]/v1/res
 import { POST as mcpRelay } from '@/app/api/fleet/machines/[machineId]/mcp/[server]/route';
 import { fleetFetch } from '@/backend/services/fleet/client';
 import { checkFleetRelayRequest, forgetRelayTokens, withNewRelayToken } from '@/backend/services/fleet/relayTokens';
+import { mutateLinks } from '@/backend/services/fleet/linkStore';
 import { issueOwnerCredential } from '@/backend/services/security/ownerCredentials';
 import { DEFAULT_WORKSPACE } from '@/utils/workspace';
 import { useTemporaryDataDir } from '../accounts/helpers';
@@ -72,6 +73,7 @@ const savedOwnerFile = process.env.FLUJO_OWNER_AUTH_FILE;
 beforeEach(async () => {
   ({ dir, restore } = await useTemporaryDataDir());
   await fs.mkdir(path.join(dir, 'workspaces', 'default-workspace', 'db'), { recursive: true });
+  await mutateLinks(() => ({ links: [{ machineId: MACHINE, card: { machineId: MACHINE, publicKey: 'k' }, scopesGranted: [], scopesHeld: ['models'], pairedAt: '' } as never], result: undefined }));
   token = await withNewRelayToken(MACHINE, { workspace: DEFAULT_WORKSPACE, kind: 'model', id: 'qwen-on-box' }, async made => made);
   toolToken = await withNewRelayToken(MACHINE, { workspace: DEFAULT_WORKSPACE, kind: 'tool-server', id: 'github' }, async made => made);
   jest.mocked(fleetFetch).mockReset().mockImplementation(async () => new Response('{"object":"list","data":[]}', {
@@ -101,7 +103,7 @@ describe('which requests count as a relay call', () => {
     expect((await checkFleetRelayRequest(relayRequest('POST', `/api/fleet/machines/${MACHINE}/use`, bearer(token)))).kind).toBe('none');
     const otherMachine = await checkFleetRelayRequest(relayRequest('GET', `/api/fleet/machines/${OTHER}/v1/models`, bearer(token)));
     expect(otherMachine.kind).toBe('refused');
-    if (otherMachine.kind === 'refused') expect((await otherMachine.response.json()).problem.code).toBe('SCOPE_DENIED');
+    if (otherMachine.kind === 'refused') expect((await otherMachine.response.json()).problem.code).toBe('NOT_LINKED');
     const forwarded = await checkFleetRelayRequest(relayRequest('GET', `/api/fleet/machines/${MACHINE}/v1/models`, { ...bearer(token), 'x-forwarded-for': '203.0.113.9' }));
     expect(forwarded.kind).toBe('refused');
     if (forwarded.kind === 'refused') expect((await forwarded.response.json()).problem.message).toContain('only answers FLUJO itself');
@@ -143,7 +145,7 @@ describe.each([
     await forgetRelayTokens(MACHINE);
     const viaProxy = await proxy(relayRequest(method, route, bearer(token)));
     expect(viaProxy.status).toBe(403);
-    expect(viaProxy.headers.get('x-flujo-fleet-problem')).toBe('SCOPE_DENIED');
+    expect(viaProxy.headers.get('x-flujo-fleet-problem')).toBe('NOT_USED_HERE');
     const handler = jest.fn(async () => Response.json({ ok: true }));
     const wrapped = withWorkspaceRoute(handler as never) as unknown as (request: Request) => Promise<Response>;
     expect((await wrapped(relayRequest(method, route, bearer(token)))).status).toBe(403);
