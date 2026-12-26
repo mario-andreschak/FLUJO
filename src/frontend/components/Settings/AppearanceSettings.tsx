@@ -23,7 +23,7 @@ export default function AppearanceSettings() {
         name="colours"
         label={t('settings.theme.aria')}
         stored={mode}
-        save={async (value) => setMode(value)}
+        save={setMode}
         options={[
           { value: 'system', label: t('settings.theme.system') },
           { value: 'light', label: t('settings.theme.light') },
@@ -35,7 +35,7 @@ export default function AppearanceSettings() {
         label={t('settings.theme.landscape')}
         description={t('settings.theme.landscapeHelp')}
         stored={landscapeMode}
-        save={async (value) => setLandscapeMode(value)}
+        save={setLandscapeMode}
         options={[
           { value: 'off', label: t('settings.theme.landscapeOff') },
           { value: 'start', label: t('settings.theme.landscapeStart') },
