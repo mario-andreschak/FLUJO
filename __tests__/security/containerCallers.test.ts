@@ -11,25 +11,27 @@ import { assertLocalRequest } from '@/utils/http/localRequest';
 const GATEWAY = '172.18.0.1';
 const OTHER_CONTAINER = '172.18.0.3';
 const DOCKER_DESKTOP = '192.168.65.1';
-const variables = ['FLUJO_CONTAINER', 'FLUJO_PORT_ON_THIS_COMPUTER', 'FLUJO_EXPOSURE_MODE'] as const;
+const variables = ['PORT', 'FLUJO_CONTAINER', 'FLUJO_PORT_ON_THIS_COMPUTER', 'FLUJO_EXPOSURE_MODE'] as const;
 const before = Object.fromEntries(variables.map(name => [name, process.env[name]]));
 const { emit } = http.Server.prototype;
 
+let isServed = true;
 /** What answers at Docker's end of the network: a port that Docker opened to everybody can be reached there too. */
 let openAtGateway = false;
 let desktop: string | undefined;
 
 beforeEach(() => {
   openAtGateway = false;
+  isServed = true;
   desktop = undefined;
-  Object.assign(process.env, { FLUJO_CONTAINER: '1', FLUJO_PORT_ON_THIS_COMPUTER: '127.0.0.1:4200', FLUJO_EXPOSURE_MODE: 'localhost' });
+  Object.assign(process.env, { PORT: '4200', FLUJO_CONTAINER: '1', FLUJO_PORT_ON_THIS_COMPUTER: '127.0.0.1:4200', FLUJO_EXPOSURE_MODE: 'localhost' });
   jest.spyOn(os, 'networkInterfaces').mockReturnValue({ eth0: [{ address: '172.18.0.2', netmask: '255.255.0.0', family: 'IPv4', mac: '', internal: false, cidr: '172.18.0.2/16' }] });
   jest.spyOn(fs.promises, 'access').mockRejectedValue(new Error('no device'));
   jest.spyOn(fs.promises, 'readFile').mockImplementation(async file => String(file) === '/proc/net/route'
     ? 'Iface\tDestination\tGateway\tFlags\neth0\t000012AC\t00000000\t0001\neth0\t00000000\t010012AC\t0003\n' : 'INTERFACE=eth0\n');
   jest.spyOn(net, 'connect').mockImplementation(((options: { host: string; port: number }) => {
     const socket = new net.Socket();
-    const isOpen = openAtGateway && options.host === GATEWAY && options.port === 4200;
+    const isOpen = isServed && options.port === 4200 && (options.host === '127.0.0.1' || (openAtGateway && options.host === GATEWAY));
     setImmediate(() => socket.emit(isOpen ? 'connect' : 'error', new Error('refused')));
     return socket;
   }) as typeof net.connect);
@@ -101,6 +103,14 @@ it.each([
   ['other computers may open FLUJO', () => { process.env.FLUJO_EXPOSURE_MODE = 'network'; }],
 ])('takes nobody for this computer when %s', async (_when, set) => {
   set();
+  await learnWhoCallsTheContainer();
+  expect(isThisComputer(from(GATEWAY))).toBe(false);
+});
+
+it('looks for an open port only once FLUJO itself answers, because Docker may lead that look back to it', async () => {
+  openAtGateway = true;
+  isServed = false;
+  setTimeout(() => { isServed = true; }, 250);
   await learnWhoCallsTheContainer();
   expect(isThisComputer(from(GATEWAY))).toBe(false);
 });

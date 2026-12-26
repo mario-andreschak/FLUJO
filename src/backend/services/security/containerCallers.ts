@@ -1,7 +1,9 @@
 import { Resolver } from 'node:dns/promises';
 import http from 'node:http';
 import net from 'node:net';
+import { setTimeout } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
+import { localOrigin } from '@/backend/services/fleet/localOrigin';
 import { createLogger } from '@/utils/logger';
 import { containerGateway, isInOwnNetwork } from '@/utils/containerNetwork';
 import { CALLER_MARK_HEADER, containerCallers, noteContainerCallers } from '@/utils/http/callers';
@@ -10,6 +12,7 @@ import { getInstallMode } from '@/utils/paths';
 
 const log = createLogger('backend/services/security/containerCallers');
 const ANSWERS_WITHIN_MS = 1_000;
+const LOOKS_AGAIN_MS = 100;
 
 /**
  * Next writes who calls into `x-forwarded-for`, but keeps what the caller wrote there. In a container the end of the
@@ -62,6 +65,9 @@ export async function learnWhoCallsTheContainer(): Promise<void> {
   }
   const gateway = await containerGateway();
   if (!gateway) return;
+  // Docker may lead a call to its own end back here, where nobody answers before FLUJO does.
+  const own = Number(new URL(localOrigin()).port);
+  while (!await answers('127.0.0.1', own)) await setTimeout(LOOKS_AGAIN_MS);
   if (await answers(gateway, Number(port))) {
     log.warn(`Docker passes port ${port} on to more than this computer, although FLUJO_PORT_ON_THIS_COMPUTER says "${said}". Until the line of the port in docker-compose.yml starts with 127.0.0.1 again, everybody is a stranger for FLUJO.`);
     return;
