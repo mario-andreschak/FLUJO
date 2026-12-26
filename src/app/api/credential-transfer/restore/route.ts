@@ -34,8 +34,10 @@ async function POST_handler(request: NextRequest) {
         || typeof workspace !== 'string' || form.get('confirmCredentialTransfer') !== 'true') throw new RecipientTransferError();
     const envelope = file instanceof File ? Buffer.from(await file.arrayBuffer()) : await takeUpload(String(uploadId));
     try {
-      const restored = await restoreCredentialTransfer(envelope, transferPassphrase, workspace, localPassphrase, { signal: request.signal });
-      await recordWorkspaceCreated(restored, (await currentSharedEditor())?.user.id ?? null);
+      const owner = (await currentSharedEditor())?.user.id ?? null;
+      const restored = await restoreCredentialTransfer(envelope, transferPassphrase, workspace, localPassphrase, {
+        signal: request.signal, beforePublish: (name) => recordWorkspaceCreated(name, owner),
+      });
       return NextResponse.json({ success: true, workspace: restored, encryptionProtection: 'passphrase' }, { headers: { 'Cache-Control': 'no-store' } });
     } finally { envelope.fill(0); }
   } catch (error) {

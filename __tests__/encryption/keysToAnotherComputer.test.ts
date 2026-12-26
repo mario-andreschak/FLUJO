@@ -82,7 +82,15 @@ it('makes the new workspace the one of the person who brought it', async () => {
     body: JSON.stringify({ enabled: true, name: 'Anna', password: 'a long enough admin passphrase' }),
   }));
   const [cookie] = signedIn.headers.get('set-cookie')!.split(';');
-  expect((await open(await save('default-workspace'), { cookie })).status).toBe(200);
+  const file = await save('default-workspace');
+  const { rename } = fs;
+  const full = jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+    if (/accounts[^/\\]*\.json$/.test(String(to))) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+    return rename(from, to);
+  });
+  expect((await open(file, { cookie })).status).toBe(400);
+  full.mockRestore();
+  expect((await open(file, { cookie })).status).toBe(200);
   const { accounts } = await loadAccountsState();
   expect(accounts!.workspaces.arrived).toMatchObject({ ownerType: 'user', ownerId: accounts!.users[0].id });
 });

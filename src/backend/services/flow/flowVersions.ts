@@ -163,7 +163,7 @@ export async function getFlowVersion(flowId: string, versionId: string): Promise
       null,
     );
     return record
-      ? { ...record, flow: inTodaysForm(await agentAsNow(FlowSnapshotSchema.parse(record.flow), record.savedAt)) }
+      ? { ...record, flow: inTodaysForm(await agentAsNow(FlowSnapshotSchema.parse(record.flow), record.flow.updatedAt ?? record.savedAt)) }
       : null;
   } catch (error) {
     log.debug(`getFlowVersion: could not load ${flowId}/${versionId}`, error);

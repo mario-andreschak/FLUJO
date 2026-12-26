@@ -13,33 +13,35 @@ import { renameHistory } from '@/backend/services/sharedItems/history';
 import { createLogger } from '@/utils/logger';
 import { agentWithAppNames, appsNamedInAgent } from '@/utils/shared/appNamesInAgent';
 import { runInWriteChain } from '@/utils/storage/backend';
-import { currentServerName } from './appNames';
+import { namesStillUsed, withNamesLeft } from './appNames';
+import { loadServerConfigs, saveConfig } from './config';
 import { McpRuntimeAuthorityRetirementError } from './connection';
+import { withServerConfigTurn } from './serverConfigTurn';
 import { renameAppInSkillApprovals } from './skillApprovalRegistry';
 
 const log = createLogger('backend/services/mcp/serverRename');
 
+const isFence = (error: unknown): boolean => error instanceof BundledFlujoWorkloadError || error instanceof McpRuntimeAuthorityRetirementError;
+
 /** One that cannot follow now keeps none of the others from it. */
-async function eachByItself<Item extends { id: string }>(items: readonly Item[], follow: (item: Item) => Promise<unknown>): Promise<void> {
+async function eachByItself<Item>(items: readonly Item[], follow: (item: Item) => Promise<unknown>): Promise<void> {
+  const problems: unknown[] = [];
   for (const item of items) {
     await follow(item).catch((error: unknown) => {
       if (isFence(error)) throw error;
-      log.warn('Something that uses a renamed app does not know its new name yet', { id: item.id, error });
+      problems.push(error);
     });
   }
+  if (problems.length > 0) throw new AggregateError(problems, problems.map(String).join(' '));
 }
-
-const isFence = (error: unknown): boolean => error instanceof BundledFlujoWorkloadError || error instanceof McpRuntimeAuthorityRetirementError;
 
 async function renameInAgents(from: string, to: string): Promise<void> {
   const names = new Map([[from, to]]);
   const editor = await currentSharedEditor();
-  const problems: string[] = [];
-  for (const { id } of await flowService.loadFlows()) {
+  await eachByItself(await flowService.loadFlows(), async ({ id }) => {
     const problem = await rewriteSavedFlow(id, (agent) => appsNamedInAgent(agent).includes(from), (agent) => agentWithAppNames(agent, names), editor);
-    if (problem) problems.push(problem);
-  }
-  if (problems.length > 0) throw new Error(problems.join(' '));
+    if (problem) throw new Error(problem);
+  });
 }
 
 async function renameInAgentsWithMemory(from: string, to: string): Promise<void> {
@@ -55,20 +57,35 @@ const renameInHistory = (from: string, to: string): Promise<void> => renameHisto
 
 async function follow(from: string, to: string): Promise<void> {
   renameAppInChats(from, to);
-  for (const rename of [
+  await eachByItself([
     renameAppInPermissions, renameAppInSkillApprovals, renameAppInConsents, renameInHistory, renameAppInPackages,
     renameInAgents, renameInAgentsWithMemory, renameInAutomations,
-  ]) {
-    await rename(from, to).catch((error: unknown) => {
-      if (isFence(error)) throw error;
-      log.warn(`"${from}" is called "${to}" now, but not everything that uses it knows that yet`, error);
-    });
-  }
+  ], (rename) => rename(from, to));
 }
 
 /**
- * The app has its new name already, so what cannot follow now is only written to the log. Of two new names at once
- * everybody follows the last: one after the other, and each to the name the app has by then.
+ * The apps have their new names already. Whatever cannot follow now, and what FLUJO stopped in between, follows with the
+ * next rename, the next start or a minute later. One after the other, and each to the name the app has by then.
  */
-export const followServerRename = (from: string, to: string): Promise<void> =>
-  runInWriteChain('app-renames', async () => follow(from, await currentServerName(to)));
+export async function followServerRenames(): Promise<void> {
+  if ((await namesStillUsed()).length === 0) return;
+  const followed = await runInWriteChain('app-renames', async () => {
+    const done: { from: string; until: number }[] = [];
+    for (const { from, to, until } of await namesStillUsed()) {
+      const hasFollowed = from === to || await follow(from, to).then(() => true, (error: unknown) => {
+        if (isFence(error)) throw error;
+        log.warn(`"${from}" is called "${to}" now, but not everything that uses it knows that yet`, error);
+        return false;
+      });
+      if (hasFollowed) done.push({ from, until });
+    }
+    return done;
+  });
+  if (followed.length === 0) return;
+  await withServerConfigTurn(async (turn) => {
+    const apps = await loadServerConfigs();
+    if (!Array.isArray(apps)) return;
+    const isLeft = (former: { name: string; until: number }) => followed.some(({ from, until }) => from === former.name && until === former.until);
+    await saveConfig(new Map(apps.map((app) => [app.name, withNamesLeft(app, isLeft)])), turn);
+  });
+}

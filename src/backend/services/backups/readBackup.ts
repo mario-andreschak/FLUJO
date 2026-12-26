@@ -100,11 +100,14 @@ async function historyBesideAgentMemory(restored: unknown, newId: RestoreRun['ne
 
 const isSettings = (value: unknown): value is Settings => isRecord(value);
 
+/** What counts for this computer when its own settings cannot be read. */
+const STRICTEST: Partial<Settings> = { mcp: { folderAccess: 'always' }, telemetry: { enabled: false } };
+
 /**
  * How far this computer may be reached and which folders apps may use belongs to it, not to a backup. Who turned the
  * daily sign of life off on either one keeps it off.
  */
-function withSettingsOfThisComputer(here: Settings | null, archived: unknown): unknown {
+function withSettingsOfThisComputer(here: Partial<Settings> | null, archived: unknown): unknown {
   if (!isSettings(archived)) throw new Error('Invalid settings');
   const { network: _network, mcp, telemetry, ...settings } = archived;
   const enabled = telemetry?.enabled !== false && here?.telemetry?.enabled !== false;
@@ -219,7 +222,7 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
       return count;
     }
     if (key === StorageKey.SPEECH_SETTINGS) {
-      await inItemTurn(key, async save => save(withSettingsOfThisComputer(await loadItem(key, null), data)));
+      await inItemTurn(key, async save => save(withSettingsOfThisComputer(await loadItem<Partial<Settings> | null>(key, null).catch(() => STRICTEST), data)));
       return 1;
     }
     if (key === StorageKey.MCP_SERVERS) {

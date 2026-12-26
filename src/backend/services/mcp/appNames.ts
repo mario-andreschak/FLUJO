@@ -9,9 +9,23 @@ import { retiringServerConfig } from './retiringServers';
 
 type NamedApp = Pick<MCPServerConfig, 'name' | 'formerNames' | 'nameSince'>;
 
+type FormerName = NonNullable<MCPServerConfig['formerNames']>[number];
+
 /** The earlier names of an app that gets another one now. */
-export const formerNamesOf = ({ name, formerNames = [] }: NamedApp, until = Date.now()): NonNullable<MCPServerConfig['formerNames']> =>
-  [...formerNames, { name, until }];
+export const formerNamesOf = ({ name, formerNames = [] }: NamedApp, last: Omit<FormerName, 'name'>): FormerName[] =>
+  [...formerNames, { name, ...last }];
+
+/** The app once nobody uses those of its former names any more. */
+export function withNamesLeft<App extends NamedApp>(app: App, isLeft: (former: FormerName) => boolean): App {
+  if (!app.formerNames?.some((former) => former.stillUsed && isLeft(former))) return app;
+  return { ...app, formerNames: app.formerNames.map(({ stillUsed, ...former }) => ({ ...former, ...(stillUsed && !isLeft(former) ? { stillUsed } : {}) })) };
+}
+
+/** Renames that something saved still has to follow, the oldest first. */
+export const namesStillUsed = async (): Promise<{ from: string; to: string; until: number }[]> =>
+  (await savedApps())
+    .flatMap(({ name: to, formerNames = [] }) => formerNames.filter(({ stillUsed }) => stillUsed).map(({ name: from, until }) => ({ from, to, until })))
+    .sort((left, right) => left.until - right.until);
 
 const savedApps = async (): Promise<NamedApp[]> =>
   Object.entries(await rememberedItem<Record<string, Omit<NamedApp, 'name'>>>(StorageKey.MCP_SERVERS, {}))

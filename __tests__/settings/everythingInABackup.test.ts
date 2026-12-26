@@ -179,6 +179,17 @@ it('brings settings back, except for what belongs to the computer', async () => 
   });
 });
 
+it('brings settings back where the saved ones are damaged, with the strictest choice for what belongs to the computer', async () => {
+  await runWithWorkspace(HERE, () => saveItem(StorageKey.SPEECH_SETTINGS, { speech: { enabled: true }, network: { exposure: 'public' }, mcp: { folderAccess: 'off' }, telemetry: { enabled: true } }));
+  const file = await backup(['settings']);
+  await fs.mkdir(`${getWorkspaceDir(OTHER_COMPUTER)}/db`, { recursive: true });
+  await fs.writeFile(`${getWorkspaceDir(OTHER_COMPUTER)}/db/${StorageKey.SPEECH_SETTINGS}.json`, '{"speech": {');
+  expect(await restore(file, OTHER_COMPUTER, ['settings'])).toMatchObject({ status: 'complete' });
+  const settings = await runWithWorkspace(OTHER_COMPUTER, () => loadItem<object>(StorageKey.SPEECH_SETTINGS, {}));
+  expect(settings).toMatchObject({ speech: { enabled: true }, mcp: { folderAccess: 'always' }, telemetry: { enabled: false } });
+  expect(settings).not.toHaveProperty('network');
+});
+
 it('still reads a backup from before, which has the colours only', async () => {
   const zip = new JSZip();
   zip.file('backup-info.json', JSON.stringify({ version: '1.1' }));
