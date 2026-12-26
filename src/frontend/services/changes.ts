@@ -140,7 +140,7 @@ function look(): void {
 }
 
 /** What kept FLUJO from answering is over, so no pause is waited out. */
-function tryAtOnce(): void {
+export function tryAtOnce(): void {
   close();
   failures = 0;
   look();
