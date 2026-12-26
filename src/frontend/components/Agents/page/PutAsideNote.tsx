@@ -8,13 +8,14 @@ import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { flowService, type FlowVersionSummary } from '@/frontend/services/flow';
 import { withValueAt } from '@/shared/utils/flowPlaces';
 import type { AgentDocument, Written } from './agentDocument';
+import type { NamedApps } from '../steps/stepWords';
 import { placeName } from './placeWords';
 import { useAgentState } from './useAgentDocument';
 
 const isSamePlace = (left: readonly string[], right: readonly string[]) => left.join('\n') === right.join('\n');
 
 /** Says that somebody wrote in the same place at the same time and theirs counts, and gives the own one back. */
-export default function PutAsideNote({ work }: { work: AgentDocument }) {
+export default function PutAsideNote({ work, apps }: { work: AgentDocument; apps: NamedApps | undefined }) {
   const { t, formatList } = useI18n();
   const { agent, putAside } = useAgentState(work);
   const told = useRef(new Set<string>());
@@ -32,7 +33,7 @@ export default function PutAsideNote({ work }: { work: AgentDocument }) {
   }, { of: putAside });
 
   if (!note) return null;
-  const what = formatList(note.mine.map(({ place }) => placeName(agent, place, { t, formatList })));
+  const what = formatList(note.mine.map(({ place }) => placeName(agent, place, { t, formatList }, apps)));
   const takeMine = () => {
     work.replace(current => note.mine.reduce((all, { place, value }) => withValueAt(all, place, value), current));
     setNote(undefined);
