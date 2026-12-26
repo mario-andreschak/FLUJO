@@ -105,10 +105,13 @@ test('signing in has no frame', async ({ page }) => {
 test('the column stays while the pages change: its place, its one connection, and nothing is asked again', async ({ page }) => {
   test.skip(!isWide(page), 'There the column goes away with each choice.');
   const asked = [];
+  const listening = new Set();
   page.on('request', request => {
     const { pathname, search } = new URL(request.url());
     if (pathname.startsWith('/v1/chat/')) asked.push(pathname + search);
+    if (pathname === '/v1/chat/stream') listening.add(request);
   });
+  for (const end of ['requestfailed', 'requestfinished']) page.on(end, request => listening.delete(request));
   await open(page, '/docs');
   await expect(rowOf(page, 'chat-0')).toBeVisible();
   await page.evaluate(() => {
@@ -127,7 +130,9 @@ test('the column stays while the pages change: its place, its one connection, an
     await expect(page.locator('main h1')).toBeVisible();
   }
   expect(asked.slice(before.size).filter(path => before.has(path))).toEqual([]);
-  expect(streams()).toHaveLength(1);
+  await expect.poll(() => listening.size).toBe(1);
+  // Only the page of the machines has more to hear. Its connection takes over from the first, with the numbers that one had.
+  expect(streams().slice(1)).toEqual([expect.stringMatching(/\?list=\d+&matters=\d+.*&fleet=/)]);
   expect(await page.evaluate(() => [window.columnOfStart.isConnected, window.box.isConnected, window.box.scrollTop]))
     .toEqual([true, true, 1_500]);
   await page.goBack();
