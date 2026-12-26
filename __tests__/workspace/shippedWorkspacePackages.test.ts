@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { getRuntimeProcessIdentity } from '@/backend/services/enduringAgents/runtimeLock';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
@@ -151,6 +152,8 @@ describe('workspace copies of shipped application packages', () => {
       }).outputText);
       await fs.writeFile(path.join(fixture, 'logger.mjs'),
         'export function createLogger() { const quiet = () => {}; return { debug: quiet, info: quiet, warn: quiet, error: quiet }; }');
+      await fs.writeFile(path.join(fixture, 'runtimeLock.mjs'),
+        'export const getRuntimeProcessIdentity = async () => ({ pid: process.pid }); export const isRuntimeProcessIdentityAlive = async () => true;');
       await fs.writeFile(path.join(fixture, 'shippedServers.mjs'),
         'export const SHIPPED_MCP_SERVERS = ' + ${JSON.stringify(JSON.stringify(SHIPPED_MCP_SERVERS))} + '; export function shippedMcpAppRoot(){ return process.env.FLUJO_APP_ROOT; }');
       const compiler = webpack({ mode: 'production', target: 'node', optimization: { minimize: false },
@@ -158,6 +161,7 @@ describe('workspace copies of shipped application packages', () => {
           alias: { '../security/bundledMcpDependencyGraph': path.join(fixture, 'bundledMcpDependencyGraph.mjs'),
             '../security/bundledConsentDiagnostic': path.join(fixture, 'bundledConsentDiagnostic.mjs'),
             '@/shared/testSetting': path.join(fixture, 'testSetting.mjs'),
+            '@/backend/services/enduringAgents/runtimeLock': path.join(fixture, 'runtimeLock.mjs'),
             '@/utils/logger': path.join(fixture, 'logger.mjs'),
             '@/utils/oneAfterTheOther': path.join(fixture, 'oneAfterTheOther.mjs'),
             '@/utils/realpath': path.join(fixture, 'realpath.mjs'),
@@ -280,13 +284,13 @@ describe('workspace copies of shipped application packages', () => {
     await expect(fs.readFile(copied('foreign-record', 'bash/src/index.ts'), 'utf8')).resolves.toBe('original source');
   });
 
-  it('takes over an update lock whose process is gone', async () => {
+  it('takes over an update lock whose process is gone, also when this one has its number', async () => {
     await createWorkspace('stale-lock');
     await release('3.49.0');
     await write('mcp-servers/bash/src/index.ts', 'new application version');
     const lock = path.join(getWorkspaceDir('stale-lock'), 'mcp-servers', '.flujo-lock-bash');
     await fs.mkdir(lock);
-    await fs.writeFile(path.join(lock, 'owner.json'), JSON.stringify({ pid: 2 ** 22 + 7, at: Date.now() }));
+    await fs.writeFile(path.join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, at: Date.now() }));
     await ensureShippedWorkspacePackages(getWorkspaceDir('stale-lock'));
     await expect(fs.readFile(copied('stale-lock', 'bash/src/index.ts'), 'utf8')).resolves.toBe('new application version');
     await expect(fs.stat(lock)).rejects.toMatchObject({ code: 'ENOENT' });
@@ -312,7 +316,7 @@ describe('workspace copies of shipped application packages', () => {
     await write('mcp-servers/bash/src/index.ts', 'new application version');
     const lock = path.join(getWorkspaceDir('fresh-lock'), 'mcp-servers', '.flujo-lock-bash');
     await fs.mkdir(lock);
-    await fs.writeFile(path.join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, at: Date.now(), id: 'other' }));
+    await fs.writeFile(path.join(lock, 'owner.json'), JSON.stringify({ ...await getRuntimeProcessIdentity(), at: Date.now(), id: 'other' }));
     let released = false;
     const release1s = setTimeout(() => { released = true; void fs.rm(lock, { recursive: true, force: true }); }, 1_000);
     try {

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getExposureMode } from '@/utils/http/exposureMode';
 import { isLocalRequest, isRequestHostAllowed } from '@/utils/http/localRequest';
 import { isPublicApiPath, isPublicOpenAiPath, isPublicWellKnownPath } from '@/utils/http/publicApiAllowlist';
 import { assertSnapshotBearer } from '@/backend/services/workspace/snapshotControlAuth';
@@ -105,7 +106,10 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   // including the intentionally public webhook/OAuth/OpenAI surfaces.
   if (!isRequestHostAllowed(request.headers.get('host'))) {
     return new NextResponse(
-      JSON.stringify({ error: 'Forbidden: this endpoint is not available at this host.' }),
+      JSON.stringify({
+        error: 'Forbidden: this endpoint is not available at this host.',
+        code: getExposureMode() === 'localhost' ? 'ONLY_ITS_COMPUTER' : 'ADDRESS_NOT_OPEN',
+      }),
       { status: 403, headers: { 'content-type': 'application/json' } },
     );
   }

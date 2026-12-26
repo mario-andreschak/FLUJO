@@ -1,4 +1,5 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { hiddenChatResponse } from '@/app/v1/chat/_hiddenChat';
 import { participantsDenied } from '@/app/v1/meetings/_access';
 import { sendMessage, sentMessageOf } from '@/backend/execution/flow/chatMessages';
 import { answerChatRequest } from '@/backend/execution/flow/chatRequestError';
@@ -86,7 +87,7 @@ async function POST_handler(
   return answerChatRequest(async () => {
     const message = sentMessageOf(json.value);
     if ((await openChats(personas)).isHidden(conversationId) || (message.setup?.answerer.kind === 'memory' && !personas)) {
-      return NextResponse.json({ error: 'There is no such chat.' }, { status: 404 });
+      return hiddenChatResponse(request);
     }
     const denied = message.setup?.meeting && await participantsDenied(request, message.setup.meeting.participants);
     if (denied) return denied;

@@ -1,50 +1,47 @@
-# FLUJO via Docker (issue #57): `docker compose up`.
+# FLUJO via Docker (issue #57): `docker compose up --build` in a copy of this repository.
+# Without a copy: docs/start-here/docker.md has a small file that uses the ready image.
 #
-# SECURITY: FLUJO has no authentication layer, and its git API executes
-# frontend-supplied commands (RCE-equivalent). The port is therefore bound to
-# localhost ONLY by default. Do NOT change this to "4200:4200" (all interfaces)
-# unless FLUJO sits behind your own authenticating reverse proxy on a trusted
-# network.
+# SECURITY: without sign-in, everybody who reaches FLUJO can run commands on it. So its ports are open for this computer
+# only. Before you open them to others, turn on sign-in in the settings under "Signing in", and read SECURITY.md.
 
 services:
   flujo:
     build: .
+    # Or the ready image instead of building it here:
+    # image: ghcr.io/mario-andreschak/flujo:latest
     init: true
     # FLUJO saves and closes its tools before it ends. Docker's own 10 seconds would cut that short.
     stop_grace_period: 30s
-    # Or use a published image instead of building locally:
-    # image: ghcr.io/mario-andreschak/flujo:latest
+    # The first port and FLUJO_PORT_ON_THIS_COMPUTER belong together: 127.0.0.1 lets only this computer in, and the setting
+    # tells FLUJO so. When you open the port to others, delete the setting.
     ports:
       - "127.0.0.1:4200:4200"
       # MCP Apps transport for isolated `<originKey>.localhost` browser origins.
       - "127.0.0.1:4201:4201"
+    environment:
+      FLUJO_PORT_ON_THIS_COMPUTER: "127.0.0.1:4200"
+      # Trust a private/corporate CA for MCP servers over HTTPS (mount the file too):
+      # FLUJO_EXTRA_CA_CERTS: /certs/root-ca.crt
+      # Claude Subscription in-container (generate on the host with `claude setup-token`):
+      # CLAUDE_CODE_OAUTH_TOKEN: ...
+      # Filesystem roots for the in-chat file-browser MCP tool (matches the bind-mount below):
+      # FLUJO_FS_ROOTS: /data/files
     volumes:
-      # Persist the complete workspace namespace, including non-default
-      # workspaces and runtime artifacts. The two established volume names are
-      # intentionally reused at their new default-workspace paths, so upgrading
-      # an existing Compose install exposes its old DB and MCP clones directly
-      # in the migrated layout without renaming a Docker mount point or copying
-      # secrets through the container layer. These mounts do not hide
-      # /app/mcp-servers, which contains the immutable offline built-ins.
+      # Everything FLUJO keeps. The three below are older than the first: an install from before keeps its chats, agents
+      # and apps in them, so they stay where they are. They do not hide /app/mcp-servers, the built-in apps of the image.
+      - flujo-data:/app/data
       - flujo-workspaces:/app/data/workspaces
       - flujo-db:/app/data/workspaces/default-workspace/db
       - flujo-mcp-servers:/app/data/workspaces/default-workspace/mcp-servers
       # To use the fileWatch trigger, bind-mount the watched host folder, e.g.:
       # - /path/on/host/watched:/data/watched
       # To browse host files via the filesystem file-browser MCP App, bind-mount a
-      # host directory and uncomment FLUJO_FS_ROOTS below, e.g.:
+      # host directory and uncomment FLUJO_FS_ROOTS above, e.g.:
       # - /path/on/host/files:/data/files:ro
-    # Uncomment to pass configuration into the container:
-    # environment:
-    #   # Trust a private/corporate CA for MCP servers over HTTPS (mount the file too):
-    #   - FLUJO_EXTRA_CA_CERTS=/certs/root-ca.crt
-    #   # Claude Subscription in-container (generate on the host with `claude setup-token`):
-    #   - CLAUDE_CODE_OAUTH_TOKEN=...
-    #   # Filesystem roots for the in-chat file-browser MCP tool (matches bind-mount above):
-    #   - FLUJO_FS_ROOTS=/data/files
     restart: unless-stopped
 
 volumes:
+  flujo-data:
   flujo-workspaces:
   flujo-db:
   flujo-mcp-servers:

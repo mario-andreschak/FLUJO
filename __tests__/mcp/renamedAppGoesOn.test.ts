@@ -4,6 +4,7 @@ import path from 'node:path';
 import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { mutateAccounts } from '@/backend/services/accounts/store';
 import { MCPService } from '@/backend/services/mcp';
+import { appNamesAsNow } from '@/backend/services/mcp/appNames';
 import { isSameApp } from '@/backend/services/mcp/connectionNames';
 import { restoreServerConfigs } from '@/backend/services/mcp/serverConfigRestore';
 import { beginWorkspaceSnapshotBoundary } from '@/backend/services/workspace/workspaceMutationGate';
@@ -92,8 +93,9 @@ it('goes on when it is called and listed while its new name is being saved', asy
 it('works under its old name when a backup from before the new name is brought back', async () => {
   const pid = await answerOf('notes');
   const backup = structuredClone(await loadItem(StorageKey.MCP_SERVERS, {}));
+  const madeAt = Date.now();
   await service.updateServerConfig('notes', { name: 'diary' });
-  await restoreServerConfigs(backup);
+  await restoreServerConfigs(backup, madeAt);
   expect(await answerOf('notes')).toBe(pid);
   expect(listRuntimes()).toEqual([expect.objectContaining({ key: runtimeKey('notes') })]);
 });
@@ -102,10 +104,15 @@ it('is not taken for another app of the backup that has its new name', async () 
   const pid = await answerOf('notes');
   const { args, env, ...rest } = app('other') as MCPServerConfig & { args: string[] };
   const backup = { ...await loadItem(StorageKey.MCP_SERVERS, {}), diary: { ...rest, args, env } };
+  const madeAt = Date.now();
   await service.updateServerConfig('notes', { name: 'diary' });
-  await restoreServerConfigs(backup);
-  expect(await answerOf('notes')).toBe(pid);
-  expect([await answerOf('diary')]).toEqual(await started('other'));
+  for (let time = 0; time < 2; time++) {
+    await restoreServerConfigs(backup, madeAt);
+    expect(await answerOf('diary')).toBe(pid);
+    const [other] = await appNamesAsNow(['diary'], madeAt);
+    expect(other).not.toBe('diary');
+    expect([await answerOf(other)]).toEqual(await started('other'));
+  }
 });
 
 it('starts again under its new name when it stops by itself', async () => {
