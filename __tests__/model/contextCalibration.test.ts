@@ -2,7 +2,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ModelContextUsage } from '@/shared/types/model/contextUsage';
 import { toApiMessages } from '@/backend/execution/flow/buildNodeContext';
 import type { ContextBudget } from '@/backend/execution/flow/context/budget';
-import { calibrateBudget, MAX_TOKENS_PER_ESTIMATE, reportedWindow } from '@/backend/execution/flow/context/calibration';
+import { calibrateBudget, MAX_TOKENS_PER_ESTIMATE, runtimeWindow, windowOf } from '@/backend/execution/flow/context/calibration';
 import { layerCharacters, sendingLayerCharacters, type ContextCheckpoint } from '@/backend/execution/flow/context/checkpoint';
 import { buildTurnContext } from '@/backend/execution/flow/context/turnContext';
 
@@ -76,12 +76,13 @@ describe('budget measured in the provider\'s own tokens', () => {
 
   it('uses the window the model reported when none is configured, and the smaller one when both are', () => {
     const messages = documents(2, 100);
+    expect(runtimeWindow(messages, 'node-1')).toBeUndefined();
     messages[messages.length - 1] = reply('ok', { promptTokens: 1_000, contextWindow: 1_000_000, contextWindowSource: 'runtime' });
 
-    expect(reportedWindow(undefined, messages, 'node-1')).toBe(1_000_000);
-    expect(reportedWindow(200_000, messages, 'node-1')).toBe(200_000);
+    expect(windowOf(undefined, runtimeWindow(messages, 'node-1'))).toBe(1_000_000);
+    expect(windowOf(200_000, runtimeWindow(messages, 'node-1'))).toBe(200_000);
     messages[messages.length - 1] = reply('ok', { promptTokens: 1_000, contextWindow: 400_000, contextWindowSource: 'configured' });
-    expect(reportedWindow(undefined, messages, 'node-1')).toBeUndefined();
+    expect(windowOf(undefined, runtimeWindow(messages, 'node-1'))).toBeUndefined();
   });
 
   it('folds in time when the text runs at twice the estimate, which the estimate alone would miss', async () => {

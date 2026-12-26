@@ -33,7 +33,10 @@ import {
 } from '../handlers/meetingTools';
 import { buildListMCPResourcesTool, LIST_MCP_RESOURCES_TOOL_NAME } from '../handlers/mcpResourceTools';
 import { RUN_RESOURCE_SCHEME } from '@/shared/types/runResources';
-import { prepareModelInputMaterialization, finalizeModelInputMaterialization } from '../materializeModelInput';
+import { prepareModelInputMaterialization, finalizeModelInputMaterialization, withResolvedReferences } from '../materializeModelInput';
+import { stripHandoffPlumbing } from '../buildNodeContext';
+import { partOfChat } from '../context/stepPart';
+import { resolveEffectiveCompaction } from '../handlers/resolveEffectiveCompaction';
 import { resolveFrozenStepPrompt } from '../systemPromptFreeze';
 import { buildHandoffDescription } from '../buildHandoffDescription';
 import { FINISH_ANSWER_INSTRUCTION } from '../finishAnswer';
@@ -1141,62 +1144,45 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
         log.warn('Could not resolve outputMode collapse set; sending the full wire view', { err });
       }
     }
-    const materializationBase = prepareModelInputMaterialization({
-      canonicalMessages: sharedState.messages,
-      systemMessage,
-      collapsedNodeIds,
-    });
-    prepResult.messages = materializationBase.threaded;
-    let wireBase = materializationBase.folded;
-
     // Chat references are a wire-only projection: preserve canonical serialized
     // pills in SharedState.messages, but expand only resources authorized for
     // this ProcessNode and non-secret globals before the model sees them.
-    if (!executionExtensionContext && wireBase.some((message) =>
-      message.role === 'user'
-      && typeof message.content === 'string'
-      && (message.content.includes('${') || message.content.includes('@'))
-    )) {
-      const resolvedWireBase = await Promise.all(wireBase.map(async (message): Promise<FlujoChatMessage> => {
-        if (message.role !== 'user' || typeof message.content !== 'string') return message;
-        let content = await promptRenderer.resolveChatMessageReferences(
-          message.content,
-          mcpNodes,
-          (info) => sharedState.emit?.({
-            type: 'resource:read',
-            node: { nodeId },
-            source: 'pill',
-            ...info,
-          }),
-        );
-        content = await resolveRunResourceRefs(
-          content,
-          sharedState.ephemeral ? undefined : sharedState.conversationId,
-          sharedState.emit,
-          { nodeId },
-          sharedState,
-        );
-        content = await resolvePromptDynamicReferences(content, {
-          conversationId: sharedState.conversationId,
-          flowId,
-          nodeId,
-          modelId: boundModel,
-          appId: currentAppId,
-        }, admission.model) as string;
-        return content === message.content
-          ? message
-          : { ...message, content } as FlujoChatMessage;
-      }));
-      // A literal @path or unresolved reference can pass through unchanged.
-      // Preserve the full-history identity in that case: a wire-only array
-      // disables native session resume even when its content is identical.
-      if (resolvedWireBase.some((message, index) => message !== wireBase[index])) {
-        wireBase = resolvedWireBase;
-      }
-    }
+    const resolveReferences = executionExtensionContext ? undefined : async (text: string): Promise<string> => {
+      const withResources = await promptRenderer.resolveChatMessageReferences(
+        text,
+        mcpNodes,
+        (info) => sharedState.emit?.({
+          type: 'resource:read',
+          node: { nodeId },
+          source: 'pill',
+          ...info,
+        }),
+      );
+      return await resolvePromptDynamicReferences(await resolveRunResourceRefs(
+        withResources,
+        sharedState.ephemeral ? undefined : sharedState.conversationId,
+        sharedState.emit,
+        { nodeId },
+        sharedState,
+      ), {
+        conversationId: sharedState.conversationId,
+        flowId,
+        nodeId,
+        modelId: boundModel,
+        appId: currentAppId,
+      }, admission.model) as string;
+    };
+    const project = async (canonicalMessages: readonly FlujoChatMessage[]) => {
+      const { threaded, folded } = prepareModelInputMaterialization({ canonicalMessages, systemMessage, collapsedNodeIds });
+      return { threaded, folded: resolveReferences ? await withResolvedReferences(folded, resolveReferences) : folded };
+    };
+    const folds = !executionExtensionContext && resolveEffectiveCompaction(node_params?.properties).enabled;
+    const part = partOfChat(sharedState, nodeId, inputMode, folds);
+    const projected = await project(part.messages);
+    prepResult.messages = projected.threaded;
 
     let resolvedIsolatedPrompt: string | undefined;
-    if (inputMode !== 'full-history' || wireBase !== prepResult.messages) {
+    if (inputMode !== 'full-history' || projected.folded !== projected.threaded) {
       // Runtime reference reads stay outside the immutable materializer. Their
       // resolved value is supplied as plain data to the shared scoping stage.
       const allowCallerPrompt = node_params?.properties?.allowCallerPrompt !== false;
@@ -1236,14 +1222,20 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
       { contextWindow: admission.model.contextWindow, wholeAsText: terminalRouting === 'tool-free' },
     );
 
-    let materialized = finalizeModelInputMaterialization({
-      ...materializationBase,
-      folded: wireBase,
+    const materialize = (from: typeof projected, additionalWireMessages?: FlujoChatMessage[]) => finalizeModelInputMaterialization({
+      ...from,
+      leftOut: part.leftOut,
       systemContent: systemPromptContent,
       inputMode,
       isolatedPrompt: resolvedIsolatedPrompt,
       mcpAppContexts: sharedState.mcpAppContexts,
       mcpSkills: approvedMcpSkills,
+      additionalWireMessages,
+    });
+    let materialized = materialize(projected);
+    attachRuntimeOnly(prepResult, 'history', {
+      view: part.view, checkpoint: part.checkpoint, leftOut: part.leftOut, chat: sharedState.messages,
+      whole: async () => stripHandoffPlumbing(materialize(await project(part.all)).scoped),
     });
     prepResult.wireMessages = materialized.wireChanged
       ? materialized.scoped
@@ -1270,10 +1262,10 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     // a URI), a write_resource tool, wired resource nodes, native resources, or a
     // saved conversation (whose context fold stores an archive, #1877)? Only a
     // run that can store nothing keeps a tool set without these two tools.
-    const wireForScan = prepResult.wireMessages ?? wireBase;
+    const wireForScan = prepResult.wireMessages ?? projected.folded;
     // Retained for conversations RESUMED from before this change, whose history
     // already carries a URI but whose step might not match the conditions below.
-    const historyHasRunResourceUri = wireForScan.some((message) => {
+    const historyHasRunResourceUri = () => wireForScan.some((message) => {
       // A materialized media URI is transport metadata: the next model receives
       // its localPath as an artifact descriptor and, when supported, the bytes
       // are hydrated automatically. Only unresolved media still needs the
@@ -1286,7 +1278,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
       ) ?? false;
     });
     const shouldArmReadResource = armsReadResourceAtPrep
-      || (!executionExtensionContext && terminalRouting !== 'tool-free' && historyHasRunResourceUri);
+      || (!executionExtensionContext && terminalRouting !== 'tool-free' && historyHasRunResourceUri());
 
     // Sticky arming: a synthetic tool offered once on this conversation keeps
     // being offered. Guards the reverse flip — e.g. a server's resource listing
@@ -1346,16 +1338,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
       } as FlujoChatMessage);
     }
     if (additionalWireMessages.length > 0) {
-      materialized = finalizeModelInputMaterialization({
-        ...materializationBase,
-        folded: wireBase,
-        systemContent: systemPromptContent,
-        inputMode,
-        isolatedPrompt: resolvedIsolatedPrompt,
-        mcpAppContexts: sharedState.mcpAppContexts,
-        mcpSkills: approvedMcpSkills,
-        additionalWireMessages,
-      });
+      materialized = materialize(projected, additionalWireMessages);
       prepResult.ephemeralWireMessages = additionalWireMessages;
     }
     prepResult.modelInputForArchive = materialized.snapshot;
@@ -1533,6 +1516,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
             systemPromptPolicy: prepResult.systemPromptPolicy,
             guidanceLevel: prepResult.guidanceLevel,
             messages: prepResult.messages,
+            history: prepResult.history,
             // Scoped view for latest-message / isolated inputMode; when unset the
             // model sees `messages` verbatim (full-history). Persistence always uses
             // the full `messages`, never this.

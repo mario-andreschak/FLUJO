@@ -51,26 +51,39 @@ function oneLine(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
-/** One completed turn, without any AI: what was asked, what was answered, what ran. */
-export function turnEntry(turn: readonly FlujoChatMessage[], ordinal: number): string {
-  const request = turn.find(isTurnStart);
-  const replies = turn.filter(message => message.role === 'assistant' && !toolCalls(message).length && messageText(message).trim());
-  const final = replies.at(-1);
-  const calls = new Map<string, number>();
-  let failed = 0;
-  for (const message of turn) {
+/** What a turn did: its last words, the tools it called and how many of them failed. */
+export interface TurnTally {
+  reply?: string;
+  /** In the order in which each tool was first called. */
+  calls: Array<[tool: string, times: number]>;
+  failed: number;
+}
+
+/** Counts on from what an earlier part of the same turn did. */
+export function tallyOf(messages: readonly FlujoChatMessage[], before?: TurnTally): TurnTally {
+  const calls = new Map(before?.calls);
+  let failed = before?.failed ?? 0;
+  let final: FlujoChatMessage | undefined;
+  for (const message of messages) {
+    if (message.role === 'assistant' && !toolCalls(message).length && messageText(message).trim()) final = message;
     for (const call of toolCalls(message)) calls.set(call.function.name, (calls.get(call.function.name) ?? 0) + 1);
     if (message.role === 'tool' && /^\s*(?:error|failed|\{"error")/i.test(messageText(message).slice(0, 64))) failed++;
   }
+  const reply = final ? clip(oneLine(messageText(final)), 1_200, 'the archive') : before?.reply;
+  return { ...(reply ? { reply } : {}), calls: [...calls], failed };
+}
+
+/** One completed turn, without any AI: what was asked, what was answered, what ran. */
+export function turnEntry(request: FlujoChatMessage | undefined, { reply, calls, failed }: TurnTally, ordinal: number): string {
   const at = request?.timestamp ? new Date(request.timestamp).toISOString().slice(0, 16).replace('T', ' ') : '';
-  const tools = [...calls.entries()].sort((left, right) => right[1] - left[1]).slice(0, 6)
+  const tools = [...calls].sort((left, right) => right[1] - left[1]).slice(0, 6)
     .map(([name, count]) => `${name} ×${count}`).join(', ');
-  const total = [...calls.values()].reduce((sum, count) => sum + count, 0);
+  const total = calls.reduce((sum, [, count]) => sum + count, 0);
   return [
     `Turn ${ordinal}${at ? ` (${at})` : ''}${request ? ` [${request.id}]` : ''}:`,
     request ? ` asked: "${clip(oneLine(messageText(request)), 600, 'the archive')}"` : '',
-    final ? ` → answered: "${clip(oneLine(messageText(final)), 1_200, 'the archive')}"` : ' → no final reply',
-    total ? ` (${total} tool call${total === 1 ? '' : 's'}: ${tools}${calls.size > 6 ? ', …' : ''}${failed ? `; ${failed} failed` : ''})` : '',
+    reply ? ` → answered: "${reply}"` : ' → no final reply',
+    total ? ` (${total} tool call${total === 1 ? '' : 's'}: ${tools}${calls.length > 6 ? ', …' : ''}${failed ? `; ${failed} failed` : ''})` : '',
   ].join('');
 }
 

@@ -40,6 +40,8 @@ export interface FinalizeModelInputMaterializationArgs
   /** Verified, approved external Skill data for this turn only. */
   mcpSkills?: readonly McpLoadedSkill[];
   additionalWireMessages?: readonly FlujoChatMessage[];
+  /** Messages of the chat that are not in `threaded`, because the step's checkpoint covers them or it does not see them. */
+  leftOut?: number;
 }
 
 export interface ModelInputMaterialization {
@@ -50,6 +52,20 @@ export interface ModelInputMaterialization {
   providerMessages: OpenAI.ChatCompletionMessageParam[];
   snapshot: ModelInputSnapshot;
   wireChanged: boolean;
+}
+
+const mayHoldReference = (message: FlujoChatMessage): message is FlujoChatMessage & { content: string } =>
+  message.role === 'user' && typeof message.content === 'string' && (message.content.includes('${') || message.content.includes('@'));
+
+/** The messages with what the references of the person stand for. The same array when that changes nothing. */
+export async function withResolvedReferences(
+  messages: FlujoChatMessage[],
+  resolve: (text: string) => Promise<string>,
+): Promise<FlujoChatMessage[]> {
+  const resolved = await Promise.all(messages.map((message): FlujoChatMessage | Promise<FlujoChatMessage> => (mayHoldReference(message)
+    ? resolve(message.content).then(content => (content === message.content ? message : { ...message, content } as FlujoChatMessage))
+    : message)));
+  return resolved.some((message, index) => message !== messages[index]) ? resolved : messages;
 }
 
 /**
@@ -108,6 +124,7 @@ export function finalizeModelInputMaterialization(
     scopedView: scoped,
     systemContent: args.systemContent,
     inputMode,
+    leftOut: args.leftOut,
   });
   const wireMessages = snapshot.wireMessages.map(keepMessage);
 

@@ -1802,6 +1802,8 @@ export interface ProcessNodePrepResult extends BasePrepResult {
     toolsLeftOut?: true;
     mcpContext?: MCPContext;
     messages: FlujoChatMessage[]; // Use timestamped type
+    /** Runtime-only: what stands for the messages of the chat that are not in `messages`, and where they are. */
+    history?: import('./context/wireContext').StepHistory;
     /** The scoped view actually sent to the model when `inputMode` is not
      *  'full-history'. `messages` above stays the lossless threaded history (it
      *  is written back to SharedState by post); this narrows only what the

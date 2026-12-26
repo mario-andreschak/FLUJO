@@ -82,6 +82,8 @@ export type GenerateCompletionOptions = {
   onFinalWire?: ModelCallInput['onFinalWire'];
   archiveModelTurns?: boolean;
   canonicalMessages?: FlujoChatMessage[];
+  /** Every message of the chat, when `canonicalMessages` is only the part of it that this step works with. */
+  chatMessages?: readonly FlujoChatMessage[];
   modelInputForArchive?: import('../types').ModelInputSnapshot;
   /** Message identities aligned with `messages` before provider shaping. */
   wireMessageIds?: Array<string | undefined>;

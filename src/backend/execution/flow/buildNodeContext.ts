@@ -654,6 +654,7 @@ function idSet(msgs: FlujoChatMessage[]): Set<string> {
  * @param scopedView  After scopeMessagesForInput (inputMode narrowing). == foldedView when full-history.
  * @param systemContent The resolved system text the node used (or null).
  * @param inputMode   The node's inputMode (for reason text).
+ * @param leftOut     Messages of the chat that come before `threaded` and are not described one by one.
  */
 export function deriveModelInputView(args: {
   threaded: FlujoChatMessage[];
@@ -661,8 +662,10 @@ export function deriveModelInputView(args: {
   scopedView: FlujoChatMessage[];
   systemContent: string | null;
   inputMode?: 'full-history' | 'latest-message' | 'isolated';
+  leftOut?: number;
 }): ModelInputSnapshot {
-  const { threaded, foldedView, scopedView, systemContent, inputMode } = args;
+  const { threaded, foldedView, scopedView, systemContent, inputMode, leftOut = 0 } = args;
+  const isCovered = !inputMode || inputMode === 'full-history';
 
   // The exact final wire the model sees (before internal-field stripping, which
   // is display-irrelevant). This is the single source of truth for `sent`.
@@ -673,7 +676,7 @@ export function deriveModelInputView(args: {
   const sentIds = idSet(finalWire);
 
   const provenance: ModelInputProvenanceEntry[] = [];
-  let sent = 0, folded = 0, scopedOut = 0, handoffStripped = 0;
+  let sent = 0, folded = 0, scopedOut = isCovered ? 0 : leftOut, handoffStripped = 0;
 
   for (const m of threaded) {
     if (m.role === 'system') {
@@ -701,7 +704,7 @@ export function deriveModelInputView(args: {
     systemMessage: systemContent != null ? { content: systemContent } : null,
     wireMessages: finalWire,
     provenance,
-    counts: { threaded: threaded.length, sent, folded, scopedOut, handoffStripped },
+    counts: { threaded: threaded.length + leftOut, sent, folded, scopedOut, handoffStripped, ...(isCovered && leftOut ? { summarized: leftOut } : {}) },
     inputMode,
   };
 }
