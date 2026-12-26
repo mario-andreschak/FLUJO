@@ -181,7 +181,7 @@ describe('a member of a team whose keys are locked', () => {
     mockPath = '/';
     rerender(<EncryptionAuthDialog />);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(screen.getByRole('alert')).toHaveTextContent('encryption.unlock.title office. encryption.unlock.who Ravi or Sara');
+    expect(screen.getByRole('note')).toHaveTextContent('encryption.unlock.title office. encryption.unlock.who Ravi or Sara');
     fireEvent(window, new CustomEvent('fixture-locked'));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'encryption.unlock.action' }));

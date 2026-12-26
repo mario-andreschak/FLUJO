@@ -79,5 +79,5 @@ it('goes as soon as FLUJO knows of the decision', async () => {
   await waitFor(() => expect(sent).toHaveLength(1));
   stream.open()[0].hello();
   stream.changed('versions');
-  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('note')).toBeNull());
 });

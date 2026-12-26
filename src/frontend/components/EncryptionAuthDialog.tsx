@@ -181,7 +181,7 @@ function Locked({ lock, workspace, lookAgain }: { lock: Lock; workspace: string;
 
   if (isReading && isAtChats) {
     return (
-      <Alert severity="info" sx={{ borderRadius: 0, '& .MuiAlert-message': { overflow: 'visible' } }}>
+      <Alert role="note" severity="info" sx={{ borderRadius: 0, '& .MuiAlert-message': { overflow: 'visible' } }}>
         {`${title}.`} {who}
         {mayUnlock && <Box sx={{ ml: -1.5 }}><QuietButton size="small" onClick={() => setIsReading(false)}>{t('encryption.unlock.action')}</QuietButton></Box>}
       </Alert>
