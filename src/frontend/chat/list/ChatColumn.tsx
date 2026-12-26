@@ -2,6 +2,7 @@ import isEqual from 'lodash/isEqual';
 import { useCallback, useRef, useState } from 'react';
 import { useForkRef } from '@mui/material/utils';
 import { isPlainClick, Sidebar, useFrame } from '@/frontend/components/ui';
+import { ComingInLine } from '@/frontend/components/BringIn/ComingInLine';
 import WorkspaceMenu from '@/frontend/components/WorkspaceMenu';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useChatStore } from '../store/react';
@@ -82,6 +83,7 @@ export function ChatColumn({ view, ...place }: ChatColumnProps) {
         below={(
           <>
             <ListProblems />
+            <ComingInLine />
             {choosing.isChoosing && <ChoosingBar choosing={choosing} actions={actions} focus={focus.handlers} />}
           </>
         )}

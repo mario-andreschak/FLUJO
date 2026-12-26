@@ -48,6 +48,9 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/backups': 'workspace',
   '/api/backups/[backupId]': 'workspace',
   '/api/backups/[backupId]/file': 'workspace',
+  '/api/chat-imports': 'workspace',
+  '/api/chat-imports/[importId]': 'workspace',
+  '/api/chat-imports/here': 'host', // reads the chats of Claude Code and Codex on the server machine
   '/api/browse': 'host', // lists folders on the server machine
   '/api/bugs/enhance': 'workspace',
   '/api/chat/attachments': 'workspace',
@@ -382,6 +385,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/personas/[personaId]/export': 'workspace',
   '/v1/personas/[personaId]/export-preview': 'workspace',
   '/v1/personas/[personaId]/goal-admissions/[admissionKey]': 'workspace',
+  '/v1/personas/[personaId]/history': 'workspace',
   '/v1/personas/[personaId]/history/[key]': 'workspace',
   '/v1/personas/[personaId]/improvements': 'workspace',
   '/v1/personas/[personaId]/improvements/[proposalId]/apply': 'workspace',
@@ -395,6 +399,8 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/personas/[personaId]/memories/[memoryId]/pin': 'workspace',
   '/v1/personas/[personaId]/memories/[memoryId]/resolve-conflict': 'workspace',
   '/v1/personas/[personaId]/memories/[memoryId]/restore': 'workspace',
+  '/v1/personas/[personaId]/notes': 'workspace',
+  '/v1/personas/[personaId]/page': 'workspace',
   '/v1/personas/[personaId]/runtime-recovery': 'workspace',
   '/v1/personas/[personaId]/storage-stats': 'workspace',
   '/v1/personas/[personaId]/versions': 'workspace',
