@@ -72,32 +72,32 @@ it('LongList needs one click to go on, however few rows stand there at first', (
   render(<LongList items={events} itemKey={(item) => item} first={5} label="What happened">{(item) => item}</LongList>);
   expect(within(screen.getByRole('list', { name: 'What happened' })).getAllByRole('listitem')).toHaveLength(5);
   fireEvent.click(screen.getByRole('button', { name: 'Show more (195)' }));
-  expect(within(screen.getByRole('list', { name: 'What happened' })).getAllByRole('listitem').length).toBeGreaterThan(100);
-  expect(screen.queryByRole('button', { name: /^Show more/ })).not.toBeInTheDocument();
+  expect(within(screen.getByRole('list', { name: 'What happened' })).getAllByRole('listitem')).toHaveLength(55);
 });
 
-it('LongList asks for the next rows once, and again only when they are there', () => {
-  const seen: Array<() => void> = [];
-  const before = globalThis.IntersectionObserver;
+it('LongList goes on by itself after the first click, and waits for rows that are still on their way', () => {
+  const observed: (() => void)[] = [];
+  const original = globalThis.IntersectionObserver;
   globalThis.IntersectionObserver = class {
-    constructor(onChange: (entries: Array<{ isIntersecting: boolean }>) => void) { seen.push(() => onChange([{ isIntersecting: true }])); }
+    constructor(seen: IntersectionObserverCallback) { observed.push(() => seen([{ isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver)); }
     observe() {}
-    disconnect() {}
+    disconnect() { observed.pop(); }
   } as unknown as typeof IntersectionObserver;
-  const onMore = jest.fn();
-  const list = (count: number) => (
-    <LongList items={Array.from({ length: count }, (_, index) => `Note ${index}`)} total={500} onMore={onMore} itemKey={(item) => item}>{(item) => item}</LongList>
-  );
   try {
+    const onMore = jest.fn();
+    const list = (count: number) => (
+      <LongList items={Array.from({ length: count }, (_, index) => `Note ${index}`)} total={400} onMore={onMore} itemKey={(item) => item}>{(item) => item}</LongList>
+    );
     const { rerender } = render(list(50));
-    expect(seen).toHaveLength(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Show more (450)' }));
-    expect(onMore.mock.calls).toEqual([[150]]);
-    expect(seen).toHaveLength(0);
-    rerender(list(150));
-    act(() => seen.at(-1)!());
-    expect(onMore.mock.calls).toEqual([[150], [250]]);
+    expect(observed).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Show more (350)' }));
+    expect(onMore).toHaveBeenLastCalledWith(100);
+    expect(observed).toHaveLength(0);
+    rerender(list(100));
+    act(() => observed[0]());
+    expect(onMore).toHaveBeenLastCalledWith(150);
+    expect(observed).toHaveLength(0);
   } finally {
-    globalThis.IntersectionObserver = before;
+    globalThis.IntersectionObserver = original;
   }
 });

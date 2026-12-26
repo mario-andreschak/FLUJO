@@ -213,11 +213,10 @@ it('stays quick with 2,000 notes: shows a part, and searches all of them', async
   const remembered = await section(/^Remembered \(2,000\)/);
   expect(within(remembered).getAllByRole('listitem')).toHaveLength(50);
   fireEvent.click(within(remembered).getByRole('button', { name: 'Show more (1950)' }));
-  await waitFor(() => expect(within(remembered).getAllByRole('listitem')).toHaveLength(150));
+  await waitFor(() => expect(within(remembered).getAllByRole('listitem')).toHaveLength(100));
   fireEvent.change(screen.getByRole('searchbox', { name: 'Search the memory' }), { target: { value: '1999' } });
-  await waitFor(() => expect(personasService.notes).toHaveBeenLastCalledWith('ada', 'q=1999&remembered=150'));
-  await waitFor(() => expect(remembered).toHaveAccessibleName(/^Remembered \(1\)/));
-  expect(remembered).toHaveTextContent('Number 1999');
+  expect(await section(/^Remembered \(1\)/)).toHaveTextContent('Number 1999');
+  expect(jest.mocked(personasService.notes).mock.lastCall).toEqual(['ada', 'q=1999&remembered=100']);
 });
 
 it('chooses every note of a long list, also the ones that are not shown yet', async () => {
@@ -228,7 +227,7 @@ it('chooses every note of a long list, also the ones that are not shown yet', as
   expect(await within(look).findByRole('button', { name: 'Keep (120)' })).toBeInTheDocument();
   expect(within(look).getAllByRole('listitem')).toHaveLength(50);
   fireEvent.click(within(look).getByRole('button', { name: 'Show more (70)' }));
-  await waitFor(() => expect(within(look).getAllByRole('listitem')).toHaveLength(120));
+  await waitFor(() => expect(within(look).getAllByRole('listitem')).toHaveLength(100));
   await act(async () => { await Promise.resolve(); });
   expect(within(look).getByRole('button', { name: 'Keep (120)' })).toBeInTheDocument();
   fireEvent.click(within(look).getByRole('button', { name: 'Choose none' }));
