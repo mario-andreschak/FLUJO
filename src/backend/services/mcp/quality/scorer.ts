@@ -13,7 +13,6 @@
 /** One provider's resolved contribution to a candidate's composite score. */
 export interface WeightedContribution {
   providerId: string;
-  /** Resolved weight (settings override or provider default). */
   weight: number;
   /** Normalized 0..1; 0 when the provider was applicable but produced no signal. */
   score: number;

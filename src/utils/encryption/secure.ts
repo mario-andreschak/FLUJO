@@ -1,14 +1,14 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { loadItem, saveItem, writeFileAtomic } from '@/utils/storage/backend';
+import { DamagedFileError, loadItem, saveItem, writeFileAtomic } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
-import { getCurrentWorkspace, getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
+import { getCurrentWorkspace, getWorkspaceDataDir, listWorkspaces, workspaceCacheKey } from '@/utils/workspace';
 import { createLogger } from '@/utils/logger';
 import { createSession, getDekFromSession, invalidateSession, unlockServer, getServerDek, isServerLocked,
   recordWorkerTransferProvenance, getWorkerTransferProvenance } from './session';
 import {
-  DEFAULT_PASSWORD, KEY_PROTECTIONS, decryptLegacy, keyId, metadataRevision, newKeyring, open, parseSessionKey, seal,
+  DEFAULT_PASSWORD, KEY_PROTECTIONS, SECRET_PURPOSE as DATA_PURPOSE, decryptLegacy, keyId, metadataRevision, newKeyring, open, parseSessionKey, seal,
   serializeKeyring, unwrapKeyring, unwrapLegacyKey, wrapKeyring,
   type EncryptionMetadata, type EncryptionType, type Keyring,
 } from './format';
@@ -24,13 +24,13 @@ import { invalidateOperatorKeyring, OperatorKeyringContextChangedError, verified
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { getDataDir } from '@/utils/paths';
 import { assertLinkFreeFileParent } from '@/backend/services/workspace/backupRestoreFs';
-import { findStoredCiphertext } from './storedCiphertext';
+import { findStoredCiphertext, holdsLostSecret, opensStoredSecret } from './storedCiphertext';
+import { keepKeyFileCopy, keyFileCopies } from './keyFileCopies';
 import { realpath } from '../realpath';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 export { isValidEncryptionSessionKey } from './format';
 
 const log = createLogger('utils/encryption/secure');
-const DATA_PURPOSE = 'flujo:secret:v2';
 
 export class EncryptionLockedError extends Error {
   constructor(message = 'Encryption is locked: unlock with your password before accessing secrets') {
@@ -49,39 +49,60 @@ export class CredentialMigrationRequiredError extends Error {
 
 declare global {
   var __flujo_encryption_metadata_locks: Map<string, Promise<unknown>> | undefined;
+  var __flujo_key_file_repairs: Map<string, Promise<unknown>> | undefined;
+  var __flujo_key_file_copies_that_do_not_fit: Map<string, number> | undefined;
 }
 
 /** Serialize initialization/migration/password changes, including across route bundles. */
 const withMetadataLock = <T>(operation: () => Promise<T>): Promise<T> =>
   oneAfterTheOther(global.__flujo_encryption_metadata_locks ??= new Map(), workspaceCacheKey('encryption-metadata'), operation);
 
-/**
- * Generic storage treats empty/whitespace files and JSON null as absent. Key metadata cannot use that recovery
- * policy: minting a replacement key would make the workspace's existing ciphertext permanently unreadable. A key
- * file that is there although the read found none was just created by another request of this FLUJO (the first
- * secret of a new workspace), so it is read again; only a file that is still empty is an error.
- */
-async function storedMetadataOrNull(): Promise<unknown> {
-  const stored = await loadItem<unknown>(StorageKey.ENCRYPTION_KEY, null);
-  if (stored !== null && stored !== undefined) return stored;
-  try {
-    await fs.lstat(metadataFilePath());
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw error;
-  }
-  const created = await loadItem<unknown>(StorageKey.ENCRYPTION_KEY, null);
-  if (created === null || created === undefined) {
-    throw new Error('Existing encryption metadata is empty or invalid; restore it from a matching workspace backup');
-  }
-  return created;
+type KeyFile = EncryptionMetadata | 'missing' | 'damaged';
+
+function isKeyFile(value: unknown): value is EncryptionMetadata {
+  const { encryption_version, data_encryption_key } = (value ?? {}) as Partial<EncryptionMetadata>;
+  return Number.isInteger(encryption_version) && (![1, 2].includes(encryption_version!) || typeof data_encryption_key === 'string');
 }
 
-async function readMetadata(): Promise<EncryptionMetadata | null> {
-  const stored = await storedMetadataOrNull();
-  if (stored === null) return null;
-  if (typeof stored !== 'object' || Array.isArray(stored)) throw new Error('Invalid encryption metadata');
-  const metadata = stored as EncryptionMetadata;
+/**
+ * Generic storage treats empty/whitespace files and JSON null as absent. For key metadata that is damage: a key file
+ * that is there although the read found none was just created by another request of this FLUJO (the first secret of a
+ * new workspace), so it is read again, and is damaged only when it is still empty.
+ */
+async function readKeyFile(): Promise<KeyFile> {
+  try {
+    for (const isLastTry of [false, true]) {
+      const stored = await loadItem<unknown>(StorageKey.ENCRYPTION_KEY, null);
+      if (stored !== null && stored !== undefined) return isKeyFile(stored) ? stored : 'damaged';
+      if (isLastTry) break;
+      try { await fs.lstat(metadataFilePath()); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 'missing';
+        throw error;
+      }
+    }
+    return 'damaged';
+  } catch (error) {
+    if (error instanceof DamagedFileError) return 'damaged';
+    throw error;
+  }
+}
+
+/**
+ * The key file of this workspace. A missing or damaged one is put back from FLUJO's own copies; `password` opens those that
+ * need it. With `beforeNewKey` nothing found earlier counts, because a new key is made when none fits.
+ */
+async function readMetadata({ password, beforeNewKey = false }: { password?: string; beforeNewKey?: boolean } = {}): Promise<EncryptionMetadata | null> {
+  let metadata = await readKeyFile();
+  if (metadata === 'damaged' && isWorkerMode()) {
+    throw new Error('Existing encryption metadata is empty or invalid; restore it from a matching workspace backup');
+  }
+  if (typeof metadata === 'string') {
+    const found = isWorkerMode() ? null : await oneAfterTheOther(global.__flujo_key_file_repairs ??= new Map(),
+      workspaceCacheKey('key-file-repair'), () => repairKeyFile(password, beforeNewKey));
+    if (!found) return null;
+    metadata = found;
+  }
   if (![1, 2].includes(metadata.encryption_version)) throw new Error('Unsupported encryption metadata version');
   if (metadata.encryption_type !== undefined && !['default', 'user'].includes(metadata.encryption_type)) {
     throw new Error('Invalid encryption type');
@@ -89,6 +110,111 @@ async function readMetadata(): Promise<EncryptionMetadata | null> {
   if (metadata.key_protection !== undefined && (metadata.encryption_type !== 'user'
       || !KEY_PROTECTIONS.includes(metadata.key_protection))) throw new Error('Invalid key protection');
   return metadata;
+}
+
+const protectionOf = (metadata: EncryptionMetadata) => metadata.encryption_type === 'user' ? metadata.key_protection ?? 'passphrase' : 'default';
+
+/** Trying a copy can mean reading everything that is saved, and lock checks run on every request: that takes a hundredth of the time at most. */
+const PAUSE_PER_TRY = 100;
+
+/**
+ * Puts the newest copy in place that opens what is saved here. A copy that needs the person, or a system key that does
+ * not answer just now, is given back without being put in place, so the workspace asks for its password as before; an
+ * older copy with another protection never gets past that. With nothing that fits the answer is null: the next secret
+ * gets a new key, and the damaged file stays under another name.
+ */
+async function repairKeyFile(password: string | undefined, beforeNewKey: boolean): Promise<EncryptionMetadata | null> {
+  const now = await readKeyFile();
+  if (typeof now !== 'string') return now;
+  const copies = await keyFileCopies();
+  if (!copies.length) return null;
+  const isAnythingSaved = await findStoredCiphertext({ fresh: beforeNewKey }) !== null;
+  if (now === 'missing' && !isAnythingSaved) return null;
+  const pauses = global.__flujo_key_file_copies_that_do_not_fit ??= new Map();
+  let closed: EncryptionMetadata | undefined;
+  let openedByPerson: EncryptionMetadata | undefined;
+  let notNow: SystemKeyError | undefined;
+  for (const { id, read } of copies) {
+    if (!password && !beforeNewKey && (pauses.get(id) ?? 0) > Date.now()) continue;
+    let copy: unknown;
+    try { copy = await read(); }
+    catch (error) { if (error instanceof SystemKeyError) notNow = error; continue; }
+    if (!isKeyFile(copy) || (closed && protectionOf(copy) !== protectionOf(closed))) continue;
+    const startedAt = Date.now();
+    const ring = await openCopy(copy, password);
+    if (!ring) {
+      if (copy.encryption_type !== 'user') continue;
+      closed ??= copy;
+      if (!password) break;
+      continue;
+    }
+    if (!isAnythingSaved || await opensStoredSecret(ring)) return putKeyFileBack(copy, 'restored');
+    pauses.set(id, Date.now() + PAUSE_PER_TRY * (Date.now() - startedAt));
+    if (password && copy.encryption_type === 'user') openedByPerson ??= copy;
+  }
+  if (closed) return closed;
+  if (notNow) throw lockedBySystemKey(notNow);
+  // The right password, but the key it opens is not the one of what is saved here. The person keeps the password.
+  return openedByPerson ? putKeyFileBack(openedByPerson, 'lost') : null;
+}
+
+async function openCopy(copy: EncryptionMetadata, password?: string): Promise<Keyring | null> {
+  const unlocked = serverRingFor(copy);
+  if (unlocked) return unlocked;
+  const secret = copy.encryption_type !== 'user' ? DEFAULT_PASSWORD
+    : copy.key_protection === 'operator-file' ? await readOperatorSecret()
+      : copy.key_protection !== 'os-store' ? password
+        : password ? normalizeRecoveryKey(password) : await getSystemSecret().catch(() => null);
+  if (!secret) return null;
+  try {
+    return copy.encryption_version === 2 ? await unwrapKeyring(copy, secret) : newKeyring(await unwrapLegacyKey(copy, secret));
+  } catch { return null; }
+}
+
+async function putKeyFileBack(copy: EncryptionMetadata, outcome: 'restored' | 'lost'): Promise<EncryptionMetadata | null> {
+  await writeNewKeyFile(copy);
+  await tellAboutKeys(outcome);
+  const placed = await readKeyFile();
+  return typeof placed === 'string' ? null : placed;
+}
+
+/** Writes the key file where none can be read. A damaged one stays beside it; one that can be read is never replaced. */
+async function writeNewKeyFile(metadata: EncryptionMetadata): Promise<void> {
+  const final = metadataFilePath();
+  const staged = `${final}.initial.${randomUUID()}`;
+  try {
+    await writeFileAtomic(staged, JSON.stringify(metadata));
+    if (await readKeyFile() === 'damaged') {
+      // The name under which the storage has copied a damaged file already.
+      const aside = `${final}.corrupted.${(await fs.lstat(final, { bigint: true })).mtimeMs}.bak`;
+      await fs.rename(final, aside);
+      const isWhole = await fs.readFile(aside, 'utf8').then(text => isKeyFile(JSON.parse(text))).catch(() => false);
+      if (isWhole) {
+        await fs.link(aside, final);
+        await fs.unlink(aside);
+      }
+    }
+    // An atomic no-replace hard link elects one key across separate OS processes.
+    // The staged record is complete and synced before it can become visible.
+    try { await fs.link(staged, final); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+  } finally {
+    try { await fs.unlink(staged); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+  }
+}
+
+const ABOUT_KEYS = {
+  restored: 'The file that opens your saved keys and passwords was damaged or missing. FLUJO put it back from its own copy.',
+  lost: 'The file that opens your saved keys and passwords was damaged or missing, and FLUJO has no copy that fits. Type them again; everything else is still there.',
+} as const;
+
+async function tellAboutKeys(keys: keyof typeof ABOUT_KEYS): Promise<void> {
+  const workspace = getCurrentWorkspace();
+  const named = `Workspace "${workspace}": ${ABOUT_KEYS[keys]}`;
+  log.warn(named);
+  const { recordFleetEvent } = await import('@/backend/services/fleet/events');
+  recordFleetEvent({ kind: 'keys', keys, ...((await listWorkspaces()).length > 1 ? { workspace, text: named } : { text: ABOUT_KEYS[keys] }) });
 }
 
 function metadataFilePath(): string {
@@ -99,28 +225,20 @@ async function persist(ring: Keyring, type: EncryptionType, password: string,
   protection?: EncryptionMetadata['key_protection'], fresh = false): Promise<EncryptionMetadata> {
   invalidateOperatorKeyring();
   await assertCredentialMigrationReady();
-  return commitMetadata(await wrapKeyring(ring, type, password, protection), ring, fresh);
+  const committed = await commitMetadata(await wrapKeyring(ring, type, password, protection), ring, fresh);
+  await keepKeyFileCopy(committed, ring);
+  return committed;
 }
 
 async function commitMetadata(metadata: EncryptionMetadata, ring: Keyring, fresh = false): Promise<EncryptionMetadata> {
   invalidateOperatorKeyring();
   await assertCredentialMigrationReady();
   if (fresh) {
-    const final = metadataFilePath();
-    const staged = `${final}.initial.${randomUUID()}`;
-    try {
-      await writeFileAtomic(staged, JSON.stringify(metadata));
-      // An atomic no-replace hard link elects one key across separate OS processes.
-      // The staged record is complete and synced before it can become visible.
-      try { await fs.link(staged, final); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
-      const committed = await readMetadata();
-      if (!committed) throw new Error('Private encryption initialization did not commit');
-      return committed;
-    } finally {
-      try { await fs.unlink(staged); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-    }
+    await writeNewKeyFile(metadata);
+    const committed = await readMetadata();
+    if (!committed) throw new Error('Private encryption initialization did not commit');
+    if (committed.key_id === metadata.key_id && await findStoredCiphertext({ fresh: true })) await tellAboutKeys('lost');
+    return committed;
   }
   // Atomic rename: no ciphertext is written under a new key until this succeeds.
   // Interrupted migration leaves either complete v1 or complete v2 metadata.
@@ -143,8 +261,8 @@ function missingMetadataMessage(file: string): string {
     + 'or capture a new worker snapshot from a source that still has it.';
 }
 
-async function metadataOrInitialize(): Promise<EncryptionMetadata> {
-  const existing = await readMetadata();
+async function metadataOrInitialize(password?: string): Promise<EncryptionMetadata> {
+  const existing = await readMetadata({ password, beforeNewKey: true });
   if (existing) return existing;
   if (isWorkerMode()) {
     // A restored worker that never stored a secret gets the key its source would
@@ -246,6 +364,7 @@ async function moveToSystemKey(metadata: EncryptionMetadata): Promise<Encryption
     const committed = await readMetadata();
     if (!committed || metadataRevision(committed) !== metadataRevision(candidate)) return null;
     unlockServer(serializeKeyring(ring, metadataRevision(committed)));
+    await keepKeyFileCopy(committed, ring);
     moves.delete(workspaceKey);
     log.info(`Saved credentials of workspace "${getCurrentWorkspace()}" are now protected by the system key`);
     return committed;
@@ -331,7 +450,7 @@ export async function initializeEncryption(password: string): Promise<boolean> {
   if (!password || password === DEFAULT_PASSWORD) return false;
   try {
     return await withMetadataLock(async () => {
-      const metadata = await readMetadata();
+      const metadata = await readMetadata({ beforeNewKey: true });
       if (metadata?.encryption_type === 'user') return false;
       if (metadata?.encryption_version === 2) throw new CredentialMigrationRequiredError();
       const ring = !metadata ? newKeyring() : newKeyring(await unwrapLegacyKey(metadata, DEFAULT_PASSWORD));
@@ -425,41 +544,46 @@ async function transferredWorkerKeys(metadata: EncryptionMetadata): Promise<Keyr
 async function getKeys(passwordOrToken?: string, isToken = false, allowInitialize = false): Promise<Keyring | { legacyKey: string }> {
   return withMetadataLock(async () => {
     if (await isCredentialMigrationPending()) throw new EncryptionLockedError('Credential migration is pending; resume or roll back it before unlocking');
-    const metadata = allowInitialize ? await metadataOrInitialize() : await readMetadata();
-    if (!metadata) throw new EncryptionLockedError('Restore matching encryption metadata before decrypting credentials');
-    if (metadata.key_protection === 'operator-file') {
-      const transferred = await transferredWorkerKeys(metadata);
-      if (transferred) return transferred;
-      return verifiedOperatorKeyring(metadata, readMetadata);
-    }
-    invalidateOperatorKeyring();
-    if (metadata.key_protection === 'os-store') {
-      if (passwordOrToken && !isToken) return unwrapKeyring(metadata, normalizeRecoveryKey(passwordOrToken));
-      return systemKeyring(metadata);
-    }
-    if (metadata.encryption_type !== 'user') {
-      const moved = await moveToSystemKey(metadata);
-      return moved ? systemKeyring(moved) : defaultKeyring(metadata);
-    }
-    // An explicit password is verified even if the process is already unlocked.
-    if (passwordOrToken && !isToken) return unwrapAndUpgrade(metadata, passwordOrToken);
-    const serialized = isToken && passwordOrToken ? getDekFromSession(passwordOrToken) : getServerDek();
-    if (!serialized) throw new EncryptionLockedError();
-    const ring = parseSessionKey(serialized);
-    if ('activeKey' in ring && ((ring.metadataRevision !== undefined
-        && ring.metadataRevision !== metadataRevision(metadata))
-      || (metadata.key_protection === 'passphrase' && ring.metadataRevision === undefined))) {
-      throw new EncryptionLockedError('Encryption metadata changed; unlock this workspace again');
-    }
-    if (metadata.encryption_version === 2 && (!('activeKey' in ring) || keyId(ring) !== metadata.key_id)) {
-      throw new EncryptionLockedError('Encryption metadata changed; unlock this workspace again');
-    }
+    const password = isToken ? undefined : passwordOrToken;
+    const found = allowInitialize ? await metadataOrInitialize(password) : await readMetadata({ password });
+    if (!found) throw new EncryptionLockedError('Restore matching encryption metadata before decrypting credentials');
+    const metadata = await moveToSystemKey(found) ?? found;
+    const ring = await openKeys(metadata, passwordOrToken, isToken);
+    if ('activeKey' in ring) await keepKeyFileCopy(metadata, ring);
     return ring;
   }).catch(error => {
     invalidateOperatorKeyring();
     if (error instanceof OperatorKeyringContextChangedError) throw new EncryptionLockedError(error.message);
     throw error;
   });
+}
+
+async function openKeys(metadata: EncryptionMetadata, passwordOrToken: string | undefined, isToken: boolean): Promise<Keyring | { legacyKey: string }> {
+  if (metadata.key_protection === 'operator-file') {
+    const transferred = await transferredWorkerKeys(metadata);
+    if (transferred) return transferred;
+    return verifiedOperatorKeyring(metadata, readMetadata);
+  }
+  invalidateOperatorKeyring();
+  if (metadata.key_protection === 'os-store') {
+    if (passwordOrToken && !isToken) return unwrapKeyring(metadata, normalizeRecoveryKey(passwordOrToken));
+    return systemKeyring(metadata);
+  }
+  if (metadata.encryption_type !== 'user') return defaultKeyring(metadata);
+  // An explicit password is verified even if the process is already unlocked.
+  if (passwordOrToken && !isToken) return unwrapAndUpgrade(metadata, passwordOrToken);
+  const serialized = isToken && passwordOrToken ? getDekFromSession(passwordOrToken) : getServerDek();
+  if (!serialized) throw new EncryptionLockedError();
+  const ring = parseSessionKey(serialized);
+  if ('activeKey' in ring && ((ring.metadataRevision !== undefined
+      && ring.metadataRevision !== metadataRevision(metadata))
+    || (metadata.key_protection === 'passphrase' && ring.metadataRevision === undefined))) {
+    throw new EncryptionLockedError('Encryption metadata changed; unlock this workspace again');
+  }
+  if (metadata.encryption_version === 2 && (!('activeKey' in ring) || keyId(ring) !== metadata.key_id)) {
+    throw new EncryptionLockedError('Encryption metadata changed; unlock this workspace again');
+  }
+  return ring;
 }
 
 /** Every successful new write uses authenticated encryption with 32 random key bytes. */
@@ -496,12 +620,13 @@ export async function decryptWithPassword(ciphertext: string, passwordOrToken?: 
 export async function verifyPassword(password: string): Promise<{ valid: boolean; token?: string }> {
   try {
     return await withMetadataLock(async () => {
-      const metadata = await readMetadata();
+      const metadata = await readMetadata({ password });
       if (!metadata || metadata.encryption_type !== 'user' || metadata.key_protection === 'operator-file') return { valid: false };
       if (metadata.key_protection === 'os-store') return await unlockWithRecoveryKey(metadata, password);
       const ring = await unwrapAndUpgrade(metadata, password);
       const committed = await readMetadata();
       if (!committed || committed.key_id !== keyId(ring)) return { valid: false };
+      await keepKeyFileCopy(committed, ring);
       const serialized = serializeKeyring(ring, metadataRevision(committed));
       unlockServer(serialized);
       return { valid: true, token: createSession(serialized) };
@@ -639,7 +764,14 @@ export async function getEncryptionStatus() {
     ? process.env.FLUJO_ENCRYPTION_SECRET_FILE !== undefined ? 'operator-file' : 'uninitialized'
     : metadata.key_protection ?? (metadata.encryption_type === 'user' ? 'passphrase' : 'legacy-default');
   const systemKey = await systemKeyStatusFor(protection, locked);
-  return { initialized: metadata !== null, locked, protection, ...(systemKey ? { systemKey } : {}) };
+  const lostKeys = !locked && await hasLostKeys().catch(() => false);
+  return { initialized: metadata !== null, locked, protection, ...(systemKey ? { systemKey } : {}), ...(lostKeys ? { lostKeys } : {}) };
+}
+
+/** Saved keys and passwords that nothing opens any more, because the key file they belong to is gone. */
+async function hasLostKeys(): Promise<boolean> {
+  const ring = await readMetadata() ? await getKeys() : null;
+  return holdsLostSecret(ring && 'activeKey' in ring ? ring : null);
 }
 
 /** What Settings and the unlock dialog say about the system key, in plain words; nothing where it plays no part. */
