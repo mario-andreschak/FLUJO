@@ -51,7 +51,7 @@ export class FleetStepItems {
       for (const call of Array.isArray(step.calls) ? step.calls : []) {
         if (!call?.id || this.open.has(call.id)) continue;
         const item: McpCallOutputItem = {
-          type: 'mcp_call', id: newResponseId('mcp'), server_label: call.server ?? '', name: call.tool ?? call.name,
+          type: 'mcp_call', id: call.stepId ?? newResponseId('mcp'), server_label: call.server ?? '', name: call.tool ?? call.name,
           arguments: call.arguments ?? '', status: 'in_progress',
         };
         this.show(call.id, item);

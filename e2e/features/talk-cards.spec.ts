@@ -156,9 +156,8 @@ test.describe('in German', () => {
               .map(node => `${node.tagName} ${node.className} ${node.textContent.slice(0, 60)}`);
           })).toEqual([]);
         }
-        const moving = await page.evaluate(() => document.getAnimations()
-          .filter(animation => animation instanceof CSSAnimation).map(({ effect }) => (effect as KeyframeEffect).target?.className));
-        expect(moving).toEqual([]);
+        await expect.poll(() => page.evaluate(() => document.getAnimations()
+          .filter(animation => animation instanceof CSSAnimation).map(({ effect }) => (effect as KeyframeEffect).target?.className))).toEqual([]);
       }
     });
   }

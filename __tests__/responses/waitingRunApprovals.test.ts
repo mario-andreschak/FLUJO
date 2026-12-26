@@ -23,6 +23,7 @@ import { decideRunApprovals } from '@/app/v1/agentRuns/waitingRuns';
 import { processChatCompletion } from '@/app/v1/chat/completions/chatCompletionService';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { linkedMachineMark } from '@/backend/services/fleet/fleetCaller';
+import { waitUntil } from '../helpers/waitFor';
 
 function paused(modelCaller?: 'outside-app') {
   return {
@@ -38,6 +39,7 @@ beforeEach(() => jest.clearAllMocks());
 it('lets a run a linked machine started go on for that machine once its approval is decided', async () => {
   jest.mocked(loadConversationState).mockResolvedValue(paused('outside-app') as never);
   expect(await decideRunApprovals('c', [{ toolCallId: 'r1', approve: true }], { fleet: { kind: 'agent' } })).toBe(true);
+  await waitUntil(() => jest.mocked(processChatCompletion).mock.calls.length === 1);
   const [data, flujo, requireApproval, , conversationId, , , , , , fleet] = jest.mocked(processChatCompletion).mock.calls[0];
   expect(data).toMatchObject({ model: 'flow-Writer' });
   expect([flujo, requireApproval, conversationId, fleet]).toEqual([false, 'ask', 'c', { kind: 'agent' }]);

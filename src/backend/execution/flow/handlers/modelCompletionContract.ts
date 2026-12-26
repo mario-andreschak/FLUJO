@@ -47,7 +47,8 @@ export type GenerateCompletionOptions = {
   /** Conversation + node identity, so self-orchestrating adapters can key a
    * reusable Agent SDK session per (conversationId, nodeId) — issue #154. */
   conversationId?: string;
-  runId?: string;
+  /** The run the call counts for in Usage; undefined when it belongs to none. */
+  runId: string | undefined;
   nodeId?: string;
   /** One-use ordinal from the active Process execution, not request metadata. */
   takeModelStepOrdinal?: () => number;
@@ -117,6 +118,6 @@ export type GenerateCompletion = (
   modelId: string,
   prompt: string,
   messages: FlujoChatMessage[],
-  tools?: OpenAI.ChatCompletionFunctionTool[],
-  opts?: GenerateCompletionOptions,
+  tools: OpenAI.ChatCompletionFunctionTool[] | undefined,
+  opts: GenerateCompletionOptions,
 ) => Promise<Result<ModelCallResult>>;

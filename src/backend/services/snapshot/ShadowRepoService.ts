@@ -27,6 +27,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { promises as fs } from 'fs';
 import { simpleGit, type SimpleGit } from 'simple-git';
+import { LONG_PATHS } from '@/utils/git/longPaths';
 import { createLogger } from '@/utils/logger';
 import { _setSnapshotStoreDirForTests, LOOK_REFS, snapshotStore } from './SnapshotStore';
 import { getWorkspaceDataDir } from '@/utils/workspace';
@@ -39,6 +40,14 @@ export interface ChangedFile {
   path: string;
   /** git name-status code: A(dded) / M(odified) / D(eleted) / R(enamed) / … */
   status: string;
+}
+
+/** What putting files back did. */
+export interface PutBack {
+  /** The saved state from just before, to go back to. */
+  before: string;
+  /** The files that are still different: another program holds them, or they are write-protected. */
+  left: string[];
 }
 
 /** One file on both sides of a comparison: its mode and content id, or null where it does not exist. */
@@ -99,7 +108,7 @@ function clientFor(root: string): SimpleGit {
 function gitArgs(root: string): string[] {
   return [
     // File names as they are: not quoted in answers, not read as patterns in requests.
-    '--literal-pathspecs', '-c', 'core.quotepath=false',
+    '--literal-pathspecs', '-c', 'core.quotepath=false', '-c', LONG_PATHS,
     `--git-dir=${gitDirFor(root)}`, `--work-tree=${path.resolve(root)}`,
   ];
 }
@@ -373,36 +382,32 @@ class ShadowRepoService {
    * snapshot are removed; modified/deleted files are restored to their snapshot
    * content. Unrelated edits are left alone.
    *
-   * Reversible: a pre-revert snapshot is captured FIRST and its SHA returned so
-   * the caller can un-revert. Returns `null` on failure (best-effort).
+   * Reversible: a pre-revert snapshot is captured FIRST. Returns `null` when
+   * nothing could be put back at all.
    */
-  async revert(root: string, toSnapshot: string, paths?: string[]): Promise<string | null> {
+  async revert(root: string, toSnapshot: string, paths?: string[]): Promise<PutBack | null> {
     if (!(await this.isEligibleRoot(root))) return null;
     try {
       return await snapshotStore.withAccess('revert', async () => {
         await this.assertSnapshotAvailable(root, toSnapshot);
         // Anchor and target share one lease. Retention cannot expire either SHA
         // between validation and the selective worktree update.
-        const preRevert = await this.captureCommit(root);
+        const before = await this.captureCommit(root);
         const git = clientFor(root);
-        const changed = await this.files(root, toSnapshot, 'HEAD');
+        const different = async (...files: string[]) => (await git.raw([
+          ...gitArgs(root), 'diff', '--cached', '--no-renames', '--name-only', '-z', toSnapshot, '--', ...files,
+        ])).split('\0').filter(Boolean);
         const wanted = paths && paths.length
           ? new Set(paths.map((p) => p.replace(/\\/g, '/')))
           : null;
-        const selected = changed.filter((c) => !wanted || wanted.has(c.path));
-
-        for (const c of selected) {
-          if (c.status.startsWith('A')) {
-            await git.raw([...gitArgs(root), 'rm', '-f', '--', c.path]).catch((err) => {
-              log.warn('revert: rm failed for added path', { path: c.path, err });
-            });
-          } else {
-            await git.raw([...gitArgs(root), 'checkout', toSnapshot, '--', c.path]).catch((err) => {
-              log.warn('revert: checkout failed', { path: c.path, err });
-            });
-          }
+        const left: string[] = [];
+        for (const part of inParts((await different()).filter(file => !wanted || wanted.has(file)))) {
+          await git.raw([...gitArgs(root), 'restore', `--source=${toSnapshot}`, '--worktree', '--', ...part])
+            .catch(err => log.warn('revert: not every file could be put back', { root, err }));
+          await git.raw([...gitArgs(root), 'update-index', '--add', '--remove', '--replace', '--', ...part]);
+          left.push(...await different(...part));
         }
-        return preRevert;
+        return { before, left };
       });
     } catch (err) {
       log.warn('revert failed', { root, toSnapshot, err });

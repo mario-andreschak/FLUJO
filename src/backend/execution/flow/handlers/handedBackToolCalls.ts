@@ -1,7 +1,9 @@
-import type { ToolDefinition } from '../types';
+import type OpenAI from 'openai';
+import type { SharedState, ToolDefinition } from '../types';
 import type { EmitFn, RawExecutionEvent } from '@/shared/types/execution/events';
-import { withOutput } from '../callOutput';
+import { withOutput } from '@/shared/utils/stoppedCall';
 import { cancelToolCall } from '../toolCancelRegistry';
+import { liveRunState } from './reportProblemTool';
 
 /**
  * A tool call the model made that is still running after HAND_BACK_AFTER_MS
@@ -10,7 +12,8 @@ import { cancelToolCall } from '../toolCancelRegistry';
  * `wait_tool_call` (its result, or how it is doing) and `cancel_tool_call`.
  * Those two tools are offered from the first hand-back in a conversation on,
  * so tool lists that never needed them stay unchanged. A handed-back call ends
- * with its run, and Stop cancels it like any running call.
+ * with its run, and Stop cancels it like any running call. One that asked a
+ * linked machine goes on after FLUJO was restarted, as that machine kept its run.
  *
  * While the person is being asked something, no call is handed back and
  * `wait_tool_call` goes on waiting: the question would vanish with the turn
@@ -72,7 +75,20 @@ export function isHandBackToolName(name: string): boolean {
 
 /** Whether this conversation has had a handed-back call, so its steps offer the two tools. */
 export function offersHandBackTools(conversationId: string | undefined): boolean {
-  return Boolean(conversationId && armed.has(conversationId));
+  return Boolean(conversationId && (armed.has(conversationId) || liveRunState({ conversationId })?.linkedCalls));
+}
+
+/** A call to a linked machine that was handed back before FLUJO was restarted. Made once more, it gets what was done there. */
+export function callFromBeforeRestart(conversationId: string, toolCallId: unknown): OpenAI.ChatCompletionMessageFunctionToolCall | undefined {
+  const state = liveRunState({ conversationId });
+  if (typeof toolCallId !== 'string' || calls.get(conversationId)?.has(toolCallId) || !state?.linkedCalls?.[toolCallId]) return undefined;
+  const call = state.messages.flatMap((message) => message.role === 'assistant' ? message.tool_calls ?? [] : []).find(({ id }) => id === toolCallId);
+  return call?.type === 'function' ? call : undefined;
+}
+
+/** A call that waited for one to a linked machine when FLUJO was closed. Made once more, it waits for it again. */
+export function waitsForLinkedCall({ linkedCalls = {} }: Pick<SharedState, 'linkedCalls'>, { name, arguments: args }: { name: string; arguments: string }): boolean {
+  return isHandBackToolName(name) && Object.keys(linkedCalls).some((id) => args.includes(id));
 }
 
 /** Records the newest progress of a running call, for the note and for `wait_tool_call`. */
@@ -95,40 +111,45 @@ function limitWithoutPerson(ms: number, waitsForPerson: () => boolean, onEnd: ()
   return () => clearTimeout(timer);
 }
 
-/**
- * Runs one tool call. Resolves when it finishes, or after `afterMs` with
- * `handedBack: true` while it keeps running; `contentOf` reads its tool
- * message once it is done.
- */
-export async function runOrHandBack(options: {
+interface CallToRun {
   conversationId: string;
   toolCallId: string;
   name: string;
   run: () => Promise<void>;
   contentOf: () => string;
   waitsForPerson: () => boolean;
-  afterMs?: number;
-}): Promise<{ handedBack: boolean }> {
-  const { conversationId, toolCallId, name } = options;
+}
+
+function begin({ conversationId, toolCallId, name, run, contentOf, waitsForPerson }: CallToRun, handedBack: boolean): { call: RunningCall; running: Promise<void> } {
   const call: RunningCall = {
-    toolCallId,
-    name,
-    startedAt: Date.now(),
-    latestOutput: '',
-    handedBack: false,
-    done: false,
-    finished: Promise.resolve(),
-    waitsForPerson: options.waitsForPerson,
+    toolCallId, name, startedAt: Date.now(), latestOutput: '', handedBack, done: false, finished: Promise.resolve(), waitsForPerson,
   };
   callsOf(conversationId).set(toolCallId, call);
-  const running = options.run();
+  const running = run();
   call.finished = running.then(
-    () => { call.content = options.contentOf(); },
+    () => { call.content = contentOf(); },
     (error: unknown) => { call.content = `Error: ${error instanceof Error ? error.message : String(error)}`; },
   ).finally(() => {
     call.done = true;
     if (!call.handedBack) forget(conversationId, toolCallId);
   });
+  return { call, running };
+}
+
+/** Runs a call that was handed back already. */
+export function runHandedBack(options: CallToRun): void {
+  begin(options, true);
+  armed.add(options.conversationId);
+}
+
+/**
+ * Runs one tool call. Resolves when it finishes, or after `afterMs` with
+ * `handedBack: true` while it keeps running; `contentOf` reads its tool
+ * message once it is done.
+ */
+export async function runOrHandBack(options: CallToRun & { afterMs?: number }): Promise<{ handedBack: boolean }> {
+  const { conversationId } = options;
+  const { call, running } = begin(options, false);
   let stopLimit: (() => void) | undefined;
   const after = options.afterMs ?? handBackAfter;
   const handBack = typeof after === 'number'
@@ -204,7 +225,7 @@ export async function executeHandBackTool(
   if (!call) return { success: false, content: unknownCall(toolCallId) };
 
   if (name === CANCEL_TOOL_CALL_TOOL_NAME) {
-    const cancelled = !call.done && cancelToolCall(conversationId, toolCallId);
+    const cancelled = !call.done && cancelToolCall(conversationId, toolCallId, 'ai');
     return {
       success: true,
       content: JSON.stringify(call.done

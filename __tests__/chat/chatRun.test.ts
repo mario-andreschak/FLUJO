@@ -1,4 +1,5 @@
 import { A2A_UNREACHABLE_STATUS } from '@/shared/a2aModels';
+import { FLEET_UNREACHABLE_STATUS } from '@/shared/fleetModels';
 import { APP_AWAY_WAIT_STATUS, APP_UPDATE_WAIT_STATUS } from '@/shared/types/mcp/appWait';
 import { chatRunAfter } from '@/shared/chatRun';
 import type { ChatRun } from '@/shared/types/chatPage';
@@ -22,6 +23,7 @@ describe('what a chat works on', () => {
     [{ kind: ANTIGRAVITY_RUN_WAIT_STATUS, state: 'waiting' }, 'antigravity'],
     [{ kind: ANTIGRAVITY_RESTART_STATUS, state: 'restarting' }, 'antigravity-restart'],
     [{ kind: A2A_UNREACHABLE_STATUS, state: 'waiting' }, 'agent'],
+    [{ kind: FLEET_UNREACHABLE_STATUS, state: 'waiting' }, 'machine'],
   ])('knows what keeps the AI from going on: %o', (facts, waitsFor) => {
     expect(after(begun, status(facts))).toMatchObject({ waitsFor });
   });
@@ -32,8 +34,14 @@ describe('what a chat works on', () => {
     expect(after(begun, wait('waiting'), wait('over'))).toEqual({ id: 'run-0', startedAt: 0, steps: [] });
   });
 
+  it('says that a machine is away until something comes from it, also while it is asked again', () => {
+    const waits = [begun, status({ kind: FLEET_UNREACHABLE_STATUS, state: 'waiting', app: 'Laptop' }), { type: 'model:dispatch' } as Facts, { type: 'model:dispatch-result' } as Facts];
+    expect(after(...waits)).toMatchObject({ waitsFor: 'machine', app: 'Laptop' });
+    expect(after(...waits, { type: 'model:delta' } as Facts)).toEqual({ id: 'run-0', startedAt: 0, steps: [] });
+  });
+
   it('names the computer it waits for while the app on it cannot be reached', () => {
-    expect(after(begun, status({ kind: APP_AWAY_WAIT_STATUS, state: 'waiting', app: 'Laptop' }))).toMatchObject({ waitsFor: 'machine', app: 'Laptop' });
+    expect(after(begun, status({ kind: APP_AWAY_WAIT_STATUS, state: 'waiting', app: 'Laptop' }))).toMatchObject({ waitsFor: 'machine-soon', app: 'Laptop' });
   });
 
   it('forgets a wait with the next thing that happens, but not when only the cost is told', () => {

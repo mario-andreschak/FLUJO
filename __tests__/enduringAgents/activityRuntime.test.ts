@@ -525,7 +525,7 @@ describe('enduring-agent Activity runtime', () => {
       expect(second.mailboxItem.id).toBe(secondItem.item.id);
       expect(second.mailboxItem.id).not.toBe(firstItem.item.id);
       expect(second.lease.fencingToken).toBe(first.lease.fencingToken + 1);
-      expect(await getPersonaLeaseRecord(first.lease.id)).toMatchObject({
+      expect(await getPersonaLeaseRecord(first.lease.personaId, first.lease.id)).toMatchObject({
         id: first.lease.id,
         status: 'released',
       });
@@ -992,7 +992,7 @@ describe('enduring-agent Activity runtime', () => {
       expect(resumed.activity.id).toBe(active.activity.id);
       expect(resumed.activity.status).toBe('running');
       expect(resumed.lease.fencingToken).toBe(active.lease.fencingToken + 1);
-      expect(await getPersonaLeaseRecord(active.lease.id)).toMatchObject({ status: 'released' });
+      expect(await getPersonaLeaseRecord(active.lease.personaId, active.lease.id)).toMatchObject({ status: 'released' });
     });
   });
 
@@ -1203,7 +1203,7 @@ describe('enduring-agent Activity runtime', () => {
       expect(recovered.activity.id).toBe(active.activity.id);
       expect(recovered.activity.behaviorRevisionId).toBe(active.activity.behaviorRevisionId);
       expect(recovered.lease.fencingToken).toBe(active.lease.fencingToken + 1);
-      expect(await getPersonaLeaseRecord(active.lease.id)).toMatchObject({ status: 'released' });
+      expect(await getPersonaLeaseRecord(active.lease.personaId, active.lease.id)).toMatchObject({ status: 'released' });
     });
   });
 
@@ -1309,7 +1309,7 @@ describe('enduring-agent Activity runtime', () => {
 
       const recovered = await claim(persona.id, 1_000);
       expect(recovered.lease.fencingToken).toBe(2);
-      expect(await getPersonaLeaseRecord(abandoned.lease.id)).toMatchObject({
+      expect(await getPersonaLeaseRecord(abandoned.lease.personaId, abandoned.lease.id)).toMatchObject({
         status: 'expired',
       });
     });
@@ -1485,7 +1485,7 @@ describe('enduring-agent Activity runtime', () => {
         if (boundary === 'checkpoint') await reader.assertCurrent();
         return 'must-not-escape';
       })).rejects.toBeInstanceOf(PersonaLeaseLostError);
-      expect((await getPersonaLeaseRecord(active.lease.id))?.status).toBe('expired');
+      expect((await getPersonaLeaseRecord(active.lease.personaId, active.lease.id))?.status).toBe('expired');
     });
   });
 
@@ -1515,7 +1515,7 @@ describe('enduring-agent Activity runtime', () => {
           await reader.assertCurrent();
           return 'must-not-finish';
         })).rejects.toBeInstanceOf(PersonaLeaseLostError);
-        expect((await getPersonaLeaseRecord(active.lease.id))?.status).toBe('active');
+        expect((await getPersonaLeaseRecord(active.lease.personaId, active.lease.id))?.status).toBe('active');
       } finally { _setPersonaRuntimeClockForTests(previous); }
     });
   });
@@ -1559,7 +1559,7 @@ describe('enduring-agent Activity runtime', () => {
         wall += 15_000;
         await expect(expiring).rejects.toBeInstanceOf(PersonaLeaseLostError);
         expect(waits).toBeGreaterThanOrEqual(2);
-        expect((await getPersonaLeaseRecord(active.lease.id))?.status).toBe('expired');
+        expect((await getPersonaLeaseRecord(active.lease.personaId, active.lease.id))?.status).toBe('expired');
       } finally { _setPersonaRuntimeClockForTests(previous); }
     });
   });

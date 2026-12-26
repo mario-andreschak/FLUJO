@@ -5,7 +5,8 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { toolRoundNotice, withToolRoundNotice } from '@/backend/execution/flow/toolRoundNotice';
 import { scopeMessagesForInput, toApiMessages } from '@/backend/execution/flow/buildNodeContext';
-import { AFTER_CUT_OFF_LINE, clockLine, stampTurnClock } from '@/backend/execution/flow/messageClock';
+import { stampTurnClock } from '@/backend/execution/flow/messageClock';
+import { AFTER_CUT_OFF_LINE, clockLine } from '@/utils/shared/ownLines';
 import { taskTiming } from '@/backend/services/subflowTasks/timing';
 
 const message = (fields: Partial<FlujoChatMessage> & { role: FlujoChatMessage['role'] }): FlujoChatMessage =>

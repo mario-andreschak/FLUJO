@@ -1,5 +1,5 @@
 import type OpenAI from 'openai';
-import { withFlujoLines } from '@/backend/execution/flow/messageClock';
+import { withFlujoLines } from '@/utils/shared/ownLines';
 import type { CompletionInput, ModelSteering, SteeringDelivery } from './types';
 
 /** The transport may have accepted this input. Preserve the held delivery for

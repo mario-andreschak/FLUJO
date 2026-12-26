@@ -3,7 +3,8 @@
  * resent byte for byte, never in the frozen system prompt and never on tool results.
  */
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import { clockLine, isClockLine, stampArrival, stampTurnClock, stampWorkingFolder, withFlujoLines } from '@/backend/execution/flow/messageClock';
+import { stampArrival, stampTurnClock, stampWorkingFolder } from '@/backend/execution/flow/messageClock';
+import { clockLine, isClockLine, withFlujoLines } from '@/utils/shared/ownLines';
 import { scopeMessagesForInput, toApiMessages } from '@/backend/execution/flow/buildNodeContext';
 import { enqueueSteeringMessage, takeSteeringMessages } from '@/backend/execution/flow/steeringInbox';
 

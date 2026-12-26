@@ -1,27 +1,31 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { linkedWork, type LinkedWork } from '@/backend/services/fleet/fleetCaller';
+import { linkedWork, runForLinkedMachine, type LinkedWork } from '@/backend/services/fleet/fleetCaller';
 import { noteFileChanges } from '@/backend/services/fleet/machineChanges';
-import { isRecord } from '@/shared/utils/records';
+import { programsHaveEnded, saysProgramGoesOn } from '@/backend/services/mcp/ownerScope';
 import { createLogger } from '@/utils/logger';
+import { getCurrentWorkspace } from '@/utils/workspace';
 import { shadowRepoService } from './ShadowRepoService';
 import { snapshotStore } from './SnapshotStore';
 
 /**
  * Which project files the work of a linked machine changes (#1926). FLUJO makes every app call itself, also for an AI
  * that works alone, so it looks at a folder when a call that can change files begins, and again when it ends. Between
- * two calls it compares nothing, so what the person does there stays theirs; only while a command the work started goes
- * on, everything up to the next look counts as its work.
+ * two calls it compares nothing, so what the person does there stays theirs; only while a program the work started goes
+ * on, also after the work itself has ended, everything counts as its work.
  */
 
 const log = createLogger('backend/services/snapshot/toolCallFiles');
 
 /** The folders one piece of work changes files in right now. */
 export interface FileWatch {
+  workspace: string;
   /** App calls that have not ended. */
   running: number;
-  /** Apps in which a command this work started goes on. */
-  goingOn: Set<string>;
+  /** Where a program this work started goes on (an app and whose call it was), and how often that was said. */
+  goingOn: Map<string, number>;
+  /** Of these, the ones FLUJO waits for. */
+  waitedFor: Set<string>;
   /** Each folder's state at the last look. */
   looks: Map<string, string>;
   /** One look after the other, because each compares with the one before. */
@@ -39,6 +43,35 @@ export async function foldersWithSavedStates(serverName: string, callerNodeId?: 
   const loaded = await loadServerConfigs();
   const access = Array.isArray(loaded) ? loaded.find(config => config.name === serverName)?.hostPathAccess : undefined;
   return access?.snapshots === true ? loadEffectiveRoots(serverName, access.environmentRootVariables, callerNodeId) : [];
+}
+
+type WorkInFolders = LinkedWork & { watch: FileWatch };
+const host = globalThis as typeof globalThis & { __flujoWorkInFolders?: Set<WorkInFolders> };
+const workInFolders = host.__flujoWorkInFolders ??= new Set<WorkInFolders>();
+
+function workIn(folder: string): WorkInFolders[] {
+  const workspace = getCurrentWorkspace();
+  return [...workInFolders].filter(({ watch }) => watch.workspace === workspace && watch.looks.has(folder));
+}
+
+/** Whether work of a linked machine that can change files in this folder goes on. */
+export const goesOnIn = (folder: string): boolean => workIn(folder).length > 0;
+
+/** Notes what the work that goes on in this folder has changed until now. */
+export async function noteUntilNow(folder: string): Promise<void> {
+  await Promise.all(workIn(folder).map(work => runForLinkedMachine(work.mark, () => lookInTurn(work))));
+}
+
+/** What FLUJO itself put back in this folder is no change of the work that goes on there. */
+export async function lookAnew(folder: string): Promise<void> {
+  await Promise.all(workIn(folder).map(work => inTurn(work.watch, async () => {
+    const { watch } = work;
+    const before = watch.looks.get(folder);
+    const state = await shadowRepoService.look(folder, work);
+    if (!before || !state || state === before) return;
+    watch.looks.set(folder, state);
+    await shadowRepoService.forgetLook(folder, before);
+  })));
 }
 
 const isFolder = (folder: string) => fs.stat(folder).then(stat => stat.isDirectory(), () => false);
@@ -80,7 +113,8 @@ async function firstLook(work: LinkedWork, watch: FileWatch, folders: readonly s
   }
 }
 
-async function lookAgain(work: LinkedWork, watch: FileWatch): Promise<void> {
+async function lookAgain(work: WorkInFolders): Promise<void> {
+  const { watch } = work;
   let changes = false;
   for (const [folder, before] of [...watch.looks]) {
     const goesOn = watch.running > 0 || watch.goingOn.size > 0;
@@ -103,21 +137,42 @@ async function lookAgain(work: LinkedWork, watch: FileWatch): Promise<void> {
   }
 }
 
+async function lookInTurn(work: WorkInFolders): Promise<void> {
+  await inTurn(work.watch, () => lookAgain(work));
+  if (work.watch.running === 0 && work.watch.waitedFor.size === 0) workInFolders.delete(work);
+}
+
 /** Looks at `folders` now; the function it returns looks again and notes what changed. Neither ever throws. */
-async function watchFolders(work: LinkedWork, folders: readonly string[]): Promise<() => Promise<void>> {
-  const watch = work.watch ??= { running: 0, goingOn: new Set(), looks: new Map(), turn: Promise.resolve(), tidied: false };
-  watch.running += 1;
-  await inTurn(watch, () => firstLook(work, watch, folders));
+async function watchFolders(work: WorkInFolders, folders: readonly string[]): Promise<() => Promise<void>> {
+  workInFolders.add(work);
+  work.watch.running += 1;
+  await inTurn(work.watch, () => firstLook(work, work.watch, folders));
   return () => {
-    watch.running -= 1;
-    return inTurn(watch, () => lookAgain(work, watch));
+    work.watch.running -= 1;
+    return lookInTurn(work);
   };
+}
+
+/** Waits for the programs a call left running, and then looks once more. Only an app that cannot wait leaves it at the next look. */
+async function followPrograms(work: WorkInFolders, caller: string, haveEnded: () => Promise<boolean>): Promise<void> {
+  const { watch } = work;
+  watch.waitedFor.add(caller);
+  let said: number | undefined;
+  let isKnown: boolean;
+  do {
+    said = watch.goingOn.get(caller);
+    isKnown = await runForLinkedMachine(undefined, haveEnded);
+  } while (isKnown && watch.goingOn.get(caller) !== said);
+  watch.waitedFor.delete(caller);
+  if (isKnown) watch.goingOn.delete(caller);
+  await lookInTurn(work);
 }
 
 /** One app call. `changesNothing` is asked only when the call could count. */
 interface ToolCall {
   serverName: string;
   callerNodeId?: string;
+  ownerScope?: string;
   chatFolder?: string;
   args: Record<string, unknown>;
   changesNothing: () => Promise<boolean>;
@@ -131,8 +186,8 @@ export interface WatchedToolCall {
 
 /** Watches the project folders an app call can change files in. Undefined when it cannot, or is not a linked machine's. */
 export async function watchToolCallFiles(call: ToolCall): Promise<WatchedToolCall | undefined> {
-  const work = linkedWork();
-  if (!work) return undefined;
+  const linked = linkedWork();
+  if (!linked) return undefined;
   let folders: string[];
   try {
     const allowed = await foldersWithSavedStates(call.serverName, call.callerNodeId);
@@ -143,12 +198,21 @@ export async function watchToolCallFiles(call: ToolCall): Promise<WatchedToolCal
     log.warn(`Could not find the project folders of a call of ${call.serverName}`, error);
     return undefined;
   }
+  const { serverName, ownerScope, callerNodeId } = call;
+  const caller = `${serverName} ${ownerScope ?? callerNodeId ?? ''}`;
+  linked.watch ??= {
+    workspace: getCurrentWorkspace(), running: 0, goingOn: new Map(), waitedFor: new Set(), looks: new Map(), turn: Promise.resolve(), tidied: false,
+  };
+  const work = linked as WorkInFolders;
+  const { watch } = work;
   const end = await watchFolders(work, folders);
   return {
     answered: (answer) => {
-      const meta = isRecord(answer) && isRecord(answer._meta) ? answer._meta.flujo : undefined;
-      if (isRecord(meta) && meta.running === true) work.watch?.goingOn.add(call.serverName);
-      else work.watch?.goingOn.delete(call.serverName);
+      if (saysProgramGoesOn(answer)) watch.goingOn.set(caller, (watch.goingOn.get(caller) ?? 0) + 1);
+      else watch.goingOn.delete(caller);
+      if (watch.goingOn.has(caller) && !watch.waitedFor.has(caller)) {
+        void followPrograms(work, caller, () => programsHaveEnded(serverName, ownerScope, callerNodeId));
+      }
     },
     end,
   };

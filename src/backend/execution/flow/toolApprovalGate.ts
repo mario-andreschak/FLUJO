@@ -106,7 +106,7 @@ export async function waitForLiveToolDecision(
     registerPendingApproval(conversationId, toolCall, (decision) => {
       stopWaiting();
       resolve(decision);
-    });
+    }, { background: Boolean(options.background) });
     signal?.addEventListener('abort', onAbort, { once: true });
     programSignal?.addEventListener('abort', onLetGo, { once: true });
   });

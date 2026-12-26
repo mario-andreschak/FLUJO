@@ -1,5 +1,6 @@
 import type { FleetAgentMark, FleetAgentStatus } from '@/shared/fleetModels';
 import type { ModelContextUsage } from '@/shared/types/model/contextUsage';
+import { KEEPALIVE_MS } from '@/shared/openaiResponses/sseStream';
 
 /**
  * Reads what the machine that runs a Fleet model answers on `POST /v1/responses` (#1954): the answer as it is
@@ -66,6 +67,9 @@ export interface FleetReadOptions {
 }
 
 type Json = Record<string, unknown>;
+
+/** A line that says nothing for this long is dead, also when nobody closed it: a pulled cable, a machine without power. */
+const SILENT_MS = 4 * KEEPALIVE_MS;
 
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
@@ -198,7 +202,10 @@ function dataOf(block: string): Json | undefined {
   }
 }
 
-/** Reads one answer of the other machine, as a stream of Responses events or one JSON Response, as far as it came. */
+/**
+ * Reads one answer of the other machine, as a stream of Responses events or one JSON Response, as far as it came. When
+ * that machine keeps the run, a silent line counts as broken, because the same number asks for the rest.
+ */
 export async function readFleetResponse(response: Response, events: FleetResponseEvents, options: FleetReadOptions = {}): Promise<FleetResponseOutcome> {
   const reader = new FleetResponseReader(events, options);
   if ((response.headers.get('content-type') ?? '').includes('application/json')) {
@@ -212,7 +219,9 @@ export async function readFleetResponse(response: Response, events: FleetRespons
   const decoder = new TextDecoder();
   let buffered = '';
   for (;;) {
+    const silence = reader.outcome.mark?.kept ? setTimeout(() => { void stream.cancel().catch(() => undefined); }, SILENT_MS) : undefined;
     const { value, done } = await stream.read().catch(() => ({ value: undefined, done: true }));
+    clearTimeout(silence);
     buffered = (buffered + decoder.decode(value, { stream: !done })).replace(/\r\n/g, '\n');
     for (let end = buffered.indexOf('\n\n'); end >= 0; end = buffered.indexOf('\n\n')) {
       const data = dataOf(buffered.slice(0, end));
@@ -231,4 +240,33 @@ export async function readFleetResponse(response: Response, events: FleetRespons
       return reader.outcome;
     }
   }
+}
+
+/** An answer that refuses the request. */
+export interface Refusal {
+  /** The reason given, or empty. */
+  said: string;
+  code?: string;
+  /** The code is one of FLUJO's fleet problems. */
+  fleetProblem?: boolean;
+  isUndelivered?: boolean;
+  clockAheadMs?: number;
+}
+
+export async function refusalOf(response: Response): Promise<Refusal> {
+  const text = await response.text().catch(() => '');
+  try {
+    const body = JSON.parse(text) as { error?: unknown; problem?: unknown };
+    const error = (body.problem ?? body.error) as { message?: unknown; code?: unknown; type?: unknown; action?: unknown; detail?: unknown; clockAheadMs?: unknown; undelivered?: unknown } | string | undefined;
+    if (typeof error === 'string') return { said: error };
+    if (error && typeof error.message === 'string') {
+      return {
+        said: [error.message, error.detail, error.action].filter(part => typeof part === 'string' && part).join(' '),
+        ...(typeof error.clockAheadMs === 'number' ? { clockAheadMs: error.clockAheadMs } : {}),
+        ...(typeof error.code === 'string' ? { code: error.code, fleetProblem: Boolean(body.problem) || error.type === 'fleet_error' } : {}),
+        ...(error.undelivered === true ? { isUndelivered: true } : {}),
+      };
+    }
+  } catch { /* not JSON: the text itself says what went wrong */ }
+  return { said: text.trim().slice(0, 400) };
 }

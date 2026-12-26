@@ -16,6 +16,7 @@ import { resolveOpenRouterMediaRoute } from './openrouterMediaRouting';
 import { FallbackAdapter } from './fallbackAdapter';
 import { FleetAdapter } from './fleetAdapter';
 import { A2AAdapter } from './a2aAdapter';
+import { countCalls } from './countedCalls';
 import { guardCutOffToolCalls } from './cutOffReply';
 import { resolveCompletionAdapterRoute, type CompletionAdapterRoute } from './completionRoute';
 import { assertOwnerCredentialAdapterRoute, ExecutionExtensionError } from '@/backend/execution/extensions';
@@ -68,8 +69,10 @@ export function getCompletionAdapter(model: Model, requiredRoute?: CompletionAda
   return model.fallbackPolicy ? keepHarnessRequestsInside(adapter) : guardHarnessAdapter(adapter);
 }
 
-const checkedAdapter = (model: Model, requiredRoute?: CompletionAdapterRoute): CompletionAdapter =>
-  guardCutOffToolCalls(withoutUnusedTemperature(model, createCompletionAdapter(model, requiredRoute)));
+function checkedAdapter(model: Model, requiredRoute?: CompletionAdapterRoute): CompletionAdapter {
+  const adapter = guardCutOffToolCalls(withoutUnusedTemperature(model, createCompletionAdapter(model, requiredRoute)));
+  return model.fallbackPolicy ? adapter : countCalls(adapter);
+}
 
 /** One AI of a choice. That it does not answer is not the end: the next one is asked. */
 const adapterOfMember = (model: Model): CompletionAdapter => recordHarnessRequests(checkedAdapter(model), true);

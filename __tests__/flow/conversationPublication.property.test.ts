@@ -97,7 +97,10 @@ it('writes every item once, in order, and heals every fence, slot and charge', a
       submitted.set(op.key, [...submitted.get(op.key) ?? [], id]);
       const item: Item = { id };
       const settled = op.batch
-        ? publishConversationBatch(op.key, item, task(op.key, op.outcome), OWNERS[op.owner])
+        ? publishConversationBatch(op.key, item, async take => {
+          await s.schedule(Promise.resolve(), `${op.key} waits for its right to write`);
+          await task(op.key, op.outcome)(take());
+        }, OWNERS[op.owner])
         : publishConversation(op.key, [item], task(op.key, op.outcome));
       return settled.then(() => ({ id, ok: true }), () => ({ id, ok: false }));
     }));

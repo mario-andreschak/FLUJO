@@ -5,6 +5,7 @@ import { clearPendingApprovals } from '@/backend/execution/flow/toolApprovalRegi
 import { cancelAllToolCalls } from '@/backend/execution/flow/toolCancelRegistry';
 import { clearPendingQuestions } from '@/backend/services/questionRegistry';
 import { clearPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
+import { CallStopped } from '@/shared/utils/stoppedCall';
 import type { AloneAutomation } from '@/shared/types/execution/events';
 import { getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 
@@ -152,11 +153,12 @@ export async function cancelAllRunningConversations(input: {
   };
   const timeoutMs = input.timeoutMs ?? 10_000;
   const runs = Array.from(currentRuns().values());
+  const stopped = input.by ? new EndedByAutomationError(input.by) : new CallStopped('emergency');
 
   for (const run of runs) {
     if (run.runId && run.runId === input.exceptRunId) continue;
     try {
-      run.controller.abort(input.by ? new EndedByAutomationError(input.by, input.reason) : new Error(input.reason));
+      run.controller.abort(stopped);
       if (run.runId) report.directRunIds.push(run.runId);
       if (run.conversationId) report.conversationIds.push(run.conversationId);
     } catch (error) {
@@ -173,9 +175,9 @@ export async function cancelAllRunningConversations(input: {
     if (state.logicalRunId && state.logicalRunId === input.exceptRunId) continue;
     state.isCancelled = true;
     const scope = state.conversationId ?? conversationId;
-    cancelAllToolCalls(scope);
+    cancelAllToolCalls(scope, stopped);
     if (state.logicalRunId && state.logicalRunId !== scope) {
-      cancelAllToolCalls(state.logicalRunId);
+      cancelAllToolCalls(state.logicalRunId, stopped);
     }
     clearPendingApprovals(scope);
     clearPendingQuestions(scope);

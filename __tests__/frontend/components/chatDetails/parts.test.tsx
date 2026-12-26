@@ -249,7 +249,7 @@ describe('Progress', () => {
 
   it('shows teams and workflows and lets the person pause and stop a team', async () => {
     const team: UltrateamView = {
-      teamId: 't', conversationId: 'a', title: 'Fast team', goal: 'Fast', status: 'working', createdAt: Date.now(), messages: [],
+      teamId: 't', conversationId: 'a', title: 'Fast team', goal: 'Fast', status: 'working', createdAt: Date.now(),
       members: [{ name: 'ana', role: 'builder', state: 'working', childConversationId: 'c-ana', turns: 1, unread: 0 }],
       tasks: [
         { taskId: 'part', title: 'A part', reviewer: 'rita', status: 'running', column: 'doing', checklistItems: [{ content: 'Not the whole job', status: 'done' }] },

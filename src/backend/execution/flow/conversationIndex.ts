@@ -6,7 +6,8 @@ import omit from 'lodash/omit';
 import { constants, promises as fs } from 'node:fs';
 import { createLogger } from '@/utils/logger';
 import { assertSafeCollectionId, runInWriteChain, writeFileAtomic } from '@/utils/storage/backend';
-import { FolderIndex, inParallel, idsIn, markOf } from '@/utils/storage/folderIndex';
+import { inParallel } from '@/utils/inParallel';
+import { FolderIndex, idsIn, markOf } from '@/utils/storage/folderIndex';
 import type { FileMark } from '@/utils/storage/storedChanges';
 import { fileErrorCode, isTransientFileError, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { bindToCurrentWorkspace, getCurrentWorkspace, getWorkspaceDataDir, getWorkspaceDbDir } from '@/utils/workspace';
@@ -186,6 +187,7 @@ function load(index: ConversationIndex): Promise<void> {
       await loadSummaryFiles(index).catch(error => log.warn('Could not read the saved chat summaries.', error));
       index.summaries.saveSoon();
     }
+    await index.summaries.forgetGone().catch(error => log.warn('Could not look which chats are still there.', error));
     index.loaded = true;
   })();
 }

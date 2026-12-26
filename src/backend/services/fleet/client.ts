@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import type { FleetLinkRecord, FleetProblem, FleetReachCardAnswer, FleetRoute, FleetRpcRequest } from '@/shared/types/fleet';
-import { isProblemCode } from '@/shared/problemCodes';
 import { refusalOf } from '@/shared/refusal';
 import { createLogger } from '@/utils/logger';
 import { shortTurn } from '@/utils/shortTurn';
@@ -8,7 +7,7 @@ import { noteOutgoingCall } from './activity';
 import { isEncryptedRoute } from './addressKinds';
 import { advertisedPower } from './advertised';
 import { AnswerLost, EARLY_HEADER, EarlyRefusal, openEarlyAnswer } from './earlyAnswer';
-import { FleetError, fleetProblem, lockedThere } from './errors';
+import { FleetError, fleetProblem, lockedThere, sentenceOf } from './errors';
 import { recordFleetEvent } from './events';
 import { isValidCard } from './identity';
 import {
@@ -710,6 +709,7 @@ function unreachable(link: FleetLinkRecord, notes: RouteNotes): FleetError {
     return FleetError.of('PEER_UNREACHABLE', `Keys, logins and screens only travel over an encrypted route, and none to ${name} works right now.`, {
       detail,
       action: ENCRYPTED_ROUTE_ACTION,
+      undelivered: true,
     });
   }
   const sleepsWhenIdle = advertisedPower()?.mode === 'sleep-when-idle';
@@ -719,6 +719,7 @@ function unreachable(link: FleetLinkRecord, notes: RouteNotes): FleetError {
     : '';
   const away = FleetError.of('PEER_UNREACHABLE', `${name} cannot be reached right now.`, {
     detail,
+    undelivered: true,
     action: lineNote + (linkAddresses(link).length > 0
       ? 'Check that the machine is switched on and FLUJO is running there.'
       : 'That machine has no address this one can call. Open FLUJO there so it reconnects, or on that machine turn on "In the home network", Tailscale or a Cloudflare tunnel on the page Machines.'),
@@ -748,11 +749,10 @@ export async function fleetJson<T>(machineId: string, path: string, init: FleetF
     const problem = readable ? problemInBody(parsed) : null;
     if (problem) throw new FleetError(problem);
     if (response.status === 423) throw lockedThere();
-    const { error, code, values } = refusalOf(readable ? parsed : null, '');
-    const words = error || text.replace(/\s+/g, ' ').slice(0, 500);
+    const words = refusalOf(readable ? parsed : null, '').error || text.replace(/\s+/g, ' ').slice(0, 500);
     throw FleetError.of('PEER_REFUSED', 'The other machine refused the request.', {
       detail: `${response.status}: ${words}`,
-      ...(isProblemCode(code) && { refusal: { code, ...(values && { values }) } }),
+      ...sentenceOf(parsed),
       ...(REFUSAL_ACTIONS[response.status] ? { action: REFUSAL_ACTIONS[response.status] } : {}),
     });
   }

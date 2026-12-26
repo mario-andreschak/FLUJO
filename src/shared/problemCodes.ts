@@ -28,10 +28,12 @@ export const PROBLEM_CODES = [
   'address-invalid', 'address-unusable', 'set-by-administrator', 'not-a-bundle', 'invalid-manifest', 'unsafe-path',
   'disk-full', 'wrong-platform', 'unsupported-command', 'missing-entry-point', 'changed-since-review', 'invalid-name',
   'missing-config', 'invalid-config', 'host-install-blocked', 'invalid-signature',
-  'agents-in-a-circle', 'step-leads-nowhere',
+  'agents-in-a-circle', 'step-leads-nowhere', 'step-without-agent', 'helper-stood-still', 'helper-cannot-wait', 'flow_not_found',
+  'human_step_not_saved', 'human_step_too_long', 'human-step-incomplete',
   'goal-over', 'goal-not-running', 'PERSONA_WORK_ITEM_BLOCKED', 'PERSONA_WORK_ITEM_NOT_ACTIONABLE',
   'PERSONA_GOAL_CONTROL_PENDING', 'PERSONA_LEARNING_DISABLED', 'STARTER_LOST_ACCESS', 'SIGN_IN_NOT_SET_UP',
   'name_collision', 'persona_unavailable', 'older-flujo-teams', 'older-flujo-in-step', 'older-flujo-delete',
+  'machine-change-gone', 'machine-change-stays', 'machine-change-files-gone',
 ] as const;
 
 export type ProblemCode = typeof PROBLEM_CODES[number];

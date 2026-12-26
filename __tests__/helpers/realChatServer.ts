@@ -398,7 +398,7 @@ export class RealChatServer {
   private readonly stopWatching = [Life.watchDisk(), Life.watchTimers(), Life.watchProgramsAndLines(), Life.watchContexts(), Life.watchUptime()];
   private busy = 0;
   readonly way = new Way(() => this.port);
-  private address = '';
+  address = '';
   private folder = '';
   private readonly before = { fetch: globalThis.fetch, EventSource: globalThis.EventSource, folder: process.env.FLUJO_DATA_DIR, leaseIdle: process.env.FLUJO_WRITER_LEASE_IDLE_MS };
 
@@ -447,10 +447,11 @@ export class RealChatServer {
 
   /** FLUJO is killed and started again: it knows what is on disk, and nothing else. */
   async restart(meanwhile: () => Promise<void> = async () => undefined): Promise<void> {
-    this.way.breakAll();
-    await waitUntil(() => this.busy === 0, { waitingFor: 'the requests under way to end' });
+    await waitUntil(() => { this.way.breakAll(); return this.busy === 0; }, { waitingFor: 'the requests under way to end' });
     for (let turn = 0; turn < 20; turn += 1) await nextTurn();
     this.killed.push(this.server);
+    this.server.close();
+    this.way.breakAll();
     this.ai.forgetOpen();
     await this.life.end();
     await this.removeLocks();
@@ -532,6 +533,7 @@ export class RealChatServer {
     const agents = this.part<typeof import('@/backend/services/enduringAgents')>('backend/services/enduringAgents');
     for (const { id } of await agents.listPersonas()) await agents.inspectAndReconcilePersonaRuntime(id);
     await agents.startPersonaFlowDispatcher();
+    await this.part<typeof import('@/backend/execution/meeting')>('backend/execution/meeting').meetingEngine.healMeetings();
     await this.goOnWithLeftWork({ full: true });
   }
 

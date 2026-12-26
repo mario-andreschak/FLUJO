@@ -79,7 +79,7 @@ it('takes a chat with everything that belongs to it and brings it back as it was
   expect([await live(), await deleted()]).toEqual([[], ['chat']]);
 
   server = startServer();
-  await waitUntil(async () => (await deleted()).includes('chat'), { waitingFor: 'the list to see that the chat file is gone' });
+  expect(await deleted()).toEqual(['chat']);
   expect((await server.trash.deletedConversations()).get('chat')!.summary.title).toBe('Garden plan');
   expect(await restore('chat')).toEqual(['chat']);
   expect(await contents('chat')).toEqual(before);
@@ -119,7 +119,7 @@ it('answers the same request the same way again', async () => {
   expect(await restore('nobody')).toEqual([]);
 });
 
-it('brings a chat back although FLUJO ended before the list knew of the deletion', async () => {
+it('knows and brings back a chat although FLUJO ended before the list knew of its deletion', async () => {
   await wholeChat('chat');
   await live();
   const list = inDb('conversation-index.json');
@@ -127,6 +127,9 @@ it('brings a chat back although FLUJO ended before the list knew of the deletion
   const beforeTheDeletion = await fs.readFile(list, 'utf8');
   expect(beforeTheDeletion).toContain('"chat"');
   await remove('chat');
+  server = startServer();
+  await fs.writeFile(list, beforeTheDeletion);
+  expect([await live(), await deleted()]).toEqual([[], ['chat']]);
   server = startServer();
   await fs.writeFile(list, beforeTheDeletion);
   expect(await restore('chat')).toEqual(['chat']);
@@ -145,7 +148,6 @@ describe('when the process ends in the middle', () => {
     expect(killed()).toBe(moves < ALL_MOVES);
     jest.restoreAllMocks();
     server = startServer();
-    await server.index.listConversationSummaries();
     const there = (await live()).includes('chat');
     expect((await deleted()).includes('chat')).toBe(!there);
     if (!there) expect(await restore('chat')).toEqual(['chat']);

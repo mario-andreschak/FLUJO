@@ -7,7 +7,8 @@ import {
   ExecutionEventType,
   RawExecutionEvent,
 } from '@/shared/types/execution/events';
-import { FlujoChatMessage } from '@/shared/types/chat';
+import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { FlujoFunctionToolCall } from '@/shared/types/openai';
 import { SharedState } from './types';
 import { getConversationStates } from './conversationStateRegistry';
 import { commitExecutionExtensionMutation, isExecutionProtectedState } from '@/backend/execution/extensions';
@@ -370,7 +371,7 @@ async function commitConversationWrite<T>(
   return task();
 }
 
-interface LogLines { state: SharedState; events: () => Iterable<unknown>; numbers: Iterable<{ seq?: unknown }> }
+interface LogLines { state: SharedState; events: () => Iterable<unknown>; numbers: () => Iterable<{ seq?: unknown }> }
 /** What the disk did not take of a chat, in the order it was said, and why. */
 interface LinesNotSaved { lines: LogLines[]; failure: unknown }
 const linesHost = globalThis as typeof globalThis & { __flujoLinesNotSaved?: Map<string, LinesNotSaved> };
@@ -381,7 +382,7 @@ function writeToLog(conversationId: string, lines: LogLines[]): Promise<void> {
     withConversationLogWriter(logFilePath(conversationId), async writer => {
       const start = writer.position();
       await traceSpan('log.write', () => writer.append(allOf(lines.map(({ events }) => events))));
-      const numbers = lines.flatMap(line => [...line.numbers]);
+      const numbers = lines.flatMap(line => [...line.numbers()]);
       for (const state of new Set(lines.map(line => line.state))) noteLogGrowth(state, start, writer.position(), numbers);
       linesNotSaved.delete(ck(conversationId));
     })));
@@ -395,7 +396,7 @@ function* allOf(lists: Array<() => Iterable<unknown>>): Generator<unknown> {
  * Writes events to the log, and notes that this state knows it up to there. When the disk does not take them while an
  * answer is written, the answer goes on: its lines wait here, and are saved with the chat once there is room.
  */
-async function addToLog(state: SharedState, conversationId: string, events: () => Iterable<unknown>, numbers: Iterable<{ seq?: unknown }>): Promise<void> {
+async function addToLog(state: SharedState, conversationId: string, events: () => Iterable<unknown>, numbers: () => Iterable<{ seq?: unknown }>): Promise<void> {
   const key = ck(conversationId);
   const lines = [...linesNotSaved.get(key)?.lines ?? [], { state, events, numbers }];
   const failed = linesNotSaved.get(key)?.failure;
@@ -465,9 +466,9 @@ export function appendFromBus(event: ExecutionEvent): void {
   aheadOfLog.delete(ck(conversationId));
   // Synchronous capture/admission can reject the emit before it acknowledges a
   // required event. Async failures leave a finite fence that flush must surface.
-  const pending = publishConversationBatch(publicationKey(conversationId), event, async owned => {
+  const pending = publishConversationBatch(publicationKey(conversationId), event, async take => {
     try {
-      await addToLog(state, conversationId, () => owned, owned);
+      await addToLog(state, conversationId, take, take as () => Array<{ seq?: unknown }>);
     } catch (error) {
       fenceConversationPublication('required bus event was not acknowledged durably', error);
       throw error;
@@ -495,7 +496,7 @@ export async function appendRawForState(state: SharedState, raws: RawExecutionEv
   try {
     let lines: ExecutionEvent[] = [];
     const pending = publishConversation(publicationKey(conversationId), raws,
-      owned => addToLog(state, conversationId, () => owned, owned as Array<{ seq?: unknown }>),
+      owned => addToLog(state, conversationId, () => owned, () => owned as Array<{ seq?: unknown }>),
       undefined, owned => {
         for (const raw of owned) Object.assign(raw, { conversationId, seq: allocateSeq(conversationId), timestamp: Date.now() });
         lines = owned as ExecutionEvent[];
@@ -528,7 +529,7 @@ export async function appendAsOne(state: SharedState, events: readonly RawExecut
   await warmConversationSequence(conversationId);
   let end = 0;
   const pending = publishConversation(publicationKey(conversationId), null,
-    () => addToLog(state, conversationId, () => asOneUnit(conversationId, events, end), [{ seq: end - 1 }]),
+    () => addToLog(state, conversationId, () => asOneUnit(conversationId, events, end), () => [{ seq: end - 1 }]),
     undefined, () => { end = reserveSequence(conversationId, events.length); });
   noteChatEvents(state, events);
   await trackCommit(conversationId, pending);
@@ -949,7 +950,7 @@ function isAnsweredRightBelow(messages: readonly FlujoChatMessage[], message: Fl
  */
 export function repairDanglingToolCalls(
   state: SharedState,
-  content: string = INTERRUPTED_TOOL_RESULT_CONTENT,
+  content: string | ((call: FlujoFunctionToolCall) => string) = INTERRUPTED_TOOL_RESULT_CONTENT,
 ): FlujoChatMessage[] {
   if (answersOpenToolCallsItself(state)) return [];
   const parked = parkedToolCallIds(state);
@@ -973,7 +974,7 @@ export function repairDanglingToolCalls(
   for (let i = 0; i < messages.length; i++) {
     const m = messages[i];
     rebuilt.push(m);
-    const toolCalls = (m as { tool_calls?: Array<{ id?: string }> }).tool_calls;
+    const toolCalls = m.tool_calls;
     if (m.role !== 'assistant' || !Array.isArray(toolCalls) || toolCalls.length === 0) continue;
     const unanswered = toolCalls.filter((tc) => !!tc.id && !answered.has(tc.id) && !parked.has(tc.id));
     if (unanswered.length === 0) continue;
@@ -989,7 +990,7 @@ export function repairDanglingToolCalls(
         id: crypto.randomUUID(),
         role: 'tool',
         tool_call_id: tc.id!,
-        ...resultOfLostCall(state, tc.id!, content),
+        ...resultOfLostCall(state, tc.id!, typeof content === 'string' ? content : content(tc)),
         timestamp: Date.now(),
         ...(m.processNodeId !== undefined ? { processNodeId: m.processNodeId } : {}),
         ...(m.depth !== undefined ? { depth: m.depth } : {}),

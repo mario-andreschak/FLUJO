@@ -353,7 +353,7 @@ it('projects root compositions for Claude while preserving nested schemas and MC
 it('rejects restricted assessments and pre-aborted requests before constructing the SDK', async () => {
   const data = { ...input(), readOnlyAssessment: true };
   await expect(new OpenRouterAgentAdapter().createCompletion(data)).rejects.toThrow('Read-only assessment');
-  expect(() => getCompletionAdapter(model).createCompletion(data)).toThrow('read-only assessment');
+  await expect(getCompletionAdapter(model).createCompletion(data)).rejects.toThrow('read-only assessment');
   const controller = new AbortController();
   controller.abort(new Error('already stopped'));
   await expect(new OpenRouterAgentAdapter().createCompletion({ ...input(), signal: controller.signal }))

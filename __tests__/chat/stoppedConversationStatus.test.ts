@@ -130,7 +130,7 @@ describe('stopped vs errored conversation status (#1760)', () => {
     expect(stallGuard.reconcile(true)).toBe('stalled');
     expect(stalledState.isCancelled).toBe(false);
     expect(stalledState.status).toBe('error');
-    expect(stalledState.lastResponse).toEqual({ success: false, error: 'The helper stopped making progress.' });
+    expect(stalledState.lastResponse).toMatchObject({ success: false, errorDetails: { code: 'helper-stood-still' } });
   });
 
   it('omits lastError from conversation summaries for stopped helpers while keeping it for genuine failures', () => {

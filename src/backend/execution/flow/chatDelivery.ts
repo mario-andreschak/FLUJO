@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { CallStopped } from '@/shared/utils/stoppedCall';
 import type { FlujoChatMessage, McpAppModelContextMap } from '@/shared/types/chat';
 import { loadChatGoal } from '@/backend/services/chatGoals/chatGoalStore';
 import { runForAutomationStarter } from '@/backend/services/accounts/context';
@@ -87,7 +88,7 @@ export async function stopStart(chat: string): Promise<void> {
   const start = starts.get(keyOf(chat));
   if (!start) return;
   const isTaken = start.message === undefined || outboxOf(chat)?.given.has(start.message);
-  start.stop.abort(new Error('The person stopped this work.'));
+  start.stop.abort(new CallStopped('person'));
   if (isTaken) await start.ended;
 }
 
@@ -310,8 +311,10 @@ async function askPersona(
     return state !== undefined && inOutboxLane(chat, async () => {
       const outbox = outboxOf(chat);
       if (!outbox?.messages.includes(waiting)) return false;
-      waiting.inboxOf = personaId;
-      await changeOutbox(chat, outbox, {});
+      if (waiting.inboxOf !== personaId) {
+        waiting.inboxOf = personaId;
+        await changeOutbox(chat, outbox, {});
+      }
       await asSentBy(waiting, () => giveToPersona(personaId, chat, clientId, state.personaBehaviorSlotKey, turnOf(state, waiting, message)));
       return true;
     });
