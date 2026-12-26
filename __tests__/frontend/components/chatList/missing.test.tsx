@@ -92,7 +92,7 @@ describe('an agent that others need was deleted', () => {
   it('is told with its machine when it is missing on a linked one, and can be opened there', async () => {
     const studio = { id: `m_${'a'.repeat(26)}`, name: 'Studio' };
     const server = await open({}, studio);
-    expect(rowOf('Report writer')).toHaveTextContent('3 automations need another agent · Studio');
+    expect(rowOf('Report writer')).toHaveTextContent('Studio · 3 automations need another agent');
     fireEvent.click(linkOf('Report writer'));
     await pass();
     expect(screen.queryByText('This chat is on Studio.')).not.toBeInTheDocument();
