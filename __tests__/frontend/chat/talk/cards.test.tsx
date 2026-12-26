@@ -1,6 +1,7 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { PERMISSION_ANSWERS } from '@/shared/agentPermissions';
+import { FLEET_UNREACHABLE_STATUS } from '@/shared/fleetModels';
 import { UNATTENDED_QUESTION_REPLY } from '@/shared/questionTool';
 import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
 import type { SecondOpinion } from '@/frontend/chat/api';
@@ -757,6 +758,19 @@ describe('an AI that does not answer', () => {
     await click('Go on');
     expect(server.openChat('chat', {}).setup.answerer.name).toBe('Gemini');
     expect(screen.queryByRole('button', { name: 'Use another AI' })).toBeNull();
+  });
+
+  it('is left alone when only a tool of it waits for a linked computer', async () => {
+    const { server } = await openTalk(undefined, on => on.startRun('chat'));
+    const isAway = { type: 'model:status', kind: FLEET_UNREACHABLE_STATUS, state: 'waiting', app: 'Laptop' } as const;
+    server.event('chat', { ...isAway, toolCallId: 'ask' });
+    await wait();
+    expect(screen.getAllByText('Laptop cannot be reached. FLUJO goes on when it is back.')[0]).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Use another AI' })).toBeNull();
+    server.event('chat', { type: 'model:start' });
+    server.event('chat', isAway);
+    await wait();
+    expect(screen.getByRole('button', { name: 'Use another AI' })).toBeTruthy();
   });
 });
 

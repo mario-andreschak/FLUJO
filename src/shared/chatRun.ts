@@ -32,7 +32,7 @@ function goesOn(run: ChatRun | undefined, event: ExecutionEvent): ChatRun | unde
   if (heldBack.has(run.waitsFor) && !event.type.startsWith('run:')) return run;
   if (run.waitsFor === 'machine' && !endsWaitForMachine(event)) return run;
   if (event.type === 'recovery:retry' || (event.type === 'model:status' && event.kind === 'accounting')) return run;
-  const { retryAt: _retryAt, aiSaid: _aiSaid, waitsFor: _waitsFor, app: _app, automation: _automation, ...rest } = run;
+  const { retryAt: _retryAt, aiSaid: _aiSaid, waitsFor: _waitsFor, app: _app, waitingCall: _waitingCall, automation: _automation, ...rest } = run;
   return rest;
 }
 
@@ -99,7 +99,7 @@ export function chatRunAfter(before: ChatRun | undefined, event: ExecutionEvent)
     case 'recovery:retry': return run && { ...run, retryAt: event.retryAt, aiSaid: event.failure.message };
     case 'model:status': {
       const waitsFor = waitOf(event);
-      return run && waitsFor ? { ...run, waitsFor, app: event.app } : run;
+      return run && waitsFor ? { ...run, waitsFor, app: event.app, ...(event.toolCallId ? { waitingCall: event.toolCallId } : {}) } : run;
     }
     case 'tool:progress': {
       const said = event.message?.trim().split(/\r?\n/).at(-1);

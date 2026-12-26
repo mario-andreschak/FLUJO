@@ -404,6 +404,8 @@ export interface ChatRun {
   waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent' | 'machine' | 'app' | 'place' | 'memory' | 'automation' | 'test';
   /** The app that is updated before the work can go on, or the machine that is away. */
   app?: string;
+  /** The tool call that waits, when it is not the AI of the chat. */
+  waitingCall?: string;
   /** The automation that works alone, so that everything else waits. */
   automation?: string;
 }

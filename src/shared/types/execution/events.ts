@@ -533,6 +533,8 @@ export interface ModelStatusEvent extends ExecutionEventBase {
   terminalReason?: string;
   /** The app or the linked machine a step waits for, as people see its name. */
   app?: string;
+  /** The tool call that waits, when it is not the AI of the chat. */
+  toolCallId?: string;
   runtimeVersion?: string;
   accounting?: { scope: 'completion'; costBasis: 'sdk-estimate'; estimatedCostUsd?: number; partial?: boolean;
     usage?: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number } };
