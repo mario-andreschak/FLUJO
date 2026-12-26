@@ -6,8 +6,8 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useMoreOnScroll } from '@/frontend/hooks/useMoreOnScroll';
 import QuietButton from './QuietButton';
 
-const FIRST = 50;
-const GROWS_BY = 100;
+const STEP = 50;
+const STEP_OF_MAIN = 100;
 
 export interface LongListProps<Item> {
   items: readonly Item[];
@@ -30,7 +30,7 @@ export interface LongListProps<Item> {
  * Rows under each other, of which only a part is made at first, so 2,000 entries open as fast as three.
  * When the row in use goes away, the focus moves to the one that takes its place.
  */
-export default function LongList<Item>({ items, itemKey, children, label, main = false, first = main ? GROWS_BY : FIRST, atLeast = -1, total = items.length, onMore }: LongListProps<Item>) {
+export default function LongList<Item>({ items, itemKey, children, label, main = false, first = main ? STEP_OF_MAIN : STEP, atLeast = -1, total = items.length, onMore }: LongListProps<Item>) {
   const { t } = useI18n();
   const [grown, setGrown] = useState(first);
   const list = useRef<HTMLUListElement>(null);
@@ -39,8 +39,9 @@ export default function LongList<Item>({ items, itemKey, children, label, main =
   const rest = total - shown;
   const isComing = items.length < Math.min(shown, total);
   const grow = () => {
-    setGrown(shown + GROWS_BY);
-    onMore?.(shown + GROWS_BY);
+    const wanted = shown + (main ? STEP_OF_MAIN : STEP);
+    setGrown(wanted);
+    onMore?.(wanted);
   };
 
   const end = useMoreOnScroll(rest > 0 && !isComing && (main || grown > first) ? grow : null, 800);

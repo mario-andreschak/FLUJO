@@ -1,7 +1,7 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import '@testing-library/jest-dom';
 import React, { useState } from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { Fold, LongList, MoreMenu, Section, TabbedContent } from '@/frontend/components/ui';
 
 it('TabbedContent names its panel after the chosen tab and changes it with a click', () => {
@@ -72,5 +72,32 @@ it('LongList needs one click to go on, however few rows stand there at first', (
   render(<LongList items={events} itemKey={(item) => item} first={5} label="What happened">{(item) => item}</LongList>);
   expect(within(screen.getByRole('list', { name: 'What happened' })).getAllByRole('listitem')).toHaveLength(5);
   fireEvent.click(screen.getByRole('button', { name: 'Show more (195)' }));
-  expect(within(screen.getByRole('list', { name: 'What happened' })).getAllByRole('listitem').length).toBeGreaterThan(100);
+  expect(within(screen.getByRole('list', { name: 'What happened' })).getAllByRole('listitem')).toHaveLength(55);
+});
+
+it('LongList goes on by itself after the first click, and waits for rows that are still on their way', () => {
+  const observed: (() => void)[] = [];
+  const original = globalThis.IntersectionObserver;
+  globalThis.IntersectionObserver = class {
+    constructor(seen: IntersectionObserverCallback) { observed.push(() => seen([{ isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver)); }
+    observe() {}
+    disconnect() { observed.pop(); }
+  } as unknown as typeof IntersectionObserver;
+  try {
+    const onMore = jest.fn();
+    const list = (count: number) => (
+      <LongList items={Array.from({ length: count }, (_, index) => `Note ${index}`)} total={400} onMore={onMore} itemKey={(item) => item}>{(item) => item}</LongList>
+    );
+    const { rerender } = render(list(50));
+    expect(observed).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Show more (350)' }));
+    expect(onMore).toHaveBeenLastCalledWith(100);
+    expect(observed).toHaveLength(0);
+    rerender(list(100));
+    act(() => observed[0]());
+    expect(onMore).toHaveBeenLastCalledWith(150);
+    expect(observed).toHaveLength(0);
+  } finally {
+    globalThis.IntersectionObserver = original;
+  }
 });
