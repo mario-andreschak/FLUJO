@@ -405,12 +405,12 @@ describe('enduring-agent referential integrity', () => {
         ...(await getPersona(jim.persona.id))!,
         coreMemoryItemIds: [rejected[1].id],
         updatedAt: Date.now(),
-      })).rejects.toThrow(/explicit_user or verified_tool/i);
+      })).rejects.toThrow(/kept by the user/i);
       await expect(updatePersona({
         ...(await getPersona(jim.persona.id))!,
         coreMemoryItemIds: [rejected[2].id],
         updatedAt: Date.now(),
-      })).rejects.toThrow(/explicit_user or verified_tool/i);
+      })).rejects.toThrow(/kept by the user/i);
       await expect(updatePersona({
         ...(await getPersona(jim.persona.id))!,
         coreMemoryItemIds: [sarah.memoryItems[0].id],
@@ -423,12 +423,20 @@ describe('enduring-agent referential integrity', () => {
         status: 'active',
         trust: 'verified_tool',
       });
+      const kept = memoryItem({
+        id: 'memory_kept_core',
+        personaId: jim.persona.id,
+        status: 'active',
+        trust: 'model_inference',
+        reviewedAt: Date.now(),
+      });
       await createMemoryItem(verified);
+      await createMemoryItem(kept);
       await expect(updatePersona({
         ...(await getPersona(jim.persona.id))!,
-        coreMemoryItemIds: [verified.id],
+        coreMemoryItemIds: [verified.id, kept.id],
         updatedAt: Date.now(),
-      })).resolves.toMatchObject({ coreMemoryItemIds: [verified.id] });
+      })).resolves.toMatchObject({ coreMemoryItemIds: [verified.id, kept.id] });
 
       await expect(createPersona({
         ...jim.persona,
