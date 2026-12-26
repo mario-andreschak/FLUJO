@@ -181,7 +181,7 @@ test('200 words a second in a chat with 100,000 messages: no pause, and the end 
     const isWritten = () => [...window.look.scroller().querySelectorAll('[data-message]')].at(-1)!.textContent.includes('That is all of it.');
     while (!isWritten()) await new Promise(resolve => setTimeout(resolve, 250));
   });
-  await expect(page.getByRole('button', { name: /steps/ }).last()).toBeVisible();
+  await expect(page.getByRole('button', { name: /actions/ }).last()).toBeVisible();
   await expect(talk(page).getByText('That is all of it.')).toBeInViewport();
   const seen = await page.evaluate(() => ({ isAtEnd: window.stopLooking(), said: window.said }));
   test.info().annotations.push({ type: 'pauses', description: `${work.length} tasks, longest ${work.slice(0, 5).join(', ')} ms` });
@@ -287,7 +287,7 @@ test('the answer stands still when it is finished', async ({ page }) => {
     await new Promise(resolve => setTimeout(resolve, 2500));
     return stop();
   });
-  await expect(page.getByRole('button', { name: /steps/ }).last()).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('button', { name: /actions/ }).last()).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByText('Thinking')).toHaveCount(0);
   expect(places).toHaveLength(1);
 });
