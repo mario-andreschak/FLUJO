@@ -3,7 +3,7 @@ import { createChatPageApi, type ChatPageApi, type MessagePageQuery } from '@/fr
 import { holdLock } from '@/frontend/utils/windowLock';
 import { onCameBack } from '@/frontend/services/changes';
 import { workspaceLocalStorageKey } from '@/frontend/utils/workspaceSelection';
-import { isAutomationRow, type ChatHelper, type ChatPageWord, type ConversationListItem, type Positions } from '@/shared/types/chatPage';
+import { chatTimeOf, type ChatHelper, type ChatPageWord, type ConversationListItem, type Positions } from '@/shared/types/chatPage';
 import { createActions } from './actions';
 import { createAsking, detailOf } from './asking';
 import { createChanges } from './changes';
@@ -280,9 +280,20 @@ export function createChatStore(
       return [...groups.needsYou, ...groups.working, ...groups.automations, ...rows].sort((a, b) => b.updatedAt - a.updatedAt).at(0);
     },
     /** The chat with the newest answer of an automation. */
-    async findAnswerOf(automation: string): Promise<ConversationListItem | undefined> {
-      const { groups } = await api.list({ limit: 1 });
-      return Object.values(groups).flat().find(row => row.plannedExecutionId === automation && isAutomationRow(row));
+    async findAnswerOf(automation: string): Promise<string | undefined> {
+      const { groups, rows } = await api.list({ automation, view: 'all', limit: 1 });
+      return [...Object.values(groups).flat(), ...rows][0]?.automation?.newest;
+    },
+    /** Every chat an automation made, the newest first. */
+    async chatsOf(automation: string): Promise<ConversationListItem[]> {
+      const found: ConversationListItem[] = [];
+      let cursor: string | undefined;
+      do {
+        const { groups, rows, nextCursor } = await api.list({ automation, view: 'all', cursor });
+        found.push(...Object.values(groups).flat(), ...rows);
+        cursor = nextCursor;
+      } while (cursor !== undefined);
+      return found.sort((left, right) => chatTimeOf(right) - chatTimeOf(left));
     },
     async findChats(q: string): Promise<ConversationListItem[]> {
       const { groups, rows } = await api.list({ q });

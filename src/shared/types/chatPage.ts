@@ -42,6 +42,8 @@ export interface RunInList {
   newest: string;
   /** The run that is at work now, when this is the newest answer until it is done. */
   atWork?: string;
+  /** The automation was deleted. */
+  isGone?: true;
   /** It starts more than once a day. */
   isFrequent?: true;
   /** The beginning of what this run came to. */
@@ -228,6 +230,8 @@ export interface ChatListQuery {
   ai?: string;
   folder?: string;
   machine?: string;
+  /** Every run of this automation, also those the list stands for with one row. */
+  automation?: string;
   only?: 'with-helpers';
   from?: number;
   to?: number;
@@ -252,7 +256,7 @@ function isShownRun(row: ConversationListItem, isWhole: boolean): boolean {
 
 /** Which chats a list holds. Shared, so that a changed chat enters and leaves a list without asking the server. */
 export const isInChatList = (row: ConversationListItem, query: ChatListQuery): boolean =>
-  fitsQuery(row, query) && (query.view === 'deleted' || isShownRun(row, (query.view ?? 'active') !== 'active'));
+  fitsQuery(row, query) && (query.view === 'deleted' || query.automation !== undefined || isShownRun(row, (query.view ?? 'active') !== 'active'));
 
 /** Whether a chat fits the filters, also an earlier run of an automation, which has no row of its own in the list. */
 export function fitsQuery(row: ConversationListItem, query: ChatListQuery): boolean {
@@ -267,6 +271,7 @@ export function fitsQuery(row: ConversationListItem, query: ChatListQuery): bool
   if (query.ai !== undefined && row.ai !== query.ai) return false;
   if (query.folder !== undefined && row.folder?.path !== query.folder) return false;
   if (query.machine !== undefined && row.machine !== query.machine) return false;
+  if (query.automation !== undefined && row.plannedExecutionId !== query.automation) return false;
   if (query.only === 'with-helpers' && !row.helpers) return false;
   if (query.from !== undefined && chatTimeOf(row) < query.from) return false;
   if (query.to !== undefined && chatTimeOf(row) > query.to) return false;

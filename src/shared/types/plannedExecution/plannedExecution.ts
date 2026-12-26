@@ -296,9 +296,9 @@ export interface ShownRun extends RunRecord {
 export const AUTOMATION_TELLS = ['always', 'problems', 'never'] as const;
 export type AutomationTell = typeof AUTOMATION_TELLS[number];
 
-/** An automation of an older version goes on as the person had it: its runs were chats, or it told nothing. */
-export const tellOf = ({ tell, saveConversations }: Pick<PlannedExecution, 'tell' | 'saveConversations'>): AutomationTell =>
-  tell ?? (saveConversations ? 'always' : 'never');
+/** An automation of an older version goes on as the person had it: its runs were chats, as those of one that asks always were, or it told nothing. */
+export const tellOf = ({ tell, saveConversations, approvalPolicy }: Pick<PlannedExecution, 'tell' | 'saveConversations' | 'approvalPolicy'>): AutomationTell =>
+  tell ?? (saveConversations || approvalPolicy === 'pause' || approvalPolicy === 'matters' ? 'always' : 'never');
 
 const DAY_MS = 24 * 60 * 60_000;
 

@@ -4,6 +4,7 @@ import { linkName, listLinks } from '@/backend/services/fleet/links';
 import { flowService } from '@/backend/services/flow';
 import { flujoToolIsAbout } from '@/shared/flujoTools';
 import { createLogger } from '@/utils/logger';
+import { nameOfAutomation } from './askedAutomation';
 
 const log = createLogger('backend/services/approvals/nameOfThing');
 
@@ -18,12 +19,6 @@ const lookedUpBy: Record<string, (id: string) => Promise<string | undefined>> = 
   execution: nameOfAutomation,
   id: nameOfAutomation,
 };
-
-/** The scheduler starts chats, and chats ask what this file answers. */
-async function nameOfAutomation(id: string): Promise<string | undefined> {
-  const { getSchedulerService } = await import('@/backend/services/scheduler');
-  return (await getSchedulerService().listConfigs()).find(execution => execution.id === id)?.name;
-}
 
 /** What people call the agent, automation, chat or machine that a call to FLUJO's own app is about. An AI may name its id. */
 export async function nameOfThing(tool: string, given: Record<string, unknown>): Promise<string | undefined> {

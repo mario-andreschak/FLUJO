@@ -10,7 +10,7 @@ import isEqual from 'lodash/isEqual';
 import uniq from 'lodash/uniq';
 import zip from 'lodash/zip';
 import { v4 as uuidv4 } from 'uuid';
-import { FILE_RECORD_ID_RULE, newRecordId } from '@/shared/recordId';
+import { newRecordId } from '@/shared/recordId';
 import { createHash } from 'crypto';
 import { runMayWaitForPerson } from '@/backend/services/approvals/permissions';
 import { saveItem, loadItem } from '@/utils/storage/backend';
@@ -21,7 +21,6 @@ import {
   AutomationProblem,
   type AutomationReason,
   isPersonaControlledPlannedExecution,
-  MCP_EVENT_DELIVERY_MODES,
   mcpEventDelivery,
   mcpEventSource,
   AUTOMATION_TELLS,
@@ -53,7 +52,6 @@ import {
   armSchedule,
   catchUpOccurrence,
   timedStart,
-  validateSchedule,
   plannedNextRun,
 } from './triggers/schedule';
 import { armFileWatch } from './triggers/fileWatch';
@@ -91,11 +89,12 @@ import {
   type StableRunRecordUpsertResult,
   type StableTerminalPublicationReceipt,
 } from './runHistory';
+import { whatIsWrongWithStart } from './startCheck';
 import { runInfoOf } from './runInfo';
 import { runsNow } from './runsNow';
 import { forTheWholeAgent } from './wholeAgent';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
-import { inFolderOf, nameOfWorker, whoRuns } from './choicesOfAutomation';
+import { inFolderOf, nameOfWorker, takeToFolderOf, whoRuns } from './choicesOfAutomation';
 import { isGiven } from '@/backend/execution/flow/chatSetup/requestedSetup';
 import {
   listPersonaSchedulerProjections,
@@ -608,6 +607,8 @@ export class SchedulerService {
         && !isIncompletePersonaControlledExecution(execution)
         && (!isWorkerMode() || this.workerRecoveryStatuses.get(execution.id)?.eligible === true))
       .map(execution => [execution.id, runtimeConfiguration(execution)] as const));
+    const { meantToStart } = this;
+    this.meantToStart = new Set(configurations.keys());
     for (const [id, trigger] of this.armed) {
       if (configurations.get(id) === this.armedConfigurations.get(id)) continue;
       try {
@@ -643,7 +644,8 @@ export class SchedulerService {
         }
         continue;
       }
-      arming.push(this.armExecution(execution).then(() => {
+      const wasOnUntilNow = meantToStart?.has(execution.id) ?? true;
+      arming.push(this.armExecution(execution, wasOnUntilNow).then(() => {
         if (this.armed.has(execution.id)) {
           this.armedConfigurations.set(execution.id, configurations.get(execution.id)!);
         }
@@ -665,8 +667,8 @@ export class SchedulerService {
     return oneAfterTheOther(this.scheduleStateChains, id, task);
   }
 
-  private initializeSchedule(execution: PlannedExecution, armedAt: number): Promise<void> {
-    return this.withScheduleState(execution.id, () => this.initializeScheduleState(execution, armedAt));
+  private initializeSchedule(execution: PlannedExecution, armedAt: number, wasOnUntilNow = true): Promise<void> {
+    return this.withScheduleState(execution.id, () => this.initializeScheduleState(execution, armedAt, wasOnUntilNow));
   }
 
   private async assertCurrentSchedule(execution: PlannedExecution): Promise<void> {
@@ -683,20 +685,22 @@ export class SchedulerService {
       && !(await agentsInTrash([current])).size;
   }
 
-  private async initializeScheduleState(execution: PlannedExecution, armedAt: number): Promise<void> {
+  private async initializeScheduleState(execution: PlannedExecution, armedAt: number, wasOnUntilNow: boolean): Promise<void> {
     const trigger = execution.trigger;
     if (trigger.type !== 'schedule') return;
     const state = await loadExecutionState(execution.id);
     if (!await this.isCurrentSchedule(execution)) return;
     const baseline = new Date(armedAt).toISOString();
-    if (!state.lastScheduledFireAt) {
+    if (!state.lastScheduledFireAt || !wasOnUntilNow) {
       await advanceLastScheduledFireAt(execution.id, baseline, () => this.assertCurrentSchedule(execution));
       return;
     }
     // Catch up only occurrences due before arming. A future tick during slow
     // storage initialization is owned by the already-installed live timer.
+    // Before its last change it was off, or had other times.
+    const since = [state.lastScheduledFireAt, execution.updatedAt].reduce((a, b) => Date.parse(b) > Date.parse(a) ? b : a);
     const occurrence = catchesUp(trigger)
-      ? catchUpOccurrence(trigger, state.lastScheduledFireAt, armedAt)
+      ? catchUpOccurrence(trigger, since, armedAt)
       : null;
     if (!occurrence) return;
     const payload: TriggerFirePayload = {
@@ -734,7 +738,7 @@ export class SchedulerService {
     return started;
   }
 
-  private async armExecution(execution: PlannedExecution): Promise<void> {
+  private async armExecution(execution: PlannedExecution, wasOnUntilNow: boolean): Promise<void> {
     if (!await this.isCurrentSchedule(execution)) return;
     const bind = <Args extends unknown[], Result>(fn: (...args: Args) => Result) =>
       this.bindToWorkspace((...args: Args) => runForAutomationStarter(execution.startedBy, () => fn(...args)));
@@ -779,7 +783,7 @@ export class SchedulerService {
             log.error(`Scheduled fire failed for ${execution.id}:`, error);
           }
         })));
-        const initialize = () => this.initializeSchedule(execution, armedAt);
+        const initialize = () => this.initializeSchedule(execution, armedAt, wasOnUntilNow);
         let initialized = initialize();
         await initialized.catch(error => {
           this.setStartProblem(execution.id, error, { kind: 'goes-on' });
@@ -1915,125 +1919,7 @@ export class SchedulerService {
     ) {
       return 'When exclusive is on, other triggers must be one of: queue, skip, error';
     }
-    const trigger = input.trigger;
-    if (!trigger || typeof trigger !== 'object') {
-      return 'A trigger is required';
-    }
-    switch (trigger.type) {
-      case 'schedule': {
-        const result = validateSchedule(trigger.cron, trigger.timezone);
-        return result.valid ? null : `Invalid schedule: ${result.error}`;
-      }
-      case 'webhook':
-        return null;
-      case 'file-watch':
-        if (!trigger.path?.trim()) {
-          return 'A folder or file path to watch is required';
-        }
-        if (!Array.isArray(trigger.events) || trigger.events.length === 0) {
-          return 'At least one file event is required';
-        }
-        return null;
-      case 'mcp-poll': {
-        if (!trigger.serverName || !trigger.toolName) {
-          return 'A server and tool are required';
-        }
-        if (trigger.cron) {
-          const result = validateSchedule(trigger.cron, trigger.timezone);
-          if (!result.valid) {
-            return `Invalid schedule: ${result.error}`;
-          }
-        }
-        if (trigger.evaluate?.mode === 'new-items' && !trigger.evaluate.idField?.trim()) {
-          return 'An id field is required to detect new items';
-        }
-        if (
-          (trigger.evaluate?.mode === 'llm-gate' || trigger.evaluate?.mode === 'flow-gate') &&
-          !trigger.evaluate.condition?.trim()
-        ) {
-          return 'A condition is required for the AI to check';
-        }
-        if (trigger.evaluate?.mode === 'llm-gate' && !trigger.evaluate.modelId) {
-          return 'A model is required to check the condition';
-        }
-        if (trigger.evaluate?.mode === 'flow-gate' && !trigger.evaluate.flowId) {
-          return 'A flow is required to check the condition';
-        }
-        return null;
-      }
-      case 'mcp-event':
-        if (trigger.source !== undefined && trigger.source !== 'events' && trigger.source !== 'claude-channel') {
-          return 'Unknown event source';
-        }
-        if (!trigger.serverName) return 'A server is required';
-        if (mcpEventSource(trigger) === 'events' && !trigger.eventName) {
-          return 'A server and event are required';
-        }
-        if (trigger.delivery !== undefined && !MCP_EVENT_DELIVERY_MODES.includes(trigger.delivery)) {
-          return 'Events arrive by push, poll or webhook';
-        }
-        if (trigger.steerConversationId !== undefined
-          && (typeof trigger.steerConversationId !== 'string'
-            || !FILE_RECORD_ID_RULE.pattern.test(trigger.steerConversationId))) {
-          return 'The conversation to steer must be a conversation id';
-        }
-        return null;
-      case 'url-watch': {
-        try {
-          const parsed = new URL(trigger.url ?? '');
-          if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-            return 'The URL must start with http:// or https://';
-          }
-        } catch {
-          return 'A valid URL is required';
-        }
-        const result = validateSchedule(trigger.cron, trigger.timezone);
-        return result.valid ? null : `Invalid schedule: ${result.error}`;
-      }
-      case 'flow-event': {
-        const src = trigger.source;
-        const set = [src?.executionId, src?.flowId, src?.flowName, src?.topic].filter(
-          v => typeof v === 'string' && v.trim().length > 0
-        );
-        if (set.length !== 1) {
-          return 'Choose exactly one source: a flow, a planned execution, or a signal topic';
-        }
-        // A topic source (issue #117) reacts to `signal` node emissions, which
-        // have no completed/error status, so `on` is not required for it. A
-        // flow/execution source still requires at least one terminal outcome.
-        const isTopicSource = typeof src?.topic === 'string' && src.topic.trim().length > 0;
-        if (!isTopicSource) {
-          if (!Array.isArray(trigger.on) || trigger.on.length === 0) {
-            return 'Select at least one outcome to react to (completed or error)';
-          }
-          if (trigger.on.some(s => s !== 'completed' && s !== 'error')) {
-            return 'Outcomes must be "completed" or "error"';
-          }
-        }
-        if (trigger.outputMatch?.regex) {
-          try {
-            new RegExp(trigger.outputMatch.regex);
-          } catch (error) {
-            return `Invalid output-match regex: ${error instanceof Error ? error.message : String(error)}`;
-          }
-        }
-        if (
-          trigger.maxChainDepth !== undefined &&
-          (!Number.isInteger(trigger.maxChainDepth) || trigger.maxChainDepth < 1)
-        ) {
-          return 'Max chain depth must be a positive whole number';
-        }
-        if (
-          trigger.minIntervalMs !== undefined &&
-          (!Number.isFinite(trigger.minIntervalMs) || trigger.minIntervalMs < 0)
-        ) {
-          return 'Minimum interval must be zero or more milliseconds';
-        }
-        return null;
-      }
-      default:
-        return 'Unknown trigger type';
-    }
+    return whatIsWrongWithStart(input.trigger);
   }
 
   /** Validate a trusted Persona target before arming its trigger. */
@@ -3137,6 +3023,7 @@ export class SchedulerService {
         summary: `${execution.name}: ${payload.summary}`.slice(0, 20_000),
         flowInput,
       } as const;
+      await takeToFolderOf(execution, conversationId);
       const projectionId = this.personaProjectionId(execution, runId);
       const startedBy = currentStarter();
       const projection = await putPersonaSchedulerProjection({
@@ -3198,6 +3085,14 @@ export class SchedulerService {
         submission.dispatch,
       );
     } catch (error) {
+      if (error instanceof AutomationProblem && !admissionSettled) {
+        const record = await this.finishFireRecord(execution, payload, {
+          runId, executionGenerationId: generationId, conversationId, firedAt, finishedAt: new Date().toISOString(),
+          status: 'error', ...whatStarted(payload), error: error.message, reason: error.reason,
+        });
+        admissionObserver?.resolve({ runId, record });
+        return record;
+      }
       if (!admissionSettled) admissionObserver?.reject(error);
       // The write-ahead projection remains pending. Startup/reconcile retries
       // its exact idempotent dispatcher submission; never poison the stable run
@@ -3628,12 +3523,7 @@ export class SchedulerService {
       workspaceBarrierRelease = null;
     }
 
-    const conversationId = stablePersonaDelivery
-      ? `conversation-${createHash('sha256')
-        .update(`${execution.id}\0${this.executionGenerationId(execution)}\0${stablePersonaDelivery}`)
-        .digest('hex')
-        .slice(0, 48)}`
-      : uuidv4();
+    const conversationId = uuidv4();
     this.recordSchedulerFire(execution, runId, 'fired', conversationId);
     let record: RunRecord | undefined;
     try {
@@ -3641,7 +3531,7 @@ export class SchedulerService {
       // Timing metadata for the flow: what time it is, when this execution
       // last ran, and when it will run next. Read BEFORE appending the
       // current record, so lastRun is genuinely the previous one.
-      const runInfo = await runInfoOf(execution, payload, { firedAt, deliveryId: stablePersonaDelivery, nextRun: this.getStatus(execution).nextRun });
+      const runInfo = await runInfoOf(execution, payload, { firedAt, nextRun: this.getStatus(execution).nextRun });
       const approval = await this.approvalOf(execution);
       const mode: 'conversation' | 'ephemeral' =
         tellOf(execution) !== 'never' || approval.onApprovalRequired === 'pause' ? 'conversation' : 'ephemeral';
@@ -3674,74 +3564,33 @@ export class SchedulerService {
         userTurn: true,
       } as const;
 
-      const { personaId } = execution;
-      if (personaId) {
-        // Persona work is admitted durably before execution. The dispatcher
-        // resolves the immutable Behavior snapshot only after it owns the
-        // Activity lease; the mutable planned-execution flowId is provenance
-        // only on this branch.
-        const { submitPersonaFlowDispatch } = await import('@/backend/services/enduringAgents/personaDispatcher');
-        const scheduled = payload.kind === 'manual'
-          || payload.kind === 'schedule'
-          || payload.kind === 'schedule-catchup';
-        if (payload.kind !== 'manual' && !await this.isCurrentSchedule(execution)) {
-          throw new Error('Schedule changed before Persona dispatch');
+      // Lazy import keeps the execution stack out of module-load paths and
+      // mirrors SubflowNode's approach to the engine's import cycles.
+      const { runFlow } = await import('@/backend/execution/flow/runFlow');
+      if (isWorkerMode() && this.workerLocalClaims.has(runId)) {
+        const file = await this.loadFile();
+        const current = file.executions.find(candidate => candidate.id === execution.id);
+        if (file.paused || !current || !current.enabled || runtimeConfiguration(current) !== runtimeConfiguration(execution)) {
+          throw new Error('Worker schedule definition or stop controls changed before execution');
         }
+        await assertWorkerOccurrenceCurrent(current, runId);
+      }
+      const current = payload.kind === 'manual' || await this.isCurrentSchedule(execution);
+      if (!current && isWorkerMode()) throw new Error('Schedule changed before execution');
+      if (current) {
         await assertBundledFlujoWorkloadEffectCurrent();
-        const submission = await inFolderOf(execution, { conversationId, mode: 'conversation' }, () => submitPersonaFlowDispatch({
-          personaId,
-          idempotencyKey: `planned:${execution.id}:${payload.deliveryId ?? runId}`,
-          kind: scheduled ? 'scheduled' : 'triggered',
-          source: {
-            kind: scheduled ? 'schedule' : 'trigger',
-            sourceId: execution.id,
-          },
-          ...(execution.behaviorSlotKey
-            ? { behaviorSlotKey: execution.behaviorSlotKey }
-            : {}),
-          relationKey: `planned-execution:${execution.id}`,
-          summary: `${execution.name}: ${payload.summary}`.slice(0, 20_000),
-          flowInput,
-        }));
-        const dispatch = await (await import('./whenAtRest')).dispatchAtRest(submission.dispatch);
-        record = this.recordFromPersonaDispatch(execution, dispatch, {
+        await this.markStarted(live, conversationId);
+        const { whenAtRest } = await import('./whenAtRest');
+        const result = await inFolderOf(execution, flowInput, async () => whenAtRest(await runFlow({
+          ...await whoRuns(execution, conversationId),
+          ...flowInput,
+        })));
+        record = await this.recordFromResult(execution, result, {
           runId,
           conversationId,
           firedAt,
           payload,
         });
-        if (dispatch.state === 'waiting' && dispatch.waitingReason === 'approval') {
-          record = await this.registerPersonaPendingApproval(execution, record, payload);
-        }
-      } else {
-        // Lazy import keeps the execution stack out of module-load paths and
-        // mirrors SubflowNode's approach to the engine's import cycles.
-        const { runFlow } = await import('@/backend/execution/flow/runFlow');
-        if (isWorkerMode() && this.workerLocalClaims.has(runId)) {
-          const file = await this.loadFile();
-          const current = file.executions.find(candidate => candidate.id === execution.id);
-          if (file.paused || !current || !current.enabled || runtimeConfiguration(current) !== runtimeConfiguration(execution)) {
-            throw new Error('Worker schedule definition or stop controls changed before execution');
-          }
-          await assertWorkerOccurrenceCurrent(current, runId);
-        }
-        const current = payload.kind === 'manual' || await this.isCurrentSchedule(execution);
-        if (!current && isWorkerMode()) throw new Error('Schedule changed before execution');
-        if (current) {
-          await assertBundledFlujoWorkloadEffectCurrent();
-          await this.markStarted(live, conversationId);
-          const { whenAtRest } = await import('./whenAtRest');
-          const result = await inFolderOf(execution, flowInput, async () => whenAtRest(await runFlow({
-            ...await whoRuns(execution, conversationId),
-            ...flowInput,
-          })));
-          record = await this.recordFromResult(execution, result, {
-            runId,
-            conversationId,
-            firedAt,
-            payload,
-          });
-        }
       }
     } catch (error) {
       if (error instanceof BundledFlujoWorkloadError || (!live.start.startedAt && !isWorkerMode())) throw error;

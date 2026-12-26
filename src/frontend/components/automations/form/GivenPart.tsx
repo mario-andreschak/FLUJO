@@ -1,0 +1,56 @@
+'use client';
+
+import { useState } from 'react';
+import isEmpty from 'lodash/isEmpty';
+import omitBy from 'lodash/omitBy';
+import { Typography } from '@mui/material';
+import { AppsChooser, ToolsChooser, useAppsText } from '@/frontend/chat/setup/AppsChooser';
+import { Field, Fold, QuietButton } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { AutomationDraft } from './automationDraft';
+
+type Given = NonNullable<AutomationDraft['given']>;
+
+const NO_APPS: NonNullable<Given['apps']> = [];
+
+/** The apps and instructions it works with, as a chat has them. */
+export default function GivenPart({ draft: { given, flowId }, onChange }: {
+  draft: AutomationDraft;
+  onChange: (changes: Partial<AutomationDraft>) => void;
+}) {
+  const { t } = useI18n();
+  const [app, setApp] = useState<{ server: string; name: string }>();
+  const { apps = NO_APPS, instructions = '' } = given ?? {};
+  const change = (next: Given) => {
+    const changed = omitBy({ ...given, ...next }, isEmpty);
+    onChange({ given: isEmpty(changed) ? undefined : changed });
+  };
+  const isAgent = Boolean(flowId);
+  const appsText = useAppsText(apps) ?? t(isAgent ? 'chat.setup.appsOfAgent' : 'chat.setup.appsWhenNeeded');
+  return (
+    <div>
+      <Fold title={t('automations.form.choice', { what: t('chat.setup.apps'), chosen: appsText })}>
+        {app ? (
+          <>
+            <QuietButton onClick={() => setApp(undefined)}>{t('ui.back')}</QuietButton>
+            <Typography component="h4">{app.name}</Typography>
+            <ToolsChooser server={app.server} apps={apps} onChange={next => change({ apps: next })} />
+          </>
+        ) : (
+          <AppsChooser apps={apps} help={t(isAgent ? 'automations.form.appsHelpOfAgent' : 'chat.setup.appsHelp')} onChange={next => change({ apps: next })} onTools={setApp} />
+        )}
+      </Fold>
+      <Fold title={t('chat.setup.instructions')} defaultOpen={instructions !== ''}>
+        <Field
+          multiline
+          minRows={2}
+          label={t('chat.setup.instructions')}
+          placeholder={t('chat.setup.instructionsExample')}
+          help={t(isAgent ? 'automations.form.instructionsHelpOfAgent' : 'automations.form.instructionsHelp')}
+          value={instructions}
+          onChange={({ target }) => change({ instructions: target.value })}
+        />
+      </Fold>
+    </div>
+  );
+}

@@ -1,16 +1,16 @@
 'use client';
 
-import { useId, useState, type ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Alert, Box, Button, Link as TextLink, Stack, Switch, Typography } from '@mui/material';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { ItemRow, MainButton, QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { plannedExecutionsService, type PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
+import type { PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
 import { sentence, whenText, type Fix } from '@/frontend/utils/automationText';
 import { folderName } from '@/frontend/chat/setup/projects';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
-import { automationAiGate, type PlannedExecution } from '@/shared/types/plannedExecution';
+import { automationAiGate, tellOf, type PlannedExecution } from '@/shared/types/plannedExecution';
 import { BringItBack } from '@/frontend/components/trash/Gone';
 import RunsWhileOpen from '../RunsWhileOpen';
 import { automationState } from './automationState';
@@ -18,12 +18,14 @@ import LastRuns from './LastRuns';
 import StateText from './StateText';
 import TechnicalText from './TechnicalText';
 import type { PageNames } from './useAutomationNames';
+import { useRunNow } from './useRunNow';
 
 /** The rules somebody set on purpose, one line each. */
 function useRules(names: PageNames) {
   const { t, formatList } = useI18n();
   return (execution: PlannedExecution): string[] => {
     const gate = automationAiGate(execution);
+    const tell = tellOf(execution);
     const { overlapStrategy = 'queue', startRestriction, superExclusive, emergency, approvalPolicy = 'auto', workFolder, given } = execution;
     return [
       ...(workFolder ? [t('automations.rule.folder', { folder: folderName(workFolder) })] : []),
@@ -31,6 +33,7 @@ function useRules(names: PageNames) {
       ...(given?.instructions ? [t('automations.rule.instructions', { instructions: given.instructions })] : []),
       ...(gate ? [t('automations.rule.condition', { condition: gate.condition })] : []),
       ...(approvalPolicy === 'auto' ? [] : [t(`automations.rule.asks.${approvalPolicy}`)]),
+      ...(tell === 'always' ? [] : [t(`automations.rule.tell.${tell}`)]),
       ...(overlapStrategy === 'queue' ? [] : [t(`automations.rule.overlap.${overlapStrategy}`)]),
       ...(startRestriction === 'exclusive' ? [t('automations.rule.alone')] : []),
       ...(superExclusive ? [t('automations.rule.holdsOthers')] : []),
@@ -65,19 +68,11 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
   const titleId = useId();
   const isLookOnly = useIsLookOnly();
   const rulesOf = useRules(names);
-  const [notStarted, setNotStarted] = useState<{ text: string; technical?: string }>();
   const { execution, status: { waitingStarts }, lastRun, missing, now = NONE, needsStarter, mayNotRun, runsFor } = entry;
   const shown = automationState(entry, at, i18n, names);
   const agent = names.runs(execution);
 
-  const run = async (interruptedRunId?: string) => {
-    setNotStarted(undefined);
-    const answer = await plannedExecutionsService.runNow(execution.id, interruptedRunId);
-    if (!answer.success) {
-      setNotStarted(answer.lostContact ? { text: t('automations.page.noAnswer') } : { text: t('automations.page.notStarted'), technical: answer.error });
-    }
-    onRan();
-  };
+  const { run, notStarted } = useRunNow(execution.id, onRan);
 
   return (
     <Stack component="section" aria-labelledby={titleId} spacing={2.5} sx={{ minWidth: 0, pb: 4 }}>
@@ -103,12 +98,7 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
         {shown.fix && <Solve fix={shown.fix} onEdit={onEdit} />}
         {shown.technical && <TechnicalText>{shown.technical}</TechnicalText>}
       </Box>
-      {notStarted && !missing && (
-        <Alert severity="error" onClose={() => setNotStarted(undefined)}>
-          {notStarted.text}
-          {notStarted.technical && <TechnicalText>{notStarted.technical}</TechnicalText>}
-        </Alert>
-      )}
+      {!missing && notStarted}
       {(needsStarter || mayNotRun?.canTakeOver) && (
         <Alert severity="info" action={<QuietButton changes size="small" onClick={onTakeOver}>{t('automations.page.takeOver')}</QuietButton>}>
           {t(needsStarter ? 'automations.page.needsStarter' : 'automations.page.needsOther')}

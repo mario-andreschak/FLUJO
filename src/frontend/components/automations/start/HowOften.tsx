@@ -111,7 +111,7 @@ export default function HowOften({ cron, timezone, onChange, catchUp, onCatchUpC
           label={t('automations.start.catchUp')}
         />
       )}
-      <Fold title={t('automations.start.zoneFold')} defaultOpen={Boolean(ownZoneIfNot(timezone))}>
+      <Fold title={timezone ? t('automations.form.choice', { what: t('automations.start.zoneFold'), chosen: timezone }) : t('automations.start.zoneFold')} defaultOpen={Boolean(ownZoneIfNot(timezone))}>
         <Autocomplete
           options={Intl.supportedValuesOf('timeZone')}
           value={timezone ?? null}

@@ -25,9 +25,9 @@ const GROUPS = { ai: 'chat.setup.ais', agent: 'automations.form.agents', memory:
 
 const byName = (a: WorkerChoice, b: WorkerChoice) => a.name.localeCompare(b.name);
 
-/** Another AI or agent does the work with what the automation was given. How an AI answers is only its own. */
+/** Another AI or agent does the work with what the automation was given. How an AI answers is only its own, and an agent with memory has everything itself. */
 export const doneBy = ({ kind, id }: WorkerChoice, { given }: Pick<AutomationDraft, 'given'>): Partial<AutomationDraft> => {
-  const { options: _ofTheOther, ...rest } = given ?? {};
+  const { options: _ofTheOther, ...rest } = kind === 'memory' ? {} : given ?? {};
   return {
     flowId: kind === 'agent' ? id : '',
     personaId: kind === 'memory' ? id : undefined,
@@ -50,9 +50,11 @@ export function useWorkerChoices({ ais = NOBODY, flows = NOBODY, withMemory = NO
 }
 
 /** Who does the work of a new automation until somebody else is chosen: who answered last, or the first agent, or the first AI. */
-export function useFirstWorker(choices: readonly WorkerChoice[]): WorkerChoice | undefined {
+export function useFirstWorker(choices: readonly WorkerChoice[], { isLooking }: Agents): WorkerChoice | undefined {
   const { answerer } = useLastSetup();
-  return choices.find(({ id }) => id === answerer?.id) ?? choices.find(({ kind }) => kind === 'agent') ?? choices[0];
+  if (isLooking) return undefined;
+  const ready = choices.filter(({ isOff }) => !isOff);
+  return ready.find(({ id }) => id === answerer?.id) ?? ready.find(({ kind }) => kind === 'agent') ?? ready[0];
 }
 
 const NOBODY: readonly never[] = [];
@@ -96,7 +98,7 @@ export default function WhatPart({ draft, onChange, choices, agents, memoryAgent
       <Typography component="h3" variant="h2">{t('automations.form.what')}</Typography>
       <Autocomplete
         disableClearable={chosen !== undefined}
-        loading={!agents.flows && !agents.isFailed}
+        loading={agents.isLooking}
         loadingText={t('common.loading')}
         noOptionsText={t(agents.flows ? 'ui.list.nothingFound' : 'automations.plan.notRead')}
         options={chosen && !listed ? [chosen, ...choices] : choices}
@@ -119,6 +121,7 @@ export default function WhatPart({ draft, onChange, choices, agents, memoryAgent
             {...params}
             label={t('chat.setup.who')}
             error={problem()}
+            placeholder={agents.isLooking && !worker ? t('common.loading') : undefined}
             help={chosen?.isOff ? t('agentPage.state.off') : undefined}
           />
         )}
@@ -140,7 +143,7 @@ export default function WhatPart({ draft, onChange, choices, agents, memoryAgent
       <Field
         multiline
         minRows={3}
-        label={t('automations.form.message')}
+        label={t(worker?.kind === 'ai' ? 'automations.form.messageToAi' : 'automations.form.message')}
         help={t('automations.form.messageHelp')}
         value={prompt}
         onChange={({ target }) => onChange({ prompt: target.value })}

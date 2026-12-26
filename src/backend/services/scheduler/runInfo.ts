@@ -14,7 +14,7 @@ export async function runInfoOf(
   const known = {
     executionName: name,
     trigger: kind,
-    ...(cause?.due ? { note: `This run was due at ${cause.due} and comes late, because FLUJO was not running then. Say in one short sentence of your answer that it is late.` } : {}),
+    ...(cause?.due ? { note: `This run was due at ${cause.due} and comes late. Say in one short sentence of your answer that it is late.` } : {}),
   };
   if (deliveryId) return { ...known, deliveryId };
   const lastRun = await loadLastRunRecord(id);
