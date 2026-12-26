@@ -145,6 +145,8 @@ export const chatCardMessageRows = {
 
   'chat.card.workflow': ['Workflow: {name}', 'Flujo de trabajo: {name}', 'Workflow: {name}', 'Workflow : {name}', 'Workflow: {name}', 'Fluxo de trabalho: {name}', '工作流：{name}'],
   'chat.card.team': ['AI team: {goal}', 'Equipo de IA: {goal}', 'KI-Team: {goal}', 'Équipe d’IA : {goal}', 'Team di IA: {goal}', 'Equipe de IA: {goal}', 'AI 团队：{goal}'],
+  'chat.card.teamRests': ['AI team: {state}. {tasks}', 'Equipo de IA: {state}. {tasks}', 'KI-Team: {state}. {tasks}', 'Équipe d’IA : {state}. {tasks}', 'Team di IA: {state}. {tasks}', 'Equipe de IA: {state}. {tasks}', 'AI 团队：{state}。{tasks}'],
+  'chat.card.teamStopped': ['The AI team has stopped.', 'El equipo de IA se ha detenido.', 'Das KI-Team wurde gestoppt.', 'L’équipe d’IA est arrêtée.', 'Il team di IA si è fermato.', 'A equipe de IA parou.', 'AI 团队已停止。'],
   'chat.card.helpersDone': ['{done} of {count} helpers finished', '{done} de {count} ayudantes listos', '{done} von {count} Helfern fertig', '{done} assistants sur {count} ont fini', '{done} aiutanti su {count} hanno finito', '{done} de {count} ajudantes prontos', '{count} 个助手中 {done} 个已完成'],
   'chat.card.helperNumber': ['Helper {number}', 'Ayudante {number}', 'Helfer {number}', 'Assistant {number}', 'Aiutante {number}', 'Ajudante {number}', '助手 {number}'],
   'chat.card.tasksDone': ['{done} of {count} tasks done', '{done} de {count} tareas hechas', '{done} von {count} Aufgaben erledigt', '{done} tâches sur {count} terminées', '{done} attività su {count} completate', '{done} de {count} tarefas feitas', '{count} 项任务中 {done} 项已完成'],
@@ -166,7 +168,6 @@ export const chatCardMessageRows = {
   'chat.card.failed': ['Failed', 'Falló', 'Fehlgeschlagen', 'Échec', 'Non riuscito', 'Falhou', '失败'],
   'chat.card.endedByAutomation': ['The automation “{name}” ended this work because it is an emergency', 'La automatización “{name}” terminó este trabajo porque es una emergencia', 'Die Automation „{name}“ hat diese Arbeit beendet, weil sie ein Notfall ist', 'L’automatisation « {name} » a arrêté ce travail car c’est une urgence', 'L’automazione “{name}” ha terminato questo lavoro perché è un’emergenza', 'A automação “{name}” encerrou este trabalho porque é uma emergência', '自动化“{name}”因紧急情况结束了这项工作'],
   'chat.card.stopped': ['Stopped', 'Detenido', 'Gestoppt', 'Arrêté', 'Interrotto', 'Parado', '已停止'],
-  'chat.card.left': ['Left the team', 'Dejó el equipo', 'Hat das Team verlassen', 'A quitté l’équipe', 'Ha lasciato il team', 'Saiu da equipe', '已离开团队'],
 
   'chat.card.itemOpen': ['still open', 'pendiente', 'noch offen', 'à faire', 'ancora da fare', 'pendente', '未完成'],
   'chat.card.itemNow': ['in progress', 'en curso', 'in Arbeit', 'en cours', 'in corso', 'em andamento', '进行中'],

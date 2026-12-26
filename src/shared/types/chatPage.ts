@@ -32,6 +32,13 @@ export type ChatActivity = string | StepSentence;
 export const END_REASON = ['message', 'code', 'errorClass', 'httpStatus', 'providerType', 'provider', 'app', 'fleet'] as const;
 export type EndReason = Pick<NormalizedChatError, typeof END_REASON[number]>;
 
+/** The AI team of a chat: how many of its tasks are done. */
+export interface TeamOfChat {
+  isPaused: boolean;
+  done: number;
+  total: number;
+}
+
 export interface ConversationListItem {
   id: string;
   title: string;
@@ -66,6 +73,8 @@ export interface ConversationListItem {
     working: number;
     waiting: number;
   };
+  /** It works for this chat, or is paused. */
+  team?: TeamOfChat;
   folder?: {
     path: string;
     name: string;
@@ -101,7 +110,8 @@ export function chatStateOf(row: ConversationListItem): ChatState {
   }
   if (row.status === 'running' || row.recovery?.classification === 'running') return 'working';
   if (row.status === 'error' || row.recovery?.classification === 'permanent_failure') return 'failed';
-  return 'done';
+  if (row.helpers?.working || row.team?.isPaused === false) return 'working';
+  return row.team ? 'paused' : 'done';
 }
 
 /** The newest thing in this chat a person has to have seen. */

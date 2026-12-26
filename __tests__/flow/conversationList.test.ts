@@ -116,7 +116,7 @@ describe('how a chat is shown', () => {
     expect((await row('crashed')).activity).toBeUndefined();
   });
 
-  it('says its last step as a sentence until the next step or the end of the work', async () => {
+  it('says what is done now: a step while it goes on, and otherwise that the AI thinks', async () => {
     await saveChat(server, 'chat', { status: 'running' });
     works('chat');
     const happens = (event: object) => server.bus.emit('chat', event as never);
@@ -124,14 +124,45 @@ describe('how a chat is shown', () => {
     const reading = { key: 'chat.step.read', values: { target: 'src/page.tsx' } };
     expect((await row('chat')).activity).toEqual(reading);
     happens({ type: 'tool:result', toolCallId: 't', name: 'read_file', result: 'ok', isError: false });
+    expect((await row('chat')).activity).toEqual({ key: 'chat.step.thought' });
     happens({ type: 'node:enter', node: { nodeId: 'n', nodeName: 'Agent', nodeType: 'process' } });
-    expect((await row('chat')).activity).toEqual(reading);
+    expect((await row('chat')).activity).toEqual({ key: 'chat.step.thought' });
     happens({ type: 'tool:call', toolCallId: 'u', name: 'run_command', args: JSON.stringify({ command: 'npm test' }) });
     expect((await row('chat')).activity).toEqual({ key: 'chat.step.ran', values: { command: 'npm test' } });
     happens({ type: 'tool:progress', toolCallId: 'u', name: 'run_command', message: '3 of 8 tests' });
     expect((await row('chat')).activity).toBe('3 of 8 tests');
+    happens({ type: 'tool:result', toolCallId: 't', name: 'read_file', result: 'late', isError: false });
+    expect((await row('chat')).activity).toBe('3 of 8 tests');
     happens({ type: 'run:done', status: 'completed' });
     expect((await row('chat')).activity).toBeUndefined();
+  });
+
+  it('names the step of a saved agent that works now', async () => {
+    const agent = { status: 'running' as const, flowId: 'agent', flowSnapshot: { id: 'agent', name: 'Office', nodes: [], edges: [] } as never };
+    await saveChat(server, 'chat', agent);
+    works('chat', agent);
+    const enters = (nodeName: string, nodeType = 'process') => server.bus.emit('chat', { type: 'node:enter', node: { nodeId: nodeName, nodeName, nodeType } } as never);
+    enters('Researcher');
+    server.bus.emit('chat', { type: 'tool:call', toolCallId: 't', name: 'read_file', args: JSON.stringify({ path: 'a.txt' }) } as never);
+    enters('Writer');
+    expect((await row('chat')).activity).toBe('Writer');
+  });
+
+  it('is at work with its team and its helpers also while nobody answers in it', async () => {
+    await saveChat(server, 'chat');
+    server.teams.noteTeamOfChat('chat', 'team-1', { isPaused: false, done: 2, total: 4 });
+    expect(await row('chat')).toMatchObject({ status: 'completed', team: { isPaused: false, done: 2, total: 4 } });
+    expect(chatStateOf(await row('chat'))).toBe('working');
+    server.teams.noteTeamOfChat('chat', 'team-1', { isPaused: true, done: 2, total: 4 });
+    expect(chatStateOf(await row('chat'))).toBe('paused');
+    server.teams.noteTeamOfChat('chat', 'team-1', undefined);
+    expect(chatStateOf(await row('chat'))).toBe('done');
+
+    await saveChat(server, 'helper', { parentConversationId: 'chat', status: 'running' });
+    works('helper', { parentConversationId: 'chat' });
+    server.bus.emit('helper', { type: 'tool:call', toolCallId: 't', name: 'run_command', args: JSON.stringify({ command: 'npm test' }) } as never);
+    expect(chatStateOf(await row('chat'))).toBe('working');
+    expect((await row('chat')).activity).toEqual({ key: 'chat.step.ran', values: { command: 'npm test' } });
   });
 
   it.each([

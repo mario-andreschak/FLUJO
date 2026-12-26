@@ -7,6 +7,7 @@ import type { SecondOpinion } from '@/frontend/chat/api';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ConversationListItem, Matter } from '@/shared/types/chatPage';
 import { SEND_KEYS } from '@/shared/types/fleet';
+import type { UltrateamView } from '@/shared/types/ultrateam';
 import type { WorkflowRunView } from '@/shared/types/workflow';
 import type { StandInServer } from '../standInServer';
 import { aWhile } from '../chatWindow';
@@ -804,4 +805,36 @@ it('still says which app it worked without when the work is folded into one line
   ] as FlujoChatMessage[]);
   expect(screen.getByText('Works without Notes: it is switched off.')).toBeTruthy();
   expect(screen.getByText(/1 step/)).toBeTruthy();
+});
+
+describe('a team of this chat', () => {
+  const team = (status: UltrateamView['status']): UltrateamView => ({
+    teamId: 't-1', conversationId: 'chat', title: 'Guide team', goal: 'Write a guide', status, createdAt: 1, messages: [], ...(status === 'stopped' ? { finishedAt: Date.now() } : {}),
+    members: [{ name: 'boss', role: 'lead', state: 'working', childConversationId: 'c-boss', turns: 1, unread: 0 }],
+    tasks: ['done', 'doing'].map((column, index) => ({ taskId: `${index}`, title: 'Part', reviewer: 'rita', status: 'x', column: column as 'done' | 'doing' })),
+  });
+  const talk = [asks('1'), calls('2', 'team', 'team_start'), results('3', 'team', '{"teamId":"t-1"}'), answers('4', 'The team is at work.')];
+
+  it('says last how it stands after Stop, and goes on with Undo and with its button', async () => {
+    const { server } = await openTalk(talk, prepared => { prepared.teams.set('chat', [team('working')]); });
+    const acted = () => server.teams.get('chat')![0].status;
+    await wait();
+    expect(screen.getByText('Working · 1 of 2 tasks done')).toBeTruthy();
+    await click(/AI team: Guide team/);
+    await click('Stop');
+    await wait();
+    expect(acted()).toBe('stopped');
+    expect(screen.getByRole('heading', { name: 'AI team: Stopped. 1 of 2 tasks done' })).toBeTruthy();
+    await click('Undo');
+    await wait();
+    expect(acted()).toBe('working');
+    expect(screen.queryByRole('heading', { name: /AI team: Stopped/ })).toBeNull();
+    await click('Pause');
+    await wait();
+    expect(screen.getByText('finishes this step')).toBeTruthy();
+    const last = screen.getByRole('heading', { name: 'AI team: Paused. 1 of 2 tasks done' }).closest('section')!;
+    await click('Go on', within(last as HTMLElement));
+    await wait();
+    expect(acted()).toBe('working');
+  });
 });

@@ -17,7 +17,7 @@ export interface StepSentence {
     | 'ran' | 'ranCommand' | 'waited' | 'stopped' | 'ranScript'
     | 'searched' | 'searchedFiles' | 'searchedWeb' | 'searchedWebFor' | 'looked' | 'lookedAround'
     | 'opened' | 'openedPage' | 'usedBrowser' | 'todo' | 'askedYou' | 'askedHelper' | 'askedNamedHelper'
-    | 'wentOn' | 'ranWorkflow' | 'startedTeam' | 'lookedForTools' | 'used' | 'usedInApp' | 'usedTool'}`;
+    | 'wentOn' | 'ranWorkflow' | 'startedTeam' | 'lookedForTools' | 'used' | 'usedInApp' | 'usedTool' | 'thought'}`;
   values?: Record<string, string>;
 }
 

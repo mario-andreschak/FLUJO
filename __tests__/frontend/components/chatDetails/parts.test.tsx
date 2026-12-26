@@ -257,20 +257,19 @@ describe('Progress', () => {
         },
       ],
     };
-    const acts: unknown[] = [];
-    const chat = await openedAt('progress', ({ reads }) => {
-      reads.give('GET /api/ultrateam', () => ({ teams: [{ ...team, status: acts.length ? 'paused' : 'working' }] }));
-      reads.give('PATCH /api/ultrateam/t', (sent: unknown) => { acts.push(sent); return { team }; });
+    const chat = await openedAt('progress', ({ reads, server }) => {
+      server.teams.set('a', [team]);
+      reads.give('GET /api/ultrateam', () => ({ teams: [structuredClone(team)] }));
       reads.give('workflows', { runs: [{
         runId: 'w', name: 'Check pages', status: 'paused', enteredPhases: ['Measure'], phases: [], helpers: [], logs: [],
         helperCount: 2, usage: {}, createdAt: Date.now(), updatedAt: Date.now(),
       }] });
     });
     const teams = await waitFor(() => section('AI team'));
-    expect(teams.getByRole('button', { name: /Fast team.*1 member works · 1 of 2 done/ })).toBeVisible();
+    expect(teams.getByRole('button', { name: /Fast team.*1 member works · 0 of 2 tasks done/ })).toBeVisible();
     await press('Pause', teams);
     expect(await teams.findByRole('button', { name: 'Go on' })).toBeVisible();
-    expect(acts).toEqual([{ action: 'pause' }]);
+    expect(team.status).toBe('paused');
     expect(section('Workflow').getByRole('button', { name: /Paused.*Check pages.*Measure · 2 helpers/ })).toBeVisible();
 
     const before = chat.reads.count('GET /api/ultrateam');

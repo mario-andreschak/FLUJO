@@ -5,10 +5,12 @@ const startUltrateam = jest.fn();
 const listChatUltrateams = jest.fn();
 const boardCall = jest.fn();
 const stopUltrateam = jest.fn();
+const resumeUltrateam = jest.fn();
 const recentUltrateamEvents = jest.fn();
 jest.mock('@/backend/services/ultrateam/teamRunner', () => ({
   startUltrateam: (...args: unknown[]) => startUltrateam(...args),
   stopUltrateam: (...args: unknown[]) => stopUltrateam(...args),
+  resumeUltrateam: (...args: unknown[]) => resumeUltrateam(...args),
   stopUltrateamMember: jest.fn(),
   recentUltrateamEvents: (...args: unknown[]) => recentUltrateamEvents(...args),
   withUltrateamBoard: (teamId: string, action: (board: unknown) => unknown) => action({ supervisor: () => ({ call: (...args: unknown[]) => boardCall(teamId, ...args) }) }),
@@ -112,6 +114,13 @@ describe('the chat\'s team tools (#1706)', () => {
       expect(outcome.error).toMatch(/teamId[\s\S]*team-old: Write a guide \(members: boss, ana, rita\)[\s\S]*team-new: Build a page/);
       expect(boardCall).not.toHaveBeenCalled();
       expect(stopUltrateam).not.toHaveBeenCalled();
+    });
+
+    it('lets a stopped team go on when the person asks for it, and says when it had finished', async () => {
+      listChatUltrateams.mockResolvedValue([{ ...older, status: 'stopped' }]);
+      resumeUltrateam.mockResolvedValueOnce({ ...older, status: 'working' }).mockResolvedValueOnce({ ...older, status: 'finished' });
+      expect(await executeUltrateamTool('team_go_on', {}, 'chat-1')).toEqual({ success: true, data: { goesOn: 'team-old' } });
+      expect(await executeUltrateamTool('team_go_on', {}, 'chat-1')).toMatchObject({ success: false, error: expect.stringContaining('team_start') });
     });
 
     it('means the team at work once the other one has finished', async () => {

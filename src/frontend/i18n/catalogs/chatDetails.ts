@@ -20,7 +20,7 @@ export const chatDetailsMessageRows = {
   'chat.details.technical': ['Technical details', 'Detalles técnicos', 'Technische Details', 'Détails techniques', 'Dettagli tecnici', 'Detalhes técnicos', '技术详情'],
   'chat.details.showMore': ['Show more ({count})', 'Mostrar más ({count})', 'Mehr anzeigen ({count})', 'Afficher plus ({count})', 'Mostra altro ({count})', 'Mostrar mais ({count})', '显示更多（{count}）'],
   'chat.details.pause': ['Pause', 'Pausar', 'Anhalten', 'Mettre en pause', 'Metti in pausa', 'Pausar', '暂停'],
-  'chat.details.goOn': ['Go on', 'Continuar', 'Weitermachen', 'Continuer', 'Continua', 'Continuar', '继续'],
+  'chat.details.goOn': ['Go on', 'Continuar', 'Weiter', 'Continuer', 'Continua', 'Continuar', '继续'],
   'chat.details.stop': ['Stop', 'Detener', 'Stoppen', 'Arrêter', 'Ferma', 'Parar', '停止'],
 
   'chat.details.state.open': ['Not started', 'Sin empezar', 'Noch nicht begonnen', 'Pas commencé', 'Non iniziato', 'Não iniciado', '未开始'],
