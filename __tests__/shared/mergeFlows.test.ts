@@ -101,10 +101,31 @@ describe('what a version changed', () => {
       { ...step('one'), position: { x: 90, y: 90 } }, step('two', { promptTemplate: 'x' }, 'Write'), step('four', {}, 'Check'),
     ], [edge('two', 'one')], { name: 'New name' });
     expect(flowDifference(before, after)).toEqual({
-      added: ['Check'], removed: ['three'], changed: [{ step: 'Write', values: ['label', 'properties.promptTemplate'] }], renamed: true, reconnected: true,
+      added: ['Check'], removed: ['three'], changed: [{ step: 'Write', values: ['label', 'properties.promptTemplate'] }], renamed: true, ways: [{ what: 'added', from: 'Write', to: 'one' }, { what: 'removed', from: 'one', to: 'Write' }], reordered: false,
     });
     expect(flowDifference(before, { ...before, nodes: before.nodes.map(node => ({ ...node, position: { x: 1, y: 2 } })) }))
-      .toEqual({ added: [], removed: [], changed: [], renamed: false, reconnected: false });
+      .toEqual({ added: [], removed: [], changed: [], renamed: false, ways: [], reordered: false });
+  });
+
+  it('says of the ways only what a person changed', () => {
+    const line = agent([step('a'), step('b'), step('c')], [edge('a', 'b'), edge('b', 'c')]);
+    const ways = (after: Flow, before = line) => { const { ways: found, reordered } = flowDifference(before, after); return { ways: found, reordered }; };
+    const back = { ...edge('c', 'a'), sourceHandle: 'human-rejected', data: { humanOutcome: 'rejected' } };
+    expect(ways({ ...line, edges: [...line.edges, back] })).toEqual({ ways: [{ what: 'added', from: 'c', to: 'a', answer: 'rejected' }], reordered: false });
+    expect(ways({ ...line, edges: [{ ...edge('a', 'b'), data: { condition: { kind: 'always' } } }, edge('b', 'c')] })).toEqual({ ways: [{ what: 'changed', from: 'a', to: 'b' }], reordered: false });
+
+    const between = agent([step('a'), step('new'), step('b'), step('c')], [edge('a', 'new'), edge('new', 'b'), edge('b', 'c')]);
+    expect(ways(between)).toEqual({ ways: [], reordered: false });
+    expect(ways(line, between)).toEqual({ ways: [], reordered: false });
+
+    const start = agent([step('s'), ...line.nodes], [edge('s', 'a'), ...line.edges]);
+    expect(ways({ ...start, edges: [edge('s', 'b'), edge('b', 'a'), edge('a', 'c')] }, start)).toEqual({ ways: [], reordered: true });
+  });
+
+  it('does not name what FLUJO notes itself', () => {
+    const before = agent([step('one', { boundModel: 'm1', modelName: 'model-one' })]);
+    const after = agent([step('one', { boundModel: 'm2', modelName: 'model-two', nameIsCustom: true })]);
+    expect(flowDifference(before, after).changed).toEqual([{ step: 'one', values: ['properties.boundModel'] }]);
   });
 });
 

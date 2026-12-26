@@ -17,6 +17,7 @@ import path from 'path';
 import { promises as fs } from 'fs';
 import type { MachineChangeView } from '@/shared/types/fleet';
 import { Flow } from '@/shared/types/flow';
+import { VERSION_IN_USE } from '@/shared/types/flow/versions';
 import type { TrashEntry } from '@/shared/types/trash';
 import { FlowSnapshotSchema } from '@/shared/types/enduringAgent';
 import { inTodaysForm } from '@/shared/utils/savedAgentForm';
@@ -72,6 +73,8 @@ export interface FlowVersionSummary {
   madeAt?: number;
   /** What it did in another way than the version before it. Missing for the first one. */
   difference?: FlowDifference;
+  /** The agent as it is now, not an earlier version. */
+  isInUse?: true;
 }
 
 const personWhoMade = async (flow: Flow): Promise<string | undefined> =>
@@ -138,15 +141,17 @@ async function pruneOldVersions(flowId: string): Promise<void> {
   }
 }
 
-/** Version summaries for a flow, newest first. Empty when there is no history. */
-export async function listFlowVersions(flowId: string): Promise<FlowVersionSummary[]> {
+/** Version summaries for a flow, newest first, with the agent as it is `now` before them. Empty when there is no history. */
+export async function listFlowVersions(flowId: string, now?: Flow): Promise<FlowVersionSummary[]> {
   const records = await listCollectionItems<FlowVersionRecord>(versionsCollection(flowId));
-  return records
-    .sort((a, b) => b.savedAt - a.savedAt)
+  const person = now && await personWhoMade(now);
+  const inUse: FlowVersionRecord[] = now ? [{ versionId: VERSION_IN_USE, flowId, savedAt: now.updatedAt ?? Date.now(), flow: now, ...(person ? { person } : {}) }] : [];
+  return [...inUse, ...records.sort((a, b) => b.savedAt - a.savedAt)]
     .map((r, index, versions) => ({
       versionId: r.versionId,
       savedAt: r.savedAt,
       name: r.flow?.name ?? 'unknown',
+      ...(r.versionId === VERSION_IN_USE ? { isInUse: true as const } : {}),
       nodeCount: r.flow?.nodes?.length ?? 0,
       edgeCount: r.flow?.edges?.length ?? 0,
       ...(r.changedBy ? { changedBy: r.changedBy } : {}),

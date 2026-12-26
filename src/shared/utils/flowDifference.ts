@@ -1,6 +1,15 @@
 import type { Flow, FlowNode } from '@/shared/types/flow';
-import { placesThatDiffer } from './flowPlaces';
+import { humanRouteOfEdge, type HumanRoute } from '@/utils/shared/humanStep';
+import { isNote, placesThatDiffer } from './flowPlaces';
 import { isSame } from './mergeFlows';
+
+export interface WayDifference {
+  what: 'added' | 'removed' | 'changed';
+  from: string;
+  to: string;
+  /** The answer of a person this way is for. */
+  answer?: HumanRoute;
+}
 
 export interface FlowDifference {
   /** Names of steps, in the order they stand in the agent. */
@@ -10,15 +19,41 @@ export interface FlowDifference {
   changed: { step: string; values: string[] }[];
   /** The agent got another name or description. */
   renamed: boolean;
-  /** Steps follow each other in another way. */
-  reconnected: boolean;
+  /** Ways between steps that were there before and still are. */
+  ways: WayDifference[];
+  /** The same steps in another order. */
+  reordered: boolean;
 }
 
 const contentOf = ({ data }: FlowNode) => data;
-const nameOf = ({ data, type }: FlowNode) => data.label || type || '';
-const connectionsOf = ({ edges }: Flow) => edges
-  .map(({ source, target, sourceHandle, targetHandle, data }) => JSON.stringify([source, target, sourceHandle, targetHandle, data]))
-  .toSorted();
+
+/** A step by the name it has. An app nobody named is called what it is saved under. */
+export function nameOfStep({ data, type }: Pick<FlowNode, 'data' | 'type'>): string {
+  const { boundServer, nameIsCustom } = (data?.properties ?? {}) as { boundServer?: unknown; nameIsCustom?: unknown };
+  return type === 'mcp' && !nameIsCustom && typeof boundServer === 'string' ? boundServer : data?.label || type || '';
+}
+
+type Way = Flow['edges'][number];
+const wayKey = (way: Way) => JSON.stringify([way.source, way.target, humanRouteOfEdge(way)]);
+const leadsThere = (ways: readonly Way[], from: string, to: string, through: ReadonlySet<string>, seen = new Set<string>()): boolean =>
+  ways.filter(({ source }) => source === from).some(({ target }) =>
+    through.has(target) && !seen.has(target) && (ways.some(way => way.source === target && way.target === to) || leadsThere(ways, target, to, through, seen.add(target))));
+
+/** Ways that were drawn, taken away or got another rule. One that only got a step in between, or lost one, is still the same. */
+function wayDifferences(before: Flow, after: Flow, added: ReadonlySet<string>, removed: ReadonlySet<string>): WayDifference[] {
+  const names = new Map([...before.nodes, ...after.nodes].map(node => [node.id, nameOfStep(node)]));
+  const stay = ({ edges }: Flow) => new Map(edges.filter(({ source, target }) => ![source, target].some(id => added.has(id) || removed.has(id))).map(way => [wayKey(way), way]));
+  const [earlier, later] = [stay(before), stay(after)];
+  const told = (what: WayDifference['what'], way: Way): WayDifference => {
+    const answer = humanRouteOfEdge(way);
+    return { what, from: names.get(way.source) ?? '', to: names.get(way.target) ?? '', ...(answer ? { answer } : {}) };
+  };
+  return [
+    ...[...later].filter(([key, way]) => !earlier.has(key) && !leadsThere(before.edges, way.source, way.target, removed)).map(([, way]) => told('added', way)),
+    ...[...earlier].filter(([key, way]) => !later.has(key) && !leadsThere(after.edges, way.source, way.target, added)).map(([, way]) => told('removed', way)),
+    ...[...later].filter(([key, way]) => earlier.has(key) && !isSame(earlier.get(key)?.data, way.data)).map(([, way]) => told('changed', way)),
+  ];
+}
 
 /** What `after` does in another way than `before`. Where the steps stand on the map does not count. */
 export function flowDifference(before: Flow, after: Flow): FlowDifference {
@@ -29,17 +64,18 @@ export function flowDifference(before: Flow, after: Flow): FlowDifference {
   const removed = before.nodes.filter(node => !later.has(node.id));
   const changed = after.nodes.flatMap(node => {
     const old = earlier.get(node.id);
-    const values = old ? placesThatDiffer(contentOf(old), contentOf(node)).map(place => place.join('.')) : [];
-    return values.length > 0 ? [{ step: nameOf(node), values }] : [];
+    const values = old ? placesThatDiffer(contentOf(old), contentOf(node)).filter(place => !place.some(isNote)).map(place => place.join('.')) : [];
+    return values.length > 0 ? [{ step: nameOfStep(node), values }] : [];
   });
-  const stays = (flow: Flow): Flow => ({
-    ...flow, edges: flow.edges.filter(edge => [edge.source, edge.target].every(id => earlier.has(id) && later.has(id))),
-  });
+  const ways = wayDifferences(before, after, new Set(added.map(({ id }) => id)), new Set(removed.map(({ id }) => id)));
+  const howMany = (what: WayDifference['what']) => ways.filter(way => way.what === what).length;
+  const reordered = howMany('added') > 1 && howMany('added') === howMany('removed');
   return {
-    added: added.map(nameOf),
-    removed: removed.map(nameOf),
+    added: added.map(nameOfStep),
+    removed: removed.map(nameOfStep),
     changed,
     renamed: before.name !== after.name || (before.description ?? '') !== (after.description ?? ''),
-    reconnected: !isSame(connectionsOf(stays(before)), connectionsOf(stays(after))),
+    ways: reordered ? ways.filter(({ what }) => what === 'changed') : ways,
+    reordered,
   };
 }

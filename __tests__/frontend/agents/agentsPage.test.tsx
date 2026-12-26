@@ -45,6 +45,7 @@ const steps = () => ({
   ...simpleAgent(step('write', 'process', { boundModel: 'Claude', promptTemplate: 'Write it.' }, 'Write'), step('check', 'process', { boundModel: 'Claude', promptTemplate: 'Check it.' }, 'Check')),
   id: 'report', name: 'Weekly report',
 });
+const IN_USE = { versionId: 'now', isInUse: true as const, savedAt: 0, name: 'Weekly report', nodeCount: 3, edgeCount: 2 };
 const valuesOf = (flow: { nodes: { id: string; data: { properties?: object } }[] }, id: string) => flow.nodes.find(node => node.id === id)?.data.properties;
 
 beforeAll(() => {
@@ -449,7 +450,7 @@ describe('the page of an agent', () => {
   it('says when a version is the same as the agent is now', async () => {
     renderAgents({ agents: [report()], address: `${page}&tab=versions` });
     const savedAt = Date.parse('2026-12-21T08:00:00.000Z');
-    jest.spyOn(flowService, 'listFlowVersions').mockResolvedValue([{ versionId: 'same', savedAt, name: 'Weekly report', nodeCount: 3, edgeCount: 2 }]);
+    jest.spyOn(flowService, 'listFlowVersions').mockResolvedValue([IN_USE, { versionId: 'same', savedAt, name: 'Weekly report', nodeCount: 3, edgeCount: 2 }]);
     jest.spyOn(flowService, 'getFlowVersion').mockResolvedValue({ versionId: 'same', flowId: 'report', savedAt, flow: report(), values: [] });
     click(await screen.findByRole('button', { name: 'Use this version' }));
     expect(within(await screen.findByRole('dialog')).getByText('Nothing is different')).toBeInTheDocument();
@@ -551,15 +552,18 @@ describe('the page of an agent', () => {
   it('compares with the version that was chosen last, also when an earlier answer comes later', async () => {
     renderAgents({ agents: [report()], address: `${page}&tab=versions` });
     const savedAt = Date.parse('2026-12-21T08:00:00.000Z');
-    jest.spyOn(flowService, 'listFlowVersions').mockResolvedValue(['monday', 'friday'].map(versionId => ({ versionId, savedAt, name: 'Weekly report', nodeCount: 3, edgeCount: 2 })));
+    jest.spyOn(flowService, 'listFlowVersions').mockResolvedValue([IN_USE, ...['monday', 'friday'].map(versionId => ({ versionId, savedAt, name: 'Weekly report', nodeCount: 3, edgeCount: 2 }))]);
     const answers = new Map<string, () => void>();
     jest.spyOn(flowService, 'getFlowVersion').mockImplementation((flowId, versionId) => new Promise(resolve => {
       const values = [{ field: 'prompt', before: `Written on ${versionId}.`, after: 'Write it.' }];
       answers.set(versionId, () => resolve({ versionId, flowId, savedAt, flow: report(), values }));
     }));
-    const [monday, friday] = await screen.findAllByRole('button', { name: 'Compare' });
-    click(monday);
-    click(friday);
+    const choose = (name: string, versionId: string) => {
+      fireEvent.mouseDown(screen.getByRole('combobox', { name }));
+      click(screen.getAllByRole('option').find(option => option.getAttribute('data-value') === versionId)!);
+    };
+    click((await screen.findAllByRole('button', { name: 'Compare' }))[0]);
+    choose('This version', 'friday');
     await act(async () => { answers.get('friday')?.(); });
     expect(await screen.findByText(/Written on friday\./)).toBeInTheDocument();
     await act(async () => { answers.get('monday')?.(); });

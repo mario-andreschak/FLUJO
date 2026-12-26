@@ -687,6 +687,16 @@ export class FlowService { // Add export keyword here
   /** Archived (superseded) versions of a flow, newest first. */
   async listFlowVersions(flowId: string): Promise<FlowVersionSummary[]> {
     const summaries = await listFlowVersions(flowId);
+    return this.readableVersions(flowId, summaries);
+  }
+
+  /** The agent as it is now, and after it every earlier version, newest first. */
+  async listFlowVersionsFromNow(now: Flow): Promise<FlowVersionSummary[]> {
+    const [inUse, ...earlier] = await listFlowVersions(now.id, now);
+    return [inUse, ...await this.readableVersions(now.id, earlier)];
+  }
+
+  private async readableVersions(flowId: string, summaries: readonly FlowVersionSummary[]): Promise<FlowVersionSummary[]> {
     const readable = await Promise.all(summaries.map(async (summary) => (
       await this.getFlowVersion(flowId, summary.versionId) ? summary : null
     )));

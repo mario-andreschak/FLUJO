@@ -82,7 +82,21 @@ const builtMessageRows = {
   'agentBuild.built.problems': ['Something in it does not fit yet.', 'Algo todavía no encaja.', 'Etwas darin passt noch nicht.', 'Quelque chose ne va pas encore.', 'Qualcosa non va ancora bene.', 'Algo ainda não se encaixa.', '其中有些地方还不合适。'],
 } satisfies Record<string, MessageRow>;
 
+const versionMessageRows = {
+  'agentBuild.versions.inUse': ['In use now', 'En uso ahora', 'Jetzt in Verwendung', 'Utilisée maintenant', 'In uso adesso', 'Em uso agora', '正在使用'],
+  'agentBuild.versions.one': ['This version', 'Esta versión', 'Diese Version', 'Cette version', 'Questa versione', 'Esta versão', '此版本'],
+  'agentBuild.versions.other': ['Compared with', 'Comparada con', 'Verglichen mit', 'Comparée à', 'Confrontata con', 'Comparada com', '对比'],
+  'agentBuild.versions.title': ['Compare versions', 'Comparar versiones', 'Versionen vergleichen', 'Comparer des versions', 'Confronta le versioni', 'Comparar versões', '对比版本'],
+  'agentBuild.versions.use': ['Use the version “{version}”', 'Usar la versión «{version}»', 'Version „{version}“ nehmen', 'Utiliser la version « {version} »', 'Usa la versione “{version}”', 'Usar a versão “{version}”', '使用版本“{version}”'],
+  'agentBuild.versions.wayNew': ['New way: {ways}', 'Camino nuevo: {ways}', 'Neuer Weg: {ways}', 'Nouveau chemin : {ways}', 'Nuovo percorso: {ways}', 'Novo caminho: {ways}', '新增路径：{ways}'],
+  'agentBuild.versions.wayGone': ['Way removed: {ways}', 'Camino quitado: {ways}', 'Weg entfernt: {ways}', 'Chemin retiré : {ways}', 'Percorso rimosso: {ways}', 'Caminho removido: {ways}', '移除路径：{ways}'],
+  'agentBuild.versions.wayRule': ['Another rule for the way: {ways}', 'Otra regla para el camino: {ways}', 'Andere Regel für den Weg: {ways}', 'Autre règle pour le chemin : {ways}', 'Altra regola per il percorso: {ways}', 'Outra regra para o caminho: {ways}', '路径的规则已改：{ways}'],
+  'agentBuild.versions.way': ['from “{from}” to “{to}”', 'de «{from}» a «{to}»', 'von „{from}“ zu „{to}“', 'de « {from} » à « {to} »', 'da “{from}” a “{to}”', 'de “{from}” para “{to}”', '从“{from}”到“{to}”'],
+  'agentBuild.versions.wayAfter': ['from “{from}” to “{to}” ({answer})', 'de «{from}» a «{to}» ({answer})', 'von „{from}“ zu „{to}“ ({answer})', 'de « {from} » à « {to} » ({answer})', 'da “{from}” a “{to}” ({answer})', 'de “{from}” para “{to}” ({answer})', '从“{from}”到“{to}”（{answer}）'],
+} satisfies Record<string, MessageRow>;
+
 export const agentBuildMessageRows = {
+  ...versionMessageRows,
   ...builtMessageRows,
   ...refsMessageRows,
   ...tryMessageRows,
