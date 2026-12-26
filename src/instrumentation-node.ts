@@ -99,6 +99,15 @@ export async function initializeNodeRuntime(): Promise<void> {
       await startNewVersions();
     });
 
+    // Tells the phones of the people what waits for them, also while no page is open.
+    void untilItWorks('messages to phones', async () => {
+      const { isWorkerMode } = await import('@/backend/services/workspace/workerMode');
+      if (isWorkerMode()) return;
+      const { startPhones } = await import('@/backend/services/phones');
+      const { wordsFor } = await import('@/app/phone/wordsForPhones');
+      await startPhones(wordsFor);
+    });
+
     // While something works here, this computer does not fall asleep by itself.
     void untilItWorks('keeping this computer awake', async () => {
       const { startStayingAwake } = await import('@/backend/services/stayAwake');
