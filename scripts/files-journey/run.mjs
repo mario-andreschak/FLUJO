@@ -13,7 +13,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { EVIDENCE_DIR, gotoWithRetry, loadChromium, parseArgs, routeUrl, save, settle } from '../flujo-drive.mjs';
+import { EVIDENCE_DIR, gotoWithRetry, loadChromium, parseArgs, save, settle } from '../flujo-drive.mjs';
 import { detailsPanel, openDetails, question, sendMessage, visible } from '../chat-page.mjs';
 import { ROOT, startProductionFlujo } from '../first-journey/production.mjs';
 import { STAGES as FIRST_USE_STAGES } from '../first-journey/run.mjs';

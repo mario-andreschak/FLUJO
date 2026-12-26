@@ -87,7 +87,7 @@ describe('a chat in an ordinary folder', () => {
   });
 
   it('names the step only where several steps of an agent speak, as the talk does', async () => {
-    chat.state.answer = { by: { kind: 'agent', id: 'agent', name: 'Buchhaltung', steps: { check: 'Prüfen' }, ais: [], apps: 'all' } };
+    chat.state.answer = { by: { kind: 'agent', id: 'agent', name: 'Buchhaltung', steps: { check: 'Prüfen' }, ais: [], apps: [] } };
     await chat.calls('filesystem', 'write_file', { path: 'Notiz.txt', content: 'eins\n' }, chat.id, 'check');
     await chat.calls('filesystem', 'write_file', { path: 'Notiz.txt', content: 'zwei\n' }, chat.id, '9037be3e-dfae-4d89-bbc3-78b113c15397');
     expect((await stepsOfFile({ chat: chat.id }, chat.at('Notiz.txt'))).map(({ node }) => node)).toEqual([undefined, 'Prüfen']);
