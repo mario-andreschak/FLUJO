@@ -2,6 +2,7 @@ import { applyModelDeltaBatch } from '@/frontend/components/Chat/modelDeltaBatch
 import { chatRunAfter } from '@/shared/chatRun';
 import type { AnsweredBy, ChatPageWord, ChatSetup, ChatSnapshot } from '@/shared/types/chatPage';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
+import { afterFilesBack, carriesFilesOf, withChangedFiles } from '@/shared/utils/changedFilesInTalk';
 import { keepKnownMessages, leaveEndOpen, placeMessage } from './messagePages';
 import type { ChatContent, ChatTopic } from './state';
 
@@ -22,7 +23,8 @@ const topicsOfEvent: { [Type in ExecutionEvent['type']]?: readonly ChatTopic[] }
   'team:update': ['team'],
   'workflow:update': ['workflows'],
   'resource:write': ['files'],
-  'node:changed-files': ['files'],
+  'files:changed': ['files'],
+  'files:back': ['files'],
   usage: ['usage'],
   'subflow:start': ['helpers'],
   'subflow:done': ['helpers'],
@@ -93,6 +95,13 @@ function withEvent(chat: ChatContent, event: ExecutionEvent): ChatContent {
         ? { ...chat, open, pages }
         : { ...chat, open, pages: leaveEndOpen(chat.pages), unplacedSeq: event.seq };
     }
+    case 'files:changed': {
+      const messages = chat.pages.flatMap(page => page.messages);
+      const message = messages.findLast(carriesFilesOf(event.toolCallId)) ?? messages.findLast(carriesFilesOf(undefined));
+      return message ? { ...chat, pages: placeMessage(chat.pages, withChangedFiles(message, event.files)) ?? chat.pages } : chat;
+    }
+    case 'files:back':
+      return { ...chat, pages: chat.pages.map(page => ({ ...page, messages: page.messages.map(message => afterFilesBack(message, event)) })) };
     case 'run:done':
       return { ...chat, open: undefined };
     case 'todo:update':

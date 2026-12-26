@@ -402,6 +402,35 @@ svg.chevron {
   background: var(--hover);
 }
 
+.changed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.changed > .file {
+  width: auto;
+  flex: 1 1 260px;
+}
+
+.fileButtons {
+  display: flex;
+  flex-wrap: wrap;
+  padding-inline: 4px 6px;
+}
+
+.fileNotes {
+  flex-basis: 100%;
+  color: var(--text-2);
+  font-size: var(--font-small);
+  line-height: 20px;
+}
+
+.fileNotes > p {
+  margin: 0;
+  padding: 0 14px 8px;
+}
+
 .file > :first-child {
   min-width: 0;
   flex: 1;

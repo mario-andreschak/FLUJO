@@ -105,7 +105,10 @@ function endBeginsAt(pages: Pages): FlujoChatMessage | undefined {
 export function placeMessage(pages: Pages, message: FlujoChatMessage): Pages | undefined {
   const known = indexOf(pages).get(message.id)?.page;
   if (known) {
-    const messages = known.messages.map(item => item.id === message.id ? message : item);
+    const messages = known.messages.map(item => {
+      if (item.id !== message.id) return item;
+      return item.changedFiles && !message.changedFiles ? { ...message, changedFiles: item.changedFiles } : message;
+    });
     return pages.map(page => page === known ? { ...page, messages } : page);
   }
   if (!endIsLoaded(pages)) return undefined;

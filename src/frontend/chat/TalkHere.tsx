@@ -3,13 +3,13 @@
 import { useCallback, type Ref } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
+import { fileName } from './details/files/changes';
 import { useDetails, type DetailsItem, type DetailsPart } from './details/place';
 import { messageOf } from './store';
 import { useChatActions } from './store/react';
 import { ChatTalk, type ChatTalkHandle } from './talk/ChatTalk';
 import type { TalkTarget } from './talk/types';
 
-const nameOfFile = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
 /** The talk of a chat, on the page or in the panel. What it shows in full opens in the panel. */
 export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onFollowUp, onMoved, onWriteOn }: {
@@ -33,7 +33,7 @@ export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onFollowUp, o
     const { workflows, teams } = getState().work.get(chatId) ?? {};
     switch (target.kind) {
       case 'file':
-        show('files', { kind: 'file', id: target.path, title: nameOfFile(target.path) });
+        show('files', { kind: 'file', id: target.path, title: fileName(target.path) });
         break;
       case 'workflow':
         show('progress', {

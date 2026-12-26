@@ -2,6 +2,7 @@ import type { ReactNode, Ref } from 'react';
 import type { ShownWork } from '@/frontend/hooks/useShownWork';
 import type { FleetRunInfo } from '@/shared/fleetModels';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { TurnFile } from '@/shared/types/earlierFiles';
 import type { MeetingNews } from '@/shared/types/meeting';
 import type {
   ChatRun, Matter, MessagePage, SeenMessage, SetupChange, StepLine,
@@ -32,7 +33,7 @@ export interface TalkStep extends Omit<StepLine, 'state' | 'helperChat' | 'helpe
 export type TalkSlot =
   /** A question, a form, an approval or a decision, for example after an error. */
   | { kind: 'matter'; id: string; matter: Matter }
-  | { kind: 'files'; id: string; files: ReadonlyArray<{ path: string; status: string }>; saved: readonly SavedFile[] }
+  | { kind: 'files'; id: string; files: readonly TurnFile[]; saved: readonly SavedFile[] }
   | { kind: 'workflow'; id: string; step: TalkStep }
   | { kind: 'team'; id: string; teamId: string }
   /** Another machine answered, `since` its first message in this turn. */
@@ -107,7 +108,7 @@ export interface TalkTurn {
   /** `stepCount`, `files` and both times are the ones of the whole turn, loaded or not. */
   isCounted: boolean;
   stepCount: number;
-  files: ReadonlyArray<{ path: string; status: string }>;
+  files: readonly TurnFile[];
   startedAt: number;
   endedAt: number;
 }

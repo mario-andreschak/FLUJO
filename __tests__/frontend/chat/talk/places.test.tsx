@@ -4,6 +4,7 @@ import { actionsOf, choose, chooseAction, click, fieldOf, messageWith, openTalk,
 import { aWhile } from '../chatWindow';
 import { standInSetup } from '../standInServer';
 import { answers, asks } from './talkFixtures';
+import { changedFile } from '../../../helpers/changedFile';
 import { stubMatchMedia } from '../../../helpers/scrollStub';
 
 describe('a place in the talk', () => {
@@ -132,13 +133,21 @@ describe('a place in the talk', () => {
 
   it('is where the person goes back to: files are named first, the words return into the box, and all of it can be undone', async () => {
     const { server, store } = await openTalk([asks('1', 'First'), answers('2'), asks('3', 'Second'), answers('4')], on => {
-      on.changedFiles = [{ path: 'new.ts', status: 'A' }, { path: 'gone.ts', status: 'D' }, { path: 'same.ts', status: 'M' }];
+      on.changedFiles = [
+        changedFile('new.ts', { kind: 'new' }), changedFile('gone.ts', { kind: 'deleted', isThere: false }), changedFile('same.ts'),
+        changedFile('here.ts', { kind: 'moved', from: 'there.ts' }), changedFile('mine.ts', { isChangedSince: true }),
+        changedFile('maybe-mine.ts', { isUnsure: true }), changedFile('lost.ts', { canComeBack: false }),
+      ];
+      on.isElsewhere = true;
     });
     await click('Go back to here', await actionsOf('3'));
     const sheet = within(screen.getByRole('dialog'));
     expect(sheet.getAllByRole('listitem').map(item => item.textContent)).toEqual([
       'new.tswill be deleted, it did not exist then', 'gone.tscomes back', 'same.tsbecomes as it was then',
+      'here.tsgoes back to there.ts', 'mine.tschanged since: stays, and the earlier one is put next to it',
+      'maybe-mine.tsstays as it is, because you may have changed it yourself', 'lost.tsstays as it is, because FLUJO does not keep how it was',
     ]);
+    expect(sheet.getByText(/^Commands may have changed other files too\./)).toBeTruthy();
     expect(sheet.getByText(/^2 messages go out of the chat\. Your message goes back into the message box\./)).toBeTruthy();
     await click('Go back', sheet);
     expect(server.talk('chat').messages.map(({ id }) => id)).toEqual(['1', '2']);
@@ -351,7 +360,7 @@ describe('a place in the talk', () => {
 
   it('names the files another program holds, and "Try again" does only these', async () => {
     const { server, network } = await openTalk(four, on => {
-      on.changedFiles = [{ path: 'plan.docx', status: 'M' }, { path: 'notes.md', status: 'M' }];
+      on.changedFiles = [changedFile('plan.docx'), changedFile('notes.md')];
       on.heldFiles = ['plan.docx'];
     });
     await click('Go back', await goBackTo('3'));

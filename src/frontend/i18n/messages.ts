@@ -17,6 +17,7 @@ import { approvalMessageRows } from './catalogs/approvals';
 import { chatBoxMessageRows } from './catalogs/chatBox';
 import { chatCardMessageRows } from './catalogs/chatCards';
 import { chatDetailsMessageRows } from './catalogs/chatDetails';
+import { filesMessageRows } from './catalogs/files';
 import { chatListMessageRows } from './catalogs/chatList';
 import { chatMeetingMessageRows } from './catalogs/chatMeeting';
 import { chatPageMessageRows } from './catalogs/chatPage';
@@ -150,6 +151,7 @@ export const messageRows = {
   ...chatBoxMessageRows,
   ...chatCardMessageRows,
   ...chatDetailsMessageRows,
+  ...filesMessageRows,
   ...chatListMessageRows,
   ...chatMeetingMessageRows,
   ...chatPageMessageRows,

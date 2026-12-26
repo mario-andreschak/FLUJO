@@ -2,6 +2,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { EarlierAppValues, EarlierFileStateValues } from '@/frontend/components/Settings/EarlierValues';
 import LimitSettings from '@/frontend/components/Settings/LimitSettings';
+import type { SavedFileLimits } from '@/shared/types/earlierFiles';
 import { chooseOption } from '../../helpers/chooseOption';
 
 let mockSettings: Record<string, unknown>;
@@ -12,22 +13,23 @@ jest.mock('@/frontend/contexts/StorageContext', () => ({
 
 const originalFetch = global.fetch;
 let limit: Record<string, unknown>;
-let policy: Record<string, unknown> | null;
+let limits: SavedFileLimits | null;
 let patches: Array<[string, unknown]>;
 
 beforeEach(() => {
   mockSettings = { speech: { enabled: true } };
   mockUpdateSettings.mockClear();
   limit = { toolResultTruncationEnabled: false, toolResultLimitMode: 'auto', toolResultMaxBytes: 256 * 1024, toolResultMaxLines: 0 };
-  policy = null;
+  limits = null;
   patches = [];
   global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === 'PATCH') {
       const body = JSON.parse(String(init.body));
       patches.push([url, body]);
       if (url === '/api/tool-result-limit') limit = { ...limit, ...body };
+      else limits = null;
     }
-    return { ok: true, json: async () => (url === '/api/tool-result-limit' ? { settings: limit } : { policy }) };
+    return { ok: true, json: async () => (url === '/api/tool-result-limit' ? { settings: limit } : { limits }) };
   }) as never;
 });
 afterAll(() => { global.fetch = originalFetch; });
@@ -93,11 +95,11 @@ it.each([0, 1, 2])('shows a saved %i for the newest messages as the two it means
 
 it('gives back a line limit, and the numbers for earlier states of files where those are', async () => {
   limit = { ...limit, toolResultMaxLines: 5_000 };
-  policy = { enabled: true, automaticCleanup: true, maxBytes: 2_000_000_000, maxAgeMs: 7 * 86_400_000, maxCapturesPerRoot: 50 };
+  limits = { isTidied: true, most: 2_000_000_000, days: 7 };
   render(<LimitSettings />);
   await giveBack(/more than 5,000 lines/);
   render(<EarlierFileStateValues />);
-  await giveBack(/kept up to 2 GB, for 7 days, 50 for each folder/);
+  await giveBack(/kept up to 2 GB, for 7 days/);
   expect(patches).toEqual([['/api/tool-result-limit', { toolResultMaxLines: 0 }], ['/api/snapshots', { automatic: true }]]);
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Let FLUJO decide' })).not.toBeInTheDocument());
 });

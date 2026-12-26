@@ -7,40 +7,14 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { FLEET_API, fleetRequest } from '@/frontend/components/Fleet/api';
 import FleetProblemAlert from '@/frontend/components/Fleet/FleetProblemAlert';
+import { Counts } from '@/frontend/components/ChangedFiles/Counts';
+import { FileLines } from '@/frontend/components/ChangedFiles/FileLines';
 import { MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
 import UndoRounded from '@mui/icons-material/UndoRounded';
 import { changedItem, settingName } from '@/frontend/components/Fleet/settingNames';
 import { changeLine, changeTime } from './changeWords';
-import ValueDifference, { TEXT_BOX } from './ValueDifference';
+import ValueDifference from './ValueDifference';
 import { machineChangeUndone, refreshMachineChanges } from './machineChanges';
-
-function lineColor(line: string): string {
-  if (/^(diff |index |new file |deleted file |--- |\+\+\+ |@@)/.test(line)) return 'text.secondary';
-  if (line.startsWith('+')) return 'success.main';
-  return line.startsWith('-') ? 'error.main' : 'text.primary';
-}
-
-/** Neighbouring lines of one colour together, so a file with many thousand new lines stays quick to draw. */
-function coloredBlocks(patch: string): Array<{ color: string; lines: string[] }> {
-  const blocks: Array<{ color: string; lines: string[] }> = [];
-  for (const line of patch.split('\n')) {
-    const color = lineColor(line);
-    const last = blocks.at(-1);
-    if (last?.color === color) last.lines.push(line);
-    else blocks.push({ color, lines: [line] });
-  }
-  return blocks;
-}
-
-function PatchText({ patch }: { patch: string }) {
-  return (
-    <Box component="pre" sx={{ ...TEXT_BOX, maxHeight: '50vh' }}>
-      {coloredBlocks(patch).map(({ color, lines }, index) => (
-        <Box key={index} component="span" sx={{ display: 'block', color }}>{lines.join('\n') || ' '}</Box>
-      ))}
-    </Box>
-  );
-}
 
 /** What another machine's work changed in one item, with one click to take it back (#1926). */
 export default function MachineChangeSheet({ change, onClose, onNotice }: {
@@ -91,7 +65,7 @@ export default function MachineChangeSheet({ change, onClose, onNotice }: {
     void refreshMachineChanges();
   };
 
-  const nothingToSee = detail && detail.values.length === 0 && !detail.patch;
+  const nothingToSee = detail && detail.values.length === 0 && !detail.files?.length;
   return (
     <Sheet open onClose={onClose} title={changedItem(change, t)}>
       <Stack spacing={2}>
@@ -105,7 +79,7 @@ export default function MachineChangeSheet({ change, onClose, onNotice }: {
           {change.kind === 'files' && <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{change.itemId}</Typography>}
           <Typography variant="body2" color="textSecondary" sx={{ mt: 0.5 }}>{t(change.kind === 'files' ? 'machineChange.explain.files' : `machineChange.explain.${change.what}`)}</Typography>
         </Box>
-        {(detail ?? change).goesOn && <Alert severity="info">{t('machineChange.goesOn', { name: change.by.at(-1)?.name ?? '' })}</Alert>}
+        {detail?.goesOn && <Alert severity="info">{t('machineChange.goesOn', { name: change.by.at(-1)?.name ?? '' })}</Alert>}
         {problem && (
           <FleetProblemAlert
             problem={problem.problem}
@@ -125,7 +99,20 @@ export default function MachineChangeSheet({ change, onClose, onNotice }: {
         {!detail && !problem && <Typography color="textSecondary" role="status">{t('common.loading')}</Typography>}
         {detail && !detail.canUndo && <Alert severity="warning">{t('machineChange.noEarlierState')}</Alert>}
         {detail?.values.map(value => <ValueDifference key={`${value.step ?? ''}:${value.field}`} value={value} />)}
-        {detail?.patch && <PatchText patch={detail.patch} />}
+        {detail?.files?.map(file => (
+          <Box key={file.path} component="section">
+            <Typography component="h3" variant="body2" sx={{ display: 'flex', gap: 1, overflowWrap: 'anywhere', fontWeight: 600 }}>
+              {file.shown} <Counts of={file} />
+            </Typography>
+            <Typography variant="body2" color="textSecondary" component="p" sx={{ mb: 0.5 }}>
+              {[
+                file.kind !== 'changed' && t(`files.${file.kind}`), file.from && t('files.before', { path: file.from }),
+                file.isChangedSince && t('files.changedSince'), file.isUnsure && t('chat.goBack.fileUnsure'), !file.canComeBack && t('files.lost'),
+              ].filter(Boolean).join(' · ')}
+            </Typography>
+            {file.lines && <FileLines of={{ lines: file.lines, noLines: file.noLines }} />}
+          </Box>
+        ))}
         {nothingToSee && detail.canUndo && <Typography variant="body2" color="textSecondary">{t('machineChange.nothingVisible')}</Typography>}
         <Stack direction="row" spacing={1} sx={{ position: 'sticky', bottom: 0, py: 1, justifyContent: 'flex-end', bgcolor: 'background.paper' }}>
           <QuietButton onClick={() => void settle('keep')} disabled={busy !== null}>{t('machineChange.keep')}</QuietButton>

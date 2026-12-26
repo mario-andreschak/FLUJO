@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ButtonRow, MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import type { TranslationKey } from '@/frontend/i18n';
+import type { TranslationKey, Translator } from '@/frontend/i18n';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { FileChange } from '@/shared/types/earlierFiles';
 import type { RestoreMode, RevertPreview } from '../../api';
 import { isAtWork, problemId } from '../../store';
 import { useChatActions, useChatStore } from '../../store/react';
@@ -20,8 +21,15 @@ const modes = [
   ['files-only', 'chat.goBack.onlyFiles'],
 ] as const satisfies Array<[RestoreMode, TranslationKey]>;
 
-/** What going back does to a file, by what happened to it since. */
-const fates: Record<string, TranslationKey | undefined> = { A: 'chat.goBack.fileGoes', D: 'chat.goBack.fileReturns' };
+const fates: Partial<Record<FileChange['kind'], TranslationKey>> = { new: 'chat.goBack.fileGoes', deleted: 'chat.goBack.fileReturns' };
+
+/** What going back does to a file. What somebody else made of it since stays. */
+function fateOf({ kind, from, canComeBack, isChangedSince, isUnsure }: FileChange, t: Translator): string {
+  if (isUnsure) return t('chat.goBack.fileUnsure');
+  if (!canComeBack) return t('chat.goBack.fileLost');
+  if (isChangedSince) return t(kind === 'new' ? 'chat.goBack.fileStays' : 'chat.goBack.fileBeside');
+  return from ? t('chat.goBack.fileMoves', { path: from }) : t(fates[kind] ?? 'chat.goBack.fileAsBefore');
+}
 
 /** What goes and what comes back. */
 function Preview({ preview, mode, isMine, onMode }: {
@@ -31,11 +39,11 @@ function Preview({ preview, mode, isMine, onMode }: {
   onMode: (mode: RestoreMode) => void;
 }) {
   const { t, tp } = useI18n();
-  const [showsChanges, setShowsChanges] = useState(false);
-  const { files, diff, truncated, fileRestoreAvailable, fileRestoreUnavailableReason, chatMessageCount } = preview;
+  const { files, isElsewhere, chatMessageCount } = preview;
+  const hasFiles = files.length > 0;
   return (
     <>
-      {fileRestoreAvailable && (
+      {hasFiles && (
         <fieldset className={cards.choices}>
           <legend>{t('chat.goBack.what')}</legend>
           {modes.map(([value, name]) => (
@@ -52,29 +60,21 @@ function Preview({ preview, mode, isMine, onMode }: {
           {isMine && ` ${t('chat.goBack.wordsReturn')}`}
         </p>
       )}
-      {!fileRestoreAvailable && (
-        <p>{t(`chat.revert.fileUnavailable.${fileRestoreUnavailableReason ?? 'no-snapshotted-file-changes'}`)}</p>
-      )}
-      {fileRestoreAvailable && mode !== 'chat-only' && (
+      {!hasFiles && <p>{t('chat.goBack.noFiles')}</p>}
+      {hasFiles && mode !== 'chat-only' && (
         <>
           <h3>{tp('chat.goBack.files', files.length)}</h3>
           <ul className={styles.files}>
-            {files.map(({ path, status }) => (
-              <li key={path}>
-                <span className={styles.path}>{path}</span>
-                <span>{t(fates[status[0]] ?? 'chat.goBack.fileAsBefore')}</span>
+            {files.map(file => (
+              <li key={file.path}>
+                <span className={styles.path}>{file.shown}</span>
+                <span>{fateOf(file, t)}</span>
               </li>
             ))}
           </ul>
-          {diff && (
-            <QuietButton className={styles.changesButton} aria-expanded={showsChanges} onClick={() => setShowsChanges(shown => !shown)}>
-              {t(showsChanges ? 'chat.goBack.hideChanges' : 'chat.goBack.showChanges')}
-            </QuietButton>
-          )}
-          {showsChanges && <pre className={styles.changes} tabIndex={0}>{diff}</pre>}
-          {showsChanges && truncated && <p>{t('chat.goBack.moreChanges')}</p>}
         </>
       )}
+      {isElsewhere && <p className={styles.note}>{t('files.elsewhere')}</p>}
       <p className={styles.note}>{t('chat.goBack.onlyFilesHere')}</p>
     </>
   );
@@ -107,7 +107,7 @@ export function GoBackSheet({ chatId, message, isMine, onDone, onClose }: GoBack
   useEffect(() => { if (!isWorking) void read(); }, [isWorking, read]);
 
   const known = isWorking || preview === 'nothing-behind' ? undefined : preview;
-  const mode = chosen ?? (known?.fileRestoreAvailable ? 'chat-and-files' : 'chat-only');
+  const mode = chosen ?? (known?.files.length ? 'chat-and-files' : 'chat-only');
   const start = () => {
     const words = isMine && mode !== 'files-only' ? { text: textOf(message), files: filesOf(message) } : undefined;
     void run(async waiting => {

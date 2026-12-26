@@ -99,7 +99,7 @@ export function finishedCards(): DemoChat {
           { path: 'src/shop/old-prices.json', status: 'D' }, { path: 'src/shop/tax.ts', status: 'M' },
           { path: 'src/shop/a-folder-with-a-long-name/and-another-one/currencies-of-all-countries.ts', status: 'R' },
           { path: 'docs/prices.md', status: 'M' }, { path: 'docs/tax.md', status: 'M' }, { path: 'README.md', status: 'M' },
-        ],
+        ].map((entry, index) => ({ ...entry, file: `/work/${entry.path}`, call: index + 1 })),
       },
       {
         role: 'system', timestamp: at + 40 * MINUTE, content: '',

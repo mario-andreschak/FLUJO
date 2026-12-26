@@ -87,10 +87,6 @@
   line-height: 20px;
 }
 
-.changesButton {
-  justify-self: start;
-}
-
 .sheet {
   display: grid;
   gap: 16px;
@@ -137,19 +133,6 @@
 .files > li > :last-child {
   color: var(--text-3);
   font-size: var(--font-small);
-}
-
-.changes {
-  max-height: 50vh;
-  margin: 0;
-  overflow: auto;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--sunken);
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 13px;
-  line-height: 20px;
 }
 
 .editor {

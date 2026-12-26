@@ -39,12 +39,13 @@ function WorkLine({ turn, isOpen, onToggle }: { turn: TalkTurn; isOpen: boolean;
   const duration = useDuration();
   const { stepCount, files, isCounted } = turn;
   const took = turn.endedAt - turn.startedAt;
+  const changedFiles = files.filter(({ back }) => back === undefined).length;
   return (
     <FoldLine isOpen={isOpen} onToggle={onToggle}>
       {[
         ...(isCounted && took >= 1000 ? [t('chat.talk.worked', { duration: duration(took) })] : []),
         isCounted ? tp('chat.talk.stepCount', stepCount) : t('chat.talk.stepsAtLeast', { count: formatNumber(stepCount) }),
-        ...(files.length ? [tp('chat.talk.filesChanged', files.length)] : []),
+        ...(changedFiles ? [tp('chat.talk.filesChanged', changedFiles)] : []),
       ].join(' · ')}
     </FoldLine>
   );

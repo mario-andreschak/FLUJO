@@ -4,6 +4,7 @@ import { PERMISSION_ANSWERS } from '@/shared/agentPermissions';
 import { UNATTENDED_QUESTION_REPLY } from '@/shared/questionTool';
 import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
 import type { SecondOpinion } from '@/frontend/chat/api';
+import { chatService } from '@/frontend/services/chat';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ConversationListItem, Matter } from '@/shared/types/chatPage';
 import { SEND_KEYS } from '@/shared/types/fleet';
@@ -64,7 +65,7 @@ describe('what waits for the person', () => {
       },
     });
     const card = screen.getByRole('region', { name: 'Run this command?' });
-    expect(within(card).getByText('This deletes /shop/old. It does not lie inside this chat’s folder and may be gone for good.')).toBeTruthy();
+    expect(within(card).getByText('This deletes /shop/old. It does not lie inside this chat’s folder.')).toBeTruthy();
     expect(card.querySelector('pre')?.textContent).toBe('rm -rf old\ncwd: /shop');
     expect(within(card).queryByRole('button', { name: 'Always allow here' })).toBeNull();
     await click('Don’t allow');
@@ -162,7 +163,7 @@ describe('what waits for the person', () => {
       '“git push” puts something where other people see or use it, and that is hard to take back.',
       '“Always allow here” means: Publishing something (git push), in the folder /shop. You can take it back in the settings.'],
     [{ reason: 'delete', about: '/old', always: { reason: 'delete', only: '/old', place: { folder: '/shop' } } },
-      'This deletes /old. It does not lie inside this chat’s folder and may be gone for good.',
+      'This deletes /old. It does not lie inside this chat’s folder.',
       /^“Always allow here” means: .*\(\/old and everything in it\), in the folder \/shop\./],
   ] as const)('says why it asks and what "always" would allow, with the name of the app people see', async (asks, why, always) => {
     const call = { tool: 'send', app: 'mail-7f3a' };
@@ -485,13 +486,52 @@ describe('what is finished', () => {
   });
 
   it('lists the files of the turn and opens one beside the talk', async () => {
-    const files = Array.from({ length: 8 }, (_, index) => ({ path: `f${index}.ts`, status: index ? 'M' : 'A' }));
+    const files = Array.from({ length: 8 }, (_, index) => ({ path: `f${index}.ts`, file: `/work/f${index}.ts`, call: index, status: index ? 'M' : 'A' }));
     const { onShow } = await openTalk([asks('1'), answers('2', 'Done', { changedFiles: files })]);
-    expect(within(screen.getByRole('list', { name: '8 files changed' })).getAllByRole('button')).toHaveLength(6);
+    const list = within(screen.getByRole('list', { name: '8 files changed' }));
+    expect(list.getAllByRole('listitem')).toHaveLength(6);
     await click('Show 2 more files');
-    await click('f7.ts');
+    await click('Changed: f7.ts');
     expect(onShow).toHaveBeenCalledWith({ kind: 'file', path: 'f7.ts' });
-    expect(screen.getByRole('button', { name: 'f0.ts New' })).toBeTruthy();
+    onShow.mockClear();
+    await click('Show changes', within(list.getAllByRole('listitem')[1]));
+    expect(onShow).toHaveBeenCalledWith({ kind: 'file', path: 'f1.ts' });
+    const made = within(list.getAllByRole('listitem')[0]);
+    expect(made.getByRole('button', { name: 'New file: f0.ts' })).toBeTruthy();
+    expect(made.queryByRole('button', { name: 'Show changes' })).toBeNull();
+    expect(made.getByRole('link', { name: 'Open' }).getAttribute('href')).toContain(`/chat/files/content?path=${encodeURIComponent('/work/f0.ts')}`);
+  });
+
+  it('takes one file back from the talk, and keeps it after all', async () => {
+    const back = jest.spyOn(chatService, 'bringFilesBack').mockResolvedValue({ id: 9, files: [{ path: '/work/a.ts', shown: 'a.ts', outcome: 'back' }] });
+    const { server } = await openTalk([
+      asks('1'), calls('c', 'call', 'write_file'), results('r', 'call'),
+      answers('2', 'Done', { changedFiles: [{ path: 'a.ts', file: '/work/a.ts', status: 'A', call: 3 }, { path: 'old.ts', status: 'M' }] }),
+    ]);
+    expect(screen.getByRole('button', { name: /2 files changed$/ })).toBeTruthy();
+    await click('Undo');
+    expect(back).toHaveBeenLastCalledWith('chat', ['/work/a.ts'], [3]);
+    server.event('chat', { type: 'files:back', files: ['/work/a.ts'], calls: [3], by: 9 });
+    await wait();
+    expect(screen.getByRole('button', { name: 'Undone: a.ts' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /1 file changed$/ })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Open' })).toBeNull();
+    await click('Keep it after all');
+    expect(back).toHaveBeenLastCalledWith('chat', ['/work/a.ts'], [9]);
+    server.event('chat', { type: 'files:back', files: ['/work/a.ts'], calls: [9], by: 10 });
+    await wait();
+    expect(screen.getByRole('button', { name: 'New file: a.ts' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(1);
+  });
+
+  it('says beside the file when it could not simply come back', async () => {
+    const back = jest.spyOn(chatService, 'bringFilesBack').mockResolvedValueOnce({ id: 9, files: [{ path: '/work/a.docx', shown: 'a.docx', outcome: 'held' }] });
+    await openTalk([asks('1'), answers('2', 'Done', { changedFiles: [{ path: 'a.docx', file: '/work/a.docx', status: 'M', call: 3 }] })]);
+    await click('Undo');
+    expect(screen.getByText(/^Another program has a\.docx open/)).toBeTruthy();
+    back.mockRejectedValueOnce(new Error('offline'));
+    await click('Undo');
+    expect(screen.getByText(/offline/)).toBeTruthy();
   });
 
   it('says that nobody could be asked in a run without a person', async () => {
