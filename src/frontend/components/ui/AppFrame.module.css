@@ -38,7 +38,7 @@
 .edge[data-moving]::after {
   position: absolute;
   inset: 0 3px;
-  background: var(--accent);
+  border-left: 2px solid var(--accent);
   content: "";
 }
 

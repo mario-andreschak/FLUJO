@@ -6,10 +6,12 @@ import { useDoing } from '@/frontend/chat/setup/useDoing';
 import { useReading } from '@/frontend/hooks/useReading';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { EmptyState, MainButton, QuietButton, TabbedContent } from '@/frontend/components/ui';
+import { newestOffer } from '@/frontend/components/ui/undoPile';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useEditLease } from '@/frontend/hooks/useEditLease';
 import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import { lazyEssential } from '@/frontend/lazy';
+import { fieldOf } from '@/frontend/utils/keyboard';
 import { trashService } from '@/frontend/services/trash';
 import type { AgentRow } from '@/shared/types/agents';
 import { DeletedMessage } from '@/frontend/components/trash/TrashActions';
@@ -33,6 +35,8 @@ const ImproveTab = lazyEssential(() => import('./ImproveTab'), { name: 'ImproveT
 
 export interface AgentPageProps {
   id: string;
+  /** It was made here a moment ago, so the person goes on with it. */
+  isNew: boolean;
   navigation: AgentsNavigation;
   agents: AgentRow[] | undefined;
   /** The agent with memory this one is a part of. The way back leads there. */
@@ -86,22 +90,26 @@ function BringBack({ id, onBack }: { id: string; onBack: () => void }) {
   );
 }
 
-function useUndoKeys({ undo, redo }: AgentDocument) {
+/** On `document`, so before the key of the messages with Undo: it is theirs when they are about something newer. */
+function useUndoKeys({ changedAt, undo, redo }: AgentDocument) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const key = event.key.toLowerCase();
-      if (!(event.ctrlKey || event.metaKey) || event.altKey || (key !== 'z' && key !== 'y')) return;
-      if ((event.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable="true"]')) return;
+      if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey || (key !== 'z' && key !== 'y')) return;
+      if (fieldOf(event.target)) return;
+      const isRedo = key === 'y' || event.shiftKey;
+      const offered = newestOffer();
+      if (!isRedo && offered && offered.at >= (changedAt() ?? 0)) return;
       event.preventDefault();
-      if (key === 'y' || event.shiftKey) redo();
+      if (isRedo) redo();
       else undo();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [undo, redo]);
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [changedAt, undo, redo]);
 }
 
-function OpenedAgent({ id, work, navigation, agents, owner, ais, apps, onConnectAi, onDuplicate, onDelete, offerUndo, onFailed }: AgentPageProps & { work: AgentDocument }) {
+function OpenedAgent({ id, isNew, work, navigation, agents, owner, ais, apps, onConnectAi, onDuplicate, onDelete, offerUndo, onFailed }: AgentPageProps & { work: AgentDocument }) {
   const { t, formatList } = useI18n();
   const { agent, refused, isGone } = useAgentState(work);
   const wordsOf = useRefusalWords();
@@ -146,6 +154,7 @@ function OpenedAgent({ id, work, navigation, agents, owner, ais, apps, onConnect
         <Box sx={{ flex: '1 1 0', minWidth: 0 }}>
           <AgentHead
             work={work}
+            isNew={isNew}
             back={owner ? { label: owner.name, href: owner.href } : { label: navigation.cameFrom() ?? t('agents.title'), onClick: () => navigation.close() }}
             onTry={() => void work.flush().then(() => navigation.change({ isTrying: true }, !isWide))}
             onChangeWithAi={() => setSheet('change')}

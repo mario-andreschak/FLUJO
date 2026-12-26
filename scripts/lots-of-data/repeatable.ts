@@ -1,6 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import nodeCrypto, { createHash } from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
+import path from 'node:path';
+import { getCallSites } from 'node:util';
 
 /** Numbers that come out the same for the same words. */
 export class Dice {
@@ -27,10 +29,27 @@ export class Dice {
   bytes(length: number): Buffer { return Buffer.from(Array.from({ length }, () => this.below(256))); }
 }
 
-interface Moment { at: number; dice: Dice }
+interface Moment {
+  at: number;
+  start: number;
+  /** Each place in the code that asks for ids has dice of its own. */
+  places: Map<string, Dice>;
+}
 
 const moments = new AsyncLocalStorage<Moment>();
 const RealDate = Date;
+
+/**
+ * FLUJO also names locks and half-written files at random, and how often depends on how busy the computer is. Those names
+ * come from another place in the code than the ids it keeps, so they never change these.
+ */
+function diceOfThisPlace({ start, places }: Moment): Dice {
+  const caller = getCallSites(20).find(({ scriptName }) => scriptName !== __filename && !scriptName.startsWith('node:') && !scriptName.includes('node_modules'));
+  const place = caller ? `${path.basename(caller.scriptName)}:${caller.lineNumber}` : '';
+  const dice = places.get(place) ?? new Dice(start, place);
+  places.set(place, dice);
+  return dice;
+}
 
 /**
  * Inside `atMoment` the clock stands at the wanted time and new ids come from dice. So the app's own functions,
@@ -43,8 +62,8 @@ export function takeOverClockAndIds(): void {
     get: (target, name, receiver) => (name === 'now' ? now : Reflect.get(target, name, receiver) as unknown),
   });
   const { randomUUID, randomBytes } = nodeCrypto;
-  const idOf = ({ dice }: Moment) => {
-    const bytes = dice.bytes(16);
+  const idOf = (moment: Moment) => {
+    const bytes = diceOfThisPlace(moment).bytes(16);
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     return bytes.toString('hex').replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-') as ReturnType<typeof randomUUID>;
@@ -55,13 +74,12 @@ export function takeOverClockAndIds(): void {
   };
   nodeCrypto.randomBytes = ((size: number, done?: (error: Error | null, bytes: Buffer) => void) => {
     const moment = moments.getStore();
-    return moment && !done ? moment.dice.bytes(size) : done ? randomBytes(size, done) : randomBytes(size);
+    return moment && !done ? diceOfThisPlace(moment).bytes(size) : done ? randomBytes(size, done) : randomBytes(size);
   }) as typeof randomBytes;
   globalThis.crypto.randomUUID = () => nodeCrypto.randomUUID();
   syncBuiltinESMExports();
 }
 
-/** The ids have dice of their own: FLUJO also names locks and half-written files at random, and more of them on a busy computer. */
 export function atMoment<T>(at: number, dice: Dice, make: () => T): T {
-  return moments.run({ at, dice: new Dice('ids', dice.roll()) }, make);
+  return moments.run({ at, start: dice.roll(), places: new Map() }, make);
 }
