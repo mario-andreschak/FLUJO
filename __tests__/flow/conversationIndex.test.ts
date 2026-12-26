@@ -336,9 +336,9 @@ describe('the numbers of the changes', () => {
     await server.indexes.saveIndexesNow();
     await fs.writeFile(inDb('conversation-index.json'), 'untouched');
     const from = server.index.touchConversationsInIndex([]);
-    server.bus.emit('chat', { type: 'tool:progress', toolCallId: 't', name: 'run_tests', message: '3 of 8' } as never);
+    server.bus.emit('chat', { type: 'tool:call', toolCallId: 't', name: 'read_file', args: JSON.stringify({ path: 'a.ts' }) } as never);
     expect(server.index.conversationsChangedSince(from)).toEqual(['chat']);
-    expect(server.index.conversationActivity('chat')).toBe('3 of 8');
+    expect(server.index.conversationActivity('chat')).toMatchObject({ key: 'chat.step.read', values: { target: 'a.ts' } });
     server.bus.emit('chat', { type: 'run:done', status: 'completed' });
     expect(server.index.conversationActivity('chat')).toBeUndefined();
     await server.indexes.saveIndexesNow();
