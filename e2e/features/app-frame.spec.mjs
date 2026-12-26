@@ -4,7 +4,7 @@ import { workWithoutBreak } from './workWithoutBreak.ts';
 
 const PLACES = [
   ['Agents', '/flows'], ['Automations', '/automation/triggers'], ['Apps', '/mcp'], ['AI models', '/models'],
-  ['Machines', '/fleet'], ['Usage', '/statistics'], ['Settings', '/settings'], ['Help', '/docs'],
+  ['Machines', '/fleet'], ['Usage', '/statistics'], ['Phone', '/phone'], ['Settings', '/settings'], ['Help', '/docs'],
 ];
 const PAGES = [
   '/', ...PLACES.map(([, path]) => path), '/personas', '/harness', '/automation/triggers?view=day', '/automation/triggers?view=map',
@@ -173,7 +173,7 @@ test('a page is there within 100 ms', async ({ page }) => {
   const work = {};
   for (const [name, path] of [...PLACES, ...PLACES]) {
     const tasks = await workWithoutBreak(page, `async () => {
-      const link = [...document.querySelectorAll('nav a')].find(({ textContent }) => textContent === '${name}');
+      const link = [...document.querySelectorAll('nav a')].find(({ ariaLabel, textContent }) => (ariaLabel ?? textContent) === '${name}');
       const before = document.querySelector('main').firstElementChild;
       link.click();
       while (before.isConnected || location.pathname !== '${path}') {

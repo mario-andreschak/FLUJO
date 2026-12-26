@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Typography } from '@mui/material';
 import CheckRounded from '@mui/icons-material/CheckRounded';
 import FolderOutlined from '@mui/icons-material/FolderOutlined';
+import { useMay } from '@/frontend/access/rights';
 import { copyText } from '@/frontend/components/shared/CopyLinkButton';
 import { ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -51,6 +52,7 @@ export function FolderChooser({ folder, onChange }: {
   onChange: (folder: Folder | undefined) => void;
 }) {
   const { t } = useI18n();
+  const mayUseComputer = useMay('host');
   const services = useSetupServices();
   const loaded = useReading('folders', services.projects);
   const [isBrowsing, setIsBrowsing] = useState(false);
@@ -112,13 +114,13 @@ export function FolderChooser({ folder, onChange }: {
                 })}
               </div>
               <div className={styles.actions}>
-                <QuietButton onClick={() => setIsBrowsing(true)}>{t('chat.setup.otherFolder')}</QuietButton>
+                {mayUseComputer && <QuietButton onClick={() => setIsBrowsing(true)}>{t('chat.setup.otherFolder')}</QuietButton>}
                 {folder && (
                   <QuietButton onClick={() => void copyText(folder.path).then(isCopied => setCopied(isCopied ? folder.path : undefined))}>
                     {t(copied === folder.path ? 'chat.setup.pathCopied' : 'chat.setup.copyPath')}
                   </QuietButton>
                 )}
-                {project && (
+                {project && mayUseComputer && (
                   <QuietButton loading={leaving.isBusy} onClick={() => leave(project.path)}>
                     {t('chat.setup.takeOffList', { folder: project.name })}
                   </QuietButton>

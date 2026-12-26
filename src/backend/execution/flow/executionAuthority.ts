@@ -1,5 +1,6 @@
 import type { PersonaAttribution } from '@/shared/types/enduringAgent';
 import type { FlowExecutionAuthority } from './types';
+import { isStorageError } from '@/utils/durableSave';
 import { inheritNativeOriginalAuthority } from './nativeOriginalAuthorityInheritance';
 import { assertExecutionExtensionCurrent, commitExecutionExtensionMutation,
   executionExtensionSharesPersonaAuthority, type ExecutionExtensionContext } from '@/backend/execution/extensions';
@@ -155,7 +156,8 @@ export async function commitFlowDurableMutation<T>(
     // from acquiring/validating/releasing the authority become run-level fence
     // errors that best-effort capture catches must rethrow.
     if (taskFailed && cause === taskFailure) throw cause;
-    if (isFlowExecutionAuthorityError(cause)) throw cause;
+    // A disk that took no lock file says nothing about the right to work: what was to be saved waits for it.
+    if (isFlowExecutionAuthorityError(cause) || isStorageError(cause)) throw cause;
     throw new FlowExecutionAuthorityError('Flow durable mutation lost execution authority.', { cause });
   }
 }

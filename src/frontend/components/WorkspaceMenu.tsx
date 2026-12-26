@@ -23,20 +23,22 @@ import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
 import FolderOutlined from '@mui/icons-material/FolderOutlined';
 import { CutText, MainButton, Question, QuietButton, Section, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useNotSavedWords } from '@/frontend/hooks/useRefusalWords';
+import { useNotSavedWords, useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import { useSavedValue } from '@/frontend/hooks/useSavedValue';
 import { useWorkspaceNames } from '@/frontend/hooks/useWorkspaceNames';
 import { useWorkspaces } from '@/frontend/hooks/useWorkspaces';
 import { workspaceColor, type WorkspaceInfo } from '@/frontend/utils/workspaceSelection';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { lazyOptional } from '@/frontend/lazy';
+import { ForOneself } from '@/frontend/access/LookOnly';
+import Needs from '@/frontend/access/Needs';
+import { useMay } from '@/frontend/access/rights';
 
 const FolderPickerDialog = lazyOptional(() => import('@/frontend/components/shared/FolderPickerDialog'), { name: 'FolderPickerDialog' });
 
-const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
-
 function NewWorkspace({ onCreate }: { onCreate: (name: string) => Promise<void> }) {
   const { t } = useI18n();
+  const wordsOf = useRefusalWords();
   const [name, setName] = useState('');
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState<string>();
@@ -47,23 +49,25 @@ function NewWorkspace({ onCreate }: { onCreate: (name: string) => Promise<void> 
     try {
       await onCreate(name.trim());
     } catch (failure) {
-      setError(messageOf(failure));
+      setError(wordsOf(failure));
       setIsCreating(false);
     }
   };
   return (
-    <Stack component="form" spacing={2} onSubmit={create} sx={{ alignItems: 'flex-start', pt: 1 }}>
-      <TextField
-        autoFocus
-        fullWidth
-        value={name}
-        label={t('workspace.name')}
-        helperText={error ?? t('workspace.name.help')}
-        error={error !== undefined}
-        onChange={event => setName(event.target.value)}
-      />
-      <MainButton type="submit" disabled={!name.trim()} loading={isCreating}>{t('workspace.create.action')}</MainButton>
-    </Stack>
+    <ForOneself>
+      <Stack component="form" spacing={2} onSubmit={create} sx={{ alignItems: 'flex-start', pt: 1 }}>
+        <TextField
+          autoFocus
+          fullWidth
+          value={name}
+          label={t('workspace.name')}
+          helperText={error ?? t('workspace.name.help')}
+          error={error !== undefined}
+          onChange={event => setName(event.target.value)}
+        />
+        <MainButton type="submit" disabled={!name.trim()} loading={isCreating}>{t('workspace.create.action')}</MainButton>
+      </Stack>
+    </ForOneself>
   );
 }
 
@@ -74,6 +78,7 @@ function DescribeWorkspace({ workspace, name, edit }: {
 }) {
   const { t } = useI18n();
   const wordsOf = useNotSavedWords();
+  const mayUseComputer = useMay('host');
   const [isChoosing, setIsChoosing] = useState(false);
   const title = useSavedValue(
     `workspace:${workspace.name}:name`,
@@ -116,21 +121,27 @@ function DescribeWorkspace({ workspace, name, edit }: {
               {folder === workspace.activeProject && (
                 <Chip size="small" variant="outlined" label={t('workspace.folders.newChats')} />
               )}
-              <Tooltip title={t('workspace.folders.remove')}>
-                <IconButton
-                  size="small"
-                  aria-label={`${t('workspace.folders.remove')}: ${folder}`}
-                  onClick={() => changeFolders(folders.value.filter(other => other !== folder))}
-                >
-                  <ActionIcon.Delete fontSize="small" />
-                </IconButton>
-              </Tooltip>
+              {mayUseComputer && (
+                <Tooltip title={t('workspace.folders.remove')}>
+                  <IconButton
+                    size="small"
+                    aria-label={`${t('workspace.folders.remove')}: ${folder}`}
+                    onClick={() => changeFolders(folders.value.filter(other => other !== folder))}
+                  >
+                    <ActionIcon.Delete fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              )}
             </Box>
           ))}
         </Stack>
-        <QuietButton startIcon={<AddRounded />} onClick={() => setIsChoosing(true)} sx={{ ml: -1.5 }}>
-          {t('workspace.folders.add')}
-        </QuietButton>
+        <Needs right="host" isShown>
+          {mayUseComputer && (
+            <QuietButton startIcon={<AddRounded />} onClick={() => setIsChoosing(true)} sx={{ ml: -1.5 }}>
+              {t('workspace.folders.add')}
+            </QuietButton>
+          )}
+        </Needs>
         {Boolean(folders.failure) && <Typography role="alert" color="error">{wordsOf(folders.failure)}</Typography>}
       </Section>
       <FolderPickerDialog
@@ -148,6 +159,7 @@ export default function WorkspaceMenu({ onSwitch }: { onSwitch?: () => void }) {
   const { t } = useI18n();
   const { workspaces, selected, select, create, edit, remove, refresh } = useWorkspaces();
   const nameOf = useWorkspaceNames(workspaces);
+  const wordsOf = useRefusalWords();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [described, setDescribed] = useState<string>();
@@ -166,7 +178,7 @@ export default function WorkspaceMenu({ onSwitch }: { onSwitch?: () => void }) {
       await remove(workspace);
       setDeleting(now => now?.workspace === workspace ? undefined : now);
     } catch (error) {
-      setDeleting({ workspace, error: messageOf(error) });
+      setDeleting({ workspace, error: wordsOf(error) });
     }
   };
 
@@ -197,7 +209,8 @@ export default function WorkspaceMenu({ onSwitch }: { onSwitch?: () => void }) {
       >
         <List aria-label={t('workspace.all')} dense sx={{ p: 0.5 }}>
           {workspaces.map(workspace => {
-            const { name, color, isDefault } = workspace;
+            const { name, color, isDefault, may } = workspace;
+            const mayChangeIt = !may || may.includes('admin');
             const isSelected = name === selected;
             return (
               <ListItem key={name} disablePadding>
@@ -215,16 +228,18 @@ export default function WorkspaceMenu({ onSwitch }: { onSwitch?: () => void }) {
                   <Typography sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{nameOf(name)}</Typography>
                   {isSelected && <CheckRounded color="primary" fontSize="small" aria-hidden />}
                 </ListItemButton>
-                <Tooltip title={t('workspace.edit')}>
-                  <IconButton
-                    size="small"
-                    aria-label={`${t('workspace.edit')}: ${nameOf(name)}`}
-                    onClick={inMenu(() => setDescribed(name))}
-                  >
-                    <DriveFileRenameOutlineRounded fontSize="small" />
-                  </IconButton>
-                </Tooltip>
-                {!isDefault && (
+                {mayChangeIt && (
+                  <Tooltip title={t('workspace.edit')}>
+                    <IconButton
+                      size="small"
+                      aria-label={`${t('workspace.edit')}: ${nameOf(name)}`}
+                      onClick={inMenu(() => setDescribed(name))}
+                    >
+                      <DriveFileRenameOutlineRounded fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
+                )}
+                {mayChangeIt && !isDefault && (
                   <Tooltip title={t('workspace.delete')}>
                     <IconButton
                       size="small"

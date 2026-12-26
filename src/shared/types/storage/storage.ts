@@ -92,7 +92,7 @@ export enum StorageKey {
   TELEMETRY_STATE = 'telemetry_state',
   /** Workspace-scoped retention policy for derived filesystem snapshots (#414). */
   SNAPSHOT_RETENTION_POLICY = 'snapshot_retention_policy',
-  /** Memory embeddings sidecar collection (issue #451), keyed by safe Persona id. */
+  /** FLUJO up to 3.51 kept numbers about notes here. Nothing writes them any more. */
   MEMORY_EMBEDDINGS = 'memory_embeddings',
   /** Persona history cleanup rollout: measuring or cleaning up, and why (#481). */
   PERSONA_RUNTIME_RETENTION_STATE = 'persona_runtime_retention_state',
@@ -181,6 +181,19 @@ export interface NetworkSettings {
    * Defaults to false (secure).
    */
   allowAllMcpAppContent?: boolean;
+}
+
+/** Who can open FLUJO now, what was chosen for its next start, and what stands in the way. */
+export interface NetworkExposure {
+  active: ExposureMode;
+  chosen: ExposureMode;
+  acceptsAllPages: boolean;
+  /** FLUJO opened on this computer only, because nobody could sign in when it started. */
+  isHeldBack: boolean;
+  isSignInSetUp: boolean;
+  installMode: 'git' | 'container' | 'npm' | 'desktop';
+  appViewPort: number;
+  appViewAddressSet: boolean;
 }
 
 /**

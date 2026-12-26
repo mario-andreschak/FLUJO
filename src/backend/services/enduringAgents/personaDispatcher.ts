@@ -7,7 +7,7 @@ import { currentAccountPrincipal, currentStarter, runForAutomationStarter } from
 import { bindPersonaNativeOriginalAuthority } from '@/backend/execution/flow/handlers/nativeOriginalHost';
 import { captureOriginalOwnerAuthority, runOriginalOwnerNativeFlow } from '@/backend/services/originalOwner/producer';
 import { limitedMachine, linkedMachineMark, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
-import { ownerDigest } from '@/backend/services/originalOwner/types';
+import { OriginalOwnerError, ownerDigest, OWNER_ACCOUNT_MISSING } from '@/backend/services/originalOwner/types';
 import { createHeldReadScope } from '@/backend/execution/flow/heldReadScope';
 
 const authorityRegistryRoot = globalThis as typeof globalThis & { __flujoPersonaFlowAuthorities?: WeakSet<object> };
@@ -70,6 +70,7 @@ import { buildBehaviorToolRegistry } from '@/backend/execution/flow/handlers/beh
 import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
 import { lendExecutionAuthority } from '@/backend/execution/flow/executionAuthority';
 import { isInterruptedRun } from '@/backend/execution/flow/interruptedRun';
+import { chatSaved } from '@/backend/execution/flow/saveChatLater';
 import { isWaitingForPerson } from '@/backend/execution/flow/pendingInputs';
 import {
   enqueueSteeringMessage,
@@ -86,6 +87,7 @@ import {
   PERSONA_MEMORY_MAINTENANCE_COMMIT_TOOL,
 } from '@/shared/types/enduringAgent/personaMemoryGateway';
 import {
+  MEMORY_UPKEEP_ROLE,
   EnduringAgentIdSchema,
   MemorySourceRefSchema,
   PERSONA_ACTIVITY_BLOCKER_KINDS,
@@ -114,6 +116,7 @@ import {
   loadCollectionItem,
   saveCollectionItem,
 } from '@/utils/storage/backend';
+import { isStorageError, saveUntilStored } from '@/utils/durableSave';
 import { createLogger } from '@/utils/logger';
 import { waitWhileProgressing, type ProgressWaitOutcome } from '@/utils/progressWait';
 import { shortTurn } from '@/utils/shortTurn';
@@ -188,7 +191,7 @@ import {
   listPersonaFlowDispatchRecordsForReconciliation,
 } from './personaFlowDispatchRetention';
 import { areWorkspaceWritesHeld } from '@/backend/services/workspace/workspaceMutationGate';
-import { leaseTerm, noteLeaseAtWork } from './leaseEnd';
+import { hasEnded, leaseTerm, noteLeaseAtWork } from './leaseEnd';
 import { describeProposedMemory } from './memoryDeduplication';
 import { getCoreMemory } from './memoryKernel';
 import {
@@ -196,6 +199,7 @@ import {
   MemoryMaintenanceResultSchema,
   aggregateMemoryMaintenanceResults,
   buildMemoryMaintenancePlan,
+  notesForUpkeep,
   persistMemoryMaintenanceOutput,
   persistMemoryMaintenanceProposal,
   planForRecord,
@@ -215,6 +219,7 @@ import {
   getBehaviorRevision,
   getPersona,
   getPersonaActivity,
+  getPersonaLease,
   getPersonaMailboxItem,
   getRoleVersion,
 } from './store';
@@ -231,6 +236,7 @@ export {
 } from './personaFlowDispatchSchema';
 
 export const DEFAULT_PERSONA_FLOW_LEASE_TTL_MS = 30_000;
+const BUSY_LOOK_AGAIN_MS = 1_000;
 const MAX_ERROR_TEXT = 4_000;
 const PERSONA_OUTCOME_TAG = /<persona_activity_outcome>([\s\S]{1,12000}?)<\/persona_activity_outcome>/i;
 const PersonaOutcomeClaimSchema = z.object({
@@ -1701,7 +1707,19 @@ export class PersonaFlowDispatcher {
     return routed;
   }
 
-  private scheduleWake(personaId: string, at: number): void {
+  /** Another FLUJO holds this agent. It can be done, or gone, long before its lease runs out. */
+  private wakeWhenFree(personaId: string, leaseEnds: number): void {
+    this.scheduleWake(personaId, Math.min(leaseEnds, runtimeClock.now() + BUSY_LOOK_AGAIN_MS), async () => {
+      const isHeld = runtimeClock.now() < leaseEnds && await this.inWorkspace(async () => {
+        const lease = await getPersonaLease(personaId);
+        return lease?.status === 'active' && !await hasEnded(lease);
+      }).catch(() => false);
+      if (isHeld) this.wakeWhenFree(personaId, leaseEnds);
+      else await this.pump(personaId);
+    });
+  }
+
+  private scheduleWake(personaId: string, at: number, wake = () => this.pump(personaId)): void {
     if (this.quiescedPersonas.has(personaId)) return;
     const existing = this.wakeTimers.get(personaId);
     if (existing && existing.at <= at) return;
@@ -1709,7 +1727,7 @@ export class PersonaFlowDispatcher {
     const delay = Math.max(1, Math.min(at - runtimeClock.now() + 5, 0x7fffffff));
     const timer = runtimeClock.setTimer(() => {
       this.wakeTimers.delete(personaId);
-      void this.pump(personaId).catch((error) => {
+      void wake().catch((error) => {
         log.error(`Deferred Persona Flow pump failed for ${personaId}:`, error);
       });
     }, delay);
@@ -1990,7 +2008,7 @@ export class PersonaFlowDispatcher {
             }
             held = renewal.value;
           } catch (error) {
-            if (isPersonaActivityLost(error, fence) || runtimeClock.now() >= leaseTerm(held)) {
+            if (isPersonaActivityLost(error, fence) || (runtimeClock.now() >= leaseTerm(held) && !isStorageError(error))) {
               lose();
               abortController.abort();
               inFlight = undefined;
@@ -2220,6 +2238,11 @@ export class PersonaFlowDispatcher {
     }
   }
 
+  /** Puts work away. The right to work is kept meanwhile, so nobody takes over what a full disk keeps from being saved. */
+  private untilStored<T>(record: PersonaFlowDispatchRecord, save: () => Promise<T>): Promise<T> {
+    return saveUntilStored(save, { kind: 'chat', id: record.flowInput?.conversationId ?? record.id });
+  }
+
   private async commitTerminal(
     record: PersonaFlowDispatchRecord,
     fence: PersonaLeaseFence,
@@ -2227,6 +2250,7 @@ export class PersonaFlowDispatcher {
   ): Promise<PersonaFlowDispatchRecord> {
     this.terminalCommits.set(record.id, (this.terminalCommits.get(record.id) ?? 0) + 1);
     try {
+      if (record.flowInput?.conversationId) await chatSaved(record.flowInput.conversationId);
       return await this.performTerminalCommit(record, fence, requested);
     } finally {
       const remaining = (this.terminalCommits.get(record.id) ?? 1) - 1;
@@ -2243,7 +2267,8 @@ export class PersonaFlowDispatcher {
   ): Promise<PersonaFlowDispatchRecord> {
     let completion: CompletedPersonaActivity | undefined;
     let assignmentSynchronized = false;
-    let terminal = await this.inWorkspace(() => withPersonaRuntimeLock(
+    const decidedAt = runtimeClock.now();
+    let terminal = await this.untilStored(record, () => this.inWorkspace(() => withPersonaRuntimeLock(
       record.personaId,
       async (lock) => {
         const latest = (await this.get(record.id)) ?? record;
@@ -2266,7 +2291,7 @@ export class PersonaFlowDispatcher {
           status: effectiveStatus,
           outcome: requested.outcome,
           activityId: fence.activityId,
-          decidedAt: runtimeClock.now(),
+          decidedAt,
           reportedOutcome: reportedActivity?.reportedOutcome,
         });
         completion = await this.dependencies.completePersonaActivityWithinRuntimeLock({
@@ -2327,7 +2352,7 @@ export class PersonaFlowDispatcher {
           error: undefined,
         });
       },
-    ));
+    )));
     if (completion) {
       try {
         await this.inWorkspace(() => this.dependencies.observeCompletedPersonaActivity(completion!));
@@ -2517,7 +2542,8 @@ export class PersonaFlowDispatcher {
     }));
     if (!plan) return null;
     if (pause && !plan.read?.passedOver) return later(upkeep!.tryAgainAt);
-    const prompt = renderMemoryMaintenancePrompt(plan);
+    const notes = await this.inWorkspace(() => notesForUpkeep(source.personaId, plan, conversationId));
+    const prompt = renderMemoryMaintenancePrompt(plan, notes);
     const submission = await this.submit({
       workspaceId: this.workspaceId,
       personaId: source.personaId,
@@ -2529,7 +2555,7 @@ export class PersonaFlowDispatcher {
         sourceId: plan.sourceActivityId,
         idempotencyKey,
       },
-      behaviorSlotKey: 'maintain_memory',
+      behaviorSlotKey: MEMORY_UPKEEP_ROLE,
       relationKey: `activity:${source.activityId}:maintenance`,
       summary: `Review completed Activity ${source.activityId} for durable memory candidates.`,
       flowInput: {
@@ -2702,7 +2728,7 @@ export class PersonaFlowDispatcher {
           persona.roleVersionId,
         ));
         if (!roleVersion) throw new Error('Persona-pinned Role version no longer exists.');
-        memoryCandidateLimit = roleVersion.behaviorSlots.some((slot) => slot.key === 'maintain_memory')
+        memoryCandidateLimit = roleVersion.behaviorSlots.some((slot) => slot.key === MEMORY_UPKEEP_ROLE)
           ? roleVersion.defaults?.memory?.candidateLimitPerActivity ?? 3
           : 0;
         instructionContext = buildPersonaInstructionContext({
@@ -3309,7 +3335,8 @@ export class PersonaFlowDispatcher {
         }
         return false;
       }
-      const failure = dispatchError('FLOW_EXECUTION_FAILED', error, 'Persona Flow execution failed.');
+      const failure = dispatchError(error instanceof OriginalOwnerError && error.code === OWNER_ACCOUNT_MISSING
+        ? OWNER_ACCOUNT_MISSING : 'FLOW_EXECUTION_FAILED', error, 'Persona Flow execution failed.');
       try {
         await this.commitTerminal(record, fence, {
           status: 'error',
@@ -3328,7 +3355,8 @@ export class PersonaFlowDispatcher {
       || result.status === 'running'
     ) {
       let cancellation: PersonaFlowDispatchRecord | undefined;
-      const waitingRecord = await this.inWorkspace(() => withPersonaRuntimeLock(
+      await chatSaved(result.conversationId);
+      const waitingRecord = await this.untilStored(record, () => this.inWorkspace(() => withPersonaRuntimeLock(
         record.personaId,
         async () => {
           const latest = (await this.get(record.id)) ?? record;
@@ -3351,13 +3379,13 @@ export class PersonaFlowDispatcher {
             updatedAt: now,
           });
         },
-      ));
+      )));
       if (cancellation) {
         await this.completeCancellation(cancellation, fence);
         return false;
       }
       try {
-        await this.inWorkspace(() => this.dependencies.releasePersonaActivityLease(fence));
+        await this.untilStored(record, () => this.inWorkspace(() => this.dependencies.releasePersonaActivityLease(fence)));
       } catch {
         await this.saveTerminalError(waitingRecord, leaseLostDispatchError());
         return false;
@@ -3702,7 +3730,7 @@ export class PersonaFlowDispatcher {
             && typeof error.expiresAt === 'number'
             ? error.expiresAt
             : runtimeClock.now() + this.leaseTtlMs;
-          this.scheduleWake(personaId, expiresAt);
+          this.wakeWhenFree(personaId, expiresAt);
           return;
         }
         // Turned off or paused: what is asked of it waits, and turning it on starts this again.

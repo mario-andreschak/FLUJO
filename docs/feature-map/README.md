@@ -27,7 +27,7 @@ Only the sign-in page has none.
   narrow", "New chat", "Search chats", "More for the chat list" (filter, group,
   "All meetings", "Connected chats", "Deleted chats"), the places Agents,
   Automations, Apps, AI models and Machines, the chats, and at the bottom Usage,
-  Settings and Help.
+  a phone ("Phone"), Settings and Help.
 - The workspace menu carries the name of the workspace. It changes to another
   one, creates one, and "Name and folders: <name>" changes its name and the
   folders its agents may use; both are saved by themselves.
@@ -178,7 +178,10 @@ browser checks of `scripts/check-multi-user.mjs` on one fresh FLUJO, then a
 team in two browsers at once on another (sign-in turned on in Settings, a
 person added, a team with a team workspace and an agent, both editing it,
 what both change is put together, "Versions" says who changed what, copying into
-the team, removing a member, sign-in turned off again). Evidence goes to `multi-user/`.
+the team, asking the app FLUJO before and after an admin started it, pressing
+every button a member is offered, losing the right to write in the middle of a
+sentence and getting it back, opening every page as a viewer, removing a member,
+sign-in turned off again). Evidence goes to `multi-user/`.
 
 The `Feature steps and several people` job of `verify-full.yml` runs both on the production
 build; `scripts/workflow-contract.mjs` refuses removing, skipping or
@@ -242,4 +245,5 @@ The order below doubles as the sweep order for a broad "did we break the app" pa
 - [Improve agents](improve-agents.md): test better instructions on examples, use them, go back.
 - [Help](help.md): ask FLUJO, short guides, the tour, reporting a problem, addresses for other programs.
 - [Settings](settings.md): six groups and one search for everything that holds for the whole FLUJO.
+- [FLUJO on the phone](phone.md): the address to scan, the home screen, a secure address for messages.
 - [Owner login](owner-login.md): signing in when owner sign-in is set up for remote access.

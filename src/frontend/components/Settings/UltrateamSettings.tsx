@@ -3,6 +3,7 @@
 import React from 'react';
 import FactoryConnection from '@/frontend/components/Fleet/teams/FactoryConnection';
 import { Fold } from '@/frontend/components/ui';
+import Needs from '@/frontend/access/Needs';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { UltrateamSettings as Saved } from '@/shared/types/ultrateam';
 import WhenRead from '@/frontend/components/shared/WhenRead';
@@ -44,7 +45,7 @@ export default function UltrateamSettings({ open }: { open: boolean }) {
         )}
       </WhenRead>
       <Fold title={t('ultrateam.fleet.connection')} defaultOpen={open}>
-        <FactoryConnection />
+        <Needs right="installation"><FactoryConnection /></Needs>
       </Fold>
     </>
   );

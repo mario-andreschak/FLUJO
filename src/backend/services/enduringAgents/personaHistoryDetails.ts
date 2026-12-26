@@ -1,3 +1,4 @@
+import { OWNER_ACCOUNT_MISSING } from '@/backend/services/originalOwner/types';
 import type { PersonaHistoryDetails } from '@/shared/types/enduringAgent';
 import { messageText } from '@/utils/shared/edgeConditions';
 import { getActivityIndex } from './indexing';
@@ -46,6 +47,7 @@ export async function readPersonaHistoryDetails(personaId: string, key: string):
     ...(result ? { result } : {}),
     ...(result && result.length >= DISPATCH_OUTPUT_MAX_CHARS ? { resultGoesOnInChat: true as const } : {}),
     ...(problem ? { problem } : {}),
+    ...(error?.code === OWNER_ACCOUNT_MISSING ? { problemKind: 'owner_account_missing' as const } : {}),
     ...(instructions ? { instructions } : {}),
     ...(activities.removed || dispatches.removed ? { removed: true as const } : {}),
   };

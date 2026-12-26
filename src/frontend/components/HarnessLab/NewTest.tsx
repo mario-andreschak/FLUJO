@@ -3,7 +3,8 @@
 import { useRef, useState } from 'react';
 import { Alert, Autocomplete, Box, MenuItem, Stack, Typography } from '@mui/material';
 import { NumberValue, Toggle } from '@/frontend/components/Agents/steps/forms/parts';
-import { Field, Fold, MainButton } from '@/frontend/components/ui';
+import { Field, Fold, MainButton, QuietButton } from '@/frontend/components/ui';
+import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { HARNESS_PROBLEMS, HarnessInputSchema, harnessRequestCount, harnessUnprovenShare, type HarnessInput, type HarnessInputDraft } from '@/shared/types/harness';
 import { DEFAULT_HARNESS_RUBRIC } from '@/shared/types/harnessIntegration';
@@ -32,11 +33,13 @@ function missing(draft: HarnessInput) {
   return problem ? `harness.need.${problem}` as const : 'harness.need.input' as const;
 }
 
-export default function NewTest({ workspace, option, models, draft, busy, onChange, onStart }: {
+export default function NewTest({ workspace, option, models, draft, busy, onChange, onStart, onStartOver, onBringBack }: {
   workspace: string; option: TargetOption | undefined; models: ModelOption[]; draft: HarnessInput; busy: boolean;
   onChange: (draft: HarnessInput) => void; onStart: (request: { id: string; input: HarnessInputDraft }) => void;
+  onStartOver?: () => void; onBringBack?: () => void;
 }) {
   const { t } = useI18n();
+  const isLookOnly = useIsLookOnly();
   const [asked, setAsked] = useState(false);
   const identity = useRef<{ id: string; payload: string } | undefined>(undefined);
   const set = (change: Partial<HarnessInput>) => onChange({ ...draft, ...change });
@@ -73,7 +76,7 @@ export default function NewTest({ workspace, option, models, draft, busy, onChan
           {tools.length > 0 && (
             <Autocomplete
               multiple
-              disabled={busy}
+              disabled={busy || isLookOnly}
               options={tools}
               value={draft.realTools}
               getOptionLabel={toolName}
@@ -95,7 +98,11 @@ export default function NewTest({ workspace, option, models, draft, busy, onChan
       )}
       <div>
         {asked && need && <Typography role="alert" color="error" sx={{ mb: 1 }}>{t(need)}</Typography>}
-        <MainButton disabled={busy} onClick={start}>{t('harness.run')}</MainButton>
+        <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
+          <MainButton disabled={busy} onClick={start}>{t('harness.run')}</MainButton>
+          {onStartOver && <QuietButton changes disabled={busy} onClick={onStartOver}>{t('harness.startOver')}</QuietButton>}
+          {onBringBack && <QuietButton changes disabled={busy} onClick={onBringBack}>{t('harness.bringBack')}</QuietButton>}
+        </Stack>
       </div>
     </Stack>
   );

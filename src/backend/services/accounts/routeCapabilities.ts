@@ -233,6 +233,11 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/packages/uninstall': 'workspace',
   '/api/permissions': 'workspace', // what the signed-in person allowed for good; how often the computer asks is checked in the route
   '/api/persona-recovery': 'workspace',
+  '/api/phones': 'account', // the signed-in person's own phones
+  '/api/phones/[id]': 'account',
+  '/api/phones/[id]/try': 'account',
+  '/api/phones/here': 'account', // that the signed-in person uses FLUJO at this moment
+  '/api/phones/way-in': 'account', // the addresses a phone opens FLUJO at
   '/api/planned-executions': 'workspace',
   '/api/planned-executions/[id]': 'workspace',
   '/api/planned-executions/[id]/run': 'workspace',
@@ -241,7 +246,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/planned-executions/[id]/worker-recovery': 'protocol', // worker bearer
   '/api/planned-executions/preview-schedule': 'workspace',
   '/api/planned-executions/reconcile': 'workspace',
-  '/api/projects': 'host', // git checkouts and worktrees in server folders
+  '/api/projects': 'workspace', // everybody chooses among the project folders; every change and Git need host access (the route asks)
   '/api/reference-search/apps': 'workspace',
   '/api/reference-search/files': 'host', // searches server folders
   '/api/registry/auth': 'workspace',
@@ -395,6 +400,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/personas/[personaId]/memories/[memoryId]/pin': 'workspace',
   '/v1/personas/[personaId]/memories/[memoryId]/resolve-conflict': 'workspace',
   '/v1/personas/[personaId]/memories/[memoryId]/restore': 'workspace',
+  '/v1/personas/[personaId]/memories/copies': 'workspace',
   '/v1/personas/[personaId]/notes': 'workspace',
   '/v1/personas/[personaId]/page': 'workspace',
   '/v1/personas/[personaId]/runtime-recovery': 'workspace',

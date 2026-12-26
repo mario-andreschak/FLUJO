@@ -22,6 +22,7 @@ function inWords({ name, why, values = [] }: MissingApp): string {
     case 'updating': return `${app} is being updated.`;
     case 'sign_in': return `${app} needs somebody to sign in first.`;
     case 'values': return `${app} still needs a value from a person: ${values.join(', ')}.`;
+    case 'host_only': return `${app} can only be started by people who may use the computer FLUJO runs on.`;
     case 'broken': return `${app} does not start.`;
   }
 }

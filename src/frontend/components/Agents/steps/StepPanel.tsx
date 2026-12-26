@@ -47,14 +47,14 @@ export default function StepPanel({ id }: { id: string }) {
 
 function StepSettings({ step }: { step: FlowNode }) {
   const { t } = useI18n();
-  const { agent, open } = useAgentEditor();
+  const { agent, apps, open } = useAgentEditor();
   const [showsOptions, setShowsOptions] = useState(false);
   const { form: Form, options: Options, hasName } = FORMS[step.data.type as NodeType] ?? FORMS.process;
   const owner = ownerOf(agent, step.id);
   return (
     <Stack spacing={2.5} data-tour="agent-step">
-      {owner && <BackTo name={stepName(owner, t)} onClick={() => open(owner.id)} />}
-      {hasName ? <NameField step={step} /> : <Typography component="h3" variant="subtitle1" sx={{ overflowWrap: 'anywhere' }}>{stepName(step, t)}</Typography>}
+      {owner && <BackTo name={stepName(owner, t, apps)} onClick={() => open(owner.id)} />}
+      {hasName ? <NameField step={step} /> : <Typography component="h3" variant="subtitle1" sx={{ overflowWrap: 'anywhere' }}>{stepName(step, t, apps)}</Typography>}
       <Form step={step} />
       {Options && (
         <Fold title={t('agentEdit.moreOptions')} open={showsOptions} onToggle={setShowsOptions}>
@@ -90,13 +90,13 @@ function NameField({ step }: { step: FlowNode }) {
 
 function WaySettings({ edgeId }: { edgeId: string }) {
   const { t } = useI18n();
-  const { agent, open } = useAgentEditor();
+  const { agent, apps, open } = useAgentEditor();
   const edge = agent.edges.find(({ id }) => id === edgeId)!;
   const [from, to] = [edge.source, edge.target].map(id => agent.nodes.find(node => node.id === id));
   return (
     <Stack spacing={2.5}>
-      {from && <BackTo name={stepName(from, t)} onClick={() => open(from.id)} />}
-      {from && to && <Typography component="h3" variant="subtitle1" sx={{ overflowWrap: 'anywhere' }}>{t('agentEdit.way.title', { from: stepName(from, t), to: stepName(to, t) })}</Typography>}
+      {from && <BackTo name={stepName(from, t, apps)} onClick={() => open(from.id)} />}
+      {from && to && <Typography component="h3" variant="subtitle1" sx={{ overflowWrap: 'anywhere' }}>{t('agentEdit.way.title', { from: stepName(from, t, apps), to: stepName(to, t, apps) })}</Typography>}
       <WayForm edge={edge} />
     </Stack>
   );

@@ -27,6 +27,7 @@ import { publishConversation, publishConversationBatch, flushConversationPublica
   fenceConversationPublication, conversationPublicationIsFenced, ConversationPublicationError } from './conversationPublication';
 import { withConversationLogWriter, withConversationPublicationIntent } from './conversationPublicationIO';
 import { traceSpan } from './turnTrace';
+import { isStorageError } from '@/utils/durableSave';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { freezeFinishedMessages, sameAtStart } from './conversationMessages';
 import {
@@ -369,15 +370,64 @@ async function commitConversationWrite<T>(
   return task();
 }
 
-/** Writes events to the log, and notes that this state knows it up to there. */
-function addToLog<T>(state: SharedState, conversationId: string, events: () => Iterable<T>, numbers: Iterable<{ seq?: unknown }>): Promise<void> {
-  return retryConversationPublication(() => commitConversationWrite(state, () => withWorkspaceMutation(() =>
-    withConversationPublicationIntent(conversationId, () =>
-      withConversationLogWriter(logFilePath(conversationId), async writer => {
-        const start = writer.position();
-        await traceSpan('log.write', () => writer.append(events()));
-        noteLogGrowth(state, start, writer.position(), numbers);
-      })))));
+interface LogLines { state: SharedState; events: () => Iterable<unknown>; numbers: Iterable<{ seq?: unknown }> }
+/** What the disk did not take of a chat, in the order it was said, and why. */
+interface LinesNotSaved { lines: LogLines[]; failure: unknown }
+const linesHost = globalThis as typeof globalThis & { __flujoLinesNotSaved?: Map<string, LinesNotSaved> };
+const linesNotSaved = linesHost.__flujoLinesNotSaved ??= new Map();
+
+function writeToLog(conversationId: string, lines: LogLines[]): Promise<void> {
+  return withWorkspaceMutation(() => withConversationPublicationIntent(conversationId, () =>
+    withConversationLogWriter(logFilePath(conversationId), async writer => {
+      const start = writer.position();
+      await traceSpan('log.write', () => writer.append(allOf(lines.map(({ events }) => events))));
+      const numbers = lines.flatMap(line => [...line.numbers]);
+      for (const state of new Set(lines.map(line => line.state))) noteLogGrowth(state, start, writer.position(), numbers);
+      linesNotSaved.delete(ck(conversationId));
+    })));
+}
+
+function* allOf(lists: Array<() => Iterable<unknown>>): Generator<unknown> {
+  for (const list of lists) yield* list();
+}
+
+/**
+ * Writes events to the log, and notes that this state knows it up to there. When the disk does not take them while an
+ * answer is written, the answer goes on: its lines wait here, and are saved with the chat once there is room.
+ */
+async function addToLog(state: SharedState, conversationId: string, events: () => Iterable<unknown>, numbers: Iterable<{ seq?: unknown }>): Promise<void> {
+  const key = ck(conversationId);
+  const lines = [...linesNotSaved.get(key)?.lines ?? [], { state, events, numbers }];
+  const failed = linesNotSaved.get(key)?.failure;
+  const waits = async (failure: unknown) => {
+    const { isAnswering, saveChatLater } = await import('./saveChatLater');
+    if (!isAnswering(state)) return false;
+    linesNotSaved.set(key, { lines, failure });
+    saveChatLater(conversationId, failure);
+    return true;
+  };
+  if (failed && await waits(failed)) return;
+  try {
+    await retryConversationPublication(() => commitConversationWrite(state, () => writeToLog(conversationId, lines)));
+  } catch (error) {
+    if (!isStorageError(error) || !await waits(error)) throw error;
+  }
+}
+
+/** The chat was deleted, or replaced by a backup. */
+export function forgetLinesNotSaved(conversationId: string): void {
+  linesNotSaved.delete(ck(conversationId));
+}
+
+/** Writes the lines of a chat that wait for the disk: with the right of the answer that is written, or without one when nobody works on the chat. */
+export async function saveLinesNotSaved(conversationId: string, answering?: SharedState): Promise<void> {
+  const key = ck(conversationId);
+  await publishConversation(publicationKey(conversationId), null, async () => {
+    const waiting = linesNotSaved.get(key);
+    if (!waiting || isConversationDeleted(conversationId)) return forgetLinesNotSaved(conversationId);
+    const write = () => writeToLog(conversationId, waiting.lines);
+    await (answering ? commitConversationWrite(answering, write) : write());
+  });
 }
 
 /** Marks events as one unit: a chat whose last one is not in the log is what it was before the first. */
@@ -489,7 +539,8 @@ export async function appendAsOne(state: SharedState, events: readonly RawExecut
  * Wait for this conversation's in-flight appends (as of the call) to reach
  * disk. Appends from the bus tap are fire-and-forget; readers that must
  * observe them (projection reads, tests) can flush first. Required publication
- * failures reject instead of acknowledging a missing canonical event.
+ * failures reject instead of acknowledging a missing canonical event. Lines of an
+ * answer that wait for a full disk are no failure: they are saved with the chat.
  */
 export async function flushConversationLog(conversationId: string): Promise<void> {
   const key = ck(conversationId);
@@ -502,6 +553,13 @@ export async function flushConversationLog(conversationId: string): Promise<void
   await flushConversationPublication(publicationKey(conversationId));
   const failed = results.find(result => result.status === 'rejected');
   if (failed?.status === 'rejected') throw failed.reason;
+}
+
+/** The same for one that counts on every line being on disk. */
+export async function everyLineSaved(conversationId: string): Promise<void> {
+  await flushConversationLog(conversationId);
+  const waiting = linesNotSaved.get(ck(conversationId));
+  if (waiting) throw waiting.failure;
 }
 
 /** Read paths include in-flight appends when they can, but a past write failure

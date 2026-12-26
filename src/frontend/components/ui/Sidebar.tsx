@@ -7,9 +7,12 @@ import { Tooltip, useMediaQuery } from '@mui/material';
 import ChevronLeftRounded from '@mui/icons-material/ChevronLeftRounded';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
+import { useMyRights } from '@/frontend/access/rights';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { useOnTheWay } from '@/frontend/hooks/useOnTheWay';
 import { usePageAhead } from '@/frontend/hooks/usePagesAhead';
+import { isOnHomeScreen } from '@/frontend/phone/thisPhone';
 import { START } from '@/frontend/utils/chatAddresses';
 import { useFrame, WaitingBadge } from './AppFrame';
 import { isAt, morePlaces, places, type Place } from './places';
@@ -44,7 +47,7 @@ interface LooksOfPlaces {
   onIcons: boolean;
 }
 
-const PlaceLink = memo(function PlaceLink({ place: { icon: Icon, tour, name: key, path }, isHere, iconsOnly, onIcons }: LooksOfPlaces & {
+const PlaceLink = memo(function PlaceLink({ place: { icon: Icon, tour, name: key, path, isForOthers }, isHere, iconsOnly, onIcons }: LooksOfPlaces & {
   place: Place;
   isHere: boolean;
 }) {
@@ -52,21 +55,22 @@ const PlaceLink = memo(function PlaceLink({ place: { icon: Icon, tour, name: key
   const going = useGoing();
   const fetchAhead = usePageAhead();
   const name = t(key);
+  const isIcon = iconsOnly || isForOthers;
   return (
-    <Tooltip title={iconsOnly ? name : ''} placement="right">
+    <Tooltip title={isIcon ? name : ''} placement={iconsOnly ? 'right' : 'top'}>
       <Link
         href={path}
         prefetch={false}
         className={styles.place}
         data-tour={tour}
         aria-current={isHere ? 'page' : undefined}
-        aria-label={iconsOnly ? name : undefined}
+        aria-label={isIcon ? name : undefined}
         onClick={going}
         onPointerEnter={() => fetchAhead(path)}
         onFocus={() => fetchAhead(path)}
       >
-        {onIcons && <Icon aria-hidden />}
-        {!iconsOnly && <span>{name}</span>}
+        {(onIcons || isIcon) && <Icon aria-hidden />}
+        {!isIcon && <span>{name}</span>}
       </Link>
     </Tooltip>
   );
@@ -76,9 +80,12 @@ const pathnameOf = ({ pathname }: URL) => pathname;
 
 function PlaceLinks({ of, className, ...looks }: LooksOfPlaces & { of: Place[]; className: string }) {
   const pathname = useOnTheWay(usePathname(), pathnameOf);
+  const rights = useMyRights();
+  const isThere = useBrowserValue(isOnHomeScreen, false);
+  const isShown = ({ needs, isForOthers }: Place) => (!needs || !rights || rights.includes(needs)) && !(isForOthers && isThere);
   return (
     <ul className={className}>
-      {of.map(place => <li key={place.path}><PlaceLink place={place} isHere={isAt(place, pathname)} {...looks} /></li>)}
+      {of.filter(isShown).map(place => <li key={place.path}><PlaceLink place={place} isHere={isAt(place, pathname)} {...looks} /></li>)}
     </ul>
   );
 }

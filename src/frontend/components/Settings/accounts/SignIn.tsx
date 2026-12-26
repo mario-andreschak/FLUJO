@@ -3,11 +3,19 @@
 import { useState, type FormEvent } from 'react';
 import { Alert, Box, Stack, TextField, Typography } from '@mui/material';
 import Trans from '@/frontend/components/shared/Trans';
-import { Question, QuietButton } from '@/frontend/components/ui';
+import { Fold, Question, QuietButton } from '@/frontend/components/ui';
+import { accessWatch } from '@/frontend/access/accessWatch';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useReading } from '@/frontend/hooks/useReading';
 import { PASSWORD_MIN_LENGTH } from '@/shared/types/accountRules';
+import type { ExposureMode } from '@/shared/types/storage';
 import { type Person } from './types';
 import { NoticeAlert, useAccountRequest } from './useAccountRequest';
+
+function problemWith(password: string, repeat: string) {
+  if (password.length < PASSWORD_MIN_LENGTH) return 'settings.users.passwordTooShort';
+  return password === repeat ? undefined : 'settings.users.turnOn.mismatch';
+}
 
 export function TurnOnForm({ reloadPage }: { reloadPage: () => void }) {
   const { t } = useI18n();
@@ -19,12 +27,9 @@ export function TurnOnForm({ reloadPage }: { reloadPage: () => void }) {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (password.length < PASSWORD_MIN_LENGTH) {
-      setNotice({ severity: 'error', text: t('settings.users.passwordTooShort', { min: PASSWORD_MIN_LENGTH }) });
-      return;
-    }
-    if (password !== repeat) {
-      setNotice({ severity: 'error', text: t('settings.users.turnOn.mismatch') });
+    const problem = problemWith(password, repeat);
+    if (problem) {
+      setNotice({ severity: 'error', text: t(problem, { min: PASSWORD_MIN_LENGTH }) });
       return;
     }
     const result = await send('/api/accounts/mode', 'POST', {
@@ -79,12 +84,53 @@ export function SignedInPanel({ user }: { user: Person }) {
         <QuietButton disabled={busy} onClick={() => void signOut()}>{t('settings.users.signedIn.signOut')}</QuietButton>
       </Box>
       <NoticeAlert notice={notice} />
+      <Fold title={t('settings.encryption.changeTitle')}><OwnPasswordForm /></Fold>
     </Stack>
+  );
+}
+
+function OwnPasswordForm() {
+  const { t } = useI18n();
+  const { busy, notice, setNotice, send } = useAccountRequest();
+  const [oldPassword, setOldPassword] = useState('');
+  const [password, setPassword] = useState('');
+  const [repeat, setRepeat] = useState('');
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const problem = problemWith(password, repeat);
+    if (problem) {
+      setNotice({ severity: 'error', text: t(problem, { min: PASSWORD_MIN_LENGTH }) });
+      return;
+    }
+    const result = await send('/api/accounts/session', 'PATCH', { oldPassword, password });
+    if (result?.code === 'SIGN_IN_FAILED') setNotice({ severity: 'error', text: t('settings.encryption.currentIncorrect') });
+    if (!result?.ok) return;
+    setNotice({ severity: 'success', text: t('people.password.changed') });
+    setOldPassword(''); setPassword(''); setRepeat('');
+    void accessWatch.check();
+  };
+
+  return (
+    <Box component="form" onSubmit={submit} sx={{ display: 'flex', flexDirection: 'column', gap: 2, maxWidth: 480 }}>
+      <TextField label={t('settings.encryption.currentPassword')} type="password" value={oldPassword} disabled={busy} autoComplete="current-password"
+        onChange={event => setOldPassword(event.target.value)} />
+      <TextField label={t('settings.encryption.newPassword')} type="password" value={password} disabled={busy} autoComplete="new-password"
+        helperText={t('settings.users.passwordHelp', { min: PASSWORD_MIN_LENGTH })}
+        onChange={event => setPassword(event.target.value)} />
+      <TextField label={t('settings.users.turnOn.repeat')} type="password" value={repeat} disabled={busy} autoComplete="new-password"
+        onChange={event => setRepeat(event.target.value)} />
+      <Typography variant="body2" color="textSecondary">{t('people.password.othersEnd')}</Typography>
+      <Box><QuietButton type="submit" disabled={busy}>{t('settings.encryption.changeAction')}</QuietButton></Box>
+      <NoticeAlert notice={notice} />
+    </Box>
   );
 }
 
 export function TurnOffPanel({ reloadPage }: { reloadPage: () => void }) {
   const { t } = useI18n();
+  const { value: reach } = useReading<{ active: ExposureMode }>('/api/network-exposure');
+  const isOpenToOthers = reach !== undefined && reach.active !== 'localhost';
   const { busy, notice, send } = useAccountRequest();
   const [confirming, setConfirming] = useState(false);
   const turnOff = async () => {
@@ -100,7 +146,7 @@ export function TurnOffPanel({ reloadPage }: { reloadPage: () => void }) {
       <Question
         open={confirming}
         title={t('settings.users.turnOff.title')}
-        description={t('settings.users.turnOff.confirm')}
+        description={[t('settings.users.turnOff.confirm'), ...(isOpenToOthers ? [t('people.reach.turnOff')] : [])].join(' ')}
         actionLabel={t('settings.users.turnOff.yes')}
         safeLabel={t('settings.users.cancel')}
         onAction={() => { setConfirming(false); void turnOff(); }}

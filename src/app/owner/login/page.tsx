@@ -5,6 +5,8 @@ import AppLoading from '@/frontend/components/AppLoading';
 import FirstOwnerPairing from '@/frontend/components/FirstOwnerPairing';
 import { I18nProvider, useI18n } from '@/frontend/contexts/I18nContext';
 import { useRouter } from 'next/navigation';
+import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
+import { RequestError } from '@/frontend/utils/request';
 
 /** `off` shows the owner credential page, also while the check is still running; `on` and `damaged` belong to multi-user mode. */
 type AccountMode = 'off' | 'on' | 'damaged';
@@ -49,6 +51,7 @@ export default function OwnerLoginPage() {
 
 function OwnerLogin() {
   const { t } = useI18n();
+  const wordsOf = useRefusalWords();
   const router = useRouter();
   const [token, setToken] = useState('');
   const [name, setName] = useState('');
@@ -129,7 +132,7 @@ function OwnerLogin() {
       if (response.ok) { router.replace(returnDestination()); router.refresh(); return; }
       const body = await readBody(response);
       if (!current()) return;
-      setMessage(typeof body.error === 'string' && body.error ? body.error : t('signIn.owner.account.failed'));
+      setMessage(typeof body.error === 'string' && body.error ? wordsOf(new RequestError(body.error, response.status, String(body.code))) : t('signIn.owner.account.failed'));
     } catch { if (current()) setMessage(t('signIn.owner.account.unreachable')); }
     finally {
       if (captured === generation.current) { setPassword(''); setBusy(false); requestRef.current = null; }

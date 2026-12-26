@@ -10,3 +10,6 @@ export const TEAM_ROLES = ['owner', 'member', 'viewer'] as const;
 export type TeamRole = typeof TEAM_ROLES[number];
 
 export const PASSWORD_MIN_LENGTH = 15;
+
+/** The code of a refusal: only people who may use the computer FLUJO runs on may do this. */
+export const HOST_ACCESS_REQUIRED = 'HOST_ACCESS_REQUIRED';

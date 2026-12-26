@@ -9,6 +9,7 @@ const moduleUrl = pathToFileURL(path.join(process.cwd(), 'scripts', 'exposure-mo
 function evaluate(env: Record<string, string>): {
   mode: string;
   source: string;
+  heldBack?: string;
   args: string[];
 } {
   const program = `
@@ -17,6 +18,7 @@ function evaluate(env: Record<string, string>): {
     process.stdout.write(JSON.stringify({
       mode: env.FLUJO_EXPOSURE_MODE,
       source: env.FLUJO_EXPOSURE_MODE_SOURCE,
+      heldBack: env.FLUJO_EXPOSURE_HELD_BACK,
       args: withExposureHostname(['start', '-p', '4200'], env),
     }));
   `;
@@ -58,9 +60,16 @@ describe('exposure-aware launcher', () => {
     );
   };
 
+  const accountsFile = () => path.join(dataDir, 'accounts', 'accounts.json');
+  const writeAccounts = (accounts: unknown) => {
+    fs.mkdirSync(path.dirname(accountsFile()), { recursive: true });
+    fs.writeFileSync(accountsFile(), typeof accounts === 'string' ? accounts : JSON.stringify(accounts));
+  };
+
   beforeEach(() => {
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flujo-exposure-'));
     fs.mkdirSync(path.join(dataDir, 'db'));
+    writeAccounts({ enabled: true });
   });
 
   afterEach(() => {
@@ -165,6 +174,58 @@ describe('exposure-aware launcher', () => {
     })).toMatchObject({
       mode: 'network',
       source: 'legacy',
+    });
+  });
+
+  describe('lets other computers in only when people can sign in', () => {
+    const open = (mode: string, env: Record<string, string> = {}) => evaluate({ FLUJO_DATA_DIR: dataDir, FLUJO_EXPOSURE_MODE: mode, ...env });
+    const onlyHere = (heldBack: string) => ({ mode: 'localhost', heldBack, args: ['start', '-p', '4200', '-H', '127.0.0.1'] });
+    const ownerFile = (credential: object) => {
+      const file = path.join(dataDir, 'owner.json');
+      fs.writeFileSync(file, JSON.stringify({ credentials: [{ revokedAt: null, issuedAt: 1, expiresAt: Date.now() + 60_000, ...credential }] }));
+      return { FLUJO_OWNER_AUTH_FILE: file };
+    };
+
+    it.each(['network', 'public'])('%s: with people who sign in', mode => {
+      expect(open(mode)).toMatchObject({ mode, args: expect.not.arrayContaining(['127.0.0.1']) });
+      expect(open(mode).heldBack).toBeUndefined();
+    });
+
+    it.each(['network', 'public'])('%s: not with nothing set up, sign-in turned off or accounts that are damaged', mode => {
+      writeAccounts({ enabled: false });
+      expect(open(mode)).toMatchObject(onlyHere(mode));
+      writeAccounts('{not json');
+      expect(open(mode)).toMatchObject(onlyHere(mode));
+      fs.rmSync(accountsFile());
+      expect(open(mode)).toMatchObject(onlyHere(mode));
+    });
+
+    it('goes by the last good copy of damaged accounts, as the server does', () => {
+      writeAccounts('{not json');
+      fs.writeFileSync(`${accountsFile()}.bak`, JSON.stringify({ enabled: true }));
+      expect(open('network')).toMatchObject({ mode: 'network' });
+    });
+
+    it('takes the file of the earlier sign-in only while something in it is valid', () => {
+      fs.rmSync(accountsFile());
+      expect(open('network', ownerFile({}))).toMatchObject({ mode: 'network' });
+      expect(open('network', ownerFile({ expiresAt: 2 }))).toMatchObject(onlyHere('network'));
+      expect(open('network', ownerFile({ revokedAt: 2 }))).toMatchObject(onlyHere('network'));
+      expect(open('network', { FLUJO_OWNER_AUTH_FILE: path.join(dataDir, 'missing.json') })).toMatchObject(onlyHere('network'));
+    });
+
+    it('holds back a choice from Settings and one of an old install too, and says nothing when nobody else was meant', () => {
+      fs.rmSync(accountsFile());
+      writeWorkspaceSettings({ exposure: 'network' });
+      expect(evaluate({ FLUJO_DATA_DIR: dataDir })).toMatchObject(onlyHere('network'));
+      writeWorkspaceSettings({});
+      expect(evaluate({ FLUJO_DATA_DIR: dataDir, FLUJO_EXTRA_LOCAL_HOSTS: '.tenants.internal' })).toMatchObject({ ...onlyHere('network'), source: 'default' });
+      expect(evaluate({ FLUJO_DATA_DIR: dataDir }).heldBack).toBeUndefined();
+    });
+
+    it('keeps a container as it was chosen: it cannot tell this computer from others and answers nobody without a sign-in', () => {
+      fs.rmSync(accountsFile());
+      expect(open('network', { FLUJO_CONTAINER: '1' })).toMatchObject({ mode: 'network', args: ['start', '-p', '4200'] });
     });
   });
 });

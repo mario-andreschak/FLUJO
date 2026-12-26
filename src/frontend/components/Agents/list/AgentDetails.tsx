@@ -69,7 +69,7 @@ export default function AgentDetails({ row, at, menu, onChat, onEdit }: {
           {row.needsAi && (
             <Stack sx={{ alignItems: 'flex-start' }}>
               <StatusLabel state="needs-you" label={t('agents.needsAi')} />
-              <QuietButton onClick={onEdit}>{t('agentEdit.model.choose')}</QuietButton>
+              <QuietButton changes onClick={onEdit}>{t('agentEdit.model.choose')}</QuietButton>
             </Stack>
           )}
         </div>

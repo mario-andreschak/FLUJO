@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { TEAM_ROLES } from './accountRules';
 
-export { PASSWORD_MIN_LENGTH, TEAM_ROLES, type TeamRole } from './accountRules';
+export { HOST_ACCESS_REQUIRED, PASSWORD_MIN_LENGTH, TEAM_ROLES, type TeamRole } from './accountRules';
 
 /**
  * Multi-user accounts: the stored data format and the shared vocabulary (#573).
@@ -59,6 +59,8 @@ export type TeamMemberState = typeof TEAM_MEMBER_STATES[number];
  */
 export const WORKSPACE_ACTIONS = ['read', 'edit', 'run', 'admin'] as const;
 export type WorkspaceAction = typeof WORKSPACE_ACTIONS[number];
+/** What a person may do from a workspace: its own actions, use the computer FLUJO runs on, change the whole installation. */
+export type WorkspaceRight = WorkspaceAction | 'host' | 'installation';
 
 /**
  * Every HTTP route has exactly one kind (see `routeCapabilities.ts`).

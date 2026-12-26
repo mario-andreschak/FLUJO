@@ -17,14 +17,16 @@ export interface AgentState {
   agent: Flow;
   saving: 'saved' | 'saving' | 'not-saved';
   /** The server does not take the agent as it is, so trying again as it is does not help. */
-  refused?: string;
+  refused?: Error;
   /** Somebody deleted the agent. */
   isGone: boolean;
   canUndo: boolean;
   canRedo: boolean;
 }
 
-export class AgentRefused extends Error {}
+export class AgentRefused extends Error {
+  constructor(readonly reason: Error) { super(reason.message); }
+}
 export class AgentGone extends Error {}
 
 /** With `keepsVersion`, what the server has now stays as a version. */
@@ -41,7 +43,8 @@ export class AgentDocument {
   private underWay: Promise<void> | undefined;
   private keepsVersion = false;
 
-  constructor(agent: Flow, private readonly save: SaveEdit) {
+  /** `mayChange`: whether the person may change it at this moment. What they changed before is still saved. */
+  constructor(agent: Flow, private readonly save: SaveEdit, private readonly mayChange: () => boolean) {
     this.stored = agent;
     this.state = { agent, saving: 'saved', isGone: false, canUndo: false, canRedo: false };
   }
@@ -55,6 +58,7 @@ export class AgentDocument {
 
   /** Changes with the same `group` that follow each other are undone together. Gives back what undoes just this change. */
   change = (edit: (agent: Flow) => Flow, group?: string): (() => void) | undefined => {
+    if (!this.mayChange()) return undefined;
     const before = this.state.agent;
     const after = edit(before);
     if (isSame(before, after)) return undefined;
@@ -79,6 +83,7 @@ export class AgentDocument {
   undo = () => this.takeBack(this.undoable.at(-1));
 
   redo = () => {
+    if (!this.mayChange()) return;
     const change = this.redoable.pop();
     if (!change) return;
     this.undoable.push({ ...change, group: undefined });
@@ -119,7 +124,7 @@ export class AgentDocument {
   wasDeleted = () => this.update({ isGone: true });
 
   private takeBack(change: Change | undefined) {
-    if (!change || !this.undoable.includes(change)) return;
+    if (!change || !this.mayChange() || !this.undoable.includes(change)) return;
     this.undoable = this.undoable.filter(other => other !== change);
     this.redoable.push(change);
     this.show(mergeFlows(change.after, change.before, this.state.agent).flow);
@@ -141,7 +146,7 @@ export class AgentDocument {
       const changedMeanwhile = this.state.agent !== mine;
       this.update({
         saving: 'not-saved',
-        refused: error instanceof AgentRefused ? error.message : undefined,
+        refused: error instanceof AgentRefused ? error.reason : undefined,
         isGone: error instanceof AgentGone,
       });
       if (changedMeanwhile) this.saveIn(TYPING_PAUSE_MS);

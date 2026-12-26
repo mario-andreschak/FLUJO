@@ -1,8 +1,9 @@
 import { promises as fs, type BigIntStats } from 'node:fs';
 import path from 'node:path';
-import { PlainFileReadError, readPlainFile } from '../readPlainFile';
+import { lookAtNamedFile, PlainFileReadError, readPlainFile } from '../readPlainFile';
 import { canonicalRealpath } from '../realpath';
 import { SharedFreshChecks } from '../sharedFreshCheck';
+import { noteFileOfAnswer } from '../unchangedAnswer';
 
 type Parent = { filename: string; stats: BigIntStats; canonical: string };
 export type PersonaRecordText = { content: string; mtimeMs: number; sizeBytes: number };
@@ -28,7 +29,7 @@ function replacement(previous: BigIntStats, fresh: BigIntStats) {
     && previous.mode === fresh.mode;
 }
 async function statOrNull(filename: string) {
-  try { return await fs.lstat(filename, { bigint: true }); }
+  try { return await lookAtNamedFile(filename); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw error;
@@ -114,6 +115,7 @@ export async function readPersonaRecordText(filename: string, storageRoot: strin
   const root = path.resolve(storageRoot);
   const file = path.resolve(filename);
   contained(root, file);
+  noteFileOfAnswer(file);
   const parents = await parentsFor(root, file);
   return parents && readRecord(file, () => verifyParents(parents));
 }
@@ -131,7 +133,10 @@ export async function openPersonaRecordFolder(folder: string, storageRoot: strin
   const fileOf = (name: string) => path.join(path.resolve(folder), name);
   const parents = await parentsFor(root, fileOf('record.json'));
   return parents && {
-    read: (name) => readRecord(fileOf(name), async () => undefined),
+    read: (name) => {
+      noteFileOfAnswer(fileOf(name));
+      return readRecord(fileOf(name), async () => undefined);
+    },
     verify: () => verifyParents(parents),
   };
 }

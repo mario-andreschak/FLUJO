@@ -496,6 +496,7 @@ export function createAppTheme(mode: PaletteMode) {
       MuiDialog: {
         styleOverrides: {
           paper: { ...overlay, borderRadius: 12 },
+          paperFullScreen: { border: 0, borderRadius: 0 },
         },
       },
       MuiDialogTitle: {

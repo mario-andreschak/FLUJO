@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Typography } from '@mui/material';
+import { useMay } from '@/frontend/access/rights';
 import { BringInLine } from '@/frontend/components/BringIn/BringInLine';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { useKeyChange } from '@/frontend/hooks/useKeyedState';
@@ -66,6 +67,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
   const { changeDraft, getState } = useChatActions();
   const { isLooking, rememberSetup, beginMeeting, ...inHand } = useSetupOfNewChat(isShown);
   const { setup, change } = inHand;
+  const mayWrite = useMay('edit');
   const isFirstVisit = useChatStore(({ list, rows }) => list.loaded && rows.size === 0);
   const isBoxEmpty = useChatStore(({ drafts }) => !drafts.get(NEW_CHAT)?.text && !drafts.get(NEW_CHAT)?.files.length);
   const hasAnswerer = isSomebody(setup.answerer);
@@ -156,7 +158,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
             )}
           </Situation>
         )}
-        {isFirstVisit && isBoxEmpty && !question && (
+        {isFirstVisit && isBoxEmpty && !question && mayWrite && (
           <div className={styles.examples} role="group" aria-label={t('chat.start.examples')}>
             {examples.map(example => (
               <button

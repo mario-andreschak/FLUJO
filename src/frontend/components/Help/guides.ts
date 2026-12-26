@@ -8,7 +8,7 @@ interface Guide {
   more: string;
 }
 
-const MORE = 'https://github.com/mario-andreschak/FLUJO/blob/main/docs/';
+export const MORE = 'https://github.com/mario-andreschak/FLUJO/blob/main/docs/';
 
 /** What a person does in the first week, in this order. */
 export const GUIDES: readonly Guide[] = [
