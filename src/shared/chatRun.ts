@@ -1,6 +1,7 @@
 import type { ChatRun, StepLine } from './types/chatPage';
 import type { ExecutionEvent, ModelStatusEvent } from './types/execution/events';
 import { A2A_UNREACHABLE_STATUS } from './a2aModels';
+import { FLEET_UNREACHABLE_STATUS } from './fleetModels';
 import { APP_AWAY_WAIT_STATUS, APP_UPDATE_WAIT_STATUS } from './types/mcp/appWait';
 import { ANTIGRAVITY_RESTART_STATUS } from './types/model/antigravityProblems';
 import { ANTIGRAVITY_RUN_WAIT_STATUS } from './types/model/antigravitySignIn';
@@ -14,20 +15,26 @@ function waitOf({ kind, state }: ModelStatusEvent): ChatRun['waitsFor'] {
   if (kind === ANTIGRAVITY_RUN_WAIT_STATUS && state === 'waiting') return 'antigravity';
   if (kind === ANTIGRAVITY_RESTART_STATUS && state === 'restarting') return 'antigravity-restart';
   if (kind === A2A_UNREACHABLE_STATUS && state === 'waiting') return 'agent';
+  if (kind === FLEET_UNREACHABLE_STATUS && state === 'waiting') return 'machine';
   if (kind === APP_UPDATE_WAIT_STATUS && state === 'waiting') return 'app';
-  if (kind === APP_AWAY_WAIT_STATUS && state === 'waiting') return 'machine';
+  if (kind === APP_AWAY_WAIT_STATUS && state === 'waiting') return 'machine-soon';
   return undefined;
 }
 
 /** Only a run that begins says that these waits are over. */
 const heldBack = new Set<ChatRun['waitsFor']>(['place', 'memory', 'automation', 'test']);
 
+/** A machine that is away is asked again and again. Only what comes from it, or another AI, ends the wait for it. */
+const endsWaitForMachine = (event: ExecutionEvent): boolean =>
+  /^(run:|recovery:retry|model:(status|delta))/.test(event.type) || (event.type === 'message' && event.message.role !== 'user');
+
 /** Any other wait is over with the next thing that happens. */
 function goesOn(run: ChatRun | undefined, event: ExecutionEvent): ChatRun | undefined {
   if (run?.retryAt === undefined && run?.waitsFor === undefined) return run;
   if (heldBack.has(run.waitsFor) && !event.type.startsWith('run:')) return run;
+  if (run.waitsFor === 'machine' && !endsWaitForMachine(event)) return run;
   if (event.type === 'recovery:retry' || (event.type === 'model:status' && event.kind === 'accounting')) return run;
-  const { retryAt: _retryAt, aiSaid: _aiSaid, there: _there, waitsFor: _waitsFor, held: _held, app: _app, automation: _automation, ...rest } = run;
+  const { retryAt: _retryAt, aiSaid: _aiSaid, there: _there, waitsFor: _waitsFor, held: _held, app: _app, waitingCall: _waitingCall, automation: _automation, ...rest } = run;
   return rest;
 }
 
@@ -98,7 +105,7 @@ export function chatRunAfter(before: ChatRun | undefined, event: ExecutionEvent)
     case 'recovery:retry': return run && { ...run, retryAt: event.retryAt, aiSaid: event.failure.message, there: event.failure.fleet };
     case 'model:status': {
       const waitsFor = waitOf(event);
-      return run && waitsFor ? { ...run, waitsFor, app: event.app } : run;
+      return run && waitsFor ? { ...run, waitsFor, app: event.app, ...(event.toolCallId ? { waitingCall: event.toolCallId } : {}) } : run;
     }
     case 'tool:progress': {
       const said = event.message?.trim().split(/\r?\n/).at(-1);

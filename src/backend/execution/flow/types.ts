@@ -1146,7 +1146,11 @@ export interface SharedState extends DebuggerStateView {
         mode?: 'chat-and-files' | 'files-only' | 'chat-only';
         root?: string;
         snapshotId?: string;
+        /** The saved state the files went back to; `snapshotId` is the one from just before that. */
+        startSnapshotId?: string;
         paths?: string[];
+        /** Files another program held, so they did not go back. */
+        filesLeft?: string[];
         /** Projection ids before/after a suffix restore; content stays in the log. */
         chatHeadMessageIds?: string[];
         chatTailMessageIds?: string[];
@@ -1407,6 +1411,12 @@ export interface SharedState extends DebuggerStateView {
     pendingInputAnswers?: import('./pendingInputs').PendingInputAnswer[];
     // The helper chat behind an open call of this chat, so that the call goes on with that chat after a restart.
     helperCalls?: Record<string, string>;
+    // What the current step asked a linked machine and has no whole answer to yet.
+    linkedAsk?: import('./linkedAsk').LinkedAsk;
+    // Open calls of `fleet_ask` that can be made once more after a restart, by their id.
+    linkedCalls?: Record<string, import('./linkedAsk').LinkedCall>;
+    // Open calls that a linked machine works on: tools of the one that asked for this run, and `fleet_ask`. After a restart they are made again.
+    callsElsewhere?: string[];
     // The agents that hear what this chat came to when it has ended.
     resultFor?: import('./bringResult').ResultReceiver[];
     // How often the AI of the current step gave no answer in a row, and since when.
@@ -1899,7 +1909,7 @@ export interface RunRecord {
     toolCalls(
         calls: OpenAI.ChatCompletionMessageFunctionToolCall[],
         phase: 'before' | 'completed' | 'unknown',
-        options?: { effects?: RecoveryToolEffect[]; durability?: 'logged'; remembers?: StepMemory },
+        options?: { effects?: RecoveryToolEffect[]; durability?: 'logged' | 'durable'; remembers?: StepMemory },
     ): Promise<boolean>;
 }
 

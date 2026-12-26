@@ -110,6 +110,11 @@ export interface RevertPreview {
 
 export type RestoreMode = 'chat-and-files' | 'files-only' | 'chat-only';
 
+interface FilesPutBack {
+  /** Another program holds these files, or they are write-protected: they are as before. */
+  filesLeft: string[];
+}
+
 export interface ConversationPage {
   items: ConversationOverview[];
   /** Saved pins and their descendants, independent of the regular page cursor. */
@@ -493,22 +498,26 @@ class ChatService {
     mode: RestoreMode,
     /** With the same id the same request can be made again: the server does it once. */
     operationId?: string,
-  ): Promise<{ operationId: string; restoredChat: boolean; restoredFiles: boolean }> {
-    const response = await fetch(`${BASE}/${encodeURIComponent(id)}/revert`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messageId, previewId, mode, operationId }),
-    });
-    return parse<{ operationId: string; restoredChat: boolean; restoredFiles: boolean }>(response);
+  ): Promise<FilesPutBack> {
+    return this.revert(id, { messageId, previewId, mode, operationId });
   }
 
-  async undoRevert(id: string, operationId: string): Promise<void> {
+  undoRevert(id: string, operationId: string): Promise<FilesPutBack> {
+    return this.revert(id, { operationId, action: 'undo' });
+  }
+
+  /** `files` were held by another program when the person went back, or when they undid that. */
+  putFilesBackAgain(id: string, operationId: string, files: readonly string[]): Promise<FilesPutBack> {
+    return this.revert(id, { operationId, action: 'files-again', files });
+  }
+
+  private async revert(id: string, body: object): Promise<FilesPutBack> {
     const response = await fetch(`${BASE}/${encodeURIComponent(id)}/revert`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ operationId, action: 'undo' }),
+      body: JSON.stringify(body),
     });
-    await parse<void>(response);
+    return parse<FilesPutBack>(response);
   }
 
   /**

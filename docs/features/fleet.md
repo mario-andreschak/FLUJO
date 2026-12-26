@@ -388,10 +388,14 @@ sees who made it and can take it back:
   with apps that keep saved states of the project folder (the built-in files
   and terminal apps in a git folder). An allowed folder may hold many projects: the ones a call
   names are looked at. Between two calls nothing is compared, so what the
-  person does there stays theirs. Only while a command that work started goes
+  person does there stays theirs. Only while a program that work started goes
   on (an app says so with `_meta.flujo.running` in its answer) does
-  everything up to the next look, or up to the end of the run, count as that
-  work's. A command that outlives its run is no longer watched.
+  everything count as that work's, also after the run has ended. FLUJO waits
+  for the program (`wait` of the terminal app without a session), looks once
+  more when it has ended, and says until then that the work still goes on. It
+  also looks when the person opens the change. "Undo" takes back what was in
+  the change then. What has changed since, by that program or by the person,
+  stays and becomes a change of its own.
 - "Undo" puts each noted file back to how it was just before that work first
   touched it. A file the person changed between two such touches starts
   anew: how they left it is what comes back. What was done to a noted file
@@ -1301,7 +1305,7 @@ means the machine a copied app went to has no program the app starts with.
 | `identity.ts`, `links.ts`, `invites.ts`, `signing.ts`, `replayFloors.ts`, `scopes.ts`, `client.ts` (`fleetFetch`, `passOn`), `protocol/*`, `earlyAnswer.ts`, `inbox.ts`, `internalAuth.ts`, `overview.ts`, `open.ts` | identity, pairing, signed calls, reverse inbox, scopes, overview, opening another FLUJO | #1883, #1884 |
 | `accounts.ts`, `machines.ts`, `providers/{docker,modal,runpod,fly}.ts`, `power.ts` (plus `machineRoutes.ts`, `providers/{types,request,image,index}.ts`) | provider accounts, cloud machines, sleep when idle | #1885, #1886 |
 | `copy.ts`, `receive.ts`, `loginRoaming.ts`, `use.ts` | copying items and logins, using another machine's models and tools | #1887, #1884 |
-| `copyRules.ts`, `copyShape.ts`, `programCheck.ts`, `codexLogin.ts`, `offers.ts`, `relayTokens.ts`, `relayHolders.ts`, `remoteWork.ts`, `answers.ts` | what may be copied and how it is shaped, the Codex login file, offers and the machine directory, relay tokens, asking and teams on another machine, route answers | #1887, #1884, #1890 |
+| `copyRules.ts`, `copyShape.ts`, `programCheck.ts`, `codexLogin.ts`, `offers.ts`, `relayTokens.ts`, `relayHolders.ts`, `remoteWork.ts`, `askThere.ts`, `askUntilEnded.ts`, `answers.ts` | what may be copied and how it is shaped, the Codex login file, offers and the machine directory, relay tokens, asking and teams on another machine, route answers | #1887, #1884, #1890 |
 | `swarms.ts`, `swarmActions.ts` + `services/ultrateam/*` | swarm summaries, pausing, resuming and stopping swarms on any machine, members across machines | #1889, #1894 |
 | `challenge.ts`, `addressKinds.ts`, `routes.ts`, `machineCertificate.ts`, `listener.ts`, `pull.ts`, `tailscale.ts`, `cloudflared.ts`, `programRun.ts`, `reach.ts`, `reachStore.ts`, `advertised.ts`, `addressNotices.ts` | routes between machines: the address check, the home-network listener, Tailscale, Cloudflare tunnels, telling linked machines about new addresses | #1894 |
 | `keepInStep.ts`, `inStepPass.ts`, `inStepItems.ts`, `inStepStore.ts`, `inStepChoices.ts`, `receiveInStep.ts` | keeping a machine in step: when a pass runs, what it sends, the items and their fingerprints, what is stored about them, what the page shows and changes, and the receiving side | #1892 |
@@ -1326,7 +1330,11 @@ B's tool servers and runs one from A, starts a team on B, finds it on A's map
 and pauses, resumes and stops it from there, changes its members and its tasks, runs a team on A with one member
 on B until it finishes, answers a step on A that waits on B (and reads on B who
 answered), and unlinks. Every step prints PASS or FAIL;
-`--proof-dir` keeps the results and both FLUJOs' logs. The cloud side is
+`--proof-dir` keeps the results and both FLUJOs' logs. `scripts/fleet-line-out.mjs`
+lets an agent of B work for a chat, an agent with two steps, an automation, `fleet_ask` and
+a meeting of A while the line between them is out for up to 200 seconds, or while A or B is
+killed: every tool runs once, the whole answer arrives, and nothing says before that it is
+finished. The cloud side is
 covered by `__tests__/fleet/fleetCreation.test.ts` (a whole creation against
 a stand-in provider) and the opt-in RunPod check above.
 
@@ -2115,16 +2123,33 @@ default one.
     as an `mcp_approval_response` item and the run there goes on. With nobody
     here to ask (a run without a chat, or "fail" as the approval policy), the
     run there keeps waiting and its own chat can answer it.
-  - Stop here stops the run there: when the chat here stops listening before
-    the run ended (Stop, the chat closed, or the link broke), the other
-    machine stops the run (`abortSignal` of `runFlow`) and its conversation
-    keeps what it did. While the run there waits for this machine, Stop
-    cancels the response (`POST /v1/responses/{id}/cancel` through the relay),
-    which stops the run there; so does a failure here while it waits (a
-    caller's tool that broke, an approval wait that ran out). A run stopped or paused there, or a stream that
-    ended or broke before the run did, shows under the answer with "Open on <machine>"
-    instead of passing as a finished answer (`flujo_fleet_agent.status`
-    `stopped` and `paused`, or no `response.completed`).
+  - Stop here stops the run there with
+    `POST /v1/responses/{id}/cancel` through the relay; its conversation keeps
+    what it did. So does a failure here while the run waits for this machine
+    (a caller's tool that broke, an approval wait that ran out).
+  - Nobody stops when only the line breaks, or when one of the two FLUJOs is
+    closed or killed (`askUntilEnded.ts`, `src/app/v1/agentRuns/askedRuns.ts`).
+    Every request has a number (`metadata.fleetAskId`), which the chat here
+    saves before it asks (`linkedAsk.ts`). The run there goes on without a
+    listener and is kept under its number for as long as its chat. The same
+    number again begins nothing new: it tells everything the run did for this
+    request and listens on. So this FLUJO asks again at once when the line
+    broke, then with growing pauses and as soon as the machine is heard of
+    again; the page says meanwhile that the machine cannot be reached
+    (`waitsFor: 'machine'`). After a restart here the chat goes on with the
+    number it saved. After one there the run goes on by itself, with the calls
+    it had begun ([Work goes on by itself](../architecture/goes-on-by-itself.md)).
+    A line on which nothing arrives for a minute, not even the sign of life that
+    comes every 15 seconds, counts as broken too.
+    A model that has no tools there is asked anew instead, because that changes
+    nothing. `fleet_ask` does the same: its number stands with the tool call in
+    the chat that asked (`linkedCalls`, `askThere.ts`). A FLUJO without these
+    numbers is asked once, as before.
+  - Only a whole answer counts as one. When the run was stopped or paused
+    there, when that machine does not know the number any more, or when it is no
+    longer linked, the turn here ends with that reason (`fleetModelError.ts`).
+    The chat says so and offers to go on; the next step of an agent, a goal, a
+    helper and an automation never get half an answer as a whole one.
   - When Quick Chat or the FLUJO connection is off there, the model still
     answers, without that machine's tools, and the chat says why once, in
     plain words. A machine that runs a FLUJO from before #1954 (no
@@ -2212,9 +2237,10 @@ default one.
   answers `FleetAskResult`. It asks the named agent or model (by name or
   `callAs`), else the machine's default agent, through that machine's
   `/v1/chat/completions` without streaming, and waits as long as that
-  machine works, or `timeoutSeconds` when given. Question and answer may have
-  any length. `conversationId` continues the same conversation
-  there.
+  machine works, or `timeoutSeconds` when given: then the call ends, the work
+  there goes on, and the message names the conversation to ask in later. Only a
+  Stop here stops it there too. Question and answer may have any length.
+  `conversationId` continues the same conversation there.
 - `POST /api/fleet/machines/[machineId]/teams` takes `FleetTeamStartRequest`
   and answers `FleetTeamStartResult` (201) through that machine's
   `POST /api/ultrateam`. `folder` is the path of a project of that machine
@@ -2379,8 +2405,9 @@ on any machine); the page calls the team and FACTORY routes above directly.
 - A Fleet model's answer in a chat shows the tool steps the other machine took
   and "Open on <machine>"; when it had no tools at all the chat says why once and
   leads to that machine, whose details say how it is updated. When the run there waits for a tool
-  approval, was stopped or paused there, or the connection ended before it
-  finished, the answer says so.
+  approval, the chat asks for it; while that machine cannot be reached, the chat says
+  so and waits; when the run was stopped or paused there, the chat stops with the
+  reason and offers to go on.
 - "Use here…" in a machine's details lists what it shares
   (`GET /api/fleet/directory`), with the reason when it shares nothing (asleep,
   a scope not granted, "Allow direct model calls" off there). "What it has"

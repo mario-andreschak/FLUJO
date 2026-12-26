@@ -1,7 +1,6 @@
 import { isHandoffToolName } from '@/shared/utils/handoffNaming';
 import type OpenAI from 'openai';
 import { v4 as uuidv4 } from 'uuid';
-import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { FleetErrorCode } from '@/shared/types/fleet';
 import { toolCallOfApprovalRequest } from '@/shared/openaiResponses/fleetSteps';
 import { MODEL_FAILURE_PREFIX } from '@/shared/types/execution/errors';
@@ -9,27 +8,38 @@ import type { Model } from '@/shared/types/model';
 import { LOCKED_ERROR_CODE } from '@/utils/encryption/lockGate';
 import {
   FLEET_AGENT_METADATA,
+  FLEET_ASK_METADATA,
+  FLEET_ASK_NOT_KNOWN,
   FLEET_CALLER_TOOLS_SINCE,
   FLEET_RUN_FAILED,
+  FLEET_UNREACHABLE_STATUS,
   OLDER_MACHINE_TOOL_REFUSAL,
   fleetMachineOf,
-  type FleetAgentStatus,
   type FleetErrorText,
-  type FleetResultText,
   type FleetRunInfo,
   type FleetRunNotice,
 } from '@/shared/fleetModels';
+import { toolResultModelText } from '@/shared/toolResultModelText';
 import { approvalLevelNow } from '@/backend/execution/flow/approvalSetting';
+import { isParkAbortSignal } from '@/backend/execution/flow/cancellation';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { keepLinkedAsk, letGoOfLinkedAsk, messagesSince, openLinkedAsk, stopLinkedRun, type LinkedAsk } from '@/backend/execution/flow/linkedAsk';
 import { ToolApprovalUnavailableError } from '@/backend/execution/flow/toolApprovalGate';
+import type { SharedState } from '@/backend/execution/flow/types';
+import { isOtherAiChosen } from '@/backend/execution/flow/whenToAskAgain';
+import { refusalIn } from '@/backend/services/approvals/refusalText';
+import { askUntilEnded, newAskNumber } from '@/backend/services/fleet/askUntilEnded';
 import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 import { localOrigin } from '@/backend/services/fleet/localOrigin';
 import { patientFetch } from '@/backend/services/fleet/patientFetch';
-import { assertEveryToolCanRun, runCallerTool } from './fleetCallerTools';
-import { FleetModelError } from './fleetModelError';
-import { readFleetResponse, type FleetApprovalRequest, type FleetFunctionCall, type FleetResponseOutcome } from './fleetResponsesClient';
+import { HANDING_OFF, assertEveryToolCanRun, runCallerTool } from './fleetCallerTools';
+import { FleetModelError, unfinishedRun } from './fleetModelError';
+import {
+  readFleetResponse, refusalOf, type FleetApprovalRequest, type FleetFunctionCall, type FleetResponseOutcome, type Refusal,
+} from './fleetResponsesClient';
 import { modelCallerOf } from './modelCaller';
+import { FleetTurn } from './fleetTurn';
 import { buildProviderToolNameTranslation, translateToolsForProvider } from './providerToolNames';
-import { createRecordedAt } from './recordedAt';
 import { observeSdkRequest, type CompletionAdapter, type CompletionInput, type CompletionResult } from './types';
 
 /**
@@ -42,8 +52,12 @@ import { observeSdkRequest, type CompletionAdapter, type CompletionInput, type C
  * here, runs here (or with whoever offered it), and its result goes back with `previous_response_id`; when that
  * machine no longer keeps the response, the whole turn is sent again. An approval that machine waits for is put in
  * front of a person in this chat, whatever this chat's own approval setting, and answered with
- * `mcp_approval_response`; with nobody here to ask, the run there keeps waiting for its own chat. A turn that ends
- * here while that machine waits for this one (Stop, or a failure here) cancels the response there.
+ * `mcp_approval_response`; with nobody here to ask, the run there keeps waiting for its own chat.
+ *
+ * Every request has a number (askUntilEnded.ts). When the line breaks or that machine is off for a while, the step
+ * waits, asks with the same number what became of its run, and takes over what was done there. The chat keeps the
+ * number (linkedAsk.ts), so this also holds after a restart of this FLUJO. Half an answer never counts as a whole one.
+ * When nobody waits here any more (Stop, another AI, a failure here), the run there is stopped.
  */
 
 /**
@@ -68,7 +82,6 @@ export function fleetModelRefusal(input: Pick<CompletionInput, 'caller' | 'direc
 
 type WireMessage = OpenAI.ChatCompletionMessageParam;
 type Json = Record<string, unknown>;
-type ToolDestination = NonNullable<FlujoChatMessage['mcpToolCalls']>[string];
 
 function textOf(content: unknown): string {
   if (typeof content === 'string') return content;
@@ -141,32 +154,6 @@ async function linkedMachine(machineId: string): Promise<MachineThere> {
   }, 403, 'NOT_LINKED');
 }
 
-interface Refusal {
-  /** The reason given, or empty. */
-  said: string;
-  code?: string;
-  /** The code is one of FLUJO's fleet problems. */
-  fleetProblem?: boolean;
-  clockAheadMs?: number;
-}
-
-async function refusalOf(response: Response): Promise<Refusal> {
-  const text = await response.text().catch(() => '');
-  try {
-    const body = JSON.parse(text) as { error?: unknown; problem?: unknown };
-    const error = (body.problem ?? body.error) as { message?: unknown; code?: unknown; type?: unknown; action?: unknown; detail?: unknown; clockAheadMs?: unknown } | string | undefined;
-    if (typeof error === 'string') return { said: error };
-    if (error && typeof error.message === 'string') {
-      return {
-        said: [error.message, error.detail, error.action].filter(part => typeof part === 'string' && part).join(' '),
-        ...(typeof error.clockAheadMs === 'number' ? { clockAheadMs: error.clockAheadMs } : {}),
-        ...(typeof error.code === 'string' ? { code: error.code, fleetProblem: Boolean(body.problem) || error.type === 'fleet_error' } : {}),
-      };
-    }
-  } catch { /* not JSON: the text itself says what went wrong */ }
-  return { said: text.trim().slice(0, 400) };
-}
-
 /** Refusals of the other machine that have their own words here, by its code. */
 const REFUSAL_TEXTS: ReadonlyMap<string | undefined, 'not-offered' | 'tools-not-ready' | 'approval-gone' | 'locked'> = new Map([
   ['model_not_found', 'not-offered'],
@@ -194,13 +181,6 @@ function levelThere(input: Pick<CompletionInput, 'approvalLevel' | 'conversation
   return { requireApproval: level === 'never' ? 'false' : 'true', ...(level === 'matters' ? { approvalLevel: level } : {}) };
 }
 
-/** What the chat says under an answer whose run did not simply finish on the other machine. */
-function howTheRunEnded(status: FleetAgentStatus | undefined): FleetRunNotice | undefined {
-  if (status === 'awaiting_tool_approval') return 'awaiting-approval';
-  if (status === 'stopped') return 'stopped';
-  return status === 'paused' ? 'paused' : undefined;
-}
-
 function isModelKind(model: Model): boolean {
   if (model.fleet?.kind) return model.fleet.kind === 'model';
   return !model.name.startsWith('flow-');
@@ -215,279 +195,234 @@ function argumentsOf(json: string): Record<string, unknown> {
   }
 }
 
-/** How long Stop waits for the other machine to hear that a response it keeps is cancelled. */
-const CANCEL_WAIT_MS = 60_000;
+/** Failures after which that machine has nothing left to tell. */
+const OVER: ReadonlySet<string> = new Set<FleetErrorText['code']>(['run-failed', 'cut-off', 'run-gone', 'stopped-there', 'approval-gone', 'needs-update']);
 
-/**
- * The other machine counts text written together with its last tool call (often the hand-off to Finish) as the
- * answer when nothing follows. The text moves from that step to the answer, so it shows once, as the answer.
- */
-function answerWrittenWithLastStep(
-  transcript: FlujoChatMessage[],
-  lastStep: FlujoChatMessage,
-  onTranscriptMessage: ((message: FlujoChatMessage) => void) | undefined,
-): string {
-  const text = textOf(lastStep.content);
-  if (!text.trim()) return '';
-  const withoutAnswer: FlujoChatMessage = { ...lastStep, content: '' };
-  transcript[transcript.indexOf(lastStep)] = withoutAnswer;
-  onTranscriptMessage?.(withoutAnswer);
-  return text;
-}
+const NOTICES: Partial<Record<FleetErrorText['code'], FleetRunNotice>> = { 'stopped-there': 'stopped', 'cut-off': 'cut-off', 'run-gone': 'cut-off', 'fleet-problem': 'cut-off' };
 
-/** One turn with a Fleet model: what this chat sees and keeps of it, as it arrives. */
-class FleetTurn {
-  readonly transcript: FlujoChatMessage[] = [];
-  private readonly namespace = `stream_fleet_${Date.now()}_${uuidv4()}`;
-  private readonly nextMessageTime = createRecordedAt();
-  private segment = 0;
-  segmentId = `${this.namespace}_0`;
-  segmentText = '';
-  lastStep: FlujoChatMessage | undefined;
-  private readonly recordedSteps = new Set<string>();
-  readonly unanswered = new Map<string, string>();
+type Handoffs = NonNullable<LinkedAsk['handoffs']>;
 
-  constructor(private readonly input: CompletionInput, private readonly machineName: string) {}
+/** One step of a chat asks a linked machine: from the question, or from what that machine still works on, to the whole answer. */
+class FleetTalk {
+  private readonly state: SharedState | undefined;
+  /** The question from before a restart that this step still waits for. */
+  private readonly open: LinkedAsk | undefined;
+  private readonly after: string | undefined;
+  private readonly turn: FleetTurn;
+  private readonly toolNames: ReturnType<typeof buildProviderToolNameTranslation>;
+  private readonly tools: Json[];
+  private readonly base: Json;
+  private readonly history: Json[];
+  private readonly needsMark: boolean;
+  private readonly turnItems: Json[] = [];
+  private readonly handoffs: Handoffs;
+  private readonly used = { input: 0, output: 0, cached: 0, reported: false };
+  private mark: FleetResponseOutcome['mark'];
+  private isKept = false;
+  /** What that machine may work on for this step, by the name it knows. */
+  private runThere: string | undefined;
+  private apiKey: string;
 
-  record(message: FlujoChatMessage): void {
-    this.transcript.push(message);
-    this.input.onTranscriptMessage?.(message);
-  }
-
-  text(text: string): void {
-    this.segmentText += text;
-    this.input.onModelDelta?.({ messageId: this.segmentId, contentDelta: text });
-  }
-
-  /** One step message: the text written before it and its tool calls. */
-  step(calls: Array<{ id: string; name: string; arguments: string; destination?: ToolDestination }>): void {
-    const destinations: Record<string, ToolDestination> = {};
-    for (const call of calls) if (call.destination) destinations[call.id] = call.destination;
-    this.lastStep = {
-      id: this.segmentId,
-      timestamp: this.nextMessageTime(),
-      role: 'assistant',
-      content: this.segmentText,
-      tool_calls: calls.map(call => ({ id: call.id, type: 'function', function: { name: call.name, arguments: call.arguments } })),
-      ...(Object.keys(destinations).length ? { mcpToolCalls: destinations } : {}),
-    };
-    this.record(this.lastStep);
-    this.segment += 1;
-    this.segmentId = `${this.namespace}_${this.segment}`;
-    this.segmentText = '';
-  }
-
-  /** Tool steps the other machine took with its own tools. */
-  machineSteps(calls: Array<{ id: string; name: string; server: string; arguments: string }>): void {
-    const fresh = calls.filter(call => !this.recordedSteps.has(call.id));
-    if (!fresh.length) return;
-    for (const call of fresh) {
-      this.recordedSteps.add(call.id);
-      this.unanswered.set(call.id, call.name);
-    }
-    this.step(fresh.map(call => ({
-      ...call,
-      destination: { serverName: call.server ? `${call.server} · ${this.machineName}` : this.machineName, toolName: call.name, machine: this.machineName },
-    })));
-  }
-
-  result(toolCallId: string, content: string, shown: Pick<FlujoChatMessage, 'ui' | 'fleetText' | 'toolFailed'> = {}): void {
-    this.unanswered.delete(toolCallId);
-    this.record({
-      id: `${this.namespace}_result_${toolCallId}`, timestamp: this.nextMessageTime(), role: 'tool', tool_call_id: toolCallId, content,
-      ...shown,
-    });
-  }
-
-  machineResult(toolCallId: string, content: string, failed: boolean, dropped?: number): void {
-    if (!this.unanswered.has(toolCallId)) return;
-    const fleetText: FleetResultText | undefined = dropped ? { code: 'result-shortened', machineName: this.machineName, dropped } : undefined;
-    this.result(toolCallId, content, { ...(fleetText ? { fleetText } : {}), ...(failed ? { toolFailed: true } : {}) });
-  }
-
-  /** Results that stayed on the other machine get a note, so every step has a result here. */
-  closeSteps(): void {
-    for (const [toolCallId] of this.unanswered) {
-      this.result(toolCallId, `The result of this tool stayed on ${this.machineName}.`,
-        { fleetText: { code: 'result-stayed', machineName: this.machineName } });
-    }
-  }
-
-  /** The flow's handoffs the model asked for, which the flow follows after this turn. */
-  handoff(calls: OpenAI.ChatCompletionMessageFunctionToolCall[]): void {
-    this.record({ id: `${this.namespace}_handoff`, timestamp: this.nextMessageTime(), role: 'assistant', content: null, tool_calls: calls });
-  }
-
-  answer(fleetRun: FleetRunInfo): string {
-    const answer = this.segmentText.trim() || !this.lastStep
-      ? this.segmentText
-      : answerWrittenWithLastStep(this.transcript, this.lastStep, this.input.onTranscriptMessage);
-    this.record({ id: this.segmentId, timestamp: this.nextMessageTime(), role: 'assistant', content: answer, fleetRun });
-    return answer;
-  }
-}
-
-export class FleetAdapter implements CompletionAdapter {
-  createStreamCompletion(input: CompletionInput): Promise<CompletionResult> {
-    return this.createCompletion(input);
-  }
-
-  async createCompletion(input: CompletionInput): Promise<CompletionResult> {
-    const { model, signal } = input;
-    let { apiKey } = input;
-    const refused = fleetModelRefusal(input);
-    if (refused) throw refused;
-    const machineId = fleetMachineOf(model);
-    if (!machineId) {
-      throw new FleetModelError('This model does not say which machine it runs on. Use it again on the page Machines.', { code: 'no-machine' }, 400);
-    }
-    const machine = await linkedMachine(machineId);
-    assertEveryToolCanRun(input);
-    const machineName = machine.name;
-    const toolNames = buildProviderToolNameTranslation(input.tools, input.toolNameMap);
-    const tools = fleetTools(translateToolsForProvider(input.tools, toolNames));
-    const base: Json = {
+  constructor(private readonly input: CompletionInput, private readonly machine: MachineThere) {
+    const { model, conversationId, nodeId } = input;
+    this.apiKey = input.apiKey;
+    this.toolNames = buildProviderToolNameTranslation(input.tools, input.toolNameMap);
+    this.tools = fleetTools(translateToolsForProvider(input.tools, this.toolNames));
+    this.state = conversationId && nodeId ? getConversationStates().get(conversationId) : undefined;
+    const open = openLinkedAsk(this.state);
+    this.open = open?.machineId === machine.id && open.modelId === model.id && open.nodeId === nodeId ? open : undefined;
+    if (this.state && !this.open) letGoOfLinkedAsk(this.state);
+    this.after = this.open ? this.open.after : this.state?.messages.at(-1)?.id;
+    this.turn = new FleetTurn(input, machine.name, this.open ? messagesSince(this.state!, this.open).filter(({ role }) => role === 'assistant' || role === 'tool') : []);
+    this.handoffs = [...(this.open?.handoffs ?? [])];
+    this.runThere = this.open?.id;
+    this.base = {
       model: model.fleet?.callAs ?? model.name,
-      ...(tools.length ? { tools, parallel_tool_calls: true } : {}),
       stream: true,
       metadata: { [FLEET_AGENT_METADATA]: 'true', ...levelThere(input) },
     };
-    const history = fleetInput(input.messages, input.ephemeralTailCount);
+    this.history = fleetInput(input.messages, input.ephemeralTailCount);
     // An agent on an older machine runs without the tools this chat offers: stop as soon as its answer begins.
-    const needsMark = tools.length > 0 && !isModelKind(model);
-    const turn = new FleetTurn(input, machineName);
-    const turnItems: Json[] = [];
-    const handoffs: Array<{ id: string; name: string; args: Record<string, unknown> }> = [];
-    let mark: FleetResponseOutcome['mark'];
-    let waitingThere: string | undefined;
-    const used = { input: 0, output: 0, cached: 0, reported: false };
-    const count = (outcome: FleetResponseOutcome) => {
-      if (!outcome.usage) return;
-      used.reported = true;
-      used.input += outcome.usage.input;
-      used.output += outcome.usage.output;
-      used.cached += outcome.usage.cached;
-    };
+    this.needsMark = this.tools.length > 0 && !isModelKind(model);
+  }
 
-    const send = async (body: Json): Promise<FleetResponseOutcome> => observeSdkRequest(input,
-      { adapter: 'fleet', operation: 'fleet.responses', request: body, wireMessages: fleetHistory(input.messages, input.ephemeralTailCount) },
+  async answer(): Promise<CompletionResult> {
+    const { input, machine, turn, handoffs } = this;
+    try {
+      await this.untilWhole(await this.begin());
+      turn.closeSteps();
+      const answer = turn.answer(this.runInfo(this.mark ? this.mark.toolsOff : isModelKind(input.model) && !this.tools.length ? 'older-machine' : undefined));
+      const handoffCalls: OpenAI.ChatCompletionMessageFunctionToolCall[] = handoffs.map(handoff => ({
+        id: handoff.id, type: 'function', function: { name: handoff.name, arguments: JSON.stringify(handoff.args) },
+      }));
+      if (handoffCalls.length) turn.handoff(handoffCalls);
+      if (this.state) this.state.linkedAsk = undefined;
+      return { completion: this.completion(answer, handoffCalls), transcript: turn.transcript, liveMessageId: turn.segmentId, contextUsage: this.mark?.contextUsage ?? null };
+    } catch (error) {
+      if (!isParkAbortSignal(input.signal)) this.breakOff(error);
+      throw error;
+    }
+  }
+
+  /** The chat keeps what came. What that machine still works on is waited for when the person lets the chat go on, or stopped there. */
+  private breakOff(error: unknown): void {
+    const { input: { signal }, machine, turn, state, mark } = this;
+    const code = !signal?.aborted && error instanceof FleetModelError ? error.text.code : undefined;
+    const isOver = code !== undefined && OVER.has(code);
+    const goesOnLater = code !== undefined && !isOver && this.runThere !== undefined && !this.isOtherAiChosen;
+    if (state && !goesOnLater) state.linkedAsk = undefined;
+    if (this.runThere && !goesOnLater && !isOver) void stopLinkedRun(machine.id, this.runThere);
+    if (signal?.aborted) return;
+    turn.breakOff(this.runInfo(code === 'waits-there' ? (mark?.status === 'paused' ? 'paused' : 'awaiting-approval') : code && NOTICES[code]));
+  }
+
+  /** What became of the question from before a restart, else a new question. */
+  private async begin(): Promise<FleetResponseOutcome> {
+    const { open } = this;
+    if (!open) return this.ask(this.question({ input: this.history }));
+    try {
+      return await this.ask(open.previous ? undefined : this.question({ input: this.history }), open);
+    } catch (error) {
+      if (!open.previous || !(error instanceof FleetModelError) || error.code !== FLEET_ASK_NOT_KNOWN) throw error;
+      return this.hearAgain(open.previous);
+    }
+  }
+
+  /** A question that machine has answered before, but not to its end. */
+  private hearAgain(id: string): Promise<FleetResponseOutcome> {
+    return this.ask(undefined, { id, isKept: true });
+  }
+
+  private question(rest: Json): Json {
+    return { ...this.base, ...(this.tools.length ? { tools: this.tools, parallel_tool_calls: true } : {}), ...rest };
+  }
+
+  private async ask(body: Json | undefined, asked?: Pick<LinkedAsk, 'id' | 'isKept'>): Promise<FleetResponseOutcome> {
+    const { input, machine, state } = this;
+    const id = asked?.id ?? newAskNumber();
+    this.isKept = asked?.isKept === true;
+    if (state && !asked) await this.keep(id, body?.previous_response_id as string | undefined);
+    const outcome = await askUntilEnded({
+      machine, id, body, isAsked: asked !== undefined, isKept: this.isKept, isAgent: !isModelKind(input.model),
+      signal: input.signal, waits: input.keepTrying !== false,
+      send: (number, question, heard) => this.send(number, question, heard),
+      news: () => this.turn.news,
+      onKept: () => {
+        this.isKept = true;
+        if (state?.linkedAsk) state.linkedAsk.isKept = true;
+      },
+      onReachable: isReachable => input.onSessionEvent?.({ kind: FLEET_UNREACHABLE_STATUS, state: isReachable ? 'back' : 'waiting', app: machine.name }),
+      whileAway: () => { if (this.isOtherAiChosen) throw this.unreachable(); },
+    });
+    if (outcome.failure || outcome.status === 'failed') throw this.failed(outcome);
+    if (!outcome.usage) return outcome;
+    this.used.reported = true;
+    this.used.input += outcome.usage.input;
+    this.used.output += outcome.usage.output;
+    this.used.cached += outcome.usage.cached;
+    return outcome;
+  }
+
+  private keep(id: string, previous: string | undefined): Promise<void> {
+    const { input, machine, after, handoffs } = this;
+    return keepLinkedAsk(this.state!, {
+      id, machineId: machine.id, modelId: input.model.id, nodeId: input.nodeId!, ...(previous ? { previous } : {}), ...(after ? { after } : {}),
+      ...(handoffs.length ? { handoffs: [...handoffs] } : {}),
+    });
+  }
+
+  private send(id: string, body: Json | undefined, heard: () => void): Promise<FleetResponseOutcome> {
+    const { input, machine, turn, base } = this;
+    const { signal } = input;
+    const wasRunning = this.runThere;
+    const request: Json = { ...(body ?? base), metadata: { ...base.metadata as Json, [FLEET_ASK_METADATA]: id } };
+    turn.hear(id);
+    this.runThere = id;
+    return observeSdkRequest(input,
+      { adapter: 'fleet', operation: 'fleet.responses', request, wireMessages: fleetHistory(input.messages, input.ephemeralTailCount) },
       async () => {
-        const ask = () => patientFetch(`${localOrigin()}/api/fleet/machines/${machineId}/v1/responses`, {
+        const ask = () => patientFetch(`${localOrigin()}/api/fleet/machines/${machine.id}/v1/responses`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json', accept: 'text/event-stream', authorization: `Bearer ${apiKey}` },
-          body: JSON.stringify(body),
+          headers: { 'content-type': 'application/json', accept: 'text/event-stream', authorization: `Bearer ${this.apiKey}` },
+          body: JSON.stringify(request),
           ...(signal ? { signal } : {}),
+        }).catch(() => {
+          signal?.throwIfAborted();
+          throw this.unreachable();
         });
         let response = await ask();
         let refusal = response.ok ? undefined : await refusalOf(response);
         if (refusal?.code === 'NOT_USED_HERE') {
           const { renewKeyOfModel } = await import('@/backend/services/fleet/use');
-          apiKey = await renewKeyOfModel(machineId, model.id);
+          this.apiKey = await renewKeyOfModel(machine.id, input.model.id);
           response = await ask();
           refusal = response.ok ? undefined : await refusalOf(response);
         }
-        if (refusal) throw this.refusal(response.status, refusal, machine, tools.length > 0);
-        waitingThere = undefined;
+        if (refusal) {
+          await linkedMachine(machine.id);
+          if (body && (refusal.isUndelivered || !refusal.fleetProblem)) this.runThere = wasRunning;
+          throw this.refusal(response.status, refusal);
+        }
+        heard();
         const outcome = await readFleetResponse(response, {
           onText: text => turn.text(text),
           onStepCalls: calls => turn.machineSteps(calls),
-          onStepResult: (id, output, failed, dropped) => turn.machineResult(id, output, failed, dropped),
-        }, { stopUnmarked: needsMark });
+          onStepResult: (stepId, output, failed, dropped) => turn.machineResult(stepId, output, failed, dropped),
+        }, { stopUnmarked: this.needsMark });
         signal?.throwIfAborted();
-        if (outcome.unmarked) throw this.needsUpdate(machine);
+        if (outcome.unmarked) throw this.needsUpdate();
+        this.runThere = outcome.responseId ?? id;
+        this.mark = outcome.mark ?? this.mark;
         return outcome;
       });
-    const continueWith = async (responseId: string | undefined, items: Json[], wholeTurn: Json[] | null): Promise<FleetResponseOutcome> => {
-      if (!responseId) return send({ ...base, input: wholeTurn ?? items });
-      try {
-        return await send({ ...base, previous_response_id: responseId, input: items });
-      } catch (error) {
-        if (!(error instanceof FleetModelError) || !SEND_WHOLE_TURN.has(error.code) || !wholeTurn) throw error;
-        return send({ ...base, input: wholeTurn });
-      }
-    };
+  }
 
-    try {
-      let outcome = await send({ ...base, input: history });
-      for (;;) {
-        mark = outcome.mark ?? mark;
-        count(outcome);
-        if (outcome.failure || outcome.status === 'failed') throw this.failed(outcome, machine);
-        if (!outcome.ended) break;
-        if (outcome.functionCalls.length) {
-          waitingThere = outcome.responseId;
-          const calls = outcome.functionCalls.map(call => ({ ...call, name: toolNames.providerToCanonical.get(call.name) ?? call.name }));
-          const outputs = await this.runCallerCalls(input, turn, calls, handoffs, signal);
-          turnItems.push(...outcome.functionCalls.map(call => ({ type: 'function_call', call_id: call.callId, name: call.name, arguments: call.arguments })), ...outputs);
-          outcome = await continueWith(outcome.responseId, outputs, [...history, ...turnItems]);
-          continue;
-        }
-        if (outcome.approvals.length && input.requestToolApproval && mark) {
-          waitingThere = outcome.responseId;
-          const answers = await this.askApprovals(input, outcome.approvals, { id: machineId, name: machineName });
-          if (!answers) {
-            waitingThere = undefined;
-            break;
-          }
-          outcome = await continueWith(outcome.responseId, answers, null).catch(error => {
-            if (error instanceof FleetModelError && SEND_WHOLE_TURN.has(error.code)) {
-              throw new FleetModelError(`${machineName} no longer waits for this approval. Send your message again to ask once more.`,
-                { code: 'approval-gone', machineId, machineName }, 409, 'fleet_approval_gone');
-            }
-            throw error;
-          });
-          continue;
-        }
-        break;
+  /** Goes on with the run there until its last word. */
+  private async untilWhole(first: FleetResponseOutcome): Promise<void> {
+    const { input, machine, turnItems, toolNames } = this;
+    for (let outcome = first; ;) {
+      if (outcome.functionCalls.length) {
+        const outputs = await this.runCallerCalls(outcome.functionCalls.map(call => ({ ...call, name: toolNames.providerToCanonical.get(call.name) ?? call.name })));
+        turnItems.push(...outcome.functionCalls.map(call => ({ type: 'function_call', call_id: call.callId, name: call.name, arguments: call.arguments })), ...outputs);
+        outcome = await this.goOnWith(outcome.responseId, outputs, [...this.history, ...turnItems]);
+        continue;
       }
-      if (outcome.ended && needsMark && !mark) throw this.needsUpdate(machine);
-      turn.closeSteps();
-      const notice: FleetRunNotice | undefined = !outcome.ended ? 'cut-off'
-        : !mark ? (isModelKind(model) && !tools.length ? 'older-machine' : undefined)
-          : mark.toolsOff ?? howTheRunEnded(mark.status);
-      const fleetRun: FleetRunInfo = {
-        machineId,
-        machineName,
-        ...(mark?.conversationId ? { conversationId: mark.conversationId } : {}),
-        ...(notice ? { notice } : {}),
-      };
-      const answer = turn.answer(fleetRun);
-      const handoffCalls: OpenAI.ChatCompletionMessageFunctionToolCall[] = handoffs.map(handoff => ({
-        id: handoff.id, type: 'function', function: { name: handoff.name, arguments: JSON.stringify(handoff.args) },
-      }));
-      if (handoffCalls.length) turn.handoff(handoffCalls);
-      const completion: OpenAI.Chat.Completions.ChatCompletion = {
-        id: `fleet_${uuidv4()}`,
-        object: 'chat.completion',
-        created: Math.floor(Date.now() / 1000),
-        model: model.name,
-        choices: [{
-          index: 0, finish_reason: handoffCalls.length ? 'tool_calls' : 'stop', logprobs: null,
-          message: { role: 'assistant', content: answer || null, refusal: null, ...(handoffCalls.length ? { tool_calls: handoffCalls } : {}) },
-        }],
-      };
-      if (used.reported) {
-        completion.usage = {
-          prompt_tokens: used.input, completion_tokens: used.output, total_tokens: used.input + used.output,
-          prompt_tokens_details: { cached_tokens: used.cached },
-        };
+      const answers = outcome.approvals.length && input.requestToolApproval && this.mark ? await this.askApprovals(outcome.approvals) : null;
+      if (answers) {
+        outcome = await this.goOnWith(outcome.responseId, answers, null);
+        continue;
       }
-      return { completion, transcript: turn.transcript, liveMessageId: turn.segmentId, contextUsage: mark?.contextUsage ?? null };
-    } catch (error) {
-      if (waitingThere) await this.cancelThere(machineId, waitingThere, apiKey);
-      throw error;
+      if (this.needsMark && !this.mark) throw this.needsUpdate();
+      const status = this.mark?.status;
+      if (status === 'stopped') throw unfinishedRun('stopped-there', machine);
+      if (status === 'paused' || status === 'awaiting_tool_approval') throw unfinishedRun('waits-there', machine);
+      return;
     }
   }
 
-  /** Runs the calls of this chat's tools one after the other and records each as a step here. */
-  private async runCallerCalls(
-    input: CompletionInput,
-    turn: FleetTurn,
-    calls: readonly FleetFunctionCall[],
-    handoffs: Array<{ id: string; name: string; args: Record<string, unknown> }>,
-    signal: AbortSignal | undefined,
-  ): Promise<Json[]> {
-    const runSignal = signal ?? new AbortController().signal;
+  /** `wholeTurn`: what is sent when that machine no longer knows the response, unless it could then do again what it has done. */
+  private async goOnWith(responseId: string | undefined, items: Json[], wholeTurn: Json[] | null): Promise<FleetResponseOutcome> {
+    const { machine, isKept } = this;
+    if (!responseId) return this.ask(this.question({ input: wholeTurn ?? items }));
+    try {
+      return await this.ask(this.question({ previous_response_id: responseId, input: items }));
+    } catch (error) {
+      if (!(error instanceof FleetModelError)) throw error;
+      if (error.text.code === 'approval-gone' && isKept) return this.hearAgain(responseId);
+      if (!SEND_WHOLE_TURN.has(error.code)) throw error;
+      if (!wholeTurn) {
+        throw new FleetModelError(`${machine.name} no longer waits for this approval. Send your message again to ask once more.`,
+          { code: 'approval-gone', machineId: machine.id, machineName: machine.name }, 409, 'fleet_approval_gone');
+      }
+      if (this.turn.hasMachineSteps) throw unfinishedRun('run-gone', machine);
+      return this.ask(this.question({ input: wholeTurn }));
+    }
+  }
+
+  /** Runs the calls of this chat's tools one after the other and records each as a step here. One that has its result from before is not run again. */
+  private async runCallerCalls(calls: readonly FleetFunctionCall[]): Promise<Json[]> {
+    const { input, turn, handoffs } = this;
+    const runSignal = input.signal ?? new AbortController().signal;
     const steps = calls.filter(call => !isHandoffToolName(call.name));
     if (steps.length) {
       turn.step(steps.map(call => {
@@ -497,26 +432,34 @@ export class FleetAdapter implements CompletionAdapter {
     }
     const outputs: Json[] = [];
     for (const call of calls) {
-      const outcome = await runCallerTool(input, call, runSignal);
-      if (outcome.handoff) handoffs.push({ id: call.callId, ...outcome.handoff });
-      else turn.result(call.callId, outcome.recorded, { ...(outcome.ui ? { ui: outcome.ui } : {}), ...(outcome.failed ? { toolFailed: true } : {}) });
-      outputs.push({ type: 'function_call_output', call_id: call.callId, output: outcome.output });
+      const known = turn.resultOf(call.callId);
+      let output: unknown = known ? toolResultModelText(textOf(known.content)) : HANDING_OFF;
+      if (!known && !handoffs.some(({ id }) => id === call.callId)) {
+        const outcome = await runCallerTool(input, call, runSignal);
+        if (outcome.handoff) handoffs.push({ id: call.callId, ...outcome.handoff });
+        else turn.result(call.callId, outcome.recorded, { ...(outcome.ui ? { ui: outcome.ui } : {}), ...(outcome.failed ? { toolFailed: true } : {}) });
+        output = outcome.output;
+      }
+      outputs.push({ type: 'function_call_output', call_id: call.callId, output });
     }
     return outputs;
   }
 
   /**
    * Asks a person in this chat for each approval the run on the other machine waits for. Only a person answers
-   * these: the level of this chat covers the tools that run here, never the other
-   * machine's. Null when nobody here can be asked: the run there keeps waiting, and its own chat can answer.
+   * these: the level of this chat covers the tools that run here, never the other machine's. Null when nobody here can
+   * be asked: the run there keeps waiting, and its own chat can answer.
    */
-  private async askApprovals(input: CompletionInput, requests: readonly FleetApprovalRequest[], machine: { id: string; name: string }): Promise<Json[] | null> {
+  private async askApprovals(requests: readonly FleetApprovalRequest[]): Promise<Json[] | null> {
+    const { input, machine, turn } = this;
     const answers: Json[] = [];
     for (const request of requests) {
       const name = `${request.name} · ${machine.name}`;
       const toolCallId = toolCallOfApprovalRequest(request.id);
-      const decision = await input.requestToolApproval!({
-        id: request.stepId ?? request.id, name, offeredAs: name, args: argumentsOf(request.arguments),
+      const callId = request.stepId ?? request.id;
+      const refusedBefore = refusalIn(textOf(turn.resultOf(callId)?.content));
+      const decision = refusedBefore ? { approved: false, ...refusedBefore } : await input.requestToolApproval!({
+        id: callId, name, offeredAs: name, args: argumentsOf(request.arguments),
         asks: { tool: request.name, reason: 'machine', about: machine.name },
         ...(toolCallId ? { standsFor: { machineId: machine.id, toolCallId } } : {}),
       }).catch((error: unknown) => {
@@ -529,34 +472,86 @@ export class FleetAdapter implements CompletionAdapter {
     return answers;
   }
 
+  private get isOtherAiChosen(): boolean {
+    return this.state !== undefined && isOtherAiChosen(this.state);
+  }
+
+  private runInfo(notice: FleetRunNotice | undefined): FleetRunInfo {
+    const { machine, mark } = this;
+    return {
+      machineId: machine.id,
+      machineName: machine.name,
+      ...(mark?.conversationId ? { conversationId: mark.conversationId } : {}),
+      ...(notice ? { notice } : {}),
+    };
+  }
+
+  private completion(answer: string, handoffCalls: OpenAI.ChatCompletionMessageFunctionToolCall[]): OpenAI.Chat.Completions.ChatCompletion {
+    const { used } = this;
+    return {
+      id: `fleet_${uuidv4()}`,
+      object: 'chat.completion',
+      created: Math.floor(Date.now() / 1000),
+      model: this.input.model.name,
+      choices: [{
+        index: 0, finish_reason: handoffCalls.length ? 'tool_calls' : 'stop', logprobs: null,
+        message: { role: 'assistant', content: answer || null, refusal: null, ...(handoffCalls.length ? { tool_calls: handoffCalls } : {}) },
+      }],
+      ...(used.reported ? {
+        usage: {
+          prompt_tokens: used.input, completion_tokens: used.output, total_tokens: used.input + used.output,
+          prompt_tokens_details: { cached_tokens: used.cached },
+        },
+      } : {}),
+    };
+  }
+
+  private unreachable(): FleetModelError {
+    const { id: machineId, name: machineName } = this.machine;
+    const said = `${machineName} cannot be reached right now.`;
+    return new FleetModelError(said, { code: 'fleet-problem', problem: 'PEER_UNREACHABLE', machineId, machineName, said }, 502, 'PEER_UNREACHABLE');
+  }
+
   /** An older machine that cannot run the tools this chat offers says so, instead of answering without them. */
-  private needsUpdate(machine: MachineThere, status?: number): FleetModelError {
-    return new FleetModelError(`${machine.name} needs FLUJO ${FLEET_CALLER_TOOLS_SINCE} or newer for tools; update it on the page Machines.`,
-      { code: 'needs-update', machineId: machine.id, machineName: machine.name, version: FLEET_CALLER_TOOLS_SINCE }, status, 'fleet_machine_needs_update_for_tools');
+  private needsUpdate(status?: number): FleetModelError {
+    const { id: machineId, name: machineName } = this.machine;
+    return new FleetModelError(`${machineName} needs FLUJO ${FLEET_CALLER_TOOLS_SINCE} or newer for tools; update it on the page Machines.`,
+      { code: 'needs-update', machineId, machineName, version: FLEET_CALLER_TOOLS_SINCE }, status, 'fleet_machine_needs_update_for_tools');
   }
 
-  private refusal(status: number, refusal: Refusal, machine: MachineThere, offeredTools: boolean): FleetModelError {
-    if (refusal.code === OLDER_MACHINE_TOOL_REFUSAL && offeredTools) return this.needsUpdate(machine, status);
+  private refusal(status: number, refusal: Refusal): FleetModelError {
+    const { id: machineId, name: machineName, flujoVersion } = this.machine;
+    if (refusal.code === OLDER_MACHINE_TOOL_REFUSAL && this.tools.length > 0) return this.needsUpdate(status);
     if (status === 404 && !refusal.code) {
-      return new FleetModelError(`${machine.name} runs FLUJO ${machine.flujoVersion ?? 'in an older version'}, which cannot run models for other machines. Update it on the page Machines.`,
-        { code: 'too-old', machineId: machine.id, machineName: machine.name }, status, 'fleet_machine_too_old');
+      return new FleetModelError(`${machineName} runs FLUJO ${flujoVersion ?? 'in an older version'}, which cannot run models for other machines. Update it on the page Machines.`,
+        { code: 'too-old', machineId, machineName }, status, 'fleet_machine_too_old');
     }
-    return new FleetModelError(refusal.said || `${machine.name} answered with status ${status}.`, errorTextOf(refusal, machine), status, refusal.code);
+    return new FleetModelError(refusal.said || `${machineName} answered with status ${status}.`, errorTextOf(refusal, this.machine), status, refusal.code, refusal.isUndelivered);
   }
 
-  private failed(outcome: FleetResponseOutcome, { id: machineId, name: machineName }: MachineThere): FleetModelError {
+  private failed(outcome: FleetResponseOutcome): FleetModelError {
+    const { id: machineId, name: machineName } = this.machine;
     const { code, message = '' } = outcome.failure ?? {};
     const said = code === FLEET_RUN_FAILED.code || message === FLEET_RUN_FAILED.message ? '' : message.replace(MODEL_FAILURE_PREFIX, '');
     return new FleetModelError(said || `${machineName} stopped with an error before it answered.`,
       { code: 'run-failed', machineId, machineName, ...(said ? { said } : {}) }, undefined, code);
   }
+}
 
-  /** Stop while the other machine waits for this one: its kept response is cancelled, so its run stops there too. */
-  private async cancelThere(machineId: string, responseId: string, apiKey: string): Promise<void> {
-    await patientFetch(`${localOrigin()}/api/fleet/machines/${machineId}/v1/responses/${encodeURIComponent(responseId)}/cancel`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${apiKey}` },
-      signal: AbortSignal.timeout(CANCEL_WAIT_MS),
-    }).then(response => response.body?.cancel()).catch(() => undefined);
+export class FleetAdapter implements CompletionAdapter {
+  createStreamCompletion(input: CompletionInput): Promise<CompletionResult> {
+    return this.createCompletion(input);
+  }
+
+  async createCompletion(input: CompletionInput): Promise<CompletionResult> {
+    const refused = fleetModelRefusal(input);
+    if (refused) throw refused;
+    const machineId = fleetMachineOf(input.model);
+    if (!machineId) {
+      throw new FleetModelError('This model does not say which machine it runs on. Use it again on the page Machines.', { code: 'no-machine' }, 400);
+    }
+    const machine = await linkedMachine(machineId);
+    assertEveryToolCanRun(input);
+    return new FleetTalk(input, machine).answer();
   }
 }

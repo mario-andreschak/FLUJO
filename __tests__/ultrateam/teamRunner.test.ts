@@ -65,7 +65,7 @@ import {
   isUltrateamLive, pauseUltrateam, resumeUltrateam, stopUltrateam, ultrateamFleetSummary, ultrateamToolSetName,
 } from '@/backend/services/ultrateam/teamRunner';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
-import { viewUltrateam } from '@/backend/services/ultrateam/teamView';
+import { latestTeamMessages, viewUltrateam } from '@/backend/services/ultrateam/teamView';
 import { isToolSetRegistered } from '@/backend/execution/flow/toolSets';
 import { clearPendingApprovals, listLiveApprovals, listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
@@ -1136,6 +1136,8 @@ describe('the Ultrateam runner (#1706)', () => {
       id: 'ultrateam-message-team-d-m1', kind: 'message', senderConversationId: 'c-ana', content: expect.stringMatching(/\(question\) Which style\?[\s\S]*team_message \(teamId team-d, recipient ana, replyTo m1\)/),
     }));
     expect(board.supervisorCalls).toContainEqual(['factory_inbox', { markRead: ['m1'] }]);
+    expect(await latestTeamMessages('team-d')).toMatchObject([{ from: 'ana', to: 'root', text: 'Which style?' }]);
+    expect(JSON.stringify(await viewUltrateam(records.get('team-d')!))).not.toContain('Which style?');
     await stopUltrateam('team-d');
   });
 });

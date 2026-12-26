@@ -14,6 +14,7 @@ import {
   pumpPersonaFlowDispatches,
 } from '@/backend/services/enduringAgents';
 import { buildMemoryMaintenancePlan } from '@/backend/services/enduringAgents/memoryMaintenance';
+import { listPersonaActivities } from '@/backend/services/enduringAgents/store';
 import { ensureTestRole, TEST_ROLE_VERSION_ID } from '../enduringAgents/fixtures/personaFactory';
 import { ChatsWithAis } from '../helpers/chatsWithAis';
 import { waitUntil } from '../helpers/waitFor';
@@ -74,6 +75,24 @@ it('answers between others, with the whole talk before it, and remembers its own
   const state = await saved('mixed');
   expect(isAnsweredByPersona(state)).toBe(false);
   expect(isPersonaOwnedConversationState(state)).toBe(true);
+});
+
+it('gets a name for its chat from its AI, which it neither remembers nor counts as its own work', async () => {
+  const kim = await newPersona('Kim');
+  await chats.newChat('named', { title: 'New Conversation' });
+  await chats.setup('named', { answerer: memory(kim) });
+  await chats.ask('named', 'Hello Kim', { personaId: kim });
+  await waitUntil(async () => (await saved('named')).title === 'A chat with AIs', { waitingFor: 'the name of the chat' });
+
+  await pumpPersonaFlowDispatches(kim);
+  const lookingBack = 'maintenance';
+  expect((await listPersonaActivities(kim)).filter(({ kind }) => kind !== lookingBack)).toHaveLength(1);
+  const plan = await buildMemoryMaintenancePlan({
+    sourceDispatchId: 'dispatch', sourceActivityId: 'activity', sourceKind: 'chat', conversationId: 'named', personaId: kim,
+  });
+  expect(plan?.evidence.map(({ content }) => content)).toEqual(['Hello Kim', 'Answer of two']);
+  await chats.ask('named', 'And now?', { personaId: kim });
+  expect((await saved('named')).title).toBe('A chat with AIs');
 });
 
 it('leaves no trace of itself when it is deleted, and the chat goes on', async () => {

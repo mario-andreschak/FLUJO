@@ -8,9 +8,12 @@ person can clear up, and lets a lock go between two tries.
 
 An answer goes on too: what a chat has said so far waits in memory (`saveChatLater`, `linesNotSaved`), and an agent with
 memory keeps its right to work, which only another owner can take. Nothing may turn a failed save into a failed answer.
+Stop and "Put away" in a chat count at once as well (`savedNowOrLater`).
 
 Enforced by:
 - `__tests__/storage/heldRecords.test.ts`
 - `__tests__/scheduler/schedulerService.test.ts`
 - `__tests__/flow/workflowEngine.test.ts`
 - `__tests__/chat/fullDiskWhileAnswering.test.ts`
+- `__tests__/chat/answerOnFullDisk.test.ts`
+- `__tests__/chat/endedChat.test.ts`

@@ -36,7 +36,6 @@ const team = (createdAt: number): UltrateamView => ({
   tasks: ['Look', 'Build', 'Check'].map(title => ({
     taskId: title, title, assignee: 'builder', reviewer: 'reviewer', status: 'done', column: 'done',
   })),
-  messages: [],
 });
 
 /** Everything the AI and the person did that is more than text. Nothing waits. */

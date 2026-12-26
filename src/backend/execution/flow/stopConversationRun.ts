@@ -2,18 +2,22 @@ import { getConversationStates } from '@/backend/execution/flow/conversationStat
 import type { SharedState } from '@/backend/execution/flow/types';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import type { StorageKey } from '@/shared/types/storage';
-import { listPendingToolCalls, clearPendingApprovals } from '@/backend/execution/flow/toolApprovalRegistry';
+import { clearPendingApprovals } from '@/backend/execution/flow/toolApprovalRegistry';
 import { cancelAllToolCalls } from '@/backend/execution/flow/toolCancelRegistry';
 import { clearPendingQuestions } from '@/backend/services/questionRegistry';
 import { clearPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
-import { repairDanglingToolCalls, appendRawForState } from '@/backend/execution/flow/conversationLog';
+import { appendRawForState } from '@/backend/execution/flow/conversationLog';
+import { answerStoppedCalls } from '@/backend/execution/flow/stoppedCalls';
+import { CallStopped } from '@/shared/utils/stoppedCall';
 import { stopStart } from '@/backend/execution/flow/chatDelivery';
 import { holdMessages } from '@/backend/execution/flow/chatOutbox';
 import { abortConversationRuns } from '@/backend/execution/flow/cancellationCoordinator';
 import { clearSteeringInbox } from '@/backend/execution/flow/steeringInbox';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { commitRecoveryTransition, setRecoveryTransition } from '@/backend/execution/flow/recoveryCheckpoint';
+import { letGoOfLinkedWork } from '@/backend/execution/flow/linkedAsk';
+import { savedNowOrLater } from '@/backend/execution/flow/saveChatLater';
 import { syncHumanTaskEntry, updateHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex';
 import { dropWaitingChildSteps } from '@/backend/services/humanTasks/dropHumanTask';
 import { delegatedHumanTasks } from '@/backend/execution/flow/humanTask';
@@ -49,6 +53,7 @@ async function endStandingRun(state: SharedState, askingHelpers: ReturnType<type
   // A cancelled run's Human step can no longer be answered, and a saved answer
   // that was not used yet must never continue it.
   const cancelledStep = state.humanTask;
+  letGoOfLinkedWork(state);
   state.humanTask = undefined;
   if (cancelledStep) {
     await syncHumanTaskEntry(() => updateHumanTaskEntry(cancelledStep.requestId, {
@@ -107,12 +112,12 @@ export async function stopConversationRun(
   // state. The legacy isCancelled flag remains the cooperative abort signal;
   // recovery metadata distinguishes this from provider/tool failure.
   log.info(`Persisting cancellation transition for conversation`, { requestId, conversationId });
-  await commitRecoveryTransition(storageKey, sharedState, 'cancelled', {
+  await savedNowOrLater(conversationId, commitRecoveryTransition(storageKey, sharedState, 'cancelled', {
     ...STOPPED_BY_PERSON, cancellationRequestedAt: Date.now(),
-  }, executionEventBus.emitterFor(conversationId));
+  }, executionEventBus.emitterFor(conversationId)));
   log.info(`Setting cancellation flag for conversation`, { requestId, conversationId });
   sharedState.isCancelled = true;
-  if (sharedState.meetingRoom) abortConversationRuns(conversationId, new Error(STOPPED_BY_PERSON.failure.message));
+  if (sharedState.meetingRoom) abortConversationRuns(conversationId, new CallStopped('person'));
   if (endedBy === 'stop') void stopStart(conversationId);
   stopWaitingRuns(conversationId);
   const askingHelpers = dropPendingInputs(sharedState);
@@ -136,11 +141,8 @@ export async function stopConversationRun(
   // blocked inside canUseTool. Reject every pending call so the adapter
   // unblocks; the run loop then observes isCancelled and terminates itself
   // (emitting its own run:done), so no state finalization is needed here.
-  const hadLiveApprovals = listPendingToolCalls(conversationId).length > 0;
-  if (hadLiveApprovals) {
-    log.info(`Rejecting live in-request tool approvals on cancel`, { requestId, conversationId });
-    clearPendingApprovals(conversationId);
-  }
+  const isWorking = isConversationExecutionLocked(conversationId);
+  const endsItself = clearPendingApprovals(conversationId) && isWorking;
 
   // 3b. Parked runs (pause/resume tool approval, debug pause) have NO live
   // loop that could ever observe the flag — without finalizing here the
@@ -149,10 +151,7 @@ export async function stopConversationRun(
   // loop's own cancellation outcome (status 'error' + cancelled message).
   // The same holds for a conversation that still says 'running' while no run
   // of this process works on it: its run ended without saying so (#1802).
-  const runEndedSilently = sharedState.status === 'running' && !isConversationExecutionLocked(conversationId);
-  const wasParked =
-    !hadLiveApprovals &&
-    (sharedState.status === 'awaiting_tool_approval' || sharedState.status === 'paused_debug' || runEndedSilently);
+  const wasParked = !endsItself && isUnderWay(sharedState) && !(sharedState.status === 'running' && isWorking);
   if (wasParked) {
     log.info(`Finalizing parked conversation on cancel`, { requestId, conversationId, parkedStatus: sharedState.status });
     await endStandingRun(sharedState, askingHelpers);
@@ -162,7 +161,7 @@ export async function stopConversationRun(
     // result for each dangling call and fold it into the append-only log so
     // the conversation is left well-formed and the repair is auditable.
     try {
-      const repaired = repairDanglingToolCalls(sharedState, 'Tool execution cancelled by user before it finished.');
+      const repaired = answerStoppedCalls(sharedState);
       if (repaired.length) {
         log.info(`Synthesized ${repaired.length} tool result(s) for cancelled parked run`, { requestId, conversationId });
         await appendRawForState(sharedState, repaired.map(m => ({ type: 'message', message: m })));
@@ -177,7 +176,7 @@ export async function stopConversationRun(
   // 4. Save updated state (both memory and storage)
   getConversationStates().set(conversationId, sharedState); // Update memory map
   try {
-    await persistConversationState(storageKey, sharedState); // Save to storage (trace stripped)
+    await savedNowOrLater(conversationId, persistConversationState(storageKey, sharedState)); // Save to storage (trace stripped)
     log.info(`Saved updated state after setting cancel flag`, { requestId, conversationId });
   } catch (saveError) {
     log.error(`Failed to save cancelled state`, { requestId, conversationId, saveError });

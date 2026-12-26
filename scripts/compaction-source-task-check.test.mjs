@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { assertSingleCompletedProviderCall, parseAnthropicReply, parseProviderResponse, withoutSentLine } from './compaction-source-task-check.mjs';
-import { clockLine, withFlujoLines } from '../src/backend/execution/flow/messageClock.ts';
+import { clockLine, withFlujoLines } from '../src/utils/shared/ownLines.ts';
 
 test('preserves a failed SSE terminal envelope and its provider error', () => {
   const error = { code: 'server_error', message: 'Service temporarily overloaded' };

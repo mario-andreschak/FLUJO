@@ -60,7 +60,7 @@ describe('resumed Subflow transcript recovery', () => {
       { ...message('result-a', 'tool', 'one'), tool_call_id: 'a' } as FlujoChatMessage,
     ]);
     loadState.mockResolvedValue(parallel);
-    await expect(prepareResumedSessionTranscript({ conversationId: 'conversation-1', childFlowId: 'child', inputMode: 'resume' }))
+    await expect(prepareResumedSessionTranscript({ conversationId: 'conversation-1', runId: 'run-1', childFlowId: 'child', inputMode: 'resume' }))
       .resolves.toEqual({ kind: 'valid', state: parallel, summarized: false, trimmedTurns: 0 });
     expect(replaceTranscript).not.toHaveBeenCalled();
   });
@@ -69,7 +69,7 @@ describe('resumed Subflow transcript recovery', () => {
     loadState.mockResolvedValue(undefined);
 
     await expect(prepareResumedSessionTranscript({
-      conversationId: 'missing',
+      conversationId: 'missing', runId: 'run-1',
       childFlowId: 'child',
       inputMode: 'resume',
     })).resolves.toEqual({ kind: 'recovery', reason: 'missing' });
@@ -83,7 +83,7 @@ describe('resumed Subflow transcript recovery', () => {
     ]));
 
     const result = await prepareResumedSessionTranscript({
-      conversationId: 'conversation-1',
+      conversationId: 'conversation-1', runId: 'run-1',
       childFlowId: 'child',
       inputMode: 'resume',
     });
@@ -103,7 +103,7 @@ describe('resumed Subflow transcript recovery', () => {
     summarize.mockResolvedValue('');
 
     const result = await prepareResumedSessionTranscript({
-      conversationId: 'conversation-1',
+      conversationId: 'conversation-1', runId: 'run-1',
       childFlowId: 'child',
       inputMode: 'summary',
       sessionTurnCap: 1,

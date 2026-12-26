@@ -157,6 +157,7 @@ export async function prepareResumedSessionTranscript(input: {
   inputMode: 'resume' | 'summary' | undefined;
   sessionTurnCap?: number;
   nodeId?: string;
+  runId: string | undefined;
   executionAuthority?: FlowExecutionAuthority;
 }): Promise<SessionTranscriptPreparation> {
   const state = await loadConversationState(input.conversationId);
@@ -183,6 +184,7 @@ export async function prepareResumedSessionTranscript(input: {
           modelId,
           messages,
           prompt,
+          input.runId,
           input.executionAuthority,
         ),
       });

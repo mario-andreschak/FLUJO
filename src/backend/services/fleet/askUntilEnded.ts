@@ -1,0 +1,129 @@
+// One question to an AI or agent of a linked machine, until that machine has said how it ended: also when the line
+// breaks, that machine is off for a while, or this FLUJO was closed meanwhile (docs/features/fleet.md).
+import { setTimeout as pause } from 'node:timers/promises';
+import { v4 as uuidv4 } from 'uuid';
+import { tryAgainMs } from '@/backend/services/a2a/client';
+import type { FleetResponseOutcome } from '@/backend/services/model/adapters/fleetResponsesClient';
+import { FleetModelError, unfinishedRun } from '@/backend/services/model/adapters/fleetModelError';
+import { FLEET_ASK_NOT_KNOWN } from '@/shared/fleetModels';
+import { fleetReachability } from './client';
+import { endsByItself } from './errors';
+import { getLink } from './links';
+
+const LOOK_AGAIN_MS = 1_000;
+
+export const newAskNumber = (): string => `resp_${uuidv4().replace(/-/g, '')}`;
+
+export interface QuestionThere {
+  machine: { id: string; name: string };
+  /** Its number there. */
+  id: string;
+  /** Missing when only what became of an earlier question counts. */
+  body?: Record<string, unknown>;
+  /** It was asked before and may have arrived. */
+  isAsked?: boolean;
+  /** That machine keeps its run. */
+  isKept?: boolean;
+  /** An agent there, which always has its tools. */
+  isAgent: boolean;
+  /** Only an AI answers there, so it can be asked again and again. */
+  changesNothing?: boolean;
+  signal?: AbortSignal;
+  /** False: without that machine somebody else answers. */
+  waits: boolean;
+  /**
+   * Asks, or with no `body` only for what became of it, and reads the answer as far as it comes. That machine tells it
+   * from its beginning each time. Call `heard` as soon as it answers.
+   */
+  send(id: string, body: Record<string, unknown> | undefined, heard: () => void): Promise<FleetResponseOutcome>;
+  /** Grows with everything that was not known here before. */
+  news(): number;
+  onKept?(id: string): void;
+  onReachable(isReachable: boolean): void;
+  /** Throws when nobody waits any more. */
+  whileAway?(): void;
+}
+
+const isNoAnswer = (error: unknown): boolean => error instanceof FleetModelError && error.text.code === 'fleet-problem' && endsByItself(error.code) === true;
+
+/** A machine whose clock differs refuses a call before it looks at it, and only a person can set the clock. */
+const neverBegan = (error: unknown): boolean => error instanceof FleetModelError && (error.isUndelivered || error.code === 'CLOCK_SKEW');
+
+const isBusyThere = (error: unknown): boolean => error instanceof FleetModelError && error.text.code !== 'fleet-problem'
+  && error.status !== undefined && (error.status === 429 || error.status >= 500);
+
+/** Its person has to unlock it. */
+const isLockedThere = (error: unknown): boolean => error instanceof FleetModelError && error.status === 423;
+
+async function wasHeardSince(machineId: string, since: number): Promise<boolean> {
+  const link = await getLink(machineId);
+  const { lastSeenAt } = link ? fleetReachability(link) : {};
+  return lastSeenAt !== undefined && Date.parse(lastSeenAt) > since;
+}
+
+export async function askUntilEnded(question: QuestionThere): Promise<FleetResponseOutcome> {
+  const { machine, body, signal } = question;
+  let { id, isKept = false } = question;
+  let mayHaveArrived = question.isAsked === true;
+  let lastHeard: FleetResponseOutcome | undefined;
+  let failures = 0;
+  let isAway = false;
+  const heard = () => {
+    failures = 0;
+    if (isAway) question.onReachable(true);
+    isAway = false;
+  };
+  const rest = async (isThere: boolean) => {
+    const since = Date.now();
+    for (let left = tryAgainMs(failures); left > 0; left -= LOOK_AGAIN_MS) {
+      await pause(Math.min(left, LOOK_AGAIN_MS), undefined, { signal }).catch(() => signal?.throwIfAborted());
+      question.whileAway?.();
+      if (!isThere && await wasHeardSince(machine.id, since)) return;
+    }
+  };
+  for (let askedAnew = 0; ;) {
+    const known = question.news();
+    const onlyAsksAfterIt = mayHaveArrived && !question.changesNothing;
+    let isThere = false;
+    let isLocked = false;
+    try {
+      const outcome = await question.send(id, onlyAsksAfterIt ? undefined : body, heard);
+      if (outcome.ended) return outcome;
+      mayHaveArrived = true;
+      if (outcome.responseId) lastHeard = outcome;
+      if (outcome.mark?.kept && !isKept) {
+        isKept = true;
+        question.onKept?.(id);
+      }
+    } catch (error) {
+      signal?.throwIfAborted();
+      const isUnknown = error instanceof FleetModelError && error.code === FLEET_ASK_NOT_KNOWN;
+      if (onlyAsksAfterIt && error instanceof FleetModelError && (isUnknown || (error.status === 400 && error.text.code === 'refused'))) {
+        if (isKept) throw unfinishedRun('run-gone', machine);
+        const hadNoTools = lastHeard !== undefined && !question.isAgent && !lastHeard.mark?.conversationId;
+        if (!isUnknown && !hadNoTools) throw unfinishedRun('cut-off', machine);
+        if (!body) throw error;
+        mayHaveArrived = false;
+        if (lastHeard) {
+          id = newAskNumber();
+          lastHeard = undefined;
+          failures = askedAnew += 1;
+          await rest(true);
+        }
+        continue;
+      }
+      isLocked = isLockedThere(error);
+      isThere = isLocked || isBusyThere(error);
+      if (!isNoAnswer(error) && !(mayHaveArrived && isThere)) throw error;
+      if (!mayHaveArrived && !neverBegan(error)) mayHaveArrived = true;
+      else if (!mayHaveArrived && !question.waits) throw error;
+    }
+    if (question.news() > known) continue;
+    failures += 1;
+    if (failures > 1 && (!isThere || isLocked) && !isAway) {
+      isAway = true;
+      question.onReachable(false);
+    }
+    await rest(isThere);
+  }
+}

@@ -4,6 +4,7 @@
  */
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { SharedState } from '@/backend/execution/flow/types';
+import type { Model } from '@/shared/types/model';
 
 const mockStates = new Map<string, SharedState>();
 /** What a restart finds: the chats as they were last saved. */
@@ -28,7 +29,7 @@ jest.mock('@/backend/services/runResources', () => ({
   writeRunResource: async ({ conversationId, name }: { conversationId: string; name: string }) => ({ uri: `flujo://run/${conversationId}/${name}` }),
 }));
 
-import { buildWireContext, prepareNextFold, type WireContextDeps, type WireContextStep } from '@/backend/execution/flow/context/wireContext';
+import { buildWireContext, letRequestGoFirst, prepareNextFold, type WireContextDeps, type WireContextStep } from '@/backend/execution/flow/context/wireContext';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { nextTurn, waitForCalls, waitUntil } from '../helpers/waitFor';
 
@@ -54,7 +55,7 @@ function chatOf(share: number, from: readonly FlujoChatMessage[] = []): FlujoCha
 }
 
 const step = (conversationId: string, extra: Partial<WireContextStep> = {}): WireContextStep => ({
-  conversationId, nodeId: 'agent', view: 'full-history', model: { id: 'model-1', contextWindow: WINDOW }, maxTokens: 8_000, ...extra,
+  conversationId, runId: 'run-1', nodeId: 'agent', view: 'full-history', model: { id: 'model-1', contextWindow: WINDOW }, maxTokens: 8_000, ...extra,
 });
 function open(conversationId: string, extra: Partial<SharedState> = {}): SharedState {
   const state = { conversationId, status: 'completed', messages: [], ...extra } as unknown as SharedState;
@@ -105,6 +106,7 @@ it('folds without a summary request of its own when the reply before left one re
   const result = await buildWireContext(deps, step('ready'), chatOf(0.8, near), onCompacting);
   expect(result!.checkpoint!.summary).toBe('Written ahead.');
   expect(generate).toHaveBeenCalledTimes(1);
+  expect(generate.mock.calls[0][4]).toMatchObject({ runId: 'run-1' });
   expect(onCompacting).not.toHaveBeenCalled();
   expect(result!.event.measurement).toMatchObject({ summarizerCalls: 1, usage: { inputTokens: 1_000, outputTokens: 50 } });
   expect(state.preparedFolds).toBeUndefined();
@@ -232,6 +234,44 @@ it('is called off by "/compact", which folds everything now', async () => {
   expect(result!.checkpoint!.summary).toBe('Written while the person waited.');
   for (let turn = 0; turn < 20; turn++) await nextTurn();
   expect(state.preparedFolds).toBeUndefined();
+});
+
+it('gives way to the next request on an AI server of the person, whichever chat it is for, unless a chat waits for it', async () => {
+  const model = { provider: 'openai', baseUrl: 'http://192.168.1.20:8080/v1' } as Model;
+  const onOwnServer = (conversationId: string) => step(conversationId, { modelCatalogAdmission: { model } as WireContextStep['modelCatalogAdmission'] });
+  const state = open('own-server');
+  const near = chatOf(0.62);
+  const calling = { ...say('assistant', ''), tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'read_file', arguments: '{}' } }] } as FlujoChatMessage;
+  prepareNextFold(deps, onOwnServer('own-server'), [...near, calling]);
+  for (let turn = 0; turn < 20; turn++) await nextTurn();
+  expect(generate).not.toHaveBeenCalled();
+
+  const first = heldSummary();
+  prepareNextFold(deps, onOwnServer('own-server'), [...near, say('assistant', 'Done.')]);
+  await waitForCalls(generate);
+  letRequestGoFirst({ ...model, baseUrl: 'http://192.168.1.21:8080/v1' } as Model);
+  expect(first.calledOff()).toBe(false);
+  letRequestGoFirst(model);
+  await waitUntil(first.calledOff);
+  for (let turn = 0; turn < 20; turn++) await nextTurn();
+  expect(state.preparedFolds).toBeUndefined();
+
+  const second = heldSummary();
+  prepareNextFold(deps, onOwnServer('own-server'), [...near, say('assistant', 'Done.')]);
+  await waitForCalls(generate, 2);
+  const onCompacting = jest.fn();
+  const waiting = buildWireContext(deps, onOwnServer('own-server'), chatOf(0.8, near), onCompacting);
+  await waitForCalls(onCompacting);
+  letRequestGoFirst(model);
+  second.write('Needed now.');
+  expect((await waiting)!.checkpoint!.summary).toBe('Needed now.');
+});
+
+it('is not written at the end of a run that nobody watches', async () => {
+  open('automation', { source: 'schedule', unattended: true });
+  prepareNextFold(deps, step('automation'), [...chatOf(0.62), say('assistant', 'Done.')]);
+  for (let turn = 0; turn < 20; turn++) await nextTurn();
+  expect(generate).not.toHaveBeenCalled();
 });
 
 it('is not written for a run that ends with this reply and is never continued', async () => {

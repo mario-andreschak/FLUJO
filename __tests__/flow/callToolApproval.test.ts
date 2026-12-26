@@ -22,6 +22,7 @@ import { createLiveToolApproval } from '@/backend/execution/flow/toolApprovalGat
 import { executeToolLoadingTool, type ToolLoadingContext } from '@/backend/execution/flow/toolLoading/toolLoadingExecutors';
 import { resolveStepToolName, scriptValueOf } from '@/backend/execution/flow/toolLoading/stepToolInvoker';
 import type { StepToolService } from '@/backend/execution/flow/toolLoading/stepToolInvoker';
+import { CallStopped } from '@/shared/utils/stoppedCall';
 import { createSessionToolIdentities, hashSchema } from '@/backend/execution/flow/handlers/toolNamespace';
 
 const toolNameMap = {
@@ -107,6 +108,20 @@ describe('the approval gate and call_tool', () => {
     expect(approvalCards).toEqual([]);
     expect(callTool).toHaveBeenCalledTimes(1);
   });
+});
+
+it('tells the AI who stopped its program and what the tools in it had said until then', async () => {
+  const stop = new AbortController();
+  const { value, callTool } = context({ approve: undefined, signal: stop.signal });
+  callTool.mockImplementation(async (_server, _tool, _args, _timeout, onProgress) => {
+    onProgress?.({ progress: 1, message: 'compiling 1/3' });
+    stop.abort(new CallStopped('person'));
+    return { success: false, error: 'stopped' };
+  });
+  const outcome = await executeToolLoadingTool('run_tool_script', { code: 'await tools.github.create_issue({})' }, value);
+  expect(outcome.success).toBe(false);
+  expect(JSON.parse(outcome.content).error)
+    .toBe("Tool 'run_tool_script' call was cancelled. The person stopped it. Its last output until then:\ncompiling 1/3");
 });
 
 describe('step tool names and values', () => {

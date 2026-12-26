@@ -421,9 +421,15 @@ function armRetentionSweep(): void {
       .then(() => sweepWhereSaved('finished day of usage numbers', () => packStatistics()));
     // Now too: FLUJO may never be open at a full hour, and after an update there can be a year of old days to add up.
     void makeRoomAndAddUpUsage();
+    const tidyChats = () => sweepEveryWorkspace('saved chat', async () => {
+      const { tidySavedChats } = await import('@/backend/execution/flow/savedChatUpkeep');
+      return tidySavedChats();
+    });
+    void tidyChats();
     global.__flujo_retention_cron = new Cron('0 * * * *', { unref: true }, () => {
       void sweepRecoveries();
       void makeRoomAndAddUpUsage();
+      void tidyChats();
       void sweepUnfinished();
       void sweepDeletedWorkspaces();
       void sweepWhereSaved('unsaved-run tool result', () => sweepUnsavedRunStores());

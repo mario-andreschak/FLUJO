@@ -165,7 +165,8 @@ export class FolderIndex<Entry> {
     }
   }
 
-  private async compareAll(atOnce?: number): Promise<void> {
+  /** Leaves out what has no file any more, without opening any. Returns what is there. */
+  async forgetGone(): Promise<string[]> {
     await this.load();
     const { folder } = this.options;
     const ids = await idsIn(folder);
@@ -176,6 +177,12 @@ export class FolderIndex<Entry> {
       const isGone = !await markOf(path.join(folder, `${id}.json`));
       if (isGone && this.entries.get(id) === entry && this.files.get(id) === file) this.options.remove(id);
     }
+    return ids;
+  }
+
+  private async compareAll(atOnce?: number): Promise<void> {
+    const ids = await this.forgetGone();
+    const { folder } = this.options;
     const others: ChangedFile[] = [];
     await inParallel(ids, async (id) => {
       try {

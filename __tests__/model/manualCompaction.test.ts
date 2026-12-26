@@ -46,7 +46,7 @@ const conversationStates = FlowExecutor.conversationStates as Map<string, Shared
 const generate = jest.fn();
 const build = (messages: SharedState['messages'], conversationId: string, step: Partial<WireContextStep> = {}) => buildWireContext(
   { generateCompletion: generate, isConversationCancelled: () => false },
-  { conversationId, nodeId: 'node-1', view: 'full-history', model, maxTokens: 100, ...step },
+  { conversationId, runId: 'run-1', nodeId: 'node-1', view: 'full-history', model, maxTokens: 100, ...step },
   messages,
 );
 const summary = 'The person wants the work continued and nothing published.';

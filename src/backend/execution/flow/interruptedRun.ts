@@ -4,6 +4,7 @@
 // (docs/architecture/goes-on-by-itself.md).
 import path from 'node:path';
 import type OpenAI from 'openai';
+import { askOfConversation, isAskersTool, type KeptAsk } from '@/app/v1/responses/waitingResponses';
 import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import { shadowRepoService } from '@/backend/services/snapshot/ShadowRepoService';
 import type { CutOffCall } from '@/shared/types/chatPage';
@@ -20,6 +21,7 @@ import { recoverMessagesFromLog, repairDanglingToolCalls } from './conversationL
 import { lendExecutionAuthority } from './executionAuthority';
 import { loadConversationState, mayRepairSavedState } from './loadConversationState';
 import { pushStepNotice, tellPerson } from './flujoControlMessage';
+import { waitsForLinkedCall } from './handlers/handedBackToolCalls';
 import { deriveLastErrorFromLastResponse } from './normalizeError';
 import { addHelperInput, askWhetherItHappened, hasAllAnswers, isWaitingForPerson, parkWaitingChat, pausedUntil, waitsForHelper } from './pendingInputs';
 import { persistConversationState } from './persistConversationState';
@@ -27,7 +29,7 @@ import { commitRecoveryTransition, markCallsCutOff, setRecoveryTransition } from
 import { isAtWorkElsewhere, isFromTrash, isOwnerAlive, markFromTrash, markOwnRun, recoveryOwnerId } from './runOwner';
 import { shownMessages } from './shownMessages';
 import { FINAL_RESPONSE_ACTION, TOOL_CALL_ACTION, type SharedState, type SubflowInvocationLane } from './types';
-import { isLedElsewhere } from './whenToAskAgain';
+import { isBoundElsewhere } from './whenToAskAgain';
 
 const log = createLogger('backend/execution/flow/interruptedRun');
 
@@ -142,12 +144,20 @@ export async function goesOnAfterRestart(): Promise<boolean> {
   }
 }
 
+/** The request of a linked machine that this chat, or the chat it helps, works on. That machine asks later what became of it. */
+async function askOf({ conversationId, parentRunId, modelCaller }: SavedChat): Promise<KeptAsk | undefined> {
+  if (modelCaller !== 'outside-app') return undefined;
+  const parent = parentRunId ? await loadConversationFileMetadata<SharedState>(parentRunId) : undefined;
+  return parent ? askOf(parent) : askOfConversation(conversationId!);
+}
+
 /** A helper goes on with the chat that waits for it. */
 export async function mayGoOn(state: SharedState): Promise<boolean> {
   const isBroughtBack = isFromTrash(state.recovery);
   if (!isBroughtBack && !await goesOnAfterRestart()) return false;
   if (hasAllAnswers(state)) return true;
-  return (isBroughtBack || Boolean(state.recovery?.owner)) && !isLedElsewhere(state) && isExpected(state);
+  if (!(isBroughtBack || state.recovery?.owner) || isBoundElsewhere(state)) return false;
+  return (state.modelCaller !== 'outside-app' || await askOf(state) !== undefined) && isExpected(state);
 }
 
 type SavedChat = Omit<SharedState, 'messages'>;
@@ -260,10 +270,15 @@ async function keepForGoingOn(state: SharedState): Promise<void> {
     state.debugPendingAction = { action: next, nodeId: state.currentNodeId, phase: 'after-model' };
     state.wasClosed = undefined;
   }
-  const waits = new Set([...state.pendingInputs.map(({ toolCallId }) => toolCallId), ...Object.keys(state.helperCalls ?? {})]);
+  const ask = await askOf(state);
+  state.callsElsewhere = openCalls(state).flatMap(({ id, function: call }) =>
+    state.linkedCalls?.[id] || waitsForLinkedCall(state, call) || (ask && isAskersTool(call.name, ask, state.toolNameMap)) ? [id] : []);
+  const waits = new Set([
+    ...state.pendingInputs.map(({ toolCallId }) => toolCallId), ...Object.keys(state.helperCalls ?? {}), ...(state.callsElsewhere ?? []),
+  ]);
   const began = new Map(recovery.startedTools?.map((tool) => [tool.toolCallId, tool]));
   const open = openCalls(state).filter(({ id }) => !waits.has(id));
-  const goOn = new Set(recovery.startedTools?.flatMap(({ toolCallId, goesOn }) => goesOn && !waits.has(toolCallId) ? [toolCallId] : []));
+  const goOn = new Set(recovery.startedTools?.flatMap(({ toolCallId, goesOn }) => goesOn && !waits.has(toolCallId) && !state.linkedCalls?.[toolCallId] ? [toolCallId] : []));
   const unknown = [...open, ...toolCalls(state).filter(({ id }) => goOn.has(id))].filter(({ id }) => began.has(id));
   const changes = unknown.length > 0 ? await changesSince(recovery.folders) : {};
   for (const call of unknown) {

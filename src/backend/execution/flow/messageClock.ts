@@ -8,32 +8,8 @@
  * text on every request: the same bytes each time, so the history stays
  * append-only. Older messages without a line are sent as they always were.
  */
-import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const CLOCK_LINE = /^\[FLUJO\] Sent (Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{4}-\d{2}-\d{2} \d{2}:\d{2} \(UTC[+-]\d{2}:\d{2}\)$/;
-
-const pad = (value: number) => String(value).padStart(2, '0');
-
-/** How far the clocks of a time zone are ahead of UTC then, in minutes. */
-function offsetIn(timeZone: string, date: Date): number {
-  const [, sign, hours = '0', minutes = '0'] = /GMT(?:([+-])(\d{2}):(\d{2}))?/.exec(
-    new Intl.DateTimeFormat('en', { timeZone, timeZoneName: 'longOffset' }).format(date)) ?? [];
-  return (sign === '-' ? -1 : 1) * (Number(hours) * 60 + Number(minutes));
-}
-
-/** `[FLUJO] Sent Thu 2026-12-11 14:03 (UTC-06:00)`, on the clock of who wrote it, or on that of this computer. */
-export function clockLine(date: Date = new Date(Date.now()), timeZone?: string): string {
-  const offset = timeZone ? offsetIn(timeZone, date) : -date.getTimezoneOffset();
-  const there = new Date(date.getTime() + offset * 60_000);
-  const sign = offset < 0 ? '-' : '+';
-  const zone = `UTC${sign}${pad(Math.floor(Math.abs(offset) / 60))}:${pad(Math.abs(offset) % 60)}`;
-  return `[FLUJO] Sent ${WEEKDAYS[there.getUTCDay()]} ${there.getUTCFullYear()}-${pad(there.getUTCMonth() + 1)}-${pad(there.getUTCDate())} `
-    + `${pad(there.getUTCHours())}:${pad(there.getUTCMinutes())} (${zone})`;
-}
-
-export const isClockLine = (value: unknown): value is string => typeof value === 'string' && CLOCK_LINE.test(value);
+import { AFTER_CUT_OFF_LINE, FOLDER_LINE, FOLDER_THERE_LINE, OWN_LINES, clockLine, isClockLine, withoutOwnLines } from '@/utils/shared/ownLines';
 
 /**
  * Keeps the lines saved earlier (a client may send history without them) and writes
@@ -67,8 +43,6 @@ export function stampTurnClock(
   return incoming;
 }
 
-const FOLDER_LINE = '[FLUJO] Working folder: ';
-
 /**
  * Writes the chat's folder on the message sent now: the last one, when nothing answered it
  * yet. The others keep the folder `previous` has for them, like their time.
@@ -99,8 +73,6 @@ export function withoutWorkingFolder(messages: readonly FlujoChatMessage[]): Flu
   return messages.map((message) => ({ ...message, workingFolder: undefined }));
 }
 
-const FOLDER_THERE_LINE = '[FLUJO] The person chats from ';
-
 /** For an AI on another machine: the folder is on this one, where only the tools of this one reach it. */
 export function withFolderOnMachine(messages: readonly FlujoChatMessage[], machine: string): FlujoChatMessage[] {
   return messages.map(({ workingFolder, ...message }) => (workingFolder === undefined ? message : {
@@ -114,10 +86,6 @@ export function withFolderOnMachine(messages: readonly FlujoChatMessage[], machi
 export const isFolderLine = (line: string): boolean => line.startsWith(FOLDER_LINE);
 export const isFolderThereLine = (line: string): boolean => line.startsWith(FOLDER_THERE_LINE);
 
-/** Sent before the time line of the message that follows a cut-off reply. */
-export const AFTER_CUT_OFF_LINE = '[FLUJO] Your previous reply reached its output limit and was cut off. '
-  + 'If it was writing a tool call, that call did not run.';
-
 /** A message that arrives while a run is working (a correction, an event) gets its line when it arrives. */
 export function stampArrival(message: FlujoChatMessage, now: Date = new Date(Date.now())): FlujoChatMessage {
   return message.role === 'user' && !isClockLine(message.clock)
@@ -126,47 +94,26 @@ export function stampArrival(message: FlujoChatMessage, now: Date = new Date(Dat
 }
 
 /**
- * A user message's content as the model gets it: its own text, then FLUJO's lines. Where several took part in a
- * meeting, each of their messages says whose it is.
+ * A message another FLUJO sent has that FLUJO's lines in its text. They go where this FLUJO keeps its own, so the AI
+ * reads the same and nobody else does. The folder it worked in there is not kept: the chat here has one of its own.
  */
-export function withFlujoLines(
-  said: OpenAI.ChatCompletionUserMessageParam['content'],
-  { clock, afterCutOff, workingFolder, folderThere, agentMessage }: Pick<FlujoChatMessage, 'clock' | 'afterCutOff' | 'workingFolder' | 'folderThere' | 'agentMessage'>,
-): OpenAI.ChatCompletionUserMessageParam['content'] {
-  const content = agentMessage?.kind === 'voice' && typeof said === 'string' ? `[${agentMessage.senderName} in the meeting]\n${said}` : said;
-  const lines = [
-    afterCutOff ? AFTER_CUT_OFF_LINE : undefined,
-    isClockLine(clock) ? clock : undefined,
-    folderThere,
-    workingFolder === undefined ? undefined : `${FOLDER_LINE}${workingFolder || 'none'}`,
-  ].filter(Boolean).join('\n');
-  if (!lines) return content;
-  if (typeof content === 'string') return content ? `${content}\n\n${lines}` : lines;
-  return [...content, { type: 'text', text: lines }];
-}
-
-const FLUJO_LINES_AT_END = /(?:^|\n\n)((?:\[FLUJO\] [^\n]*\n)*\[FLUJO\] [^\n]*)$/;
-
-/** A message as another FLUJO sent it, with the lines that FLUJO wrote below it in fields of their own again. */
-export function withLinesInFields(message: OpenAI.ChatCompletionUserMessageParam): OpenAI.ChatCompletionUserMessageParam & Pick<FlujoChatMessage, 'clock' | 'afterCutOff' | 'folderThere'> {
+export function withLinesApart<Message extends Pick<FlujoChatMessage, 'role' | 'content' | 'clock' | 'afterCutOff' | 'folderThere'>>(message: Message): Message {
+  if (message.role !== 'user') return message;
   const { content } = message;
-  const last = typeof content === 'string' ? undefined : content.at(-1);
-  const text = typeof content === 'string' ? content : last?.type === 'text' ? last.text : '';
-  const found = FLUJO_LINES_AT_END.exec(text);
-  const lines = found?.[1].split('\n') ?? [];
-  if (!found || !lines.every((line) => isClockLine(line) || isFolderThereLine(line) || line === AFTER_CUT_OFF_LINE)) return message;
-  const clock = lines.find(isClockLine);
+  const text = typeof content === 'string' ? content : content?.at(-1);
+  const end = typeof text === 'string' ? text : text?.type === 'text' ? text.text : '';
+  const lines = OWN_LINES.exec(end)?.[0].trim().split('\n');
+  if (!lines) return message;
+  const said = withoutOwnLines(end);
   const folderThere = lines.find(isFolderThereLine);
-  const said = text.slice(0, found.index);
   return {
     ...message,
-    content: typeof content === 'string' ? said : [...content.slice(0, -1), ...(said ? [{ type: 'text' as const, text: said }] : [])],
-    ...(clock ? { clock } : {}),
+    content: typeof content === 'string' ? said : [...content!.slice(0, -1), ...(said ? [{ type: 'text', text: said }] : [])],
+    clock: message.clock ?? lines.find(isClockLine),
     ...(folderThere ? { folderThere } : {}),
-    ...(lines.includes(AFTER_CUT_OFF_LINE) ? { afterCutOff: true as const } : {}),
+    ...(lines.includes(AFTER_CUT_OFF_LINE) ? { afterCutOff: true } : {}),
   };
 }
-
 /** The time and folder of the newest user message that has them: an isolated step's brief was sent then. */
 export function latestFlujoLines(messages: readonly FlujoChatMessage[]): Pick<FlujoChatMessage, 'clock' | 'workingFolder' | 'folderThere'> {
   const newest = messages.findLast((message) => message.role === 'user' && isClockLine(message.clock));

@@ -104,7 +104,9 @@ export enum StorageKey {
   /** FACTORY fleets for the page Machines (#1817): address, encrypted viewer and control tokens. */
   FACTORY_FLEETS = 'factory_fleets',
   /** Subscriptions FLUJO already added a model for on its own, so a deleted one never comes back (#1740). */
-  SUBSCRIPTION_AUTO_SETUP = 'subscription_auto_setup'
+  SUBSCRIPTION_AUTO_SETUP = 'subscription_auto_setup',
+  /** Which upkeep every saved chat has had (savedChatUpkeep.ts). */
+  SAVED_CHATS_TIDIED = 'saved_chats_tidied',
 }
 
 /** The settings files that hold keys and sign-ins: moved, backed up and locked together. */

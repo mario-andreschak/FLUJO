@@ -4,15 +4,16 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { FactoryTeam } from 'flujo-factory/team';
 import type { UltrateamRecord } from '@/backend/services/ultrateam/teamStore';
+import type { UltrateamViewMessage } from '@/shared/types/ultrateam';
 
 jest.mock('@/backend/execution/flow/helperAgents/startHelper', () => ({ startHelper: jest.fn(() => new Promise(() => undefined)) }));
 jest.mock('@/backend/services/ultrateam/chatDelivery', () => ({ deliverTeamMessageToChat: async () => undefined, flushTeamOutbox: async () => undefined }));
 
 import { ensureUltrateamRunning, recentUltrateamEvents, stopUltrateam, ultrateamFleetSummary } from '@/backend/services/ultrateam/teamRunner';
 import { pageUltrateamEvents } from '@/backend/services/ultrateam/teamEvents';
-import { createUltrateamRecord, loadUltrateam, ultrateamBoardPath, ultrateamDirectory } from '@/backend/services/ultrateam/teamStore';
+import { createUltrateamRecord, ultrateamBoardPath, ultrateamDirectory } from '@/backend/services/ultrateam/teamStore';
 import { executeUltrateamTool } from '@/backend/services/ultrateam/teamTools';
-import { viewUltrateam } from '@/backend/services/ultrateam/teamView';
+import { latestTeamMessages, viewUltrateam } from '@/backend/services/ultrateam/teamView';
 import { waitUntil } from '../helpers/waitFor';
 
 /** Looking at a team, on FACTORY's real board: however much was said in it, and while the board is slow to answer (#1972). */
@@ -50,12 +51,12 @@ describe('a look at a team that said a lot', () => {
   it('shows the last messages of a finished one, on its page, in the chat and page by page', async () => {
     const record = await teamThatSaidALot('team-finished', 'finished');
     const view = await viewUltrateam(record);
-    expect(textsOf(view.messages)).toEqual(lastFifty);
+    expect(textsOf(await latestTeamMessages(record.teamId))).toEqual(lastFifty);
     expect(view.members.map(({ name, state, unread }) => [name, state, unread])).toEqual([['boss', 'done', SAID], ['ana', 'done', 0], ['rita', 'done', 0]]);
     expect(view.tasks.map((task) => task.taskId)).toEqual(['goal']);
 
     const status = await executeUltrateamTool('team_status', {}, record.conversationId);
-    expect(textsOf((status as { data: typeof view }).data.messages)).toEqual(lastFifty);
+    expect(textsOf((status as { data: { messages: UltrateamViewMessage[] } }).data.messages)).toEqual(lastFifty);
 
     const seen: string[] = [];
     for (let after: string | undefined, more = true; more;) {
@@ -71,7 +72,7 @@ describe('a look at a team that said a lot', () => {
     await ensureUltrateamRunning(record);
     const before = await recentUltrateamEvents(record.teamId);
     expect(before.filter((event) => event.type === 'message_sent').at(-1)).toMatchObject({ text: `Message ${SAID}` });
-    const said = async () => textsOf((await viewUltrateam((await loadUltrateam(record.teamId))!)).messages);
+    const said = async () => textsOf(await latestTeamMessages(record.teamId));
     expect(await said()).toEqual(lastFifty);
 
     const team = new FactoryTeam(ultrateamBoardPath(record.teamId));

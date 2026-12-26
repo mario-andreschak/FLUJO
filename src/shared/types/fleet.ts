@@ -114,6 +114,8 @@ export interface FleetProblem {
    * carries keys or logins. The relay still passes other calls on, so the caller does not leave it out.
    */
   needsEncryptedRoute?: boolean;
+  /** The machine surely never got the call. */
+  undelivered?: true;
   /** CLOCK_SKEW: how far the clock of the machine that says so is ahead of the caller's; below zero, behind it. */
   clockAheadMs?: number;
   at: string;
@@ -600,6 +602,8 @@ export interface MachineChangeView {
   what: 'added' | 'changed' | 'deleted';
   /** Every machine whose work changed it, the latest last. */
   by: Array<{ machineId: string; name: string; at: number }>;
+  /** `files`: that work, or a program it started, goes on in the folder. */
+  goesOn?: true;
 }
 
 /** One value that differs. Keys and passwords are masked on both sides. */
@@ -623,6 +627,11 @@ export interface MachineChangeDetail extends MachineChangeView {
 /** `POST /api/fleet/changes/[changeId]`: take the change back, or keep it and stop showing it. */
 export interface MachineChangeActionRequest {
   action: 'undo' | 'keep';
+}
+
+export interface MachineChangeActionAnswer {
+  /** Files another program holds: they are as before, and the change goes on with only these. */
+  filesLeft: string[];
 }
 
 export interface FleetOverview {
@@ -766,9 +775,10 @@ export interface FleetMachineCopied {
   problem?: FleetProblem;
 }
 
-/** Which run an agent's fleet tool works for (`_meta.flujo.ownerScope`), so its chat can ask the person. */
+/** Which run an agent's fleet tool works for (`_meta.flujo.ownerScope`), so its chat can ask the person, and which call of it. */
 export interface FleetAgentCall {
   run?: string;
+  toolCallId?: string;
 }
 
 /** The name of the card that asks the person whether keys may go to another machine, and what it is given. */
@@ -1013,6 +1023,8 @@ export interface FleetAskRequest {
   message: string;
   conversationId?: string;
   timeoutSeconds?: number;
+  /** Set when a tool call of a chat asks. */
+  call?: FleetAgentCall;
 }
 
 export interface FleetAskResult {

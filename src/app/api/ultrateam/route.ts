@@ -15,7 +15,7 @@ const CONVERSATION_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 /**
  * The Ultrateams of one chat (`?conversationId=`), or of the whole workspace,
- * as their cards show them (#1706): members, the board's columns, messages.
+ * as their cards show them (#1706): members and the board's columns. What they write is under `/{teamId}/events`.
  */
 async function GET_handler(request: Request) {
   const locked = await assertUnlocked();

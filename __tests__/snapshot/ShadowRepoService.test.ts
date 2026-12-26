@@ -12,6 +12,7 @@
  *
  * Requires a real `git` binary (present on dev + CI + Docker images).
  */
+import childProcess from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { promises as fsp } from 'fs';
 import os from 'os';
@@ -31,6 +32,7 @@ import {
 import { snapshotStore } from '@/backend/services/snapshot/SnapshotStore';
 import { DEFAULT_SNAPSHOT_RETENTION_POLICY } from '@/shared/types/snapshot';
 import { StorageKey } from '@/shared/types/storage/storage';
+import { holdFile } from '../helpers/heldFile';
 
 async function mkTemp(prefix: string): Promise<string> {
   return fsp.mkdtemp(path.join(os.tmpdir(), prefix));
@@ -222,7 +224,10 @@ describe('ShadowRepoService', () => {
         'target.txt',
         'created.txt',
       ]);
-      expect(preRevert).toBeTruthy(); // reversible: pre-revert anchor returned
+      expect(preRevert).toMatchObject({
+        before: expect.stringMatching(/^[a-f0-9]{40}$/), left: [],
+        changed: [{ path: 'created.txt', now: null }, { path: 'target.txt' }],
+      });
 
       // target.txt restored to its baseline content.
       expect(await fsp.readFile(path.join(repo, 'target.txt'), 'utf-8')).toBe('v1\n');
@@ -233,6 +238,51 @@ describe('ShadowRepoService', () => {
     } finally {
       await fsp.rm(repo, { recursive: true, force: true }).catch(() => {});
     }
+  });
+
+  it('names the files another program holds, and puts them back once it lets them go', async () => {
+    const repo = await makeRealRepo();
+    const held = path.join(repo, 'held');
+    await fsp.mkdir(held);
+    await fsp.writeFile(path.join(held, 'page.txt'), 'v1\n', 'utf-8');
+    const baseline = await shadowRepoService.capture(repo);
+    await fsp.writeFile(path.join(held, 'page.txt'), 'v2\n', 'utf-8');
+    await fsp.writeFile(path.join(repo, 'kept.txt'), 'v2\n', 'utf-8');
+    const letGo = await holdFile(path.join(held, 'page.txt'));
+    try {
+      expect((await shadowRepoService.revert(repo, baseline!))?.left).toEqual(['held/page.txt']);
+      expect(await fsp.readFile(path.join(held, 'page.txt'), 'utf-8')).toBe('v2\n');
+      expect(await fsp.readFile(path.join(repo, 'kept.txt'), 'utf-8')).toBe('original\n');
+    } finally {
+      await letGo();
+    }
+    expect((await shadowRepoService.revert(repo, baseline!, ['held/page.txt']))?.left).toEqual([]);
+    expect(await fsp.readFile(path.join(held, 'page.txt'), 'utf-8')).toBe('v1\n');
+    await fsp.rm(repo, { recursive: true, force: true });
+  });
+
+  it('starts as many programs for 66 files as for one', async () => {
+    const repo = await makeRealRepo();
+    const started = jest.spyOn(childProcess, 'spawn');
+    const putBack = async (count: number) => {
+      const names = Array.from({ length: count }, (_file, index) => `file ${index}.txt`);
+      const write = (text: string) => Promise.all(names.map(name => fsp.writeFile(path.join(repo, name), text, 'utf-8')));
+      await write('v1\n');
+      const baseline = await shadowRepoService.capture(repo);
+      await write('v2\n');
+      await fsp.writeFile(path.join(repo, 'new.txt'), 'new\n', 'utf-8');
+      started.mockClear();
+      expect((await shadowRepoService.revert(repo, baseline!))?.left).toEqual([]);
+      const programs = started.mock.calls.length;
+      expect(new Set(await Promise.all(names.map(name => fsp.readFile(path.join(repo, name), 'utf-8'))))).toEqual(new Set(['v1\n']));
+      await expect(fsp.access(path.join(repo, 'new.txt'))).rejects.toThrow();
+      return programs;
+    };
+    const forOne = await putBack(1);
+    expect(forOne).toBeGreaterThan(0);
+    expect(await putBack(66)).toBe(forOne);
+    started.mockRestore();
+    await fsp.rm(repo, { recursive: true, force: true });
   });
 
   it("leaves the user's own git state (HEAD, index, status) untouched", async () => {

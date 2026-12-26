@@ -16,7 +16,7 @@ import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEven
 import { prepareConversationSequence, warmConversationSequence } from '@/backend/execution/flow/conversationLog';
 import type { ConversationSequenceSafetyError } from '@/backend/execution/flow/conversationLogSequence';
 import { isConversationDurabilityError, type ConversationPublicationError } from '@/backend/execution/flow/conversationPublicationError';
-import { ExecutionEvent } from '@/shared/types/execution/events';
+import type { ExecutionEvent, RunAwaitingCallerToolsEvent } from '@/shared/types/execution/events';
 import { executionStreamAdmission } from '@/backend/execution/flow/engine/executionStream';
 import { listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import { isCallerToolOffered } from '@/backend/execution/flow/callerToolOffers';
@@ -49,6 +49,11 @@ import { fleetAgentMark, fleetAgentStatus, fleetAgentStep, fleetApprovalCalls, t
 import { holdTurnTrace, traceSpan } from '@/backend/execution/flow/turnTrace';
 import { holdRunStop, stopWaitingRun } from '@/app/v1/agentRuns/runStops';
 import { answerAtCallerTools, offerToRun, textStreamedBefore, waitingRunFor } from '@/app/v1/agentRuns/callerToolRuns';
+import { approvalsOf, endsWithAnswer, standOf, turnOf } from '@/app/v1/agentRuns/askedRuns';
+import { callsWaitingForCaller } from '@/backend/execution/flow/callerToolWait';
+import { asksWhetherItHappened } from '@/backend/execution/flow/pendingInputs';
+import { isAskersTool, type KeptAsk } from '@/app/v1/responses/waitingResponses';
+import type { HeldToolCall } from '@/shared/types/approval';
 
 const log = createLogger('app/v1/chat/completions/chatCompletionService');
 
@@ -631,6 +636,10 @@ export interface ChatRunOptions {
   fromSeq?: number;
   /** Hears where this answer stopped, so the request that continues the run can start right there. */
   onAnswerEnd?: (nextSeq: number) => void;
+  /** The caller can ask later what became of the run, so the run goes on when nobody listens. */
+  isKept?: boolean;
+  /** The caller asks that: the answer starts with everything the run did for this request. */
+  since?: KeptAsk;
 }
 
 // Main entry point for chat completion processing
@@ -786,10 +795,11 @@ async function processAdmittedChatCompletion(
       const releaseTrace = holdTurnTrace();
       // A linked machine's Fleet model runs here for the chat there, and a run offering its caller's tools works
       // for that caller. When the caller stops listening (Stop, closed, or the link broke) before the run ended,
-      // nobody waits for the run any more: it stops, and its conversation keeps what it did. A later request can
-      // stop it too while it waits for that caller (stopWaitingRun).
+      // nobody waits for the run any more: it stops, and its conversation keeps what it did. A caller that can ask
+      // after its run (isKept) says itself when it stops. A later request can stop it too while it waits for that
+      // caller (stopWaitingRun).
       const held = fleet?.kind === 'agent' || options.callerTools ? holdRunStop(effectiveConvId) : undefined;
-      const offered = options.callerTools ? offerToRun(effectiveConvId, data.tools) : undefined;
+      const offered = options.callerTools ? offerToRun(effectiveConvId, data.tools, options.isKept) : undefined;
       submitted = true;
       const run = withFlowRunAdmission(runAdmission, () =>
         processChatCompletionInternal(data, flujo, requireApproval, flujodebug, effectiveConvId, continueDebug, userTurn, undefined, fleet, held?.signal, options));
@@ -1093,7 +1103,9 @@ export function createStreamingResponse(
           // content after already forwarding its native token deltas, also when an
           // earlier answer of the same run streamed them to the app (#1975), or to
           // the machine that asked before a tool approval (#1954).
-          const streamedTextMessageIds = options.callerTools || fleet ? textStreamedBefore(conversationId, fromSeq) : new Set<string>();
+          const { since } = options;
+          const streamedTextMessageIds = options.callerTools || fleet
+            ? textStreamedBefore(conversationId, since ? since.fromSeq ?? 0 : fromSeq) : new Set<string>();
           // Events that happened before this stream started. A tool approval among
           // them that was answered since is over, and must not be asked again.
           const replayedBefore = executionEventBus.currentSeq(conversationId);
@@ -1118,10 +1130,12 @@ export function createStreamingResponse(
             choices: [{ index: 0, delta, finish_reason }],
           });
 
-          const isCallersTool = (name: string) => isCallerToolOffered(name, conversationId);
+          let endedTurn: FlujoChatMessage[] | undefined;
+          const isCallersTool = (name: string) => isCallerToolOffered(name, conversationId)
+            || Boolean(since && isAskersTool(name, since, initialState?.toolNameMap));
           const sendAssistant = (msg: FlujoChatMessage) => {
             if (fleet && msg?.role === 'tool') {
-              const step = fleetAgentStep(msg);
+              const step = fleetAgentStep(msg, undefined, conversationId);
               if (step) send({ ...baseChunk({}, null), flujo_step: step });
               return;
             }
@@ -1144,7 +1158,7 @@ export function createStreamingResponse(
                 send(baseChunk({ media: msg.media }, null));
               }
               if (fleet) {
-                const step = fleetAgentStep(msg, isCallersTool);
+                const step = fleetAgentStep(msg, isCallersTool, conversationId);
                 if (step) send({ ...baseChunk({}, null), flujo_step: step });
                 return;
               }
@@ -1188,7 +1202,7 @@ export function createStreamingResponse(
                 for (let index = start; index < currentState.messages.length; index++) sendAssistant(currentState.messages[index]);
               }
               // The model ended without an answer: say so, as the JSON reply does (#1419).
-              if (status === 'completed' && currentState && latestTurnHasNoAnswer(currentState.messages)) {
+              if (status === 'completed' && latestTurnHasNoAnswer(endedTurn ?? currentState?.messages ?? [])) {
                 if (externalTurn) streamedText += NO_ANSWER_TEXT;
                 send(baseChunk({ content: NO_ANSWER_TEXT, flujo_no_answer: true }, null));
               }
@@ -1196,8 +1210,9 @@ export function createStreamingResponse(
                 void externalTurn?.remember(streamedText, conversationId, currentState?.messages.at(-1)?.id);
               }
               if (fleet) {
-                const fleetStatus = pausedFor ?? fleetAgentStatus(status, currentState);
-                const lastError = fleetStatus === 'error' ? currentState?.lastError : undefined;
+                const ending = endedTurn ? undefined : currentState;
+                const fleetStatus = pausedFor ?? fleetAgentStatus(status, ending);
+                const lastError = fleetStatus === 'error' ? ending?.lastError : undefined;
                 send({
                   ...baseChunk({ content: '' }, finishReason),
                   flujo_status: fleetStatus,
@@ -1222,6 +1237,43 @@ export function createStreamingResponse(
             } finally {
               cleanup();
             }
+          };
+
+          const handOut = (calls: RunAwaitingCallerToolsEvent['calls']) => {
+            send(baseChunk({ tool_calls: calls.map((call, index) => ({
+              index, id: call.id, type: 'function', function: { name: call.name, arguments: call.arguments },
+            })) }, null));
+            finish('stop', 'awaiting_caller_tools');
+          };
+
+          const askApproval = (calls: readonly HeldToolCall[]) => {
+            if (fleet) {
+              send({ ...baseChunk({}, null), flujo_approval: { calls: fleetApprovalCalls(calls,
+                FlowExecutor.conversationStates.get(conversationId)?.toolNameMap) } });
+            }
+            finish('stop', 'awaiting_tool_approval');
+          };
+
+          /** What the run did for the request so far. The run goes on to tell the rest, unless it is over or waits. */
+          const sendTurnSoFar = (state: SharedState, ask: KeptAsk) => {
+            const { messages, isOver } = turnOf(state.messages, ask)!;
+            for (const message of messages) sendAssistant(message);
+            if (isOver) {
+              endedTurn = messages;
+              finish(endsWithAnswer(messages) ? 'completed' : 'error');
+              return;
+            }
+            const { openMessage } = state;
+            const stands = standOf(state);
+            if (stands === 'at-work') {
+              if (openMessage && !sentFinalMessages.has(openMessage.id) && typeof openMessage.content === 'string') {
+                if (!streamedTextMessageIds.has(openMessage.id)) send(baseChunk({ content: openMessage.content }, null));
+                streamedTextMessageIds.add(openMessage.id);
+              }
+            } else if (stands === 'awaiting_caller_tools') handOut(callsWaitingForCaller(conversationId));
+            else if (stands === 'awaiting_tool_approval') askApproval(asksWhetherItHappened(state) ? [] : approvalsOf(state));
+            else if (stands === 'paused') finish('stop', 'paused');
+            else finish(stands);
           };
 
           const dispatchEvent = (event: ExecutionEvent) => {
@@ -1265,10 +1317,7 @@ export function createStreamingResponse(
               if (event.seq + 1 >= executionEventBus.currentSeq(conversationId)) finish(event.status === 'error' ? 'error' : 'completed');
             } else if (event.type === 'run:awaiting_caller_tools') {
               // The run hands these calls to the app and waits; the app's results come with its next request.
-              send(baseChunk({ tool_calls: event.calls.map((call, index) => ({
-                index, id: call.id, type: 'function', function: { name: call.name, arguments: call.arguments },
-              })) }, null));
-              finish('stop', 'awaiting_caller_tools');
+              handOut(event.calls);
             } else if (event.type === 'run:awaiting_approval' || event.type === 'run:paused') {
               // A streaming run that pauses (tool approval / debug) produces no more
               // content on this request; close the stream cleanly instead of hanging
@@ -1280,11 +1329,7 @@ export function createStreamingResponse(
               const replayed = event.seq < replayedBefore;
               const pending = replayed ? stillAwaitingApproval(conversationId, event.pendingToolCalls) : event.pendingToolCalls;
               if (replayed && pending.length === 0) return;
-              if (fleet) {
-                send({ ...baseChunk({}, null), flujo_approval: { calls: fleetApprovalCalls(pending,
-                  FlowExecutor.conversationStates.get(conversationId)?.toolNameMap) } });
-              }
-              finish('stop', 'awaiting_tool_approval');
+              askApproval(pending);
             }
           };
 
@@ -1295,6 +1340,8 @@ export function createStreamingResponse(
           // Initial chunk announcing the assistant role (OpenAI convention).
           send({ ...baseChunk({ role: 'assistant', content: '' }, null), conversation_id: conversationId,
             ...(fleet ? fleetAgentMark(fleet, conversationId) : {}) });
+          if (since && initialState) sendTurnSoFar(initialState, since);
+          if (closed) return;
 
           // Subscribe for live events, then replay anything already buffered (the run
           // is fired just before this, so the buffer is normally empty; replay covers
@@ -1327,7 +1374,7 @@ export function createStreamingResponse(
       cancel() {
         const runGoesOn = !closed;
         cleanup();
-        if (runGoesOn) onAbandoned?.();
+        if (runGoesOn && !options.isKept) onAbandoned?.();
       },
     });
 

@@ -46,7 +46,9 @@ interface RestoreRequest {
   previewId?: string;
   /** Made by the caller, so that the same request can be made again when its answer was lost. */
   operationId?: string;
-  action?: 'undo';
+  /** `files-again`: only `files`, which another program held before. */
+  action?: 'undo' | 'files-again';
+  files?: string[];
   mode?: RestoreMode;
 }
 
@@ -198,11 +200,12 @@ function runningConflict() {
   );
 }
 
-function restored(operationId: string, mode: RestoreMode) {
+function restored(operationId: string, { mode = 'files-only', filesLeft = [] }: RestoreOperation) {
   return NextResponse.json({
     operationId,
     restoredChat: restoresChat(mode),
     restoredFiles: restoresFiles(mode),
+    filesLeft,
   });
 }
 
@@ -223,11 +226,20 @@ function refusedForMemoryAgent(request: NextRequest, state: SharedState): NextRe
 /** The answer to a request that changes nothing: it was done before, or it cannot be done now. */
 function answerWithoutWork(state: SharedState, { action, operationId }: RestoreRequest): NextResponse | undefined {
   const operation = operationId ? state.revertOperations?.[operationId] : undefined;
-  const mode = operation?.mode ?? 'files-only';
-  if (operation && action !== 'undo') return restored(operationId!, mode);
-  if (operation?.undoneAt) return new NextResponse(null, { status: 204 });
+  if (operation && action !== 'undo') return restored(operationId!, operation);
+  if (operation?.undoneAt) return NextResponse.json({ filesLeft: operation.filesLeft ?? [] });
   if (!state.status || !ACTIVE_STATUSES.has(state.status)) return undefined;
-  return action === 'undo' && restoresChat(mode) ? cannotBeUndoneAnyMore() : runningConflict();
+  return action === 'undo' && restoresChat(operation?.mode ?? 'files-only') ? cannotBeUndoneAnyMore() : runningConflict();
+}
+
+/** Nothing of the chat changes, so it does not matter whether an agent works in it. */
+async function putFilesBackAgain({ root, undoneAt, snapshotId, startSnapshotId, paths }: RestoreOperation, wanted: unknown): Promise<NextResponse> {
+  const files = Array.isArray(wanted) ? paths?.filter(file => wanted.includes(file)) : undefined;
+  const target = undoneAt ? snapshotId : startSnapshotId;
+  const putBack = root && target && files?.length ? await shadowRepoService.revert(root, target, files) : null;
+  return putBack
+    ? NextResponse.json({ filesLeft: putBack.left })
+    : NextResponse.json({ error: 'Unable to restore worktree files' }, { status: 409 });
 }
 
 async function GET_handler(
@@ -272,12 +284,13 @@ async function undoRestore(conversationId: string, state: SharedState, operation
       if (!operation.root || !operation.snapshotId || !operation.paths) {
         return NextResponse.json({ error: 'File undo data is unavailable' }, { status: 409 });
       }
-      const undoAnchor = await shadowRepoService.revert(
+      const putBack = await shadowRepoService.revert(
         operation.root,
         operation.snapshotId,
         operation.paths,
       );
-      if (!undoAnchor) return NextResponse.json({ error: 'Unable to undo file restore' }, { status: 409 });
+      if (!putBack) return NextResponse.json({ error: 'Unable to undo file restore' }, { status: 409 });
+      operation.filesLeft = putBack.left;
     }
 
     if (restoredMessages) {
@@ -303,7 +316,7 @@ async function undoRestore(conversationId: string, state: SharedState, operation
     state.updatedAt = Date.now();
     FlowExecutor.conversationStates.set(conversationId, state);
     await persistConversationState(`conversations/${conversationId}` as StorageKey, state);
-    return new NextResponse(null, { status: 204 });
+    return NextResponse.json({ filesLeft: operation.filesLeft ?? [] });
   };
   return restoresChat(mode)
     ? withConversationLogEvents(conversationId, executeUndo)
@@ -335,17 +348,13 @@ async function restore(conversationId: string, state: SharedState, body: Restore
       );
     }
 
-    let preRestoreSnapshot: string | undefined;
+    let files: Pick<RestoreOperation, 'root' | 'snapshotId' | 'startSnapshotId' | 'paths' | 'filesLeft'> = {};
     if (restoresFiles(mode) && context.fileTarget) {
-      const paths = context.fileTarget.changedFiles.map(file => file.path);
-      preRestoreSnapshot = await shadowRepoService.revert(
-        context.fileTarget.root,
-        context.fileTarget.startSnapshot,
-        paths,
-      ) ?? undefined;
-      if (!preRestoreSnapshot) {
-        return NextResponse.json({ error: 'Unable to restore worktree files' }, { status: 409 });
-      }
+      const { root, startSnapshot, changedFiles } = context.fileTarget;
+      const paths = changedFiles.map(file => file.path);
+      const putBack = await shadowRepoService.revert(root, startSnapshot, paths);
+      if (!putBack) return NextResponse.json({ error: 'Unable to restore worktree files' }, { status: 409 });
+      files = { root, snapshotId: putBack.before, startSnapshotId: startSnapshot, paths, filesLeft: putBack.left };
     }
 
     if (restoresChat(mode)) {
@@ -355,31 +364,23 @@ async function restore(conversationId: string, state: SharedState, body: Restore
     }
 
     const operationId = body.operationId ?? crypto.randomUUID();
-    state.revertOperations = {
-      ...(state.revertOperations ?? {}),
-      [operationId]: {
-        messageId,
-        mode: mode,
-        ...(context.fileTarget && preRestoreSnapshot
-          ? {
-              root: context.fileTarget.root,
-              snapshotId: preRestoreSnapshot,
-              paths: context.fileTarget.changedFiles.map(file => file.path),
-            }
-          : {}),
-        ...(restoresChat(mode)
-          ? {
-              chatHeadMessageIds: plan.chatHeadMessageIds,
-              chatTailMessageIds: plan.chatTailMessageIds,
-            }
-          : {}),
-        createdAt: Date.now(),
-      },
+    const operation: RestoreOperation = {
+      messageId,
+      mode,
+      ...files,
+      ...(restoresChat(mode)
+        ? {
+            chatHeadMessageIds: plan.chatHeadMessageIds,
+            chatTailMessageIds: plan.chatTailMessageIds,
+          }
+        : {}),
+      createdAt: Date.now(),
     };
+    state.revertOperations = { ...state.revertOperations, [operationId]: operation };
     state.updatedAt = Date.now();
     FlowExecutor.conversationStates.set(conversationId, state);
     await persistConversationState(`conversations/${conversationId}` as StorageKey, state);
-    return restored(operationId, mode);
+    return restored(operationId, operation);
   });
 }
 
@@ -396,6 +397,12 @@ async function POST_handler(
   const body = await readJsonBodyOr(request, ({})) as RestoreRequest;
   if (body.action !== 'undo' && body.operationId !== undefined && !isUuid(body.operationId)) {
     return NextResponse.json({ error: 'operationId must be a UUID' }, { status: 400 });
+  }
+  if (body.action === 'files-again') {
+    const state = await loadConversationState(conversationId, { throwOnReadError: true });
+    const operation = state?.revertOperations?.[body.operationId ?? ''];
+    if (!state || !operation) return NextResponse.json({ error: 'Undo operation not found' }, { status: 404 });
+    return refusedForMemoryAgent(request, state) ?? putFilesBackAgain(operation, body.files);
   }
   // A run holds the chat until it ends: nobody waits that long for a no.
   const live = FlowExecutor.conversationStates.get(conversationId);

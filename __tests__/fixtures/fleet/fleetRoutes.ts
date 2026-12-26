@@ -106,7 +106,6 @@ export function teamViewOf(team: FleetSwarmSummary): UltrateamView {
     tasks: columns.map((column, index) => ({
       taskId: `part-${index + 1}`, title: TASK_TITLES[index % TASK_TITLES.length], assignee: team.members[index % team.members.length].name, reviewer: team.members.at(-1)!.name, status: column, column,
     })),
-    messages: [],
   };
 }
 
@@ -262,7 +261,7 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
       const change = changes.find(({ id }) => id === parts[3]);
       if (!change) return { status: 404, body: { error: 'This change is gone.' } };
       if (method === 'POST') changes = changes.filter((entry) => entry !== change);
-      return { status: 200, body: method === 'POST' ? { ok: true } : change };
+      return { status: 200, body: method === 'POST' ? { filesLeft: [] } : change };
     }
     if (path === '/api/fleet/invites' && method === 'POST') return { status: 201, body: inviteNow() };
     if (path === '/api/fleet/reach' && method === 'GET') return { status: 200, body: reach };

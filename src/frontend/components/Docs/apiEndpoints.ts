@@ -225,7 +225,7 @@ const CURATED_GROUPS: ApiGroup[] = [
         paramsLabel: 'Body',
         params: [
           { name: 'model', type: 'string', required: true, description: 'flow-<NAME>, model-<NAME> or policy/<NAME>, as listed by /v1/models.' },
-          { name: 'messages', type: 'Message[]', required: true, description: 'user, assistant and system messages with text, image, document, tool_use and tool_result blocks. Thinking blocks are skipped.' },
+          { name: 'messages', type: 'Message[]', required: true, description: 'user, assistant and system messages with text, image, document, tool_use, tool_result and tool_reference blocks. Thinking blocks are skipped. Blocks of a kind FLUJO does not know are left out: the response header x-flujo-ignored-blocks names them.' },
           { name: 'system', type: 'string | TextBlock[]', description: 'System prompt placed first.' },
           { name: 'tools', type: 'Tool[]', description: 'Client tools with an input_schema. The tools Anthropic defines and the client runs (bash, text_editor, memory, computer, computer_toolset, browser_toolset) go to every model too. The model\'s calls come back as tool_use blocks for the client to run, with toolset_name for a toolset. A flow runs its own tools and hands out only the calls of the tools the client offered. Tools Anthropic runs itself, such as web_search, are left out: the response header x-flujo-ignored-tools names them, and a model asked directly (not through a flow) is told.' },
           { name: 'tool_choice', type: 'object', description: '{ type: "none" } offers no tools. A demand for a tool that is left out is refused with an error that names it. Other values are ignored and the model decides.' },

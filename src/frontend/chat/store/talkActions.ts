@@ -72,6 +72,19 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
   const goBackSays = (operationId: string, chat: string, problem?: ChatProblem) =>
     core.setProblem('go-back', operationId, problem && { ...problem, chats: [chat] });
 
+  /** Files another program held did not go back. Once it is closed, "Try again" does only these. */
+  const filesLeftSay = (operationId: string, chat: string, files: readonly string[]) => {
+    const again = async () => {
+      goBackSays(operationId, chat);
+      try {
+        filesLeftSay(operationId, chat, await asking.until(() => api.putFilesBack(chat, operationId, files), { isFinal: isRefusal }));
+      } catch (error) {
+        goBackSays(operationId, chat, { ...problemOf(error), again });
+      }
+    };
+    if (files.length > 0) goBackSays(operationId, chat, { key: 'chat.goBack.filesLeft', values: { files: files.join(', ') }, again });
+  };
+
   const askToUndo = (chat: string, operationId: string, onTrouble?: Waiting['onTrouble']) =>
     asking.until(() => api.undoGoBack(chat, operationId), { isFinal: isRefusal, onTrouble });
 
@@ -89,10 +102,11 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
       const { chat, operationId, written } = wentBack;
       goBackSays(operationId, chat);
       try {
-        await lanes.run([workLane(chat)], () => askToUndo(chat, operationId, error => goBackSays(operationId, chat, error
+        const filesLeft = await lanes.run([workLane(chat)], () => askToUndo(chat, operationId, error => goBackSays(operationId, chat, error
           ? { key: 'chat.page.notSavedYet', detail: detailOf(error) }
           : undefined)));
         if (written) drafts.takeFromFront(chat, written);
+        filesLeftSay(operationId, chat, filesLeft);
       } catch (error) {
         notUndone(wentBack, error);
       }
@@ -146,10 +160,13 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
       signal?.addEventListener('abort', takeWordsAway);
       await lanes.run([workLane(chat)], async () => {
         try {
-          await asking.until(
+          const filesLeft = await asking.until(
             () => api.goBack(chat, messageId, previewId, mode, operationId), { isFinal: isRefusal, onTrouble, signal },
           );
-          if (!signal?.aborted) undos.offer(undoOf({ chat, operationId, written }));
+          if (!signal?.aborted) {
+            undos.offer(undoOf({ chat, operationId, written }));
+            filesLeftSay(operationId, chat, filesLeft);
+          }
         } catch (error) {
           takeWordsAway();
           if (!signal?.aborted) throw error;

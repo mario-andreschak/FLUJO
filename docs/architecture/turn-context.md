@@ -172,10 +172,16 @@ request changes until the roll, so the provider's prompt cache keeps working.
   from the same place as the roll.
 - When it is missing or failed, the roll writes the summary itself. It is
   tried once per roll.
-- It gives way to a change of its AI model. A server that answers one request
-  at a time (Ollama) finishes it before the next message.
-- Subflow helpers and Persona chats prepare one only while their run goes on:
-  nothing may be saved for them after it.
+- It gives way to a change of its AI model.
+- The person's own AI server (Ollama, llama.cpp: this computer or the home
+  network, `ownServerOf`) often answers one request at a time. There it is
+  written only once the run has ended, and the next request to that server
+  calls it off (`letRequestGoFirst`) unless a chat already waits for it. The
+  next reply starts it again; at the latest the request that has to roll writes
+  it, and the last line of the chat says "Making room in the chat".
+- Subflow helpers, Persona chats and runs that nobody watches (automations)
+  prepare one only while their run goes on: nothing may be saved for the first
+  two after it, and nobody would wait for the summary of the others.
 
 ### Settings that move the fold points
 

@@ -7,7 +7,8 @@ import { mediaDataUrl, type ModelMediaPart } from '@/shared/types/model/media';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
 import { propertyOf } from '@/shared/utils/records';
 import { answerEndingAt } from './conversationMessages';
-import { latestFlujoLines, withFlujoLines } from './messageClock';
+import { latestFlujoLines } from './messageClock';
+import { withFlujoLines } from '@/utils/shared/ownLines';
 import { toolResultModelText } from '@/shared/toolResultModelText';
 
 /** True when this assistant turn is mid-action (made tool calls). */

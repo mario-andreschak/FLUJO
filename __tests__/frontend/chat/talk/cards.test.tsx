@@ -1,6 +1,7 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { PERMISSION_ANSWERS } from '@/shared/agentPermissions';
+import { FLEET_UNREACHABLE_STATUS } from '@/shared/fleetModels';
 import { FLUJO_TOOLS, isAskedFlujoTool } from '@/shared/flujoTools';
 import { UNATTENDED_QUESTION_REPLY } from '@/shared/questionTool';
 import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
@@ -864,6 +865,19 @@ describe('an AI that does not answer', () => {
     expect(server.openChat('chat', {}).setup.answerer.name).toBe('Gemini');
     expect(screen.queryByRole('button', { name: 'Use another AI' })).toBeNull();
   });
+
+  it('is left alone when only a tool of it waits for a linked computer', async () => {
+    const { server } = await openTalk(undefined, on => on.startRun('chat'));
+    const isAway = { type: 'model:status', kind: FLEET_UNREACHABLE_STATUS, state: 'waiting', app: 'Laptop' } as const;
+    server.event('chat', { ...isAway, toolCallId: 'ask' });
+    await wait();
+    expect(screen.getAllByText('Laptop cannot be reached. FLUJO goes on when it is back.')[0]).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Use another AI' })).toBeNull();
+    server.event('chat', { type: 'model:start' });
+    server.event('chat', isAway);
+    await wait();
+    expect(screen.getByRole('button', { name: 'Use another AI' })).toBeTruthy();
+  });
 });
 
 it('says that the machine of the AI is away, and that FLUJO goes on when it is back', async () => {
@@ -973,7 +987,7 @@ describe('work that goes on step by step', () => {
 
 describe('a team of this chat', () => {
   const team = (status: UltrateamView['status']): UltrateamView => ({
-    teamId: 't-1', conversationId: 'chat', title: 'Guide team', goal: 'Write a guide', status, createdAt: 1, messages: [], ...(status === 'stopped' ? { finishedAt: Date.now() } : {}),
+    teamId: 't-1', conversationId: 'chat', title: 'Guide team', goal: 'Write a guide', status, createdAt: 1, ...(status === 'stopped' ? { finishedAt: Date.now() } : {}),
     members: [{ name: 'boss', role: 'lead', state: 'working', childConversationId: 'c-boss', turns: 1, unread: 0 }],
     tasks: ['done', 'doing'].map((column, index) => ({ taskId: `${index}`, title: 'Part', reviewer: 'rita', status: 'x', column: column as 'done' | 'doing' })),
   });

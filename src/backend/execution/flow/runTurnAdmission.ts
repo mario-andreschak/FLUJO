@@ -10,11 +10,12 @@ import { FlujoChatMessage } from '@/shared/types/chat';
 import { AgentNotReadableError } from '@/backend/services/flow/agentNotReadable';
 import { flowService } from '@/backend/services/flow/index';
 import { readTrashItems } from '@/backend/services/trash';
+import { agentWasDeleted } from './chatSetup/types';
 import { Flow } from '@/shared/types/flow';
 import { StorageKey } from '@/shared/types/storage';
 import type { FlowRunInput, FlowRunMessageInput, FlowRunResult } from './runFlowContract';
 import type { RunStateSource } from './runStateLoading';
-import { stampTurnClock } from './messageClock';
+import { stampTurnClock, withLinesApart } from './messageClock';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { tellWorkingFolder } from './workingFolder';
 import { giveToolCallsOwnIds } from './toolCallIds';
@@ -49,6 +50,19 @@ async function flowKeptForParent(flowId: string, parentRunId: string | undefined
 }
 
 /**
+ * A message as the chat keeps it. The page already shows it under the id it sent, so that id stays. A message without one
+ * comes from another program, which may be a FLUJO.
+ */
+function admittedMessage(message: FlowRunMessageInput): FlujoChatMessage {
+  const { executionOrigin: _discardedOrigin, answeredBy: _discardedRecord, standIn: _discardedStandIn, ...fields } =
+    message as FlowRunMessageInput & { executionOrigin?: unknown; answeredBy?: unknown; standIn?: unknown };
+  const own = {
+    ...fields, id: message.id || crypto.randomUUID(), timestamp: message.timestamp || Date.now(), processNodeId: message.processNodeId || undefined,
+  } as FlujoChatMessage;
+  return message.id ? own : withLinesApart(own);
+}
+
+/**
  * Admits this request's messages: a new conversation resolves and pins its
  * flow, takes the caller's messages and saves its first snapshot; an existing
  * one replaces or extends its transcript and resets per-turn debugger state.
@@ -59,6 +73,11 @@ async function flowKeptForParent(flowId: string, parentRunId: string | undefined
 export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowRunResult | undefined> {
   const { sharedState, stateSource, input, data, effectiveConvId, storageKey, userTurn, flujodebug, admittedMessageIds, finalizeRun } = admission;
   const previous = [...sharedState.messages];
+  const admitted = (messages: FlowRunMessageInput[]): FlujoChatMessage[] => messages.filter(({ depth }) => !depth).map(message => {
+    const own = admittedMessage(message);
+    admittedMessageIds.add(own.id);
+    return own;
+  });
   // --- Configure State Based on Source ---
   if (stateSource === 'new') {
     // Quick-Chats (issue #61): an in-memory flow definition is snapshotted onto
@@ -134,7 +153,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
           messages: sharedState.messages,
           flowNotFound: { name: deleted.label },
           error: {
-            message: `The agent "${deleted.label}" was deleted. Choose another agent, or restore it under "Recently deleted" on the Agents page.`,
+            message: agentWasDeleted(deleted.label),
             statusCode: 400,
           },
           finalAction: ERROR_ACTION,
@@ -145,23 +164,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
       traceMark('flow.resolved');
     }
 
-    // Preserve caller-provided ids/timestamps (like the resume path below).
-    // The chat frontend sends its optimistic message id; keeping it means the
-    // canonical copy MERGES with the optimistic bubble in the live view
-    // instead of appearing as a duplicate (dedupe there is by message id).
-    // depth>0 messages are display-only subflow steps served by the projection
-    // — they must never (re-)enter the parent transcript / model context.
-    const initialMessages = stampTurnClock((data.messages || [])
-      .filter(msg => !(typeof msg.depth === 'number' && msg.depth > 0))
-      .map(msg => {
-        const { executionOrigin: _discardedOrigin, answeredBy: _discardedRecord, standIn: _discardedStandIn, ...fields } = msg as FlowRunMessageInput & { executionOrigin?: unknown; answeredBy?: unknown; standIn?: unknown };
-        const normalized = {
-          ...fields, id: msg.id || crypto.randomUUID(), timestamp: msg.timestamp || Date.now(),
-          processNodeId: msg.processNodeId || undefined,
-        } as FlujoChatMessage;
-        admittedMessageIds.add(normalized.id);
-        return normalized;
-      }), [], getHarnessExecution()?.begunAt);
+    const initialMessages = stampTurnClock(admitted(data.messages || []), [], getHarnessExecution()?.begunAt);
     sharedState.messages = initialMessages;
     await tellWorkingFolder(initialMessages, effectiveConvId, { previous, rootConversationId: sharedState.rootConversationId });
     // Stamp lastUserMessageAt for the initial user turn
@@ -182,21 +185,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
 
   } else { // stateSource is 'storage' or 'memory'
     if (data.messages && data.messages.length > 0) {
-      // As above: drop display-only subflow step messages (depth>0) so they
-      // can never round-trip from the projection into the parent transcript.
-      const normalizedInputMessages = stampTurnClock(data.messages
-        .filter(msg => !(typeof msg.depth === 'number' && msg.depth > 0))
-        .map(msg => {
-          const { executionOrigin: _discardedOrigin, answeredBy: _discardedRecord, standIn: _discardedStandIn, ...fields } = msg as FlowRunMessageInput & { executionOrigin?: unknown; answeredBy?: unknown; standIn?: unknown };
-          const flujoMsg = {
-            ...fields,
-            id: msg.id || crypto.randomUUID(),
-            timestamp: msg.timestamp || Date.now(),
-            processNodeId: msg.processNodeId || undefined,
-          } as FlujoChatMessage;
-          admittedMessageIds.add(flujoMsg.id);
-          return flujoMsg;
-        }), sharedState.messages, getHarnessExecution()?.begunAt);
+      const normalizedInputMessages = stampTurnClock(admitted(data.messages), sharedState.messages, getHarnessExecution()?.begunAt);
       if (input.resumeAsNewTurn) {
         sharedState.messages = [...sharedState.messages.filter(({ id }) => !admittedMessageIds.has(id)), ...normalizedInputMessages];
         const lastUser = [...normalizedInputMessages].reverse().find(m => m.role === 'user');

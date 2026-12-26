@@ -13,6 +13,7 @@ import { createRecordedAt } from '@/backend/services/model/adapters/recordedAt';
 import { type FlowDurableMutationContext } from '@/backend/execution/flow/executionAuthority';
 import { v4 as uuidv4 } from 'uuid';
 import { classifyStatisticsError } from '@/backend/services/statistics';
+import { upsertMessageById } from '../conversationMessages';
 import { persistModelMedia, type GeneratedImagePart } from './modelMedia';
 import type { EmitFn } from '@/shared/types/execution/events';
 
@@ -89,7 +90,7 @@ export async function materializeModelTurn(
       const transcriptMedia = msg.media?.length
         ? await persistModelMedia(msg.media, conversationId, nodeId, durableContext)
         : undefined;
-      finalMessages.push({
+      upsertMessageById(finalMessages, {
         ...await withAppsOfCalls(msg, toolNameMap),
         // Preserve the id/timestamp the adapter assigned (and live-emitted via
         // onTranscriptMessage) so the persisted message dedupes against the

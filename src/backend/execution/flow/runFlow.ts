@@ -55,6 +55,7 @@ import { noteWhoAnswers } from '@/backend/execution/flow/chatSetup/recordOfAnswe
 import { releaseUnsavedRunStore, resolveStepToolResults } from './stepToolResults';
 import { StorageKey } from '@/shared/types/storage';
 import { closeCancelledRun, createRunAbortGuard, endsWithoutError, isConversationDeleted } from '@/backend/execution/flow/cancellation';
+import { answerStoppedCalls } from '@/backend/execution/flow/stoppedCalls';
 import { endBeforeFirstStep } from '@/backend/execution/flow/runsThatEndAtOnce';
 import { nameChatByItsAi } from './chatName';
 import { setElicitationContext, clearElicitationContext } from '@/backend/services/mcp/elicitationContext';
@@ -1547,6 +1548,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   try {
     if (await addLastWord(sharedState, finalStatus, input.lastWord)) emitNewMessages();
     if (sharedState.isCancelled) {
+      answerStoppedCalls(sharedState, abortGuard.wasCancelledByAncestor() || runtimeAbortSignal?.aborted ? runtimeAbortSignal?.reason ?? null : undefined);
       await commitRecoveryTransition(storageKey, sharedState, 'cancelled',
         closeCancelledRun(sharedState, input.abortSignal, abortGuard.wasCancelledByAncestor()), terminalRecoveryEmit);
     } else if (finalStatus === 'completed') {
@@ -1561,9 +1563,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
       await commitRecoveryTransition(storageKey, sharedState, classified.classification, {
         failure: classified.failure,
         retryAfterAt: classified.retryAfterAt,
-        manualActionRequired: classified.failure.category === 'tool_failure'
-          ? true
-          : sharedState.recovery?.manualActionRequired,
+        manualActionRequired: classified.failure.category === 'tool_failure' || sharedState.recovery?.manualActionRequired,
       }, terminalRecoveryEmit);
     }
   } catch (error) {

@@ -2,7 +2,8 @@ import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { classifyStandingInstruction, userText } from './standingInstructions';
 import { executionReceiptBlock } from '../handlers/summarizingCompaction';
-import { isFolderLine, isFolderThereLine, withFlujoLines } from '../messageClock';
+import { isFolderLine, isFolderThereLine } from '../messageClock';
+import { withFlujoLines } from '@/utils/shared/ownLines';
 
 /** Room the carry may take, so it never crowds out the compacted history. */
 const MAX_CARRY_CHARS = 64_000;

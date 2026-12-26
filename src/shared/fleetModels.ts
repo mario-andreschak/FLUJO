@@ -164,6 +164,19 @@ export function followedFleetModelName(model: Pick<Model, 'displayName' | 'fleet
 /** `metadata.fleetAgent: "true"`: run this model as the answering machine's agent, with its tools. */
 export const FLEET_AGENT_METADATA = 'fleetAgent';
 
+/**
+ * `metadata.fleetAskId`: the number the asking machine gives a request, in the form of a response id. The answer has it
+ * as its id, and the machine that answers keeps the request under it for as long as it keeps the chat. The same number
+ * again begins nothing new: it tells what became of the run and listens on. An older FLUJO passes it by.
+ */
+export const FLEET_ASK_METADATA = 'fleetAskId';
+
+/** What a machine answers to the number of a request it never got, or whose chat it deleted. */
+export const FLEET_ASK_NOT_KNOWN = 'fleet_ask_not_known';
+
+/** The model status event while FLUJO waits for the machine that works on a step. */
+export const FLEET_UNREACHABLE_STATUS = 'fleet_unreachable';
+
 /** The first FLUJO version whose machines run the tools a Fleet model's caller offers. */
 export const FLEET_CALLER_TOOLS_SINCE = '3.51.2';
 
@@ -182,11 +195,13 @@ export interface FleetAgentMark {
   conversationId?: string;
   /** Set when the model answered without the machine's tools, and why. */
   toolsOff?: FleetToolsOff;
+  /** The run goes on when the line breaks, and the number of the request finds it again. */
+  kept?: true;
 }
 
 /** `flujo_step`: one tool step the answering machine's agent took, in order. */
 export type FleetAgentStep =
-  | { type: 'tool_call'; calls: Array<{ id: string; name: string; arguments: string; server?: string; tool?: string }> }
+  | { type: 'tool_call'; calls: Array<{ id: string; /** The same in every answer that shows this call. */ stepId?: string; name: string; arguments: string; server?: string; tool?: string }> }
   | { type: 'tool_result'; toolCallId: string; name?: string; content: string; failed?: true; /** Characters left out of `content`. */ dropped?: number };
 
 /**
@@ -241,6 +256,7 @@ export type FleetResultText =
 export type FleetErrorText = { machineId?: string } & (
   | { code: 'not-for-linked-work' | 'not-for-outside-apps' | 'no-machine' | 'not-linked' }
   | { code: 'too-old' | 'approval-gone' | 'not-offered' | 'tools-not-ready' | 'locked'; machineName: string }
+  | { code: 'cut-off' | 'run-gone' | 'stopped-there' | 'waits-there'; machineName: string }
   | { code: 'needs-update'; machineName: string; version: string }
   | { code: 'run-failed' | 'refused'; machineName: string; said?: string }
   | { code: 'fleet-problem'; problem: FleetErrorCode; machineName?: string; clockAheadMs?: number; said: string }

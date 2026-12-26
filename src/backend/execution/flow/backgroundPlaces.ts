@@ -1,3 +1,4 @@
+import { isPrivateNetworkHost } from '@/backend/services/fleet/addressKinds';
 import { agentCapacityNow, machineFacts } from './agentCapacityNow';
 
 /**
@@ -60,6 +61,13 @@ const state: PlaceState = host.__flujoBackgroundPlaces ??= {
 const GiB = 1024 ** 3;
 const LOCAL_HOSTS = /^(localhost|127\.\d+\.\d+\.\d+|\[?::1\]?|0\.0\.0\.0|host\.docker\.internal)$/i;
 const AGENT_CLI_ADAPTERS = new Set(['claude-cli', 'codex-cli', 'antigravity-cli']);
+
+/** The person's own AI server, on this computer or in their network. Most answer one request at a time. */
+export function ownServerOf(model: { provider?: string; baseUrl?: string } | undefined): string | undefined {
+  const url = model?.baseUrl && URL.canParse(model.baseUrl) ? new URL(model.baseUrl) : undefined;
+  if (url && (LOCAL_HOSTS.test(url.hostname) || isPrivateNetworkHost(url.hostname))) return url.host;
+  return model?.provider === 'ollama' ? 'ollama' : undefined;
+}
 
 /** Which provider share a model counts against. */
 export function providerPlaceKey(model: { provider?: string; adapter?: string; baseUrl?: string } | undefined): string | undefined {

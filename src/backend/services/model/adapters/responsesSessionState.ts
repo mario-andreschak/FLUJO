@@ -64,6 +64,15 @@ export function responsesReplayInput(output: unknown): OpenAI.Responses.Response
   }
 }
 
+/** A chat without the sessions of an earlier version, which are never used again. */
+export function withoutOldSessions<Chat extends object>(chat: Chat): Chat {
+  const { responsesSessions: saved, ...rest } = chat as Chat & { responsesSessions?: Record<string, { version?: number } | null> };
+  if (!saved) return chat;
+  const current = Object.entries(saved).filter(([, session]) => session?.version === 2);
+  if (current.length === Object.keys(saved).length) return chat;
+  return { ...rest, ...(current.length ? { responsesSessions: Object.fromEntries(current) } : {}) } as Chat;
+}
+
 /** Source/native prefix compatibility is checked again immediately before use. */
 export function validateResponsesSession(
   value: unknown,

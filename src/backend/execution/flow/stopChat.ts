@@ -10,7 +10,7 @@ import { FlowExecutor } from './FlowExecutor';
 import { isAnsweredByPersona } from './personaConversationOwnership';
 import { clearSteeringInbox } from './steeringInbox';
 import { endStandingPersonaRun, isUnderWay, stopConversationRun } from './stopConversationRun';
-import { clearPendingApprovals, listPendingToolCalls } from './toolApprovalRegistry';
+import { clearPendingApprovals } from './toolApprovalRegistry';
 import { cancelAllToolCalls } from './toolCancelRegistry';
 import type { SharedState } from './types';
 
@@ -77,9 +77,7 @@ export async function stopChat(conversationId: string, requestId: string): Promi
     cancelAllToolCalls(conversationId);
     clearPendingQuestions(conversationId);
     clearPendingElicitations(conversationId);
-    if (listPendingToolCalls(conversationId).length > 0) {
-      clearPendingApprovals(conversationId);
-    }
+    clearPendingApprovals(conversationId);
     await Promise.all([held, notBegun]);
     const now = FlowExecutor.conversationStates.get(conversationId) ?? sharedState;
     const work = isUnderWay(now) ? attributedWork(now) : undefined;
