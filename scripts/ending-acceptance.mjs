@@ -39,6 +39,12 @@ const isRunning = (pid) => {
 };
 const readPid = async (file) => Number(await readFile(file, 'utf8').catch(() => 0));
 
+/** Without the folders of AI programs: FLUJO looks what the ones on this computer offer, and one that is signed out opens its sign-in page. */
+const SURROUNDINGS = {
+  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toLowerCase() !== 'path')),
+  PATH: (onWindows ? [path.join(process.env.SystemRoot, 'System32'), process.env.SystemRoot] : ['/usr/bin', '/bin']).join(path.delimiter),
+};
+
 const programsByPid = async () => new Map((await (onWindows ? windowsPrograms() : listPrograms())).map((program) => [program.pid, program]));
 
 /** The command of the chat, and what it starts. Both end by themselves when the check is over. */
@@ -177,7 +183,7 @@ class Flujo {
     await writeFile(this.hold, HOLD);
     this.port = await unusedPort();
     this.request = createRequester(`http://127.0.0.1:${this.port}`);
-    this.env = hostEnvironment({ sandbox: this.sandbox, dataDir: this.dataDir, sandboxPort: await unusedPort(), node: process.execPath });
+    this.env = hostEnvironment({ sandbox: this.sandbox, dataDir: this.dataDir, sandboxPort: await unusedPort(), node: process.execPath, inherited: SURROUNDINGS });
   }
 
   async ask(route, options) {
