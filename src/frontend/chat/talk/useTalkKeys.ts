@@ -21,7 +21,6 @@ const controlsIn = (place: Element) => [...place.querySelectorAll<HTMLElement>(C
 const placesIn = (talk: Element) => [...talk.querySelectorAll<HTMLElement>(`${PLACE}, ${CONTROL}`)]
   .filter(element => !element.parentElement?.closest(PLACE) && canBeSeen(element));
 
-
 /**
  * The keys of the talk. It is one stop on the way through the page, however long it is: up and down go from message to
  * message, left and right through what one can press in a message, and Tab leaves it by way of the buttons of the
@@ -45,6 +44,7 @@ export function useTalkKeys(talk: RefObject<HTMLElement | null>) {
     (isBack ? before : after).current?.focus({ preventScroll: true });
     isLeaving.current = false;
   };
+
   const messageToEnter = () => {
     const view = talk.current!.parentElement!.getBoundingClientRect();
     const isInView = (element: Element) => {
@@ -106,6 +106,7 @@ export function useTalkKeys(talk: RefObject<HTMLElement | null>) {
     const place = card ? controlsIn(card).at(-1) ?? card : messageToEnter();
     if (place) goTo(place);
   };
+
   return {
     keys: {
       onKeyDown,

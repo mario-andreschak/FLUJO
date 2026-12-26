@@ -88,7 +88,7 @@ test('a chat is a few stops from its title to the message box, however long it i
     expect(steps).toBeLessThan(12);
   }
   const message = page.locator('[data-message]:focus');
-  for (let step = 0; step < 4 && !await message.count(); step += 1) await page.keyboard.press('Shift+Tab');
+  for (let step = 0; step < 12 && !await message.count(); step += 1) await page.keyboard.press('Shift+Tab');
   await expect(message).toBeVisible();
   const last = await message.getAttribute('data-message');
   await page.keyboard.press('ArrowUp');

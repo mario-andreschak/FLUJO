@@ -206,21 +206,22 @@ test('a chat is renamed, chosen, deleted and brought back', async ({ page }) => 
 });
 
 test('a deleted chat leaves the person in the box of a new one, and one key brings it back', async ({ page }) => {
+  const row = list(page).locator('[data-chat="chat-5"]');
   await open(page);
-  await rowOf(page, 'chat-5').getByRole('link').click();
+  await row.getByRole('link').click();
   await expect(page).toHaveURL(/chat-5/);
   await page.locator('main h1 button').press('Enter');
   await page.getByRole('textbox', { name: 'Name of the chat' }).fill('Chat 5, renamed');
   await page.keyboard.press('Enter');
   await expect(page.locator('main h1').getByRole('button', { name: 'Chat 5, renamed' })).toBeFocused();
   await openList(page);
-  await rowOf(page, 'chat-5').click({ button: 'right' });
+  await row.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Delete' }).press('Enter');
-  await expect(rowOf(page, 'chat-5')).toHaveCount(0);
+  await expect(row).toHaveCount(0);
   await expect(page.locator('main').getByLabel('Message', { exact: true })).toBeFocused();
   await page.keyboard.press('ControlOrMeta+z');
   await openList(page);
-  await expect(rowOf(page, 'chat-5')).toBeVisible();
+  await expect(row).toBeVisible();
   await change('chat-5', 'Chat 5');
 });
 
