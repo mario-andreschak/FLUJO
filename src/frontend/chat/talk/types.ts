@@ -44,6 +44,8 @@ export type TalkSlot =
   | { kind: 'app'; id: string; message: FlujoChatMessage; step: TalkStep }
   /** A step the person decided about: their answer to a question, or their no. */
   | { kind: 'answered'; id: string; step: TalkStep; answered: Answered }
+  /** The person asked for something to be remembered, and it is. */
+  | { kind: 'kept-note'; id: string; note: { id: string; personaId: string } }
   | { kind: 'checklist'; id: string; items: readonly ChecklistItem[] }
   /** Stands for the older messages once they were summarized for the AI. */
   | { kind: 'summary'; id: string; message: FlujoChatMessage }

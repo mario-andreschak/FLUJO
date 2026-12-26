@@ -21,7 +21,7 @@ export interface UsageChartProps {
   step: BarStep;
   today: string;
   valueOf: (bar: UsageBar) => number;
-  /** What a bar stands for, as a sentence. */
+  /** What a bar stands for, as a sentence. The highest one also stands above the chart. */
   describe: (bar: UsageBar) => string;
   /** Shows only the days of this bar. */
   hrefOf: (bar: UsageBar) => string;
@@ -34,7 +34,8 @@ export default function UsageChart({ label, bars, step, today, valueOf, describe
   const list = useRef<HTMLUListElement>(null);
   const [reached, setReached] = useState<number>();
   const current = Math.min(reached ?? bars.length - 1, bars.length - 1);
-  const highest = Math.max(...bars.map(valueOf), 1);
+  const highestBar = bars.reduce((one, other) => (valueOf(other) > valueOf(one) ? other : one));
+  const highest = Math.max(valueOf(highestBar), 1);
   const every = Math.ceil(bars.length / LABELS);
 
   const nameOf = (bar: UsageBar) => {
@@ -52,6 +53,9 @@ export default function UsageChart({ label, bars, step, today, valueOf, describe
 
   return (
     <Box>
+      <Typography variant="body2" color="textSecondary" sx={{ px: { xs: 0, sm: 1 }, pb: 0.25, borderBottom: 1, borderColor: 'divider' }}>
+        {t('usage.chart.highest', { value: describe(highestBar) })}
+      </Typography>
       <Box
         component="ul"
         ref={list}
@@ -79,11 +83,12 @@ export default function UsageChart({ label, bars, step, today, valueOf, describe
                   <Box
                     aria-hidden="true"
                     sx={{
-                      width: 'calc(100% - min(14px, 20%))',
+                      width: 'min(28px, 60%)',
                       height: `${(value / highest) * 100}%`,
                       minHeight: value > 0 ? 2 : 0,
                       bgcolor: 'primary.main',
-                      borderRadius: '4px 4px 0 0',
+                      opacity: 0.75,
+                      borderRadius: '3px 3px 0 0',
                       '@media (forced-colors: active)': { bgcolor: 'CanvasText' },
                     }}
                   />

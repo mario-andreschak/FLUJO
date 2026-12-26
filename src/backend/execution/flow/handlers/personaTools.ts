@@ -185,6 +185,7 @@ export function buildPersonaTools(
         ? definition.inputSchema.required.filter((value): value is string => typeof value === 'string')
         : [];
       definition.inputSchema.required = [...new Set([...required, 'evidence_ids'])];
+      delete (definition.inputSchema.properties as Record<string, unknown>).user_words;
       definition.description = 'Submit one evidence-backed candidate memory during post-Activity maintenance. Invalid proposals are rejected without writing and may be corrected and retried.';
     }
     return definition;

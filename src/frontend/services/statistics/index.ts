@@ -136,21 +136,23 @@ export function buildStatisticsUrl(filters: StatisticsDashboardFilters, rankings
 }
 
 /** Everything the page Usage shows. */
-export function buildUsageUrl(range: StatisticsDashboardFilters['range'], by: StatisticsDimension, sort: StatisticsSort): string {
+export function buildUsageUrl(range: StatisticsDashboardFilters['range'], by: StatisticsDimension, sort: StatisticsSort, everyWorkspace?: boolean): string {
   const query = sortedQuery({ range, sort });
   query.set('view', 'usage');
   query.set('by', by);
+  if (everyWorkspace) query.set('workspaces', 'all');
   return `/api/statistics?${query.toString()}`;
 }
 
 /** The rows of one ranking, those after a cursor or those a search finds. */
 export function buildStatisticsRankingUrl(
   filters: StatisticsDashboardFilters,
-  options: { dimension: StatisticsDimension; cursor?: string; search?: readonly string[] },
+  options: { dimension: StatisticsDimension; cursor?: string; search?: readonly string[]; everyWorkspace?: boolean },
 ): string {
   const query = sortedQuery(filters);
   query.set('view', 'ranking');
   query.set('dimension', options.dimension);
+  if (options.everyWorkspace) query.set('workspaces', 'all');
   if (options.cursor) query.set('cursor', options.cursor);
   options.search?.forEach(text => query.append('search', text));
   return `/api/statistics?${query.toString()}`;
@@ -294,14 +296,15 @@ class StatisticsService {
     range: StatisticsDashboardFilters['range'],
     by: StatisticsDimension,
     sort: StatisticsSort,
+    everyWorkspace?: boolean,
     signal?: AbortSignal,
   ): Promise<StatisticsUsageResponse> {
-    return request(buildUsageUrl(range, by, sort), isUsageResponse, signal);
+    return request(buildUsageUrl(range, by, sort, everyWorkspace), isUsageResponse, signal);
   }
 
   async getRanking(
     filters: StatisticsDashboardFilters,
-    options: { dimension: StatisticsDimension; cursor?: string; search?: readonly string[] },
+    options: { dimension: StatisticsDimension; cursor?: string; search?: readonly string[]; everyWorkspace?: boolean },
     signal?: AbortSignal,
   ): Promise<StatisticsRankingResponse> {
     return request(buildStatisticsRankingUrl(filters, options), isStatisticsRankingResponse, signal);

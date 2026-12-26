@@ -85,10 +85,10 @@ it('knows the first thing that is missing in each start', () => {
   expect(missingIn({ ...ready, condition: { mode: 'llm-gate', condition: 'It is about money', modelId: '' } })).toBe('checker');
 });
 
-it.each(['30 7 * * *', '0 9 * * 1-5', '0 9 * * 0', '15 6 31 * *', '*/15 * * * *', '0 */6 * * *', '*/30 * * * * *'])('reads %s as a rhythm and writes the same pattern', pattern => {
+it.each(['30 7 * * *', '0 9 * * 1-5', '0 9 * * 0', '15 6 31 * *', '0 9 * * 1,3', '0 9 L * *', '0 9 * * 1#1', '30 18 * * 5#L', '0 9 24 12 *', '2027-01-04T15:00:00', '*/15 * * * *', '0 */6 * * *', '*/30 * * * * *'])('reads %s as a rhythm and writes the same pattern', pattern => {
   expect(cronOf(rhythmOf(pattern)!)).toBe(pattern);
 });
 
-it.each(['*/45 * * * *', '0 */5 * * *', '*/40 * * * * *', '0 9 * * 1,3', '0 9 1 1 *', '5 0 * * * *', '@daily', '', '0 9-17 * * *'])('leaves %s as a pattern of its own', pattern => {
+it.each(['*/45 * * * *', '0 */5 * * *', '*/40 * * * * *', '0 9 * * 1#5', '0 9 1-7 1 *', '5 0 * * * *', '@daily', '', '0 9-17 * * *'])('leaves %s as a pattern of its own', pattern => {
   expect(rhythmOf(pattern)).toBeUndefined();
 });

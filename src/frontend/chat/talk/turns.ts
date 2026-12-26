@@ -11,7 +11,7 @@ import { HUMAN_STEP_REJECTED_RESULT } from '@/utils/shared/humanStep';
 import { isSummary, mediaOf, savedFileOf, saysSomething, textOf } from './messageContent';
 import { nameOfWriter } from './speaker';
 import { groupSteps, idToOpen } from './stepGroups';
-import { answeredIn, checklistIn, helpersIn, stepIn, toolOf } from './toolMessages';
+import { answeredIn, checklistIn, helpersIn, keptNoteIn, stepIn, toolOf } from './toolMessages';
 import type {
   ChecklistItem, SavedFile, StepGap, TalkGap, TalkPart, TalkSlot, TalkStep, TalkTurn,
 } from './types';
@@ -224,6 +224,8 @@ function createWork(run: ChatRun | undefined, done: number) {
     if (file) saved.set(file.name, file);
     const teamId = step.toolName.endsWith('team_start') && /"teamId"\s*:\s*"([^"]+)"/.exec(textOf(message))?.[1];
     if (teamId) addSlot({ kind: 'team', id: `team:${teamId}`, teamId });
+    const note = step.toolName.endsWith('remember') && keptNoteIn(message);
+    if (note) addSlot({ kind: 'kept-note', id: `kept-note:${note.id}`, note });
     if (message.ui && message.ui.uri !== OLD_WINDOW_OF_CHANGES) {
       addSlot({ kind: 'app', id: `app:${message.ui.serverName}:${message.ui.uri}`, message, step });
     }

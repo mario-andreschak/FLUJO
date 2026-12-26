@@ -4,6 +4,8 @@ import { aggregateStatistics, compareStatistics, statisticsRanking } from '@/bac
 import { statisticsDetails } from '@/backend/services/statistics/details';
 import { parseStatisticsQuery, StatisticsRequestError, type StatisticsQuery } from '@/backend/services/statistics/requests';
 import { statisticsUsage } from '@/backend/services/statistics/usage';
+import { questionFor, statisticsViewer } from '@/backend/services/statistics/viewer';
+import type { StatisticsViewer } from '@/shared/types/statistics';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
@@ -14,13 +16,13 @@ export const dynamic = 'force-dynamic';
 
 const NO_STORE = { 'Cache-Control': 'private, no-store' } as const;
 
-function answer(query: StatisticsQuery): Promise<unknown> {
+async function answer(query: StatisticsQuery, viewer: StatisticsViewer): Promise<unknown> {
   switch (query.view) {
-    case 'usage': return statisticsUsage(query.request);
+    case 'usage': return { ...await statisticsUsage(query.request), viewer };
     case 'ranking': return statisticsRanking(query.request);
     case 'detail': return statisticsDetails(query.request);
     case 'compare': return compareStatistics(query.request);
-    case 'aggregate': return aggregateStatistics(query.request);
+    case 'aggregate': return { ...await aggregateStatistics(query.request), viewer };
   }
 }
 
@@ -31,7 +33,9 @@ function answer(query: StatisticsQuery): Promise<unknown> {
  * `view=usage` is what the Usage page shows of the chosen days in one answer,
  * `view=aggregate` (default) the full page with all rankings, `view=ranking`
  * further rows of one ranking, `view=detail` single runs or calls, and
- * `view=compare` two revisions side by side. Every view keeps the
+ * `view=compare` two revisions side by side. With several people, who used how
+ * much is only for the owners of the workspace; `workspaces=all` of `usage` and
+ * `ranking` adds up every workspace, for an admin. Every view keeps the
  * local-request and unlocked-state guards and never returns payload content.
  */
 async function GET_handler(request: NextRequest) {
@@ -42,7 +46,8 @@ async function GET_handler(request: NextRequest) {
 
   try {
     const query = new URL(request.url).searchParams;
-    const body = await answer(parseStatisticsQuery(query));
+    const viewer = await statisticsViewer();
+    const body = await answer(await questionFor(viewer, parseStatisticsQuery(query)), viewer);
     return NextResponse.json(body, { headers: NO_STORE });
   } catch (error) {
     if (error instanceof StatisticsRequestError) {
