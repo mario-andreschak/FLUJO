@@ -12,10 +12,8 @@ import {
   callTool,
   listServerTools,
 } from '@/backend/services/mcp/tools';
-import {
-  checkToolCallVisibility,
-  getToolVisibility,
-} from '@/backend/services/mcp/appsProtocol';
+import { checkToolCallVisibility } from '@/backend/services/mcp/appsProtocol';
+import { getToolVisibility } from '@/shared/utils/toolAudience';
 
 type Visibility = unknown;
 

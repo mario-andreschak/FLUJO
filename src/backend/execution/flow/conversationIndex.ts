@@ -37,7 +37,7 @@ interface ConversationIndex {
   summaries: FolderIndex<ConversationSummary>;
   helpers: Map<string, Set<string>>;
   /** The last step of a running chat. It is gone when the run ends or the server stops. */
-  activity: Map<string, ChatActivity>;
+  activity: Map<string, { says: ChatActivity; toolCallId: string }>;
   /** The number of the last change of each chat. */
   changedAt: Map<string, number>;
   firstVersion: number;
@@ -359,7 +359,7 @@ export function touchConversationsInIndex(ids: Iterable<string>): number {
 }
 
 export function conversationActivity(id: string): ChatActivity | undefined {
-  return currentIndex().activity.get(id);
+  return currentIndex().activity.get(id)?.says;
 }
 
 /** The chats that changed after this number, or undefined when that is not known any more. */
@@ -387,9 +387,9 @@ function take(index: ConversationIndex, news: ConversationNews): void {
     const summary = index.summaries.entries.get(id);
     if (summary) index.summaries.entries.set(id, { ...summary, ...fields });
   };
-  const does = (activity: ChatActivity) => {
-    if (isEqual(activity, index.activity.get(id))) return;
-    index.activity.set(id, activity);
+  const does = (says: ChatActivity, toolCallId: string) => {
+    if (isEqual(says, index.activity.get(id)?.says)) return;
+    index.activity.set(id, { says, toolCallId });
     changed(index, id);
   };
   switch (news.type) {
@@ -399,12 +399,18 @@ function take(index: ConversationIndex, news: ConversationNews): void {
     case 'tool:call': {
       const folder = index.summaries.entries.get(id)?.folder?.path;
       const { key, values } = stepLineOf({ ...factsOf(news), arguments: news.args }, folder);
-      does({ key, ...(values ? { values: mapValues(values, value => lineOf(value) ?? '') } : {}) });
+      const words = values && { values: mapValues(values, value => lineOf(value) ?? '') };
+      does({ key, ...words, startedAt: news.timestamp }, news.toolCallId);
       break;
     }
     case 'tool:progress': {
-      const text = lineOf(news.message);
-      if (text) does(text);
+      const text = news.name === 'subflow' && lineOf(news.message);
+      if (text) does(text, news.toolCallId);
+      break;
+    }
+    case 'tool:result': {
+      const { says, toolCallId } = index.activity.get(id) ?? {};
+      if (says && typeof says !== 'string' && toolCallId === news.toolCallId) does(omit(says, 'startedAt'), toolCallId);
       break;
     }
     case 'run:start':

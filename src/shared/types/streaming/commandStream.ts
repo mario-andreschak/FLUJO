@@ -31,6 +31,13 @@ export interface CommandStreamStdoutEvent {
   data: string;
 }
 
+/** How much of a download has arrived. */
+export interface CommandStreamProgressEvent {
+  type: 'progress';
+  loadedBytes: number;
+  totalBytes: number;
+}
+
 export interface CommandStreamStderrEvent {
   type: 'stderr';
   data: string;
@@ -58,6 +65,7 @@ export type CommandStreamEvent =
   | CommandStreamStatusEvent
   | CommandStreamStdoutEvent
   | CommandStreamStderrEvent
+  | CommandStreamProgressEvent
   | CommandStreamResultEvent;
 
 /**

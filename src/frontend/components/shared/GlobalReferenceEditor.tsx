@@ -6,6 +6,7 @@ import React, {
   forwardRef,
   useCallback,
   useEffect,
+  useId,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -597,6 +598,10 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
   }, [asyncSuggestions, completionState, pickerSuggestions]);
   // Results that arrive later reorder the list; the highlight stays on its entry.
   const activeIndex = Math.max(0, activeCompletion?.items.findIndex(item => item.value === highlightedValue) ?? 0);
+  const hitlistId = useId();
+  useEffect(() => {
+    if (highlightedValue !== null) document.getElementById(`${hitlistId}-${activeIndex}`)?.scrollIntoView?.({ block: 'nearest' });
+  }, [activeIndex, highlightedValue, hitlistId]);
 
   const updateCompletion = useCallback(() => {
     if (!editor.selection || !Range.isCollapsed(editor.selection)) {
@@ -924,7 +929,7 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
           px: bare ? 0 : 1.5,
           py: bare ? 0 : 1,
           bgcolor: disabled ? 'action.disabledBackground' : 'background.paper',
-          '&:focus-within': bare ? {} : { borderColor: 'primary.main', outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2, '& [role="textbox"]': { outline: 'none' } },
+          '&:has([role="textbox"]:focus)': { borderColor: 'primary.main', outline: '2px solid', outlineColor: 'primary.main', outlineOffset: bare ? -2 : 2, '& [role="textbox"]': { outline: 'none' } },
         }}
       >
         <Slate editor={editor} initialValue={initialValue} onChange={handleChange}>
@@ -936,8 +941,8 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
             readOnly={disabled}
             autoFocus={autoFocus}
             aria-label={ariaLabel}
-            aria-controls={ariaControls}
-            aria-activedescendant={ariaActiveDescendant}
+            aria-controls={activeCompletion ? hitlistId : ariaControls}
+            aria-activedescendant={activeCompletion?.items.length ? `${hitlistId}-${activeIndex}` : ariaActiveDescendant}
             data-tour={dataTour}
             role="textbox"
             aria-readonly={disabled || undefined}
@@ -957,6 +962,7 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
       {activeCompletion && (
         <Paper
           elevation={8}
+          id={hitlistId}
           role="listbox"
           aria-label={activeCompletion.mode === 'at' ? t('references.available') : t('references.globals')}
           sx={{
@@ -1010,6 +1016,7 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
                   component="button"
                   type="button"
                   tabIndex={-1}
+                  id={`${hitlistId}-${index}`}
                   role="option"
                   aria-selected={index === activeIndex}
                   onMouseDown={(event) => {

@@ -247,7 +247,10 @@ function Stop-FlujoInstallProcesses {
     if ($running.Count -eq 0) { return }
     # A running FLUJO and the MCP servers it started hold files in node_modules
     # and .next open; Windows then refuses to replace them (issue #1283).
-    Write-Step "Stopping $($running.Count) running FLUJO process(es) so their files can be updated"
+    Write-Step "Closing the running FLUJO so its files can be updated"
+    foreach ($process in $running) {
+        if ($process.CommandLine -match '(bin[\\/]flujo|scripts[\\/]launch-next)\.mjs') { Stop-FlujoOnceSaved -ProcessId $process.ProcessId }
+    }
     foreach ($process in $running) {
         Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
     }

@@ -1,14 +1,12 @@
 import path from 'node:path';
 import pick from 'lodash/pick';
 import { MEMORY_UPKEEP_ROLE } from '@/shared/types/enduringAgent';
-import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { HeldToolCall } from '@/shared/types/approval';
 import { END_REASON } from '@/shared/types/chatPage';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import type { NormalizedChatError } from '@/shared/types/execution/errors';
 import type { QuestionPrompt } from '@/shared/types/execution/events';
 import { lineOf } from '@/shared/utils/lineOf';
-import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { isQuickChatFlowId } from '@/utils/shared/quickChat';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
@@ -93,49 +91,24 @@ export function chatFolderOf(binding: ChatProjectBinding): NonNullable<Conversat
   return { path: binding.path, name: path.basename(binding.project), ...(branch ? { branch } : {}) };
 }
 
-const isAnswer = (message: FlujoChatMessage): boolean =>
-  message.role === 'assistant' && typeof message.content === 'string' && message.content.trim() !== '';
-
 function isAutomation(state: SharedState): boolean {
   return state.source === 'schedule'
     || (!state.source && Boolean(state.plannedExecutionId) && !state.parentConversationId);
 }
 
-function isTitledByAnswer(state: SharedState): boolean {
-  return isAutomation(state) && (state.status === 'completed' || state.status === 'capped')
-    && !(typeof state.lastResponse === 'string' && state.lastResponse.trim());
-}
-
 /** A saved chat with only the messages its summary is made from. */
 export async function withSummaryMessages(conversationId: string, saved: SharedState): Promise<SharedState> {
   const machine = await findLastSavedMessage(conversationId, saved, tellsMachine, segment => segment.tellsMachine);
-  const answer = isTitledByAnswer(saved) ? await findLastSavedMessage(conversationId, saved, isAnswer) : undefined;
-  return { ...saved, messages: [machine, answer].filter(message => message !== undefined) };
+  return { ...saved, messages: machine ? [machine] : [] };
 }
 
-/**
- * Resolve the title exposed by the conversation-list API.
- *
- * Automation prompts include a fenced trigger-data block for the model. That
- * content is useful in the transcript, but makes every saved automation look
- * identical in the sidebar. Successful automation runs therefore use their
- * returned output as the preview title. While output is unavailable (running,
- * paused, or failed), use the planned-execution name and never the trigger
- * prompt. Descendant subflow conversations keep their own authored titles.
- */
+/** An earlier FLUJO named the chat of an automation by its prompt. It is called what the automation is called. */
 export function conversationSidebarTitle(
   state: SharedState,
   fallbackTitle = 'Untitled Conversation',
 ): string {
-  if (!isAutomation(state)) return state.title || fallbackTitle;
-
-  if (state.status === 'completed' || state.status === 'capped') {
-    const outputText = isTitledByAnswer(state) ? state.messages.findLast(isAnswer)?.content as string | undefined : state.lastResponse as string;
-    if (outputText) return buildConversationTitle(outputText);
-  }
-
-  const executionName = state.statisticsPlannedExecutionName?.trim();
-  return executionName ? buildConversationTitle(executionName) : 'Automation run';
+  const isNamedByPrompt = isAutomation(state) && state.firstWordsTitle === undefined;
+  return (isNamedByPrompt && state.statisticsPlannedExecutionName?.trim()) || state.title || fallbackTitle;
 }
 
 /** The chat this one stands under: the one that asked for it, or the meeting it takes part in. */

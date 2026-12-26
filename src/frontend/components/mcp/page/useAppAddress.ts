@@ -29,7 +29,7 @@ function argumentsIn(text: string | null): Record<string, unknown> {
  * `?add=…` a way to add one above it. Back closes the upper one.
  */
 export function useAppAddress() {
-  const { params, hrefOf, open, exchange, close } = usePageAddress('/mcp');
+  const { params, hrefOf, open, exchange, close, replace } = usePageAddress('/mcp');
   const openName = params.get('server') ?? params.get('app') ?? undefined;
   const add = params.get('add');
   const go = (changes: AddressChanges) => (openName !== undefined || add !== null ? exchange : open)(changes);
@@ -50,6 +50,8 @@ export function useAppAddress() {
     openTool: (name: string, wanted: string | undefined) => go({ ...NO_APP, server: name, tool: wanted ?? null }),
     add: (page: AddPage = 'menu') => open({ add: page }),
     close: () => close({ ...NO_APP, add: null }),
+    /** What was open is gone. The list stays where it stands, and no step leads to it again. */
+    leave: () => replace({ ...NO_APP, add: null }),
     closeAdd: () => close({ add: null }),
   };
 }

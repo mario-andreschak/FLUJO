@@ -25,20 +25,25 @@ export function missingWords({ kind, automations, agents }: MissingThing, { tp }
 const hasNoCredit = ({ httpStatus, code = '', providerType = '', message }: NonNullable<Ended['lastError']>): boolean =>
   httpStatus === 402 || /insufficient_quota|billing/i.test(`${code} ${providerType}`) || /credit balance is too low/i.test(message);
 
+/** What helps with these is no new try. */
+const HELPED_OTHERWISE = new Set(['authorization', 'context_limit']);
+
 interface EndedWords {
   /** Why the work of the chat ended. */
   title: string;
   /** What helps. */
   help?: string;
+  /** The help says to try again, so it stands only where one can. */
+  isHelpToTryAgain: boolean;
   /** The title in the few words that a row has room for. */
   short: string;
 }
 
 /** Why the work of a chat ended before it was done. The words of the program that failed stand under "Details". */
 export function endedWords({ lastError, recovery }: Ended, { t, locale }: Pick<ReturnType<typeof useI18n>, 't' | 'locale'>): EndedWords | undefined {
-  const words = (title: string, help?: string, short = title) => ({ title, help, short });
+  const words = (title: string, help?: string, short = title, isHelpToTryAgain = true) => ({ title, help, short, isHelpToTryAgain });
   const machine = fleetErrorWords(lastError?.fleet, t, locale);
-  if (machine) return words(machine.message, machine.said);
+  if (machine) return words(machine.message, machine.said, machine.message, false);
   const rest = sayRest(lastError?.code, t);
   if (rest) return words(rest);
   if (recovery?.classification === 'interrupted') return words(t('chat.card.wasClosed'), undefined, t('chat.list.stoppedWithFlujo'));
@@ -50,7 +55,7 @@ export function endedWords({ lastError, recovery }: Ended, { t, locale }: Pick<R
     return words(service ? t('chat.card.error.credit', { name: service }) : t('chat.card.error.someCredit'), t('chat.card.errorHelp.credit'));
   }
   const kind = lastError.errorClass ?? 'unknown';
-  return words(t(`chat.card.error.${kind}`), t(`chat.card.errorHelp.${kind}`), kind === 'unknown' ? t('chat.list.notDone') : undefined);
+  return words(t(`chat.card.error.${kind}`), t(`chat.card.errorHelp.${kind}`), kind === 'unknown' ? t('chat.list.notDone') : undefined, !HELPED_OTHERWISE.has(kind));
 }
 
 /** What a chat asks the person: in their language where FLUJO itself asks, else as it was written. */

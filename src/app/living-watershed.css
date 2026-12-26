@@ -34,13 +34,13 @@
   background: var(--page);
 }
 
-/* On a small screen the page needs all the room. */
+/* On a small screen the page needs all the room, and so does what stands below the message box. */
 @media (min-width: 600px) and (min-height: 700px) {
-  :root.living-world-active[data-living-scene='home'] {
+  :root.living-world-active[data-living-scene='home']:not(:has([data-needs-room])) {
     --landscape-below: clamp(48px, 14vh, 140px);
   }
 
-  :root.living-world-active[data-living-scene='home'] .app-main {
+  :root.living-world-active[data-living-scene='home']:not(:has([data-needs-room])) .app-main {
     margin-bottom: var(--landscape-below);
     border-radius: 0 0 16px 16px;
     box-shadow: 0 1px var(--line);

@@ -1,5 +1,5 @@
 import { changedFile } from '../helpers/changedFile';
-import { waitUntil } from '../helpers/waitFor';
+import { waitForCalls } from '../helpers/waitFor';
 import type { NextRequest } from 'next/server';
 import type { BroughtBackFiles, FileChange } from '@/shared/types/earlierFiles';
 
@@ -24,6 +24,11 @@ jest.mock('@/backend/execution/flow/conversationLog', () => ({
 
 jest.mock('@/backend/execution/flow/chatOutbox', () => ({ rememberTakenOut: jest.fn(async () => undefined) }));
 
+jest.mock('@/backend/execution/flow/conversationExecutionLock', () => {
+  const actual = jest.requireActual('@/backend/execution/flow/conversationExecutionLock');
+  return { ...actual, withConversationExecutionLock: jest.fn(actual.withConversationExecutionLock) };
+});
+
 const loadConversationStateMock = jest.fn();
 jest.mock('@/backend/execution/flow/loadConversationState', () => ({
   loadConversationState: (...args: unknown[]) => loadConversationStateMock(...args),
@@ -45,6 +50,7 @@ jest.mock('@/backend/services/earlierFiles/changedFiles', () => ({
 }));
 
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { getConversationLogReadAdmission } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { GET, POST } from '@/app/v1/chat/conversations/[conversationId]/revert/route';
@@ -95,6 +101,7 @@ beforeEach(() => {
   loadConversationStateMock.mockReset();
   changedMock.mockReset().mockResolvedValue(changed('file.ts'));
   bringBackMock.mockReset();
+  jest.mocked(withConversationExecutionLock).mockClear();
   loadConversationStateMock.mockResolvedValue({
     conversationId: CONVERSATION_ID,
     messages: [chatMessage('m1', 'user'), chatMessage('m2')],
@@ -303,8 +310,10 @@ describe('conversation revert route', () => {
     const goBack = { messageId: 'm1', previewId, mode: 'chat-and-files', operationId };
     const undo = { action: 'undo', operationId };
 
-    const asked = [goBack, goBack, undo, undo].map(restore);
-    await waitUntil(() => bringBackMock.mock.calls.length > 0);
+    const asked = [goBack, goBack].map(restore);
+    await waitForCalls(jest.mocked(withConversationExecutionLock), 2);
+    asked.push(...[undo, undo].map(restore));
+    await waitForCalls(bringBackMock);
     goOn();
     const [first, second, ...undone] = await Promise.all(asked);
     expect([first.status, second.status, ...undone.map(({ status }) => status)]).toEqual([200, 200, 200, 200]);

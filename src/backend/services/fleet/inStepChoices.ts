@@ -5,9 +5,9 @@ import {
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { linkForCopy } from './copy';
 import { FleetError } from './errors';
-import { isKeptKind, itemKey } from './inStepItems';
+import { isKeptKind } from './inStepItems';
 import { compare, isWaiting } from './inStepPass';
-import { changeInStep, findKept, readInStep } from './inStepStore';
+import { changeInStep, findKept, itemKey, readInStep } from './inStepStore';
 import { AFTER_SAVE_MS, passIn, runnerOf } from './keepInStep';
 import { getLink } from './links';
 import { isAway } from './reachReports';

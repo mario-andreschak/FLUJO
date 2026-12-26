@@ -56,7 +56,7 @@ it('asks a provider for its models only for a person who may choose one', async 
 });
 
 it.each([
-  ['legacy-default', 'Your keys are still locked with the password every FLUJO starts with'],
+  ['legacy-default', 'Your keys are locked with the password every FLUJO starts with'],
   ['uninitialized', 'This computer offers no protected key store'],
 ])('warns of keys that are hardly protected whoever can lock them: %s', (protection, warning) => {
   knownWorkspaces.set([{ ...here, may: ['read', 'edit', 'run'] }]);

@@ -5,7 +5,7 @@ const NO_WAY = { add: null, setup: null };
 
 /** What is open stands in the address: `?edit=<id>` an AI, `?add=…` a way to add one above it. Back closes the upper one. */
 export function useModelAddress() {
-  const { params, hrefOf, open, exchange, close } = usePageAddress('/models');
+  const { params, hrefOf, open, exchange, close, replace } = usePageAddress('/models');
   const openId = params.get('edit') ?? undefined;
   const openModel = (id: string) => (params.has('edit') || params.has('add') ? exchange : open)({ ...NO_WAY, edit: id });
   return {
@@ -20,6 +20,8 @@ export function useModelAddress() {
       open({ edit: id, add: '1', setup });
     },
     close: () => close({ ...NO_WAY, edit: null }),
+    /** What was open is gone. The list stays where it stands, and no step leads to it again. */
+    leave: () => replace({ ...NO_WAY, edit: null }),
     closeAdd: () => close(NO_WAY),
   };
 }

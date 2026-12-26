@@ -8,8 +8,8 @@ import { gatherCopy, ITEMS_PER_REQUEST, RECEIVE_TIMEOUT_MS } from './copy';
 import { noteDescriptionChanged } from './describeFreshness';
 import { FleetError, problemFrom } from './errors';
 import { recordFleetEvent } from './events';
-import { belongsToItsMachine, fingerprintOf, isKeptKind, itemKey, listItems, type KeptItem } from './inStepItems';
-import { changeInStep, changeKept, findKept, receivedFrom, type ItemRecord, type KeptMachine } from './inStepStore';
+import { belongsToItsMachine, fingerprintOf, isKeptKind, listItems, type KeptItem } from './inStepItems';
+import { changeInStep, changeKept, findKept, itemKey, receivedFrom, type ItemRecord, type KeptMachine } from './inStepStore';
 import { ENGLISH_KIND } from './machineChanges';
 import { receivePath } from './routes';
 
@@ -85,7 +85,8 @@ export async function send({ kept, salt, link, name, due }: Pass): Promise<Fleet
     const entry = wanted.get(key);
     if (!isKeptKind(transfer.item.kind)) continue;
     const item = { kind: transfer.item.kind, data: transfer.data };
-    if (!entry && (kept.kinds.includes(item.kind) || kept.items[key] || belongsToItsMachine(item))) continue;
+    const record = kept.items[key];
+    if (!entry && (kept.kinds.includes(item.kind) || (record && !record.formerly) || belongsToItsMachine(item))) continue;
     const now = await fingerprintOf(item, kept.withKeys, salt);
     mine.set(key, now);
     items.push({
@@ -93,10 +94,12 @@ export async function send({ kept, salt, link, name, due }: Pass): Promise<Fleet
       carriesSecrets: kept.withKeys && (item.kind === 'model' || item.kind === 'mcp-server'),
       ...(kept.workspace === DEFAULT_WORKSPACE ? { mine: now } : {}),
       ...(entry ? {} : { onlyIfMissing: true }),
-      ...(entry?.record?.there ? { theirs: entry.record.there } : {}),
-      ...(entry?.record?.replace ? { replace: entry.record.replace } : {}),
+      ...(record?.there ? { theirs: record.there } : {}),
+      ...(entry && record?.replace ? { replace: record.replace } : {}),
+      ...(record?.formerly ? { formerly: record.formerly } : {}),
     });
   }
+  items.sort((a, b) => Number(Boolean(b.formerly)) - Number(Boolean(a.formerly)));
   const results: FleetInStepResultItem[] = gathered.failures.filter(failure => wanted.has(itemKey(failure.item)));
   if (items.some(({ item }) => kept.items[itemKey(item)]?.here)) {
     await changeKept(kept.workspace, kept.machineId, current => {

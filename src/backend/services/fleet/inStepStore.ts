@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { FLEET_KEPT_KINDS, type FleetItemFingerprint, type FleetKeptKind, type FleetLeftAloneReason, type FleetProblem } from '@/shared/types/fleet';
+import { FLEET_KEPT_KINDS, type FleetCopyItem, type FleetItemFingerprint, type FleetKeptKind, type FleetLeftAloneReason, type FleetProblem } from '@/shared/types/fleet';
+import { DEFAULT_WORKSPACE, getCurrentWorkspace } from '@/utils/workspace';
 import { recordFleetEvent } from './events';
 import { DamagedFleetFileError, inFleetQueue, readFleetFile, readFleetFileCached, setFleetFileAside, writeFleetFile } from './store';
 
@@ -10,6 +11,8 @@ import { DamagedFleetFileError, inFleetQueue, readFleetFile, readFleetFileCached
  */
 
 const FILE = 'keep-in-step.json';
+
+export const itemKey = (item: FleetCopyItem) => `${item.kind}:${item.id}`;
 
 /** One item and what is known of it there. An empty record: it was offered for an agent, and that machine had its own. */
 export interface ItemRecord {
@@ -23,6 +26,8 @@ export interface ItemRecord {
   open?: { mine: FleetItemFingerprint; at: number; leftAlone?: FleetLeftAloneReason; problem?: FleetProblem };
   /** The person chose "Replace there", and which choice that was. */
   replace?: true | string;
+  /** The app was renamed here since and still has this name there. */
+  formerly?: string;
 }
 
 export interface KeptMachine {
@@ -129,6 +134,31 @@ export function receivedFrom(file: InStepFile, machineId: string, workspace: str
   const items: Record<string, Receipt> = {};
   file.received = [...file.received, { machineId, workspace, items }];
   return items;
+}
+
+/** What is known of an app goes with it to its new name. */
+export async function renameAppInStep(from: string, to: string): Promise<void> {
+  const workspace = getCurrentWorkspace();
+  const oldKey = itemKey({ kind: 'mcp-server', id: from });
+  const newKey = itemKey({ kind: 'mcp-server', id: to });
+  const placesIn = (file: InStepFile) => ({
+    kept: file.kept.filter(kept => kept.workspace === workspace && kept.items[oldKey]),
+    received: workspace === DEFAULT_WORKSPACE ? file.received.filter(({ items }) => items[oldKey]) : [],
+  });
+  const known = placesIn(await readInStep());
+  if (known.kept.length + known.received.length === 0) return;
+  await changeInStep(file => {
+    const { kept, received } = placesIn(file);
+    for (const { items } of kept) {
+      const formerly = items[oldKey].formerly ?? from;
+      items[newKey] = { ...items[oldKey], formerly: formerly === to ? undefined : formerly };
+      delete items[oldKey];
+    }
+    for (const { items } of received) {
+      items[newKey] = items[oldKey];
+      delete items[oldKey];
+    }
+  });
 }
 
 /** The entry of one machine changed, unless it is gone (the machine was removed meanwhile). */

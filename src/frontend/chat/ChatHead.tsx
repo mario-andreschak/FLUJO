@@ -11,6 +11,7 @@ import TuneRounded from '@mui/icons-material/TuneRounded';
 import { IconButton } from '@mui/material';
 import { CutText, MenuButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useFocusNext } from '@/frontend/hooks/useFocusNext';
 import { saveFile } from '@/frontend/utils/saveFile';
 import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { DetailsButton } from './details/Details';
@@ -42,6 +43,7 @@ export function ChatHead({ chatId, onOpen, onFind, onOpenSetup, onNotExported }:
   const { actions } = useListActions({ openedChat: chatId, addressOf: id => chatAddress(id), onOpen }, nothingMore);
   const renames = useId();
   const [isRenaming, setRenaming] = useState(false);
+  const [nameButton, focusName] = useFocusNext();
   const isExporting = useRef(false);
   const [menuAt, setMenuAt] = useState<HTMLElement>();
   if (!row) return <header className={styles.head}><MenuButton /></header>;
@@ -73,8 +75,9 @@ export function ChatHead({ chatId, onOpen, onFind, onOpenSetup, onNotExported }:
         <div className={styles.rename}>
           <NameField
             title={row.title}
-            onEnd={title => {
+            onEnd={(title, isByKey) => {
               setRenaming(false);
+              if (isByKey) focusName();
               if (title !== undefined) actions.rename(chatId, title);
             }}
           />
@@ -82,7 +85,7 @@ export function ChatHead({ chatId, onOpen, onFind, onOpenSetup, onNotExported }:
       ) : (
         <h1 className={styles.title}>
           {can.has('rename') ? (
-            <button type="button" aria-describedby={renames} onClick={() => setRenaming(true)}>
+            <button ref={nameButton} type="button" aria-describedby={renames} onClick={() => setRenaming(true)}>
               <CutText variant="h3">{title}</CutText>
               <span id={renames} hidden>{t('chat.list.rename')}</span>
             </button>

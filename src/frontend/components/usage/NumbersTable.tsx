@@ -6,7 +6,7 @@ import { usePathname } from 'next/navigation';
 import {
   Box, Link as TextLink, Table, TableBody, TableCell, TableHead, TableRow, TableSortLabel, Typography,
 } from '@mui/material';
-import { QuietButton } from '@/frontend/components/ui';
+import { Found, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDebouncedValue } from '@/frontend/hooks/timing';
 import type { StatisticsDimension, StatisticsRankingRow, StatisticsSort, StatisticsSortField } from '@/shared/types/statistics';
@@ -56,6 +56,7 @@ function FoundRows({ words, ...table }: { words: string } & Omit<NumbersTablePro
   return (
     <div aria-busy={isWaiting}>
       <ReadingBar isReading={isWaiting} />
+      <Found search={words} where={table.label} count={isWaiting || hasFailed ? undefined : shown?.answer.rows.length} />
       {hasFailed && <ReadingFailed isOld={isOld} onRetry={again} />}
       {shown && (
         <Rows
