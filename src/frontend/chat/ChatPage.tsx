@@ -20,6 +20,7 @@ import { useDetails, type DetailsPart } from './details/place';
 import { MissingInChatLine } from '@/frontend/components/trash/Gone';
 import { FolderNote } from './setup/FolderNote';
 import { CountingNotice } from './setup/Notices';
+import { VersionNote } from './setup/VersionNote';
 import { SetupSheetOfChat } from './setup/lazily';
 import type { SetupPlace } from './setup/SetupSheet';
 import { useSetupOfChat } from './setup/useSetup';
@@ -31,6 +32,7 @@ import { useFollowUp } from './useFollowUp';
 import { useSeen } from './useSeen';
 import { useOpenedChat, type MeetingOfLink, type OpenedPlace } from './useOpenedChat';
 import { useStart } from './useStart';
+import { useTellTry } from './useTellTry';
 import styles from './ChatPage.module.css';
 
 const parts = ['progress', 'files', 'steps', 'ai', 'test'] satisfies DetailsPart[];
@@ -108,6 +110,7 @@ function Page({ place: { chatId, messageId, details: wish }, noneConnected, setu
   const writeOn = useCallback(() => box.current?.focus(), []);
   const state = useChatStore(all => chatId === undefined ? undefined : stateOfChat(all, chatId));
   useSeen(chatId);
+  useTellTry(chatId);
   useTutorial(chatId, box);
 
   useEffect(() => { if (isStart) box.current?.focus(); }, [isStart]);
@@ -146,6 +149,7 @@ function Page({ place: { chatId, messageId, details: wish }, noneConnected, setu
           onChoose={() => (isStart ? start.openSetup : setSetupAt)(inHand.missing!.kind === 'app' ? 'apps' : 'who')}
         />
       )}
+      {inHandOfChat && <VersionNote className={styles.problem} inHand={inHandOfChat} />}
       {inHand?.setup.folder && (
         <FolderNote
           className={styles.problem}

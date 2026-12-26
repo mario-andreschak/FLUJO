@@ -1,6 +1,6 @@
 import type { Edge } from '@xyflow/react';
 import type { FlowNode } from '@/shared/types/flow';
-import { reconcileHandoffPromptForTopologyChange } from '@/utils/shared/handoffPrompt';
+import { reconcileHandoffPromptForTopologyChange, withoutAddedConditions } from '@/utils/shared/handoffPrompt';
 
 const node = (id: string, type: string, label: string): FlowNode => ({
   id,
@@ -14,6 +14,19 @@ const edge = (id: string, source: string, target: string, bidirectional = false)
   source,
   target,
   data: { edgeType: 'standard', ...(bidirectional ? { bidirectional: true } : {}) },
+});
+
+it('leaves out what FLUJO wrote about the ways by itself, and keeps the words of a person', () => {
+  const send = node('send', 'process', 'Send');
+  const nodes = [send, node('end', 'finish', 'End'), node('draft', 'process', 'Draft')];
+  const edges = [edge('on', 'send', 'end'), edge('back', 'send', 'draft')];
+  const promptOf = (promptTemplate: string) =>
+    withoutAddedConditions({ nodes: [{ ...send, data: { ...send.data, properties: { promptTemplate } } }, ...nodes.slice(1)], edges }).nodes[0].data.properties?.promptTemplate;
+  const added = '- When this step is complete, hand off to ${tool:handoff__handoff_to_end}.';
+  const own = '- When a number is missing, hand off to ${tool:handoff__handoff_to_draft}.';
+  expect(promptOf(`Send it.\n\nHandoff conditions:\n${added}\n- When the workflow should continue to Draft, hand off to \${tool:handoff__handoff_to_draft}.`)).toBe('Send it.');
+  expect(promptOf(`Send it.\n\nHandoff conditions:\n${added}\n${own}`)).toBe(`Send it.\n\nHandoff conditions:\n${own}`);
+  expect(promptOf(`Handoff conditions:\n${added}`)).toBeUndefined();
 });
 
 describe('reconcileHandoffPromptForTopologyChange', () => {

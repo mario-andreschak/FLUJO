@@ -11,7 +11,10 @@ const KINDS = ['process', 'human', 'subflow', 'static', 'signal', 'start', 'fini
 type Kind = typeof KINDS[number];
 
 /** Names FLUJO gave steps nobody has named. They are shown in the words of the person. */
-const GIVEN_NAMES = new Set(['', 'Process Node', 'Human step', 'Subflow Node', 'Static Node', 'Signal Node', 'Start Node', 'Start', 'Finish Node', 'Finish', 'MCP Node', 'Resource Node', 'Trigger Node']);
+const GIVEN_NAMES = new Map<string, Kind>([
+  ['Process Node', 'process'], ['Human step', 'human'], ['Subflow Node', 'subflow'], ['Static Node', 'static'], ['Signal Node', 'signal'], ['Start Node', 'start'], ['Start', 'start'],
+  ['Finish Node', 'finish'], ['Finish', 'finish'], ['MCP Node', 'mcp'], ['Resource Node', 'resource'], ['Trigger Node', 'trigger'],
+]);
 
 const kindOf = (type: string): Kind => KINDS.find(kind => kind === type) ?? 'process';
 
@@ -36,6 +39,13 @@ const ownName = ({ data }: Pick<FlowNode, 'data'>) => {
 
 export const stepName = (step: Pick<FlowNode, 'data'>, t: Translator, apps: NamedApps | undefined): string =>
   nameOfApp(step, apps) || ownName(step) || kindName(step.data.type, t);
+
+/** The name a step was saved under, as it is shown to a person. */
+export function shownName(saved: string, t: Translator, apps: NamedApps | undefined): string {
+  const given = GIVEN_NAMES.get(saved);
+  if (given) return kindName(given, t);
+  return apps?.some(({ name }) => name === saved) ? shownServerName(apps, saved) : saved;
+}
 
 export const hasOwnName = (step: Pick<FlowNode, 'data'>) => ownName(step) !== '';
 

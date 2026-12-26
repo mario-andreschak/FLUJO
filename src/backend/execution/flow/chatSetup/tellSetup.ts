@@ -6,6 +6,7 @@ import { followWorkspaceChanges } from '@/utils/workspaceChanges';
 import { warmConversationSequence } from '../conversationLog';
 import { executionEventBus } from '../engine/ExecutionEventBus';
 import { loadConversationStateReadOnly } from '../loadConversationState';
+import type { SharedState } from '../types';
 import { setupOfChat } from './setupOfChat';
 
 const log = createLogger('backend/execution/flow/chatSetup/tellSetup');
@@ -32,9 +33,9 @@ export function noteSetup(conversationId: string, setup: ChatSetup): void {
   else if (known !== JSON.stringify(setup)) tell(conversationId, setup);
 }
 
-async function withSetup(conversationId: string, act: typeof tell): Promise<void> {
+async function withSetup(conversationId: string, act: typeof tell, atWork?: SharedState): Promise<void> {
   try {
-    const chat = await loadConversationStateReadOnly(conversationId);
+    const chat = atWork ?? await loadConversationStateReadOnly(conversationId);
     await warmConversationSequence(conversationId);
     if (chat) act(conversationId, await setupOfChat(conversationId, chat));
   } catch (error) {
@@ -42,8 +43,8 @@ async function withSetup(conversationId: string, act: typeof tell): Promise<void
   }
 }
 
-/** The setup of a chat changed, and that is saved. Windows that show the chat hear of it, or see it when they open it again. */
-export const tellSetup = (conversationId: string): Promise<void> => withSetup(conversationId, tell);
+/** The setup of a chat changed, in what is saved or in the `chat` that is at work. Windows that show the chat hear of it, or see it when they open it again. */
+export const tellSetup = (conversationId: string, atWork?: SharedState): Promise<void> => withSetup(conversationId, tell, atWork);
 
 /** While a window shows a chat, it hears when something of its setup is deleted, renamed or brought back. */
 export function watchSetup(conversationId: string): () => void {

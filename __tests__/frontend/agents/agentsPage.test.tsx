@@ -16,6 +16,7 @@ import type { TrashEntry } from '@/shared/types/trash';
 import { installChangeStream } from '../../helpers/changeStream';
 import { startAfresh } from '../models/aiModelsPage';
 import type { navigationOfTheWindow } from '../navigationOfTheWindow';
+import type { TryNews } from '@/frontend/utils/insideOtherPage';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import { addHelper } from '@/frontend/components/Agents/steps/stepEdits';
@@ -31,6 +32,8 @@ jest.mock('next/navigation', () => {
   };
 });
 jest.mock('@/frontend/contexts/AskFlujoContext', () => ({ useAskFlujoPage: jest.fn() }));
+const mockBuilt = jest.fn();
+jest.mock('@/frontend/services/flow/visualGeneration', () => ({ startVisualGeneration: () => mockBuilt() }));
 let mockWithMemory: object[] = [];
 jest.mock('@/frontend/services/personas/summary', () => ({ listPersonaSummaries: async () => ({ items: mockWithMemory, nextCursor: null, hasMore: false }) }));
 
@@ -45,6 +48,7 @@ const steps = () => ({
   ...simpleAgent(step('write', 'process', { boundModel: 'Claude', promptTemplate: 'Write it.' }, 'Write'), step('check', 'process', { boundModel: 'Claude', promptTemplate: 'Check it.' }, 'Check')),
   id: 'report', name: 'Weekly report',
 });
+const IN_USE = { versionId: 'now', isInUse: true as const, savedAt: 0, name: 'Weekly report', nodeCount: 3, edgeCount: 2 };
 const valuesOf = (flow: { nodes: { id: string; data: { properties?: object } }[] }, id: string) => flow.nodes.find(node => node.id === id)?.data.properties;
 
 beforeAll(() => {
@@ -342,10 +346,10 @@ describe('the page of an agent', () => {
     const asking = { ...simpleAgent(step('ask', 'human', { mode: 'approval', prompt: 'Send?', timeoutMinutes: 120, onTimeout: 'continue' }, 'Ask me')), id: 'report', name: 'Weekly report' };
     const { flujo } = renderAgents({ agents: [asking], address: `${page}&step=ask` });
     click(await screen.findByRole('button', { name: 'More options for this step' }));
-    expect(screen.getByRole('combobox', { name: 'If nobody answers in time' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Without an answer in time' })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Unit' })).toHaveTextContent('Hours');
     type(screen.getByRole('textbox', { name: 'Wait up to' }), '');
-    expect(screen.queryByRole('combobox', { name: 'If nobody answers in time' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Without an answer in time' })).not.toBeInTheDocument();
     expect(screen.getByText('Empty: waits until somebody answers.')).toBeInTheDocument();
     await waitFor(() => expect(valuesOf(flujo.agents[0], 'ask')).toEqual({ mode: 'approval', prompt: 'Send?' }), { timeout: 3_000 });
   });
@@ -369,6 +373,18 @@ describe('the page of an agent', () => {
     click(button('Start again'));
     expect(screen.getByTitle(/Weekly report/)).toHaveAttribute('src', chat.getAttribute('src'));
     expect(screen.getByTitle(/Weekly report/)).not.toBe(chat);
+  });
+
+  it('says at the step what the try does there, and that it waits for an answer', async () => {
+    renderAgents({ agents: [steps()], address: `${page}&try=1` });
+    const chat = await screen.findByTitle(/Weekly report/);
+    const tell = (waitsForPerson: boolean) =>
+      act(() => { chat.dispatchEvent(new CustomEvent<TryNews>('flujo-try', { detail: { chat: 'try', run: 'run', atWork: { step: 'check', waitsForPerson } } })); });
+    tell(false);
+    expect(button(/^Check/)).toHaveTextContent('At work now');
+    tell(true);
+    expect(button(/^Check/)).toHaveTextContent('Waits for your answer');
+    expect(screen.queryByText('At work now')).not.toBeInTheDocument();
   });
 
   it('closes the open step with Back, and leaves the agent only with the next Back', async () => {
@@ -476,7 +492,7 @@ describe('the page of an agent', () => {
   it('says when a version is the same as the agent is now', async () => {
     renderAgents({ agents: [report()], address: `${page}&tab=versions` });
     const savedAt = Date.parse('2026-12-21T08:00:00.000Z');
-    jest.spyOn(flowService, 'listFlowVersions').mockResolvedValue([{ versionId: 'same', savedAt, name: 'Weekly report', nodeCount: 3, edgeCount: 2 }]);
+    jest.spyOn(flowService, 'listFlowVersions').mockResolvedValue([IN_USE, { versionId: 'same', savedAt, name: 'Weekly report', nodeCount: 3, edgeCount: 2 }]);
     jest.spyOn(flowService, 'getFlowVersion').mockResolvedValue({ versionId: 'same', flowId: 'report', savedAt, flow: report(), values: [] });
     click(await screen.findByRole('button', { name: 'Use this version' }));
     expect(within(await screen.findByRole('dialog')).getByText('Nothing is different')).toBeInTheDocument();
@@ -594,15 +610,18 @@ describe('the page of an agent', () => {
   it('compares with the version that was chosen last, also when an earlier answer comes later', async () => {
     renderAgents({ agents: [report()], address: `${page}&tab=versions` });
     const savedAt = Date.parse('2026-12-21T08:00:00.000Z');
-    jest.spyOn(flowService, 'listFlowVersions').mockResolvedValue(['monday', 'friday'].map(versionId => ({ versionId, savedAt, name: 'Weekly report', nodeCount: 3, edgeCount: 2 })));
+    jest.spyOn(flowService, 'listFlowVersions').mockResolvedValue([IN_USE, ...['monday', 'friday'].map(versionId => ({ versionId, savedAt, name: 'Weekly report', nodeCount: 3, edgeCount: 2 }))]);
     const answers = new Map<string, () => void>();
     jest.spyOn(flowService, 'getFlowVersion').mockImplementation((flowId, versionId) => new Promise(resolve => {
       const values = [{ field: 'prompt', before: `Written on ${versionId}.`, after: 'Write it.' }];
       answers.set(versionId, () => resolve({ versionId, flowId, savedAt, flow: report(), values }));
     }));
-    const [monday, friday] = await screen.findAllByRole('button', { name: 'Compare' });
-    click(monday);
-    click(friday);
+    const choose = (name: string, versionId: string) => {
+      fireEvent.mouseDown(screen.getByRole('combobox', { name }));
+      click(screen.getAllByRole('option').find(option => option.getAttribute('data-value') === versionId)!);
+    };
+    click((await screen.findAllByRole('button', { name: 'Compare' }))[0]);
+    choose('This version', 'friday');
     await act(async () => { answers.get('friday')?.(); });
     expect(await screen.findByText(/Written on friday\./)).toBeInTheDocument();
     await act(async () => { answers.get('monday')?.(); });
@@ -621,6 +640,61 @@ describe('the page of an agent', () => {
     renderAgents({ agents: [], address: page });
     expect(await screen.findByText('This agent does not exist any more.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Bring it back' })).not.toBeInTheDocument();
+  });
+});
+
+describe('choosing for a step', () => {
+  const page = '/flows?flow=report&mode=edit';
+
+  it('finds an AI by typing, in the order of the numbers, and marks one without a key', async () => {
+    const noKey = { ...ai('AI 26'), ApiKey: '' };
+    const { flujo } = renderAgents({ agents: [report()], models: [ai('Claude'), noKey, ai('AI 5')], address: page });
+    const field = await screen.findByRole('combobox', { name: 'AI model' });
+    fireEvent.mouseDown(field);
+    expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['AI 5', 'AI 26The key is missing', 'Claude', 'Connect another AI…']);
+    act(() => field.focus());
+    type(field, '5');
+    expect(field).toHaveValue('5');
+    expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['AI 5', 'Connect another AI…']);
+    click(screen.getByRole('option', { name: 'AI 5' }));
+    await waitFor(() => expect(valuesOf(flujo.agents[0], 'write')).toMatchObject({ boundModel: 'AI 5' }), { timeout: 5_000 });
+  });
+
+  it.each([
+    [undefined, 'If it cannot answer, the run waits and tries again.'],
+    ['GPT', 'If it cannot answer, GPT takes over.'],
+  ])('says who takes over when its AI cannot answer: %s', async (standInId, words) => {
+    renderAgents({ agents: [report()], models: [{ ...ai('Claude'), standInId }, ai('GPT')], address: page });
+    const said = await screen.findByText(new RegExp(`^${words.replace(/\./g, '\\.')}`));
+    expect(within(said).getByRole('link', { name: 'Change this' })).toHaveAttribute('href', '/models?edit=Claude');
+  });
+
+  it('says what a new step lacks only after it was left', async () => {
+    renderAgents({ agents: [report()], address: page });
+    click(await screen.findByRole('button', { name: 'Add a step' }));
+    click(await screen.findByRole('menuitem', { name: /^Ask me/ }));
+    expect(await screen.findByLabelText('Question for the person')).toBeInTheDocument();
+    expect(screen.queryByText('The question to the person is not finished.')).not.toBeInTheDocument();
+    click(screen.getByRole('button', { name: /^Write/ }));
+    expect(await screen.findByText('The question to the person is not finished.')).toBeInTheDocument();
+  });
+
+  it('lists apps in the order of their numbers and says which one does not work', async () => {
+    jest.spyOn(mcpService, 'loadStatuses').mockResolvedValue({ 'calendar-5': { status: 'error' } } as unknown as Awaited<ReturnType<typeof mcpService.loadStatuses>>);
+    renderAgents({ agents: [report()], apps: [app('calendar-26'), app('calendar-5'), { ...app('mail'), disabled: true }], address: page });
+    click(await screen.findByRole('button', { name: 'Add an app' }));
+    await waitFor(() => expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['calendar-5does not answer', 'calendar-26', 'mailis switched off']));
+  });
+
+  it('says plainly that an AI could not make a change, with the words of the program behind Details', async () => {
+    jest.spyOn(flowService, 'improveFlow').mockResolvedValue({ success: false, error: 'No usable specification.' });
+    renderAgents({ agents: [report()], address: page });
+    click(await screen.findByRole('button', { name: 'More for Weekly report' }));
+    click(await screen.findByRole('menuitem', { name: 'Change it with AI' }));
+    type(await screen.findByLabelText('What should be different?'), 'Ask me first.');
+    click(button('Change it'));
+    expect(await screen.findByText(/^The AI could not make this change\. Say it differently or choose another AI\./)).toBeInTheDocument();
+    expect(screen.getByText('No usable specification.').closest('details')).not.toHaveAttribute('open');
   });
 });
 
@@ -644,6 +718,25 @@ describe('a new agent', () => {
     await waitFor(() => expect(button(flujo.agents[0].name)).toHaveFocus());
     expect(screen.queryByText(/no longer exists/)).not.toBeInTheDocument();
     expect(flujo.agents[0].nodes.map(node => (node.data.properties as { boundModel?: string } | undefined)?.boundModel)).toContain('Claude');
+  });
+
+  it('built by an AI starts every morning, and the person is told what is still to do by hand', async () => {
+    const agent = report('refunds', 'Refunds');
+    mockBuilt.mockResolvedValue({
+      flow: agent, flows: [agent], rootFlowId: agent.id, attempts: 1, installedServers: [],
+      validation: { issues: [], errorCount: 0, warningCount: 0, isRunnable: true },
+      start: { type: 'schedule', cron: '0 8 * * *', message: 'Look at the refunds.' },
+      leftToDo: [{ text: 'Gmail is not connected yet.', place: 'apps' }],
+    });
+    const create = jest.spyOn(plannedExecutionsService, 'create').mockImplementation(async input => ({ success: true, execution: { ...input, id: 'morning', createdAt: '', updatedAt: '' } }));
+    renderAgents({ address: '/flows?create=1' });
+    type(await screen.findByLabelText('What should it do?'), 'Every morning, answer refunds.');
+    click(button('Build it'));
+
+    expect(await screen.findByText(/Every day at/)).toBeInTheDocument();
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ flowId: agent.id, enabled: true, prompt: 'Look at the refunds.', trigger: expect.objectContaining({ cron: '0 8 * * *' }) }));
+    const left = screen.getByText(/Gmail is not connected yet/);
+    expect(within(left).getByRole('link', { name: 'Connect an app' })).toHaveAttribute('href', '/mcp');
   });
 
   it('is left with one step back to the list, however many pages it took to make it', async () => {

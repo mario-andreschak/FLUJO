@@ -5,10 +5,11 @@ import { Flow, FlowNode } from '@/shared/types/flow';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { MachineChangeValue, MachineChangeView } from '@/shared/types/fleet';
 import type { FlowLabelsChange } from '@/shared/types/flow/flowLabels';
+import { VERSION_IN_USE } from '@/shared/types/flow/versions';
 import { NEW_SUBFLOW_PROPERTIES } from '@/shared/utils/subflowSessions';
 import { createLogger } from '@/utils/logger';
 import type { StepToolSuggestionResult } from '@/shared/types/flow/assistance';
-import type { AgentRow, AgentUse } from '@/shared/types/agents';
+import type { AgentRow, AgentTries, AgentUse } from '@/shared/types/agents';
 import type { FlowDifference } from '@/shared/utils/flowDifference';
 import type { FlowPlace } from '@/shared/utils/flowPlaces';
 import { withoutSameSteps } from '@/shared/utils/mergeFlows';
@@ -33,6 +34,8 @@ export interface FlowVersionSummary {
   name: string;
   nodeCount: number;
   edgeCount: number;
+  /** The agent as it is now, not an earlier version. */
+  isInUse?: true;
   /** The linked machine whose work saved this version; absent for the person's own. */
   changedBy?: MachineChangeView['by'][number];
 }
@@ -43,7 +46,7 @@ export interface FlowVersionRecord {
   flowId: string;
   savedAt: number;
   flow: Flow;
-  /** In what the agent as it is now differs from it. */
+  /** In what the version it is compared with differs from it. */
   values: MachineChangeValue[];
 }
 
@@ -337,6 +340,12 @@ class FlowService {
     return readAnswer(await fetch(`/api/flow/${encodeURIComponent(flowId)}/use`));
   }
 
+  /** How somebody tried this agent, and what a step was given in its last runs. */
+  async agentTries(flowId: string, step?: string): Promise<AgentTries> {
+    const asked = step ? `?${new URLSearchParams({ step })}` : '';
+    return readAnswer(await fetch(`/api/flow/${encodeURIComponent(flowId)}/tries${asked}`));
+  }
+
   /** The agent as it is saved now, or nothing when it was deleted. */
   async readFlow(flowId: string, workspace?: string): Promise<Flow | null> {
     const response = await fetch(withWorkspaceUrl(`/api/flow/${encodeURIComponent(flowId)}`, workspace), { cache: 'no-store' });
@@ -432,14 +441,14 @@ class FlowService {
   }
 
   /**
-   * Fetch one archived version with its full flow definition, or null if it no
+   * One version with its full flow definition, compared with another one, or null if it no
    * longer exists (history is capped, so old versions are eventually pruned).
    */
-  async getFlowVersion(flowId: string, versionId: string): Promise<FlowVersionRecord | null> {
+  async getFlowVersion(flowId: string, versionId: string, comparedWith = VERSION_IN_USE): Promise<FlowVersionRecord | null> {
     log.debug('getFlowVersion: Entering method', { flowId, versionId });
     try {
       const response = await fetch(
-        `/api/flow/${encodeURIComponent(flowId)}/versions/${encodeURIComponent(versionId)}`
+        `/api/flow/${encodeURIComponent(flowId)}/versions/${encodeURIComponent(versionId)}?with=${encodeURIComponent(comparedWith)}`
       );
       if (!response.ok) {
         if (response.status === 404) return null;

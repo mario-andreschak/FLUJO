@@ -17,6 +17,7 @@ import { EMPTY_PLAN, everybody, memberOf, readyPlan } from './meeting/plan';
 import { useNeedsAgent } from './NeedsAgent';
 import { useSetupServices, type SetupServices } from './services';
 import { useReading } from '@/frontend/hooks/useReading';
+import { triedAgent } from '@/frontend/utils/insideOtherPage';
 import { useWhenAisChange } from './useWhenAisChange';
 
 export type SetupChange = Partial<ChatSetup>;
@@ -45,7 +46,7 @@ function completed(chosen: Partial<ChatSetup> | undefined, first: ChatSetup): Ch
 function withChange(setup: ChatSetup, change: SetupChange): ChatSetup {
   const { answerer } = change;
   if (!answerer || answerer.id === setup.answerer.id) return { ...setup, ...change };
-  return { ...setup, newerVersion: undefined, options: isAi(answerer) && isAi(setup.answerer) ? setup.options : undefined, ...change };
+  return { ...setup, newerVersion: undefined, newestNext: undefined, options: isAi(answerer) && isAi(setup.answerer) ? setup.options : undefined, ...change };
 }
 
 /**
@@ -122,7 +123,7 @@ export function useSetupOfNewChat(isWanted = true): SetupInHand & {
     return chat ? (await setupOf(chat.id)).level : USUAL_LEVEL;
   }).value ?? USUAL_LEVEL;
   const first = useMemo(
-    (): ChatSetup => ({ answerer: NOBODY, apps: [], level: usualLevel, ...last }),
+    (): ChatSetup => ({ answerer: NOBODY, apps: [], level: usualLevel, ...last, ...(triedAgent() === undefined ? {} : { isTry: true }) }),
     [last, usualLevel],
   );
   const chosen = useMemo(() => completed(own, first), [own, first]);

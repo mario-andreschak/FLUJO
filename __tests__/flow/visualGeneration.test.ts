@@ -40,6 +40,7 @@ jest.mock('@/backend/services/mcp/autoInstall', () => ({
 
 import { generateFlowVisually } from '@/backend/services/flow/visualGeneration';
 import { modelService } from '@/backend/services/model';
+import { STEP_KINDS, type StepKind } from '@/shared/types/flow/stepKinds';
 import type { VisualGenerationEvent } from '@/shared/types/flow/visualGeneration';
 
 const toolReply = (name: string, args: Record<string, unknown>, id: string) => ({
@@ -183,6 +184,81 @@ describe('visual flow generation controller', () => {
     const firstInput = completionMock.mock.calls[0][0];
     expect(firstInput.temperature).toBe(0);
     expect(firstInput.messages[0].content).toContain('at most 8 nested helper level(s)');
+  });
+
+  type Tools = Record<string, (args: Record<string, unknown>) => Promise<Record<string, unknown>>>;
+  /** What an AI that uses the tools like this builds. */
+  const builtWith = async (use: (tools: Tools) => Promise<unknown>) => {
+    completionMock.mockReset().mockImplementation(async ({ localToolExecutors }: { localToolExecutors: Tools }) => {
+      await use(localToolExecutors);
+      await localToolExecutors.finish_session({});
+      return { completion: { choices: [{ message: { content: 'Done.' } }] } };
+    });
+    const events: VisualGenerationEvent[] = [];
+    await generateFlowVisually({ description: 'What Marc wants', modelId: 'model-1', maxDepth: 1 }, (event) => events.push(event), new AbortController().signal);
+    const complete = events.find((event) => event.type === 'complete');
+    if (complete?.type !== 'complete') throw new Error('No agent was handed over.');
+    return complete.result;
+  };
+
+  it('builds a question to the person, a second AI, a way back after a no and a start every morning', async () => {
+    const context = await gatherContextMock();
+    gatherContextMock.mockResolvedValue({
+      ...context,
+      compile: { ...context.compile, models: [...context.compile.models, { id: 'model-2', name: 'Checker' }] },
+    });
+    suggestToolsMock.mockResolvedValue({ nodeId: 'preview-step', suggestions: [], proposedPrompt: '' });
+    let wrongAi: Record<string, unknown> = {};
+    const { flow, start, leftToDo, validation } = await builtWith(async tools => {
+      const { agentId } = await tools.create_agent({ name: 'Refunds', goal: 'Answer refunds every morning' });
+      const addAi = async (step: Record<string, unknown>) => {
+        const answer = await tools.add_step({ agentId, kind: 'process', ...step });
+        await tools.decide_suggestions({ agentId, stepId: step.stepId, toolDecisions: [], agentDecisions: [] });
+        return answer;
+      };
+      await addAi({ stepId: 'draft', label: 'Draft', task: 'Write an answer.' });
+      wrongAi = await addAi({ stepId: 'check', label: 'Check', task: 'Check the refund.', settings: { model: 'No such AI' } });
+      await tools.update_step({ agentId, stepId: 'check', settings: { model: 'model-2' } });
+      await tools.add_step({ agentId, stepId: 'ask', kind: 'human', label: 'Ask me', task: 'May this answer go out?' });
+      await addAi({ stepId: 'send', label: 'Send', task: 'Send the answer.' });
+      await tools.set_routes({ agentId, routes: [
+        { from: 'draft', to: 'check' }, { from: 'check', to: 'ask' }, { from: 'ask', to: 'send' }, { from: 'ask', to: 'draft', humanOutcome: 'rejected' },
+      ] });
+      expect(await tools.set_start({ type: 'schedule', cron: 'every morning', message: 'Look at the refunds.' })).toMatchObject({ ok: false });
+      await tools.set_start({ type: 'schedule', cron: '0 8 * * *', message: 'Look at the refunds.' });
+      await tools.leave_to_person({ text: 'Gmail is not connected yet.', place: 'apps' });
+    });
+
+    expect(wrongAi.problems).toEqual([expect.stringContaining('No such AI')]);
+    expect(validation.issues.filter(({ severity }) => severity === 'error')).toEqual([]);
+    const step = (name: string) => flow.nodes.find(node => node.data.label === name)!;
+    expect(step('Ask me').data).toMatchObject({ type: 'human', properties: { mode: 'approval', prompt: 'May this answer go out?' } });
+    expect([step('Draft'), step('Check')].map(({ data }) => data.properties!.boundModel)).toEqual(['model-1', 'model-2']);
+    const waysOfAsk = flow.edges.filter(({ source }) => source === step('Ask me').id);
+    expect(waysOfAsk.map(({ target, data }) => [target, (data as { humanOutcome?: string }).humanOutcome])).toEqual([[step('Send').id, undefined], [step('Draft').id, 'rejected']]);
+    expect(start).toEqual({ type: 'schedule', cron: '0 8 * * *', message: 'Look at the refunds.' });
+    expect(leftToDo).toEqual([{ text: 'Gmail is not connected yet.', place: 'apps' }]);
+    expect(flow.nodes.find(({ data }) => data.type === 'start')!.data.properties?.promptTemplate ?? '').toBe('');
+  });
+
+  it('can make every kind of step the editor offers', async () => {
+    const settings: Record<StepKind, object> = {
+      process: {}, human: {}, subflow: { flow: 'Mailer' }, signal: { topic: 'refund' },
+      static: { entries: [{ kind: 'message', role: 'user', content: 'Always the same.' }] },
+    };
+    const context = await gatherContextMock();
+    gatherContextMock.mockResolvedValue({ ...context, compile: { ...context.compile, flows: [{ id: 'mailer', name: 'Mailer' }] } });
+    const { flow, validation } = await builtWith(async tools => {
+      const { agentId } = await tools.create_agent({ name: 'All', goal: 'Everything' });
+      for (const kind of STEP_KINDS) {
+        const answer = await tools.add_step({ agentId, stepId: kind, kind, label: kind, task: 'Do it.', settings: settings[kind] });
+        expect(answer).toMatchObject({ ok: true });
+        expect(answer.problems).toBeUndefined();
+        if (kind === 'process') await tools.decide_suggestions({ agentId, stepId: kind, toolDecisions: [], agentDecisions: [] });
+      }
+    });
+    expect(validation.issues).toEqual([]);
+    expect(flow.nodes.map(({ data }) => data.type)).toEqual(['start', ...STEP_KINDS, 'finish']);
   });
 
   it('builds an agent of any size and keeps every step', async () => {
