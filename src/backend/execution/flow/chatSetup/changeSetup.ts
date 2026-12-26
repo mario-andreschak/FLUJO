@@ -170,10 +170,15 @@ export function forgetNextFolder(conversationId: string): Promise<void> {
 
 /**
  * An answer starts: what was changed since the last one counts now. `memory` is the agent with memory that gives it.
- * One that goes on after a pause keeps what it began with.
+ * An answer that goes on after a pause keeps the agent it began with.
  */
-export async function takeNextSetup(conversationId: string, chat: SharedState, memory: string | undefined, goesOn: boolean): Promise<void> {
-  if (goesOn) return chat.flowSnapshot ? undefined : takeNewestCopy(conversationId, chat);
+export async function takeNextSetup(
+  conversationId: string, chat: SharedState, memory: string | undefined, goesOnAfterPause: boolean,
+): Promise<void> {
+  if (goesOnAfterPause) {
+    if (!chat.flowSnapshot) await takeNewestCopy(conversationId, chat);
+    return;
+  }
   const next = chat.nextSetup;
   if (next && next.fields.personaTargetId === memory) {
     await withItsFolder(conversationId, next, async () => putInPlace(chat, next.fields));

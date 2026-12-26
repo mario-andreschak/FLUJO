@@ -93,6 +93,7 @@
     "check:harness-size": "node scripts/check-harness-size.mjs",
     "check:unused": "knip --no-progress --include files,dependencies,exports,types,enumMembers --treat-config-hints-as-errors && knip --production --no-progress --include files && node scripts/check-unused-texts.mjs && node scripts/check-unused-scripts.mjs",
     "check:boundaries": "node scripts/check-import-boundaries.cjs",
+    "record:other-chats": "node scripts/record-chats-of-other-apps.mjs",
     "check:formal": "node scripts/check-formal.mjs",
     "check:routes": "node scripts/generate-api-inventory.mjs --check && node scripts/run-local-jest.cjs --selectProjects node --maxWorkers=2 --runTestsByPath __tests__/encryption/lockGate.test.ts __tests__/accounts/routeCapabilities.test.ts __tests__/architecture/createRouteIds.test.ts __tests__/workspace/routeCoverage.test.ts",
     "check:security-response": "node scripts/security-response-check.mjs",
