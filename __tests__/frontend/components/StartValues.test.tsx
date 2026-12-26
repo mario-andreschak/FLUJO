@@ -25,7 +25,7 @@ beforeEach(() => {
     if (init?.method !== 'PATCH') return answer(values);
     const { name, value } = JSON.parse(String(init.body));
     sent.push({ name, value });
-    if (refusal) return answer({ error: refusal }, 400);
+    if (refusal) return answer({ code: refusal }, 400);
     values = { ...values, start: { ...values.start, leftOut: [], waiting: [name] } };
     return answer({ success: true });
   }) as never;
@@ -52,7 +52,7 @@ it('says at the field what is wrong with a value, and saves nothing', async () =
 });
 
 it('says what only the computer can tell in the same words', async () => {
-  refusal = 'taken';
+  refusal = 'value-taken';
   render(<AddressSettings />);
   await type('Port', '5000');
   expect(await screen.findByText(/Another program on this computer uses this port\. Take another number\./)).toBeInTheDocument();
@@ -73,7 +73,7 @@ it.each([
 
 it('says only at the value in question that it could not be saved', async () => {
   values.start.leftOut = [{ name: 'FLUJO_PORT', value: '99999', why: 'invalid' }, { name: 'NODE_OPTIONS', value: '--no', why: 'notStarted' }];
-  refusal = 'taken';
+  refusal = 'value-taken';
   render(<LeftOutNotice />);
   fireEvent.click((await screen.findAllByRole('button', { name: 'Stay with this' }))[0]);
   expect(await screen.findAllByRole('alert')).toHaveLength(1);

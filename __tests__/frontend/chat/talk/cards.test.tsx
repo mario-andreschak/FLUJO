@@ -910,7 +910,7 @@ describe('work that the person holds before a step', () => {
     const { server } = await openTalk(undefined, on => on.callTool('chat', 'one', 'read_file'));
     server.event('chat', { type: 'run:paused', reason: 'debug' });
     await wait(5_000);
-    expect(screen.getByRole('region', { name: 'Paused before the next step' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Paused before the next step' })).toBeTruthy();
     expect(screen.getByText('waits').closest('li')!.textContent).not.toMatch(/\ds/);
     expect(screen.queryByText('still working')).toBeNull();
   });
@@ -995,6 +995,7 @@ describe('work that goes on step by step', () => {
     expect(within(card).getByRole('button', { name: 'Go on' })).toBeTruthy();
     await click('Next step');
     expect(step).toHaveBeenCalledWith('chat');
+    await showDetails();
     expect(within(card).getByRole('alert').textContent).toContain('It broke');
     await click('Next step');
     act(() => { server.event('chat', { type: 'run:paused', reason: 'debug', held: { does: 'answered', step: 'Check them' } }); });
