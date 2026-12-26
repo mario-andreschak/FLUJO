@@ -14,42 +14,35 @@ export type SharedItemKind = 'flow' | 'model' | 'mcp-server';
 // Multi-user mode (asked once per page load)
 // ---------------------------------------------------------------------------
 
-let modePromise: Promise<boolean> | null = null;
+interface Session { mode?: string; user?: { id: string } | null }
+
+let isModeOn: boolean | undefined;
+let underWay: Promise<Session> | undefined;
+
+async function askForSession(): Promise<Session> {
+  const session = await answerOf<Session>(await fetch('/api/accounts/session', { credentials: 'same-origin', cache: 'no-store' }));
+  isModeOn = session.mode === 'on';
+  return session;
+}
+
+/** Whoever asks while the question is under way hears the same answer. */
+const readSession = (): Promise<Session> => underWay ??= askForSession().finally(() => { underWay = undefined; });
 
 /** True while sign-in for several people is on. Asked once per page load; a failed check counts as off and is asked again next time. */
-export function isMultiUserMode(): Promise<boolean> {
-  if (modePromise) return modePromise;
-  let request: Promise<Response>;
-  try {
-    request = fetch('/api/accounts/session', { credentials: 'same-origin', cache: 'no-store' });
-  } catch {
-    // No way to ask (an old browser or a test page): behave as a single-user install.
-    return Promise.resolve(false);
-  }
-  modePromise = request
-    .then(async response => {
-      if (!response.ok) return false;
-      const body: unknown = await response.json();
-      return Boolean(body && typeof body === 'object' && (body as { mode?: unknown }).mode === 'on');
-    })
-    .catch(() => {
-      modePromise = null;
-      return false;
-    });
-  return modePromise;
+export async function isMultiUserMode(): Promise<boolean> {
+  return isModeOn ?? readSession().then(({ mode }) => mode === 'on', () => false);
 }
 
 /** Who uses this page, or nobody in particular without sign-in for several people. Fails until that is known. */
 export async function signedInPerson(): Promise<string | undefined> {
-  const response = await fetch('/api/accounts/session', { credentials: 'same-origin', cache: 'no-store' });
-  const { mode, user } = await answerOf<{ mode: string; user: { id: string } | null }>(response);
+  const { mode, user } = await readSession();
   if (mode === 'on' && !user) throw new Error('Nobody is signed in.');
   return user?.id;
 }
 
 /** Forget the cached answer (tests, and after turning the mode on or off). */
 export function resetMultiUserModeCache(): void {
-  modePromise = null;
+  isModeOn = undefined;
 }
 
 // ---------------------------------------------------------------------------

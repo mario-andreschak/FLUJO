@@ -17,9 +17,9 @@
  *  - `beginConnect` and `beginTeardown` are the two chokepoints. Both fold a
  *    concurrent caller onto the SAME promise, so a connect can never overlap
  *    itself and a teardown can never run twice.
- *  - A teardown always awaits the previous connect (and vice versa) so a
- *    replacement connection can never be established while its predecessor's
- *    child process is still exiting.
+ *  - A teardown always ends and awaits the previous connect, and a connect
+ *    awaits the previous teardown, so a replacement connection can never be
+ *    established while its predecessor's child process is still exiting.
  *  - Leases/pins live here (not in the pool) because the record is the single
  *    place that knows a server is still in demand while an idle sweep runs.
  */
@@ -57,6 +57,8 @@ export interface McpRuntimeRecord {
   configFingerprint?: string;
   /** Shared connect promise — concurrent callers fold onto this. */
   connectPromise?: Promise<unknown>;
+  /** Ends the attempt behind `connectPromise`: nobody wants that connection any more. */
+  endConnect?: AbortController;
   /** Shared teardown promise — idempotent and awaitable. */
   teardownPromise?: Promise<MCPShutdownReceipt>;
   shutdownReceipt?: MCPShutdownReceipt;
@@ -161,7 +163,7 @@ export function listAllRuntimes(): McpRuntimeRecord[] {
  */
 export async function beginConnect<T>(
   serverName: string,
-  attempt: (record: McpRuntimeRecord) => Promise<T>,
+  attempt: (record: McpRuntimeRecord, ended: AbortSignal) => Promise<T>,
 ): Promise<T> {
   const record = getRuntime(serverName);
 
@@ -179,11 +181,15 @@ export async function beginConnect<T>(
 
   record.state = record.state === 'warm' ? 'warm' : 'starting';
   record.shutdownReceipt = undefined;
-  const promise = (async () => attempt(record))()
+  const endConnect = new AbortController();
+  const promise = (async () => attempt(record, endConnect.signal))()
     .finally(() => {
-      if (record.connectPromise === promise) record.connectPromise = undefined;
+      if (record.connectPromise !== promise) return;
+      record.connectPromise = undefined;
+      record.endConnect = undefined;
     });
   record.connectPromise = promise;
+  record.endConnect = endConnect;
   return promise;
 }
 
@@ -251,6 +257,7 @@ export function beginTeardown(
   const startedAt = Date.now();
   record.state = 'stopping';
   record.teardownReason = reason;
+  record.endConnect?.abort();
 
   const promise = Promise.resolve().then(async () => {
     // A teardown must not race the connect it is replacing.

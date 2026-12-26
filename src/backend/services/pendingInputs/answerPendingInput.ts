@@ -27,6 +27,7 @@ import { formResult } from '@/backend/services/mcp/elicitation';
 import { allowForGood } from '@/backend/services/approvals/permissions';
 import { approveMcpSkill } from '@/backend/services/mcp/skillApprovalRegistry';
 import type { PermissionScope, ToolDecision } from '@/shared/types/approval';
+import type { ChangedPlaces } from '@/shared/types/chatPage';
 import {
   hasPendingElicitation, InvalidElicitationResponseError, resolveConversationElicitation, validateElicitationResponse,
 } from '@/backend/services/mcp/elicitationRegistry';
@@ -54,9 +55,9 @@ export type PersonAnswer =
 
 export type AnswerOutcome =
   /** `answer` is the one that counts: this one, or with `repeat` the one given before. It is missing for a run that saves no chat. */
-  | { outcome: 'answered'; conversationId: string; answer?: PendingInputAnswer; repeat?: boolean }
+  | { outcome: 'answered'; conversationId: string; answer?: PendingInputAnswer; repeat?: boolean; changed?: ChangedPlaces }
   | { outcome: 'not_waiting' }
-  | { outcome: 'refused'; status: 400 | 403 | 409; error: string };
+  | { outcome: 'refused'; status: 400 | 403 | 409 | 503; error: string };
 
 const refused = (status: 400 | 409, error: string): AnswerOutcome => ({ outcome: 'refused', status, error });
 

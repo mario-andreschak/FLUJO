@@ -296,11 +296,12 @@ function runPowerShellBehavior(t, source, overrides = {}) {
   return { ...result, commands: readFileSync(commands, 'utf8').trim().split(/\r?\n/).filter(Boolean) };
 }
 
-test('the Windows setup asks a running FLUJO to end, and waits while something is not saved', { skip: process.platform !== 'win32' }, async (t) => {
+test('the Windows setup and uninstaller ask a running FLUJO to end, and wait while something is not saved', { skip: process.platform !== 'win32' }, async (t) => {
   const directory = mkdtempSync(path.join(tmpdir(), 'flujo-setup-waits-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const server = path.join(directory, 'server.mjs');
-  const launcher = path.join(directory, 'launcher.mjs');
+  const launcher = path.join(directory, 'bin', 'flujo.mjs');
+  mkdirSync(path.dirname(launcher));
   writeFileSync(server, `
     process.on('message', ({ type }) => { if (type === 'flujo:stop') process.exit(0); });
     process.send({ type: 'flujo:notSaved', texts: Array(7).fill('Not saved yet: the storage is full.') }, () => console.log('READY'));
@@ -313,17 +314,17 @@ test('the Windows setup asks a running FLUJO to end, and waits while something i
     const stopping = stopServerWithLauncher(child, { startedAt: Date.now(), hearsMessages: false, onStop: () => {} });
     child.once('exit', async (code) => { await stopping.ended(); process.exit(code); });
   `);
-  const flujo = spawn(process.execPath, [launcher], { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
+  const flujo = spawn(process.execPath, ['bin/flujo.mjs'], { cwd: directory, stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
   t.after(() => { flujo.kill(); });
   const ended = once(flujo, 'exit');
   await once(flujo.stdout, 'data');
   const setup = spawn(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
-    `. '${path.join(root, 'scripts/installer-functions.ps1')}'; Stop-FlujoOnceSaved -ProcessId ${flujo.pid}; Write-Host "GOES ON"`],
+    `. '${path.join(root, 'scripts/installer-functions.ps1')}'; function Write-Step {}; Stop-FlujoInstallProcesses -InstallDir '${directory}'; Write-Host "GOES ON"`],
   { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
   let said = '';
   setup.stdout.on('data', (data) => { said += data; });
   const wentOn = once(setup, 'close');
-  while (!said.includes('Setup goes on')) await once(setup.stdout, 'data');
+  while (!said.includes('goes on as soon as')) await once(setup.stdout, 'data');
   assert.match(said, /Not saved yet: the storage is full\./);
   assert.equal(flujo.exitCode, null);
   assert.doesNotMatch(said, /GOES ON/);
@@ -331,6 +332,14 @@ test('the Windows setup asks a running FLUJO to end, and waits while something i
   assert.deepEqual(await ended, [0, null]);
   await wentOn;
   assert.match(said, /GOES ON/);
+});
+
+test('the Windows uninstaller closes FLUJO only the way the setup does, before it removes anything', () => {
+  const text = readFileSync(path.join(root, 'scripts/uninstall.ps1'), 'utf8');
+  const closes = text.indexOf('Stop-FlujoInstallProcesses -InstallDir $installDir');
+  assert.ok(closes > text.indexOf("-cne 'DELETE'"));
+  assert.ok(closes < text.indexOf('winget uninstall'));
+  assert.doesNotMatch(text, /taskkill|Stop-Process/);
 });
 
 test('a launcher whose FLUJO started again lets the Windows setup go on, and only a written line counts as asking', { skip: process.platform !== 'win32' }, async (t) => {

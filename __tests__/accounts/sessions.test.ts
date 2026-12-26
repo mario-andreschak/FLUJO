@@ -65,6 +65,15 @@ it('lists where a person is signed in, and signs one place out', async () => {
   expect((await listDevices(ask(phone))).status).toBe(401);
 });
 
+it('ends everywhere else at once, for that person only', async () => {
+  const [phone, tablet, laptop] = await Promise.all([PHONE, PHONE, LAPTOP].map(async (device) => (await createAccountSession(anna, device)).token));
+  const { token: bens } = await createAccountSession(ben, LAPTOP);
+  expect(await (await signOutOn(ask(laptop, 'DELETE', { others: true }))).json()).toEqual({ signedOut: 2 });
+  expect(await Promise.all([phone, tablet, laptop, bens].map((token) => isIn(token)))).toEqual([false, false, true, true]);
+  expect(await devicesFor(laptop)).toHaveLength(1);
+  expect((await signOutOn(ask(laptop, 'DELETE', {}))).status).toBe(400);
+});
+
 it.each([
   ['a new password', { password: 'another long test passphrase' }],
   ['the account turned off', { disabled: true }],

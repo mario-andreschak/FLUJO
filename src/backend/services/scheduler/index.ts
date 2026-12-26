@@ -7,6 +7,9 @@ import {
 import { hasExecutionExtensionContext } from '@/backend/execution/extensions';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError, getAuthorizedBundledFlujoWorkloadToolNames } from '@/backend/services/security/bundledFlujoWorkload';
 import isEqual from 'lodash/isEqual';
+import isUndefined from 'lodash/isUndefined';
+import omit from 'lodash/omit';
+import omitBy from 'lodash/omitBy';
 import uniq from 'lodash/uniq';
 import zip from 'lodash/zip';
 import { v4 as uuidv4 } from 'uuid';
@@ -1626,6 +1629,25 @@ export class SchedulerService {
     }
     await this.reconcileCommitted(merged);
     return { execution: merged };
+  }
+
+  /** What an automation works with is again what it was before a change. `false`: it was changed since, and stays as it is. */
+  async putBack(before: PlannedExecution, changed: PlannedExecution): Promise<boolean> {
+    const works = ({ flowId, personaId, behaviorSlotKey, trigger, aiGate, startedBy }: PlannedExecution) =>
+      omitBy({ flowId, personaId, behaviorSlotKey, trigger, aiGate, startedBy }, isUndefined) as Partial<PlannedExecution>;
+    const now = await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
+      const file = await this.loadFile();
+      const current = file.executions.find(({ id }) => id === before.id);
+      if (!current || !isEqual(works(current), works(changed))) return undefined;
+      const execution = {
+        ...omit(current, Object.keys(works(changed))), ...works(before), updatedAt: new Date().toISOString(),
+      } as PlannedExecution;
+      await lock.assertOwned();
+      await this.saveFile({ ...file, executions: file.executions.map(each => each === current ? execution : each) });
+      return execution;
+    });
+    if (now) await this.reconcileCommitted(now);
+    return Boolean(now);
   }
 
   /** The app that automations wait for has another name. What they saw of it already stays seen. */

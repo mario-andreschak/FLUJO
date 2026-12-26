@@ -116,6 +116,7 @@ import {
   McpRuntimeAuthorityRetirementError,
   assertMcpRuntimeAuthorityRetired, settleMcpRuntimeAuthorityRetirement,
 } from "./connection";
+import { APP_CHANGED, connectUnlessEnded, endDeniedStart, endedStart, endUnfinishedStart } from './unfinishedStart';
 import {
   type McpEventDescriptor,
   type McpEventPollRequest,
@@ -529,21 +530,21 @@ export class MCPService {
     // config. beginConnect also awaits any pending teardown first, so a
     // replacement connection can never be built while its predecessor's child is
     // still exiting.
-    return beginConnect(serverName, async () => {
+    const connected = await beginConnect(serverName, async (_runtime, ended) => {
       await assertBundledFlujoWorkloadEffectCurrent();
       assertMcpRuntimeAuthorityRetired(serverName);
       const previousClient = this.getClient(serverName);
       // Keep the legacy instance-local map populated: existing tests and
       // status/diagnostic call sites still read it.
       const runAttempt = () => {
-        const attempt = this.connectServerInternal(configOrName, executionExtensionContext).finally(() => {
+        const attempt = this.connectServerInternal(configOrName, executionExtensionContext, ended).finally(() => {
           this.inFlightConnects.delete(serverName);
         });
         this.inFlightConnects.set(serverName, attempt);
         return attempt;
       };
       let result = await runAttempt();
-      if (!result.success && takeClassicHandshakeRetry(serverName)) result = await runAttempt();
+      if (!result.success && !ended.aborted && takeClassicHandshakeRetry(serverName)) result = await runAttempt();
       if (result.success) {
         // Revalidation still checks current authority/configuration, but a
         // healthy reused client must not invalidate another caller's lease.
@@ -563,6 +564,7 @@ export class MCPService {
       }
       return result;
     });
+    return connected.errorType === APP_CHANGED ? this.connectServer(serverName, executionExtensionContext) : connected;
   }
 
   private async assertProtectedConnectionIntent(
@@ -587,6 +589,7 @@ export class MCPService {
   private async connectServerInternal(
     configOrName: MCPServerConfig | string,
     executionExtensionContext?: ExecutionExtensionContext,
+    ended?: AbortSignal,
   ): Promise<MCPServiceResponse> {
     // Determine if we're connecting by name or by config
     let config: MCPServerConfig;
@@ -920,7 +923,7 @@ export class MCPService {
       // Every request FLUJO sends restarts the server's idle clock, whoever sends it.
       const workspace = getCurrentWorkspace();
       observeHostRequests(transport, () => touchRuntime(config.name, workspace));
-      await client.connect(transport);
+      await connectUnlessEnded(client, transport, ended);
       if (executionExtensionContext) await this.assertProtectedConnectionIntent(executionExtensionContext, config);
       activateStdioOAuthMrtrController(transport);
 
@@ -978,27 +981,18 @@ export class MCPService {
       return { success: true };
     } catch (error) {
       if (error instanceof BundledFlujoWorkloadError) {
-        // Once this attempt owns a transport, denial cannot cancel its cleanup.
-        const cleanupErrors: unknown[] = [];
         if (attemptClient && attemptTransport) {
           this.deregisterClient(config.name);
-          try {
-            if (attemptClient.transport === attemptTransport) {
-              await safelyCloseClient(attemptClient, config.name, config);
-            } else {
-              await attemptTransport.close();
-            }
-          } catch (cleanupError) { cleanupErrors.push(cleanupError); }
-          const retire = (attemptTransport as Transport & { __flujoRetireRuntimeAuthority?: () => Promise<void> }).__flujoRetireRuntimeAuthority;
-          try { await retire?.(); } catch (cleanupError) { cleanupErrors.push(cleanupError); }
-        }
-        if (cleanupErrors.length) {
-          throw new BundledFlujoWorkloadError(new AggregateError([error, ...cleanupErrors], 'MCP denied startup cleanup failed'));
+          await endDeniedStart(attemptClient, attemptTransport, config, error);
         }
         throw error;
       }
       if (error instanceof McpRuntimeAuthorityRetirementError) return { success: false,
         error: 'MCP_AUTHORITY_RETIREMENT_UNCERTAIN', errorType: 'mcp-authority-retirement', statusCode: 503 };
+      if (ended?.aborted) {
+        if (attemptClient && attemptTransport) await endUnfinishedStart(attemptClient, attemptTransport, config);
+        return endedStart(config.name, ended);
+      }
       if (executionExtensionContext && pendingProtectedClient) {
         if (this.clients.get(config.name) === pendingProtectedClient) this.deregisterClient(config.name);
         try { await safelyCloseClient(pendingProtectedClient, config.name, config); } catch { /* best-effort cleanup */ }

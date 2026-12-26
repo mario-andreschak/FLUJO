@@ -129,6 +129,7 @@ function usedByWork(serverName: string, begunBy: number): boolean {
 /**
  * Keeps an app that is being deleted for the work that uses it. The returned
  * function closes it now, or once that work has ended, and then calls `onClosed`.
+ * An app that is still trying to start does no work yet: that start ends now.
  */
 export function retireServer(
   backend: Pick<LeaseBackend, 'getClient' | 'disconnectServer'>,
@@ -137,7 +138,9 @@ export function retireServer(
   deletedAt = Date.now(),
 ): () => Promise<void> {
   const isRetiring = () => retiringServerConfig(config.name) === config;
-  const mayClose = () => isRetiring() && !usedByWork(config.name, deletedAt);
+  const start = peekRuntime(config.name)?.connectPromise;
+  const isStillStarting = () => start !== undefined && peekRuntime(config.name)?.connectPromise === start && !backend.getClient(config.name);
+  const mayClose = () => isRetiring() && (isStillStarting() || !usedByWork(config.name, deletedAt));
   keepRetiringServer(config);
   const close = async (): Promise<void> => {
     if (mayClose()) {

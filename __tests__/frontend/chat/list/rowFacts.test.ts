@@ -55,6 +55,12 @@ describe('what a row says', () => {
     [{ status: 'error', lastError: { message: 'Insufficient credits', httpStatus: 402, provider: 'openrouter' } }, 'No credit left at OpenRouter', 'failed'],
     [{ status: 'error', lastError: { message: 'Quota.', code: 'insufficient_quota', httpStatus: 429, provider: 'openai', errorClass: 'rate_limit' } }, 'No credit left at OpenAI', 'failed'],
     [{ status: 'error', lastError: { message: 'Your credit balance is too low to access the API.', httpStatus: 400 } }, 'No credit left for this AI', 'failed'],
+    [{ status: 'error', lastError: { message: '404 page not found', httpStatus: 404 } }, 'There is no such AI at this address', 'failed'],
+    [{ status: 'error', lastError: { message: 'No such model.', code: 'model_not_found', httpStatus: 400, errorClass: 'configuration' } }, 'There is no such AI at this address', 'failed'],
+    [{ status: 'error', lastError: { message: 'No endpoints found that support tool use', httpStatus: 404, errorClass: 'provider' } }, 'The AI had a problem', 'failed'],
+    [{ status: 'error', lastError: { message: 'No endpoints found matching your data policy (Paid model training)', httpStatus: 404, errorClass: 'provider' } }, 'The AI had a problem', 'failed'],
+    [{ status: 'error', lastError: { message: 'No allowed providers are available for the selected model.', httpStatus: 404, errorClass: 'provider' } }, 'The AI had a problem', 'failed'],
+    [{ status: 'error', lastError: { message: '400', code: 'asks_itself', httpStatus: 400 } }, 'This AI asks itself', 'failed'],
     [
       { status: 'error', lastError: { message: 'The clocks differ.', errorClass: 'authentication', fleet: clock }, recovery: { classification: 'retryable_failure' } },
       'The clocks of the two machines are too far apart.', 'failed',

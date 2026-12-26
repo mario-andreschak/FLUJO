@@ -45,8 +45,8 @@ function earlierAnswer({ action, value }: PendingInputAnswer, now: MatterAnswer)
   return { action, ...(value === undefined ? {} : { answers: value as MatterAnswer['answers'] }) };
 }
 
-const answered = async (id: string, answer: MatterAnswer, by?: string, status = 200) =>
-  Response.json({ at: await positionsAfter([chatOfMatter(id)]), answer, ...(by ? { by } : {}) } satisfies AnsweredMatter, { status });
+const answered = async (id: string, answer: MatterAnswer, more: Pick<AnsweredMatter, 'by' | 'changed'> = {}, status = 200) =>
+  Response.json({ at: await positionsAfter([chatOfMatter(id)]), answer, ...more } satisfies AnsweredMatter, { status });
 
 /** Where the answer that counts was given, for the person who answers now: nothing when it was the same machine. */
 async function answererOf(answeredOn: string | undefined): Promise<string | undefined> {
@@ -58,9 +58,9 @@ async function answererOf(answeredOn: string | undefined): Promise<string | unde
 
 async function answerOnMachine(machineId: string, id: string, answer: MatterAnswer): Promise<Response> {
   const reply = await answerThere(machineId, id.slice(machineId.length + 1), answer);
-  if (!(reply instanceof Response)) return answered(id, reply, undefined, 202);
+  if (!(reply instanceof Response)) return answered(id, reply, {}, 202);
   const body = await reply.json();
-  return reply.ok ? answered(id, body.answer, body.by) : Response.json(body, { status: reply.status });
+  return reply.ok ? answered(id, body.answer, { by: body.by, changed: body.changed }) : Response.json(body, { status: reply.status });
 }
 
 /**
@@ -74,7 +74,10 @@ async function answerOnMachine(machineId: string, id: string, answer: MatterAnsw
  *   decision: "retry" (the work that ended goes on) or "put-away" (it stays as it is), with an
  *             optional { "id" } you make: the same answer sent again then changes nothing
  *   missing:  "replace" with { "value": the id of one of its `others` }, "bring-back" (while it is in
- *             "Recently deleted") or "let-rest" (what needs it stays as it is and nothing asks about it)
+ *             "Recently deleted") or "let-rest" (what needs it stays as it is and nothing asks about it).
+ *             The reply to "replace" names in `changed` what works with the other one now; "put-back" undoes that.
+ *             When it is a person who may not run things here any more: "take-over" lets the automations go on
+ *             with the rights of whoever answers
  *   task:     "approve" | "submit" with { "digest", "value"? }, or "reject" | "decline"
  * The answer is saved before this replies; the chat goes on by itself. The first answer
  * counts and is the one in the reply; `by` names the machine it was given on, when that is
@@ -104,17 +107,17 @@ async function POST_handler(request: Request, { params }: { params: Promise<{ id
     if ('task' in result) {
       const { task } = result;
       const earlier = task.kind === 'refused' ? task.earlier : undefined;
-      if (earlier) return answered(id, { action: ACTION_OF[earlier.outcome] ?? answer.action }, await answererOf(earlier.answeredOn));
+      if (earlier) return answered(id, { action: ACTION_OF[earlier.outcome] ?? answer.action }, { by: await answererOf(earlier.answeredOn) });
       return task.kind === 'refused'
         ? Response.json({ ...refusalOf(task), ...(task.fieldErrors ? { fieldErrors: task.fieldErrors } : {}) }, { status: task.status })
-        : answered(id, answer, task.repeat ? await answererOf(task.receipt.answeredOn) : undefined);
+        : answered(id, answer, { by: task.repeat ? await answererOf(task.receipt.answeredOn) : undefined });
     }
     const { input } = result;
     if (input.outcome === 'refused') return Response.json(refusalOf(input), { status: input.status });
     if (input.outcome === 'not_waiting') return Response.json(refusal('answered-already', 'Nothing waits for this answer any more.'), { status: 404 });
     return input.repeat && input.answer
-      ? answered(id, earlierAnswer(input.answer, answer), await answererOf(input.answer.answeredOn))
-      : answered(id, answer);
+      ? answered(id, earlierAnswer(input.answer, answer), { by: await answererOf(input.answer.answeredOn) })
+      : answered(id, answer, { changed: input.changed });
   } catch (error) {
     if (isFleetError(error)) return fleetProblemResponse(error);
     log.error('Could not take an answer', { id, error });

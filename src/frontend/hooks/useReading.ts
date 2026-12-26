@@ -27,13 +27,14 @@ const FIRST_PAUSE_MS = 500;
 
 /**
  * What FLUJO has at `address`, asked for until there is an answer, and again after each change of the topics. What was
- * read stays while it is read again. `null` asks for nothing. Another `read` alone asks for nothing new: whatever the
+ * read stays while it is read again, also when `of` is another one. `null` asks for nothing. Another `read` alone asks for nothing new: whatever the
  * answer depends on belongs into the address.
  */
 export function useReading<Answer extends object | string | boolean | null | undefined>(
   address: string | null,
   read: (address: string) => Promise<Answer> = request,
   topics = NO_TOPICS,
+  of?: unknown,
 ): Reading<Answer> {
   const known = useContext(KnownAnswers);
   const knownAt = (place: string | null) => (place === null ? undefined : known?.get(place) as Answer | undefined);
@@ -74,7 +75,7 @@ export function useReading<Answer extends object | string | boolean | null | und
   const show = useCallback((next: Answer | ((now: Answer) => Answer)) => {
     setValue((now) => (typeof next !== 'function' ? next : now && next(now)));
   }, []);
-  useUpToDate(topics, readNow, { of: `${begun} ${address}`, apartMs: FIRST_PAUSE_MS });
+  useUpToDate(topics, readNow, { of: `${begun} ${String(of)} ${address}`, apartMs: FIRST_PAUSE_MS });
   useEffect(() => {
     if (address !== null && value) known?.set(address, value);
   }, [address, known, value]);

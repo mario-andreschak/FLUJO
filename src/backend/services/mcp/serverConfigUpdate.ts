@@ -3,6 +3,7 @@ import { resolveEnvForSave, resolveHeadersForSave, resolveOAuthSecretForSave } f
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } from '../security/bundledFlujoWorkload';
 import { mayStartHostProgram } from '../accounts/hostAccess';
 import { runWithoutAccountPrincipal } from '../accounts/context';
+import { isDeepStrictEqual } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { createLogger } from "@/utils/logger";
 import { isMcpTransport, MCP_TRANSPORT_INVALID } from './transportAdmission';
@@ -15,6 +16,7 @@ import { appCalled, formerNamesOf, freeNames, namesStillUsed, withFreeName } fro
 import { forgetRetiringServer, retiringServerConfig } from "./retiringServers";
 import { ALWAYS_ON_PIN, forgetRuntime, peekRuntime } from "./lifecycleCoordinator";
 import { connectionGoesOnAs, connectionName, forgetName, isSameApp, laterNames } from "./connectionNames";
+import { APP_CHANGED } from './unfinishedStart';
 import { getManagedTrustedHost } from "./trustedHost";
 import {
   hasMaskedStoredHeaders,
@@ -65,11 +67,23 @@ const withoutShownState = <T extends Partial<MCPServerConfig>>(config: T) =>
 
 /** They change nothing about what starts an app or how it is reached, so an app that rests goes on resting. */
 const NEEDS_NO_START = new Set([
-  'name', 'folder', 'favorite', 'icons', 'source', 'installedByItself', 'requiredValues', '_installCommand', '_buildCommand', 'roots', 'sampling', 'elicitation',
+  'name', 'givenName', 'nameSince', 'formerNames', 'folder', 'favorite', 'icons', 'source', 'installedByItself', 'requiredValues', '_installCommand', '_buildCommand', 'roots', 'sampling', 'elicitation',
   'enableMcpApps', 'enableMcpSkills', 'exposeAsMcpServer', 'maxConcurrency', 'toolParameterPresets', 'alwaysOn',
 ]);
 
 const needsStart = (updates: Partial<MCPServerConfig>) => !Object.keys(updates).every((field) => NEEDS_NO_START.has(field));
+
+const startsDifferently = (before: MCPServerConfig, after: MCPServerConfig) =>
+  (Object.keys({ ...before, ...after }) as (keyof MCPServerConfig)[])
+    .some((field) => !NEEDS_NO_START.has(field) && !isDeepStrictEqual(before[field], after[field]));
+
+/** An app that is still trying to start with what it was before gives up at once. */
+async function endOutdatedStart(host: ServerConfigUpdateHost, before: MCPServerConfig, after: MCPServerConfig): Promise<void> {
+  const runtime = peekRuntime(after.name);
+  if (!runtime?.connectPromise || host.getClient(after.name) || !startsDifferently(before, after)) return;
+  runtime.endConnect?.abort(APP_CHANGED);
+  await host.disconnectServer(after.name);
+}
 
 /**
  * Update an MCP server configuration
@@ -102,8 +116,10 @@ export async function updateServerConfig(
   if (isRename && startsAgainWithNewName) {
     // Approvals of protected, isolated and trusted apps are given to a name, so such an app begins again under the new one.
     // FLUJO itself starts it when the person renaming it may not.
-    const wasRunning = host.clients().has(updatedConfig.name) || peekRuntime(updatedConfig.name)?.connectPromise !== undefined;
+    const runtime = peekRuntime(updatedConfig.name);
+    const wasRunning = host.clients().has(updatedConfig.name) || runtime?.connectPromise !== undefined;
     if (wasRunning) {
+      runtime?.endConnect?.abort(APP_CHANGED);
       const disconnected = await host.disconnectServer(updatedConfig.name, { afterRunningCalls: mayRunBeside(serverName, config) });
       if (!disconnected.success && disconnected.errorType === 'mcp-authority-retirement') {
         throw new McpRuntimeAuthorityRetirementError([], 'MCP authority retirement remains uncertain.');
@@ -113,6 +129,7 @@ export async function updateServerConfig(
     const startedByFlujo = wasRunning && updatedConfig.transport === 'stdio' && !(await mayStartHostProgram());
     if (wasRunning || needsStart(updates)) await (startedByFlujo ? runWithoutAccountPrincipal(reconnect) : reconnect());
   } else if (!Object.keys(updates).every((field) => field === 'name') && (host.getClient(updatedConfig.name) || needsStart(updates))) {
+    await endOutdatedStart(host, config, updatedConfig);
     await host.handleConnectionStateChange(updatedConfig.name, updatedConfig);
   }
 

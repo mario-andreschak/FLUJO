@@ -1,3 +1,4 @@
+import { followAccounts } from '@/backend/services/accounts/store';
 import { watchConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { loadConversationMarks, newestMarks, type PersonMarks } from '@/backend/execution/flow/conversationMarks';
 import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
@@ -15,7 +16,7 @@ import { missingMatters } from './missingThings';
 import { chatOfMatter, chatsThatAsk, openMattersOf } from './openMatters';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 import { onStoredChange } from '@/utils/storage/storedChanges';
-import { followWorkspaceChanges } from '@/utils/workspaceChanges';
+import { followWorkspaceChanges, tellChange } from '@/utils/workspaceChanges';
 
 const log = createLogger('backend/services/pendingInputs/matterNews');
 
@@ -52,6 +53,8 @@ interface MatterNews {
    * it takes longer, and no chat that is opened has to wait for it.
    */
   turns: Map<Turns, Promise<unknown>>;
+  /** The first look for what is missing. */
+  missing?: Promise<void>;
   loaded: boolean;
   /** Chats and linked machines that changed since they were looked at. */
   changed: Set<string>;
@@ -64,9 +67,11 @@ interface MatterNews {
 
 declare global {
   var __flujoMatterNews: Map<string, MatterNews> | undefined;
+  var __flujoMissingListeners: Set<() => void> | undefined;
 }
 
 const everyWorkspace = globalThis.__flujoMatterNews ??= new Map();
+const missingListeners = globalThis.__flujoMissingListeners ??= new Set();
 
 function currentNews(): MatterNews {
   const workspace = getCurrentWorkspace();
@@ -108,6 +113,10 @@ function lookWhenItChanges(news: MatterNews): void {
   const lookForMissing = onceForAll(news, MISSING, lookAtMissing);
   followWorkspaceChanges(topic => { if (topic === 'agents') lookForMissing(); });
   const here = getCurrentWorkspace();
+  followAccounts(() => {
+    lookForMissing();
+    tellChange('automations', here);
+  });
   const needSomethingElse = needsOfAgentsWithMemory();
   onStoredChange(({ workspace, collection, id, value }) => {
     if (workspace !== here) return;
@@ -183,7 +192,9 @@ async function lookAtMachine({ askedHere }: MatterNews, machineId: string): Prom
 
 async function lookAtMissing(news: MatterNews): Promise<void> {
   try {
-    take(news, MISSING, await missingMatters(id => news.matters.get(id)?.askedAt));
+    const { version } = news;
+    take(news, MISSING, await missingMatters());
+    if (news.version !== version) for (const listener of [...missingListeners]) listener();
   } catch (error) {
     log.warn('Could not look for what is missing. The next change looks again.', error);
   }
@@ -226,6 +237,22 @@ async function lookAtChanged(news: MatterNews): Promise<void> {
   }
 }
 
+const firstLookForMissing = (news: MatterNews): Promise<void> => news.missing ??= inTurn(news, MISSING, lookAtMissing);
+
+/** What was deleted in this workspace although something needs it, as it was read last. */
+export async function whatIsMissing(viewer: MatterViewer): Promise<Matter[]> {
+  const news = currentNews();
+  await firstLookForMissing(news);
+  const isSeen = seenBy(news, viewer);
+  return [...news.matters.values()].filter(({ id }) => chatOfMatter(id) === MISSING && isSeen(id));
+}
+
+/** Hears when something begins or ceases to be missing, in every workspace that somebody asked about. */
+export function followMissing(listener: () => void): () => void {
+  missingListeners.add(listener);
+  return () => { missingListeners.delete(listener); };
+}
+
 /** Starts to follow the open matters. Until then nobody needs their numbers. */
 async function openNews(): Promise<MatterNews> {
   const news = currentNews();
@@ -233,7 +260,7 @@ async function openNews(): Promise<MatterNews> {
     if (news.changed.size) await inTurn(news, 'chats', lookAtChanged);
     return news;
   }
-  void inTurn(news, MISSING, lookAtMissing);
+  void firstLookForMissing(news);
   await inTurn(news, 'chats', async () => {
     if (!news.loaded) await readAll(news);
   });

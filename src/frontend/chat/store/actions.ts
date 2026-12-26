@@ -14,12 +14,15 @@ import {
   isUnread,
   matterOfEnd,
   type ChangeAnswer,
+  type ChangedPlaces,
   type ChatListQuery,
   type ChatMarks,
   type ChatRun,
   type ChatSetup,
   type ConversationListItem,
+  type Matter,
   type MatterAnswer,
+  type MatterOptions,
   type StopChat,
 } from '@/shared/types/chatPage';
 import { isFromPerson } from '@/shared/utils/talkTurns';
@@ -34,6 +37,7 @@ import type { Lanes } from './lanes';
 import type { ChatListCopy } from './list';
 import { lifeLane, workLane, type SendingMessages } from './sending';
 import type { ChatContent } from './state';
+import type { Undos } from './undo';
 
 interface Options {
   api: ChatPageApi;
@@ -46,6 +50,7 @@ interface Options {
   drafts: Drafts;
   sending: SendingMessages;
   list: ChatListCopy;
+  undos: Undos;
 }
 
 function withMarks(row: ConversationListItem, marks: ChatMarks): ConversationListItem {
@@ -64,10 +69,26 @@ function messagesAtWork({ outbox, pages }: ChatContent): string[] {
 }
 
 /** What a person does with whole chats. Each of these shows at once and is taken back only when the server says no. */
-export function createActions({ api, asking, core, changes, chats, lanes, device, drafts, list, sending }: Options) {
+export function createActions({ api, asking, core, changes, chats, lanes, device, drafts, list, sending, undos }: Options) {
   const nameOf = (chatIds: readonly string[]) => chatIds.length === 1 ? chatIds[0] : '';
 
   const lanesOf = (matterId: string, endedChat?: string) => [`matter:${matterId}`, ...(endedChat === undefined ? [] : [workLane(endedChat)])];
+
+  const offerToPutBack = ({ id, chat, options }: Matter, { automations, agents }: ChangedPlaces, given: MatterAnswer) => {
+    const name = (options as MatterOptions['missing']).others.find(other => other.id === given.value)?.name ?? '';
+    undos.offer({
+      says: ({ t, formatList }) => t('chat.missing.changedTo', { name, places: formatList([...automations, ...agents]) }),
+      undo: () => void changes.make({
+        chats: new Set(),
+        lanes: lanesOf(id),
+        request: () => api.answerMatter(id, { action: 'put-back' }),
+        about: 'matter',
+        id,
+        saidIn: [chat],
+        refused: 'chat.missing.notUndone',
+      }),
+    });
+  };
 
   const mark = async (chatIds: readonly string[], marks: ChatMarks, byItself?: true) => {
     const answer = await changes.make({
@@ -284,7 +305,8 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
         refused: 'chat.page.answerNotTaken',
         refusedWith: { 404: 'chat.page.nobodyWaits' },
       });
-      const { answer: counted, by } = answered ?? {};
+      const { answer: counted, by, changed } = answered ?? {};
+      if (matter?.kind === 'missing' && changed) offerToPutBack(matter, changed, given);
       if (by) {
         core.setProblem('matter', matterId, { key: 'chat.page.answeredOn', values: { machine: by }, chats: saidIn });
       } else if (counted && !isEqual(counted, pick(JSON.parse(JSON.stringify(given)), Object.keys(counted)))) {

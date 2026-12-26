@@ -8,7 +8,7 @@ import {
   type PersonaFlowBinding,
 } from '@/shared/types/enduringAgent';
 
-import { withPersonaDomainMutation } from './domainMutation';
+import { PersonaDomainNotFoundError, withPersonaDomainMutation } from './domainMutation';
 import {
   assertBindingOwnership,
   effectiveFlowRef,
@@ -51,7 +51,19 @@ export interface PersonaFlowAnswers {
 export interface PersonaFlowReleaseResult {
   changed: boolean;
   paused: boolean;
+  putBack?: () => Promise<boolean>;
 }
+
+/** It works again as before a change. `false`: somebody changed how it works since, and that stays. */
+const putBackComposition = (personaId: string, before: Persona['composition'], changed: Persona['composition']): Promise<boolean> =>
+  withPersonaDomainMutation(personaId, {}, async ({ persona, updatePersona }) => {
+    if (!isDeepStrictEqual(persona.composition, changed)) return false;
+    await updatePersona(PersonaSchema.parse({ ...persona, composition: before, updatedAt: Math.max(Date.now(), persona.updatedAt + 1) }));
+    return true;
+  }).catch((error: unknown) => {
+    if (error instanceof PersonaDomainNotFoundError) return false;
+    throw error;
+  });
 
 function coreBindingOf(composition: PersonaCompositionPreferences | undefined): PersonaFlowBinding | undefined {
   return composition?.coreBinding
@@ -209,12 +221,13 @@ export async function releasePersonaFlow(
     }
 
     if (isDeepStrictEqual(composition, persona.composition)) return { changed: false, paused: false };
-    await updatePersona(PersonaSchema.parse({
+    const changed = PersonaSchema.parse({
       ...persona,
       composition,
       ...(paused ? { lifecycleState: 'sleeping' } : {}),
       updatedAt: Math.max(Date.now(), persona.updatedAt + 1),
-    }));
-    return { changed: true, paused };
+    });
+    await updatePersona(changed);
+    return { changed: true, paused, putBack: () => putBackComposition(personaId, persona.composition, changed.composition) };
   });
 }
