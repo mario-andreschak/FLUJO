@@ -67,7 +67,7 @@ export function useSetupOfNewChat(isWanted = true): SetupInHand & {
   const isLooking = usual === undefined;
   const setup = useMemo((): ChatSetup => {
     const { answerer = NOBODY, level = 'ask', ...rest } = {
-      ...usual, ...(triedAgent() === undefined ? {} : { isTry: true }), ...omit(own, 'answerer'), ...chosen, ...(known && pick({ folder: undefined, ...known }, keys(chosen))),
+      ...usual, ...(triedAgent() === undefined ? {} : { isTry: true as const }), ...omit(own, 'answerer'), ...chosen, ...(known && pick({ folder: undefined, ...known }, keys(chosen))),
       ...(meeting && { ...meeting, answerer: MEETING }),
     };
     // Git may not tell the branch right now that was seen when the folder was chosen.

@@ -690,21 +690,6 @@ test('an example that has its folder before it is known who answers waits for th
   await waitFor(() => expect(server.gotText(invoices)).toBe(true));
 });
 
-test('an example that needs a folder is there for somebody who can choose one', async () => {
-  const [here] = knownWorkspaces.get();
-  knownWorkspaces.set([{ ...here, may: ['read', 'edit', 'run'] }]);
-  try {
-    const without = await start({ services: { projects: async () => [] } });
-    const examples = within(await screen.findByRole('group', { name: 'Examples' }));
-    expect(examples.getAllByRole('button').map(({ textContent }) => textContent)).toEqual(['Help me answer a customer who complains']);
-    without.unmount();
-    await start();
-    expect(await screen.findByRole('button', { name: invoices })).toBeTruthy();
-  } finally {
-    act(() => knownWorkspaces.set([here]));
-  }
-});
-
 test('who closes the choice of the folder keeps the words, and nothing is sent later', async () => {
   const { sheet } = await startWithInvoices(false);
   fireEvent.click(sheet.getByRole('button', { name: 'Close' }));

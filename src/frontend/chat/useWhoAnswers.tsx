@@ -103,8 +103,8 @@ export function useWhoAnswers({ chatId, inHand, isLooking = false, isShown, box 
     }, [isLooking, getState, place]),
     sendWhenReady: useCallback(() => {
       next.current = { act: 'send' };
-      if (isNobody) setAsks('before sending');
-    }, [isNobody]),
+      if (!hasAnswerer) setAsks('before sending');
+    }, [hasAnswerer]),
     typedMeanwhile: useCallback(() => {
       const typed = typedSince.current;
       typedSince.current = '';

@@ -19,4 +19,4 @@ export async function tellSetup(conversationId: string, atWork?: SharedState): P
 }
 
 /** Something changed that is part of the setup of every chat. */
-export const tellShownSetups = () => Promise.all(executionEventBus.followedChats().map(tellSetup));
+export const tellShownSetups = () => Promise.all(executionEventBus.followedChats().map(id => tellSetup(id)));

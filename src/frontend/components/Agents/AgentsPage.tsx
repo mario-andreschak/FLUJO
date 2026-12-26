@@ -196,7 +196,6 @@ export default function AgentsPage() {
         onConnectAi={() => setConnecting(true)}
         onChanged={() => { void readAgain(); void ais.readAgain(); void apps.readAgain(); }}
         onMade={setMade}
-        onReady={(id, name) => setReady({ id, name })}
         onBuilt={(made, isClosed) => {
           setBuilt(made);
           if (isClosed) setReady(made.agent);

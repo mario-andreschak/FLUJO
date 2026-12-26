@@ -62,6 +62,7 @@ export const chatBoxMessageRows = {
   'chat.box.kind.variable': ['Saved variable', 'Variable guardada', 'Gespeicherte Variable', 'Variable enregistrée', 'Variabile salvata', 'Variável salva', '已保存的变量'],
   'chat.box.kind.chat': ['Chat', 'Chat', 'Chat', 'Chat', 'Chat', 'Chat', '聊天'],
   'chat.box.variableHelp': ['The AI sees only the name. The value is filled in when it uses an app.', 'La IA solo ve el nombre. El valor se rellena cuando usa una app.', 'Die KI sieht nur den Namen. Der Wert wird eingesetzt, wenn sie eine App benutzt.', 'L’IA ne voit que le nom. La valeur est insérée quand elle utilise une app.', 'L’IA vede solo il nome. Il valore viene inserito quando usa un’app.', 'A IA vê só o nome. O valor é preenchido quando ela usa um app.', 'AI 只看到名称。使用应用时才会填入值。'],
+  'chat.box.variables': ['Saved variables', 'Variables guardadas', 'Gespeicherte Variablen', 'Variables enregistrées', 'Variabili salvate', 'Variáveis salvas', '已保存的变量'],
   'chat.box.chats': ['Chats', 'Chats', 'Chats', 'Chats', 'Chat', 'Chats', '聊天'],
   'chat.box.skills': ['Skills', 'Habilidades', 'Fähigkeiten', 'Compétences', 'Capacità', 'Habilidades', '技能'],
   'chat.box.folder': ['Folder', 'Carpeta', 'Ordner', 'Dossier', 'Cartella', 'Pasta', '文件夹'],
