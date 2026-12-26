@@ -7,11 +7,11 @@ Start is the page of the chats before a chat is open: "What should we do?" above
 ## Sub-features
 
 - `home-first-message`: the message box with the cursor in it. Enter sends. Who answers, the folder and how much it may do stand below the text, as they were last.
-- `home-who-should-answer`: when no AI is connected, sending opens "Who should answer?" below the box, first with the sign-ins found on this computer. The message goes out as soon as one is chosen.
+- `home-who-should-answer`: when no AI is connected, sending opens "Who should answer?" below the box, first with the sign-ins found on this computer, and with the main ways to connect one when nothing there can be used yet. The message goes out as soon as one is chosen or connected.
 - `home-chats-now`: up to three chats that wait for the person or are working, with a link to each.
 - `home-examples`: three examples on the first visit. One press puts its text into the box.
 - `home-tickets`: "Tickets for you" with "See all (N)". Hidden when there are no tickets. FLUJO files one itself when a file with saved values (`${kv:...}`) was damaged; the ticket says where the damaged file is kept. Tickets FLUJO files itself, their labels and the search follow the chosen language. Opening `/?tickets=<label>` (for example from an automation run's "See the ticket on Home") opens the full list filtered to that label.
-- `home-usage-signal`: on a new FLUJO one line says that FLUJO counts once a day how many people use it, what it never sends, and that nothing has been sent yet, with "Fine" and "Do not count me". It shows once; nothing is sent before it was shown. The choice stays in Settings.
+- `home-usage-signal`: with the first answer (and on Start once there is a chat) one line says that FLUJO counts once a day how many people use it, what it never sends, and that nothing has been sent yet, with "Fine" and "Do not count me". It shows once; nothing is sent before it was shown. The choice stays in Settings.
 - `home-new-version`: one line when there is a newer FLUJO: "FLUJO 3.52.0 is there." with "What is new" (opens in place, or on GitHub when the versions say nothing to people), "Renew now" and "Later" (quiet for a week or until the next version). The first time it also says that FLUJO looks once a day, with "Turn off". While it renews the line says what happens and offers "Stop"; with a full disk it starts the new version only once everything is saved, and says what waits; if that failed, why, and "Try again" repeats the same.
 - `home-landscape`: the landscape is drawn around the start page by default. Settings → Appearance can turn it off or show it around every page.
 - `home-world`: a door to the world of the agents at the edge of the page.

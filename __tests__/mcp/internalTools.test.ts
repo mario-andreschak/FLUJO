@@ -400,7 +400,7 @@ describe('list_flows', () => {
 describe('authoring tool routing', () => {
   it('routes authoring tool names to authoringCallTool', async () => {
     const r = await internalCallTool(makeService(), 'create_flow', { spec: {} });
-    expect(authoringCallTool).toHaveBeenCalledWith('create_flow', { spec: {} });
+    expect(authoringCallTool).toHaveBeenCalledWith('create_flow', { spec: {} }, undefined);
     expect(text(r)).toBe('authored');
   });
 
@@ -1004,6 +1004,8 @@ describe('call_mcp_tool', () => {
       undefined,
       undefined,
       'host',
+      undefined,
+      undefined,
     );
     expect(text(r)).toBe('downstream');
   });
@@ -1033,6 +1035,8 @@ describe('call_mcp_tool', () => {
         undefined,
         undefined,
         source,
+        undefined,
+        undefined,
       );
     },
   );

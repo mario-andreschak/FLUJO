@@ -27,9 +27,9 @@ Use **Workspaces → Create workspace** for separate projects. Workspace separat
 
 ## Connect and test one AI
 
-1. Open **AI models → Add an AI**. What was found on this computer comes first; **Another provider or address** takes any other service.
-2. Choose a provider or local Ollama. Supply the credentials, endpoint, or subscription login requested by that path. For Ollama, start the local server and download a model first.
-3. Choose **Connect**. A saved connection is not proof that its credentials or quota work.
+1. Write your first message and send it. **Who should answer?** opens below it with the ways to connect an AI, and the message goes out by itself as soon as one is connected. The same ways are under **AI models → Add an AI**; **Another provider or address** takes any other service.
+2. Choose **ChatGPT** and sign in on OpenAI's page, **Claude** with the sign-in of Claude Code, **With a key**, or **An AI that runs here**. For Ollama, start the local server and download a model first.
+3. A saved connection is not proof that its credentials or quota work.
 4. Open the AI's **⋯** menu and choose **Test it**. Read the error if it fails. A cloud-model test may use quota or incur the provider's normal charge.
 5. If a key is incorrect, open **Sign-in and technical details**, replace the key, choose **Save the connection**, and test again. Check endpoint/model access and available allowance before proceeding.
 

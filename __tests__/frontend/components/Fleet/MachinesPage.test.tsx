@@ -312,8 +312,14 @@ describe('a computer without a key store (#1936, #1937)', () => {
     at: new Date().toISOString(),
   };
 
-  it('opens, says plainly that the keys have basic protection, and still makes an invitation', async () => {
+  it('says nothing before a machine is linked, because there is no key to protect yet', async () => {
     showPage({ empty: true, secrets: { protection: 'basic' } });
+    expect(await screen.findByText(t('machines.page.alone'))).toBeInTheDocument();
+    expect(screen.queryByTestId('fleet-secrets-basic')).toBeNull();
+  });
+
+  it('opens, says plainly that the keys have basic protection, and still makes an invitation', async () => {
+    showPage({ secrets: { protection: 'basic' } });
     const notice = await screen.findByTestId('fleet-secrets-basic');
     expect(notice).toHaveTextContent(t('fleet.secrets.basicTitle'));
     expect(notice).toHaveTextContent(t('fleet.secrets.basicText'));
@@ -324,12 +330,12 @@ describe('a computer without a key store (#1936, #1937)', () => {
 
   it('says it in the language of the person', async () => {
     const de = speak('de');
-    showPage({ empty: true, secrets: { protection: 'basic' } });
+    showPage({ secrets: { protection: 'basic' } });
     expect(await screen.findByTestId('fleet-secrets-basic')).toHaveTextContent(de('fleet.secrets.basicText'));
   });
 
   it('names a locked keyring instead of a missing key store', async () => {
-    showPage({ empty: true, secrets: { protection: 'basic', keyStore: 'not-answering' } });
+    showPage({ secrets: { protection: 'basic', keyStore: 'not-answering' } });
     expect(await screen.findByTestId('fleet-secrets-basic')).toHaveTextContent(t('fleet.secrets.basicTextNotAnswering'));
     expect(t('fleet.secrets.basicTextNotAnswering')).toMatch(/Unlock the keyring/);
   });

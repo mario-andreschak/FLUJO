@@ -40,6 +40,7 @@ import type { MCPServerConfig, MCPServiceResponse, MCPToolResponse } from '@/sha
 import type { ToolCallSource, ToolListAudience } from './appsProtocol';
 import type { ToolCallProgress } from './tools';
 import type { SharedState } from '@/backend/execution/flow/types';
+import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignals';
 import {
   systemScreenshotToolDefinition,
   systemScreenshotHandler,
@@ -59,6 +60,8 @@ import { randomUUID } from 'node:crypto';
 import { runMayWaitForPerson } from '@/backend/services/approvals/permissions';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { handOverWaitingRun } from './flowToolContinuations';
+import { runOfOwnerScope } from './ownerScope';
+import { toolCallInFlightOf, withToolCallOfRun } from './toolCallsInFlight';
 import { whyAgentCannotRun } from '@/backend/services/flow/appsAgentsNeed';
 import { compileSpec } from '@/backend/services/flow/compileFlow';
 import { deleteFlowAndMoveUses, findFlowUsage, flowInUseBody } from '@/backend/services/flow/flowDeletion';
@@ -188,6 +191,8 @@ export interface InternalDispatchService {
     callerNodeId?: string,
     signal?: AbortSignal,
     source?: ToolCallSource,
+    ownerScope?: string,
+    trustedContext?: { conversationId: string },
   ): Promise<MCPServiceResponse>;
   forceReconnect(serverName: string): Promise<MCPServiceResponse>;
   updateServerConfig(
@@ -1176,10 +1181,13 @@ async function discoverCapabilities(
   };
 }
 
+/** The app's tool is called for the chat whose AI asked, so the app and its questions belong to that chat. */
 async function callMcpTool(
   service: InternalDispatchService,
   args: Record<string, unknown>,
   source: ToolCallSource,
+  ownerScope?: string,
+  signal?: AbortSignal,
 ): Promise<CallToolResult> {
   const server = String(args?.server ?? '').trim();
   const tool = String(args?.tool ?? '').trim();
@@ -1193,16 +1201,21 @@ async function callMcpTool(
   const timeout = typeof args?.timeout === 'number' ? args.timeout : undefined;
 
   await assertBundledFlujoWorkloadEffectCurrent();
-  const result = await service.callTool(
+  const run = runOfOwnerScope(ownerScope);
+  const asking = run && toolCallInFlightOf(run, 'call_mcp_tool');
+  const call = () => service.callTool(
     server,
     tool,
     toolArgs,
     timeout,
     undefined,
     undefined,
-    undefined,
-    source,
+    combineAbortSignals(asking?.signal, signal),
+    asking ? 'model' : source,
+    ownerScope,
+    asking?.conversationId ? { conversationId: asking.conversationId } : undefined,
   );
+  const result = await (asking ? withToolCallOfRun(asking, call) : call());
   if (!result.success) {
     return textResult({ error: result.error ?? `Tool call failed on ${server}.` }, true);
   }
@@ -1943,10 +1956,11 @@ export async function internalCallTool(
   args: Record<string, unknown>,
   source: ToolCallSource = 'host',
   ownerScope?: string,
+  signal?: AbortSignal,
 ): Promise<CallToolResult> {
   try {
     if (isAuthoringTool(toolName)) {
-      return await authoringCallTool(toolName, args);
+      return await authoringCallTool(toolName, args, ownerScope);
     }
     if (isHarnessTool(toolName)) return await callHarnessTool(toolName, args);
     if (isPersonaCompositionTool(toolName)) {
@@ -1982,7 +1996,7 @@ export async function internalCallTool(
       case 'list_mcp_server_tools':
         return await listMcpServerTools(service, args, source);
       case 'call_mcp_tool':
-        return await callMcpTool(service, args, source);
+        return await callMcpTool(service, args, source, ownerScope, signal);
       case 'restart_mcp_server':
         return await restartMcpServer(service, args);
       case 'set_mcp_server_enabled':
