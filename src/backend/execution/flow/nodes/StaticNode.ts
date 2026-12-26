@@ -125,7 +125,7 @@ function resultInTalk(talk: FlujoChatMessage[], toolCallId: string): MCPServiceR
   try {
     return { success: true, data: JSON.parse(result.content) };
   } catch {
-    return { success: true, data: result.content };
+    return result.toolFailed ? { success: false, error: result.content } : { success: true, data: result.content };
   }
 }
 

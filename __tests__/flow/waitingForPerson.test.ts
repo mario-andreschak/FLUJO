@@ -476,6 +476,14 @@ async function finished(conversationId: string, status = 'completed'): Promise<S
   await reaches(`${conversationId} to be ${status}`, async () => (await savedChat(conversationId))?.status === status);
   return (await savedChat(conversationId))!;
 }
+/** The chats ask when it matters, as if the person had chosen that while they worked. */
+async function askWhenItMatters(...ids: string[]): Promise<void> {
+  for (const id of ids) {
+    const file = flujo.conversationStateFile(id);
+    const chat = JSON.parse(await fs.readFile(file, 'utf8'));
+    await fs.writeFile(file, JSON.stringify({ ...chat, requireApproval: true, chosen: { ...chat.chosen, level: 'matters' } }));
+  }
+}
 const toolCalls = (name: string) => mockCallTool.mock.calls.filter(([server, tool]) => server === 'srv' && tool === name);
 const resultOf = (state: SharedState, toolCallId: string) =>
   state.messages.filter((message) => message.role === 'tool' && message.tool_call_id === toolCallId).map((message) => String(message.content));
@@ -1110,16 +1118,13 @@ describe('an agent asked for a second opinion', () => {
     expect(askedGuest()).toHaveLength(1);
   });
 
-  it('asks whether it happened when the tool ran that was allowed after a restart, and goes on with that', async () => {
+  it('goes on by itself when the tool ran that was allowed after a restart, and does not run it again', async () => {
     const chat = 'opinion-started-later';
     const guest = await askGuest(chat);
     await restartWithMeeting(guest.id);
     await flujo.meetingEngine.healMeetings();
     await closedWhileItsToolRan(guest);
-    const [open] = await matters();
-    expect(open).toMatchObject({ kind: 'decision', chat, actions: ['happened', 'again', 'stop'] });
-    expect(await answer(open.id, { action: 'happened' })).toMatchObject({ input: {} });
-    await reaches('the second opinion', async () => (await answers(chat)).length > 0);
+    await reaches('the end of the second opinion', async () => (await flujo.getMeeting(guest.id))?.status === 'completed');
     expect(await answers(chat)).toEqual([expect.stringContaining('Take the short way.')]);
     expect(toolCalls('send_it')).toHaveLength(1);
   });
@@ -1398,6 +1403,7 @@ describe.each(Object.keys(mockPrograms))('%s, which runs its own tool loop', (pr
     await waitUntil(() => toolCalls('send_it').length === 1, { waitingFor: 'the call to begin' });
     isKilled = true;
     startFlujo();
+    await askWhenItMatters(id);
     globals.__flujoRunOwner = goneProcess(2);
     await flujo.goOnAfterRestart({ full: true });
 
@@ -1433,6 +1439,7 @@ describe('tools that FLUJO was closed over', () => {
   /** The writing tool never ends by itself; the reading one ends at once. */
   const cutOffWhileSending = async (
     id: string, isSoFar: () => Promise<boolean>, sends: () => Promise<unknown> = () => new Promise(() => undefined), flow = () => chatFlow(id, 'Ask main.'),
+    asks = true,
   ) => {
     mockCallTool.mockImplementation(async (server: string, tool: string) => {
       if (server === 'srv' && tool === 'send_it') return sends();
@@ -1443,6 +1450,7 @@ describe('tools that FLUJO was closed over', () => {
     await waitUntil(() => toolCalls('send_it').length === 1, { waitingFor: 'the call to begin' });
     await waitUntil(async () => await isSoFar() && flujo.getConversationPublicationDiagnostics().owners === 0, { waitingFor: 'what FLUJO has written down' });
     startFlujo();
+    if (asks) await askWhenItMatters(id);
     mockCallTool.mockResolvedValue({ success: true, data: { content: [{ type: 'text', text: 'sent' }] } });
     globals.__flujoRunOwner = goneProcess(2);
     await flujo.goOnAfterRestart({ full: true });
@@ -1450,17 +1458,54 @@ describe('tools that FLUJO was closed over', () => {
   const srv = (name: string) => ({ name: flujo.encodeToolName('srv', name) });
   const isWrittenDown = (id: string) => async () => Boolean((await savedChat(id))?.recovery?.startedTools?.length);
 
+  const never = () => new Promise(() => undefined);
+  const LOOK_FIRST = 'nobody knows whether it finished';
+  /** A step without an AI makes the call, and an AI works after it. */
+  const fixedFirst = (id: string, entry: Record<string, unknown> = {}) => {
+    const flow = chatFlow(id, 'Ask main.', {
+      nodes: [node('fixed', 'static', { entries: [{ kind: 'toolCall', executionMode: 'real', serverName: 'srv', toolName: 'send_it', argumentsJson: '{}', result: '', ...entry }] })],
+      edges: [edge('fixed', 'work'), edge('fixed', 'tools', 'mcp')],
+    });
+    flow.edges[0].target = 'fixed';
+    return flow;
+  };
+
+  it.each(['its AI', 'a step without an AI'])('lets a chat that never asks go on, and the AI looks what became of a call of %s', async (who) => {
+    const id = `looks-${who.replaceAll(' ', '-')}`;
+    script = { 'Ask main.': [who === 'its AI' ? [srv('send_it')] : '', 'I looked: it is sent.'] };
+    await cutOffWhileSending(id, isWrittenDown(id), never, () => who === 'its AI' ? chatFlow(id, 'Ask main.') : fixedFirst(id), false);
+    const done = await finished(id);
+    expect(done.messages.at(-1)).toMatchObject({ content: 'I looked: it is sent.' });
+    expect(done.messages.filter(({ role }) => role === 'tool')).toEqual([expect.objectContaining({ content: expect.stringContaining(LOOK_FIRST), toolFailed: true })]);
+    expect(JSON.stringify(requests.at(-1)!.messages)).toContain(LOOK_FIRST);
+    expect(toolCalls('send_it')).toHaveLength(1);
+    expect(await openMatters()).toEqual([]);
+  });
+
+  it('ends a step without an AI that shall end when its call does not work', async () => {
+    script = { 'Ask main.': [] };
+    await cutOffWhileSending('fails', isWrittenDown('fails'), never, () => fixedFirst('fails', { onError: 'fail' }), false);
+    expect((await finished('fails', 'error')).lastError?.message).toContain(LOOK_FIRST);
+    expect(toolCalls('send_it')).toHaveLength(1);
+  });
+
+  it('tells the AI in a message when the call had answered "still running" before', async () => {
+    const id = 'looks-later';
+    flujo._setHandBackAfterForTests(async () => undefined);
+    script = { 'Ask main.': [[srv('send_it')], [question('Which colour?')]] };
+    await cutOffWhileSending(id, async () => (await savedChat(id))?.pendingInputs?.length === 1, never, undefined, false);
+    const [open] = await matters();
+    await answer(open.id, pick('Red'));
+    const done = await finished(id);
+    expect(resultOf(done, 'Askmain_0_0')).toEqual([expect.stringContaining('"running":true')]);
+    expect(done.messages.filter(({ flujoNotice }) => flujoNotice === 'late_result').map(({ content }) => content)).toEqual([expect.stringContaining(LOOK_FIRST)]);
+    expect(toolCalls('send_it')).toHaveLength(1);
+  });
+
   it.each(['its AI', 'a step without an AI'])('does nothing more when the person says Stop about a call of %s', async (who) => {
     const id = `stopped-${who.replaceAll(' ', '-')}`;
     script = { 'Ask main.': [[srv('send_it')]] };
-    await cutOffWhileSending(id, isWrittenDown(id), undefined, () => {
-      const flow = chatFlow(id, 'Ask main.', who === 'its AI' ? {} : {
-        nodes: [node('fixed', 'static', { entries: [{ kind: 'toolCall', executionMode: 'real', serverName: 'srv', toolName: 'send_it', argumentsJson: '{}', result: '' }] })],
-        edges: [edge('fixed', 'work'), edge('fixed', 'tools', 'mcp')],
-      });
-      if (who !== 'its AI') flow.edges[0].target = 'fixed';
-      return flow;
-    });
+    await cutOffWhileSending(id, isWrittenDown(id), undefined, () => who === 'its AI' ? chatFlow(id, 'Ask main.') : fixedFirst(id));
     const [open] = await matters();
     requests = [];
     await answer(open.id, { action: 'stop' });
@@ -1598,10 +1643,10 @@ it('goes on from every write after which FLUJO can be killed', async () => {
   const answered = new Set<string>();
   const isDone = async (line: number) => (await savedChat(chat(line)))?.status === 'completed';
   await waitUntil(async () => {
-    for (const { id, kind } of await openMatters()) {
+    for (const { id } of await openMatters()) {
       if (answered.has(id)) continue;
       answered.add(id);
-      await answer(id, kind === 'decision' ? { action: 'happened' } : pick('Red'));
+      await answer(id, pick('Red'));
     }
     return (await Promise.all(cutOff.map(isDone))).every(Boolean);
   }, { waitingFor: 'every chat to end' });
@@ -1958,6 +2003,7 @@ describe('a result that comes later', () => {
       const { childConversationId } = await task();
       chats.add(childConversationId);
       await restartAsOther();
+      await askWhenItMatters(id, childConversationId);
       await goOn();
       const [open] = await matters();
       expect(open).toMatchObject({ kind: 'decision', chat: 'helper-asks' });

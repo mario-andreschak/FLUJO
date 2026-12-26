@@ -1,11 +1,7 @@
-// A run whose FLUJO was closed, crashed or lost its power. It goes on by itself from what it had saved.
-// Where nobody knows whether something it began has happened, it asks the person first
+// A run whose FLUJO was closed, crashed or lost its power. It goes on by itself from what it had saved
 // (docs/architecture/goes-on-by-itself.md).
-import path from 'node:path';
 import type OpenAI from 'openai';
 import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
-import { shadowRepoService } from '@/backend/services/snapshot/ShadowRepoService';
-import type { CutOffCall } from '@/shared/types/chatPage';
 import type { RecoveryClassification } from '@/shared/types/execution/events';
 import { isHelperAtWork } from '@/backend/services/subflowTasks';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
@@ -15,11 +11,12 @@ import { loadItem } from '@/utils/storage/backend';
 import { loadConversationFile, loadConversationFileMetadata } from './conversationFiles';
 import { saveBetweenRuns } from './conversationChange';
 import { recoverMessagesFromLog, repairDanglingToolCalls } from './conversationLog';
+import { settleCutOffCalls } from './cutOffCalls';
 import { lendExecutionAuthority } from './executionAuthority';
 import { loadConversationState } from './loadConversationState';
 import { pushStepNotice, tellPerson } from './flujoControlMessage';
 import { deriveLastErrorFromLastResponse } from './normalizeError';
-import { addHelperInput, askWhetherItHappened, hasAllAnswers, isWaitingForPerson, parkWaitingChat, pausedUntil } from './pendingInputs';
+import { addHelperInput, hasAllAnswers, hasResult, isWaitingForPerson, parkWaitingChat, pausedUntil } from './pendingInputs';
 import { persistConversationState } from './persistConversationState';
 import { commitRecoveryTransition, markCallsCutOff, setRecoveryTransition } from './recoveryCheckpoint';
 import { isAtWorkElsewhere, isOwnerAlive, markOwnRun, recoveryOwnerId } from './runOwner';
@@ -132,11 +129,11 @@ async function settle(storageKey: StorageKey, state: SharedState): Promise<void>
     await commitRecoveryTransition(storageKey, state, ...await endInterrupted(state));
     return;
   }
-  await keepForGoingOn(state);
+  const isTold = await keepForGoingOn(state);
   await bringHelpersAlong(state);
   parkWaitingChat(state);
   const lost = repairDanglingToolCalls(state, state.recovery!.owner && LOST_CALL_RESULT);
-  if (!state.debugPendingAction && (!waited || lost.length > 0)) state.wasClosed = true;
+  if (!state.debugPendingAction && (!waited || isTold || lost.length > 0)) state.wasClosed = true;
   markOwnRun(state.recovery!);
   await commitRecoveryTransition(storageKey, state, isWaitingForPerson(state) ? 'paused' : 'running');
   log.info('Took over a run that was cut off', { conversationId: state.conversationId, asks: state.pendingInputs?.length ?? 0 });
@@ -159,22 +156,8 @@ function endAsLogged(state: SharedState): boolean {
   return true;
 }
 
-const NAMED_FILES = 50;
-
-/** What is different in the folders of the step since it began. A folder whose saved state is gone says nothing. */
-async function changesSince(folders: Record<string, string> = {}): Promise<Pick<CutOffCall, 'files' | 'fileCount'>> {
-  const changed = await Promise.all(Object.entries(folders).map(([root, state]) => shadowRepoService.compare(root, state).then(
-    ({ changed: files }) => files.map((file) => path.join(root, file.path)),
-    (error: unknown) => {
-      log.warn('Could not see what a call that was cut off had changed', { root, error });
-      return [];
-    },
-  )));
-  const files = changed.flat();
-  return files.length > 0 ? { files: files.slice(0, NAMED_FILES), fileCount: files.length } : {};
-}
-
-async function keepForGoingOn(state: SharedState): Promise<void> {
+/** True when the AI has to look what became of a call. */
+async function keepForGoingOn(state: SharedState): Promise<boolean> {
   const recovery = state.recovery!;
   const last = state.messages.at(-1);
   state.pendingInputs ??= [];
@@ -192,19 +175,16 @@ async function keepForGoingOn(state: SharedState): Promise<void> {
   const open = openCalls(state).filter(({ id }) => !waits.has(id));
   const goOn = new Set(recovery.startedTools?.flatMap(({ toolCallId, goesOn }) => goesOn && !waits.has(toolCallId) ? [toolCallId] : []));
   const unknown = [...open, ...toolCalls(state).filter(({ id }) => goOn.has(id))].filter(({ id }) => began.has(id));
-  const changes = unknown.length > 0 ? await changesSince(recovery.folders) : {};
-  for (const call of unknown) {
-    const { startedAt = recovery.updatedAt, output } = began.get(call.id)!;
-    askWhetherItHappened(state, call, { startedAt, ...(output ? { output } : {}), ...changes });
-  }
+  const isTold = await settleCutOffCalls(state, unknown, began);
   const cutOff = state.pendingInputs.flatMap((input) => input.kind === 'approval' && input.cutOff && !input.helper ? [input.toolCall] : []);
   if (cutOff.length > 0) markCallsCutOff(state, cutOff);
   const { staticHold: hold } = state;
   if (hold && !waits.has(hold.toolCallId)) {
-    if (!open.some(({ id }) => id === hold.toolCallId)) hold.decision ??= 'ended';
+    if (hasResult(state, hold.toolCallId) || !open.some(({ id }) => id === hold.toolCallId)) hold.decision ??= 'ended';
     else if (!began.has(hold.toolCallId)) hold.decision ??= 'approved';
   }
   recovery.startedTools = undefined;
+  return isTold;
 }
 
 /** Each helper it waited for goes on with it, from where that one stopped. What a helper asks is asked here too. */

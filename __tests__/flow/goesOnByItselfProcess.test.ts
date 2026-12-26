@@ -1,6 +1,7 @@
 /**
  * FLUJO is killed at random moments of chats that read, send and let a step without an AI and a helper send, half of the time right after a tool
  * did something, and starts again: nothing is sent twice, no result and no answer is lost, and every chat comes to its end (docs/architecture/goes-on-by-itself.md).
+ * One chat asks its person before it sends. The others never ask, so their AI looks what a call that was cut off has done.
  * GOES_ON_KILLS says how often, for a longer run.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -40,8 +41,13 @@ const plans: Record<string, (chat: string) => Call[][]> = {
 /** An agent with memory asks once more after its work, whether there is something to remember. */
 const isAskedToRemember = ({ tools = [] }: Asked) => !tools.some((tool) => tool.function.name.includes('read_it'));
 
-/** The AI looks at its talk: what has a result is done, the person's word counts, and everything else is asked for again. */
-function nextOf(messages: Wire[]): Call[] | string {
+const sentKeys = async () => (await fs.readFile(effects, 'utf8')).split('\n').filter((line) => line.startsWith('send_it ')).map((line) => line.slice(8));
+
+/**
+ * The AI looks at its talk: what has a result is done, the person's word counts, and everything else is asked for again. Where it is told to look,
+ * it looks what was sent, also for the step without an AI before it.
+ */
+async function nextOf(messages: Wire[]): Promise<Call[] | string> {
   const told = JSON.stringify(messages);
   const helper = told.includes('You are the helper.');
   const chat = /(?:Work on|Help) (chat-\d+)\./.exec(told)![1];
@@ -49,16 +55,20 @@ function nextOf(messages: Wire[]): Call[] | string {
     const { key, task } = JSON.parse(args) as Call;
     return [id, key ?? (task && `${chat}/helped`)] as const;
   })));
-  const isDone = ({ key }: Call) => messages.some(({ role, content, tool_call_id: call }) => role === 'tool' && keys.get(call!) === key
-    && (new RegExp(`(sent|read|helped) ${key}`).test(String(JSON.stringify(content))) || String(JSON.stringify(content)).includes('The person says that it happened')));
-  const round = plans[helper ? 'helper' : 'worker'](chat).find((calls) => !calls.every(isDone));
+  const results = messages.flatMap(({ role, content, tool_call_id: call }) => role === 'tool' ? [{ key: keys.get(call!), text: String(JSON.stringify(content)) }] : []);
+  const isUnknown = ({ text }: { text: string }) => text.includes('nobody knows whether it finished');
+  const there = results.some(isUnknown) ? await sentKeys() : [];
+  const isDone = ({ key }: Call) => results.some((result) => result.key === key
+    && (new RegExp(`(sent|read|helped) ${key}`).test(result.text) || result.text.includes('The person says that it happened') || (isUnknown(result) && there.includes(key!))));
+  const leftBefore = [...new Set(results.flatMap((result) => isUnknown(result) ? [result.key!] : []))].map(sends).filter((call) => !isDone(call));
+  const round = leftBefore.length > 0 ? leftBefore : plans[helper ? 'helper' : 'worker'](chat).find((calls) => !calls.every(isDone));
   return round ? round.filter((call) => !isDone(call)) : helper ? `helped ${chat}/helped` : `Everything of ${chat} is done.`;
 }
 
 let turn = 0;
 interface Asked { stream?: boolean; messages: Wire[]; tools?: Array<{ function: { name: string } }> }
 async function answerAsAi(response: ServerResponse, body: Asked): Promise<void> {
-  const next = isAskedToRemember(body) ? 'Nothing to remember.' : nextOf(body.messages);
+  const next = isAskedToRemember(body) ? 'Nothing to remember.' : await nextOf(body.messages);
   const offered = (name: string) => body.tools!.find((tool) => tool.function.name.includes(name))!.function.name;
   turn += 1;
   const calls = typeof next === 'string' ? undefined : next.map(({ name, key, task }, index) => ({
@@ -148,8 +158,6 @@ function startFlujo(chats: string[]) {
 
 type Flujo = ReturnType<typeof startFlujo>;
 
-const sentKeys = async () => (await fs.readFile(effects, 'utf8')).split('\n').filter((line) => line.startsWith('send_it ')).map((line) => line.slice(8));
-
 const talkOf = (seen: Record<string, SeenChat>) => Object.entries(seen).map(([chat, { status, listed, error, matters, messages }]) => [
   `${chat} ${status}/${listed} ${error ?? ''} asks ${JSON.stringify(matters)}`,
   ...messages.map(({ id, role, content, calls, call, flujoNotice, outOfContext }) => `  ${id.slice(0, 8)} ${role} ${outOfContext ? 'only shown' : ''} ${flujoNotice ?? ''} ${call ?? ''} ${JSON.stringify(calls ?? content)?.slice(0, 160)}`),
@@ -171,12 +179,14 @@ class Round {
   private async answer(flujo: Flujo): Promise<void> {
     const done = await sentKeys();
     for (const { id, kind, actions, options } of Object.values(flujo.seen).flatMap(({ matters }) => matters)) {
-      if (kind !== 'decision' || actions.join() !== 'happened,again,stop') this.fail(`It asks for something else: ${id} ${kind} ${actions}`, flujo);
+      const asksFirst = kind === 'approval' && actions.includes('approve');
+      if (!asksFirst && (kind !== 'decision' || actions.join() !== 'happened,again,stop')) this.fail(`It asks for something else: ${id} ${kind} ${actions}`, flujo);
+      if (!id.startsWith(this.chats[0]) && this.chats.some((chat) => id.startsWith(chat))) this.fail(`A chat that never asks asks: ${id}`, flujo);
       const { key } = JSON.parse(options.arguments!) as Call;
-      const asked = `${flujo.child.pid} ${id}`;
+      const asked = `${flujo.child.pid} ${id} ${kind}`;
       if (this.answered.has(asked)) continue;
       this.answered.add(asked);
-      const action = done.includes(key!) ? 'happened' : 'again';
+      const action = asksFirst ? 'approve' : done.includes(key!) ? 'happened' : 'again';
       this.story.push(`${action} ${key}`);
       flujo.child.send({ id, action });
     }
