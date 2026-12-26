@@ -182,7 +182,7 @@ describe('changing the setup', () => {
     expect((await answersOf('steps')).map(({ options }) => options)).toEqual([{ startAt: 'second' }, { startAt: 'second' }, undefined]);
   });
 
-  it('works in the chosen folder, or in none, whatever folder is active', async () => {
+  it('works in the chosen folder, or in none, whatever folder is the last one', async () => {
     const folder = path.join(process.env.FLUJO_DATA_DIR!, '..', 'my-project');
     await fs.mkdir(folder, { recursive: true });
     const project = await addProject(folder);
@@ -194,7 +194,7 @@ describe('changing the setup', () => {
     expect((await chats.setup('folder', { folder: { path: project } })).folder).toMatchObject({ path: project, name: 'my-project' });
     expect((await chats.changeSetup('folder', { folder: { path: path.dirname(folder) } })).status).toBe(400);
     await chats.ask('folder', 'Again?');
-    expect((await answersOf('folder')).map(answer => answer.folder)).toEqual([project, undefined, project]);
+    expect((await answersOf('folder')).map(answer => answer.folder)).toEqual([undefined, undefined, project]);
     await removeProject(project);
   });
 
