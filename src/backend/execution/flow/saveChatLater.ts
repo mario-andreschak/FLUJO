@@ -4,6 +4,7 @@ import { createLogger } from '@/utils/logger';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { hasRegisteredRun } from './cancellationCoordinator';
 import { changeAtRest } from './conversationChange';
+import { forgetLinesNotSaved, saveLinesNotSaved } from './conversationLog';
 import { isConversationExecutionLocked, outsideConversationExecutionLock, withConversationExecutionLock } from './conversationExecutionLock';
 import { getConversationStates } from './conversationStateRegistry';
 import { isFlowExecutionAuthorityError } from './executionAuthority';
@@ -22,7 +23,6 @@ const keyOf = (conversationId: string) => workspaceCacheKey('chat-saved-later', 
 async function saveAtWork(conversationId: string): Promise<boolean> {
   const chat = getConversationStates().get(conversationId);
   if (!chat || !(chat.executionAuthority || answerInProgress(conversationId))) return false;
-  const { saveLinesNotSaved } = await import('./conversationLog');
   try {
     await saveLinesNotSaved(conversationId, chat);
     await persistConversationState(`conversations/${conversationId}` as StorageKey, chat);
@@ -43,7 +43,6 @@ async function saveAsItIsNow(conversationId: string): Promise<void> {
     if (await saveAtWork(conversationId)) return;
     await new Promise(resolve => setTimeout(resolve, LOOK_AGAIN_MS));
   }
-  const { forgetLinesNotSaved, saveLinesNotSaved } = await import('./conversationLog');
   await withConversationExecutionLock(conversationId, async () => {
     const chat = getConversationStates().get(conversationId);
     if (!chat) return forgetLinesNotSaved(conversationId);

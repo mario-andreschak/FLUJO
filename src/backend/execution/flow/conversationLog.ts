@@ -29,7 +29,6 @@ import { withConversationLogWriter, withConversationPublicationIntent } from './
 import { traceSpan } from './turnTrace';
 import { isStorageError } from '@/utils/durableSave';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
-import { isAnswering, saveChatLater } from './saveChatLater';
 import { freezeFinishedMessages } from './conversationMessages';
 import {
   chatHistory,
@@ -400,16 +399,18 @@ async function addToLog(state: SharedState, conversationId: string, events: () =
   const key = ck(conversationId);
   const lines = [...linesNotSaved.get(key)?.lines ?? [], { state, events, numbers }];
   const failed = linesNotSaved.get(key)?.failure;
-  const later = (failure: unknown) => {
+  const waits = async (failure: unknown) => {
+    const { isAnswering, saveChatLater } = await import('./saveChatLater');
+    if (!isAnswering(state)) return false;
     linesNotSaved.set(key, { lines, failure });
     saveChatLater(conversationId, failure);
+    return true;
   };
-  if (failed && isAnswering(state)) return later(failed);
+  if (failed && await waits(failed)) return;
   try {
     await retryConversationPublication(() => commitConversationWrite(state, () => writeToLog(conversationId, lines)));
   } catch (error) {
-    if (!isStorageError(error) || !isAnswering(state)) throw error;
-    later(error);
+    if (!isStorageError(error) || !await waits(error)) throw error;
   }
 }
 
