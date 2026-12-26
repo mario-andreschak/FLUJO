@@ -6,8 +6,12 @@ import { fleetFetch } from '@/backend/services/fleet/client';
 import { endsByItself, problemFrom } from '@/backend/services/fleet/errors';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { StorageKey } from '@/shared/types/storage';
+import { createLogger } from '@/utils/logger';
+import { deleteCollectionItem, listCollectionItems, saveCollectionItem } from '@/utils/storage/backend';
 import { saveWhileAnswering } from './saveChatLater';
 import type { SharedState } from './types';
+
+const log = createLogger('backend/execution/flow/linkedAsk');
 
 export interface LinkedAsk {
   /** The number of the request on that machine. */
@@ -63,9 +67,9 @@ export function keepLinkedCall(state: SharedState, toolCallId: string, call: Lin
 }
 
 const NOT_NOW: ReadonlySet<number> = new Set([423, 429]);
+const UNHEARD_STOPS = 'linked-stops';
 
-/** Nobody here waits for this run any more. That machine stops it, also when it only hears of that once it is back or unlocked. */
-export async function stopLinkedRun(machineId: string, id: string): Promise<void> {
+async function untilItIsStopped(machineId: string, id: string): Promise<void> {
   for (let failures = 1; ; failures += 1) {
     try {
       const answer = await fleetFetch(machineId, `/v1/responses/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
@@ -76,6 +80,22 @@ export async function stopLinkedRun(machineId: string, id: string): Promise<void
     }
     await pause(tryAgainMs(failures), undefined, { ref: false });
   }
+}
+
+/**
+ * Nobody here waits for this run any more. That machine stops it, also when it only hears of that once it is back or
+ * unlocked, and FLUJO was closed meanwhile.
+ */
+export async function stopLinkedRun(machineId: string, id: string): Promise<void> {
+  await saveCollectionItem(UNHEARD_STOPS, id, { machineId, id })
+    .catch(error => log.warn('A stop is forgotten if FLUJO is closed before the other machine hears of it', { machineId, id, error }));
+  await untilItIsStopped(machineId, id);
+  await deleteCollectionItem(UNHEARD_STOPS, id).catch(error => log.warn('The other machine hears of a stop once more', { machineId, id, error }));
+}
+
+/** The stops no machine had heard of when FLUJO was closed. */
+export async function stopLeftLinkedRuns(): Promise<void> {
+  for (const { machineId, id } of await listCollectionItems<{ machineId: string; id: string }>(UNHEARD_STOPS)) void stopLinkedRun(machineId, id);
 }
 
 export function letGoOfLinkedAsk(state: SharedState): void {
