@@ -78,7 +78,7 @@ export function ChatRows(props: ChatRowsProps) {
   const heights = useMediaQuery('(pointer: coarse)', { noSsr: true }) ? forFingers : forMouse;
   const [openRuns, setOpenRuns] = useState<ReadonlySet<string>>(new Set());
   const layout = useMemo(() => layoutOf(entries, helpers, openRuns, heights), [entries, helpers, openRuns, heights]);
-  const { list, setList, drawn, showRow } = useListWindow(scroller, { name: shown.name, isWhole: shown.isWhole, layout });
+  const { list, setList, drawn, showRow, sawBefore } = useListWindow(scroller, { name: shown.name, isWhole: shown.isWhole, layout });
   const [reached, setReached] = useState<Pick<PlacedRow, 'id' | 'place'>>();
   const reachable = reached !== undefined && !layout.byId.has(reached.id)
     ? layout.rows[Math.min(reached.place, layout.rows.length - 1)]?.id
@@ -95,7 +95,7 @@ export function ChatRows(props: ChatRowsProps) {
       && (sought === 'needs-you' || chatsOf(row).some(id => isNewFailure(rows.get(id)!))));
     if (row ? showRow(row, 'at the top') : shown.list.loaded) onFound();
   }, [sought, shown, layout, showRow, onFound, getState]);
-  useOpenedInView({ openedChat, shown, layout, showRow });
+  useOpenedInView({ openedChat, shown, layout, showRow, sawBefore });
 
   const placeOf = (id: string): [chatId: string, messageId?: string] => {
     const place = getState().said?.places.get(id);

@@ -87,6 +87,10 @@ export function layoutOf(
   return { rows, groups, byId: new Map(rows.map(row => [row.id, row])), height: top };
 }
 
+/** The row that shows this chat: its own one, or the one for several chats. */
+export const rowOfChat = ({ byId, rows }: ListLayout, chatId: string): PlacedRow | undefined =>
+  byId.get(chatId) ?? rows.find(({ runs }) => runs?.includes(chatId));
+
 function firstWhere(rows: readonly PlacedRow[], isBehind: (row: PlacedRow) => boolean): number {
   let low = 0;
   let high = rows.length;

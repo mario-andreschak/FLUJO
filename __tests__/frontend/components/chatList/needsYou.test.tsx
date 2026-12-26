@@ -58,7 +58,7 @@ describe('the runs of one automation that could not finish', () => {
     expect(rowOf('Run 3')).toHaveTextContent(/App shop does not answer.*3 times.*since 9:00/);
     fireEvent.click(within(rowOf('Run 3')).getByRole('button', { name: 'Show the runs of Run 3' }));
     await pass();
-    expect(shownGroups()).toEqual({ 'Needs you\u00b7 4': ['Run 3', ...'11:00 AM · App shop does not answer', '10:00 AM · App shop does not answer', '9:00 AM · App shop does not answer', 'Trip'] });
+    expect(shownGroups()).toEqual({ 'Needs you\u00b7 4': ['Run 3', '11:00 AM · App shop does not answer', '10:00 AM · App shop does not answer', '9:00 AM · App shop does not answer', 'Trip'] });
   });
 
   it('are put away together, and Undo brings them all back', async () => {

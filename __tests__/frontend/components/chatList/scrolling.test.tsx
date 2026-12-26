@@ -1,5 +1,6 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 
+import '@testing-library/jest-dom';
 import { act, fireEvent, screen } from '@testing-library/react';
 import type { ConversationListItem } from '@/shared/types/chatPage';
 import { installScrollStubs, type ScrollStubHandle } from '../../../helpers/scrollStub';
@@ -162,4 +163,30 @@ it('the chat that is opened comes into view once, and what changes afterwards mo
   act(() => server.changeRow('Chat 200', { title: 'Another name' }));
   await pass(1_000);
   expect(scroller().scrollTop).toBe(50 * ROW);
+});
+
+it('a failure that is opened stays in view when it goes to its date, unless the person has scrolled on', async () => {
+  for (const scrollsOn of [false, true]) {
+    const server = new StandInServer();
+    for (let index = 0; index < 100; index += 1) server.addChat({ id: `Chat ${index}`, title: `Chat ${index}`, updatedAt: hoursAgo(1) - index, source: 'chat' });
+    server.addChat(failed(1, { createdAt: hoursAgo(1) - 60 }));
+    const { view, store } = await openPage(server);
+    const column = screen.getByRole('region', { name: 'Chats' });
+    fireEvent.pointerMove(document.querySelector('[data-chat="Failed 1"]')!);
+    fireEvent.click(document.querySelector('[data-chat="Failed 1"] a')!);
+    await act(() => store.markChats(['Failed 1'], { seenAt: today }));
+    await pass();
+    expect(document.querySelector('h3')).toHaveTextContent('Needs you');
+    if (scrollsOn) await scrollTo(90 * ROW);
+    const { scrollTop } = scroller();
+    fireEvent.pointerLeave(column);
+    await pass(1_000);
+    fireEvent.scroll(scroller());
+    await pass();
+    expect(document.querySelector('h3')).toHaveTextContent('Today');
+    expect(isSeen('Failed 1')).toBe(!scrollsOn);
+    if (scrollsOn) expect(Math.abs(scroller().scrollTop - scrollTop)).toBeLessThan(4 * ROW);
+    view.unmount();
+    window.history.replaceState(null, '', '/');
+  }
 });
