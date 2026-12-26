@@ -1,10 +1,13 @@
-import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createLogger } from '@/utils/logger';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
+import { isNotThere } from '@/utils/transientFileRetry';
 import { fileOfDataUrl, linesOfFile, lastLines, recordsIn, textIn, timeIn, type ChatLine, type Fields } from './lines';
 import type { FileOfChat } from './claudeCode';
 import { startReading, UnknownFormatError, type ChatSource, type Reading, type TalkFile, type TalkPart } from './types';
+
+const log = createLogger('backend/services/otherChats/codex');
 
 export const codexHome = () => process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
 const SESSION = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl(?:\.zst)?$/;
@@ -21,6 +24,9 @@ const OF_THE_PROGRAM = new RegExp(`^\\s*(?:# AGENTS\\.md instructions|<(?:${[
   'skill', 'hook_prompt', 'startup_context', 'permissions instructions', 'image name', '/image',
 ].join('|')})\\b|image content omitted because)`);
 
+/** An editor puts what is open in it before the words of the person. */
+const WORDS_IN_EDITOR = /^[\s\S]*## My request for Codex:/;
+
 const SUMMARY_BEFORE = /^Another language model started[\s\S]*?assist with your own analysis:\s*/;
 
 /** The item of a line. An older Codex wrote the item itself as the line. */
@@ -28,7 +34,7 @@ const itemIn = (value: Fields): Fields | undefined =>
   value.type === 'response_item' ? value.payload as Fields : ITEMS.has(String(value.type)) ? value : undefined;
 
 const wordsOfPerson = (item: Fields): string => recordsIn(item.content)
-  .flatMap(({ text }) => typeof text === 'string' && !OF_THE_PROGRAM.test(text) ? text.trim() || [] : [])
+  .flatMap(({ text }) => typeof text === 'string' && !OF_THE_PROGRAM.test(text) ? text.replace(WORDS_IN_EDITOR, '').trim() || [] : [])
   .join('\n\n').replace(/<\/?user_shell_command>|<\/?command>|<\/?result>/g, '').trim();
 
 function picturesOf(content: unknown): TalkFile[] {
@@ -184,7 +190,6 @@ export async function readCodexChat(file: FileOfChat): Promise<CodexChat | undef
   return {
     app: 'codex', session, ...known, title: name ?? buildConversationTitle(words), at,
     mark: String(file.bytes), bytes: file.bytes,
-    ...(file.file.startsWith(path.join(codexHome(), 'archived_sessions')) ? { isArchived: true } : {}),
     talk: async function* (reading) { yield* partsOf(linesOfFile(file.file), await takenBack(file.file), reading); },
   };
 }
@@ -193,10 +198,13 @@ export async function readCodexChat(file: FileOfChat): Promise<CodexChat | undef
 export async function titlesOfCodex(): Promise<Map<string, string>> {
   const file = path.join(codexHome(), 'session_index.jsonl');
   const titles = new Map<string, string>();
-  if (!await fs.access(file).then(() => true, () => false)) return titles;
-  for await (const { value } of linesOfFile(file)) {
-    const [id, title] = [textIn(value?.id), textIn(value?.thread_name)];
-    if (id && title) titles.set(id, title);
+  try {
+    for await (const { value } of linesOfFile(file)) {
+      const [id, title] = [textIn(value?.id), textIn(value?.thread_name)];
+      if (id && title) titles.set(id, title);
+    }
+  } catch (error) {
+    if (!isNotThere(error)) log.warn('The names of the chats of Codex could not be read', { error });
   }
   return titles;
 }

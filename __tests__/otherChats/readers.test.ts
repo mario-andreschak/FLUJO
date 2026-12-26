@@ -190,6 +190,14 @@ describe('Codex', () => {
     expect(reading).toMatchObject({ damaged: 1, unknown: 1 });
   });
 
+  it('takes only the words of the person from what an editor sends', async () => {
+    const chat = await readCodexChat(await written(ROLLOUT, [
+      codexHead, codexSaid('user', '# Context from my IDE setup:\n\n## Active file: src/shop.ts\n\n## My request for Codex:\nMake the tea page green\n'),
+    ]));
+    expect(chat?.title).toBe('Make the tea page green');
+    expect(linesOf(await partsOf(chat!))).toEqual(['person: Make the tea page green']);
+  });
+
   it('reads the first format and packed chats', async () => {
     const lines = [
       { id: '0197a000-0000-7000-8000-000000000001', timestamp: TIME, instructions: null },

@@ -1,4 +1,4 @@
-import type { BroughtIn, OtherApp } from '@/shared/types/broughtChats';
+import type { BringInProblem, BroughtIn, OtherApp } from '@/shared/types/broughtChats';
 
 /** A picture or file somebody gave, or that a step brought. */
 export interface TalkFile {
@@ -43,13 +43,13 @@ export const startReading = (): Reading => ({ bytes: 0, damaged: 0, unknown: 0 }
 
 /** What a brought in chat keeps to find out whether it went on here, and over there. */
 export interface BroughtInAs extends BroughtIn {
-  /**
-   * How many parts of the talk came, and what is the same as long as they are. The results of steps do not count: a step
-   * that was still open then can have one by now.
-   */
+  /** How many parts of the talk came, not counting the results of steps, and what is the same as long as those before the last are. */
   parts: number;
   check: string;
-  /** How many messages that made, and the last of them. */
+  /** The last part with the results of its steps, and how many messages it made. The other app may still have been writing it. */
+  last: string;
+  lastMessages: number;
+  /** How many messages came, and the last of them. */
   messages: number;
   lastMessage: string;
 }
@@ -68,10 +68,17 @@ export interface ChatSource {
   bytes: number;
   /** The version of the other app that wrote it. */
   version?: string;
-  isArchived?: true;
   talk(reading: Reading): AsyncIterable<TalkPart>;
   /** The chats of its helpers, once the talk was read. */
   helpers?(): Promise<ChatSource[]>;
+}
+
+/** Nothing comes in, for a reason the person can do something about. */
+export class BringInError extends Error {
+  constructor(readonly problem: BringInProblem) {
+    super(`No chats come in: ${problem}`);
+    this.name = 'BringInError';
+  }
 }
 
 /** The chat is written in a way this FLUJO does not know. */

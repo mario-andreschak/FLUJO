@@ -98,6 +98,7 @@ export function ChooseChats({ chats: { chats, unreadable, isReading }, onOpenCha
       />
     );
   };
+  const isOfSeveral = useMemo(() => new Set(chats.map(({ app }) => app)).size > 1, [chats]);
   const date = (at: number) => formatDate(at, { dateStyle: 'medium' });
 
   const row = (chat: OtherChat) => {
@@ -105,7 +106,7 @@ export function ChooseChats({ chats: { chats, unreadable, isReading }, onOpenCha
       <span className={styles.text}>
         <span className={styles.name} title={chat.title}>{chat.title}</span>
         <span className={styles.side}>
-          {[chat.here && t(chat.here.grown ? 'bringIn.grown' : 'bringIn.alreadyHere'), date(chat.at), size(chat.bytes)].filter(Boolean).join(' · ')}
+          {[isOfSeveral && NAMES_OF_APPS[chat.app], chat.here && t(chat.here.grown ? 'bringIn.grown' : 'bringIn.alreadyHere'), date(chat.at), size(chat.bytes)].filter(Boolean).join(' · ')}
         </span>
       </span>
     );

@@ -1,6 +1,6 @@
 import { isTextFile, readAttachment } from '@/backend/services/chatAttachments/readAttachment';
 import { fileFromPerson, getRunResourceLocalPath, writeRunResource } from '@/backend/services/runResources';
-import { isUploadId, uploadedFile, uploadPath } from '@/backend/services/uploads';
+import { DiskFullError, isUploadId, uploadedFile, uploadPath } from '@/backend/services/uploads';
 import { buildApiContent, type Attachment } from '@/shared/chatAttachments/apiContent';
 import type { StoredAttachmentFile } from '@/shared/chatAttachments/limits';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -38,7 +38,7 @@ async function keep(chat: string, file: FileReference, { upload, id, isText }: {
     if (fileErrorCode(error) === 'ENOENT') throw notHere(file);
     throw error;
   });
-  if ('skipped' in kept) throw notHere(file);
+  if ('skipped' in kept) throw new DiskFullError(file.size ?? 0, 0);
   return kept;
 }
 

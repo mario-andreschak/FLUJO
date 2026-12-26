@@ -3,8 +3,8 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { NoExportError, objectsIn, openExport } from '@/backend/services/otherChats/exportFile';
-import type { ChatSource, TalkPart } from '@/backend/services/otherChats/types';
+import { objectsIn, openExport } from '@/backend/services/otherChats/exportFile';
+import { BringInError, type ChatSource, type TalkPart } from '@/backend/services/otherChats/types';
 import { linesOf, partsOf } from './look';
 import { ofChatGpt, ofClaude } from './exports';
 
@@ -55,6 +55,20 @@ it('reads the export of ChatGPT with the way the person saw last, a tool, a pict
   expect(parts[3]).toMatchObject({ ai: 'gpt-5' });
 });
 
+it.each(['file-service://file-made1', 'sediment://file_made1'])('finds a picture ChatGPT made at %s, and names one that is not there', async address => {
+  const id = address.split('//')[1];
+  const made = (asset: string) => ({
+    id: asset, author: { role: 'tool', name: 'dalle.text2im' }, recipient: 'all', metadata: {},
+    content: { content_type: 'multimodal_text', parts: [{ content_type: 'image_asset_pointer', asset_pointer: asset }] },
+  });
+  const chat = { conversation_id: 'made', title: 'Made', current_node: 'b', mapping: {
+    q: { id: 'q', parent: null, message: { id: 'q', author: { role: 'user' }, recipient: 'all', metadata: {}, content: { content_type: 'text', parts: ['Paint tea'] } } },
+    a: { id: 'a', parent: 'q', message: made(address) }, b: { id: 'b', parent: 'a', message: made(address.replace('made1', 'lost')) },
+  } };
+  const [{ parts }] = await chatsOf(await zipped({ 'conversations.json': JSON.stringify([chat]), [`dalle-generations/${id}-tea.webp`]: Buffer.from('picture') }));
+  expect(linesOf(parts)).toEqual(['person: Paint tea', `ai: <${id}-tea.webp>`, `ai: (${id.replace('made1', 'lost')})`]);
+});
+
 it('reads the export of Claude with attached texts and steps', async () => {
   const [{ source, parts }] = await chatsOf(JSON.stringify([ofClaude()]));
   expect(source).toMatchObject({ app: 'claude', session: 'claude-1', title: 'Tea' });
@@ -63,6 +77,6 @@ it('reads the export of Claude with attached texts and steps', async () => {
 
 it('names a chat it does not know, and refuses what is no export', async () => {
   expect((await chatsOf('[{"new":"kind"}]'))[0].source).toBeUndefined();
-  await expect(chatsOf(await zipped({ 'readme.txt': 'x' }))).rejects.toThrow(NoExportError);
-  await expect(chatsOf(Buffer.from('PK broken'))).rejects.toThrow(NoExportError);
+  await expect(chatsOf(await zipped({ 'readme.txt': 'x' }))).rejects.toThrow(BringInError);
+  await expect(chatsOf(Buffer.from('PK broken'))).rejects.toThrow(BringInError);
 });

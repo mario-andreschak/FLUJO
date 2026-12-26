@@ -5,7 +5,7 @@ import { readZipMembers, ZipFormatError, zipMemberChunks, type StoredZipMember, 
 import { chatGptChat, fileIdIn } from './chatGpt';
 import { claudeChat } from './claudeWeb';
 import type { Fields } from './lines';
-import type { ChatSource, TalkFile } from './types';
+import { BringInError, type ChatSource, type TalkFile } from './types';
 
 const OPEN = new Set([...'{['].map(sign => sign.charCodeAt(0)));
 const CLOSE = new Set([...'}]'].map(sign => sign.charCodeAt(0)));
@@ -44,7 +44,6 @@ export async function* objectsIn(chunks: AsyncIterable<Buffer>): AsyncGenerator<
 /** A file of an export by the id it has in the chats, as far as the export holds it. */
 export type FileOfExport = (id: string) => (Pick<TalkFile, 'data'> & { name: string }) | undefined;
 
-
 export interface ChatOfExport {
   /** Missing when it is written in a way FLUJO does not know. */
   source?: ChatSource;
@@ -58,18 +57,11 @@ export type ExportFile = { close(): Promise<void> } & (
   | { backup: ZipInput; ids: string[] }
 );
 
-/** The file holds no chats that FLUJO knows. */
-export class NoExportError extends Error {
-  constructor() {
-    super('There are no chats in this file that FLUJO can read.');
-    this.name = 'NoExportError';
-  }
-}
-
 function sourceIn(object: Buffer, files: FileOfExport): ChatSource | undefined {
   let chat: Fields;
   try { chat = JSON.parse(object.toString('utf8')) as Fields; } catch { return undefined; }
-  return chatGptChat(chat, files) ?? claudeChat(chat);
+  const source = chatGptChat(chat, files) ?? claudeChat(chat);
+  return source && { ...source, bytes: object.length };
 }
 
 async function* chatsIn(lists: ReadonlyArray<{ size: number; chunks: AsyncIterable<Buffer> }>, files: FileOfExport): AsyncGenerator<ChatOfExport> {
@@ -113,7 +105,7 @@ export async function openExport(file: string): Promise<ExportFile> {
     members = await readZipMembers(input);
   } catch (error) {
     await input.close();
-    if (error instanceof ZipFormatError) throw new NoExportError();
+    if (error instanceof ZipFormatError) throw new BringInError('no-chats');
     throw error;
   }
   const lists = members.filter(({ name }) => LISTS.test(name)).sort((left, right) => left.name.localeCompare(right.name));
@@ -123,10 +115,10 @@ export async function openExport(file: string): Promise<ExportFile> {
   }
   if (lists.length === 0) {
     await input.close();
-    throw new NoExportError();
+    throw new BringInError('no-chats');
   }
   const byId = new Map(members.flatMap(member => {
-    const id = member.directory ? undefined : fileIdIn(member.name.split('/').at(-1)!);
+    const id = member.directory ? undefined : fileIdIn(member.name);
     return id ? [[id, member] as const] : [];
   }));
   const files: FileOfExport = id => {

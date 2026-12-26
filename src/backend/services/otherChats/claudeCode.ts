@@ -280,7 +280,11 @@ const besideChats = new Map<string, { changedAt: number; helpers: ReturnType<typ
 async function helperFilesOf(file: string, session: string): Promise<ChatSource[]> {
   const folder = path.dirname(file);
   const { mtimeMs } = await fs.stat(folder);
-  if (besideChats.get(folder)?.changedAt !== mtimeMs) besideChats.set(folder, { changedAt: mtimeMs, helpers: helpersBesideChats(folder) });
+  if (besideChats.get(folder)?.changedAt !== mtimeMs) {
+    const helpers = helpersBesideChats(folder);
+    besideChats.set(folder, { changedAt: mtimeMs, helpers });
+    helpers.catch(() => besideChats.delete(folder));
+  }
   const beside = (await besideChats.get(folder)!.helpers).get(session) ?? [];
   const own = await filesIn(path.join(folder, session, 'subagents'), isHelperFile);
   const sources = await Promise.all([...own, ...beside].map(async helper => {

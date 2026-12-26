@@ -1,24 +1,38 @@
 /** @jest-environment node */
+jest.mock('@/backend/services/workspace/layoutReadiness', () => ({
+  waitForWorkspaceLayoutReady: async () => undefined,
+  getWorkspaceLayoutStatus: () => 'ready',
+}));
+
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { NextRequest } from 'next/server';
+import { POST as fork } from '@/app/v1/chat/conversations/[conversationId]/fork/route';
+import { GET as previewGoingBack, POST as goBack } from '@/app/v1/chat/conversations/[conversationId]/revert/route';
+import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
+import { bringIn, foldersOfChats } from '@/backend/services/otherChats/bringIn';
+import { readClaudeCodeChat } from '@/backend/services/otherChats/claudeCode';
 import { knownConversationSummaries } from '@/backend/execution/flow/conversationIndex';
 import { readChatList } from '@/backend/execution/flow/conversationList';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { loadConversationFileMetadata } from '@/backend/execution/flow/conversationFiles';
 import { shownMessages } from '@/backend/execution/flow/shownMessages';
 import { getChatProject, loadProjectState } from '@/backend/services/projects/projectStore';
 import { setupOfChat } from '@/backend/execution/flow/chatSetup/setupOfChat';
 import { openResumableZip } from '@/backend/services/backups/resumableZip';
 import { writeBackup } from '@/backend/services/backups/writeBackup';
 import { modelService } from '@/backend/services/model';
-import { listBringingIn, resumeBringingIn, startBringingIn, stopBringingIn, type ChatsFrom } from '@/backend/services/otherChats';
+import { endBringingIn, listBringingIn, resumeBringingIn, startBringingIn, stopBringingIn, type ChatsFrom } from '@/backend/services/otherChats';
 import { appsWithChats, otherChatsHere } from '@/backend/services/otherChats/here';
 import { newUploadPath } from '@/backend/services/uploads';
 import { isUnread } from '@/shared/types/chatPage';
 import { isAtWork, type BringingIn, type OtherChats } from '@/shared/types/broughtChats';
-import { addAndSave, keepLogsNextToChats, newChat, restartFlujo, says } from '../helpers/chatOnDisk';
+import { getDataDir } from '@/utils/paths';
+import { getWorkspacesDir } from '@/utils/workspace';
+import { addAndSave, keepLogsNextToChats, messageFiles, newChat, restartFlujo, says } from '../helpers/chatOnDisk';
 import { waitUntil } from '../helpers/waitFor';
 import { ofChatGpt, ofClaude } from './exports';
 
@@ -219,10 +233,14 @@ async function upload(content: string | Buffer) {
 }
 
 it('brings in the chats of a file, and says when there are none', async () => {
-  const job = await bring(await upload(JSON.stringify([ofChatGpt(), ofClaude(), { new: 'kind' }])));
+  const unused = { ...ofClaude(), uuid: 'unused', name: '', chat_messages: [] };
+  const hidden = { conversation_id: 'hidden', title: 'New chat', current_node: 's', mapping: { s: ofChatGpt().mapping.s } };
+  const job = await bring(await upload(JSON.stringify([ofChatGpt(), unused, ofClaude(), hidden, { new: 'kind' }])));
   expect(job).toMatchObject({ state: 'finished', came: [{ title: 'A page for the shop', isNew: true }, { title: 'Tea', isNew: true }], notRead: [{ reason: 'format' }] });
   expect(await bring(await upload(JSON.stringify([ofClaude()])))).toMatchObject({ came: [], alreadyHere: 1 });
-  expect(await bring(await upload('PK no zip'))).toMatchObject({ state: 'failed' });
+  for (const nothing of ['PK no zip', '[]', 'Dear diary', JSON.stringify([{ new: 'kind' }, { new: 'kind' }]), JSON.stringify([unused])]) {
+    expect(await bring(await upload(nothing))).toMatchObject({ state: 'failed', problem: 'no-chats', came: [], notRead: [] });
+  }
 });
 
 it('gives the next answer to an AI of the same maker', async () => {
@@ -248,4 +266,162 @@ it('brings in the chats of a backup of FLUJO that are not here, and leaves the o
   expect(job).toMatchObject({ state: 'finished', came: [{ chat: 'lost', isNew: true }], notRead: [] });
   expect(await textsOf('lost')).toEqual(['First of lost']);
   expect(await textsOf('kept')).toEqual(['First of kept', 'Newer than the backup']);
+});
+
+const line = (session: string, index: number, type: 'user' | 'assistant', content: unknown, more: object = {}, message = `m${index}`) => `${JSON.stringify({
+  uuid: `${session}-${index}`, parentUuid: index ? `${session}-${index - 1}` : null, sessionId: session, cwd: shop, version: '2.1.0', type,
+  timestamp: new Date(TIME + index * 1000).toISOString(),
+  message: { role: type, content, ...(type === 'assistant' ? { id: message, model: 'claude-opus-5' } : {}) }, ...more,
+})}\n`;
+const text = (words: string) => [{ type: 'text', text: words }];
+const fileOf = (session: string) => path.join(claude, `${session}.jsonl`);
+const contextOf = async (chat: string) => (await loadConversationState(chat))!.messages.map(({ content }) => content);
+
+it('leaves out a file without content, and the chat still comes', async () => {
+  await fs.writeFile(fileOf('files'), [
+    line('files', 0, 'user', 'See @empty.txt'),
+    `${JSON.stringify({ uuid: 'files-1', parentUuid: 'files-0', type: 'attachment', attachment: { type: 'file', filename: 'empty.txt', content: { type: 'text', file: { content: '' } } } })}\n`,
+    line('files', 2, 'assistant', [...text('Nothing in it.'), { type: 'tool_use', id: 'look', name: 'Read', input: {} }]),
+    line('files', 3, 'user', [{ type: 'tool_result', tool_use_id: 'look', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: '' } }] }]),
+    line('files', 4, 'user', [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: '' } }]),
+  ].join(''));
+  const job = await bringAllHere();
+  expect(job).toMatchObject({ came: [{ isNew: true }], notRead: [] });
+  expect(await textsOf(job.came[0].chat)).toEqual(['See @empty.txt\n\n(empty.txt)', 'Nothing in it.', '(image.png)', '(image.png)']);
+
+  const claudeChat = { ...ofClaude(), uuid: 'empty-text' };
+  claudeChat.chat_messages[0].attachments = [{ file_name: 'picture.pdf', extracted_content: '' }];
+  const withEmptyText = await bring(await upload(JSON.stringify([claudeChat])));
+  expect(withEmptyText).toMatchObject({ came: [{ title: 'Tea' }], notRead: [] });
+  const [{ chat }] = withEmptyText.came;
+  expect((await textsOf(chat))[0]).toBe('What is in it?\n\n(cup.png)\n\n(list.txt)\n\n(picture.pdf)');
+});
+
+it('goes on from the summary of the other app, and still shows what was before it', async () => {
+  const summary = (index: number, words: string) => line('long', index, 'user', words, { isCompactSummary: true });
+  await fs.writeFile(fileOf('long'), line('long', 0, 'user', 'Old words') + line('long', 1, 'assistant', text('Old answer'))
+    + summary(2, 'It was about tea.') + line('long', 3, 'user', 'New') + line('long', 4, 'assistant', text('Ok')));
+  const [{ chat }] = (await bringAllHere()).came;
+  const first = '[FLUJO conversation summary]\nIt was about tea.';
+  expect(await contextOf(chat)).toEqual([first, 'New', 'Ok']);
+  expect(await textsOf(chat)).toEqual(['Old words', 'Old answer', first, 'New', 'Ok']);
+
+  await fs.appendFile(fileOf('long'), summary(5, 'Tea and cups.') + line('long', 6, 'user', 'And now?'));
+  expect((await bringAllHere()).came).toEqual([{ chat, title: 'Old words', isNew: false }]);
+  await restartFlujo(chat);
+  const second = '[FLUJO conversation summary]\nTea and cups.';
+  expect(await contextOf(chat)).toEqual([second, 'And now?']);
+  expect(await textsOf(chat)).toEqual(['Old words', 'Old answer', first, 'New', 'Ok', second, 'And now?']);
+  expect(await messageFiles(chat)).toHaveLength(((await loadConversationFileMetadata(chat))!.messageSegments!).length);
+});
+
+it('adds to the last answer when the other app was still writing it', async () => {
+  const use = (id: string) => ({ type: 'tool_use', id, name: 'Bash', input: {} });
+  await fs.writeFile(fileOf('grows'), line('grows', 0, 'user', 'Look') + line('grows', 1, 'assistant', text('I look.'), {}, 'same'));
+  const [{ chat }] = (await bringAllHere()).came;
+  await fs.appendFile(fileOf('grows'), line('grows', 2, 'assistant', [use('one')], {}, 'same'));
+  expect((await bringAllHere()).came).toEqual([{ chat, title: 'Look', isNew: false }]);
+  await fs.appendFile(fileOf('grows'), line('grows', 3, 'assistant', [use('two')], {}, 'same')
+    + line('grows', 4, 'user', [{ type: 'tool_result', tool_use_id: 'one', content: 'Tea' }, { type: 'tool_result', tool_use_id: 'two', content: 'Cups' }]));
+  expect((await bringAllHere()).came).toEqual([{ chat, title: 'Look', isNew: false }]);
+  await restartFlujo(chat);
+  const shown = shownMessages((await loadConversationState(chat))!);
+  expect(shown.map(({ content }) => content)).toEqual(['Look', 'I look.', 'Tea', 'Cups']);
+  expect(shown[1]).toMatchObject({ tool_calls: [{ id: 'one' }, { id: 'two' }] });
+
+  const sessions = path.join(home, '.codex', 'sessions');
+  await fs.mkdir(sessions, { recursive: true });
+  const rollout = path.join(sessions, 'rollout-2025-06-01T10-00-00-0197a000-0000-7000-8000-000000000001.jsonl');
+  const codexLine = (type: string, payload: object) => `${JSON.stringify({ timestamp: new Date(TIME).toISOString(), type, payload })}\n`;
+  const call = (id: string) => codexLine('response_item', { type: 'function_call', name: 'shell', arguments: '{}', call_id: id });
+  await fs.writeFile(rollout, codexLine('session_meta', { id: 'c', cwd: shop }) + codexLine('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Ask Codex' }] }) + call('a'));
+  const [codex] = (await bringAllHere()).came;
+  await fs.appendFile(rollout, call('b') + codexLine('response_item', { type: 'function_call_output', call_id: 'a', output: 'done' }));
+  expect((await bringAllHere()).came).toEqual([{ ...codex, isNew: false }]);
+});
+
+it('makes no second copy of a chat that went on here when nothing was said over there', async () => {
+  await writeTalk('daily', ['Hello', 'Hi']);
+  const [{ chat }] = (await bringAllHere()).came;
+  await addAndSave((await loadConversationState(chat))!, [says('here', 'Said in FLUJO')]);
+  await fs.appendFile(fileOf('daily'), '{"type":"last-prompt","lastPrompt":"Hello"}\n{"type":"mode","mode":"default"}\n');
+  expect((await otherChatsHere()).chats[0].here).toMatchObject({ grown: true });
+  expect(await bringAllHere()).toMatchObject({ came: [], alreadyHere: 1 });
+  expect((await otherChatsHere()).chats[0].here).toEqual({ chat });
+  expect(await textsOf(chat)).toEqual(['Hello', 'Hi', 'Said in FLUJO']);
+});
+
+it('brings a chat once when two do it at the same time, also when the second one is stopped', async () => {
+  await writeTalk('twice', Array.from({ length: 1_000 }, (_, index) => `Word ${index}`));
+  const { size, mtimeMs } = await fs.stat(fileOf('twice'));
+  const source = (await readClaudeCodeChat({ file: fileOf('twice'), bytes: size, changedAt: mtimeMs }))!;
+  const run = (signal = new AbortController().signal) => bringIn(source, { signal, folders: foldersOfChats() });
+  const stopped = new AbortController();
+  const [first, second, third] = await Promise.allSettled([run(), run(), run(stopped.signal), Promise.resolve().then(() => stopped.abort())]);
+  expect([first, second].map(one => one.status === 'fulfilled' && one.value?.came).sort()).toEqual(['new', 'nothing']);
+  expect(third.status).toBe('rejected');
+  expect((await otherChatsHere()).chats[0].here?.chat).toBeDefined();
+  expect(await textsOf((await otherChatsHere()).chats[0].here!.chat)).toHaveLength(1_000);
+});
+
+it('waits for nobody who works on a copy that went on here, and stops at once where it waits', async () => {
+  for (const session of ['busy', 'quiet']) await writeTalk(session, [session, 'Hi']);
+  const came = new Map((await bringAllHere()).came.map(({ chat, title }) => [title, chat]));
+  await addAndSave((await loadConversationState(came.get('busy')!))!, [says('here', 'Said in FLUJO')]);
+  for (const session of ['busy', 'quiet']) await writeTalk(session, [session, 'Hi', 'More', 'Sure']);
+  await allHere();
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const working = [...came.values()].map(chat => withConversationExecutionLock(chat, () => held));
+
+  expect((await bring({ chats: [{ id: 'claude-code:busy', title: 'busy' }] })).came).toEqual([{ chat: expect.not.stringMatching(came.get('busy')!), title: 'busy', isNew: true }]);
+  const { id } = await startBringingIn({ chats: [{ id: 'claude-code:quiet', title: 'quiet' }] });
+  await waitUntil(async () => (await jobNow(id)).title === 'quiet');
+  await endBringingIn(id);
+  expect(await listBringingIn()).toEqual([]);
+  release();
+  await Promise.all(working);
+  expect(await textsOf(came.get('quiet')!)).toEqual(['quiet', 'Hi']);
+});
+
+it('keeps what came so far when it is stopped, so that it can be undone', async () => {
+  await writeTalk('small', ['Hello', 'Hi']);
+  await writeTalk('large', Array.from({ length: 20_000 }, (_, index) => `Word ${index}`));
+  await allHere();
+  const { id } = await startBringingIn({ chats: ['small', 'large'].map(session => ({ id: `claude-code:${session}`, title: session })) });
+  await waitUntil(async () => (await jobNow(id)).came.length === 1);
+  await endBringingIn(id);
+  expect(await listBringingIn()).toEqual([expect.objectContaining({ id, state: 'finished', came: [expect.objectContaining({ title: 'Hello', isNew: true })] })]);
+  await endBringingIn(id);
+  expect(await listBringingIn()).toEqual([]);
+});
+
+it('lists chats about a folder in the data folder of FLUJO, but none that FLUJO had itself', async () => {
+  const project = path.join(getDataDir(), 'my-project');
+  await writeTalk('mine', ['Mine', 'Hi'], project);
+  await writeTalk('own', ['Of FLUJO', 'Hi'], path.join(getWorkspacesDir(), 'team', 'db', 'claude-runtime', 'workspace'));
+  expect((await allHere()).chats.map(({ title }) => title)).toEqual(['Mine']);
+});
+
+it('can be branched, gone back in and brought back from a backup like every other chat', async () => {
+  await writeTalk('like-others', ['One', 'First', 'Two', 'Second']);
+  const [{ chat }] = (await bringAllHere()).came;
+  const ask = (method: string, address: string, body?: object) => new NextRequest(`http://localhost${address}`, { method, headers: { host: 'localhost' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const params = { params: Promise.resolve({ conversationId: chat }) };
+  const branched = await fork(ask('POST', '/fork', { messageId: 'like-others-1' }), params);
+  expect(await textsOf((await branched.json()).conversationId)).toEqual(['One', 'First']);
+
+  const messageId = 'like-others-2';
+  const { previewId } = await (await previewGoingBack(ask('GET', `/revert?messageId=${messageId}`), params)).json();
+  expect((await goBack(ask('POST', '/revert', { messageId, previewId, mode: 'chat-only' }), params)).status).toBe(200);
+  expect(await textsOf(chat)).toEqual(['One', 'First']);
+
+  const file = path.join(home, 'backup.zip');
+  const target = await openResumableZip(file, path.join(home, 'journal'));
+  await writeBackup({ zip: target.zip, selections: ['chatHistory'] });
+  await target.save();
+  await target.close();
+  await deleteConversations([chat], 'never', 'helpers-too');
+  expect((await bring(await upload(await fs.readFile(file)))).came).toMatchObject([{ chat }]);
+  expect(await textsOf(chat)).toEqual(['One', 'First']);
 });

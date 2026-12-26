@@ -46,7 +46,7 @@ export interface OtherChats {
 
 /**
  * `format`: this version writes its chats in a way FLUJO cannot read yet. `gone`: it is not there any more.
- * `not-allowed`: the person may not look into folders of this computer any more, or may not bring back a backup.
+ * `not-allowed`: the person may not look into folders of this computer any more.
  */
 export type NotReadReason = 'format' | 'gone' | 'not-allowed' | 'unreadable';
 
@@ -57,12 +57,17 @@ export interface NotRead {
   version?: string;
 }
 
+/** Why nothing came: there are no chats in the file, or it is a backup and somebody else has to bring it back. */
+export type BringInProblem = 'no-chats' | 'backup-not-allowed';
+
 /** Chats on their way into FLUJO. It goes on after a restart. */
 export interface BringingIn {
   id: string;
   createdAt: number;
-  /** `disk-full`: it goes on by itself when there is room. `failed`: the file is none that FLUJO can read. */
+  /** `disk-full`: it goes on by itself when there is room. */
   state: 'waiting' | 'running' | 'disk-full' | 'finished' | 'failed';
+  /** Why it failed, when the person can do something about it. */
+  problem?: BringInProblem;
   /** The file the chats come from. */
   fileName?: string;
   /** How far it is, from 0 to 1. */
@@ -76,6 +81,13 @@ export interface BringingIn {
   /** Damaged lines that were passed over in chats that came. */
   damaged: number;
   notRead: NotRead[];
+}
+
+/** What a person brings in or brought in, the newest first. */
+export interface BringingInNow {
+  imports: BringingIn[];
+  /** The person may also bring back a backup of FLUJO. */
+  mayBringBackBackups: boolean;
 }
 
 const AT_WORK: ReadonlySet<BringingIn['state']> = new Set(['waiting', 'running', 'disk-full']);

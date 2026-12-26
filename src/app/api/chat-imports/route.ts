@@ -1,19 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { isDiskFull } from '@/backend/services/backups/layout';
-import { listBringingIn, startBringingIn } from '@/backend/services/otherChats';
+import { listBringingIn, mayBringBackBackups, startBringingIn } from '@/backend/services/otherChats';
 import { isUploadId, uploadedFile } from '@/backend/services/uploads';
+import type { BringingInNow } from '@/shared/types/broughtChats';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
 
-/** GET /api/chat-imports: the chats this person brings in or brought in from other apps, and how far that is. */
+/** GET /api/chat-imports: the chats this person brings in or brought in from other apps, how far that is, and whether a backup may be brought back. */
 async function GET_handler(request: NextRequest) {
   const refused = await assertUnlocked() ?? assertLocalRequest(request);
   if (refused) return refused;
-  return NextResponse.json({ imports: await listBringingIn() }, { headers: NO_STORE });
+  const now: BringingInNow = { imports: await listBringingIn(), mayBringBackBackups: await mayBringBackBackups() };
+  return NextResponse.json(now, { headers: NO_STORE });
 }
 
 /**

@@ -9,13 +9,19 @@ export const ENDED_WITHOUT_RESULT = 'This step had no result when the chat was b
  * happens as it happens: words of the person can stand between a step and its result.
  */
 export async function* inOrder(parts: AsyncIterable<TalkPart>): AsyncGenerator<TalkPart> {
-  const awaited = new Set<string>();
+  /** The steps without a result so far, and what the result will be called, whenever it comes. */
+  const awaited = new Map<string, string>();
   let held: TalkPart[] = [];
   function* endOpenSteps(): Generator<TalkPart> {
-    for (const step of awaited) yield { by: 'step', id: `${step}-ended`, step, text: ENDED_WITHOUT_RESULT };
+    for (const [step, id] of awaited) yield { by: 'step', id, step, text: ENDED_WITHOUT_RESULT };
     awaited.clear();
   }
-  const isAwaited = (part: TalkPart) => part.by === 'step' && awaited.delete(part.step);
+  const asResult = (part: TalkPart): TalkPart | undefined => {
+    const id = part.by === 'step' ? awaited.get(part.step) : undefined;
+    if (part.by !== 'step' || id === undefined) return undefined;
+    awaited.delete(part.step);
+    return { ...part, id };
+  };
 
   function* next(isOver: boolean): Generator<TalkPart> {
     while (held.length > 0 && (awaited.size === 0 || isOver || held.length > PARTS_BEFORE_RESULT)) {
@@ -24,15 +30,20 @@ export async function* inOrder(parts: AsyncIterable<TalkPart>): AsyncGenerator<T
       if (part.by === 'step') continue;
       yield part;
       if (part.by !== 'ai') continue;
-      for (const { id } of part.steps) awaited.add(id);
-      const results = held.filter(isAwaited);
-      held = held.filter(other => !results.includes(other));
-      yield* results;
+      for (const step of part.steps) awaited.set(step.id, `${part.id}-${step.id}`);
+      const others: TalkPart[] = [];
+      for (const other of held) {
+        const result = asResult(other);
+        if (result) yield result;
+        else others.push(other);
+      }
+      held = others;
     }
   }
 
   for await (const part of parts) {
-    if (isAwaited(part)) yield part;
+    const result = asResult(part);
+    if (result) yield result;
     else held.push(part);
     yield* next(false);
   }

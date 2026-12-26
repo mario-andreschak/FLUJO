@@ -6,7 +6,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import type { TranslationKey } from '@/frontend/i18n';
 import { chatAddress } from '@/frontend/utils/chatAddresses';
-import { isAtWork, NAMES_OF_APPS, type BringingIn, type NotRead, type NotReadReason } from '@/shared/types/broughtChats';
+import { isAtWork, NAMES_OF_APPS, type BringInProblem, type BringingIn, type NotRead, type NotReadReason } from '@/shared/types/broughtChats';
 import { bringInFile, endBringingIn, takeBack, type SendingChats } from './useBringingIn';
 
 const REASONS: Readonly<Record<NotReadReason, TranslationKey>> = {
@@ -14,6 +14,10 @@ const REASONS: Readonly<Record<NotReadReason, TranslationKey>> = {
   gone: 'bringIn.reason.gone',
   'not-allowed': 'bringIn.reason.notAllowed',
   unreadable: 'bringIn.reason.unreadable',
+};
+const PROBLEMS: Readonly<Record<BringInProblem, TranslationKey>> = {
+  'no-chats': 'bringIn.noChats',
+  'backup-not-allowed': 'bringIn.backupNotAllowed',
 };
 /** So few chats are named at once, more in a fold. */
 const FEW = 5;
@@ -23,9 +27,9 @@ const percent = (progress: number) => Math.round(Math.min(1, progress) * 100);
 /** What came in or is on its way, in one line. */
 export function useWordsOf(): (job: BringingIn) => string {
   const { t, tp, formatNumber } = useI18n();
-  return ({ state, progress, came, alreadyHere }) => {
+  return ({ state, problem, progress, came, alreadyHere }) => {
     if (state === 'disk-full') return t('bringIn.diskFull');
-    if (state === 'failed') return t('bringIn.noChats');
+    if (state === 'failed') return t(problem ? PROBLEMS[problem] : 'bringIn.failed');
     if (state !== 'finished') return t('bringIn.coming', { percent: formatNumber(percent(progress)) });
     const fresh = came.filter(({ isNew }) => isNew).length;
     return [

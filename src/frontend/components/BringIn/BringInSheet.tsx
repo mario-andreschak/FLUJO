@@ -4,6 +4,7 @@ import { useRef } from 'react';
 import { Typography } from '@mui/material';
 import { QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { mayWorkLater } from '@/frontend/services/personas/unsavedValues';
 import { isAtWork } from '@/shared/types/broughtChats';
 import { ChooseChats, useOtherChats } from './ChooseChats';
 import { Coming, Sending } from './Coming';
@@ -31,25 +32,32 @@ function FromFile() {
   );
 }
 
+function Looking() {
+  const { t } = useI18n();
+  return <Typography role="status" color="textSecondary">{t('bringIn.looking')}</Typography>;
+}
+
 function Panel({ onOpenChat }: { onOpenChat: () => void }) {
   const { t } = useI18n();
-  const { imports, sending } = useBringingIn();
+  const { imports, isKnown, mayBringBackBackups, sending } = useBringingIn();
   const isBusy = sending !== undefined || imports.some(isAtWork);
   return (
     <div className={styles.panel}>
       {sending && <Sending sending={sending} />}
       {imports.map(job => <Coming key={job.id} job={job} onOpenChat={onOpenChat} />)}
-      {!isBusy && <Choice key={imports[0]?.id} onOpenChat={onOpenChat} />}
+      {!isKnown && <Looking />}
+      {isKnown && !isBusy && <Choice key={imports[0]?.id} mayBringBackBackups={mayBringBackBackups} onOpenChat={onOpenChat} />}
       {isBusy && <Typography variant="body2" color="textSecondary">{t('bringIn.copy')}</Typography>}
     </div>
   );
 }
 
 /** Somebody who may not look into folders of this computer brings a file. */
-function Choice({ onOpenChat }: { onOpenChat: () => void }) {
+function Choice({ mayBringBackBackups, onOpenChat }: { mayBringBackBackups: boolean; onOpenChat: () => void }) {
   const { t } = useI18n();
   const { value: chats, failure } = useOtherChats();
-  if (!chats && failure === undefined) return <Typography role="status" color="textSecondary">{t('bringIn.looking')}</Typography>;
+  if (!chats && failure === undefined) return <Looking />;
+  const about = chats ? 'bringIn.noneHere' : mayWorkLater(failure) ? 'bringIn.lookingAgain' : undefined;
   return (
     <>
       <Typography color="textSecondary">{t('bringIn.copy')}</Typography>
@@ -57,7 +65,8 @@ function Choice({ onOpenChat }: { onOpenChat: () => void }) {
         ? <ChooseChats chats={chats} onOpenChat={onOpenChat}><FromFile /></ChooseChats>
         : (
           <div>
-            <Typography>{t(chats ? 'bringIn.noneHere' : 'bringIn.fileHelp')}</Typography>
+            {about && <Typography>{t(about)}</Typography>}
+            <Typography>{t(mayBringBackBackups ? 'bringIn.fileHelp' : 'bringIn.fileHelpOthers')}</Typography>
             <FromFile />
           </div>
         )}

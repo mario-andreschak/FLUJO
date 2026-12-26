@@ -4,7 +4,7 @@ import { endBringingIn } from '@/backend/services/otherChats';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 
-/** DELETE /api/chat-imports/{importId}: stops it when it is at work, and forgets it. The chats that came stay. */
+/** DELETE /api/chat-imports/{importId}: stops it when it is at work, and forgets it otherwise. The chats that came stay. */
 async function DELETE_handler(request: NextRequest, { params }: { params: Promise<{ importId: string }> }) {
   const refused = await assertUnlocked() ?? assertLocalRequest(request);
   if (refused) return refused;

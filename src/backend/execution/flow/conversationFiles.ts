@@ -336,7 +336,10 @@ export async function saveConversationOfFiles(
 ): Promise<void> {
   const saved = { ...withoutSavedForm(state as SavedChat), messages: [], messageSegments, coveredLogPosition: chatHistory(state).covered };
   await publishConversation(publicationKey(conversationId), null, () => withWorkspaceMutation(
-    () => withConversationPublicationIntent(conversationId, () => saveItem(conversationStorageKey(conversationId), saved))));
+    () => withConversationPublicationIntent(conversationId, async () => {
+      await saveItem(conversationStorageKey(conversationId), saved);
+      await removeUnnamedFiles(conversationId, conversationMessageFiles(conversationId));
+    })));
   getConversationStates().delete(conversationId);
 }
 

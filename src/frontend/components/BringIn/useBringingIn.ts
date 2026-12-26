@@ -5,7 +5,7 @@ import { request } from '@/frontend/utils/request';
 import { uploadIdOf } from '@/frontend/utils/uploadIdOf';
 import { discardUpload, UploadDiskFullError, uploadInParts } from '@/frontend/utils/uploadInParts';
 import { getSelectedWorkspace, onWorkspaceChanged, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
-import { isAtWork, type BringingIn, type OtherChat } from '@/shared/types/broughtChats';
+import { isAtWork, type BringingIn, type BringingInNow, type OtherChat } from '@/shared/types/broughtChats';
 
 const ADDRESS = '/api/chat-imports';
 const LOOK_EVERY_MS = 1_000;
@@ -43,12 +43,17 @@ function subscribe(listener: () => void): () => void {
 /** What this person brings in or brought in from other apps, the newest first. */
 export function useBringingIn() {
   const { sending, changes } = useSyncExternalStore(subscribe, () => shared, () => nothing);
-  const { value, readAgain } = useReading<{ imports: BringingIn[] }>(ADDRESS);
+  const { value, readAgain } = useReading<BringingInNow>(ADDRESS);
   const imports = value?.imports ?? [];
   useEffect(() => { if (changes) void readAgain(); }, [changes, readAgain]);
   useEffect(() => onWorkspaceChanged(() => void readAgain()), [readAgain]);
   useInterval(() => void readAgain(), imports.some(isAtWork) ? LOOK_EVERY_MS : null);
-  return { imports, sending: sending?.workspace === getSelectedWorkspace() ? sending : undefined };
+  return {
+    imports,
+    isKnown: value !== undefined,
+    mayBringBackBackups: value?.mayBringBackBackups === true,
+    sending: sending?.workspace === getSelectedWorkspace() ? sending : undefined,
+  };
 }
 
 export async function bringInChats(chats: readonly OtherChat[]): Promise<void> {
@@ -82,7 +87,7 @@ export async function bringInFile(file: File): Promise<void> {
   }
 }
 
-/** Stops it when it is at work, and forgets it. The chats that came stay. */
+/** Stops it when it is at work, and forgets it otherwise. The chats that came stay. */
 export async function endBringingIn({ id }: BringingIn): Promise<void> {
   await fetch(`${ADDRESS}/${id}`, { method: 'DELETE' }).catch(() => undefined);
   lookAgain();

@@ -6,6 +6,7 @@ jest.mock('@/backend/services/workspace/layoutReadiness', () => ({
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import JSZip from 'jszip';
 import { NextRequest } from 'next/server';
 import { DELETE } from '@/app/api/chat-imports/[importId]/route';
 import { GET, POST } from '@/app/api/chat-imports/route';
@@ -13,6 +14,7 @@ import { GET as look, POST as bring } from '@/app/api/chat-imports/here/route';
 import { hashPassword } from '@/backend/services/accounts/passwords';
 import { createAccountSession } from '@/backend/services/accounts/sessions';
 import { mutateAccounts } from '@/backend/services/accounts/store';
+import { BACKUP_INFO, CHATS } from '@/backend/services/backups/layout';
 import { startBringingIn, stopBringingIn } from '@/backend/services/otherChats';
 import { newUploadPath } from '@/backend/services/uploads';
 import { isAtWork, type BringingIn } from '@/shared/types/broughtChats';
@@ -73,9 +75,9 @@ const call = (route: unknown, asked: NextRequest, params?: object) =>
 
 const importsOf = async (who: AccountUser): Promise<BringingIn[]> => (await (await call(GET, request(who, 'GET', '/api/chat-imports'))).json()).imports;
 
-async function fileOf(who: AccountUser): Promise<BringingIn> {
+async function fileOf(who: AccountUser, content: string | Buffer = JSON.stringify([ofClaude()])): Promise<BringingIn> {
   const uploadId = crypto.randomUUID();
-  await runWithWorkspace('team-ws', async () => fs.writeFile(await newUploadPath(uploadId), JSON.stringify([ofClaude()])));
+  await runWithWorkspace('team-ws', async () => fs.writeFile(await newUploadPath(uploadId), content));
   const response = await call(POST, request(who, 'POST', '/api/chat-imports', { uploadId, fileName: 'conversations.json' }));
   expect(response.status).toBe(202);
   return (await response.json()).import;
@@ -110,4 +112,14 @@ it('lets everybody bring in a file, and shows and stops only the own work', asyn
   expect((await importsOf(anna)).map(job => job.id)).toContain(id);
   await call(DELETE, request(anna, 'DELETE', `/api/chat-imports/${id}`), { importId: id });
   expect((await importsOf(anna)).map(job => job.id)).not.toContain(id);
+});
+
+it('says who can bring back a backup, and offers it only to them', async () => {
+  const zip = new JSZip().file(BACKUP_INFO, '{}').file(`${CHATS}one.json`, '{}');
+  const { id } = await fileOf(anna, await zip.generateAsync({ type: 'nodebuffer' }));
+  await waitUntil(async () => (await importsOf(anna)).some(job => job.id === id && !isAtWork(job)));
+  expect((await importsOf(anna)).find(job => job.id === id)).toMatchObject({ state: 'failed', problem: 'backup-not-allowed', notRead: [] });
+  const mayBringBackBackups = async (who: AccountUser) => (await (await call(GET, request(who, 'GET', '/api/chat-imports'))).json()).mayBringBackBackups;
+  expect(await mayBringBackBackups(anna)).toBe(false);
+  expect(await mayBringBackBackups(admin)).toBe(true);
 });

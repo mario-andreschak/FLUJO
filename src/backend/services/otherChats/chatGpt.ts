@@ -4,8 +4,9 @@ import type { FileOfExport } from './exportFile';
 import { recordsIn, textIn, timeIn, type Fields } from './lines';
 import type { ChatSource, TalkFile, TalkPart } from './types';
 
-const FILE_ID = /file[-_][A-Za-z0-9]+/;
-export const fileIdIn = (name: string): string | undefined => FILE_ID.exec(name)?.[0];
+const FILE_ID = /^file[-_][A-Za-z0-9]+/;
+/** The id in the name of a file of the export, or in the address a message has for it. */
+export const fileIdIn = (name: string): string | undefined => FILE_ID.exec(name.split('/').at(-1)!)?.[0];
 
 const NOT_FOR_PEOPLE = new Set(['user_editable_context', 'model_editable_context', 'thoughts', 'reasoning_recap', 'system_error']);
 /** The marks of sources in an answer, which only the page of ChatGPT can show. */
@@ -29,7 +30,7 @@ function filesIn(content: Fields, metadata: Fields, files: FileOfExport): { file
     const name = textIn(about?.name);
     const file = files(id);
     if (file) found.push({ name: name ?? file.name, mimeType: textIn(about?.mime_type) ?? classifyAttachment(file.name).mimeType, data: file.data });
-    else if (name) missing.push(name);
+    else missing.push(name ?? id);
   }
   return { files: found, missing };
 }
@@ -58,7 +59,8 @@ function* partsOf(chat: Fields, files: FileOfExport): Generator<TalkPart> {
     const id = String(message.id);
     const at = timeIn(message.create_time);
     const given = filesIn(content, metadata, files);
-    const text = [wordsIn(content), ...given.missing.map(file => `(${file})`)].filter(Boolean).join('\n\n');
+    const missing = given.missing.map(file => `(${file})`);
+    const text = [wordsIn(content), ...missing].filter(Boolean).join('\n\n');
     const ai = textIn(metadata.model_slug);
     if (role === 'user' && (text || given.files.length)) yield { by: 'person', id, at, text, files: given.files };
     else if (role === 'assistant' && textIn(message.recipient) && message.recipient !== 'all') {
@@ -68,7 +70,7 @@ function* partsOf(chat: Fields, files: FileOfExport): Generator<TalkPart> {
     else if (role === 'tool' && step) {
       yield { by: 'step', id, at, step, text, files: given.files };
       step = undefined;
-    } else if (role === 'tool' && given.files.length) yield { by: 'ai', id, at, ai: ai ?? textIn(name), text: '', files: given.files, steps: [] };
+    } else if (role === 'tool' && given.files.length + missing.length) yield { by: 'ai', id, at, ai: ai ?? textIn(name), text: missing.join('\n\n'), files: given.files, steps: [] };
   }
 }
 
@@ -79,7 +81,7 @@ export function chatGptChat(chat: Fields, files: FileOfExport): ChatSource | und
   const startedAt = timeIn(chat.create_time);
   return {
     app: 'chatgpt', session, title: textIn(chat.title) ?? '', startedAt, at: timeIn(chat.update_time) ?? startedAt ?? Date.now(),
-    mark: `${chat.update_time} ${chat.current_node}`, bytes: 0, ...(chat.is_archived === true ? { isArchived: true } : {}),
+    mark: `${chat.update_time} ${chat.current_node}`, bytes: 0,
     async *talk() { yield* partsOf(chat, files); },
   };
 }

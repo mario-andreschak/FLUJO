@@ -1,12 +1,11 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
-import { isInside } from '@/backend/services/mcp/internal/confinement';
 import type { OtherApp, OtherChat, OtherChats, UnreadableChats } from '@/shared/types/broughtChats';
 import { createLogger } from '@/utils/logger';
 import { readAhead } from '@/utils/readAhead';
 import { isNotThere } from '@/utils/transientFileRetry';
-import { getDataDir } from '@/utils/paths';
+import { getWorkspacesDir } from '@/utils/workspace';
 import { copiesLookup } from './bringIn';
 import { claudeCodeChats, isClaudeCodeChat, readClaudeCodeChat, type FileOfChat } from './claudeCode';
 import { codexHome, isCodexChat, readCodexChat, titlesOfCodex, type CodexChat } from './codex';
@@ -98,8 +97,11 @@ async function lookAround(withinMs?: number): Promise<boolean> {
   return Promise.race([reading.then(() => true), pause(withinMs, false)]);
 }
 
+/** The folders in which FLUJO itself starts Claude Code and Codex. */
+const RUNTIMES = /^[^\\/]+[\\/]db[\\/](?:claude|codex)-runtime(?:[\\/]|$)/;
+
 const isOfFlujo = ({ originator, folder }: Source): boolean =>
-  originator?.toLowerCase().startsWith('flujo') === true || (folder !== undefined && isInside(getDataDir(), folder));
+  originator?.toLowerCase().startsWith('flujo') === true || (folder !== undefined && RUNTIMES.test(path.relative(getWorkspacesDir(), folder)));
 
 const idOf = ({ app, session }: ChatSource) => `${app}:${session}`;
 

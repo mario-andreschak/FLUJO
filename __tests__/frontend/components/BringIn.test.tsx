@@ -31,7 +31,7 @@ const job = (more: Partial<BringingIn> = {}): BringingIn => (
   { id: 'j1', createdAt: NOW, state: 'running', progress: 0, came: [], alreadyHere: 0, damaged: 0, notRead: [], ...more }
 );
 
-function serve({ here, imports = [] }: { here?: OtherChats | 'not allowed'; imports?: BringingIn[] }) {
+function serve({ here, imports = [], mayBringBackBackups = true }: { here?: OtherChats | 'not allowed' | 'broken'; imports?: BringingIn[]; mayBringBackBackups?: boolean }) {
   const server = { here, imports, calls: [] as Array<{ method: string; path: string; body?: { chats?: Array<{ id: string }>; ids?: string[]; uploadId?: string } }> };
   global.fetch = jest.fn(async (input: string, init: RequestInit = {}) => {
     const { pathname, search } = new URL(input, 'http://localhost');
@@ -43,9 +43,10 @@ function serve({ here, imports = [] }: { here?: OtherChats | 'not allowed'; impo
       return answer({ import: server.imports[0] }, 202);
     }
     if (method === 'DELETE') { server.imports = []; return answer(undefined, 204); }
-    if (pathname === '/api/chat-imports') return answer({ imports: server.imports });
+    if (pathname === '/api/chat-imports') return answer({ imports: server.imports, mayBringBackBackups });
     if (pathname !== '/api/chat-imports/here') return answer({ deleted: [], kept: [] });
     if (server.here === 'not allowed') return answer({ error: 'No', code: 'HOST_ACCESS_REQUIRED' }, 403);
+    if (server.here === 'broken') return answer({ error: 'No' }, 500);
     return answer(search ? { apps: ['claude-code', 'codex'] } : server.here);
   }) as unknown as typeof fetch;
   return server;
@@ -93,10 +94,11 @@ it('says nothing to somebody who may not look into folders of this computer, who
   await later();
   expect(screen.queryByRole('button')).toBeNull();
   unmount();
-  const server = serve({ here: 'not allowed' });
+  const server = serve({ here: 'not allowed', mayBringBackBackups: false });
   panel();
   await later();
   expect(screen.queryByRole('checkbox')).toBeNull();
+  expect(screen.getByText('Choose the file that ChatGPT or Claude saved with your chats.')).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('From a file', { selector: 'input' }), { target: { files: [new File(['[]'], 'conversations.json')] } });
   await later();
   expect(posted(server)).toMatchObject({ path: '/api/chat-imports', body: { fileName: 'conversations.json' } });
@@ -180,4 +182,25 @@ it('says in the details where a chat is from, and which folder is not there any 
   render(<Origin chatId="c1" />);
   expect(screen.getByText('From Claude Code, December 24, 2026')).toBeInTheDocument();
   expect(screen.getByText('Worked in /home/anna/old-shop, which is not there any more')).toBeInTheDocument();
+});
+
+it.each([
+  ['no-chats', 'FLUJO could not find chats in this file.'],
+  ['backup-not-allowed', 'This is a backup of FLUJO. Only somebody who manages this workspace can bring it back.'],
+  [undefined, 'This did not work. Choose the chats or the file once more.'],
+] as const)('says why nothing came: %s', async (problem, words) => {
+  serve({ here: list([]), imports: [job({ state: 'failed', problem })] });
+  panel();
+  await later();
+  expect(screen.getByText(words)).toBeInTheDocument();
+});
+
+it('says that it tries again when the list could not be read, and shows it then', async () => {
+  const server = serve({ here: 'broken' });
+  panel();
+  await later(100);
+  expect(screen.getByText('The chats could not be read just now. FLUJO tries again.')).toBeInTheDocument();
+  server.here = list([chat('a', 1), chat('b', 2, { app: 'codex' })]);
+  await later(5_000);
+  expect(screen.getByText(/^Codex · .* 2026/)).toBeInTheDocument();
 });
