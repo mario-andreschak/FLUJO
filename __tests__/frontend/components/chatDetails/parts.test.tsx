@@ -290,6 +290,23 @@ describe('Progress', () => {
     expect(await screen.findByText('Talk of done')).toBeVisible();
   });
 
+  it('lets a stopped helper go on by itself, and a member of a team only with its team', async () => {
+    const stopped = { status: 'error', parentConversationId: 'a', recovery: { classification: 'cancelled' } } as Partial<ChatHelper>;
+    await openedAt('progress', ({ reads, server }) => {
+      server.addChat({ ...stopped, id: 'alone', title: 'Alone' });
+      server.addChat({ ...stopped, id: 'c-rita', title: 'rita' });
+      reads.give('GET /api/ultrateam', () => ({ teams: [{
+        teamId: 't', conversationId: 'a', goal: 'Fast', status: 'stopped', createdAt: 1, messages: [], tasks: [],
+        members: [{ name: 'rita', role: 'reviewer', state: 'stopped', childConversationId: 'c-rita', turns: 1, unread: 0 }],
+      } satisfies UltrateamView] }));
+    });
+    const helpers = await waitFor(() => section('Helpers · 2'));
+    expect(helpers.getAllByRole('button', { name: 'Go on' })).toHaveLength(1);
+    const rita = helpers.getAllByRole('listitem').find(item => item.textContent?.includes('rita'))!;
+    expect(within(rita).queryByRole('button', { name: 'Go on' })).toBeNull();
+    expect(section('AI team').getByRole('button', { name: 'Go on' })).toBeVisible();
+  });
+
   it('says so when a helper could not be stopped, and lets the person try again', async () => {
     const chat = await openedAt('progress', ({ server }) => {
       server.addChat({ id: 'busy', title: 'Busy', parentConversationId: 'a' });
