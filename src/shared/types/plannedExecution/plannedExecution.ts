@@ -436,6 +436,8 @@ export interface RunCause {
 export type AutomationReason =
   | { kind: 'changed' }
   | { kind: 'deleted' }
+  /** A person cleared it while it waited. */
+  | { kind: 'left-out' }
   | { kind: 'locked' }
   | { kind: 'still-running' }
   | { kind: 'exclusive-run' }

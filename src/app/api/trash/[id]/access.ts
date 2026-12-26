@@ -1,3 +1,4 @@
+import type { ClearedStarts } from '@/backend/services/scheduler/startLine';
 import { loadTrashItem, withTrashMembers } from '@/backend/services/trash';
 import { isPersonaControlledPlannedExecution, type PlannedExecution } from '@/shared/types/plannedExecution';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -14,7 +15,9 @@ export async function refuseTrashChange(request: Request, id: string): Promise<R
   const item = await loadTrashItem(id);
   if (!item) return Response.json({ error: 'Deleted item not found' }, { status: 404 });
   const items = await withTrashMembers(item);
-  if (items.some(({ kind, payload }) => kind === 'automation' && isPersonaControlledPlannedExecution(payload as PlannedExecution))) {
+  const automations = items.flatMap(({ kind, payload }) => kind === 'automation' ? [payload as PlannedExecution]
+    : kind === 'automation-starts' ? [(payload as ClearedStarts).execution] : []);
+  if (automations.some(isPersonaControlledPlannedExecution)) {
     return assertLocalRequest(request, { strictLoopback: true });
   }
   return items.some(({ kind }) => isKeptOnThisMachine(kind) || LOCAL_ONLY_KINDS.has(kind)) ? assertLocalRequest(request) : null;

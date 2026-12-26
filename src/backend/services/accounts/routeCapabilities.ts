@@ -231,6 +231,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/planned-executions/[id]': 'workspace',
   '/api/planned-executions/[id]/run': 'workspace',
   '/api/planned-executions/[id]/runs': 'workspace',
+  '/api/planned-executions/[id]/starts': 'workspace',
   '/api/planned-executions/[id]/worker-recovery': 'protocol', // worker bearer
   '/api/planned-executions/preview-schedule': 'workspace',
   '/api/planned-executions/reconcile': 'workspace',

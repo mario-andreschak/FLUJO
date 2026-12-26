@@ -4,7 +4,7 @@ import { act, configure, fireEvent, screen, waitFor, within } from '@testing-lib
 import '@testing-library/jest-dom';
 import { mcpService } from '@/frontend/services/mcp';
 import { personasService } from '@/frontend/services/personas';
-import type { PlannedExecutionListResponse } from '@/frontend/services/plannedExecutions';
+import { plannedExecutionsService, type PlannedExecutionListResponse } from '@/frontend/services/plannedExecutions';
 import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
 import { installChangeStream } from '../../helpers/changeStream';
 import { entry, minutesAgo, NOW, run } from './automations';
@@ -345,6 +345,31 @@ describe('one automation', () => {
     expect(screen.getByText(/^Runs for Hans\./)).toBeInTheDocument();
     await press('Use my rights');
     expect(update).toHaveBeenCalledWith('mail', { enabled: true });
+  });
+
+  it('clears the starts that wait in one click, says so and gives them back with Undo', async () => {
+    const waits = mail({}, { status: { waitingStarts: 3, oldestWaitingAt: minutesAgo(90) } });
+    const { flujo } = renderPage([waits]);
+    const clearStarts = jest.spyOn(plannedExecutionsService, 'clearStarts').mockImplementation(async () => {
+      flujo.trash.set('cleared', waits);
+      flujo.entries = [mail()];
+      return { cleared: 3, undoId: 'cleared' };
+    });
+    await press('Clear them');
+    expect(await screen.findByText('3 waiting starts will not run.')).toBeInTheDocument();
+    expect(clearStarts).toHaveBeenCalledWith('mail');
+    expect(screen.queryByRole('button', { name: 'Clear them' })).not.toBeInTheDocument();
+    flujo.entries = [];
+    await press('Undo');
+    expect(await button('Clear them')).toBeInTheDocument();
+  });
+
+  it('says why the starts are still there when they could not be cleared', async () => {
+    renderPage([mail({}, { status: { waitingStarts: 1 } })]);
+    jest.spyOn(plannedExecutionsService, 'clearStarts').mockResolvedValue({ error: 'disk full' });
+    await press('Clear it');
+    expect(await screen.findByText('The waiting starts could not be cleared.')).toBeInTheDocument();
+    expect(await button('Clear it')).toBeInTheDocument();
   });
 
   it('is copied with everything but its secret address, and deleted at once with Undo', async () => {

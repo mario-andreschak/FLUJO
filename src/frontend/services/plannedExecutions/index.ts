@@ -174,6 +174,19 @@ class PlannedExecutionsService {
     }
   }
 
+  /** Takes the starts that wait in line out of it. */
+  async clearStarts(id: string): Promise<{ cleared: number; undoId?: string } | { error: string }> {
+    try {
+      return await withRequestDeadline(async (signal) => {
+        const response = await fetch(`/api/planned-executions/${id}/starts`, { method: 'DELETE', signal });
+        const body = await response.json();
+        return response.ok ? body : { error: body?.error || `HTTP ${response.status}` };
+      });
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : 'Request failed' };
+    }
+  }
+
   async setPaused(paused: boolean): Promise<{ success: boolean; error?: string }> {
     try {
       return await withRequestDeadline(async (signal) => {

@@ -3,6 +3,8 @@ const getMock = jest.fn();
 const updateMock = jest.fn();
 const deleteMock = jest.fn();
 const restoreMock = jest.fn();
+const clearStartsMock = jest.fn();
+const restoreStartsMock = jest.fn();
 const runNowMock = jest.fn();
 const queueRunNowMock = jest.fn();
 const loadTrashItemMock = jest.fn();
@@ -36,6 +38,8 @@ jest.mock('@/backend/services/scheduler', () => ({
     update: (...args: unknown[]) => updateMock(...args),
     delete: (...args: unknown[]) => deleteMock(...args),
     restore: (...args: unknown[]) => restoreMock(...args),
+    clearStarts: (...args: unknown[]) => clearStartsMock(...args),
+    restoreStarts: (...args: unknown[]) => restoreStartsMock(...args),
     runNow: (...args: unknown[]) => runNowMock(...args),
     queueRunNow: (...args: unknown[]) => queueRunNowMock(...args),
     list: (...args: unknown[]) => listMock(...args),
@@ -84,6 +88,7 @@ import {
   PATCH as updateExecution,
 } from '@/app/api/planned-executions/[id]/route';
 import { POST as runExecution } from '@/app/api/planned-executions/[id]/run/route';
+import { DELETE as clearStarts } from '@/app/api/planned-executions/[id]/starts/route';
 import { POST as restoreTrash } from '@/app/api/trash/[id]/restore/route';
 import { DELETE as deleteTrash } from '@/app/api/trash/[id]/route';
 import { GET as listExecutionRuns } from '@/app/api/planned-executions/[id]/runs/route';
@@ -246,6 +251,28 @@ describe('planned execution Persona trust boundary', () => {
 
     expect(response.status).toBe(403);
     expect(deleteMock).not.toHaveBeenCalled();
+  });
+
+  it('clears waiting starts, those of a Persona only from this computer, and Undo follows the same rule', async () => {
+    const clear = () => clearStarts(request('/api/planned-executions/execution_1/starts'), context);
+    clearStartsMock.mockResolvedValue({ cleared: 2, undoId: 'undo-1' });
+    expect(await (await clear()).json()).toEqual({ cleared: 2, undoId: 'undo-1' });
+    clearStartsMock.mockResolvedValue(null);
+    expect((await clear()).status).toBe(404);
+
+    const execution = { id: 'execution_1', personaId: 'persona_1' };
+    getMock.mockResolvedValue(execution);
+    clearStartsMock.mockClear();
+    assertLocalRequestMock.mockReturnValue(new Response('forbidden', { status: 403 }));
+    expect((await clear()).status).toBe(403);
+    expect(clearStartsMock).not.toHaveBeenCalled();
+
+    const undo = () => restoreTrash(request('/api/trash/undo-1/restore'), { params: Promise.resolve({ id: 'undo-1' }) });
+    loadTrashItemMock.mockResolvedValue({ kind: 'automation-starts', payload: { execution, starts: [] } });
+    expect((await undo()).status).toBe(403);
+    assertLocalRequestMock.mockReturnValue(null);
+    expect((await undo()).status).toBe(200);
+    expect(restoreStartsMock).toHaveBeenCalledWith({ execution, starts: [] });
   });
 
   it('says for whom each automation runs, except for one that only can be read', async () => {

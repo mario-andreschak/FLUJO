@@ -122,8 +122,7 @@ it('gives its helper a place at once, however many chats wait for one', async ()
     const waiting = [0, 1, 2, 3].map(index => ask({ messages: [{ role: 'user', content: `waiting ${index}` }] }));
     await waitUntil(() => jim.flujo.part<typeof import('@/utils/http/chatIngress')>('utils/http/chatIngress').getChatIngressDiagnostics().active >= 4,
       { waitingFor: 'the four chats to arrive' });
-    await new Promise(resolve => setTimeout(resolve, 300));
-    expect(getFlowRunAdmissionDiagnostics().activeRuns).toBe(1);
+    await expect(waitUntil(() => getFlowRunAdmissionDiagnostics().activeRuns > 1, { timeoutMs: 300 })).rejects.toThrow();
     const { encodeToolName } = jim.flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>('backend/execution/flow/handlers/toolNamespace');
     await jim.flujo.ai.goOn('work of needs-places-again', [{ name: encodeToolName('own-flows', 'helper'), args: { input: 'the helper of it' } }]);
     await jim.flujo.ai.goOn('the helper of it');

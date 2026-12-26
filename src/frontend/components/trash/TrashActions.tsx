@@ -128,7 +128,7 @@ const listDeleted = async (kinds: string, ownerId?: string) => {
 };
 
 function DeletedItems({ kinds, ownerId, onRestored }: Omit<Deleted, 'kind'> & { kinds: string }) {
-  const { t, formatDate } = useI18n();
+  const { t, tp, formatDate } = useI18n();
   const [items, setItems] = useState<TrashEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -163,7 +163,8 @@ function DeletedItems({ kinds, ownerId, onRestored }: Omit<Deleted, 'kind'> & { 
   const nameOf = (item: TrashEntry) => {
     const event = readTicketEvent(item.ticketEvent);
     if (event) return ticketEventText(event, t).title;
-    return item.label || t('agents.untitled');
+    const name = item.label || t('agents.untitled');
+    return item.counts?.starts ? tp('trash.startsOf', item.counts.starts, { name }) : name;
   };
 
   return (

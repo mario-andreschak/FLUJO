@@ -45,17 +45,18 @@ export interface AutomationDetailsProps {
   onSwitch: (enabled: boolean) => void;
   /** Saves it unchanged, so from now on it acts for the person who presses this. */
   onTakeOver: () => void;
+  onClearStarts: () => void;
   /** A run was asked for. */
   onRan: () => void;
 }
 
-export default function AutomationDetails({ entry, at, names, menu, onEdit, onSwitch, onTakeOver, onRan }: AutomationDetailsProps) {
+export default function AutomationDetails({ entry, at, names, menu, onEdit, onSwitch, onTakeOver, onClearStarts, onRan }: AutomationDetailsProps) {
   const i18n = useI18n();
-  const { t } = i18n;
+  const { t, tp } = i18n;
   const titleId = useId();
   const rulesOf = useRules();
   const [notStarted, setNotStarted] = useState<{ text: string; technical?: string }>();
-  const { execution, lastRun, needsStarter, mayNotRun, runsFor } = entry;
+  const { execution, status: { waitingStarts }, lastRun, needsStarter, mayNotRun, runsFor } = entry;
   const shown = automationState(entry, at, i18n, names);
   const agent = names.runs(execution);
 
@@ -87,6 +88,7 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
       </Stack>
       <Box aria-live="polite">
         <StateText shown={shown} align="left" />
+        {!!waitingStarts && <QuietButton size="small" onClick={onClearStarts}>{tp('automations.page.clearStarts', waitingStarts)}</QuietButton>}
         {shown.fix && <Solve fix={shown.fix} onEdit={onEdit} />}
         {shown.technical && <TechnicalText>{shown.technical}</TechnicalText>}
       </Box>

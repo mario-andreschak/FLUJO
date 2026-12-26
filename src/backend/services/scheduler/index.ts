@@ -67,12 +67,14 @@ import {
 } from './flowRunEventBus';
 import {
   appendRunRecord,
+  appendRunRecords,
   anonymizeRunHistoryPersonaAttribution,
   deleteRunHistory,
   drainStableTerminalPublications,
   findRunRecord,
   loadLastRunRecord,
   loadRunRecords,
+  removeRunRecords,
   updateRunRecord,
   upsertStableRunRecord,
   type StableRunRecordUpsertResult,
@@ -111,6 +113,7 @@ import {
   nextStartSequence,
   removeSchedulerStart,
   updateSchedulerStart,
+  type ClearedStarts,
   type SchedulerStart,
 } from './startLine';
 import type { EventSteeringRequest } from './eventSteering';
@@ -242,11 +245,12 @@ interface LiveStart {
   dropped?: Dropped;
 }
 
-type Dropped = 'changed' | 'deleted' | 'agent-gone';
+type Dropped = 'changed' | 'deleted' | 'agent-gone' | 'left-out';
 const DROPPED_TEXT: Record<Dropped, string> = {
   changed: 'Automation changed',
   deleted: 'Automation deleted',
   'agent-gone': 'Persona retired',
+  'left-out': 'Cleared by a person while it waited',
 };
 
 const whatStarted = ({ summary, cause, kind }: Pick<TriggerFirePayload, 'summary' | 'cause' | 'kind'>) =>
@@ -1587,6 +1591,43 @@ export class SchedulerService {
       .some(({ payload }) => !generationId || this.executionGenerationId(payload) === generationId);
   }
 
+  /** Takes the starts that wait now out of the line. Undo puts them back in their old places. */
+  async clearStarts(id: string): Promise<{ cleared: number; undoId?: string } | null> {
+    const execution = await this.get(id);
+    if (!execution) return null;
+    const waiting = [...this.live.values()].filter(({ start, state }) => start.executionId === id && state === 'waiting');
+    if (waiting.length === 0) return { cleared: 0 };
+    const undoId = uuidv4();
+    const keep = (lives: LiveStart[]) => putInTrash<ClearedStarts>({
+      id: undoId, kind: 'automation-starts', itemId: id, label: execution.name,
+      payload: { execution, starts: lives.map(({ start }) => start) }, counts: { starts: lives.length },
+    });
+    await keep(waiting);
+    const cleared = waiting.filter(({ state }) => state === 'waiting');
+    for (const live of cleared) {
+      live.dropped = 'left-out';
+      live.wake?.();
+    }
+    if (cleared.length === 0) {
+      await discardTrashItem(undoId);
+      return { cleared: 0 };
+    }
+    if (cleared.length < waiting.length) await keep(cleared);
+    await appendRunRecords(id, await Promise.all(cleared.map(({ completion }) => completion)));
+    return { cleared: cleared.length, undoId };
+  }
+
+  async restoreStarts({ execution, starts }: ClearedStarts): Promise<void> {
+    await removeRunRecords(execution.id, starts.map(({ runId }) => runId));
+    const current = await this.get(execution.id) ?? execution;
+    for (const cleared of starts) {
+      const start: SchedulerStart = { ...cleared, broughtBack: true };
+      if (this.isWrittenDown(start)) await addSchedulerStart(start);
+      void this.launchStart(start, current).completion.catch(error =>
+        log.error(`Start ${start.runId} failed after it was brought back:`, error));
+    }
+  }
+
   private async dropStarts(executionIds: string[], reason: Dropped): Promise<void> {
     const ids = new Set(executionIds);
     for (const live of this.live.values()) {
@@ -1935,6 +1976,7 @@ export class SchedulerService {
       finishedAt: at,
       status: 'skipped',
       ...whatStarted(start.payload),
+      ...(reason === 'left-out' ? { conditionRejected: true } : {}),
       error,
       reason: { kind: reason },
     };
@@ -2443,8 +2485,8 @@ export class SchedulerService {
   }
 
   /** Whether a start is kept on disk until it has run. Nobody replays the line of a worker. */
-  private isWrittenDown(kind: TriggerFirePayload['kind']): boolean {
-    return !isWorkerMode() && !this.isFoundAgain(kind);
+  private isWrittenDown({ payload, broughtBack }: Pick<SchedulerStart, 'payload' | 'broughtBack'>): boolean {
+    return !isWorkerMode() && (broughtBack === true || !this.isFoundAgain(payload.kind));
   }
 
   private launchStart(start: SchedulerStart, execution: PlannedExecution): LiveStart {
@@ -2482,7 +2524,7 @@ export class SchedulerService {
     for (let attempts = 0; ;) {
       try {
         if (live.dropped) return this.droppedRecord(live, live.dropped);
-        if (!isWorkerMode() && this.isFoundAgain(start.payload.kind) && !await this.isCurrentSchedule(live.execution)) {
+        if (!isWorkerMode() && !this.isWrittenDown(start) && !await this.isCurrentSchedule(live.execution)) {
           return this.droppedRecord(live, 'changed');
         }
         const file = await this.loadFile();
@@ -2531,7 +2573,7 @@ export class SchedulerService {
   }
 
   private async leaveLine(live: LiveStart): Promise<void> {
-    if (!this.isWrittenDown(live.start.payload.kind)) return;
+    if (!this.isWrittenDown(live.start)) return;
     try {
       await removeSchedulerStart(live.start.runId);
     } catch (error) {
@@ -2542,7 +2584,7 @@ export class SchedulerService {
   /** From here on this start never runs again by itself, whatever happens to FLUJO. Its saved chat goes on instead. */
   private async markStarted(live: LiveStart, conversationId: string): Promise<void> {
     live.start = { ...live.start, startedAt: new Date().toISOString(), conversationId };
-    if (!this.isWrittenDown(live.start.payload.kind)) return;
+    if (!this.isWrittenDown(live.start)) return;
     try {
       await updateSchedulerStart(live.start);
     } catch (error) {
@@ -2613,7 +2655,7 @@ export class SchedulerService {
         ...(pressedBy ? { startedBy: pressedBy } : {}),
         queuedAt: new Date().toISOString(),
       };
-      if (this.isWrittenDown(payload.kind) && !this.live.has(start.runId)) {
+      if (this.isWrittenDown(start) && !this.live.has(start.runId)) {
         try {
           start = await addSchedulerStart(start);
         } catch (error) {
@@ -3066,7 +3108,7 @@ export class SchedulerService {
     const pause = await backgroundWorkPause(this.workspace, Date.now(), startedBy);
     if (pause.paused) {
       // The next tick or poll comes by itself. Anything else was told to FLUJO only once, so it waits.
-      if (live && this.isWrittenDown(payload.kind) && !payload.kind.startsWith('schedule')) return 'later';
+      if (live && this.isWrittenDown(live.start) && !payload.kind.startsWith('schedule')) return 'later';
       const record: RunRecord = {
         runId, executionGenerationId: this.executionGenerationId(execution), conversationId: '',
         firedAt, finishedAt: firedAt, status: 'skipped', ...whatStarted(payload), error: pause.reason,
@@ -3166,7 +3208,7 @@ export class SchedulerService {
     // change again by itself after unlock.
     // Persona work waits in the Persona's own mailbox instead.
     if (!execution.personaId && await isEncryptionLocked()) {
-      if (this.isWrittenDown(payload.kind)) return 'later';
+      if (this.isWrittenDown({ payload })) return 'later';
       const record: RunRecord = {
         runId,
         conversationId: '',

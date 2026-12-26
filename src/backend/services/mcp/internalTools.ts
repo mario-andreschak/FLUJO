@@ -582,6 +582,18 @@ export function internalToolDefinitions(): Tool[] {
       },
     },
     {
+      name: 'clear_waiting_starts',
+      description:
+        'Take all starts of a planned execution that wait in line out of it, so they do not run. The planned execution itself stays, and a run that is going finishes. The person can bring the starts back for 30 days under "Recently deleted" on the Automations page. list_planned_executions shows how many wait.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          execution: { type: 'string', description: 'The planned execution id or name.' },
+        },
+        required: ['execution'],
+      },
+    },
+    {
       name: 'list_conversations',
       description:
         'List lightweight chat-conversation summaries with status, flow, activity, planned-execution and hierarchy filters. Defaults to the 50 most recently active conversations. Use read_conversation to get a transcript.',
@@ -1420,6 +1432,7 @@ async function listPlannedExecutions(args: Record<string, unknown>): Promise<Cal
       triggerType: execution.trigger?.type,
       armed: status?.armed ?? false,
       running: status?.running ?? false,
+      ...(status?.waitingStarts ? { waitingStarts: status.waitingStarts } : {}),
       ...(status?.lastTriggerError ? { lastTriggerError: status.lastTriggerError } : {}),
       ...(execution.folder ? { folder: execution.folder } : {}),
       ...(execution.createdAt ? { createdAt: execution.createdAt } : {}),
@@ -1666,6 +1679,20 @@ async function deletePlannedExecution(args: Record<string, unknown>): Promise<Ca
     return textResult({ error: result.error ?? `Failed to delete "${target.name}".` }, true);
   }
   return textResult({ deleted: true, id: target.id, name: target.name });
+}
+
+async function clearWaitingStarts(args: Record<string, unknown>): Promise<CallToolResult> {
+  const ref = String(args?.execution ?? '').trim();
+  const target = ref ? await resolvePlannedExecution(ref) : null;
+  if (!target) {
+    return textResult({ error: `No planned execution with id or name "${ref}". Use list_planned_executions to see them.` }, true);
+  }
+  if (target.personaId) {
+    return textResult({ error: 'Persona planned executions require the trusted local control plane.' }, true);
+  }
+  await assertBundledFlujoWorkloadEffectCurrent();
+  const cleared = await getSchedulerService().clearStarts(target.id);
+  return textResult({ cleared: cleared?.cleared ?? 0, id: target.id, name: target.name });
 }
 
 /**
@@ -2016,6 +2043,8 @@ export async function internalCallTool(
         return await createPlannedExecution(args);
       case 'delete_planned_execution':
         return await deletePlannedExecution(args);
+      case 'clear_waiting_starts':
+        return await clearWaitingStarts(args);
       case 'list_conversations':
         return await listConversations(args);
       case 'read_conversation':
