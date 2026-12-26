@@ -738,6 +738,14 @@ describe('the other tabs', () => {
     expect(await screen.findByRole('heading', { level: 2, name: 'Morning mail' })).toBeInTheDocument();
   });
 
+  it('says that there is nothing to see on the map when no automation starts another one', async () => {
+    renderPage([mail(), report()], { address: '/automation/triggers?view=map', map });
+    expect(await screen.findByText('No automation starts another one, so there is nothing to see here.')).toBeInTheDocument();
+    await press('Go to the list');
+    expect(window.location.search).toBe('');
+    expect(rowNames()).toEqual(['mail', 'report']);
+  });
+
   it('speaks the language of the person, also for the times', async () => {
     renderPage([mail()], { address: '/automation/triggers?view=day', map, locale: 'de' });
     expect(await screen.findByRole('heading', { name: 'Automationen' })).toBeInTheDocument();

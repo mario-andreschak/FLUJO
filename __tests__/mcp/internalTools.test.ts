@@ -1136,7 +1136,43 @@ describe('planned executions', () => {
     ]);
   });
 
+  const planned = (id: string, name: string, more = {}) => ({
+    execution: { id, name, enabled: true, flowId: 'f1', prompt: `Do ${id}`, trigger: { type: 'schedule', cron: '0 9 * * *', timezone: 'Europe/Berlin' }, ...more }, status: { armed: true }, lastRun: null,
+  });
+
+  it('says when each one starts, on which clock, and the message when only one is asked for', async () => {
+    jest.useFakeTimers({ now: Date.parse('2027-01-03T12:00:00Z') });
+    try {
+      scheduler.list.mockResolvedValue([planned('a', 'Morning mail'), planned('b', 'Weekly report', { pausedUntil: '2027-01-04T08:00:00Z' })]);
+      const all = JSON.parse(text(await internalCallTool(makeService(), 'list_planned_executions', {})));
+      expect(all).toEqual([
+        expect.objectContaining({ id: 'a', cron: '0 9 * * *', timezone: 'Europe/Berlin', nextStart: '2027-01-04 09:00:00 (Europe/Berlin)' }),
+        expect.objectContaining({ id: 'b', nextStart: '2027-01-05 09:00:00 (Europe/Berlin)', pausedUntil: '2027-01-04T08:00:00Z' }),
+      ]);
+      expect(JSON.stringify(all)).not.toContain('Do a');
+      expect(JSON.parse(text(await internalCallTool(makeService(), 'list_planned_executions', { query: 'Morning' })))).toEqual([expect.objectContaining({ prompt: 'Do a' })]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it.each(['run_planned_execution', 'update_planned_execution', 'delete_planned_execution', 'clear_waiting_starts'])('%s takes a name, and asks which one when two have it', async tool => {
+    scheduler.list.mockResolvedValue([planned('a', 'Morning mail'), planned('b', 'Report'), planned('c', 'Report')]);
+    const answer = await internalCallTool(makeService(), tool, { execution: 'Report', enabled: false });
+    expect(answer.isError).toBe(true);
+    expect(text(answer)).toMatch(/id b.*id c/);
+    expect(text(await internalCallTool(makeService(), tool, { execution: 'Morning male', enabled: false }))).toContain('Morning mail');
+  });
+
+  it('starts one by its name', async () => {
+    scheduler.list.mockResolvedValue([planned('a', 'Morning mail')]);
+    scheduler.runNow.mockResolvedValue({ record: { runId: 'r1', status: 'completed', firedAt: 't' } });
+    await internalCallTool(makeService(), 'run_planned_execution', { execution: 'morning mail' });
+    expect(scheduler.runNow).toHaveBeenCalledWith('a');
+  });
+
   it('run_planned_execution returns the run record', async () => {
+    scheduler.list.mockResolvedValue([planned('pe1', 'Nightly')]);
     scheduler.runNow.mockResolvedValue({
       record: { runId: 'r1', status: 'completed', firedAt: 't', outputText: 'out' },
     });

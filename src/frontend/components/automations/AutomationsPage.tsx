@@ -192,7 +192,7 @@ export default function AutomationsPage() {
             )}
             {view === 'list' && list()}
             {(view === 'day' || view === 'map') && (
-              <PlanTab view={view} day={address.day} onDay={address.showDay} openId={openId} onOpen={address.open} onFollow={address.showOnMap} entryOf={entryOf} names={names} onPause={rest.pause} whenOf={whenOf} whoOf={whoOf} />
+              <PlanTab view={view} day={address.day} onDay={address.showDay} openId={openId} onOpen={address.open} onFollow={address.showOnMap} onList={() => address.showView('list')} entryOf={entryOf} names={names} onPause={rest.pause} whenOf={whenOf} whoOf={whoOf} />
             )}
           </Box>
         </TabbedContent>
