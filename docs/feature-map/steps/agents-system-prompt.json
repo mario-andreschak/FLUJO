@@ -11,7 +11,7 @@
   { "do": "click", "role": "button", "name": "See everything it is told" },
   { "do": "expect-text", "text": "# GENERAL INFORMATION:" },
   { "do": "expect-text", "text": "## FLUJO tools" },
-  { "do": "expect-text", "text": "`discover_capabilities` searches all servers and flows" },
+  { "do": "expect-text", "text": "`discover_capabilities` searches all servers and flows", "isNotOneText": true },
   { "do": "expect-text", "text": "## Stored results" },
   { "do": "expect-no-text", "text": "workflow with other agents", "timeout": 1000 },
   { "do": "shot", "out": "agents/system-prompt.png" },
