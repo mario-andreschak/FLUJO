@@ -396,7 +396,7 @@ describe('installPackage — GitHub servers', () => {
       argTemplates: undefined,
       disabled: undefined,
       folder: 'github-pkg',
-    });
+    }, { stays: true });
   });
 
   it('runs only the commands that were reviewed when the registry changes after the preview', async () => {
@@ -427,7 +427,7 @@ describe('installPackage — GitHub servers', () => {
     expect(installed.errors).toEqual([]);
     expect(installGithubServerMock).toHaveBeenCalledWith(expect.objectContaining({
       installCommand: 'pnpm install --frozen-lockfile', buildCommand: 'pnpm run build',
-    }));
+    }), { stays: true });
   });
 
   it('adopts and configures an existing GitHub server without rebuilding it', async () => {

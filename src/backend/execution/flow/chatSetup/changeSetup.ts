@@ -168,8 +168,17 @@ export function forgetNextFolder(conversationId: string): Promise<void> {
   });
 }
 
-/** An answer starts: what was changed since the last one counts now. `memory` is the agent with memory that gives it. */
-export async function takeNextSetup(conversationId: string, chat: SharedState, memory: string | undefined): Promise<void> {
+/**
+ * An answer starts: what was changed since the last one counts now. `memory` is the agent with memory that gives it.
+ * An answer that goes on after a pause keeps the agent it began with.
+ */
+export async function takeNextSetup(
+  conversationId: string, chat: SharedState, memory: string | undefined, goesOnAfterPause: boolean,
+): Promise<void> {
+  if (goesOnAfterPause) {
+    if (!chat.flowSnapshot) await takeNewestCopy(conversationId, chat);
+    return;
+  }
   const next = chat.nextSetup;
   if (next && next.fields.personaTargetId === memory) {
     await withItsFolder(conversationId, next, async () => putInPlace(chat, next.fields));
@@ -179,6 +188,11 @@ export async function takeNextSetup(conversationId: string, chat: SharedState, m
     putInPlace(chat, { flowId: '', personaTargetId: memory, requireApproval: chat.requireApproval });
     chat.nextSetup = chosen;
   }
+  await takeNewestCopy(conversationId, chat);
+}
+
+/** Gives a chat that works with the newest version of its agent a copy of that, which stays while this answer is given. */
+async function takeNewestCopy(conversationId: string, chat: SharedState): Promise<void> {
   const follows = followsSavedAgent(chat);
   if (!follows && !chat.chosen?.newest && !await savedAgentInstead(chat)) return;
   let copy: Flow | undefined;

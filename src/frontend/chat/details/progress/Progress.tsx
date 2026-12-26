@@ -3,6 +3,7 @@
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useChatStore } from '../../store/react';
+import { Origin } from './Origin';
 import { Meeting } from '../meeting/Meeting';
 import { Buttons, Quiet, Section } from '../pieces';
 import { useDetails } from '../place';
@@ -71,6 +72,7 @@ function ProgressOfWork({ chatId }: PartProps) {
           )}
         </>
       ) : <Quiet>{t('chat.details.loading')}</Quiet>}
+      <Origin chatId={chatId} />
     </div>
   );
 }

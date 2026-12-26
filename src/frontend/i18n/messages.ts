@@ -25,6 +25,7 @@ import { aiModelsMessageRows } from './catalogs/aiModels';
 import { appsAddMessageRows } from './catalogs/appsAdd';
 import { appsMessageRows } from './catalogs/apps';
 import { valuesMessageRows } from './catalogs/values';
+import { bringInMessageRows } from './catalogs/bringIn';
 import { chatSlashMessageRows } from './catalogs/chatSlash';
 import { helpMessageRows } from './catalogs/help';
 import { newVersionMessageRows } from './catalogs/newVersion';
@@ -160,6 +161,7 @@ export const messageRows = {
   ...appsMessageRows,
   ...appsAddMessageRows,
   ...valuesMessageRows,
+  ...bringInMessageRows,
   ...chatSlashMessageRows,
   ...helpMessageRows,
   ...newVersionMessageRows,

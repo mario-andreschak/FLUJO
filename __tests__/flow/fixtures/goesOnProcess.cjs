@@ -1,6 +1,7 @@
 'use strict';
 // FLUJO in a process of its own, to be killed: the chats, their runs, the storage and the connection to the tool server
 // are the real ones. It tells its parent what a person would see, and takes the person's answers.
+const { flushCompileCache } = require('node:module');
 const path = require('node:path');
 const { importTasksPackage } = require('../../helpers/runSources.cjs');
 
@@ -116,6 +117,8 @@ async function firstStart() {
     }));
   }
   process.send({ started: true });
+  // It is killed and does not come to its end, where Node keeps what it compiled for the next one.
+  flushCompileCache();
 
   for (;;) {
     await goOnAfterRestart({ full: false });

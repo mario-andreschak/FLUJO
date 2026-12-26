@@ -6,6 +6,7 @@ import { followAppNames } from './appNamesInChat';
 import { withConversationExecutionLock } from './conversationExecutionLock';
 import { withConversationLogReadAdmission } from './conversationLogReadAdmission';
 import { freezeFinishedMessage, freezeFinishedMessages } from './conversationMessages';
+import { inShortTurns } from '@/utils/shortTurn';
 import {
   chatHistory,
   isInModelContext,
@@ -35,7 +36,7 @@ import { publishConversation } from './conversationPublication';
 import { getConversationStates } from './conversationStateRegistry';
 import { withConversationPublicationIntent } from './conversationPublicationIO';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
-import { isNotThere, retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { isNotThere, removeWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { createLogger } from '@/utils/logger';
 
 /**
@@ -318,6 +319,37 @@ export async function writeConversationFile(conversationId: string, metadata: ob
   }));
 }
 
+/**
+ * Writes the next messages of a chat that comes piece by piece, because all of it may be more than the memory holds.
+ * `position`: how many files it has. `saveConversationOfFiles` makes a chat of them.
+ */
+export async function saveMessageFiles(
+  conversationId: string, messages: readonly FlujoChatMessage[], position: number,
+): Promise<ConversationMessageSegment[]> {
+  const home = conversationMessageFiles(conversationId);
+  const groups = await groupMessages(home, messages, new Set());
+  await eachAtOnce(groups, (group, index) => saveGroup(conversationId, home, position + index, group));
+  return groups.map(group => group.saved!.segment);
+}
+
+/** Saves a chat whose messages and log are on the disk already. */
+export async function saveConversationOfFiles(
+  conversationId: string, state: object, messageSegments: readonly ConversationMessageSegment[],
+): Promise<void> {
+  const saved = { ...withoutSavedForm(state as SavedChat), messages: [], messageSegments, coveredLogPosition: chatHistory(state).covered };
+  await publishConversation(publicationKey(conversationId), null, () => withWorkspaceMutation(
+    () => withConversationPublicationIntent(conversationId, async () => {
+      await saveItem(conversationStorageKey(conversationId), saved);
+      await removeUnnamedFiles(conversationId, conversationMessageFiles(conversationId));
+    })));
+  getConversationStates().delete(conversationId);
+}
+
+/** Removes the messages of a chat that never became one. */
+export function removeMessageFiles(conversationId: string): Promise<void> {
+  return removeWithRetry(conversationMessageFiles(conversationId));
+}
+
 /** Files a save no longer names. One that cannot be removed now is found again by the next save. */
 async function removeFiles(home: string, files: readonly string[]): Promise<void> {
   await eachAtOnce(files, async file => {
@@ -375,9 +407,10 @@ export function holdsMessagesOf(segments: readonly ConversationMessageSegment[],
   return segments.every(({ firstId, lastId, count }) => (places.get(lastId) ?? -1) - (places.get(firstId) ?? Infinity) + 1 >= count);
 }
 
-function withMessages(saved: SavedChat, shown: FlujoChatMessage[]): SavedChat {
+async function withMessages(saved: SavedChat, shown: FlujoChatMessage[]): Promise<SavedChat> {
   const { messageSegments: _segments, systemMessages, coveredLogPosition: _position, ...state } = saved;
-  const messages = shown.filter(isInModelContext);
+  const messages: FlujoChatMessage[] = [];
+  await inShortTurns(shown, message => { if (isInModelContext(message)) messages.push(message); });
   for (const { index, message } of systemMessages ?? []) messages.splice(index, 0, message);
   return { ...state, messages };
 }
@@ -399,7 +432,10 @@ function withMessageIds(chat: SavedChat): SavedChat {
  * kept and nothing counts as covered, so the log fills the gap.
  */
 export async function withSavedMessages<T>(conversationId: string, value: T): Promise<T> {
-  if (value === null || typeof value !== 'object') return value;
+  return value === null || typeof value !== 'object' ? value : followAppNames(await withMessagesOf(conversationId, value));
+}
+
+async function withMessagesOf<T extends object>(conversationId: string, value: T): Promise<T> {
   let saved = value as SavedChat;
   for (;;) {
     const segments = segmentsOf(saved);
@@ -411,9 +447,10 @@ export async function withSavedMessages<T>(conversationId: string, value: T): Pr
       if (newer && names(newer) !== names(saved)) { saved = newer; continue; }
       log.error('Message files of a chat are missing; its log fills the gap', { conversationId });
     }
-    const state = withMessages(saved, messages);
+    const state = await withMessages(saved, messages);
     setChatHistory(state, messages, missing.length > 0 ? undefined : saved.coveredLogPosition);
     Object.assign(chatHistory(state), { holdsChat: missing.length === 0, missing });
+    await chatHistory(state).logged.learnPlaces();
     return state as T;
   }
 }
@@ -622,7 +659,7 @@ export async function portableConversation(
     const bytes = await readFile(path.posix.join('db', MESSAGE_FOLDER, conversationId, file));
     if (bytes) shown.push(...JSON.parse(bytes.toString('utf8')) as FlujoChatMessage[]);
   }
-  return withoutSavedForm(withMessages(saved as SavedChat, shown));
+  return withoutSavedForm(await withMessages(saved as SavedChat, shown));
 }
 
 /**
@@ -643,6 +680,6 @@ export function withConversationFile<T, R>(
   return withConversationSnapshot<T, R>(conversationId, saved => {
     const segments = segmentsOf((saved ?? {}) as SavedChat) ?? [];
     return withConversationLogReadAdmission(segments.reduce((bytes, segment) => bytes + segment.bytes, 0),
-      async () => consume(await followAppNames(await withSavedMessages(conversationId, saved))));
+      async () => consume(await withSavedMessages(conversationId, saved)));
   });
 }

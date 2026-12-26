@@ -1,7 +1,9 @@
 /** A chat keeps a copy of its agent, and that copy knows the apps by name. It finds each of them under every name it had. */
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Flow } from '@/shared/types/flow';
+import { StorageKey } from '@/shared/types/storage';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -128,6 +130,61 @@ it.each(['running', 'restarted'])('has it for the next message, after one new na
   await hearsFrom('once more', `${app} fourth`, `answer of ${app}`);
 });
 
+const loadedChat = () => flujo.part<typeof import('@/backend/execution/flow/loadConversationState')>('backend/execution/flow/loadConversationState').loadConversationState(chat);
+const runWithoutThePage = (text: string) => flujo.part<typeof import('@/backend/execution/flow/runFlow')>('backend/execution/flow/runFlow')
+  .runFlow({ conversationId: chat, messages: [{ id: text, role: 'user', content: text, timestamp: Date.now() }], userTurn: true, source: 'api' });
+
+it('has it when a program goes on with the chat after a restart, before anybody opens it', async () => {
+  await hasTalked();
+  await rename(app, `${app} new`);
+  await add(app, 'answer of another app');
+  await flujo.restart();
+  const answer = runWithoutThePage('again');
+  await flujo.ai.goOn('again', callOf(`${app} new`));
+  await flujo.ai.goOn(`answer of ${app}`, 'Heard it.');
+  expect(await answer).toMatchObject({ status: 'completed', outputText: 'Heard it.' });
+  expect(await talk()).not.toContain('missing_app');
+});
+
+it('has it after somebody stopped the chat that was only on the disk', async () => {
+  await hasTalked();
+  await rename(app, `${app} new`);
+  await flujo.restart();
+  await flujo.part<typeof import('@/backend/execution/flow/stopChat')>('backend/execution/flow/stopChat').stopChat(chat, 'test');
+  await flujo.restart();
+  await send('again');
+  await hearsFrom('again', `${app} new`, `answer of ${app}`);
+});
+
+it('has it when FLUJO ended after the chat was saved, but before the chat knew the new name', async () => {
+  await hasTalked();
+  const states = flujo.part<typeof import('@/backend/execution/flow/conversationStateRegistry')>('backend/execution/flow/conversationStateRegistry').getConversationStates();
+  const { persistConversationState } = flujo.part<typeof import('@/backend/execution/flow/persistConversationState')>('backend/execution/flow/persistConversationState');
+  const { onStoredChange } = flujo.part<typeof import('@/utils/storage/storedChanges')>('utils/storage/storedChanges');
+  const file = flujo.inDb('conversations', `${chat}.json`);
+  let saved: Promise<string> | undefined;
+  const stopLooking = onStoredChange(({ collection }) => {
+    if (collection === StorageKey.MCP_SERVERS) saved ??= persistConversationState(`conversations/${chat}` as StorageKey, states.get(chat)!).then(() => fs.readFile(file, 'utf8'));
+  });
+  await rename(app, `${app} new`);
+  stopLooking();
+  expect(await saved).toContain(JSON.stringify(app));
+  await flujo.restart(async () => fs.writeFile(file, (await saved)!));
+  await send('again');
+  await hearsFrom('again', `${app} new`, `answer of ${app}`);
+});
+
+it.each(['running', 'restarted'])('has the tools its AI loaded from it, and never those of a new app by the old name (%s)', async (kind) => {
+  await hasTalked();
+  const { changeAtRest } = flujo.part<typeof import('@/backend/execution/flow/conversationChange')>('backend/execution/flow/conversationChange');
+  const state = (await loadedChat())!;
+  await changeAtRest(chat, state, () => { state.learnedTools = [{ server: app, tools: ['echo'] }]; });
+  await rename(app, `${app} new`);
+  await add(app, 'answer of another app');
+  if (kind === 'restarted') await flujo.restart();
+  expect((await loadedChat())?.learnedTools).toEqual([{ server: `${app} new`, tools: ['echo'] }]);
+});
+
 it.each(['running', 'restarted'])('never takes a new app by the old name for it (%s)', async (kind) => {
   await hasTalked();
   await rename(app, `${app} new`);
@@ -156,11 +213,21 @@ it('is the app of its agent under the last of two names that came at once', asyn
 
 it('is the app of an automation under its new name, also of one that is switched off', async () => {
   const scheduler = flujo.part<typeof import('@/backend/services/scheduler')>('backend/services/scheduler').getSchedulerService();
-  const made = await scheduler.create({
-    name: `watch ${app}`, flowId: setup.answerer.id, prompt: 'Look.', enabled: false,
+  const create = (name: string) => scheduler.create({
+    name, flowId: setup.answerer.id, prompt: 'Look.', enabled: false,
     trigger: { type: 'mcp-poll', serverName: app, toolName: 'echo', args: {}, cron: '0 0 1 1 *', evaluate: { mode: 'on-change' } },
   } as never);
-  expect(made.error).toBeUndefined();
+  const ofADeletedAgent = await create(`first ${app}`);
+  const refused = await create(`second ${app}`);
+  const made = await create(`watch ${app}`);
+  expect([ofADeletedAgent, refused, made].map(({ error }) => error)).toEqual([undefined, undefined, undefined]);
+  const { loadItem, saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+  const file = await loadItem<{ executions: Array<{ id: string }> }>(StorageKey.PLANNED_EXECUTIONS, { executions: [] });
+  await saveItem(StorageKey.PLANNED_EXECUTIONS, {
+    ...file, executions: file.executions.map((execution) => execution.id === ofADeletedAgent.execution!.id ? { ...execution, personaId: 'gone', personaRetired: true } : execution),
+  });
+  const update = scheduler.update.bind(scheduler);
+  jest.spyOn(scheduler, 'update').mockImplementation(async (id, change) => id === refused.execution!.id ? { error: 'Not now.' } : update(id, change));
   await rename(app, `${app} new`);
   const saved = (await scheduler.listConfigs()).find(({ name }) => name === `watch ${app}`);
   expect(saved).toMatchObject({ enabled: false, trigger: { serverName: `${app} new`, toolName: 'echo' } });

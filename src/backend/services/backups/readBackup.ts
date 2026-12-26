@@ -61,6 +61,8 @@ export interface RestoreRun {
   unpackTo: string;
   /** The id a chat gets when an agent with memory has a chat with its id here. The same each time. */
   newId: (conversationId: string) => string;
+  /** Chats that stay as they are here. */
+  keep?: ReadonlySet<string>;
   /** What came back before an interruption. Everything else is tried again. */
   before?: readonly RestoredEntry[];
   signal?: AbortSignal;
@@ -192,7 +194,7 @@ function shownInBackup(messages: readonly FlujoChatMessage[], others: ReadonlyMa
 
 /** Brings back what a person chose from a backup, one chat and one file at a time. */
 export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
-  const { input, selections, unpackTo, newId, before = [], signal, onProgress, onEntry } = run;
+  const { input, selections, unpackTo, newId, keep, before = [], signal, onProgress, onEntry } = run;
   const { members, metadata } = await openBackup(input);
   const failedInBackup = isRecord(metadata.selectionResults) ? metadata.selectionResults : {};
   const chatTitles = isRecord(metadata.chatTitles) ? metadata.chatTitles : {};
@@ -309,6 +311,7 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
   const restoreChat = async (member: StoredZipMember) => {
     const id = member.name.slice(CHATS.length, -'.json'.length);
     if (!member.name.endsWith('.json') || !isSafeId(id)) throw new Error('This is no name of a chat.');
+    if (keep?.has(id)) return;
     const isBack = done.has(member.name);
     const isAgents = !isBack && await belongsToAgentMemory(id);
     // A chat that is being answered keeps going; the restored one is added beside it. No await from here until the lock

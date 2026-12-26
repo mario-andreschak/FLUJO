@@ -11,10 +11,10 @@ import { killProcessTree } from '@/utils/process/killProcessTree';
 import { assertMcpHostInstallationAllowed, createMcpInstallerEnvironment } from '@/backend/services/mcp/installerEnvironment';
 import { mcpService } from '@/backend/services/mcp';
 import type { EnvVarValue, MCPServerConfig } from '@/shared/types/mcp';
-import type { UnfinishedApp } from './appInstallations';
+import { addUnfinishedApp, type UnfinishedApp } from './appInstallations';
 import type { McpArgTemplate } from '@/shared/types/package';
 import { createLogger } from '@/utils/logger';
-import { isAsBrought, rememberAsBrought } from './repositoryFolder';
+import { isAsBrought, noteWorkInProgress, rememberAsBrought } from './repositoryFolder';
 import { canonicalRealpath } from '@/utils/realpath';
 import { PastedSourceError } from '@/utils/mcp/pastedSource';
 
@@ -301,14 +301,12 @@ function applyArgumentTemplates(entry: string, templates: McpArgTemplate[] = [])
 const quietGit = (options: Partial<SimpleGitOptions> = {}) =>
   simpleGit({ ...options, allowEnvironment: ['GIT_TERMINAL_PROMPT'] }).env({ ...createMcpInstallerEnvironment(), LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' });
 
-/** Tells whether FLUJO downloaded the repository and nobody changed it. */
 async function prepareRepository(
   repositoryUrl: string,
   ref: string | undefined,
   repoPath: string,
-): Promise<boolean> {
+): Promise<void> {
   const alreadyCloned = await pathExists(path.join(repoPath, '.git'));
-  const isBrought = !alreadyCloned || await isAsBrought(repoPath);
   if (!alreadyCloned) {
     let contents: string[] = [];
     try {
@@ -341,7 +339,6 @@ async function prepareRepository(
     await assertBundledFlujoWorkloadEffectCurrent();
     await git.raw(['checkout', '--detach', 'FETCH_HEAD']);
   }
-  return isBrought;
 }
 
 /**
@@ -390,11 +387,13 @@ export async function prepareGithubServerRuntime(input: GithubInstallInput): Pro
     source,
   };
 
-  let isBrought = false;
+  const isDownloaded = () => pathExists(path.join(repoPath, '.git'));
+  const isOnlyFlujos = !await isDownloaded() || await isAsBrought(repoPath);
   try {
     await assertBundledFlujoWorkloadEffectCurrent();
     await fs.mkdir(cloneRoot, { recursive: true });
-    isBrought = await prepareRepository(parsed.repositoryUrl, parsed.ref, repoPath);
+    if (isOnlyFlujos && await isDownloaded()) await noteWorkInProgress(repoPath);
+    await prepareRepository(parsed.repositoryUrl, parsed.ref, repoPath);
     const workingDirectory = await resolveWorkingDirectory(repoPath, subfolder);
 
     const packageJsonPath = path.join(workingDirectory, 'package.json');
@@ -449,18 +448,22 @@ export async function prepareGithubServerRuntime(input: GithubInstallInput): Pro
       },
     };
   } finally {
-    if (isBrought) await rememberAsBrought(repoPath).catch((error) => log.warn('The files of an app stay when it is deleted', { repoPath, error }));
+    if (isOnlyFlujos && await isDownloaded()) await rememberAsBrought(repoPath).catch((error) => log.warn('The files of an app stay when it is deleted', { repoPath, error }));
   }
 }
 
-/** Install using the same runtime preparation used when restoring a workspace. */
-export async function installGithubServer(input: GithubInstallInput): Promise<Omit<PreparedGithubServerRuntime, 'config'>> {
-  const prepared = await prepareGithubServerRuntime(input);
-  if (!prepared.installed || !prepared.config) {
-    return prepared;
+/**
+ * Install using the same runtime preparation used when restoring a workspace.
+ * `stays`: an app that could not be downloaded, installed or built is added too. Its row says why and offers to try again.
+ */
+export async function installGithubServer(input: GithubInstallInput, { stays = false } = {}): Promise<GithubInstallResult> {
+  const { config, unfinished, ...result } = await prepareGithubServerRuntime(input);
+  if (!config) {
+    const isAdded = stays && unfinished && !('error' in await addUnfinishedApp(unfinished, result.error ?? ''));
+    return isAdded ? { ...result, installed: true, serverName: input.name } : result;
   }
   try {
-    const saved = await mcpService.updateServerConfig(input.name, prepared.config, { add: true });
+    const saved = await mcpService.updateServerConfig(input.name, config, { add: true });
     if (!Array.isArray(saved) && saved && 'success' in saved && saved.success === false) {
       return { installed: false, error: saved.error ?? 'Saving the GitHub server failed' };
     }

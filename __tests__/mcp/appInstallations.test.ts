@@ -44,6 +44,8 @@ const APP = `
 const install = (version: string, { waits = false, fails = false } = {}) => `
   const fs = require('node:fs');
   console.log('installing ${version}');
+  fs.mkdirSync('dist', { recursive: true });
+  fs.writeFileSync('dist/built', 'made');
   const end = () => { ${fails ? 'console.log("no such package"); process.exit(1)' : `fs.writeFileSync('installed', '${version}')`}; };
   if (!${waits}) end();
   else { const look = setInterval(() => { if (fs.existsSync('../go-on')) { clearInterval(look); end(); } }, 20); }
@@ -398,11 +400,20 @@ it.each([
   ['changed a file', () => fs.appendFile(folder('app.js'), '// mine')],
   ['added a file', () => fs.writeFile(folder('mine.txt'), 'mine')],
   ['added a file Git does not look at', () => fs.writeFile(folder('.env'), 'KEY=mine')],
+  ['has data the app saved beside its program', () => fs.writeFile(folder('dist', 'memory.jsonl'), 'mine')],
+  ['changed a file Git does not look at', () => fs.writeFile(folder('dist', 'built'), 'mine')],
   ['has work in a branch', async () => { git(folder(), 'checkout', '-qb', 'mine'); }],
 ])('leaves the files of a deleted app where the person %s', async (_, change) => {
-  await fs.writeFile(path.join(made, '.gitignore'), '.env');
+  await fs.writeFile(path.join(made, '.gitignore'), '.env\ndist');
   await installed();
   await change();
+  await deleteTrashItemForGood((await remove()).id);
+  expect(await isThere('app.js')).toBe(true);
+}, 90_000);
+
+it('leaves the files of a deleted app while another one starts a program in there', async () => {
+  await installed();
+  await mcpService.updateServerConfig('other', { name: 'other', transport: 'stdio', command: 'node', args: [folder('app.js')], disabled: true } as never, { add: true });
   await deleteTrashItemForGood((await remove()).id);
   expect(await isThere('app.js')).toBe(true);
 }, 90_000);
