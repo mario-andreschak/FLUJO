@@ -7,7 +7,7 @@ import { useChatActions, useChatStore } from '@/frontend/chat/store/react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useOpenedChatId } from '@/frontend/hooks/useOpenedChatId';
 import type { TranslationKey } from '@/frontend/i18n';
-import { waitingWords } from '@/frontend/utils/waitingWords';
+import { nameOfRow, waitingWords } from '@/frontend/utils/waitingWords';
 import { holdLock } from '@/frontend/utils/windowLock';
 import { createChatNews, type ChatNews } from './chatNews';
 import { useNotificationPreferences } from './preferences';
@@ -61,7 +61,8 @@ export default function ChatNotifier() {
 
 function Tell({ keepsWatch }: { keepsWatch: boolean }) {
   const store = useChatActions();
-  const { t } = useI18n();
+  const i18n = useI18n();
+  const { t } = i18n;
   const { sound, always } = useNotificationPreferences();
   const router = useRouter();
   const openedChat = useOpenedChatId();
@@ -71,8 +72,8 @@ function Tell({ keepsWatch }: { keepsWatch: boolean }) {
     const inFront = await whatIsInFront();
     for (const { chat, title, state, asks } of news) {
       if (inFront.has(always ? onScreen(chat) : IN_FRONT)) continue;
-      const looks = { body: (asks && waitingWords(asks, t)) || t(TEXTS[state]), tag: chat, renotify: true, icon: '/favicon.ico', silent: !sound };
-      const note = new Notification(title, looks);
+      const looks = { body: (asks && waitingWords(asks, i18n)) || t(TEXTS[state]), tag: chat, renotify: true, icon: '/favicon.ico', silent: !sound };
+      const note = new Notification(nameOfRow({ title, missing: asks?.missing }, t), looks);
       note.onclick = () => {
         window.focus();
         router.push(chatAddress(chat));

@@ -76,7 +76,8 @@ describe('an agent that three automations use is deleted', () => {
     expect(await answer(REPORT, { action: 'replace', value: 'other' })).toMatchObject({ outcome: 'answered' });
     for (const id of ids) expect(await getSchedulerService().get(id)).toMatchObject({ flowId: 'other', enabled: true });
     expect(await missing()).toEqual([]);
-    expect(await answer(REPORT, { action: 'replace', value: 'other' })).toEqual({ outcome: 'not_waiting' });
+    // The same answer again, because its reply was lost on the way.
+    expect(await answer(REPORT, { action: 'replace', value: 'other' })).toMatchObject({ outcome: 'answered' });
   }));
 
   it('comes back from there, and can only be replaced when the trash does not have it any more', isolated(async () => {

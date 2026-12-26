@@ -1,10 +1,11 @@
+import type { Asked } from '@/frontend/utils/waitingWords';
 import { chatNewsAt, chatStateOf, isUnread, type ChatState, type ConversationListItem } from '@/shared/types/chatPage';
 
 export interface ChatNews {
   chat: string;
   title: string;
   state: Extract<ChatState, 'needs-you' | 'done' | 'failed'>;
-  asks?: Pick<ConversationListItem, 'waitingFor' | 'waitingText' | 'waitingAbout'>;
+  asks?: Asked;
 }
 
 const PERSONAL = new Set<ConversationListItem['source']>([undefined, null, 'chat', 'meeting']);

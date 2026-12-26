@@ -3,7 +3,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { AnsweredBy, ChatRun, Matter, MessagePage, StepLine, TurnBegin } from '@/shared/types/chatPage';
 import { SUBFLOW_TOOL_PREFIX } from '@/shared/utils/handoffNaming';
 import { stepLineOf } from '@/shared/utils/stepLineOf';
-import { belongsToTalk, startsTurn, withFiles } from '@/shared/utils/talkTurns';
+import { belongsToTalk, startsTurn, stepsIn, withFiles } from '@/shared/utils/talkTurns';
 import { isFailedToolResult } from '@/shared/utils/toolResult';
 import { HUMAN_STEP_REJECTED_RESULT } from '@/utils/shared/humanStep';
 import { isSummary, mediaOf, savedFileOf, saysSomething, textOf } from './messageContent';
@@ -24,7 +24,7 @@ interface Stretch {
   gapBefore?: TalkGap;
   gapAfter?: TalkGap;
   /** Where messages are missing between them, by the index of the next one. */
-  gaps: Array<{ at: number; begin: TurnBegin; gap: TalkGap }>;
+  gaps: Array<{ at: number; begin: TurnBegin; gap: TalkGap; beside: StepGap['beside'] }>;
   /** What the person is asked now. */
   asked?: Array<Pick<Matter, 'id' | 'kind'>>;
 }
@@ -47,6 +47,12 @@ function readBetween(older: MessagePage, newer: MessagePage): TalkGap {
   };
 }
 
+const isSilent = (message: FlujoChatMessage) => message.role === 'assistant' && !stepsIn(message) && !saysSomething(message);
+
+/** The messages of a page that say or do something. The result of a tool belongs to the message that called it. */
+const activeIn = ({ messages }: MessagePage) =>
+  messages.filter(message => message.role !== 'tool' && belongsToTalk(message) && !isSilent(message)).map(({ id }) => id);
+
 function stretchesOf(pages: readonly MessagePage[]): Stretch[] {
   const stretches: Stretch[] = [];
   const begin = (cut: Partial<Stretch>) =>
@@ -57,7 +63,7 @@ function stretchesOf(pages: readonly MessagePage[]): Stretch[] {
     const last = stretches.at(-1);
     const isAfterGap = page.before !== undefined || older?.after !== undefined;
     if (last && isAfterGap && page.begin && page.begin.id === (last.begin ?? last.messages[0])?.id) {
-      last.gaps.push({ at: last.messages.length, begin: page.begin, gap: readBetween(older, page) });
+      last.gaps.push({ at: last.messages.length, begin: page.begin, gap: readBetween(older, page), beside: [older, page].map(activeIn) });
     } else if (!last || isAfterGap) {
       if (last) last.hasEnd = false;
       begin(isAfterGap ? {
@@ -232,10 +238,10 @@ function createWork(isLive: boolean, done: number) {
   /** Where messages are missing the results are missing too: the agent went on, so these steps are over. */
   const passMissing = () => withoutResult.forEach(waiting => waiting.forEach(step => { step.state = 'done'; }));
 
-  const addGap = (begin: TurnBegin, gap: TalkGap) => {
+  const addGap = ({ begin, gap, beside }: Stretch['gaps'][number]) => {
     passMissing();
     const block = blockAtEnd(`after ${gap.fromAbove!.messageId}`);
-    block.gaps = [...(block.gaps ?? []), { ...gap, at: block.steps.length, steps: Math.max(0, begin.steps - count) }];
+    block.gaps = [...(block.gaps ?? []), { ...gap, at: block.steps.length, steps: Math.max(0, begin.steps - count), beside }];
     count = begin.steps;
     checklist = [];
   };
@@ -286,7 +292,7 @@ function workOf(
 ) {
   const work = createWork(run !== undefined, begin?.steps ?? 0);
   const addGapsAt = (index: number) =>
-    gaps.filter(({ at }) => at === index).forEach(gap => work.addGap(gap.begin, gap.gap));
+    gaps.filter(({ at }) => at === index).forEach(work.addGap);
   let by: AnsweredBy | undefined;
   messages.forEach((message, index) => {
     by = message.answeredBy ?? (gaps.some(({ at }) => at === index) ? undefined : by);
@@ -398,11 +404,11 @@ export function idsAround(turns: readonly TalkTurn[], messageId: string): string
   if (!turn) return [];
   for (const part of turn.parts) {
     if (part.kind !== 'steps') continue;
-    const group = groupSteps(part.steps, part.gaps).find(({ steps }) =>
-      steps.some(step => step.messageId === messageId || step.result?.id === messageId));
-    if (group) {
+    const step = part.steps.find(one => one.messageId === messageId || one.result?.id === messageId);
+    if (step) {
+      const isInGroup = groupSteps(part.steps, part.gaps).some(({ steps }) => steps.length > 1 && steps.includes(step));
       return [
-        ...(group.steps.length > 1 ? [idToOpen('group', group.steps[0])] : []),
+        ...(isInGroup ? [idToOpen('group', step)] : []),
         turn.live ? idsToOpen(turn, part)[0] : turn.key,
       ];
     }

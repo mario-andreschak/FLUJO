@@ -136,12 +136,13 @@ async function bringBack({ kind, id }: Missing): Promise<string | boolean> {
 
 /** Answers a matter about something that is missing. `undefined`: it has no such action. */
 export async function answerMissing(matterId: string, { action, value }: MatterAnswer, fromThisComputer: boolean): Promise<AnswerOutcome | undefined> {
+  const answered: AnswerOutcome = { outcome: 'answered', conversationId: matterId };
   const thing = (await allMissing()).find((missing) => matterOfMissing(missing) === matterId);
-  if (!thing) return { outcome: 'not_waiting' };
+  // Nothing is missing any more: the reply to this answer was lost, or somebody else was faster.
+  if (!thing) return answered;
   if (thing.onlyHere && !fromThisComputer) {
     return { outcome: 'refused', status: 403, error: 'Only the person at the computer that runs FLUJO can answer this.' };
   }
-  const answered: AnswerOutcome = { outcome: 'answered', conversationId: matterId };
   if (action === 'let-rest') {
     await changeAtRest((atRest) => ({ ...atRest, [matterId]: thing.places }));
     return answered;

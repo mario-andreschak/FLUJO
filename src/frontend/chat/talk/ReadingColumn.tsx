@@ -16,6 +16,7 @@ import { farMessages } from './pageWindow';
 import { TalkContext, type TalkContextValue } from './talkContext';
 import { spokeBeforeEach } from './speaker';
 import { daysBetween, firstNewMessage, newMessagesAfter, orderOf, shownMessages } from './talkMarks';
+import { openWithout } from './stepGroups';
 import { createTalkScroll, messageElement, type TalkScroll } from './talkScroll';
 import { idsAround, turnsOf } from './turns';
 import { TurnView } from './TurnView';
@@ -113,7 +114,11 @@ export function ReadingColumn(props: ReadingColumnProps) {
       for (const { side, messageId } of scroll.current!.wishes()) read[side](messageId);
       if (current.pages.length < 2 || scroll.current!.isSelecting()) return;
       const far = farMessages(current.pages, shown, scroll.current!.messagesInView());
-      if (far.size) current.onLetGo(far);
+      if (!far.size) return;
+      const { opens, forgets } = openWithout(far, shown, current.unfolded);
+      if (opens.length) current.onUnfold(opens, true);
+      if (forgets.length) current.onUnfold(forgets, false);
+      current.onLetGo(far);
     };
     const created = createTalkScroll(scroller.current!, content.current!, {
       hasEnd: () => latest.current.hasEnd,
@@ -171,9 +176,9 @@ export function ReadingColumn(props: ReadingColumnProps) {
 
   const talk = useMemo<TalkContextValue>(() => ({
     unfolded, shownWork, folder, helpers, editor, readAloud, copied, onlyForward, meeting, renderSlot, renderStep, onReadHelper, onAction,
-    onUnfold(id, isOpen) {
+    onUnfold(ids, isOpen) {
       scroll.current?.hold();
-      onUnfold(id, isOpen);
+      onUnfold(ids, isOpen);
     },
   }), [
     unfolded, shownWork, folder, helpers, editor, readAloud, copied, onlyForward, meeting, renderSlot, renderStep, onReadHelper, onAction,

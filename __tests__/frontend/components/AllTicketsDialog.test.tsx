@@ -207,8 +207,9 @@ describe('AllTicketsDialog', () => {
   describe('with more tickets than the server gives at once', () => {
     const many = Array.from({ length: 195 }, (_, at) => ({ id: `t${at}`, message: `ticket ${at}`, labels: [], status: 'open', createdAt: 195 - at, updatedAt: 1 }));
     let atTheEnd: () => void;
+    let kept = many;
     beforeEach(() => {
-      let kept = many;
+      kept = many;
       listTickets.mockImplementation(async ({ offset = 0, limit }: { offset?: number; limit: number }) => (
         { items: kept.slice(offset, offset + limit), total: kept.length, hasMore: offset + limit < kept.length }
       ));
@@ -231,6 +232,14 @@ describe('AllTicketsDialog', () => {
       await act(async () => atTheEnd());
       expect(await screen.findByText('ticket 194')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'ui.showMore' })).toBeNull();
+    });
+
+    it('leaves none out when others delete some meanwhile', async () => {
+      await screen.findByText('ticket 99');
+      kept = many.slice(10);
+      await act(async () => atTheEnd());
+      expect(await screen.findByText('ticket 194')).toBeInTheDocument();
+      expect(screen.getAllByText(/^ticket \d+$/)).toHaveLength(185);
     });
 
     it('goes on after a part did not come', async () => {

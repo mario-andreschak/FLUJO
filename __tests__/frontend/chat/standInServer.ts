@@ -1247,8 +1247,9 @@ export class StandInDevice {
         if (place) this.places.set(chat, { chat, ...place });
         else this.places.delete(chat);
       }),
-      putOpened: (chat, parts) => later(() => {
-        this.opened.set(chat, { chat, parts: [...parts] });
+      putOpened: (chat, changed, isOpen) => later(() => {
+        const before = this.opened.get(chat)?.parts.filter(part => !changed.includes(part)) ?? [];
+        this.opened.set(chat, { chat, parts: [...before, ...(isOpen ? changed : [])] });
       }),
       forgetChats: (ids, deletedAt) => later(() => {
         for (const id of ids) {

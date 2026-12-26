@@ -44,11 +44,17 @@ const PART = 100;
 
 type StatusFilter = 'all' | TicketStatus;
 
-/** Reads on after `known` until there are `upTo` tickets or no more. */
-async function readOnAfter(known: Ticket[], upTo: number, query: TicketQuery): Promise<{ items: Ticket[]; total: number }> {
-  const found = new Map(known.map((ticket) => [ticket.id, ticket]));
-  for (let offset = known.length; ; offset += PART) {
+interface ShownTickets {
+  items: Ticket[];
+  total: number;
+}
+
+/** Reads on after `known` until there are `upTo` tickets or no more. When others came or went meanwhile, all are read again. */
+async function readOnAfter(known: ShownTickets, upTo: number, query: TicketQuery): Promise<ShownTickets> {
+  const found = new Map(known.items.map((ticket) => [ticket.id, ticket]));
+  for (let offset = known.items.length; ; offset += PART) {
     const page = await ticketService.listTickets({ ...query, limit: PART, offset });
+    if (known.items.length && page && page.total !== known.total) return readOnAfter(none, upTo, query);
     // Defensive: a degraded/stubbed API may answer without a usable `items`
     // array; the dialog must render empty rather than throw (#379).
     for (const ticket of Array.isArray(page?.items) ? page.items : []) found.set(ticket.id, ticket);
@@ -56,6 +62,8 @@ async function readOnAfter(known: Ticket[], upTo: number, query: TicketQuery): P
     if (offset + PART >= upTo) return { items: [...found.values()], total: page.total };
   }
 }
+
+const none: ShownTickets = { items: [], total: 0 };
 
 export interface AllTicketsDialogProps extends Pick<TicketCardProps, 'onAsk'> {
   open: boolean;
@@ -68,8 +76,10 @@ export interface AllTicketsDialogProps extends Pick<TicketCardProps, 'onAsk'> {
 /** Full ticket list with search, status/label filters, multi-select and bulk delete. */
 export function AllTicketsDialog({ open, initialLabel, onAsk, onClose, onChanged }: AllTicketsDialogProps) {
   const { t, locale } = useI18n();
-  const [{ items, total }, setPage] = useState<{ items: Ticket[]; total: number }>({ items: [], total: 0 });
+  const [page, setPage] = useState(none);
+  const { items, total } = page;
   const [isReading, setReading] = useState(false);
+  const [isSelectingAll, setSelectingAll] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<StatusFilter>('all');
@@ -85,48 +95,50 @@ export function AllTicketsDialog({ open, initialLabel, onAsk, onClose, onChanged
   const filters = useLatest({ status, search, label, locale, t });
   const latestLoad = useRef(0);
   const shown = useLatest(items);
-  const read = useCallback((known: Ticket[], upTo: number): Promise<Ticket[] | undefined> => {
+  const read = useCallback((known: ShownTickets, upTo: number): Promise<Ticket[] | undefined> => {
     const request = ++latestLoad.current;
     const query = filters.current;
     return readOnAfter(known, upTo, {
       ...(query.status === 'all' ? {} : { status: query.status }),
       ...(query.search.trim() ? { search: query.search.trim(), locale: query.locale } : {}),
       ...(query.label ? { label: query.label } : {}),
-    }).then((page) => {
+    }).then((found) => {
       if (request !== latestLoad.current) return undefined;
-      setPage(page);
+      setPage(found);
       // A ticket the filter now hides is no longer selected, so it is never
       // deleted unseen (#1554).
-      const found = new Set(page.items.map((ticket) => ticket.id));
-      setSelected((current) => current.filter((id) => found.has(id)));
+      const ids = new Set(found.items.map((ticket) => ticket.id));
+      setSelected((current) => current.filter((id) => ids.has(id)));
       setError(null);
       setReading(false);
-      return page.items;
+      return found.items;
     }).catch((loadError) => {
       if (request !== latestLoad.current) return undefined;
       log.warn('Failed to load tickets', loadError);
-      if (!known.length) setPage({ items: [], total: 0 });
+      if (!known.items.length) setPage(none);
       setError(query.t('tickets.toast.loadFailed'));
       setReading(false);
       return undefined;
     });
   }, [filters]);
-  const load = useCallback(() => read([], Math.max(PART, shown.current.length)), [read, shown]);
+  const load = useCallback(() => read(none, Math.max(PART, shown.current.length)), [read, shown]);
   const rest = total - items.length;
   const readOn = (upTo: number) => {
     setReading(true);
-    return read(items, upTo);
+    return read(page, upTo);
   };
   const more = () => void readOn(items.length + 1);
   const moreRef = useMoreOnScroll(rest > 0 && !isReading && !error ? more : null);
   const selectAll = async () => {
+    setSelectingAll(true);
     const all = rest > 0 ? await readOn(Infinity) : items;
+    setSelectingAll(false);
     if (all) setSelected(all.map((ticket) => ticket.id));
   };
 
   useEffect(() => {
     if (!open) return;
-    void read([], PART);
+    void read(none, PART);
   }, [open, read, status, search, label, locale]);
 
   useResetOnChange(open, (isOpen) => {
@@ -240,7 +252,7 @@ export function AllTicketsDialog({ open, initialLabel, onAsk, onClose, onChanged
                   <Checkbox
                     size="small"
                     checked={allSelected}
-                    indeterminate={visibleSelected.length > 0 && !allSelected}
+                    indeterminate={isSelectingAll || (visibleSelected.length > 0 && !allSelected)}
                     onChange={(event) => { if (event.target.checked) void selectAll(); else setSelected([]); }}
                   />
                 }

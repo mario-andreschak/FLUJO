@@ -1,5 +1,5 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
-import { act, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { shortenedResultNote } from '@/shared/fleetModels';
 import type { AnsweredBy } from '@/shared/types/chatPage';
 import type { AgentState } from '@/frontend/chat/api';
@@ -38,7 +38,7 @@ describe('a step of the talk', () => {
     await wait(42_000);
     expect(screen.getByRole('button', { name: /4[12] sec/ })).toBeTruthy();
     server.clockAhead = 0;
-    await wait(server.pingEvery);
+    await wait(2 * server.pingEvery);
   });
 
   it('leads to the page where its tool is tried, with what it got', async () => {
@@ -89,13 +89,34 @@ describe('steps of the same kind', () => {
     expect(screen.getByRole('button', { name: /5 steps/, expanded: false })).toBeTruthy();
   });
 
-  it('come together while the AI works, and one the person reads in stays open', async () => {
+  it('come together while the AI works, and leave the one alone that the person is at', async () => {
+    const page = await openTalk([asks('1'), ...reads.slice(0, 2)], on => on.startRun('chat'));
+    const step = screen.getByRole('button', { name: /^Read a\.ts/ });
+    act(() => step.focus());
+    fireEvent.click(step);
+    await wait();
+    const words = screen.getByText('the words of a');
+    for (const message of reads.slice(2, 6)) {
+      page.server.addMessage('chat', message);
+      await wait();
+      expect(document.activeElement).toBe(step);
+      expect(screen.getByText('the words of a')).toBe(words);
+    }
+    expect(screen.getByRole('button', { name: /^Read 2 files/, expanded: false })).toBeTruthy();
+    await page.reload();
+    expect(screen.getByRole('button', { name: /^Read 3 files/, expanded: true })).toBeTruthy();
+    expect(screen.getByText('the words of a')).toBeTruthy();
+  });
+
+  it('keep the one that is open in view, whatever else is done after it', async () => {
     const { server } = await openTalk([asks('1'), ...reads.slice(0, 2)], on => on.startRun('chat'));
     await click(/^Read a\.ts/);
-    server.addMessage('chat', reads[2]);
-    server.addMessage('chat', reads[3]);
+    ['write_file', 'run_command', 'read_file', 'write_file', 'run_command'].forEach((tool, at) => {
+      server.addMessage('chat', calls(`${2 * at + 10}`, `other${at}`, tool, { path: 'x.ts', command: 'npm test' }));
+      server.addMessage('chat', results(`${2 * at + 11}`, `other${at}`));
+    });
     await wait();
-    expect(screen.getByRole('button', { name: /^Read 2 files/, expanded: true })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /earlier step/ })).toBeTruthy();
     expect(screen.getByText('the words of a')).toBeTruthy();
   });
 

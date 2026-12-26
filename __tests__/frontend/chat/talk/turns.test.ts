@@ -347,7 +347,7 @@ describe('turns while the chat goes on', () => {
     expect(both.map(({ key, hasBegin, hasEnd }) => [key, hasBegin, hasEnd])).toEqual([[end.key, true, true]]);
     expect(facts(both[0])).toEqual(facts(whole));
     expect(both[0].parts.flatMap(part => part.kind === 'steps' ? part.gaps : [])).toEqual([{
-      at: 1, steps: 1, fromAbove: { side: 'after', messageId: '2' }, fromBelow: { side: 'before', messageId: '6' },
+      at: 1, steps: 1, fromAbove: { side: 'after', messageId: '2' }, fromBelow: { side: 'before', messageId: '6' }, beside: [['1', '2'], ['6', '8']],
     }]);
     expect(turnsOf([cut(0, 2)], undefined, [])[0].gapAfter).toEqual({ fromAbove: { side: 'around', messageId: '8' } });
   });
