@@ -8,7 +8,13 @@ import path from 'node:path';
 import { NextRequest } from 'next/server';
 import { GET as status } from '@/app/api/encryption/secure/route';
 import { POST as ask } from '@/app/v1/chat/completions/route';
+import { GET as listAgents } from '@/app/api/flow/route';
+import { GET as listModels } from '@/app/api/model/route';
+import { GET as whatNeedsMe } from '@/app/api/needs-you/route';
+import { GET as listProjects } from '@/app/api/projects/route';
+import { GET as listTickets } from '@/app/api/tickets/route';
 import { GET as listChats } from '@/app/v1/chat/conversations/list/route';
+import { GET as listMeetings } from '@/app/v1/meetings/route';
 import { createAccountSession } from '@/backend/services/accounts/sessions';
 import { mutateAccounts } from '@/backend/services/accounts/store';
 import { initializeEncryption } from '@/utils/encryption/secure';
@@ -50,6 +56,14 @@ it('lets a person who signed in read the chats, and nothing use the keys', async
   expect(list.status).toBe(200);
   const answer = await ask(await request(ids.ben, '/v1/chat/completions', { model: 'flow-x', messages: [] }));
   expect(answer.status).toBe(423);
+});
+
+it.each([
+  ['/api/flow', listAgents], ['/api/model', listModels], ['/api/needs-you', whatNeedsMe], ['/api/projects', listProjects],
+  ['/api/tickets', listTickets], ['/v1/meetings', listMeetings],
+])('shows what stands beside the chats meanwhile: %s', async (address, read) => {
+  expect((await read(await request(ids.ben, address))).status).toBe(200);
+  expect((await read(await request(undefined, address))).status).not.toBe(200);
 });
 
 it('stays closed where nobody signs in', async () => {

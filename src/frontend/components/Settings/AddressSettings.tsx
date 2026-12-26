@@ -21,7 +21,7 @@ export default function AddressSettings() {
     <WhenRead from={reading}>
       {({ configured, isWindows, start: { port, given, waiting } }) => (
         <>
-          <Typography sx={{ overflowWrap: 'anywhere' }}>{t('settings.address.now', { address: `http://localhost:${port}` })}</Typography>
+          <Typography sx={{ overflowWrap: 'anywhere', mb: 1.5 }}>{t('settings.address.now', { address: `http://localhost:${port}` })}</Typography>
           {given.includes(PORT) ? <Typography color="textSecondary">{t('settings.setByAdministrator')}</Typography> : (
             <TextRow
               name={PORT}
