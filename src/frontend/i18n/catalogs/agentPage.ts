@@ -151,7 +151,7 @@ export const agentPageMessageRows = {
   'agentPage.task.deletedNote': ['“{title}” was deleted', 'Se ha eliminado «{title}»', '„{title}“ wurde gelöscht', '« {title} » a été supprimé', '“{title}” è stato eliminato', '“{title}” foi excluído', '已删除“{title}”'],
   'agentPage.task.what': ['What is to be done?', '¿Qué hay que hacer?', 'Was ist zu tun?', 'Que faut-il faire ?', 'Cosa c’è da fare?', 'O que deve ser feito?', '要做什么？'],
   'agentPage.task.needsName': ['A task needs a name.', 'Una tarea necesita un nombre.', 'Eine Aufgabe braucht einen Namen.', 'Une tâche a besoin d’un nom.', 'Un’attività ha bisogno di un nome.', 'Uma tarefa precisa de um nome.', '任务需要一个名称。'],
-  'agentPage.task.about': ['Details', 'Detalles', 'Einzelheiten', 'Détails', 'Dettagli', 'Detalhes', '详情'],
+  'agentPage.task.about': ['Details', 'Detalles', 'Details', 'Détails', 'Dettagli', 'Detalhes', '详情'],
   'agentPage.task.next': ['Next step', 'Siguiente paso', 'Nächster Schritt', 'Prochaine étape', 'Prossimo passo', 'Próximo passo', '下一步'],
   'agentPage.task.deadline': ['Due', 'Fecha límite', 'Fällig am', 'Échéance', 'Scadenza', 'Prazo', '截止日期'],
   'agentPage.task.waitsForGoal': ['Goes on when you continue the goal', 'Seguirá cuando continúes el objetivo', 'Geht weiter, wenn du das Ziel fortsetzt', 'Reprend quand vous poursuivez l’objectif', 'Riprende quando continui l’obiettivo', 'Continua quando você retomar o objetivo', '继续目标后，这项工作会接着进行'],

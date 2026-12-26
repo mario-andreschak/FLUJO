@@ -149,7 +149,7 @@ export const sharedMessageRows = {
   'ui.list.folder': ['Put in a folder…', 'Poner en una carpeta…', 'In einen Ordner legen…', 'Mettre dans un dossier…', 'Metti in una cartella…', 'Colocar em uma pasta…', '放入文件夹…'],
   'ui.list.duplicate': ['Duplicate', 'Duplicar', 'Duplizieren', 'Dupliquer', 'Duplica', 'Duplicar', '复制一份'],
   'ui.list.delete': ['Delete', 'Eliminar', 'Löschen', 'Supprimer', 'Elimina', 'Excluir', '删除'],
-  'ui.details': ['Details', 'Detalles', 'Einzelheiten', 'Détails', 'Dettagli', 'Detalhes', '详细信息'],
+  'ui.details': ['Details', 'Detalles', 'Details', 'Détails', 'Dettagli', 'Detalhes', '详细信息'],
   'ui.back': ['Back', 'Atrás', 'Zurück', 'Retour', 'Indietro', 'Voltar', '返回'],
   'ui.picture.enlarge': ['{name}: show in full size', '{name}: ver a tamaño completo', '{name}: groß anzeigen', '{name} : afficher en grand', '{name}: mostra a schermo intero', '{name}: ver em tamanho grande', '{name}：全屏查看'],
   'ui.picture.download': ['Download', 'Descargar', 'Herunterladen', 'Télécharger', 'Scarica', 'Baixar', '下载'],

@@ -45,6 +45,7 @@ const RETIRED: Record<SupportedLocale, readonly RetiredWord[]> = {
     { word: /Flotte|\bPeers?\b|Instanz|Maschine/i, use: 'Rechner, or dieses FLUJO' },
     { word: /KI-(?:Verbindung|Einrichtung)/i, use: 'KI-Modell' },
     { word: /Statistik/i, use: 'Verbrauch' },
+    { word: /Einzelheiten/i, use: 'Details' },
     { word: /Host-Zugriff/i, use: 'darf diesen Computer benutzen' },
   ],
   fr: [
