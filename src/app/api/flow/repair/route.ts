@@ -7,6 +7,7 @@ import { autoRepairFlow } from '@/utils/shared/flowAutoRepair';
 import { Flow } from '@/shared/types/flow';
 import { json } from '../_helpers';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/flow/repair/route');
 
@@ -63,7 +64,7 @@ async function POST_handler(request: NextRequest) {
         allowInstall: body.allowInstall === true,
       });
       if (!result.success) {
-        return json({ error: result.error }, result.statusCode);
+        return json(refusalOf(result), result.statusCode);
       }
       return json(
         {

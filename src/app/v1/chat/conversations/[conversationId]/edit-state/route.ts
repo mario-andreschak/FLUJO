@@ -11,6 +11,7 @@ import { loadConversationState } from '@/backend/execution/flow/loadConversation
 import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { StorageKey } from '@/shared/types/storage';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { refusal } from '@/shared/refusal';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/edit-state/route');
 
@@ -50,7 +51,7 @@ async function PATCH_handler(
     const sharedState = await loadConversationState(conversationId);
 
     if (!sharedState) {
-      return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+      return NextResponse.json(refusal('chat-gone', 'Conversation not found'), { status: 404 });
     }
     if (isPersonaOwnedConversationState(sharedState)) {
       const personaNotLocal = assertLocalRequest(request);
@@ -58,7 +59,7 @@ async function PATCH_handler(
     }
     if (isAnsweredByPersona(sharedState)) {
       return NextResponse.json(
-        { error: 'Persona-owned conversation controls require the Persona dispatcher.' },
+        refusal('agent-keeps-chat', 'Persona-owned conversation controls require the Persona dispatcher.'),
         { status: 409 },
       );
     }
@@ -76,7 +77,7 @@ async function PATCH_handler(
     if (typeof body.messageId === 'string' && typeof body.content === 'string') {
       const messageIndex = sharedState.messages.findIndex((message) => message.id === body.messageId);
       if (messageIndex < 0) {
-        return NextResponse.json({ error: `Message ${body.messageId} not found` }, { status: 404 });
+        return NextResponse.json(refusal('message-gone', `Message ${body.messageId} not found`), { status: 404 });
       }
       const message = { ...sharedState.messages[messageIndex], content: body.content };
       sharedState.messages[messageIndex] = message;

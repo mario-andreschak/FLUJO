@@ -2,6 +2,7 @@ import { TEAM_ROLES, type TeamRole } from '@/shared/types/accounts';
 import type {
   ApiResult, ApiToken, Loaded, PeopleList, Person, TeamCandidate, TeamMemberRow, TeamName, TeamRow, TeamsList,
 } from './types';
+import { RequestError } from '@/frontend/utils/request';
 
 export async function callApi(url: string, method: string, body: unknown, signal: AbortSignal): Promise<ApiResult> {
   const response = await fetch(url, {
@@ -22,7 +23,7 @@ export async function callApi(url: string, method: string, body: unknown, signal
     ok: response.ok,
     status: response.status,
     body: parsed,
-    error: typeof parsed.error === 'string' && parsed.error ? parsed.error : null,
+    error: response.ok ? null : new RequestError(parsed, response.status).message,
     code: typeof parsed.code === 'string' ? parsed.code : null,
   };
 }

@@ -1,4 +1,5 @@
 import type { FleetErrorText } from '@/shared/fleetModels';
+import type { Refusal } from '@/shared/refusal';
 import { Model } from './model';
 import OpenAI from 'openai';
 import type { ModelMediaPart } from './media';
@@ -6,9 +7,8 @@ import type { ModelMediaPart } from './media';
 /**
  * Base response interface for model service operations
  */
-export interface ModelServiceResponse {
+export interface ModelServiceResponse extends Partial<Refusal> {
   success: boolean;
-  error?: string;
 }
 
 /**

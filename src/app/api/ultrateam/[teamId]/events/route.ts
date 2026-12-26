@@ -4,6 +4,7 @@ import { loadUltrateam, pageUltrateamEvents, readEventsLimit } from '@/backend/s
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { answerUltrateamError } from '../../_answer';
+import { refusal } from '@/shared/refusal';
 
 export const runtime = 'nodejs';
 
@@ -21,7 +22,7 @@ async function GET_handler(request: Request, { params }: Params) {
   if (notLocal) return notLocal;
   const { teamId } = await params;
   if (!TEAM_ID.test(teamId ?? '')) return NextResponse.json({ error: 'Invalid teamId' }, { status: 400 });
-  if (!await loadUltrateam(teamId)) return NextResponse.json({ error: 'There is no such team.' }, { status: 404 });
+  if (!await loadUltrateam(teamId)) return NextResponse.json(refusal('team-gone', 'There is no such team.'), { status: 404 });
   const query = new URL(request.url).searchParams;
   try {
     const page = await pageUltrateamEvents(teamId, { after: query.get('after'), limit: readEventsLimit(query.get('limit')) });

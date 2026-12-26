@@ -8,7 +8,8 @@ import { joinBeside, PAGE_SIZE } from '../store/messagePages';
 import { useChatActions } from '../store/react';
 import type { TalkForDetails, WorkTurn } from './types';
 import { useDoing } from './useDoing';
-import { useLiveCopy, wordsOf, type ServerCopy } from './useServerCopy';
+import { useLiveCopy, type ServerCopy } from './useServerCopy';
+import { reasonOf } from '@/frontend/utils/request';
 
 export interface Work {
   copy: ServerCopy<ChatContent>;
@@ -66,7 +67,7 @@ export function useWork(chatId: string, { createWorkReader }: TalkForDetails): W
       const now = await reader.current!.add(
         () => readMessages(chatId, { before: oldest, limit: PAGE_SIZE }),
         (content, page) => ({ ...content, pages: joinBeside(content.pages, oldest, 'before', page) }),
-        error => setTrouble(error === undefined ? undefined : wordsOf(error)),
+        error => setTrouble(error === undefined ? undefined : reasonOf(error)),
       );
       isEnough = until === undefined || requestsIn(now) > had;
       before = now.pages[0]?.before;

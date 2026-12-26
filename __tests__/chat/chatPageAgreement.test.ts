@@ -73,7 +73,7 @@ describe.each([['the stand-in', standIn], ['FLUJO', flujo]] as const)('%s keeps 
   const ends = () => waitUntil(async () => (await open()).run === undefined, { waitingFor: 'the end of the work' });
   const works = () => waitUntil(async () => (await open()).run !== undefined, { waitingFor: 'the agent to work' });
   const refused = (work: Promise<unknown>, status: number, text = expect.any(String) as string) =>
-    expect(work).rejects.toMatchObject({ status, message: text });
+    expect(work).rejects.toMatchObject({ status, words: text });
 
   /** A new chat whose agent works on its first message. */
   async function begin(): Promise<void> {

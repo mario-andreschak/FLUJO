@@ -43,6 +43,7 @@ import {
 } from './lifecycleCoordinator';
 import { forgetRetiringServer, keepRetiringServer, retiringServerConfig } from './retiringServers';
 import { bundledWorkloadEndsWithin } from './trustedHost';
+import { refusal } from '@/shared/refusal';
 
 const log = createLogger('backend/services/mcp/mcpLeasePool');
 
@@ -270,7 +271,7 @@ export async function acquireLease(
   if (await backend.isServerDisabled(serverName)) {
     return {
       success: false,
-      error: `Server '${serverName}' is disabled. Enable it on the MCP page to use it.`,
+      ...refusal('app-off', `Server '${serverName}' is disabled. Enable it on the MCP page to use it.`, { name: serverName }),
     };
   }
 

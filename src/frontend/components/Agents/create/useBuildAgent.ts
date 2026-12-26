@@ -4,6 +4,7 @@ import { startVisualGeneration } from '@/frontend/services/flow/visualGeneration
 import { useLatest } from '@/frontend/hooks/useLatest';
 import type { Flow } from '@/shared/types/flow';
 import { DEFAULT_VISUAL_GENERATION_DEPTH, type VisualGenerationEvent } from '@/shared/types/flow/visualGeneration';
+import { reasonOf } from '@/frontend/utils/request';
 
 export interface AgentWish {
   text: string;
@@ -42,7 +43,7 @@ export function useBuildAgent(onBuilt: (agent: Flow) => void) {
       setBuilding({ isBusy: false, steps: [] });
       done.current(flow);
     } catch (error) {
-      setBuilding(now => ({ ...now, isBusy: false, failed: stopper.signal.aborted ? undefined : error instanceof Error ? error.message : String(error) }));
+      setBuilding(now => ({ ...now, isBusy: false, failed: stopper.signal.aborted ? undefined : reasonOf(error) }));
     }
   };
   return { ...building, build, stop: () => controller?.abort() };

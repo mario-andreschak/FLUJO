@@ -6,6 +6,7 @@ import {
   BehaviorProposalConflictError,
   BehaviorProposalNotFoundError,
 } from '@/backend/services/enduringAgents';
+import { refusalOf } from '@/shared/refusal';
 
 export function personaImprovementErrorResponse(error: unknown): NextResponse | null {
   if (error instanceof ZodError || error instanceof TypeError) {
@@ -18,7 +19,7 @@ export function personaImprovementErrorResponse(error: unknown): NextResponse | 
     error instanceof BehaviorLearningPolicyError
     || error instanceof BehaviorProposalConflictError
   ) {
-    return NextResponse.json({ error: error.message }, { status: 409 });
+    return NextResponse.json(refusalOf(error), { status: 409 });
   }
   return null;
 }

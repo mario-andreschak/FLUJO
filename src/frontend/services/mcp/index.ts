@@ -36,8 +36,8 @@ const installationOf = (serverName: string) => `/api/mcp/servers/${encodeURIComp
 async function askInstallation(address: string, method: 'POST' | 'DELETE', body?: object): Promise<{ name: string } | InstallationRefusal> {
   try {
     const response = await fetch(address, { method, headers: { 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
-    const answer = await response.json() as { name?: string; error?: string; code?: string };
-    return response.ok ? { name: answer.name ?? '' } : { error: answer.error ?? '', hostAccessRequired: answer.code === 'HOST_ACCESS_REQUIRED' };
+    const answer = await response.json() as { name?: string; code?: string };
+    return response.ok ? { name: answer.name ?? '' } : { error: new RequestError(answer, response.status).message, hostAccessRequired: answer.code === 'HOST_ACCESS_REQUIRED' };
   } catch {
     return { error: '', hostAccessRequired: false };
   }
@@ -50,6 +50,7 @@ import {
   type StreamingToolCallOptions,
   type StreamingToolResult,
 } from './streamingToolCall';
+import { reasonOf, RequestError } from '@/frontend/utils/request';
 
 // Create a logger instance for this file
 const log = createLogger('frontend/services/mcp/index');
@@ -80,7 +81,7 @@ class MCPService {
       const data = await response.json();
 
       if (!response.ok || (data && data.error)) {
-        const error = (data && data.error) || 'Failed to load server configs';
+        const error = new RequestError(data, response.status).message;
         log.warn('Failed to load server configs:', error);
         return { error };
       }
@@ -89,7 +90,7 @@ class MCPService {
       return data;
     } catch (error) {
       log.warn('Failed to load server configs:', error);
-      return { error: 'Failed to load server configs' };
+      return { error: reasonOf(error) };
     }
   }
 
@@ -105,10 +106,10 @@ class MCPService {
     try {
       const response = await fetch(`/api/mcp/servers/${encodeURIComponent(serverName)}/events`);
       const data = await response.json() as { supported?: boolean; channel?: boolean; events?: McpEventEntry[]; error?: unknown };
-      return { supported: data.supported === true, channel: data.channel === true, events: data.events ?? [], ...(data.error ? { error: String(data.error) } : {}) };
+      return { supported: data.supported === true, channel: data.channel === true, events: data.events ?? [], ...(data.error ? { error: new RequestError(data, response.status).message } : {}) };
     } catch (error) {
       log.warn(`Failed to list events for ${serverName}`, error);
-      return { supported: false, channel: false, events: [], error: String(error) };
+      return { supported: false, channel: false, events: [], error: reasonOf(error) };
     }
   }
 
@@ -154,7 +155,7 @@ class MCPService {
       log.warn(`Failed to list tools for server ${serverName}:`, error);
       return { 
         tools: [], 
-        error: `Failed to list tools: ${error instanceof Error ? error.message : 'Unknown error'}`
+        error: reasonOf(error)
       };
     }
   }
@@ -219,7 +220,7 @@ class MCPService {
       return {
         resources: [],
         resourceTemplates: [],
-        error: `Failed to list resources: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        error: reasonOf(error),
       };
     }
   }
@@ -235,7 +236,7 @@ class MCPService {
       return await response.json();
     } catch (error) {
       log.warn(`Failed to read resource ${uri} on server ${serverName}:`, error);
-      return { success: false, error: `Failed to read resource` };
+      return { success: false, error: reasonOf(error) };
     }
   }
 
@@ -257,7 +258,7 @@ class MCPService {
           skills: [],
           serverName,
           availability: 'available',
-          error: data.error || 'Failed to list MCP Skills.',
+          error: new RequestError(data, response.status).message,
         };
       }
       if (cursor === undefined && !data.error) {
@@ -270,7 +271,7 @@ class MCPService {
         skills: [],
         serverName,
         availability: 'available',
-        error: error instanceof Error ? error.message : 'Failed to list MCP Skills.',
+        error: reasonOf(error),
       };
     }
   }
@@ -344,7 +345,7 @@ class MCPService {
 
       if (data.error) {
         log.warn(`Error listing prompts for server ${serverName}:`, data.error);
-        return { prompts: [], error: data.error };
+        return { prompts: [], error: new RequestError(data, response.status).message };
       }
 
       const prompts = Array.isArray(data.prompts) ? data.prompts : [];
@@ -354,7 +355,7 @@ class MCPService {
       log.warn(`Failed to list prompts for server ${serverName}:`, error);
       return {
         prompts: [],
-        error: `Failed to list prompts: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        error: reasonOf(error),
       };
     }
   }
@@ -533,7 +534,7 @@ class MCPService {
       log.warn(`Failed to update server config for ${serverName}:`, data.error);
       return {
         success: false,
-        error: data.error ?? '',
+        error: new RequestError(data, response.status).message,
         isRefused: isNoAnswer({ status: response.status }),
         isGone: response.status === 404,
         hostAccessRequired: data.code === 'HOST_ACCESS_REQUIRED',
@@ -561,7 +562,7 @@ class MCPService {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
         log.warn(`Failed to create server config for ${config.name}:`, data.error);
-        return { success: false, hostAccessRequired: data.code === 'HOST_ACCESS_REQUIRED', error: data.error };
+        return { success: false, hostAccessRequired: data.code === 'HOST_ACCESS_REQUIRED', error: new RequestError(data, response.status).message };
       }
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('flujo:mcp-server-config-changed', {
@@ -605,7 +606,7 @@ class MCPService {
       log.warn(`Failed to test connection for ${config.name}:`, error);
       return {
         success: false,
-        error: `Failed to reach the FLUJO backend to run the connection test: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        error: reasonOf(error),
       };
     }
   }
@@ -633,7 +634,7 @@ class MCPService {
       log.warn(`Failed to get status for server ${serverName}:`, error);
       return { 
         status: 'error', 
-        message: `Failed to get server status: ${error instanceof Error ? error.message : 'Unknown error'}`
+        message: reasonOf(error)
       };
     }
   }
@@ -646,12 +647,12 @@ class MCPService {
       const response = await fetch(`/api/mcp/servers/${encodeURIComponent(serverName)}`, {
         method: 'DELETE',
       });
-      const body = await response.json().catch(() => ({})) as { error?: string; deleted?: DeletedSummary };
+      const body = await response.json().catch(() => ({})) as { deleted?: DeletedSummary };
       if (response.ok) return { status: 'deleted', deleted: body.deleted };
-      return { status: 'failed', error: body.error || `Failed to delete server config (${response.status})` };
+      return { status: 'failed', error: new RequestError(body, response.status).message };
     } catch (error) {
       log.warn(`Failed to delete server config for ${serverName}:`, error);
-      return { status: 'failed', error: 'Failed to delete server config' };
+      return { status: 'failed', error: reasonOf(error) };
     }
   }
 
@@ -671,10 +672,10 @@ class MCPService {
     try {
       const response = await fetch(`/api/mcp/servers/${encodeURIComponent(serverName)}/restart`, { method: 'POST' });
       const answer = await response.json() as { success?: boolean; error?: string };
-      return answer.success ? { success: true } : { error: answer.error || `${serverName} did not start.` };
+      return answer.success ? { success: true } : { error: new RequestError(answer, response.status).message };
     } catch (error) {
       log.warn(`Failed to restart server ${serverName}:`, error);
-      return { error: error instanceof Error ? error.message : `${serverName} did not start.` };
+      return { error: reasonOf(error) };
     }
   }
 
@@ -735,7 +736,7 @@ class MCPService {
       });
       return await response.json() as ResolvedSource;
     } catch (error) {
-      return { error: error instanceof Error ? error.message : String(error) };
+      return { error: reasonOf(error) };
     }
   }
 

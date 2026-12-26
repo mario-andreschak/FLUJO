@@ -32,6 +32,7 @@ import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { answerPendingInput, type PersonAnswer } from '@/backend/services/pendingInputs/answerPendingInput';
 import { approvalsOf } from '@/backend/services/pendingInputs/openMatters';
+import { refusal, refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/respond/route');
 
@@ -172,7 +173,7 @@ async function POST_handler(
   }
   if (responseState?.personaArchived) {
     return NextResponse.json(
-      { error: 'An anonymized Persona archive is read-only.' },
+      refusal('agent-deleted-chat', 'An anonymized Persona archive is read-only.'),
       { status: 409 },
     );
   }
@@ -194,7 +195,7 @@ async function POST_handler(
 
   const given = personAnswerOf(requestBody)!;
   const answered = await answerPendingInput(conversationId, given.inputId, given.answer);
-  if (answered.outcome === 'refused') return NextResponse.json({ error: answered.error }, { status: answered.status });
+  if (answered.outcome === 'refused') return NextResponse.json(refusalOf(answered), { status: answered.status });
   if (answered.outcome === 'answered') {
     const state = await loadConversationState(conversationId);
     const remaining = approvalsOf(conversationId, state);
@@ -208,7 +209,7 @@ async function POST_handler(
       ...(remaining.length > 0 ? { pendingToolCalls: remaining } : chatIsDone ? { chat_status: chatStatus } : {}),
     });
   }
-  if (given.answer.kind !== 'approval') return NextResponse.json({ error: 'This chat no longer waits for this answer.' }, { status: 404 });
+  if (given.answer.kind !== 'approval') return NextResponse.json(refusal('answered-already', 'This chat no longer waits for this answer.'), { status: 404 });
 
   const { action, toolCallId, human } = requestBody as { action: 'approve' | 'reject'; toolCallId: string; human?: HumanAnswer };
   const { said } = given.answer;
@@ -226,7 +227,7 @@ async function POST_handler(
     // 2. Validate state
     if (!sharedState) {
       log.warn(`Conversation state not found`, { requestId, conversationId });
-      return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+      return NextResponse.json(refusal('chat-gone', 'Conversation not found'), { status: 404 });
     }
     if (isPersonaOwnedConversationState(sharedState)) {
       const notLoopback = assertLocalRequest(request, { strictLoopback: true });
@@ -234,7 +235,7 @@ async function POST_handler(
     }
     if (sharedState.personaArchived) {
       return NextResponse.json(
-        { error: 'An anonymized Persona archive is read-only.' },
+        refusal('agent-deleted-chat', 'An anonymized Persona archive is read-only.'),
         { status: 409 },
       );
     }
@@ -246,7 +247,7 @@ async function POST_handler(
 
     if (sharedState.status !== 'awaiting_tool_approval' || !sharedState.pendingToolCalls) {
       log.warn(`Conversation is not awaiting tool approval`, { requestId, conversationId, status: sharedState.status });
-      return NextResponse.json({ error: 'Conversation is not awaiting tool approval' }, { status: 400 });
+      return NextResponse.json(refusal('answered-already', 'Conversation is not awaiting tool approval'), { status: 400 });
     }
 
     // A sub-flow's Human step that this run only shows: answer it where it was asked.
@@ -257,7 +258,7 @@ async function POST_handler(
         conversationId: delegated.conversationId, fromThisComputer: assertLocalRequest(request, { strictLoopback: true }) === null,
       });
       if (answered.kind === 'refused') {
-        return NextResponse.json({ error: answered.error, fieldErrors: answered.fieldErrors }, { status: answered.status });
+        return NextResponse.json({ ...refusalOf(answered), fieldErrors: answered.fieldErrors }, { status: answered.status });
       }
       continueAnsweredHumanTask(answered);
       return NextResponse.json({ status: 'running', conversation_id: conversationId, receipt: answered.receipt }, { status: 202 });
@@ -278,7 +279,7 @@ async function POST_handler(
       }
       const refused = refusedHumanStepAnswer(sharedState, toolCallId, action, humanContext);
       if (refused) {
-        return NextResponse.json({ error: refused.error, fieldErrors: refused.fieldErrors }, { status: refused.status });
+        return NextResponse.json({ ...refusalOf(refused), fieldErrors: refused.fieldErrors }, { status: refused.status });
       }
       // Approval decisions are intentionally limited to the persisted action and
       // target call. Persona resumes must not accept ambient policy overrides.
@@ -333,7 +334,7 @@ async function POST_handler(
       return NextResponse.json({ error: `Pending tool call with ID ${toolCallId} not found` }, { status: 404 });
     }
     if (decision.outcome === 'human_refused') {
-      return NextResponse.json({ error: decision.error, fieldErrors: decision.fieldErrors }, { status: decision.status });
+      return NextResponse.json({ ...refusalOf(decision), fieldErrors: decision.fieldErrors }, { status: decision.status });
     }
     const appendedMessages: FlujoChatMessage[] = decision.appendedMessages;
 

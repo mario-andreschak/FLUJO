@@ -16,6 +16,8 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { refusalOf } from '@/shared/refusal';
+import { brokeOff } from '@/app/api/_brokeOff';
 
 const log = createLogger('app/v1/personas/[personaId]/runtime-recovery/route');
 export const dynamic = 'force-dynamic';
@@ -53,7 +55,7 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
       return NextResponse.json({ error: 'Persona not found.' }, { status: 404 });
     }
     if (error instanceof PersonaRuntimeRecoveryConflictError) {
-      return NextResponse.json({ error: error.message }, { status: 409 });
+      return NextResponse.json(refusalOf(error), { status: 409 });
     }
     if (
       error instanceof PersonaRuntimeCorruptionError
@@ -65,7 +67,7 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
       );
     }
     log.error(`Failed to recover Persona runtime ${JSON.stringify(personaId)}`, error);
-    return NextResponse.json({ error: 'Failed to recover Persona runtime.' }, { status: 500 });
+    return brokeOff(error, 'Failed to recover Persona runtime.');
   }
 }
 

@@ -10,6 +10,7 @@ import {
 import { followChanges, followOnlyChanges } from '@/backend/services/changes/changeFeed';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
+import { refusal } from '@/shared/refusal';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,7 +38,7 @@ async function GET_handler(request: NextRequest) {
     return NextResponse.json({ error: 'The stream says changes only, or changes too.' }, { status: 400 });
   }
   if (chat !== undefined && (await openChats(viewer.personas)).isHidden(chat)) {
-    return NextResponse.json({ error: 'There is no such chat.' }, { status: 404 });
+    return NextResponse.json(refusal('chat-gone', 'There is no such chat.'), { status: 404 });
   }
   const release = executionStreamAdmission.reserve();
   if (!release) return executionStreamCapacityResponse();

@@ -4,6 +4,7 @@ import { readModelTurnSnapshotResponse } from '@/backend/execution/flow/modelTur
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { NextRequest, NextResponse } from 'next/server';
+import { refusal } from '@/shared/refusal';
 
 async function GET_handler(
   request: NextRequest,
@@ -16,7 +17,7 @@ async function GET_handler(
 
   const { conversationId, dispatchId } = await params;
   if (!(await loadConversationMetadataReadOnly(conversationId))) {
-    return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+    return NextResponse.json(refusal('chat-gone', 'Conversation not found'), { status: 404 });
   }
   const framed = request.nextUrl.searchParams.get('format') === 'chunks';
   const body = await readModelTurnSnapshotResponse(conversationId, dispatchId, request.signal, framed);

@@ -150,7 +150,7 @@ export const chatSlashMessageRows = {
   "chat.workflow.commandName": ["Command name", "Nombre del comando", "Befehlsname", "Nom de la commande", "Nome del comando", "Nome do comando", "命令名称"],
   "chat.workflow.commandNameHelp": ["Small letters, digits or dashes, e.g. review", "Minúsculas, cifras o guiones, p. ej. review", "Kleinbuchstaben, Ziffern oder Bindestriche, z. B. review", "Minuscules, chiffres ou tirets, p. ex. review", "Minuscole, cifre o trattini, es. review", "Minúsculas, dígitos ou hífens, ex. review", "小写字母、数字或连字符，例如 review"],
   "chat.workflow.save": ["Save", "Guardar", "Speichern", "Enregistrer", "Salva", "Salvar", "保存"],
-  "chat.workflow.failed": ["That did not work: {error}", "No funcionó: {error}", "Das hat nicht geklappt: {error}", "Cela n’a pas marché : {error}", "Non ha funzionato: {error}", "Não deu certo: {error}", "操作失败：{error}"],
+  'chat.workflow.failed': ['That did not work.', 'No funcionó.', 'Das hat nicht geklappt.', 'Cela n’a pas marché.', 'Non ha funzionato.', 'Não deu certo.', '操作失败。'],
   "chat.workflow.plan.script": ["Workflow script", "Script del flujo", "Workflow-Skript", "Script du workflow", "Script del workflow", "Script do workflow", "工作流脚本"],
   "chat.workflow.plan.showScript": ["Show script", "Mostrar script", "Skript zeigen", "Afficher le script", "Mostra script", "Mostrar script", "显示脚本"],
   "chat.workflow.plan.hideScript": ["Hide script", "Ocultar script", "Skript ausblenden", "Masquer le script", "Nascondi script", "Ocultar script", "隐藏脚本"],

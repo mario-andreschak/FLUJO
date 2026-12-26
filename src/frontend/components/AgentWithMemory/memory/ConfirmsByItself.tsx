@@ -7,13 +7,12 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useSavedValue } from '@/frontend/hooks/useSavedValue';
 import { personasService } from '@/frontend/services/personas';
 import { useAgentPage } from '../AgentContext';
-import { useSaveProblem } from '../useSaveProblem';
+import NotSaved from '@/frontend/components/shared/NotSaved';
 
 /** Holds for every agent with memory in this workspace, and says so. */
 export default function ConfirmsByItself() {
   const { t } = useI18n();
   const { id: agentId, change } = useAgentPage();
-  const saveProblem = useSaveProblem();
   const [stored, setStored] = useState<boolean | null>(null);
   const [unread, setUnread] = useState(false);
   const { value, change: choose, flush, failure } = useSavedValue(`${agentId}/confirms-by-itself`, stored ?? false, async (on: boolean) => {
@@ -45,7 +44,7 @@ export default function ConfirmsByItself() {
             }}
             slotProps={{ input: { id, 'aria-describedby': descriptionId } }}
           />
-          {failure ? <Typography role="alert" variant="body2" color="error">{saveProblem(failure)}</Typography> : null}
+          {failure ? <NotSaved cause={failure} /> : null}
         </>
       )}
     </SettingRow>

@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { MenuItem, Stack, Typography } from '@mui/material';
 import { nameOfModel } from '@/frontend/components/models/page/modelOrder';
-import { Field, MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
+import { Field, MainButton, QuietButton, Reason, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useIsShown } from '@/frontend/hooks/useIsShown';
 import { flowService } from '@/frontend/services/flow';
@@ -53,7 +53,7 @@ export default function ChangeWithAi({ isOpen, onClose }: { isOpen: boolean; onC
             {models.map(item => <MenuItem key={item.id} value={item.id}>{nameOfModel(item)}</MenuItem>)}
           </Field>
           <Toggle label={t('agentEdit.mayInstall')} help={t('agentEdit.mayInstall.help')} checked={mayInstall} onChange={setMayInstall} />
-          {typeof state === 'object' && <Typography role="alert" color="error" sx={{ overflowWrap: 'anywhere' }}>{t('agentEdit.changeWithAi.failed', { reason: state.failed })}</Typography>}
+          {typeof state === 'object' && <Typography component="div" role="alert" color="error" sx={{ overflowWrap: 'anywhere' }}><Reason says={t('agentEdit.changeWithAi.failed')}>{state.failed}</Reason></Typography>}
           <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
             <MainButton type="submit" loading={state === 'working'} disabled={!wish.trim()}>{t('agentEdit.changeWithAi.do')}</MainButton>
             <QuietButton onClick={onClose}>{t(state === 'working' ? 'ui.close' : 'common.cancel')}</QuietButton>

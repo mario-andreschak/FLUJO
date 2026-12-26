@@ -7,7 +7,7 @@ import type { FleetMachineView } from '@/shared/types/fleet';
 import type { UltrateamAction, UltrateamView } from '@/shared/types/ultrateam';
 import { actOnTeam, readEventsPage, readLinkedMachines, readTeam, type TeamMachine, type TeamPlace, type TeamRead } from './api';
 import { messagesOf, type MessageEvent } from './replay';
-import { errorText } from './teamText';
+import { reasonOf } from '@/frontend/utils/request';
 
 const WORKING_REFRESH_MS = 3_000;
 const RESTING_REFRESH_MS = 30_000;
@@ -59,7 +59,7 @@ function useTeamMessages(teamId: string, place: TeamPlace, status: UltrateamView
       }
       return true;
     } catch (error) {
-      if (turn === reading.current) setState((current) => ({ ...current, problem: errorText(error) }));
+      if (turn === reading.current) setState((current) => ({ ...current, problem: reasonOf(error) }));
       return false;
     }
   }, [teamId, place]);
@@ -97,7 +97,7 @@ function useLinkedMachines() {
     let isCurrent = true;
     void Promise.resolve().then(() => readLinkedMachines()).then(
       ({ thisMachineId, machines }) => { if (isCurrent) setLinked({ thisMachineId, list: machines, problem: null }); },
-      (error) => { if (isCurrent) setLinked({ list: [], problem: errorText(error) }); },
+      (error) => { if (isCurrent) setLinked({ list: [], problem: reasonOf(error) }); },
     );
     return () => { isCurrent = false; };
   }, []);
@@ -118,7 +118,7 @@ export function useTeam({ teamId, workspace, machineId, onChanged }: { teamId: s
 
   const load = useCallback(() => Promise.resolve().then(() => readTeam(teamId, place)).then(
     (next) => { setRead({ of: teamId, answer: next }); setReadProblem(null); return true; },
-    (error) => { setReadProblem(errorText(error)); return false; },
+    (error) => { setReadProblem(reasonOf(error)); return false; },
   ), [teamId, place]);
   useTeamChanges(teamId, place, team?.status, load);
   const { messages, problem: historyProblem } = useTeamMessages(teamId, place, team?.status);
@@ -133,10 +133,10 @@ export function useTeam({ teamId, workspace, machineId, onChanged }: { teamId: s
       onChanged?.(changed);
       return { task };
     } catch (error) {
-      setActionProblem(t('ultrateam.action.failed', { error: errorText(error) }));
+      setActionProblem(reasonOf(error));
       return false;
     } finally { setIsBusy(false); }
-  }, [teamId, place, onChanged, t]);
+  }, [teamId, place, onChanged]);
 
   return {
     team,

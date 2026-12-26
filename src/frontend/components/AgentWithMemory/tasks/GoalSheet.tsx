@@ -5,7 +5,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { MenuItem, Stack, Switch, Typography } from '@mui/material';
 import { Field, Fold, MainButton, SettingRow, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { PersonasApiError, personasService } from '@/frontend/services/personas';
+import { personasService } from '@/frontend/services/personas';
 import {
   PERSONA_PRIORITIES,
   type CreatePersonaWorkItemInput,
@@ -15,6 +15,7 @@ import { useAgentPage } from '../AgentContext';
 import { isTurnedOff } from '../agentStatus';
 import { dailyLimitProblem, pauseFromInput, pauseProblem, sessionLimitProblem } from './goalLimits';
 import { useTaskActions } from './useTaskActions';
+import { RequestError } from '@/frontend/utils/request';
 
 const EMPTY = {
   title: '', context: '', priority: 'normal' as PersonaPriority, ongoing: true,
@@ -24,7 +25,7 @@ const EMPTY = {
 type Request = Omit<CreatePersonaWorkItemInput, 'personaId'> & { id: string };
 
 const answered = (cause: unknown, from: number, to: number) => (
-  cause instanceof PersonasApiError && cause.status >= from && cause.status <= to
+  cause instanceof RequestError && cause.status >= from && cause.status <= to
 );
 
 function GoalForm({ onDone }: { onDone: () => void }) {

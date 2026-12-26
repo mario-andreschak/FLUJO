@@ -5,7 +5,7 @@ import { Alert, Box, Typography, useMediaQuery } from '@mui/material';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
 import { useReading } from '@/frontend/hooks/useReading';
 import Spinner from '@/frontend/components/shared/Spinner';
-import { EmptyState, MainButton, QuietButton, TabbedContent } from '@/frontend/components/ui';
+import { EmptyState, MainButton, QuietButton, Reason, TabbedContent } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useEditLease } from '@/frontend/hooks/useEditLease';
 import { trashService } from '@/frontend/services/trash';
@@ -150,7 +150,7 @@ function OpenedAgent({ id, work, navigation, agents, owner, ais, apps, onConnect
           />
           <div aria-live="polite">
             {others.length > 0 && <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>{t('agentEdit.alsoChanging', { names: formatList(others.map(({ name }) => name)) })}</Typography>}
-            {refused && <Alert severity="error" sx={{ mt: 1.5 }}>{t('agentEdit.refused', { reason: refused })}</Alert>}
+            {refused && <Alert severity="error" sx={{ mt: 1.5 }}><Reason says={t('agentEdit.refused')}>{refused}</Reason></Alert>}
             {isGone && <Alert severity="warning" sx={{ mt: 1.5 }} action={<BringBack id={id} onBack={() => void work.flush()} />}>{t('agentEdit.gone')}</Alert>}
           </div>
           <Box sx={{ mt: 2 }}>

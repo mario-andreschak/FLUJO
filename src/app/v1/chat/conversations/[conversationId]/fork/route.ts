@@ -9,6 +9,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
 import { NextRequest, NextResponse } from 'next/server';
+import { refusal } from '@/shared/refusal';
 
 /**
  * Copies a chat up to a message (`head`) or from it on (`tail`) into a new chat. A run that is
@@ -34,10 +35,10 @@ async function POST_handler(
   if (id !== undefined && !isStorableChatId(id)) return NextResponse.json({ error: 'id is not the id of a chat' }, { status: 400 });
 
   const saved = await loadConversationStateReadOnly(conversationId);
-  if (!saved) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+  if (!saved) return NextResponse.json(refusal('chat-gone', 'Conversation not found'), { status: 404 });
   if (isAnsweredByPersona(saved)) {
     return NextResponse.json(
-      { error: 'Persona-owned conversation controls require the Persona dispatcher.' },
+      refusal('agent-keeps-chat', 'Persona-owned conversation controls require the Persona dispatcher.'),
       { status: 409 },
     );
   }
@@ -46,7 +47,7 @@ async function POST_handler(
   const source = await withLoggedMessages(saved);
   const messages = shownMessages(source);
   const index = messages.findIndex(message => message.id === messageId);
-  if (index < 0) return NextResponse.json({ error: 'Message not found in conversation' }, { status: 404 });
+  if (index < 0) return NextResponse.json(refusal('message-gone', 'Message not found in conversation'), { status: 404 });
   const copyId = await copyConversation(
     source,
     half === 'head' ? messages.slice(0, index + 1) : messages.slice(index),

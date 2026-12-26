@@ -13,6 +13,7 @@ import { currentSharedEditor } from '@/backend/services/sharedItems/guard';
 import { isSharedItemId, isSharedItemKind } from '@/backend/services/sharedItems/kinds';
 import { TeamCopyError, copySharedItem } from '@/backend/services/sharedItems/teamCopy';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { refusal, refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/team-copy/route');
 
@@ -34,7 +35,7 @@ function json(body: unknown, status = 200): Response {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 }
 
-const MULTI_USER_OFF = { error: 'Copying into a team workspace needs sign-in for several people to be on.', code: 'MULTI_USER_OFF' };
+const MULTI_USER_OFF = refusal('MULTI_USER_OFF', 'Copying into a team workspace needs sign-in for several people to be on.');
 
 async function GET_handler(_request: NextRequest): Promise<Response> {
   // Mode off: answer before reading anything (not even the lock state).
@@ -93,7 +94,7 @@ async function POST_handler(request: NextRequest): Promise<Response> {
     return json(result, 201);
   } catch (error) {
     if (error instanceof TeamCopyError) {
-      return json({ error: error.message, code: error.code, missingDependencies: error.missingDependencies }, error.status);
+      return json({ ...refusalOf(error), missingDependencies: error.missingDependencies }, error.status);
     }
     log.error('Copying into another workspace failed', error);
     return json({ error: 'The copy could not be finished. Look in the other workspace, then try again.' }, 500);

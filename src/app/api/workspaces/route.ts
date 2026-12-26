@@ -35,6 +35,7 @@ import { recordWorkspaceCreated, recordWorkspaceDeleted } from '@/backend/servic
 import { AccountsDamagedError } from '@/backend/services/accounts/store';
 import { forgetKeptWorkspace } from '@/backend/services/fleet/keepInStep';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { refusalOf } from '@/shared/refusal';
 
 // FLUJO_INSTALLATION_WIDE_ROUTE: discovers and manages workspace namespaces.
 
@@ -104,7 +105,7 @@ function mutationErrorResponse(error: unknown, action: string): NextResponse {
       : error.code === 'DEFAULT_WORKSPACE_PROTECTED'
         ? 403
         : 409;
-    return NextResponse.json({ error: error.message, code: error.code }, { status });
+    return NextResponse.json(refusalOf(error), { status });
   }
   log.error(`Failed to ${action} workspace`, error);
   return NextResponse.json(

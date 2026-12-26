@@ -3,6 +3,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
 import { openOAuthPopup, reserveOAuthPopup } from '@/frontend/utils/oauth';
 import type { MCPStdioOAuthStatus } from '@/shared/types/mcp';
+import { reasonOf } from '@/frontend/utils/request';
 
 const LOOK_AGAIN_MS = 2_000;
 
@@ -61,7 +62,7 @@ export function useAppSignIn({ name, authorization, onLook, onRestart, onNeedsCl
     try {
       await work();
     } catch (error) {
-      setFailed(error instanceof Error ? error.message : String(error));
+      setFailed(reasonOf(error));
     } finally {
       setIsBusy(false);
     }

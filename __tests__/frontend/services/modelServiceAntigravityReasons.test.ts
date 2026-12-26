@@ -29,7 +29,7 @@ it.each([
 ])('logs "%s" as information and hands the reason on', async (_case, status, code) => {
   answer(status, { error: 'FLUJO explains it.', code });
   await expect(modelService.fetchProviderModels('', '', undefined, undefined, 'antigravity-cli', true))
-    .rejects.toMatchObject({ message: 'FLUJO explains it.', data: { code } });
+    .rejects.toMatchObject({ words: 'FLUJO explains it.', code });
   expect(mockLog.error).not.toHaveBeenCalled();
   expect(mockLog.info).toHaveBeenCalled();
 });

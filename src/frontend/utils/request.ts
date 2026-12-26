@@ -1,18 +1,113 @@
-/** Why FLUJO said no: its status, and its own word for the reason when it has one. */
+import { formatList, translate, type TranslationValues } from '@/frontend/i18n/core';
+import { DEFAULT_LOCALE, resolveLocale } from '@/frontend/i18n/locales';
+import { messageRows, type TranslationKey } from '@/frontend/i18n/messages';
+import type { ProblemValues } from '@/shared/refusal';
+
+type Answer = Readonly<Record<string, unknown>>;
+
+const isRecord = (value: unknown): value is Answer => typeof value === 'object' && value !== null;
+const firstText = (...values: unknown[]) => values.find((value): value is string => typeof value === 'string' && value !== '');
+const pageLocale = () => resolveLocale(globalThis.document?.documentElement.lang) ?? DEFAULT_LOCALE;
+
+/**
+ * The parts of an answer that say why. Routes for other programs put them into `error`, the ones about machines into
+ * `problem`, and the ones for apps call the code `errorCode`.
+ */
+function reasonIn(answer: unknown): Answer {
+  if (!isRecord(answer)) return { error: answer };
+  const inner = [answer.problem, answer.error].find(isRecord);
+  return inner ? { ...answer, ...inner, error: undefined } : answer;
+}
+
+const codeIn = ({ code, errorCode }: Answer) => firstText(code, errorCode);
+
+/** The reason FLUJO names in an answer, as a sentence in the language of the page. Nothing when it names none the page knows. */
+export function toldReason(answer: unknown): string | undefined {
+  const reason = reasonIn(answer);
+  const code = codeIn(reason);
+  const keys = [[`problem.${code}`], [`fleet.problemCode.${code}`, `fleet.problemCode.${code}.action`]]
+    .find(([key]) => Object.hasOwn(messageRows, key));
+  if (!keys) return undefined;
+  const locale = pageLocale();
+  const values = Object.entries((reason.values ?? {}) as ProblemValues)
+    .map(([name, value]) => [name, typeof value === 'object' ? formatList(locale, value) : value]);
+  return keys.map((key) => translate(locale, key as TranslationKey, Object.fromEntries(values) as TranslationValues)).join(' ');
+}
+
+const byStatus: Readonly<Record<number, TranslationKey>> = {
+  403: 'refused.notAllowed',
+  404: 'chat.page.notThereAnyMore',
+  409: 'chat.page.changedMeanwhile',
+  410: 'chat.page.notThereAnyMore',
+  423: 'refused.locked',
+  429: 'refused.tooMany',
+  502: 'chat.page.notReached',
+  503: 'chat.page.notReached',
+  504: 'chat.page.notReached',
+  507: 'refused.diskFull',
+};
+
+/**
+ * Why something did not work, as one text: the first line is a sentence for the person, and may be empty; the lines
+ * after it are the words of the program. A text of one line has only the words of the program.
+ */
+const reasonText = (says = '', details = '') => `${says}\n${details}`;
+
+/** FLUJO said no. The message is a reason that `reasonParts` takes apart. */
 export class RequestError extends Error {
-  constructor(message: string, readonly status: number, readonly code?: string) {
-    super(message);
+  readonly code?: string;
+  /** The sentence for the reason FLUJO named. */
+  readonly told?: string;
+  /** The words of the program. */
+  readonly words: string;
+
+  /** `answer` is what FLUJO sent, or only its words. */
+  constructor(readonly answer: unknown, readonly status: number) {
+    const reason = reasonIn(answer);
+    const told = toldReason(answer);
+    const words = firstText(reason.error, [reason.message, reason.action].filter(Boolean).join(' ')) ?? `HTTP ${status}`;
+    const general = byStatus[status];
+    super(told ? reasonText(told) : reasonText(general && translate(pageLocale(), general), words));
     this.name = 'RequestError';
+    this.code = codeIn(reason);
+    this.told = told;
+    this.words = words;
   }
 }
 
-export async function request<Answer>(address: string, method = 'GET', body?: unknown): Promise<Answer> {
-  const response = await fetch(address, {
+/** A sentence for the person, and the words of the program that belong behind "Details". */
+export function reasonParts(reason: string): { says?: string; details?: string } {
+  const [first, ...rest] = reason.split('\n');
+  if (rest.length === 0) return { details: first || undefined };
+  return { says: first || undefined, details: rest.join('\n').trim() || undefined };
+}
+
+/** Why something did not work, for `reasonParts`. */
+export function reasonOf(error: unknown): string {
+  if (error instanceof TypeError) return reasonText(translate(pageLocale(), 'chat.page.notReached'), error.message);
+  if (error instanceof RequestError) return error.message;
+  const words = error instanceof Error ? error.message : String(error);
+  return words.includes('\n') ? reasonText(undefined, words) : words;
+}
+
+/** What FLUJO answers, or the reason it says no. */
+export async function answerOf<Value>(response: Response): Promise<Value> {
+  if (response.status === 204) return undefined as Value;
+  const answer: unknown = await response.json().catch((error: Error) => {
+    if (error.name !== 'SyntaxError') throw error;
+  });
+  if (!response.ok || answer === undefined) throw new RequestError(answer, response.status);
+  return answer as Value;
+}
+
+/** Why FLUJO said no, or nothing when it did what was asked. */
+export const refusalIn = async (response: Response): Promise<string | undefined> =>
+  answerOf(response).then(() => undefined, reasonOf);
+
+export async function request<Value>(address: string, method = 'GET', body?: unknown): Promise<Value> {
+  return answerOf(await fetch(address, {
     method,
     cache: 'no-store',
     ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
-  });
-  const answer = await response.json().catch(() => ({})) as { error?: string; code?: string };
-  if (!response.ok) throw new RequestError(answer.error ?? `HTTP ${response.status}`, response.status, answer.code);
-  return answer as Answer;
+  }));
 }

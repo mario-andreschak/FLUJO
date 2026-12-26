@@ -9,6 +9,7 @@ import type { ChatGptSignInNow } from '@/shared/types/model/chatGptSignIn';
 import type { Model } from '@/shared/types/model';
 import { heldAnswer, showPart } from './setupPage';
 import { thisComputer as here, waitingFor } from './standInServices';
+import { showDetails } from '../../../helpers/showDetails';
 
 let mockIsOpenedHere = true;
 jest.mock('@/shared/utils/elicitationUrl', () => ({ ...jest.requireActual<object>('@/shared/utils/elicitationUrl'), isLocalHost: () => mockIsOpenedHere }));
@@ -115,6 +116,7 @@ describe('ChatGPT', () => {
     await link('Sign in with ChatGPT');
     attempts[0].say({ state: 'ended', reason, details: 'In the words of Codex' });
     expect(await screen.findByRole('alert')).toHaveTextContent(words);
+    await showDetails();
     expect(screen.getByText('In the words of Codex')).toBeInTheDocument();
     fireEvent.click(await button('Try again'));
     await link('Sign in with ChatGPT');

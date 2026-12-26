@@ -28,6 +28,7 @@ import type {
   RawExecutionEvent,
 } from '@/shared/types/execution/events';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { refusal } from '@/shared/refusal';
 
 const MAX_DIFF_CHARS = 120_000;
 const SAFE_PATH = /^(?![A-Za-z]:)(?![\\/])(?!.*(?:^|[\\/])\.\.(?:[\\/]|$)).+/;
@@ -193,7 +194,7 @@ function latestMessageEvents(
 
 function runningConflict() {
   return NextResponse.json(
-    { error: 'Wait for the conversation to stop before restoring it' },
+    refusal('chat-still-works', 'Wait for the conversation to stop before restoring it'),
     { status: 409 },
   );
 }
@@ -207,7 +208,7 @@ function restored(operationId: string, mode: RestoreMode) {
 }
 
 function cannotBeUndoneAnyMore() {
-  return NextResponse.json({ error: 'The chat went on after the restore, so it can no longer be undone' }, { status: 410 });
+  return NextResponse.json(refusal('chat-went-on', 'The chat went on after the restore, so it can no longer be undone'), { status: 410 });
 }
 
 /** An agent with memory looks after the chats it answers in; one it only answered in before is opened on this computer. */
@@ -215,7 +216,7 @@ function refusedForMemoryAgent(request: NextRequest, state: SharedState): NextRe
   const notThisComputer = isPersonaOwnedConversationState(state) ? assertLocalRequest(request, { strictLoopback: true }) : null;
   if (notThisComputer || !isAnsweredByPersona(state)) return notThisComputer;
   return NextResponse.json(
-    { error: 'Persona-owned conversation controls require the Persona dispatcher.' },
+    refusal('agent-keeps-chat', 'Persona-owned conversation controls require the Persona dispatcher.'),
     { status: 409 },
   );
 }
@@ -240,12 +241,12 @@ async function GET_handler(
   const messageId = request.nextUrl.searchParams.get('messageId');
   if (!messageId) return NextResponse.json({ error: 'messageId is required' }, { status: 400 });
   const state = await loadConversationState(conversationId);
-  if (!state) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+  if (!state) return NextResponse.json(refusal('chat-gone', 'Conversation not found'), { status: 404 });
   const refused = refusedForMemoryAgent(request, state);
   if (refused) return refused;
   if (state.status && ACTIVE_STATUSES.has(state.status)) return runningConflict();
   return withRestoreContext(conversationId, messageId, async context => {
-    if (!context) return NextResponse.json({ error: 'Message not found in conversation' }, { status: 404 });
+    if (!context) return NextResponse.json(refusal('message-gone', 'Message not found in conversation'), { status: 404 });
     return NextResponse.json((await buildPlan(conversationId, context)).preview);
   });
 }
@@ -256,7 +257,7 @@ async function undoRestore(conversationId: string, state: SharedState, operation
     let restoredMessages: Array<{ message: FlujoChatMessage; depth?: number }> | null = null;
     if (restoresChat(mode)) {
       if (!events || !operation.chatHeadMessageIds || !operation.chatTailMessageIds) {
-        return NextResponse.json({ error: 'Chat undo data is unavailable' }, { status: 409 });
+        return NextResponse.json(refusal('files-not-restorable', 'Chat undo data is unavailable'), { status: 409 });
       }
       const head = JSON.stringify(operation.chatHeadMessageIds);
       const unchanged = [projectMessages, projectModelContextMessages]
@@ -264,20 +265,20 @@ async function undoRestore(conversationId: string, state: SharedState, operation
       if (!unchanged) return cannotBeUndoneAnyMore();
       restoredMessages = latestMessageEvents(events, operation.chatTailMessageIds);
       if (!restoredMessages) {
-        return NextResponse.json({ error: 'Original chat messages are unavailable' }, { status: 409 });
+        return NextResponse.json(refusal('files-not-restorable', 'Original chat messages are unavailable'), { status: 409 });
       }
     }
 
     if (restoresFiles(mode)) {
       if (!operation.root || !operation.snapshotId || !operation.paths) {
-        return NextResponse.json({ error: 'File undo data is unavailable' }, { status: 409 });
+        return NextResponse.json(refusal('files-not-restorable', 'File undo data is unavailable'), { status: 409 });
       }
       const undoAnchor = await shadowRepoService.revert(
         operation.root,
         operation.snapshotId,
         operation.paths,
       );
-      if (!undoAnchor) return NextResponse.json({ error: 'Unable to undo file restore' }, { status: 409 });
+      if (!undoAnchor) return NextResponse.json(refusal('files-not-restorable', 'Unable to undo file restore'), { status: 409 });
     }
 
     if (restoredMessages) {
@@ -320,17 +321,17 @@ async function restore(conversationId: string, state: SharedState, body: Restore
   const mode = body.mode;
   const messageId = body.messageId;
   return withRestoreContext(conversationId, messageId, async context => {
-    if (!context) return NextResponse.json({ error: 'Message not found in conversation' }, { status: 404 });
+    if (!context) return NextResponse.json(refusal('message-gone', 'Message not found in conversation'), { status: 404 });
     const plan = await buildPlan(conversationId, context);
     if (plan.preview.previewId !== body.previewId) {
       return NextResponse.json(
-        { error: 'The chat or worktree changed after preview; refresh and review again' },
+        refusal('OPTIONS_CHANGED', 'The chat or worktree changed after preview; refresh and review again'),
         { status: 409 },
       );
     }
     if (restoresFiles(mode) && !context.fileTarget) {
       return NextResponse.json(
-        { error: 'No unambiguous snapshotted file changes are available for this restore point' },
+        refusal('files-not-restorable', 'No unambiguous snapshotted file changes are available for this restore point'),
         { status: 409 },
       );
     }
@@ -344,7 +345,7 @@ async function restore(conversationId: string, state: SharedState, body: Restore
         paths,
       ) ?? undefined;
       if (!preRestoreSnapshot) {
-        return NextResponse.json({ error: 'Unable to restore worktree files' }, { status: 409 });
+        return NextResponse.json(refusal('files-not-restorable', 'Unable to restore worktree files'), { status: 409 });
       }
     }
 
@@ -404,7 +405,7 @@ async function POST_handler(
 
   return withConversationExecutionLock(conversationId, async () => {
     const state = await loadConversationState(conversationId, { throwOnReadError: true });
-    if (!state) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+    if (!state) return NextResponse.json(refusal('chat-gone', 'Conversation not found'), { status: 404 });
     const answer = refusedForMemoryAgent(request, state) ?? answerWithoutWork(state, body);
     if (answer) return answer;
     if (body.action !== 'undo') return restore(conversationId, state, body);

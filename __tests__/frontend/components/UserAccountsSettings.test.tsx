@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import UserAccountsSettings from '@/frontend/components/Settings/UserAccountsSettings';
+import { showDetails } from '../../helpers/showDetails';
 
 const PASSWORD = 'a long enough test password';
 const fetchMock = jest.fn();
@@ -61,7 +62,7 @@ test('does not send a password that is too short or not repeated the same', asyn
 test('shows the server message when turning it on is refused', async () => {
   serve({
     'GET /api/accounts/session': () => answer(200, { mode: 'off', user: null }),
-    'POST /api/accounts/mode': () => answer(400, { error: 'Use a sign-in name of 1 to 64 lower-case letters.' }),
+    'POST /api/accounts/mode': () => answer(400, { error: 'Use a sign-in name of 1 to 64 lower-case letters.', code: 'sign-in-name-invalid' }),
   });
   const reloadPage = jest.fn();
   render(<UserAccountsSettings reloadPage={reloadPage} />);
@@ -69,7 +70,7 @@ test('shows the server message when turning it on is refused', async () => {
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: PASSWORD } });
   fireEvent.change(screen.getByLabelText('Repeat password'), { target: { value: PASSWORD } });
   fireEvent.click(screen.getByRole('button', { name: 'Turn on sign-in' }));
-  expect(await screen.findByText('Use a sign-in name of 1 to 64 lower-case letters.')).toBeInTheDocument();
+  expect(await screen.findByText(/Use 1 to 64 small letters, digits, dots, dashes or underscores/)).toBeInTheDocument();
   expect(reloadPage).not.toHaveBeenCalled();
 });
 
@@ -273,5 +274,6 @@ test('an admin makes a team and sees the reason when deleting one is refused', a
 
   fireEvent.click(within(team).getByRole('button', { name: 'Delete the team Sales' }));
   fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Yes, delete team' }));
-  expect(await within(team).findByText('This team still owns sales-ws. Give those workspaces to someone else first.')).toBeInTheDocument();
+  await showDetails(team);
+  expect(within(team).getByText('This team still owns sales-ws. Give those workspaces to someone else first.')).toBeInTheDocument();
 });

@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { refusal } from '@/shared/refusal';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/debug/state/route');
 
@@ -39,7 +40,7 @@ async function GET_handler(
   try {
     const sharedState = await loadConversationState(conversationId);
     if (!sharedState) {
-      return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+      return NextResponse.json(refusal('chat-gone', 'Conversation not found'), { status: 404 });
     }
     if (isPersonaOwnedConversationState(sharedState)) {
       const notLoopback = assertLocalRequest(request);

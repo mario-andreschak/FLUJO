@@ -11,81 +11,47 @@ import type {
 } from '@/shared/types/enduringAgent';
 import type { TrashEntry } from '@/shared/types/trash';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
+import { request } from '@/frontend/utils/request';
 
 const BASE = '/v1/roles';
-
-export class RolesApiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-    readonly details?: unknown,
-  ) {
-    super(message);
-    this.name = 'RolesApiError';
-  }
-}
-
-async function request<T>(
-  path: string,
-  method: string = 'GET',
-  body?: unknown,
-): Promise<T> {
-  const response = await fetch(withWorkspaceUrl(path), {
-    method,
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-
-  if (response.status === 204) return undefined as T;
-  const payload = await response.json().catch(() => null);
-  if (!response.ok) {
-    throw new RolesApiError(
-      response.status,
-      typeof payload?.error === 'string'
-        ? payload.error
-        : `Role request failed (HTTP ${response.status}).`,
-      payload?.details,
-    );
-  }
-  return payload as T;
-}
+const ask = <T>(path: string, method?: string, body?: unknown) => request<T>(withWorkspaceUrl(path), method, body);
 
 class RolesService {
   list(includeArchived = false): Promise<{ roles: PublicRole[] }> {
-    return request(`${BASE}${includeArchived ? '?includeArchived=true' : ''}`);
+    return ask(`${BASE}${includeArchived ? '?includeArchived=true' : ''}`);
   }
 
   create(input: CreatePublicRoleInput): Promise<PublicRole> {
-    return request(BASE, 'POST', input);
+    return ask(BASE, 'POST', input);
   }
 
   update(roleId: string, input: UpdatePublicRoleInput): Promise<PublicRole> {
-    return request(`${BASE}/${encodeURIComponent(roleId)}`, 'PATCH', input);
+    return ask(`${BASE}/${encodeURIComponent(roleId)}`, 'PATCH', input);
   }
 
   duplicate(roleId: string, input: DuplicatePublicRoleInput = {}): Promise<PublicRole> {
-    return request(`${BASE}/${encodeURIComponent(roleId)}/duplicate`, 'POST', input);
+    return ask(`${BASE}/${encodeURIComponent(roleId)}/duplicate`, 'POST', input);
   }
 
   restore(roleId: string): Promise<PublicRole> {
-    return request(`${BASE}/${encodeURIComponent(roleId)}/restore`, 'POST', {});
+    return ask(`${BASE}/${encodeURIComponent(roleId)}/restore`, 'POST', {});
   }
 
   /** Undo with the trash entry it returns. */
   remove(roleId: string): Promise<TrashEntry> {
-    return request(`${BASE}/${encodeURIComponent(roleId)}`, 'DELETE', { action: 'delete' });
+    return ask(`${BASE}/${encodeURIComponent(roleId)}`, 'DELETE', { action: 'delete' });
   }
 
   versions(roleId: string): Promise<{ versions: PublicRoleVersion[] }> {
-    return request(`${BASE}/${encodeURIComponent(roleId)}/versions`);
+    return ask(`${BASE}/${encodeURIComponent(roleId)}/versions`);
   }
 
   rollback(roleId: string, input: RollbackPublicRoleInput): Promise<PublicRole> {
-    return request(`${BASE}/${encodeURIComponent(roleId)}/rollback`, 'POST', input);
+    return ask(`${BASE}/${encodeURIComponent(roleId)}/rollback`, 'POST', input);
   }
 
   impact(roleId: string): Promise<RoleImpactPreview> {
-    return request(`${BASE}/${encodeURIComponent(roleId)}/impact`);
+    return ask(`${BASE}/${encodeURIComponent(roleId)}/impact`);
   }
 }
 

@@ -14,6 +14,7 @@ import type { FleetProblem, FleetUseResult } from '@/shared/types/fleet';
 import type { Answerer } from './answerers';
 import { useDoing } from './useDoing';
 import styles from './Setup.module.css';
+import { Reason } from '@/frontend/components/ui';
 
 /** What linked machines and outside agents share. The one that is chosen becomes an AI of this installation. */
 export function FromMachine({ onConnected }: { onConnected: (answerer: Answerer) => void }) {
@@ -46,7 +47,7 @@ export function FromMachine({ onConnected }: { onConnected: (answerer: Answerer)
   return (
     <div className={styles.chooser}>
       {problem && <FleetProblemAlert problem={problem} dense />}
-      {taking.failed !== undefined && <Alert severity="error">{t('chat.remote.failed', { error: taking.failed })}</Alert>}
+      {taking.failed !== undefined && <Alert severity="error"><Reason says={t('chat.remote.failed')}>{taking.failed}</Reason></Alert>}
       <RemoteAndA2APicker purpose="lead" pendingKey={taking.isBusy ? taken : null} onPickFleet={take} onPickA2A={take} />
     </div>
   );

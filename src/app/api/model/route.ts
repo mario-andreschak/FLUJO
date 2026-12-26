@@ -9,6 +9,7 @@ import { loadSharedItem } from '@/backend/services/sharedItems/load';
 import * as modelAdapter from './frontend-model-adapter';
 import { withFollowedFleetModelNames } from '@/backend/services/fleet/fleetModelNames';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/model/route');
 
@@ -23,7 +24,7 @@ async function GET_handler(_request: Request) {
   try {
     const result = await modelAdapter.loadModels();
     if (!result.success) {
-      return new Response(JSON.stringify({ error: result.error || 'Failed to load models' }), {
+      return new Response(JSON.stringify(refusalOf(result, 'Failed to load models')), {
         status: 500,
         headers: { 'Content-Type': 'application/json' },
       });
@@ -78,7 +79,7 @@ async function POST_handler(request: NextRequest) {
     if (!result.success) {
       // An id somebody else chose already is a conflict (409).
       const isDuplicate = typeof result.error === 'string' && result.error.includes('already exists');
-      return new Response(JSON.stringify({ error: result.error }), {
+      return new Response(JSON.stringify(refusalOf(result)), {
         status: isDuplicate ? 409 : 400,
         headers: { 'Content-Type': 'application/json' },
       });

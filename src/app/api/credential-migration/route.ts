@@ -5,11 +5,12 @@ import { readBoundedBody } from '@/utils/http/boundedBody';
 import { isCredentialMigrationPending } from '@/utils/encryption/credentialMigrationState';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { CredentialMigrationError, migrateCredentials, preflightCredentialMigration, recoverCredentialMigration } from '@/backend/services/workspace/credentialMigration';
+import { refusal } from '@/shared/refusal';
 
 function json(value: unknown, status = 200) { return NextResponse.json(value, { status, headers: { 'Cache-Control': 'no-store' } }); }
 function admission(request: NextRequest) {
   return assertLocalRequest(request, { strictLoopback: true })
-    ?? (isWorkerMode() ? json({ error: 'Credential migration is unavailable in worker mode.' }, 403) : null);
+    ?? (isWorkerMode() ? json(refusal('worker-mode', 'Credential migration is unavailable in worker mode.'), 403) : null);
 }
 async function GET_handler(request: NextRequest) {
   const denied = admission(request); if (denied) return denied;

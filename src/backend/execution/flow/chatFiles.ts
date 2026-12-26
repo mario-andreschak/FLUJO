@@ -14,7 +14,7 @@ import type { WaitingMessage } from './chatOutboxStore';
 const contentUrl = ({ conversationId, id }: RunResourceEntry) =>
   `/v1/chat/conversations/${encodeURIComponent(conversationId)}/resources/${id}/content`;
 
-const notHere = ({ name }: FileReference) => new ChatRequestError(400, `${name} is not here.`);
+const notHere = ({ name }: FileReference) => new ChatRequestError(400, `${name} is not here.`, 'file-gone');
 
 async function keepFile(chat: string, file: FileReference): Promise<FileReference> {
   if (!isUploadId(file.id)) throw notHere(file);

@@ -36,8 +36,7 @@ import { useAppLine } from './useAppLine';
 import { useApps } from './useApps';
 import { useFileDrop } from './useFileDrop';
 import { useWaitingBundles } from './useWaitingBundles';
-
-const reasonOf = (error: unknown) => error instanceof Error ? error.message : '';
+import { reasonOf } from '@/frontend/utils/request';
 
 function download(fileName: string, text: string) {
   const address = URL.createObjectURL(new Blob([text], { type: 'application/json' }));

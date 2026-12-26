@@ -58,7 +58,7 @@ function newTeamId(): string {
 
 function cleanTeamName(value: unknown): string {
   const name = typeof value === 'string' ? value.trim() : '';
-  if (!name || name.length > 100) throw new AccountInputError('Use a team name of 1 to 100 characters.');
+  if (!name || name.length > 100) throw new AccountInputError('Use a team name of 1 to 100 characters.', 400, name ? 'display-name-long' : undefined);
   return name;
 }
 
@@ -70,13 +70,13 @@ function cleanRole(value: unknown, fallback: TeamRole): TeamRole {
 
 async function enabledAccounts(): Promise<AccountsFile> {
   const state = await loadAccountsState();
-  if (state.mode !== 'on') throw new AccountInputError('Multi-user mode is off.', 409);
+  if (state.mode !== 'on') throw new AccountInputError('Multi-user mode is off.', 409, 'MULTI_USER_OFF');
   return state.accounts;
 }
 
 function teamOf(accounts: AccountsFile, teamId: unknown): AccountTeam {
   const team = typeof teamId === 'string' ? accounts.teams.find(candidate => candidate.id === teamId) : undefined;
-  if (!team) throw new AccountInputError('No such team.', 404);
+  if (!team) throw new AccountInputError('No such team.', 404, 'people-group-gone');
   return team;
 }
 
@@ -85,8 +85,8 @@ function manageableTeam(accounts: AccountsFile, actor: AccountUser, teamId: unkn
   const team = teamOf(accounts, teamId);
   if (!mayManageTeam(accounts, actor, team.id)) {
     const visible = team.members.some(member => member.userId === actor.id && member.state !== 'removed');
-    if (!visible) throw new AccountInputError('No such team.', 404);
-    throw new AccountInputError('Only an owner of this team or an admin can change it.', 403);
+    if (!visible) throw new AccountInputError('No such team.', 404, 'people-group-gone');
+    throw new AccountInputError('Only an owner of this team or an admin can change it.', 403, 'people-group-owner-needed');
   }
   return team;
 }
@@ -159,7 +159,7 @@ export function teamCandidates(accounts: AccountsFile, viewer: AccountUser): Tea
 
 async function write(change: (current: AccountsFile) => AccountsFile): Promise<AccountsFile> {
   return mutateAccounts(current => {
-    if (!current?.enabled) throw new AccountInputError('Multi-user mode is off.', 409);
+    if (!current?.enabled) throw new AccountInputError('Multi-user mode is off.', 409, 'MULTI_USER_OFF');
     return change(current);
   });
 }
@@ -173,11 +173,11 @@ export interface CreateTeamInput {
 /** Make a team. Admins only. */
 export async function createTeam(input: CreateTeamInput, actor: AccountUser, now = Date.now()): Promise<PublicTeam> {
   const accounts = await enabledAccounts();
-  if (!mayManageAccounts(actor)) throw new AccountInputError('Only an admin can make a team.', 403);
+  if (!mayManageAccounts(actor)) throw new AccountInputError('Only an admin can make a team.', 403, 'ADMIN_REQUIRED');
   const name = cleanTeamName(input.name);
   const ownerId = typeof input.ownerUserId === 'string' && input.ownerUserId ? input.ownerUserId : null;
   if (ownerId && !accounts.users.some(user => user.id === ownerId && !user.disabled)) {
-    throw new AccountInputError('No such person.', 404);
+    throw new AccountInputError('No such person.', 404, 'person-gone');
   }
   const team: AccountTeam = {
     id: newTeamId(), name, generation: 1, createdAt: now,
@@ -207,12 +207,12 @@ export async function renameTeam(teamId: unknown, name: unknown, actor: AccountU
 /** Delete a team. Admins only, and only once it owns no workspace (they would become unreachable). */
 export async function deleteTeam(teamId: unknown, actor: AccountUser): Promise<void> {
   const accounts = await enabledAccounts();
-  if (!mayManageAccounts(actor)) throw new AccountInputError('Only an admin can delete a team.', 403);
+  if (!mayManageAccounts(actor)) throw new AccountInputError('Only an admin can delete a team.', 403, 'ADMIN_REQUIRED');
   const team = teamOf(accounts, teamId);
   await write(current => {
     const owned = teamWorkspaces(current, team.id);
     if (owned.length > 0) {
-      throw new AccountInputError(`This team still owns ${owned.join(', ')}. Give those workspaces to someone else first.`, 409);
+      throw new AccountInputError(`This team still owns ${owned.join(', ')}. Give those workspaces to someone else first.`, 409, 'people-group-owns', { names: owned });
     }
     return { ...current, teams: current.teams.filter(other => other.id !== team.id) };
   });
@@ -238,7 +238,7 @@ export async function changeMember(teamId: unknown, change: MemberChange, actor:
   const team = manageableTeam(accounts, actor, teamId);
   const userId = typeof change.userId === 'string' ? change.userId : '';
   const person = accounts.users.find(user => user.id === userId);
-  if (!person) throw new AccountInputError('No such person.', 404);
+  if (!person) throw new AccountInputError('No such person.', 404, 'person-gone');
   const audits: Array<Parameters<typeof appendAudit>[0]> = [];
   const next = await write(current => {
     const teams = current.teams.map(candidate => {
@@ -252,7 +252,7 @@ export async function changeMember(teamId: unknown, change: MemberChange, actor:
         generation += 1;
         audits.push({ action: 'member-removed', actorUserId: actor.id, target: { type: 'team', id: team.id }, detail: { userId } });
       } else if (!existing || existing.state === 'removed') {
-        if (person.disabled) throw new AccountInputError('That person is turned off. Turn them on first.', 409);
+        if (person.disabled) throw new AccountInputError('That person is turned off. Turn them on first.', 409, 'person-off');
         const role = cleanRole(change.role, 'member');
         const state: TeamMemberState = change.invite === true ? 'invited' : 'member';
         members.push({ userId, role, state });

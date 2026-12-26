@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
-import { RequestError } from '@/frontend/utils/request';
+import { answerOf } from '@/frontend/utils/request';
 import {
   DEFAULT_WORKSPACE,
   WorkspaceInfo,
@@ -103,14 +103,7 @@ export function useWorkspaces(): {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
-    const data = await response.json().catch(() => ({})) as {
-      error?: string;
-      workspace?: WorkspaceInfo;
-      workspaces?: WorkspaceInfo[];
-    };
-    if (!response.ok) {
-      throw new RequestError(data.error || 'The workspace could not be updated.', response.status);
-    }
+    const data = await answerOf<{ workspace?: WorkspaceInfo; workspaces?: WorkspaceInfo[] }>(response);
     const valid = Array.isArray(data.workspaces)
       ? data.workspaces.filter(item => isValidWorkspaceName(item?.name))
       : [];

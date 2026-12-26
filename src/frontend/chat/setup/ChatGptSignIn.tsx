@@ -14,6 +14,7 @@ import { Failed } from './Failed';
 import { useSetupServices } from './services';
 import { CheckSignIn, Command, CopyButton, type SignInProps } from './SignInPages';
 import styles from './Setup.module.css';
+import { reasonOf } from '@/frontend/utils/request';
 
 const endings: Record<ChatGptSignInEnd, TranslationKey> = {
   notFinished: 'chat.connect.chatgpt.notFinished',
@@ -77,7 +78,7 @@ function SignInWithCodex({ isAgain, canOpenHere, loginCommand, onConnected }: Si
     };
     signIn().catch((error: unknown) => {
       if (signal.aborted) return;
-      setNow({ state: 'ended', reason: 'notStarted', details: error instanceof Error ? error.message : String(error) });
+      setNow({ state: 'ended', reason: 'notStarted', details: reasonOf(error) });
     });
     return () => gone.abort();
   }, [attempt, isAgain, connectSubscription, signInToChatGpt]);

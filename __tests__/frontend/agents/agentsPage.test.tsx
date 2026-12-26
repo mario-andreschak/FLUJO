@@ -17,6 +17,7 @@ import type { navigationOfTheWindow } from '../navigationOfTheWindow';
 import { addHelper } from '@/frontend/components/Agents/steps/stepEdits';
 import { ai, answered, app, notFound, renderAgents, template } from './agentsPage';
 import { agentOf, simpleAgent, step } from './testAgent';
+import { showDetails } from '../../helpers/showDetails';
 
 jest.mock('next/navigation', () => {
   let navigation: ReturnType<typeof navigationOfTheWindow> | undefined;
@@ -351,6 +352,7 @@ describe('the page of an agent', () => {
     click(await screen.findByRole('button', { name: 'More for Check' }));
     click(screen.getByRole('menuitem', { name: 'Make it an agent of its own' }));
     expect(await screen.findByText('This step could not become an agent of its own. Nothing was changed.')).toBeInTheDocument();
+    await showDetails();
     expect(screen.getByText('The disk is full.')).toBeInTheDocument();
     expect(flujo.agents[0].nodes.map(({ data }) => data.type)).not.toContain('subflow');
   });

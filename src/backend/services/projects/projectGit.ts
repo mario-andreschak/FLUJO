@@ -16,6 +16,7 @@ import { sameFilesystemPath } from '@/utils/workspace';
 import { realpath } from '@/utils/realpath';
 import { runInWriteChain } from '@/utils/storage/backend';
 import { rememberBranches } from './projectBranches';
+import type { ProblemValues } from '@/shared/refusal';
 
 /**
  * Inactivity limit for read-only Git queries. A query that hits it is reported
@@ -39,7 +40,7 @@ export type ProjectGitErrorCode =
   | 'GIT_FAILED';
 
 export class ProjectGitError extends Error {
-  constructor(readonly code: ProjectGitErrorCode, message: string) {
+  constructor(readonly code: ProjectGitErrorCode, message: string, readonly values?: ProblemValues) {
     super(message);
     this.name = 'ProjectGitError';
   }
@@ -257,6 +258,7 @@ export async function switchProjectBranch(dir: string, branch: unknown): Promise
     throw new ProjectGitError(
       'DIRTY_WORKTREE',
       `This folder has ${status.changes} uncommitted change(s). Commit or stash them first, or open "${name}" in a new worktree.`,
+      { count: status.changes, branch: name },
     );
   }
   try {
@@ -313,7 +315,7 @@ export async function addProjectWorktree(
   const target = path.join(worktreeContainerFor(main), worktreeSlug(name));
   try {
     await fs.access(target);
-    throw new ProjectGitError('WORKTREE_EXISTS', `${target} already exists.`);
+    throw new ProjectGitError('WORKTREE_EXISTS', `${target} already exists.`, { folder: target });
   } catch (error) {
     if (error instanceof ProjectGitError) throw error;
   }

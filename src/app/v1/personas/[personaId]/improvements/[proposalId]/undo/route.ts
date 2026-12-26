@@ -10,6 +10,7 @@ import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { brokeOff } from '@/app/api/_brokeOff';
 
 const log = createLogger('app/v1/personas/[personaId]/improvements/[proposalId]/undo/route');
 export const dynamic = 'force-dynamic';
@@ -37,7 +38,7 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
   } catch (error) {
     const response = personaImprovementErrorResponse(error); if (response) return response;
     log.error('Failed to undo Persona improvement', error);
-    return NextResponse.json({ error: 'Could not undo this improvement.' }, { status: 500 });
+    return brokeOff(error, 'Could not undo this improvement.');
   }
 }
 

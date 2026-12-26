@@ -6,6 +6,7 @@ import { areConversationIds, openChats } from '@/backend/execution/flow/conversa
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { assertLocalRequest } from '@/utils/http/localRequest';
+import { refusal } from '@/shared/refusal';
 
 /** Ends the work the person saw. Asked again, or late, it changes nothing. Messages that wait go on waiting. */
 async function POST_handler(request: NextRequest, { params }: { params: Promise<{ conversationId: string }> }) {
@@ -23,7 +24,7 @@ async function POST_handler(request: NextRequest, { params }: { params: Promise<
     return NextResponse.json({ error: 'Say which work should end.' }, { status: 400 });
   }
   return answerChatRequest(async () => (await openChats(personas)).isHidden(conversationId)
-    ? NextResponse.json({ error: 'There is no such chat.' }, { status: 404 })
+    ? NextResponse.json(refusal('chat-gone', 'There is no such chat.'), { status: 404 })
     : NextResponse.json(await stopWork(conversationId, { run, messages: messages.filter(isMessageId) })));
 }
 

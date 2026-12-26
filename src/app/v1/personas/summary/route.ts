@@ -8,6 +8,7 @@ import {
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { brokeOff } from '@/app/api/_brokeOff';
 
 const log = createLogger('app/v1/personas/summary/route');
 export const dynamic = 'force-dynamic';
@@ -52,10 +53,7 @@ async function GET_handler(request: NextRequest) {
       );
     }
     log.error('Failed to list Persona summaries', error);
-    return NextResponse.json(
-      { error: 'Failed to list Persona summaries.' },
-      { status: 500 },
-    );
+    return brokeOff(error, 'Failed to list Persona summaries.');
   }
 }
 

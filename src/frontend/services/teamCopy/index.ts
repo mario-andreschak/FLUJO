@@ -1,4 +1,5 @@
 import type { SharedItemKind } from '@/frontend/services/sharedItems';
+import { answerOf, reasonOf, RequestError } from '@/frontend/utils/request';
 
 /**
  * Browser side of "Copy to a team workspace" (#575). The server copies the
@@ -38,8 +39,6 @@ export type CopyAnswer =
   | { readonly ok: true; readonly result: CopyResult }
   | { readonly ok: false; readonly error: string; readonly missingDependencies: readonly CopyDependency[]; readonly hostAccessRequired?: boolean };
 
-const UNREACHABLE = 'Could not reach FLUJO. Check that it is still running, then try again.';
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
@@ -65,10 +64,7 @@ export async function listCopyTargets(signal?: AbortSignal): Promise<CopyTarget[
   const response = await fetch('/api/team-copy', {
     credentials: 'same-origin', cache: 'no-store', ...(signal ? { signal } : {}),
   });
-  const body: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    throw new Error(isRecord(body) && typeof body.error === 'string' ? body.error : UNREACHABLE);
-  }
+  const body = await answerOf<unknown>(response);
   if (!isRecord(body) || body.enabled !== true || !Array.isArray(body.targets)) return null;
   return body.targets.flatMap(item => isRecord(item) && typeof item.workspace === 'string'
     ? [{
@@ -92,14 +88,14 @@ export async function copyToWorkspace(kind: SharedItemKind, id: string, targetWo
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ kind, id, targetWorkspace }),
     });
-  } catch {
-    return { ok: false, error: UNREACHABLE, missingDependencies: [] };
+  } catch (error) {
+    return { ok: false, error: reasonOf(error), missingDependencies: [] };
   }
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok || !isRecord(body) || !isRecord(body.copied)) {
     return {
       ok: false,
-      error: isRecord(body) && typeof body.error === 'string' ? body.error : 'The copy did not work. Try again.',
+      error: new RequestError(body, response.status).message,
       missingDependencies: isRecord(body) ? dependencies(body.missingDependencies) : [],
       hostAccessRequired: isRecord(body) && body.code === 'HOST_ACCESS_REQUIRED',
     };

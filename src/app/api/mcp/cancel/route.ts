@@ -5,6 +5,7 @@ import { mcpService } from '@/backend/services/mcp';
 import { createLogger } from '@/utils/logger';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { refusal } from '@/shared/refusal';
 
 const log = createLogger('app/api/mcp/cancel/route');
 
@@ -38,7 +39,7 @@ async function POST_handler(request: NextRequest) {
     const client = mcpService.getClient(serverName);
     if (!client) {
       log.error(`Server "${serverName}" not found or not connected`);
-      return NextResponse.json({ error: `Server "${serverName}" not found or not connected` }, { status: 404 });
+      return NextResponse.json(refusal('app-gone', `Server "${serverName}" not found or not connected`), { status: 404 });
     }
     
     // Parse the request body to get the reason

@@ -26,6 +26,7 @@ import ListPage from './list/ListPage';
 import AgentPage from './page/AgentPage';
 import { useAgentsAddress } from './useAgentsAddress';
 import { useAgents, useAgentsWithMemory, useAis, useApps, type FoundWithMemory } from './useAgentsData';
+import { reasonOf } from '@/frontend/utils/request';
 
 interface Undo {
   id: string;
@@ -35,7 +36,6 @@ interface Undo {
 
 type Named = Pick<AgentItem, 'id' | 'name'>;
 
-const messageFrom = (error: unknown) => error instanceof Error ? error.message : String(error);
 const deleteOne = async (id: string, withMemory?: FoundWithMemory) => {
   const isAgent = withMemory?.agents.some(agent => agent.id === id);
   if (!isAgent && !withMemory?.unfinished.some(draft => draft.id === id)) {
@@ -46,7 +46,7 @@ const deleteOne = async (id: string, withMemory?: FoundWithMemory) => {
     const entry = await (isAgent ? personasService.delete(id) : personasService.deleteDraft(id));
     return { deleted: entry && { trashId: entry.id, restingAutomations: entry.counts?.automations } };
   } catch (error) {
-    return { error: messageFrom(error) };
+    return { error: reasonOf(error) };
   }
 };
 
@@ -87,7 +87,7 @@ export default function AgentsPage() {
     try {
       await action();
     } catch (error) {
-      setFailed({ text: sentence, reason: messageFrom(error) });
+      setFailed({ text: sentence, reason: reasonOf(error) });
     }
     await readAgain();
   };

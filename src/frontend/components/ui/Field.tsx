@@ -31,11 +31,11 @@ export default function Field({ label, help, error, id, slotProps, ...props }: F
         error={Boolean(error)}
         helperText={help || error ? (
           <>
-            {error ? <Typography component="span" variant="inherit" role="alert" sx={{ display: 'block' }}>{error}</Typography> : null}
+            {error ? <Typography component="div" variant="inherit" role="alert">{error}</Typography> : null}
             {help ? <Typography component="span" variant="inherit" color="textSecondary" sx={{ display: 'block' }}>{help}</Typography> : null}
           </>
         ) : undefined}
-        slotProps={{ ...slotProps, select: { labelId, displayEmpty: true, ...slotProps?.select } }}
+        slotProps={{ ...slotProps, formHelperText: { component: 'div' }, select: { labelId, displayEmpty: true, ...slotProps?.select } }}
       />
     </Box>
   );

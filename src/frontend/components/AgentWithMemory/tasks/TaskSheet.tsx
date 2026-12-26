@@ -13,7 +13,7 @@ import EarlierVersions from '../EarlierVersions';
 import RecordLinks from '../RecordLinks';
 import SavedChoice from '../SavedChoice';
 import SavedField from '../SavedField';
-import { useSaveProblem } from '../useSaveProblem';
+import NotSaved from '@/frontend/components/shared/NotSaved';
 import GoalItem from './GoalItem';
 import { taskDeadlineFromInput } from './taskDeadline';
 import { tasksThatWaitFor } from './tasksThatWaitFor';
@@ -23,7 +23,6 @@ function WaitsFor({ item }: { item: PersonaWorkItem }) {
   const { t } = useI18n();
   const { id: agentId, detail } = useAgentPage();
   const { save } = useTaskActions();
-  const saveProblem = useSaveProblem();
   const { value, change, flush, failure } = useSavedValue(
     `${agentId}/task/${item.id}/first`,
     item.dependencyIds,
@@ -52,7 +51,8 @@ function WaitsFor({ item }: { item: PersonaWorkItem }) {
           <TextField
             {...params}
             error={Boolean(failure)}
-            helperText={saveProblem(failure) ?? t('agentPage.task.firstHelp')}
+            slotProps={{ ...params.slotProps, formHelperText: { component: 'div' } }}
+            helperText={failure ? <NotSaved cause={failure} /> : t('agentPage.task.firstHelp')}
           />
         )}
       />

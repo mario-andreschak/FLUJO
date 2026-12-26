@@ -4,6 +4,7 @@ import { canonicalRealpath } from '@/utils/realpath';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { isInside } from './internal/confinement';
 import { placeOfFolder } from './repositoryFolder';
+import { refusal } from '@/shared/refusal';
 
 /**
  * Folders whose files change right now. An app in one of them does not start: whoever needs it waits until its files are
@@ -57,6 +58,6 @@ export async function stillUpdating(read: ReadApp): Promise<MCPServiceResponse |
     return undefined;
   } catch (error) {
     if (!moment.aborted) throw error;
-    return { success: false, error: 'This app is being updated or installed. It starts by itself when that is done.', errorType: 'app-updating', statusCode: 503 };
+    return { success: false, ...refusal('app-updating', 'This app is being updated or installed. It starts by itself when that is done.'), errorType: 'app-updating', statusCode: 503 };
   }
 }

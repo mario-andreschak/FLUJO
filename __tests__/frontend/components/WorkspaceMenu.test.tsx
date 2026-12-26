@@ -2,6 +2,7 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import WorkspaceMenu from '@/frontend/components/WorkspaceMenu';
 import { RequestError } from '@/frontend/utils/request';
+import { showDetails } from '../../helpers/showDetails';
 
 const selectWorkspace = jest.fn();
 const createWorkspace = jest.fn(async (_name: string) => undefined);
@@ -127,7 +128,9 @@ describe('the menu of the workspaces', () => {
     const field = within(openSheet('Name and folders: research')).getByLabelText('Name');
     fireEvent.change(field, { target: { value: 'much too long' } });
     await act(async () => { fireEvent.blur(field); });
-    expect(await screen.findByText('Not saved: That name is too long.')).toBeInTheDocument();
+    expect(await screen.findByText(/^Not saved\./)).toBeInTheDocument();
+    await showDetails();
+    expect(screen.getByText('That name is too long.')).toBeInTheDocument();
     expect(field).toHaveValue('much too long');
   });
 

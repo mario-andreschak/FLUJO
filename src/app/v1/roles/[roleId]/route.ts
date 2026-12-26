@@ -12,6 +12,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { brokeOff } from '@/app/api/_brokeOff';
 
 const log = createLogger('app/v1/roles/[roleId]/route');
 export const dynamic = 'force-dynamic';
@@ -34,7 +35,7 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
   } catch (error) {
     const response = roleAdminErrorResponse(error); if (response) return response;
     log.error(`Failed to read Role ${JSON.stringify(roleId)}`, error);
-    return NextResponse.json({ error: 'Failed to read Role.' }, { status: 500 });
+    return brokeOff(error, 'Failed to read Role.');
   }
 }
 
@@ -49,7 +50,7 @@ async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
   } catch (error) {
     const response = roleAdminErrorResponse(error); if (response) return response;
     log.error(`Failed to update Role ${JSON.stringify(roleId)}`, error);
-    return NextResponse.json({ error: 'Failed to update Role.' }, { status: 500 });
+    return brokeOff(error, 'Failed to update Role.');
   }
 }
 
@@ -68,7 +69,7 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
     );
     if (response) return response;
     log.error(`Failed to archive or delete Role ${JSON.stringify(roleId)}`, error);
-    return NextResponse.json({ error: 'Failed to archive or delete Role.' }, { status: 500 });
+    return brokeOff(error, 'Failed to archive or delete Role.');
   }
 }
 

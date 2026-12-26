@@ -8,6 +8,7 @@ import { aWhile } from '../../chat/chatWindow';
 import { StandInApiError, standInSetup } from '../../chat/standInServer';
 import { chatWithDetails, click, doing } from './detailsPage';
 import { letTheBrowserMeasure } from '../../../helpers/browserParts';
+import { showDetails } from '../../../helpers/showDetails';
 
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
@@ -146,7 +147,8 @@ describe('Progress', () => {
     const problem = await screen.findByRole('alert');
     expect(problem.textContent).toContain('That did not work. Try again.');
     expect(screen.queryByText('Not found')).toBeNull();
-    await click(within(problem).getByText('Technical details'));
+    await showDetails(problem);
+    expect(within(problem).getByText('Not found')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled();
     expect(screen.getByText('Make it fast')).toBeVisible();
   });

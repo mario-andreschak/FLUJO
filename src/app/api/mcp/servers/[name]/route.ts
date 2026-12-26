@@ -11,6 +11,7 @@ import { loadSharedItem } from '@/backend/services/sharedItems/load';
 import { parseDeletePlan } from '@/shared/types/deletePlan';
 import { json, getServerConfigByName, redactServerConfig, validateServerName, withoutSignIn } from '../../_helpers';
 import { readJsonBody, readJsonBodyOr } from '@/utils/http/jsonBody';
+import { refusal, refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/mcp/servers/[name]/route');
 
@@ -32,7 +33,7 @@ async function GET_handler(_request: NextRequest, { params }: RouteContext) {
       return json({ error }, 500);
     }
     if (!config) {
-      return json({ error: `Server "${name}" not found` }, 404);
+      return json(refusal('app-gone', `Server "${name}" not found`), 404);
     }
 
     return json(redactServerConfig(config), 200);
@@ -96,7 +97,7 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
           ? 404
           : 400;
       log.warn(`Error updating config for ${name}:`, result.error);
-      return json({ error: result.error, ...(result.errorCode ? { code: result.errorCode } : {}) }, status);
+      return json({ ...refusalOf(result), ...(result.errorCode ? { code: result.errorCode } : {}) }, status);
     }
     if (editor) {
       const finalName = 'transport' in result ? result.name : name;
@@ -155,11 +156,11 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
     const outcome = await deleteMcpServerAndMoveUses(name, plan, await currentSharedEditor());
     switch (outcome.status) {
       case 'not-found':
-        return json({ success: false, error: `Server "${name}" not found` }, 404);
+        return json({ success: false, ...refusal('app-gone', `Server "${name}" not found`) }, 404);
       case 'in-use':
         return json({ success: false, ...mcpServerInUseBody(outcome.usage, outcome.changed) }, 409);
       case 'refused':
-        return json({ success: false, error: outcome.error, code: 'MCP_SERVER_DELETE_REFUSED' }, 409);
+        return json({ success: false, ...refusalOf(outcome), code: 'MCP_SERVER_DELETE_REFUSED' }, 409);
       case 'deleted':
         log.info(`Successfully deleted config for ${name}`);
         return json({ success: true, deleted: outcome.deleted, ...(plan ? { summary: outcome.summary } : {}) }, 200);

@@ -56,6 +56,7 @@ import {
 import { SESSION_KEY_MAX_LENGTH } from '@/backend/execution/flow/sessionManagement';
 import type { ConversationOverview } from '@/shared/types/conversation';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { refusal, refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/v1/chat/conversations/route');
 
@@ -269,7 +270,7 @@ async function GET_handler(request: NextRequest) {
         });
       } catch (error) {
         if (error instanceof ConversationCursorError) {
-          return NextResponse.json({ error: error.message }, { status: 400 });
+          return NextResponse.json(refusalOf(error), { status: 400 });
         }
         throw error;
       }
@@ -580,7 +581,7 @@ async function POST_handler(req: NextRequest) {
     : undefined;
   if (quickChatCopy === null) {
     return NextResponse.json(
-      { error: 'The chat this one was split from is gone. Start a new chat instead.' },
+      refusal('chat-gone', 'The chat this one was split from is gone. Start a new chat instead.'),
       { status: 404 },
     );
   }
@@ -604,7 +605,7 @@ async function POST_handler(req: NextRequest) {
       const personaId = payload.personaTargetId!;
       if (await getPersonaDeletionTombstone(personaId)) {
         return NextResponse.json(
-          { error: 'Persona is being deleted or has been deleted.' },
+          refusal('answerer_missing', 'Persona is being deleted or has been deleted.'),
           { status: 409 },
         );
       }
@@ -704,7 +705,7 @@ async function POST_handler(req: NextRequest) {
       await saveConversationFile(conversationId, safeState);
       await persistConversationSummaryStrict(conversationId, safeState);
       return NextResponse.json(
-        { error: 'Persona is being deleted or has been deleted.' },
+        refusal('answerer_missing', 'Persona is being deleted or has been deleted.'),
         { status: 409 },
       );
     }

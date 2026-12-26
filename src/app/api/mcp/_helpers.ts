@@ -4,6 +4,7 @@ import { MCPServerConfig, MCPStreamableConfig } from '@/shared/types/mcp';
 import { MASKED_API_KEY } from '@/shared/types/constants';
 import { maskServerHeaders } from '@/utils/mcp/headers';
 import { MCP_SIGN_IN_FIELDS } from '@/backend/services/sharedItems/secrets';
+import { refusalOf } from '@/shared/refusal';
 
 /**
  * Shared helpers for the MCP REST routes.
@@ -87,7 +88,7 @@ export async function getServerConfigByName(
   const configs = await mcpService.loadServerConfigs();
 
   if (!Array.isArray(configs)) {
-    return { error: configs.error || 'Failed to load server configs' };
+    return refusalOf(configs, 'Failed to load server configs');
   }
 
   return { config: configs.find((c) => c.name === name) };

@@ -128,7 +128,7 @@ describe('runtime environment settings file', () => {
     try {
       for (const value of ['https://flujo.example.test', 'https://example.test/{app}', 'http://apps.example.test']) {
         const refused = await save(value);
-        expect([refused.status, await refused.json()]).toEqual([400, { error: 'unusableForAppViews' }]);
+        expect([refused.status, await refused.json()]).toEqual([400, { error: 'App views cannot use this address.', code: 'address-unusable' }]);
       }
       expect(process.env[name]).toBeUndefined();
       expect((await save('https://apps.example.test')).status).toBe(200);

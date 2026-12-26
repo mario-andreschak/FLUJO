@@ -94,7 +94,7 @@ describe('NetworkExposureSettings', () => {
     let appViewAddressSet = false;
     global.fetch = jest.fn(async (url: string, init?: RequestInit) => ({
       ok: init?.method !== 'PATCH', status: 400,
-      json: async () => init?.method === 'PATCH' ? { error: 'unusableForAppViews' } : url === '/api/network-exposure'
+      json: async () => init?.method === 'PATCH' ? { error: 'App views cannot use this address.', code: 'address-unusable' } : url === '/api/network-exposure'
         ? { active: 'localhost', installMode: 'git', appViewPort: 4201, appViewAddressSet } : { active: {}, configured: {} },
     })) as never;
     const { unmount } = render(<NetworkExposureSettings />);

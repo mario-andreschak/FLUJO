@@ -4,21 +4,20 @@ import React, { useMemo } from 'react';
 import { CircularProgress, Stack, Typography } from '@mui/material';
 import MCPNodeToolList from '@/frontend/components/Flow/FlowManager/FlowBuilder/Modals/MCPNodeToolList';
 import type { McpServerDiscovery } from '@/frontend/components/mcp/useMcpAppsDiscovery';
-import { QuietButton, Sheet } from '@/frontend/components/ui';
+import { QuietButton, Reason, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useSavedValue } from '@/frontend/hooks/useSavedValue';
 import { useServerTools } from '@/frontend/hooks/useServerTools';
 import type { PersonaAppChange } from '@/frontend/services/personas';
 import type { PersonaAppGrant } from '@/shared/types/enduringAgent';
 import { useAgentPage } from '../AgentContext';
-import { useSaveProblem } from '../useSaveProblem';
+import NotSaved from '@/frontend/components/shared/NotSaved';
 
 type SaveApp = (grantId: string, app: PersonaAppChange) => Promise<unknown>;
 
 function Tools({ grant, server, save }: { grant: PersonaAppGrant; server: McpServerDiscovery; save: SaveApp }) {
   const { t } = useI18n();
   const { id, change: changeAgent } = useAgentPage();
-  const saveProblem = useSaveProblem();
   const { tools, toolsServerName, isLoading, error, retryLoadTools } = useServerTools(grant.mcpServerName);
   const names = useMemo(() => tools.map(({ name }) => name), [tools]);
   const stored = useMemo(() => ({
@@ -33,7 +32,7 @@ function Tools({ grant, server, save }: { grant: PersonaAppGrant; server: McpSer
     return (
       <Stack spacing={1.5} sx={{ alignItems: 'flex-start' }}>
         <Typography role="alert">{t('agentPage.apps.toolsFailed')}</Typography>
-        <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{error}</Typography>
+        <Reason>{error}</Reason>
         <QuietButton onClick={retryLoadTools}>{t('ui.tryAgain')}</QuietButton>
       </Stack>
     );
@@ -45,7 +44,7 @@ function Tools({ grant, server, save }: { grant: PersonaAppGrant; server: McpSer
   return (
     <Stack spacing={2}>
       <Typography color="textSecondary">{t('agentPage.apps.toolsHelp')}</Typography>
-      {failure ? <Typography role="alert" color="error">{saveProblem(failure)}</Typography> : null}
+      {failure ? <NotSaved cause={failure} /> : null}
       <MCPNodeToolList
         tools={tools}
         enabledTools={enabled}

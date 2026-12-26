@@ -6,6 +6,7 @@ import type {
   VisualGenerationResult,
 } from '@/shared/types/flow/visualGeneration';
 import { readJsonEventStream } from '@/frontend/utils/jsonEventReader';
+import { answerOf } from '@/frontend/utils/request';
 
 export async function startVisualGeneration(
   input: StartVisualGenerationInput,
@@ -18,10 +19,7 @@ export async function startVisualGeneration(
     body: JSON.stringify(input),
     signal,
   });
-  if (!response.ok) {
-    const data = await response.json().catch(() => null);
-    throw new Error(data?.error || 'Could not start visual agent generation.');
-  }
+  if (!response.ok) await answerOf(response);
   let result: VisualGenerationResult | null = null;
   let streamError: string | null = null;
   await readJsonEventStream<VisualGenerationEvent>(response, async (event) => {

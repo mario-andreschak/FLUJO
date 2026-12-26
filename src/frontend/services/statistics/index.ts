@@ -21,6 +21,7 @@ import {
   StatisticsSubflowMode,
   StatisticsUsageResponse,
 } from '@/shared/types/statistics';
+import { answerOf } from '@/frontend/utils/request';
 
 export interface StatisticsDashboardFilters extends StatisticsFilters {
   range: {
@@ -265,16 +266,7 @@ async function request<T>(
   signal?: AbortSignal,
 ): Promise<T> {
   const response = await fetch(url, { method: 'GET', cache: 'no-store', signal });
-  const body: unknown = await response.json().catch(() => undefined);
-
-  if (!response.ok) {
-    const errorBody = body as { message?: unknown } | undefined;
-    throw new Error(
-      typeof errorBody?.message === 'string'
-        ? errorBody.message
-        : `Statistics request failed (HTTP ${response.status}).`,
-    );
-  }
+  const body = await answerOf<unknown>(response);
   if (!validate(body)) {
     throw new Error('The statistics service returned an invalid response.');
   }

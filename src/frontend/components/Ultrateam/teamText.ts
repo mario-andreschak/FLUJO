@@ -2,8 +2,6 @@ import type { StatusState } from '@/frontend/components/ui';
 import type { Translator } from '@/frontend/i18n/core';
 import type { UltrateamView, UltrateamViewMember, UltrateamViewTask } from '@/shared/types/ultrateam';
 
-export const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
 export const teamStatusText = (team: UltrateamView, t: Translator): string =>
   t(team.status === 'paused' && team.pausedBy === 'chat-stopped' ? 'ultrateam.status.pausedChat' : `ultrateam.status.${team.status}`);
 

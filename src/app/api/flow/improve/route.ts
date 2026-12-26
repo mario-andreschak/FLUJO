@@ -6,6 +6,7 @@ import { improveFlow } from '@/backend/services/flow/generateFlow';
 import { Flow } from '@/shared/types/flow';
 import { json } from '../_helpers';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/flow/improve/route');
 
@@ -81,7 +82,7 @@ async function POST_handler(request: NextRequest) {
     });
 
     if (!result.success) {
-      return json({ error: result.error }, result.statusCode);
+      return json(refusalOf(result), result.statusCode);
     }
     return json(
       {

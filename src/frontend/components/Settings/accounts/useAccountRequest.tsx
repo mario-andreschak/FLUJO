@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert } from '@mui/material';
+import { Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { callApi } from './accountsApi';
 import type { ApiResult, Notice } from './types';
@@ -23,7 +24,7 @@ export function useAccountRequest() {
     try {
       const result = await callApi(url, method, body, controller.signal);
       if (controller.signal.aborted) return null;
-      if (!result.ok) setNotice({ severity: 'error', text: result.error ?? t('settings.users.failed') });
+      if (!result.ok) setNotice({ severity: 'error', text: t('settings.users.failed'), reason: result.error });
       return result;
     } catch {
       if (!controller.signal.aborted) setNotice({ severity: 'error', text: t('settings.users.unreachable') });
@@ -39,5 +40,5 @@ export function useAccountRequest() {
 
 export function NoticeAlert({ notice }: { notice: Notice | null }) {
   if (!notice) return null;
-  return <Alert severity={notice.severity} role={notice.severity === 'error' ? 'alert' : 'status'}>{notice.text}</Alert>;
+  return <Alert severity={notice.severity} role={notice.severity === 'error' ? 'alert' : 'status'}>{notice.reason ? <Reason says={notice.text}>{notice.reason}</Reason> : notice.text}</Alert>;
 }

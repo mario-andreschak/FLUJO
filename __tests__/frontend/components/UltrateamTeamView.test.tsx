@@ -24,6 +24,7 @@ jest.mock('@xyflow/react', () => ({
 import { UltrateamTeamView } from '@/frontend/components/Ultrateam/UltrateamTeamView';
 import TalkGraph from '@/frontend/components/Ultrateam/TalkGraph';
 import { messagesOf, type MessageEvent } from '@/frontend/components/Ultrateam/replay';
+import { showDetails } from '../../helpers/showDetails';
 
 const TEAM = 'team-k1-0123abcd';
 
@@ -152,7 +153,8 @@ describe('the team view', () => {
     const [team, events] = [`/api/ultrateam/${TEAM}`, `/api/ultrateam/${TEAM}/events`].map(path => ({ path, answer: routes[path] }));
     for (const { path } of [team, events]) routes[path] = () => ({ status: 500, body: { error: 'The board is locked.' } });
     render(<UltrateamTeamView teamId={TEAM} />);
-    expect((await screen.findAllByText(/The board is locked\./)).length).toBeGreaterThan(0);
+    await showDetails();
+    expect(screen.getAllByText(/The board is locked\./).length).toBeGreaterThan(0);
     for (const { path, answer } of [team, events]) routes[path] = answer;
     await act(async () => { stream.open()[0].hello(); await jest.advanceTimersByTimeAsync(20_000); });
     expect(screen.queryByText(/The board is locked\./)).toBeNull();
@@ -269,7 +271,8 @@ describe('the team view', () => {
       const answers = routes[`/api/ultrateam/${TEAM}`];
       routes[`/api/ultrateam/${TEAM}`] = (init) => (init?.method === 'PATCH' ? { status: 500, body: { error: 'The board is busy.' } } : answers(init));
       fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
-      expect(await screen.findByText(/The board is busy\./)).toBeTruthy();
+      await showDetails();
+      expect(screen.getByText(/The board is busy\./)).toBeTruthy();
       routes[`/api/ultrateam/${TEAM}`] = answers;
       fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
       await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
@@ -422,7 +425,8 @@ describe('the team view', () => {
     routes[`/api/ultrateam/${TEAM}`] = () => ({ status: 500, body: { error: 'The board is locked.' } });
     routes[`/api/ultrateam/${TEAM}/events`] = () => ({ status: 400, body: { error: 'after is a cursor this team gave.' } });
     render(<UltrateamTeamView teamId={TEAM} />);
-    expect(await screen.findByText(/The board is locked\./)).toBeTruthy();
+    await showDetails();
+    expect(screen.getByText(/The board is locked\./)).toBeTruthy();
     expect(await screen.findByText(/after is a cursor this team gave\./)).toBeTruthy();
   });
 });
@@ -484,7 +488,8 @@ describe('a team on another machine (#1894)', () => {
     await showMembers();
     await waitFor(() => expect(calls.some((call) => call.url === `/api/ultrateam/models?machineId=m_gpubox&through=${HOST}`)).toBe(true));
     expect(calls.some((call) => call.url === '/api/ultrateam/models?machineId=m_gpubox')).toBe(false);
-    expect(await screen.findByText(/The links file is busy\./)).toBeTruthy();
+    await showDetails();
+    expect(screen.getByText(/The links file is busy\./)).toBeTruthy();
     fireEvent.mouseDown(within(await openMember('boss')).getAllByRole('combobox')[2]);
     expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['Studio PC', 'This machine']);
   });
@@ -508,7 +513,9 @@ describe('a team on another machine (#1894)', () => {
 
     routes[`/api/fleet/machines/${HOST}/open`] = () => ({ status: 403, body: { error: 'Forbidden', problem: { message: 'Studio PC does not let this machine open its pages.', action: 'Grant impersonate there.' } } });
     fireEvent.click(within(boss).getByRole('button', { name: 'Open chat on Studio PC' }));
-    expect(await within(boss).findByText('The chat on Studio PC could not be opened: Studio PC does not let this machine open its pages. Grant impersonate there.')).toBeTruthy();
+    expect(await within(boss).findByText(/The chat on Studio PC could not be opened\./)).toBeTruthy();
+    await showDetails(boss);
+    expect(within(boss).getByText(/Studio PC does not let this machine open its pages\./)).toBeTruthy();
     expect(popup.close).toHaveBeenCalled();
   });
 

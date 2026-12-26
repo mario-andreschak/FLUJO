@@ -21,6 +21,8 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { refusal, refusalOf } from '@/shared/refusal';
+import { brokeOff } from '@/app/api/_brokeOff';
 
 const log = createLogger('app/v1/personas/[personaId]/route');
 export const dynamic = 'force-dynamic';
@@ -97,7 +99,7 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
       : NextResponse.json({ error: 'Persona not found.' }, { status: 404 });
   } catch (error) {
     log.error(`Failed to read Persona ${JSON.stringify(personaId)}`, error);
-    return NextResponse.json({ error: 'Failed to read Persona.' }, { status: 500 });
+    return brokeOff(error, 'Failed to read Persona.');
   }
 }
 
@@ -120,7 +122,7 @@ async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;
     log.error(`Failed to update Persona ${JSON.stringify(personaId)}`, error);
-    return NextResponse.json({ error: 'Failed to update Persona.' }, { status: 500 });
+    return brokeOff(error, 'Failed to update Persona.');
   }
 }
 
@@ -140,13 +142,13 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
       return NextResponse.json({ error: 'Invalid Persona deletion confirmation.' }, { status: 400 });
     }
     if (error instanceof PersonaDeletionNotFoundError) {
-      return NextResponse.json({ error: error.message }, { status: 404 });
+      return NextResponse.json(refusalOf(error), { status: 404 });
     }
     if (error instanceof PersonaDeletionConflictError) {
-      return NextResponse.json({ error: error.message }, { status: 409 });
+      return NextResponse.json(refusal('agent-changed-since-preview', error.message), { status: 409 });
     }
     log.error(`Failed to delete Persona ${JSON.stringify(personaId)}`, error);
-    return NextResponse.json({ error: 'Failed to delete Persona.' }, { status: 500 });
+    return brokeOff(error, 'Failed to delete Persona.');
   }
 }
 

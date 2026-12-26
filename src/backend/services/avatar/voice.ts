@@ -148,13 +148,15 @@ async function finishedReply(state: SharedState, conversationId: string, message
   return { reply, mode: 'flujo', status: state.status === 'awaiting_tool_approval' || state.status === 'paused_debug' ? 'waiting_for_input' : 'completed' };
 }
 
-export async function handleAvatarVoice(request: Request, action: string): Promise<Response> {
-  return handleVoice(request, action);
+/** What the button that looks for an AI is called on the pages. */
+type NameOfTheButton = (locale: unknown) => Promise<string>;
+export async function handleAvatarVoice(request: Request, action: string, findAiButton: NameOfTheButton): Promise<Response> {
+  return handleVoice(request, action, findAiButton);
 }
-export async function handleAuthenticatedAvatarVoice(request: Request, action: string, trusted: TrustedAvatarVoiceContext): Promise<Response> {
-  return handleVoice(request, action, trusted);
+export async function handleAuthenticatedAvatarVoice(request: Request, action: string, findAiButton: NameOfTheButton, trusted: TrustedAvatarVoiceContext): Promise<Response> {
+  return handleVoice(request, action, findAiButton, trusted);
 }
-async function handleVoice(request: Request, action: string, trusted?: TrustedAvatarVoiceContext): Promise<Response> {
+async function handleVoice(request: Request, action: string, findAiButton: NameOfTheButton, trusted?: TrustedAvatarVoiceContext): Promise<Response> {
   if (!['local-speech', 'native-turn', 'native-input', 'native-observe', 'native-played', 'native-reset', 'native-result', 'native-result-receipt'].includes(action)) return Response.json({ error: 'Unknown voice action.' }, { status: 404 });
   const owned = new AbortController();
   const abort = () => owned.abort(interrupted());
@@ -327,8 +329,7 @@ async function handleVoice(request: Request, action: string, trusted?: TrustedAv
       const models = await abortable(modelService.loadModels(), owned.signal); await check();
       const selected = await abortable(readAvatarWorkModel(models), owned.signal); await check();
       const discovery = !result && !selected?.ready ? await abortable(discoverAvatarConnections(models), owned.signal) : null; await checkResult();
-      const { DEFAULT_LOCALE, resolveLocale, translate } = await import('@/frontend/i18n');
-      const setupFacts = JSON.stringify({ findAIButton: translate(resolveLocale(value.locale) ?? DEFAULT_LOCALE, 'world.discover'),
+      const setupFacts = JSON.stringify({ findAIButton: await findAiButton(value.locale),
         checkedAt: Date.now(), workAI: selected?.ready ? { label: selected.label, model: models.find(model => model.id === selected.modelId)?.name, verified: true } : null,
         ...(discovery ? { options: discovery.candidates.filter(candidate => candidate.kind !== 'saved-model').map(candidate => ({ label: candidate.label, runtime: candidate.runtime, login: candidate.authentication, nextAction: candidate.nextAction })) } : {}),
         instruction: result ? 'Give the answer alone, in the fewest natural words, or speak a text to listen to in full. Omit every introduction.' : selected?.ready ? 'Work is handled by the selected Flujo AI. Do not recommend models or repeat setup confirmation.' : 'Use the visible Find my AI button. No work AI is connected yet. Do not recommend a particular model.' });

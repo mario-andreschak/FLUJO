@@ -4,6 +4,7 @@ import { mcpService } from '@/frontend/services/mcp';
 import type { AppInstallation } from '@/shared/types/mcp/appInstallation';
 import { app } from './app';
 import { boxes, renderPage, rowNames, rows } from './appsPage';
+import { showDetails } from '../../../helpers/showDetails';
 
 jest.mock('next/navigation', () => {
   const { navigationOfTheWindow } = jest.requireActual<typeof import('../../navigationOfTheWindow')>('../../navigationOfTheWindow');
@@ -212,6 +213,7 @@ it('names every app that was not changed, and tries again', async () => {
   click(screen.getByRole('button', { name: 'Turn off' }));
   const notice = await screen.findByRole('alert');
   expect(notice).toHaveTextContent('Not changed: mail and calendar');
+  await showDetails(notice);
   expect(within(notice).getByText('The disk is full')).toBeInTheDocument();
   expect(boxes()[0]).toHaveTextContent('Works');
   click(within(notice).getByRole('button', { name: 'Try again' }));
@@ -471,6 +473,7 @@ describe('an app that FLUJO updates', () => {
   it('says that the version before is back, until the person has read it', async () => {
     const { endInstallation } = renderPage([app('mail')], { statuses: during({ state: 'failed', error: 'npm ERR! 404' }) });
     const alert = (await screen.findByText(/The version before is back/)).closest('[role="alert"]') as HTMLElement;
+    await showDetails(alert);
     expect(alert).toHaveTextContent('npm ERR! 404');
     click(within(alert).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(endInstallation).toHaveBeenCalledWith('mail'));

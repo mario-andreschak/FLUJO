@@ -39,13 +39,13 @@ async function appsForChat(wanted: Apps, chat: Chat): Promise<{ apps: Apps; tool
   const inCopy = new Map((chat.flowSnapshot ? appsOfAgent(chat.flowSnapshot) : []).map(({ server, tools }) => [server, tools ?? []]));
   const had = new Set([...inCopy.keys(), ...(chat.chosen?.apps ?? []).map(({ server }) => server)]);
   const lost = wanted.find(({ server }) => !connected.has(server) && !had.has(server));
-  if (lost) throw new ChatSetupError(`The app "${lost.server}" is not connected here.`, 404, 'app_missing');
+  if (lost) throw new ChatSetupError(`The app "${lost.server}" is not connected here.`, 404, 'app_missing', { name: lost.server });
   const apps = wanted.filter(({ server }) => connected.has(server));
   const tools: Record<string, string[]> = {};
   await Promise.all(apps.map(async ({ server, tools: picked }) => {
     const listed = picked ? undefined : await mcpService.listServerTools(server);
     if (!listed?.error) tools[server] = picked ?? listed!.tools.map(({ name }) => name);
-    else if (!had.has(server)) throw new ChatSetupError(`The app "${server}" does not answer: ${listed.error}`, 503, 'app_not_reached');
+    else if (!had.has(server)) throw new ChatSetupError(`The app "${server}" does not answer: ${listed.error}`, 503, 'app_not_reached', { name: server });
     else if (inCopy.has(server)) tools[server] = inCopy.get(server)!;
   }));
   return { apps, tools };
@@ -167,7 +167,7 @@ export async function prepareSetup(
   options: PrepareOptions = {},
 ): Promise<SetupFields> {
   const { answerer, level } = wanted;
-  if (answerer.kind === 'meeting') throw new ChatSetupError('Begin a new chat to let several talk with each other.', 400);
+  if (answerer.kind === 'meeting') throw new ChatSetupError('Begin a new chat to let several talk with each other.', 400, 'chat-has-one');
   const fields = !answerer.id ? withNobody(wanted)
     : answerer.kind === 'memory' ? await withMemory(chat, wanted)
     : answerer.kind === 'agent' ? await withAgent(chat, wanted, options)

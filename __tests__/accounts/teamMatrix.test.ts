@@ -139,7 +139,7 @@ describe('three-role team matrix', () => {
     if (outcome === 'allow') {
       expect([label, response.status]).toEqual([label, 200]);
     } else if (outcome === 'not-found') {
-      expect([label, response.status, body]).toEqual([label, 404, { error: 'Unknown workspace: sales-ws' }]);
+      expect([label, response.status, body]).toEqual([label, 404, { error: 'Unknown workspace: sales-ws', code: 'WORKSPACE_NOT_FOUND' }]);
     } else {
       expect([label, response.status, body?.code]).toEqual([label, 403, DENIAL_CODE[outcome as keyof typeof DENIAL_CODE]]);
     }

@@ -34,7 +34,7 @@ describe('plannedExecutionsService.list with throwOnError', () => {
   it('rejects an unreadable JSON response', async () => {
     fetchMock.mockResolvedValue(new Response('not JSON'));
 
-    await expect(plannedExecutionsService.list({ throwOnError: true })).rejects.toMatchObject({ name: 'SyntaxError' });
+    await expect(plannedExecutionsService.list({ throwOnError: true })).rejects.toMatchObject({ name: 'RequestError', status: 200 });
   });
 
   it.each([
@@ -124,22 +124,19 @@ describe('plannedExecutionsService.previewSchedule', () => {
     });
   });
 
-  it('marks an HTTP failure as unavailable before reading its response body', async () => {
-    const response = new Response('Service unavailable', { status: 503 });
-    const decode = jest.spyOn(response, 'json');
-    fetchMock.mockResolvedValue(response);
+  it('marks an HTTP failure as unavailable', async () => {
+    fetchMock.mockResolvedValue(new Response('Service unavailable', { status: 503 }));
 
     await expect(plannedExecutionsService.previewSchedule('0 9 * * *')).resolves.toEqual({
-      valid: false, unavailable: true, error: 'HTTP 503', nextRuns: [],
+      valid: false, unavailable: true, error: 'FLUJO does not answer right now. Try again.\nHTTP 503', nextRuns: [],
     });
-    expect(decode).not.toHaveBeenCalled();
   });
 
   it('distinguishes a network failure from an invalid schedule', async () => {
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
 
     await expect(plannedExecutionsService.previewSchedule('0 9 * * *')).resolves.toEqual({
-      valid: false, unavailable: true, error: 'Failed to fetch', nextRuns: [],
+      valid: false, unavailable: true, error: 'FLUJO does not answer right now. Try again.\nFailed to fetch', nextRuns: [],
     });
   });
 
@@ -224,7 +221,7 @@ describe('plannedExecutionsService.previewSchedule request deadline', () => {
     await expect(plannedExecutionsService.previewSchedule('0 9 * * *')).resolves.toEqual(
       outcome === 'success'
         ? { valid: true, nextRuns: [] }
-        : { valid: false, unavailable: true, error: 'Failed to fetch', nextRuns: [] },
+        : { valid: false, unavailable: true, error: 'FLUJO does not answer right now. Try again.\nFailed to fetch', nextRuns: [] },
     );
     expect(jest.getTimerCount()).toBe(0);
 
@@ -301,7 +298,7 @@ describe.each(boundedRequests)('$name request deadline', ({ read, run }) => {
 
     expect(await run().catch((error) => error)).toEqual(read
       ? failure
-      : { success: false, error: failure.message });
+      : { success: false, error: 'FLUJO does not answer right now. Try again.\nFailed to fetch' });
     expect(jest.getTimerCount()).toBe(0);
 
     await jest.advanceTimersByTimeAsync(30_000);

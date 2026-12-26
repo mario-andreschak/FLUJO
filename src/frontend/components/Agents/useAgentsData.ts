@@ -5,12 +5,13 @@ import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { flowService } from '@/frontend/services/flow';
 import { mcpService } from '@/frontend/services/mcp';
 import { modelService } from '@/frontend/services/model';
-import { PersonasApiError, personasService } from '@/frontend/services/personas';
+import { personasService } from '@/frontend/services/personas';
 import { listPersonaSummaries, type PersonaSummary, type PersonaSummaryPage } from '@/frontend/services/personas/summary';
 import type { AgentRow } from '@/shared/types/agents';
 import type { PersonaCreationDraft } from '@/shared/types/enduringAgent';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { Model } from '@/shared/types/model';
+import { RequestError } from '@/frontend/utils/request';
 
 /** "2 minutes ago" grows older although nothing is read. */
 const MINUTE_MS = 60_000;
@@ -74,7 +75,7 @@ export function useAgentsWithMemory() {
     () => Promise.all([everyAgentWithMemory(), personasService.listDrafts()]).then(
       ([agents, unfinished]) => ({ agents, unfinished }),
       error => {
-        if (error instanceof PersonasApiError && error.status === 403) return NOBODY;
+        if (error instanceof RequestError && error.status === 403) return NOBODY;
         throw error;
       },
     ),

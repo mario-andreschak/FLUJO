@@ -5,6 +5,7 @@ import { assertLocalRequest } from '@/utils/http/localRequest';
 import { restoreCredentialTransfer } from '@/backend/services/workspace/credentialTransfer';
 import { discardUpload, isUploadId, uploadPath } from '@/backend/services/uploads';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
+import { refusal } from '@/shared/refusal';
 
 async function takeUpload(id: string): Promise<Buffer> {
   try { return await fs.readFile(uploadPath(id)); } finally { await discardUpload(id); }
@@ -14,7 +15,7 @@ async function takeUpload(id: string): Promise<Buffer> {
 async function POST_handler(request: NextRequest) {
   const local = assertLocalRequest(request, { strictLoopback: true });
   if (local) return local;
-  if (isWorkerMode()) return NextResponse.json({ error: 'Transfer unavailable in worker mode.' }, { status: 403 });
+  if (isWorkerMode()) return NextResponse.json(refusal('worker-mode', 'Transfer unavailable in worker mode.'), { status: 403 });
   // Owner admission is separate from unlocking an existing workspace. Restore
   // creates an unused namespace with its own explicitly supplied private key.
   try {

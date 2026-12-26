@@ -23,15 +23,14 @@ import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
 import FolderOutlined from '@mui/icons-material/FolderOutlined';
 import { CutText, MainButton, Question, QuietButton, Section, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useNotSavedWords } from '@/frontend/hooks/useRefusalWords';
+import NotSaved from '@/frontend/components/shared/NotSaved';
 import { useSavedValue } from '@/frontend/hooks/useSavedValue';
 import { useWorkspaceNames } from '@/frontend/hooks/useWorkspaceNames';
 import { useWorkspaces } from '@/frontend/hooks/useWorkspaces';
 import { workspaceColor, type WorkspaceInfo } from '@/frontend/utils/workspaceSelection';
 import FolderPickerDialog from '@/frontend/components/shared/FolderPickerDialog';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
-
-const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
+import { reasonOf } from '@/frontend/utils/request';
 
 function NewWorkspace({ onCreate }: { onCreate: (name: string) => Promise<void> }) {
   const { t } = useI18n();
@@ -45,7 +44,7 @@ function NewWorkspace({ onCreate }: { onCreate: (name: string) => Promise<void> 
     try {
       await onCreate(name.trim());
     } catch (failure) {
-      setError(messageOf(failure));
+      setError(reasonOf(failure));
       setIsCreating(false);
     }
   };
@@ -71,7 +70,6 @@ function DescribeWorkspace({ workspace, name, edit }: {
   edit: ReturnType<typeof useWorkspaces>['edit'];
 }) {
   const { t } = useI18n();
-  const wordsOf = useNotSavedWords();
   const [isChoosing, setIsChoosing] = useState(false);
   const title = useSavedValue(
     `workspace:${workspace.name}:name`,
@@ -90,7 +88,7 @@ function DescribeWorkspace({ workspace, name, edit }: {
     folders.flush();
   };
   const nameProblem = title.value.trim()
-    ? Boolean(title.failure) && wordsOf(title.failure)
+    ? Boolean(title.failure) && <NotSaved cause={title.failure} />
     : t('agentPage.setup.needsName');
   return (
     <Stack spacing={2.5} sx={{ pt: 1 }}>
@@ -101,6 +99,7 @@ function DescribeWorkspace({ workspace, name, edit }: {
         label={t('workspace.name')}
         helperText={nameProblem || t('workspace.name.help')}
         error={Boolean(nameProblem)}
+        slotProps={{ formHelperText: { component: 'div' } }}
         onChange={event => title.change(event.target.value)}
         onBlur={title.flush}
         onKeyDown={({ key }) => { if (key === 'Enter') title.flush(); }}
@@ -129,7 +128,7 @@ function DescribeWorkspace({ workspace, name, edit }: {
         <QuietButton startIcon={<AddRounded />} onClick={() => setIsChoosing(true)} sx={{ ml: -1.5 }}>
           {t('workspace.folders.add')}
         </QuietButton>
-        {Boolean(folders.failure) && <Typography role="alert" color="error">{wordsOf(folders.failure)}</Typography>}
+        {Boolean(folders.failure) && <NotSaved cause={folders.failure} />}
       </Section>
       <FolderPickerDialog
         open={isChoosing}
@@ -164,7 +163,7 @@ export default function WorkspaceMenu({ onSwitch }: { onSwitch?: () => void }) {
       await remove(workspace);
       setDeleting(now => now?.workspace === workspace ? undefined : now);
     } catch (error) {
-      setDeleting({ workspace, error: messageOf(error) });
+      setDeleting({ workspace, error: reasonOf(error) });
     }
   };
 

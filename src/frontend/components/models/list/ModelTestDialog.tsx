@@ -19,7 +19,7 @@ import { ModelTestAttempt, ModelTestResult } from '@/shared/types/model/response
 import { fleetErrorWords } from '@/frontend/components/Chat/fleetTexts';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
-import { ButtonRow, MainButton, QuietButton, Raw, Sheet } from '@/frontend/components/ui';
+import { ButtonRow, MainButton, QuietButton, Raw, Reason, Sheet } from '@/frontend/components/ui';
 import type { TestOutcome } from '../page/modelState';
 
 export interface ModelTestDialogProps {
@@ -159,7 +159,7 @@ const ModelTestDialog = ({
           </Typography>
         </Box>
       ) : error ? (
-        <Alert severity="error">{error}</Alert>
+        <Alert severity="error"><Reason says={t('models.test.failed')}>{error}</Reason></Alert>
       ) : result ? (
         <>
           <Outcome result={result} />

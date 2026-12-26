@@ -53,6 +53,7 @@ import {
   DEFAULT_GENERATED_SUBFLOW_DEPTH,
   GENERATED_FLOW_AUTHORING_POLICY,
 } from './generationDraft';
+import { refusal } from '@/shared/refusal';
 
 const log = createLogger('backend/services/flow/generateFlow');
 
@@ -431,7 +432,7 @@ export async function generateFlow(input: GenerateFlowInput): Promise<GenerateFl
 
   const model = await modelService.getModel(input.modelId);
   if (!model) {
-    return { success: false, error: `Generator model not found: ${input.modelId}`, statusCode: 404 };
+    return { success: false, ...refusal('ai-gone', `Generator model not found: ${input.modelId}`), statusCode: 404 };
   }
   if (model.ownerCredentialBinding !== undefined) {
     return { success: false, error: 'Owner-bound models require an authorized model-step transport.', statusCode: 403 };
@@ -443,7 +444,7 @@ export async function generateFlow(input: GenerateFlowInput): Promise<GenerateFl
   // request before the Codex adapter can choose its authentication path.
   const apiKey = resolvedKey || (model.fallbackPolicy || (supportsLocalModelAuth(resolveModelAdapter(model.provider, model.adapter)) && !model.ApiKey?.trim()) ? '' : null);
   if (apiKey === null) {
-    return { success: false, error: 'Could not resolve the generator model API key', statusCode: 500 };
+    return { success: false, ...refusal('ai-key-unreadable', 'Could not resolve the generator model API key'), statusCode: 500 };
   }
 
   let context: GenerationContext = await gatherGenerationContext(model.contextWindow);
@@ -712,7 +713,7 @@ export async function improveFlow(input: ImproveFlowInput): Promise<GenerateFlow
 
   const model = await modelService.getModel(input.modelId);
   if (!model) {
-    return { success: false, error: `Generator model not found: ${input.modelId}`, statusCode: 404 };
+    return { success: false, ...refusal('ai-gone', `Generator model not found: ${input.modelId}`), statusCode: 404 };
   }
   if (model.ownerCredentialBinding !== undefined) {
     return { success: false, error: 'Owner-bound models require an authorized model-step transport.', statusCode: 403 };
@@ -722,7 +723,7 @@ export async function improveFlow(input: ImproveFlowInput): Promise<GenerateFlow
   // `codex login`; all other unresolved keys remain an error.
   const apiKey = resolvedKey || (model.fallbackPolicy || (supportsLocalModelAuth(resolveModelAdapter(model.provider, model.adapter)) && !model.ApiKey?.trim()) ? '' : null);
   if (apiKey === null) {
-    return { success: false, error: 'Could not resolve the generator model API key', statusCode: 500 };
+    return { success: false, ...refusal('ai-key-unreadable', 'Could not resolve the generator model API key'), statusCode: 500 };
   }
 
   const allowInstall = input.allowInstall === true;

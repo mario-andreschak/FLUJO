@@ -5,6 +5,7 @@ import { createLogger } from '@/utils/logger';
 import { compileSpec } from '@/backend/services/flow/compileFlow';
 import { json } from '../_helpers';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/flow/compile/route');
 
@@ -38,7 +39,7 @@ async function POST_handler(request: NextRequest) {
     const result = await compileSpec(body.spec, { save: body.save === true, keepPills: body.keepPills === true });
 
     if (!result.success) {
-      return json({ error: result.error, ...(result.issues ? { issues: result.issues } : {}) }, result.statusCode);
+      return json({ ...refusalOf(result), ...(result.issues ? { issues: result.issues } : {}) }, result.statusCode);
     }
     return json(
       { flow: result.flow, flows: result.flows, validation: result.validation, saved: result.saved },

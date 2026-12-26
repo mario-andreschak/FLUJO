@@ -2,10 +2,9 @@
 
 import type { ReactNode } from 'react';
 import { Alert } from '@mui/material';
-import { useI18n } from '@/frontend/contexts/I18nContext';
-import styles from './Setup.module.css';
+import { Reason } from '@/frontend/components/ui';
 
-/** Nothing until there is a reason. The words of a program stand behind "Details". */
+/** Nothing until there is a reason. */
 export function Failed({ reason, children, action, onClose }: {
   reason?: string;
   /** What did not work, in a sentence. */
@@ -15,17 +14,10 @@ export function Failed({ reason, children, action, onClose }: {
   /** The person read it. */
   onClose?: () => void;
 }) {
-  const { t } = useI18n();
   if (reason === undefined) return null;
   return (
     <Alert severity="error" onClose={onClose}>
-      {children}
-      {reason && (
-        <details className={styles.reason}>
-          <summary>{t('chat.page.errorDetails')}</summary>
-          {reason}
-        </details>
-      )}
+      <Reason says={children}>{reason}</Reason>
       {action && <div>{action}</div>}
     </Alert>
   );

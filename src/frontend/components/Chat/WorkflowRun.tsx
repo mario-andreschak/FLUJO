@@ -7,6 +7,8 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { workflowService, type WorkflowAction } from '@/frontend/services/workflows';
 import type { WorkflowHelperView, WorkflowRunView } from '@/shared/types/workflow';
+import { reasonOf } from '@/frontend/utils/request';
+import { Reason } from '@/frontend/components/ui';
 
 /** Above these, a note says that the workflow is large (just a note). */
 export const LARGE_WORKFLOW_HELPERS = 25;
@@ -48,7 +50,7 @@ export function WorkflowRun({ run, conversationId, onOpenConversation, onChanged
 }) {
   const { t, formatNumber } = useI18n();
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: React.ReactNode } | null>(null);
   const [commandName, setCommandName] = useState<string | null>(null);
   const [script, setScript] = useState<string | null>(null);
   const now = run.finishedAt ?? run.updatedAt;
@@ -62,7 +64,7 @@ export function WorkflowRun({ run, conversationId, onOpenConversation, onChanged
       if (success) setNotice({ tone: 'success', text: success });
       onChanged();
     } catch (error) {
-      setNotice({ tone: 'error', text: t('chat.workflow.failed', { error: error instanceof Error ? error.message : String(error) }) });
+      setNotice({ tone: 'error', text: <Reason says={t('chat.workflow.failed')}>{reasonOf(error)}</Reason> });
     } finally {
       setBusy(false);
     }

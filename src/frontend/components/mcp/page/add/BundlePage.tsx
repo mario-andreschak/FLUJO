@@ -5,13 +5,15 @@ import { LinearProgress, Stack, Typography } from '@mui/material';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
 import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { installBundle, isDiskFull, McpbRequestError, reviewBundle } from '@/frontend/services/mcp/bundles';
+import { installBundle, isDiskFull, reviewBundle } from '@/frontend/services/mcp/bundles';
 import type { WaitingBundle } from '@/frontend/services/mcp/waitingBundles';
 import type { McpbReview } from '@/shared/types/mcp/mcpb';
 import AddFailed, { DISK_FULL } from './AddFailed';
 import BundleFields from './BundleFields';
 import BundleReview from './BundleReview';
 import { firstValues, valuesToSend, type BundleValues } from './bundleValues';
+import { RequestError } from '@/frontend/utils/request';
+import { type McpbErrorBody } from '@/shared/types/mcp/mcpb';
 
 /** Adds an app from a bundle file, or brings the one that is here to the version of the file. */
 export default function BundlePage({ bundle, onAdded }: { bundle: WaitingBundle; onAdded: (name: string) => Promise<void> }) {
@@ -70,7 +72,7 @@ export default function BundlePage({ bundle, onAdded }: { bundle: WaitingBundle;
         });
         await onAdded(serverName);
       } catch (error) {
-        if (error instanceof McpbRequestError) setWrong(error.fields);
+        if (error instanceof RequestError) setWrong((error.answer as Partial<McpbErrorBody> | undefined)?.fields ?? []);
         throw isDiskFull(error) ? new Error(DISK_FULL) : error;
       }
     });

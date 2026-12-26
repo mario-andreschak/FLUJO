@@ -14,6 +14,7 @@ import { saveWorkflowAsAgent } from '@/backend/services/ultracode/workflowAgent'
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { refusalOf } from '@/shared/refusal';
 
 type Params = { params: Promise<{ conversationId: string; runId: string }> };
 const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -61,7 +62,7 @@ async function POST_handler(request: NextRequest, context: Params) {
       const outcome = body.action === 'pause' ? await pauseWorkflowRun(runId, conversationId)
         : body.action === 'continue' ? await continueWorkflowRun(runId, { conversationId })
           : await stopWorkflowRun(runId, conversationId);
-      return outcome.ok ? NextResponse.json({ run: outcome.run }) : NextResponse.json({ error: outcome.error }, { status: 409 });
+      return outcome.ok ? NextResponse.json({ run: outcome.run }) : NextResponse.json(refusalOf(outcome), { status: 409 });
     }
     case 'stop-helper':
     case 'restart-helper': {
@@ -75,10 +76,10 @@ async function POST_handler(request: NextRequest, context: Params) {
       if (body.action === 'save-command') {
         const saved = await saveWorkflowCommand({ name: body.name, script: record.script });
         return saved.ok ? NextResponse.json({ command: { name: saved.command.name, description: saved.command.description } }, { status: 201 })
-          : NextResponse.json({ error: saved.error, field: saved.field }, { status: 400 });
+          : NextResponse.json({ ...refusalOf(saved), field: saved.field }, { status: 400 });
       }
       const agent = await saveWorkflowAsAgent(record, typeof body.name === 'string' ? body.name : undefined);
-      return agent.ok ? NextResponse.json(agent, { status: 201 }) : NextResponse.json({ error: agent.error }, { status: 409 });
+      return agent.ok ? NextResponse.json(agent, { status: 201 }) : NextResponse.json(refusalOf(agent), { status: 409 });
     }
     default:
       return NextResponse.json({ error: 'Use action pause, continue, stop, stop-helper, restart-helper, save-command or save-agent.' }, { status: 400 });

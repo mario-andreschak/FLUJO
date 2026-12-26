@@ -152,6 +152,7 @@ import {
   serverSupportsExternalAuthorization,
 } from "./externalAuthorization";
 import { revokeMcpAppRuntimeBrokerForServer } from '@/backend/mcpApps/runtimeBroker';
+import { refusal } from '@/shared/refusal';
 
 // Define a type for tool arguments
 type ToolArgs = Record<string, unknown>;
@@ -659,7 +660,7 @@ export class MCPService {
       this.connectionRetryAttempts.delete(config.name);
       return {
         success: false,
-        error: `Server '${config.name}' is disabled. Enable it on the MCP page to use it.`,
+        ...refusal('app-off', `Server '${config.name}' is disabled. Enable it on the MCP page to use it.`, { name: config.name }),
       };
     }
 
@@ -1262,7 +1263,7 @@ export class MCPService {
       // Even without a live client, purge any lingering references so a stale entry
       // can never be observed by another instance after this call.
       this.deregisterClient(serverName);
-      return { success: false, error: `Server ${serverName} not found` };
+      return { success: false, ...refusal('app-gone', `Server ${serverName} not found`) };
     }
 
     let retirementFailure: McpRuntimeAuthorityRetirementError | undefined;

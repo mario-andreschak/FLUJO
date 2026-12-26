@@ -7,6 +7,7 @@ import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { brokeOff } from '@/app/api/_brokeOff';
 
 const log = createLogger('app/v1/personas/[personaId]/memories/copies/route');
 export const dynamic = 'force-dynamic';
@@ -25,7 +26,7 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;
     log.error('Failed to look for notes that say the same', error);
-    return NextResponse.json({ error: 'Failed to look for notes that say the same.' }, { status: 500 });
+    return brokeOff(error, 'Failed to look for notes that say the same.');
   }
 }
 

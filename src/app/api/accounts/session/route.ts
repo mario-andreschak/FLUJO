@@ -5,6 +5,7 @@ import { clearSessionCookieHeader, endAccountSession, sessionCookieHeader } from
 import { SignInError, signIn } from '@/backend/services/accounts/signIn';
 import { loadAccountsState } from '@/backend/services/accounts/store';
 import { accountErrorResponse, json, readJsonObject, sameOriginChange } from '../_shared';
+import { refusalOf } from '@/shared/refusal';
 
 // FLUJO_INSTALLATION_WIDE_ROUTE: signs people in and out of a multi-user installation (#574).
 
@@ -36,7 +37,7 @@ export async function POST(request: Request): Promise<Response> {
     });
   } catch (error) {
     if (error instanceof SignInError) {
-      return json({ error: error.message, code: error.code }, error.status,
+      return json(refusalOf(error), error.status,
         error.retryAfterMs > 0 ? { 'Retry-After': String(Math.ceil(error.retryAfterMs / 1000)) } : {});
     }
     return accountErrorResponse(error);

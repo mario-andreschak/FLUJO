@@ -26,6 +26,7 @@ import {
 import { McpRuntimeAuthorityRetirementError } from "./connection";
 import { launchChangeRefused } from './launchChange';
 import { isResting } from './restingApps';
+import { refusal } from '@/shared/refusal';
 
 const log = createLogger('backend/services/mcp/serverConfigUpdate');
 
@@ -186,7 +187,7 @@ async function saveUpdate(
   let config = configs.find((c) => c.name === serverName);
   const isNew = !config;
   if (options.createOnly && config) {
-    return { success: false, error: `Server "${serverName}" already exists`, statusCode: 409 };
+    return { success: false, ...refusal('app-name-taken', `Server "${serverName}" already exists`, { name: serverName }), statusCode: 409 };
   }
 
   // A rename arrives as a PUT whose path is the CURRENT (old) name and whose body
@@ -225,9 +226,9 @@ async function saveUpdate(
     config = created;
   } else if (!config) {
     log.warn(`updateServerConfig: Server ${serverName} not found`);
-    return { success: false, error: `Server ${serverName} not found` };
+    return { success: false, ...refusal('app-gone', `Server ${serverName} not found`) };
   }
-  if (!config) return { success: false, error: `Server ${serverName} not found` };
+  if (!config) return { success: false, ...refusal('app-gone', `Server ${serverName} not found`) };
 
   // Partial edits also inherit old headers when the field is omitted. Neither that
   // inheritance nor a masked-header restore may move saved secrets to a new endpoint.
@@ -406,7 +407,7 @@ export async function removeServerConfig(host: ServerConfigUpdateHost, serverNam
     const index = configs.findIndex((c) => c.name === serverName);
     if (index === -1) {
       log.warn(`deleteServerConfig: Server ${serverName} not found in configs`);
-      return { saveResult: { success: false, error: `Server ${serverName} not found` }, close: undefined };
+      return { saveResult: { success: false, ...refusal('app-gone', `Server ${serverName} not found`) }, close: undefined };
     }
     const [removed] = configs.splice(index, 1);
     log.debug(`deleteServerConfig: Saving updated configs after deleting ${serverName}`);

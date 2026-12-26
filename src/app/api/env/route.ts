@@ -14,6 +14,7 @@ import { workspaceAdminStepRefused } from '@/backend/services/accounts/workspace
 import { HostAccessRequiredError } from '@/backend/services/accounts/hostAccess';
 import { appsKeepingSharedValues } from '@/backend/services/mcp/launchChange';
 import { startWaitingApps } from '@/backend/services/mcp/startWaitingApps';
+import { refusal } from '@/shared/refusal';
 import { v4 } from 'uuid';
 import { readJsonBody } from '@/utils/http/jsonBody';
 const uuidv4 = v4;
@@ -49,8 +50,8 @@ async function encryptSecretForStorage(value: string): Promise<string> {
 async function saveSharedValues(before: Record<string, EnvVarWithMetadata>, after: Record<string, EnvVarWithMetadata>): Promise<NextResponse> {
   const apps = await appsKeepingSharedValues(before, after);
   if (apps.length > 0) {
-    const { code, status } = new HostAccessRequiredError('local-mcp-server-launch');
-    return NextResponse.json({ error: `These apps start with a value you wanted to change: ${apps.join(', ')}. Only someone who may use the computer FLUJO runs on may change it.`, code, apps }, { status });
+    const { status } = new HostAccessRequiredError('local-mcp-server-launch');
+    return NextResponse.json(refusal('start-value', `These apps start with a value you wanted to change: ${apps.join(', ')}. Only someone who may use the computer FLUJO runs on may change it.`, { names: apps }), { status });
   }
   await saveItem(StorageKey.GLOBAL_ENV_VARS, after);
   void startWaitingApps(before, after).catch((error) => log.warn('Apps that waited for a value start with their next use', error));
