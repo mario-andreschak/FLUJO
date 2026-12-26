@@ -23,6 +23,7 @@ function mockPart(name: string) {
 jest.mock('@/frontend/components/Settings/AccessSettings', () => mockPart('access'));
 jest.mock('@/frontend/components/Settings/AfterRestartSettings', () => mockPart('afterRestart'));
 jest.mock('@/frontend/components/Settings/AgentCapacitySettings', () => mockPart('agentCapacity'));
+jest.mock('@/frontend/components/Settings/AddressSettings', () => mockPart('address'));
 jest.mock('@/frontend/components/Settings/AppearanceSettings', () => mockPart('appearance'));
 jest.mock('@/frontend/components/Settings/ApprovalSettings', () => mockPart('approvals'));
 jest.mock('@/frontend/components/Settings/AppsKeptReadySettings', () => ({
@@ -30,6 +31,7 @@ jest.mock('@/frontend/components/Settings/AppsKeptReadySettings', () => ({
 }));
 jest.mock('@/frontend/components/Settings/BringInSettings', () => mockPart('bringIn'));
 jest.mock('@/frontend/components/Settings/CreateBackupSettings', () => mockPart('backup'));
+jest.mock('@/frontend/components/Settings/DataFolderSettings', () => mockPart('dataFolder'));
 jest.mock('@/frontend/components/Settings/EncryptionSettings', () => mockPart('encryption'));
 jest.mock('@/frontend/components/Settings/FileStatesSettings', () => mockPart('fileStates'));
 jest.mock('@/frontend/components/Settings/GlobalEnvSettings', () => mockPart('globalEnv'));

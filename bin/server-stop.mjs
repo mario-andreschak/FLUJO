@@ -150,6 +150,7 @@ export function stopServerWithLauncher(child, { startedAt, run, dataRoot, hearsM
   return {
     /** The signal that ended the launcher, if one did. */
     askedBy: () => askedBy,
+    wasAsked: () => wasAsked,
     /** Settles once nothing is left of a server that had to be ended by force or ended by itself, nor of the look at what it started. */
     ended: async () => {
       await ending;

@@ -4,6 +4,7 @@ import NotReachedNotice from '@/frontend/components/NotReachedNotice';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { useServerNow } from '@/frontend/services/serverClock';
 import { onCameBack } from '@/frontend/services/changes';
+import { outdatedPage } from '@/frontend/services/pageBuild';
 import { installChangeStream } from '../../helpers/changeStream';
 
 const SIGN_OF_LIFE_MS = 2_000;
@@ -130,4 +131,26 @@ it('does not believe the browser that the computer is offline when FLUJO runs on
   expect(lost()).toBeInTheDocument();
   await act(async () => { stream.open()[0].ping(); });
   expect(lost()).toBeNull();
+});
+
+it('goes to the new address as soon as FLUJO answers there, unless the page came another way', async () => {
+  const load = jest.spyOn(outdatedPage, 'load').mockImplementation(() => undefined);
+  await openPage();
+  await act(async () => { stream.open()[0].moves('8443', '4300'); });
+  answer = isGone;
+  await act(async () => { stream.open()[0].onerror?.(); });
+  await passTime(10_000);
+  expect(jest.mocked(global.fetch).mock.calls.map(([address]) => String(address))).not.toContain('http://localhost:4300/icons/message-96.png');
+
+  answer = works;
+  await passTime(5_000);
+  await act(async () => { stream.open()[0].hello({}, SIGN_OF_LIFE_MS); stream.open()[0].moves('80', '4300'); });
+  answer = isGone;
+  await act(async () => { stream.open()[0].onerror?.(); });
+  await passTime(10_000);
+  expect(load).not.toHaveBeenCalled();
+  answer = async () => ({ ok: false, type: 'opaque' });
+  await passTime(5_000);
+  expect(global.fetch).toHaveBeenCalledWith(new URL('http://localhost:4300/icons/message-96.png'), expect.objectContaining({ mode: 'no-cors' }));
+  expect(load).toHaveBeenCalled();
 });

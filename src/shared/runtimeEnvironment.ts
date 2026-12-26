@@ -1,3 +1,5 @@
+import { isPortNumber } from '../../bin/port-number.mjs';
+
 export type RuntimeEnvironmentCategory =
   | 'runtime'
   | 'mcpApps'
@@ -65,6 +67,14 @@ export const RUNTIME_ENVIRONMENT_NAMES: ReadonlySet<string> = new Set(
   RUNTIME_ENVIRONMENT_DEFINITIONS.map(({ name }) => name),
 );
 
+/** These stand in Settings under a name of their own; the others are for whoever looks after a server. */
+type HasOwnPlace = 'FLUJO_DATA_DIR' | 'FLUJO_PORT';
+export type ServerValueName = Exclude<RuntimeEnvironmentName, HasOwnPlace>;
+const HAS_OWN_PLACE = { FLUJO_DATA_DIR: true, FLUJO_PORT: true } satisfies Record<HasOwnPlace, true>;
+export const SERVER_VALUES = RUNTIME_ENVIRONMENT_DEFINITIONS.filter(
+  (definition): definition is typeof definition & { name: ServerValueName } => !(definition.name in HAS_OWN_PLACE),
+);
+
 /** Addresses read on every use, so a change in the app works without a restart. */
 export const LIVE_ADDRESS_NAMES = ['FLUJO_OLLAMA_URL', 'FLUJO_MCP_APP_SANDBOX_PUBLIC_URL'] as const;
 export type LiveAddressName = typeof LIVE_ADDRESS_NAMES[number];
@@ -81,4 +91,67 @@ export function isSetByAdministrator(
 ): boolean {
   const value = active[name]?.trim();
   return Boolean(value) && value !== configured[name]?.trim();
+}
+
+const FORMS = {
+  port: ['FLUJO_PORT', 'FLUJO_MCP_APP_SANDBOX_PORT'],
+  address: ['FLUJO_BASE_URL', 'FLUJO_BROWSER_URL', 'FLUJO_OLLAMA_URL', 'FLUJO_MCP_APP_SANDBOX_PUBLIC_URL'],
+  addresses: ['FLUJO_MCP_APP_HOST_ORIGINS'],
+  folder: ['FLUJO_DATA_DIR', 'PLAYWRIGHT_BROWSERS_PATH', 'CODEX_HOME'],
+  folders: ['FLUJO_FS_ROOTS', 'FLUJO_BASH_ROOTS'],
+  reach: ['FLUJO_EXPOSURE_MODE'],
+  zeroOrOne: ['NODE_TLS_REJECT_UNAUTHORIZED'],
+} as const satisfies Record<string, readonly RuntimeEnvironmentName[]>;
+
+type Form = keyof typeof FORMS;
+/** The last ones only the computer FLUJO runs on can tell. */
+export type ValueProblem = 'invalid' | Exclude<Form, 'port'> | 'taken' | 'notAllowed' | 'file' | 'nodeOptions';
+
+function isHttpAddress(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  const { protocol, username, password } = new URL(value);
+  return (protocol === 'http:' || protocol === 'https:') && !username && !password;
+}
+
+const isWholeFolder = (value: string, isWindows: boolean) => (isWindows ? /^([a-z]:[\\/]|\\\\)/i : /^\//).test(value);
+const all = (value: string, between: string, fits: (part: string) => boolean) =>
+  value.split(between).map((part) => part.trim()).filter(Boolean).every(fits);
+
+const FITS: Record<Form, (value: string, isWindows: boolean) => boolean> = {
+  port: isPortNumber,
+  address: (value) => isHttpAddress(value.replace('{app}', 'app')),
+  addresses: (value) => all(value, ',', isHttpAddress),
+  // Playwright reads 0 as "beside the program".
+  folder: (value, isWindows) => value === '0' || isWholeFolder(value, isWindows),
+  folders: (value, isWindows) => all(value, isWindows ? ';' : ':', (part) => isWholeFolder(part, isWindows)),
+  reach: (value) => ['localhost', 'network', 'public'].includes(value),
+  zeroOrOne: (value) => value === '0' || value === '1',
+};
+
+/** What is wrong with the form of a value, asked by the field and by the server. An empty one is the usual value. */
+export function problemWith(name: string, value: string, isWindows: boolean): ValueProblem | undefined {
+  const text = value.trim();
+  const form = (Object.keys(FORMS) as Form[]).find((candidate) => (FORMS[candidate] as readonly string[]).includes(name));
+  if (!text || !form || (FITS[form](text, isWindows) && !(name === 'FLUJO_DATA_DIR' && text === '0'))) return undefined;
+  return form === 'port' ? 'invalid' : form;
+}
+
+/** A chosen value FLUJO did not start with, and why. */
+export interface LeftOutValue {
+  name: string;
+  value: string;
+  why: 'invalid' | 'taken' | 'notAllowed' | 'gone' | 'noRights' | 'notTaken' | 'notStarted';
+  detail?: string;
+}
+
+/** How the last start took what was chosen in Settings. */
+export interface StartNews {
+  port: string;
+  folder: string;
+  usualFolder: string;
+  /** Set where FLUJO is started, so nothing chosen here counts. */
+  given: string[];
+  leftOut: LeftOutValue[];
+  /** Counts from the next start on. */
+  waiting: string[];
 }

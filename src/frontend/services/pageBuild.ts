@@ -1,9 +1,14 @@
+/** Marks a part whose fields save themselves: what is not saved yet has the browser ask, and the rest is not lost. */
+export const SAVES_ITSELF = 'data-saves-itself';
+
 let own: string | undefined;
 let isOutdated = false;
+let newAddress: string | undefined;
 const watchers = new Set<() => void>();
 const typedInto = new Set<HTMLElement>();
 
 function noteTyping({ target }: Event): void {
+  if (target instanceof HTMLElement && target.closest(`[${SAVES_ITSELF}]`)) return;
   for (const field of typedInto) if (!field.isConnected) typedInto.delete(field);
   if (target instanceof HTMLElement) typedInto.add(target);
 }
@@ -36,7 +41,19 @@ export function answeredBy(build: string | undefined): void {
   for (const watcher of watchers) watcher();
 }
 
+/** FLUJO answers at another address now, so the page goes there, with the same care. */
+export function movedTo(address: string): void {
+  newAddress = address;
+  if (!wouldLoseSomething()) {
+    outdatedPage.load();
+    return;
+  }
+  isOutdated = true;
+  for (const watcher of watchers) watcher();
+}
+
 export const outdatedPage = {
+  load: (): void => (newAddress === undefined ? window.location.reload() : window.location.assign(newAddress)),
   watch(watcher: () => void): () => void {
     watchers.add(watcher);
     return () => { watchers.delete(watcher); };

@@ -1,24 +1,15 @@
 "use client";
 
 import React from 'react';
-import { Alert, Typography } from '@mui/material';
+import { Stack, Typography } from '@mui/material';
 import WhenRead from '@/frontend/components/shared/WhenRead';
 import { Fold } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useReading } from '@/frontend/hooks/useReading';
-import { request } from '@/frontend/utils/request';
-import { RUNTIME_ENVIRONMENT_DEFINITIONS } from '@/shared/runtimeEnvironment';
+import { StartAgain } from '@/frontend/components/NewVersion/StartAgain';
+import { problemWith, SERVER_VALUES } from '@/shared/runtimeEnvironment';
 import { TextRow } from './SavedRow';
 import type { SectionProps } from './sections';
-
-const ADDRESS = '/api/runtime-environment';
-
-interface RuntimeEnvironment {
-  configured: Record<string, string>;
-  active: Record<string, string>;
-  file: string;
-  restartRequired: boolean;
-}
+import { useSaveStartValue, useStartValues, useValueWords } from './useStartValues';
 
 /** Where and how FLUJO runs. Whoever set it up on a server may need this. */
 export default function RuntimeEnvironmentSettings({ open, matches }: SectionProps) {
@@ -32,15 +23,17 @@ export default function RuntimeEnvironmentSettings({ open, matches }: SectionPro
 
 function Values({ matches }: Pick<SectionProps, 'matches'>) {
   const { t } = useI18n();
-  const reading = useReading<RuntimeEnvironment>(ADDRESS);
-  const values = RUNTIME_ENVIRONMENT_DEFINITIONS.map(({ name, sensitive }) => ({ name, sensitive, help: t(`settings.start.${name}`) }));
+  const reading = useStartValues();
+  const saveValue = useSaveStartValue();
+  const wordsOf = useValueWords();
+  const values = SERVER_VALUES.map(({ name, sensitive }) => ({ name, sensitive, help: t(`settings.start.${name}`) }));
   const found = matches ? values.filter(({ name, help }) => matches(`${name} ${help}`)) : [];
   return (
     <WhenRead from={reading}>
-      {({ configured, active, file, restartRequired }) => (
+      {({ configured, active, file, isWindows, start }) => (
         <>
           <Typography color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{t('settings.runtimeEnv.help', { file })}</Typography>
-          {restartRequired && <Alert severity="info" sx={{ mt: 1 }}>{t('settings.runtimeEnv.restartRequired')}</Alert>}
+          {SERVER_VALUES.some(({ name }) => start.waiting.includes(name)) && <Stack sx={{ my: 2 }}><StartAgain why={t('settings.runtimeEnv.restartRequired')} /></Stack>}
           {(found.length > 0 ? found : values).map(({ name, sensitive, help }) => (
             <TextRow
               key={name}
@@ -50,10 +43,8 @@ function Values({ matches }: Pick<SectionProps, 'matches'>) {
               type={sensitive ? 'password' : 'text'}
               placeholder={active[name]}
               stored={configured[name] ?? ''}
-              save={async (value) => {
-                await request(ADDRESS, 'PATCH', { name, value, page: window.location.origin });
-                await reading.readAgain();
-              }}
+              problemOf={(value) => wordsOf(problemWith(name, value, isWindows))}
+              save={(value) => saveValue(name, value)}
             />
           ))}
         </>
