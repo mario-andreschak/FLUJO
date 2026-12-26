@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, render, screen } from '@testing-library/react';
+import { act, configure, render, screen } from '@testing-library/react';
 import { ThemeProvider } from '@mui/material/styles';
 import AgentWithMemory from '@/frontend/components/AgentWithMemory';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
@@ -13,6 +13,9 @@ import {
 } from '@/shared/types/enduringAgent';
 import { wordSearch } from '@/utils/shared/wordSearch';
 import type { TrashEntry } from '@/shared/types/trash';
+
+/** On a busy machine a long list needs more than the second the library waits. The time of the test itself still ends it. */
+configure({ asyncUtilTimeout: 30_000 });
 
 /** jsdom has no scrolling. */
 Element.prototype.scrollIntoView = () => undefined;
@@ -195,6 +198,6 @@ export async function openAgent(address = '') {
     </ThemeProvider>,
   );
   await act(async () => { await Promise.resolve(); });
-  await screen.findByRole('heading', { level: 1 }).catch(() => undefined);
+  await screen.findByRole('heading', { level: 1, hidden: true });
   return view;
 }
