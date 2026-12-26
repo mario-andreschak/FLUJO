@@ -7,6 +7,7 @@ import { readAhead } from '@/utils/readAhead';
 import { PlainFileReadError, readPlainFile, sameFile } from '@/utils/readPlainFile';
 import { isNotThere, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { noteFileChanged, noteFileOfAnswer } from '@/utils/unchangedAnswer';
+import { assertLockHere, lockedFilesHere, pieceHere, readUnderLock, withPiece, type FileToSave, type Piece } from './lockedFiles';
 import { openPersonaRecordFolder, readPersonaRecordText, type PersonaRecordText } from './readPersonaRecord';
 import { PersonaShardIdentityError } from './personaShardIdentity';
 import { StorageKey } from '../../shared/types/storage';
@@ -124,9 +125,12 @@ export async function verifyStorage(): Promise<void> {
 const writeChains = new Map<string, Promise<unknown>>();
 
 /** Reads a stored file, waiting out a short-lived lock by antivirus, the indexer or a writer's rename. */
-function readStoredText(filePath: string): Promise<string> {
+async function readStoredText(filePath: string): Promise<string> {
   noteFileOfAnswer(filePath);
-  return retryTransientFileOperation(() => fs.readFile(filePath, 'utf8'), { label: 'storage-read' });
+  const text = await readUnderLock(filePath, () => retryTransientFileOperation(() => fs.readFile(filePath, 'utf8'), { label: 'storage-read' })
+    .catch(error => { if (isNotThere(error)) return null; throw error; }));
+  if (text === null) throw Object.assign(new Error(`ENOENT: no such file or directory, open '${filePath}'`), { code: 'ENOENT' });
+  return text;
 }
 
 /** What a stored file holds, or undefined when there is none. A data folder that cannot be reached is an error, never "none". */
@@ -148,6 +152,48 @@ function markOf({ mtimeNs, size }: BigIntStats): FileMark {
   return { mtimeMs: Number(mtimeNs / second) * 1000 + Number(mtimeNs % second) / 1_000_000, size: Number(size) };
 }
 
+interface SafeFolder { path: string; stats: BigIntStats; canonical: string }
+
+async function openFolderToWrite(folder: string): Promise<SafeFolder> {
+  await fs.mkdir(folder, { recursive: true });
+  const stats = await fs.lstat(folder, { bigint: true });
+  const canonical = await canonicalRealpath(folder);
+  if (!stats.isDirectory() || stats.isSymbolicLink()) throw new Error('Atomic write parent is unsafe');
+  return { path: folder, stats, canonical };
+}
+
+class WrittenFileChangedError extends Error {}
+
+/** Whether the temporary file is still the one that was written, in the folder it was written into. */
+async function assertUnchangedBeforeRename(tmpPath: string, owned: BigIntStats | undefined, folder?: SafeFolder): Promise<void> {
+  const [fileWitness, parentWitness, canonicalWitness] = await Promise.allSettled([
+    fs.lstat(tmpPath, { bigint: true }),
+    folder && fs.lstat(folder.path, { bigint: true }),
+    folder && canonicalRealpath(folder.path),
+  ]);
+  if (fileWitness.status === 'rejected') throw fileWitness.reason;
+  if (parentWitness.status === 'rejected') throw parentWitness.reason;
+  if (canonicalWitness.status === 'rejected') throw canonicalWitness.reason;
+  const current = fileWitness.value;
+  const parent = parentWitness.value;
+  if (!owned || !current.isFile() || current.isSymbolicLink() || current.nlink !== BigInt(1)
+      || current.dev !== owned.dev || current.ino !== owned.ino || current.size !== owned.size
+      || current.mtimeNs !== owned.mtimeNs || current.ctimeNs !== owned.ctimeNs
+      || current.mode !== owned.mode || current.uid !== owned.uid || current.gid !== owned.gid
+      || (folder && (!parent!.isDirectory() || parent!.isSymbolicLink() || parent!.dev !== folder.stats.dev
+      || parent!.ino !== folder.stats.ino || parent!.mode !== folder.stats.mode || parent!.uid !== folder.stats.uid
+      || parent!.gid !== folder.stats.gid || canonicalWitness.value !== folder.canonical))) {
+    throw new WrittenFileChangedError('Atomic write file or parent changed');
+  }
+}
+
+async function removeOwnTemporaryFile(tmpPath: string, owned: BigIntStats | undefined): Promise<void> {
+  try {
+    const current = await fs.lstat(tmpPath, { bigint: true });
+    if (owned && current.isFile() && !current.isSymbolicLink() && current.dev === owned.dev && current.ino === owned.ino) await fs.unlink(tmpPath);
+  } catch { /* never clean up an unowned replacement */ }
+}
+
 export async function writeFileAtomic(filePath: string, content: string | Iterable<Uint8Array> | ConversationJson, assertCurrent?: () => Promise<void>): Promise<FileMark> {
   const snapshot = typeof content === 'object' && 'conversation' in content ? content : undefined;
   let authorityFailed = false;
@@ -167,10 +213,8 @@ export async function writeFileAtomic(filePath: string, content: string | Iterab
       await authority(() => assertWorkspaceMutationOwned());
       await authority(() => assertBundledFlujoWorkloadEffectCurrent());
     }
-    await io(() => fs.mkdir(dirPath, { recursive: true }));
-    const directory = await io(() => fs.lstat(dirPath, { bigint: true }));
-    const canonicalDirectory = await io(() => canonicalRealpath(dirPath));
-    if (!directory.isDirectory() || directory.isSymbolicLink()) await io(async () => { throw new Error('Atomic write parent is unsafe'); });
+    const folder = await io(() => openFolderToWrite(dirPath));
+    const { stats: directory, canonical: canonicalDirectory } = folder;
     // Temp file lives next to the target (same filesystem) so rename is atomic.
     const tmpPath = `${filePath}.tmp.${randomUUID()}`;
     let created = false;
@@ -233,27 +277,7 @@ export async function writeFileAtomic(filePath: string, content: string | Iterab
         }
       }
       await replaceFileWithRetry(tmpPath, filePath, { label: 'storage-replace', beforeAttempt: async () => {
-        const witnesses = await Promise.allSettled([
-          fs.lstat(tmpPath, { bigint: true }),
-          fs.lstat(dirPath, { bigint: true }),
-          canonicalRealpath(dirPath),
-        ]);
-        const [fileWitness, parentWitness, canonicalWitness] = witnesses;
-        if (fileWitness.status === 'rejected') throw fileWitness.reason;
-        if (parentWitness.status === 'rejected') throw parentWitness.reason;
-        if (canonicalWitness.status === 'rejected') throw canonicalWitness.reason;
-        const current = fileWitness.value;
-        const parent = parentWitness.value;
-        const canonicalParent = canonicalWitness.value;
-        if (!owned || !current.isFile() || current.isSymbolicLink() || current.nlink !== BigInt(1)
-            || current.dev !== owned.dev || current.ino !== owned.ino || current.size !== owned.size
-            || current.mtimeNs !== owned.mtimeNs || current.ctimeNs !== owned.ctimeNs
-            || current.mode !== owned.mode || current.uid !== owned.uid || current.gid !== owned.gid
-            || !parent.isDirectory() || parent.isSymbolicLink() || parent.dev !== directory.dev
-            || parent.ino !== directory.ino || parent.mode !== directory.mode || parent.uid !== directory.uid
-            || parent.gid !== directory.gid || canonicalParent !== canonicalDirectory) {
-          throw new Error('Atomic write file or parent changed');
-        }
+        await assertUnchangedBeforeRename(tmpPath, owned, folder);
         await authority(() => assertWorkspaceMutationOwned());
         await authority(() => assertBundledFlujoWorkloadEffectCurrent());
         if (assertCurrent) {
@@ -326,12 +350,7 @@ export async function writeFileAtomic(filePath: string, content: string | Iterab
         }
       }
       // Best-effort cleanup so a failed write doesn't leave temp files behind.
-      if (created && !closeUncertain) {
-        try {
-          const current = await fs.lstat(tmpPath, { bigint: true });
-          if (owned && current.isFile() && !current.isSymbolicLink() && current.dev === owned.dev && current.ino === owned.ino) await fs.unlink(tmpPath);
-        } catch { /* never clean up an unowned replacement */ }
-      }
+      if (created && !closeUncertain) await removeOwnTemporaryFile(tmpPath, owned);
       // Authority callbacks can reject with an arbitrary primary Error. Preserve
       // that exact value; only storage failures receive the durable I/O type.
       if (authorityFailed && error === authorityFailure) throw error;
@@ -340,6 +359,146 @@ export async function writeFileAtomic(filePath: string, content: string | Iterab
       noteFileChanged(filePath);
     }
   });
+}
+
+/** The folder of a Persona inside its collection: neither of them may be a link. */
+async function openShardToWrite({ file, within }: FileToSave): Promise<SafeFolder> {
+  const folder = path.dirname(file);
+  if (!within) return openFolderToWrite(folder);
+  await fs.mkdir(folder, { recursive: true });
+  const [collection, stats, canonicalCollection, canonical] = await Promise.all([
+    fs.lstat(within), fs.lstat(folder, { bigint: true }), canonicalRealpath(within), canonicalRealpath(folder)]);
+  if (!collection.isDirectory() || collection.isSymbolicLink()) throw new Error(`Persona collection path is not a link-free directory: ${within}`);
+  if (!stats.isDirectory() || stats.isSymbolicLink()) throw new Error(`Persona shard is not a link-free directory: ${folder}`);
+  assertContainedPath(canonicalCollection, canonical);
+  return { path: folder, stats, canonical };
+}
+
+interface WrittenFile extends FileToSave { tmpPath: string; folder: SafeFolder; owned?: BigIntStats; isPublished?: boolean }
+
+async function writeBeside(written: WrittenFile): Promise<void> {
+  const handle = await fs.open(written.tmpPath, 'wx', 0o600);
+  try {
+    await handle.writeFile(written.text);
+    await handle.sync();
+  } finally {
+    written.owned = await handle.stat({ bigint: true }).finally(() => handle.close());
+  }
+}
+
+async function allSettledOrThrow(tasks: Promise<unknown>[]): Promise<void> {
+  const failed = (await Promise.allSettled(tasks)).find(result => result.status === 'rejected');
+  if (failed) throw failed.reason;
+}
+
+async function saveFilesOnce(files: readonly FileToSave[], begin: () => Promise<void>, onRemembered: () => void): Promise<void> {
+  const assertCurrent = async () => {
+    await assertWorkspaceMutationOwned();
+    await assertBundledFlujoWorkloadEffectCurrent();
+  };
+  await assertCurrent();
+  const locked = lockedFilesHere();
+  const folders = new Map(await Promise.all([...new Map(files.map(one => [path.dirname(one.file), one]))].map(async ([folder, one]) => {
+    const known = locked?.folder<SafeFolder>(folder);
+    if (known) onRemembered();
+    const opened = known ?? await openShardToWrite(one);
+    locked?.rememberFolder(folder, opened);
+    return [folder, opened] as const;
+  })));
+  const written = files.map((one): WrittenFile => ({ ...one, tmpPath: `${one.file}.tmp.${randomUUID()}`, folder: folders.get(path.dirname(one.file))! }));
+  try {
+    await allSettledOrThrow(written.map(writeBeside));
+    const looked = new Set<SafeFolder>();
+    let isBegun = false;
+    for (const one of written) {
+      let isAgain = false;
+      await replaceFileWithRetry(one.tmpPath, one.file, { label: 'storage-replace', beforeAttempt: async () => {
+        await assertUnchangedBeforeRename(one.tmpPath, one.owned, isAgain || !looked.has(one.folder) ? one.folder : undefined);
+        if (!isBegun) await begin();
+        if (!isBegun || isAgain) await assertLockHere();
+        isBegun = true;
+        await assertCurrent();
+        looked.add(one.folder);
+        isAgain = true;
+      } });
+      one.isPublished = true;
+    }
+    await assertCurrent();
+  } catch (error) {
+    locked?.forgetAll();
+    await Promise.all(written.map(one => one.isPublished ? undefined : removeOwnTemporaryFile(one.tmpPath, one.owned)));
+    throw error;
+  } finally {
+    files.forEach(({ file }) => noteFileChanged(file));
+  }
+  for (const one of written) {
+    locked?.saved(one.file, one.text);
+    one.onSaved?.(markOf(one.owned!));
+  }
+  for (const { replaces } of files) if (replaces) await removeReplaced(replaces);
+}
+
+async function removeReplaced(file: string): Promise<void> {
+  try {
+    await assertBundledFlujoWorkloadEffectCurrent();
+    await fs.unlink(file).finally(() => noteFileChanged(file));
+  } catch (error) {
+    if (!isNotThere(error)) throw error;
+  }
+}
+
+/**
+ * Saves several files in one go: all of them are on the disk beside their places before the first one gets its name, and
+ * the right to write is asked for right then. A kill in between leaves the first ones, in the order given.
+ */
+async function saveFiles(files: readonly FileToSave[], before: readonly (() => Promise<void>)[] = []): Promise<void> {
+  await Promise.all(files.map(({ file }) => assertCredentialStoreReady(file)));
+  await withWorkspaceMutation(async () => {
+    let isBegun = false;
+    let isRemembered = false;
+    const begin = async () => {
+      isBegun = true;
+      for (const prepare of before) await prepare();
+    };
+    if (!files.length) return begin();
+    try {
+      await saveFilesOnce(files, begin, () => { isRemembered = true; });
+    } catch (error) {
+      const isAnotherFolder = isRemembered && !isBegun && (isNotThere(error) || error instanceof WrittenFileChangedError);
+      if (!isAnotherFolder) throw error;
+      await saveFilesOnce(files, begin, () => undefined);
+    }
+  });
+}
+
+async function savePiece({ files, parts }: Piece): Promise<void> {
+  const before: (() => Promise<void>)[] = [];
+  let save = () => saveFiles([...files.values()], before);
+  for (const part of parts.values()) {
+    const inner = save;
+    save = () => part.save(prepare => { before.push(prepare); return inner(); });
+  }
+  await save();
+}
+
+/**
+ * Everything `task` saves belongs together and is written in one go when it is through, in the order it was saved; until
+ * then only `task` itself sees it. When `task` fails nothing was saved. It must not delete anything.
+ */
+export async function saveTogether<T>(task: () => Promise<T>): Promise<T> {
+  if (pieceHere()) return task();
+  const piece: Piece = { files: new Map(), parts: new Map() };
+  const result = await withPiece(piece, task);
+  await savePiece(piece);
+  return result;
+}
+
+/** Saves a file now, or with the rest of the piece of work it belongs to. */
+async function saveFile(file: FileToSave): Promise<void> {
+  const piece = pieceHere();
+  if (!piece) return saveFiles([file]);
+  piece.files.delete(file.file);
+  piece.files.set(file.file, file);
 }
 
 export async function saveItem<T>(key: StorageKey, value: T, assertCurrent?: () => Promise<void>): Promise<void> {
@@ -654,8 +813,8 @@ async function readTextWithStatsOrNull(filePath: string): Promise<PersonaRecordT
   return readPersonaRecordText(filePath, storageDir());
 }
 
-async function readTextOrNull(filePath: string): Promise<string | null> {
-  return (await readTextWithStatsOrNull(filePath))?.content ?? null;
+function readTextOrNull(filePath: string): Promise<string | null> {
+  return readUnderLock(filePath, async () => (await readTextWithStatsOrNull(filePath))?.content ?? null);
 }
 
 function parsePersonaShardRecord<T>(
@@ -766,19 +925,16 @@ export async function saveShardedCollectionItem<T extends { id: string; personaI
   const shardedPath = getShardedCollectionItemPath(collection, personaId, recordId);
   const legacyPath = getLegacyCollectionItemPath(collection, recordId);
   await runInWriteChain(`persona-shard/${collection}/${personaId}/${recordId}`, async () => {
-    await assertLinkFreeDirectory(collection, personaId, true);
-    const legacy = await readTextOrNull(legacyPath);
+    const legacy = await lstatOrNull(legacyPath) && await readTextOrNull(legacyPath);
+    const file: FileToSave = {
+      file: shardedPath, within: getCollectionDir(collection), text: JSON.stringify(value, null, 2),
+      onSaved: mark => tellStoredChange(collection, recordId, value, mark),
+    };
     if (legacy !== null) {
       parsePersonaShardRecord(legacy, collection, personaId, recordId);
+      file.replaces = legacyPath;
     }
-    const file = await writeFileAtomic(shardedPath, JSON.stringify(value, null, 2));
-    tellStoredChange(collection, recordId, value, file);
-    try {
-      await assertBundledFlujoWorkloadEffectCurrent();
-      await fs.unlink(legacyPath).finally(() => noteFileChanged(legacyPath));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    }
+    await saveFile(file);
   });
 }
 
@@ -1033,10 +1189,9 @@ export async function saveCollectionItem<T>(collection: string, id: string, valu
     return;
   }
   try {
-    await runInWriteChain(`${collection}/${id}`, async () => {
-      const file = await writeFileAtomic(filePath, JSON.stringify(value, null, 2));
-      tellStoredChange(collection, id, value, file);
-    });
+    await runInWriteChain(`${collection}/${id}`, () => saveFile({
+      file: filePath, text: JSON.stringify(value, null, 2), onSaved: mark => tellStoredChange(collection, id, value, mark),
+    }));
     log.verbose(`Successfully saved collection item: ${filePath}`);
   } catch (error) {
     log.error(`Error saving collection item "${collection}/${id}" to ${filePath}:`, error);

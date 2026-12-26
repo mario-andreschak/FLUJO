@@ -59,9 +59,12 @@ function memory(id: string, personaId: string, updatedAt: number): MemoryItem {
 }
 
 const inIndexes = (...parts: string[]) => path.join(getWorkspaceDataDir(), 'db', 'indexes', ...parts);
-const memoryIndexPath = () => inIndexes('persona-memories', 'persona_a.json');
-const leaseIndexPath = () => inIndexes('persona-lease-history', 'persona_a.json');
-const leaseGenerationPath = () => inIndexes('persona-lease-history', 'persona_a.generation.json');
+const indexPath = (personaId = 'persona_a') => inIndexes('persona-records', `${personaId}.json`);
+const linesOfIndex = async (): Promise<unknown[]> => (await fs.readFile(indexPath(), 'utf8')).trimEnd().split('\n').map(line => JSON.parse(line));
+const listOnly = (collections: Record<string, unknown[]>) => fs.writeFile(indexPath(), `${JSON.stringify({ version: 1, collections })}\n`);
+/** What a FLUJO that just started knows. */
+const forget = () => forgetCachedWorkspace(getCurrentWorkspace());
+const memoriesOf = async (personaId: string) => (await getMemoryIndex(personaId)).entries.map(({ id }) => id);
 const exists = (file: string) => fs.access(file).then(() => true, () => false);
 const untilExists = (file: string) => waitUntil(() => exists(file));
 
@@ -95,15 +98,7 @@ describe('PersonaRecordIndex lifecycle', () => {
 
   it('answers for somebody without records and leaves nothing behind', async () => {
     await inFreshWorkspace(async () => {
-      expect(await getMemoryIndex('persona_a')).toMatchObject({
-        recordKind: 'PersonaRecordIndex',
-        collection: ENDURING_AGENT_COLLECTIONS.memoryItems,
-        revision: 1,
-        sourceRevision: 1,
-        sourceCount: 0,
-        generatedAt: 0,
-        entries: [],
-      });
+      expect(await getMemoryIndex('persona_a')).toMatchObject({ collection: ENDURING_AGENT_COLLECTIONS.memoryItems, entries: [] });
       expect(await exists(inIndexes())).toBe(false);
     });
   });
@@ -136,29 +131,67 @@ describe('PersonaRecordIndex lifecycle', () => {
     });
   });
 
-  it('rebuilds missing and count-mismatched indexes deterministically', async () => {
+  it.each([
+    ['is missing', () => fs.unlink(indexPath())],
+    ['is no index', () => fs.writeFile(indexPath(), 'nonsense')],
+    ['is of another version', () => fs.writeFile(indexPath(), '{"version":99,"collections":{}}\n')],
+    ['lists something that says too little', () => listOnly({ 'persona-memories': [{ id: 'memory_a' }] })],
+    ['tells of a change to no list', () => fs.writeFile(indexPath(), '{"version":1,"collections":{}}\n[{"collection":"persona-memories","saved":[],"removed":["memory_a"]}]\n')],
+    ['ends in the middle of a line', () => fs.appendFile(indexPath(), '[{"collection":"persona-mem')],
+  ])('lists the records when the file %s, and the next save makes it whole', async (_what, damage) => {
     await inFreshWorkspace(async () => {
-      await saveIndexedCollectionItem(
-        ENDURING_AGENT_COLLECTIONS.memoryItems,
-        memory('memory_b', 'persona_a', 20),
-      );
-      await saveIndexedCollectionItem(
-        ENDURING_AGENT_COLLECTIONS.memoryItems,
-        memory('memory_a', 'persona_a', 10),
-      );
-      const expected = await fs.readFile(memoryIndexPath(), 'utf8');
+      for (const id of ['memory_b', 'memory_a']) await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.memoryItems, memory(id, 'persona_a', 10));
+      await damage();
+      forget();
+      expect(await memoriesOf('persona_a')).toEqual(['memory_a', 'memory_b']);
+      await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.memoryItems, memory('memory_c', 'persona_a', 20));
+      forget();
+      expect(await memoriesOf('persona_a')).toEqual(['memory_a', 'memory_b', 'memory_c']);
+      expect(await linesOfIndex()).not.toHaveLength(0);
+    });
+  });
 
-      await fs.unlink(memoryIndexPath());
-      await getMemoryIndex('persona_a');
-      expect(await fs.readFile(memoryIndexPath(), 'utf8')).toBe(expected);
+  it('believes the records when the last line tells of a save that was cut off', async () => {
+    await inFreshWorkspace(async () => {
+      const { memoryItems } = ENDURING_AGENT_COLLECTIONS;
+      for (const id of ['memory_a', 'memory_b']) await saveIndexedCollectionItem(memoryItems, memory(id, 'persona_a', 10));
+      const cutOff = [{ ...memory('memory_a', 'persona_a', 30) }, memory('memory_never', 'persona_a', 30)];
+      await fs.appendFile(indexPath(), `${JSON.stringify([{ collection: memoryItems, saved: cutOff, removed: ['memory_b'] }])}\n`);
+      forget();
+      const { entries } = await getMemoryIndex('persona_a');
+      expect(entries).toMatchObject([{ id: 'memory_a', updatedAt: 10 }, { id: 'memory_b', updatedAt: 10 }]);
 
-      const invalid = JSON.parse(expected) as Record<string, unknown>;
-      invalid.sourceCount = 999;
-      await fs.writeFile(memoryIndexPath(), JSON.stringify(invalid, null, 2));
-      const repaired = await getMemoryIndex('persona_a');
-      expect(repaired.sourceCount).toBe(2);
-      expect(repaired.entries.map(entry => entry.id)).toEqual(['memory_a', 'memory_b']);
-      expect(await fs.readFile(memoryIndexPath(), 'utf8')).toBe(expected);
+      await saveIndexedCollectionItem(memoryItems, memory('memory_c', 'persona_a', 40));
+      forget();
+      expect(await memoriesOf('persona_a')).toEqual(['memory_a', 'memory_b', 'memory_c']);
+    });
+  });
+
+  it('sees what another FLUJO saves in the same folder', async () => {
+    await inFreshWorkspace(async () => {
+      const { memoryItems } = ENDURING_AGENT_COLLECTIONS;
+      await saveIndexedCollectionItem(memoryItems, memory('memory_a', 'persona_a', 10));
+      const saved = memory('memory_b', 'persona_a', 20);
+      await fs.appendFile(indexPath(), `${JSON.stringify([{ collection: memoryItems, saved: [saved], removed: [] }])}\n`);
+      expect(await memoriesOf('persona_a')).toEqual(['memory_a']);
+      await saveShardedCollectionItem(memoryItems, 'persona_a', saved.id, saved);
+      expect(await memoriesOf('persona_a')).toEqual(['memory_a', 'memory_b']);
+    });
+  });
+
+  it('adds one line for a save, and starts anew only once the lines are longer than the list', async () => {
+    await inFreshWorkspace(async () => {
+      const { memoryItems } = ENDURING_AGENT_COLLECTIONS;
+      await saveIndexedCollectionItems(memoryItems, 'persona_a', Array.from({ length: 150 }, (_, at) => memory(`memory_${at}`, 'persona_a', 10)));
+      const lengths = [];
+      for (let at = 0; at < 151; at += 1) {
+        await saveIndexedCollectionItem(memoryItems, memory('memory_7', 'persona_a', 20 + at));
+        lengths.push((await linesOfIndex()).length);
+      }
+      expect(lengths.indexOf(2)).toBeGreaterThan(-1);
+      expect(Math.max(...lengths)).toBe(151);
+      forget();
+      expect((await getMemoryIndex('persona_a')).entries.find(({ id }) => id === 'memory_7')?.updatedAt).toBe(170);
     });
   });
 
@@ -172,7 +205,6 @@ describe('PersonaRecordIndex lifecycle', () => {
       );
 
       const rebuilt = await getMemoryIndex(legacy.personaId);
-      expect(rebuilt.sourceCount).toBe(1);
       expect(rebuilt.entries).toEqual([
         expect.objectContaining({ id: legacy.id, personaId: legacy.personaId }),
       ]);
@@ -187,8 +219,6 @@ describe('PersonaRecordIndex lifecycle', () => {
       const created = await getLeaseHistoryIndex('persona_a');
       expect(created).toMatchObject({
         collection: ENDURING_AGENT_COLLECTIONS.leaseHistory,
-        sourceCount: 1,
-        generatedAt: 10,
         entries: [expect.objectContaining({
           id: first.id,
           personaId: first.personaId,
@@ -202,25 +232,6 @@ describe('PersonaRecordIndex lifecycle', () => {
         first.id,
       );
       expect((await getLeaseHistoryIndex('persona_a')).entries).toEqual([]);
-    });
-  });
-
-  it('rebuilds lease history when an interrupted mutation leaves a dirty generation', async () => {
-    await inFreshWorkspace(async () => {
-      const value = lease('lease_dirty', 'persona_a', 15);
-      await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.leaseHistory, value);
-      const generation = JSON.parse(
-        await fs.readFile(leaseGenerationPath(), 'utf8'),
-      ) as Record<string, unknown>;
-      generation.dirty = true;
-      await fs.writeFile(leaseGenerationPath(), JSON.stringify(generation, null, 2));
-
-      const rebuilt = await getLeaseHistoryIndex('persona_a');
-      expect(rebuilt.entries).toEqual([
-        expect.objectContaining({ id: value.id, personaId: value.personaId }),
-      ]);
-      expect(JSON.parse(await fs.readFile(leaseGenerationPath(), 'utf8')))
-        .toMatchObject({ dirty: false, sourceCount: 1 });
     });
   });
 
@@ -245,22 +256,8 @@ describe('PersonaRecordIndex lifecycle', () => {
       const value = lease('lease_unindexed', 'persona_a', 25);
       await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.leaseHistory, value);
 
-      const index = JSON.parse(await fs.readFile(leaseIndexPath(), 'utf8')) as {
-        sourceCount: number;
-        generatedAt: number;
-        entries: unknown[];
-      };
-      index.sourceCount = 0;
-      index.generatedAt = 0;
-      index.entries = [];
-      await fs.writeFile(leaseIndexPath(), JSON.stringify(index, null, 2));
-
-      const generation = JSON.parse(
-        await fs.readFile(leaseGenerationPath(), 'utf8'),
-      ) as { sourceCount: number };
-      generation.sourceCount = 0;
-      await fs.writeFile(leaseGenerationPath(), JSON.stringify(generation, null, 2));
-
+      await listOnly({ [ENDURING_AGENT_COLLECTIONS.leaseHistory]: [] });
+      forget();
       expect(await getPersonaLeaseRecord(value.id)).toEqual(value);
       expect((await getLeaseHistoryIndex('persona_a')).entries).toEqual([
         expect.objectContaining({ id: value.id, personaId: value.personaId }),
@@ -284,13 +281,13 @@ describe('PersonaRecordIndex lifecycle', () => {
   it('writes only the index of the Persona whose record is saved (#2119)', async () => {
     await inFreshWorkspace(async () => {
       await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.memoryItems, memory('memory_a', 'persona_a', 10));
-      const before = await fs.stat(memoryIndexPath(), { bigint: true });
+      const before = await fs.stat(indexPath(), { bigint: true });
       const reads = jest.spyOn(fs, 'readFile');
       await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.memoryItems, memory('memory_b', 'persona_b', 20));
       await getMemoryIndex('persona_b');
       expect(reads.mock.calls.filter(([file]) => String(file).includes('persona_a'))).toEqual([]);
       reads.mockRestore();
-      expect((await fs.stat(memoryIndexPath(), { bigint: true })).mtimeNs).toBe(before.mtimeNs);
+      expect((await fs.stat(indexPath(), { bigint: true })).mtimeNs).toBe(before.mtimeNs);
     });
   });
 
@@ -299,18 +296,18 @@ describe('PersonaRecordIndex lifecycle', () => {
       await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.memoryItems, memory('memory_a', 'persona_a', 10));
       await deleteIndexedPersonaCollectionShard(ENDURING_AGENT_COLLECTIONS.memoryItems, 'persona_a');
       expect((await getMemoryIndex('persona_a')).entries).toEqual([]);
-      expect(await fs.readdir(inIndexes('persona-memories'))).toEqual([]);
+      expect(await fs.readdir(inIndexes('persona-records'))).toEqual([]);
     });
   });
 
   it('answers when the index cannot be saved', async () => {
     await inFreshWorkspace(async () => {
       await saveShardedCollectionItem(ENDURING_AGENT_COLLECTIONS.memoryItems, 'persona_a', 'memory_a', memory('memory_a', 'persona_a', 10));
-      const isFull = refuseWrites();
+      const isFull = jest.spyOn(fs, 'mkdir').mockRejectedValue(Object.assign(new Error('full'), { code: 'ENOSPC' }));
       expect((await getMemoryIndex('persona_a')).entries).toHaveLength(1);
       isFull.mockRestore();
       expect((await getMemoryIndex('persona_a')).entries).toHaveLength(1);
-      expect(await exists(memoryIndexPath())).toBe(true);
+      expect(await exists(indexPath())).toBe(true);
     });
   });
 
@@ -391,6 +388,7 @@ describe('PersonaRecordIndex lifecycle', () => {
     it('keeps no text of an agent that was deleted there', async () => {
       await inFreshWorkspace(async () => {
         await saveIndexedCollectionItem(MEMORIES, note('memory_one'));
+        await fs.mkdir(inIndexes('persona-memories'));
         await fs.writeFile(inIndexes('persona-memories', 'persona_a.records.json'), 'the text of all notes');
         await deletePersonaCollectionShard(MEMORIES, 'persona_a');
         await olderVersionSaves([]);

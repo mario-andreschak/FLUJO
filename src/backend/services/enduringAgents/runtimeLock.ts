@@ -6,9 +6,11 @@ import path from 'path';
 import { promisify } from 'util';
 
 import { assertSafeCollectionId, runInWriteChain } from '@/utils/storage/backend';
+import { endLockedFiles, LockedFiles, withLockedFiles } from '@/utils/storage/lockedFiles';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { sharedFreshCheck } from '@/utils/sharedFreshCheck';
 import { stableEnduringAgentId } from './ids';
+import { isFileOfPersona } from './filesOfPersona';
 import { traceSpan } from '@/backend/execution/flow/turnTrace';
 import {
   getPersonaRuntimeClock, getPersonaFilesystemClock, type PersonaRuntimeClock, type PersonaRuntimeTimer,
@@ -1124,6 +1126,8 @@ function scheduleOwnedCanonicalRetirement(
 
 interface AcquiredLock {
   lock: PersonaRuntimeLock;
+  /** What its holder knows of the files of the Persona. */
+  files?: LockedFiles;
   release: () => Promise<void>;
   /** Canonical directory holding the lock file. */
   lockRoot: string;
@@ -1318,9 +1322,10 @@ export function withPersonaRuntimeLock<T>(
   return runInWriteChain(`enduring-agent-runtime/${personaId}`, async () => {
     const key = keptLockKey(personaId);
     const acquired = await takeKeptLock(key) ?? await acquireFilesystemLock(personaId);
+    acquired.files ??= new LockedFiles(isFileOfPersona(personaId));
     const lock = issueRuntimeLock(acquired.lock, personaId, getCurrentWorkspace());
     try {
-      return await task(lock);
+      return await withLockedFiles(acquired.files, lock.assertOwned, () => task(lock));
     } finally {
       await closeIssuedPersonaRuntimeLock(lock);
       ISSUED_RUNTIME_LOCKS.delete(lock);
@@ -1371,7 +1376,7 @@ async function takeKeptLock(key: string): Promise<AcquiredLock | undefined> {
     return kept.acquired;
   } catch {
     // A lost or unreadable lock serves nobody else.
-    await kept.acquired.release().catch(() => undefined);
+    await releaseLock(kept.acquired).catch(() => undefined);
     return undefined;
   }
 }
@@ -1390,8 +1395,13 @@ async function keepOrReleaseLock(key: string, acquired: AcquiredLock): Promise<v
       return;
     }
   }
-  try { await acquired.release(); }
+  try { await releaseLock(acquired); }
   finally { if (isWanted) await fs.unlink(askedFor).catch(() => undefined); }
+}
+
+function releaseLock({ files, release }: AcquiredLock): Promise<void> {
+  if (files) endLockedFiles(files);
+  return release();
 }
 
 async function retireKeptLock(key: string): Promise<void> {
@@ -1399,7 +1409,7 @@ async function retireKeptLock(key: string): Promise<void> {
   if (!kept) return;
   KEPT_LOCKS.delete(key);
   kept.idleTimer.clear();
-  await kept.inContext(() => kept.acquired.release()).catch(() => undefined);
+  await kept.inContext(() => releaseLock(kept.acquired)).catch(() => undefined);
 }
 
 /**
@@ -1645,6 +1655,8 @@ function installWriterLease(
     users: 1,
     closing: false,
   };
+  // Before this registration a capture or a restore may have run, which asks for no lock of a Persona.
+  for (const kept of KEPT_LOCKS.values()) if (kept.workspaceKey === key) kept.acquired.files?.forgetAll();
   // Concurrent first writes each publish their own registration; one of them
   // becomes the shared one and the rest retire after their write, as before.
   const current = SHARED_WRITER_LEASES.get(key);

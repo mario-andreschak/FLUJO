@@ -255,7 +255,7 @@ type QueryableIndexEntry = BasePersonaIndexEntry & {
 };
 
 function selectPersonaIndexEntries<T extends QueryableIndexEntry>(
-  entries: T[],
+  entries: readonly T[],
   personaId: string,
   options: PersonaRecordQueryOptions,
 ): T[] {
@@ -300,7 +300,7 @@ async function listIndexedPersonaRecords<T extends IdentifiedRecord>(options: {
   collection: PersonaShardedCollection;
   recordKind: string;
   schema: ZodType<T>;
-  index: { revision: number; entries: QueryableIndexEntry[] };
+  index: { revision: number; entries: readonly QueryableIndexEntry[] };
   tolerant?: boolean;
 }): Promise<T[]> {
   const entries = selectPersonaIndexEntries(
@@ -667,10 +667,10 @@ export async function listPersonaPage(
 export interface PersonaSummaryRecords {
   behaviorBindings: string[];
   appGrants: string[];
-  memoryItems: BasePersonaIndexEntry[];
-  workItems: BasePersonaIndexEntry[];
-  activities: BasePersonaIndexEntry[];
-  mailboxItems: BasePersonaIndexEntry[];
+  memoryItems: readonly BasePersonaIndexEntry[];
+  workItems: readonly BasePersonaIndexEntry[];
+  activities: readonly BasePersonaIndexEntry[];
+  mailboxItems: readonly BasePersonaIndexEntry[];
 }
 
 /**
