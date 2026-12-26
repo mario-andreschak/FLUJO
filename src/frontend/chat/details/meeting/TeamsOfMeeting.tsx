@@ -18,7 +18,7 @@ export function TeamsOfMeeting({ chatId, meeting: { teamIds } }: { chatId: strin
   const teams = useServerCopy(read, `${useChangesOf(chatId, 'team')} ${teamIds?.length}`);
   return (
     <>
-      <Teams copy={teams} />
+      <Teams chatId={chatId} copy={teams} />
       <WishForm
         opens={t('chat.meeting.startTeam')}
         does={t('chat.meeting.startTeam')}

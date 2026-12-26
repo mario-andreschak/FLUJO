@@ -2,6 +2,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { stepLineOf } from '@/shared/utils/stepLineOf';
 import { answeredOf } from './cards/answered';
 import { checklistOf } from './checklist';
+import { textOf } from './messageContent';
 import type { ChecklistItem, TalkHelper, TalkStep } from './types';
 
 function readHelpers({ content }: FlujoChatMessage): TalkHelper[] {
@@ -43,6 +44,17 @@ function readOnce<Rest extends unknown[], Found>(read: (message: FlujoChatMessag
   };
 }
 
+/** The step the work was passed on to. Older chats do not say it. */
+function readStep(result: FlujoChatMessage): string | undefined {
+  try {
+    const { step } = JSON.parse(textOf(result)) as { step?: unknown };
+    return typeof step === 'string' ? step : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export const stepIn = readOnce(readStep);
 export const helpersIn = readOnce(readHelpers);
 export const checklistIn = readOnce(readChecklist);
 export const answeredIn = readOnce((_result, step: TalkStep) => answeredOf(step));

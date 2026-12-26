@@ -7,7 +7,6 @@ import { installExecutionExtensionContext } from '@/backend/execution/extensions
 import { createLogger } from '@/utils/logger';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { bindExecutionModelStepOrdinals } from '@/backend/execution/flow/modelStepOrdinals';
-import { syncHumanTaskEntry, updateHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex';
 import { dropWaitingChildSteps } from '@/backend/services/humanTasks/dropHumanTask';
 import { releaseWaitingSubflows } from './subflowHumanWait';
 import { noteOwnChat } from './conversationMarks';
@@ -193,22 +192,8 @@ export async function installRunInputs(installation: RunInputInstallation): Prom
     sharedState.modelsUsed = undefined;
     sharedState.answeringModelId = undefined;
   }
-  if (userTurn && sharedState.humanTask) {
-    // A new message replaces a waiting Human step, as it does a Static node's wait.
-    const replaced = sharedState.humanTask;
-    sharedState.humanTask = undefined;
-    if (sharedState.status === 'awaiting_tool_approval') {
-      sharedState.status = 'running';
-      sharedState.pendingToolCalls = undefined;
-    }
-    if (!sharedState.ephemeral) {
-      await syncHumanTaskEntry(() => updateHumanTaskEntry(replaced.requestId, {
-        status: 'cancelled', finishedAt: new Date().toISOString(),
-      }), 'replaced by a new message');
-    }
-  }
   if (userTurn) {
-    // It also replaces the waits of sub-flow children this run showed, and everything the run asked itself.
+    // A new message replaces the waits of sub-flow children this run showed, and everything the run asked itself.
     const replacedChildren = releaseWaitingSubflows(sharedState);
     if (!sharedState.ephemeral) dropWaitingChildSteps(replacedChildren, 'A new message replaced the run that waited for this step.');
   }

@@ -6,6 +6,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
 import { waitingWords } from '@/frontend/utils/waitingWords';
 import { chatStateOf, nameOfHelper, type ChatHelper } from '@/shared/types/chatPage';
+import type { UltrateamView } from '@/shared/types/ultrateam';
 import { sayStep } from '@/shared/utils/stepLineOf';
 import { problemId } from '../../store';
 import { useChatActions, useChatStore } from '../../store/react';
@@ -30,7 +31,15 @@ async function resume(chatId: string): Promise<void> {
   if (failed.length) throw new Error(failed.map(({ error }) => error).join('\n'));
 }
 
-export function HelperCard({ helper, says, onChanged }: { helper: ChatHelper; says?: string; onChanged: () => void }) {
+interface HelperCardProps {
+  helper: ChatHelper;
+  says?: string;
+  /** It goes on when its team does. */
+  isInTeam?: boolean;
+  onChanged: () => void;
+}
+
+export function HelperCard({ helper, says, isInTeam = false, onChanged }: HelperCardProps) {
   const i18n = useI18n();
   const { t, tp } = i18n;
   const { stopChat } = useChatActions();
@@ -40,6 +49,7 @@ export function HelperCard({ helper, says, onChanged }: { helper: ChatHelper; sa
   const isStopping = useChatStore(({ doing }) => doing.get(helper.id) === 'stopping');
   const state = markOfChat(helper);
   const isWorking = goesOn(state);
+  const canGoOn = !isWorking && !isInTeam && canResume(helper);
   const facts = [
     says,
     waitingWords(helper, i18n) ?? (isWorking && helper.activity ? sayStep(helper.activity, t, true) : t(`chat.details.state.${state}`)),
@@ -54,14 +64,14 @@ export function HelperCard({ helper, says, onChanged }: { helper: ChatHelper; sa
       side={<Took from={helper.createdAt} to={isWorking ? undefined : helper.finishedAt ?? helper.updatedAt} />}
       onOpen={() => openItem({ kind: 'chat', id: helper.id, title: nameOfHelper(helper) })}
     >
-      {(isWorking || canResume(helper)) && (
+      {(isWorking || canGoOn) && (
         <Buttons>
           {isWorking && (
             <QuietButton size="small" disabled={isStopping} onClick={() => void stopChat(helper.id).then(onChanged)}>
               {t(isStopping ? 'chat.talk.stopping' : 'chat.details.stop')}
             </QuietButton>
           )}
-          {!isWorking && (
+          {canGoOn && (
             <QuietButton size="small" disabled={isBusy} onClick={() => void start(() => resume(helper.id)).then(onChanged)}>
               {t('chat.details.goOn')}
             </QuietButton>
@@ -102,10 +112,11 @@ export function useNewestRows(helpers: readonly ChatHelper[]): readonly ChatHelp
 }
 
 /** The helpers of this chat, those that need somebody first. A press shows the helper's own chat. */
-export function Helpers({ copy }: { copy: ServerCopy<ChatHelper[]> }) {
+export function Helpers({ copy, teams = [] }: { copy: ServerCopy<ChatHelper[]>; teams?: readonly UltrateamView[] }) {
   const { t } = useI18n();
   const helpers = useNewestRows(copy.value ?? none);
   const { inOrder, pointer } = useOrder(helpers);
+  const inTeams = new Set(teams.flatMap(({ members }) => members.map(({ childConversationId }) => childConversationId)));
   if (hasNothing(copy)) return null;
   return (
     <Section title={t('chat.details.helpers', { count: helpers.length })} section="helpers">
@@ -113,7 +124,7 @@ export function Helpers({ copy }: { copy: ServerCopy<ChatHelper[]> }) {
       <div {...pointer}>
         <LongList
           items={inOrder}
-          render={helper => <li key={helper.id}><HelperCard helper={helper} onChanged={copy.reload} /></li>}
+          render={helper => <li key={helper.id}><HelperCard helper={helper} isInTeam={inTeams.has(helper.id)} onChanged={copy.reload} /></li>}
         />
       </div>
     </Section>

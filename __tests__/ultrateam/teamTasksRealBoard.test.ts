@@ -21,6 +21,7 @@ jest.mock('@/backend/services/ultrateam/teamRunner', () => ({
 
 import { addTaskChanges, changeUltrateamTask } from '@/backend/services/ultrateam/taskChanges';
 import { readUltrateamSummaryView } from '@/backend/services/ultrateam/teamFleetSummary';
+import { addHandIn } from '@/backend/services/ultrateam/handIn';
 import { addUltrateamTask, messageUltrateamLead } from '@/backend/services/ultrateam/teamMembers';
 
 /** What the person gives a team at work, on FACTORY's real board: its rules decide what a team takes (#1918). */
@@ -96,6 +97,28 @@ describe('a person\'s own tasks on the team\'s board (#1918)', () => {
     await team.member('boss').call('factory_inbox', {});
     await messageUltrateamLead('team-1', task);
     expect(await heard()).toBe(task);
+  });
+
+  it('stay readable with the text that was written, also after the team was stopped', async () => {
+    await addUltrateamTask('team-1', { name: 'ana', text: 'Fix it' });
+    await team.member('ana').call('factory_workflow', { action: 'claim', taskId: 'fix-it' });
+    await team.member('ana').call('factory_submit_workspace', {
+      taskId: 'fix-it', submissionId: 'fix-it-v1', summary: 'It is fixed.', files: [{ path: 'guide.md', content: '# Guide\nFirst this.' }, { path: 'page.png', content: 'PNG\0\0\0' }],
+    });
+    record = { ...record, status: 'stopped', finishedAt: 2 };
+    const { view } = await readUltrateamSummaryView(record, team, new Set(), () => 'waiting');
+    expect(view.tasks.find(({ taskId }) => taskId === 'fix-it')).toMatchObject({ column: 'review', handedIn: expect.any(String) });
+    await addHandIn(view, team, 'fix-it');
+    expect(view.tasks.find(({ taskId }) => taskId === 'fix-it')!.handIn).toEqual({
+      summary: 'It is fixed.', files: [{ path: 'guide.md', text: '# Guide\nFirst this.' }, { path: 'page.png' }],
+    });
+  });
+
+  it('shows the task of a member at work under Doing, also before the member took it on the board', async () => {
+    await addUltrateamTask('team-1', { name: 'ana', text: 'Fix it' });
+    const columnOf = async (busy: string[]) => (await readUltrateamSummaryView(record, team, new Set(busy), () => 'waiting')).view.tasks.find(({ taskId }) => taskId === 'fix-it')!.column;
+    expect(await columnOf([])).toBe('todo');
+    expect(await columnOf(['ana'])).toBe('doing');
   });
 
   it('can be talked about with the lead, who sees which task is meant', async () => {

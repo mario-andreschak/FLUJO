@@ -32,7 +32,7 @@ async function admit(request: Request, { params }: Params): Promise<{ teamId: st
 /**
  * One team as its card shows it (#1706), with `machines`: the machines a member can be placed on besides this one, as
  * this machine names them (#1894; a linked machine asking sees only itself), or `machinesProblem`, the reason they cannot be read.
- * `?changesOf=<taskId>` adds to that task everything that was changed about it (#1918).
+ * `?changesOf=<taskId>` adds to that task everything that was changed about it (#1918), and what was handed in for it.
  */
 async function GET_handler(request: Request, context: Params) {
   const admitted = await admit(request, context);
