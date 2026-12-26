@@ -813,6 +813,12 @@ describe('repairDanglingToolCalls (issue #256)', () => {
     expect(state.messages).toEqual(before); // untouched
   });
 
+  it('also finds an answer that is not right below its call', () => {
+    const state = makeState('conv-repair-later');
+    state.messages = [asstToolCall('a1', ['call_1']), msg('u1', 'user'), toolResult('t1', 'call_1')];
+    expect(repairDanglingToolCalls(state)).toEqual([]);
+  });
+
   it('accepts a cause-specific message (cancellation path)', () => {
     const convId = 'conv-repair-cancel';
     const state = makeState(convId);

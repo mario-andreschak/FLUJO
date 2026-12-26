@@ -6,6 +6,7 @@ import { followAppNames } from './appNamesInChat';
 import { withConversationExecutionLock } from './conversationExecutionLock';
 import { withConversationLogReadAdmission } from './conversationLogReadAdmission';
 import { freezeFinishedMessage, freezeFinishedMessages } from './conversationMessages';
+import { inShortTurns } from '@/utils/shortTurn';
 import {
   chatHistory,
   isInModelContext,
@@ -375,9 +376,10 @@ export function holdsMessagesOf(segments: readonly ConversationMessageSegment[],
   return segments.every(({ firstId, lastId, count }) => (places.get(lastId) ?? -1) - (places.get(firstId) ?? Infinity) + 1 >= count);
 }
 
-function withMessages(saved: SavedChat, shown: FlujoChatMessage[]): SavedChat {
+async function withMessages(saved: SavedChat, shown: FlujoChatMessage[]): Promise<SavedChat> {
   const { messageSegments: _segments, systemMessages, coveredLogPosition: _position, ...state } = saved;
-  const messages = shown.filter(isInModelContext);
+  const messages: FlujoChatMessage[] = [];
+  await inShortTurns(shown, message => { if (isInModelContext(message)) messages.push(message); });
   for (const { index, message } of systemMessages ?? []) messages.splice(index, 0, message);
   return { ...state, messages };
 }
@@ -414,9 +416,10 @@ async function withMessagesOf<T extends object>(conversationId: string, value: T
       if (newer && names(newer) !== names(saved)) { saved = newer; continue; }
       log.error('Message files of a chat are missing; its log fills the gap', { conversationId });
     }
-    const state = withMessages(saved, messages);
+    const state = await withMessages(saved, messages);
     setChatHistory(state, messages, missing.length > 0 ? undefined : saved.coveredLogPosition);
     Object.assign(chatHistory(state), { holdsChat: missing.length === 0, missing });
+    await chatHistory(state).logged.learnPlaces();
     return state as T;
   }
 }
@@ -625,7 +628,7 @@ export async function portableConversation(
     const bytes = await readFile(path.posix.join('db', MESSAGE_FOLDER, conversationId, file));
     if (bytes) shown.push(...JSON.parse(bytes.toString('utf8')) as FlujoChatMessage[]);
   }
-  return withoutSavedForm(withMessages(saved as SavedChat, shown));
+  return withoutSavedForm(await withMessages(saved as SavedChat, shown));
 }
 
 /**
