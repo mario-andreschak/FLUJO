@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from 'react';
-import { Stack, Switch, Typography } from '@mui/material';
+import { Box, Stack, Switch, Typography } from '@mui/material';
 import { QuietButton, SettingRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReading } from '@/frontend/hooks/useReading';
@@ -134,8 +134,8 @@ export function PhoneList() {
   if (phones.length === 0) return null;
   return (
     <>
-      <Typography component="h3" variant="h3" sx={{ mt: 3 }}>{t('phone.list')}</Typography>
-      {phones.map((phone) => <PhoneRow key={phone.id} phone={phone} isThis={phone.id === id} />)}
+      <Typography component="h3" variant="h3" sx={{ mt: 3, mb: 0.5 }}>{t('phone.list')}</Typography>
+      <Box>{phones.map((phone) => <PhoneRow key={phone.id} phone={phone} isThis={phone.id === id} />)}</Box>
     </>
   );
 }

@@ -24,7 +24,7 @@ async function open(address) {
   const shown = windows.find((window) => window.focused) ?? windows.find((window) => window.visibilityState === 'visible') ?? windows[0];
   try {
     const window = await shown?.navigate(address);
-    if (window) return await window.focus();
+    if (window) return await window.focus().catch(() => window);
   } catch {
     // A window this script does not have yet cannot be sent anywhere.
   }

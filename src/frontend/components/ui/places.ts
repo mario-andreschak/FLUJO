@@ -22,7 +22,7 @@ export interface Place extends Page {
   icon: ElementType;
   /** What the tour points at. */
   tour: string;
-  /** How FLUJO comes onto another device. Opened from a home screen, it is there already. */
+  /** How FLUJO comes onto another device: a small sign among the words, and gone where FLUJO was opened from a home screen. */
   isForOthers?: true;
   /** Only people with this right can open it. */
   needs?: WorkspaceRight;

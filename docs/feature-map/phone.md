@@ -1,0 +1,31 @@
+# FLUJO on the phone
+
+Routes: `/phone`
+
+How FLUJO comes onto a phone: the address to scan, how to put it on the home screen, and what messages need. The switch for messages and the list of phones are in Settings (`settings-phone`).
+
+## Sub-features
+
+- `phone-open`: while only this computer opens FLUJO, "Open FLUJO for the home network" lets the devices at home in. Without a sign-in it asks for one first; afterwards it says that FLUJO has to be closed and opened again. Who may not change that is told whom to ask.
+- `phone-scan`: once other devices are let in and have to sign in: the code with the address, the address, which one when there are several, and who gets in. A secure address (the one this page is open at) stands first.
+- `phone-home-screen`: the steps for iPhone and iPad and for Android. On a phone only its own steps show.
+- `phone-secure`: "For messages: a secure address" leads to the guide, unless there is one already.
+- `phone-from-home-screen`: opened from the home screen there are no bars of a browser; on an iPhone or iPad "Back" stands beside the menu button. While FLUJO cannot be reached a page says so and goes on by itself.
+
+## How to get to it (user POV)
+
+- Choose the sign of a phone at the bottom of the left column (`data-tour="nav-phone"`, "Phone"). It is not there when FLUJO was opened from a home screen.
+- Search Settings for "phone".
+- Open `http://127.0.0.1:<port>/phone`.
+
+## Driving it with flujo-drive
+
+Preconditions: a throwaway instance from the verify-flujo skill. It is open for its own computer only, so the code to scan does not show.
+
+- **Look at the page**: `node scripts/flujo-drive.mjs open /phone` → heading "Use FLUJO on your phone", "Open FLUJO for the home network", the steps and "For messages: a secure address".
+- **From the home screen, and the messages**: `e2e/features/phone.spec.ts`, which stands in for the maker of the phone and hands a message to the script of the page.
+
+## Gotchas
+
+- A browser takes messages only on its own computer and at addresses with `https`. A test never sends to Google, Apple or Mozilla.
+- In a container FLUJO does not know its address in the network; the page then asks to be opened there once.

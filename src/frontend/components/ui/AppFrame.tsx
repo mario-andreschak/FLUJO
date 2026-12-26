@@ -53,7 +53,8 @@ export function WaitingBadge({ count }: { count: number }) {
 /** Opened from the home screen of an iPhone or iPad there is no way back but a gesture few people know. Android has its own button. */
 function BackButton() {
   const { t } = useI18n();
-  const isWanted = useBrowserValue(() => isOnHomeScreen() && phoneKind() === 'apple', false);
+  usePathname();
+  const isWanted = useBrowserValue(() => isOnHomeScreen() && phoneKind() === 'apple' && window.history.length > 1, false);
   if (!isWanted) return null;
   return (
     <button type="button" className={styles.menuButton} data-menu-button aria-label={t('common.back')} onClick={() => window.history.back()}>

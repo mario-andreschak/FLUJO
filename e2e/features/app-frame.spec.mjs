@@ -4,7 +4,7 @@ import { workWithoutBreak } from './workWithoutBreak.ts';
 
 const PLACES = [
   ['Agents', '/flows'], ['Automations', '/automation/triggers'], ['Apps', '/mcp'], ['AI models', '/models'],
-  ['Machines', '/fleet'], ['Usage', '/statistics'], ['Settings', '/settings'], ['Help', '/docs'],
+  ['Machines', '/fleet'], ['Usage', '/statistics'], ['Phone', '/phone'], ['Settings', '/settings'], ['Help', '/docs'],
 ];
 const PAGES = [
   '/', ...PLACES.map(([, path]) => path), '/personas', '/harness', '/automation/triggers?view=day', '/automation/triggers?view=map',

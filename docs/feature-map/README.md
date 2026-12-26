@@ -27,7 +27,7 @@ Only the sign-in page has none.
   narrow", "New chat", "Search chats", "More for the chat list" (filter, group,
   "All meetings", "Connected chats", "Deleted chats"), the places Agents,
   Automations, Apps, AI models and Machines, the chats, and at the bottom Usage,
-  Settings and Help.
+  a phone ("Phone"), Settings and Help.
 - The workspace menu carries the name of the workspace. It changes to another
   one, creates one, and "Name and folders: <name>" changes its name and the
   folders its agents may use; both are saved by themselves.
@@ -240,4 +240,5 @@ The order below doubles as the sweep order for a broad "did we break the app" pa
 - [Improve agents](improve-agents.md): test better instructions on examples, use them, go back.
 - [Help](help.md): ask FLUJO, short guides, the tour, reporting a problem, addresses for other programs.
 - [Settings](settings.md): six groups and one search for everything that holds for the whole FLUJO.
+- [FLUJO on the phone](phone.md): the address to scan, the home screen, a secure address for messages.
 - [Owner login](owner-login.md): signing in when owner sign-in is set up for remote access.
