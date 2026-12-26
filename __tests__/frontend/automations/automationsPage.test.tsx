@@ -727,6 +727,16 @@ describe('the other tabs', () => {
     expect(await screen.findByRole('dialog', { name: /Today/ })).toBeInTheDocument();
   });
 
+  it('puts a run that is not over yet where it began, with its time', async () => {
+    const since = minutesAgo(60);
+    const working = { ...map, executions: [planned('mail', 'Morning mail', { status: { armed: true, running: true, runningSince: since } })] } as unknown as AutomationMapResponse;
+    const runs = [run('1', { firedAt: minutesAgo(90), finishedAt: minutesAgo(89) }), run('2', { firedAt: minutesAgo(30), finishedAt: minutesAgo(29) })];
+    renderPage([mail()], { address: '/automation/triggers?view=day', map: working, runs });
+    await screen.findByRole('button', { name: /Morning mail.*Done/ });
+    const rows = screen.getAllByRole('button', { name: /\d:\d\d.*Morning mail/ }).map(({ textContent }) => /Working/.test(textContent!));
+    expect(rows.slice(0, 3)).toEqual([false, true, false]);
+  });
+
   it('shows a day, moves to another one in the address and opens what is clicked', async () => {
     renderPage([mail(), report()], { address: '/automation/triggers?view=day&day=2026-12-31', map });
     expect(await screen.findByText(/Thursday, December 31, 2026/)).toBeInTheDocument();

@@ -111,6 +111,15 @@ interface PastRun {
   before?: number;
 }
 
+/** A run that is not over yet. */
+interface WorkingRun {
+  key: string;
+  id: string;
+  since?: string;
+}
+
+const startOf = (line: PastRun | WorkingRun) => ('record' in line ? line.record.firedAt : line.since ?? '');
+
 const NOW = 'now';
 
 /** One day: what ran and how it went, what is planned, what starts all the time, and what waits for something. */
@@ -126,14 +135,16 @@ export default function DayPlan({ map, chosenDay, onDay, isShown, filter, onOpen
   const isAhead = !isToday && dayAt > now;
   const { runs, isFailed, read } = useRunsOfDay(dayAt, isAhead);
   const shown = useMemo(() => new Map(map.executions.filter(({ packageNames }) => isShown(packageNames)).map(({ executionId, name }) => [executionId, name])), [map, isShown]);
-  const past = useMemo(() => (runs ?? []).filter(({ id }) => shown.has(id))
+  const past = useMemo(() => [
+    ...(isToday ? map.executions : []).filter(({ executionId, status }) => status.running && shown.has(executionId))
+      .map(({ executionId: id, status }): WorkingRun => ({ key: `working ${id}`, id, since: status.runningSince })),
+    ...(runs ?? []).filter(({ id }) => shown.has(id))
     .flatMap(({ id, count, runs: newest }): PastRun[] => count > newest.length
       ? [{ key: newest[0].runId, id, record: newest[0], before: count - 1 }]
-      : newest.map(record => ({ key: record.runId, id, record })))
-    .sort((a, b) => a.record.firedAt.localeCompare(b.record.firedAt)), [runs, shown]);
-  const working = isToday ? map.executions.filter(({ executionId, status }) => status.running && shown.has(executionId)) : [];
+      : newest.map(record => ({ key: record.runId, id, record }))),
+  ].sort((a, b) => startOf(a).localeCompare(startOf(b))), [runs, shown, isToday, map]);
   const [openRun, setOpenRun] = useState<PastRun>();
-  const lines: (PastRun | PlannedStart | typeof NOW)[] = isToday && (past.length || plan.starts.length) ? [...past, NOW, ...plan.starts] : [...past, ...plan.starts];
+  const lines: (PastRun | WorkingRun | PlannedStart | typeof NOW)[] = isToday && (past.length || plan.starts.length) ? [...past, NOW, ...plan.starts] : [...past, ...plan.starts];
   const row = { isPaused: map.paused, onOpen };
   /** Only the very next start can be skipped, and a pause ends where it stands. */
   const menuOf = ({ id, at, isLeftOut }: PlannedStart) => {
@@ -156,9 +167,6 @@ export default function DayPlan({ map, chosenDay, onDay, isShown, filter, onOpen
           </Typography>
         )}
         {lines.length === 0 && (runs || isAhead) && <Typography color="textSecondary">{t(isAhead || isToday ? 'automations.plan.noStarts' : 'automations.plan.noRuns')}</Typography>}
-        {working.map(({ executionId: id, name }) => (
-          <ItemRow key={id} onSelect={() => onOpen(id)} primary={<Typography component="span" sx={{ fontWeight: 600 }}>{name}</Typography>} secondary={whoOf(id)} state={<StatusLabel state="working" label={t('automations.state.working')} />} />
-        ))}
         <LongList main key={dayAt} items={lines} itemKey={line => (line === NOW ? NOW : line.key)} atLeast={isToday ? past.length : 0}>
           {line => line === NOW ? (
             <Stack direction="row" useFlexGap spacing={1} sx={{ alignItems: 'center', px: 1, py: 0.5, color: 'primary.main', '&::after': { content: '""', flex: 1, borderTop: 1, borderColor: 'primary.main' } }}>
@@ -166,6 +174,14 @@ export default function DayPlan({ map, chosenDay, onDay, isShown, filter, onOpen
             </Stack>
           ) : 'record' in line ? (
             <RunRow name={shown.get(line.id)} record={line.record} before={line.before} at={now} names={names} onSelect={() => setOpenRun(line)} />
+          ) : 'since' in line ? (
+            <ItemRow
+              onSelect={() => onOpen(line.id)}
+              leading={<Typography component="span" color="textSecondary" sx={{ minWidth: 72, fontVariantNumeric: 'tabular-nums' }}>{line.since && clockText(line.since, i18n)}</Typography>}
+              primary={<Typography component="span" sx={{ fontWeight: 600 }}>{shown.get(line.id)}</Typography>}
+              secondary={whoOf(line.id)}
+              state={<StatusLabel state="working" label={t('automations.state.working')} />}
+            />
           ) : (
             <PlannedRow automation={line} time={clockText(line.at, i18n)} who={whoOf(line.id)} isLeftOut={line.isLeftOut} trailing={menuOf(line)} {...row} />
           )}
