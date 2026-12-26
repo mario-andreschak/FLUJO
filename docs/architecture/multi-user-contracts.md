@@ -64,11 +64,15 @@ Rules for the store (#574):
 - Only somebody at the computer ends that state in another way: with
   `users init <name>` (a new list; old files are set aside, nothing is deleted),
   `users on` (goes on with the other list that lies there) or `users off`, or on
-  the page opened on this computer (`POST /api/accounts/mode`).
+  the page opened on this computer (`POST /api/accounts/mode`). A container
+  cannot tell who is at the computer, so there it is the command line only. It
+  judges a list with the same `accountsFileSchema` as the server.
+- When the list and the note vanish together from a running FLUJO, because its
+  whole data folder is away for a while, sign-in stays on.
 - Work that nobody has to sign in for (`loadAccountsForWork`) goes on with the
   last list this process read, so it never gets more rights. After a restart
-  without a list nobody can be looked up: automations wait and programs of
-  people without a known right do not start.
+  without a list nobody can be looked up: FLUJO starts no work and no apps
+  until the list is back (`src/instrumentation-node.ts`).
 - FLUJO 3.51.4 and older wrote no note. The first start with a list writes it.
   Without a list, automations that name a person or a change history in a
   workspace are a reason to ask (`didPeopleSignInBefore`), not to lock: a

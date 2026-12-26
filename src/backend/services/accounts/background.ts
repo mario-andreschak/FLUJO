@@ -13,9 +13,8 @@ const log = createLogger('backend/services/accounts/background');
  * work pauses: each run is skipped and retried on its next tick, so it resumes
  * by itself as soon as the owner is turned on again, also after a restart,
  * because nothing about the pause is stored. While the list of people is gone,
- * work goes on with the rights of the last list this FLUJO read; after a restart
- * there is none, so work waits until the list is back. While multi-user mode is
- * off nothing ever pauses.
+ * work goes on with the rights of the last list this FLUJO read. While
+ * multi-user mode is off nothing ever pauses.
  */
 
 /** How long paused persona work waits before it looks again. */

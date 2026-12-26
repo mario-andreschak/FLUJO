@@ -176,7 +176,8 @@ npx flujo-ai users off                   # nobody signs in any more
 - FLUJO looks again at every request. As soon as the list is back, people are
   signed in as before, without a restart.
 - What is running goes on with the rights it had. After a restart without the
-  list, automations wait and run again by themselves once it is back.
+  list, everything that was at work stays as it is: chats, automations, AI
+  teams and apps. It goes on by itself once the list is back.
 - A new first person gets the first workspace. The other workspaces keep
   everything and wait for an owner: **Settings → People**, or
   `users assign <workspace> <name>`.
