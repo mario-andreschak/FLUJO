@@ -200,7 +200,7 @@ async function storeServer(transfer: FleetTransferItem): Promise<Outcome> {
   if (!Array.isArray(configs)) {
     throw FleetError.of('INTERNAL', 'This machine could not read its apps.', { detail: configs.error, action: 'Try again in a moment.' });
   }
-  const existing = configs.find(candidate => candidate.name === config.name);
+  const existing = configs.find(candidate => candidate.name === (transfer.formerly ?? config.name));
   const missing = await missingPrograms(config);
   if (missing.length > 0 && existing) {
     return {
@@ -215,7 +215,7 @@ async function storeServer(transfer: FleetTransferItem): Promise<Outcome> {
     if ('oauthClientSecret' in existing) config.oauthClientSecret ??= '';
   }
   if (missing.length > 0) config.disabled = true;
-  const result = await mcpService.updateServerConfig(config.name, config, { add: true });
+  const result = await mcpService.updateServerConfig(existing?.name ?? config.name, config, { add: true });
   if ('error' in result) {
     throw FleetError.of('INVALID_REQUEST', 'This app could not be saved there.', { detail: String(result.error) });
   }

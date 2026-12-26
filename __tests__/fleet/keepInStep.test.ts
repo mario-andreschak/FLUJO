@@ -413,6 +413,92 @@ describe('two machines that keep each other up to date', () => {
   });
 });
 
+describe('an app that gets another name here', () => {
+  const add = (extra: Partial<MCPServerConfig> = {}) => mcpService.updateServerConfig(extra.name ?? 'search', app(extra), { add: true });
+  const rename = (from: string, to: string, extra: Partial<MCPServerConfig> = {}) => mcpService.updateServerConfig(from, { name: to, ...extra });
+  const appsOn = (machine: TestMachine) => on(machine, async () => (await mcpService.loadServerConfigs() as MCPServerConfig[]).map(({ name }) => name).sort());
+  const uses = (name: string, words = 'Look with') => agent(`${words} ${'$'}{tool:${name}__find}`);
+
+  it('gets it there too, with what else changed, and the agents there go on using it', async () => {
+    await on(desk, async () => { await add(); await saveAgent(uses('search')); });
+    await choose({ kinds: ['mcp-server', 'flow'] });
+    expect(await appsOn(laptop)).toEqual(['search']);
+
+    await on(desk, async () => { await rename('search', 'lookup', { folder: 'Web' }); await saveAgent(uses('lookup', 'Please look with')); });
+    await pass();
+    expect(await appsOn(laptop)).toEqual(['lookup']);
+    expect(await on(laptop, async () => (await loadItem<Record<string, MCPServerConfig>>(StorageKey.MCP_SERVERS, {})).lookup.folder)).toBe('Web');
+    expect(await on(laptop, () => promptOf())).toBe('Please look with ${tool:lookup__find}');
+    expect((await view()).leftAlone).toEqual([]);
+
+    await on(desk, async () => { await rename('lookup', 'finder'); await rename('finder', 'web'); });
+    await pass();
+    expect(await appsOn(laptop)).toEqual(['web']);
+    mockCalls.length = 0;
+    await pass();
+    expect(mockCalls).toEqual([]);
+  });
+
+  it('gets it while another app takes the old name', async () => {
+    await on(desk, () => add());
+    await choose({ kinds: ['mcp-server'] });
+    await on(desk, async () => { await rename('search', 'lookup'); await add({ serverUrl: 'https://another.example/mcp' } as Partial<MCPServerConfig>); });
+    await pass();
+    expect(await on(laptop, async () => Object.fromEntries((await mcpService.loadServerConfigs() as MCPServerConfig[])
+      .map(config => [config.name, 'serverUrl' in config && config.serverUrl]))))
+      .toEqual({ lookup: 'https://search.example/mcp', search: 'https://another.example/mcp' });
+    expect((await view()).leftAlone).toEqual([]);
+  });
+
+  it('gets it on both machines that keep each other up to date, whoever it came from', async () => {
+    await on(desk, () => add());
+    await choose({ kinds: ['mcp-server'] });
+    await choose({ kinds: ['mcp-server'] }, laptop, mockDesk);
+    await on(laptop, () => rename('search', 'lookup'));
+    for (let round = 0; round < 3; round += 1) { await pass(laptop, mockDesk); await pass(); }
+    expect([await appsOn(desk), await appsOn(laptop)]).toEqual([['lookup'], ['lookup']]);
+    await on(desk, () => rename('lookup', 'web'));
+    for (let round = 0; round < 3; round += 1) { await pass(); await pass(laptop, mockDesk); }
+    expect([await appsOn(desk), await appsOn(laptop)]).toEqual([['web'], ['web']]);
+    expect([(await view()).leftAlone, (await view(laptop, mockDesk)).leftAlone]).toEqual([[], []]);
+  });
+
+  it('keeps its old one there when it was changed there, until the person replaces it', async () => {
+    await on(desk, () => add());
+    await choose({ kinds: ['mcp-server'] });
+    await on(laptop, () => mcpService.updateServerConfig('search', { folder: 'Mine' }));
+    await on(desk, () => rename('search', 'lookup'));
+    await pass();
+    expect(await appsOn(laptop)).toEqual(['search']);
+    expect((await view()).leftAlone).toEqual([{ item: { kind: 'mcp-server', id: 'lookup' }, name: 'lookup', why: 'changed' }]);
+    await choose({ replace: [{ kind: 'mcp-server', id: 'lookup' }] });
+    expect(await appsOn(laptop)).toEqual(['lookup']);
+
+    const [change] = await on(laptop, listMachineChanges);
+    await on(laptop, () => undoMachineChange(change.id));
+    expect(await appsOn(laptop)).toEqual(['search']);
+  });
+
+  it('gets it there when only the agents are kept up to date, but never takes the name of an app that belongs there', async () => {
+    const step = { id: 'a', type: 'mcp', position: { x: 0, y: 0 }, data: { label: 'App', type: 'mcp', properties: { boundServer: 'search' } } };
+    const written = agent('Look');
+    await on(desk, async () => { await add(); await saveAgent({ ...written, nodes: [...written.nodes, step] } as Flow); });
+    const appOfAgentThere = () => on(laptop, async () => (await flowService.getFlow('writer'))?.nodes.find(node => node.id === 'a')?.data.properties?.boundServer);
+    await choose({ kinds: ['flow'] });
+    expect(await appsOn(laptop)).toEqual(['search']);
+    await on(desk, () => rename('search', 'lookup'));
+    await pass();
+    expect(await appOfAgentThere()).toBe('lookup');
+    expect(await appsOn(laptop)).toEqual(['lookup']);
+
+    await on(laptop, () => mcpService.updateServerConfig('lookup', { folder: 'Mine' }));
+    await on(desk, () => rename('lookup', 'web'));
+    await pass();
+    expect(await appsOn(laptop)).toEqual(['lookup', 'web']);
+    expect(await appOfAgentThere()).toBe('web');
+  });
+});
+
 describe('keys', () => {
   it('stay here until the person sends them along, and never replace a key that was changed there', async () => {
     await on(desk, () => modelService.addModel(model()));

@@ -25,6 +25,7 @@ import {
 import { readConversationPage, type ConversationPage } from '@/backend/execution/flow/conversationPage';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { deriveLastErrorFromLastResponse } from '@/backend/execution/flow/normalizeError';
+import { conversationSidebarTitle } from '@/backend/execution/flow/summarizeConversation';
 import { projectLazyToolPayloads } from '@/backend/execution/flow/lazyToolPayloads';
 import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
@@ -105,7 +106,7 @@ async function GET_handler(
       // Note: We are not explicitly typing with the frontend 'Conversation' type here to avoid backend importing frontend types.
       const conversationData = {
         id: sharedState.conversationId || conversationId, // Prefer state ID, fallback to param
-        title: sharedState.title || 'Untitled Conversation',
+        title: conversationSidebarTitle(sharedState as SharedState),
         messages: messagesWithIds, // Use messages with guaranteed IDs
         ...(chat.live && sharedState.openMessage ? { openMessage: sharedState.openMessage } : {}),
         transcriptWindow,
@@ -342,7 +343,7 @@ async function PATCH_handler(
   };
 
   const storageKey = `conversations/${conversationId}` as StorageKey;
-  const nowTheirOwnName = 'title' in allowedUpdates ? { firstWordsTitle: undefined } : {};
+  const nowTheirOwnName = 'title' in allowedUpdates ? { firstWordsTitle: '' } : {};
 
   // The name and when the chat asks are saved into a run that is going,
   // not after it ends, so its next batch uses the setting (#1284, R8).

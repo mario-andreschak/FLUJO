@@ -6,11 +6,11 @@ Go on in FLUJO with chats you began in Claude Code, Codex, ChatGPT or Claude.
 
 Open **More for the chat list → Bring in chats**, or **Settings → Storage and backup → Bring in chats**. When there are
 chats of Claude Code or Codex on the computer FLUJO runs on, the start page also offers them once in one line. Used or
-closed, that line does not come back.
+closed, that line does not come back for you.
 
 The panel lists the chats by folder, the newest first. Those of the last 30 days are ticked. Tick what you want, then
-press **Bring in … chats**. You can go on working meanwhile: a line in the list of chats says how far it is, and then
-what came. **Stop** keeps the chats that came so far. **Undo** moves the copies to the trash.
+press **Bring in … chats**. You can go on working meanwhile: a line in the list of chats, on a phone also on the start
+page, says how far it is, and then what came. **Stop** keeps the chats that came so far. **Undo** moves the copies to the trash.
 
 The list needs the right to look into folders of the FLUJO computer. Somebody without it brings a file.
 

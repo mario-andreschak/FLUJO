@@ -3,7 +3,6 @@ import type { Model } from '@/shared/types/model';
 import { StorageKey } from '@/shared/types/storage';
 import {
   isSubscriptionProvider,
-  SUBSCRIPTION_PROVIDERS,
   type DetectedSubscription,
   type SubscriptionProvider,
 } from '@/shared/types/model/subscriptions';
@@ -29,6 +28,12 @@ const ANTIGRAVITY_LIST_MS = 60_000;
 const CLAUDE_MODEL = 'sonnet';
 /** After a run that added nothing, the next one waits this long, so an empty model list stays cheap to load. */
 const RETRY_MS = 60_000;
+/**
+ * Whether these are signed in shows without anything that could open a page.
+ * Antigravity is not among them: only starting agy tells, and agy opens
+ * Google's sign-in page by itself when nobody is signed in.
+ */
+const SAFE_TO_CHECK_ALONE: readonly SubscriptionProvider[] = ['codex', 'claude-subscription'];
 const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 
 interface AutoSetupRecord {
@@ -66,7 +71,7 @@ async function modelIds(provider: SubscriptionProvider): Promise<string[]> {
   // Detection already asked Claude Code whether its login works.
   if (provider === 'claude-subscription') return [CLAUDE_MODEL];
   // Listing agy's models starts it with the computer's Google sign-in: a list proves the sign-in works.
-  const listed = await withinTime(fetchAntigravityCliModels(''), ANTIGRAVITY_LIST_MS, []);
+  const listed = await withinTime(fetchAntigravityCliModels('', { retrySignIn: true }), ANTIGRAVITY_LIST_MS, []);
   return listed.length ? [ANTIGRAVITY_CLI_DEFAULT_MODEL] : [];
 }
 
@@ -155,30 +160,19 @@ async function readOffered(): Promise<SubscriptionProvider[] | undefined> {
   return record.offered.filter(isSubscriptionProvider);
 }
 
-/** Workspaces where agy was started on its own since FLUJO started. */
-const antigravityTried = new Set<string>();
-
-async function addModels(dependencies: AutoSetupDependencies, workspace: string): Promise<Model[]> {
+async function addModels(dependencies: AutoSetupDependencies): Promise<Model[]> {
   const offered = await readOffered();
   if (!offered) {
     log.warn('The record of subscriptions FLUJO added models for is unreadable; no model is added on its own');
     return [];
   }
-  const pending = SUBSCRIPTION_PROVIDERS.filter(provider => !offered.includes(provider));
+  const pending = SAFE_TO_CHECK_ALONE.filter(provider => !offered.includes(provider));
   if (!pending.length) return [];
   if ((await loadStoredModels()).models.length) return [];
 
   const detected = await dependencies.detect();
-  const tried = pending.filter(provider => {
-    if (!worthTrying(detected.find(subscription => subscription.provider === provider))) return false;
-    if (provider !== 'antigravity-cli') return true;
-    // agy is started on its own once per FLUJO start, not again and again in the background;
-    // the person's own "Use my Antigravity subscription" or wizard step checks it any time.
-    if (antigravityTried.has(workspace)) return false;
-    antigravityTried.add(workspace);
-    return true;
-  });
-  const candidates = await Promise.all(tried.map(async provider => ({ provider, model: await buildModel(provider, dependencies) })));
+  const ready = pending.filter(provider => detected.some(subscription => subscription.provider === provider && subscription.ready));
+  const candidates = await Promise.all(ready.map(async provider => ({ provider, model: await buildModel(provider, dependencies) })));
   const added: Model[] = [];
   for (const { provider, model } of candidates) {
     if (!model) continue;
@@ -214,14 +208,15 @@ const runs = new Map<string, { running?: Promise<Model[]>; retryAt: number }>();
  * per workspace, never twice for the same subscription (see `offered`), never
  * when any model exists, and never throws. After a run that added nothing the
  * next one waits a minute, so an empty model list stays cheap to load and a
- * login made later is still picked up without a restart.
+ * login made later is still picked up without a restart. Antigravity waits
+ * for the person (see `SAFE_TO_CHECK_ALONE`).
  */
 export function addDetectedSubscriptionModels(dependencies: AutoSetupDependencies = COMPUTER): Promise<Model[]> {
   const workspace = getCurrentWorkspace();
   const state = runs.get(workspace);
   if (state?.running) return state.running;
   if (state && Date.now() < state.retryAt) return Promise.resolve([]);
-  const running = addModels(dependencies, workspace)
+  const running = addModels(dependencies)
     .catch(error => {
       log.warn('Could not add models for the subscriptions on this computer; trying again later', error);
       return [] as Model[];
@@ -237,5 +232,4 @@ export function addDetectedSubscriptionModels(dependencies: AutoSetupDependencie
 /** Test-only: forget runs and waits. */
 export function _resetSubscriptionAutoSetupForTests(): void {
   runs.clear();
-  antigravityTried.clear();
 }

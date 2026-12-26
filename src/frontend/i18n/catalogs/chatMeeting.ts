@@ -8,6 +8,8 @@ export const chatMeetingMessageRows = {
   'chat.meeting.from': ['From “{name}”', 'De «{name}»', 'Aus „{name}“', 'Depuis « {name} »', 'Da «{name}»', 'De “{name}”', '来自“{name}”'],
   'chat.meeting.none': ['No meetings yet', 'Todavía no hay reuniones', 'Noch keine Besprechungen', 'Pas encore de réunion', 'Ancora nessuna riunione', 'Nenhuma reunião ainda', '还没有会议'],
 
+  'chat.meeting.open': ['Open the meeting', 'Abrir la reunión', 'Besprechung öffnen', 'Ouvrir la réunion', 'Apri la riunione', 'Abrir a reunião', '打开会议'],
+  'chat.meeting.openHelp': ['In the meeting you see what happened and can let it go on.', 'En la reunión ves qué pasó y puedes hacer que siga.', 'In der Besprechung siehst du, was passiert ist, und kannst sie weitergehen lassen.', 'Dans la réunion, vous voyez ce qui s’est passé et pouvez la relancer.', 'Nella riunione vedi che cosa è successo e puoi farla continuare.', 'Na reunião você vê o que aconteceu e pode fazê-la continuar.', '在会议里可以看到发生了什么，并让会议继续。'],
   'chat.meeting.who': ['Who takes part', 'Quién participa', 'Wer dabei ist', 'Qui participe', 'Chi partecipa', 'Quem participa', '参加者'],
   'chat.meeting.add': ['Add somebody', 'Añadir a alguien', 'Jemanden dazuholen', 'Ajouter quelqu’un', 'Aggiungi qualcuno', 'Adicionar alguém', '添加参加者'],
   'chat.meeting.elsewhere': ['On other machines and services', 'En otros ordenadores y servicios', 'Auf anderen Rechnern und Diensten', 'Sur d’autres machines et services', 'Su altri computer e servizi', 'Em outras máquinas e serviços', '其他电脑和服务上的成员'],

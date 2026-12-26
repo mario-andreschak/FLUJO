@@ -42,15 +42,15 @@ describe('what reads the chats of others finds the messages of a chat that lies 
     expect(await search('flamingo')).toEqual([]);
   });
 
-  it('titles a finished automation by its last answer', async () => {
+  it('calls the chat of an automation what the automation is called', async () => {
     const response = await LIST(makeLocalRequest({ url: 'http://localhost:4200/v1/chat/conversations' }));
-    expect(await response.json()).toEqual([expect.objectContaining({ id, title: `text ${steps - 1}` })]);
+    expect(await response.json()).toEqual([expect.objectContaining({ id, title: 'Nightly report' })]);
   });
 
-  it('is in the chat list with the title and the machine that its messages tell', async () => {
+  it('is in the chat list with the machine that its messages tell', async () => {
     removeConversationFromIndex(id);
     await refreshConversationInIndex(id);
-    expect(await listConversationSummaries()).toEqual([expect.objectContaining({ id, title: `text ${steps - 1}`, machine: 'Workshop' })]);
+    expect(await listConversationSummaries()).toEqual([expect.objectContaining({ id, title: 'Nightly report', machine: 'Workshop' })]);
   });
 
   const chainCard = async (root: string) => {
