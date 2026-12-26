@@ -28,7 +28,7 @@
 /* A long group can be closed again from everywhere in it. */
 .stays {
   position: sticky;
-  z-index: 1;
+  z-index: 2;
   top: 0;
   background: var(--side);
 }
@@ -65,7 +65,7 @@
 
 .fewer {
   flex: none;
-  margin: -3px 0;
+  margin: -3px -6px -3px -4px;
   padding: 3px 4px;
 }
 
