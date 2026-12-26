@@ -42,11 +42,15 @@ const geistMono = localFont({
 
 export const metadata: Metadata = {
   description: "Design, connect, and run private AI systems from one local operations studio.",
+  applicationName: 'FLUJO',
+  appleWebApp: { capable: true, title: 'FLUJO', statusBarStyle: 'default' },
+  icons: { icon: '/favicon.ico', apple: '/icons/apple-180.png' },
 };
 
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
+  interactiveWidget: 'resizes-content',
   themeColor: [
     { media: '(prefers-color-scheme: light)', color: themeColors.light.page },
     { media: '(prefers-color-scheme: dark)', color: themeColors.dark.page },

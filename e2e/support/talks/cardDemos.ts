@@ -109,7 +109,7 @@ export function finishedCards(): DemoChat {
       { role: 'user', content: 'Show me the old and the new logo.', timestamp: at + 41 * MINUTE },
       {
         role: 'assistant', timestamp: at + 42 * MINUTE,
-        content: [{ type: 'text', text: 'This is the new one.' }, { type: 'image_url', image_url: { url: '/globe.svg' } }],
+        content: [{ type: 'text', text: 'This is the new one.' }, { type: 'image_url', image_url: { url: '/icons/app-192.png' } }],
       },
       {
         role: 'user', timestamp: at + 43 * MINUTE, content: 'I would keep the old logo. The new one is hard to read when it is small.',

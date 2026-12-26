@@ -145,8 +145,9 @@ export async function readFleetState<T extends object>(name: string, empty: T): 
   }
 }
 
-export const updateFleetState = <T extends object, R>(name: string, empty: T, change: (value: T) => { value: T; result: R }): Promise<R> =>
-  updateFleetFile(name, () => readFleetState(name, empty), change);
+export const updateFleetState = <T extends object, R>(
+  name: string, empty: T, change: (value: T) => { value: T; result: R } | Promise<{ value: T; result: R }>,
+): Promise<R> => updateFleetFile(name, () => readFleetState(name, empty), change);
 
 /** Keeps a file nobody can read beside the one that takes its place. */
 export async function setFleetFileAside(name: string): Promise<void> {
