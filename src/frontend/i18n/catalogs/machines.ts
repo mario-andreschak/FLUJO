@@ -120,6 +120,8 @@ export const machinesMessageRows = {
   'machines.offers.modelsWhere': ['Change this in Settings', 'Cambiarlo en Ajustes', 'In den Einstellungen ändern', 'Modifier dans les réglages', 'Cambia nelle impostazioni', 'Mudar nas configurações', '在设置中更改'],
   'machines.mayDo.title': ['What it may do here', 'Qué puede hacer aquí', 'Was er hier darf', 'Ce qu’elle peut faire ici', 'Che cosa può fare qui', 'O que ela pode fazer aqui', '它在这里可以做什么'],
   'machines.change': ['Change', 'Cambiar', 'Ändern', 'Modifier', 'Cambia', 'Mudar', '更改'],
+  'machines.happened.away': ['Not reachable from {from} to {to}', 'Sin contacto de {from} a {to}', 'Nicht erreichbar von {from} bis {to}', 'Injoignable de {from} à {to}', 'Non raggiungibile dalle {from} alle {to}', 'Fora de alcance de {from} a {to}', '{from} 至 {to} 无法连接'],
+  'machines.happened.slow': ['Answered slowly from {from} to {to}', 'Respondió despacio de {from} a {to}', 'Antwortete langsam von {from} bis {to}', 'A répondu lentement de {from} à {to}', 'Ha risposto lentamente dalle {from} alle {to}', 'Respondeu devagar de {from} a {to}', '{from} 至 {to} 响应缓慢'],
   'machines.happened.title': ['What happened', 'Qué ha pasado', 'Was geschehen ist', 'Ce qui s’est passé', 'Che cosa è successo', 'O que aconteceu', '发生了什么'],
   'machines.about.title': ['About this machine', 'Sobre esta máquina', 'Über diesen Rechner', 'À propos de cette machine', 'Informazioni su questa macchina', 'Sobre esta máquina', '关于这台机器'],
   'machines.about.route': ['Way there', 'Cómo se llega', 'Weg dorthin', 'Chemin', 'Percorso', 'Caminho', '连接方式'],

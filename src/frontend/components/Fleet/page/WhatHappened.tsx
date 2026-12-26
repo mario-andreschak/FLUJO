@@ -8,14 +8,17 @@ import { STEP_LABELS } from '../cloudSteps';
 import { eventMachineId, splitOnName } from '../fleetText';
 import { eventLine } from '../problemWords';
 import { clock } from './machineWords';
+import { withOutages, type Outage } from './outages';
 import type { PageParts } from './pageParts';
 
 const FIRST = 5;
 
-function Line({ event, machineId, page, isAbout }: { event: FleetEvent; machineId: string | null; page: PageParts; isAbout: boolean }) {
+function Line({ event, outage, machineId, page, isAbout }: { event: FleetEvent; outage?: Outage; machineId: string | null; page: PageParts; isAbout: boolean }) {
   const words = useI18n();
   const name = machineId && page.nameOf(machineId);
-  const line = eventLine(event, name, words.t, words.locale, (step) => words.t(STEP_LABELS[step]));
+  const line = outage
+    ? words.t(`machines.happened.${outage.kind}`, { from: clock(event.at, words), to: clock(outage.end, words) })
+    : eventLine(event, name, words.t, words.locale, (step) => words.t(STEP_LABELS[step]));
   const { before, name: found, after } = splitOnName(line, name);
   const link = name && machineId && !isAbout && (
     <Link component="button" type="button" underline="hover" sx={{ verticalAlign: 'baseline' }} onClick={() => page.open({ kind: 'machine', id: machineId })}>{name}</Link>
@@ -34,17 +37,17 @@ function Line({ event, machineId, page, isAbout }: { event: FleetEvent; machineI
 export default function WhatHappened({ page, of }: { page: PageParts; of?: string }) {
   const { t } = useI18n();
   const names = new Map([page.thisMachine, ...page.machines].map(({ machineId, name }) => [machineId, name]));
-  const lines = page.events
-    .flatMap((event) => {
+  const lines = withOutages(page.events)
+    .flatMap(({ event, outage }) => {
       const machineId = eventMachineId(event, names);
-      return event.kind === 'rpc' || (of && machineId !== of) ? [] : [{ event, machineId }];
+      return event.kind === 'rpc' || (of && machineId !== of) ? [] : [{ event, outage, machineId }];
     })
     .toReversed();
   if (lines.length === 0) return null;
   return (
     <Section title={t('machines.happened.title')}>
       <LongList items={lines} itemKey={({ event }) => event.id} step={FIRST}>
-        {({ event, machineId }) => <Line event={event} machineId={machineId} page={page} isAbout={machineId === of} />}
+        {({ event, outage, machineId }) => <Line event={event} outage={outage} machineId={machineId} page={page} isAbout={machineId === of} />}
       </LongList>
     </Section>
   );
