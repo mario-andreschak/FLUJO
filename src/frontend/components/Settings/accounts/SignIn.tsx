@@ -1,18 +1,18 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import { Alert, Box, Stack, TextField, Typography } from '@mui/material';
+import { Box, Stack, Typography } from '@mui/material';
 import { StartAgain } from '@/frontend/components/NewVersion/StartAgain';
 import { useWorkWords } from '@/frontend/components/NewVersion/useWorkWords';
 import Trans from '@/frontend/components/shared/Trans';
-import { Fold, Question, QuietButton } from '@/frontend/components/ui';
+import { Field, Fold, MainButton, Question, QuietButton } from '@/frontend/components/ui';
 import { accessWatch } from '@/frontend/access/accessWatch';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReading } from '@/frontend/hooks/useReading';
 import { PASSWORD_MIN_LENGTH } from '@/shared/types/accountRules';
 import type { NetworkExposure } from '@/shared/types/storage';
 import { type Person } from './types';
-import { NoticeAlert, useAccountRequest } from './useAccountRequest';
+import { NoticeAlert, problemAt, useAccountRequest } from './useAccountRequest';
 
 function problemWith(password: string, repeat: string) {
   if (password.length < PASSWORD_MIN_LENGTH) return 'settings.users.passwordTooShort';
@@ -31,7 +31,7 @@ export function TurnOnForm({ reloadPage }: { reloadPage: () => void }) {
     event.preventDefault();
     const problem = problemWith(password, repeat);
     if (problem) {
-      setNotice({ severity: 'error', text: t(problem, { min: PASSWORD_MIN_LENGTH }) });
+      setNotice({ severity: 'error', text: t(problem, { min: PASSWORD_MIN_LENGTH }), field: 'password' });
       return;
     }
     const result = await send('/api/accounts/mode', 'POST', {
@@ -46,21 +46,21 @@ export function TurnOnForm({ reloadPage }: { reloadPage: () => void }) {
   return (
     <Stack spacing={2}>
       <Typography>{t('settings.users.turnOn.intro')}</Typography>
-      <Alert severity="warning">{t('settings.users.turnOn.warning')}</Alert>
+      <Typography>{t('settings.users.turnOn.warning')}</Typography>
       <Box component="form" onSubmit={submit} sx={{ display: 'flex', flexDirection: 'column', gap: 2, maxWidth: 480 }}>
-        <TextField label={t('settings.users.turnOn.name')} value={name} disabled={busy} autoComplete="username"
-          helperText={t('settings.users.nameHelp')}
+        <Field label={t('settings.users.turnOn.name')} value={name} disabled={busy} autoComplete="username"
+          help={t('settings.users.nameHelp')} error={problemAt(notice, 'signInName')}
           onChange={event => setName(event.target.value)} />
-        <TextField label={t('settings.users.displayName')} value={displayName} disabled={busy}
-          helperText={t('settings.users.turnOn.displayNameHelp')}
+        <Field label={t('settings.users.displayName')} value={displayName} disabled={busy}
+          help={t('settings.users.turnOn.displayNameHelp')} error={problemAt(notice, 'name')}
           onChange={event => setDisplayName(event.target.value)} />
-        <TextField label={t('settings.users.password')} type="password" value={password} disabled={busy} autoComplete="new-password"
-          helperText={t('settings.users.passwordHelp', { min: PASSWORD_MIN_LENGTH })}
+        <Field label={t('settings.users.password')} type="password" value={password} disabled={busy} autoComplete="new-password"
+          help={t('settings.users.passwordHelp', { min: PASSWORD_MIN_LENGTH })} error={problemAt(notice, 'password')}
           onChange={event => setPassword(event.target.value)} />
-        <TextField label={t('settings.users.turnOn.repeat')} type="password" value={repeat} disabled={busy} autoComplete="new-password"
+        <Field label={t('settings.users.turnOn.repeat')} type="password" value={repeat} disabled={busy} autoComplete="new-password"
           onChange={event => setRepeat(event.target.value)} />
         <Box>
-          <QuietButton type="submit" disabled={busy}>{t('settings.users.turnOn.submit')}</QuietButton>
+          <MainButton type="submit" loading={busy}>{t('settings.users.turnOn.submit')}</MainButton>
         </Box>
       </Box>
       <NoticeAlert notice={notice} />
@@ -78,7 +78,7 @@ function SignOutButton({ address }: { address: '/api/accounts/session' | '/api/o
   };
   return (
     <>
-      <Box><QuietButton disabled={busy} onClick={() => void signOut()}>{t('settings.users.signedIn.signOut')}</QuietButton></Box>
+      <Box><QuietButton sx={{ ml: -1.5 }} disabled={busy} onClick={() => void signOut()}>{t('settings.users.signedIn.signOut')}</QuietButton></Box>
       <NoticeAlert notice={notice} />
     </>
   );
@@ -94,6 +94,7 @@ export function SignedInPanel({ user }: { user: Person }) {
   const { t } = useI18n();
   return (
     <Stack spacing={1.5}>
+      <Typography variant="h3" component="h3">{t('people.you')}</Typography>
       <Typography>
         <Trans message={user.role === 'admin' ? 'settings.users.signedIn.asAdmin' : 'settings.users.signedIn.as'}
           values={{ name: <strong>{user.displayName}</strong> }} />
@@ -115,7 +116,7 @@ function OwnPasswordForm() {
     event.preventDefault();
     const problem = problemWith(password, repeat);
     if (problem) {
-      setNotice({ severity: 'error', text: t(problem, { min: PASSWORD_MIN_LENGTH }) });
+      setNotice({ severity: 'error', text: t(problem, { min: PASSWORD_MIN_LENGTH }), field: 'password' });
       return;
     }
     const result = await send('/api/accounts/session', 'PATCH', { oldPassword, password });
@@ -128,15 +129,15 @@ function OwnPasswordForm() {
 
   return (
     <Box component="form" onSubmit={submit} sx={{ display: 'flex', flexDirection: 'column', gap: 2, maxWidth: 480 }}>
-      <TextField label={t('settings.encryption.currentPassword')} type="password" value={oldPassword} disabled={busy} autoComplete="current-password"
+      <Field label={t('settings.encryption.currentPassword')} type="password" value={oldPassword} disabled={busy} autoComplete="current-password"
         onChange={event => setOldPassword(event.target.value)} />
-      <TextField label={t('settings.encryption.newPassword')} type="password" value={password} disabled={busy} autoComplete="new-password"
-        helperText={t('settings.users.passwordHelp', { min: PASSWORD_MIN_LENGTH })}
+      <Field label={t('settings.encryption.newPassword')} type="password" value={password} disabled={busy} autoComplete="new-password"
+        help={t('settings.users.passwordHelp', { min: PASSWORD_MIN_LENGTH })} error={problemAt(notice, 'password')}
         onChange={event => setPassword(event.target.value)} />
-      <TextField label={t('settings.users.turnOn.repeat')} type="password" value={repeat} disabled={busy} autoComplete="new-password"
+      <Field label={t('settings.users.turnOn.repeat')} type="password" value={repeat} disabled={busy} autoComplete="new-password"
         onChange={event => setRepeat(event.target.value)} />
       <Typography variant="body2" color="textSecondary">{t('people.password.othersEnd')}</Typography>
-      <Box><QuietButton type="submit" disabled={busy}>{t('settings.encryption.changeAction')}</QuietButton></Box>
+      <Box><MainButton type="submit" loading={busy}>{t('settings.encryption.changeAction')}</MainButton></Box>
       <NoticeAlert notice={notice} />
     </Box>
   );
@@ -160,7 +161,7 @@ export function TurnOffPanel({ reloadPage }: { reloadPage: () => void }) {
       <Typography variant="h3" component="h3">{t('settings.users.turnOff.title')}</Typography>
       {isClosing && <StartAgain why={t('people.reach.turnOffLater')} />}
       <Box>
-        <QuietButton disabled={busy} onClick={() => setConfirming(true)}>{t('settings.users.turnOff.open')}</QuietButton>
+        <QuietButton sx={{ ml: -1.5 }} disabled={busy} onClick={() => setConfirming(true)}>{t('settings.users.turnOff.open')}</QuietButton>
       </Box>
       <Question
         open={confirming}

@@ -16,10 +16,12 @@ import type { DataFolderNews, HowFolder, LookedInto } from '@/shared/types/dataF
 import GoBackToFolder from './GoBackToFolder';
 import { lookedAt, PROBLEMS, useDataFolder, useFolderWords } from './useDataFolder';
 
+const USUALLY: DataFolderNews = { folder: 'C:\\Users\\somebody\\AppData\\Local\\FLUJO', isGiven: false, isWaiting: false, canOpen: true };
+
 /** Where everything FLUJO keeps lies, and the way to another folder and back. */
 export default function DataFolderSettings() {
   const { reading, act } = useDataFolder();
-  return <WhenRead from={reading}>{(news) => <Folder news={news} act={act} />}</WhenRead>;
+  return <WhenRead from={reading} usually={USUALLY}>{(news) => <Folder news={news} act={act} />}</WhenRead>;
 }
 
 type Act = ReturnType<typeof useDataFolder>['act'];

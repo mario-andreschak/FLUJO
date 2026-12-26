@@ -38,8 +38,8 @@ export default function AppAbilities({ app, state, status, tool, onTool }: {
   const { value: known, readAgain } = useAbilities(name, `${status?.toolCount} ${status?.resourceListVersion}`);
   const skills = useAppSkills(isAsked && mcpSkillsEnabled(app) ? app.name : null);
 
-  if (state === undefined || (!known && (state.kind === 'starting' || isInTrouble(state)))) return null;
-  const isOff = state.kind === 'off';
+  if (!known && state && (state.kind === 'starting' || isInTrouble(state))) return null;
+  const isOff = state?.kind === 'off';
   const value = isOff ? undefined : known;
   const list = (kind: string) => ({ openId: open?.startsWith(`${kind} `) ? open : undefined, onOpen: setOpen });
   const isNothing = value && !value.failed && !skills.skills.length

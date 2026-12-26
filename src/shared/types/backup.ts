@@ -75,6 +75,17 @@ export const isAtWork = ({ state }: Pick<BackupJob, 'state'>): boolean => AT_WOR
 
 export type BackupContentResult = 'completed' | 'empty' | 'failed';
 
+/** What a person sees before a backup comes back. */
+export interface BackupPreview {
+  madeAt?: number;
+  /** The workspace it was made in. Without a title nobody had named that one. */
+  from?: { name: string; title?: string };
+  /** It was made in another workspace than the one it goes into. */
+  isOfAnother: boolean;
+  /** `replaced`: so many of them are here too and become what they are in the file. */
+  parts: Array<{ selection: string; inFile: number; replaced: number }>;
+}
+
 /** A backup that is being made, went into its file, or is being restored. It goes on after a restart. */
 export interface BackupJob {
   id: string;
@@ -96,6 +107,14 @@ export interface BackupJob {
   leftOut: LeftOut[];
   backup?: { status: 'complete' | 'partial'; selectionResults: Record<string, BackupContentResult> };
   restore?: RestoreResponse;
+  /** `review`: what is in the file. */
+  preview?: BackupPreview;
+  /** What a restore changed can be put back as it was until then. */
+  undoUntil?: number;
+  /** It is being put back as it was. */
+  isUndoing?: boolean;
+  /** It is as it was before, except for so much that somebody changed or went on with since. */
+  undone?: { kept: number };
   /** Agents with memory come back into a workspace of this name, after a person looked at what is in the file. */
   agents?: { destination: string; preview?: PersonaRecoveryRestorePreview };
   /** `failed`: `newer` was made by a newer FLUJO, `invalid` is not a backup or damaged, `failed` is told in the log. */

@@ -2,10 +2,11 @@
 
 import React, { useRef, useState } from 'react';
 import { Box, Typography } from '@mui/material';
-import { Question, QuietButton } from '@/frontend/components/ui';
+import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import BackupJobs from './BackupJobs';
 import BackupParts, { RESTORE_PARTS } from './BackupParts';
+import RestoreQuestion from './RestoreQuestion';
 import { restoreFile, useBackups } from './useBackups';
 
 export default function RestoreBackupSettings({ open }: { open: boolean }) {
@@ -13,8 +14,13 @@ export default function RestoreBackupSettings({ open }: { open: boolean }) {
   const { backups, file: sending, isSending, ask } = useBackups('restore');
   const [file, setFile] = useState<File | null>(null);
   const [chosen, setChosen] = useState(() => RESTORE_PARTS.map(({ key }) => key));
-  const [isAsking, setIsAsking] = useState(false);
+  const [asked, setAsked] = useState<string>();
   const fileInput = useRef<HTMLInputElement>(null);
+
+  const bringBack = async (chosenFile: File, selections: string[]) => {
+    const id = await restoreFile(chosenFile, selections);
+    if (id) setAsked(id);
+  };
 
   return (
     <>
@@ -43,31 +49,20 @@ export default function RestoreBackupSettings({ open }: { open: boolean }) {
             disabled={false}
             defaultOpen={open}
           />
-          <QuietButton onClick={() => setIsAsking(true)} disabled={isSending || !file || chosen.length === 0} sx={{ ml: -1.5 }}>
+          <MainButton onClick={() => { if (file) void bringBack(file, chosen); setFile(null); }} disabled={!file || chosen.length === 0} loading={isSending} sx={{ my: 1 }}>
             {t('settings.backup.restore')}
-          </QuietButton>
+          </MainButton>
         </>
       )}
       <BackupJobs
+        list={{ title: t('settings.backup.restores') }}
         backups={backups}
         file={sending}
-        onSendAgain={() => { if (sending) void restoreFile(sending.file, sending.selections); }}
-        onAsk={(method, backup) => void ask(method, backup)}
+        onReview={({ id }) => setAsked(id)}
+        onSendAgain={() => { if (sending) void bringBack(sending.file, sending.selections); }}
+        onAsk={(method, backup, body) => void ask(method, backup, body)}
       />
-      <Question
-        open={isAsking}
-        title={t('settings.backup.confirmTitle')}
-        description={t('settings.backup.confirmBody')}
-        actionLabel={t('settings.backup.restoreAction')}
-        safeLabel={t('common.cancel')}
-        onAction={() => {
-          setIsAsking(false);
-          if (!file) return;
-          void restoreFile(file, chosen);
-          setFile(null);
-        }}
-        onClose={() => setIsAsking(false)}
-      />
+      <RestoreQuestion id={asked} onClose={() => setAsked(undefined)} />
     </>
   );
 }

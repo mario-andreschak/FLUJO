@@ -56,8 +56,9 @@ async function start(workspace: string, body: object): Promise<BackupJob> {
   return (await response.json() as { backup: BackupJob }).backup;
 }
 
-export async function restoreFile(file: File, selections: string[], destination?: string): Promise<void> {
-  if (sending && !sending.problem) return;
+/** Answers with the restore, which waits until a person has seen what is in the file. */
+export async function restoreFile(file: File, selections: string[], destination?: string): Promise<string | undefined> {
+  if (sending && !sending.problem) return undefined;
   const workspace = getSelectedWorkspace();
   const stopped = new AbortController();
   const { id, forget } = uploadIdOf(file, 'flujo.restore-upload');
@@ -66,11 +67,13 @@ export async function restoreFile(file: File, selections: string[], destination?
   change({});
   try {
     await uploadInParts(file, `&workspace=${encodeURIComponent(workspace)}`, { id, signal: stopped.signal, onProgress: sent => change({ sent }) });
-    await start(workspace, { selections, destination, from: { uploadId: id, fileName: file.name } });
+    const restore = await start(workspace, { selections, destination, from: { uploadId: id, fileName: file.name }, look: true });
     forget();
     show(null);
+    return restore.id;
   } catch (error) {
     change({ problem: error instanceof UploadDiskFullError ? 'disk-full' : 'failed' });
+    return undefined;
   }
 }
 
@@ -121,10 +124,11 @@ export function useBackups(list: keyof typeof LISTS) {
     lookAgain();
   }, []);
   const restoreKept = useCallback(async ({ id }: BackupJob, selections: string[], destination?: string) => {
-    await start(getSelectedWorkspace(), { selections, destination, from: { backupId: id } });
+    const restore = await start(getSelectedWorkspace(), { selections, destination, from: { backupId: id }, look: true });
     lookAgain();
+    return restore.id;
   }, []);
-  const ask = useCallback(async (method: 'POST' | 'DELETE', { id }: BackupJob, body?: { confirmed: true }) => {
+  const ask = useCallback(async (method: 'POST' | 'DELETE', { id }: BackupJob, body?: { confirmed: true } | { undo: true }) => {
     const sent = body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
     await fetch(`/api/backups/${id}`, { method, ...sent }).catch(() => undefined);
     lookAgain();

@@ -14,6 +14,7 @@ import { PersonaRecoveryError, PersonaRecoveryNewerError } from '@/backend/servi
 import { previewPersonaRecovery, restorePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryRestore';
 import { getRuntimeProcessIdentity } from '@/backend/services/enduringAgents/runtimeLock';
 import { LastingJobs, type LastingJob } from '@/backend/services/lastingJobs';
+import { TRASH_RETENTION_MS } from '@/backend/services/trash';
 import { diskSpace } from '@/backend/services/storageCare/diskSpace';
 import { isUploadId, uploadPath } from '@/backend/services/uploads';
 import { AGENTS_SELECTION, isAtWork, isOfAgents, type BackupJob } from '@/shared/types/backup';
@@ -22,8 +23,10 @@ import { createLogger } from '@/utils/logger';
 import { fileErrorCode, isDiskFull, isNotThere } from '@/utils/transientFileRetry';
 import { waitingLine } from '@/utils/waitingLine';
 import { BackupFileError } from './layout';
+import { lookIntoBackup } from './preview';
 import { readBackup, type RestoredEntry } from './readBackup';
 import { asLines, openResumableZip, readJournal } from './resumableZip';
+import { forgetBefore, keepBefore, noteTouched, undoRestore } from './undo';
 import { writeBackup } from './writeBackup';
 
 /**
@@ -39,6 +42,10 @@ const LOOK_AGAIN_MS = 5_000;
 export type BackupSource = { uploadId: string; fileName: string } | { backupId: string };
 interface StoredJob extends BackupJob, LastingJob {
   source?: BackupSource;
+  /** A person looks at what is in the file before it comes back. */
+  isLookedAt?: boolean;
+  /** When it was over. What changes later is not its doing. */
+  endedAt?: number;
   /** The person agreed to what the preview shows. */
   confirmed?: boolean;
   /** What the rest of a backup will take on the disk. */
@@ -154,30 +161,46 @@ async function restoreAgents(job: StoredJob, archive: string, signal: AbortSigna
 async function finishRestore(job: StoredJob, result: Partial<StoredJob>): Promise<void> {
   const done: Partial<StoredJob> = { ...result, state: 'finished' };
   await save({ ...job, ...done });
-  if ('size' in done) await fs.rm(filesOf(job.id).archive, { force: true, maxRetries: 5, retryDelay: 200 });
+  if ('size' in result) await fs.rm(filesOf(job.id).archive, { force: true, maxRetries: 5, retryDelay: 200 });
   Object.assign(job, done);
 }
 
+async function undo(job: StoredJob, signal: AbortSignal): Promise<void> {
+  const { folder } = filesOf(job.id);
+  const kept = await undoRestore({ folder, selections: job.selections, since: job.endedAt!, asideAt: job.createdAt, signal });
+  Object.assign(job, { state: 'finished', isUndoing: undefined, undoUntil: undefined, undone: { kept } });
+  await save(job);
+  await forgetBefore(folder);
+}
+
 async function restore(job: StoredJob, signal: AbortSignal): Promise<void> {
+  if (job.isUndoing) return undo(job, signal);
   const { folder, journal } = filesOf(job.id);
   const archive = await fetchArchive(job);
   job.size = (await fs.stat(archive)).size;
   if (isOfAgents(job)) return restoreAgents(job, archive, signal);
-  const before = await readJournal<RestoredEntry>(journal);
-  await fs.writeFile(journal, asLines(before), { mode: 0o600 });
   const input = await openZipInput(archive);
   let done: Partial<StoredJob>;
   try {
+    if (job.isLookedAt && !job.confirmed) {
+      Object.assign(job, { state: 'review', preview: await lookIntoBackup(input, job.selections) });
+      return await save(job);
+    }
+    const whole = { folder, input, selections: job.selections, newId: (conversationId: string) => uuidv5(conversationId, job.id), asideAt: job.createdAt, signal };
+    await keepBefore(whole);
+    const before = await readJournal<RestoredEntry>(journal);
+    await fs.writeFile(journal, asLines(before), { mode: 0o600 });
     const progress = savesProgress(job);
     const { leftOut = [], ...result } = await readBackup({
       input, selections: job.selections, unpackTo: path.join(folder, 'unpacked.dat'), before, signal, onProgress: noteProgress(job),
-      newId: conversationId => uuidv5(conversationId, job.id),
+      newId: whole.newId, asideAt: whole.asideAt,
       onEntry: async (...entries) => {
         if (entries.length > 0) await fs.appendFile(journal, asLines(entries));
         await progress(async () => undefined);
       },
     });
-    done = { leftOut, restore: result, ...(result.retryHelps ? {} : { size: undefined }) };
+    const undoUntil = await noteTouched(whole) ? Date.now() + TRASH_RETENTION_MS : undefined;
+    done = { leftOut, restore: result, undoUntil, endedAt: Date.now(), ...(result.retryHelps ? {} : { size: undefined }) };
   } finally { await input.close(); }
   await finishRestore(job, done);
 }
@@ -216,20 +239,23 @@ async function untilDone(job: StoredJob, signal: AbortSignal): Promise<void> {
   }
 }
 
-async function shown({ source: _source, startedBy: _startedBy, confirmed: _confirmed, worker: _worker, roomToCome: _roomToCome, ...job }: StoredJob): Promise<BackupJob> {
+async function shown({ source: _source, startedBy: _startedBy, confirmed: _confirmed, worker: _worker, roomToCome: _roomToCome, isLookedAt: _isLookedAt, endedAt: _endedAt, ...job }: StoredJob): Promise<BackupJob> {
   const hasFile = job.kind === 'backup' && job.state === 'finished' && await mayStartHostProgram();
   return hasFile ? { ...job, path: filesOf(job.id).archive } : job;
 }
 
-/** `destination` is the workspace agents come back into. It can be a new one. */
-export async function startBackup(selections: string[], source?: BackupSource, destination = ''): Promise<BackupJob> {
+/**
+ * `destination` is the workspace agents come back into. It can be a new one. With `isLookedAt` an ordinary backup waits
+ * for a person, as agents always do.
+ */
+export async function startBackup(selections: string[], source?: BackupSource, { destination = '', isLookedAt }: { destination?: string; isLookedAt?: boolean } = {}): Promise<BackupJob> {
   const now = new Date();
   const stamp = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 16).replace('T', '-').replace(':', '');
   const job: StoredJob = {
     id: randomUUID(), kind: source ? 'restore' : 'backup', state: 'waiting', createdAt: now.getTime(), selections,
     fileName: source && 'uploadId' in source ? source.fileName : source ? (await jobs.load(source.backupId))?.fileName ?? '' : `flujo-${isOfAgents({ selections }) ? 'agents-' : ''}backup-${stamp}.zip`,
     bytesDone: 0, bytesTotal: 0, leftOut: [], source, startedBy: currentAccountPrincipal()?.userId,
-    agents: source && isOfAgents({ selections }) ? { destination } : undefined,
+    agents: source && isOfAgents({ selections }) ? { destination } : undefined, isLookedAt,
     worker: await getRuntimeProcessIdentity(),
   };
   await save(job);
@@ -245,13 +271,30 @@ export async function retryBackup(id: string, confirmed = false): Promise<Backup
   const job = await jobs.load(id);
   if (!job) return undefined;
   const mayStart = job.selections.length > 0 && (job.state === 'review' ? confirmed : job.state === 'failed' || job.kind === 'restore');
-  if (isAtWork(job) || !mayStart) return shown(job);
+  if (isAtWork(job) || !mayStart || job.undone) return shown(job);
   await jobs.ended(id);
   if (!jobs.working(id)) {
     Object.assign(job, { bytesDone: 0, restore: undefined, startedBy: currentAccountPrincipal()?.userId, confirmed });
     await jobs.start(job);
   }
   return shown(jobs.working(id) ?? job);
+}
+
+/** Puts what a restore changed back as it was. */
+export async function undoBackup(id: string): Promise<BackupJob | undefined> {
+  const job = await jobs.load(id);
+  if (!job?.undoUntil || isAtWork(job)) return job && shown(job);
+  await jobs.ended(id);
+  if (!jobs.working(id)) await jobs.start(Object.assign(job, { isUndoing: true, startedBy: currentAccountPrincipal()?.userId }));
+  return shown(jobs.working(id) ?? job);
+}
+
+async function forgetWhatNobodyTookBack(): Promise<void> {
+  for (const job of await jobs.loadAll()) {
+    if (!job.undoUntil || job.undoUntil > Date.now() || isAtWork(job)) continue;
+    await save({ ...job, undoUntil: undefined });
+    await forgetBefore(filesOf(job.id).folder);
+  }
 }
 
 export async function listBackups(): Promise<BackupJob[]> {
@@ -263,7 +306,10 @@ export const deleteBackup = (id: string): Promise<void> => jobs.remove(id);
 export const stopBackups = (): Promise<void> => jobs.pauseAll();
 
 /** Backups and restores that FLUJO was at when it stopped go on. */
-export const resumeInterruptedBackups = (): Promise<{ resumed: number }> => jobs.resumeInterrupted();
+export async function resumeInterruptedBackups(): Promise<{ resumed: number }> {
+  await forgetWhatNobodyTookBack().catch(error => log.warn('What a restore replaced is cleared away with the next check', { error }));
+  return jobs.resumeInterrupted();
+}
 
 export async function isBackupOfAgents(id: string): Promise<boolean> {
   const job = await jobs.load(id);

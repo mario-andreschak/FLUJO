@@ -9,6 +9,7 @@ import conversationFilesThroughModule from './rules/conversation-files-through-m
 import createRequireThroughReflect from './rules/create-require-through-reflect.mjs';
 import disableNeedsReason from './rules/disable-needs-reason.mjs';
 import dialogThroughShell from './rules/dialog-through-shell.mjs';
+import fieldWithLabelAbove from './rules/field-with-label-above.mjs';
 import fleetTargetFromFixedOrigin from './rules/fleet-target-from-fixed-origin.mjs';
 import freeMemoryThroughHelper from './rules/free-memory-through-helper.mjs';
 import heardAsSeen from './rules/heard-as-seen.mjs';
@@ -63,6 +64,7 @@ const flujoPlugin = {
     'create-require-through-reflect': createRequireThroughReflect,
     'disable-needs-reason': disableNeedsReason,
     'dialog-through-shell': dialogThroughShell,
+    'field-with-label-above': fieldWithLabelAbove,
     'fleet-target-from-fixed-origin': fleetTargetFromFixedOrigin,
     'free-memory-through-helper': freeMemoryThroughHelper,
     'heard-as-seen': heardAsSeen,

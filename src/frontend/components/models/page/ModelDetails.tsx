@@ -16,6 +16,7 @@ import type { ModelChanges } from '@/shared/types/model/changes';
 import { isOwnerCredentialBoundModel } from '@/shared/types/model/model';
 import { getModelConfigurationCapabilities } from '@/shared/types/model/provider';
 import type { WhereUsedRef } from '@/utils/shared/whereUsed';
+import type { KeyAnswer } from '@/shared/types/model/keyCheck';
 import type { ConnectionDraft } from './connectionDraft';
 import ConnectionForm from './ConnectionForm';
 import MainSettings from './MainSettings';
@@ -50,6 +51,7 @@ export interface ModelDetailsProps {
   onChange: (changes: ModelChanges) => void;
   /** Resolves to what went wrong, or to nothing. */
   onSaveConnection: (changes: ModelChanges) => Promise<string | undefined>;
+  keyAnswer?: KeyAnswer | 'asking';
   onRepair: () => void;
   onTest: () => void;
   /** An older version was brought back. */
@@ -79,6 +81,7 @@ export default function ModelDetails(props: ModelDetailsProps) {
   const titleId = useId();
   const { enabled: hasManyPeople, others } = useEditLease('model', model.id, true);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [cameBackToDraft, setCameBackToDraft] = useState(props.draft !== undefined);
   const technical = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const field = repairing && technical.current?.querySelector<HTMLElement>(WHERE_TO_REPAIR[repairing.what]);
@@ -127,12 +130,12 @@ export default function ModelDetails(props: ModelDetailsProps) {
       ) : (
         <>
           <MainSettings model={model} models={models} capabilities={capabilities} onChange={onChange} />
-          <Fold title={t('aiModels.details.signIn')} open={props.isTechnicalOpen || repairing !== undefined} onToggle={props.onTechnical}>
+          <Fold title={t('aiModels.details.signIn')} open={props.isTechnicalOpen || repairing !== undefined || cameBackToDraft} onToggle={isOpen => { setCameBackToDraft(false); props.onTechnical(isOpen); }}>
             <Stack ref={technical} spacing={3}>
               {isElsewhere && <Typography color="textSecondary">{t(isA2AModel(model) ? 'models.outside.modalInfo' : 'models.fleet.modalInfo')}</Typography>}
               {isOwnerCredentialBoundModel(model) && <Typography color="textSecondary">{t('aiModels.ownerBound')}</Typography>}
               {!isElsewhere && !isOwnerCredentialBoundModel(model) && (
-                <ConnectionForm model={model} draft={props.draft} onDraft={props.onDraft} onSave={props.onSaveConnection} />
+                <ConnectionForm model={model} draft={props.draft} onDraft={props.onDraft} onSave={props.onSaveConnection} keyAnswer={props.keyAnswer} />
               )}
               {connection.kind === 'plan' && <AllowanceBar modelIds={[model.id]} />}
               <div>

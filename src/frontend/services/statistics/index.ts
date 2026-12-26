@@ -1,3 +1,4 @@
+import { RequestError } from '@/frontend/utils/request';
 import {
   STATISTICS_CACHE_OUTCOMES,
   STATISTICS_CONTENT_CATEGORIES,
@@ -270,11 +271,13 @@ async function request<T>(
   const body: unknown = await response.json().catch(() => undefined);
 
   if (!response.ok) {
-    const errorBody = body as { message?: unknown } | undefined;
-    throw new Error(
+    const errorBody = body as { message?: unknown; code?: string } | undefined;
+    throw new RequestError(
       typeof errorBody?.message === 'string'
         ? errorBody.message
         : `Statistics request failed (HTTP ${response.status}).`,
+      response.status,
+      errorBody?.code,
     );
   }
   if (!validate(body)) {

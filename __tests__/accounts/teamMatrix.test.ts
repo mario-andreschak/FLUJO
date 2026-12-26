@@ -246,8 +246,6 @@ describe('three-role team matrix', () => {
     it('only admins make and delete teams; only team owners and admins make team workspaces', async () => {
       expect((await call(postTeamRoute, 'POST', 'anna', { name: 'Shadow' })).status).toBe(403);
       expect((await call(deleteTeamRoute, 'DELETE', 'anna', { teamId: ids.sales })).status).toBe(403);
-      const refused = await call(deleteTeamRoute, 'DELETE', 'admin', { teamId: ids.sales });
-      expect([refused.status, (await refused.json()).error]).toEqual([409, expect.stringContaining('still owns sales-ws')]);
       const create = (person: Person, name: string) => createWorkspaceRoute(new Request(`http://${HOST}/api/workspaces`, {
         method: 'POST', headers: { host: HOST, cookie: cookies[person], 'content-type': 'application/json' },
         body: JSON.stringify({ name, teamId: ids.sales }),
@@ -297,6 +295,9 @@ describe('three-role team matrix', () => {
     expect(await rights('anna')).toEqual([ids.anna, { 'sales-ws': ['read', 'edit', 'run', 'admin'] }]);
     expect((await rights('admin'))[1]).toMatchObject({ 'sales-ws': ['read', 'edit', 'run', 'admin', 'host', 'installation'] });
     expect(await rights('ivan')).toEqual([ids.ivan, {}]);
+    const owners = async (person: Person) => (await (await listWorkspacesRoute(request('GET', '/api/workspaces', person))).json()).workspaces
+      .map(({ name, owner }: { name: string; owner?: { kind: string; name: string } }) => [name, owner?.kind, owner?.name]);
+    expect(await owners('admin')).toEqual(expect.arrayContaining([['default-workspace', 'me', 'Admin'], ['cleo-ws', 'person', 'Cleo'], ['sales-ws', 'team', 'Sales']]));
   });
 
   it('lets a member choose among the project folders of the team, without Git and without any change', async () => {

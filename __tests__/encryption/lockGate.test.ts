@@ -202,6 +202,7 @@ describe('deny-by-default coverage guard', () => {
       // work before anyone unlocks a workspace; they return no workspace data.
       'src/app/api/accounts/devices/route.ts',
       'src/app/api/accounts/mode/route.ts',
+      'src/app/api/accounts/news/route.ts',
       'src/app/api/accounts/session/route.ts',
       'src/app/api/accounts/teams/route.ts',
       'src/app/api/accounts/tokens/route.ts',

@@ -18,7 +18,7 @@ import type { SharedState } from '@/backend/execution/flow/types';
 import { createLogger } from '@/utils/logger';
 import { loadItemForBackup } from '@/utils/storage/backend';
 import { isDiskFull, isNotThere } from '@/utils/transientFileRetry';
-import { getCurrentWorkspace } from '@/utils/workspace';
+import { getCurrentWorkspace, readWorkspaceMetadata } from '@/utils/workspace';
 import { chatFileLines } from './chatFile';
 import { BACKUP_INFO, BACKUP_VERSION, CHATS, CHAT_FILES, SHOWN_MESSAGES, STORAGE_KEYS, isRecord } from './layout';
 import { LeftOutList } from './leftOut';
@@ -218,6 +218,7 @@ export async function writeBackup({ zip, selections, since = Date.now(), leftOut
     credentials: 'omitted',
     omittedSelections: ['encryptionKey', 'mcpServersFolder'],
     workspace: getCurrentWorkspace(),
+    workspaceTitle: (await readWorkspaceMetadata()).title,
     workspaceLayoutVersion: WORKSPACE_LAYOUT_VERSION,
   })));
   await zip.finish();

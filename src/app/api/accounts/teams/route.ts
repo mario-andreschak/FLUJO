@@ -39,7 +39,7 @@ export async function GET(request: Request): Promise<Response> {
   }
 }
 
-/** Make a team (admins): `{ name, ownerUserId? }`. */
+/** Make a team (admins): `{ name, ownerUserId? }`. A deleted one comes back with `again: { members, workspaces }`. */
 export async function POST(request: Request): Promise<Response> {
   if (!sameOriginChange(request)) return json({ error: 'Forbidden' }, 403);
   try {
@@ -79,7 +79,7 @@ export async function PATCH(request: Request): Promise<Response> {
   }
 }
 
-/** Delete a team that owns no workspace (admins): `{ teamId }`. */
+/** Delete a team (admins): `{ teamId, workspacesTo? }`. Its workspaces go to that person, or else to whoever asks. */
 export async function DELETE(request: Request): Promise<Response> {
   if (!sameOriginChange(request)) return json({ error: 'Forbidden' }, 403);
   try {
@@ -87,7 +87,7 @@ export async function DELETE(request: Request): Promise<Response> {
     if (current instanceof Response) return current;
     const body = await readJsonObject(request);
     if (!body || typeof body.teamId !== 'string') return json({ error: 'Say which team to delete.' }, 400);
-    await deleteTeam(body.teamId, current.user);
+    await deleteTeam(body.teamId, current.user, body.workspacesTo);
     return json({ deleted: body.teamId });
   } catch (error) {
     return accountErrorResponse(error);

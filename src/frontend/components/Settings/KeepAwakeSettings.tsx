@@ -9,12 +9,13 @@ import type { KeepAwake, KeepAwakeView } from '@/shared/keepAwake';
 import { ChoiceRow } from './SavedRow';
 
 const ADDRESS = '/api/keep-awake';
+const USUALLY: KeepAwakeView = { keepAwake: 'plugged-in', mayFallAsleep: true };
 
 export default function KeepAwakeSettings() {
   const { t } = useI18n();
   const reading = useReading<KeepAwakeView>(ADDRESS);
   return (
-    <WhenRead from={reading}>
+    <WhenRead from={reading} usually={USUALLY}>
       {({ keepAwake, mayFallAsleep }) => (
         <ChoiceRow<KeepAwake>
           name="keep-awake"

@@ -22,7 +22,7 @@ const PLACES: Readonly<Record<string, readonly string[]>> = {
   ],
   'asks for the name of today when it is read (services/mcp/appNames.ts)': [
     'execution/flow/conversationFiles.ts', 'services/enduringAgents/personaDispatcher.ts', 'services/enduringAgents/personaDrafts.ts',
-    'services/enduringAgents/roleAdmin.ts', 'services/flow/flowVersions.ts', 'services/mcp/remoteTaskStore.ts', 'services/packages/installPackage.ts',
+    'services/backups/records.ts', 'services/enduringAgents/roleAdmin.ts', 'services/flow/flowVersions.ts', 'services/mcp/remoteTaskStore.ts', 'services/packages/installPackage.ts',
   ],
   'saves the apps themselves': [
     'services/mcp/config.ts', 'services/mcp/headerAuthScopes.ts', 'services/mcp/index.ts', 'services/mcp/oauth.ts', 'services/mcp/runtimeHomeIsolation.ts',

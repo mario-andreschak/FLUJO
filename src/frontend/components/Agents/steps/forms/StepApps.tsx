@@ -1,12 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Box, Button, FormLabel, IconButton, InputAdornment, Menu, MenuItem, Stack, TextField, Tooltip, Typography } from '@mui/material';
+import { Box, Button, FormLabel, IconButton, Menu, MenuItem, Stack, Tooltip, Typography } from '@mui/material';
 import AddRounded from '@mui/icons-material/AddRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import SearchRounded from '@mui/icons-material/SearchRounded';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
-import { Found } from '@/frontend/components/ui';
+import { Field, Found } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReading } from '@/frontend/hooks/useReading';
 import { problemOf, readStatuses } from '@/frontend/components/automations/start/apps';
@@ -119,16 +119,15 @@ export function Attached({ label, help, items, onOpen, onRemove, addLabel, addab
             event.preventDefault();
             firstEntry()?.focus();
           }}>
-            <TextField
+            <Field
+              type="search"
+              label={t('agentEdit.searchMenu')}
               fullWidth
               size="small"
-              type="search"
               autoFocus
               inputRef={field}
               value={search}
-              placeholder={t('agentEdit.searchMenu')}
               onChange={event => setSearch(event.target.value)}
-              slotProps={{ htmlInput: { 'aria-label': t('agentEdit.searchMenu') }, input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> } }}
             />
             <Found search={search} count={found?.length} />
           </Box>
