@@ -56,7 +56,7 @@ declare global {
   var __mcp_connecting: Set<string> | undefined;
   // Startup and status routes may use different service instances. Keep expected
   // execution-approval failures visible and warning deduplication shared by both.
-  var __mcp_approval_failures: Map<string, MCPServiceResponse> | undefined;
+  var __mcp_named_failures: Map<string, MCPServiceResponse> | undefined;
   // True from process boot until startEnabledServers() finishes its first sweep.
   var __mcp_starting_up: boolean | undefined;
   var __mcp_starting_up_by_workspace: Map<string, boolean> | undefined;
@@ -88,8 +88,8 @@ if (typeof global.__mcp_clients === "undefined") {
 if (typeof global.__mcp_connecting === "undefined") {
   global.__mcp_connecting = new AppNames();
 }
-if (typeof global.__mcp_approval_failures === "undefined") {
-  global.__mcp_approval_failures = new AppStates<MCPServiceResponse>();
+if (typeof global.__mcp_named_failures === "undefined") {
+  global.__mcp_named_failures = new AppStates<MCPServiceResponse>();
 }
 if (typeof global.__mcp_starting_up === "undefined") {
   global.__mcp_starting_up = true;

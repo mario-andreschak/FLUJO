@@ -3,7 +3,7 @@ import { createWriteStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { keepFiles, talkMessageOf } from '@/backend/execution/flow/chatFiles';
-import { isDiskFull } from '@/backend/execution/flow/chatRequestError';
+import { isDiskFull } from '@/utils/transientFileRetry';
 import { writeRunResource } from '@/backend/services/runResources';
 import { mediaPartFromEntry } from '@/backend/services/runResources/toolResultMedia';
 import { DiskFullError, newUploadPath } from '@/backend/services/uploads';

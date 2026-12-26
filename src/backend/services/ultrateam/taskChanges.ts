@@ -1,4 +1,4 @@
-import type { FactoryTeam } from 'flujo-factory/team';
+import type { BesideTeam } from 'flujo-factory/team';
 import type { TaskHistory } from 'flujo-factory/workflows';
 import { createLogger } from '@/utils/logger';
 import { goalAcceptance, repeatsText, type UltrateamChangeMaker, type UltrateamTaskChange, type UltrateamView } from '@/shared/types/ultrateam';
@@ -89,7 +89,7 @@ export async function changeUltrateamTask(teamId: string, input: TaskChangeInput
 }
 
 /** Adds to one task of the view what was changed about it, newest first, with the text and the tests it had before. */
-export async function addTaskChanges(view: UltrateamView, record: UltrateamRecord, team: FactoryTeam, taskId: string): Promise<void> {
+export async function addTaskChanges(view: UltrateamView, record: UltrateamRecord, team: BesideTeam, taskId: string): Promise<void> {
   const task = [...view.tasks, ...(view.takenBack ?? [])].find((one) => one.taskId === taskId);
   if (!task?.changedAt) return;
   const { changes }: TaskHistory = await team.supervisor().call('factory_workflow', { action: 'history', taskId });

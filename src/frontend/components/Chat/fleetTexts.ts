@@ -1,5 +1,6 @@
-import { PROBLEM_KEYS } from '@/frontend/components/Fleet/problemWords';
+import { clockWords, PROBLEM_KEYS } from '@/frontend/components/Fleet/problemWords';
 import type { Translator } from '@/frontend/i18n/core';
+import type { SupportedLocale } from '@/frontend/i18n/locales';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { shortenedResultNote, type FleetErrorText, type FleetResultText } from '@/shared/fleetModels';
 
@@ -32,11 +33,11 @@ export interface FleetErrorWords {
 }
 
 /** A Fleet model's failure in the person's language, or undefined for one this version has no words for. */
-export function fleetErrorWords(text: FleetErrorText | undefined, t: Translator): FleetErrorWords | undefined {
+export function fleetErrorWords(text: FleetErrorText | undefined, t: Translator, locale: SupportedLocale): FleetErrorWords | undefined {
   if (!text) return undefined;
   if (text.code === 'fleet-problem') {
     const keys = PROBLEM_KEYS[text.problem];
-    return keys && { message: t(keys.message), said: t(keys.action), details: text.said };
+    return keys && { message: t(keys.message), said: [clockWords(text.clockAheadMs, text.machineName, t, locale), t(keys.action)].filter(Boolean).join(' '), details: text.said };
   }
   const key = ERROR_KEYS[text.code];
   if (!key) return undefined;

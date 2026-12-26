@@ -5,7 +5,7 @@ import { Readable } from 'node:stream';
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { uploadPath } from '@/backend/services/uploads';
-import { isDiskFull } from '@/backend/services/backups/layout';
+import { isDiskFull } from '@/utils/transientFileRetry';
 import { writeBackup } from '@/backend/services/backups/writeBackup';
 import { ORDINARY_BACKUP_SELECTIONS } from '@/backend/services/workspace/backupExport';
 import { openZipOutput } from '@/backend/utils/zip/zipFile';

@@ -32,9 +32,6 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export const isDiskFull = (error: unknown): boolean =>
-  ['ENOSPC', 'EDQUOT'].includes((error as NodeJS.ErrnoException | undefined)?.code ?? '');
-
 /** The file is no backup, is damaged, or comes from a FLUJO that knows more than this one. */
 export class BackupFileError extends Error {
   constructor(readonly reason: 'invalid' | 'newer', message: string) { super(message); }

@@ -2,13 +2,13 @@ import { createHash } from 'node:crypto';
 import { createLogger } from '@/utils/logger';
 import { WORKSPACE_NAME_PATTERN } from '@/utils/workspace';
 import type { ModelReasoningEffort } from '@/shared/types/model/provider';
-import type { FleetProblem } from '@/shared/types/fleet';
+import type { FleetErrorCode, FleetProblem } from '@/shared/types/fleet';
 import { startHelper, type HelperResult } from '@/backend/execution/flow/helperAgents/startHelper';
 import { registerToolSet, type ToolSetOutcome } from '@/backend/execution/flow/toolSets';
 import type { ToolDefinition } from '@/backend/execution/flow/types';
 import { fleetFetch } from '@/backend/services/fleet/client';
 import { FleetError, PASSING_PROBLEMS, problemFrom } from '@/backend/services/fleet/errors';
-import { getLink } from '@/backend/services/fleet/links';
+import { getLink, linkName } from '@/backend/services/fleet/links';
 import { ensureAwake } from '@/backend/services/fleet/machines';
 import { MEMBER_NAME, ULTRATEAM_EFFORTS } from './teamSpec';
 import { createTeamChat, resolveTeamModel } from './teamChat';
@@ -67,11 +67,11 @@ export interface RemoteTurnRequest {
 }
 
 /**
- * A remote turn's result; `unreachable` when the member's machine could not take the turn for a passing reason (it is
+ * A remote turn's result; `unreachable` says why when the member's machine could not take the turn for a passing reason (it is
  * off, busy, waking or lost contact), which is not the agent's fault. A lasting refusal (the link is gone or lacks
  * "chat", the request does not fit that machine) counts as a failed turn, so the team hears of it.
  */
-export type RemoteTurnResult = HelperResult & { unreachable?: true };
+export type RemoteTurnResult = HelperResult & { unreachable?: FleetErrorCode };
 
 const PASSING_STATUSES = new Set([408, 423, 425, 429]);
 
@@ -84,7 +84,7 @@ export function isPassingProblem(problem: FleetProblem, status?: number): boolea
 }
 
 function failedCall(base: Pick<HelperResult, 'childConversationId'>, problem: FleetProblem, status?: number): RemoteTurnResult {
-  return { ...base, status: 'failed', error: describeProblem(problem), ...(isPassingProblem(problem, status) ? { unreachable: true as const } : {}) };
+  return { ...base, status: 'failed', error: describeProblem(problem), ...(isPassingProblem(problem, status) ? { unreachable: problem.code } : {}) };
 }
 
 export type RemoteTurnLine =
@@ -119,11 +119,12 @@ export async function cancelRemoteTurn(machineId: string, request: Pick<RemoteTu
 }
 
 /** Reads the turn's lines until its result; silence longer than SILENCE_MS ends it as a lost connection. */
-async function readTurn(response: Response, machineId: string, controller: AbortController, base: Pick<HelperResult, 'childConversationId'>): Promise<RemoteTurnResult> {
-  if (!response.body) return { ...base, status: 'failed', unreachable: true, error: `The machine ${machineId} answered the turn without any content.` };
+async function readTurn(response: Response, machine: string, controller: AbortController, base: Pick<HelperResult, 'childConversationId'>): Promise<RemoteTurnResult> {
+  const away = (error: string): RemoteTurnResult => ({ ...base, status: 'failed', unreachable: 'PEER_UNREACHABLE', error });
+  if (!response.body) return away(`${machine} answered the turn without any content.`);
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
-  const lost: RemoteTurnResult = { ...base, status: 'failed', unreachable: true, error: `Lost contact with the machine ${machineId}: no word from it for ${SILENCE_MS / 1000} seconds while the turn ran.` };
+  const lost = away(`Lost contact with ${machine}: no word from it for ${SILENCE_MS / 1000} seconds while the turn ran.`);
   let buffered = '';
   let silent = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -150,7 +151,7 @@ async function readTurn(response: Response, machineId: string, controller: Abort
         if (parsed.type === 'result') return { ...parsed.result, childConversationId: base.childConversationId };
       }
     }
-    return { ...base, status: 'failed', unreachable: true, error: `The machine ${machineId} ended the turn without an answer.` };
+    return away(`${machine} ended the turn without an answer.`);
   } catch (error) {
     if (silent) return lost;
     throw error;
@@ -172,6 +173,8 @@ export async function runRemoteTurn(machineId: string, request: RemoteTurnReques
   const stop = () => controller.abort();
   signal.addEventListener('abort', stop, { once: true });
   try {
+    const link = await getLink(machineId);
+    const machine = link ? linkName(link) : machineId;
     await ensureAwake(machineId);
     const response = await fleetFetch(machineId, REMOTE_TURN_PATH, {
       method: 'POST',
@@ -180,8 +183,8 @@ export async function runRemoteTurn(machineId: string, request: RemoteTurnReques
       signal: controller.signal,
       timeoutMs: CONNECT_MS,
     });
-    if (!response.ok) return failedCall(base, await problemOf(response, `The machine ${machineId} refused to run ${request.member}'s turn.`), response.status);
-    return await readTurn(response, machineId, controller, base);
+    if (!response.ok) return failedCall(base, await problemOf(response, `${machine} refused to run ${request.member}'s turn.`), response.status);
+    return await readTurn(response, machine, controller, base);
   } catch (error) {
     if (signal.aborted) {
       await cancelRemoteTurn(machineId, request);

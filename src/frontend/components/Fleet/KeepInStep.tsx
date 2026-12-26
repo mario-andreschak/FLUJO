@@ -76,7 +76,7 @@ export default function KeepInStep({ machine }: { machine: FleetMachineView }) {
         {view && active && (
           <Stack spacing={1.5} sx={{ mb: 1 }}>
             <div role="status"><Status view={view} name={name} /></div>
-            {view.problem && !view.working && <FleetProblemAlert problem={view.problem} dense />}
+            {view.problem && !view.working && view.problem.code !== machine.problem?.code && <FleetProblemAlert problem={view.problem} dense />}
             {view.leftAlone.length > 0 && (
               <div>
                 <Typography sx={{ fontWeight: 570 }}>{t('fleet.inStep.leftAlone', { name })}</Typography>

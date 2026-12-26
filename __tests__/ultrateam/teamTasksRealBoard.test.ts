@@ -2,10 +2,10 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { FactoryTeam } from 'flujo-factory/team';
+import { BesideTeam } from 'flujo-factory/team';
 import type { UltrateamRecord } from '@/backend/services/ultrateam/teamStore';
 
-let team: FactoryTeam;
+let team: BesideTeam;
 let record: UltrateamRecord;
 let askingMachine: string | undefined;
 jest.mock('@/backend/services/ultrateam/teamStore', () => ({
@@ -16,7 +16,7 @@ jest.mock('@/backend/services/ultrateam/teamStore', () => ({
 jest.mock('@/backend/services/fleet/fleetCaller', () => ({ linkedMachineAtWork: () => askingMachine }));
 jest.mock('@/backend/services/fleet/links', () => ({ getLink: async (id: string) => (id === 'm_laptop' ? { card: { name: 'Laptop' } } : null) }));
 jest.mock('@/backend/services/ultrateam/teamRunner', () => ({
-  withUltrateamBoard: (_teamId: string, change: (board: FactoryTeam) => unknown) => change(team),
+  withUltrateamBoard: (_teamId: string, change: (board: BesideTeam) => unknown) => change(team),
 }));
 
 import { addTaskChanges, changeUltrateamTask } from '@/backend/services/ultrateam/taskChanges';
@@ -32,8 +32,8 @@ describe('a person\'s own tasks on the team\'s board (#1918)', () => {
 
   beforeEach(async () => {
     folder = await mkdtemp(path.join(tmpdir(), 'team-tasks-'));
-    team = new FactoryTeam(path.join(folder, 'board.sqlite'));
-    team.create({ mission: 'A tool', agents: [{ id: 'boss', role: 'coordinator' }, { id: 'ana', parentId: 'boss' }, { id: 'bea', parentId: 'boss' }, { id: 'rita', role: 'verifier', parentId: 'boss' }] });
+    team = new BesideTeam(path.join(folder, 'board.sqlite'));
+    await team.create({ mission: 'A tool', agents: [{ id: 'boss', role: 'coordinator' }, { id: 'ana', parentId: 'boss' }, { id: 'bea', parentId: 'boss' }, { id: 'rita', role: 'verifier', parentId: 'boss' }] });
     await team.supervisor().call('factory_assign', { taskId: 'goal', assignee: 'boss', problem: 'A tool', acceptance: 'The goal is met in full: A tool', verificationPolicy: { mode: 'review-only', reason: 'The reviewer judges it.' } });
     record = {
       teamId: 'team-1', conversationId: 'chat-1', goal: 'A tool', status: 'working', createdAt: 1, updatedAt: 1,
@@ -41,7 +41,7 @@ describe('a person\'s own tasks on the team\'s board (#1918)', () => {
     } as UltrateamRecord;
   });
   afterEach(async () => {
-    team.close();
+    await team.close();
     await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
@@ -49,7 +49,7 @@ describe('a person\'s own tasks on the team\'s board (#1918)', () => {
     await addUltrateamTask('team-1', { name: 'ana', text: 'Fix the login page!\nIt hangs.' });
     expect(await get('fix-the-login-page-it')).toMatchObject({ assignee: 'ana', parentTask: 'goal', status: 'ready', problem: 'Fix the login page!\nIt hangs.' });
     expect((await mail('boss')).map(({ text }) => text).join('\n')).toContain('added a task for ana: Fix the login page!');
-    expect(team.member('ana').pending().actions).toEqual([expect.objectContaining({ taskId: 'fix-the-login-page-it', action: 'claim' })]);
+    expect((await team.member('ana').pending()).actions).toEqual([expect.objectContaining({ taskId: 'fix-the-login-page-it', action: 'claim' })]);
   });
 
   it('may say the same twice, and in any script', async () => {
@@ -124,7 +124,7 @@ describe('a person\'s own tasks on the team\'s board (#1918)', () => {
       });
       expect((await mail('ana')).at(-1)).toMatchObject({ taskId: 'fix-it', text: expect.stringContaining('Fix the menu instead') });
       await expect(handIn('ana', 'for-the-old-text')).rejects.toThrow('Fix the menu instead');
-      expect(team.member('ana').pending().actions).toContainEqual(expect.objectContaining({ taskId: 'fix-it', action: 'continue' }));
+      expect((await team.member('ana').pending()).actions).toContainEqual(expect.objectContaining({ taskId: 'fix-it', action: 'continue' }));
     });
 
     it('get their first text back with Undo: what was handed in for it counts again, letter by letter', async () => {
@@ -201,7 +201,7 @@ describe('a person\'s own tasks on the team\'s board (#1918)', () => {
       expect(nobody.assignee).toBeUndefined();
       expect(nobody.changes).toEqual([expect.objectContaining({ what: ['assignee'] }), expect.objectContaining({ what: ['assignee'], assignee: 'bea' })]);
       await change({ name: 'ana' });
-      expect(team.member('ana').pending().actions).toContainEqual(expect.objectContaining({ taskId: 'fix-it', action: 'claim' }));
+      expect((await team.member('ana').pending()).actions).toContainEqual(expect.objectContaining({ taskId: 'fix-it', action: 'claim' }));
     });
 
     it('are taken back and brought back, also while the team is paused', async () => {
@@ -247,7 +247,7 @@ describe('a person\'s own tasks on the team\'s board (#1918)', () => {
       await expect(changeUltrateamTask('team-1', { taskId: 'nothing', text: 'x' }, 'person')).rejects.toThrow('There is no task nothing on the team\'s board.');
       await expect(change({ name: 'rita' })).rejects.toThrow('rita does not build.');
       await expect(change({ text: ' ' })).rejects.toThrow('text is what should be done');
-      const call = jest.spyOn(FactoryTeam.prototype, 'supervisor').mockReturnValue({ call: async () => { throw new Error('database is locked'); } } as never);
+      const call = jest.spyOn(BesideTeam.prototype, 'supervisor').mockReturnValue({ call: async () => { throw new Error('database is locked'); } } as never);
       await expect(change({ text: 'x' })).rejects.toThrow('database is locked');
       call.mockRestore();
       record.members[2].retired = true;

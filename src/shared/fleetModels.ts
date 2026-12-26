@@ -237,4 +237,4 @@ export type FleetErrorText =
   | { code: 'too-old' | 'approval-gone' | 'not-offered' | 'tools-not-ready' | 'locked'; machineName: string }
   | { code: 'needs-update'; machineName: string; version: string }
   | { code: 'run-failed' | 'refused'; machineName: string; said?: string }
-  | { code: 'fleet-problem'; problem: FleetErrorCode; said: string };
+  | { code: 'fleet-problem'; problem: FleetErrorCode; machineName?: string; clockAheadMs?: number; said: string };

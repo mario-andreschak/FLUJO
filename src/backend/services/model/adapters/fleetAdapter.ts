@@ -154,17 +154,19 @@ interface Refusal {
   code?: string;
   /** The code is one of FLUJO's fleet problems. */
   fleetProblem?: boolean;
+  clockAheadMs?: number;
 }
 
 async function refusalOf(response: Response): Promise<Refusal> {
   const text = await response.text().catch(() => '');
   try {
     const body = JSON.parse(text) as { error?: unknown; problem?: unknown };
-    const error = (body.problem ?? body.error) as { message?: unknown; code?: unknown; type?: unknown; action?: unknown } | string | undefined;
+    const error = (body.problem ?? body.error) as { message?: unknown; code?: unknown; type?: unknown; action?: unknown; detail?: unknown; clockAheadMs?: unknown } | string | undefined;
     if (typeof error === 'string') return { said: error };
     if (error && typeof error.message === 'string') {
       return {
-        said: typeof error.action === 'string' && error.action ? `${error.message} ${error.action}` : error.message,
+        said: [error.message, error.detail, error.action].filter(part => typeof part === 'string' && part).join(' '),
+        ...(typeof error.clockAheadMs === 'number' ? { clockAheadMs: error.clockAheadMs } : {}),
         ...(typeof error.code === 'string' ? { code: error.code, fleetProblem: Boolean(body.problem) || error.type === 'fleet_error' } : {}),
       };
     }
@@ -181,8 +183,8 @@ const REFUSAL_TEXTS: ReadonlyMap<string | undefined, 'not-offered' | 'tools-not-
   [LOCKED_ERROR_CODE, 'locked'],
 ]);
 
-function errorTextOf({ said, code, fleetProblem }: Refusal, machineName: string): FleetErrorText {
-  if (fleetProblem) return { code: 'fleet-problem', problem: code as FleetErrorCode, said };
+function errorTextOf({ said, code, fleetProblem, clockAheadMs }: Refusal, machineName: string): FleetErrorText {
+  if (fleetProblem) return { code: 'fleet-problem', problem: code as FleetErrorCode, machineName, ...(clockAheadMs === undefined ? {} : { clockAheadMs }), said };
   const known = REFUSAL_TEXTS.get(code);
   return known ? { code: known, machineName } : { code: 'refused', machineName, ...(said ? { said } : {}) };
 }

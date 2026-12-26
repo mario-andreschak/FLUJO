@@ -34,6 +34,7 @@ jest.mock('@/backend/services/enduringAgents/store', () => ({ listPersonas: asyn
 jest.mock('@/backend/execution/flow/conversationIndex', () => ({ knownConversationSummaries: () => mockSummaries() }));
 jest.mock('@/backend/services/meetings/store', () => ({ listMeetingSummaries: () => mockMeetings() }));
 
+import os from 'node:os';
 import type { FleetLocalDescription, FleetSwarmSummary } from '@/shared/types/fleet';
 import { isFleetMachineBusy } from '@/shared/types/fleet';
 import { GET as describeRouteOfThisMachine } from '@/app/api/fleet/local/describe/route';
@@ -41,7 +42,8 @@ import { getConversationStates } from '@/backend/execution/flow/conversationStat
 import type { SharedState } from '@/backend/execution/flow/types';
 import { getThisMachine } from '@/backend/services/fleet/identity';
 import { isDescriptionCurrent, noteDescriptionChanged, startDescribeRead } from '@/backend/services/fleet/describeFreshness';
-import { describeThisMachine, forgetFleetDescriptions } from '@/backend/services/fleet/overview';
+import { describeThisMachine, forgetFleetDescriptions, getFleetOverview } from '@/backend/services/fleet/overview';
+import { savingInto } from '@/utils/diskRoom';
 import { StorageKey } from '@/shared/types/storage';
 import { saveItem } from '@/utils/storage/backend';
 import { runWithWorkspace } from '@/utils/workspace';
@@ -352,6 +354,18 @@ it('says how much memory the machine has and how much of it is free', async () =
   expect(memory!.total).toBeGreaterThan(0);
   expect(memory!.free).toBeGreaterThan(0);
   expect(memory!.free).toBeLessThanOrEqual(memory!.total);
+});
+
+it('says that its disk is full while it cannot save something for lack of room', async () => {
+  await expect(savingInto(os.tmpdir(), async () => { throw Object.assign(new Error('quota'), { code: 'EDQUOT' }); })).rejects.toThrow('quota');
+  machine.run(() => forgetFleetDescriptions());
+  expect((await machine.run(describeThisMachine)).diskFull).toBe(true);
+  expect((await machine.run(getFleetOverview)).thisMachine.problem).toMatchObject({ code: 'DISK_FULL' });
+
+  await savingInto(os.tmpdir(), async () => undefined);
+  machine.run(() => forgetFleetDescriptions());
+  expect((await machine.run(describeThisMachine)).diskFull).toBeUndefined();
+  expect((await machine.run(getFleetOverview)).thisMachine.problem).toBeUndefined();
 });
 
 it('never keeps a read that started before the machine changed', async () => {

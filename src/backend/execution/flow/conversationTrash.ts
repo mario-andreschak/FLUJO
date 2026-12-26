@@ -5,7 +5,7 @@ import { TRASH_RETENTION_MS } from '@/backend/services/trash';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { createLogger } from '@/utils/logger';
 import { assertSafeCollectionId, runInWriteChain } from '@/utils/storage/backend';
-import { fileErrorCode, retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { fileErrorCode, isDiskFull, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { bindToCurrentWorkspace, getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { unmarkConversationDeleted } from './cancellation';
@@ -163,7 +163,7 @@ async function folderFor(record: TrashRecord, trash: Trash): Promise<boolean> {
       await fs.mkdir(path.join(trashDir(), record.folder, CONVERSATION_FILE_FOLDERS.states), { recursive: true });
       return true;
     } catch (error) {
-      if (!['ENOSPC', 'EDQUOT'].includes(fileErrorCode(error) ?? '')) throw error;
+      if (!isDiskFull(error)) throw error;
       const oldest = oldestLast.pop();
       if (!oldest) return false;
       await throwAway([oldest], trash);

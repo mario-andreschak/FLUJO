@@ -9,13 +9,18 @@ import type { MCPServerConfig } from '@/shared/types/mcp';
 
 const log = createLogger('backend/execution/flow/validateFlowForRun');
 
+interface CheckOptions {
+  /** What the tools of the apps are missing is only worth a warning: a run lets its apps start beside the check and does not wait for them. */
+  beginsNow?: boolean;
+}
+
 /**
  * Pre-flight consistency check for an in-memory flow definition (a Quick-Chat
  * snapshot, issue #61, which never enters the flows store). Same model/server
  * context and validator as {@link validateFlowForRun}, just against the object
  * the caller already holds instead of a store lookup by id.
  */
-export async function validateFlowObjectForRun(flow: Flow): Promise<FlowValidationResult> {
+export async function validateFlowObjectForRun(flow: Flow, { beginsNow = false }: CheckOptions = {}): Promise<FlowValidationResult> {
   let models: Array<{ id: string; name?: string; displayName?: string }> | undefined;
   try {
     models = await modelService.loadModels();
@@ -38,10 +43,16 @@ export async function validateFlowObjectForRun(flow: Flow): Promise<FlowValidati
     log.warn('validateFlowObjectForRun: could not load servers; skipping server checks', error);
   }
 
-  // Build serverTools: query each MCP server referenced by an MCP node in this
-  // flow so the validator can flag tool-unavailable and mcp-server-no-tools.
-  // Mirrors the FlowValidationButton frontend pattern (see FlowValidationButton.tsx).
-  let serverTools: Record<string, string[]> | undefined;
+  const asked = toolsOfApps(flow, configs);
+  return validateFlow(flow, { models, standInForDeletedModels: true, servers, serverTools: beginsNow ? undefined : await asked });
+}
+
+/**
+ * Query each MCP server referenced by an MCP node in this flow so the validator can
+ * flag tool-unavailable and mcp-server-no-tools. Mirrors the FlowValidationButton
+ * frontend pattern (see FlowValidationButton.tsx).
+ */
+async function toolsOfApps(flow: Flow, configs: MCPServerConfig[] | undefined): Promise<Record<string, string[]> | undefined> {
   try {
     const configByName = new Map((configs ?? []).map((s) => [s.name, s]));
     const flowServers = new Set<string>();
@@ -57,6 +68,7 @@ export async function validateFlowObjectForRun(flow: Flow): Promise<FlowValidati
       [...flowServers].map(async (name) => {
         const config = configByName.get(name);
         if (config?.disabled || (config && await isResting(config))) return null; // disabled or being updated → leave as unknown
+        if ((await mcpService.getServerStatus(name)).away) return null; // its computer is away → unknown without another try
         const res = await mcpService.listServerTools(name);
         if (res.error || !Array.isArray(res.tools)) return null; // offline → unknown
         const toolNames = (res.tools as Array<{ name?: string }>)
@@ -66,16 +78,11 @@ export async function validateFlowObjectForRun(flow: Flow): Promise<FlowValidati
       })
     );
 
-    serverTools = {};
-    for (const entry of entries) {
-      if (entry) serverTools[entry[0]] = entry[1];
-    }
+    return Object.fromEntries(entries.filter((entry) => entry !== null));
   } catch (error) {
     log.warn('validateFlowObjectForRun: could not gather serverTools; skipping tool checks', error);
-    serverTools = undefined;
+    return undefined;
   }
-
-  return validateFlow(flow, { models, standInForDeletedModels: true, servers, serverTools });
 }
 
 /**
@@ -93,7 +100,7 @@ export async function validateFlowObjectForRun(flow: Flow): Promise<FlowValidati
  * cleanly, so a transient load failure skips that family of checks rather than falsely
  * flagging every binding.
  */
-export async function validateFlowForRun(flowId: string): Promise<FlowValidationResult> {
+export async function validateFlowForRun(flowId: string, options?: CheckOptions): Promise<FlowValidationResult> {
   const flow = await flowService.getFlow(flowId);
   if (!flow) {
     // If the flow can't be loaded, that's the engine's error to raise (it loads the flow
@@ -103,5 +110,5 @@ export async function validateFlowForRun(flowId: string): Promise<FlowValidation
     return { issues: [], errorCount: 0, warningCount: 0, isRunnable: true };
   }
 
-  return validateFlowObjectForRun(flow as Flow);
+  return validateFlowObjectForRun(flow as Flow, options);
 }

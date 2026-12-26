@@ -114,7 +114,7 @@ describe('MCPService restart-loop protection', () => {
     global.__mcp_clients?.clear();
     global.__mcp_connecting?.clear();
     global.__mcp_active_transports?.clear();
-    global.__mcp_approval_failures?.clear();
+    global.__mcp_named_failures?.clear();
     global.__mcp_workspace_registries?.delete('approval-status-workspace');
     global.__mcp_workspace_registries?.delete(OTHER_WORKSPACE);
     global.__mcp_starting_up = false;
@@ -135,7 +135,7 @@ describe('MCPService restart-loop protection', () => {
   afterEach(() => {
     jest.clearAllTimers();
     jest.useRealTimers();
-    global.__mcp_approval_failures?.clear();
+    global.__mcp_named_failures?.clear();
     global.__mcp_workspace_registries?.delete('approval-status-workspace');
     global.__mcp_workspace_registries?.delete(OTHER_WORKSPACE);
   });

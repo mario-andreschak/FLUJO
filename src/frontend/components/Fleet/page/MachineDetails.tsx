@@ -48,7 +48,14 @@ export default function MachineDetails({ machine, page, onShowOnMap }: { machine
   const shown = page.stateOf(machine);
   const failed = actions.trouble?.action;
   const trouble = actions.trouble?.problem ?? machine.problem;
-  const isStateInTrouble = shown.state === 'failed' && trouble !== undefined && (failed !== undefined || trouble === machine.problem);
+  const isAway = trouble !== undefined && trouble === machine.problem && machine.state === 'offline';
+  const isStateInTrouble = isAway || (shown.state === 'failed' && trouble !== undefined && (failed !== undefined || trouble === machine.problem));
+  const isWhyItCannotOpenSaid = trouble !== undefined && controls.open.reason === 'unreachable';
+  const [isTrying, setIsTrying] = useState(false);
+  const tryAgain = () => {
+    setIsTrying(true);
+    void page.refresh({ fresh: true }).finally(() => setIsTrying(false));
+  };
   const isUpdatable = MACHINE_CAN.update(machine, thisVersion);
 
   const choice = (key: string, control: FleetControlState, label: string, onSelect: () => void): MoreMenuItem[] => {
@@ -95,9 +102,20 @@ export default function MachineDetails({ machine, page, onShowOnMap }: { machine
         <Box aria-live="polite">
           {!isStateInTrouble && <StateWords shown={shown} />}
           {shown.detail && !failed && <Typography variant="body2" color="textSecondary">{shown.detail}</Typography>}
-          {trouble && <FleetProblemAlert dense problem={trouble} heading={failed && t('machines.didNotWork', { what: t(CONTROL_KEYS[failed]) })} onClose={actions.trouble && (() => { void actions.forgetTrouble(); })} />}
+          {trouble && (
+            <FleetProblemAlert
+              dense
+              problem={trouble}
+              machine={name}
+              title={isAway ? shown.text : undefined}
+              heading={failed && t('machines.didNotWork', { what: t(CONTROL_KEYS[failed]) })}
+              onRetry={trouble === machine.problem ? tryAgain : undefined}
+              retrying={isTrying}
+              onClose={actions.trouble && (() => { void actions.forgetTrouble(); })}
+            />
+          )}
         </Box>
-        {!controls.open.available && <Typography variant="body2" color="textSecondary">{controlWhy(controls.open, t)}</Typography>}
+        {!controls.open.available && !isWhyItCannotOpenSaid && <Typography variant="body2" color="textSecondary">{controlWhy(controls.open, t)}</Typography>}
         {isUpdatable && <Typography variant="body2" color="textSecondary">{t(UPDATE_WORDS[chatsAfterUpdate(machine)], { version: machine.flujoVersion ?? '' })}</Typography>}
       </Stack>
 

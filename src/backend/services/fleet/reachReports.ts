@@ -67,7 +67,7 @@ function saveReachState(link: FleetLinkRecord, change: Pick<FleetLinkRecord, 'un
 /**
  * Reports a problem reaching `link` on the activity list. `away`: no route reached the machine at all, so it is
  * reported once until it answers again. A timeout is kept separately and never counts the machine as away. `kind` names
- * what was asked.
+ * what was asked. A single call that did not get through while the machine answers others is told to whoever made it.
  */
 export function reportLinkProblem(link: FleetLinkRecord, problem: FleetProblem, away: boolean, kind = OPEN_LINE): void {
   const state = shared();
@@ -83,6 +83,8 @@ export function reportLinkProblem(link: FleetLinkRecord, problem: FleetProblem, 
     if (isAway(link)) return;
     state.away.set(link.machineId, { active: true, pairedAt: link.pairedAt });
     saveReachState(link, { unreachableSince: problem.at });
+  } else if (problem.code === 'PEER_UNREACHABLE') {
+    return;
   } else {
     const key = `${problem.code}:${problem.message}`;
     const reported = state.reported.get(link.machineId) ?? new Set<string>();
@@ -90,7 +92,8 @@ export function reportLinkProblem(link: FleetLinkRecord, problem: FleetProblem, 
     reported.add(key);
     state.reported.set(link.machineId, reported);
   }
-  recordFleetEvent({ kind: 'problem', machineId: link.machineId, text: `${linkName(link)}: ${problem.message}`, problem });
+  const name = linkName(link);
+  recordFleetEvent({ kind: 'problem', machineId: link.machineId, text: problem.message.startsWith(name) ? problem.message : `${name}: ${problem.message}`, problem });
 }
 
 /**

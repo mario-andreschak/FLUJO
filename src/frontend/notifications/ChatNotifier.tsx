@@ -15,7 +15,7 @@ import { createChatNews } from './chatNews';
 import { useNotificationPreferences } from './preferences';
 
 const whyOf = ({ state, row }: ChatNews, i18n: ReturnType<typeof useI18n>): string | undefined =>
-  state === 'needs-you' ? waitingWords(row, i18n) : state === 'failed' ? endedWords(row, i18n.t)?.title : undefined;
+  state === 'needs-you' ? waitingWords(row, i18n) : state === 'failed' ? endedWords(row, i18n)?.title : undefined;
 
 const IN_FRONT = 'flujo-in-front';
 const onScreen = (chat: string) => `${IN_FRONT}:${chat}`;

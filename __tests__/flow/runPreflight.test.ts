@@ -62,7 +62,7 @@ describe('pre-run checks', () => {
     const failed = await runPreflightChecks({ sharedState, input, effectiveConvId: 'conv-preflight', userTurn, stateSource });
 
     expect(failed).toBe(true);
-    expect(validateFlowForRun).toHaveBeenCalledWith('flow-preflight');
+    expect(validateFlowForRun).toHaveBeenCalledWith('flow-preflight', { beginsNow: true });
     expect(sharedState.lastResponse).toMatchObject({
       success: false,
       errorDetails: { code: 'flow_invalid', status: 400 },

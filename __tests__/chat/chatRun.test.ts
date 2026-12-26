@@ -1,5 +1,5 @@
 import { A2A_UNREACHABLE_STATUS } from '@/shared/a2aModels';
-import { APP_UPDATE_WAIT_STATUS } from '@/shared/types/mcp/appWait';
+import { APP_AWAY_WAIT_STATUS, APP_UPDATE_WAIT_STATUS } from '@/shared/types/mcp/appWait';
 import { chatRunAfter } from '@/shared/chatRun';
 import type { ChatRun } from '@/shared/types/chatPage';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
@@ -30,6 +30,10 @@ describe('what a chat works on', () => {
     const wait = (state: string) => status({ kind: APP_UPDATE_WAIT_STATUS, state, app: 'Notes' });
     expect(after(begun, wait('waiting'))).toMatchObject({ waitsFor: 'app', app: 'Notes' });
     expect(after(begun, wait('waiting'), wait('over'))).toEqual({ id: 'run-0', startedAt: 0, steps: [] });
+  });
+
+  it('names the computer it waits for while the app on it cannot be reached', () => {
+    expect(after(begun, status({ kind: APP_AWAY_WAIT_STATUS, state: 'waiting', app: 'Laptop' }))).toMatchObject({ waitsFor: 'machine', app: 'Laptop' });
   });
 
   it('forgets a wait with the next thing that happens, but not when only the cost is told', () => {
