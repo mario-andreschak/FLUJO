@@ -7,7 +7,7 @@ import { readAhead } from '@/utils/readAhead';
 import { lookAtNamedFile, PlainFileReadError, readPlainFile, sameFile } from '@/utils/readPlainFile';
 import { isNotThere, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { noteFileChanged, noteFileOfAnswer } from '@/utils/unchangedAnswer';
-import { assertLocksOf, lockedFilesOf, pieceHere, readUnderLock, withPiece, type FileToSave, type Piece } from './lockedFiles';
+import { assertLocksOf, folderMemoryOf, lockedFilesOf, pieceHere, readUnderLock, withPiece, type FileToSave, type Piece } from './lockedFiles';
 import { openPersonaRecordFolder, readPersonaRecordText, type PersonaRecordText } from './readPersonaRecord';
 import { PersonaShardIdentityError } from './personaShardIdentity';
 import { StorageKey } from '../../shared/types/storage';
@@ -23,6 +23,7 @@ import { publishConversation, conversationJsonChunks, recordConversationSnapshot
   fenceConversationPublication, retryConversationPublication } from '@/backend/execution/flow/conversationPublication';
 import { withConversationPublicationIntent, conversationPublicationIO } from '@/backend/execution/flow/conversationPublicationIO';
 import { canonicalRealpath } from '../realpath';
+import { lookAtFolderToWrite } from './folderToWrite';
 import { SharedFreshChecks } from '../sharedFreshCheck';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
@@ -155,8 +156,7 @@ function markOf({ mtimeNs, size }: BigIntStats): FileMark {
 interface SafeFolder { path: string; stats: BigIntStats; canonical: string }
 
 async function openFolderToWrite(folder: string): Promise<SafeFolder> {
-  await fs.mkdir(folder, { recursive: true });
-  const stats = await fs.lstat(folder, { bigint: true });
+  const stats = await lookAtFolderToWrite(folder);
   const canonical = await canonicalRealpath(folder);
   if (!stats.isDirectory() || stats.isSymbolicLink()) throw new Error('Atomic write parent is unsafe');
   return { path: folder, stats, canonical };
@@ -398,11 +398,11 @@ async function saveFilesOnce(files: readonly FileToSave[], begin: () => Promise<
   };
   await assertCurrent();
   const folders = new Map(await Promise.all([...new Map(files.map(one => [path.dirname(one.file), one]))].map(async ([folder, one]) => {
-    const locked = lockedFilesOf(one.file);
-    const known = locked?.folder<SafeFolder>(folder);
+    const memory = folderMemoryOf(one.file);
+    const known = memory?.folder<SafeFolder>(folder);
     if (known) onRemembered();
     const opened = known ?? await openShardToWrite(one);
-    locked?.rememberFolder(folder, opened);
+    memory?.rememberFolder(folder, opened);
     return [folder, opened] as const;
   })));
   const written = files.map((one): WrittenFile => ({ ...one, tmpPath: `${one.file}.tmp.${randomUUID()}`, folder: folders.get(path.dirname(one.file))! }));
@@ -425,7 +425,7 @@ async function saveFilesOnce(files: readonly FileToSave[], begin: () => Promise<
     }
     await assertCurrent();
   } catch (error) {
-    files.forEach(({ file }) => lockedFilesOf(file)?.forgetAll());
+    files.forEach(({ file }) => folderMemoryOf(file)?.forgetAll());
     await Promise.all(written.map(one => one.isPublished ? undefined : removeOwnTemporaryFile(one.tmpPath, one.owned)));
     throw error;
   } finally {

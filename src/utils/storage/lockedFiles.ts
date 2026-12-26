@@ -142,6 +142,9 @@ export function endLockedFiles(files: LockedFiles): void {
 /** What the holder of the lock that covers this file knows, when that is who asks. */
 export const lockedFilesOf = (file: string): LockedFiles | undefined => lockOf(file)?.files;
 
+/** Where the holder of a lock remembers the folder of this file: whoever writes into one looks at it again, so any will do. */
+export const folderMemoryOf = (file: string): LockedFiles | undefined => (lockOf(file) ?? now().locks[0])?.files;
+
 /** The same answer means that nobody else changed this file in between; `undefined` that others may at any time. */
 export const eraOf = (file: string): object | undefined => lockOf(file)?.files.era;
 
