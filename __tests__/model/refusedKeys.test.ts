@@ -68,7 +68,7 @@ it('remembers a refusal from a run until a run gets an answer', async () => {
   await add('wrong');
   const [model] = await modelService.loadModels();
   const credentialId = await credentialFingerprint('wrong');
-  const attempt = createProviderAttemptRecorder({ invocationId: 'run', routing: () => ({ model, credentialId }) });
+  const attempt = createProviderAttemptRecorder({ runId: undefined, invocationId: 'run', routing: () => ({ model, credentialId }) });
 
   attempt({ outcome: 'error', durationMs: 1, error: { code: 401 } });
   await waitUntil(async () => (await listed()).keyRefused === true);
