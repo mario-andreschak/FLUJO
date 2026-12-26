@@ -5,6 +5,7 @@ import { persistConversationState } from '@/backend/execution/flow/persistConver
 import { eventsOfShownMessages } from '@/backend/execution/flow/shownMessages';
 import { changeConversationMarks } from '@/backend/execution/flow/conversationMarks';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
+import { humanTaskDigest } from '@/backend/execution/flow/humanTask';
 import { putHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex';
 import { writeChatProjectRecord } from '@/backend/services/projects/chatProjectBindings';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -110,14 +111,15 @@ const waitsForApproval: Ending = (state, dice) => {
 
 const waitsForAnswer: Ending = (state, dice) => {
   const call: ToolCalls[number] = { id: `call_${uuid(dice).replaceAll('-', '')}`, type: 'function', function: { name: 'human_step', arguments: '{}' } };
+  const task: NonNullable<SharedState['humanTask']> = {
+    requestId: uuid(dice), toolCallId: call.id, nodeId: state.currentNodeId ?? 'process', mode: 'approval', title: 'Please check', prompt: sentencesOf(2, dice),
+    candidate: answerOf(dice), format: 'text', outputVariable: 'answer', onReject: 'stop', onTimeout: 'stop', digest: '',
+    createdAt: new Date(state.updatedAt).toISOString(), expiresAt: new Date(state.updatedAt + 400 * DAY).toISOString(),
+  };
   return {
     status: 'awaiting_tool_approval', pendingToolCalls: [call], recovery: recoveryOf(state, 'paused'),
     messages: [...state.messages, { id: uuid(dice), timestamp: state.updatedAt, role: 'assistant', content: null, tool_calls: [call], processNodeId: state.currentNodeId }],
-    humanTask: {
-      requestId: uuid(dice), toolCallId: call.id, nodeId: state.currentNodeId ?? 'process', mode: 'approval', title: 'Please check', prompt: sentencesOf(2, dice),
-      candidate: answerOf(dice), format: 'text', outputVariable: 'answer', onReject: 'stop', onTimeout: 'stop', digest: uuid(dice),
-      createdAt: new Date(state.updatedAt).toISOString(), expiresAt: new Date(state.updatedAt + 400 * DAY).toISOString(),
-    },
+    humanTask: { ...task, digest: humanTaskDigest(task) },
   };
 };
 

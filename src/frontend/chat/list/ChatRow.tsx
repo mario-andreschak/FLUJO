@@ -114,7 +114,7 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
         ? <NameField title={row.title} onEnd={title => onRename(id, title)} />
         : (
           <span id={nameId} className={styles.title} data-part="title" data-whole={runOf ? whole : undefined}>
-            {helper ? nameOfHelper(row) : runOf ? sayWhyFailed(row, i18n) : nameOfRow(row, t)}
+            {helper ? nameOfHelper(row) : runOf ? `${timeWords(chatNewsAt(row), startOfToday, i18n)} · ${sayWhyFailed(row, i18n)}` : nameOfRow(row, t)}
           </span>
         )}
       {placed.twoLines && (
@@ -157,7 +157,7 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
       <span id={`chat-${id}-sign`} className={styles.end}>
         {doing ? <span className={`${styles.ring} ${styles.doing}`} aria-hidden /> : !runOf && sign && signs[sign]}
         {signText && <span className="sr-only">{signText}</span>}
-        {runOf && !doing ? timeWords(chatNewsAt(row), startOfToday, i18n) : !signText && timeOf(row, startOfToday, i18n)}
+        {!runOf && !signText && timeOf(row, startOfToday, i18n)}
       </span>
     </li>
   );
