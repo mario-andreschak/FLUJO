@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { TEAM_ROLES, USER_NAME_PATTERN } from './accountRules';
 
-export { HOST_ACCESS_REQUIRED, PASSWORD_MIN_LENGTH, TEAM_ROLES, USER_NAME_PATTERN, type TeamRole } from './accountRules';
+export { HOST_ACCESS_REQUIRED, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, TEAM_ROLES, USER_NAME_PATTERN, type TeamRole } from './accountRules';
 
 /**
  * Multi-user accounts: the stored data format and the shared vocabulary (#573).
@@ -130,8 +130,6 @@ export const SCRYPT_MAXMEM_BYTES = 256 * 1024 * 1024;
  * {@link SCRYPT_PARAMETERS}.
  */
 export const PASSWORD_HASH_PATTERN = /^scrypt-v1\$(1[4-9]|2[0-2])\$([1-9][0-9]?)\$([1-9][0-9]?)\$[A-Za-z0-9_-]{22}\$[A-Za-z0-9_-]{43}$/;
-/** Upper bound keeps one hash cheap enough; NIST asks to allow at least 64. */
-export const PASSWORD_MAX_LENGTH = 256;
 
 /** A browser session ends when it was not used for this long, at logout, at a password change or when rights of the person are taken away. */
 export const ACCOUNT_SESSION_IDLE_MS = 30 * 24 * 60 * 60 * 1000;

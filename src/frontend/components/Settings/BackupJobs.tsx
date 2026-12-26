@@ -97,7 +97,7 @@ export default function BackupJobs({ list, backups, file, onReview, onRestore, o
     if (state === 'review') return ['needs-you', t('settings.personaRecovery.review')];
     if (state === 'disk-full') return ['needs-you', missingBytes ? t('settings.backup.diskFull', { size: size(missingBytes) }) : t('settings.storageUsage.short')];
     if (state === 'running' && isUndoing) return ['working', t('settings.backup.undoing')];
-    if (state === 'finished' && undone) return ['done', [t('settings.backup.undone'), undone.keptChats > 0 && tp('settings.backup.undone.kept', undone.keptChats)].filter(Boolean).join(' ')];
+    if (state === 'finished' && undone) return ['done', undone.kept > 0 ? tp('settings.backup.undone.except', undone.kept) : t('settings.backup.undone')];
     if (state === 'running') return ['working', t(kind === 'backup' ? 'settings.backup.creating' : 'settings.backup.restoring')];
     if (state === 'failed') return ['failed', t(kind === 'backup' ? 'settings.backup.createFailed' : ERRORS[error ?? 'failed'])];
     if (kind === 'backup') return backup?.status === 'partial' ? ['needs-you', t('settings.backup.partial')] : ['done', t('settings.backup.created')];

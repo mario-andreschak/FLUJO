@@ -117,7 +117,7 @@ it('says what is in the file and where it comes from, changes nothing until some
     getConversationStates().clear();
   });
   await change(MINE, id, { undo: true });
-  expect(await reached(MINE, id, ({ state, undone }) => state === 'finished' && undone !== undefined)).toMatchObject({ undone: { keptChats: 1 } });
+  expect(await reached(MINE, id, ({ state, undone }) => state === 'finished' && undone !== undefined)).toMatchObject({ undone: { kept: 1 } });
   expect(await runWithWorkspace(MINE, here)).toEqual({ ...before, chats: ['elsewhere', 'goes-on', 'private', 'shared'] });
   expect((await runWithWorkspace(MINE, () => listTrash())).map(({ itemId }) => itemId)).toEqual(expect.arrayContaining(['team', 'ai-3']));
 
@@ -149,4 +149,52 @@ it('finds an app that got another name after the restore, and so do its agents',
     expect(helper.name).toBe('Mine');
     expect(helper.nodes[0].data.properties?.boundServer).toBe('post');
   });
+});
+
+it('leaves alone what somebody changed since, and puts the rest back', async () => {
+  const settings = { memory: { enabled: false }, theme: 'dark' };
+  await runWithWorkspace(OFFICE, async () => { await fill('office'); await saveItem(StorageKey.MEMORY_SETTINGS, settings); });
+  await runWithWorkspace(MINE, async () => { await fill('mine'); await saveItem(StorageKey.MEMORY_SETTINGS, { memory: { enabled: true }, theme: 'light' }); });
+  const uploadId = await backupOfOffice();
+  const { id } = await start(MINE, { selections: ALL, from: { uploadId, fileName: 'office.zip' } });
+  await reached(MINE, id, ({ state }) => state === 'finished');
+
+  await runWithWorkspace(MINE, async () => {
+    const flows = await flowService.loadFlows();
+    await flowService.saveFlow({ ...flows.find(flow => flow.id === 'helper')!, description: 'written since' });
+    await flowService.saveFlow({ ...flows.find(flow => flow.id === 'team')!, description: 'written since' });
+    const models = await loadItem<Array<{ id: string }>>(StorageKey.MODELS, []);
+    await saveItem(StorageKey.MODELS, models.map(model => model.id === 'ai-1' ? { ...model, displayName: 'My name', ApiKey: 'new-key' } : model));
+    await saveItem(StorageKey.GLOBAL_ENV_VARS, { ...await loadItem(StorageKey.GLOBAL_ENV_VARS, {}), TEAM: 'mine' });
+    await saveItem(StorageKey.MEMORY_SETTINGS, { ...await loadItem(StorageKey.MEMORY_SETTINGS, {}), theme: 'blue' });
+  });
+  await change(MINE, id, { undo: true });
+  expect(await reached(MINE, id, ({ state, undone }) => state === 'finished' && undone !== undefined)).toMatchObject({ undone: { kept: 5 } });
+
+  await runWithWorkspace(MINE, async () => {
+    expect(await here()).toMatchObject({
+      models: [['ai-1', 'My name', 'new-key'], ['ai-2', 'Private AI', 'other-key']],
+      agents: [['helper', 'Office helper'], ['mine', 'Only mine'], ['team', 'Team agent']],
+      values: { CITY: 'Rome', TEAM: 'mine' },
+      words: ['my words with sk-abcdefghijklmnopqrstuvwxyz123456', 'added later'],
+    });
+    expect((await flowService.loadFlows()).find(flow => flow.id === 'helper')).toMatchObject({ description: 'written since' });
+    expect(await loadItem(StorageKey.MEMORY_SETTINGS, {})).toEqual({ memory: { enabled: true }, theme: 'blue' });
+  });
+});
+
+it('puts an app back that only got a fresh sign-in since, and keeps the sign-in', async () => {
+  const app = (folder: string, oauthTokens?: object) => ({ mail: { transport: 'streamable', serverUrl: 'https://mail.example.com/mcp', disabled: true, folder, ...(oauthTokens ? { oauthTokens } : {}) } });
+  await runWithWorkspace(OFFICE, () => saveItem(StorageKey.MCP_SERVERS, app('Office')));
+  await runWithWorkspace(MINE, () => saveItem(StorageKey.MCP_SERVERS, app('Mine', { access_token: 'first' })));
+  const uploadId = await backupOfOffice();
+  const { id } = await start(MINE, { selections: ['mcpServers'], from: { uploadId, fileName: 'office.zip' } });
+  await reached(MINE, id, ({ state }) => state === 'finished');
+  await runWithWorkspace(MINE, async () => {
+    const apps = await loadItem<Record<string, object>>(StorageKey.MCP_SERVERS, {});
+    await saveItem(StorageKey.MCP_SERVERS, { ...apps, mail: { ...apps.mail, oauthTokens: { access_token: 'second' } } });
+  });
+  await change(MINE, id, { undo: true });
+  expect(await reached(MINE, id, ({ state, undone }) => state === 'finished' && undone !== undefined)).toMatchObject({ undone: { kept: 0 } });
+  expect(await runWithWorkspace(MINE, () => loadItem(StorageKey.MCP_SERVERS, {}))).toMatchObject(app('Mine', { access_token: 'second' }));
 });

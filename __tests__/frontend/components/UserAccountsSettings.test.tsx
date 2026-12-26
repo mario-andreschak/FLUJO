@@ -1,4 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { I18nProvider } from '@/frontend/contexts/I18nContext';
+import { LOCALE_STORAGE_KEY } from '@/frontend/i18n';
 import UserAccountsSettings from '@/frontend/components/Settings/UserAccountsSettings';
 
 const PASSWORD = 'a long enough test password';
@@ -32,7 +34,9 @@ async function pick(field: string | RegExp, option: string) {
 }
 const fillIn = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
-beforeEach(() => { jest.clearAllMocks(); global.fetch = fetchMock; });
+jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
+
+beforeEach(() => { jest.clearAllMocks(); global.fetch = fetchMock; window.history.replaceState(null, '', '/settings'); localStorage.clear(); });
 afterAll(() => { global.fetch = originalFetch; });
 
 test('while multi-user mode is off it explains the option and turns it on with the form values', async () => {
@@ -115,10 +119,10 @@ test('shows where a person is signed in, and signs one place out', async () => {
   expect(screen.queryByRole('button', { name: 'Sign out everywhere else' })).not.toBeInTheDocument();
 });
 
-test('shows the server message when turning it on is refused', async () => {
+test('says at the sign-in name why turning it on is refused', async () => {
   serve({
     'GET /api/accounts/session': () => answer(200, { mode: 'off', user: null }),
-    'POST /api/accounts/mode': () => answer(400, { error: 'Use a sign-in name of 1 to 64 lower-case letters.' }),
+    'POST /api/accounts/mode': () => answer(400, { error: 'Use a sign-in name of 1 to 64 lower-case letters.', code: 'SIGN_IN_NAME_UNUSABLE' }),
   });
   const reloadPage = jest.fn();
   render(<UserAccountsSettings reloadPage={reloadPage} />);
@@ -126,7 +130,7 @@ test('shows the server message when turning it on is refused', async () => {
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: PASSWORD } });
   fireEvent.change(screen.getByLabelText('Repeat password'), { target: { value: PASSWORD } });
   fireEvent.click(screen.getByRole('button', { name: 'Turn on sign-in' }));
-  expect(await screen.findByText('Use a sign-in name of 1 to 64 lower-case letters.')).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByLabelText('Your sign-in name')).toHaveAccessibleDescription(expect.stringContaining('Write a name for signing in, from the letters a to z and digits.')));
   expect(reloadPage).not.toHaveBeenCalled();
 });
 
@@ -282,6 +286,66 @@ test('somebody is added by the name people call them, in a team from the start',
   click('Add person');
   expect(await screen.findByText('Ana Maria can sign in now, with the name ana-maria.')).toBeInTheDocument();
   expect(changes).toEqual([['POST', { name: 'ana-maria', displayName: 'Ana Maria', password: PASSWORD, role: 'member', hostAccess: false, teamId: 't_sales' }]]);
+});
+
+test('the second Kim gets a free name for signing in, and a taken one is offered with a free one', async () => {
+  const changes: [string, unknown][] = [];
+  serveAdmin(changes);
+  render(<UserAccountsSettings reloadPage={jest.fn()} />);
+  await openFold('Add a person');
+  fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Bob' } });
+  expect(screen.getByLabelText('Name for signing in')).toHaveValue('bob-2');
+  fillIn('Name for signing in', 'cleo');
+  expect(screen.getByLabelText('Name for signing in')).toHaveAccessibleDescription(expect.stringContaining('Somebody else signs in with this name.'));
+  click('Use cleo-2');
+  expect(screen.getByLabelText('Name for signing in')).toHaveValue('cleo-2');
+});
+
+test('a name without Latin letters asks for one to sign in with, in its field', async () => {
+  serveAdmin([]);
+  render(<UserAccountsSettings reloadPage={jest.fn()} />);
+  await openFold('Add a person');
+  fireEvent.change(await screen.findByLabelText('Name'), { target: { value: '王小明' } });
+  fillIn('Password', PASSWORD);
+  click('Add person');
+  expect(screen.getByLabelText('Name for signing in')).toHaveAccessibleDescription(expect.stringContaining('Write a name for signing in, from the letters a to z and digits.'));
+});
+
+test('a refused password says why in its field, in the language of the person', async () => {
+  localStorage.setItem(LOCALE_STORAGE_KEY, 'de');
+  serveAdmin([], { 'POST /api/accounts/users': () => answer(400, { error: 'This password is too easy to guess. Choose another one.', code: 'PASSWORD_TOO_EASY' }) });
+  render(<I18nProvider><UserAccountsSettings reloadPage={jest.fn()} /></I18nProvider>);
+  await openFold('Person hinzufügen');
+  fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Eva' } });
+  fillIn('Passwort', 'passwordpassword');
+  click('Person hinzufügen');
+  await waitFor(() => expect(screen.getByLabelText('Passwort')).toHaveAccessibleDescription(expect.stringContaining('Dieses Passwort ist zu leicht zu erraten. Wähle ein anderes.')));
+});
+
+test('many people stand in order and are searched, and a link opens the list at one of them', async () => {
+  const many = Array.from({ length: 30 }, (_, index) => ({ ...bob, id: `u_${index}`, name: `kim${index}`, displayName: `Kim ${30 - index}` }));
+  serveAdmin([], { 'GET /api/accounts/users': () => answer(200, { revision: 7, me: ada.id, users: [...many, ada], teams: [], workspaces: [] }) });
+  window.history.replaceState(null, '', '/settings?section=users&person=Ada');
+  render(<UserAccountsSettings reloadPage={jest.fn()} />);
+  const names = async () => within(await screen.findByRole('list', { name: 'People' })).getAllByRole('listitem').map(row => row.textContent);
+  expect(await names()).toEqual([expect.stringContaining('Ada (you)')]);
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
+  expect((await names())[0]).toContain('Ada (you)');
+  expect((await names())[1]).toContain('Kim 1');
+  const add = screen.getByRole('button', { name: 'Add a person' });
+  expect(add.compareDocumentPosition(screen.getByRole('list', { name: 'People' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test('the Main workspace stays when its owner is removed, and the question says so', async () => {
+  serveAdmin([], { 'GET /api/accounts/users': () => answer(200, {
+    revision: 7, me: ada.id, users: [ada, bob], teams: [],
+    workspaces: [{ name: 'default-workspace', ownerType: 'user', ownerId: bob.id }, { name: 'one', ownerType: 'user', ownerId: bob.id }, { name: 'two', ownerType: 'user', ownerId: bob.id }],
+  }) });
+  render(<UserAccountsSettings reloadPage={jest.fn()} />);
+  await fromMenuOf('More for Bob', 'Remove for good…');
+  const question = await screen.findByRole('dialog', { name: 'Remove Bob for good?' });
+  expect(question).toHaveTextContent('The Main workspace always stays. It goes to you, with everything inside.');
+  expect(within(question).getByRole('radio', { name: /^Delete them/ })).toBeInTheDocument();
 });
 
 test('a workspace gets its new owner with one choice, and sign-in can be turned off', async () => {

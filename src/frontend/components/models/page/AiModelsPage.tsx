@@ -41,12 +41,12 @@ import ModelList from './ModelList';
 import ModelMenu, { type ModelActions } from './ModelMenu';
 import MoveSheet from './MoveSheet';
 import { MODEL_VIEWS, folderOf, nameOfModel, neighbourOf, placedNextTo, sectionsOf, type ModelView } from './modelOrder';
-import { useModelStates, type ModelState, type TestOutcome } from './modelState';
+import { isBroken, useModelStates, type ModelState, type TestOutcome } from './modelState';
 import { useAskFlujoModels } from './useAskFlujoModels';
 import { useModelAddress } from './useModelAddress';
 import { useModelDeletion } from './useModelDeletion';
 import { useModels } from './useModels';
-import { hasTypedKey, useConnectionDrafts, useSavedOnLeaving } from './useConnectionDrafts';
+import { hasTypedKey, useConnectionDrafts } from './useConnectionDrafts';
 import { useNewChatAi } from './useNewChatAi';
 
 const NO_SIGN_INS: DetectedSubscription[] = [];
@@ -69,7 +69,6 @@ export default function AiModelsPage() {
   const flows = useReading('flows', loadFlows);
   const withMemory = useReading('withMemory', loadWithMemory);
   const [tested, setTested] = useState<Record<string, TestOutcome>>({});
-  const stateOf = useModelStates(known, found.value ?? NO_SIGN_INS, tested);
   const [focusId, setFocusId] = useState<string>();
   const onFocused = useCallback(() => setFocusId(undefined), []);
   const deletion = useModelDeletion({ save, reload: load, onBack: ([first]) => setFocusId(first) });
@@ -84,6 +83,11 @@ export default function AiModelsPage() {
   const [isTechnicalOpen, setIsTechnicalOpen] = useUiPreference('flujo-ui:advanced:model-form', false);
   const [repairing, setRepairing] = useState<Repairing>();
   const { drafts, setDraft } = useConnectionDrafts();
+  const savedStateOf = useModelStates(known, found.value ?? NO_SIGN_INS, tested);
+  const stateOf = (model: Model): ModelState | undefined => {
+    const state = savedStateOf(model);
+    return drafts[model.id] && !isBroken(state) ? { kind: 'unsaved' } : state;
+  };
   const [keyAnswers, setKeyAnswers] = useState<Record<string, KeyAnswer | 'asking'>>({});
   const checkKey = async (id: string) => {
     setKeyAnswers(answers => ({ ...answers, [id]: 'asking' }));
@@ -95,7 +99,6 @@ export default function AiModelsPage() {
     if (!problem && hasTypedKey(changes)) void checkKey(id);
     return problem?.message;
   };
-  useSavedOnLeaving(known, saveConnection);
   const [chosen, setChosen] = useState<ReadonlySet<string>>();
   const [isTrashOpen, setIsTrashOpen] = useState(false);
   const [aiOfAgent, setAiOfAgent] = useState<Model>();
@@ -149,9 +152,8 @@ export default function AiModelsPage() {
   ), [address.leadsToKey, address.openId]);
   const wantsRepair = repairing ?? fromLink;
 
-  const draft = open && drafts[open.id];
   const test = useModelTest(open ?? null, {
-    isUnsaved: open !== undefined && draft !== undefined && Object.keys(changesOf(draft, open)).length > 0,
+    isUnsaved: open !== undefined && drafts[open.id] !== undefined,
     onTested: (id, outcome) => setTested(results => ({ ...results, [id]: outcome })),
   });
 
@@ -191,6 +193,7 @@ export default function AiModelsPage() {
     setLast({ id: next?.id });
     setFocusId(next?.id);
     setAddedId(undefined);
+    ids.forEach(id => setDraft(id, undefined));
     if (address.openId && ids.includes(address.openId)) address.leave();
     void deletion.remove(models.filter(({ id }) => ids.includes(id))).then(flows.readAgain);
   };
@@ -313,7 +316,7 @@ export default function AiModelsPage() {
                 onTechnical={isOpen => { setRepairing(undefined); if (fromLink) address.openModel(open.id); setIsTechnicalOpen(isOpen); }}
                 repairing={wanted && wantsRepair?.id === wanted.id ? wantsRepair : undefined}
                 draft={drafts[open.id]}
-                onDraft={draft => setDraft(open.id, draft)}
+                onDraft={next => setDraft(open.id, next && Object.keys(changesOf(next, open)).length > 0 ? next : undefined)}
                 keyAnswer={keyAnswers[open.id]}
                 onChange={changes => { setAddedId(undefined); change(open.id, changes); }}
                 onSaveConnection={changes => saveConnection(open.id, changes)}

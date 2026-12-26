@@ -81,6 +81,7 @@ export default function ModelDetails(props: ModelDetailsProps) {
   const titleId = useId();
   const { enabled: hasManyPeople, others } = useEditLease('model', model.id, true);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [cameBackToDraft, setCameBackToDraft] = useState(props.draft !== undefined);
   const technical = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const field = repairing && technical.current?.querySelector<HTMLElement>(WHERE_TO_REPAIR[repairing.what]);
@@ -129,7 +130,7 @@ export default function ModelDetails(props: ModelDetailsProps) {
       ) : (
         <>
           <MainSettings model={model} models={models} capabilities={capabilities} onChange={onChange} />
-          <Fold title={t('aiModels.details.signIn')} open={props.isTechnicalOpen || repairing !== undefined} onToggle={props.onTechnical}>
+          <Fold title={t('aiModels.details.signIn')} open={props.isTechnicalOpen || repairing !== undefined || cameBackToDraft} onToggle={isOpen => { setCameBackToDraft(false); props.onTechnical(isOpen); }}>
             <Stack ref={technical} spacing={3}>
               {isElsewhere && <Typography color="textSecondary">{t(isA2AModel(model) ? 'models.outside.modalInfo' : 'models.fleet.modalInfo')}</Typography>}
               {isOwnerCredentialBoundModel(model) && <Typography color="textSecondary">{t('aiModels.ownerBound')}</Typography>}

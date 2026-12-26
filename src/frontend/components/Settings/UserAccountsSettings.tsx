@@ -2,10 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Alert, Box, Stack, Typography } from '@mui/material';
+import { Alert, Stack } from '@mui/material';
 import Trans from '@/frontend/components/shared/Trans';
-import { Fold, QuietButton } from '@/frontend/components/ui';
+import WhenRead from '@/frontend/components/shared/WhenRead';
+import { Fold } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { Reading } from '@/frontend/hooks/useReading';
+import { useNotReadWords } from '@/frontend/hooks/useRefusalWords';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { loadAccounts } from './accounts/accountsApi';
 import DevicesPanel from './accounts/DevicesPanel';
@@ -27,33 +30,28 @@ function reloadWholePage() {
  * the page so every part of the app checks sign-in again.
  */
 export default function UserAccountsSettings({ reloadPage = reloadWholePage }: { open?: boolean; reloadPage?: () => void }) {
-  const { t } = useI18n();
-  const [loaded, setLoaded] = useState<Loaded>({ kind: 'loading' });
+  const [reading, setReading] = useState<Pick<Reading<Loaded>, 'value' | 'failure'>>({ value: undefined, failure: undefined });
   const active = useRef<AbortController | null>(null);
   const read = useCallback(async () => {
     active.current?.abort();
     const { signal } = active.current = new AbortController();
-    const result = await loadAccounts(signal).catch((): Loaded => ({ kind: 'unreachable' }));
+    const next = await loadAccounts(signal).then(value => ({ value }), (failure: unknown) => ({ failure }));
     if (signal.aborted) return true;
-    const isRead = result.kind === 'ready';
-    setLoaded(before => (isRead || before.kind !== 'ready' ? result : before));
-    return isRead;
+    setReading(before => ({ value: before.value, failure: undefined, ...next }));
+    return 'value' in next;
   }, []);
   useUpToDate(['people'], read);
   useEffect(() => () => active.current?.abort(), []);
-  const reload = () => void read();
+  return (
+    <WhenRead from={reading} usually={null}>
+      {loaded => <Accounts loaded={loaded} reload={() => void read()} reloadPage={reloadPage} />}
+    </WhenRead>
+  );
+}
 
-  if (loaded.kind === 'loading') return <Typography role="status">{t('settings.users.loading')}</Typography>;
-  if (loaded.kind === 'failed' || loaded.kind === 'unreachable') {
-    return (
-      <Stack spacing={1.5}>
-        <Alert severity="error">
-          {loaded.kind === 'unreachable' ? t('settings.users.unreachable') : loaded.message ?? t('settings.users.failed')}
-        </Alert>
-        <Box><QuietButton onClick={reload}>{t('settings.users.tryAgain')}</QuietButton></Box>
-      </Stack>
-    );
-  }
+function Accounts({ loaded, reload, reloadPage }: { loaded: Loaded; reload: () => void; reloadPage: () => void }) {
+  const { t } = useI18n();
+  const wordsOf = useNotReadWords();
   if (loaded.mode === 'damaged') return <Alert severity="error">{t('settings.users.damaged')}</Alert>;
   if (loaded.mode === 'off') return <Stack spacing={4}><OwnerSignOut /><TurnOnForm reloadPage={reloadPage} /></Stack>;
   if (!loaded.user) {
@@ -66,7 +64,7 @@ export default function UserAccountsSettings({ reloadPage = reloadWholePage }: {
   }
   return (
     <Stack spacing={4}>
-      {loaded.problem && <Alert severity="error">{loaded.problem.message ?? t('settings.users.failed')}</Alert>}
+      {loaded.problem && <Alert severity="error">{wordsOf(loaded.problem)}</Alert>}
       {loaded.teams && <Invitations teams={loaded.teams.teams} reload={reload} />}
       {loaded.people && <PeoplePanel people={loaded.people} teams={loaded.teams?.teams ?? []} reload={reload} />}
       <Stack spacing={2}>

@@ -71,22 +71,28 @@ it('asks nobody about a key when only something else of the connection was chang
   expect(asked).not.toHaveBeenCalled();
 });
 
-it('saves a whole connection when the person leaves the page', async () => {
-  saysAboutKeys('works');
-  const { flujo, unmount } = renderPage([model('GPT', { ApiKey: '' })], { address: '/models?edit=GPT&repair=key' });
-  await typeKey('typed');
-  unmount();
-  await waitFor(() => expect(flujo.models[0].ApiKey).toBe('typed'));
+it('says when it could not find out whether the key works', async () => {
+  saysAboutKeys('unknown');
+  renderPage([model('GPT')], { address: '/models?edit=GPT&repair=key' });
+  await typeKey('new');
+  save();
+  expect(await screen.findByText('The key is saved. FLUJO could not find out whether it works.')).toBeInTheDocument();
 });
 
-it('keeps an unfinished connection as typed until the person comes back', async () => {
-  const saved = [model('GPT', { ApiKey: '' })];
-  const { flujo, unmount } = renderPage(saved, { address: '/models?edit=GPT&repair=key' });
-  await typeKey('typed');
-  fireEvent.change(screen.getByRole('combobox', { name: 'Model at this service' }), { target: { value: '' } });
+it('never puts a half typed key in the place of the working one: it waits as typed, and FLUJO says so', async () => {
+  const saved = [model('GPT', { ApiKey: MASKED_API_KEY })];
+  const { changeModel, unmount } = renderPage(saved, { address: '/models?edit=GPT&repair=key' });
+  await typeKey('go');
+  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
+  window.dispatchEvent(new Event('pagehide'));
   unmount();
   await act(async () => undefined);
-  expect(flujo.models[0].ApiKey).toBe('');
-  renderPage(saved, { address: '/models?edit=GPT&repair=key' });
-  expect(await field()).toHaveValue('typed');
+  expect(changeModel).not.toHaveBeenCalled();
+  renderPage(saved, { address: '/models?edit=GPT' });
+  expect(await field()).toHaveValue('go');
+  expect(screen.getAllByText(/Not saved yet/).length).toBeGreaterThan(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(await field()).toHaveValue(MASKED_API_KEY);
+  expect(screen.queryByText(/Not saved yet/)).toBeNull();
+  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true);
 });

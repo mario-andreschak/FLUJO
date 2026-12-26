@@ -1,7 +1,7 @@
-import { useDeferredValue, useMemo, useState } from 'react';
+import { useDeferredValue, useId, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { morePlaces, places } from '@/frontend/components/ui/places';
-import { CutText, Found, QuietButton } from '@/frontend/components/ui';
+import { CutText, Found, LongList, QuietButton } from '@/frontend/components/ui';
 import { useMyRights } from '@/frontend/access/rights';
 import { useAgents, useAgentsWithMemory, useAis, useApps } from '@/frontend/components/Agents/useAgentsData';
 import { nameOfModel } from '@/frontend/components/models/page/modelOrder';
@@ -20,9 +20,6 @@ interface Thing {
   on: TranslationKey;
   href: string;
 }
-
-const HEADING = 'chat-list-also';
-const FEW = 6;
 
 const readAutomations = () => plannedExecutionsService.list({ throwOnError: true });
 
@@ -45,16 +42,20 @@ function useNamedThings(): Thing[] {
     ...(automations?.executions ?? []).map(({ execution: { id, name } }): Thing => ({ name, on: 'frame.automations', href: whereUsedHref({ kind: 'automation', id, name }) })),
     ...apps.map(({ name, shownName }): Thing => ({ name: shownName ?? name, on: 'frame.apps', href: `/mcp?server=${encodeURIComponent(name)}` })),
     ...models.map((model): Thing => ({ name: nameOfModel(model), on: 'frame.models', href: whereUsedHref({ kind: 'policy', id: model.id, name: model.name }) })),
-    ...(people?.users ?? []).map(({ displayName }): Thing => ({ name: displayName, on: 'settings.group.people', href: '/settings?section=users' })),
+    ...(people?.users ?? []).map(({ displayName }): Thing => ({ name: displayName, on: 'settings.group.people', href: `/settings?section=users&person=${encodeURIComponent(displayName)}` })),
   ], [t, rights, agents, withMemory, automations, apps, models, people]);
 }
 
-/** What the search beside "New chat" finds that is no chat. It stands below them, because most look for a chat. */
-export default function AlsoInFlujo({ text, onOpen }: { text: string; onOpen: () => void }) {
-  const { t, locale } = useI18n();
+/**
+ * What the search beside "New chat" finds that is no chat. Most look for a chat, so above the chats it is only the
+ * number, which opens it there. It is open by itself where no chat fits.
+ */
+export default function AlsoInFlujo({ text, isOnly, onOpen }: { text: string; isOnly: boolean; onOpen: () => void }) {
+  const { t, locale, formatNumber } = useI18n();
   const query = useDeferredValue(text.trim());
   const things = useNamedThings();
-  const [allOf, setAllOf] = useState<string>();
+  const list = useId();
+  const [isWanted, setIsWanted] = useState<boolean>();
   const found = useMemo(() => {
     const named = things.filter(({ name }) => matcherOf(query)(name));
     const { items, isNearest } = findPlaces(query, searchablePlaces(t, locale));
@@ -65,28 +66,29 @@ export default function AlsoInFlujo({ text, onOpen }: { text: string; onOpen: ()
     }));
     return [...named, ...settings.filter(({ href }) => !named.some(thing => thing.href === href))];
   }, [things, query, t, locale]);
-  const shown = allOf === query ? found : found.slice(0, FEW);
+  const isOpen = isWanted ?? isOnly;
 
   return (
     <>
       <Found search={query} count={found.length} where={t('chat.list.alsoInFlujo')} />
       {found.length > 0 && (
-        <section aria-labelledby={HEADING}>
-          <div className={styles.heading}><h3 id={HEADING}><span>{t('chat.list.alsoInFlujo')}</span></h3></div>
-          <ul className={styles.things}>
-            {shown.map(({ name, on, href }) => (
-              <li key={`${href} ${name}`}>
-                <Link href={href} onClick={onOpen} data-found>
-                  <CutText variant="inherit">{name}</CutText>
-                  {t(on) !== name && <span>{t(on)}</span>}
-                </Link>
-              </li>
-            ))}
-          </ul>
-          {shown.length < found.length && (
-            <QuietButton size="small" onClick={() => setAllOf(query)}>{t('ui.showAll', { count: found.length })}</QuietButton>
+        <>
+          <QuietButton size="small" aria-expanded={isOpen} aria-controls={isOpen ? list : undefined} onClick={() => setIsWanted(!isOpen)}>
+            {t('chat.list.elsewhere', { count: formatNumber(found.length) })}
+          </QuietButton>
+          {isOpen && (
+            <div id={list} className={styles.things}>
+              <LongList main items={found} itemKey={({ name, href }) => `${href} ${name}`} label={t('chat.list.alsoInFlujo')}>
+                {({ name, on, href }) => (
+                  <Link href={href} onClick={onOpen} data-found>
+                    <CutText variant="inherit">{name}</CutText>
+                    {t(on) !== name && <span>{t(on)}</span>}
+                  </Link>
+                )}
+              </LongList>
+            </div>
           )}
-        </section>
+        </>
       )}
     </>
   );

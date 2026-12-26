@@ -46,7 +46,7 @@ test('somebody is added with the name people call them, and is in their team at 
   const added = await addUser({ name: 'Ana Maria', password: PASSWORD, teamId: ids.sales }, ids.admin);
   expect(added).toMatchObject({ name: 'ana-maria', displayName: 'Ana Maria' });
   expect((await now()).teams[0].members).toContainEqual({ userId: added.id, role: 'member', state: 'member' });
-  await expect(addUser({ name: 'Ana Maria', password: PASSWORD }, ids.admin)).rejects.toMatchObject({ status: 409 });
+  await expect(addUser({ name: 'Ana Maria', password: PASSWORD }, ids.admin)).rejects.toMatchObject({ status: 409, code: 'SIGN_IN_NAME_TAKEN' });
 });
 
 test('both names of a person can be corrected', async () => {

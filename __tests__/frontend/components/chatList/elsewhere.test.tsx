@@ -23,25 +23,30 @@ beforeEach(() => {
 });
 afterEach(closeBrowser);
 
-const elsewhere = () => within(screen.getByRole('heading', { name: 'Elsewhere in FLUJO' }).closest('section')!);
+const elsewhere = () => within(screen.getByRole('list', { name: 'Elsewhere in FLUJO' }));
 const links = () => elsewhere().getAllByRole('link').map(link => [link.textContent, link.getAttribute('href')]);
 const find = async (words: string) => {
   await searchFor(words);
   await pass(1_000);
 };
 
-it('finds agents, automations, apps and AIs by name, below the chats', async () => {
+it('finds agents, automations, apps and AIs by name, above the chats, however many there are', async () => {
   await openPage(serverWith({ id: 'Garden party' }));
   expect(asked).not.toHaveBeenCalledWith('/api/planned-executions');
   await find('garden');
+  const chat = screen.getByText('Garden party', { selector: '[data-part="title"]' });
+  const opener = screen.getByRole('button', { name: '4 elsewhere in FLUJO' });
+  expect(opener.compareDocumentPosition(chat) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.queryByRole('list', { name: 'Elsewhere in FLUJO' })).not.toBeInTheDocument();
+  fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'ArrowDown' });
+  expect(chat.closest('[data-chat]')).toContainElement(document.activeElement as HTMLElement);
+  fireEvent.click(opener);
   expect(links()).toEqual([
     ['Garden plannerAgents', '/flows?flow=f1&mode=edit'],
     ['Garden newsAutomations', '/automation/triggers?automation=a1'],
     ['Garden toolsApps', '/mcp?server=garden-app'],
     ['Garden AIAI models', '/models?edit=m1'],
   ]);
-  const chat = screen.getByText('Garden party', { selector: '[data-part="title"]' });
-  expect(chat.compareDocumentPosition(elsewhere().getAllByRole('link')[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it('finds pages and settings where no chat fits, and the arrow goes there', async () => {
@@ -54,5 +59,5 @@ it('finds pages and settings where no chat fits, and the arrow goes there', asyn
   await find('settings');
   expect(links()[0]).toEqual(['Settings', '/settings']);
   await find('zzqx');
-  expect(screen.queryByRole('heading', { name: 'Elsewhere in FLUJO' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /elsewhere in FLUJO/ })).not.toBeInTheDocument();
 });

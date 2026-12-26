@@ -3,22 +3,29 @@
 import { useState } from 'react';
 import AddRounded from '@mui/icons-material/AddRounded';
 import { Box, Stack, Typography } from '@mui/material';
-import { Face, ItemRow, LongList, MoreMenu, QuietButton, Sheet, StatusLabel, type MoreMenuItem } from '@/frontend/components/ui';
+import { Face, ItemRow, LongList, MoreMenu, QuietButton, SearchField, Sheet, StatusLabel, type MoreMenuItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useStateFromProp } from '@/frontend/hooks/useResetOnChange';
+import { useSearchOf } from '@/frontend/hooks/useSearchOf';
 import { useShownWorkspaceName } from '@/frontend/hooks/useWorkspaceNames';
+import { matcherOf } from '../searching';
 import AddPerson from './AddPerson';
 import { RemovePerson, RenamePerson, SetPassword, type PersonQuestionProps } from './PersonQuestions';
 import type { PeopleList, Person, TeamRow } from './types';
 import { NoticeAlert, useAccountRequest } from './useAccountRequest';
 
+/** So many are found without a search. */
+const SEEN_AT_ONCE = 8;
+
 type QuestionAbout = { person: Person; Ask: (props: PersonQuestionProps) => React.JSX.Element };
 
 export default function PeoplePanel({ people, teams, reload }: { people: PeopleList; teams: readonly TeamRow[]; reload: () => void }) {
-  const { t, tp, formatList } = useI18n();
+  const { t, tp, formatList, locale } = useI18n();
   const shownWorkspace = useShownWorkspaceName();
   const { notice, setNotice, send } = useAccountRequest();
   const [isAdding, setIsAdding] = useState(false);
   const [question, setQuestion] = useState<QuestionAbout>();
+  const [search, setSearch] = useStateFromProp(useSearchOf('/settings').get('person') ?? '');
   const isOnlyAdmin = ({ id }: Person) => people.users.every(({ role, disabled, ...other }) => role !== 'admin' || disabled || other.id === id);
 
   const say = (text: string) => {
@@ -70,26 +77,30 @@ export default function PeoplePanel({ people, teams, reload }: { people: PeopleL
     ];
   };
 
+  const isSought = matcherOf(search);
+  const shown = people.users.filter(person => isSought(`${person.displayName} ${person.name} ${whereabouts(person)}`))
+    .toSorted((one, other) => one.displayName.localeCompare(other.displayName, locale));
+
   return (
     <Stack spacing={1}>
       <Typography variant="h3" component="h3">{t('settings.users.people.title')}</Typography>
-      <Box sx={{ mx: -1 }}>
-        <LongList items={people.users} itemKey={({ id }) => id} label={t('settings.users.people.title')}>
-          {person => (
-            <ItemRow
-              leading={<Face name={person.displayName} size={32} />}
-              primary={person.id === people.me ? t('settings.users.people.you', { name: person.displayName }) : person.displayName}
-              secondary={whereabouts(person)}
-              state={person.disabled && <StatusLabel state="paused" label={t('settings.users.people.statusOff')} />}
-              trailing={<MoreMenu label={t('people.row.more', { name: person.displayName })} items={actionsFor(person)} />}
-            />
-          )}
-        </LongList>
-      </Box>
       <Box><QuietButton startIcon={<AddRounded />} onClick={() => setIsAdding(true)} sx={{ ml: -1 }}>{t('settings.users.add.title')}</QuietButton></Box>
-      <NoticeAlert notice={notice} />
+      {(search || people.users.length > SEEN_AT_ONCE) && <SearchField search={search} found={shown.length} onSearch={setSearch} sx={{ maxWidth: 480 }} />}
+      {shown.length === 0 && <Typography color="textSecondary">{t('ui.list.nothingFound')}</Typography>}
+      <LongList items={shown} itemKey={({ id }) => id} label={t('settings.users.people.title')}>
+        {person => (
+          <ItemRow
+            leading={<Face name={person.displayName} size={32} />}
+            primary={person.id === people.me ? t('settings.users.people.you', { name: person.displayName }) : person.displayName}
+            secondary={whereabouts(person)}
+            state={person.disabled && <StatusLabel state="paused" label={t('settings.users.people.statusOff')} />}
+            trailing={<MoreMenu label={t('people.row.more', { name: person.displayName })} items={actionsFor(person)} />}
+          />
+        )}
+      </LongList>
+      <NoticeAlert notice={notice} onClose={() => setNotice(null)} />
       <Sheet open={isAdding} title={t('settings.users.add.title')} onClose={() => setIsAdding(false)}>
-        <AddPerson teams={people.teams} onAdded={say} />
+        <AddPerson teams={people.teams} takenNames={people.users.map(({ name }) => name)} onAdded={say} />
       </Sheet>
       {question && <question.Ask person={question.person} people={people} onDone={say} onClose={() => setQuestion(undefined)} />}
     </Stack>

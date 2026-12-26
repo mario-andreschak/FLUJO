@@ -93,19 +93,17 @@ export default function TeamCard({ team, me, people, isAdmin, reload, onDeleted 
       {team.members.length === 0
         ? <Typography variant="body2">{t('settings.users.team.empty')}</Typography>
         : (
-          <Box sx={{ '&&': { mx: -1 } }}>
-            <LongList items={team.members} itemKey={({ userId }) => userId} label={t('settings.users.team.members', { team: team.name })}>
-              {member => (
-                <ItemRow
-                  leading={<Face name={member.displayName} size={32} />}
-                  primary={member.userId === me ? t('settings.users.people.you', { name: member.displayName }) : member.displayName}
-                  secondary={t(TEAM_ROLE_WORDS[member.role].label)}
-                  state={member.state === 'invited' && <StatusLabel state="paused" label={t('settings.users.team.invited')} />}
-                  trailing={team.mayManage && <MoreMenu label={t('people.row.more', { name: member.displayName })} items={actionsFor(member)} />}
-                />
-              )}
-            </LongList>
-          </Box>
+          <LongList items={team.members} itemKey={({ userId }) => userId} label={t('settings.users.team.members', { team: team.name })}>
+            {member => (
+              <ItemRow
+                leading={<Face name={member.displayName} size={32} />}
+                primary={member.userId === me ? t('settings.users.people.you', { name: member.displayName }) : member.displayName}
+                secondary={t(TEAM_ROLE_WORDS[member.role].label)}
+                state={member.state === 'invited' && <StatusLabel state="paused" label={t('settings.users.team.invited')} />}
+                trailing={team.mayManage && <MoreMenu label={t('people.row.more', { name: member.displayName })} items={actionsFor(member)} />}
+              />
+            )}
+          </LongList>
         )}
       {team.mayManage && (candidates.length > 0
         ? <Box><QuietButton startIcon={<AddRounded />} onClick={() => setAsked('add')} sx={{ ml: -1 }}>{t('people.team.add')}</QuietButton></Box>
@@ -117,7 +115,7 @@ export default function TeamCard({ team, me, people, isAdmin, reload, onDeleted 
           </QuietButton>
         </Box>
       )}
-      <NoticeAlert notice={notice} />
+      <NoticeAlert notice={notice} onClose={() => setNotice(null)} />
       {asked === 'add' && <AddToTeam team={team} candidates={candidates} onDone={say} onClose={close} />}
       {asked === 'rename' && <RenameTeam team={team} onDone={say} onClose={close} />}
       {asked === 'workspace' && (

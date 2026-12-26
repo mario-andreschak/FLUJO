@@ -24,7 +24,7 @@ export async function newsFor(accounts: AccountsFile, person: AccountUser): Prom
 
 /** The person knows now that this workspace of theirs was deleted. */
 export async function deletionWasSeen(accounts: AccountsFile, person: AccountUser, workspace: string): Promise<void> {
-  if (!isOwnedBy(accounts, person, workspace)) throw new AccountInputError('Unknown workspace.', 404);
+  if (!isOwnedBy(accounts, person, workspace)) throw new AccountInputError('WORKSPACE_GONE', 'Unknown workspace.', 404);
   await forgetWhoDeleted(workspace);
   tellChangeEverywhere('people');
 }

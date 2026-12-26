@@ -113,8 +113,8 @@ export interface BackupJob {
   undoUntil?: number;
   /** It is being put back as it was. */
   isUndoing?: boolean;
-  /** It is as it was before, except these chats, which somebody went on with since. */
-  undone?: { keptChats: number };
+  /** It is as it was before, except for so much that somebody changed or went on with since. */
+  undone?: { kept: number };
   /** Agents with memory come back into a workspace of this name, after a person looked at what is in the file. */
   agents?: { destination: string; preview?: PersonaRecoveryRestorePreview };
   /** `failed`: `newer` was made by a newer FLUJO, `invalid` is not a backup or damaged, `failed` is told in the log. */

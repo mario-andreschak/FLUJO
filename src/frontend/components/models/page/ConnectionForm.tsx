@@ -81,7 +81,7 @@ export default function ConnectionForm({ model, isNew = false, draft = draftOf(m
   const service = connection.kind === 'key' ? connection.service : keyDestinationName(model);
   const isKeySaved = draft.key === undefined && key.belongsTo === undefined && Boolean(model.ApiKey?.trim());
   const isRefused = isKeySaved && (keyAnswer === 'refused' || (model.keyRefused === true && keyAnswer !== 'works'));
-  const isSaid = isKeySaved && !isRefused && (keyAnswer === 'works' || keyAnswer === 'asking');
+  const isSaid = isKeySaved && !isRefused && !key.isNotUsed && keyAnswer !== undefined;
   useEffect(() => {
     if (keyAnswer !== 'refused' || document.activeElement !== savedNote.current) return;
     form.current?.querySelector<HTMLElement>('[name="ApiKey"]')?.focus();

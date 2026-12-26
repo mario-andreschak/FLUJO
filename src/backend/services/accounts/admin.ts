@@ -4,7 +4,7 @@ import {
   ACCOUNTS_SCHEMA_VERSION, ACCOUNT_TOKEN_SCOPES, INSTALLATION_ROLES, USER_NAME_PATTERN, WORKSPACE_NAME_PATTERN,
   type AccountApiToken, type AccountTokenScope, type AccountUser, type AccountsFile, type InstallationRole,
 } from '@/shared/types/accounts';
-import { signInNameFrom } from '@/shared/types/accountRules';
+import { signInNameFrom, type AccountRefusal } from '@/shared/types/accountRules';
 import { createLogger } from '@/utils/logger';
 import { DEFAULT_WORKSPACE } from '@/utils/workspace';
 import type { OwnerPolicy } from '@/backend/services/security/ownerCredentials';
@@ -23,11 +23,9 @@ const log = createLogger('backend/services/accounts/admin');
  */
 
 export class AccountInputError extends Error {
-  readonly status: number;
-  constructor(message: string, status = 400) {
+  constructor(readonly code: AccountRefusal, message: string, readonly status = 400) {
     super(message);
     this.name = 'AccountInputError';
-    this.status = status;
   }
 }
 
@@ -74,20 +72,20 @@ function newUserId(): string {
 function cleanName(value: unknown): string {
   const name = typeof value === 'string' ? signInNameFrom(value) : '';
   if (!USER_NAME_PATTERN.test(name)) {
-    throw new AccountInputError('Use a sign-in name of 1 to 64 lower-case letters, digits, dots, dashes or underscores, starting with a letter or digit.');
+    throw new AccountInputError('SIGN_IN_NAME_UNUSABLE', 'Use a sign-in name of 1 to 64 lower-case letters, digits, dots, dashes or underscores, starting with a letter or digit.');
   }
   return name;
 }
 
 function cleanDisplayName(value: unknown, fallback: string): string {
   const text = typeof value === 'string' ? value.trim() : '';
-  if (text.length > 100) throw new AccountInputError('Use a display name of at most 100 characters.');
+  if (text.length > 100) throw new AccountInputError('NAME_TOO_LONG', 'Use a display name of at most 100 characters.');
   return text || fallback;
 }
 
 function checkPassword(password: unknown, names: readonly string[]): string {
   const problem = passwordProblem(typeof password === 'string' ? password : '', names);
-  if (problem) throw new AccountInputError(problem);
+  if (problem) throw new AccountInputError(problem.code, problem.message);
   return password as string;
 }
 
@@ -99,8 +97,8 @@ async function write(change: (current: AccountsFile | null) => AccountsFile | Pr
   } catch (error) {
     if (error instanceof ZodError) {
       const issue = error.issues[0]?.message ?? 'The change is not valid.';
-      throw new AccountInputError(/active admin/.test(issue)
-        ? 'There must always be at least one active admin.' : issue);
+      throw /active admin/.test(issue)
+        ? new AccountInputError('LAST_ADMIN', 'There must always be at least one active admin.') : new AccountInputError('ACCOUNTS_REFUSED', issue);
     }
     throw error;
   }
@@ -108,7 +106,7 @@ async function write(change: (current: AccountsFile | null) => AccountsFile | Pr
 
 async function enabledAccounts(): Promise<AccountsFile> {
   const state = await loadAccountsState();
-  if (state.mode !== 'on') throw new AccountInputError('Multi-user mode is off.', 409);
+  if (state.mode !== 'on') throw new AccountInputError('MULTI_USER_OFF', 'Multi-user mode is off.', 409);
   return state.accounts;
 }
 
@@ -155,7 +153,7 @@ export async function enableMultiUser(input: EnableInput, context: EnableContext
     };
     file.enabled = true;
     if (admin) {
-      if (file.users.some(user => user.name === admin!.name)) throw new AccountInputError('That sign-in name is already taken.', 409);
+      if (file.users.some(user => user.name === admin!.name)) throw new AccountInputError('SIGN_IN_NAME_TAKEN', 'That sign-in name is already taken.', 409);
       file.users.push(admin);
       const firstAdmin = admin;
       for (const workspace of context.workspaces) {
@@ -208,9 +206,9 @@ export async function addUser(input: AddUserInput, actorUserId: string | null, n
     disabled: false, generation: 1, createdAt: now,
   };
   await write(current => {
-    if (current!.users.some(existing => existing.name === name)) throw new AccountInputError('That sign-in name is already taken.', 409);
+    if (current!.users.some(existing => existing.name === name)) throw new AccountInputError('SIGN_IN_NAME_TAKEN', 'That sign-in name is already taken.', 409);
     const { teamId } = input;
-    if (typeof teamId === 'string' && !current!.teams.some(team => team.id === teamId)) throw new AccountInputError('No such team.', 404);
+    if (typeof teamId === 'string' && !current!.teams.some(team => team.id === teamId)) throw new AccountInputError('TEAM_GONE', 'No such team.', 404);
     const teams = current!.teams.map(team => team.id === teamId
       ? { ...team, members: [...team.members, { userId: user.id, role: 'member' as const, state: 'member' as const }] } : team);
     return { ...current!, teams, users: [...current!.users, user] };
@@ -238,7 +236,7 @@ export async function changeUser(userId: string, change: UserChange, actorUserId
   expectedRevision?: number): Promise<PublicUser> {
   const accounts = await enabledAccounts();
   const existing = accounts.users.find(user => user.id === userId);
-  if (!existing) throw new AccountInputError('No such person.', 404);
+  if (!existing) throw new AccountInputError('PERSON_GONE', 'No such person.', 404);
   const passwordHash = change.password === undefined ? undefined
     : await hashPassword(checkPassword(change.password, [existing.name, existing.displayName]));
   let updated: AccountUser | undefined;
@@ -265,7 +263,7 @@ export async function changeUser(userId: string, change: UserChange, actorUserId
       if (change.displayName !== undefined) next.displayName = cleanDisplayName(change.displayName, user.displayName);
       if (change.name !== undefined && cleanName(change.name) !== user.name) {
         next.name = cleanName(change.name);
-        if (current!.users.some(other => other.name === next.name)) throw new AccountInputError('That sign-in name is already taken.', 409);
+        if (current!.users.some(other => other.name === next.name)) throw new AccountInputError('SIGN_IN_NAME_TAKEN', 'That sign-in name is already taken.', 409);
         audits.push({ action: 'user-changed', actorUserId, target: { type: 'user', id: userId }, detail: { name: next.name } });
       }
       if (passwordHash) {
@@ -288,12 +286,12 @@ export async function changeUser(userId: string, change: UserChange, actorUserId
  * with `deletesWorkspaces` these go into the trash of that person. Their sign-ins and tokens end.
  */
 export async function removeUser(userId: string, heir: AccountUser, deletesWorkspaces: boolean, now = Date.now()): Promise<void> {
-  if (userId === heir.id) throw new AccountInputError('Somebody else has to take you off the list.', 409);
+  if (userId === heir.id) throw new AccountInputError('NOT_FOR_YOURSELF', 'Somebody else has to take you off the list.', 409);
   let theirs: string[] = [];
   let removed = '';
   await write(current => {
     const person = current!.users.find(user => user.id === userId);
-    if (!person) throw new AccountInputError('No such person.', 404);
+    if (!person) throw new AccountInputError('PERSON_GONE', 'No such person.', 404);
     removed = person.name;
     theirs = Object.entries(current!.workspaces).filter(([, owner]) => owner.ownerType === 'user' && owner.ownerId === userId).map(([name]) => name);
     const own = Object.fromEntries(theirs.map(name => [name, { ownerType: 'user' as const, ownerId: heir.id, assignedAt: now }]));
@@ -329,13 +327,13 @@ export async function upgradePasswordHash(userId: string, passwordHash: string):
 export async function assignWorkspace(workspace: string, ownerId: string, actor: AccountUser | null,
   now = Date.now(), ownerType: 'user' | 'team' = 'user'): Promise<void> {
   const accounts = await enabledAccounts();
-  if (!WORKSPACE_NAME_PATTERN.test(workspace)) throw new AccountInputError('Unknown workspace.', 404);
+  if (!WORKSPACE_NAME_PATTERN.test(workspace)) throw new AccountInputError('WORKSPACE_GONE', 'Unknown workspace.', 404);
   const known = ownerType === 'user'
     ? accounts.users.some(user => user.id === ownerId)
     : accounts.teams.some(team => team.id === ownerId);
-  if (!known) throw new AccountInputError(ownerType === 'user' ? 'No such person.' : 'No such team.', 404);
+  if (!known) throw ownerType === 'user' ? new AccountInputError('PERSON_GONE', 'No such person.', 404) : new AccountInputError('TEAM_GONE', 'No such team.', 404);
   if (actor && !mayTransferWorkspace(accounts, actor, workspace, { ownerType, ownerId })) {
-    throw new AccountInputError('Unknown workspace.', 404);
+    throw new AccountInputError('WORKSPACE_GONE', 'Unknown workspace.', 404);
   }
   await write(current => ({
     ...current!,
@@ -395,7 +393,7 @@ export async function createToken(userId: string, input: TokenInput, now = Date.
   const scopes = Array.isArray(input.scopes)
     ? ACCOUNT_TOKEN_SCOPES.filter(scope => (input.scopes as unknown[]).includes(scope))
     : ['openai:read', 'openai:execute', 'mcp:access'] as AccountTokenScope[];
-  if (scopes.length === 0) throw new AccountInputError('Choose at least one permission for the token.');
+  if (scopes.length === 0) throw new AccountInputError('ACCOUNTS_REFUSED', 'Choose at least one permission for the token.');
   const days = typeof input.expiresInDays === 'number' && Number.isFinite(input.expiresInDays) ? input.expiresInDays : 365;
   const label = typeof input.label === 'string' && input.label.trim() ? input.label.trim().slice(0, 100) : undefined;
   const { token, record } = issueAccountToken({
@@ -411,7 +409,7 @@ export async function createToken(userId: string, input: TokenInput, now = Date.
 export async function revokeToken(tokenId: string, actor: AccountUser, now = Date.now()): Promise<void> {
   const accounts = await enabledAccounts();
   const token = accounts.apiTokens.find(candidate => candidate.id === tokenId);
-  if (!token || (token.userId !== actor.id && !mayManageAccounts(actor))) throw new AccountInputError('No such token.', 404);
+  if (!token || (token.userId !== actor.id && !mayManageAccounts(actor))) throw new AccountInputError('TOKEN_GONE', 'No such token.', 404);
   if (token.revokedAt !== null) return;
   await write(current => ({
     ...current!,

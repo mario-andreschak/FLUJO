@@ -1,10 +1,34 @@
 import { useCallback } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, type AccountRefusal } from '@/shared/types/accountRules';
 import { mayWorkLater } from '@/frontend/services/personas/unsavedValues';
 
-const WORDS: Readonly<Record<string, TranslationKey>> = {
+const ACCOUNT_WORDS: Readonly<Record<AccountRefusal, TranslationKey>> = {
+  SIGN_IN_NAME_UNUSABLE: 'people.refused.signInName',
+  SIGN_IN_NAME_TAKEN: 'people.refused.signInNameTaken',
+  NAME_TOO_LONG: 'people.refused.nameTooLong',
+  PASSWORD_TOO_SHORT: 'settings.users.passwordTooShort',
+  PASSWORD_TOO_LONG: 'people.refused.passwordTooLong',
+  PASSWORD_TOO_EASY: 'people.refused.passwordTooEasy',
+  PASSWORD_IS_NAME: 'people.refused.passwordIsName',
+  PERSON_GONE: 'people.refused.personGone',
+  PERSON_IS_OFF: 'people.refused.personIsOff',
+  TEAM_GONE: 'people.refused.teamGone',
+  INVITATION_GONE: 'people.refused.invitationGone',
+  WORKSPACE_GONE: 'people.refused.workspaceGone',
+  TOKEN_GONE: 'people.refused.tokenGone',
+  LAST_ADMIN: 'people.refused.lastAdmin',
+  NOT_FOR_YOURSELF: 'people.refused.notForYourself',
+  TEAM_OWNER_REQUIRED: 'people.refused.teamOwner',
   ADMIN_REQUIRED: 'refused.admin',
+  MULTI_USER_OFF: 'people.refused.signInIsOff',
+  ACCOUNTS_REFUSED: 'settings.users.failed',
+};
+const LENGTHS = { min: PASSWORD_MIN_LENGTH, max: PASSWORD_MAX_LENGTH };
+
+const WORDS: Readonly<Record<string, TranslationKey>> = {
+  ...ACCOUNT_WORDS,
   HOST_ACCESS_REQUIRED: 'refused.host',
   WORKSPACE_ADMIN_REQUIRED: 'refused.workspace',
   TEAM_VIEW_ONLY: 'refused.viewOnly',
@@ -34,7 +58,7 @@ export function useRefusalWords(): (cause: unknown, otherwise?: string) => strin
     const apps = appsOf(cause);
     if (apps.length > 0) return t('refused.startValue', { names: formatList(apps) });
     const words = partOf(cause, 'status') === KEYS_LOCKED ? 'keys.locked' : WORDS[codeOf(cause)];
-    if (words) return t(words);
+    if (words) return t(words, LENGTHS);
     return otherwise ?? (cause instanceof Error ? cause.message : String(cause));
   }, [t, formatList]);
 }

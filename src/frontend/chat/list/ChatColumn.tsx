@@ -82,9 +82,10 @@ export function ChatColumn({ view, people, ...place }: ChatColumnProps) {
   const hasOpened = useChatStore(({ rows }) => place.openedChat !== undefined && rows.has(place.openedChat));
   const region = useRef<HTMLElement>(null);
   const regionRef = useForkRef(region, pointer.handlers.ref);
-  const firstChat = () => region.current?.querySelector<HTMLElement>('[data-chat] a, a[data-found]');
+  const firstChat = () => region.current?.querySelector<HTMLElement>('[data-chat] a') ?? region.current?.querySelector<HTMLElement>('a[data-found]');
   const { list } = shown;
   const isLooking = useChatStore(state => state.list.query.q !== undefined && (!state.said || state.said.isReading));
+  const isNothingFound = !shown.entries.length && list.loaded && !isLooking;
 
   return (
     <>
@@ -116,12 +117,14 @@ export function ChatColumn({ view, people, ...place }: ChatColumnProps) {
             {...focus.handlers}
             ref={regionRef}
           >
-            <FoundNote view={view} />
+            <FoundNote view={view}>
+              {view.text?.trim() && <AlsoInFlujo text={view.text} isOnly={isNothingFound} onOpen={() => frame?.done()} />}
+            </FoundNote>
             {hasNews && <NeedsYouNews people={people} onOpen={select} onPutAway={actions.putAway} />}
             {isOverPage && hasOpened && shown.isWhole && !isOpenedWanted && (
               <QuietButton className={styles.toOpened} onClick={() => setOpenedWanted(true)}>{t('chat.list.showOpened')}</QuietButton>
             )}
-            {!shown.entries.length && (list.loaded && !isLooking
+            {!shown.entries.length && (isNothingFound
               ? <p className={styles.note}>{t(view.isWhole ? 'chat.list.empty' : isEqual(view.query, { source: 'meeting' }) ? 'chat.meeting.none' : 'chat.list.nothingFound')}</p>
               : view.isWhole && <p className={`${styles.note} ${styles.soon}`} role="status">{t('chat.list.reading')}</p>)}
             <ChatRows
@@ -153,7 +156,6 @@ export function ChatColumn({ view, people, ...place }: ChatColumnProps) {
               needsYouIsNamed={hasNews}
               hasFocus={focus.isHere}
             />
-            {view.text?.trim() && <AlsoInFlujo text={view.text} onOpen={() => frame?.done()} />}
           </section>
         )}
       </Sidebar>

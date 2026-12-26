@@ -28,6 +28,8 @@ export type ModelState =
   | { kind: 'noMachine'; machine: GoneThing }
   | { kind: 'away'; text: string }
   | { kind: 'noAddress' }
+  /** Something typed for its connection waits for the button that saves it. */
+  | { kind: 'unsaved' }
   | { kind: 'works' }
   | { kind: 'noTools' }
   | { kind: 'fails' };

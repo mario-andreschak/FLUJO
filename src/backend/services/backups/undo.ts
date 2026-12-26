@@ -1,11 +1,12 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import isEqual from 'lodash/isEqual';
+import mapValues from 'lodash/mapValues';
+import pick from 'lodash/pick';
 import pickBy from 'lodash/pickBy';
 import { listConversationIds, loadConversationFileMetadata } from '@/backend/execution/flow/conversationFiles';
 import { conversationsSetAside, putConversationBack } from '@/backend/execution/flow/conversationTrash';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
-import { appNamesAsNow } from '@/backend/services/mcp/appNames';
 import type { ZipInput } from '@/backend/utils/zip/zipReader';
 import { isNotThere } from '@/utils/transientFileRetry';
 import { chatIdsIn } from './leftToRestore';
@@ -17,11 +18,11 @@ import { RECORDS } from './records';
  * What a restore changes is kept as it was until nobody can take it back any more. A chat waits in the trash, the rest
  * in the folder of the restore:
  *   before.json   what was here besides chats, and which chats
- *   touched.json  what the restore changed and what it added
+ *   touched.json  what the restore changed, how that was before, and how it and what was added looked right afterwards
  */
 type Records = Record<string, Record<string, unknown>>;
 interface Before { records: Records; chats: string[] }
-interface Touched { changed: Records; added: Record<string, string[]>; chats: { changed: string[]; added: string[] } }
+interface Touched { before: Records; after: Records; chats: { changed: string[]; added: string[] } }
 
 const filesIn = (folder: string) => ({
   before: path.join(folder, 'before.json'), touched: path.join(folder, 'touched.json'),
@@ -49,8 +50,10 @@ interface Restore {
   signal?: AbortSignal;
 }
 
+/** The way it looks once it was kept, so that the two can be compared. */
+const readAsKept = async (selection: string) => JSON.parse(JSON.stringify(await RECORDS[selection].read())) as Record<string, unknown>;
 const recordsNow = async (selections: readonly string[]): Promise<Records> => Object.fromEntries(
-  await Promise.all(selections.filter(selection => selection in RECORDS).map(async selection => [selection, await RECORDS[selection].read()] as const)),
+  await Promise.all(selections.filter(selection => selection in RECORDS).map(async selection => [selection, await readAsKept(selection)] as const)),
 );
 const chatsIn = async ({ input, selections }: Restore) => selections.includes('chatHistory') ? chatIdsIn((await openBackup(input)).members.keys()) : [];
 
@@ -81,34 +84,36 @@ export async function noteTouched(restore: Restore): Promise<boolean> {
   const [now, names, archived, chatsNow] = await Promise.all([recordsNow(restore.selections), namesIn(restore), chatsIn(restore), listConversationIds()]);
   const wasHere = new Set(before.chats);
   const isHere = new Set(chatsNow);
+  const isAdded = (selection: string, name: string) => !(name in before.records[selection]) && names.get(selection)?.has(name);
+  const isChanged = (selection: string, name: string) => name in before.records[selection] && !isEqual(before.records[selection][name], now[selection][name]);
+  const after = mapValues(now, (records, selection) => pickBy(records, (_record, name) => isAdded(selection, name) || isChanged(selection, name)));
   const touched: Touched = {
-    changed: Object.fromEntries(Object.entries(before.records).map(([selection, records]) =>
-      [selection, pickBy(records, (record, name) => name in now[selection] && !isEqual(record, now[selection][name]))])),
-    added: Object.fromEntries(Object.entries(now).map(([selection, records]) =>
-      [selection, Object.keys(records).filter(name => !(name in before.records[selection]) && names.get(selection)?.has(name))])),
+    before: mapValues(before.records, (records, selection) => pickBy(records, (_record, name) => name in after[selection])),
+    after,
     chats: {
       changed: await conversationsSetAside(restore.asideAt),
       added: archived.flatMap(id => [id, restore.newId(id)]).filter(id => isHere.has(id) && !wasHere.has(id)),
     },
   };
   await keep(files.touched, touched);
-  return [...Object.values(touched.changed).map(Object.keys), ...Object.values(touched.added), ...Object.values(touched.chats)].some(({ length }) => length > 0);
+  return [...Object.values(after).map(Object.keys), ...Object.values(touched.chats)].some(({ length }) => length > 0);
 }
 
 /**
- * Puts everything a restore changed back as it was, and what it added into the trash. A chat somebody went on with since
- * stays as it is. Answers how many did.
+ * Puts what a restore changed back as it was, and what it added into the trash. What somebody changed or went on with
+ * since stays as it is. Answers how much of it there is.
  */
 export async function undoRestore({ folder, selections, since, asideAt, signal }: Pick<Restore, 'folder' | 'selections' | 'asideAt' | 'signal'> & { since: number }): Promise<number> {
   const files = filesIn(folder);
   const touched = await readKept<Touched>(files.touched);
   if (!touched) return 0;
-  const goneOnWith = new Set<string>();
+  let kept = 0;
   const stays = new Set<string>();
   for (const id of [...touched.chats.changed, ...touched.chats.added]) {
     const chat = await loadConversationFileMetadata<{ updatedAt?: number }>(id);
-    if (chat && (chat.updatedAt ?? 0) > since) goneOnWith.add(id);
-    if (!chat || goneOnWith.has(id)) stays.add(id);
+    const isGoneOnWith = (chat?.updatedAt ?? 0) > since;
+    if (isGoneOnWith) kept += 1;
+    if (!chat || isGoneOnWith) stays.add(id);
   }
   await deleteConversations(touched.chats.added.filter(id => !stays.has(id)), 'never', 'only-these');
   for (const id of touched.chats.changed) {
@@ -118,14 +123,19 @@ export async function undoRestore({ folder, selections, since, asideAt, signal }
   for (const selection of selections.filter(one => one in RECORDS).toReversed()) {
     signal?.throwIfAborted();
     const kind = RECORDS[selection];
-    const now = await kind.read();
-    const changed = touched.changed[selection] ?? {};
-    await kind.put(pickBy(await kind.asNow?.(changed, since) ?? changed, (_record, name) => name in now));
-    const added = touched.added[selection] ?? [];
-    const names = selection === 'mcpServers' ? await appNamesAsNow(added, since) : added;
-    for (const name of names) if (name in now) await kind.remove(name);
+    const now = await readAsKept(selection);
+    const [before, after] = await Promise.all([touched.before, touched.after].map(async ({ [selection]: records = {} }) => await kind.asNow?.(records, since) ?? records));
+    const isLike = (then: Record<string, unknown>, name: string) => name in then && (kind.isSame ?? isEqual)(now[name], then[name]);
+    const back: string[] = [];
+    for (const name of Object.keys(after)) {
+      if (!(name in now) || isLike(before, name)) continue;
+      if (isLike(after, name)) back.push(name);
+      else kept += 1;
+    }
+    await kind.put(pick(before, back));
+    for (const name of back) if (!(name in before)) await kind.remove(name);
   }
-  return goneOnWith.size;
+  return kept;
 }
 
 export async function forgetBefore(folder: string): Promise<void> {

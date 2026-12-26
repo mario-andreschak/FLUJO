@@ -167,8 +167,8 @@ async function finishRestore(job: StoredJob, result: Partial<StoredJob>): Promis
 
 async function undo(job: StoredJob, signal: AbortSignal): Promise<void> {
   const { folder } = filesOf(job.id);
-  const keptChats = await undoRestore({ folder, selections: job.selections, since: job.endedAt!, asideAt: job.createdAt, signal });
-  Object.assign(job, { state: 'finished', isUndoing: undefined, undoUntil: undefined, undone: { keptChats } });
+  const kept = await undoRestore({ folder, selections: job.selections, since: job.endedAt!, asideAt: job.createdAt, signal });
+  Object.assign(job, { state: 'finished', isUndoing: undefined, undoUntil: undefined, undone: { kept } });
   await save(job);
   await forgetBefore(folder);
 }

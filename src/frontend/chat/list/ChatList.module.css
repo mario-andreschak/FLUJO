@@ -395,9 +395,9 @@
 }
 
 .things {
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  flex: 1 0 100%;
+  min-width: 0;
+  margin: 0 -10px 4px;
 }
 
 .things a {

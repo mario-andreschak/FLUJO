@@ -203,7 +203,7 @@ it('asks before a backup changes anything: where it is from, where it goes, what
   expect(server.backups.map(({ id }) => id)).toEqual(['b1']);
 });
 
-it('puts everything back as it was, and says which chats stayed', async () => {
+it('puts everything back as it was, and says how much stayed', async () => {
   const restore = { success: true, status: 'complete' as const, selectionResults: { flows: { restored: 3, failed: 0 } } };
   const server = serve([job({ kind: 'restore', restore, undoUntil: Date.UTC(2027, 0, 24) })]);
   render(<BackupSettings />);
@@ -212,8 +212,8 @@ it('puts everything back as it was, and says which chats stayed', async () => {
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Undo' }));
   await shown();
   expect(server.calls.find(({ method }) => method === 'POST')).toMatchObject({ body: { undo: true } });
-  server.backups = [{ ...server.backups[0], state: 'finished', undoUntil: undefined, undone: { keptChats: 2 } }];
+  server.backups = [{ ...server.backups[0], state: 'finished', undoUntil: undefined, undone: { kept: 2 } }];
   await later();
-  expect(screen.getByText('Undone. Everything is as it was before. 2 chats stayed, because you went on with them.')).toBeInTheDocument();
+  expect(screen.getByText('Undone, except for 2 things you changed since.')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
 });

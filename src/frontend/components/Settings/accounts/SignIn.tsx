@@ -12,7 +12,7 @@ import { useReading } from '@/frontend/hooks/useReading';
 import { PASSWORD_MIN_LENGTH } from '@/shared/types/accountRules';
 import type { NetworkExposure } from '@/shared/types/storage';
 import { type Person } from './types';
-import { NoticeAlert, useAccountRequest } from './useAccountRequest';
+import { NoticeAlert, problemAt, useAccountRequest } from './useAccountRequest';
 
 function problemWith(password: string, repeat: string) {
   if (password.length < PASSWORD_MIN_LENGTH) return 'settings.users.passwordTooShort';
@@ -31,7 +31,7 @@ export function TurnOnForm({ reloadPage }: { reloadPage: () => void }) {
     event.preventDefault();
     const problem = problemWith(password, repeat);
     if (problem) {
-      setNotice({ severity: 'error', text: t(problem, { min: PASSWORD_MIN_LENGTH }) });
+      setNotice({ severity: 'error', text: t(problem, { min: PASSWORD_MIN_LENGTH }), field: 'password' });
       return;
     }
     const result = await send('/api/accounts/mode', 'POST', {
@@ -49,13 +49,13 @@ export function TurnOnForm({ reloadPage }: { reloadPage: () => void }) {
       <Typography>{t('settings.users.turnOn.warning')}</Typography>
       <Box component="form" onSubmit={submit} sx={{ display: 'flex', flexDirection: 'column', gap: 2, maxWidth: 480 }}>
         <Field label={t('settings.users.turnOn.name')} value={name} disabled={busy} autoComplete="username"
-          help={t('settings.users.nameHelp')}
+          help={t('settings.users.nameHelp')} error={problemAt(notice, 'signInName')}
           onChange={event => setName(event.target.value)} />
         <Field label={t('settings.users.displayName')} value={displayName} disabled={busy}
-          help={t('settings.users.turnOn.displayNameHelp')}
+          help={t('settings.users.turnOn.displayNameHelp')} error={problemAt(notice, 'name')}
           onChange={event => setDisplayName(event.target.value)} />
         <Field label={t('settings.users.password')} type="password" value={password} disabled={busy} autoComplete="new-password"
-          help={t('settings.users.passwordHelp', { min: PASSWORD_MIN_LENGTH })}
+          help={t('settings.users.passwordHelp', { min: PASSWORD_MIN_LENGTH })} error={problemAt(notice, 'password')}
           onChange={event => setPassword(event.target.value)} />
         <Field label={t('settings.users.turnOn.repeat')} type="password" value={repeat} disabled={busy} autoComplete="new-password"
           onChange={event => setRepeat(event.target.value)} />
@@ -116,7 +116,7 @@ function OwnPasswordForm() {
     event.preventDefault();
     const problem = problemWith(password, repeat);
     if (problem) {
-      setNotice({ severity: 'error', text: t(problem, { min: PASSWORD_MIN_LENGTH }) });
+      setNotice({ severity: 'error', text: t(problem, { min: PASSWORD_MIN_LENGTH }), field: 'password' });
       return;
     }
     const result = await send('/api/accounts/session', 'PATCH', { oldPassword, password });
@@ -132,7 +132,7 @@ function OwnPasswordForm() {
       <Field label={t('settings.encryption.currentPassword')} type="password" value={oldPassword} disabled={busy} autoComplete="current-password"
         onChange={event => setOldPassword(event.target.value)} />
       <Field label={t('settings.encryption.newPassword')} type="password" value={password} disabled={busy} autoComplete="new-password"
-        help={t('settings.users.passwordHelp', { min: PASSWORD_MIN_LENGTH })}
+        help={t('settings.users.passwordHelp', { min: PASSWORD_MIN_LENGTH })} error={problemAt(notice, 'password')}
         onChange={event => setPassword(event.target.value)} />
       <Field label={t('settings.users.turnOn.repeat')} type="password" value={repeat} disabled={busy} autoComplete="new-password"
         onChange={event => setRepeat(event.target.value)} />
