@@ -66,11 +66,12 @@ test('messages are switched on in Settings, and the phone stands in the list unt
 });
 
 test('a message is shown, replaced, taken back, and a touch opens its chat', async ({ page }) => {
+  // Nobody looks at the window: FLUJO takes the messages away as soon as somebody does.
+  await page.addInitScript(() => { document.hasFocus = () => false; });
   await page.goto(`${flujo.baseURL}/docs`);
   const worker = await workerOf(page);
   const send = await deliver(page);
   const note = { title: 'Trip to Rome', body: 'Needs you', navigate: `${flujo.baseURL}/settings?section=chatNotes`, tag: 'default/a', silent: true, app_badge: '1' };
-  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
   await send({ web_push: 8030, mutable: true, notification: note, waiting: 1 });
   await expect.poll(() => shown(page)).toEqual([{ title: 'Trip to Rome', body: 'Needs you', tag: 'default/a', silent: true }]);
   await send({ web_push: 8030, mutable: true, notification: { ...note, body: 'Finished' }, waiting: 0 });
