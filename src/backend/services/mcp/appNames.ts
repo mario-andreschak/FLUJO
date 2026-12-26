@@ -65,6 +65,10 @@ function renamedSince(apps: readonly NamedApp[], name: string, at: number): stri
 /** When an app got the name it has, as far as FLUJO knows. */
 export const namedAt = ({ formerNames, nameSince = 0 }: NamedApp): number => Math.max(nameSince, formerNames?.at(-1)?.until ?? 0);
 
+/** The last time an app got a name, also one that is deleted by now. */
+export const namesChangedAt = async (): Promise<number> =>
+  [...await savedApps(), ...(await deletedApps.checked()).values()].reduce((last, app) => Math.max(last, namedAt(app)), 0);
+
 const hadItsName = (app: NamedApp, at: number): boolean => namedAt(app) <= at;
 
 /**

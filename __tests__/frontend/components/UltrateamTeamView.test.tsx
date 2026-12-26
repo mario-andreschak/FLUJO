@@ -153,7 +153,7 @@ describe('the team view', () => {
     // A message to everyone is shown once, though the board keeps one row per recipient.
     expect(screen.getAllByText('Thanks, everyone.')).toHaveLength(1);
     expect(screen.queryByTestId('graph')).toBeNull();
-    await unfold('Who talked to whom');
+    await act(async () => unfold('Who talked to whom'));
     expect(await screen.findByTestId('graph')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
   });

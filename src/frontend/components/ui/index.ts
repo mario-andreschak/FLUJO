@@ -1,6 +1,8 @@
 export { default as AppFrame, MenuButton, useFrame } from './AppFrame';
 export { default as Sidebar, isPlainClick, useGoing } from './Sidebar';
 export { default as PageHead } from './PageHead';
+export { default as HeadSearch } from './HeadSearch';
+export { default as WayUp } from './WayUp';
 export { default as ListAndDetails, SIDE_BY_SIDE } from './ListAndDetails';
 export { default as DetailsHead } from './DetailsHead';
 export { default as Facts } from './Facts';

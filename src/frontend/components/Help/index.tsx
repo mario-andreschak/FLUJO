@@ -5,6 +5,7 @@ import { Box, Typography } from '@mui/material';
 import { useRouter } from 'next/navigation';
 import BugReportButton from '@/frontend/components/BugReport/BugReportButton';
 import { Fold, PageHead, QuietButton, Section } from '@/frontend/components/ui';
+import { HELP_PAGE } from '@/frontend/components/ui/pageMargins';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import AskHelper from './AskHelper';
@@ -32,7 +33,7 @@ export default function Help() {
   const origin = useBrowserValue(readOrigin, '');
   useOldAddresses();
   return (
-    <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 4, maxWidth: 760, mx: 'auto', px: { xs: 2, sm: 3.5 }, py: { xs: 2, sm: 2.5 } }}>
+    <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 4, ...HELP_PAGE }}>
       <PageHead title={t('help.title')} />
       <Section title={t('help.ask.title')} description={t('help.ask.text')} anchor="ask"><AskHelper /></Section>
       <Section title={t('help.guides')} anchor="guides">

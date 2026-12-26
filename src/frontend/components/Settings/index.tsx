@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
-import SearchRounded from '@mui/icons-material/SearchRounded';
-import { Box, InputAdornment, TextField, Typography } from '@mui/material';
-import { EmptyState, PageHead, QuietButton, Said, Section } from '@/frontend/components/ui';
+import { Box, Typography } from '@mui/material';
+import { EmptyState, HeadSearch, PageHead, QuietButton, Section } from '@/frontend/components/ui';
+import { SETTINGS_PAGE } from '@/frontend/components/ui/pageMargins';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { KnownAnswers, useReading } from '@/frontend/hooks/useReading';
@@ -87,33 +87,14 @@ function Groups() {
   const choice = { chosen: isSearching ? undefined : group, onChoose: choose };
 
   return (
-    <Box sx={{ containerType: 'inline-size', maxWidth: 1040, mx: 'auto', px: { xs: 2, sm: 3.5 }, py: { xs: 2, sm: 2.5 } }}>
-      <PageHead
-        title={t('settings.title')}
-        action={(
-          <ForOneself>
-            <TextField
-              type="search"
-              value={typed}
-              onChange={({ target }) => setTyped(target.value)}
-              onKeyDown={({ key }) => { if (key === 'Escape') setTyped(''); }}
-              placeholder={t('settings.search')}
-              slotProps={{
-                htmlInput: { 'aria-label': t('settings.search') },
-                input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> },
-              }}
-              sx={{ width: { xs: 'calc(100vw - 32px)', sm: 240 }, maxWidth: '100%' }}
-            />
-          </ForOneself>
-        )}
-      />
+    <Box sx={{ containerType: 'inline-size', ...SETTINGS_PAGE }}>
+      <PageHead title={t('settings.title')} action={<HeadSearch label={t('settings.search')} typed={typed} onTyped={setTyped} says={status} />} />
       <Box sx={{ display: 'grid', gap: 2.5, mt: 2.5, minWidth: 0, [BESIDE]: { gridTemplateColumns: '208px minmax(0, 1fr)', gap: 0 } }}>
         <Box sx={{ display: 'none', [BESIDE]: { display: 'block', pr: 1.5, borderRight: 1, borderColor: 'divider' } }}>
           <Box sx={{ position: 'sticky', top: 'calc(var(--page-top) + 16px)' }}><GroupList {...choice} /></Box>
         </Box>
         <Box sx={{ [BESIDE]: { display: 'none' } }}><GroupSelect {...choice} /></Box>
         <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', alignContent: 'start', gap: 4, minWidth: 0, minHeight: 320, [BESIDE]: { pl: 4 } }}>
-          <Said>{status}</Said>
           {status && (isLoading || shown.length > 0) && <Typography aria-hidden color="textSecondary">{status}</Typography>}
           {!isLoading && shown.map(({ id, title, description, Component, isPersonal, needs }) => (
             <Section key={id} title={t(title)} description={description && t(description)} anchor={id}>

@@ -1,7 +1,8 @@
 /** What a copy calls a key is English on its way; every name `copyShape.ts` can give has words in the person's language (#1917). */
 import { shapeModel, shapeServer } from '@/backend/services/fleet/copyShape';
 import { secretWords } from '@/frontend/components/Fleet/secretWords';
-import { translate, type Translator } from '@/frontend/i18n/core';
+import type { Translator } from '@/frontend/i18n/core';
+import { translate } from '@/frontend/i18n/messages';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { Model } from '@/shared/types/model';
 
