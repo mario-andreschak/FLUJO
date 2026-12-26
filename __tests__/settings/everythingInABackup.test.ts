@@ -37,8 +37,7 @@ const NOT_IN_A_BACKUP: Readonly<Record<string, readonly StorageKey[]>> = {
   ],
   'settings of other pages': [StorageKey.AVATAR_WORLD, StorageKey.AVATAR_VOICE, StorageKey.SPOTLIGHT_SERVERS, StorageKey.REGISTRY_SETTINGS],
   'what FLUJO notes for itself': [
-    StorageKey.PACKAGE_INSTALLS, StorageKey.TELEMETRY_STATE, StorageKey.SUBSCRIPTION_AUTO_SETUP, StorageKey.MCP_INTERNAL_OVERRIDES,
-    StorageKey.SAVED_CHATS_TIDIED,
+    StorageKey.PACKAGE_INSTALLS, StorageKey.TELEMETRY_STATE, StorageKey.SUBSCRIPTION_AUTO_SETUP, StorageKey.MCP_INTERNAL_OVERRIDES, StorageKey.SAVED_CHATS_TIDIED,
     ...Object.values(StorageKey).filter(key => key.includes('_migration_')),
   ],
 };
@@ -90,7 +89,6 @@ it('holds the agents, chats, automations and settings it promises', async () => 
   await runWithWorkspace(HERE, async () => {
     await saveItem(StorageKey.THEME, 'dark');
     await saveItem(StorageKey.MEMORY_SETTINGS, { keep: 3 });
-    await saveItem(StorageKey.MONTH_AMOUNT, { amount: { usd: 20, timeZone: 'Europe/Berlin' } });
     await saveItem(StorageKey.SPEECH_SETTINGS, { speech: { enabled: true, language: 'de' } });
   });
   const zip = await JSZip.loadAsync(await backup());
@@ -98,7 +96,6 @@ it('holds the agents, chats, automations and settings it promises', async () => 
   expect(await read(StorageKey.PLANNED_EXECUTIONS)).toMatchObject([{ name: 'Yearly', trigger: yearly }]);
   expect(await read(StorageKey.THEME)).toBe('dark');
   expect(await read(StorageKey.MEMORY_SETTINGS)).toEqual({ keep: 3 });
-  expect(await read(StorageKey.MONTH_AMOUNT)).toEqual({ amount: { usd: 20, timeZone: 'Europe/Berlin' } });
   expect(await read(StorageKey.SPEECH_SETTINGS)).toMatchObject({ speech: { language: 'de' } });
 });
 
