@@ -17,7 +17,7 @@ import {
 } from '@/backend/services/accounts/access';
 import { recordWorkspaceCreated } from '@/backend/services/accounts/admin';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
-import type { WorkspaceRight } from '@/shared/types/accounts';
+import type { AccountsFile, WorkspaceOwnerName, WorkspaceRight } from '@/shared/types/accounts';
 import { mutationErrorResponse, signedInPerson, waitForLayout, workspaceChangeRefused, type SignedIn } from './_access';
 
 // FLUJO_INSTALLATION_WIDE_ROUTE: discovers and manages workspace namespaces.
@@ -31,8 +31,17 @@ async function requestBody(request: Request): Promise<Record<string, unknown> | 
     : null;
 }
 
+function ownerName({ workspaces, users, teams }: AccountsFile, me: string, workspace: string): WorkspaceOwnerName | undefined {
+  const owner = Object.hasOwn(workspaces, workspace) ? workspaces[workspace] : undefined;
+  const name = owner?.ownerType === 'team'
+    ? teams.find(({ id }) => id === owner.ownerId)?.name
+    : users.find(({ id }) => id === owner?.ownerId)?.displayName;
+  if (!owner || name === undefined) return undefined;
+  return { kind: owner.ownerType === 'team' ? 'team' : owner.ownerId === me ? 'me' : 'person', id: owner.ownerId, name };
+}
+
 /** Only the workspaces this person may open. Unknown and forbidden names look the same. */
-async function visibleWorkspaces(request: Request | undefined, person: SignedIn | null): Promise<(WorkspaceInfo & { may?: WorkspaceRight[] })[]> {
+async function visibleWorkspaces(request: Request | undefined, person: SignedIn | null): Promise<(WorkspaceInfo & { may?: WorkspaceRight[]; owner?: WorkspaceOwnerName })[]> {
   const workspaces = await listWorkspaces();
   if (!person) return workspaces;
   const current = await signedInPerson(request);
@@ -45,7 +54,9 @@ async function visibleWorkspaces(request: Request | undefined, person: SignedIn 
     ...(current.user.role === 'admin' ? ['installation' as const] : []),
   ];
   return workspaces.filter(workspace => allowed.has(workspace.name)).map(workspace => ({
-    ...workspace, may: [...workspaceActions(current.accounts, current.user, workspace.name), ...elsewhere],
+    ...workspace,
+    may: [...workspaceActions(current.accounts, current.user, workspace.name), ...elsewhere],
+    owner: ownerName(current.accounts, current.user.id, workspace.name),
   }));
 }
 
@@ -150,7 +161,7 @@ export async function DELETE(request: Request) {
     const refused = workspaceChangeRefused(person, body.name, false);
     if (refused) return refused;
     const name = body.name as string;
-    await deleteWorkspace(name);
+    await deleteWorkspace(name, person?.user.id);
     return NextResponse.json({ deleted: name, workspaces: await visibleWorkspaces(request, person) });
   } catch (error) {
     return mutationErrorResponse(error, 'delete');

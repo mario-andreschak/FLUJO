@@ -1,7 +1,8 @@
 import { distinctTeamNames } from '@/utils/shared/distinctNames';
 import { randomBytes } from 'node:crypto';
+import { z } from 'zod';
 import {
-  TEAM_ROLES,
+  TEAM_ROLES, teamMemberSchema, workspaceNameSchema,
   type AccountTeam, type AccountUser, type AccountsFile, type TeamMemberState, type TeamRole,
 } from '@/shared/types/accounts';
 import { mayManageAccounts, mayManageTeam } from './access';
@@ -168,7 +169,14 @@ export interface CreateTeamInput {
   readonly name?: unknown;
   /** The first owner. Defaults to nobody; an admin can manage the team anyway. */
   readonly ownerUserId?: unknown;
+  /** A team that comes back, with the people and workspaces it had. */
+  readonly again?: unknown;
 }
+
+const teamAgainSchema = z.object({
+  members: z.array(teamMemberSchema.pick({ userId: true, role: true, state: true })),
+  workspaces: z.array(workspaceNameSchema),
+});
 
 /** Make a team. Admins only. */
 export async function createTeam(input: CreateTeamInput, actor: AccountUser, now = Date.now()): Promise<PublicTeam> {
@@ -179,11 +187,19 @@ export async function createTeam(input: CreateTeamInput, actor: AccountUser, now
   if (ownerId && !accounts.users.some(user => user.id === ownerId && !user.disabled)) {
     throw new AccountInputError('No such person.', 404);
   }
+  const again = input.again === undefined ? undefined : teamAgainSchema.safeParse(input.again);
+  if (again?.success === false) throw new AccountInputError('Say who was in the team and which workspaces it had.');
+  const isHere = (id: string) => accounts.users.some(user => user.id === id);
   const team: AccountTeam = {
     id: newTeamId(), name, generation: 1, createdAt: now,
-    members: ownerId ? [{ userId: ownerId, role: 'owner', state: 'member' }] : [],
+    members: again?.data.members.filter(({ userId }) => isHere(userId))
+      ?? (ownerId ? [{ userId: ownerId, role: 'owner', state: 'member' }] : []),
   };
-  const next = await write(current => ({ ...current, teams: [...current.teams, team] }));
+  const next = await write(current => {
+    const back = again?.data.workspaces.filter(workspace => Object.hasOwn(current.workspaces, workspace)) ?? [];
+    const owned = Object.fromEntries(back.map(workspace => [workspace, { ownerType: 'team' as const, ownerId: team.id, assignedAt: now }]));
+    return { ...current, teams: [...current.teams, team], workspaces: { ...current.workspaces, ...owned } };
+  });
   await appendAudit({ action: 'team-created', actorUserId: actor.id, target: { type: 'team', id: team.id } });
   if (ownerId) {
     await appendAudit({ action: 'member-added', actorUserId: actor.id, target: { type: 'team', id: team.id },
@@ -204,17 +220,17 @@ export async function renameTeam(teamId: unknown, name: unknown, actor: AccountU
   return publicTeam(next, next.teams.find(candidate => candidate.id === team.id)!, actor);
 }
 
-/** Delete a team. Admins only, and only once it owns no workspace (they would become unreachable). */
-export async function deleteTeam(teamId: unknown, actor: AccountUser): Promise<void> {
+/** Delete a team. Admins only. Its workspaces go to `heirId`, or else to whoever deletes it. */
+export async function deleteTeam(teamId: unknown, actor: AccountUser, heirId: unknown = actor.id, now = Date.now()): Promise<void> {
   const accounts = await enabledAccounts();
   if (!mayManageAccounts(actor)) throw new AccountInputError('Only an admin can delete a team.', 403);
   const team = teamOf(accounts, teamId);
   await write(current => {
-    const owned = teamWorkspaces(current, team.id);
-    if (owned.length > 0) {
-      throw new AccountInputError(`This team still owns ${owned.join(', ')}. Give those workspaces to someone else first.`, 409);
-    }
-    return { ...current, teams: current.teams.filter(other => other.id !== team.id) };
+    const heir = current.users.find(user => user.id === heirId);
+    if (!heir) throw new AccountInputError('No such person.', 404);
+    const given = Object.fromEntries(teamWorkspaces(current, team.id)
+      .map(name => [name, { ownerType: 'user' as const, ownerId: heir.id, assignedAt: now }]));
+    return { ...current, teams: current.teams.filter(other => other.id !== team.id), workspaces: { ...current.workspaces, ...given } };
   });
   await appendAudit({ action: 'team-deleted', actorUserId: actor.id, target: { type: 'team', id: team.id } });
 }
@@ -255,7 +271,7 @@ export async function changeMember(teamId: unknown, change: MemberChange, actor:
         if (person.disabled) throw new AccountInputError('That person is turned off. Turn them on first.', 409);
         const role = cleanRole(change.role, 'member');
         const state: TeamMemberState = change.invite === true ? 'invited' : 'member';
-        members.push({ userId, role, state });
+        members.push({ userId, role, state, ...(state === 'invited' ? { invitedBy: actor.id } : {}) });
         audits.push({ action: 'member-added', actorUserId: actor.id, target: { type: 'team', id: team.id }, detail: { userId, role, state } });
       } else {
         const role = cleanRole(change.role, existing.role);
@@ -289,7 +305,7 @@ export async function answerInvite(teamId: unknown, accept: boolean, person: Acc
     teams: current.teams.map(candidate => candidate.id !== team.id ? candidate : {
       ...candidate,
       members: candidate.members.map(member => member.userId === person.id && member.state === 'invited'
-        ? { ...member, state: accept ? 'member' as const : 'removed' as const }
+        ? { userId: member.userId, role: member.role, state: accept ? 'member' as const : 'removed' as const }
         : member),
     }),
   }));

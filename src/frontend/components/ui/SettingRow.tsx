@@ -39,7 +39,7 @@ export default function SettingRow({ label, description, children }: SettingRowP
         borderTop: 1,
         borderColor: 'divider',
         '&:first-of-type': { borderTop: 0 },
-        ...(isSought ? { bgcolor: 'action.selected', boxShadow: theme => `-12px 0 0 ${theme.palette.action.selected}, 12px 0 0 ${theme.palette.action.selected}` } : {}),
+        ...(isSought ? { bgcolor: 'action.selected', mx: -1.5, px: 1.5 } : {}),
       }}
     >
       <Box sx={{ minWidth: 0, flex: '1 1 220px', overflowWrap: 'anywhere' }}>

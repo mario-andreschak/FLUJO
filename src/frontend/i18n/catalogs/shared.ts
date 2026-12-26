@@ -42,6 +42,7 @@ export const sharedMessageRows = {
   'changeHistory.action.deleted': ['Deleted it', 'Lo eliminó', 'Gelöscht', 'L’a supprimé', 'L’ha eliminato', 'Excluiu', '删除了它'],
   'changeHistory.action.copiedIn': ['Copied it in from another workspace', 'Lo copió desde otro espacio de trabajo', 'Aus einem anderen Arbeitsbereich kopiert', 'L’a copié depuis un autre espace de travail', 'L’ha copiato da un altro spazio di lavoro', 'Copiou de outro espaço de trabalho', '从另一个工作区复制进来'],
   'common.close': ['Close', 'Cerrar', 'Schließen', 'Fermer', 'Chiudi', 'Fechar', '关闭'],
+  'common.save': ['Save', 'Guardar', 'Speichern', 'Enregistrer', 'Salva', 'Salvar', '保存'],
   'common.create': ['Create', 'Crear', 'Erstellen', 'Créer', 'Crea', 'Criar', '创建'],
   'common.loading': ['Loading…', 'Cargando…', 'Wird geladen…', 'Chargement…', 'Caricamento…', 'Carregando…', '正在加载…'],
   'common.search': ['Search…', 'Buscar…', 'Suchen…', 'Rechercher…', 'Cerca…', 'Pesquisar…', '搜索…'],

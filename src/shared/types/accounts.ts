@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { TEAM_ROLES } from './accountRules';
+import { TEAM_ROLES, USER_NAME_PATTERN } from './accountRules';
 
-export { HOST_ACCESS_REQUIRED, PASSWORD_MIN_LENGTH, TEAM_ROLES, type TeamRole } from './accountRules';
+export { HOST_ACCESS_REQUIRED, PASSWORD_MIN_LENGTH, TEAM_ROLES, USER_NAME_PATTERN, type TeamRole } from './accountRules';
 
 /**
  * Multi-user accounts: the stored data format and the shared vocabulary (#573).
@@ -59,6 +59,12 @@ export type TeamMemberState = typeof TEAM_MEMBER_STATES[number];
  */
 export const WORKSPACE_ACTIONS = ['read', 'edit', 'run', 'admin'] as const;
 export type WorkspaceAction = typeof WORKSPACE_ACTIONS[number];
+export interface WorkspaceOwnerName {
+  kind: 'me' | 'person' | 'team';
+  id: string;
+  name: string;
+}
+
 /** What a person may do from a workspace: its own actions, use the computer FLUJO runs on, change the whole installation. */
 export type WorkspaceRight = WorkspaceAction | 'host' | 'installation';
 
@@ -100,8 +106,6 @@ export const TEAM_ID_PATTERN = /^t_[A-Za-z0-9_-]{16,64}$/;
 /** Same rule as owner credential ids, so copied owner tokens keep their id. */
 export const TOKEN_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 export const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
-/** Sign-in name: lower case, no spaces. Unique ignoring case. */
-export const USER_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 /** Same rule as `WORKSPACE_NAME_PATTERN` in `src/utils/workspace.ts`. */
 export const WORKSPACE_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const WINDOWS_RESERVED_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
@@ -153,8 +157,7 @@ export const workspaceNameSchema = z.string().regex(WORKSPACE_NAME_PATTERN)
   .refine(value => !WINDOWS_RESERVED_NAME.test(value), 'Reserved workspace name');
 
 /**
- * A person. Never deleted, only disabled, so ownership and the audit trail keep
- * pointing at someone. `generation` goes up when the password changes or the
+ * A person. `generation` goes up when the password changes or the
  * person is disabled; sessions made under an older generation stop working.
  */
 export const accountUserSchema = z.object({
@@ -175,6 +178,8 @@ export const teamMemberSchema = z.object({
   userId,
   role: z.enum(TEAM_ROLES),
   state: z.enum(TEAM_MEMBER_STATES),
+  /** Who asked them to come in, while they have not answered. */
+  invitedBy: userId.optional(),
 }).strict();
 
 /**
@@ -306,7 +311,7 @@ export type SessionsFile = z.infer<typeof sessionsFileSchema>;
 export const AUDIT_ACTIONS = [
   'mode-enabled', 'mode-disabled',
   'sign-in', 'sign-in-failed', 'sign-out',
-  'user-added', 'user-changed', 'user-disabled', 'user-enabled', 'password-changed',
+  'user-added', 'user-changed', 'user-disabled', 'user-enabled', 'user-removed', 'password-changed',
   'token-issued', 'token-revoked',
   'team-created', 'team-changed', 'team-deleted', 'member-added', 'member-changed', 'member-removed',
   'workspace-owner-changed',

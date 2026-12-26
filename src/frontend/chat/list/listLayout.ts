@@ -52,7 +52,7 @@ export function heldHelpers(shown: OpenHelpers, next: OpenHelpers): OpenHelpers 
 }
 
 export function layoutOf(
-  entries: readonly ListEntry[], openHelpers: OpenHelpers, openRuns: ReadonlySet<string>, heights: ListHeights,
+  entries: readonly ListEntry[], openHelpers: OpenHelpers, openRuns: ReadonlySet<string>, heights: ListHeights, needsYouIsNamed = false,
 ): ListLayout {
   const rows: PlacedRow[] = [];
   const groups: PlacedGroup[] = [];
@@ -73,7 +73,7 @@ export function layoutOf(
   for (const { group, ...entry } of entries) {
     if (groups.at(-1)?.group.key !== group.key) {
       groups.push({ group, top, height: 0, first: rows.length, end: rows.length, chats: 0, own: 0 });
-      top += heights.heading;
+      if (group.key !== 'needs-you' || !needsYouIsNamed) top += heights.heading;
     }
     place(entry);
     placeHelpers(openHelpers.get(entry.id) ?? [], entry.id, 1);

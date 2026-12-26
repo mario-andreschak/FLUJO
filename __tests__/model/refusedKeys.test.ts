@@ -12,6 +12,7 @@ import { StorageKey } from '@/shared/types/storage';
 import { loadItem } from '@/utils/storage/backend';
 import { getWorkspaceDir } from '@/utils/workspace';
 import { useTemporaryDataDir } from '../accounts/helpers';
+import { waitUntil } from '../helpers/waitFor';
 
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => null, isLocked: async () => false }));
 
@@ -86,7 +87,3 @@ it('saves neither the key among the refusals nor the refusal among the AIs', asy
   await modelService.updateModel(await listed());
   expect(JSON.stringify(await loadItem(StorageKey.MODELS, []))).not.toContain('keyRefused');
 });
-
-async function waitUntil(isSo: () => Promise<boolean>): Promise<void> {
-  while (!await isSo()) await new Promise(next => { setTimeout(next, 10); });
-}

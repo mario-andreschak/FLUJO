@@ -4,7 +4,9 @@ import {
   ACCOUNTS_SCHEMA_VERSION, ACCOUNT_TOKEN_SCOPES, INSTALLATION_ROLES, USER_NAME_PATTERN, WORKSPACE_NAME_PATTERN,
   type AccountApiToken, type AccountTokenScope, type AccountUser, type AccountsFile, type InstallationRole,
 } from '@/shared/types/accounts';
+import { signInNameFrom } from '@/shared/types/accountRules';
 import { createLogger } from '@/utils/logger';
+import { DEFAULT_WORKSPACE } from '@/utils/workspace';
 import type { OwnerPolicy } from '@/backend/services/security/ownerCredentials';
 import { mayManageAccounts, mayTransferWorkspace } from './access';
 import { hashPassword, passwordProblem } from './passwords';
@@ -70,7 +72,7 @@ function newUserId(): string {
 }
 
 function cleanName(value: unknown): string {
-  const name = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  const name = typeof value === 'string' ? signInNameFrom(value) : '';
   if (!USER_NAME_PATTERN.test(name)) {
     throw new AccountInputError('Use a sign-in name of 1 to 64 lower-case letters, digits, dots, dashes or underscores, starting with a letter or digit.');
   }
@@ -191,12 +193,14 @@ export interface AddUserInput {
   readonly password?: unknown;
   readonly role?: unknown;
   readonly hostAccess?: unknown;
+  /** The team they are in from the start. */
+  readonly teamId?: unknown;
 }
 
 export async function addUser(input: AddUserInput, actorUserId: string | null, now = Date.now()): Promise<PublicUser> {
   await enabledAccounts();
   const name = cleanName(input.name);
-  const displayName = cleanDisplayName(input.displayName, name);
+  const displayName = cleanDisplayName(input.displayName, String(input.name).trim());
   const role: InstallationRole = INSTALLATION_ROLES.includes(input.role as InstallationRole) ? input.role as InstallationRole : 'member';
   const passwordHash = await hashPassword(checkPassword(input.password, [name, displayName]));
   const user: AccountUser = {
@@ -205,13 +209,20 @@ export async function addUser(input: AddUserInput, actorUserId: string | null, n
   };
   await write(current => {
     if (current!.users.some(existing => existing.name === name)) throw new AccountInputError('That sign-in name is already taken.', 409);
-    return { ...current!, users: [...current!.users, user] };
+    const { teamId } = input;
+    if (typeof teamId === 'string' && !current!.teams.some(team => team.id === teamId)) throw new AccountInputError('No such team.', 404);
+    const teams = current!.teams.map(team => team.id === teamId
+      ? { ...team, members: [...team.members, { userId: user.id, role: 'member' as const, state: 'member' as const }] } : team);
+    return { ...current!, teams, users: [...current!.users, user] };
   });
-  await appendAudit({ action: 'user-added', actorUserId, target: { type: 'user', id: user.id }, detail: { role } });
+  await appendAudit({ action: 'user-added', actorUserId, target: { type: 'user', id: user.id },
+    detail: { role, ...(typeof input.teamId === 'string' ? { teamId: input.teamId } : {}) } });
   return publicUser(user);
 }
 
 export interface UserChange {
+  /** What they sign in with. */
+  readonly name?: unknown;
   readonly disabled?: unknown;
   readonly role?: unknown;
   readonly hostAccess?: unknown;
@@ -252,6 +263,11 @@ export async function changeUser(userId: string, change: UserChange, actorUserId
         audits.push({ action: 'user-changed', actorUserId, target: { type: 'user', id: userId }, detail: { hostAccess: next.hostAccess } });
       }
       if (change.displayName !== undefined) next.displayName = cleanDisplayName(change.displayName, user.displayName);
+      if (change.name !== undefined && cleanName(change.name) !== user.name) {
+        next.name = cleanName(change.name);
+        if (current!.users.some(other => other.name === next.name)) throw new AccountInputError('That sign-in name is already taken.', 409);
+        audits.push({ action: 'user-changed', actorUserId, target: { type: 'user', id: userId }, detail: { name: next.name } });
+      }
       if (passwordHash) {
         next.passwordHash = passwordHash;
         next.generation += 1;
@@ -265,6 +281,36 @@ export async function changeUser(userId: string, change: UserChange, actorUserId
   if (updated && updated.generation !== existing.generation) await endSessionsForUser(userId);
   for (const audit of audits) await appendAudit(audit);
   return publicUser(updated!);
+}
+
+/**
+ * Takes a person off the list for good. Their own workspaces, with everything in them, belong to `heir` from then on;
+ * with `deletesWorkspaces` these go into the trash of that person. Their sign-ins and tokens end.
+ */
+export async function removeUser(userId: string, heir: AccountUser, deletesWorkspaces: boolean, now = Date.now()): Promise<void> {
+  if (userId === heir.id) throw new AccountInputError('Somebody else has to take you off the list.', 409);
+  let theirs: string[] = [];
+  let removed = '';
+  await write(current => {
+    const person = current!.users.find(user => user.id === userId);
+    if (!person) throw new AccountInputError('No such person.', 404);
+    removed = person.name;
+    theirs = Object.entries(current!.workspaces).filter(([, owner]) => owner.ownerType === 'user' && owner.ownerId === userId).map(([name]) => name);
+    const own = Object.fromEntries(theirs.map(name => [name, { ownerType: 'user' as const, ownerId: heir.id, assignedAt: now }]));
+    return {
+      ...current!,
+      users: current!.users.filter(user => user.id !== userId),
+      teams: current!.teams.map(team => team.members.some(member => member.userId === userId)
+        ? { ...team, generation: team.generation + 1, members: team.members.filter(member => member.userId !== userId) } : team),
+      workspaces: { ...current!.workspaces, ...own },
+      apiTokens: current!.apiTokens.filter(token => token.userId !== userId),
+    };
+  });
+  await endSessionsForUser(userId);
+  await appendAudit({ action: 'user-removed', actorUserId: heir.id, target: { type: 'user', id: userId }, detail: { name: removed, workspaces: theirs.length, deletesWorkspaces } });
+  if (!deletesWorkspaces) return;
+  const { deleteWorkspace } = await import('@/backend/services/workspace/workspaceDeletion');
+  for (const name of theirs) if (name !== DEFAULT_WORKSPACE) await deleteWorkspace(name, heir.id);
 }
 
 /** Store a new hash for a person after a successful sign-in with older hash settings. */

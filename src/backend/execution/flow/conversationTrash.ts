@@ -24,7 +24,6 @@ import { flushConversationLogForRead } from './conversationLog';
 import { forgetConversationMarks } from './conversationMarks';
 import { getConversationStates } from './conversationStateRegistry';
 import { isConversationPublicationError, publishConversation } from './conversationPublication';
-import { getConversationStates } from './conversationStateRegistry';
 import { inModelTurnQueue } from './modelTurnArchive';
 import { summarizeConversation } from './summarizeConversation';
 import type { SharedState } from './types';

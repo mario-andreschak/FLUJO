@@ -21,7 +21,7 @@ import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 import {
   endWorkspaceRetention, listDeletedWorkspaces, markWorkspaceDeleted, removeWorkspace, runWithWorkspace, unmarkWorkspaceDeleted, workspaceDeletedAt,
 } from '@/utils/workspace';
-import { tellChange } from '@/utils/workspaceChanges';
+import { tellChange, tellChangeEverywhere } from '@/utils/workspaceChanges';
 
 const log = createLogger('backend/services/workspace/workspaceDeletion');
 
@@ -66,9 +66,10 @@ async function layToRest(workspace: string): Promise<void> {
   ]);
 }
 
-/** Deletes a workspace at once. What works in it stops meanwhile, and its folder stays until its time is over. */
-export async function deleteWorkspace(workspace: string): Promise<void> {
-  await markWorkspaceDeleted(workspace);
+/** Deletes a workspace at once. What works in it stops meanwhile, and its folder stays until its time is over. `by` is the person who does it. */
+export async function deleteWorkspace(workspace: string, by?: string): Promise<void> {
+  await markWorkspaceDeleted(workspace, Date.now(), by);
+  if (by) tellChangeEverywhere('people');
   runWithWorkspace(workspace, tellItsPages);
   void oneAfterTheOther(line, workspace, () => runWithWorkspace(workspace, () => layToRest(workspace)));
 }
@@ -91,10 +92,10 @@ export function restoreWorkspace(workspace: string): Promise<void> {
 }
 
 /** What can still be brought back, the newest first. */
-export async function deletedWorkspaces(now = Date.now()): Promise<TrashEntry[]> {
+export async function deletedWorkspaces(now = Date.now()): Promise<(TrashEntry & { deletedBy?: string })[]> {
   return (await listDeletedWorkspaces())
-    .map(({ name, title, deletedAt }) => ({
-      id: `workspace~${name}`, kind: 'workspace', itemId: name, label: title ?? name, deletedAt, expiresAt: deletedAt + TRASH_RETENTION_MS,
+    .map(({ name, title, deletedAt, deletedBy }) => ({
+      id: `workspace~${name}`, kind: 'workspace' as const, itemId: name, deletedBy, label: title ?? name, deletedAt, expiresAt: deletedAt + TRASH_RETENTION_MS,
     }))
     .filter(({ expiresAt }) => expiresAt > now)
     .sort((left, right) => right.deletedAt - left.deletedAt);

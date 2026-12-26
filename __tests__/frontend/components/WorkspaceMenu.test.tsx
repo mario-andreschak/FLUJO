@@ -8,13 +8,14 @@ const createWorkspace = jest.fn(async (_name: string) => undefined);
 const editWorkspace = jest.fn(async (_name: string, _change: { title?: string; roots?: string[] }) => undefined);
 const removeWorkspace = jest.fn(async (_name: string) => undefined);
 let mockMay: string[] | undefined;
+let mockOwner: object | undefined;
 const readAgain = jest.fn(async () => undefined);
 
 jest.mock('@/frontend/hooks/useWorkspaces', () => ({
   useWorkspaces: () => ({
     workspaces: [
       { name: 'default-workspace', color: '#6656E8', isDefault: true, roots: [] },
-      { name: 'research', color: '#10A8C3', isDefault: false, roots: ['/projects/research', '/projects/notes'], may: mockMay },
+      { name: 'research', color: '#10A8C3', isDefault: false, roots: ['/projects/research', '/projects/notes'], may: mockMay, owner: mockOwner },
       { name: 'research-2', title: 'research', color: '#10A8C4', isDefault: false, roots: [] },
     ],
     selected: 'research',
@@ -43,6 +44,7 @@ describe('the menu of the workspaces', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockMay = undefined;
+    mockOwner = undefined;
   });
 
   it('offers a new name and deleting only to a person who may do it there', () => {
@@ -51,6 +53,23 @@ describe('the menu of the workspaces', () => {
     expect(screen.getByRole('button', { name: 'Name and folders: research (research-2)' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Name and folders: research' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete: research' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [{ kind: 'me', id: 'u1', name: 'Mario' }, 'Only you', undefined],
+    [{ kind: 'person', id: 'u2', name: 'Eva' }, 'Only Eva', 'It belongs to Eva, with everything inside. Eva is told, and it can be brought back for 30 days.'],
+    [{ kind: 'team', id: 't1', name: 'office' }, 'Team office', 'It belongs to the team office, with everything inside. Nobody there can open it then. It can be brought back for 30 days.'],
+  ])('says whose a workspace is, and asks before the one of somebody else is deleted', async (owner, whose, question) => {
+    mockOwner = owner;
+    openMenu();
+    expect(within(screen.getByRole('list', { name: 'Workspaces' })).getAllByRole('listitem')[1]).toHaveTextContent(`research${whose}`);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete: research' }));
+    if (question) {
+      expect(await screen.findByRole('dialog', { name: 'Delete research?' })).toHaveTextContent(question);
+      expect(removeWorkspace).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    }
+    await waitFor(() => expect(removeWorkspace).toHaveBeenCalledWith('research'));
   });
 
   it('calls the first one by a name people understand, tells equal names apart and never offers to delete the first', () => {

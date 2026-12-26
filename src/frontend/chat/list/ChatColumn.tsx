@@ -3,6 +3,8 @@ import { useCallback, useRef, useState } from 'react';
 import { useForkRef } from '@mui/material/utils';
 import { isPlainClick, QuietButton, Sidebar, useFrame } from '@/frontend/components/ui';
 import { ComingInLine } from '@/frontend/components/BringIn/ComingInLine';
+import { useMyPeopleNews } from '@/frontend/access/PeopleNews';
+import { useWorkspaces } from '@/frontend/hooks/useWorkspaces';
 import WorkspaceMenu from '@/frontend/components/WorkspaceMenu';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useChatStore } from '../store/react';
@@ -10,6 +12,7 @@ import { ChatRows } from './ChatRows';
 import { ChoosingBar } from './ChoosingBar';
 import { ListHead, ListRail } from './ListHead';
 import { FoundNote, ListProblems } from './ListNotes';
+import { NeedsYouNews } from './NeedsYouNews';
 import { ListQuestions } from './ListQuestions';
 import type { ListView } from './listView';
 import { RowMenu, type RowMenuPlace } from './RowMenu';
@@ -36,6 +39,9 @@ export function ChatColumn({ view, ...place }: ChatColumnProps) {
     .some(id => id !== undefined && (order.includes(id) || rows.get(id)?.parentConversationId)));
   const shown = useShownChats(view, pointer.isHere || isAtWork, place.openedChat);
   if (renaming !== undefined && !shown.known.includes(renaming)) setRenaming(undefined);
+  const people = useMyPeopleNews();
+  const { select } = useWorkspaces();
+  const hasNews = view.isWhole && (people.count > 0 || people.joined !== undefined);
   const choosing = useChoosing(shown.ids, shown.known);
   const goTo: ListPlace['onOpen'] = (chatId, message) => {
     if (chatId === undefined) {
@@ -108,6 +114,7 @@ export function ChatColumn({ view, ...place }: ChatColumnProps) {
             ref={regionRef}
           >
             <FoundNote view={view} />
+            {hasNews && <NeedsYouNews people={people} onOpen={select} onPutAway={actions.putAway} />}
             {isOverPage && hasOpened && shown.isWhole && !isOpenedWanted && (
               <QuietButton className={styles.toOpened} onClick={() => setOpenedWanted(true)}>{t('chat.list.showOpened')}</QuietButton>
             )}
@@ -140,6 +147,7 @@ export function ChatColumn({ view, ...place }: ChatColumnProps) {
               onPutAway={actions.putAway}
               onChooseAll={() => void actions.everyChat().then(choosing.chooseAll)}
               loadAll={view.by !== 'day'}
+              needsYouIsNamed={hasNews}
               hasFocus={focus.isHere}
             />
           </section>

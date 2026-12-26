@@ -1,5 +1,6 @@
 import { flowService } from '@/backend/services/flow';
-import { mcpService } from '@/backend/services/mcp';
+import { deleteFlowAndMoveUses } from '@/backend/services/flow/flowDeletion';
+import { deleteMcpServerAndMoveUses } from '@/backend/services/mcp/serverDeletion';
 import { putServerConfigs } from '@/backend/services/mcp/serverConfigRestore';
 import { modelService } from '@/backend/services/model';
 import { putModels } from '@/backend/services/model/restoredModels';
@@ -29,6 +30,12 @@ const byId = (items: readonly { id: string }[]): Records => Object.fromEntries(i
 const idsIn = (stored: unknown) => (Array.isArray(stored) ? stored : []).flatMap(item => isRecord(item) && typeof item.id === 'string' ? [item.id] : []);
 const namesIn = (stored: unknown) => isRecord(stored) ? Object.keys(stored) : [];
 
+function isGone(outcome: { status: string; error?: string }): void {
+  if (outcome.status !== 'deleted' && outcome.status !== 'not-found') throw new Error(outcome.error ?? outcome.status);
+}
+
+const isModel = (item: unknown): item is Model => isRecord(item) && typeof item.name === 'string';
+
 const wholeItems = (keys: readonly StorageKey[]): Kind => ({
   inBackup: (_stored, key) => [key],
   read: async () => Object.fromEntries((await Promise.all(keys.map(async key => [key, await loadItemForBackup<unknown>(key, null)] as const))).filter(([, value]) => value !== null)),
@@ -38,7 +45,7 @@ const wholeItems = (keys: readonly StorageKey[]): Kind => ({
 
 export const RECORDS: Readonly<Record<string, Kind>> = {
   models: {
-    inBackup: stored => withStoredModelIds((Array.isArray(stored) ? stored : []).filter(isRecord) as unknown as Model[]).models.map(({ id }) => id),
+    inBackup: stored => withStoredModelIds((Array.isArray(stored) ? stored : []).filter(isModel)).models.map(({ id }) => id),
     read: async () => byId(withStoredModelIds(await loadItemForBackup<Model[]>(StorageKey.MODELS, [])).models),
     put: records => putModels(Object.values(records) as Model[]),
     remove: id => modelService.deleteModel(id),
@@ -47,13 +54,13 @@ export const RECORDS: Readonly<Record<string, Kind>> = {
     inBackup: namesIn,
     read: () => loadItemForBackup<Records>(StorageKey.MCP_SERVERS, {}),
     put: records => putServerConfigs(records as Record<string, MCPServerConfig>),
-    remove: name => mcpService.deleteServerConfig(name),
+    remove: name => deleteMcpServerAndMoveUses(name, null, null).then(isGone),
   },
   flows: {
     inBackup: idsIn,
     read: async () => byId(await flowService.loadFlowsForBackup()),
     put: records => flowService.restoreFlows(Object.values(records) as Flow[]),
-    remove: id => flowService.moveToTrash(id),
+    remove: id => deleteFlowAndMoveUses(id, null, null).then(isGone),
   },
   automations: {
     inBackup: idsIn,

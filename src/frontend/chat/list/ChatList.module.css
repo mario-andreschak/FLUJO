@@ -53,6 +53,10 @@
   color: var(--wait);
 }
 
+.news {
+  padding: 0 10px 6px;
+}
+
 .fewer,
 .showAll {
   border: 0;
