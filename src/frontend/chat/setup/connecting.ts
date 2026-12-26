@@ -6,17 +6,21 @@ import { modelService } from '@/frontend/services/model';
 import { readNdjsonStream } from '@/frontend/utils/ndjsonReader';
 import type { Model } from '@/shared/types/model';
 import { DEFAULT_FALLBACK_TRIGGERS } from '@/shared/types/model/fallbackPolicy';
+import type { ChatGptSignInNow, ChatGptSignInWay } from '@/shared/types/model/chatGptSignIn';
+import { isKeyService, type KeyCheck } from '@/shared/types/model/keyCheck';
 import { sameKeyDestination } from '@/shared/types/model/keyDestination';
 import { isOwnerCredentialBoundModel } from '@/shared/types/model/model';
 import { answersNewChats, canAnswerChats, newChatAiOf } from '@/shared/types/model/newChats';
 import { resolveModelAdapter } from '@/shared/types/model/provider';
-import type {
-  DetectedSubscription,
-  SubscriptionDetectionResponse,
-  SubscriptionModelSuggestion,
-  SubscriptionProvider,
+import {
+  isSubscriptionProvider,
+  type DetectedSubscription,
+  type SubscriptionDetectionResponse,
+  type SubscriptionModelSuggestion,
+  type SubscriptionProvider,
 } from '@/shared/types/model/subscriptions';
 import { nameOfAi } from './answerers';
+import { signInToChatGpt } from './signInToChatGpt';
 import { jsonOf, post } from './http';
 
 export interface KeyValues {
@@ -27,9 +31,16 @@ export interface KeyValues {
 
 /** The computer FLUJO runs on, which is not always the one the browser runs on. */
 export interface SetupComputer {
+  /** FLUJO can install Claude Code there with one click. */
   canInstall: boolean;
+  hasClaude: boolean;
+  isContainer: boolean;
   /** Where the sign-in needs another command than usual. */
   codexLogin?: string;
+  /** AIs may run through programs of that computer, such as Claude Code. */
+  mayUsePrograms: boolean;
+  /** They may work with the sign-in there, and this person may sign in. */
+  maySignIn: boolean;
 }
 
 export interface LocalAis {
@@ -44,9 +55,14 @@ export interface Connecting {
   /** The AIs that can answer in a chat, the one for new chats first. A connection that is being saved counts when it is whole. */
   ais(): Promise<Model[]>;
   subscriptions(): Promise<DetectedSubscription[]>;
+  /** Whether `connectSubscription` would find a sign-in. Saves nothing. */
+  isSignedIn(provider: SubscriptionProvider): Promise<boolean>;
   /** Nothing when the person has to sign in first. */
   connectSubscription(provider: SubscriptionProvider): Promise<Model | undefined>;
-  connectWithKey(kind: GuidedConnectionKind, values: KeyValues): Promise<Model>;
+  /** Signs in to ChatGPT there. `onNow` hears how far it is, until it is over or `signal` ends it. */
+  signInToChatGpt(way: ChatGptSignInWay, onNow: (now: ChatGptSignInNow) => void, signal: AbortSignal): Promise<boolean>;
+  /** Nothing when the service does not know the key. */
+  connectWithKey(kind: GuidedConnectionKind, values: KeyValues): Promise<Model | undefined>;
   computer(): Promise<SetupComputer>;
   /** It can take minutes. Asked again meanwhile, it waits for the one that runs. */
   installClaude(): Promise<void>;
@@ -68,28 +84,28 @@ function isSameConnection(saved: Model, wanted: Model): boolean {
     && (wanted.provider !== 'azure' || withoutEndSlash(saved.baseUrl) === withoutEndSlash(wanted.baseUrl));
 }
 
-/** The one for everyday work, where a connection brings several AIs and it is not the first. */
-const EVERYDAY: Partial<Record<GuidedConnectionKind, string>> = {
-  'claude-subscription': 'sonnet',
-  'gemini-native': 'gemini-3.8-flash',
-};
-
 export async function allModels(): Promise<Model[]> {
   const models = await modelService.tryLoadModels();
   if (!models) throw new Error('The AI models could not be read.');
   return models;
 }
 
-/** Antigravity would use a saved key instead of the sign-in the person has just chosen. */
-const mustDropKey = (known: Model) => known.provider === 'antigravity-cli' && Boolean(known.ApiKey);
+const hasKey = ({ ApiKey }: Model) => Boolean(ApiKey?.trim());
 
-/** Saves the AIs of one connection. One that is there already gets the new key and keeps everything else. */
-async function saveAll(wanted: readonly Model[], everyday?: string): Promise<Model> {
+/** It would use its saved key or token instead of the sign-in the person has just chosen. */
+const mustDropKey = (known: Model) => isSubscriptionProvider(known.provider) && hasKey(known);
+
+/**
+ * Saves the AIs of one connection, the one for everyday work first. One that is there already gets the new key and keeps
+ * everything else.
+ */
+async function saveAll(wanted: readonly Model[]): Promise<Model> {
   const saved = await allModels();
   const connected: Model[] = [];
   for (const model of wanted) {
-    const known = saved.find(candidate => isSameConnection(candidate, model));
-    if (known && !model.ApiKey?.trim() && !mustDropKey(known)) {
+    const same = saved.filter(candidate => isSameConnection(candidate, model));
+    const known = same.find(candidate => hasKey(candidate) === hasKey(model)) ?? same.at(0);
+    if (known && !hasKey(model) && !mustDropKey(known)) {
       connected.push(known);
       continue;
     }
@@ -100,7 +116,7 @@ async function saveAll(wanted: readonly Model[], everyday?: string): Promise<Mod
     if (!known) saved.push(answer.model);
     connected.push(answer.model);
   }
-  return connected.find(({ name }) => name === everyday) ?? connected[0];
+  return connected[0];
 }
 
 async function installClaude(): Promise<void> {
@@ -119,11 +135,25 @@ async function modelOfSignIn(provider: SubscriptionProvider): Promise<Model | un
   return answer.status === 409 ? undefined : (await jsonOf<SubscriptionModelSuggestion>(answer)).model;
 }
 
+/** What the service says about a key. Nothing where it can only be tried. */
+async function checkKey(kind: GuidedConnectionKind, apiKey: string): Promise<KeyCheck | undefined> {
+  const [{ provider: service }] = buildGuidedModels({ kind });
+  if (!isKeyService(service)) return undefined;
+  return jsonOf<KeyCheck>(await fetch('/api/model/key', post({ service, apiKey })));
+}
+
 /** Signing in again repairs `ai` and the others of its plan that have no token. It adds nothing. */
 export function signingInAgain(ai: Model): Pick<Connecting, 'connectSubscription' | 'connectWithKey'> {
   const adapterOf = (model: Model) => resolveModelAdapter(model.provider, model.adapter);
   return {
-    connectSubscription: async provider => await modelOfSignIn(provider) && ai,
+    async connectSubscription(provider) {
+      if (!await modelOfSignIn(provider)) return undefined;
+      if (mustDropKey(ai)) {
+        const answer = await modelService.changeModel(ai.id, { ApiKey: '' });
+        if (!answer.success) throw new Error(answer.error);
+      }
+      return ai;
+    },
     async connectWithKey(_kind, { apiKey }) {
       const signedOut = (await allModels()).filter(model => model.id === ai.id
         || (adapterOf(model) === adapterOf(ai) && !model.ApiKey?.trim() && !isOwnerCredentialBoundModel(model)));
@@ -139,9 +169,9 @@ export function signingInAgain(ai: Model): Pick<Connecting, 'connectSubscription
 export function createConnecting(): Connecting {
   let installing: Promise<void> | undefined;
   let saving: Promise<void> | undefined;
-  const save = (...connection: Parameters<typeof saveAll>) => {
-    const saved = saveAll(...connection);
-    saving = Promise.allSettled([saving, saved]).then(() => undefined);
+  const save = (connection: readonly Model[]) => {
+    const saved = Promise.resolve(saving).then(() => saveAll(connection));
+    saving = saved.then(() => undefined, () => undefined);
     return saved;
   };
   return {
@@ -164,18 +194,36 @@ export function createConnecting(): Connecting {
       return answer.subscriptions.filter(({ found }) => found);
     },
 
+    isSignedIn: async provider => await modelOfSignIn(provider) !== undefined,
+
     async connectSubscription(provider) {
       const model = await modelOfSignIn(provider);
       return model && save([model]);
     },
 
-    connectWithKey: (kind, values) => save(buildGuidedModels({ kind, ...values }), EVERYDAY[kind]),
+    signInToChatGpt,
+
+    async connectWithKey(kind, values) {
+      const checked = await checkKey(kind, values.apiKey);
+      return checked?.isRefused ? undefined : save(buildGuidedModels({ kind, ...values, offered: checked?.ais }));
+    },
 
     async computer() {
-      const { oneClickInstall, codex } = await jsonOf<{ oneClickInstall: boolean; codex?: { loginCommand?: string } }>(
-        await fetch('/api/setup/ai-cli', { cache: 'no-store' }),
-      );
-      return { canInstall: oneClickInstall, codexLogin: codex?.loginCommand };
+      const { oneClickInstall, installMode, codex, claude, access } = await jsonOf<{
+        oneClickInstall: boolean;
+        installMode: string;
+        codex: { loginCommand?: string };
+        claude: { installed: boolean };
+        access: { programs: boolean; signIn: boolean };
+      }>(await fetch('/api/setup/ai-cli', { cache: 'no-store' }));
+      return {
+        canInstall: oneClickInstall,
+        hasClaude: claude.installed,
+        isContainer: installMode === 'container',
+        codexLogin: codex.loginCommand,
+        mayUsePrograms: access.programs,
+        maySignIn: access.signIn,
+      };
     },
 
     installClaude() {

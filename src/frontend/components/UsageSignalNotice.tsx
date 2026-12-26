@@ -12,7 +12,7 @@ import { request } from '@/frontend/utils/request';
 
 const ADDRESS = '/api/telemetry/daily-active';
 
-/** Says once, before anything is sent, that FLUJO counts how many people use it. For the start page. */
+/** Says once, before anything is sent, that FLUJO counts how many people use it. */
 export default function UsageSignalNotice() {
   const { settings, settingsHydrated, updateSettings } = useStorage();
   const { t } = useI18n();

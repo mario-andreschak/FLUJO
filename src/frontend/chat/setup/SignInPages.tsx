@@ -1,24 +1,24 @@
 'use client';
 
 import { useCallback, useState } from 'react';
-import { Alert, Typography } from '@mui/material';
+import { Alert } from '@mui/material';
 import AntigravitySignInPanel, { type AntigravityAccountStatus } from '@/frontend/components/models/AntigravitySignInPanel';
-import Command from '@/frontend/components/shared/Command';
-import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
+import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { SubscriptionProvider } from '@/shared/types/model/subscriptions';
+import { useReading } from '@/frontend/hooks/useReading';
 import { answererOfAi, type Answerer } from './answerers';
 import { Failed } from './Failed';
 import { useSetupServices } from './services';
 import { useDoing } from './useDoing';
-import { useReading } from '@/frontend/hooks/useReading';
 import styles from './Setup.module.css';
 
-interface SignInProps {
+export interface SignInProps {
+  /** The sign-in of an AI that is there has run out, so the one that is found is not enough. */
+  isAgain?: boolean;
   onConnected: (answerer: Answerer) => void;
 }
-
-const commands = { claude: 'claude setup-token', codex: 'codex login' };
 
 /** Uses the sign-in on the computer FLUJO runs on, and says when there is none yet. */
 function useSignInHere(provider: SubscriptionProvider, onConnected: SignInProps['onConnected']) {
@@ -40,81 +40,23 @@ export function ConnectFailed({ reason }: { reason?: string }) {
   return <Failed reason={reason}>{t('chat.connect.failed')}</Failed>;
 }
 
-export function ClaudeSignIn({ onConnected }: SignInProps) {
+/** Uses the sign-in on the computer FLUJO runs on. Usually the person says so after the command above. */
+export function CheckSignIn({ provider, action = 'chat.connect.signedInCheck', isMain = false, onConnected }: Pick<SignInProps, 'onConnected'> & {
+  provider: SubscriptionProvider;
+  action?: TranslationKey;
+  isMain?: boolean;
+}) {
   const { t } = useI18n();
-  const services = useSetupServices();
-  const computer = useReading('computer', services.computer);
-  const here = useSignInHere('claude-subscription', onConnected);
-  const installing = useDoing();
-  const [isInstalled, setIsInstalled] = useState(false);
-  const connecting = useDoing();
-  const [apiKey, setApiKey] = useState('');
-  const [isAsked, setIsAsked] = useState(false);
+  const { use, isMissing, connecting } = useSignInHere(provider, onConnected);
+  const Check = isMain ? MainButton : QuietButton;
   return (
-    <div className={styles.sheet}>
-      <Typography>{t('chat.connect.claudeCommand')}</Typography>
-      <Command command={commands.claude} />
-      {computer.value?.canInstall && (
-        <div>
-          <QuietButton
-            loading={installing.isBusy}
-            onClick={() => void installing.run(services.installClaude, () => setIsInstalled(true))}
-          >
-            {t('chat.connect.installClaude')}
-          </QuietButton>
-          {isInstalled && <Typography role="status">{t('chat.connect.claudeInstalled')}</Typography>}
-          <ConnectFailed reason={installing.failed} />
-        </div>
-      )}
-      <form
-        className={styles.sheet}
-        onSubmit={event => {
-          event.preventDefault();
-          setIsAsked(true);
-          if (!apiKey.trim()) return;
-          void connecting.run(
-            () => services.connectWithKey('claude-subscription', { apiKey: apiKey.trim() }),
-            ai => onConnected(answererOfAi(ai)),
-          );
-        }}
-      >
-        <Field
-          type="password"
-          autoComplete="off"
-          label={t('models.wizard.claude.key')}
-          help={t('chat.connect.keyStays')}
-          error={isAsked && !apiKey.trim() ? t('chat.connect.missing') : undefined}
-          value={apiKey}
-          onChange={event => setApiKey(event.target.value)}
-        />
-        <ConnectFailed reason={connecting.failed ?? here.connecting.failed} />
-        {here.isMissing && <Alert severity="info">{t('chat.connect.notSignedIn')}</Alert>}
-        <div className={styles.actions}>
-          {apiKey.trim() !== '' && <MainButton type="submit" loading={connecting.isBusy}>{t('chat.connect.connect')}</MainButton>}
-          <QuietButton loading={here.connecting.isBusy} onClick={here.use}>{t('chat.connect.signedInCheck')}</QuietButton>
-        </div>
-      </form>
-    </div>
-  );
-}
-
-export function ChatGptSignIn({ onConnected }: SignInProps) {
-  const { t } = useI18n();
-  const services = useSetupServices();
-  const computer = useReading('computer', services.computer);
-  const here = useSignInHere('codex', onConnected);
-  return (
-    <div className={styles.sheet}>
-      <Typography>{t('chat.connect.chatgptCommand')}</Typography>
-      {computer.value || computer.failure
-        ? <Command command={computer.value?.codexLogin ?? commands.codex} />
-        : <Typography role="status" color="textSecondary">{t('common.loading')}</Typography>}
-      <ConnectFailed reason={here.connecting.failed} />
-      {here.isMissing && <Alert severity="info">{t('chat.connect.notSignedIn')}</Alert>}
+    <>
+      <ConnectFailed reason={connecting.failed} />
+      {isMissing && <Alert severity="info">{t('chat.connect.notSignedIn')}</Alert>}
       <div className={styles.actions}>
-        <MainButton loading={here.connecting.isBusy} onClick={here.use}>{t('chat.connect.signedInCheck')}</MainButton>
+        <Check className={isMain ? undefined : styles.wayButton} loading={connecting.isBusy} onClick={use}>{t(action)}</Check>
       </div>
-    </div>
+    </>
   );
 }
 

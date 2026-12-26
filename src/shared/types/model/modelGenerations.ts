@@ -70,6 +70,13 @@ export function isOpenAiReasoningModel(name: string): boolean {
   return OPENAI_REASONING_NAME.test(name.trim());
 }
 
+const GEMINI_4_NAME = /^gemini-(?:4|helium)(?:$|-)/i;
+
+/** The Gemini 4 models, which have no Creativity control. Gemini Helium carries no number. */
+export function isGemini4(name: string): boolean {
+  return GEMINI_4_NAME.test(name.trim());
+}
+
 /** `gpt-6-sol`, `openai/gpt-6.1-terra`: one family per OpenAI tier. */
 const GPT_TIER_NAME = /(?:^|[/_-])gpt-(\d{1,2})(?:\.(\d{1,2}))?-([a-z]+)(?=$|[-:/.])/i;
 

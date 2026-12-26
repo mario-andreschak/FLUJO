@@ -508,9 +508,9 @@ else
   step "Installing Claude Code CLI via npm (@anthropic-ai/claude-code)"
   warn "(Only needed for the 'Claude Subscription' model provider; safe to skip otherwise.)"
   if npm install -g @anthropic-ai/claude-code; then
-    ok "Claude CLI installed. Authenticate your subscription later with: claude setup-token"
+    ok "Claude CLI installed. Sign in with your plan later with: claude auth login"
   elif [ -n "$SUDO" ] && $SUDO npm install -g @anthropic-ai/claude-code; then
-    ok "Claude CLI installed. Authenticate your subscription later with: claude setup-token"
+    ok "Claude CLI installed. Sign in with your plan later with: claude auth login"
   else
     warn "Could not install the Claude CLI."
     warn "Install it later (only for Claude Subscription) with: npm install -g @anthropic-ai/claude-code"
