@@ -3,9 +3,16 @@
 import SearchRounded from '@mui/icons-material/SearchRounded';
 import { InputAdornment, TextField } from '@mui/material';
 import { ForOneself } from '@/frontend/access/LookOnly';
+import Said from './Said';
 
 /** The search of a whole page, in its head. */
-export default function HeadSearch({ label, typed, onTyped }: { label: string; typed: string; onTyped: (typed: string) => void }) {
+export default function HeadSearch({ label, typed, onTyped, says }: {
+  label: string;
+  typed: string;
+  onTyped: (typed: string) => void;
+  /** What it found, for screen readers. */
+  says: string | undefined;
+}) {
   return (
     <ForOneself>
       <TextField
@@ -20,6 +27,7 @@ export default function HeadSearch({ label, typed, onTyped }: { label: string; t
         }}
         sx={{ width: { xs: 'calc(100vw - 32px)', sm: 240 }, maxWidth: '100%' }}
       />
+      <Said>{says}</Said>
     </ForOneself>
   );
 }

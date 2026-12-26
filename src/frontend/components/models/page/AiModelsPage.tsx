@@ -170,7 +170,8 @@ export default function AiModelsPage() {
     const next = rowAfter(rows, ({ id }) => ids.includes(id));
     setLast({ id: next?.id });
     setFocusId(next?.id);
-    if (address.openId && ids.includes(address.openId)) address.close();
+    setAddedId(undefined);
+    if (address.openId && ids.includes(address.openId)) address.leave();
     void deletion.remove(models.filter(({ id }) => ids.includes(id))).then(flows.readAgain);
   };
   const actionsOf = (model: Model): ModelActions => {
