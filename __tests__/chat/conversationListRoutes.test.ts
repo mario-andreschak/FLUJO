@@ -264,8 +264,8 @@ describe('why a chat could not finish', () => {
     expect(await reasonOf()).toEqual(reason);
   });
 
-  it('is the closed FLUJO for work that was under way', async () => {
-    await saveChat(server, 'chat-a', { source: 'chat', status: 'running', recovery: recovery('running') });
+  it('is the closed FLUJO for work that was under way and does not go on by itself', async () => {
+    await saveChat(server, 'chat-a', { source: 'chat', status: 'error', recovery: recovery('running') });
     server = startServer();
     expect(await reasonOf()).toMatchObject({ classification: 'interrupted' });
     await call('conversations/chat-a/open', 'GET');
