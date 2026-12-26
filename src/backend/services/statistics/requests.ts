@@ -26,7 +26,8 @@ import {
   type StatisticsSubflowMode,
 } from '@/shared/types/statistics';
 import { dayName, dayNumber, isDay } from './files';
-import { isTimeZone, localDay } from './timeZones';
+import { isTimeZone } from '@/utils/shared/timeZone';
+import { localDay } from './timeZones';
 
 export const STATISTICS_DEFAULT_RANGE_DAYS = 7;
 /** Rows of one page; a cursor leads to the next one. */

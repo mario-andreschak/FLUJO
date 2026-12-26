@@ -78,6 +78,7 @@ export const automationWordsMessageRows = {
 
   'automations.cause.manual': ['Started by hand', 'Iniciado a mano', 'Von Hand gestartet', 'Lancé à la main', 'Avviato a mano', 'Iniciado à mão', '手动启动'],
   'automations.cause.schedule': ['It was time', 'Era la hora', 'Es war Zeit', 'C’était l’heure', 'Era l’ora', 'Era a hora', '到了预定时间'],
+  'automations.cause.late': ['Late: FLUJO was not running on {when}', 'Con retraso: FLUJO no estaba en marcha el {when}', 'Verspätet: FLUJO lief am {when} nicht', 'En retard : FLUJO ne tournait pas le {when}', 'In ritardo: FLUJO non era in esecuzione {when}', 'Atrasado: o FLUJO não estava em execução em {when}', '延迟：{when} 时 FLUJO 未运行'],
   'automations.cause.schedule-catchup': ['Made up for a missed start', 'Recuperó un inicio perdido', 'Hat einen verpassten Start nachgeholt', 'A rattrapé un démarrage manqué', 'Ha recuperato un avvio perso', 'Compensou um início perdido', '补上错过的启动'],
   'automations.cause.webhook': ['Its address was called', 'Se llamó a su dirección', 'Die Adresse wurde aufgerufen', 'Son adresse a été appelée', 'È stato chiamato il suo indirizzo', 'O endereço foi chamado', '地址被调用'],
   'automations.cause.file.add': ['A file appeared', 'Apareció un archivo', 'Eine Datei ist erschienen', 'Un fichier est apparu', 'È apparso un file', 'Apareceu um arquivo', '出现了一个文件'],

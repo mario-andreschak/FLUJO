@@ -61,6 +61,7 @@ import { runMayWaitForPerson } from '@/backend/services/approvals/permissions';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { handOverWaitingRun } from './flowToolContinuations';
 import { runOfOwnerScope } from './ownerScope';
+import { chatOfPerson, zoneOfPerson } from '@/backend/services/scheduler/personOfChat';
 import { toolCallInFlightOf, withToolCallOfRun } from './toolCallsInFlight';
 import { whyAgentCannotRun } from '@/backend/services/flow/appsAgentsNeed';
 import { compileSpec } from '@/backend/services/flow/compileFlow';
@@ -1552,7 +1553,11 @@ function assertCadenceAllowed(trigger: TriggerConfig): string | null {
 const staysOff = (agent: Flow, problem: string) =>
   `It is switched off, because the flow "${agent.name}" cannot do its work: ${problem} Repair the flow with update_flow (list_flow_building_blocks shows every app and tool), then call update_planned_execution with enabled: true.`;
 
-async function updatePlannedExecution(args: Record<string, unknown>): Promise<CallToolResult> {
+/** The times of a schedule are those of the person who asks, wherever the computer of FLUJO stands. */
+const onClockOf = (trigger: TriggerConfig, zone: string | undefined): TriggerConfig =>
+  triggerHasCron(trigger) && !trigger.timezone && zone ? { ...trigger, timezone: zone } : trigger;
+
+async function updatePlannedExecution(args: Record<string, unknown>, ownerScope?: string): Promise<CallToolResult> {
   const ref = String(args?.execution ?? '').trim();
   if (!ref) {
     return textResult({ error: 'Provide "execution": a planned execution id or name (see list_planned_executions).' }, true);
@@ -1597,6 +1602,8 @@ async function updatePlannedExecution(args: Record<string, unknown>): Promise<Ca
     nextTrigger = { ...base, cron };
   }
   if (nextTrigger) {
+    const before = triggerHasCron(target.trigger) ? target.trigger.timezone : undefined;
+    nextTrigger = onClockOf(nextTrigger, before ?? zoneOfPerson(await chatOfPerson(ownerScope)));
     const cadenceError = assertCadenceAllowed(nextTrigger);
     if (cadenceError) {
       return textResult({ error: cadenceError }, true);
@@ -1616,7 +1623,7 @@ async function updatePlannedExecution(args: Record<string, unknown>): Promise<Ca
   return textResult({ updated: true, ...redactExecution(result.execution), ...(agent && problem ? { note: staysOff(agent, problem) } : {}) });
 }
 
-async function createPlannedExecution(args: Record<string, unknown>): Promise<CallToolResult> {
+async function createPlannedExecution(args: Record<string, unknown>, ownerScope?: string): Promise<CallToolResult> {
   const name = String(args?.name ?? '').trim();
   if (!name) {
     return textResult({ error: 'Provide "name": a name for the planned execution.' }, true);
@@ -1637,6 +1644,7 @@ async function createPlannedExecution(args: Record<string, unknown>): Promise<Ca
     }
     trigger = { type: 'schedule', cron };
   }
+  trigger = onClockOf(trigger, zoneOfPerson(await chatOfPerson(ownerScope)));
   const cadenceError = assertCadenceAllowed(trigger);
   if (cadenceError) {
     return textResult({ error: cadenceError }, true);
@@ -2037,9 +2045,9 @@ export async function internalCallTool(
       case 'run_planned_execution':
         return await runPlannedExecution(args);
       case 'update_planned_execution':
-        return await updatePlannedExecution(args);
+        return await updatePlannedExecution(args, ownerScope);
       case 'create_planned_execution':
-        return await createPlannedExecution(args);
+        return await createPlannedExecution(args, ownerScope);
       case 'delete_planned_execution':
         return await deletePlannedExecution(args);
       case 'clear_waiting_starts':

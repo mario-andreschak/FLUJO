@@ -655,6 +655,35 @@ it('starts a new one on the clock of this person when FLUJO runs in another time
   expect(create.mock.calls[0][0].trigger).toMatchObject({ type: 'schedule', timezone: own });
 });
 
+it('makes up for a missed start by itself when it runs once a day at most, until the person says otherwise', async () => {
+  const { create } = renderPage([], { address: '/automation/triggers?add=1' });
+  const box = await screen.findByRole('checkbox', { name: /Make up for a start missed/ });
+  expect(box).toBeChecked();
+  await pick('How often', 'Every few minutes');
+  expect(box).not.toBeChecked();
+  await pick('How often', 'Every week');
+  click(box);
+  await pick('Agent', 'Writer');
+  await press('Save');
+  await waitFor(() => expect(create).toHaveBeenCalled());
+  expect(create.mock.calls[0][0].trigger).toMatchObject({ cron: '0 9 * * 1', catchUp: false });
+});
+
+it('says that it needs FLUJO to be open, with the switch that starts FLUJO with the computer where there is one', async () => {
+  const page = renderPage([mail()], { address: '/automation/triggers?automation=mail', startsWithComputer: false });
+  expect(await screen.findByText('Runs while FLUJO is open on this computer.')).toBeInTheDocument();
+  const own = await screen.findByRole('switch', { name: 'Start FLUJO with this computer' });
+  expect(own).not.toBeChecked();
+  click(own);
+  await waitFor(() => expect(global.fetch).toHaveBeenCalledWith('/api/start-with-computer', expect.objectContaining({ method: 'PUT', body: '{"starts":true}' })));
+  await waitFor(() => expect(own).toBeChecked());
+  page.unmount();
+
+  renderPage([mail()], { address: '/automation/triggers?automation=mail' });
+  expect(await screen.findByText('Runs while FLUJO is open on this computer.')).toBeInTheDocument();
+  expect(screen.queryByRole('switch', { name: 'Start FLUJO with this computer' })).not.toBeInTheDocument();
+});
+
 it('keeps to the clock of this person when an automation gets another start', async () => {
   const own = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const { update } = renderPage([report()], { timezone: own === 'Asia/Tokyo' ? 'America/New_York' : 'Asia/Tokyo', address: '/automation/triggers?edit=report' });

@@ -10,6 +10,7 @@ import { plannedExecutionsService, type PlannedExecutionListEntry } from '@/fron
 import { sentence, whenText, type Fix } from '@/frontend/utils/automationText';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { automationAiGate, type PlannedExecution } from '@/shared/types/plannedExecution';
+import RunsWhileOpen from '../RunsWhileOpen';
 import { automationState } from './automationState';
 import LastRuns from './LastRuns';
 import StateText from './StateText';
@@ -127,6 +128,7 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
         )}
         {rulesOf(execution).map(rule => <Typography key={rule} variant="body2" color="textSecondary" sx={{ mt: 1, overflowWrap: 'anywhere' }}>{rule}</Typography>)}
       </Section>
+      <RunsWhileOpen />
       <Section title={t('automations.page.lastRuns')}>
         <LastRuns execution={execution} lastRunId={lastRun?.runId} at={at} names={names} onRunAgain={runId => void run(runId)} />
       </Section>

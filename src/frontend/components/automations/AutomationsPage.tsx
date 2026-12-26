@@ -11,7 +11,7 @@ import { EmptyState, MainButton, PageHead, QuietButton, TabbedContent, UndoToast
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { plannedExecutionsService, type PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
-import { ownZoneIfNot, whenText } from '@/frontend/utils/automationText';
+import { whenText } from '@/frontend/utils/automationText';
 import { copyOf, draftOf } from './form/automationDraft';
 import type { AutomationWork } from './form/AutomationForm';
 import AutomationSheet from './form/AutomationSheet';
@@ -54,7 +54,6 @@ export default function AutomationsPage() {
     idOf, nameOf, deleteOne: clearStartsOf, severalText: () => '', failedText: t('automations.page.startsNotCleared'), reload: load,
   });
 
-  const ownZone = ownZoneIfNot(timezone);
   const { editId, isAdding, copyOf: sourceId, openId } = address;
   useResetOnChange(isAdding || editId !== undefined, isOpen => {
     if (isOpen) return;
@@ -72,7 +71,7 @@ export default function AutomationsPage() {
     if (resumed && !resumed.isSaved) return resumed;
     const source = find(sourceId);
     if (sourceId && !source) return undefined;
-    const draft = source ? copyOf(source, t('automations.page.copyName', { name: source.name })) : draftOf(undefined, ownZone);
+    const draft = source ? copyOf(source, t('automations.page.copyName', { name: source.name })) : draftOf();
     return { id: newId, isSaved: false, source, draft };
   };
   const work = workOf();
@@ -188,7 +187,7 @@ export default function AutomationsPage() {
       <AutomationSheet
         work={work}
         agents={agents}
-        timezone={ownZone}
+        timezone={timezone}
         save={save}
         onLeft={leave}
         onSaved={saved}

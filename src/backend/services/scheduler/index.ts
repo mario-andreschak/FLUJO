@@ -23,6 +23,7 @@ import {
   mcpEventDelivery,
   mcpEventSource,
   AUTOMATION_TELLS,
+  catchesUp,
   tellOf,
   validateAutomationAiGate,
   withoutLegacyAiGate,
@@ -48,6 +49,7 @@ import { ArmedTrigger } from './triggers/types';
 import {
   armSchedule,
   catchUpOccurrence,
+  timedStart,
   validateSchedule,
   plannedNextRun,
 } from './triggers/schedule';
@@ -80,13 +82,13 @@ import {
   drainStableTerminalPublications,
   findRunRecord,
   loadLastRunRecord,
-  loadRunRecords,
   removeRunRecords,
   updateRunRecord,
   upsertStableRunRecord,
   type StableRunRecordUpsertResult,
   type StableTerminalPublicationReceipt,
 } from './runHistory';
+import { runInfoOf } from './runInfo';
 import {
   listPersonaSchedulerProjections,
   markPersonaSchedulerProjectionAdmitted,
@@ -644,14 +646,12 @@ export class SchedulerService {
     }
     // Catch up only occurrences due before arming. A future tick during slow
     // storage initialization is owned by the already-installed live timer.
-    const occurrence = trigger.catchUp
+    const occurrence = catchesUp(trigger)
       ? catchUpOccurrence(trigger, state.lastScheduledFireAt, armedAt)
       : null;
     if (!occurrence) return;
     const payload: TriggerFirePayload = {
-      kind: 'schedule-catchup',
-      summary: 'Schedule (missed while FLUJO was closed — ran once at startup)',
-      context: { scheduledOccurrence: occurrence.toISOString() },
+      ...timedStart(occurrence),
       ...(execution.personaId
         ? { deliveryId: this.sourceDeliveryId(execution, 'schedule', occurrence.toISOString()) }
         : {}),
@@ -700,9 +700,7 @@ export class SchedulerService {
             initialized = initialized.catch(initialize);
             await initialized;
             const payload: TriggerFirePayload = {
-              kind: 'schedule',
-              summary: 'Schedule',
-              context: { scheduledOccurrence: occurrence.toISOString() },
+              ...timedStart(occurrence),
               ...(execution.personaId
                 ? { deliveryId: this.sourceDeliveryId(execution, 'schedule', occurrence.toISOString()) }
                 : {}),
@@ -3038,24 +3036,7 @@ export class SchedulerService {
     let admissionSettled = false;
     try {
       log.info(`Durably admitting "${execution.name}" (${payload.kind})`);
-      const history = await loadRunRecords(execution.id);
-      const previousRun = history.length > 0 ? history[history.length - 1] : null;
-      const runInfo = stableDelivery
-        ? {
-            executionName: execution.name,
-            trigger: payload.kind,
-            deliveryId: stableDelivery,
-          }
-        : {
-            executionName: execution.name,
-            trigger: payload.kind,
-            now: firedAt,
-            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-            lastRun: previousRun
-              ? { at: previousRun.firedAt, status: previousRun.status }
-              : null,
-            nextPlannedRun: this.getStatus(execution).nextRun ?? null,
-          };
+      const runInfo = await runInfoOf(execution, payload, { firedAt, deliveryId: stableDelivery, nextRun: this.getStatus(execution).nextRun });
       const approval = await this.approvalOf(execution);
       const mode: 'conversation' | 'ephemeral' =
         tellOf(execution) !== 'never' || approval.onApprovalRequired === 'pause' ? 'conversation' : 'ephemeral';
@@ -3597,27 +3578,7 @@ export class SchedulerService {
       // Timing metadata for the flow: what time it is, when this execution
       // last ran, and when it will run next. Read BEFORE appending the
       // current record, so lastRun is genuinely the previous one.
-      const history = await loadRunRecords(execution.id);
-      const previousRun = history.length > 0 ? history[history.length - 1] : null;
-      // A trusted delivery id means this may be a transport retry. Keep the
-      // serialized Persona dispatch request identical across retries; mutable
-      // clock/history metadata remains available in the scheduler RunRecord.
-      const runInfo = stablePersonaDelivery
-        ? {
-            executionName: execution.name,
-            trigger: payload.kind,
-            deliveryId: stablePersonaDelivery,
-          }
-        : {
-            executionName: execution.name,
-            trigger: payload.kind,
-            now: firedAt,
-            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-            lastRun: previousRun
-              ? { at: previousRun.firedAt, status: previousRun.status }
-              : null,
-            nextPlannedRun: this.getStatus(execution).nextRun ?? null,
-          };
+      const runInfo = await runInfoOf(execution, payload, { firedAt, deliveryId: stablePersonaDelivery, nextRun: this.getStatus(execution).nextRun });
       const approval = await this.approvalOf(execution);
       const mode: 'conversation' | 'ephemeral' =
         tellOf(execution) !== 'never' || approval.onApprovalRequired === 'pause' ? 'conversation' : 'ephemeral';

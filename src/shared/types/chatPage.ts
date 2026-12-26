@@ -489,6 +489,8 @@ export interface SendMessage {
   setup?: ChatSetup;
   skills?: string[];
   appContexts?: McpAppModelContextMap;
+  /** Where the person's clock is. "Nine o'clock" in the message means theirs. */
+  timeZone?: string;
   /** In a meeting: the one who is to answer. Without it everybody hears it and may answer. */
   to?: { id: string; name: string };
 }

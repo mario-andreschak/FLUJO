@@ -40,11 +40,13 @@ export const flows = [{ id: 'research', name: 'Research assistant' }, { id: 'wri
 const emptyMap = { paused: false, flows: [], executions: [], relations: [], waves: [] } as unknown as AutomationMapResponse;
 
 /** A FLUJO that keeps what the page changes. */
-export function renderPage(saved: PlannedExecutionListEntry[], { address = '/automation/triggers', before, runs = [], map = emptyMap, locale = 'en', timezone, readFlows, withMemory = [] }: {
+export function renderPage(saved: PlannedExecutionListEntry[], { address = '/automation/triggers', before, runs = [], map = emptyMap, locale = 'en', timezone, readFlows, withMemory = [], startsWithComputer = null }: {
   address?: string; /** Where the person was before. */ before?: string; runs?: RunRecord[]; map?: AutomationMapResponse; locale?: SupportedLocale; timezone?: string;
   /** For a window that knows no agents yet. */
   readFlows?: () => Promise<Flow[]>;
   withMemory?: Persona[];
+  /** `null` without the desktop app. */
+  startsWithComputer?: boolean | null;
 } = {}) {
   const flujo = { entries: saved, paused: false, trash: new Map<string, PlannedExecutionListEntry>(), runs };
   const changed = (id: string, changes: PlannedExecutionPatch) => {
@@ -72,7 +74,11 @@ export function renderPage(saved: PlannedExecutionListEntry[], { address = '/aut
   if (readFlows) jest.spyOn(flowService, 'readFlows').mockImplementation(readFlows);
   jest.spyOn(personasService, 'list').mockResolvedValue(withMemory);
   jest.spyOn(mcpService, 'loadServerConfigs').mockResolvedValue([]);
-  global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ tickets: [] }) }) as Response) as typeof fetch;
+  let starts = startsWithComputer;
+  global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === 'PUT') ({ starts } = JSON.parse(String(init.body)) as { starts: boolean });
+    return { ok: true, status: 200, json: async () => (url === '/api/start-with-computer' ? { starts } : { tickets: [] }) } as Response;
+  }) as typeof fetch;
   window.localStorage.setItem('flujo.locale', locale);
   if (before) {
     window.history.replaceState(null, '', before);

@@ -42,12 +42,13 @@ export function automationMessageOf(text: string): AutomationMessage | undefined
   const info = text.slice(at + BLOCK_BEGINS.length, -BLOCK_ENDS.length);
   try {
     const { trigger, nextPlannedRun, data } = JSON.parse(info) as {
-      trigger: RunCause['kind']; nextPlannedRun?: string | null; data?: { events?: Array<{ event: RunCause['change'] }> };
+      trigger: RunCause['kind']; nextPlannedRun?: string | null; data?: { events?: Array<{ event: RunCause['change'] }>; scheduledOccurrence?: string };
     };
     const files = trigger === 'file' ? data?.events : undefined;
     return {
       told: text.slice(0, at),
-      cause: { kind: trigger, ...(files && { count: files.length }), ...(files?.length === 1 && { change: files[0].event }) },
+      cause: { kind: trigger, ...(files && { count: files.length }), ...(files?.length === 1 && { change: files[0].event }),
+        ...(trigger === 'schedule-catchup' && data?.scheduledOccurrence && { due: data.scheduledOccurrence }) },
       ...(nextPlannedRun && { nextRun: nextPlannedRun }),
       info,
     };

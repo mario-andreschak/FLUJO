@@ -301,6 +301,9 @@ export const tellOf = ({ tell, saveConversations }: Pick<PlannedExecution, 'tell
 
 const DAY_MS = 24 * 60 * 60_000;
 
+/** One start of the day or the week is worth making up for. Of many a day the next one comes soon anyway. */
+export const catchesUp = ({ catchUp, cron }: Pick<ScheduleTriggerConfig, 'catchUp' | 'cron'>): boolean => catchUp ?? isAtMostDaily(cron);
+
 /** More than once a day: by its times, or by its last two runs when something else starts it. */
 export function startsOften(trigger: TriggerConfig, runs: readonly Pick<RunRecord, 'firedAt'>[]): boolean {
   if (trigger.type === 'schedule') return !isAtMostDaily(trigger.cron);
@@ -456,6 +459,8 @@ export interface RunCause {
   found?: 'change' | 'new-entries' | 'condition';
   /** How the other agent ended. A signal has no end. */
   ended?: 'completed' | 'error';
+  /** When a start that comes late was due. */
+  due?: string;
 }
 
 /** Why a run did not happen or an automation cannot start. Anything else stands only in the English text beside it. */

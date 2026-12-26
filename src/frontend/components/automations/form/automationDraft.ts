@@ -18,6 +18,7 @@ import {
   type TriggerConfig,
   type TriggerType,
 } from '@/shared/types/plannedExecution';
+import { ownTimeZone } from '@/utils/shared/timeZone';
 
 /** What a person fills in, before it is an automation. */
 export interface AutomationDraft {
@@ -41,8 +42,9 @@ export interface AutomationDraft {
 
 export const START_TYPES = ['schedule', 'file-watch', 'mcp-event', 'mcp-poll', 'url-watch', 'flow-event', 'webhook'] as const satisfies readonly TriggerType[];
 
-/** On the clock of the person who makes it, also when FLUJO runs in another time zone. */
-export function newStart(type: TriggerType, timezone?: string): TriggerConfig {
+/** On the clock of the person who makes it, wherever the computer of FLUJO stands. */
+export function newStart(type: TriggerType): TriggerConfig {
+  const timezone = ownTimeZone();
   switch (type) {
     case 'schedule': return { type, cron: '0 9 * * *', timezone };
     case 'webhook': return { type, token: uuid() };
@@ -55,11 +57,11 @@ export function newStart(type: TriggerType, timezone?: string): TriggerConfig {
   }
 }
 
-export function draftOf(execution?: PlannedExecution, timezone?: string): AutomationDraft {
+export function draftOf(execution?: PlannedExecution): AutomationDraft {
   const { overlapStrategy = 'queue', startRestriction, superExclusive = false, emergency = false } = execution ?? {};
   return {
     name: execution?.name ?? '',
-    trigger: withoutLegacyAiGate(execution?.trigger ?? newStart('schedule', timezone)),
+    trigger: withoutLegacyAiGate(execution?.trigger ?? newStart('schedule')),
     condition: execution ? automationAiGate(execution) : null,
     flowId: execution?.flowId ?? '',
     personaId: execution?.personaId,

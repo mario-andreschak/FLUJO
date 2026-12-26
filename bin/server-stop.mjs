@@ -137,7 +137,7 @@ export function stopServerWithLauncher(child, { startedAt, run, dataRoot, hearsM
         if (message.signal) signalled(message.signal);
         else stop();
       }
-      if (message?.type === 'flujo:saveNow' && child.connected) child.send(message, () => {});
+      if ((message?.type === 'flujo:saveNow' || message?.type === 'flujo:startsWithComputer') && child.connected) child.send(message, () => {});
     });
     parent.once('disconnect', stop);
   }

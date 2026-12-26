@@ -9,6 +9,7 @@ import type { Flow } from '@/frontend/types/flow/flow';
 import type { PlannedExecution, TriggerConfig } from '@/shared/types/plannedExecution';
 import TechnicalText from '../page/TechnicalText';
 import type { Agents } from '../page/useAutomationNames';
+import RunsWhileOpen from '../RunsWhileOpen';
 import { changesOf, inputOf, missingIn, patchOf, suggestedName, type AutomationDraft } from './automationDraft';
 import RulesPart from './RulesPart';
 import { useMemoryAgent } from './useMemoryAgent';
@@ -33,7 +34,7 @@ export interface AutomationFormProps {
   onWork: (work: AutomationWork) => void;
   onSaved: (id: string) => void;
   onCancel: () => void;
-  /** The person's time zone, when FLUJO runs in another one. */
+  /** The time zone of FLUJO's computer. */
   timezone?: string;
   save: (send: () => Promise<SaveAnswer>) => Promise<SaveAnswer>;
 }
@@ -92,6 +93,7 @@ export default function AutomationForm({ work, agents, onWork, onSaved, onCancel
         isSaved={work.isSaved}
         timezone={timezone}
       />
+      <RunsWhileOpen />
       <div ref={whatPart}>
         <WhatPart draft={draft} onChange={change} choices={choices} agents={agents} memoryAgent={memoryAgent} isMissing={isAsked && missing === 'agent'} />
       </div>
