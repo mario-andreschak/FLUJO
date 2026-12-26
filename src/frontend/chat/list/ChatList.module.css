@@ -394,6 +394,38 @@
   }
 }
 
+.things {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.things a {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 7px 10px;
+  border-radius: 8px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.things a:hover,
+.things a:focus-visible {
+  background: var(--hover);
+}
+
+.things a > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.things a > :nth-child(2) {
+  flex: none;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
 .note {
   margin: 0;
   padding: 10px;

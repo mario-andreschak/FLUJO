@@ -7,6 +7,7 @@ import { useMyPeopleNews } from '@/frontend/access/PeopleNews';
 import { useWorkspaces } from '@/frontend/hooks/useWorkspaces';
 import WorkspaceMenu from '@/frontend/components/WorkspaceMenu';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { lazyOptional } from '@/frontend/lazy/LazyPiece';
 import { useChatStore } from '../store/react';
 import { ChatRows } from './ChatRows';
 import { ChoosingBar } from './ChoosingBar';
@@ -22,6 +23,8 @@ import { useListActions, type ListPlace } from './useListActions';
 import { useListFocus } from './useListFocus';
 import { useShownChats } from './useShownChats';
 import styles from './ChatList.module.css';
+
+const AlsoInFlujo = lazyOptional(() => import('./AlsoInFlujo'), { name: 'AlsoInFlujo', fallback: () => null });
 
 export interface ChatColumnProps extends ListPlace {
   view: ListView;
@@ -79,7 +82,7 @@ export function ChatColumn({ view, ...place }: ChatColumnProps) {
   const hasOpened = useChatStore(({ rows }) => place.openedChat !== undefined && rows.has(place.openedChat));
   const region = useRef<HTMLElement>(null);
   const regionRef = useForkRef(region, pointer.handlers.ref);
-  const firstChat = () => region.current?.querySelector<HTMLElement>('[data-chat] a');
+  const firstChat = () => region.current?.querySelector<HTMLElement>('[data-chat] a, a[data-found]');
   const { list } = shown;
   const isLooking = useChatStore(state => state.list.query.q !== undefined && (!state.said || state.said.isReading));
 
@@ -150,6 +153,7 @@ export function ChatColumn({ view, ...place }: ChatColumnProps) {
               needsYouIsNamed={hasNews}
               hasFocus={focus.isHere}
             />
+            {view.text?.trim() && <AlsoInFlujo text={view.text} onOpen={() => frame?.done()} />}
           </section>
         )}
       </Sidebar>
