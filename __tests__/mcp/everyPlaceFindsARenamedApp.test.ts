@@ -18,6 +18,7 @@ const PLACES: Readonly<Record<string, readonly string[]>> = {
   'gets the new name in followServerRenames (services/mcp/serverRename.ts)': [
     'mcpApps/appConsent.ts', 'services/approvals/permissions.ts', 'services/mcp/skillApprovalRegistry.ts', 'services/packages/installRecords.ts',
     'services/scheduler/index.ts', 'services/sharedItems/history.ts', 'services/enduringAgents/store.ts', 'services/enduringAgents/personaCopy.ts',
+    'services/fleet/inStepStore.ts',
   ],
   'asks for the name of today when it is read (services/mcp/appNames.ts)': [
     'execution/flow/conversationFiles.ts', 'services/enduringAgents/personaDispatcher.ts', 'services/enduringAgents/personaDrafts.ts',
@@ -35,7 +36,7 @@ const PLACES: Readonly<Record<string, readonly string[]>> = {
   'names only apps that are gone, and those get no other name': ['services/pendingInputs/missingThings.ts'],
   'shows the name an app had when something happened': ['services/statistics/index.ts'],
   'saves something else and only speaks of apps': [
-    'services/agentPermissions.ts', 'services/model/adapters/antigravityAcpProfile.ts', 'services/model/adapters/codexAdapter.ts',
+    'services/agentPermissions.ts', 'services/model/adapters/antigravityAcpPool.ts', 'services/model/adapters/antigravityAcpProfile.ts', 'services/model/adapters/codexAdapter.ts',
     'services/newVersions/fetchBeside.ts', 'services/spotlight/index.ts',
   ],
 };

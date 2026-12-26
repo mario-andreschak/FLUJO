@@ -196,6 +196,7 @@ export function ChatRows(props: ChatRowsProps) {
         const headingId = `chat-group-${index}`;
         const needsYou = group.key === 'needs-you';
         const less = shown.isWhole ? lessOf(group, shown.showsOf(group.key), placed.own) : undefined;
+        const stays = less?.shows === 'first';
         return (
           <section
             key={key}
@@ -203,14 +204,17 @@ export function ChatRows(props: ChatRowsProps) {
             style={{ top: placed.top, height: placed.height }}
             aria-labelledby={headingId}
           >
-            <div className={styles.heading}>
+            <div className={`${styles.heading} ${stays ? styles.stays : ''}`}>
               <h3 id={headingId} className={needsYou ? styles.needsYou : undefined}>
                 <span>{groupNameOf(group, startOfToday, { t, formatDate })}</span>
                 {(needsYou || group.key === 'working') && <span>· {formatNumber(placed.chats)}</span>}
                 {group.key === 'automations' && <NewAnswers />}
               </h3>
               {less && (
-                <button type="button" className={styles.fewer} onClick={() => props.onShowOfGroup(group.key, less.shows)}>
+                <button type="button" className={styles.fewer} onClick={() => {
+                  if (stays) showRow(layout.rows[placed.first], 'at the top');
+                  props.onShowOfGroup(group.key, less.shows);
+                }}>
                   {t(less.label)}
                 </button>
               )}
