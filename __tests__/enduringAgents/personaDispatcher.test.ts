@@ -115,16 +115,21 @@ async function personaLockRequestAfter(since: number, instead: Promise<unknown>)
   })]);
 }
 
-function successfulResult(input: FlowRunInput, outputText = 'done'): FlowRunResult {
+async function successfulResult(input: FlowRunInput, outputText = 'done'): Promise<FlowRunResult> {
+  const lastWord = await input.lastWord?.();
   return {
     status: 'completed',
     conversationId: input.conversationId!,
     runId: input.runId!,
     outputText,
-    messages: [],
+    messages: lastWord ? [lastWord] : [],
     sharedState: {} as FlowRunResult['sharedState'],
   };
 }
+
+const lastWords = async (harness: { dependencies: { runFlow: unknown } }) => (await Promise.all(
+  (harness.dependencies.runFlow as jest.Mock).mock.results.map(({ value }) => value as Promise<FlowRunResult>),
+)).flatMap(({ messages }) => messages);
 
 function dispatchInput(
   personaId: string,
@@ -165,6 +170,7 @@ const saveTestPersona = (workspaceId: string) => runWithWorkspace(workspaceId, (
 interface Harness {
   dispatcher: PersonaFlowDispatcher;
   dependencies: PersonaFlowDispatcherDependencies;
+  routePersonaMailboxItem: jest.Mock<Promise<RoutePersonaMailboxResult>, [unknown]>;
   claims: PersonaActivityClaim[];
   routedClaims: PersonaActivityClaim[];
   mailboxItems: Map<string, PersonaMailboxItem>;
@@ -586,11 +592,14 @@ function makeHarness(
     mailboxItems.get(id) ?? null
   ));
   const readConversationLog = jest.fn(async () => undefined);
-  const appendConversationMessage = jest.fn(async () => undefined);
   const runFlow = jest.fn(async (input: FlowRunInput) => successfulResult(input));
 
   const dependencies: PersonaFlowDispatcherDependencies = {
-    routePersonaMailboxItem,
+    routePersonaMailboxItemWithinRuntimeLock: async (value, _lock, { saveBefore }) => {
+      const routed = await routePersonaMailboxItem(value);
+      await saveBefore?.(routed);
+      return routed;
+    },
     claimNextPersonaActivity,
     assertPersonaActivityLease,
     commitWithPersonaActivityLease,
@@ -622,7 +631,6 @@ function makeHarness(
     snapshotPersonaCoreAppRefs,
     projectPersonaCoreAppsIntoFlow,
     readConversationLog,
-    appendConversationMessage,
     runFlow,
   };
   const dispatcher = new PersonaFlowDispatcher({
@@ -634,6 +642,7 @@ function makeHarness(
   return {
     dispatcher,
     dependencies,
+    routePersonaMailboxItem,
     claims,
     routedClaims,
     mailboxItems,
@@ -658,7 +667,7 @@ async function startRelatedDelivery(
   );
   const runInput = await runEntered.promise;
   const target = harness.routedClaims[0].activity;
-  (harness.dependencies.routePersonaMailboxItem as jest.Mock).mockImplementationOnce(
+  harness.routePersonaMailboxItem.mockImplementationOnce(
     async (value: unknown): Promise<RoutePersonaMailboxResult> => {
       const input = value as Record<string, unknown>;
       const claim = harness.makeClaim(String(input.payloadRef), `mailbox_${label}_related`);
@@ -744,19 +753,17 @@ describe('Persona Flow dispatcher', () => {
     expect(runInput.mcpSkillSelections).toEqual(selections);
   });
 
-  it('works on what the mailbox hands out before its place there is noted', async () => {
-    const harness = makeHarness(workspace('handed-out-at-once'));
-    const route = harness.dependencies.routePersonaMailboxItem as jest.Mock;
-    const putIntoMailbox = route.getMockImplementation()!;
-    route.mockImplementationOnce(async (...args: unknown[]) => {
-      const routed = await putIntoMailbox(...args);
-      await harness.dispatcher.pump('persona_test');
-      return routed;
-    });
+  it('works on what the mailbox hands out when an earlier FLUJO ended before it noted its place there', async () => {
+    const workspaceId = workspace('handed-out-at-once');
+    const harness = makeHarness(workspaceId);
+    const { dispatch: { mailboxItemId: _place, routingDecision: _decision, ...unplaced } } = await harness.dispatcher.submit(
+      dispatchInput('persona_test', 'handed-out-at-once'), { startPump: false },
+    );
+    await runWithWorkspace(workspaceId, () => saveCollectionItem(ENDURING_AGENT_COLLECTIONS.flowDispatches, unplaced.id, unplaced));
 
-    const { dispatch } = await harness.dispatcher.submit(dispatchInput('persona_test', 'handed-out-at-once'));
+    await harness.dispatcher.pump('persona_test');
 
-    expect(dispatch).toMatchObject({ state: 'completed', mailboxItemId: harness.routedClaims[0].mailboxItem.id });
+    expect(await harness.dispatcher.get(unplaced.id)).toMatchObject({ state: 'completed', mailboxItemId: harness.routedClaims[0].mailboxItem.id });
     expect(harness.dependencies.runFlow).toHaveBeenCalledTimes(1);
   });
 
@@ -951,7 +958,9 @@ describe('Persona Flow dispatcher', () => {
     const harness = makeHarness(workspace('terminal-wait-order'));
     const observing = deferred<void>();
     const release = deferred<void>();
-    (harness.dependencies.observeCompletedPersonaActivity as jest.Mock).mockImplementation(async () => {
+    (harness.dependencies.synchronizeAssignedWorkItemFromActivityWithinRuntimeLock as jest.Mock)
+      .mockRejectedValueOnce(new Error('The task is updated once the work has ended'));
+    (harness.dependencies.synchronizeAssignedWorkItemFromActivity as jest.Mock).mockImplementation(async () => {
       observing.resolve();
       await release.promise;
     });
@@ -1035,23 +1044,19 @@ describe('Persona Flow dispatcher', () => {
     expect(maintenanceFlow.nodes.some((node) => (
       node.type === 'static' && node.data.label === 'Validate and commit memory'
     ))).toBe(false);
-    expect(harness.dependencies.appendConversationMessage).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({
-        role: 'assistant',
-        content: expect.stringContaining('no durable memory proposals'),
-      }),
-      expect.anything(),
-    );
+    expect(await lastWords(harness)).toContainEqual(expect.objectContaining({
+      role: 'assistant',
+      content: expect.stringContaining('no durable memory proposals'),
+    }));
     expect(records.filter((record) => record.admission.kind === 'maintenance')).toHaveLength(1);
     await harness.dispatcher.pump('persona_test');
     (harness.dependencies.getPersona as jest.Mock).mockClear();
-    (harness.dependencies.routePersonaMailboxItem as jest.Mock).mockClear();
+    harness.routePersonaMailboxItem.mockClear();
     await harness.dispatcher.pump('persona_test');
     // Repeated recovery must reuse the frozen maintenance envelope without
     // rebuilding and reauthorizing every historical source submission.
     expect(harness.dependencies.getPersona).not.toHaveBeenCalled();
-    expect(harness.dependencies.routePersonaMailboxItem).not.toHaveBeenCalled();
+    expect(harness.routePersonaMailboxItem).not.toHaveBeenCalled();
     expect(harness.dependencies.runFlow).toHaveBeenCalledTimes(2);
     await runWithWorkspace(completedMaintenance!.workspaceId, async () => {
       await saveCollectionItem(
@@ -1061,7 +1066,7 @@ describe('Persona Flow dispatcher', () => {
       );
     });
     await harness.dispatcher.pump('persona_test');
-    expect(harness.dependencies.routePersonaMailboxItem).not.toHaveBeenCalled();
+    expect(harness.routePersonaMailboxItem).not.toHaveBeenCalled();
     expect(harness.dependencies.runFlow).toHaveBeenCalledTimes(2);
   });
 
@@ -1111,8 +1116,8 @@ describe('Persona Flow dispatcher', () => {
     expect((inside.flowInput!.messages as Array<{ content: string }>)[0].content).toMatch(/It is read up to \d+ percent of message 21 of 60;/);
     expect((first[0].flowInput!.messages as Array<{ content: string }>)[0].content)
       .toContain(`It is read up to message ${progress[0].done} of 60; the next part follows`);
-    expect(harness.dependencies.appendConversationMessage).toHaveBeenCalledWith(
-      expect.any(String), expect.objectContaining({ content: expect.stringContaining(`up to message ${progress[0].done} of 60`) }), expect.anything(),
+    expect(await lastWords(harness)).toContainEqual(
+      expect.objectContaining({ content: expect.stringContaining(`up to message ${progress[0].done} of 60`) }),
     );
 
     await runWithWorkspace(workspaceId, async () => {
@@ -1325,14 +1330,10 @@ describe('Persona Flow dispatcher', () => {
       rejectedCount: 1,
       issues: [expect.objectContaining({ path: 'memories.0.importance' })],
     });
-    expect(harness.dependencies.appendConversationMessage).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({
-        role: 'assistant',
-        content: expect.stringMatching(/failed to store[\s\S]*memories\.0\.importance/),
-      }),
-      expect.anything(),
-    );
+    expect(await lastWords(harness)).toContainEqual(expect.objectContaining({
+      role: 'assistant',
+      content: expect.stringMatching(/failed to store[\s\S]*memories\.0\.importance/),
+    }));
   });
 
   it('lets the deterministic maintenance node commit through the dispatcher gateway exactly once', async () => {
@@ -1373,10 +1374,8 @@ describe('Persona Flow dispatcher', () => {
       createdCount: 0,
       rejectedCount: 0,
     });
-    expect(harness.dependencies.appendConversationMessage).toHaveBeenCalledWith(
-      expect.any(String),
+    expect(await lastWords(harness)).toContainEqual(
       expect.objectContaining({ content: expect.stringContaining('no durable memory proposals') }),
-      expect.anything(),
     );
   });
 
@@ -2321,7 +2320,7 @@ describe('Persona Flow dispatcher', () => {
     expect((await harness.dispatcher.get(submitted.dispatch.id))?.state).toBe('running');
   });
 
-  it('merges a delayed route result without regressing a newer running envelope', async () => {
+  it('leaves work alone that started since somebody last looked at it and found no place for it', async () => {
     const harness = makeHarness(workspace('route-merge'), { autoClaims: false });
     const submitted = await harness.dispatcher.submit(
       dispatchInput('persona_test', 'route-merge'),
@@ -2333,10 +2332,7 @@ describe('Persona Flow dispatcher', () => {
         record: PersonaFlowDispatchRecord,
         transition: (latest: PersonaFlowDispatchRecord) => PersonaFlowDispatchRecord,
       ) => Promise<{ record: PersonaFlowDispatchRecord; entered: boolean }>;
-      applyRouteResult: (
-        record: PersonaFlowDispatchRecord,
-        routed: RoutePersonaMailboxResult,
-      ) => Promise<PersonaFlowDispatchRecord>;
+      route: (record: PersonaFlowDispatchRecord) => Promise<{ dispatch: PersonaFlowDispatchRecord }>;
     };
     const running = await internals.enterRunning(submitted.dispatch, (latest) => ({
       ...latest,
@@ -2346,15 +2342,15 @@ describe('Persona Flow dispatcher', () => {
       startedAt: Date.now(),
       updatedAt: Math.max(Date.now(), latest.updatedAt),
     }));
-    const item = harness.mailboxItems.get(submitted.dispatch.mailboxItemId!)!;
-    const merged = await internals.applyRouteResult(stale, { item, decision: 'duplicate' });
+    const { dispatch } = await internals.route(stale);
 
     expect(running.entered).toBe(true);
-    expect(merged).toMatchObject({
+    expect(harness.routePersonaMailboxItem).toHaveBeenCalledTimes(1);
+    expect(dispatch).toMatchObject({
       state: 'running',
       activityId: 'activity_route_merge',
       behaviorRevisionId: 'revision_pinned',
-      mailboxItemId: item.id,
+      mailboxItemId: submitted.dispatch.mailboxItemId,
     });
   });
 
@@ -2443,7 +2439,7 @@ describe('Persona Flow dispatcher', () => {
 
   it('persists steered payloads for fenced delivery without creating a second Activity', async () => {
     const harness = makeHarness(workspace('steered'), { autoClaims: false });
-    (harness.dependencies.routePersonaMailboxItem as jest.Mock).mockImplementation(
+    harness.routePersonaMailboxItem.mockImplementation(
       async (value: unknown): Promise<RoutePersonaMailboxResult> => {
         const input = value as Record<string, unknown>;
         const claim = harness.makeClaim(String(input.payloadRef), 'mailbox_steered');
