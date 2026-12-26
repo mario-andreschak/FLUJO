@@ -29,6 +29,7 @@ test.afterAll(async () => {
 });
 
 const isWide = page => page.viewportSize().width >= 1000;
+const isPhone = page => page.viewportSize().width < 600;
 const rowOf = (page, id) => page.locator(`[data-chat="${id}"]`);
 const places = page => page.getByRole('navigation', { name: 'Pages', exact: true });
 const placeOf = (page, name) => page.getByRole('navigation').getByRole('link', { name, exact: true });
@@ -82,13 +83,15 @@ test('a page asked for while FLUJO cannot be reached opens when it can be again'
   await context.setOffline(true);
   await expect(page.getByText('FLUJO cannot be reached right now', { exact: false })).toBeVisible({ timeout: 6_000 });
   await openColumn(page);
-  await page.getByRole('navigation').first().getByRole('link', { name: 'Settings' }).click();
+  await page.evaluate(() => { window.isStillThisFlujo = true; });
+  await placeOf(page, 'Settings').click();
   await page.waitForTimeout(3_000);
-  expect(new URL(page.url()).pathname).toBe('/docs');
+  await expect(isWide(page) ? places(page) : menuButton(page)).toBeVisible();
   await context.setOffline(false);
   await expect(page).toHaveURL(/\/settings/);
   await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
   await expect(page.getByText('FLUJO cannot be reached right now', { exact: false })).toHaveCount(0);
+  expect(await page.evaluate(() => window.isStillThisFlujo)).toBe(true);
 });
 
 test('signing in has no frame', async ({ page }) => {
@@ -436,6 +439,7 @@ test('an app beside the page takes exactly the room the page leaves, and gets wi
 });
 
 test('an app under the page gets higher by its edge, and leaves the menu button free in a low window', async ({ page }) => {
+  test.skip(isPhone(page), 'There an app is a page of its own.');
   const app = await openDocked(page);
   const { height } = await app.boundingBox();
   await pullEdge(page, 0, -60);
@@ -476,7 +480,13 @@ test('an app in full screen lies above everything else, and an app opens in the 
   };
   await open(page, APPS_PAGE);
   const app = await openApp(page);
-  for (const view of [page.getByRole('main'), app]) {
+  if (isPhone(page)) {
+    await expect.poll(isOnTop).toBe(true);
+    await page.goBack();
+    await expect(app.locator('iframe')).toBeHidden();
+    await expect(page).toHaveURL(environment.baseURL + APPS_PAGE);
+    await app.getByRole('button', { name: 'Close', exact: true }).click();
+  } else for (const view of [page.getByRole('main'), app]) {
     await view.getByRole('button', { name: 'Full screen', exact: true }).click();
     await expect.poll(isOnTop).toBe(true);
     await view.getByRole('button', { name: 'Exit full screen', exact: true }).click();
