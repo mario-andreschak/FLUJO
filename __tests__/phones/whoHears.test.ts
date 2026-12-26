@@ -8,11 +8,17 @@ import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { hashPassword } from '@/backend/services/accounts/passwords';
 import { createAccountSession } from '@/backend/services/accounts/sessions';
 import { mutateAccounts } from '@/backend/services/accounts/store';
+import { flowService } from '@/backend/services/flow';
+import { deleteFlowAndMoveUses } from '@/backend/services/flow/flowDeletion';
 import { PersonNews } from '@/backend/services/phones/personNews';
 import { hearingOf, isSessionOf, personOf, phoneOwnerOf, type PhoneOwner } from '@/backend/services/phones/whoHears';
+import { getSchedulerService } from '@/backend/services/scheduler';
 import type { AccountsFile, AccountUser } from '@/shared/types/accounts';
+import type { Flow } from '@/shared/types/flow';
+import type { TriggerConfig } from '@/shared/types/plannedExecution';
 import type { StorageKey } from '@/shared/types/storage';
 import { runWithWorkspace } from '@/utils/workspace';
+import { waitUntil } from '../helpers/waitFor';
 import { TEST_LOG_N, useTemporaryDataDir } from '../accounts/helpers';
 
 const sees = { personas: true, machines: true };
@@ -92,6 +98,21 @@ it('tells each person only of their own chats, and the one who runs FLUJO nothin
   expect(await hears(owners.anna)).toEqual(['team-ws/anna-chat']);
   expect(await hears(owners.ben)).toEqual(['team-ws/ben-chat']);
   expect(await hears(owners.cleo)).toEqual(['cleo-ws/cleo-chat']);
+});
+
+it('tells everybody of a workspace about something deleted there that an automation needs, and nobody else', async () => {
+  await runWithWorkspace('team-ws', () => runWithAccountPrincipal(owners.anna.account!, async () => {
+    await flowService.saveFlow({ id: 'report', name: 'Report writer', nodes: [], edges: [] } as unknown as Flow);
+    await getSchedulerService().create({ name: 'Morning', prompt: 'Go', enabled: true, trigger: { type: 'webhook' } as TriggerConfig, flowId: 'report' });
+    expect(await hears(owners.ben)).toEqual([]);
+    await deleteFlowAndMoveUses('report', null, null);
+  }));
+  const isThere = ['team-ws/missing~agent:report'];
+  await waitUntil(async () => (await hears(owners.ben))?.length === 1, { waitingFor: 'the news of the deleted agent' });
+  expect(await hears(owners.anna)).toEqual(isThere);
+  expect(await hears(owners.ben)).toEqual(isThere);
+  expect(await hears(owners.boss)).toEqual([]);
+  expect(await hears(owners.cleo)).toEqual([]);
 });
 
 it('ends at once for somebody who left the team, was shut out or whose rights changed', async () => {
