@@ -57,6 +57,13 @@ export function connectionOf(model: Model, models: readonly Model[] = []): Conne
   };
 }
 
+/** An AI of the person's own computer or network: its server is asked with any key, so nobody has to enter one. */
+export const needsNoKey = (model: Model): boolean =>
+  ['here', 'ownServer', 'cloud'].includes(connectionOf(model).kind) && !isOwnerCredentialBoundModel(model);
+
+/** What is sent as the key to a server that needs none. */
+export const ANY_KEY = 'ollama';
+
 /** Who pays for an AI, as other machines are told: never whose key or which address. */
 export function paymentOf(model: Model, models: readonly Model[]): AiPayment | undefined {
   const connection = connectionOf(model, models);
