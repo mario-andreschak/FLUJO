@@ -621,10 +621,18 @@ describe('a run that did not simply finish there', () => {
     expect([0, 1, 2, 3].map(call => 'input' in sent(call))).toEqual([true, true, true, true]);
     expect(new Set([0, 1, 2, 3].map(numberOf)).size).toBe(1);
     expect(said).toEqual([
-      { kind: 'fleet_unreachable', state: 'waiting', app: 'Fly.io 1' },
+      { kind: 'fleet_unreachable', state: 'waiting', app: 'Fly.io 1', there: expect.objectContaining({ problem: 'PEER_UNREACHABLE' }) },
       { kind: 'fleet_unreachable', state: 'back', app: 'Fly.io 1' },
     ]);
     expect(result.completion.choices[0].message.content).toBe('Here.');
+  });
+
+  it('says once more why it waits when the machine is on again, but locked', async () => {
+    const locked = () => refusal(423, 'encryption_locked', 'Encryption is locked.');
+    machineAnswers(brokeOnTheWay(), notThere(), locked(), locked(), { chunks: [delta('Here.'), ended('completed'), '[DONE]'], mark: kept });
+    const said: unknown[] = [];
+    await run(fleetModel(), { onSessionEvent: ({ state, there }) => said.push([state, there?.code]) });
+    expect(said).toEqual([['waiting', 'fleet-problem'], ['waiting', 'locked'], ['back', undefined]]);
   });
 
   it('asks only for what became of a question that may have got there, and sends it again when that machine never got it', async () => {

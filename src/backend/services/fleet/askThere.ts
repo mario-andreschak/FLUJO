@@ -1,6 +1,6 @@
 // `fleet_ask`: a tool call asks an agent or an AI of a linked machine and waits for the whole answer, like a step of a
 // chat does (docs/features/fleet.md).
-import { FLEET_AGENT_METADATA, FLEET_ASK_METADATA, FLEET_ASK_NOT_KNOWN, FLEET_UNREACHABLE_STATUS } from '@/shared/fleetModels';
+import { FLEET_AGENT_METADATA, FLEET_ASK_METADATA, FLEET_ASK_NOT_KNOWN, FLEET_UNREACHABLE_STATUS, type FleetErrorText } from '@/shared/fleetModels';
 import type { FleetAskRequest, FleetProblem } from '@/shared/types/fleet';
 import { isClosing } from '@/backend/closing';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
@@ -92,9 +92,9 @@ class AskThere {
     const callAs = this.callAs = this.before?.callAs ?? await this.whom();
     const chat = this.state?.conversationId;
     let isAway = false;
-    const onReachable = (isReachable: boolean) => {
+    const onReachable = (isReachable: boolean, there?: FleetErrorText) => {
       isAway = !isReachable;
-      if (chat) executionEventBus.emit(chat, { type: 'model:status', kind: FLEET_UNREACHABLE_STATUS, state: isReachable ? 'back' : 'waiting', app: machine.name, toolCallId: this.toolCallId });
+      if (chat) executionEventBus.emit(chat, { type: 'model:status', kind: FLEET_UNREACHABLE_STATUS, state: isReachable ? 'back' : 'waiting', app: machine.name, toolCallId: this.toolCallId, ...(there ? { there } : {}) });
     };
     const question = { machine, id: this.number, signal, waits: this.before !== undefined, onReachable };
     try {

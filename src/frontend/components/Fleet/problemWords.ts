@@ -78,7 +78,7 @@ export function machineProblem(code: FleetErrorCode, machine: string, t: Transla
 }
 
 /** Why an app on another machine cannot be used right now. */
-export function awayWords({ code, machine, clockAheadMs }: AppAway, t: Translator, locale: SupportedLocale): string {
+export function awayWords({ code, machine, clockAheadMs }: Pick<AppAway, 'code' | 'machine' | 'clockAheadMs'>, t: Translator, locale: SupportedLocale): string {
   return [machineProblem(code, machine ?? t('fleet.clock.other'), t), clockWords(clockAheadMs, machine, t, locale)].filter(Boolean).join(' ');
 }
 
