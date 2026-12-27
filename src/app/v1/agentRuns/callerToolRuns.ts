@@ -6,6 +6,7 @@ import { conversationWaitingFor, deliverCallerToolResults, offerCallerTools } fr
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { callerToolWaitMs } from '@/backend/services/model/clientTools/clientToolTurns';
 import { trailingCallerToolResults } from '@/backend/services/model/clientTools/directTurn';
+import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ExecutionEvent, RunAwaitingCallerToolsEvent } from '@/shared/types/execution/events';
 import { createLogger } from '@/utils/logger';
 import { fleetAgentMark, type FleetAgentRun } from './fleetRun';
@@ -50,9 +51,20 @@ export function offerToRun(conversationId: string, tools: readonly OpenAI.ChatCo
   };
 }
 
+/** What the AI call that wrote this message used, in the words of the chat protocol. */
+export function chatUsageOf({ usage }: FlujoChatMessage) {
+  return usage && {
+    prompt_tokens: usage.promptTokens,
+    completion_tokens: usage.completionTokens,
+    total_tokens: usage.promptTokens + usage.completionTokens,
+    ...(usage.cacheReadTokens ? { prompt_tokens_details: { cached_tokens: usage.cacheReadTokens } } : {}),
+  };
+}
+
 interface HandOut {
   calls: RunAwaitingCallerToolsEvent['calls'];
   text: string;
+  usage: ReturnType<typeof chatUsageOf>;
   /** Right after the event that handed the calls out: where the request with their results continues. */
   nextSeq: number;
 }
@@ -75,6 +87,7 @@ export function textStreamedBefore(conversationId: string, fromSeq: number): Set
 /** The next calls the run hands out, and the text it wrote since `fromSeq`. Undefined when the run ends first. */
 function nextHandOut(conversationId: string, fromSeq: number): { promise: Promise<HandOut | undefined>; stop: () => void } {
   let text = '';
+  let usage: HandOut['usage'];
   const streamed = textStreamedBefore(conversationId, fromSeq);
   let settle: (value: HandOut | undefined) => void = () => undefined;
   const promise = new Promise<HandOut | undefined>(resolve => { settle = resolve; });
@@ -85,11 +98,11 @@ function nextHandOut(conversationId: string, fromSeq: number): { promise: Promis
     if (event.type === 'model:delta' && event.delta) {
       streamed.add(event.messageId);
       text += event.delta;
-    } else if (event.type === 'message' && event.message.role === 'assistant' && !streamed.has(event.message.id)
-      && typeof event.message.content === 'string') {
-      text += event.message.content;
+    } else if (event.type === 'message' && event.message.role === 'assistant') {
+      usage = chatUsageOf(event.message) ?? usage;
+      if (!streamed.has(event.message.id) && typeof event.message.content === 'string') text += event.message.content;
     } else if (event.type === 'run:awaiting_caller_tools') {
-      settle({ calls: event.calls, text, nextSeq: event.seq + 1 });
+      settle({ calls: event.calls, text, usage, nextSeq: event.seq + 1 });
     } else if (event.type === 'run:done') {
       settle(undefined);
     }
@@ -114,6 +127,7 @@ function callsAnswer(conversationId: string, model: string, handOut: HandOut, fl
         tool_calls: handOut.calls.map(call => ({ id: call.id, type: 'function', function: { name: call.name, arguments: call.arguments } })),
       },
     }],
+    ...(handOut.usage ? { usage: handOut.usage } : {}),
     conversation_id: conversationId,
     status: 'awaiting_caller_tools',
     ...(fleet ? { ...fleetAgentMark(fleet, conversationId), flujo_status: 'awaiting_caller_tools' } : {}),
