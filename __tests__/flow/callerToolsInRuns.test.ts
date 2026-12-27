@@ -37,7 +37,7 @@ import { processChatCompletion } from '@/app/v1/chat/completions/chatCompletionS
 import { handleMessagesRequest } from '@/app/v1/messages/messagesService';
 import { acquireChatIngress } from '@/utils/http/chatIngress';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
-import { isWaitingForCaller } from '@/backend/execution/flow/callerToolWait';
+import { callsWaitingForCaller, isWaitingForCaller } from '@/backend/execution/flow/callerToolWait';
 import { stopConversationRun } from '@/backend/execution/flow/stopConversationRun';
 import { getFlowRunAdmissionDiagnostics } from '@/backend/execution/flow/runAdmission';
 import { saveItem } from '@/utils/storage/backend';
@@ -271,6 +271,19 @@ it('hands a flow\'s call to a Messages app as a tool_use block and continues the
   ] })).json();
   expect(second).toMatchObject({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'The marker says RECEIPT-14.' }] });
   expect(model.calls).toHaveLength(2);
+});
+
+it.each([false, true])('tells the app what each answer of the run used (stream: %s)', async stream => {
+  const used = async (response: Response) => (stream ? chunks(await response.text()).findLast(chunk => chunk.usage) : await response.json())?.usage;
+  const usage = { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 };
+  const messages: OpenAI.ChatCompletionMessageParam[] = [question];
+  const first = await ask(messages, stream);
+  const conversationId = first.headers.get('X-Flujo-Conversation-Id')!;
+  expect(await used(first)).toMatchObject(usage);
+  const [call] = callsWaitingForCaller(conversationId);
+  expect(await used(await ask([question,
+    { role: 'assistant', content: 'Reading the marker. ', tool_calls: [{ id: call.id, type: 'function', function: { name: call.name, arguments: call.arguments } }] },
+    { role: 'tool', tool_call_id: call.id, content: 'RECEIPT-17' }], stream))).toMatchObject(usage);
 });
 
 it('streams a flow\'s call to a Messages app as a tool_use block', async () => {
