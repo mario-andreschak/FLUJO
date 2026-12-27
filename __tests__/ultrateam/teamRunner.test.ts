@@ -751,6 +751,32 @@ describe('the Ultrateam runner (#1706)', () => {
     await stopUltrateam('team-b');
   });
 
+  it('keeps accepted work retryable when its board cannot be read once', async () => {
+    records.set('team-retry-result', record('team-retry-result'));
+    await ensureUltrateamRunning(records.get('team-retry-result')!);
+    let reads = 0;
+    board.goalRead = async () => {
+      reads += 1;
+      if (reads === 1) throw new Error('database is locked');
+    };
+    board.goalStatus = 'accepted';
+
+    for (const listener of board.listeners) listener({ events: [{ topic: 'review', type: 'candidate_accepted', taskId: 'goal', agentId: 'boss', details: {}, at: '' }] });
+    await until(() => reads === 1);
+    for (let step = 0; step < 20; step += 1) await new Promise((resolve) => setImmediate(resolve));
+    expect(records.get('team-retry-result')).toMatchObject({ status: 'working' });
+    expect(records.get('team-retry-result')!.result).toBeUndefined();
+
+    await sweepUltrateams();
+
+    await until(() => records.get('team-retry-result')!.status === 'finished');
+    expect(records.get('team-retry-result')!.result).toMatch(/The guide\.[\s\S]*guide\.md[\s\S]*# Guide/);
+    expect(deliverTeamMessageToChat).toHaveBeenCalledWith(expect.objectContaining({ teamId: 'team-retry-result' }), expect.objectContaining({
+      content: expect.stringContaining("The lead's answer:\n\nThe guide."),
+    }));
+  });
+
+
   it('finishes when the reviewer accepted the whole job and brings the lead\'s answer into the chat', async () => {
     records.set('team-c', record('team-c'));
     await ensureUltrateamRunning(records.get('team-c')!);

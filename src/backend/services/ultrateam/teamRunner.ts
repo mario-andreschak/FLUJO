@@ -105,6 +105,7 @@ interface LiveTeam {
   /** Runs the tests the lead declared for a task, once the reviewer accepted it. */
   gates: TeamGates;
   finishing?: Promise<void>;
+  accepted?: boolean;
   counting?: Promise<void>;
   hasToCount?: boolean;
   /** The linked machine that started the team; every member's turn is its work (none: this machine's own). */
@@ -577,17 +578,24 @@ async function keepFleetSummary(record: UltrateamRecord | null): Promise<void> {
 }
 
 async function finish(live: LiveTeam): Promise<void> {
-  live.finishing ??= (async () => {
-    const { result, hasFiles } = await readResult(live.team, live.teamId)
-      .catch((error) => { log.warn('Could not read the team\'s accepted work', { teamId: live.teamId, error }); return { result: '', hasFiles: false }; });
-    const aboutFiles = hasFiles ? await wordsAboutFiles((await loadUltrateam(live.teamId))?.conversationId) : '';
-    // The answer is saved as undelivered together with the team's end, so a restart in between still delivers it.
-    const record = await mutateUltrateam(live.teamId, (current) => current.status === 'finished' ? undefined
-      : { ...current, status: 'finished', finishedAt: Date.now(), result, outbox: [...(current.outbox ?? []), completionOf(current, result, aboutFiles)] });
-    const answer = record?.outbox?.find((message) => message.kind === 'completion');
-    if (record && answer) await deliverTeamMessageToChat(record, answer);
-    void letTeamEnd(live);
-  })();
+  if (!live.finishing) {
+    live.accepted = false;
+    const finishing = (async () => {
+      const { result, hasFiles } = await readResult(live.team, live.teamId);
+      const aboutFiles = hasFiles ? await wordsAboutFiles((await loadUltrateam(live.teamId))?.conversationId) : '';
+      // The answer is saved as undelivered together with the team's end, so a restart in between still delivers it.
+      const record = await mutateUltrateam(live.teamId, (current) => current.status === 'finished' ? undefined
+        : { ...current, status: 'finished', finishedAt: Date.now(), result, outbox: [...(current.outbox ?? []), completionOf(current, result, aboutFiles)] });
+      const answer = record?.outbox?.find((message) => message.kind === 'completion');
+      if (record && answer) await deliverTeamMessageToChat(record, answer);
+      void letTeamEnd(live);
+    })();
+    live.finishing = finishing.catch((error) => {
+      live.finishing = undefined;
+      live.accepted = true;
+      log.warn('Could not finish the team from its accepted work; the next sweep tries again', { teamId: live.teamId, error });
+    });
+  }
   await live.finishing;
 }
 
@@ -711,6 +719,7 @@ export async function ensureUltrateamRunning(record: UltrateamRecord): Promise<v
     void countTasks(current);
   }
   live.isPaused = record.status === 'paused';
+  if (record.status === 'working' && live.accepted) { await finish(live); return; }
   if (record.status === 'working') {
     const current = await healFailedMembers(record);
     for (const member of current.members) startLoop(live, member);
