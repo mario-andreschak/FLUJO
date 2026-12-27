@@ -9,6 +9,7 @@ import type { UltrateamRecord } from '@/backend/services/ultrateam/teamStore';
 const runFlow = jest.fn();
 const enqueueSteeringMessage = jest.fn((..._args: unknown[]) => undefined);
 const everyLineSaved = jest.fn(async (..._args: unknown[]) => undefined);
+const chatListeners = new Set<() => void>();
 const loadConversationState = jest.fn(async (..._args: unknown[]) => ({ messages: [] }));
 const deletedChats = new Set<string>();
 jest.mock('@/backend/execution/flow/runFlow', () => ({ runFlow: (...args: unknown[]) => runFlow(...args) }));
@@ -21,6 +22,9 @@ jest.mock('@/backend/execution/flow/runAdmission', () => ({
 }));
 jest.mock('@/backend/execution/flow/steeringInbox', () => ({ enqueueSteeringMessage: (...args: unknown[]) => enqueueSteeringMessage(...args) }));
 jest.mock('@/backend/execution/flow/conversationLog', () => ({ everyLineSaved: (...args: unknown[]) => everyLineSaved(...args) }));
+jest.mock('@/backend/execution/flow/engine/ExecutionEventBus', () => ({
+  executionEventBus: { subscribe: (_chat: string, listener: () => void) => { chatListeners.add(listener); return () => chatListeners.delete(listener); } },
+}));
 jest.mock('@/backend/execution/flow/conversationTrash', () => ({
   deletedConversations: async () => new Map([...deletedChats].map((id) => [id, {}])),
 }));
@@ -132,6 +136,43 @@ describe('a team message that starts a chat turn', () => {
     await flushTeamOutbox(records.get(record.teamId)!);
     expect(records.get(record.teamId)!.outbox).toEqual([]);
     expect(runFlow).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets the team go on once the chat stored the message, however long the chat then works', async () => {
+    const record = { ...team(), outbox: [message] };
+    records.set(record.teamId, record);
+    runFlow.mockImplementationOnce(() => new Promise(() => {}));
+
+    let isDelivered = false;
+    const delivery = flushTeamOutbox(record).then(() => { isDelivered = true; });
+    await waitUntil(() => runFlow.mock.calls.length === 1);
+    chatListeners.forEach((listener) => listener());
+    expect(everyLineSaved).not.toHaveBeenCalled();
+    expect(isDelivered).toBe(false);
+
+    conversationStates.set(record.conversationId, { status: 'running', messages: [teamChatMessage(record, message)] });
+    chatListeners.forEach((listener) => listener());
+    await delivery;
+
+    expect(everyLineSaved).toHaveBeenCalledWith(record.conversationId);
+    expect(records.get(record.teamId)!.outbox).toEqual([]);
+    expect(chatListeners.size).toBe(0);
+  });
+
+  it('tries again when the chat could not write the message to the disk', async () => {
+    const record = { ...team(), outbox: [message] };
+    records.set(record.teamId, record);
+    runFlow.mockImplementationOnce(() => new Promise(() => {}));
+    everyLineSaved.mockRejectedValueOnce(new Error('no space left on device'));
+
+    const delivery = flushTeamOutbox(record);
+    await waitUntil(() => runFlow.mock.calls.length === 1);
+    conversationStates.set(record.conversationId, { status: 'running', messages: [teamChatMessage(record, message)] });
+    chatListeners.forEach((listener) => listener());
+    await delivery;
+
+    expect(records.get(record.teamId)!.outbox).toEqual([message]);
+    expect(chatListeners.size).toBe(0);
   });
 
   it('keeps a message for a running chat until the run has stored it', async () => {

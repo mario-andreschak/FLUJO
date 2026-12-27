@@ -218,11 +218,19 @@ describe('an outside agent that works for long or cannot be reached', () => {
       return isAway ? brokenOff() : rpc(task('completed', { artifacts: [answer('Back.')] }));
     });
     const call = ask(fetcher, { waitUntilReachable: false });
-    expect(await hasEnded(call, 12 * HOURS)).toBe(false);
+    expect(await hasEnded(call, HOURS / 2)).toBe(false);
     isAway = false;
-    expect(await hasEnded(call, HOURS)).toBe(true);
+    expect(await hasEnded(call, HOURS / 2)).toBe(true);
     await expect(call).resolves.toMatchObject({ answer: 'Back.' });
     expect(methods().filter((method) => method === 'message/send')).toHaveLength(1);
+  });
+
+  it('gives accepted work to the next AI of a fallback list after a long silence', async () => {
+    const { fetcher } = agent(({ method }) => (method === 'message/send' ? rpc(task('working')) : brokenOff()));
+    const call = ask(fetcher, { waitUntilReachable: false });
+    expect(await hasEnded(call, HOURS / 2)).toBe(false);
+    expect(await hasEnded(call, HOURS)).toBe(true);
+    await expect(call).rejects.toThrow();
   });
 
   it('gives way to the next AI of a fallback list when it stays away before accepting work', async () => {
