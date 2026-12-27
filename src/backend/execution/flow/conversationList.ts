@@ -148,12 +148,15 @@ function chatsOf(
   };
 }
 
-/** The chats a caller may see. `personas`: the owner at this machine also sees the chats of Personas. */
-export async function openChats(personas: boolean): Promise<Chats> {
+/**
+ * The chats a caller may see. `personas`: the owner at this machine also sees the chats of Personas. `chat`: the one
+ * it is about. After a start the notes that wait for the person take the longest, so they follow as changes.
+ */
+export async function openChats(personas: boolean, chat?: string): Promise<Chats> {
+  void openWaitingNotes().catch((error) => log.warn('Could not read which notes wait for the person; the list goes on without them', error));
   const [index] = await Promise.all([
-    openConversationIndex(),
+    openConversationIndex(chat),
     openListedAutomations().catch((error) => log.warn('Could not read what the automations told last; the list goes on without it', error)),
-    openWaitingNotes().catch((error) => log.warn('Could not read which notes wait for the person; the list goes on without them', error)),
   ]);
   const chats = chatsOf(index, personas);
   await chats.learn(index.ids());

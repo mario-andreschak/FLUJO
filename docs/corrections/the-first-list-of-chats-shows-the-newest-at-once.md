@@ -8,6 +8,12 @@ says so. Only who acts on a chat that is not there (deleting with helpers, the
 copy of a chat, the marks of deleted chats) waits for all with
 `openWholeConversationIndex`.
 
+A chat that is opened waits only for what is its own. It waited for the notes of
+all agents with memory and for the questions of all chats, 5 seconds with 13,000
+chats. Now `readChatSnapshot` names its chat to `openChats` and
+`followMatters`, and the others follow as changes with later numbers.
+
 Enforced by:
+- `__tests__/flow/openChatAfterStart.test.ts`
 - `__tests__/flow/conversationIndex.test.ts`
 - `__tests__/frontend/components/chatList/list.test.tsx`

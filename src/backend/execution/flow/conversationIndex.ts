@@ -407,13 +407,17 @@ export const firstVersionOf = (id: string): string => firstVersionIn(currentInde
 /** All versions of a chat that are known now. */
 export const chatVersionsOf = (id: string): string[] => versionsIn(currentIndex(), id);
 
-/** The chats as far as they are known now. What changed in the files meanwhile follows as a change. */
-export async function openConversationIndex(): Promise<ConversationIndexView> {
+/**
+ * The chats as far as they are known now. What changed in the files meanwhile follows as a change. Who needs one chat
+ * says so with `chat` and does not wait for the newest ones, and it may not be among them yet.
+ */
+export async function openConversationIndex(chat?: string): Promise<ConversationIndexView> {
   const index = currentIndex();
   await load(index);
   const isFirst = index.firstLook !== undefined || (index.summaries.entries.size === 0 && index.comparedFolder === undefined);
-  if (isFirst) await lookFirst(index);
-  else void compareInBackground(index).catch(cannotCompare);
+  if (!isFirst) void compareInBackground(index).catch(cannotCompare);
+  else if (chat === undefined) await lookFirst(index);
+  else void lookFirst(index);
   return {
     get version() { return index.version; },
     get isReading() { return index.unlisted.size > 0; },

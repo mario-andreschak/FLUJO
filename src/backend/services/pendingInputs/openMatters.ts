@@ -194,7 +194,7 @@ export async function chatsThatAsk(): Promise<Set<string>> {
  * all that a Persona asks. `standsFor`: the ids at the end of the matters of linked machines it asks for.
  */
 export async function openMattersOf(id: string, namesOfApps: typeof shownAppNames): Promise<{ matters: Matter[]; onlyHere: boolean; standsFor?: string[] }> {
-  const [chats] = await Promise.all([openConversationIndex(), openWaitingNotes()]);
+  const chats = await openConversationIndex(id);
   const row = chats.get(id);
   const live = liveInputs(id);
   const suggests = row !== undefined && waitingNotesByChat().has(id) && conversationNow(row).status !== 'running';

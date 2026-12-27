@@ -17,6 +17,8 @@ const log = createLogger('backend/services/pendingInputs/waitingNotes');
 /** The notes that wait in one workspace, by their id. */
 interface WaitingNotes {
   notes: Map<string, MemoryItem>;
+  /** The same by chat, until a note changes or the first one runs out. */
+  byChat?: { chats: Map<string, MemoryItem[]>; until: number };
   /** Changed while the others were read for the first time. */
   changed?: Set<string>;
   loading?: Promise<void>;
@@ -41,6 +43,7 @@ function followNotes(): Map<string, WaitingNotes> {
     const [before, note] = [waiting.notes.get(id), value as MemoryItem | undefined];
     if (note && isWaiting(note)) waiting.notes.set(id, note);
     else waiting.notes.delete(id);
+    waiting.byChat = undefined;
     const chats = [chatOf(before), chatOf(waiting.notes.get(id))].filter((chat) => chat !== undefined);
     if (chats.length > 0) runWithWorkspace(workspace, () => touchConversationsInIndex(new Set(chats)));
   });
@@ -57,9 +60,11 @@ async function readAll(waiting: WaitingNotes): Promise<void> {
     for (const note of notes) if (isWaiting(note) && !waiting.changed.has(note.id)) waiting.notes.set(note.id, note);
   }
   waiting.changed = undefined;
+  waiting.byChat = undefined;
+  touchConversationsInIndex(waitingNotesByChat().keys());
 }
 
-/** From here on what waits is known without asking the disk again. */
+/** From here on what waits is known without asking the disk again. Who does not wait for it hears of the chats as changes. */
 export async function openWaitingNotes(): Promise<void> {
   const workspace = getCurrentWorkspace();
   let waiting = everyWorkspace.get(workspace);
@@ -77,12 +82,19 @@ export async function openWaitingNotes(): Promise<void> {
 export const suggestedAt = ({ expiresAt, updatedAt, createdAt }: MemoryItem) => (expiresAt === undefined ? updatedAt : createdAt);
 
 /** What `openWaitingNotes` knows now, by the chat it was said in, the oldest first. */
-export function waitingNotesByChat(now = Date.now()): Map<string, MemoryItem[]> {
-  const notes = [...everyWorkspace.get(getCurrentWorkspace())?.notes.values() ?? []]
-    .filter(({ expiresAt }) => expiresAt === undefined || expiresAt > now)
-    .sort((left, right) => suggestedAt(left) - suggestedAt(right));
-  const byChat = groupBy(notes.filter(chatOf), (note) => chatOf(note));
-  return new Map(Object.entries(byChat));
+export function waitingNotesByChat(): ReadonlyMap<string, MemoryItem[]> {
+  const waiting = everyWorkspace.get(getCurrentWorkspace());
+  if (!waiting) return new Map();
+  const now = Date.now();
+  if (!waiting.byChat || waiting.byChat.until <= now) {
+    const notes = [...waiting.notes.values()].filter(({ expiresAt }) => expiresAt === undefined || expiresAt > now)
+      .sort((left, right) => suggestedAt(left) - suggestedAt(right));
+    waiting.byChat = {
+      chats: new Map(Object.entries(groupBy(notes.filter(chatOf), chatOf))),
+      until: Math.min(...notes.map(({ expiresAt }) => expiresAt ?? Infinity)),
+    };
+  }
+  return waiting.byChat.chats;
 }
 
 /** The cards of a chat about what its agent wants to remember. */
