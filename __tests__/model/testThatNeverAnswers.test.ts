@@ -2,6 +2,7 @@
 /** A test of an AI whose address takes the question and never answers. */
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { waitUntil } from '../helpers/waitFor';
 import { testModelConnection } from '@/backend/services/model/testConnection';
 
 let server: http.Server;
@@ -28,7 +29,7 @@ afterEach(async () => {
   await new Promise(resolve => server.close(resolve));
 });
 
-const bothAsked = async () => { while (asked < 2) await new Promise(resolve => setTimeout(resolve, 10)); };
+const bothAsked = () => waitUntil(() => asked === 2);
 
 it('ends on both ways when the person closes the test', async () => {
   const person = new AbortController();

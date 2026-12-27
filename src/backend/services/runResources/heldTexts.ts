@@ -1,4 +1,4 @@
-// Texts that the storage refuses for now. They count at once, are read from memory and are written once there is room.
+// Texts that the storage could not take. They count at once, are read from memory and are written once there is room.
 import { createHash } from 'node:crypto';
 import type { RunResourceEntry } from '@/shared/types/runResources';
 import { saveUntilStored } from '@/utils/durableSave';

@@ -10,7 +10,7 @@ jest.mock('@/backend/services/harness/model', () => ({ getHarnessModel: jest.fn(
 jest.mock('@/backend/services/enduringAgents/behaviorRevisions', () => ({ hashBehaviorFlow: () => 'candidate' }));
 jest.mock('@/backend/services/enduringAgents/personaCoreApps', () => ({ authorizePersonaCoreAppAccess: jest.fn() }));
 
-const VERY_LONG_MS = 3 * 60 * 60_000;
+let arrive = () => {};
 
 const example: HarnessCase = { id: 'task', split: 'train', input: 'Task', required: [], forbidden: [] };
 const run = { origin: 'manual', input: { realTools: ['shop::order'], realReads: true },
@@ -30,11 +30,12 @@ it.each([
     await before();
     return new Promise((resolve, reject) => {
       abortSignal!.addEventListener('abort', () => reject(abortSignal!.reason));
-      setTimeout(() => resolve({ status: 'completed', outputText: 'here at last' } as Awaited<ReturnType<typeof runFlow>>), VERY_LONG_MS);
+      arrive = () => resolve({ status: 'completed', outputText: 'here at last' } as Awaited<ReturnType<typeof runFlow>>);
     });
   });
   const answer = probe();
-  await jest.advanceTimersByTimeAsync(VERY_LONG_MS);
+  await jest.advanceTimersByTimeAsync(3 * 60 * 60_000);
+  arrive();
   expect(await answer).toMatchObject({ output: 'here at last' });
 });
 

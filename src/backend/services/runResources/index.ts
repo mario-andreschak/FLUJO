@@ -248,7 +248,7 @@ export type WriteRunResourceInput = {
   producedBy: RunResourceProducer;
   origin?: { server: string; uri: string };
   archive?: VisualArchiveResourceMetadata;
-  /** A text the storage refuses for now is kept in memory, can be read at once, and is stored as soon as that works. */
+  /** A text the storage cannot take is kept in memory, can be read at once, and is stored as soon as that works. */
   holdUntilStored?: boolean;
 };
 
