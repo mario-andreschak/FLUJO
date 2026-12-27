@@ -55,6 +55,8 @@ export interface FlowRunInput extends FlowReplayInputs {
   todos?: string[];
   /** The conversation's own model settings from this turn on (an Ultrateam member's effort); null clears them. */
   modelOverrides?: ConversationModelOverrides | null;
+  /** Generation settings for this outside request only; null clears settings left by its preceding request. */
+  requestModelOverrides?: ConversationModelOverrides | null;
   /** Edit support: reset execution to this node (mirrors the legacy processNodeId). */
   processNodeId?: string;
   /** 'ephemeral' runs in transient state and never writes to the conversations/*
@@ -179,6 +181,8 @@ export interface FlowRunResult {
   toolCalls?: OpenAI.ChatCompletionMessageFunctionToolCall[];
   /** Full transcript of THIS run. */
   messages: FlujoChatMessage[];
+  /** Whether an AI answer made during this call reached its output limit. */
+  outputLimitReached?: boolean;
   /** Aggregated token/cost totals for the run. */
   usage?: UsageTotals;
   pendingToolCalls?: OpenAI.ChatCompletionMessageFunctionToolCall[];

@@ -33,6 +33,18 @@ describe('standardized API reference (#1278)', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
+  it('describes model discovery and streaming as they work', () => {
+    const models = all.find(({ endpoint }) => endpoint.method === 'GET' && endpoint.path === '/v1/models')?.endpoint;
+    expect(models?.response).toContain('model-<NAME>');
+    expect(models?.response).toContain('policy/<NAME>');
+    expect(models?.response).toContain('flow-<NAME>');
+    expect(all.some(({ endpoint }) => endpoint.method === 'GET' && endpoint.path === '/v1/models/{modelId}')).toBe(true);
+
+    const responses = all.find(({ endpoint }) => endpoint.path === '/v1/responses')?.endpoint;
+    expect(responses?.notes?.join(' ')).toContain('streams as the provider writes when that provider supports streaming');
+    expect(responses?.notes?.join(' ')).not.toContain('arrives from the provider in one piece and is then streamed');
+  });
+
   it('maps informal types onto JSON Schema', () => {
     expect(paramSchema('string')).toEqual({ type: 'string' });
     expect(paramSchema('boolean')).toEqual({ type: 'boolean' });

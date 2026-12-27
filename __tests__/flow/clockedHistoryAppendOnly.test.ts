@@ -77,6 +77,7 @@ describe('the conversation sent to the model only grows at its end', () => {
         requests.push(body);
         replies++;
         const usage = { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 };
+        const finishReason = JSON.stringify(body.messages.at(-1)?.content).includes('Limit this answer') ? 'length' : 'stop';
         const toolRounds = body.messages.filter((message: { role: string }) => message.role === 'tool').length;
         if (body.model === 'looping' && toolRounds < 3) {
           const call = { index: 0, id: `call_${toolRounds}`, type: 'function', function: { name: CHECK, arguments: '{}' } };
@@ -92,7 +93,7 @@ describe('the conversation sent to the model only grows at its end', () => {
           response.writeHead(200, { 'Content-Type': 'text/event-stream' });
           const chunk = (choices: unknown[], extra = {}) => `data: ${JSON.stringify({ id: `c${replies}`, object: 'chat.completion.chunk', created: 1, model: 'steady', choices, ...extra })}\n\n`;
           response.write(chunk([{ index: 0, delta: { role: 'assistant', content: `Answer ${replies}` }, finish_reason: null }]));
-          response.write(chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]));
+          response.write(chunk([{ index: 0, delta: {}, finish_reason: finishReason }]));
           response.write(chunk([], { usage }));
           response.end('data: [DONE]\n\n');
           return;
@@ -100,7 +101,7 @@ describe('the conversation sent to the model only grows at its end', () => {
         response.writeHead(200, { 'Content-Type': 'application/json' });
         response.end(JSON.stringify({
           id: `c${replies}`, object: 'chat.completion', created: 1, model: 'steady',
-          choices: [{ index: 0, finish_reason: 'stop', logprobs: null, message: { role: 'assistant', content: `Answer ${replies}`, refusal: null } }],
+          choices: [{ index: 0, finish_reason: finishReason, logprobs: null, message: { role: 'assistant', content: `Answer ${replies}`, refusal: null } }],
           usage,
         }));
       });
@@ -156,6 +157,23 @@ describe('the conversation sent to the model only grows at its end', () => {
     expect(request2.messages.at(-1)).toEqual({ role: 'user', content: `And tomorrow?\n\n${clockLine(second)}` });
     // The frozen system prompt carries no time at all.
     expect(JSON.stringify(request2.messages.filter((message) => message.role === 'system'))).not.toContain('[FLUJO] Sent');
+  });
+
+  it('reports an output limit only for the turn that reached it', async () => {
+    const flow = {
+      id: 'turn-limit', name: 'turn-limit',
+      nodes: [node('start', 'start'), node('step', 'process', { boundModel: 'steady', promptTemplate: 'Answer briefly.' })],
+      edges: [{ id: 'e', source: 'start', target: 'step', data: { edgeType: 'standard' } }],
+    } as unknown as Flow;
+    const first = await runFlow({ flowDefinition: flow, mode: 'conversation', source: 'chat', userTurn: true,
+      messages: [{ id: 'limit-u1', role: 'user', content: 'Limit this answer' }] });
+    expect(first.outputLimitReached).toBe(true);
+
+    const second = await runFlow({ flowDefinition: flow, mode: 'conversation', source: 'chat', userTurn: true,
+      conversationId: first.conversationId,
+      messages: [...first.messages, { id: 'limit-u2', role: 'user', content: 'Answer completely now' }] as never });
+    expect(second.messages).toEqual(expect.arrayContaining([expect.objectContaining({ id: expect.any(String), cutOff: 'length' })]));
+    expect(second.outputLimitReached).toBe(false);
   });
 
   it('tells the AI once when another computer sent a message, and keeps that out of the chat and its name', async () => {

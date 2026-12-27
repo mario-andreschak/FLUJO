@@ -16,7 +16,7 @@ function failure(body: Record<string, unknown>): ResponsesRequestError {
 describe('translateResponsesRequest', () => {
   it('turns a plain string input and instructions into chat messages', () => {
     const { chat, exposesClientTools, echo } = translateResponsesRequest({
-      model: 'model-Test', instructions: 'Be brief.', input: 'Hi', temperature: 0.2, max_output_tokens: 50, stream: true, user: 'u1',
+      model: 'model-Test', instructions: 'Be brief.', input: 'Hi', temperature: 0.2, max_output_tokens: 50, stream: true,
     });
     expect(chat).toEqual({
       model: 'model-Test',
@@ -24,10 +24,65 @@ describe('translateResponsesRequest', () => {
       stream: true,
       temperature: 0.2,
       max_tokens: 50,
-      user: 'u1',
     });
     expect(exposesClientTools).toBe(true);
-    expect(echo).toMatchObject({ instructions: 'Be brief.', temperature: 0.2, maxOutputTokens: 50, user: 'u1' });
+    expect(echo).toMatchObject({ instructions: 'Be brief.', temperature: 0.2, maxOutputTokens: 50 });
+  });
+
+  it('answers what Codex sends and names the settings that change nothing here', () => {
+    const { chat, echo, ignoredSettings } = translateResponsesRequest({
+      model: 'model-Test', instructions: 'Be brief.', input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Hi' }] }],
+      tools: [weather], tool_choice: 'auto', parallel_tool_calls: false, reasoning: { effort: 'high', summary: 'auto' }, store: false, stream: true,
+      include: ['reasoning.encrypted_content'], service_tier: 'priority', prompt_cache_key: 'chat-1', text: { verbosity: 'low' }, top_p: null,
+      client_metadata: { installation: 'x' },
+    });
+    expect(chat).toMatchObject({ messages: [{ role: 'system', content: 'Be brief.' }, { role: 'user', content: 'Hi' }], stream: true, tools: [{ type: 'function' }] });
+    expect(ignoredSettings).toEqual(['parallel_tool_calls', 'reasoning', 'store', 'include', 'service_tier', 'prompt_cache_key', 'client_metadata', 'text.verbosity']);
+    expect(echo).toMatchObject({ parallelToolCalls: true, reasoning: { effort: null, summary: null }, text: { format: { type: 'text' } } });
+  });
+
+  it.each([
+    ['max_output_tokens', 0], ['temperature', 'warm'], ['stream', 'yes'],
+    ['metadata', 'tagged'], ['metadata', { valid: 'yes', invalid: 2 }],
+  ])('refuses an invalid supported %s value by name', (param, value) => {
+    const error = failure({ model: 'model-Test', input: 'Hi', [param]: value });
+    expect(error).toMatchObject({ code: 'invalid_request', param });
+  });
+
+  it('refuses conversation with a clear way to send its history', () => {
+    const error = failure({ model: 'model-Test', input: 'Hi', conversation: 'conv_1' });
+    expect(error).toMatchObject({ code: 'unsupported_parameter', param: 'conversation' });
+    expect(error.message).toBe('FLUJO does not support the conversation parameter. Send the conversation items in input.');
+  });
+
+  it.each([['prompt', { id: 'pmpt_1' }], ['background', true]])('refuses %s, which would make it another request', (param, value) => {
+    expect(failure({ model: 'model-Test', input: 'Hi', [param]: value })).toMatchObject({ code: 'unsupported_parameter', param });
+    expect(translateResponsesRequest({ model: 'model-Test', input: 'Hi', [param]: null }).ignoredSettings).toEqual([]);
+  });
+
+  it('asks a model for the JSON the app wants, and says when an agent is not asked', () => {
+    const format = { type: 'json_schema', name: 'city', strict: true, schema: { type: 'object', properties: { city: { type: 'string' } } } };
+    const direct = translateResponsesRequest({ model: 'model-Test', instructions: 'Be brief.', input: 'Hi', text: { format } });
+    expect(direct.chat.messages[0]).toEqual({ role: 'system', content: expect.stringMatching(/^Be brief\.[^]*JSON only[^]*"city":\{"type":"string"\}/) });
+    expect(direct.echo.text).toEqual({ format });
+    expect(direct.ignoredSettings).toEqual([]);
+    const agent = translateResponsesRequest({ model: 'flow-Test', input: 'Hi', text: { format } });
+    expect(agent.chat.messages).toEqual([{ role: 'user', content: 'Hi' }]);
+    expect(agent.echo.text).toEqual({ format: { type: 'text' } });
+    expect(agent.ignoredSettings).toEqual(['text.format']);
+  });
+
+  it('tells a model which tool it must call, and offers only the allowed ones', () => {
+    const news = { type: 'function', name: 'get_news', parameters: {} };
+    const demand = (tool_choice: unknown, model = 'model-Test') => translateResponsesRequest({ model, input: 'Hi', tools: [weather, news], tool_choice });
+    expect(demand('required').chat.messages[0]).toEqual({ role: 'system', content: expect.stringContaining('one of your tools') });
+    expect(demand({ type: 'function', name: 'get_news' }).chat.messages[0]).toEqual({ role: 'system', content: expect.stringContaining('get_news') });
+    const allowed = demand({ type: 'allowed_tools', mode: 'auto', tools: [{ type: 'function', name: 'get_news' }] }).chat;
+    expect(allowed.tools?.map(tool => tool.function.name)).toEqual(['get_news']);
+    expect(allowed.messages).toEqual([{ role: 'user', content: 'Hi' }]);
+    expect(demand('required', 'flow-Test')).toMatchObject({ chat: { messages: [{ role: 'user', content: 'Hi' }] }, ignoredSettings: ['tool_choice'] });
+    expect(failure({ model: 'model-Test', input: 'Hi', tools: [weather], tool_choice: { type: 'function', name: 'gone' } }))
+      .toMatchObject({ code: 'invalid_request', param: 'tool_choice' });
   });
 
   it('exposes client tools for direct model and policy ids, and for a flow only when the caller offers tools', () => {
@@ -235,12 +290,37 @@ describe('translateResponsesRequest', () => {
       .toMatchObject({ code: 'invalid_request', param: 'input[0].tools[0].name' });
   });
 
+  it('passes PDF file data to the selected model', () => {
+    const fileData = 'data:application/pdf;base64,JVBERi0xLjQK';
+    const { chat } = translateResponsesRequest({
+      model: 'model-Test',
+      input: [{ type: 'message', role: 'user', content: [
+        { type: 'input_text', text: 'Read this' },
+        { type: 'input_file', file_data: fileData, filename: 'spec.pdf' },
+      ] }],
+    });
+    expect(chat.messages).toEqual([{ role: 'user', content: [
+      { type: 'text', text: 'Read this' },
+      { type: 'file', file: { file_data: fileData, filename: 'spec.pdf' } },
+    ] }]);
+  });
+
+  it('names unsupported input_file sources', () => {
+    const request = (file: Record<string, unknown>) => ({
+      model: 'm', input: [{ type: 'message', role: 'user', content: [{ type: 'input_file', ...file }] }],
+    });
+    expect(failure(request({ file_id: 'file-1' }))).toMatchObject({
+      code: 'unsupported_input_content', param: 'input[0].content[0].file_id', message: expect.stringContaining('file_id'),
+    });
+    expect(failure(request({ file_url: 'https://example.com/spec.pdf' }))).toMatchObject({
+      code: 'unsupported_input_content', param: 'input[0].content[0].file_url', message: expect.stringContaining('file_url'),
+    });
+  });
+
   it('explains what it cannot accept', () => {
     expect(failure({ input: 'x' })).toMatchObject({ code: 'invalid_request', param: 'model' });
     expect(failure({ model: 'm' })).toMatchObject({ code: 'invalid_request', param: 'input' });
     expect(failure({ model: 'm', input: [{ type: 'mystery' }] })).toMatchObject({ code: 'unsupported_input_item', param: 'input[0]' });
-    expect(failure({ model: 'm', input: [{ type: 'message', role: 'user', content: [{ type: 'input_file', file_id: 'f' }] }] }).code)
-      .toBe('unsupported_input_content');
     expect(failure({ model: 'm', input: [{ type: 'function_call', name: 'x' }] })).toMatchObject({ param: 'input[0].call_id' });
   });
 });

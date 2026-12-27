@@ -1,4 +1,5 @@
 import type { ToolBindings } from '../openaiResponses/toolBindings';
+import { StopSequences } from './stopSequences';
 import { newMessageId, stopReason, toolInput, toolUseName, usageFromChat, type ChatUsage, type MessageContentBlock, type MessageObject } from './wire';
 
 export interface ChatCompletionBody {
@@ -16,12 +17,14 @@ export function completionToMessage(
   body: ChatCompletionBody,
   model: string,
   bindings: ToolBindings,
+  stopSequences: readonly string[] = [],
 ): MessageObject {
   const choice = body.choices?.[0];
   const content: MessageContentBlock[] = [];
-  const text = typeof choice?.message?.content === 'string' ? choice.message.content : '';
+  const stop = new StopSequences(stopSequences);
+  const text = stop.push(typeof choice?.message?.content === 'string' ? choice.message.content : '') + stop.rest();
   if (text.length > 0) content.push({ type: 'text', text });
-  for (const call of choice?.message?.tool_calls ?? []) {
+  for (const call of stop.reached === null ? choice?.message?.tool_calls ?? [] : []) {
     const name = call.function?.name;
     if (!name) continue;
     content.push({
@@ -37,8 +40,8 @@ export function completionToMessage(
     role: 'assistant',
     model,
     content,
-    stop_reason: stopReason(choice?.finish_reason, content.some(block => block.type === 'tool_use')),
-    stop_sequence: null,
+    stop_reason: stop.reached !== null ? 'stop_sequence' : stopReason(choice?.finish_reason, content.some(block => block.type === 'tool_use')),
+    stop_sequence: stop.reached,
     usage: usageFromChat(body.usage),
   };
 }

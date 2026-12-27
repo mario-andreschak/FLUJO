@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { installPrivateProfileFixture, unlockPrivateFixtureInCurrentWorkspace } from '../utils/privateProfileFixture';
 import { runWithWorkspace } from '@/utils/workspace';
 import { GET } from '@/app/v1/models/route';
+import { GET as GET_MODEL } from '@/app/v1/models/[modelId]/route';
 
 jest.mock('@/backend/services/model', () => ({ modelService: { loadModels: jest.fn(async () => []), loadModelsFor: jest.fn(async () => []) } }));
 
@@ -30,6 +31,12 @@ describe('OpenAI client discovery of saved Flow collections', () => {
     const response = await GET(new Request('http://localhost/v1/models?workspace=default-workspace'));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ object: 'list', data: [{ id: 'flow-Saved MCP agent', object: 'model' }] });
+    const retrieved = await GET_MODEL(
+      new Request('http://localhost/v1/models/flow-Saved%20MCP%20agent?workspace=default-workspace'),
+      { params: Promise.resolve({ modelId: 'flow-Saved MCP agent' }) },
+    );
+    expect(retrieved.status).toBe(200);
+    expect(await retrieved.json()).toEqual({ id: 'flow-Saved MCP agent', object: 'model' });
     await expect(fs.access(path.join(directory, '..', 'flows.json'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 

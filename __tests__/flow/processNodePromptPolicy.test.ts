@@ -16,13 +16,15 @@ it('materializes fresh authority from actual ProcessNode preparation and passes 
     flowId: 'flow', conversationId: 'prompt-conversation', ephemeral: true,
     flowSnapshot: { id: 'flow', name: 'Flow', nodes: [], edges: [] } as unknown as Flow,
     title: 'Prompt policy', createdAt: 1, updatedAt: 1, frozenSystemPrompts: { process: 'old instructions' },
+    modelOverrides: { temperature: 0.7, maxTokens: 500 },
+    requestModelOverrides: { temperature: 0.2, maxTokens: 50 },
   } as SharedState;
   jest.spyOn(promptRenderer, 'renderPrompt').mockResolvedValue('new instructions');
   jest.spyOn(promptRenderer, 'resolveChatMessageReferences').mockImplementation(async text => text);
   const model = { id: 'model', name: 'Model', adapter: 'claude-cli', provider: 'claude-subscription', ApiKey: '' } as const;
   await saveItem(StorageKey.MODELS, [model]);
   jest.spyOn(modelService, 'getModel').mockResolvedValue(model as Awaited<ReturnType<typeof modelService.getModel>>);
-  const params: ProcessNodeParams = { id: 'process', label: 'Process', type: 'process', properties: { boundModel: 'model', systemPromptPolicy: 'per-turn' } };
+  const params: ProcessNodeParams = { id: 'process', label: 'Process', type: 'process', properties: { boundModel: 'model', systemPromptPolicy: 'per-turn', maxTokens: 500 } };
   const node = new ProcessNode();
   const prep = await node.prep(state, params);
   expect(prep.currentPrompt).toBe('new instructions');
@@ -31,7 +33,10 @@ it('materializes fresh authority from actual ProcessNode preparation and passes 
   expect(state.messages.some(message => typeof message.content === 'string' && message.content.startsWith('[System update]'))).toBe(false);
   const call = jest.spyOn(ModelHandler, 'callModel').mockRejectedValue(new Error('isolated-policy-boundary'));
   await node.execCore(prep, params).catch(() => undefined);
-  expect(call).toHaveBeenCalledWith(expect.objectContaining({ prompt: 'new instructions', systemPromptPolicy: 'per-turn' }));
+  expect(call).toHaveBeenCalledWith(expect.objectContaining({
+    prompt: 'new instructions', systemPromptPolicy: 'per-turn', maxTokens: 500, maxTokensCeiling: 50,
+    modelOverrides: { temperature: 0.2, maxTokens: 50 },
+  }));
 });
 
 it.each(['Literal @receipt.txt', 'Literal ${global:UNDEFINED_PROMPT_REFERENCE}'])(

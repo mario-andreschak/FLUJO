@@ -199,6 +199,10 @@ async function processChatCompletionInternal(
     hasConversationId: Boolean(conversationId),
   });
 
+  const requestModelOverrides = {
+    ...(data.temperature !== undefined ? { temperature: data.temperature } : {}),
+    ...(data.max_tokens !== undefined ? { maxTokens: data.max_tokens } : {}),
+  };
   const result = await runFlow({
     ...(fleet?.kind === 'agent' && fleet.flowDefinition ? { flowDefinition: fleet.flowDefinition } : { modelName: data.model }),
     messages: data.messages,
@@ -212,6 +216,9 @@ async function processChatCompletionInternal(
     debug: flujodebug,
     continueDebug,
     userTurn,
+    ...(Object.keys(requestModelOverrides).length > 0
+      ? { requestModelOverrides }
+      : userTurn ? { requestModelOverrides: null } : {}),
     ...(data.appendMessages === true ? { resumeAsNewTurn: true } : {}),
     ...(abortSignal ? { abortSignal } : {}),
     // The same HTTP adapter serves interactive chat and an unattended worker.
@@ -262,6 +269,7 @@ async function processChatCompletionInternal(
     tool_calls: options.callerTools ? undefined : result.toolCalls,
   };
   const latestModelUsage = latestCallOf(result.messages)?.usage;
+  const reachedOutputLimit = Boolean(result.outputLimitReached);
   const media = latestAssistantMedia(result.messages);
   if (media) responseMessage.media = media;
 
@@ -270,6 +278,8 @@ async function processChatCompletionInternal(
   let finish_reason: OpenAI.ChatCompletion.Choice['finish_reason'] = 'stop';
   if (result.sharedState.status === 'awaiting_tool_approval') {
     finish_reason = 'stop';
+  } else if (reachedOutputLimit) {
+    finish_reason = 'length';
   } else if (result.finalAction === TOOL_CALL_ACTION && responseMessage.tool_calls && responseMessage.tool_calls.length > 0) {
     finish_reason = 'tool_calls';
   } else if (result.finalAction === STAY_ON_NODE_ACTION) {
@@ -1131,6 +1141,7 @@ export function createStreamingResponse(
           });
 
           let endedTurn: FlujoChatMessage[] | undefined;
+          let answerReachedOutputLimit = false;
           let latestUsage: ReturnType<typeof chatUsageOf>;
           const isCallersTool = (name: string) => isCallerToolOffered(name, conversationId)
             || Boolean(since && isAskersTool(name, since, initialState?.toolNameMap));
@@ -1144,6 +1155,7 @@ export function createStreamingResponse(
               if (sentFinalMessages.has(msg.id)) return;
               sentFinalMessages.add(msg.id);
               latestUsage = chatUsageOf(msg) ?? latestUsage;
+              answerReachedOutputLimit = answerReachedOutputLimit || msg.cutOff === 'length';
               // Content chunks carry ONLY the delta. The full conversation state
               // (the non-standard `conversation` field) is attached once, on the
               // final chunk in finish() — embedding it per chunk serialized the
@@ -1190,7 +1202,6 @@ export function createStreamingResponse(
             closed = true;
             try {
               options.onAnswerEnd?.(lastSeq + 1);
-              const finishReason = pausedFor === 'awaiting_caller_tools' ? 'tool_calls' : status === 'error' ? 'error' : 'stop';
               const currentState = FlowExecutor.conversationStates.get(conversationId);
               if (recoveringReplay && currentState) {
                 let start = snapshotReplayFrom;
@@ -1203,6 +1214,11 @@ export function createStreamingResponse(
                 }
                 for (let index = start; index < currentState.messages.length; index++) sendAssistant(currentState.messages[index]);
               }
+              const reachedOutputLimit = answerReachedOutputLimit || Boolean(endedTurn?.some(
+                message => message.role === 'assistant' && message.cutOff === 'length',
+              ));
+              const finishReason = pausedFor === 'awaiting_caller_tools' ? 'tool_calls'
+                : status === 'error' ? 'error' : reachedOutputLimit ? 'length' : 'stop';
               // The model ended without an answer: say so, as the JSON reply does (#1419).
               if (status === 'completed' && latestTurnHasNoAnswer(endedTurn ?? currentState?.messages ?? [])) {
                 if (externalTurn) streamedText += NO_ANSWER_TEXT;

@@ -20,6 +20,7 @@ import { appendRawForState, flushConversationLog, messagesNotLogged } from './co
 import { persistConversationState } from './persistConversationState';
 import { saveChatLater, saveWhileAnswering } from './saveChatLater';
 import { mayDeferConversationSave } from './lowLatencySaves';
+import { isCallerToolOffered } from './callerToolOffers';
 import { offeredToolName } from './handlers/toolNamespace';
 import { mayRunOwnToolAgain } from './ownToolEffects';
 import { keepHelperChat } from './pendingInputs';
@@ -274,7 +275,8 @@ export function describeToolEffects(
 ): RecoveryToolEffect[] {
   return toolCalls.map((call) => {
     const offered = offeredToolName(state.toolNameMap, call.function.name);
-    return toolEffect(call, offered ? state.toolNameMap![offered].annotations : undefined, !offered);
+    const effect = toolEffect(call, offered ? state.toolNameMap![offered].annotations : undefined, !offered);
+    return isCallerToolOffered(call.function.name, state.conversationId) ? { ...effect, byCaller: true } : effect;
   });
 }
 

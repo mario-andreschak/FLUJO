@@ -61,6 +61,11 @@ export class NewMessages {
     this.seen = messages.slice(0, found.length > 0 ? messages.indexOf(found[0], same) : messages.length);
     return found;
   }
+
+  sinceStart(messages: readonly FlujoChatMessage[]): FlujoChatMessage[] {
+    const before = new Set(this.atStart.map(({ id }) => id));
+    return messages.filter(({ id }) => !before.has(id));
+  }
 }
 
 /**

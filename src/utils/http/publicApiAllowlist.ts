@@ -82,8 +82,8 @@ export function isPublicApiPath(pathname: string): boolean {
  * (list / respond-approve / PATCH / DELETE / debug / edit-state / breakpoints) —
  * is an internal control-plane and must pass the localhost origin guard.
  *
- * EXACT matching (not prefix) so `/v1/chat/conversations` can never be mistaken
- * for public and a hypothetical `/v1/models-evil` is never opened.
+ * Exact paths plus one model-id segment keep `/v1/chat/conversations`,
+ * `/v1/models-evil` and deeper model paths closed.
  */
 export const PUBLIC_OPENAI_EXACT_PATHS: readonly string[] = [
   '/v1/a2a',
@@ -94,6 +94,8 @@ export const PUBLIC_OPENAI_EXACT_PATHS: readonly string[] = [
   '/v1/models',
   '/v1/responses',
 ];
+
+const PUBLIC_OPENAI_MODEL_PATH = /^\/v1\/models\/[^/]+$/;
 
 export const PUBLIC_WELL_KNOWN_EXACT_PATHS: readonly string[] = [
   '/.well-known/agent-card.json',
@@ -109,5 +111,6 @@ export function isPublicWellKnownPath(pathname: string): boolean {
  * after Host exposure policy has passed.
  */
 export function isPublicOpenAiPath(pathname: string): boolean {
-  return PUBLIC_OPENAI_EXACT_PATHS.includes(normalizePath(pathname));
+  const normalized = normalizePath(pathname);
+  return PUBLIC_OPENAI_EXACT_PATHS.includes(normalized) || PUBLIC_OPENAI_MODEL_PATH.test(normalized);
 }

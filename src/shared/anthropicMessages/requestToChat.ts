@@ -1,6 +1,7 @@
 import type OpenAI from 'openai';
 import { ToolBindings } from '../openaiResponses/toolBindings';
 import { demandedToolMessage, leftOutToolLabels, withLeftOutToolsNote, type LeftOutTool } from '../leftOutTools';
+import { mustAnswerInJson, mustCallTool, runsOneModel, settingsWithoutEffect, withWordsForModel } from '../requestSettings';
 import { TOOL_ERROR_MARK, toolResultContentLabel } from '../toolResultLabels';
 import { browserStateText, providerTools } from './providerTools';
 import { MessagesRequestError, ThreadNotKeptError } from './wire';
@@ -18,8 +19,6 @@ export interface TranslatedMessagesRequest {
     stream: boolean;
     max_tokens?: number;
     temperature?: number;
-    top_p?: number;
-    user?: string;
     tools?: ChatFunctionTool[];
   };
   bindings: ToolBindings;
@@ -27,6 +26,9 @@ export interface TranslatedMessagesRequest {
   ignoredTools: string[];
   /** The kinds of content blocks the model does not get. */
   ignoredBlocks: string[];
+  /** The settings that change nothing here, by name. */
+  ignoredSettings: string[];
+  stopSequences: string[];
 }
 
 interface ConvertedBlocks {
@@ -43,6 +45,11 @@ interface Reading {
 const THINKING_BLOCKS: ReadonlySet<unknown> = new Set(['thinking', 'redacted_thinking']);
 const EMPTY_OBJECT_SCHEMA = { type: 'object', properties: {} };
 const TEXT_JOINER = '\n\n';
+const SETTINGS: ReadonlySet<string> = new Set([
+  'max_tokens', 'messages', 'model', 'output_config', 'stop_sequences', 'stream', 'system', 'temperature', 'tool_choice', 'tools',
+]);
+const OUTPUT_SETTINGS: ReadonlySet<string> = new Set(['format']);
+const TOOL_CHOICE_SETTINGS: ReadonlySet<string> = new Set(['type', 'name']);
 
 function isObject(value: unknown): value is JsonObject {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -58,6 +65,17 @@ function positiveInteger(value: unknown): number | undefined {
 
 function finiteNumber(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function refuseUnreadableSettings(body: JsonObject): void {
+  const { max_tokens: maxTokens, temperature, stream, stop_sequences: stops } = body;
+  const unreadable = [
+    ['max_tokens', 'must be a positive integer', maxTokens ?? undefined, positiveInteger(maxTokens)],
+    ['temperature', 'must be a number', temperature ?? undefined, finiteNumber(temperature)],
+    ['stream', 'must be true or false', stream ?? undefined, typeof stream === 'boolean' ? stream : undefined],
+    ['stop_sequences', 'must be an array of texts', stops ?? undefined, Array.isArray(stops) && stops.every(stop => text(stop)) ? stops : undefined],
+  ].find(([, , sent, read]) => sent !== undefined && read === undefined);
+  if (unreadable) throw new MessagesRequestError(`${unreadable[0]}: ${unreadable[1]}.`, String(unreadable[0]));
 }
 
 function blocksOf(content: unknown, param: string): unknown[] {
@@ -286,11 +304,22 @@ function refuseDemandedLeftOutTool(toolChoice: unknown, { tools, leftOut }: Conv
   if (demanded.length > 0) throw new MessagesRequestError(`tool_choice: ${demandedToolMessage(leftOutToolLabels(demanded))}`, 'tool_choice');
 }
 
+/** The words for a model that must call a tool, and none when the request leaves it free. */
+function demandedCall(toolChoice: unknown, tools: ChatFunctionTool[], bindings: ToolBindings): string[] {
+  if (!isObject(toolChoice)) return [];
+  if (toolChoice.type === 'any' && tools.length > 0) return [mustCallTool()];
+  if (toolChoice.type !== 'tool') return [];
+  const demanded = tools.find(tool => bindings.resolve(tool.function.name).name === toolChoice.name);
+  if (!demanded) throw new MessagesRequestError('tool_choice: names a tool the request does not offer.', 'tool_choice');
+  return [mustCallTool(demanded.function.name)];
+}
+
 function toolsDisabled(toolChoice: unknown): boolean {
   return isObject(toolChoice) && toolChoice.type === 'none';
 }
 
 export function translateMessagesRequest(body: JsonObject): TranslatedMessagesRequest {
+  refuseUnreadableSettings(body);
   const model = text(body.model)?.trim();
   if (!model) {
     throw new MessagesRequestError('model: is required. Use flow-<name>, model-<name> or policy/<name>, as listed by GET /v1/models.', 'model');
@@ -301,6 +330,9 @@ export function translateMessagesRequest(body: JsonObject): TranslatedMessagesRe
   const bindings = new ToolBindings();
   const converted = toolsDisabled(body.tool_choice) ? { tools: [], leftOut: [] } : convertTools(body.tools, bindings);
   refuseDemandedLeftOutTool(body.tool_choice, converted);
+  const calls = demandedCall(body.tool_choice, converted.tools, bindings);
+  const format = isObject(body.output_config) && isObject(body.output_config.format) ? body.output_config.format : undefined;
+  const isDirect = runsOneModel(model);
 
   const reading: Reading = { bindings, leftOutBlocks: [] };
   const messages: ChatMessage[] = [];
@@ -321,21 +353,27 @@ export function translateMessagesRequest(body: JsonObject): TranslatedMessagesRe
   const ignoredTools = leftOutToolLabels(converted.leftOut);
   const maxTokens = positiveInteger(body.max_tokens);
   const temperature = finiteNumber(body.temperature);
-  const topP = finiteNumber(body.top_p);
-  const user = isObject(body.metadata) ? text(body.metadata.user_id) : undefined;
   return {
     chat: {
       model,
-      messages: withLeftOutToolsNote(messages, ignoredTools),
+      messages: withLeftOutToolsNote(
+        isDirect ? withWordsForModel(messages, [...calls, ...(format ? [mustAnswerInJson(isObject(format.schema) ? format.schema : undefined)] : [])]) : messages,
+        ignoredTools,
+      ),
       stream: body.stream === true,
       ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
       ...(temperature !== undefined ? { temperature } : {}),
-      ...(topP !== undefined ? { top_p: topP } : {}),
-      ...(user ? { user } : {}),
       ...(converted.tools.length > 0 ? { tools: converted.tools } : {}),
     },
     bindings,
     ignoredTools,
     ignoredBlocks: leftOutToolLabels(reading.leftOutBlocks),
+    ignoredSettings: [
+      ...settingsWithoutEffect(body, SETTINGS),
+      ...settingsWithoutEffect(body.output_config, isDirect ? OUTPUT_SETTINGS : new Set(), 'output_config.'),
+      ...settingsWithoutEffect(body.tool_choice, TOOL_CHOICE_SETTINGS, 'tool_choice.'),
+      ...(calls.length > 0 && !isDirect ? ['tool_choice'] : []),
+    ],
+    stopSequences: Array.isArray(body.stop_sequences) ? body.stop_sequences : [],
   };
 }
