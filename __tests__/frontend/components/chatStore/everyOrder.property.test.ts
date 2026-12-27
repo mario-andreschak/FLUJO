@@ -296,6 +296,12 @@ const runs = Number(process.env.CHAT_STORE_RUNS ?? 60);
 /** Orders that once ended wrong. */
 const foundBefore: Step[][] = [
   [
+    { do: 'startChat', which: 0 },
+    { do: 'readBack', which: 0 },
+    { do: 'lose', which: 0, route: 'list' },
+    { do: 'open', which: 1, chat: 'new-0' },
+  ],
+  [
     { do: 'startChat', which: 1 },
     { do: 'open', which: 0, chat: 'new-0' },
     { do: 'forgetWords' },
