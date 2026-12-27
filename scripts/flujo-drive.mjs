@@ -56,7 +56,7 @@ const STATES = new Set(['checked', 'unchecked', 'disabled', 'enabled', 'filled',
 export const USAGE = `Usage: node scripts/flujo-drive.mjs <command> [options]
 
 Instance (one per checkout, never the instance on port 4200):
-  launch [--mode dev|start] [--port N] [--data-dir DIR] [--timeout SECONDS] [--real-agy]
+  launch [--mode dev|start] [--port N] [--data-dir DIR] [--timeout SECONDS] [--real-agy] [--my-sign-ins]
                       Start a throwaway FLUJO with an empty data folder; returns once a page renders
                       (waits up to 30 minutes by default, and stops early if it keeps running out of memory).
                       --mode dev (default) compiles each page on its first visit and keeps it in memory: for a
@@ -66,6 +66,8 @@ Instance (one per checkout, never the instance on port 4200):
                       Antigravity runs on stand-ins (scripts/agy-standin-preload.cjs): no agy on this computer
                       runs or is updated, and the Google account shows "not signed in". FLUJO_STANDIN_AGY names a
                       checked agy for Gemini API key models. --real-agy turns the stand-ins off.
+                      It has a home folder of its own, so it finds no sign-in of yours to ChatGPT or Claude, no key of
+                      this shell and no chats of those programs. --my-sign-ins lets it use yours, and your plan.
   doctor              Read-only: is the instance this tool started alive, on its port, and serving pages,
                       and how much memory does it hold?
   warm [ROUTE...]     Load every page once (default: all pages without [params]) so dev mode compiles them
@@ -327,12 +329,47 @@ export const HOST_INSTANCE_VARIABLES = new Set([
   'FLUJO_DESKTOP', 'PORT', 'NEXT_RUNTIME', 'NEXT_DEPLOYMENT_ID', 'NEXT_PRIVATE_START_TIME',
 ]);
 
+/** Keys and settings with which Claude Code, Codex and their services know the person. */
+const OF_THE_PERSON = /^(?:CLAUDE|ANTHROPIC|CODEX|OPENAI)/i;
+
+const homeOf = (dataDir) => path.join(path.resolve(dataDir), 'home');
+
+/** An empty home folder, where what was downloaded before is still found. */
+function ownHome(env, home) {
+  const before = env.HOME || os.homedir();
+  const downloads = process.platform === 'win32' ? {} : {
+    npm_config_cache: path.join(before, '.npm'),
+    PLAYWRIGHT_BROWSERS_PATH: process.platform === 'darwin'
+      ? path.join(before, 'Library', 'Caches', 'ms-playwright') : path.join(env.XDG_CACHE_HOME || path.join(before, '.cache'), 'ms-playwright'),
+  };
+  const { root } = path.parse(home);
+  return {
+    ...downloads,
+    ...env,
+    HOME: home,
+    USERPROFILE: home,
+    ...(process.platform === 'win32' ? { HOMEDRIVE: root.slice(0, 2), HOMEPATH: home.slice(2) } : {
+      XDG_CONFIG_HOME: path.join(home, '.config'), XDG_CACHE_HOME: path.join(home, '.cache'),
+      XDG_DATA_HOME: path.join(home, '.local', 'share'), XDG_STATE_HOME: path.join(home, '.local', 'state'),
+    }),
+  };
+}
+
+function withoutSignIns(env, home) {
+  const nobodys = Object.entries(env).filter(([name]) => !OF_THE_PERSON.test(name));
+  return { ...Object.fromEntries(nobodys), CLAUDE_CONFIG_DIR: path.join(home, '.claude'), CODEX_HOME: path.join(home, '.codex') };
+}
+
 /**
- * The environment of a throwaway FLUJO. It does not count as a daily user and loads the agy stand-ins unless --real-agy asks for the
- * real agy, so a check of the Antigravity screens never runs, updates or signs in the person's agy.
+ * The environment of a throwaway FLUJO. It does not count as a daily user. The sign-ins of the person are out of its reach unless
+ * --my-sign-ins asks for them. It loads the agy stand-ins unless --real-agy asks for the real agy, so a check of the Antigravity
+ * screens never runs, updates or signs in the person's agy.
  */
-export function instanceEnv(env, { dataDir, port, realAgy = false }, log = console.log) {
-  const own = Object.fromEntries(Object.entries(env).filter(([name]) => !HOST_INSTANCE_VARIABLES.has(name)));
+export function instanceEnv(env, { dataDir, port, realAgy = false, mySignIns = false }, log = console.log) {
+  const inherited = Object.fromEntries(Object.entries(env).filter(([name]) => !HOST_INSTANCE_VARIABLES.has(name)));
+  const known = mySignIns ? inherited : withoutSignIns(inherited, homeOf(dataDir));
+  const own = mySignIns || realAgy ? known : ownHome(known, homeOf(dataDir));
+  if (mySignIns) log('Warning: --my-sign-ins lets this FLUJO use your sign-ins to ChatGPT and Claude. What it does counts towards your plan.');
   const base = { ...UNCOUNTED_INSTANCE, ...own, FLUJO_DATA_DIR: dataDir, FLUJO_PORT: String(port), PORT: String(port) };
   if (realAgy) {
     log('Warning: --real-agy starts the agy on this computer. It can update that agy and use its Google sign-in.');
@@ -394,18 +431,19 @@ async function launch(options, log) {
   const ownsDataDir = !options['data-dir'];
   const dataDir = path.resolve(options['data-dir'] || mkdtempSync(path.join(os.tmpdir(), DATA_DIR_PREFIX)));
   claimDataDir(dataDir);
-  return start({ mode, port, dataDir, ownsDataDir, realAgy: Boolean(options['real-agy']), timeout: Number(options.timeout || 1800) }, log);
+  return start({ mode, port, dataDir, ownsDataDir, realAgy: Boolean(options['real-agy']), mySignIns: Boolean(options['my-sign-ins']), timeout: Number(options.timeout || 1800) }, log);
 }
 
 /** Starts FLUJO on a data folder, and what a seeded folder needs around it, and waits until a page renders. */
-async function start({ mode, port, dataDir, ownsDataDir, realAgy, timeout }, log) {
+async function start({ mode, port, dataDir, ownsDataDir, realAgy, mySignIns, timeout }, log) {
+  mkdirSync(homeOf(dataDir), { recursive: true });
   const { seeded } = readNote(dataDir) ?? {};
   const standInsPid = seeded && await startStandIns(seeded.standIns, path.join(HOME, `stand-ins-${port}.log`));
   const logFile = path.join(HOME, `instance-${port}.log`);
   const out = openSync(logFile, 'w');
   const child = spawn(process.execPath, ['scripts/launch-next.mjs', ...nextArgs(mode, port)], {
     cwd: ROOT,
-    env: instanceEnv(process.env, { dataDir, port, realAgy }, log),
+    env: instanceEnv(process.env, { dataDir, port, realAgy, mySignIns }, log),
     detached: true,
     stdio: ['ignore', out, out],
     windowsHide: true,
@@ -413,7 +451,7 @@ async function start({ mode, port, dataDir, ownsDataDir, realAgy, timeout }, log
   closeSync(out);
   child.unref();
   const baseUrl = `http://127.0.0.1:${port}/`;
-  const state = { pid: child.pid, standInsPid, port, baseUrl, mode, dataDir, ownsDataDir, realAgy, timeout, logFile, root: ROOT, startedAt: new Date().toISOString() };
+  const state = { pid: child.pid, standInsPid, port, baseUrl, mode, dataDir, ownsDataDir, realAgy, mySignIns, timeout, logFile, root: ROOT, startedAt: new Date().toISOString() };
   writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), { mode: 0o600 });
   log(mode === 'dev'
     ? `Starting FLUJO in dev mode at ${baseUrl} (pid ${child.pid}, data ${dataDir}). The first page compile can take ten minutes or more.`

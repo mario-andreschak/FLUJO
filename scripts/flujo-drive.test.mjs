@@ -245,6 +245,32 @@ test('a throwaway FLUJO runs Antigravity on stand-ins unless --real-agy asks for
   assert.match(warned.join(' '), /--real-agy starts the agy on this computer/);
 });
 
+test('a throwaway FLUJO finds no sign-in of the person unless --my-sign-ins asks for them', () => {
+  const persons = {
+    HOME: '/home/sara', USERPROFILE: '/home/sara', CODEX_HOME: '/home/sara/codex', CLAUDE_CONFIG_DIR: '/home/sara/claude',
+    CLAUDE_CODE_OAUTH_TOKEN: 'hers', ANTHROPIC_API_KEY: 'hers', OPENAI_API_KEY: 'hers', CODEX_API_KEY: 'hers', PATH: '/bin', KEEP: 'yes',
+  };
+  const dataDir = path.resolve('data');
+  const quiet = [];
+  const env = instanceEnv(persons, { dataDir, port: 5000 }, line => quiet.push(line));
+  assert.deepEqual(quiet, []);
+  assert.equal(JSON.stringify(Object.entries(env).filter(([, value]) => value === 'hers')), '[]');
+  for (const name of ['HOME', 'USERPROFILE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR']) assert.ok(env[name].startsWith(path.join(dataDir, 'home')), name);
+  assert.deepEqual([env.PATH, env.KEEP], ['/bin', 'yes']);
+  const asked = spawnSync(process.execPath, ['-p', 'os.homedir()'], { encoding: 'utf8', env: { ...process.env, ...env, NODE_OPTIONS: '' } });
+  assert.equal(asked.stdout.trim(), path.join(dataDir, 'home'));
+
+  const withRealAgy = instanceEnv(persons, { dataDir, port: 5000, realAgy: true }, () => {});
+  assert.equal(withRealAgy.HOME, persons.HOME);
+  assert.equal(withRealAgy.OPENAI_API_KEY, undefined);
+  assert.notEqual(withRealAgy.CLAUDE_CONFIG_DIR, persons.CLAUDE_CONFIG_DIR);
+
+  const warned = [];
+  const mine = instanceEnv(persons, { dataDir, port: 5000, mySignIns: true }, line => warned.push(line));
+  for (const [name, value] of Object.entries(persons)) assert.equal(mine[name], value);
+  assert.match(warned.join(' '), /--my-sign-ins lets this FLUJO use your sign-ins/);
+});
+
 test('a throwaway FLUJO launched from a shell inside FLUJO keeps to its own data folder', () => {
   const insideFlujo = {
     PORT: '4200', NEXT_RUNTIME: 'nodejs', NEXT_DEPLOYMENT_ID: 'live', NEXT_PRIVATE_START_TIME: '1',

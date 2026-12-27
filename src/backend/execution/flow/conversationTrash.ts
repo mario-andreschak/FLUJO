@@ -19,6 +19,7 @@ import { CONVERSATION_FILE_FOLDERS, loadConversationFile } from './conversationF
 import {
   listConversationSummaries,
   openConversationIndex,
+  openWholeConversationIndex,
   putConversationsBackInIndex,
   refreshConversationInIndex,
   removeConversationsFromIndex,
@@ -481,7 +482,7 @@ export async function restoreConversations(
 
 /** The marks of a chat stand under its first version. Nobody needs them once no version is left, in the list or in the trash. */
 async function forgetMarksOf(gone: ReadonlySet<string>): Promise<void> {
-  const [trash, chats] = await Promise.all([openTrash(), openConversationIndex()]);
+  const [trash, chats] = await Promise.all([openTrash(), openWholeConversationIndex()]);
   const over = new Set(gone);
   const left = new Set<string>();
   for (const record of trash.records.values()) {

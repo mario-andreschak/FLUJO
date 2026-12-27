@@ -184,6 +184,25 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
     };
   };
 
+  /** The server has this chat now. */
+  const isThere = (chatId: string) => {
+    const copy = copies.get(chatId);
+    if (copy?.position() !== undefined) return;
+    copy?.reset();
+    void follow(chatId);
+  };
+  let looksAgain: ReturnType<typeof copies.get>;
+  /** The server had said no to the opened chat, and now it stands in the list. */
+  const lookAgainFor = (chatId: string) => {
+    const copy = copies.get(chatId);
+    if (!copy || looksAgain === copy) return;
+    looksAgain = copy;
+    void copy.settled().then(() => {
+      looksAgain = undefined;
+      if (server.row(chatId) && server.row(chatId)!.deletedAt === undefined) isThere(chatId);
+    });
+  };
+
   return {
     copy: (chatId: string) => copies.get(chatId),
     open(chatId: string | undefined) {
@@ -214,14 +233,12 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
       });
     },
     /** Something happened in these chats. */
-    changed: tellOthers,
-    /** The server has this chat now. */
-    isThere(chatId: string) {
-      const copy = copies.get(chatId);
-      if (copy?.position() !== undefined) return;
-      copy?.reset();
-      void follow(chatId);
+    changed(chatIds: readonly string[]) {
+      const opened = core.openedChat();
+      if (opened !== undefined && chatIds.includes(opened)) lookAgainFor(opened);
+      tellOthers(chatIds);
     },
+    isThere,
     /** The server has this chat again. */
     isBack(chatId: string) {
       core.setProblem('chat', chatId, undefined);
@@ -242,9 +259,10 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
     },
     listReadAgain(known: ReadonlySet<string>) {
       for (const [chatId, copy] of [...copies]) {
-        if (known.has(chatId)) continue;
-        if (chatId === core.openedChat()) void copy.settled().then(() => list.isRowOld(chatId) ? copy.load() : undefined);
-        else if (!listeners.has(chatId)) forget(chatId);
+        if (chatId === core.openedChat()) {
+          if (known.has(chatId)) lookAgainFor(chatId);
+          else void copy.settled().then(() => list.isRowOld(chatId) ? copy.load() : undefined);
+        } else if (!known.has(chatId) && !listeners.has(chatId)) forget(chatId);
       }
       tellOthers(listeners.keys());
     },
