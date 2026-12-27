@@ -14,10 +14,8 @@
       - Deletes the FLUJO install folder: the program in app\ and all user data in
         workspaces\ (installs from before #1777 also hold the source code there).
 
-    The folder deletion is delegated to a tiny detached helper in %TEMP%, because a
-    script cannot reliably delete the folder it is running from (and this folder may
-    also be the current working directory). The helper waits for this process to exit,
-    then removes the install folder and the FLUJO-cli metadata folder.
+    It only says that FLUJO has been uninstalled once the folder is gone. While another
+    program holds a file, it says so and tries again when the person asks for it.
 
     Designed to be run either directly:
 
@@ -254,55 +252,27 @@ if ($revertPolicy) {
     }
 }
 
-# 5f. Delete the install folder + FLUJO-cli metadata folder via a detached helper.
-#     A script cannot reliably remove the folder it runs from (or its CWD), so we
-#     write a tiny cleanup script to %TEMP%, launch it hidden, and exit. It waits for
-#     this process to release handles, then removes both folders with a retry loop.
-Write-Step "Scheduling removal of the FLUJO folder"
-try {
-    $escInstall = $installDir.Replace("'", "''")
-    $escBin     = $binDir.Replace("'", "''")
-    $header = "`$target = '$escInstall'`n`$bin = '$escBin'`n"
-    $body = @'
-$ErrorActionPreference = 'SilentlyContinue'
-$log = Join-Path $env:TEMP 'flujo-uninstall.log'
-Set-Location $env:TEMP   # ensure CWD is not inside the folder we are deleting
-"[{0}] FLUJO uninstall cleanup starting" -f (Get-Date) | Out-File -FilePath $log -Append
-Start-Sleep -Seconds 2   # let the uninstaller process exit and release handles
-
-function Remove-Dir($path) {
-    if (-not $path -or -not (Test-Path -LiteralPath $path)) {
-        "  not present: $path" | Out-File -FilePath $log -Append
-        return
+# 5f. Delete the install folder, then the FLUJO-cli metadata folder. The metadata goes last: it says where FLUJO is, so
+#     the uninstaller can be run again for what is left. PowerShell has read this script completely, so the script does
+#     not hold its own folder; the current directory would.
+Write-Step "Removing the FLUJO folder"
+Set-Location $env:TEMP
+[Environment]::CurrentDirectory = $env:TEMP
+$left = $null
+foreach ($folder in @($installDir, $binDir)) {
+    while ($reason = Remove-FolderUntilGone -Path $folder) {
+        Write-Warn2 "$folder is still there: $reason"
+        $answer = Read-Host '    Close the program or window that uses it and press Enter to try again, or type LEAVE to keep the rest'
+        if ($answer -match '^\s*leave\s*$') { $left = $folder; break }
     }
-    for ($i = 1; $i -le 10; $i++) {
-        try {
-            Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction Stop
-            "  removed: $path" | Out-File -FilePath $log -Append
-            return
-        } catch {
-            "  attempt $i failed for ${path}: $($_.Exception.Message)" | Out-File -FilePath $log -Append
-            Start-Sleep -Seconds 1
-        }
-    }
-    "  GAVE UP on: $path (still in use?)" | Out-File -FilePath $log -Append
+    if ($left) { break }
+    Write-Ok "Removed: $folder"
 }
 
-Remove-Dir $target
-Remove-Dir $bin
-"[{0}] FLUJO uninstall cleanup done" -f (Get-Date) | Out-File -FilePath $log -Append
-Remove-Item -LiteralPath $PSCommandPath -Force   # delete this temp helper itself
-'@
-    $deleter = Join-Path $env:TEMP 'flujo-uninstall-cleanup.ps1'
-    Set-Content -LiteralPath $deleter -Value ($header + $body) -Encoding UTF8
-    Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden `
-        -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $deleter | Out-Null
-    Write-Ok "Folder removal started in the background (log: %TEMP%\flujo-uninstall.log)."
-} catch {
-    Write-Warn2 "Could not schedule folder removal: $($_.Exception.Message)"
-    Write-Warn2 "Delete it manually: $installDir"
+Write-Host "`nThe 'flujo' command will be gone from new terminals." -ForegroundColor Green
+if ($left) {
+    Write-Host "FLUJO is not completely uninstalled. This folder is still there: $left" -ForegroundColor Yellow
+    Write-Host 'Run the uninstaller again later, or delete the folder yourself.' -ForegroundColor Yellow
+} else {
+    Write-Host 'FLUJO has been uninstalled.' -ForegroundColor Green
 }
-
-Write-Host "`nFLUJO has been uninstalled." -ForegroundColor Green
-Write-Host "The 'flujo' command will be gone from new terminals." -ForegroundColor Green
-Write-Host "The install folder is being removed in the background (a few seconds)." -ForegroundColor Green
