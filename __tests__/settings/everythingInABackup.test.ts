@@ -29,7 +29,7 @@ const NOT_IN_A_BACKUP: Readonly<Record<string, readonly StorageKey[]>> = {
     StorageKey.AGENT_PERMISSIONS, StorageKey.TOOL_PERMISSIONS, StorageKey.MCP_SKILL_APPROVALS, StorageKey.MCP_APP_CONSENT, StorageKey.KEEP_AWAKE,
   ],
   'work that waits or is over': [
-    StorageKey.SCHEDULER_STARTS, StorageKey.TRASH, StorageKey.PENDING_APPROVALS, StorageKey.HUMAN_TASKS, StorageKey.TICKETS,
+    StorageKey.SCHEDULER_STARTS, StorageKey.TRASH, StorageKey.DELETIONS, StorageKey.PENDING_APPROVALS, StorageKey.HUMAN_TASKS, StorageKey.TICKETS,
     StorageKey.MISSING_THINGS_AT_REST, StorageKey.MISSING_THINGS_REPLACED, StorageKey.MISSING_THINGS_SINCE,
   ],
   'agents with memory, which have a backup of their own': [

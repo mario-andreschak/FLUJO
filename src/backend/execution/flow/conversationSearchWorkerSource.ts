@@ -8,9 +8,10 @@
  * the app bundle has no stable path for a `.js` file.
  *
  * Messages (types in conversationSearchWorker.ts):
- *   server -> worker  { type: 'chats', ids, keepFree }  all chats that can be searched, the newest first
- *   server -> worker  { type: 'changed', ids }   these were saved, deleted or brought back
- *   server -> worker  { type: 'findChats' | 'findPlaces', number, ... }, { type: 'cancel', number }
+ *   server -> worker  { type: 'chats', ids, inTrash, keepFree }  all chats that can be searched, the newest first
+ *   server -> worker  { type: 'changed', ids, inTrash }   these were saved, deleted or brought back
+ *                     inTrash: the folder of each of these that is deleted
+ *   server -> worker  { type: 'findChats' | 'findPlaces', number, ids, inTrash, ... }, { type: 'cancel', number }
  *   worker -> server  { type: 'opened' }          the index is open and wants to know all chats
  *   worker -> server  { type: 'answer', number, answer?, error? }, { type: 'trouble', text }
  */
@@ -25,7 +26,7 @@ const { setImmediate: nextTurn, setTimeout: sleep } = require('node:timers/promi
 const { getHeapStatistics } = require('node:v8');
 const { constants } = require('node:buffer');
 
-const { folders, database } = workerData;
+const { home, folders, database } = workerData;
 const TRY_AGAIN_MS = 60000;
 const DAY_MS = 86400000;
 const CATCH_UP_MS = 200;
@@ -330,7 +331,7 @@ async function* readLog(id, from, next) {
     piece = newPiece();
     return full;
   };
-  const handle = orNothing(() => open(path.join(folders.logs, id + '.jsonl')));
+  const handle = orNothing(() => open(path.join(homeOf(id), folders.logs, id + '.jsonl')));
   if (handle !== undefined) {
     try {
       for await (const { lines, share } of linesOf(handle, from)) {
@@ -357,7 +358,10 @@ async function* readLog(id, from, next) {
   yield taken(1);
 }
 
-const stateFileOf = id => path.join(folders.states, id + '.json');
+/** The chats that are deleted, and the folder each one moves to. Its files stand in there as they stood before. */
+const inTrash = new Map();
+const homeOf = id => inTrash.has(id) && fs.existsSync(path.join(inTrash.get(id), folders.states, id + '.json')) ? inTrash.get(id) : home;
+const stateFileOf = id => path.join(homeOf(id), folders.states, id + '.json');
 
 /** The messages of a chat that lies in one file, and between them what only the log knows. */
 async function* readInOneFile(id) {
@@ -406,7 +410,7 @@ async function* readInOneFile(id) {
 /** How the files of a chat look now. Another mark means that something was said, changed or taken back. */
 function markOf(id) {
   const state = orNothing(() => fs.statSync(stateFileOf(id)));
-  const logSize = orNothing(() => fs.statSync(path.join(folders.logs, id + '.jsonl')))?.size ?? 0;
+  const logSize = orNothing(() => fs.statSync(path.join(homeOf(id), folders.logs, id + '.jsonl')))?.size ?? 0;
   return state && { text: [state.mtimeMs, state.size, logSize].join(' '), state: state.mtimeMs + ' ' + state.size, logSize };
 }
 
@@ -456,7 +460,7 @@ function filesOf(id) {
       }
       let start = 0;
       const parts = segments.messageSegments.map(({ file, count }) => {
-        const part = { name: file, start, read: (_from, next) => messagesIn(path.join(folders.messages, id, file), next) };
+        const part = { name: file, start, read: (_from, next) => messagesIn(path.join(homeOf(id), folders.messages, id, file), next) };
         start += count;
         return part;
       }).filter(({ name }) => !lost.has(name));
@@ -1075,15 +1079,27 @@ async function answer(question) {
   asked.delete(number);
 }
 
+function learnPlaces({ ids, inTrash: deleted }) {
+  for (const id of ids) inTrash.delete(id);
+  for (const [id, folder] of deleted) inTrash.set(id, folder);
+}
+
 parentPort.on('message', message => {
   switch (message.type) {
     case 'chats':
       keepFree = message.keepFree;
+      learnPlaces(message);
       older = new Set([...message.ids, ...known.keys()]);
       break;
-    case 'changed': for (const id of message.ids) changed.add(id); break;
+    case 'changed':
+      learnPlaces(message);
+      for (const id of message.ids) changed.add(id);
+      break;
     case 'cancel': if (asked.has(message.number)) asked.set(message.number, true); return;
-    default: void answer(message); return;
+    default:
+      learnPlaces(message);
+      void answer(message);
+      return;
   }
   void work();
 });

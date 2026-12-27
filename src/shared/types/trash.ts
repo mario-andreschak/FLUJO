@@ -38,6 +38,9 @@ export interface DeletedSummary {
   waitingStarts?: number;
 }
 
+/** What the server knows about it. Only the id is always there. */
+export type DeletedAnswer = Pick<DeletedSummary, 'trashId'> & Partial<DeletedSummary>;
+
 /** Carries the summary on routes whose answer to a delete has no body. */
 export const DELETED_HEADER = 'X-FLUJO-Deleted';
 

@@ -11,7 +11,7 @@ import { shownNameOf } from '@/backend/services/fleet/shownServerName';
 import { loadServerConfigs } from '@/backend/services/mcp/config';
 import { findAutomationsOfMissingApps, needingAnotherApp, replaceMissingApp } from '@/backend/services/mcp/serverDeletion';
 import { agentsInTrash } from '@/backend/services/scheduler/agentsInTrash';
-import { TRASH_RETENTION_MS } from '@/backend/services/trash';
+import { readTrashItems, TRASH_RETENTION_MS, type TrashEntry } from '@/backend/services/trash';
 import { currentSharedEditor } from '@/backend/services/sharedItems/guard';
 import { goneThing } from '@/backend/services/missing/goneThings';
 import type { PutBack, Replaced } from '@/backend/services/missing/replaced';
@@ -146,8 +146,8 @@ const allMissing = async (): Promise<Missing[]> => (await Promise.all([
 ])).flat();
 
 /** What it is called, and since when it is gone and where it can come back from, as far as FLUJO still knows. */
-const goneAs = async ({ kind, id, name }: Pick<Missing, 'kind' | 'id' | 'name'>): Promise<Omit<GoneThing, 'kind' | 'id'>> =>
-  isPerson(kind) ? { name: name ?? '' } : goneThing(GONE_KIND[kind], id);
+const goneAs = async ({ kind, id, name }: Pick<Missing, 'kind' | 'id' | 'name'>, trash?: readonly TrashEntry[]): Promise<Omit<GoneThing, 'kind' | 'id'>> =>
+  isPerson(kind) ? { name: name ?? '' } : goneThing(GONE_KIND[kind], id, trash);
 
 /** Since when each thing is missing. The trash forgets that after a while, and never knew it of what was not deleted here. */
 type Since = Record<string, number>;
@@ -160,11 +160,12 @@ export async function missingMatters(): Promise<{ matters: Matter[]; onlyHere: R
     await changeAtRest((before) => Object.fromEntries(Object.entries(before).filter(([id]) => missing.has(id))));
   }
   const open = [...missing].filter(([id, { places }]) => !places.every((place) => atRest[id]?.includes(place)));
+  const trash = open.length ? await readTrashItems() : [];
   const since = await loadItem<Since>(StorageKey.MISSING_THINGS_SINCE, {});
   const sinceNow: Since = Object.fromEntries(Object.entries(since).filter(([id]) => missing.has(id)));
   const others = new Map<Kind, ReturnType<typeof othersFor>>();
   const matters = await Promise.all(open.map(async ([id, { places: _places, onlyHere: _onlyHere, name, ...thing }]): Promise<Matter> => {
-    const gone = await goneAs({ ...thing, name });
+    const gone = await goneAs({ ...thing, name }, trash);
     if (!others.has(thing.kind)) others.set(thing.kind, othersFor(thing.kind));
     sinceNow[id] = gone.deletedAt ?? since[id] ?? Date.now();
     const options = { ...thing, others: await others.get(thing.kind)! } satisfies MatterOptions['missing'];

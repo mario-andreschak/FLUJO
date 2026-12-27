@@ -49,12 +49,6 @@ export interface McpServerDiscovery {
 export interface UseMcpAppsDiscoveryOptions {
   /** Discover only while the consuming surface is open. */
   active: boolean;
-  /**
-   * Retain every enabled MCP server, including servers that do not publish an
-   * MCP App UI. Persona and Role pickers use this because a server's tools are
-   * useful even when `enableMcpApps` is off.
-   */
-  includeAllServers?: boolean;
   /** #396: the quick-actions menu lists FAVORITED servers only. */
   favoritesOnly?: boolean;
   /** #396: drop servers that did not actually yield a discoverable app. */
@@ -161,7 +155,6 @@ export function viewsIn(serverName: string, resources: readonly MCPResource[], t
 /** One discovery run. Never throws: failures come back as `error`. */
 async function discoverMcpApps({
   refresh,
-  includeAllServers,
   favoritesOnly,
   requireApps,
   t,
@@ -182,17 +175,11 @@ async function discoverMcpApps({
 
     const eligible = (configsResult as MCPServerConfig[]).filter((server) => (
       server.disabled !== true
-      && (includeAllServers || mcpAppsEnabled(server))
+      && mcpAppsEnabled(server)
       && (!favoritesOnly || server.favorite === true)
     ));
 
     const discoveries = await Promise.all(eligible.map(async (server): Promise<McpServerDiscovery> => {
-      // Ordinary MCP servers are valid Persona/Role choices. They have no App
-      // UI to discover, so keep their config without making unsupported
-      // resources/list calls or describing that absence as an error.
-      if (!mcpAppsEnabled(server)) {
-        return { name: server.name, config: server, apps: [] };
-      }
       if (refresh) {
         mcpService.clearCapabilitiesCache(server.name);
         mcpService.clearToolsCache(server.name);
@@ -240,7 +227,6 @@ async function discoverMcpApps({
 
 export function useMcpAppsDiscovery({
   active,
-  includeAllServers = false,
   favoritesOnly = false,
   requireApps = false,
 }: UseMcpAppsDiscoveryOptions): McpAppsDiscoveryState {
@@ -255,7 +241,6 @@ export function useMcpAppsDiscovery({
   /** Runs discovery as request `requestId` and applies the result while it is still the newest. */
   const run = useCallback((requestId: number, refresh: boolean) => discoverMcpApps({
     refresh,
-    includeAllServers,
     favoritesOnly,
     requireApps,
     t,
@@ -269,7 +254,7 @@ export function useMcpAppsDiscovery({
       setLoading(false);
       setRefreshing(false);
     }
-  }), [favoritesOnly, includeAllServers, requireApps, t]);
+  }), [favoritesOnly, requireApps, t]);
 
   const discover = useCallback((refresh = false) => {
     setDiscoveryId((current) => current + 1);
@@ -280,7 +265,7 @@ export function useMcpAppsDiscovery({
   }, [run]);
 
   // Opening the surface (or new discovery options while open) starts a run.
-  useResetOnChange(active ? JSON.stringify([favoritesOnly, includeAllServers, requireApps, locale]) : null, (current) => {
+  useResetOnChange(active ? JSON.stringify([favoritesOnly, requireApps, locale]) : null, (current) => {
     if (current === null) return;
     setDiscoveryId((id) => id + 1);
     setError(null);

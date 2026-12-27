@@ -104,6 +104,25 @@ describe('the talk of a chat', () => {
     expect(held()).toBeLessThan(300);
   });
 
+  it('goes to the beginning and to the end of 1,000 messages with one key, and reads one page for it', async () => {
+    const talk = Array.from({ length: 1_000 }, (_, at) => at % 2 ? answers(`${at}`, `Answer ${at}`) : asks(`${at}`, `Question ${at}`));
+    const { page, held } = await openTalk(talk);
+    const scroller = screen.getByTestId('talk-scroller');
+    const press = async (key: string) => {
+      fireEvent.keyDown(document.activeElement!, { key });
+      await act(() => settle(1000));
+    };
+    act(() => screen.getByText('Answer 999').closest<HTMLElement>('[data-message]')!.focus());
+    await press('Home');
+    expect(scroller.scrollTop).toBe(0);
+    expect(screen.getByText('Question 0')).toBeTruthy();
+    expect(page.network.count('messages')).toBe(1);
+    await press('End');
+    expect(screen.getByText('Answer 999')).toBeTruthy();
+    expect(scroller.scrollTop).toBe(scroller.scrollHeight - view);
+    expect(held()).toBeLessThan(300);
+  });
+
   describe('steps of one kind', () => {
     const buttons = (name: RegExp) =>
       [...document.querySelectorAll('button')].filter(({ textContent }) => name.test(textContent));

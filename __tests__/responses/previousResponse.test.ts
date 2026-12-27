@@ -156,7 +156,7 @@ describe('previous_response_id', () => {
     await fs.writeFile(path.join(folder(), file), 'damaged');
     const response = await post(answerTo(first.id));
     expect((await response.json()).error.code).toBe('previous_response_not_found');
-    await expect(forgetWaitingResponsesOf('some-chat')).resolves.toBeUndefined();
+    await expect(forgetWaitingResponsesOf(['some-chat'])).resolves.toBeUndefined();
   });
 
   it('keeps a streamed response that waits too, and each kept response serves one continuation', async () => {

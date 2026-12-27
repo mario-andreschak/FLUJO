@@ -26,7 +26,7 @@ const placesIn = (talk: Element) => [...talk.querySelectorAll<HTMLElement>(`${PL
  * message, left and right through what one can press in a message, and Tab leaves it by way of the buttons of the
  * message. A card that asks is a stop of its own with everything in it.
  */
-export function useTalkKeys(talk: RefObject<HTMLElement | null>) {
+export function useTalkKeys(talk: RefObject<HTMLElement | null>, edges: { Home: () => void; End: () => void }) {
   const before = useRef<HTMLSpanElement>(null);
   const after = useRef<HTMLSpanElement>(null);
   const last = useRef<HTMLElement>(undefined);
@@ -107,6 +107,16 @@ export function useTalkKeys(talk: RefObject<HTMLElement | null>) {
     }
   };
 
+  /** To the beginning or the end, from the message in use or from a text somebody clicked. */
+  const onEdgeKey = (event: KeyboardEvent<HTMLElement>) => {
+    const { key, target, currentTarget } = event;
+    if (event.defaultPrevented || event.altKey || event.metaKey || event.shiftKey || (key !== 'Home' && key !== 'End')) return;
+    if (!(target instanceof HTMLElement) || !currentTarget.contains(target) || target.closest(HAS_OWN_KEYS)) return;
+    event.preventDefault();
+    edges[key]();
+    currentTarget.focus({ preventScroll: true });
+  };
+
   const enter = ({ relatedTarget }: FocusEvent<HTMLElement>, isAfter: boolean) => {
     if (isLeaving.current || talk.current?.contains(relatedTarget)) return;
     const card = isAfter ? [...talk.current!.querySelectorAll<HTMLElement>(CARD)].at(-1) : undefined;
@@ -115,6 +125,7 @@ export function useTalkKeys(talk: RefObject<HTMLElement | null>) {
   };
 
   return {
+    onEdgeKey,
     keys: {
       onKeyDown,
       onFocus({ target }: FocusEvent<HTMLElement>) { last.current = target.closest<HTMLElement>('[data-message][tabindex]') ?? last.current; },
