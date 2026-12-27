@@ -6,6 +6,7 @@ import { ThemeProvider } from '@mui/material/styles';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
 import {
   ButtonRow,
+  ChoiceRow,
   CutText,
   DetailsHead,
   EmptyState,
@@ -22,6 +23,7 @@ import {
   SecondButton,
   SettingRow,
   Sheet,
+  SheetFooter,
   StatusLabel,
   UndoToast,
 } from '@/frontend/components/ui';
@@ -286,6 +288,12 @@ describe('Field', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Try another name');
   });
 
+  it('keeps required fields required without putting an asterisk beside the name', () => {
+    renderUi(<Field required label="Name" />);
+    expect(screen.getByRole('textbox', { name: 'Name' })).toBeRequired();
+    expect(screen.getByText('Name')).not.toHaveTextContent('*');
+  });
+
   it('keeps what the caller sets on the input', () => {
     renderUi(<Field label="Name" help="Short" slotProps={{ htmlInput: { maxLength: 80, 'data-kind': 'name' } }} />);
     const input = screen.getByRole('textbox', { name: 'Name' });
@@ -536,6 +544,22 @@ describe('Sheet', () => {
     expect(screen.getByRole('dialog', { name: 'App details' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives every form one last row with its main action at the end', () => {
+    renderUi(<Sheet open title="New app" onClose={jest.fn()}><SheetFooter><MainButton>Add</MainButton></SheetFooter></Sheet>);
+    const footer = screen.getByRole('button', { name: 'Add' }).closest('[data-sheet-footer]');
+    expect(footer).toHaveStyle({ justifyContent: 'flex-end' });
+    expect(screen.getByRole('dialog', { name: 'New app' })).toContainElement(footer as HTMLElement);
+  });
+});
+
+describe('ChoiceRow', () => {
+  it('always has a sign, a name, one line, and the arrow that opens it', () => {
+    renderUi(<ChoiceRow icon={<span data-testid="choice-sign">+</span>} name="Another provider" about="Use its address" onChoose={jest.fn()} />);
+    const row = screen.getByRole('button', { name: /Another provider Use its address/ }).parentElement!;
+    expect(row).toContainElement(screen.getByTestId('choice-sign'));
+    expect(row.querySelector('[data-choice-arrow]')).toBeInTheDocument();
   });
 });
 

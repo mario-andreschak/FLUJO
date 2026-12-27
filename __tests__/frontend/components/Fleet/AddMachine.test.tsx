@@ -70,7 +70,7 @@ describe('a pasted invitation', () => {
     const sheet = await showAdd('paste');
     paste(sheet, FIXTURE_INVITE_LINK_NO_ADDRESS);
     expect(await within(sheet).findByText(t('fleet.link.noAddress'))).toBeInTheDocument();
-    expect(within(sheet).getByRole('button', { name: t('fleet.link.linkIt') })).toBeDisabled();
+    expect(within(sheet).getByRole('button', { name: t('common.add') })).toBeDisabled();
     expect(writes('/api/fleet/links/preview')).toHaveLength(0);
 
     mock.failPreviewOnce();
@@ -78,14 +78,14 @@ describe('a pasted invitation', () => {
     fireEvent.click(await within(sheet).findByRole('button', { name: t('ui.tryAgain') }, { timeout: 5_000 }));
     expect(await within(sheet).findByRole('group', { name: WORDS }, { timeout: 5_000 })).toHaveTextContent(/cedar.*lantern/);
     expect(writes('/api/fleet/links/preview')).toHaveLength(2);
-    expect(within(sheet).getByRole('button', { name: t('fleet.link.wordsMatch') })).toBeEnabled();
+    expect(within(sheet).getByRole('button', { name: t('common.add') })).toBeEnabled();
   });
 
   it('shows the four words first, then connects and opens the machine', async () => {
     const sheet = await showAdd('paste');
     paste(sheet, `  ${FIXTURE_INVITE_LINK}\n`);
     expect(await within(sheet).findByRole('group', { name: WORDS })).toHaveTextContent(/cedar.*lantern/);
-    fireEvent.click(within(sheet).getByRole('button', { name: t('fleet.link.wordsMatch') }));
+    fireEvent.click(within(sheet).getByRole('button', { name: t('common.add') }));
     expect(await screen.findByText(t('machines.linked', { name: 'Office desktop' }))).toBeInTheDocument();
     expect(await details('Office desktop')).toBeInTheDocument();
     expect(writes('/api/fleet/links')[0].body).toEqual({ invite: FIXTURE_INVITE_LINK });
@@ -96,7 +96,7 @@ describe('a pasted invitation', () => {
       const sheet = await showAdd('paste', { empty: true, noPreview: true });
       paste(sheet, FIXTURE_INVITE_LINK);
       expect(await within(sheet).findByText(t('fleet.link.wordsAfter'))).toBeInTheDocument();
-      fireEvent.click(within(sheet).getByRole('button', { name: t('fleet.link.linkIt') }));
+      fireEvent.click(within(sheet).getByRole('button', { name: t('common.add') }));
       expect(await within(sheet).findByRole('group', { name: WORDS })).toHaveTextContent(/cedar.*lantern.*quartz.*river/);
       return sheet;
     };
@@ -125,7 +125,7 @@ describe('a pasted invitation', () => {
 
 describe('a rented machine', () => {
   const pick = async (sheet: HTMLElement, provider: string) => fireEvent.click(await within(sheet).findByRole('radio', { name: startsWith(provider) }));
-  const start = (sheet: HTMLElement, provider: string) => within(sheet).findByRole('button', { name: t('fleet.cloud.start', { provider }) });
+  const start = (sheet: HTMLElement, _provider: string) => within(sheet).findByRole('button', { name: t('common.create') });
   const made = () => writes('/api/fleet/machines').map((call) => call.body);
 
   /** Modal with the login this computer already has. */

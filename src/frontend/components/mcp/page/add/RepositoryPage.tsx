@@ -2,7 +2,7 @@
 
 import { Stack, Typography } from '@mui/material';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
-import { MainButton } from '@/frontend/components/ui';
+import { MainButton, SheetFooter } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { mcpService } from '@/frontend/services/mcp';
 import { repositoryLink } from '@/utils/mcp/repositoryLink';
@@ -23,10 +23,10 @@ export default function RepositoryPage({ repositoryUrl, onAdded }: { repositoryU
       <Typography sx={{ overflowWrap: 'anywhere', fontWeight: 570 }}>{repositoryUrl}</Typography>
       <Typography color="textSecondary">{t('apps.repository.about')}</Typography>
       <CodeCheck repositoryUrl={repositoryLink(repositoryUrl)?.url ?? repositoryUrl} />
-      <MainButton loading={adding.isBusy} onClick={() => void adding.run(add)}>
-        {t('apps.offer.download')}
-      </MainButton>
       <AddFailed reason={adding.failed} />
+      <SheetFooter>
+        <MainButton loading={adding.isBusy} onClick={() => void adding.run(add)}>{t('common.add')}</MainButton>
+      </SheetFooter>
     </Stack>
   );
 }

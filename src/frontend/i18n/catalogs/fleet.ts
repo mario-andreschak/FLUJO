@@ -515,8 +515,6 @@ export const fleetMessageRows = {
   ],
   'fleet.link.nameLabel': ['Name (optional)', 'Nombre (opcional)', 'Name (optional)', 'Nom (facultatif)', 'Nome (facoltativo)', 'Nome (opcional)', '名称（可选）'],
   'fleet.link.nameHelp': ["How it is called in your list.", "Cómo se llama en tu lista.", "So heißt er in deiner Liste.", "Son nom dans votre liste.", "Come si chiama nel tuo elenco.", "O nome dela na sua lista.", "它在你的列表中的名称。"],
-  'fleet.link.linkIt': ["Connect", "Conectar", "Verbinden", "Connecter", "Collega", "Conectar", "连接"],
-  'fleet.link.wordsMatch': ["They match: connect", "Coinciden: conectar", "Sie stimmen: verbinden", "Ils correspondent : connecter", "Corrispondono: collega", "Elas conferem: conectar", "一致：连接"],
   'fleet.link.linking': ["Connecting…", "Conectando…", "Wird verbunden …", "Connexion…", "Collegamento…", "Conectando…", "正在连接…"],
 
   'fleet.joined.compare': ['The other screen showed these four words. Check that they match.', 'La otra pantalla mostró estas cuatro palabras. Comprueba que coinciden.', 'Der andere Bildschirm hat diese vier Wörter gezeigt. Prüfe, ob sie übereinstimmen.', 'L’autre écran affichait ces quatre mots. Vérifiez qu’ils correspondent.', 'L’altro schermo mostrava queste quattro parole. Controlla che coincidano.', 'A outra tela mostrou estas quatro palavras. Confira se são iguais.', '另一个屏幕显示了这四个词，请确认它们一致。'],
@@ -563,7 +561,6 @@ export const fleetMessageRows = {
   ],
   'fleet.cloud.costSummary': ['About {amount} per hour while it runs.', 'Unos {amount} por hora mientras funciona.', 'Etwa {amount} pro Stunde, solange es läuft.', 'Environ {amount} par heure en marche.', 'Circa {amount} all’ora mentre è accesa.', 'Cerca de {amount} por hora enquanto roda.', '运行时约每小时 {amount}。'],
   'fleet.cloud.costUnknown': ['The provider bills you while it runs.', 'El proveedor te cobra mientras funciona.', 'Der Anbieter berechnet Kosten, solange es läuft.', 'Le fournisseur facture tant qu’il tourne.', 'Il fornitore addebita finché è accesa.', 'O provedor cobra enquanto ela roda.', '运行期间由服务商计费。'],
-  'fleet.cloud.start': ['Start on {provider}', 'Arrancar en {provider}', 'Auf {provider} starten', 'Lancer sur {provider}', 'Avvia su {provider}', 'Iniciar no {provider}', '在 {provider} 上启动'],
   'fleet.cloud.startingButton': ['Starting…', 'Arrancando…', 'Startet…', 'Lancement…', 'Avvio…', 'Iniciando…', '正在启动…'],
 
   'fleet.account.tokenId': ['Token ID', 'ID del token', 'Token-ID', 'ID du jeton', 'ID del token', 'ID do token', '令牌 ID'],
@@ -591,8 +588,6 @@ export const fleetMessageRows = {
   'fleet.account.modalWorkspace': ['Modal workspace: {workspace}', 'Espacio de trabajo de Modal: {workspace}', 'Modal-Arbeitsbereich: {workspace}', 'Espace de travail Modal : {workspace}', 'Spazio di lavoro Modal: {workspace}', 'Espaço de trabalho do Modal: {workspace}', 'Modal 工作区：{workspace}'],
   'fleet.account.useModalLogin': ['Use it', 'Usarlo', 'Verwenden', 'L’utiliser', 'Usalo', 'Usar', '使用它'],
   'fleet.account.checking': ['Checking with {provider}…', 'Comprobando con {provider}…', 'Prüfe bei {provider}…', 'Vérification auprès de {provider}…', 'Verifica con {provider}…', 'Verificando com {provider}…', '正在向 {provider} 核实…'],
-  'fleet.account.checkDocker': ['Check Docker', 'Comprobar Docker', 'Docker prüfen', 'Vérifier Docker', 'Verifica Docker', 'Verificar Docker', '检查 Docker'],
-  'fleet.account.checkAndSave': ['Check and save', 'Comprobar y guardar', 'Prüfen und speichern', 'Vérifier et enregistrer', 'Verifica e salva', 'Verificar e salvar', '核实并保存'],
   'fleet.account.linked': ["{provider} is connected.", "{provider} está conectado.", "{provider} ist verbunden.", "{provider} est connecté.", "{provider} è collegato.", "{provider} está conectado.", "{provider} 已连接。"],
   'fleet.account.signedInAs': ['Signed in as {identity}', 'Sesión de {identity}', 'Angemeldet als {identity}', 'Connecté en tant que {identity}', 'Accesso come {identity}', 'Conectado como {identity}', '已登录为 {identity}'],
   'fleet.account.balance': ['Balance {amount}', 'Saldo {amount}', 'Guthaben {amount}', 'Solde {amount}', 'Saldo {amount}', 'Saldo {amount}', '余额 {amount}'],
@@ -929,7 +924,6 @@ export const fleetMessageRows = {
   ],
   'fleet.outside.connectHelp': ['It can then answer in your chats. Enter the address its program or its maker gives you. It gets the chats you ask it in.', 'Podrá responder en tus chats. Escribe la dirección que te da su programa o su fabricante. Recibe los chats en los que le preguntas.', 'Er kann dann in deinen Chats antworten. Gib die Adresse ein, die dir sein Programm oder der Hersteller nennt. Er bekommt die Chats, in denen du ihn fragst.', 'Il pourra répondre dans vos chats. Saisissez l’adresse fournie par son programme ou son éditeur. Il reçoit les chats où vous l’interrogez.', 'Potrà rispondere nelle tue chat. Inserisci l’indirizzo fornito dal suo programma o dal produttore. Riceve le chat in cui gli chiedi qualcosa.', 'Ele poderá responder nos seus chats. Informe o endereço dado pelo programa ou pelo fabricante. Ele recebe os chats em que você o consulta.', '它就能在你的聊天中回答。请输入它的程序或制作者提供的地址。它会收到你向它提问的聊天。'],
   'fleet.outside.forDevelopers': ['For developers: every agent that speaks the A2A protocol works.', 'Para desarrolladores: funciona cualquier agente que hable el protocolo A2A.', 'Für Entwickler: Es geht jeder Agent, der das A2A-Protokoll spricht.', 'Pour les développeurs : tout agent qui parle le protocole A2A fonctionne.', 'Per sviluppatori: funziona ogni agente che parla il protocollo A2A.', 'Para desenvolvedores: funciona qualquer agente que fale o protocolo A2A.', '面向开发者：任何支持 A2A 协议的智能体都可以使用。'],
-  'fleet.outside.connectButton': ['Connect', 'Conectar', 'Verbinden', 'Connecter', 'Collega', 'Conectar', '连接'],
   'fleet.outside.address': ['Address', 'Dirección', 'Adresse', 'Adresse', 'Indirizzo', 'Endereço', '地址'],
   'fleet.outside.name': ['Name (optional)', 'Nombre (opcional)', 'Name (optional)', 'Nom (facultatif)', 'Nome (facoltativo)', 'Nome (opcional)', '名称（可选）'],
   'fleet.outside.accessKey': ['Access key (optional)', 'Clave de acceso (opcional)', 'Zugangsschlüssel (optional)', 'Clé d’accès (facultative)', 'Chiave di accesso (facoltativa)', 'Chave de acesso (opcional)', '访问密钥（可选）'],

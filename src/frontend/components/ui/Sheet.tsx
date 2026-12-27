@@ -28,6 +28,36 @@ export interface SheetProps {
   children: React.ReactNode;
 }
 
+export function SheetFooter({ children }: { children: React.ReactNode }) {
+  return (
+    <Stack
+      data-sheet-footer
+      direction="row"
+      useFlexGap
+      spacing={1}
+      sx={{
+        position: 'sticky',
+        bottom: -16,
+        zIndex: 1,
+        mx: -2,
+        mb: -2,
+        mt: 2,
+        px: 2,
+        py: 1.5,
+        flexWrap: 'wrap',
+        justifyContent: 'flex-end',
+        alignItems: 'center',
+        alignSelf: 'stretch',
+        bgcolor: 'background.paper',
+        borderTop: 1,
+        borderColor: 'divider',
+      }}
+    >
+      {children}
+    </Stack>
+  );
+}
+
 export default function Sheet({ open, title, side = 'right', action, isFilled, onClose, children }: SheetProps) {
   const theme = useTheme();
   const phone = useMediaQuery(theme.breakpoints.down('sm'));

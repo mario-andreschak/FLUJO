@@ -108,7 +108,7 @@ export default function PastePart({ actions, onLinked }: { actions: FleetActionR
       {problem && <FleetProblemAlert problem={problem} onRetry={() => { void link(); }} retrying={isLinking} />}
       <SheetButtons>
         <MainButton type="submit" disabled={!hasAddress || !answer || Boolean(previewProblem) || isLinking}>
-          {t(isLinking ? 'fleet.link.linking' : preview ? 'fleet.link.wordsMatch' : 'fleet.link.linkIt')}
+          {t(isLinking ? 'fleet.link.linking' : 'common.add')}
         </MainButton>
       </SheetButtons>
     </Stack>

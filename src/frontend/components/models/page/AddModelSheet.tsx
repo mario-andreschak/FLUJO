@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Stack, Typography } from '@mui/material';
-import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
+import AltRouteRounded from '@mui/icons-material/AltRouteRounded';
 import { v4 as uuid } from 'uuid';
 import { useConnectionTitle, type Connection } from '@/frontend/chat/setup/connections';
 import { ConnectMenu, ConnectPage } from '@/frontend/chat/setup/ConnectPages';
@@ -13,7 +13,7 @@ import { SheetPages, useSheetPages } from '@/frontend/chat/setup/sheetPages';
 import { ConnectFailed } from '@/frontend/chat/setup/Failed';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
 import type { Reading } from '@/frontend/hooks/useReading';
-import { Field, ItemRow, Sheet } from '@/frontend/components/ui';
+import { ChoiceRow, Field, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { modelService } from '@/frontend/services/model';
 import type { Model } from '@/shared/types/model';
@@ -106,11 +106,11 @@ function Ways({ at, found, models, onAdded }: {
             {first && then && (
               <section aria-label={t('aiModels.add.together')}>
                 <Typography component="h3" variant="body2" color="textSecondary" sx={{ px: 1 }}>{t('aiModels.add.together')}</Typography>
-                <ItemRow
-                  primary={t('aiModels.add.order')}
-                  secondary={t('aiModels.add.orderAbout', { first: nameOfModel(first), then: nameOfModel(then) })}
-                  trailing={<ChevronRightRounded fontSize="small" />}
-                  onSelect={() => void connecting.run(() => connectInOrder([first, then]), ({ id }) => onAdded(id))}
+                <ChoiceRow
+                  icon={<AltRouteRounded fontSize="small" />}
+                  name={t('aiModels.add.order')}
+                  about={t('aiModels.add.orderAbout', { first: nameOfModel(first), then: nameOfModel(then) })}
+                  onChoose={() => void connecting.run(() => connectInOrder([first, then]), ({ id }) => onAdded(id))}
                 />
                 <ConnectFailed reason={connecting.failed} />
               </section>

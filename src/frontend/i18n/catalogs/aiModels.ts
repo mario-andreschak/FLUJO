@@ -19,7 +19,6 @@ export const aiModelsMessageRows = {
     'Le nom que vous lui donnez. Vous pouvez laisser ce champ vide.', 'Come la chiami tu. Puoi lasciarlo vuoto.',
     'Como você a chama. Pode deixar em branco.', '你给它起的名字，可以留空。',
   ],
-  'aiModels.add.connect': ['Connect', 'Conectar', 'Verbinden', 'Connecter', 'Collega', 'Conectar', '连接'],
   'aiModels.add.together': ['Several together', 'Varias juntas', 'Mehrere zusammen', 'Plusieurs ensemble', 'Più di una insieme', 'Várias juntas', '多个一起使用'],
   'aiModels.add.order': [
     'First this, then that', 'Primero esta, luego aquella', 'Erst diese, dann jene', 'D’abord celle-ci, puis celle-là',
@@ -163,7 +162,6 @@ export const aiModelsMessageRows = {
     '无法读取此服务的列表。请检查地址和密钥，或输入准确名称。',
   ],
   'aiModels.connection.loadAgain': ['Load the list again', 'Cargar la lista de nuevo', 'Liste neu laden', 'Recharger la liste', 'Ricarica l’elenco', 'Carregar a lista de novo', '重新加载列表'],
-  'aiModels.connection.save': ['Save the connection', 'Guardar la conexión', 'Verbindung speichern', 'Enregistrer la connexion', 'Salva il collegamento', 'Salvar a conexão', '保存连接'],
   'aiModels.key.label': ['Key', 'Clave', 'Schlüssel', 'Clé', 'Chiave', 'Chave', '密钥'],
   'aiModels.key.missing': ['Enter the key.', 'Escribe la clave.', 'Gib den Schlüssel ein.', 'Saisissez la clé.', 'Inserisci la chiave.', 'Digite a chave.', '请输入密钥。'],
   'aiModels.key.works': ['The key works.', 'La clave funciona.', 'Der Schlüssel funktioniert.', 'La clé fonctionne.', 'La chiave funziona.', 'A chave funciona.', '密钥有效。'],

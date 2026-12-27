@@ -8,7 +8,7 @@ import { Loaded } from '@/frontend/components/shared/Loaded';
 import AiField from '@/frontend/components/Agents/AiField';
 import { aisOfAgent, changeAiOfAgent } from '@/frontend/components/AgentWithMemory/agentAis';
 import { useReading, type Reading } from '@/frontend/hooks/useReading';
-import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
+import { Field, MainButton, QuietButton, SheetFooter } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { personasService } from '@/frontend/services/personas';
 import { rolesService } from '@/frontend/services/roles';
@@ -97,20 +97,15 @@ export default function MakeMemoryAgent({ payload, isSaved, templates, models, a
             </Stack>
             {hasAi && <AiOfNewAgent template={chosen === HELPER ? undefined : chosen} models={models} chosen={ai} onPick={setAi} />}
             {apps.length > 0 && <Typography variant="body2" color="textSecondary">{t('agents.memory.apps', { apps: formatList(apps.map(appName)) })}</Typography>}
-            {hasAi === false && (
-              <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
-                <Typography>{t('agents.memory.noAi')}</Typography>
-                <MainButton onClick={onConnectAi}>{t('agentEdit.model.connect')}</MainButton>
-              </Stack>
-            )}
+            {hasAi === false && <Typography>{t('agents.memory.noAi')}</Typography>}
             <Failed reason={doing.failed}>{t('agents.new.notMade')}</Failed>
-            {hasAi !== false && (
-              <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
-                <MainButton type="submit" loading={doing.isBusy} disabled={!name.trim()}>{t('agents.memory.make')}</MainButton>
-                <Typography variant="body2" color="textSecondary">{t('agents.memory.later')}</Typography>
-              </Stack>
-            )}
+            {hasAi !== false && <Typography variant="body2" color="textSecondary">{t('agents.memory.later')}</Typography>}
             <Typography role="status" variant="body2" color="textSecondary">{!isSaved && t('agentEdit.saving.not-saved')}</Typography>
+            <SheetFooter>
+              {hasAi === false
+                ? <MainButton type="button" onClick={onConnectAi}>{t('agentEdit.model.connect')}</MainButton>
+                : <MainButton type="submit" loading={doing.isBusy} disabled={!name.trim()}>{t('common.create')}</MainButton>}
+            </SheetFooter>
           </Stack>
         );
       }}
