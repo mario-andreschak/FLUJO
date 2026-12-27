@@ -66,7 +66,7 @@ export type AutomationMapTrigger =
   | { type: 'url-watch'; cron: string; timezone?: string }
   | {
       type: 'flow-event';
-      source: { flowId?: string; flowName?: string; executionId?: string; topic?: string };
+      source: { flowId?: string; flowName?: string; personaId?: string; executionId?: string; topic?: string };
       on?: Array<'completed' | 'error'>;
     };
 

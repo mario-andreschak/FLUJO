@@ -2,7 +2,7 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { createLogger } from '@/utils/logger';
 import { isLocalModelsEnabled, isOnThisComputer } from '@/utils/paths';
 import { probeCapability } from '@/backend/services/ollama/capability';
-import { findOllama, isReachable, listTags, listWholeContextModels } from '@/backend/services/ollama';
+import { findOllama, isReachable, listAis } from '@/backend/services/ollama';
 import { loadingNow } from '@/backend/services/ollama/loading';
 
 const log = createLogger('app/api/local-models/capability/route');
@@ -23,9 +23,7 @@ async function GET_handler(_request: Request) {
     const ollamaUrl = await findOllama();
     const [capability, reachable] = await Promise.all([probeCapability(), isReachable(ollamaUrl)]);
     // Only list installed models when the server is actually up.
-    const [installedModels, wholeContext] = reachable
-      ? await Promise.all([listTags(ollamaUrl).then((tags) => tags.map((t) => t.name)), listWholeContextModels(ollamaUrl)])
-      : [[], []];
+    const ais = reachable ? await listAis(ollamaUrl) : { installedModels: [], wholeContext: [], passedOn: [] };
 
     return new Response(
       JSON.stringify({
@@ -36,8 +34,7 @@ async function GET_handler(_request: Request) {
         ollamaUrl,
         isOllamaHere: isOnThisComputer(ollamaUrl),
         ...capability,
-        installedModels,
-        wholeContext,
+        ...ais,
         loading: loadingNow(),
       }),
       { status: 200, headers: { 'Content-Type': 'application/json' } }

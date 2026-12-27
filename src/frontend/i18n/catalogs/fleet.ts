@@ -605,7 +605,6 @@ export const fleetMessageRows = {
   'fleet.account.checkedAt': ['checked {when}', 'comprobada {when}', 'geprüft {when}', 'vérifié {when}', 'verificato {when}', 'verificada {when}', '{when}已核实'],
   'fleet.account.readFailed': ['Could not ask the provider again ({tried}); what you see was read {read}.', 'No se pudo volver a consultar al proveedor ({tried}); lo que ves se leyó {read}.', 'Der Anbieter war nicht erneut erreichbar ({tried}); was du siehst, wurde {read} gelesen.', 'Le fournisseur n’a pas pu être interrogé à nouveau ({tried}) ; ce que vous voyez a été lu {read}.', 'Non è stato possibile interrogare di nuovo il fornitore ({tried}); ciò che vedi è stato letto {read}.', 'Não foi possível consultar o provedor de novo ({tried}); o que você vê foi lido {read}.', '无法再次询问服务商（{tried}）；你看到的内容读取于{read}。'],
   'fleet.account.remove': ['Remove', 'Quitar', 'Entfernen', 'Retirer', 'Rimuovi', 'Remover', '移除'],
-  'fleet.account.removed': ['{label} removed.', '{label} quitada.', '{label} entfernt.', '{label} retiré.', '{label} rimosso.', '{label} removida.', '已移除 {label}。'],
 
   'fleet.accounts.title': ['Cloud accounts', 'Cuentas en la nube', 'Cloud-Konten', 'Comptes cloud', 'Account cloud', 'Contas na nuvem', '云账户'],
   'fleet.accounts.intro': [

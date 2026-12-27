@@ -377,7 +377,7 @@ describe('avatar native voice uses canonical Flujo results', () => {
       const events = (await initial.text()).trim().split('\n').map(line => JSON.parse(line));
       await handleAvatarVoice(request({ turnId: events[0].turnId, locale: 'en', playedSamples: 2, complete: true }, client), 'native-played', findAiButton);
       jest.mocked(modelService.loadModels).mockResolvedValue([{ id: 'chosen', name: 'current-model', displayName: 'My current AI', ApiKey: 'NEVER_FORWARD' }]);
-      jest.mocked(readAvatarWorkModel).mockResolvedValue({ modelId: 'chosen', label: 'My current AI', ready: true, verifiedAt: 1 });
+      jest.mocked(readAvatarWorkModel).mockResolvedValue({ modelId: 'chosen', label: 'My current AI' });
       jest.mocked(discoverAvatarConnections).mockClear(); responseText = 'Done.';
       const response = await handleAvatarVoice(request({ message: 'Work.', avatar: 'moss', locale: 'en' }, client), 'native-turn', findAiButton);
       await response.text();

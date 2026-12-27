@@ -1,6 +1,6 @@
 import type { StatisticsRankingRequest, StatisticsUsageResponse } from '@/shared/types/statistics';
 import { rankingPage, totalsOfRequest } from './aggregation';
-import { describedRows } from './names';
+import { describedRows, rowsOfAgents } from './names';
 import { numbersOf, summaryOf } from './numbers';
 import { assertRequest, canonicalFilters } from './requests';
 
@@ -8,7 +8,7 @@ import { assertRequest, canonicalFilters } from './requests';
 export async function statisticsUsage(request: StatisticsRankingRequest): Promise<StatisticsUsageResponse> {
   assertRequest(request);
   const range = await totalsOfRequest(request, [...new Set(['providers', request.dimension] as const)]);
-  const { rows, nextCursor } = rankingPage(range.totals.rows(request.dimension), request.dimension, {
+  const { rows, nextCursor } = rankingPage(await rowsOfAgents(request.dimension, range.totals.rows(request.dimension), request.everyWorkspace), request.dimension, {
     ...request, sort: request.sort ?? { field: 'tokens', direction: 'desc' },
   });
   const services = await describedRows('providers', range.totals.rows('providers').map(({ id, name, totals }) => ({ id, name, ...numbersOf(totals) })));

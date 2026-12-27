@@ -72,7 +72,7 @@ export function keyOf(draft: ConnectionDraft, saved: Model): DraftKey {
   const goesTo = draft.key === undefined ? (savedKey ? saved : undefined) : draft.keyFor;
   const belongsTo = goesTo && !sameKeyDestination(goesTo, draft) ? goesTo : undefined;
   const place = connectionOf({ ...saved, ...draft, ApiKey: '' });
-  const isNotUsed = place.kind === 'here' || place.kind === 'ownServer';
+  const isNotUsed = ['here', 'ownServer', 'cloud'].includes(place.kind);
   return {
     value: belongsTo ? '' : value,
     belongsTo,
@@ -109,11 +109,13 @@ export function changesOf(draft: ConnectionDraft, saved: Model): ModelChanges {
   const before = draftOf(saved);
   const key = keyOf(draft, saved);
   const fields = (['provider', 'adapter', 'baseUrl', 'azureApiVersion', 'name'] as const).filter(field => draft[field] !== before[field]);
-  const facts = Object.fromEntries(Object.entries(draft.facts ?? {}).map(([field, value]) => [field, value ?? null]));
+  const { passedOnTo, ...said } = draft.facts ?? {};
+  const facts = Object.fromEntries(Object.entries(said).map(([field, value]) => [field, value ?? null]));
   const hasNewKey = draft.key !== undefined || key.belongsTo !== undefined;
   const needsNone = key.isNotUsed && !key.value.trim() && (hasNewKey || fields.length > 0);
   return {
     ...facts,
+    ...(passedOnTo || (saved.passedOnTo && fields.length > 0) ? { passedOnTo: passedOnTo ?? null } : {}),
     ...Object.fromEntries(fields.map(field => [field, draft[field]])),
     ...(hasNewKey || needsNone ? {
       ApiKey: needsNone ? 'ollama' : key.value,

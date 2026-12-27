@@ -386,7 +386,7 @@ export default defineConfig([
     rules: {
       'flujo/reason-through-helper': 'error',
       'flujo/ui-text-from-catalogs': ['error', {
-        names: ['FLUJO', 'Flujo', 'flujo', 'FLUJO.COM.CO', 'MCP', 'HTTP', 'KB ·', 'SHA-256:', 'OpenRouter', 'Requesty', 'Antigravity CLI', 'Claude', 'ChatGPT / Codex', 'Azure OpenAI', 'Ollama · OpenRouter · API', 'Claude Code', 'Google Antigravity', 'Start Node', 'Finish Node', 'Signal Node', 'Human step'],
+        names: ['FLUJO', 'Flujo', 'flujo', 'FLUJO.COM.CO', 'MCP', 'HTTP', 'KB ·', 'SHA-256:', 'OpenRouter', 'Requesty', 'Antigravity CLI', 'Claude', 'ChatGPT / Codex', 'Azure OpenAI', 'Ollama', 'Ollama:', 'Ollama · OpenRouter · API', 'Claude Code', 'Google Antigravity', 'Start Node', 'Finish Node', 'Signal Node', 'Human step'],
       }],
     },
   },

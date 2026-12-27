@@ -33,6 +33,8 @@ export interface Frame {
   /** Something was chosen: a column that lies over the page goes away. */
   done: () => void;
   openColumn: () => void;
+  /** A column that lies over the page stays while the page below it becomes this one. */
+  stayFor: (pathname: string) => void;
   /** What waits for the person. */
   waiting: number;
   /** How far the column was scrolled, for the next time it is drawn. */
@@ -162,13 +164,20 @@ export default function AppFrame({ column, waiting, isWorld, notices, above, bel
   const width = moving ?? saved;
   const isOver = opened && !beside;
   useResetOnChange(beside, () => setOpened(false));
-  useResetOnChange(usePathname(), () => setOpened(false));
+  const [staysFor, stayFor] = useState<string>();
+  useResetOnChange(usePathname(), pathname => {
+    if (pathname !== staysFor) setOpened(false);
+    stayFor(undefined);
+  });
 
-  const done = useCallback(() => setOpened(false), []);
+  const done = useCallback(() => {
+    setOpened(false);
+    stayFor(undefined);
+  }, []);
   const openColumn = useCallback(() => setOpened(true), []);
   const place = !beside ? 'away' : narrow ? 'narrow' : 'open';
   const frame = useMemo<Frame>(
-    () => ({ column: place, setNarrow, done, openColumn, waiting, scrolled }),
+    () => ({ column: place, setNarrow, done, openColumn, stayFor, waiting, scrolled }),
     [place, setNarrow, done, openColumn, waiting],
   );
 

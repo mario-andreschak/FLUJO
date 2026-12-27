@@ -4302,6 +4302,7 @@ export class SchedulerService {
     return {
       flowId: execution.flowId,
       flowName,
+      personaId: execution.personaId,
       executionId: execution.id,
       runId: record.runId,
       conversationId: record.conversationId,

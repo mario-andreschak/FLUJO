@@ -164,6 +164,8 @@ export const automationWordsMessageRows = {
   'automations.reason.website-status': ['The website answers with error {status}', 'El sitio web responde con el error {status}', 'Die Website antwortet mit Fehler {status}', 'Le site web répond par l’erreur {status}', 'Il sito web risponde con l’errore {status}', 'O site responde com o erro {status}', '网站返回错误 {status}'],
   'automations.reason.website-silent': ['The website does not answer', 'El sitio web no responde', 'Die Website antwortet nicht', 'Le site web ne répond pas', 'Il sito web non risponde', 'O site não responde', '网站没有响应'],
   'automations.reason.agentDeleted': ['Its agent was deleted', 'Se eliminó su agente', 'Der Agent wurde gelöscht', 'Son agent a été supprimé', 'Il suo agente è stato eliminato', 'O agente dela foi excluído', '它的智能体已被删除'],
+  'automations.reason.awaitedDeleted': ['The agent it waits for was deleted', 'Se eliminó el agente al que espera', 'Der Agent, auf den sie wartet, wurde gelöscht', 'L’agent qu’elle attend a été supprimé', 'L’agente che aspetta è stato eliminato', 'O agente pelo qual ela espera foi excluído', '它等待的智能体已被删除'],
+  'automations.reason.aiDeleted': ['Its AI was deleted', 'Se eliminó su IA', 'Ihre KI wurde gelöscht', 'Son IA a été supprimée', 'La sua IA è stata eliminata', 'A IA dela foi excluída', '它的 AI 已被删除'],
   'automations.reason.appDeleted': ['Its app was deleted', 'Se eliminó su app', 'Die App wurde gelöscht', 'Son app a été supprimée', 'La sua app è stata eliminata', 'O app dela foi excluído', '它的应用已被删除'],
   'automations.reason.unknown.schedule': ['The time could not be read', 'No se pudo leer el horario', 'Die Zeit ließ sich nicht lesen', 'L’horaire n’a pas pu être lu', 'Non è stato possibile leggere l’orario', 'Não foi possível ler o horário', '无法读取时间设置'],
   'automations.reason.unknown.webhook': ['Its address is not ready', 'Su dirección no está lista', 'Die Adresse ist nicht bereit', 'Son adresse n’est pas prête', 'Il suo indirizzo non è pronto', 'O endereço dela não está pronto', '地址尚未就绪'],
@@ -176,6 +178,7 @@ export const automationWordsMessageRows = {
   'automations.fix.app': ['Open {app}', 'Abrir {app}', '{app} öffnen', 'Ouvrir {app}', 'Apri {app}', 'Abrir {app}', '打开 {app}'],
   'automations.fix.folder': ['Choose another folder', 'Elegir otra carpeta', 'Anderen Ordner wählen', 'Choisir un autre dossier', 'Scegli un’altra cartella', 'Escolher outra pasta', '选择其他文件夹'],
   'automations.fix.agent': ['Choose another agent', 'Elegir otro agente', 'Anderen Agenten wählen', 'Choisir un autre agent', 'Scegli un altro agente', 'Escolher outro agente', '选择其他智能体'],
+  'automations.fix.otherAi': ['Choose another AI', 'Elegir otra IA', 'Andere KI wählen', 'Choisir une autre IA', 'Scegli un’altra IA', 'Escolher outra IA', '选择其他 AI'],
   'automations.fix.otherApp': ['Choose another app', 'Elegir otra app', 'Andere App wählen', 'Choisir une autre app', 'Scegli un’altra app', 'Escolher outro app', '选择其他应用'],
   'automations.fix.edit': ['Change it', 'Cambiarla', 'Ändern', 'La modifier', 'Modificala', 'Alterar', '修改'],
 } satisfies Record<string, MessageRow>;

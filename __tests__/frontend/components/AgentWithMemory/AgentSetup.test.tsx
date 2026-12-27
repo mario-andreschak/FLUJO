@@ -126,7 +126,7 @@ it('removes an ability at once and puts it back where it stood', async () => {
   await openAgent('?area=setup');
   fireEvent.click(await screen.findByRole('button', { name: 'More for Write letters' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove' }));
-  expect(await screen.findByText('“Write letters” was removed')).toBeInTheDocument();
+  expect(await screen.findByText('“Write letters” removed')).toBeInTheDocument();
   await undo();
   await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
   expect(update.mock.calls[1][1].behaviors?.map(({ ref, order }) => [ref, order])).toEqual([['write', 0], ['check', 1]]);
@@ -220,8 +220,8 @@ it('adds, swaps and removes apps, and an app comes back with the tools it had', 
   fireEvent.click(await within(apps).findByRole('button', { name: 'More for Mail' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove' }));
   await waitFor(() => expect(revoke).toHaveBeenCalledWith('ada', 'grant-1'));
-  const removed = (await screen.findByText('“Mail” was removed')).closest('[class*="MuiSnackbar"], li, div')!;
-  fireEvent.click(within(removed.parentElement as HTMLElement).getByRole('button', { name: 'Undo' }));
+  await screen.findByText('“Mail” removed');
+  fireEvent.click(screen.getAllByRole('button', { name: 'Undo' }).at(-1)!);
   await waitFor(() => expect(add).toHaveBeenLastCalledWith('ada', { mcpServerName: 'mail', enabledTools: ['read'], toolParameterPresets: undefined }));
 });
 

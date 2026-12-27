@@ -11,6 +11,7 @@ import {
   PERSONA_NOTE_GROUPS, type MemoryItem, type Persona, type PersonaConversationSummary, type PersonaHistory, type PersonaHistoryEntry,
   type PersonaNotes, type PersonaTaskSummary, type PersonaWorkItem,
 } from '@/shared/types/enduringAgent';
+import { chatsOfNote } from '@/shared/utils/chatsOfNote';
 import { wordSearch } from '@/utils/shared/wordSearch';
 import type { TrashEntry } from '@/shared/types/trash';
 import { withMissing } from '../../../helpers/missingThings';
@@ -152,7 +153,7 @@ function notesOf({ detail, memoryItems }: FakeServer, query: URLSearchParams): P
       count: groups[group].length,
       notes: groups[group].slice(0, Number(query.get(group) ?? 50)).map((item) => ({ note: item, contradicts: contradictions(item, byId) })),
     }])) as PersonaNotes['groups'],
-    ...(opened ? { opened: { note: opened, earlier: earlierTexts(opened, byId) } } : {}),
+    ...(opened ? { opened: { note: opened, chat: chatsOfNote(opened)[0], earlier: earlierTexts(opened, byId) } } : {}),
   };
 }
 

@@ -149,6 +149,17 @@ test('an Ollama on another computer is named by its address, and nothing is load
   expect(await button('Ollama runs on another computer')).toHaveAttribute('aria-expanded', 'true');
 });
 
+test('the address of a computer that does not answer can be changed while FLUJO still looks there', async () => {
+  const off = heldAnswer<LocalAiCapability>();
+  await open({}, { computer: async () => ({ ...thisComputer, ollamaElsewhere: 'http://box:11434' }), localAis: () => off.answer });
+  expect(await screen.findByText('Looking for Ollama at http://box:11434…')).toBeInTheDocument();
+  expect(await button('Ollama runs on another computer')).toHaveAttribute('aria-expanded', 'true');
+  const field = await screen.findByRole('textbox', { hidden: true });
+  await off.give(localAisNow({ ollamaReachable: false, isOllamaHere: false, ollamaUrl: 'http://box:11434' }));
+  expect(await screen.findByText(/^Ollama does not answer at http:\/\/box:11434\./)).toBeInTheDocument();
+  expect(screen.getByRole('textbox', { hidden: true })).toBe(field);
+});
+
 test('somebody who pays for no AI is led to a key step by step, and the free AIs are chosen', async () => {
   const connectWithKey = jest.fn(async () => small);
   await showPart(<ConnectSheet at="free" isSending={false} onClose={jest.fn()} onConnected={jest.fn()} />, { services: { connectWithKey } });
@@ -157,4 +168,25 @@ test('somebody who pays for no AI is led to a key step by step, and the free AIs
   fireEvent.change(screen.getByLabelText('OpenRouter API key'), { target: { value: 'sk-or-made-up' } });
   fireEvent.click(await button('Connect'));
   await waitFor(() => expect(connectWithKey).toHaveBeenCalledWith('openrouter-free', { apiKey: 'sk-or-made-up' }));
+});
+
+test('nothing is called free or private when Ollama only passes on', async () => {
+  const passedOn = [{ name: 'gemma4:cloud', host: 'ollama.com' }];
+  const { become } = await open({ passedOn, isOllamaHere: false, ollamaUrl: 'http://box:11434' });
+  expect(await screen.findByRole('region', { name: 'On the internet, through Ollama' })).toBeInTheDocument();
+  expect(screen.queryByText(/It is free/)).not.toBeInTheDocument();
+  become({ passedOn, offers: [] });
+  await waitFor(() => expect(screen.getByText(/needs a computer with 7 GB of memory/)).toBeInTheDocument(), { timeout: 5000 });
+  expect(screen.queryByText(/nothing you write leaves this computer/)).not.toBeInTheDocument();
+  become({ passedOn });
+  expect(await screen.findByText(/nothing you write leaves this computer/, undefined, { timeout: 5000 })).toBeInTheDocument();
+});
+
+test('an AI that Ollama passes on stands apart and says where the chat goes', async () => {
+  const { onConnected } = await open({ wholeContext: ['qwen3.5:9b'], passedOn: [{ name: 'gemma4:cloud', host: 'ollama.com' }] });
+  const inCloud = within(await screen.findByRole('region', { name: 'On the internet, through Ollama' }));
+  expect(inCloud.getByText('Answers on the internet: what you write goes to ollama.com. It uses your Ollama account.')).toBeInTheDocument();
+  expect(inCloud.queryByText('qwen3.5:9b')).not.toBeInTheDocument();
+  fireEvent.click(inCloud.getByRole('button', { name: 'gemma4:cloud: Use' }));
+  await waitFor(() => expect(onConnected).toHaveBeenCalled());
 });

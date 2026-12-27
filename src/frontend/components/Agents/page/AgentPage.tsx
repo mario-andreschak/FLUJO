@@ -5,7 +5,7 @@ import { Alert, Box, Typography, useMediaQuery } from '@mui/material';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
 import { useReading } from '@/frontend/hooks/useReading';
 import Spinner from '@/frontend/components/shared/Spinner';
-import { EmptyState, QuietButton, Reason, TabbedContent } from '@/frontend/components/ui';
+import { EmptyState, QuietButton, Reason, TabbedContent, type UndoToastItem } from '@/frontend/components/ui';
 import { newestOffer } from '@/frontend/components/ui/undoPile';
 import { BringItBack, GoneHere } from '@/frontend/components/trash/Gone';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -17,7 +17,6 @@ import { fieldOf } from '@/frontend/utils/keyboard';
 import { trashService } from '@/frontend/services/trash';
 import { reasonOf } from '@/frontend/utils/request';
 import type { AgentRow } from '@/shared/types/agents';
-import { Notice } from '@/frontend/components/trash/useDeletedNotices';
 import { AgentEditorContext, type AgentEditor } from '../steps/editor';
 import { ownerOf } from '../steps/stepEdits';
 import { AGENT_TABS, type AgentsNavigation, type AgentTab } from '../useAgentsAddress';
@@ -53,7 +52,7 @@ export interface AgentPageProps {
   onDuplicate: (id: string) => void;
   /** With its name as it is now. */
   onDelete: (name: string) => void;
-  offerUndo: (message: ReactNode, undo: () => void) => void;
+  offerUndo: (says: Pick<UndoToastItem, 'message' | 'more'>, undo: () => void) => void;
   onFailed: (text: string, reason: string) => void;
   /** Set right after an AI built this agent. */
   built: Built | undefined;
@@ -118,7 +117,7 @@ function OpenedAgent({ id, isNew, work, navigation, agents, owner, ais, apps, on
     change: work.change,
     changeWithUndo: (edit, name, says) => {
       const undo = work.replace(edit);
-      if (undo) offerUndo(<Notice title={name} message={says} />, undo);
+      if (undo) offerUndo(says ? { message: name, more: says } : { message: t('agentPage.removedNote', { name }) }, undo);
       return undo !== undefined;
     },
     tellFailure: onFailed,

@@ -228,7 +228,6 @@ const SchemaParamsForm = ({ schema, values, onChange, onValidityChange, size = '
               value={currentValue !== undefined ? String(currentValue) : ''}
               onChange={(nextValue) => setValue(key, nextValue === '' ? undefined : nextValue)}
               globalNames={globalNames}
-              placeholder={description || key}
               multiline={false}
               minRows={1}
               ariaLabel={label}

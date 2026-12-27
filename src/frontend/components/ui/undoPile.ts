@@ -2,7 +2,10 @@ import { useId, useLayoutEffect, useSyncExternalStore, type ReactNode } from 're
 
 export interface UndoToastItem {
   id: string;
-  message: ReactNode;
+  /** What was done, with the name when it is about one thing. */
+  message: string;
+  /** What else is to know. */
+  more?: ReactNode;
   /** What takes longer answers once it is over: `false` when something did not come back. */
   onUndo: (id: string) => void | Promise<boolean | void>;
   /** Its time begins once this is over. */

@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
-import { openApp } from './app-tools.mjs';
+import { openApp, openTool } from './app-tools.mjs';
 import { cutOff } from './page-checks.ts';
 
 let environment;
@@ -102,6 +102,21 @@ test('a press lands on its button, also when what the app can do arrives at that
   await page.mouse.up();
   await expect(app.getByRole('switch', { name: 'Let programs outside FLUJO use it' })).toBeVisible();
   await expect(app.getByRole('heading', { name: 'Tools' })).toBeVisible();
+  await environment.request('/api/mcp/servers/filesystem', { disabled: true }, 15_000, 'PUT');
+});
+
+test('a tool with a long hint and a long value stays inside the window', async ({ page }) => {
+  await environment.request('/api/mcp/servers/filesystem', { disabled: false }, 15_000, 'PUT');
+  await open(page, '/mcp?server=filesystem');
+  const { form } = await openTool(page.getByRole('region', { name: 'Files', exact: true }), 'list_dir');
+  const field = form.getByRole('textbox', { name: /^path/ });
+  await expect(field).toBeVisible();
+  const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(await sideways()).toBe(0);
+  await field.click();
+  await page.keyboard.type('/a/folder/far/down/the/tree'.repeat(12));
+  await expect(field).toContainText('/a/folder');
+  expect(await sideways()).toBe(0);
   await environment.request('/api/mcp/servers/filesystem', { disabled: true }, 15_000, 'PUT');
 });
 

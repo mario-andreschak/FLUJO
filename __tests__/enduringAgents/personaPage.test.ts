@@ -45,11 +45,16 @@ async function openedDuring<Value>(collection: keyof typeof ENDURING_AGENT_COLLE
   }
 }
 
-async function agentWithWork() {
+const saveChat = (conversationId: string, title = `About ${conversationId}`) => persistConversationAtRest(conversationId, {
+  conversationId, title, status: 'completed', messages: [], trackingInfo: { executionId: 'x', startTime: 1, nodeExecutionTracker: [] },
+} as unknown as SharedState);
+
+async function agentWithWork({ chatsGone = 0 } = {}) {
   const { persona } = await createPersonaFromRole({ id: 'ada', name: 'Ada' });
   await saveFinishedWork(getCurrentWorkspace(), persona.id, Array.from({ length: WORKS }, (_, index) => ({
     at: 1_000_000 * (index + 1), asked: `Question ${index}`, answer: `Answer ${index}`, isTask: index % 3 === 0,
   })));
+  await Promise.all(Array.from({ length: WORKS - chatsGone }, (_, index) => saveChat(`chat-ada-${chatsGone + index}`)));
   await readPersonaPage(persona.id, { endedTasks: 0 });
 }
 
@@ -69,7 +74,7 @@ it('shows the same tasks, history and state as the whole record of the agent', f
   expect(page!.presentation.current).not.toBeNull();
   expect(page!.runtime.projection).toEqual(snapshot!.runtime.projection);
   expect(history!.entries).toEqual(whole.history);
-  expect(history!.chats).toEqual({ count: whole.conversations.length, shown: whole.conversations });
+  expect(history!.chats).toEqual({ count: whole.conversations.length, shown: whole.conversations.map((chat) => ({ ...chat, title: `About ${chat.conversationId}` })) });
 }));
 
 it('lets others work in between while it looks through all finished work', fresh(async () => {
@@ -205,9 +210,25 @@ it('lists what a note said before, each text once', () => {
   expect(ids(earlierTexts(notes[3], byId(notes)))).toEqual(['3']);
 });
 
+it('names no chat that is gone, in the history, at the tasks and at a note', fresh(async () => {
+  await agentWithWork({ chatsGone: WORKS - 2 });
+  const history = await readPersonaHistory('ada', { chats: 10, entries: WORKS });
+  const there = [`chat-ada-${WORKS - 1}`, `chat-ada-${WORKS - 2}`];
+  expect(history!.chats).toMatchObject({ count: 2, shown: there.map((conversationId) => ({ conversationId })) });
+  expect(history!.count).toBe(WORKS);
+  expect(history!.entries.flatMap(({ recordLinks }) => recordLinks)).toEqual(there.map((id) => ({ kind: 'conversation', id })));
+  expect((await readPersonaPage('ada', { endedTasks: 5 }))!.presentation.tasks.flatMap(({ recordLinks = [] }) => recordLinks)).toEqual([]);
+
+  const from = (chat: string, observedAt: number) => ({ kind: 'user_statement' as const, id: chat, uri: `flujo://conversation/${chat}`, observedAt });
+  await saveMemoryItems('ada', [note('learned', { sourceRefs: [from('chat-ada-0', 9), from(there[0], 5)] }), note('old', { sourceRefs: [from('chat-ada-0', 9)] })]);
+  const chatOf = async (open: string) => (await readPersonaNotes('ada', { show: SHOW, open }))!.opened!.chat;
+  expect(await chatOf('learned')).toBe(there[0]);
+  expect(await chatOf('old')).toBeUndefined();
+}));
+
 it('calls a chat in the history by its title', fresh(async () => {
   await agentWithWork();
   const [{ conversationId }] = (await readPersonaHistory('ada', { chats: 1, entries: 0 }))!.chats.shown;
-  await persistConversationAtRest(conversationId, { conversationId, title: 'Flour for Monday', status: 'completed', messages: [], trackingInfo: { executionId: 'x', startTime: 1, nodeExecutionTracker: [] } } as unknown as SharedState);
+  await saveChat(conversationId, 'Flour for Monday');
   expect((await readPersonaHistory('ada', { chats: 1, entries: 0 }))!.chats.shown).toEqual([expect.objectContaining({ conversationId, title: 'Flour for Monday' })]);
 }));

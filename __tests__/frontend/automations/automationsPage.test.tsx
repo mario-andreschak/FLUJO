@@ -68,6 +68,23 @@ const mail = (more = {}, facts = {}) => entry('mail', { name: 'Morning mail', pr
 const report = (more = {}) => entry('report', { name: 'Weekly report', flowId: 'write', trigger: { type: 'webhook', token: 't' }, ...more });
 
 describe('the list', () => {
+  it('names a deleted AI with who answers meanwhile, and leads to another one', async () => {
+    renderPage([mail({ modelId: 'sam', flowId: '' }, { missing: { kind: 'ai', id: 'sam', name: 'Sam', trashId: 't1', goesOnWith: { kind: 'ai', name: 'Kim' } } })], { address: '/automation/triggers?automation=mail' });
+    await waitFor(() => expect(within(rowOf('Morning mail')!).getByText('“Sam” was deleted.')).toBeInTheDocument());
+    expect(await screen.findByText('“Sam” was deleted. Until then Kim answers.')).toBeInTheDocument();
+    expect(await button('Bring it back')).toBeEnabled();
+    await press('Choose another');
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('says when the agent it waits for was deleted, and leads to another one', async () => {
+    renderPage([mail({ trigger: { type: 'flow-event', source: { personaId: 'jim' }, on: ['completed'] } }, { missing: { kind: 'memory', id: 'jim', name: 'Jim', trashId: 't1' } })], { address: '/automation/triggers?automation=mail' });
+    await waitFor(() => expect(within(rowOf('Morning mail')!).getByText('The agent it waits for was deleted')).toBeInTheDocument());
+    expect(await button('Bring it back')).toBeEnabled();
+    await press('Choose another agent');
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
   it('says in one sentence and one button what the page is for, and still reaches the deleted ones', async () => {
     renderPage([]);
     expect(await screen.findByText(/lets an AI or an agent work by itself/)).toBeInTheDocument();
@@ -448,7 +465,7 @@ describe('one automation', () => {
     const going = () => mail({}, { now: [{ runId: '1', since: minutesAgo(2), conversationId: 'c1' }, { runId: '2', since: minutesAgo(1), conversationId: 'c2', asks: true }] });
     renderPage([going(), report()], { address: '/automation/triggers?automation=mail' });
     click(await screen.findByRole('switch', { name: 'Switched on' }));
-    expect(await screen.findByText('“Morning mail” is switched off. A run still works: Morning mail.')).toBeInTheDocument();
+    expect((await screen.findByText('“Morning mail” is switched off.')).nextElementSibling).toHaveTextContent('A run still works: Morning mail.');
     stopRun.mockRejectedValueOnce(new Error('offline'));
     await press('Stop it');
     expect(await screen.findByRole('alert')).toHaveTextContent('It could not be stopped and still works. Please try again.');
@@ -719,6 +736,16 @@ describe('the form', () => {
     await changed();
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Who answers' })).toHaveValue('Research assistant'));
     expect(screen.queryByText('The agents could not be loaded.')).not.toBeInTheDocument();
+  });
+
+  it('can wait for an agent with memory', async () => {
+    const start = { type: 'flow-event' as const, source: { flowId: '' }, on: ['completed' as const] };
+    const { update } = renderPage([mail({ trigger: start })], { address: '/automation/triggers?automation=mail', withMemory: [{ id: 'rosa', name: 'Rosa', lifecycleState: 'idle' }] as never });
+    await press('Edit');
+    await pick('Which agent', 'Rosa');
+    await press('Save');
+    await waitFor(() => expect(update).toHaveBeenCalledWith('mail', expect.objectContaining({ trigger: { ...start, source: { personaId: 'rosa' } } })));
+    expect(await screen.findAllByText(/Rosa is done/)).not.toHaveLength(0);
   });
 
   it('offers an agent with memory, never its inner parts', async () => {

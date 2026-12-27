@@ -269,6 +269,7 @@ describe('installPackage — Persona control-plane boundary', () => {
   it.each([
     ['archive marker', { personaArchived: true }],
     ['retirement marker', { personaRetired: true }],
+    ['as the start', { trigger: { type: 'flow-event', source: { personaId: 'persona_support' }, on: ['completed'] } }],
   ])('rejects a Persona %s from an untrusted manifest', async (_label, markers) => {
     const targeted = manifest();
     targeted.plannedExecutions[0] = {

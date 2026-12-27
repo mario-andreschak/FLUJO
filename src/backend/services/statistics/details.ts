@@ -10,7 +10,7 @@ import { cutToRange, totalsOf, type Range, type RangeDay } from './aggregation';
 import { DayFolder, joinRun, runMoment, slotOf, type DayRecords, type RunPart } from './dayRecords';
 import { dayRecords, eventsOf } from './days';
 import { utcToday, type DayFiles } from './files';
-import { describedDetails } from './names';
+import { describedDetails, withPartsOfAgents } from './names';
 import { addTally, emptyTotals, numbersOf, summaryOf } from './numbers';
 import type { RangeTotals } from './rangeTotals';
 import {
@@ -178,7 +178,7 @@ function recordsFrom({ days, known }: Range): string | undefined {
 export async function statisticsDetails(request: StatisticsDetailRequest): Promise<StatisticsDetailResponse> {
   assertRequest(request);
   const { kind } = request;
-  const filters = canonicalFilters(request.filters);
+  const filters = await withPartsOfAgents(canonicalFilters(request.filters));
   const limit = pageSize(request.limit, STATISTICS_DEFAULT_DETAIL_LIMIT);
   const range = await totalsOf({ ...request, filters }, []);
   const runs = new RunsOfRange(range, filters);
@@ -200,7 +200,7 @@ export async function statisticsDetails(request: StatisticsDetailRequest): Promi
   const completeFrom = kind === 'runs' ? undefined : recordsFrom(range);
   return {
     range: { ...request.range },
-    filters,
+    filters: canonicalFilters(request.filters),
     kind,
     limit,
     rows: await describedDetails(page.map(({ row }) => row)),

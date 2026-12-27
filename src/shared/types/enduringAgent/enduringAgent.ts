@@ -1186,8 +1186,8 @@ export interface PersonaNotes {
     count: number;
     notes: PersonaShownNote[];
   }>;
-  /** The note somebody opened, as it is today, and what it said before. */
-  opened?: { note: MemoryItem; earlier: MemoryItem[] };
+  /** The note somebody opened, as it is today, the last chat it comes from that is still there, and what it said before. */
+  opened?: { note: MemoryItem; chat?: string; earlier: MemoryItem[] };
 }
 
 export interface CreateMemoryItemInput {

@@ -271,6 +271,7 @@ describe('what is done with a chat', () => {
     expect(window.location.search).toBe('');
     await pass();
     expect(server.row('Second').deletedAt).toBeDefined();
+    expect(screen.getByText('“Second” deleted')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(shownNames()).toEqual(['First', 'Second', 'Third']);
     await pass();
@@ -290,6 +291,7 @@ describe('what is done with a chat', () => {
     await menuOf('First');
     await choose('Archive');
     expect(shownNames()).toEqual(['Second', 'Third']);
+    expect(screen.getByText('“First” archived')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
     for (let visit = 0; visit < 2; visit += 1) {
       await chooseMore('Archived chats');
