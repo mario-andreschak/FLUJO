@@ -32,7 +32,7 @@ import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { chatRunOf } from './chatWork';
 import { isBeginningAgain, isHeldBeforeItBegan, waitsForItsTurn } from '@/shared/chatRun';
-import { conversationActivity, openConversationIndex, type RunsOfAutomation } from './conversationIndex';
+import { conversationActivity, openConversationIndex, openWholeConversationIndex, type RunsOfAutomation } from './conversationIndex';
 import { loadConversationMarks, markOf, markOfAutomation, newestMarks, signedInPerson, type PersonMarks } from './conversationMarks';
 import { getConversationStates } from './conversationStateRegistry';
 import { deletedConversations, type DeletedConversation } from './conversationTrash';
@@ -57,6 +57,7 @@ const log = createLogger('backend/execution/flow/conversationList');
 /** Which chats somebody may see, and which chat is the helper of which. */
 export interface Chats {
   readonly version: number;
+  readonly isReading: boolean;
   get(id: string): ConversationSummary | undefined;
   /** The chat is there, but not for this caller. */
   isHidden(id: string): boolean;
@@ -116,7 +117,7 @@ export function conversationNow(summary: ConversationSummary): ConversationSumma
 }
 
 function chatsOf(
-  source: Pick<Chats, 'version' | 'get' | 'helpersOf' | 'versionsOf' | 'runsOf' | 'ids'>,
+  source: Pick<Chats, 'version' | 'isReading' | 'get' | 'helpersOf' | 'versionsOf' | 'runsOf' | 'ids'>,
   personas: boolean,
 ): Chats {
   const refused = new Set<string>();
@@ -124,6 +125,7 @@ function chatsOf(
     || (!personas && (summary.personaOwned || isPersonaOwnedConversationState(getConversationStates().get(summary.id))));
   return {
     get version() { return source.version; },
+    get isReading() { return source.isReading; },
     get(id) {
       const summary = source.get(id);
       return summary && !hidden(summary) ? summary : undefined;
@@ -146,12 +148,15 @@ function chatsOf(
   };
 }
 
-/** The chats a caller may see. `personas`: the owner at this machine also sees the chats of Personas. */
-export async function openChats(personas: boolean): Promise<Chats> {
+/**
+ * The chats a caller may see. `personas`: the owner at this machine also sees the chats of Personas. `chat`: the one
+ * it is about. After a start the notes that wait for the person take the longest, so they follow as changes.
+ */
+export async function openChats(personas: boolean, chat?: string): Promise<Chats> {
+  void openWaitingNotes().catch((error) => log.warn('Could not read which notes wait for the person; the list goes on without them', error));
   const [index] = await Promise.all([
-    openConversationIndex(),
+    openConversationIndex(chat),
     openListedAutomations().catch((error) => log.warn('Could not read what the automations told last; the list goes on without it', error)),
-    openWaitingNotes().catch((error) => log.warn('Could not read which notes wait for the person; the list goes on without them', error)),
   ]);
   const chats = chatsOf(index, personas);
   await chats.learn(index.ids());
@@ -177,7 +182,7 @@ async function openDeletedChats(personas: boolean): Promise<{ chats: Chats; dele
   return {
     deleted,
     chats: chatsOf({
-      version: 0, get: id => deleted.get(id)?.summary, helpersOf: id => helpers.get(id) ?? [],
+      version: 0, isReading: false, get: id => deleted.get(id)?.summary, helpersOf: id => helpers.get(id) ?? [],
       versionsOf: id => sortBy(versions[deleted.get(id)?.summary.versionOf?.first ?? id], 'createdAt').map(summary => summary.id),
       runsOf: () => undefined, ids: () => deleted.keys(),
     }, personas),
@@ -449,10 +454,11 @@ export async function deletedRowMaker(personas: boolean): Promise<{ chats: Chats
 export async function chatsInList(
   query: ChatListQuery,
   personas: boolean,
-  eachHelper = false,
+  { eachHelper = false, whole = false } = {},
 ): Promise<{
-  rows: ConversationListItem[]; groups: Record<ChatGroup, ConversationListItem[]>; archivedThatWait: ConversationListItem[]; version: number; chats: Chats;
+  rows: ConversationListItem[]; groups: Record<ChatGroup, ConversationListItem[]>; archivedThatWait: ConversationListItem[]; version: number; isReading: boolean; chats: Chats;
 }> {
+  if (whole) await openWholeConversationIndex();
   const [live, marks] = await Promise.all([openChats(personas), loadConversationMarks()]);
   const { chats, rowOf } = query.view === 'deleted'
     ? await deletedRowMaker(personas)
@@ -468,7 +474,7 @@ export async function chatsInList(
   }
   await shortTurn();
   const groups = groupChats(rows);
-  return { rows: Object.values(groups).flat(), groups, archivedThatWait, version: live.version, chats };
+  return { rows: Object.values(groups).flat(), groups, archivedThatWait, version: live.version, isReading: live.isReading, chats };
 }
 
 export const isConversationId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
@@ -498,7 +504,7 @@ export async function readChatList(
   personas: boolean,
 ): Promise<ChatListAnswer> {
   const place = page.cursor === undefined ? undefined : placeOf(page.cursor);
-  const { rows, groups, archivedThatWait, version } = await chatsInList(query, personas);
+  const { rows, groups, archivedThatWait, version, isReading } = await chatsInList(query, personas);
   const others = [...groups.pinned, ...groups.others].filter(row => !place || compareChats(place, row) < 0);
   const shown = others.slice(0, page.limit);
   return {
@@ -509,6 +515,7 @@ export async function readChatList(
     ...(shown.length < others.length ? { nextCursor: cursorBehind(shown[shown.length - 1]) } : {}),
     total: rows.length,
     ...(query.newsFrom === undefined ? {} : { news: countNews(rows) }),
+    ...(isReading ? { isReading } : {}),
     version,
   };
 }

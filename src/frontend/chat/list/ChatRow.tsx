@@ -1,6 +1,5 @@
 import { memo } from 'react';
 import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
-import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
 import PauseRounded from '@mui/icons-material/PauseRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDuration } from '@/frontend/hooks/useDuration';
@@ -24,6 +23,13 @@ const signs: Record<RowSign, React.ReactNode> = {
   paused: <PauseRounded className={styles.pause} aria-hidden />,
   unread: <span className={styles.dot} aria-hidden />,
 };
+
+/** An icon of MUI in every row makes scrolling slow. */
+const threeDots = (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M6 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2m12 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2m-6 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2" />
+  </svg>
+);
 
 const doingName: Record<ChatDoing, TranslationKey> = {
   stopping: 'chat.talk.stopping',
@@ -164,7 +170,7 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
           aria-label={t('chat.list.actionsOf', { name: nameOfRow(row, t) })}
           data-part="more"
         >
-          <MoreHorizRounded aria-hidden />
+          {threeDots}
         </button>
       )}
       <span id={`chat-${id}-sign`} className={styles.end}>

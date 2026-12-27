@@ -93,8 +93,7 @@ async function POST_handler(request: NextRequest) {
   const chats = await openChats(personas);
   const hidden = chosen.filter(id => chats.isHidden(id));
   const automations = rowsOfAutomations(chats, chosen);
-  const visible = withVersions(chats, chosen.filter(id => !chats.isHidden(id)));
-  const result = await deleteConversations(visible, personas ? 'with-owner-rules' : 'never', 'helpers-too');
+  const result = await deleteConversations(chosen.filter(id => !chats.isHidden(id)), personas ? 'with-owner-rules' : 'never', 'versions-and-helpers');
   await putAwayEarlierRuns(chats, automations);
   const kept: KeptChat[] = [
     ...unknown.map(id => ({ id: String(id), reason: 'This is not a chat.' })),

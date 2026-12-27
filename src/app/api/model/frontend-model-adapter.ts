@@ -113,7 +113,7 @@ export async function changeModel(id: string, changes: ModelChanges): Promise<Mo
   return { ...result, model: sanitizeModelForFrontend(model) };
 }
 
-export const othersWithSameKey = (id: string): Promise<string[]> => modelService.othersWithSameKey(id);
+export const othersWithSameKey: typeof modelService.othersWithSameKey = (id) => modelService.othersWithSameKey(id);
 
 /**
  * Delete a model by ID
