@@ -122,6 +122,9 @@ export class TicketService {
 
   private async createUnderLock(lock: PersonaRuntimeLock, data: CreateTicketInput, event?: TicketEvent): Promise<TicketServiceResponse> {
     const now = Date.now();
+    const author = data.source === 'agent' && data.flowId
+      ? await (await import('@/backend/services/flow')).flowService.getFlow(data.flowId).then(flow => flow?.name, () => undefined)
+      : undefined;
     const ticket: Ticket = {
       id: uuidv4(),
       message: data.message,
@@ -135,6 +138,7 @@ export class TicketService {
       ...(data.flowId ? { flowId: data.flowId } : {}),
       ...(data.nodeId ? { nodeId: data.nodeId } : {}),
       ...(data.source ? { source: data.source } : {}),
+      ...(author ? { author } : {}),
       ...(event ? { event } : {}),
     };
     await lock.assertOwned();

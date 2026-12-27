@@ -7,6 +7,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 const listTickets = jest.fn();
 const deleteTicket = jest.fn();
 const updateTicket = jest.fn();
+const createTicket = jest.fn();
 
 const restoreTrash = jest.fn();
 const listTrash = jest.fn();
@@ -22,11 +23,19 @@ jest.mock('@/frontend/services/ticket', () => ({
     listTickets: (...args: unknown[]) => listTickets(...args),
     deleteTicket: (...args: unknown[]) => deleteTicket(...args),
     updateTicket: (...args: unknown[]) => updateTicket(...args),
+    createTicket: (...args: unknown[]) => createTicket(...args),
   },
 }));
 
 jest.mock('@/frontend/contexts/I18nContext', () => ({
   useI18n: () => ({ t: (key: string, { count }: { count?: number } = {}) => count === undefined ? key : `${key} ${count}`, formatDate: String }),
+}));
+
+jest.mock('@/frontend/components/ui/RichText', () => ({
+  RichText: ({ text }: { text: string }) => {
+    const React = jest.requireActual<typeof import('react')>('react');
+    return React.createElement('div', { 'data-rich-text': '' }, text);
+  },
 }));
 
 jest.mock('next/navigation', () => ({
@@ -58,6 +67,7 @@ beforeEach(() => {
   installChangeStream();
   deleteTicket.mockResolvedValue({ undoId: 'undo-1' });
   restoreTrash.mockResolvedValue(undefined);
+  createTicket.mockResolvedValue(ticket({ id: 'mine' }));
   listTrash.mockResolvedValue([]);
 });
 
@@ -95,12 +105,16 @@ describe('TicketsSection', () => {
     await waitFor(() => expect(screen.getByText('Please review the deploy')).toBeInTheDocument());
   });
 
-  it('renders nothing once it knows there are no tickets', async () => {
+  it('lets a person write a ticket when none exists yet', async () => {
     listTickets.mockResolvedValue({ items: [], total: 0, hasMore: false });
 
-    const { container } = render(<Tickets />);
+    render(<Tickets />);
+    fireEvent.click(await screen.findByRole('button', { name: 'tickets.action.create' }));
+    fireEvent.change(screen.getByLabelText('tickets.form.title'), { target: { value: 'Pay the plumber' } });
+    fireEvent.change(screen.getByLabelText('tickets.form.message'), { target: { value: 'On Friday' } });
+    fireEvent.click(screen.getByRole('button', { name: 'common.create' }));
 
-    await waitFor(() => expect(container).toBeEmptyDOMElement());
+    await waitFor(() => expect(createTicket).toHaveBeenCalledWith({ title: 'Pay the plumber', message: 'On Friday', source: 'person' }));
   });
 
   it.each([
@@ -131,7 +145,8 @@ describe('TicketsSection', () => {
     render(<Tickets />);
     await waitFor(() => expect(screen.getByText('Please review the deploy')).toBeInTheDocument());
 
-    fireEvent.click(screen.getByLabelText('tickets.action.delete'));
+    fireEvent.click(screen.getByRole('button', { name: 'tickets.action.more' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'tickets.action.delete' }));
     await waitFor(() => expect(deleteTicket).toHaveBeenCalledWith('ticket-1'));
     fireEvent.click(await screen.findByText('ui.undo'));
     await waitFor(() => expect(restoreTrash).toHaveBeenCalledWith('undo-1'));
@@ -165,7 +180,7 @@ describe('TicketsSection', () => {
     try {
       render(<Tickets />);
       fireEvent.click(await screen.findByText('tickets.action.askFlujo'));
-      expect(onAsk).toHaveBeenCalledWith(expect.stringContaining('Please review the deploy'), 'chat-1');
+      expect(onAsk).toHaveBeenCalledWith(expect.any(File), 'chat-1');
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     } finally {
       window.history.replaceState(null, '', '/');

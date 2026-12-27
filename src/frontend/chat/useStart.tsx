@@ -65,7 +65,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
   const isInside = useBrowserValue(isInsideOtherPage, false);
   const column = useFrame()?.column;
   const tried = useBrowserValue(triedAgent, undefined);
-  const { changeDraft, getState } = useChatActions();
+  const { addDraftFiles, changeDraft } = useChatActions();
   const { isLooking, beginMeeting, leaveMeeting, ...inHand } = useSetupOfNewChat(isShown);
   const { setup, change } = inHand;
   const mayWrite = useMay('edit');
@@ -104,8 +104,8 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
     return change(changes);
   };
 
-  const writeAbout = (words: string, chatId = NEW_CHAT) => {
-    changeDraft(chatId, { text: [getState().drafts.get(chatId)?.text, words].filter(Boolean).join('\n\n') });
+  const attachTicket = (attachment: File, chatId = NEW_CHAT) => {
+    addDraftFiles(chatId, [attachment]);
     if (chatId === NEW_CHAT) box.current?.focus();
     else onOpenChat(chatId);
   };
@@ -145,7 +145,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
         {tried !== undefined && <PartToTry agent={tried} inHand={inHand} onWrite={text => { changeDraft(NEW_CHAT, { text }); box.current?.focus(); }} onOpenChat={onOpenChat} />}
         {column && column !== 'open' && <ComingInLine />}
         {!isInside && !isAsking && <BringInLine />}
-        {!isInside && <StartNews isAsking={isAsking} onAsk={writeAbout} onOpenChat={onOpenChat} />}
+        {!isInside && <StartNews isAsking={isAsking} onAsk={attachTicket} onOpenChat={onOpenChat} />}
         <SetupSheet
           inHand={{ ...inHand, change: changeInSheet }}
           at={setupAt}

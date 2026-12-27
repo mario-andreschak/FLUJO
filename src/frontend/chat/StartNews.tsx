@@ -22,7 +22,7 @@ const isKnown = ({ value, failure }: Pick<Reading<unknown>, 'value' | 'failure'>
 export function StartNews({ isAsking, onAsk, onOpenChat }: {
   /** The page asks who should answer. Nothing else wants an answer meanwhile. */
   isAsking: boolean;
-  onAsk: (words: string, chatId?: string) => void;
+  onAsk: (attachment: File, chatId?: string) => void;
   onOpenChat: (chatId: string) => void;
 }) {
   const tickets = useOpenTickets();

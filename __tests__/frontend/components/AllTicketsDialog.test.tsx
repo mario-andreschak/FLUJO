@@ -27,9 +27,16 @@ jest.mock('@/frontend/services/ticket', () => ({
 }));
 
 jest.mock('@/frontend/contexts/I18nContext', () => ({
-  useI18n: () => ({ t: (key: string) => key, tp: (key: string) => key, locale: mockLocale }),
+  useI18n: () => ({ t: (key: string) => key, tp: (key: string) => key, locale: mockLocale, formatDate: String }),
 }));
 let mockLocale = 'en';
+
+jest.mock('@/frontend/components/ui/RichText', () => ({
+  RichText: ({ text }: { text: string }) => {
+    const React = jest.requireActual<typeof import('react')>('react');
+    return React.createElement('div', { 'data-rich-text': '' }, text);
+  },
+}));
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn() }),
@@ -66,6 +73,15 @@ describe('AllTicketsDialog', () => {
   it('does not query while closed', () => {
     render(<AllTicketsDialog onAsk={jest.fn()} open={false} onClose={jest.fn()} onChanged={jest.fn()} />);
     expect(listTickets).not.toHaveBeenCalled();
+  });
+
+  it('shows selection only after Choose several', async () => {
+    render(<AllTicketsDialog onAsk={jest.fn()} open onClose={jest.fn()} onChanged={jest.fn()} />);
+    await waitFor(() => expect(screen.getByText('restart the worker')).toBeInTheDocument());
+
+    expect(screen.queryByLabelText('tickets.action.select')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'ui.list.chooseSeveral' }));
+    expect(screen.getAllByLabelText('tickets.action.select')).toHaveLength(2);
   });
 
   it('re-queries the backend with the search term', async () => {
@@ -114,11 +130,12 @@ describe('AllTicketsDialog', () => {
     render(<AllTicketsDialog onAsk={jest.fn()} open onClose={jest.fn()} onChanged={onChanged} />);
     await waitFor(() => expect(screen.getByText('restart the worker')).toBeInTheDocument());
 
+    fireEvent.click(screen.getByRole('button', { name: 'ui.list.chooseSeveral' }));
     const checkboxes = screen.getAllByLabelText('tickets.action.select');
     fireEvent.click(checkboxes[0]);
     fireEvent.click(checkboxes[1]);
 
-    fireEvent.click(screen.getByText('tickets.bulk.deleteSelected'));
+    fireEvent.click(screen.getByText('ui.list.delete'));
 
     await waitFor(() => expect(deleteTickets).toHaveBeenCalledWith(['a', 'b']));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
@@ -127,6 +144,7 @@ describe('AllTicketsDialog', () => {
   it('deletes only the selected tickets the filter still shows (#1554)', async () => {
     render(<AllTicketsDialog onAsk={jest.fn()} open onClose={jest.fn()} onChanged={jest.fn()} />);
     await waitFor(() => expect(screen.getByText('restart the worker')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'ui.list.chooseSeveral' }));
     const checkboxes = screen.getAllByLabelText('tickets.action.select');
     fireEvent.click(checkboxes[0]);
     fireEvent.click(checkboxes[1]);
@@ -135,7 +153,7 @@ describe('AllTicketsDialog', () => {
     fireEvent.change(screen.getByLabelText('tickets.search.placeholder'), { target: { value: 'header' } });
     await waitFor(() => expect(screen.queryByText('restart the worker')).not.toBeInTheDocument());
 
-    fireEvent.click(screen.getByText('tickets.bulk.deleteSelected'));
+    fireEvent.click(screen.getByText('ui.list.delete'));
     await waitFor(() => expect(deleteTickets).toHaveBeenCalledWith(['b']));
   });
 
@@ -166,7 +184,7 @@ describe('AllTicketsDialog', () => {
     render(<AllTicketsDialog onAsk={jest.fn()} open onClose={jest.fn()} onChanged={jest.fn()} />);
     await waitFor(() => expect(screen.getByText('restart the worker')).toBeInTheDocument());
 
-    fireEvent.click(screen.getByLabelText('tickets.action.markDone'));
+    fireEvent.click(screen.getByRole('button', { name: 'tickets.action.markDone' }));
     fireEvent.change(screen.getByLabelText('tickets.search.placeholder'), { target: { value: 'header' } });
     await waitFor(() => expect(screen.queryByText('restart the worker')).not.toBeInTheDocument());
 
@@ -178,22 +196,23 @@ describe('AllTicketsDialog', () => {
   it('restores the same trash operation when Undo is pressed', async () => {
     render(<AllTicketsDialog onAsk={jest.fn()} open onClose={jest.fn()} onChanged={jest.fn()} />);
     await waitFor(() => expect(screen.getByText('restart the worker')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'ui.list.chooseSeveral' }));
     fireEvent.click(screen.getAllByLabelText('tickets.action.select')[0]);
-    fireEvent.click(screen.getByText('tickets.bulk.deleteSelected'));
+    fireEvent.click(screen.getByText('ui.list.delete'));
 
     await waitFor(() => expect(screen.getByText(/^trash\.deletedName/)).toBeInTheDocument());
     fireEvent.click(screen.getByText('ui.undo'));
     await waitFor(() => expect(restoreTrash).toHaveBeenCalledWith('undo-1'));
   });
 
-  it('keeps the bulk delete disabled until something is selected', async () => {
+  it('offers Delete after something is selected', async () => {
     render(<AllTicketsDialog onAsk={jest.fn()} open onClose={jest.fn()} onChanged={jest.fn()} />);
     await waitFor(() => expect(screen.getByText('restart the worker')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'ui.list.chooseSeveral' }));
 
-    expect(screen.getByText('tickets.bulk.deleteSelected').closest('button')).toBeDisabled();
-
+    expect(screen.queryByText('ui.list.delete')).not.toBeInTheDocument();
     fireEvent.click(screen.getAllByLabelText('tickets.action.select')[0]);
-    expect(screen.getByText('tickets.bulk.deleteSelected').closest('button')).not.toBeDisabled();
+    expect(screen.getByText('ui.list.delete')).toBeInTheDocument();
   });
 
   it('renders empty instead of throwing on a malformed payload', async () => {
@@ -202,7 +221,7 @@ describe('AllTicketsDialog', () => {
     render(<AllTicketsDialog onAsk={jest.fn()} open onClose={jest.fn()} onChanged={jest.fn()} />);
 
     await waitFor(() => expect(screen.getByText('tickets.dialog.none')).toBeInTheDocument());
-    expect(screen.queryByText('tickets.bulk.selectAll')).not.toBeInTheDocument();
+    expect(screen.queryByText('ui.list.chooseSeveral')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'tickets.filter.done' }));
     expect(await screen.findByText('tickets.dialog.empty')).toBeInTheDocument();
   });
@@ -258,9 +277,10 @@ describe('AllTicketsDialog', () => {
 
     it('chooses all of them, also the ones not shown yet', async () => {
       await screen.findByText('ticket 99');
-      fireEvent.click(screen.getByLabelText('tickets.bulk.selectAll'));
+      fireEvent.click(screen.getByRole('button', { name: 'ui.list.chooseSeveral' }));
+      fireEvent.click(screen.getByRole('button', { name: 'ui.list.chooseAll' }));
       await screen.findByText('ticket 194');
-      fireEvent.click(screen.getByRole('button', { name: 'tickets.bulk.deleteSelected' }));
+      fireEvent.click(screen.getByRole('button', { name: 'ui.list.delete' }));
       await waitFor(() => expect(deleteTickets).toHaveBeenCalledWith(many.map(({ id }) => id)));
       expect(await screen.findByText('tickets.dialog.none')).toBeInTheDocument();
     });

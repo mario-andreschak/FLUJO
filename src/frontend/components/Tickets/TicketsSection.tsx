@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Alert, Typography } from '@mui/material';
+import { Alert } from '@mui/material';
 import { useSearchParams } from 'next/navigation';
 import { RecentlyDeletedMenu, TrashUndoToast } from '@/frontend/components/trash/TrashActions';
 import { useDeletedNotices } from '@/frontend/components/trash/useDeletedNotices';
@@ -16,6 +16,7 @@ import { trashService } from '@/frontend/services/trash';
 import { deletedTicketsName } from '@/frontend/utils/ticketText';
 import type { Ticket } from '@/shared/types/ticket';
 import { createLogger } from '@/utils/logger';
+import { CreateTicketSheet } from './CreateTicketSheet';
 import { TicketCard, type TicketCardProps } from './TicketCard';
 
 const AllTicketsDialog = lazyOptional(() => import('./AllTicketsDialog').then(dialog => dialog.AllTicketsDialog), { name: 'AllTicketsDialog' });
@@ -53,6 +54,7 @@ export function TicketsSection({ tickets: { value, failure, readAgain }, onAsk }
   const { t } = useI18n();
   const linked = useSearchParams().get('tickets');
   const [isAllOpen, setAllOpen] = useKeyedState(linked, linked !== null);
+  const [isCreating, setCreating] = useState(false);
   const { newest, total = 0, hasDeleted } = value ?? {};
   const [isRefused, setIsRefused] = useState(false);
   const { notices, showDeleted, hideDeleted } = useDeletedNotices();
@@ -71,38 +73,43 @@ export function TicketsSection({ tickets: { value, failure, readAgain }, onAsk }
 
   return (
     <>
-      {(newest || failure !== undefined || isRefused || hasDeleted) && (
+      {(value !== undefined || failure !== undefined || isRefused || hasDeleted) && (
         <Section
           title={t('tickets.section.title')}
           action={(
             <>
+              <QuietButton onClick={() => setCreating(true)}>{t('tickets.action.create')}</QuietButton>
               <QuietButton onClick={() => setAllOpen(true)}>{t('tickets.section.seeAll', { count: total })}</QuietButton>
               <RecentlyDeletedMenu kind="ticket" onRestored={readAgain} />
             </>
           )}
         >
           {isRefused && <Alert severity="error" onClose={() => setIsRefused(false)}>{t('tickets.toast.actionFailed')}</Alert>}
-          {newest
-            ? (
+          {newest && (
               <TicketCard
                 ticket={newest}
                 onAsk={onAsk}
                 onDelete={() => remove(newest)}
                 onToggleStatus={() => change(() => ticketService.updateTicket(newest.id, { status: 'done' }))}
               />
-            )
-            : <Typography color="textSecondary">{t(value ? 'tickets.section.empty' : 'tickets.toast.loadFailed')}</Typography>}
+            )}
+          {!value && failure !== undefined && <Alert severity="error">{t('tickets.toast.loadFailed')}</Alert>}
         </Section>
       )}
       <AllTicketsDialog
         open={isAllOpen}
         initialLabel={linked ?? undefined}
-        onAsk={(words, chatId) => {
+        onAsk={(attachment, chatId) => {
           setAllOpen(false);
-          onAsk(words, chatId);
+          onAsk(attachment, chatId);
         }}
         onClose={() => setAllOpen(false)}
         onChanged={() => void readAgain()}
+      />
+      <CreateTicketSheet
+        open={isCreating}
+        onClose={() => setCreating(false)}
+        onCreated={() => void readAgain()}
       />
       <TrashUndoToast notices={notices} onClose={hideDeleted} onRestored={readAgain} />
     </>
