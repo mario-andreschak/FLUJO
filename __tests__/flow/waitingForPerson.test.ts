@@ -1043,7 +1043,7 @@ describe.each(['waiting-model', 'Codex', 'Claude', 'Antigravity'])('the level of
     expect([toolCalls('read_it').length, toolCalls('send_it').length]).toEqual([1, 0]);
     await answer(open.id, { action: 'reject', reason: 'Ask Anna first.' });
     await finished(id);
-    expect(heard()).toContain('Ask Anna first.');
+    expect(heard()).toMatch(/the user said:(\\n|\n)Ask Anna first\./);
     expect(toolCalls('send_it')).toHaveLength(0);
   });
 
