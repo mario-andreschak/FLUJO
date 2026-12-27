@@ -26,7 +26,7 @@ import { boundToolResult } from '@/backend/services/runResources/boundToolResult
 import { withBoundedToolText } from '@/backend/services/runResources/toolResultBound';
 import { resolveToolResultBound, type StepToolResultLimit } from '@/shared/toolResultLimit';
 import { splitToolResultMedia } from '@/backend/services/runResources/toolResultMedia';
-import { toolResultModelText } from '@/shared/toolResultModelText';
+import { savedToolResult, toolResultModelText } from '@/shared/toolResultModelText';
 import {
   resolveInvokedToolUiLink,
   toolCancellationReason,
@@ -864,7 +864,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
               const split = splitToolResultMedia(await localExec(args ?? {}, { signal, toolCallId: callId }) as CallToolResult);
               localMedia = split.mediaItems;
               failed = split.textResult?.isError === true;
-              resultContent = JSON.stringify(split.textResult);
+              resultContent = savedToolResult(split.textResult);
               await afterToolDispatch?.();
               abortController.signal.throwIfAborted();
               if (toolScopeClosed) throw new Error('Claude tool scope has ended.');
