@@ -510,8 +510,8 @@ describe('a meeting that goes on after it was stopped', () => {
       const call = { id: 'call-1', type: 'function', function: { name: 'write_file', arguments: '{}' } };
       await persistConversationState(`conversations/${conversationId}` as StorageKey, {
         conversationId, title: 'Ben', flowId: 'flow-Ben', status: 'running', createdAt: 1, updatedAt: 1,
-        recovery: { schemaVersion: 1, classification: 'running', ownerId: 'gone', owner: goneProcess(1) },
-        meetingParticipant: { protocolVersion: 1, meetingId: chat, participantId: 'ben', participantName: 'Ben' },
+        recovery: { classification: 'running', ownerId: 'gone', owner: goneProcess(1) },
+        meetingParticipant: { protocolVersion: 1, meetingId: chat, participantId: 'ben', participantName: 'Ben', role: 'participant' },
         trackingInfo: { executionId: 'e', startTime: 1, nodeExecutionTracker: [] },
         messages: [{ id: 'began', role: 'assistant', content: null, tool_calls: [call], timestamp: 1 }] as FlujoChatMessage[],
       });
