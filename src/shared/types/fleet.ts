@@ -609,6 +609,8 @@ export type MachineChangeKind = 'agent' | 'model' | 'app' | 'persona' | 'files' 
 /** `GET /api/fleet/changes` lists these: what linked machines' work changed here since the person last looked. */
 export interface MachineChangeView {
   id: string;
+  /** Changes whenever the note changes, including another save of the same item. */
+  revision: string;
   kind: MachineChangeKind;
   /** The agent's, AI model's or persona's id, the app's name, the folder, or the setting's storage key. */
   itemId: string;
@@ -641,11 +643,15 @@ export interface MachineChangeDetail extends MachineChangeView {
 /** `POST /api/fleet/changes/[changeId]`: take the change back, or keep it and stop showing it. */
 export interface MachineChangeActionRequest {
   action: 'undo' | 'keep';
+  /** The revision shown when the person chose the action. */
+  revision: string;
 }
 
 export interface MachineChangeActionAnswer {
   /** Files another program holds: they are as before, and the change goes on with only these. */
   filesLeft: string[];
+  /** Another machine changed the note after it was shown, so no action was taken. */
+  changed?: true;
 }
 
 export interface FleetOverview {

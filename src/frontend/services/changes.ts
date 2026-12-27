@@ -180,14 +180,17 @@ export function onCameBack(callback: () => void): () => void {
   return () => { returns.delete(callback); };
 }
 
+export type UpToDateSubscription = (() => void) & { checkAgain: () => void };
+
 /**
  * Calls `read` now and after each change of one of the `topics` it is about then: never while its last call still runs,
  * and at most once in `apartMs`; changes in between lead to one more call. When `read` fails or answers `false` it is
  * called again after longer and longer pauses, which end when FLUJO is heard again or another part of the page can read
  * again. A call from before the connection
- * broke may never be answered, so it is not waited for any more. Returns the function that ends it.
+ * broke may never be answered, so it is not waited for any more. Returns the function that ends it; its `checkAgain`
+ * asks for one more call, like a change does.
  */
-export function keepUpToDate(topics: () => readonly ChangeTopic[], read: () => unknown, apartMs: number): () => void {
+export function keepUpToDate(topics: () => readonly ChangeTopic[], read: () => unknown, apartMs: number): UpToDateSubscription {
   let startedAt = 0;
   let running = false;
   let again = false;
@@ -250,11 +253,12 @@ export function keepUpToDate(topics: () => readonly ChangeTopic[], read: () => u
   watchers.add(watcher);
   look();
   void run();
-  return () => {
+  const stop = () => {
     ended = true;
     clearTimeout(next);
     if (!watchers.delete(watcher) || watchers.size > 0) return;
     stopWatchingWindow?.();
     close();
   };
+  return Object.assign(stop, { checkAgain: changed });
 }

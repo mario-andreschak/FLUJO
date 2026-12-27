@@ -16,7 +16,9 @@ import { fromResponse } from './adapters/openaiResponsesAdapter';
 import { testModelToolConnection } from './testToolConnection';
 import { inspectAntigravityRuntime } from './adapters/antigravityCliDiscovery';
 import { runAntigravityRecheck } from './adapters/antigravitySignIn';
+import { RefusedError } from '@/shared/refusal';
 import { isRecord } from '@/shared/utils/records';
+import { answerInTime } from './answerInTime';
 import { looksLikeUsageLimit } from '@/backend/execution/flow/retryAfter';
 
 const log = createLogger('backend/services/model/testConnection');
@@ -64,7 +66,7 @@ function pickHeaders(headers: object | undefined): Record<string, string> | unde
  * Attempt the test request via the OpenAI SDK (the same hardened client the
  * flow engine uses). This is the authoritative "will my flows work" check.
  */
-async function attemptViaSdk(modelName: string, baseUrl: string | undefined, apiKey: string, provider?: string, responses = false): Promise<ModelTestAttempt> {
+async function attemptViaSdk(modelName: string, baseUrl: string | undefined, apiKey: string, provider?: string, responses = false, signal?: AbortSignal): Promise<ModelTestAttempt> {
   const started = Date.now();
   try {
     // maxRetries: 0 here so the user sees the raw first-attempt outcome rather
@@ -75,14 +77,14 @@ async function attemptViaSdk(modelName: string, baseUrl: string | undefined, api
       maxRetries: 0,
       defaultHeaders: getProviderDefaultHeaders(provider),
     });
-    const raw = responses ? await client.responses.create({
+    const raw = await answerInTime<OpenAI.Responses.Response | OpenAI.ChatCompletion>(signal, inTime => responses ? client.responses.create({
       model: modelName,
       input: TEST_MESSAGES,
       store: false,
-    }) : await client.chat.completions.create({
+    }, { signal: inTime }) : client.chat.completions.create({
       model: modelName,
       messages: TEST_MESSAGES,
-    });
+    }, { signal: inTime }));
     const durationMs = Date.now() - started;
 
     // Some providers (OpenRouter) return 200 with an error object in the body.
@@ -145,6 +147,7 @@ async function attemptViaSdk(modelName: string, baseUrl: string | undefined, api
         code: error && typeof error === 'object' && 'code' in error && error.code !== undefined
           ? String(error.code)
           : undefined,
+        values: error instanceof RefusedError ? error.values : undefined,
         stack: error instanceof Error ? error.stack : undefined,
       },
     };
@@ -157,12 +160,12 @@ async function attemptViaSdk(modelName: string, baseUrl: string | undefined, api
  * error but axios succeeds, the failure is the keep-alive/transport bug, not
  * the provider or the key.
  */
-async function attemptViaAxios(modelName: string, baseUrl: string | undefined, apiKey: string, provider?: string, responses = false): Promise<ModelTestAttempt> {
+async function attemptViaAxios(modelName: string, baseUrl: string | undefined, apiKey: string, provider?: string, responses = false, signal?: AbortSignal): Promise<ModelTestAttempt> {
   const started = Date.now();
   const base = (baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '');
   const url = `${base}/${responses ? 'responses' : 'chat/completions'}`;
   try {
-    const response = await axios.post(
+    const response = await answerInTime(signal, inTime => axios.post(
       url,
       responses
         ? { model: modelName, input: TEST_MESSAGES, store: false }
@@ -175,11 +178,11 @@ async function attemptViaAxios(modelName: string, baseUrl: string | undefined, a
           // exercises the identical wire request.
           ...(getProviderDefaultHeaders(provider) ?? {}),
         },
-        timeout: 10 * 60 * 1000,
+        signal: inTime,
         // Don't throw on non-2xx; we inspect the status ourselves below.
         validateStatus: () => true,
       }
-    );
+    ));
     const durationMs = Date.now() - started;
     const data = response.data;
 
@@ -220,6 +223,7 @@ async function attemptViaAxios(modelName: string, baseUrl: string | undefined, a
         message: axErr.message,
         status: axErr.response?.status,
         code: (axErr.code as string | undefined),
+        values: error instanceof RefusedError ? error.values : undefined,
         body: axErr.response?.data,
         stack: axErr.stack,
       },
@@ -233,17 +237,18 @@ async function attemptViaAxios(modelName: string, baseUrl: string | undefined, a
  * OpenAI wire protocol, so the SDK+axios cross-check doesn't apply — a single
  * adapter round-trip is the authoritative check.
  */
-async function attemptViaAdapter(model: Model, apiKey: string): Promise<ModelTestAttempt> {
+async function attemptViaAdapter(model: Model, apiKey: string, signal?: AbortSignal): Promise<ModelTestAttempt> {
   const started = Date.now();
   try {
     const adapter = getCompletionAdapter(model);
-    const { completion } = await adapter.createCompletion({
+    const { completion } = await answerInTime(signal, inTime => adapter.createCompletion({
       model,
       apiKey,
       messages: [...TEST_MESSAGES],
       temperature: 0,
       maxTokens: normalizeMaxTokens(model.maxTokens),
-    });
+      signal: inTime,
+    }));
     const durationMs = Date.now() - started;
 
     const maybeError = (completion as { error?: { message?: string } } | undefined)?.error;
@@ -268,6 +273,7 @@ async function attemptViaAdapter(model: Model, apiKey: string): Promise<ModelTes
         message: error instanceof Error ? error.message : String(error),
         stack: error instanceof Error ? error.stack : undefined,
         ...(error instanceof FleetModelError ? { fleet: error.text } : {}),
+        ...(error instanceof RefusedError ? { code: error.code, values: error.values } : {}),
       },
     };
   }
@@ -423,6 +429,8 @@ interface ModelTestParams {
   provider?: string;
   adapter?: ModelAdapter;
   model?: Model;
+  /** Ends when nobody waits for the result any more. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -457,7 +465,7 @@ async function testModelConnectionNow(params: ModelTestParams): Promise<ModelTes
   } else if (!result.ok) {
     result.tool = { ok: false, skipped: true, durationMs: 0, content: 'Tool test skipped because the model connection failed.' };
   } else {
-    result.tool = await testModelToolConnection(model, params.apiKey);
+    result.tool = await testModelToolConnection(model, params.apiKey, params.signal);
     result.ok = result.tool.ok;
     result.diagnosis += result.tool.ok
       ? ' The FLUJO tool round-trip also passed.'
@@ -467,7 +475,7 @@ async function testModelConnectionNow(params: ModelTestParams): Promise<ModelTes
 }
 
 async function testModelTransports(params: ModelTestParams): Promise<ModelTestResult> {
-  const { modelName, baseUrl, apiKey, provider, adapter, model } = params;
+  const { modelName, baseUrl, apiKey, provider, adapter, model, signal } = params;
   log.info('Testing model connection', { modelName, baseUrl, provider, adapter, hasApiKey: Boolean(apiKey) });
 
   const mediaRoute = model ? resolveOpenRouterMediaRoute(model) : { useMediaRoute: false as const };
@@ -505,7 +513,7 @@ async function testModelTransports(params: ModelTestParams): Promise<ModelTestRe
     const antigravityRuntime = adapter === 'antigravity-cli' ? await inspectAntigravityRuntime() : undefined;
     const sdk: ModelTestAttempt = antigravityRuntime && !antigravityRuntime.verified
       ? { ok: false, durationMs: 0, error: { message: antigravityRuntime.problem?.message ?? 'FLUJO could not start a compatible Antigravity CLI. Check internet access and installation permissions, or repair the official agy installation, then retry.' } }
-      : await attemptViaAdapter(model, apiKey);
+      : await attemptViaAdapter(model, apiKey, signal);
     const naAxios: ModelTestAttempt = {
       ok: false,
       skipped: true,
@@ -543,8 +551,8 @@ async function testModelTransports(params: ModelTestParams): Promise<ModelTestRe
   // Run both transports in parallel — they are independent and this halves the
   // wait. Each fully captures its own outcome, so neither can fail the other.
   const [sdk, axiosAttempt] = await Promise.all([
-    attemptViaSdk(modelName, baseUrl, apiKey, provider, adapter === 'openai-responses'),
-    attemptViaAxios(modelName, baseUrl, apiKey, provider, adapter === 'openai-responses'),
+    attemptViaSdk(modelName, baseUrl, apiKey, provider, adapter === 'openai-responses', signal),
+    attemptViaAxios(modelName, baseUrl, apiKey, provider, adapter === 'openai-responses', signal),
   ]);
 
   const diagnosis = buildDiagnosis(sdk, axiosAttempt, modelName);

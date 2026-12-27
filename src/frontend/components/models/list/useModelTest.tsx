@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { Model } from '@/shared/types';
 import type { ModelTestResult } from '@/shared/types/model/response';
 import { getModelService } from '@/frontend/services/model';
@@ -14,7 +14,7 @@ const log = createLogger('frontend/components/models/list/useModelTest');
 
 /**
  * Test one saved model: `openTest()` opens the test window and sends a short
- * question; render `dialog` once. The stored key never leaves the backend.
+ * question; closing it ends the test. Render `dialog` once. The stored key never leaves the backend.
  */
 export function useModelTest(model: Pick<Model, 'id' | 'name' | 'displayName'> | null, { isUnsaved, onTested }: {
   /** Something was typed that is not part of what is tested. */
@@ -26,27 +26,38 @@ export function useModelTest(model: Pick<Model, 'id' | 'name' | 'displayName'> |
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<ModelTestResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const running = useRef<AbortController>(null);
+  useEffect(() => () => running.current?.abort(), []);
 
   const runTest = async () => {
     if (!model) return;
+    running.current?.abort();
+    const { signal } = running.current = new AbortController();
     setLoading(true);
     setError(null);
     setResult(null);
     try {
-      const answer = await getModelService().testModel({ modelId: model.id });
+      const answer = await getModelService().testModel({ modelId: model.id }, signal);
+      if (signal.aborted) return;
       setResult(answer);
       onTested(model.id, outcomeOf(answer));
     } catch (testError) {
+      if (signal.aborted) return;
       log.error('Model test failed', { modelId: model.id, error: testError });
       setError(reasonOf(testError));
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   };
 
   const openTest = () => {
     setOpen(true);
     void runTest();
+  };
+
+  const close = () => {
+    setOpen(false);
+    running.current?.abort();
   };
 
   const dialog = (
@@ -57,7 +68,7 @@ export function useModelTest(model: Pick<Model, 'id' | 'name' | 'displayName'> |
       loading={loading}
       result={result}
       error={error}
-      onClose={() => setOpen(false)}
+      onClose={close}
       onRetry={() => void runTest()}
     />
   );

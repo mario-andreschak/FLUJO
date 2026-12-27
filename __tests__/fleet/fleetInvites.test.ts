@@ -87,15 +87,13 @@ describe('fleet invites', () => {
     await expect(b.run(() => acceptInviteProof(proofFor(invite.code), proofFor))).resolves.toMatchObject({ code: invite.code });
   });
 
-  it('keeps at most ten open and closes the oldest instead of refusing', async () => {
+  it('keeps every unexpired invitation open', async () => {
     const fresh = await makeMachine('invites-many');
     await fresh.run(getThisMachine);
     const invites: Array<Awaited<ReturnType<typeof createInvite>>> = [];
     for (let index = 0; index < 11; index += 1) invites.push(await fresh.run(() => createInvite()));
-    expect(await fresh.run(() => openInviteCount())).toBe(10);
-    const error = await fresh.run(() => acceptInviteProof(proofFor(invites[0].code), proofFor)).catch((caught: unknown) => caught);
-    expect((error as FleetError).problem.code).toBe('INVITE_EXPIRED');
-    expect((error as FleetError).problem.detail).toContain('ten');
+    expect(await fresh.run(() => openInviteCount())).toBe(11);
+    await expect(fresh.run(() => acceptInviteProof(proofFor(invites[0].code), proofFor))).resolves.toMatchObject({ kind: 'invite' });
     await expect(fresh.run(() => acceptInviteProof(proofFor(invites[10].code), proofFor))).resolves.toMatchObject({ kind: 'invite' });
   });
 

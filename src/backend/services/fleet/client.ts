@@ -282,10 +282,12 @@ async function answerFromOutside(address: string, response: Response, idempotent
   const older = response.status === 404 ? ' (an older FLUJO that cannot work with other machines answers like this)' : '';
   const what = `${address} answered ${response.status} without FLUJO's fleet route${older}: ${text}`;
   if (GAVE_UP_WAITING.has(response.status)) {
-    return FleetError.of('PEER_TIMEOUT', 'Something between the two machines stopped waiting before the answer started; the other machine may still be working on it.', {
+    const problem = fleetProblem('PEER_TIMEOUT', 'Something between the two machines stopped waiting before the answer started; the other machine may still be working on it.', {
       detail: what,
       action: idempotent ? 'Try again in a moment.' : 'Check on that machine whether the change happened before trying again.',
     });
+    if (idempotent) return new NotDelivered(what, false, problem);
+    return new FleetError(problem);
   }
   if (idempotent || NOT_PASSED_ON.has(response.status) || response.headers.get(UNDELIVERED_MARK)) return new NotDelivered(what);
   return brokenChange(what, 'Something between the two machines failed after the change was sent, so it was not sent again.');
@@ -321,6 +323,9 @@ async function postRpc(at: FleetLinkRecord, address: string, envelope: FleetRpcE
     }, Math.min(FIRST_SIGN_MS, timeoutMs), signal);
   } catch (error) {
     if (error instanceof NotDelivered && !idempotent && !(error as NotDelivered & { connect?: boolean }).connect) throw brokenChange(error.message);
+    if (idempotent && error instanceof FleetError && error.problem.code === 'PEER_TIMEOUT' && !signal?.aborted) {
+      throw new NotDelivered(error.problem.detail ?? error.problem.message, false, error.problem);
+    }
     throw error;
   }
   if (response.headers.get(PROBLEM_MARK)) {
@@ -531,7 +536,12 @@ async function sendOnce(link: FleetLinkRecord, base: Omit<FleetRpcRequest, 'id'>
     const delivered = await lookingAhead(attempt, () => relayCandidates(attempt), found => sendDirect(link, attempt.call, {
       post: async (address, target) => {
         found();
-        return postRpc(target, address, await signedFor(link.machineId, body), timeoutMs, signal, idempotent);
+        try {
+          return await postRpc(target, address, await signedFor(link.machineId, body), timeoutMs, signal, idempotent);
+        } catch (error) {
+          if (error instanceof NotDelivered && error.problem?.code === 'PEER_TIMEOUT') notes.timedOut ??= error.problem;
+          throw error;
+        }
       },
       notDelivered: (error): error is NotDelivered => error instanceof NotDelivered,
       fetcher: transport(),
@@ -558,13 +568,16 @@ async function sendOnce(link: FleetLinkRecord, base: Omit<FleetRpcRequest, 'id'>
     lookedAt = performance.now();
     return [link];
   };
-  const steps = relaysFirst
-    ? [() => lookingAhead(attempt, itself, throughRelays), () => direct('last', lookedAt)]
-    : [() => direct('last'), throughRelays];
+  const steps = notes.timedOut
+    ? [throughRelays]
+    : relaysFirst
+      ? [() => lookingAhead(attempt, itself, throughRelays), () => direct('last', lookedAt)]
+      : [() => direct('last'), throughRelays];
   for (const step of steps) {
     const delivered = await step();
     if (delivered) return delivered;
   }
+  if (notes.timedOut) throw new FleetError(notes.timedOut);
   throw new NotDelivered('no route');
 }
 

@@ -7,7 +7,7 @@ import {
 } from '@/shared/types/model/response';
 import { MASKED_API_KEY } from '@/shared/types/constants';
 import { modelService } from '@/backend/services/model';
-import { refusal } from '@/shared/refusal';
+import { refusal, refusalOf } from '@/shared/refusal';
 import { withRefusedKeys } from '@/backend/services/model/refusedKeys';
 
 // Create a logger instance for this file
@@ -68,7 +68,7 @@ export async function getModel(modelId: string): Promise<ModelOperationResponse>
     log.error(`getModel: Error getting model ${modelId}:`, error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to get model'
+      ...refusalOf(error, 'Failed to get model'),
     };
   }
 }

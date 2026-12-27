@@ -809,3 +809,20 @@ function Stop-FlujoInstallProcesses {
         Start-Sleep -Milliseconds 250
     }
 }
+
+# Removes a folder and gives a virus scanner or a program that is just closing time to let go of its files.
+# Returns nothing once the folder is gone, otherwise why it is still there.
+function Remove-FolderUntilGone {
+    param([AllowEmptyString()] [string]$Path, [int]$Tries = 10)
+
+    if (-not $Path) { return }
+    $reason = $null
+    for ($try = 1; $try -le $Tries; $try++) {
+        if (-not (Test-Path -LiteralPath $Path)) { return }
+        if ($try -gt 1) { Start-Sleep -Seconds 1 }
+        try { Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop } catch { $reason = $_.Exception.Message }
+    }
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    if ($reason) { return $reason }
+    return 'Windows has not removed it yet.'
+}

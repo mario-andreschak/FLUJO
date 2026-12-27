@@ -74,7 +74,7 @@ describe('testModelConnection', () => {
     expect(result.sdk.content).toBe('pong');
     expect(result.diagnosis).toMatch(/both/i);
     expect(result.tool?.ok).toBe(true);
-    expect(toolTest).toHaveBeenCalledWith(expect.objectContaining({ name: 'test/model' }), 'sk-x');
+    expect(toolTest).toHaveBeenCalledWith(expect.objectContaining({ name: 'test/model' }), 'sk-x', undefined);
   });
 
   it('never gives words of FLUJO as the answer of the AI', async () => {
@@ -105,10 +105,10 @@ describe('testModelConnection', () => {
     expect(result.sdk.content).toBe('pong');
     expect(result.axios.content).toBe('pong');
     expect(result.adapterRoute).toMatchObject({ adapterId: 'openai-responses', endpoint: '/responses' });
-    expect(responsesCreate).toHaveBeenCalledWith(expect.objectContaining({ model: 'test/model', input: expect.any(Array), store: false }));
+    expect(responsesCreate).toHaveBeenCalledWith(expect.objectContaining({ model: 'test/model', input: expect.any(Array), store: false }), expect.anything());
     expect(axiosPost).toHaveBeenCalledWith(`${baseUrl}/responses`, expect.objectContaining({ input: expect.any(Array), store: false }), expect.any(Object));
     expect(sdkCreate).not.toHaveBeenCalled();
-    expect(toolTest).toHaveBeenCalledWith(expect.objectContaining({ adapter: 'openai-responses', provider }), 'sk-x');
+    expect(toolTest).toHaveBeenCalledWith(expect.objectContaining({ adapter: 'openai-responses', provider }), 'sk-x', undefined);
   });
 
   it('omits temperature from both OpenAI-compatible test requests', async () => {

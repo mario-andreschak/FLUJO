@@ -157,8 +157,6 @@ export interface HarnessRun {
   untestable?: Record<string, string>;
   /** Examples on which the present version ended with an error, with what the error said. They are left out too. */
   stoppedOn?: Record<string, string>;
-  /** The longest silence of the AIs of this test. It says how long the next one may be. */
-  quiet?: { longestMs: number };
   /** Examples kept back for the check that an earlier test had already seen. */
   seenBefore?: string[];
   callsStarted: number;

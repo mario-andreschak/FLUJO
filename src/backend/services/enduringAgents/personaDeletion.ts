@@ -364,9 +364,12 @@ async function buildPreview(personaId: string): Promise<PersonaDeletionPreview> 
   };
 }
 
-export async function previewPersonaDeletion(personaId: string): Promise<PersonaDeletionPreview> {
+export async function previewPersonaDeletion(personaId: string, beforePreview?: () => Promise<void>): Promise<PersonaDeletionPreview> {
   EnduringAgentIdSchema.parse(personaId);
-  return withPersonaRuntimeLock(personaId, async () => buildPreview(personaId));
+  return withPersonaRuntimeLock(personaId, async () => {
+    await beforePreview?.();
+    return buildPreview(personaId);
+  });
 }
 
 async function erasePersonaOwnedState(personaId: string): Promise<void> {
