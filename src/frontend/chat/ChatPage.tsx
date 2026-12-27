@@ -67,7 +67,7 @@ function useTutorial(chatId: string | undefined, box: RefObject<MessageBoxHandle
 }
 
 interface Ways {
-  onOpen: (chatId?: string, messageId?: string) => void;
+  onOpen: (chatId?: string, messageId?: string, details?: DetailsPart) => void;
   onFollowUp: (chatId: string) => Promise<void>;
   onBecome: (chatId?: string) => void;
 }
@@ -237,7 +237,7 @@ export function ChatPage() {
   );
   return (
     <div className={styles.page} data-new={chatId === undefined || undefined} style={{ '--keyboard-height': `${keyboardHeight}px` } as CSSProperties}>
-      <ChatWithDetails chatId={chatHere} startsAt={partOf(details)} renderTalk={renderTalk} openSetup={openSetup} followUp={followUp}>
+      <ChatWithDetails chatId={chatHere} startsAt={partOf(details)} opensAtFirst={place.opensDetails} renderTalk={renderTalk} openSetup={openSetup} followUp={followUp}>
         {isElsewhere
           ? <ChatElsewhere key={chatId} chatId={chatId} />
           : (

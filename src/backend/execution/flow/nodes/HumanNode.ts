@@ -41,9 +41,6 @@ import { syncHumanTaskEntry, updateHumanTaskEntry } from '@/backend/services/hum
 
 const log = createLogger('backend/flow/execution/nodes/HumanNode');
 
-/** How many Human step answers a conversation keeps on record. */
-const MAX_HUMAN_TASK_LOG = 20;
-
 function fail(sharedState: SharedState, message: string, code: ProblemCode): string {
   sharedState.lastResponse = runRefusal(code, message);
   return ERROR_ACTION;
@@ -243,7 +240,7 @@ export class HumanNode extends BaseNode<HumanNodeParams, SharedState, Record<str
         candidateDigest: task.digest,
         ...(decision.valueDigest ? { valueDigest: decision.valueDigest } : {}),
       },
-    ].slice(-MAX_HUMAN_TASK_LOG);
+    ];
     sharedState.humanTask = undefined;
     if (!sharedState.ephemeral && decision.channel !== 'evaluation') {
       await syncHumanTaskEntry(() => updateHumanTaskEntry(task.requestId, {

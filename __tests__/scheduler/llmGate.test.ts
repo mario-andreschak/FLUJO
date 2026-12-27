@@ -187,6 +187,7 @@ describe('evaluateLlmGate', () => {
     const capped = await evaluateAiGate({ v: 2 }, gateConfig({ maxCallsPerDay: 2 }), state);
     expect(capped.fire).toBe(false);
     expect(capped.error).toMatch(/budget reached/);
+    expect(capped.newState.lastHash).toBeUndefined();
     expect(createCompletionMock).not.toHaveBeenCalled();
 
     // Yesterday's spend does not count today.

@@ -79,6 +79,7 @@ jest.mock('@/backend/services/scheduler', () => ({
 const store = new Map<string, unknown>();
 const mockChains = new Map<string, Promise<unknown>>();
 jest.mock('@/utils/storage/backend', () => ({
+  assertSafeCollectionId: jest.requireActual('@/utils/storage/backend').assertSafeCollectionId,
   loadItem: jest.fn(async (key: string, fallback: unknown) => (store.has(key) ? JSON.parse(JSON.stringify(store.get(key))) : fallback)),
   saveItem: jest.fn(async (key: string, value: unknown) => { store.set(key, JSON.parse(JSON.stringify(value))); }),
   runInWriteChain: (key: string, task: () => Promise<unknown>) => {
@@ -159,6 +160,7 @@ const manifest = () => ({
 beforeEach(() => {
   jest.clearAllMocks();
   store.clear();
+  mockChains.clear();
   fetchPackageManifestMock.mockResolvedValue(manifest());
   installRegistryServerMock.mockResolvedValue({ installed: true, serverName: 'web-search', tools: [{ name: 't' }] });
   installGithubServerMock.mockResolvedValue({ installed: true, serverName: 'github-server' });
@@ -226,6 +228,55 @@ describe('installPackage — happy path', () => {
       }),
     );
     expect(summary.disabled.some((d) => d.type === 'plannedExecution' && d.name === 'Nightly')).toBe(true);
+  });
+
+  it('finishes one version before another version of the same package changes entities', async () => {
+    fetchPackageManifestMock.mockImplementation(async (_packageId: string, version: string) => {
+      const packageVersion = manifest();
+      packageVersion.version = version;
+      packageVersion.models[0].displayName = `Version ${version}`;
+      return packageVersion;
+    });
+    let releaseFirst!: () => void;
+    const firstMayFinish = new Promise<void>(resolve => { releaseFirst = resolve; });
+    let noteFirst!: () => void;
+    const firstReachedModel = new Promise<void>(resolve => { noteFirst = resolve; });
+    let noteSecond!: () => void;
+    const secondReachedModel = new Promise<void>(resolve => { noteSecond = resolve; });
+    addModelMock.mockImplementation(async (model: { displayName: string }) => {
+      if (model.displayName === 'Version 1.0.0') {
+        noteFirst();
+        await firstMayFinish;
+      } else {
+        noteSecond();
+      }
+      return { success: true };
+    });
+
+    const first = installPackage({ source: 'registry', packageId: 'my-pkg', version: '1.0.0', consentGranted: true });
+    await firstReachedModel;
+    const second = installPackage({ source: 'registry', packageId: 'my-pkg', version: '2.0.0', consentGranted: true });
+    const overlapped = await Promise.race([
+      secondReachedModel.then(() => true),
+      new Promise<false>(resolve => { setTimeout(() => resolve(false), 250); }),
+    ]);
+    releaseFirst();
+    await Promise.all([first, second]);
+
+    expect(overlapped).toBe(false);
+  });
+
+  it('gives packages with the same name a name each, also when their files are installed at once', async () => {
+    const file = (id: string) => ({
+      schemaVersion: 1, id: `pkg-${id}`, name: 'Shared file', version: '1.0.0', publisher: 'acme',
+      secrets: [], mcpServers: [], models: [], flows: [{ flow: { id, name: id, nodes: [], edges: [] } }], plannedExecutions: [],
+    });
+    const summaries = await Promise.all(['first', 'second', 'third'].map(id => installPackage({ source: 'file', manifest: file(id), consentGranted: true })));
+
+    expect(summaries.map(({ ok }) => ok)).toEqual([true, true, true]);
+    const records = store.get('package_installs') as Record<string, { entities: { flows: Record<string, string> } }>;
+    expect(Object.keys(records).sort()).toEqual(['Shared file', 'Shared file 2', 'Shared file 3']);
+    expect(Object.values(records).flatMap(({ entities }) => Object.keys(entities.flows)).sort()).toEqual(['first', 'second', 'third']);
   });
 
   it('remaps a subflow reference to the freshly-installed child flow id', async () => {

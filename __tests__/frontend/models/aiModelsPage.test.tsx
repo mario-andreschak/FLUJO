@@ -303,6 +303,21 @@ it('keeps a typed address while the person looks at another AI', async () => {
   await waitFor(() => expect(screen.getByRole('textbox', { name: 'Address' })).toHaveValue('https://openrouter.ai/api/v2'));
 });
 
+it('keeps an unsaved connection when a large deletion is cancelled', async () => {
+  const models = Array.from({ length: 11 }, (_item, index) => model(`AI ${index}`));
+  renderPage(models, { address: '/models?edit=AI 0' });
+  click(await screen.findByRole('button', { name: 'Sign-in and technical details' }));
+  type(screen.getByRole('textbox', { name: 'Address' }), 'https://openrouter.ai/changed');
+  click(screen.getByRole('button', { name: 'More for this list' }));
+  click(await screen.findByRole('menuitem', { name: 'Choose several' }));
+  const bar = screen.getByRole('toolbar', { name: 'For the chosen ones' });
+  click(within(bar).getByRole('button', { name: 'Choose all' }));
+  click(within(bar).getByRole('button', { name: 'Delete' }));
+  click(await screen.findByRole('button', { name: 'Keep them' }));
+  click(rows()[0]);
+  expect(screen.getByRole('textbox', { name: 'Address' })).toHaveValue('https://openrouter.ai/changed');
+});
+
 it('deletes at once and brings it back to its place with Undo', async () => {
   const { flujo } = renderPage(three(), { address: '/models?edit=GPT' });
   await screen.findByRole('heading', { level: 2, name: 'GPT' });

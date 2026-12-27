@@ -32,10 +32,11 @@ function Output({ name, id, goesOn }: { name: string; id: string; goesOn: boolea
 }
 
 /** What a person can do while the app is updated or installed, and how it ended. It is the same in every window. */
-export default function InstallationNews({ name, installation, onInstall, onChooseFile, onEnd }: {
+export default function InstallationNews({ name, installation, onInstall, onWaitNoLonger, onChooseFile, onEnd }: {
   name: string;
   installation: AppInstallation | undefined;
   onInstall: () => void;
+  onWaitNoLonger: (kind: AppInstallation['kind']) => void;
   /** For an app from a bundle file that is not here any more. */
   onChooseFile: () => void;
   /** Stops it, or puts away what it says. */
@@ -54,7 +55,13 @@ export default function InstallationNews({ name, installation, onInstall, onChoo
   );
   return (
     <Stack component="section" aria-label={t('apps.install')} spacing={1}>
-      {goesOn && installation.step !== 'start' && <QuietButton onClick={onEnd} sx={{ alignSelf: 'flex-start', ml: -1.5 }}>{t('apps.tool.stop')}</QuietButton>}
+      {goesOn && installation.isInUse && <Typography>{t('apps.update.inUse')}</Typography>}
+      {goesOn && installation.step !== 'start' && (
+        <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1, ml: -1.5 }}>
+          {installation.isInUse && <QuietButton changes onClick={() => onWaitNoLonger(kind)}>{t('apps.update.waitNoLonger')}</QuietButton>}
+          <QuietButton onClick={onEnd}>{t('apps.tool.stop')}</QuietButton>
+        </Stack>
+      )}
       {!goesOn && (
         <Failed reason={state !== 'failed' ? undefined : missingFolder || isGone ? '' : error ?? ''} onClose={needsInstall ? undefined : onEnd}>
           {missingFolder ? t('apps.install.noFolder', { folder: missingFolder })

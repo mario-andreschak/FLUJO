@@ -13,6 +13,7 @@ import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { DetailsButton } from './details/Details';
 import { fileNameOf, writtenTalk } from './exportTalk';
 import { actionsFor, NameField, RowMenu, useListActions, type MenuEntry } from './list';
+import { ListQuestions } from './list/ListQuestions';
 import { canBecomeAgent } from './setup/answerers';
 import type { SetupPlace } from './setup/SetupSheet';
 import { useChatActions, useChatStore } from './store/react';
@@ -37,7 +38,7 @@ export function ChatHead({ chatId, onOpen, onFind, onToBeginning, onOpenSetup, o
   const asker = useChatStore(({ rows }) => row?.parentConversationId && rows.get(row.parentConversationId));
   const setup = useChatStore(({ chats }) => chats.get(chatId)?.setup);
   const folder = setup?.folder;
-  const { actions } = useListActions({ openedChat: chatId, addressOf: id => chatAddress(id), onOpen }, nothingMore);
+  const { actions, question } = useListActions({ openedChat: chatId, addressOf: id => chatAddress(id), onOpen }, nothingMore);
   const renames = useId();
   const [isRenaming, setRenaming] = useState(false);
   const [nameButton, focusName] = useFocusNext();
@@ -68,7 +69,8 @@ export function ChatHead({ chatId, onOpen, onFind, onToBeginning, onOpenSetup, o
   ];
 
   return (
-    <header className={styles.head}>
+    <>
+      <header className={styles.head}>
       <MenuButton />
       {isRenaming ? (
         <div className={styles.rename}>
@@ -132,6 +134,8 @@ export function ChatHead({ chatId, onOpen, onFind, onToBeginning, onOpenSetup, o
           onClose={() => setMenuAt(undefined)}
         />
       )}
-    </header>
+      </header>
+      <ListQuestions question={question} actions={actions} />
+    </>
   );
 }

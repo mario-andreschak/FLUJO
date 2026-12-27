@@ -1,10 +1,11 @@
 import difference from 'lodash/difference';
 import { useCallback, useMemo, useRef, useState } from 'react';
+import { useKeyChange } from '@/frontend/hooks/useKeyedState';
 
 const nothing: ReadonlySet<string> = new Set();
 
 /** Several chats at once. `order` are the chats of the list as they are shown, `known` are all it has. */
-export function useChoosing(order: readonly string[], known: readonly string[]) {
+export function useChoosing(list: string, order: readonly string[], known: readonly string[]) {
   const [marked, setMarked] = useState(nothing);
   const [asked, setAsked] = useState(false);
   /** All were chosen: how many the list has, once the server said it, and those of them that are not loaded yet. */
@@ -60,6 +61,7 @@ export function useChoosing(order: readonly string[], known: readonly string[]) 
     setNotLoaded(nothing);
     setStart(undefined);
   }, [notAll]);
+  useKeyChange(list, end);
 
   return { chosen, all, isChoosing: asked || chosen.size > 0, start, setStart, toggle, chooseUpTo, chooseAll, begin, end };
 }

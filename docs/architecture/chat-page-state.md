@@ -67,8 +67,14 @@ page. A browser allows only a few open connections to one server, so windows tha
 nobody looks at let go of theirs. One of them for each workspace keeps it (it
 holds a lock of the browser, `flujo-keeps-watch-over-chats`) and tells the news.
 When it closes, the browser hands the lock to the next one. Without HTTPS the windows
-agree on it among themselves (`utils/windowLock.ts`). Chats that were opened before stay in memory (ten, more on machines with much memory),
-are shown at once when the person comes back, and catch up from their number.
+agree on it among themselves (`utils/windowLock.ts`).
+
+Chats that were opened before stay in memory, are shown at once when the person
+comes back, and catch up from their number. Together they may fill a part of the
+memory the browser gives the page (`roomForChats`), so a strong machine keeps
+hundreds of them and a small one a few long ones. When they fill more, the ones
+opened longest ago go first and are read again when somebody opens them. The opened
+chat and the chats shown beside it always stay.
 
 Every error of the stream, and silence for two pings, ends it. It is opened
 again with growing pauses, at once when the network or the person is back.
@@ -148,7 +154,8 @@ last (`seen`): the newest one up to the time of their mark (`seenAt`), or a late
 message of their own. In a branch or a version all that was copied counts as seen. The store
 remembers what was seen here since then (`setLastSeen`). A chat opens at the
 place where it was left, else at the first message after the last seen one, also
-when that is more than a page back. While a chat that was opened before is being
+when that is more than a page back. Whoever writes something before the chat is
+there comes to its end instead, where their message stands. While a chat that was opened before is being
 brought up to date it is `catchingUp`; this ends with the first `ping` that
 covers the numbers from `hello`.
 
@@ -339,15 +346,19 @@ in it, its app views and a goal somebody has begun to write. The page gives it
 the talk of another chat, the steps of the work and the way back to an earlier
 message (`ChatWithDetails`), because the parts of the page do not know each
 other. Other parts lead into it with `useDetails().open({ part, section })`, and
-to the view of an app with `openApp`. An app has one view, which gets each newer
-result. The way to the opened chat itself closes the panel: two talks of one
-chat would share its pages, and each would let go of what the other one shows.
+to the view of an app with `openApp`. A helper action that needs another chat and
+a part of Details changes both in one address, so the requested part also opens
+on a phone. An app has one view, which gets each newer result. The way to the
+opened chat itself closes the panel: two talks of one chat would share its pages,
+and each would let go of what the other one shows.
 
 ## Drafts
 
 Every change of a box is written to IndexedDB at once, one write at a time, and
-compared by time inside the transaction, so of two windows the newest wins. The
-bytes of a file are stored once and stay until no draft and no message on its
+compared by time inside the transaction, so of two windows the newest wins. Sending
+takes only the words it knows out of the box: it names the time of the draft it
+sent, and a newer one stays, on the device and in every window. The bytes of a file
+are stored once and stay until no draft and no message on its
 way has the file. Drafts, unsent messages, reading places and what somebody
 opened in a talk belong to one workspace and, with sign-in for several people, to one person. A slow device
 does not hold up the page: after a second the chat opens at its end.
@@ -362,7 +373,8 @@ the words away, so nobody else gets them.
 Beside text, names and files a draft keeps the skills chosen for the next message,
 with their names, and, for a new chat, what the person chose of who answers, folder
 and level. Only what was chosen is kept; what a new chat begins with comes from the
-server.
+server. When a message edit cannot be taken back, only the skills that edit restored
+are removed again; skills already chosen for the next message stay.
 
 "Try it" beside the steps of an agent has a box of its own for the new chat, one per
 agent, and changes nothing a next new chat begins with: `triedAgent` names the agent,

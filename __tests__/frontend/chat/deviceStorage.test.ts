@@ -14,6 +14,7 @@ const file = (id: string) => ({ id, name: `${id}.txt`, size: 5, type: 'text/plai
 const message = (more: Partial<UnsentMessage> = {}): UnsentMessage => ({
   clientId: 'message-1', chat: 'a', text: 'Hello', when: 'now', createdAt: 10, ...more,
 });
+const inBox = (updatedAt: number) => ({ chat: 'a', updatedAt });
 
 describe('several people at one browser', () => {
   const { fetch } = globalThis;
@@ -63,7 +64,7 @@ describe('trying an agent beside its steps', () => {
     expect(await newChatOf(invoices)).toEqual(words('A test', 2));
     expect(await newChatOf(report)).toBeUndefined();
 
-    await invoices.putUnsent(message({ chat: 'tried', createdAt: 9 }), NEW_CHAT);
+    await invoices.putUnsent(message({ chat: 'tried', createdAt: 9 }), { chat: NEW_CHAT, updatedAt: 2 });
     expect(await newChatOf(invoices)).toBeUndefined();
     expect(await start.readAll()).toMatchObject({ drafts: [words('Half a question')], unsent: [{ chat: 'tried' }] });
   });
@@ -190,21 +191,21 @@ describe('what this device keeps', () => {
     await device.putDraft(draft(2, 'Text', { files: [file('g')] }), nothing);
     expect(await device.readFile('f')).toBeUndefined();
     expect(await (await device.readFile('g'))!.text()).toBe('two');
-    await device.putUnsent(message(), 'a');
+    await device.putUnsent(message(), inBox(2));
     expect(await device.readFile('g')).toBeUndefined();
   });
 
   it('takes the bytes of a file with its message when no draft brought them, and keeps those it has', async () => {
     const device = createDeviceStorage(newName());
-    await device.putUnsent(message({ files: [file('f')] }), 'a', new Map([['f', new Blob(['one'])]]));
-    await device.putUnsent(message({ files: [file('f')] }), 'a', new Map([['f', new Blob(['two'])]]));
+    await device.putUnsent(message({ files: [file('f')] }), inBox(0), new Map([['f', new Blob(['one'])]]));
+    await device.putUnsent(message({ files: [file('f')] }), inBox(0), new Map([['f', new Blob(['two'])]]));
     expect(await (await device.readFile('f'))!.text()).toBe('one');
   });
 
   it('has the bytes of a file until its message is with the server, also when another window took the file out', async () => {
     const device = createDeviceStorage(newName());
     await device.putDraft(draft(1, 'Look', { files: [file('f')] }), new Map([['f', new Blob(['one'])]]));
-    await device.putUnsent(message({ files: [file('f')] }), 'a');
+    await device.putUnsent(message({ files: [file('f')] }), inBox(1));
     expect(await (await device.readFile('f'))!.text()).toBe('one');
     await device.putDraft(draft(11, 'Look', { files: [file('f')] }), nothing);
     await device.putDraft(draft(12, 'Look'), nothing);
@@ -213,14 +214,14 @@ describe('what this device keeps', () => {
     expect(await device.readFile('f')).toBeUndefined();
   });
 
-  it('moves a draft to the messages on their way in one step, but not a newer draft', async () => {
+  it('moves a draft to the messages on their way in one step, but not what was written after it', async () => {
     const device = createDeviceStorage(newName());
-    await device.putDraft(draft(9, 'Hello'), nothing);
-    await device.putUnsent(message(), 'a');
+    await device.putDraft(draft(8, 'Hello'), nothing);
+    await device.putUnsent(message(), inBox(8));
     expect(await device.readAll()).toMatchObject({ drafts: [], unsent: [message()] });
-    await device.putDraft(draft(11, 'Next'), nothing);
-    await device.putUnsent(message({ clientId: 'message-2' }), 'a');
-    expect((await device.readAll()).drafts).toEqual([draft(11, 'Next')]);
+    await device.putDraft(draft(9, 'Next'), nothing);
+    await device.putUnsent(message({ clientId: 'message-2' }), inBox(8));
+    expect((await device.readAll()).drafts).toEqual([draft(9, 'Next')]);
     await device.dropUnsent('message-1');
     expect((await device.readAll()).unsent.map(({ clientId }) => clientId)).toEqual(['message-2']);
   });
@@ -292,12 +293,12 @@ describe('what this device keeps', () => {
     ];
     await one.putDraft(draft(5, 'Hello'), nothing);
     await one.putDraft(draft(4, 'Too old'), nothing);
-    await one.putUnsent(message(), 'a');
+    await one.putUnsent(message(), inBox(5));
     await one.dropUnsent('message-1');
     await waitUntil(() => heard.length === 3);
     expect(heard).toEqual([
       ['two', { draft: draft(5, 'Hello') }],
-      ['two', { draft: draft(10, '') }],
+      ['two', { draft: draft(5, '') }],
       ['two', { sent: 'message-1' }],
     ]);
     ends.forEach(end => end());

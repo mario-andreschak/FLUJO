@@ -90,7 +90,13 @@ function writeWindow(chatId: string, place: InThisWindow): void {
   }
 }
 
-function usePlace(chatId: string, startsAt: DetailsPart | undefined) {
+/** The next time this chat is opened, its details begin with a whole part and not with something opened in it before. */
+export function leaveOpened(chatId: string): void {
+  const place = readWindow()[chatId];
+  if (place?.path.length) writeWindow(chatId, { ...place, path: [] });
+}
+
+function usePlace(chatId: string, startsAt: DetailsPart | undefined, opensAtFirst: boolean) {
   const hydrated = useHydrated();
   const first = useMemo(() => {
     const device = {
@@ -99,11 +105,11 @@ function usePlace(chatId: string, startsAt: DetailsPart | undefined) {
       ...(startsAt ? { isOpen: true, part: startsAt } : {}),
     };
     return {
-      device: { ...device, isOpen: device.isOpen && !isClosedAtFirst() },
+      device: { ...device, isOpen: opensAtFirst || device.isOpen && !isClosedAtFirst() },
       saved: readWindow()[chatId] ?? nothingOpened,
     };
-  }, [chatId, startsAt]);
-  const [device, setDevice] = useKeyedState<OnThisDevice>(`${chatId} ${startsAt}`, first.device);
+  }, [chatId, startsAt, opensAtFirst]);
+  const [device, setDevice] = useKeyedState<OnThisDevice>(`${chatId} ${startsAt} ${opensAtFirst}`, first.device);
   const [saved, setSaved] = useKeyedState<InThisWindow>(chatId, first.saved);
   /** Somebody asked for a place, so the keyboard goes there. */
   const [call, setCall] = useKeyedState<Call | undefined>(chatId, undefined);
@@ -195,12 +201,13 @@ const DetailsContext = createContext<DetailsControls | undefined>(undefined);
  * in it in this window. `startsAt` opens it for this chat without changing what the device remembers.
  * Where the panel covers the talk, every chat starts with its talk.
  */
-export function DetailsProvider({ chatId, startsAt, children }: {
+export function DetailsProvider({ chatId, startsAt, opensAtFirst = false, children }: {
   chatId: string;
   startsAt?: DetailsPart;
+  opensAtFirst?: boolean;
   children: ReactNode;
 }) {
-  return <DetailsContext value={usePlace(chatId, startsAt)}>{children}</DetailsContext>;
+  return <DetailsContext value={usePlace(chatId, startsAt, opensAtFirst)}>{children}</DetailsContext>;
 }
 
 export function useDetails(): DetailsControls {
