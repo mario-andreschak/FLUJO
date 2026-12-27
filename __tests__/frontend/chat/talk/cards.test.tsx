@@ -1139,6 +1139,21 @@ describe('work that goes on step by step', () => {
     await wait();
     expect(screen.queryByRole('button', { name: 'Next step' })).toBeNull();
   });
+
+  it('asks nothing any more once the work is over, also while the list still says that it is held', async () => {
+    const { server } = await openTalk([asks('1')]);
+    act(() => {
+      server.startRun('chat');
+      server.event('chat', { type: 'run:paused', reason: 'debug', held: { does: 'answered', step: 'Check them' } });
+      server.changeRow('chat', { status: 'paused_debug' });
+    });
+    await wait();
+    expect(screen.getByRole('button', { name: 'Go on' })).toBeTruthy();
+    act(() => { server.event('chat', { type: 'run:done', status: 'completed' }); });
+    await wait();
+    expect(server.row('chat').status).toBe('paused_debug');
+    expect(screen.queryByRole('button', { name: 'Go on' })).toBeNull();
+  });
 });
 
 describe('a team of this chat', () => {

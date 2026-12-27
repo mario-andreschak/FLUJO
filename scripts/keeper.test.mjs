@@ -53,15 +53,16 @@ async function startKeeper({ how, isDiskFull = false, environment = {} } = {}) {
   await fs.writeFile(path.join(root, 'installed.mjs'), standIn('installed', how));
   if (isDiskFull) await fs.writeFile(path.join(root, 'full-disk.mjs'), FULL_DISK);
   await fs.writeFile(path.join(root, 'keeper.mjs'), `
-    import { keep } from ${JSON.stringify(KEEPER)};
-    const { code } = await keep(${JSON.stringify({
-      opensPage: false,
-      installed: { version: '1.0.0', build: 'one', by: 'npm', command: [path.join(root, 'installed.mjs')] },
-    }).slice(0, -1)}, environment: process.env, where: async () => (${JSON.stringify({ dataRoot: root, port: String(port) })}) });
+    const { module, installed, place } = JSON.parse(process.argv[2]);
+    const { keep } = await import(module);
+    const { code } = await keep({ opensPage: false, installed, environment: process.env, where: async () => place });
     process.exit(code);
   `);
+  const facts = JSON.stringify({
+    module: KEEPER, installed: { version: '1.0.0', build: 'one', by: 'npm', command: [path.join(root, 'installed.mjs')] }, place: { dataRoot: root, port: String(port) },
+  });
   output = '';
-  keeper = spawn(process.execPath, [...(isDiskFull ? ['--import', pathToFileURL(path.join(root, 'full-disk.mjs')).href] : []), path.join(root, 'keeper.mjs')], { env: { ...process.env, ...environment }, stdio: ['ignore', 'pipe', 'pipe'] });
+  keeper = spawn(process.execPath, [...(isDiskFull ? ['--import', pathToFileURL(path.join(root, 'full-disk.mjs')).href] : []), path.join(root, 'keeper.mjs'), facts], { env: { ...process.env, ...environment }, stdio: ['ignore', 'pipe', 'pipe'] });
   keeper.stdout.on('data', (chunk) => { output += chunk; });
   keeper.stderr.on('data', (chunk) => { output += chunk; });
 }
