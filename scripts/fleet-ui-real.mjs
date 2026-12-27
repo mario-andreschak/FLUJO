@@ -61,7 +61,8 @@ async function shootFailure(page, name) {
 
 const sheet = (page, name) => page.getByRole('dialog', { name });
 const machine = (page, name) => page.getByRole('region', { name, exact: true });
-const row = (page, name) => page.getByRole('link', { name: new RegExp(`^${name}`) });
+/** A row of the list says what the machine is after its name; other links on the page say only the name. */
+const row = (page, name) => page.getByRole('link', { name: new RegExp(`^${name} `) });
 
 async function openAccountForm(page) {
   await page.getByRole('button', { name: 'More for this list' }).first().click();
