@@ -529,6 +529,7 @@ describe('SchedulerService Persona dispatch adapter', () => {
     expect(listed.status.armed).toBe(false);
     await expect(scheduler.runNow(execution.id)).resolves.toEqual({
       error: 'A retired Persona planned execution cannot be run',
+      code: 'automation-agent-deleted',
     });
     expect(mockRunFlow).not.toHaveBeenCalled();
     expect(mockSubmitPersonaFlowDispatch).not.toHaveBeenCalled();
@@ -732,6 +733,7 @@ describe('SchedulerService Persona dispatch adapter', () => {
     expect(retiredConfig).not.toHaveProperty('personaArchived');
     await expect(scheduler.runNow(execution.id)).resolves.toEqual({
       error: 'A retired Persona planned execution cannot be run',
+      code: 'automation-agent-deleted',
     });
     await expect(scheduler.update(execution.id, { enabled: true })).resolves.toEqual({
       code: 'automation-agent-deleted',
@@ -801,6 +803,7 @@ describe('SchedulerService Persona dispatch adapter', () => {
     expect(archivedConfig).not.toHaveProperty('personaId');
     await expect(scheduler.runNow(execution.id)).resolves.toEqual({
       error: 'A retired Persona planned execution cannot be run',
+      code: 'automation-agent-deleted',
     });
     await expect(scheduler.update(execution.id, { enabled: true })).resolves.toEqual({
       code: 'automation-agent-deleted',

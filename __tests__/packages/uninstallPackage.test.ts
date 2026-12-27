@@ -464,7 +464,7 @@ describe('uninstallPackage — places outside the package (#1389)', () => {
     });
 
     expect(summary.ok).toBe(false);
-    expect(summary.refusal).toMatch(/removed with the package too/);
+    expect(summary.refusal).toEqual({ code: 'PACKAGE_UNINSTALL_REFUSED', error: expect.stringMatching(/removed with the package too/) });
     expect(schedulerDeleteMock).not.toHaveBeenCalled();
     expect(deleteFlowMock).not.toHaveBeenCalled();
   });

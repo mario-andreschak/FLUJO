@@ -195,9 +195,10 @@ it('says in the language of the page why something stays and why something canno
   });
   show('app');
   fireEvent.click(screen.getByRole('button', { name: 'Delete 10' }));
-  expect(await screen.findByText(/This app is not connected any more/)).toHaveTextContent(/^Not deleted.*not connected any more.*disk.*full/i);
+  expect(await screen.findByText(/This app is not connected any more/)).toHaveTextContent(/Not deleted.*not connected any more.*free space on the disk/);
   expect(document.body).not.toHaveTextContent('The program says no.');
   expect(document.body).not.toHaveTextContent('ENOSPC');
+  fireEvent.click(screen.getByRole('button', { name: 'Details' }));
   expect(screen.getByText(/Raw words/).textContent).toBe('Raw words\nin two lines');
   fireEvent.click(undoButton());
   expect(await screen.findByText(/This is not in the trash any more/)).toBeInTheDocument();

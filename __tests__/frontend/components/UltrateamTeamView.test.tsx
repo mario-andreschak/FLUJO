@@ -106,6 +106,8 @@ describe('the team view', () => {
     expect(await screen.findByRole('heading', { name: 'Guide team' })).toBeTruthy();
     await showMembers();
     const ana = await screen.findByRole('listitem', { name: 'ana' });
+    expect(within(ana).getByText('The last answer did not work.')).toBeTruthy();
+    fireEvent.click(within(ana).getByRole('button', { name: 'Details' }));
     expect(within(ana).getByText(/The model provider is down\./)).toBeTruthy();
     expect(within(ana).getByText(/Failed turns in a row: 3/)).toBeTruthy();
     expect(within(ana).getByText(/Earlier agents in this seat: 1/)).toBeTruthy();
@@ -113,7 +115,7 @@ describe('the team view', () => {
     await waitFor(() => expect(calls.some((call) => call.init?.method === 'PATCH')).toBe(true));
     const patch = calls.find((call) => call.init?.method === 'PATCH')!;
     expect(JSON.parse(String(patch.init!.body))).toEqual({ action: 'replace-member', name: 'ana' });
-    await waitFor(() => expect(within(screen.getByRole('listitem', { name: 'ana' })).queryByText(/The model provider is down\./)).toBeNull());
+    await waitFor(() => expect(within(screen.getByRole('listitem', { name: 'ana' })).queryByText('The last answer did not work.')).toBeNull());
   });
 
   it('says in plain words that the disk of a member\'s computer is full', async () => {

@@ -340,7 +340,7 @@ describe('what waits for the person', () => {
     server.ask('chat', 'matter', { kind: 'decision', text: 'Failed', actions: ['retry'], options: { error } });
     await wait();
     const card = screen.getByRole('region', { name: /^A step of this agent should call a helper/ });
-    expect(within(card).getByRole('link', { name: 'Open the agent' }).getAttribute('href')).toBe('/flows?flow=a1&step=s1');
+    expect(within(card).getByRole('link', { name: 'Open the agent' }).getAttribute('href')).toBe('/flows?flow=a1&mode=edit&step=s1');
     expect(within(card).queryByText(/Try again\./)).toBeNull();
   });
 

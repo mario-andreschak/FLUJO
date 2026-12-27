@@ -74,7 +74,7 @@ describe('what the list says about an automation', () => {
   it('leads to the agent when only a change of the agent helps', () => {
     const error = { message: 'raw', code: 'step-without-agent' };
     const lastRun = run('1', { status: 'error', error: 'raw', reason: { kind: 'ended', error } });
-    expect(stateOf('a', {}, { lastRun }).fix).toMatchObject({ label: 'Open the agent', href: '/flows?flow=a1' });
+    expect(stateOf('a', {}, { lastRun }).fix).toMatchObject({ label: 'Open the agent', href: '/flows?flow=research' });
   });
 
   it('says it cannot start when its app is signed out, but not when only one start was given up', () => {
