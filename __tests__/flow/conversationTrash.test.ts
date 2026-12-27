@@ -330,6 +330,7 @@ describe('before the files of deleted chats have moved', () => {
     await server.trash.deletedChatsMoved();
     expect(moved.filter(file => !file.endsWith('chat-0.json'))).toEqual([]);
     server = startServer();
+    await server.index.openWholeConversationIndex();
     expect([(await live()).length, await deleted()]).toEqual([MANY.length, []]);
   });
 

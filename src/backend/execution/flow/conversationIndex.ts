@@ -10,7 +10,7 @@ import uniq from 'lodash/uniq';
 import { constants, promises as fs } from 'node:fs';
 import { createLogger } from '@/utils/logger';
 import { assertSafeCollectionId, runInWriteChain, writeFileAtomic } from '@/utils/storage/backend';
-import { inParallel } from '@/utils/inParallel';
+import { FILES_AT_ONCE_WHEN_SOMEBODY_WAITS, inParallel } from '@/utils/inParallel';
 import { FolderIndex, idsIn, markOf } from '@/utils/storage/folderIndex';
 import type { FileMark } from '@/utils/storage/storedChanges';
 import { fileErrorCode, isTransientFileError, retryTransientFileOperation } from '@/utils/transientFileRetry';
@@ -295,8 +295,8 @@ async function writeSummaryFile(index: ConversationIndex, id: string, summary: C
   });
 }
 
-/** Reads one chat file. A save that arrives meanwhile is newer and wins. */
-async function readChat(index: ConversationIndex, id: string, earlier?: ConversationSummary): Promise<void> {
+/** Reads one chat file. A save that arrives meanwhile is newer and wins. Returns how its summary is written down. */
+async function readChat(index: ConversationIndex, id: string, earlier?: ConversationSummary): Promise<(() => Promise<void>) | undefined> {
   const before = index.summaries.entries.get(id);
   let summary: ConversationSummary;
   let file: FileMark;
@@ -324,19 +324,25 @@ async function readChat(index: ConversationIndex, id: string, earlier?: Conversa
   }
   if (index.summaries.entries.get(id) !== before || isConversationDeleted(id)) return;
   store(index, id, summary, file);
-  await writeSummaryFile(index, id, summary, file);
+  return () => writeSummaryFile(index, id, summary, file);
 }
 
+/** One chat after the other, the newest first. The disk takes many summaries as fast as one, so nobody waits for each of them. */
 async function readChats(index: ConversationIndex, files: ReadonlyArray<{ id: string }>): Promise<void> {
+  const missed = (id: string) => (error: unknown) => {
+    if (isTransientFileError(error)) index.hasUnread = true;
+    log.warn(`Could not read chat ${id} for the chat list.`, error);
+  };
+  let writing: Promise<void>[] = [];
   for (const { id } of files) {
     if (isConversationDeleted(id)) continue;
-    try {
-      await readChat(index, id);
-    } catch (error) {
-      if (isTransientFileError(error)) index.hasUnread = true;
-      log.warn(`Could not read chat ${id} for the chat list.`, error);
-    }
+    const write = await readChat(index, id).catch(missed(id));
+    if (write) writing.push(write().catch(missed(id)));
+    if (writing.length < FILES_AT_ONCE_WHEN_SOMEBODY_WAITS) continue;
+    await Promise.all(writing);
+    writing = [];
   }
+  await Promise.all(writing);
 }
 
 async function compareOnce(index: ConversationIndex): Promise<void> {
@@ -457,7 +463,7 @@ export async function indexSavedConversation(id: string, state: SharedState, fil
 /** Reads a chat file that was written or put back by something else than a normal save. `earlier`: its last summary. */
 export async function refreshConversationInIndex(id: string, earlier?: ConversationSummary): Promise<void> {
   assertSafeCollectionId(id);
-  await readChat(currentIndex(), id, earlier);
+  await (await readChat(currentIndex(), id, earlier))?.();
   tellChange('chats');
 }
 
