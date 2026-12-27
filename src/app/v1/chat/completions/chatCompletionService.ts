@@ -751,7 +751,7 @@ async function processAdmittedChatCompletion(
       return streamAdmission
         ? createStreamingResponse(data.model, waiting.conversationId, undefined, fromSeq, streamAdmission, undefined, externalTurn, fleet,
           () => { void stopWaitingRun(waiting.conversationId); }, { ...options, callerTools: true })
-        : answerAtCallerTools({ conversationId: waiting.conversationId, model: data.model, fromSeq, fleet, onAnswerEnd: options.onAnswerEnd });
+        : answerAtCallerTools({ conversationId: waiting.conversationId, model: data.model, fromSeq, fleet, onAnswerEnd: options.onAnswerEnd, callerSignal });
     }
   }
   const admissionInput = (id: string | undefined) => ({ modelName: data.model, messages: data.messages,
@@ -865,7 +865,7 @@ async function processAdmittedChatCompletion(
       // A run that offers its app's tools answers when it hands that app a call, and goes on (#1975).
       if (!offered || !effectiveConvId) return await run;
       return await answerAtCallerTools({ conversationId: effectiveConvId, model: data.model, fromSeq, run: offered.follow(run), fleet,
-        onAnswerEnd: options.onAnswerEnd });
+        onAnswerEnd: options.onAnswerEnd, callerSignal });
     } catch (error) {
       if (isConversationDurabilityError(error)) return conversationDurabilityResponse(error);
       if (isFlowRunPressureError(error)) return flowRunPressureResponse(error);
