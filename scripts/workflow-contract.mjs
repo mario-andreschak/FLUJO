@@ -812,7 +812,7 @@ export function assertContainerSmoke(workflows, { mainIntegration = false } = {}
   assertImageAppBuiltOnce(workflows, { mainIntegration });
   const fail = (where, what) => {
     throw new Error(`${where} must ${what}. Run "${CONTAINER_SMOKE_COMMAND.split('\n')[1]}" right after building the image, `
-      + 'with nothing optional; see docs/operations/ci-node-runtime-verification.md, section "Container smoke".');
+      + 'with nothing optional; see docs/engineering/qualification/ci-node-runtime-verification.md, section "Container smoke".');
   };
   const optional = step => step.if !== undefined || step['continue-on-error'];
   const where = 'verify.yml/container-smoke';

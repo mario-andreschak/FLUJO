@@ -14,9 +14,9 @@ This page describes capability maturity and release limits. A package version or
 | Shared or team use (several users on one FLUJO) | Not supported | One owner per installation; multi-user ownership and team isolation are deferred ([#212](https://github.com/mario-andreschak/FLUJO/issues/212)) |
 | Conversation-scoped MCP Skills / experimental generator | Opt-in | Feature/server configuration determines availability |
 
-The development source contains an opt-in [owner API bearer policy](security/owner-access-v1.md), [browser login/session/logout](security/owner-browser-session-v1.md), and [first-owner pairing](security/first-owner-pairing-v1.md). Pairing requires a configured literal loopback origin and a private local capability. Unconfigured legacy localhost access remains anonymous; Network/Public startup requires an active owner policy. Worker startup retains its separate bearer requirement. Browser sessions and logical workspaces do not provide multi-user ownership or team isolation.
+The development source contains an opt-in [owner API bearer policy](../security/owner-access-v1.md), [browser login/session/logout](../security/owner-browser-session-v1.md), and [first-owner pairing](../security/first-owner-pairing-v1.md). Pairing requires a configured literal loopback origin and a private local capability. Unconfigured legacy localhost access remains anonymous; Network/Public startup requires an active owner policy. Worker startup retains its separate bearer requirement. Browser sessions and logical workspaces do not provide multi-user ownership or team isolation.
 
-The app's stdio transports call the [MCP container integration](security/mcp-isolation-integration-v1.md) for approved isolated profiles. Protected host launches require separate trusted-host consent; legacy unconfigured localhost installations retain direct host execution. The container path requires a preinstalled immutable image and a trusted local Linux Docker daemon, and fails closed without host fallback. Protected profiles refuse in-app source installation/build; native compatibility installers run on the host with a scoped environment. Host servers retain the owner's host privileges. The [execution profile support matrix](security/mcp-execution-profiles.md) identifies tested source behavior and unsupported platform/install modes. Complete transport/service coverage, installed-client migration and independent security acceptance remain separate release requirements; these source integrations do not establish an accepted shared/public release.
+The app's stdio transports call the [MCP container integration](../security/mcp-isolation-integration-v1.md) for approved isolated profiles. Protected host launches require separate trusted-host consent; legacy unconfigured localhost installations retain direct host execution. The container path requires a preinstalled immutable image and a trusted local Linux Docker daemon, and fails closed without host fallback. Protected profiles refuse in-app source installation/build; native compatibility installers run on the host with a scoped environment. Host servers retain the owner's host privileges. The [execution profile support matrix](../security/mcp-execution-profiles.md) identifies tested source behavior and unsupported platform/install modes. Complete transport/service coverage, installed-client migration and independent security acceptance remain separate release requirements; these source integrations do not establish an accepted shared/public release.
 
 ## Release identity
 
@@ -30,7 +30,7 @@ During development, use local typecheck and lint, plus a non-container applicati
 build before committing. Full CI, security scanners, broader regression suites
 and installed-artifact acceptance belong to release preflight or an explicit
 owner request. Inspect current workflow activation and merge enforcement using
-the [verification guide](engineering-verification.md).
+the [verification guide](../engineering-verification.md).
 
 Release acceptance must bind results to an exact source revision and distributed
 artifact. It must cover the declared operating systems and installation methods,
@@ -45,15 +45,15 @@ cannot qualify a current release. Its schema and all acceptance assertions remai
 maintained under `scripts/`. Pass a current external ledger when assessing a new
 candidate.
 
-The maintained [scorecard foundation contract](quality/scorecard-foundation.md)
+The maintained [scorecard foundation contract](../quality/scorecard-foundation.md)
 defines the nine dimensions, three deployment profiles and numeric targets for
 future measurements under the fully automated development policy. Its checker
 can initialize a clean-source external evidence collection without inventing
 distribution identities, measured passes or independent grades. Foundation
 development checks do not replace release acceptance or external reassessment.
-The [scorecard status](quality/scorecard-status.md) page lists, per row, what is
+The [scorecard status](../quality/scorecard-status.md) page lists, per row, what is
 delivered, what is still missing and which issue owns it.
 
 Open issues are tracked in [GitHub](https://github.com/mario-andreschak/FLUJO/issues).
-Release notes belong in [CHANGELOG.md](../CHANGELOG.md), including migration
+Release notes belong in [CHANGELOG.md](../../CHANGELOG.md), including migration
 requirements, known regressions and experimental limits.

@@ -93,7 +93,7 @@ function buildProxyServer(
     // MCP Tasks (#404) is not advertised: task lifecycle handlers are absent.
     // The route wrapper admits callers, but this server does not receive their
     // authorization or establish durable caller/workspace task ownership.
-    // See docs/features/mcp-tasks.md ("Server-side status").
+    // See docs/engineering/design/mcp-tasks.md ("Server-side status").
     {
       capabilities: {
         tools: {},

@@ -102,7 +102,7 @@ test counts as feature adoption or an A- outcome.
 
 ## MCP protocol adapters (#1093)
 
-The [October 12 support matrix](../mcp-conformance-1093-2026-10-12.md) records the
+The [October 12 support matrix](./mcp-conformance-1093-2026-10-12.md) records the
 legacy/modern boundaries, source repairs and focused qualification. Measured
 source-production sampling, subscription and Tool Tester browser evidence is
 recorded there. Genuine OAuth and separate hosted/installed Windows/Linux and

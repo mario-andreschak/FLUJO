@@ -19,8 +19,8 @@ no switch. FLUJO only asks for a task when the server advertises Tasks.
 The modern protocol is always used, and FLUJO falls back to the classic
 handshake by itself for a server that needs it. HTTP and stdio connections negotiate
 automatically; stdio asks `server/discover` on the server's own process, never
-on an extra probe process. Evidence: [Tasks](mcp-scoreboard/tasks.md) and
-[stateless spec](mcp-scoreboard/stateless-spec.md).
+on an extra probe process. Evidence: [Tasks](../acceptance/mcp-scoreboard/tasks.md) and
+[stateless spec](../acceptance/mcp-scoreboard/stateless-spec.md).
 
 Server Tasks require a configured private `FLUJO_OWNER_AUTH_FILE` policy and an
 unexpired owner bearer carrying `mcp:access`, `control:admin`, and `secrets:read`.
@@ -158,8 +158,8 @@ completed output retains remote completion and records a protocol-invalid retrie
 Modern Flows HTTP is served without optional Tasks. Since November 27 it is on by
 default, ordinary tools need only the route's own admission (as for older
 clients), and Tasks still need the owner bearer. Stdio now negotiates on the
-server's own process; see [stateless spec](mcp-scoreboard/stateless-spec.md).
+server's own process; see [stateless spec](../acceptance/mcp-scoreboard/stateless-spec.md).
 
-See [support and qualification matrix](mcp-conformance-1093-2026-10-12.md). These
+See [support and qualification matrix](../acceptance/mcp-conformance-1093-2026-10-12.md). These
 source/focused checks do not replace durable restart/revocation, installed or genuine
 provider acceptance required for release.

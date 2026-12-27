@@ -39,7 +39,7 @@ The end of a run also ends the waits of its calls. When several Parents exist,
 the dispatcher uses the one whose Source is the active execution adapter. The
 owner's private record has no size at which it refuses work either: finished tool
 calls and runs leave it by themselves, see
-[owner model step transport](../features/owner-model-step-transport.md#the-private-record).
+[owner model step transport](../design/owner-model-step-transport.md#the-private-record).
 
 When another program holds the Parent's tool port, the run waits a few seconds
 for it. If the port is still taken, that run fails before anything was done and

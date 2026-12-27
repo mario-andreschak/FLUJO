@@ -40,7 +40,7 @@ changes Node/libuv together and does not prove installed startup.
 
 The app, four public MCP packages and internal shared workspace require
 `^22.23.4 || ^24.22.1`, matching their six engine declarations and
-[`bin/node-runtime.mjs`](../../bin/node-runtime.mjs). Use Node 22.23.4 or later
+[`bin/node-runtime.mjs`](../../../bin/node-runtime.mjs). Use Node 22.23.4 or later
 within 22.x, or Node 24.22.1 or later within 24.x. Earlier Node 22/24 releases,
 Node 23 and every other major fail the current guard.
 

@@ -86,7 +86,7 @@ The generic `configuredExecutionAdapter` is **undefined** for ordinary Source.
 An explicitly enrolled Persona root uses the built-in Original owner described
 below; ordinary conversations do not install it. FACTORY, TEE and remote Native
 Worker adoption remain separate, unqualified integrations. The earlier v1 single-attempt contract in
-[`authenticated-model-attempts.md`](../performance/authenticated-model-attempts.md)
+[`authenticated-model-attempts.md`](../../performance/authenticated-model-attempts.md)
 is separate: it limits retries and calls an owner claim hook, but FLUJO still
 holds the local API key and sends the request itself. It must not be reported as
 owner-sent transport or as evidence for another owner's v2 adoption.

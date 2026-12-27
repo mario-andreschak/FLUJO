@@ -29,7 +29,7 @@ explicit opt-in.
 ## Criteria and evidence
 
 The requirement-by-requirement host matrix is
-[apps-compliance-2026-01-26.md](../mcp/apps-compliance-2026-01-26.md). Summary:
+[apps-compliance-2026-01-26.md](../mcp-apps-compliance-2026-01-26.md). Summary:
 
 | Criterion | FLUJO | Proof |
 | --- | --- | --- |
@@ -45,7 +45,7 @@ The requirement-by-requirement host matrix is
 ## Remaining scope
 
 These are optional in the stable spec, or not part of it, and stay as documented
-in [apps.md](../mcp/apps.md#compatibility-and-limits):
+in [apps.md](../../../features/mcp/apps.md#compatibility-and-limits):
 
 - partial tool input (`ui/notifications/tool-input-partial`, a MAY) is not sent;
   the complete input always arrives before the result;

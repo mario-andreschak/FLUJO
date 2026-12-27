@@ -1,6 +1,6 @@
 /**
  * Process node settings for how MCP tools reach the model (#1448).
- * See docs/features/mcp-scoreboard/deferred-tools.md and code-mode.md.
+ * See docs/engineering/acceptance/mcp-scoreboard/deferred-tools.md and code-mode.md.
  */
 
 /**

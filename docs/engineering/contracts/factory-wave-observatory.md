@@ -1,7 +1,7 @@
 # FACTORY teams on the page Machines
 
 The page **Machines** lists the teams at work below the machines. Teams a chat
-started ([Ultrateam](./ultrateam.md)) need no configuration: they run on FACTORY
+started ([Ultrateam](../../features/ultrateam.md)) need no configuration: they run on FACTORY
 boards inside the workspace.
 
 In the same list stand the **FACTORY teams**: FACTORY cloud-lite fleets, teams of

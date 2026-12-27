@@ -10,7 +10,7 @@ Linux, live-provider, descendant-process or independent production acceptance.
 
 ## Configure one persistent worker
 
-Use the [existing snapshot bootstrap](hot-clone-workspace.md#worker-bootstrap)
+Use the [existing snapshot bootstrap](../../features/hot-clone-workspace.md#worker-bootstrap)
 with Node 22 or later, a private worker endpoint and a persistent data volume.
 Keep the existing snapshot hash and dedicated control token, and add:
 

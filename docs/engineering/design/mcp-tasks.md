@@ -20,9 +20,9 @@ Implemented against the repository's resolved
 `@modelcontextprotocol/sdk` **1.32.2** (`dist/esm/experimental/tasks/*`), which
 provides the legacy contract; an isolated adapter also validates the newer extension. All
 unstable SDK surface is isolated in
-[`src/backend/services/mcp/tasksProtocol.ts`](../../src/backend/services/mcp/tasksProtocol.ts);
+[`src/backend/services/mcp/tasksProtocol.ts`](../../../src/backend/services/mcp/tasksProtocol.ts);
 the wire types and validators live in
-[`src/shared/types/mcp/tasks.ts`](../../src/shared/types/mcp/tasks.ts).
+[`src/shared/types/mcp/tasks.ts`](../../../src/shared/types/mcp/tasks.ts).
 
 This is the 2025-11-25 core Tasks generation. The
 [2026-07-28 Tasks extension](https://modelcontextprotocol.github.io/ext-tasks/specification/2026-07-28/tasks.html)
@@ -74,7 +74,7 @@ and advertising it would claim partial support.
    `execution.taskSupport` as `required`/`optional`. Classic servers never see
    Tasks metadata.
 2. A validated `CreateTaskResult` enters
-   [`clientTasks.ts`](../../src/backend/services/mcp/clientTasks.ts), which
+   [`clientTasks.ts`](../../../src/backend/services/mcp/clientTasks.ts), which
    persists a durable record **before** the first follow-up request.
 3. Polling uses the clamped `pollInterval`, bounded by the caller timeout, the
    abort signal, the task TTL and a bounded exponential backoff (max 5
@@ -115,14 +115,14 @@ connection identities are refused. Ownerless input after restart is cancelled
 instead of being presented to another conversation.
 
 Correlation between the two channels lives in
-[`taskInputRegistry.ts`](../../src/backend/services/mcp/taskInputRegistry.ts).
+[`taskInputRegistry.ts`](../../../src/backend/services/mcp/taskInputRegistry.ts).
 It stores **elicitation ids only** — never the prompt, the schema or the user's
 answer — and repeat submissions for the same id are ignored (idempotent).
 
 ## Durability, ownership and privacy
 
 Records live in the workspace-owned collection `db/mcp-remote-tasks/<recordId>.json`
-([`remoteTaskStore.ts`](../../src/backend/services/mcp/remoteTaskStore.ts)).
+([`remoteTaskStore.ts`](../../../src/backend/services/mcp/remoteTaskStore.ts)).
 
 - The local `recordId` is a UUID; the remote task id is just a field. **A task id
   alone never authorizes access**: lookups require the server name *and* the
@@ -144,7 +144,7 @@ Records live in the workspace-owned collection `db/mcp-remote-tasks/<recordId>.j
 ### Restart and reconnect
 
 At startup (after the MCP server sweep, so live clients exist)
-[`remoteTaskResume.ts`](../../src/backend/services/mcp/remoteTaskResume.ts)
+[`remoteTaskResume.ts`](../../../src/backend/services/mcp/remoteTaskResume.ts)
 resumes non-terminal, non-expired records **only** when the server config still
 exists and its identity fingerprint still matches. Mismatches fail closed with a
 non-secret diagnostic (`server-missing`, `identity-mismatch`); a disconnected
@@ -157,7 +157,7 @@ never stored or delivered to another conversation.
 ## Limits and settings
 
 Stored under `StorageKey.MCP_REMOTE_TASK_SETTINGS` (no secrets), defaults in
-[`taskRecords.ts`](../../src/shared/types/mcp/taskRecords.ts):
+[`taskRecords.ts`](../../../src/shared/types/mcp/taskRecords.ts):
 
 | Setting | Default | Purpose |
 | --- | --- | --- |

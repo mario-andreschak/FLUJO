@@ -217,7 +217,7 @@ keeps it until somebody chooses **Let FLUJO decide**. Always-on is set per serve
 under **Settings → Running and limits → Apps that stay ready**.
 A workspace other than the default one starts lazily at boot whatever the setting
 says, and starts like the default one the first time a person opens it
-(`workspaceToolServerStart.ts`, see [Workspaces](./workspaces.md)).
+(`workspaceToolServerStart.ts`, see [Workspaces](../../features/workspaces.md)).
 
 ## 5. Bounded conversation state
 

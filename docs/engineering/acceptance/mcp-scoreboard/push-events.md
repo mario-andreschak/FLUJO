@@ -41,7 +41,7 @@ extension, on by default in the normal automation editor.
 | Payloads are untrusted | Event content reaches the model only inside the labelled untrusted data block, also when steered into a chat | `composeTriggerPrompt` in `src/backend/services/scheduler/triggerPrompt.ts` | `__tests__/scheduler/mcpEventSteering.test.ts` |
 | Not experimental | Available to everyone in **Automations → When an app reports something**; no feature switch | `src/frontend/components/automations/start/AppEventStart.tsx` | `__tests__/scheduler/mcpEventSchedulerLifecycle.test.ts` |
 
-User guide: [docs/features/mcp-events.md](../mcp-events.md).
+User guide: [docs/features/mcp-events.md](../../../features/mcp-events.md).
 
 ## Known limits (do not change the rating)
 
