@@ -7,7 +7,7 @@ import { endStdioServersNow } from '@/backend/services/mcp/stdioProcess';
 import { armIdleToolServerSweep } from '@/backend/services/mcp/idleToolServerSweep';
 import { tidyUpWhenDiskIsShort } from '@/backend/services/storageCare';
 import { sweepUnsavedRunStores } from '@/backend/execution/flow/stepToolResults';
-import { packStatistics } from '@/backend/services/statistics';
+import { flushStatisticsEvents, packStatistics, replayStatisticsEvents } from '@/backend/services/statistics';
 import { sweepAbandonedUploads } from '@/backend/services/uploads';
 import { sweepUnfinished } from '@/backend/services/workspace/unfinishedFolders';
 import { startConversationIndex } from '@/backend/execution/flow/conversationIndex';
@@ -168,6 +168,7 @@ export function shutdownBackendServices(reason: string): Promise<void> {
       try {
         runWithWorkspace(workspace, () => stopPersonaGoalRuntime());
         await Promise.all([
+          runWithWorkspace(workspace, () => flushStatisticsEvents()),
           import('@/backend/services/mcp/appInstallations').then(({ pauseInstallations }) => runWithWorkspace(workspace, pauseInstallations)),
           runWithWorkspace(workspace, () => closeConversationSearch()),
           runWithWorkspace(workspace, () => mcpService.disconnectAll(reason)),
@@ -655,6 +656,7 @@ async function runInitialization(): Promise<void> {
 
   // Verify storage first - if this throws, callers (e.g. the route) surface it.
   await verifyStorage();
+  await replayStatisticsEvents();
   if (!isWorkerMode()) {
     await ensureDefaultFlujoAgent().catch((error) => {
       if (!(error instanceof AgentNotReadableError)) throw error;

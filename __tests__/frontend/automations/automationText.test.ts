@@ -63,7 +63,7 @@ describe('why something did not happen', () => {
     { kind: 'changed' }, { kind: 'deleted' }, { kind: 'locked' }, { kind: 'still-running' }, { kind: 'exclusive-run' }, { kind: 'condition-not-met' },
     { kind: 'condition-unanswered' }, { kind: 'condition-limit', limit: 1 }, { kind: 'chain-limit', limit: 5 }, { kind: 'person-may-not' }, { kind: 'agent-gone' },
     { kind: 'ai-signed-out' }, { kind: 'ai-limit' }, { kind: 'app-off', app: 'gmail' }, { kind: 'app-signed-out', app: 'gmail' }, { kind: 'app-refused', app: 'gmail' }, { kind: 'goes-on' }, { kind: 'tries-again' }, { kind: 'events-lost' }, { kind: 'reconnecting' },
-    { kind: 'gave-up', tries: 3 }, { kind: 'not-saved' }, { kind: 'website-status', status: 503 }, { kind: 'website-silent' },
+    { kind: 'keeps-failing', tries: 3 }, { kind: 'not-saved' }, { kind: 'website-status', status: 503 }, { kind: 'website-silent' },
   ];
 
   it.each(SUPPORTED_LOCALES.map(({ code }) => code))('every reason is a sentence of its own in %s', locale => {

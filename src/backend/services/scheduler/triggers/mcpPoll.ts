@@ -14,8 +14,8 @@ import {
   evaluateNewItems,
   evaluateOnChange,
   hashResult,
-  MAX_PENDING_DELIVERY_FAILURES,
   PollEvaluation,
+  waitForNextTry,
 } from './pollEvaluators';
 
 const log = createLogger('backend/services/scheduler/triggers/mcpPoll');
@@ -120,8 +120,11 @@ export function armMcpPoll(config: McpPollTriggerConfig, deps: McpPollDeps): Arm
       if (Object.keys(evaluation.newState).length > 0) {
         await deps.saveState(evaluation.newState);
       }
+      const wait = evaluation.pendingState && waitForNextTry(state, evaluation.pendingState);
       if (evaluation.error) {
         onError(evaluation.error, evaluation.reason);
+      } else if (wait) {
+        onError(wait.message, wait.reason);
       } else if (!evaluation.fire) {
         deps.onSuccess?.();
       } else {
@@ -154,16 +157,13 @@ export function armMcpPoll(config: McpPollTriggerConfig, deps: McpPollDeps): Arm
         // carry no pendingState — they commit their hash immediately above and
         // keep their budget-driven semantics.
         if (evaluation.pendingState) {
-          const { giveUpError } = await commitPendingAfterOutcome({
+          await commitPendingAfterOutcome({
             status,
             conditionRejected,
             pendingState: evaluation.pendingState,
             priorFailures: state.pendingFailures ?? 0,
             saveState: deps.saveState,
           });
-          if (giveUpError) {
-            onError(giveUpError, { kind: 'gave-up', tries: MAX_PENDING_DELIVERY_FAILURES });
-          }
         }
       }
     } catch (error) {
