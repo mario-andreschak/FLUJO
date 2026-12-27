@@ -1,8 +1,8 @@
 const stored = new Map<string, unknown>();
 jest.mock('@/utils/storage/backend', () => ({
+  ...jest.requireActual('@/utils/storage/backend'),
   loadItem: jest.fn(async (key: string, fallback: unknown) => structuredClone(stored.get(key) ?? fallback)),
   saveItem: jest.fn(async (key: string, value: unknown) => { stored.set(key, structuredClone(value)); }),
-  runInWriteChain: jest.requireActual('@/utils/storage/backend').runInWriteChain,
 }));
 jest.mock('@/backend/services/accounts/hostAccess', () => ({ mayStartHostProgram: jest.fn(async () => true) }));
 const updateServerConfig = jest.fn(async () => ({}));

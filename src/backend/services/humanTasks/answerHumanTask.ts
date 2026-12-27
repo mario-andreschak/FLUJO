@@ -26,9 +26,6 @@ import { refusal } from '@/shared/refusal';
 
 const log = createLogger('backend/services/humanTasks/answerHumanTask');
 
-/** Sub-flows nest at most this deep when FLUJO looks for the run that asked. */
-const MAX_CHAIN = 16;
-
 export interface HumanTaskAnswerInput {
   requestId: string;
   accept: boolean;
@@ -73,14 +70,16 @@ function ownsRequest(state: SharedState, requestId: string): boolean {
  */
 export async function findHumanTaskOwner(requestId: string, hint?: string): Promise<string | undefined> {
   let conversationId = (await getHumanTaskEntry(requestId))?.conversationId ?? hint;
-  for (let depth = 0; conversationId && depth < MAX_CHAIN; depth += 1) {
+  const visited = new Set<string>();
+  while (conversationId && !visited.has(conversationId)) {
+    visited.add(conversationId);
     const state = await loadConversationState(conversationId).catch(() => undefined);
     if (!state || ownsRequest(state, requestId)) return conversationId;
     const delegated = findDelegatedHumanTask(state, { requestId });
     if (!delegated) return conversationId;
     conversationId = delegated.conversationId;
   }
-  return conversationId;
+  return undefined;
 }
 
 function appliedRepeat(state: SharedState, conversationId: string, input: HumanTaskAnswerInput): HumanTaskAnswerResult | undefined {

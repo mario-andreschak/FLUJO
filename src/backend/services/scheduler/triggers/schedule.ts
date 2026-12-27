@@ -1,7 +1,6 @@
-import { Cron } from 'croner';
 import { ScheduleTriggerConfig, type RunRecord, type TriggerConfig, type TriggerFirePayload } from '@/shared/types/plannedExecution';
 import { intervalMsToCron, periodOf } from '@/utils/shared/cron';
-import { isInItsWeek, nextStart, nextStarts, type Timetable } from '@/utils/shared/timetable';
+import { clockOf, isInItsWeek, nextStart, nextStarts, type Timetable } from '@/utils/shared/timetable';
 import { shortTurn } from '@/utils/shortTurn';
 import { ArmedTrigger } from './types';
 
@@ -21,7 +20,7 @@ export function validateSchedule(
   try {
     // paused: never schedules a timer, just parses. Croner validates the
     // timezone lazily, so compute a next run to surface bad timezones too.
-    const job = new Cron(cron, { timezone, paused: true });
+    const job = clockOf({ cron, timezone }, { paused: true });
     job.nextRun();
     job.stop();
     return { valid: true };
@@ -107,10 +106,9 @@ export function armSchedule(
   onFire: (occurrence: Date) => void | Promise<void>
 ): ArmedTrigger {
   let due: Date | null = null;
-  const job = new Cron(
-    config.cron,
+  const job = clockOf(
+    config,
     {
-      timezone: config.timezone,
       // Don't keep the Node process alive just for schedules.
       unref: true,
     },

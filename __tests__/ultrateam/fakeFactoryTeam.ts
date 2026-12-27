@@ -22,6 +22,8 @@ export const board = {
   /** Stands in for the board's list of tasks when set: it can fail, or be held up. */
   listTasks: null as (() => Promise<unknown>) | null,
   addRefusal: null as string | null,
+  goalStatus: 'working',
+  goalRead: null as (() => Promise<void>) | null,
   /** What happens while a board call by that name runs, before it answers. */
   during: new Map<string, () => Promise<unknown>>(),
   /** Like FACTORY, a paused board takes no new members and no messages. */
@@ -37,7 +39,7 @@ export const board = {
   reset() {
     this.verify = null; this.output = {}; this.workers = [];
     this.waits.clear(); this.pending.clear(); this.listeners.length = 0; this.supervisorCalls.length = 0; this.memberCalls.length = 0;
-    this.added.length = 0; this.created.length = 0; this.tasks.length = 0; this.history.clear(); this.addRefusal = null; this.paused = false; this.opened = 0; this.listTasks = null;
+    this.added.length = 0; this.created.length = 0; this.tasks.length = 0; this.history.clear(); this.addRefusal = null; this.goalStatus = 'working'; this.goalRead = null; this.paused = false; this.opened = 0; this.listTasks = null;
     this.candidateFiles = null; this.during.clear();
   },
 };
@@ -70,7 +72,7 @@ class FakeMember {
     if (name === 'factory_pause') board.paused = true;
     if (name === 'factory_resume') board.paused = false;
     if (name === 'factory_message' && board.paused) throw new Error('Factory is paused.');
-    if (name === 'factory_workflow' && args.action === 'get') return { status: 'working', candidate: { id: 'goal-v1', summary: 'The guide.' } };
+    if (name === 'factory_workflow' && args.action === 'get') { await board.goalRead?.(); return { status: board.goalStatus, candidate: { id: 'goal-v1', summary: 'The guide.' } }; }
     if (name === 'factory_workflow' && args.action === 'list') return board.listTasks ? board.listTasks() : { tasks: board.tasks };
     if (name === 'factory_candidate_files') {
       const files = (board.candidateFiles ?? [{ path: 'guide.md', text: '# Guide\n' }]).map((file) => ({ path: file.path, bytes: Buffer.from(file.text as string) }));

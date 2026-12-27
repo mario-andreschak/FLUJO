@@ -1,4 +1,3 @@
-import { Cron } from 'croner';
 import {
   AutomationReason,
   McpPollTriggerConfig,
@@ -7,6 +6,7 @@ import {
   RunRecordStatus,
 } from '@/shared/types/plannedExecution';
 import { intervalMsToCron } from '@/utils/shared/cron';
+import { clockOf } from '@/utils/shared/timetable';
 import { createLogger } from '@/utils/logger';
 import { ArmedTrigger } from './types';
 import {
@@ -179,7 +179,7 @@ export function armMcpPoll(config: McpPollTriggerConfig, deps: McpPollDeps): Arm
     }
   };
 
-  const job = new Cron(cron, { timezone: config.timezone, unref: true }, () => void tick());
+  const job = clockOf({ cron, timezone: config.timezone }, { unref: true }, () => void tick());
   // Prime immediately so a fresh trigger has its baseline before the first tick.
   void tick();
 

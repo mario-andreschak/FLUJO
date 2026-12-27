@@ -21,6 +21,7 @@ import {
 import { describeStatisticsRun, forgetStatisticsRun } from '@/backend/services/statistics/runContext';
 import { StorageKey } from '@/shared/types/storage';
 import { saveItem } from '@/utils/storage/backend';
+import { runWithWorkspace } from '@/utils/workspace';
 import { followWorkspaceChanges } from '@/utils/workspaceChanges';
 
 describe('metadata-only statistics store', () => {
@@ -365,6 +366,35 @@ describe('metadata-only statistics store', () => {
     );
 
     await expect(readStatisticsEvents('2026-07-30')).resolves.toEqual([first, second]);
+  });
+
+  it('writes a record that can be saved once, without reading the day or a detour', async () => {
+    await appendStatisticsEvent(runStarted('earlier'));
+    const writes = jest.spyOn(fs, 'appendFile');
+    const reads = [jest.spyOn(fs, 'readFile'), jest.spyOn(fs, 'open'), jest.spyOn(fs, 'unlink')];
+    try {
+      for (const run of ['one', 'two', 'three']) recordStatisticsEvent(runStarted(run));
+      await flushStatisticsEvents();
+      expect(writes.mock.calls.map(([file]) => path.basename(String(file)))).toEqual(Array(3).fill('2026-07-30.jsonl'));
+      for (const read of reads) expect(read).not.toHaveBeenCalled();
+    } finally {
+      for (const spy of [writes, ...reads]) spy.mockRestore();
+    }
+    expect((await readStatisticsEvents('2026-07-30')).map(({ runId }) => runId)).toEqual(['earlier', 'one', 'two', 'three']);
+  });
+
+  it('drops a late record of a workspace that is gone for good, and its folder stays gone', async () => {
+    const gone = (globalThis as unknown as { __flujo_gone_workspaces: Set<string> }).__flujo_gone_workspaces;
+    await fs.rm(tempDir, { recursive: true });
+    gone.add('side');
+    try {
+      runWithWorkspace('side', () => recordStatisticsEvent(runStarted('late')));
+      await flushStatisticsEvents();
+      await expect(fs.stat(tempDir)).rejects.toMatchObject({ code: 'ENOENT' });
+      await expect(fs.stat(`${tempDir}.pending.jsonl`)).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      gone.delete('side');
+    }
   });
 
   it('spools append failures durably and replays them after a restart', async () => {
