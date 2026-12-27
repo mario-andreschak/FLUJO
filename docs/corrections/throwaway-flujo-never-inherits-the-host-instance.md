@@ -11,5 +11,10 @@ for the throwaway, because a check may send it a key next. A new variable
 through which FLUJO tells its children where its data lives belongs in
 `HOST_INSTANCE_VARIABLES`.
 
+The same holds for the person: `instanceEnv` gives the throwaway a home folder in
+its data folder and drops every variable of Claude Code, Codex and their services,
+because it found the ChatGPT and Claude sign-ins of the computer and a check could
+have used somebody's plan. `--my-sign-ins` is for a person who wants that.
+
 Enforced by:
 - `scripts/flujo-drive.test.mjs`

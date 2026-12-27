@@ -23,6 +23,7 @@ export { default as QuietButton } from './QuietButton';
 export { default as MainButton, MainThingIsElsewhere } from './MainButton';
 export { default as ButtonRow } from './ButtonRow';
 export { default as CutText } from './CutText';
+export { default as CutTextHint } from './CutTextHint';
 export { default as EmptyState } from './EmptyState';
 export { default as UndoToast } from './UndoToast';
 export type { UndoToastItem } from './undoPile';

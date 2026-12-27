@@ -16,12 +16,15 @@ jest.mock('@/frontend/contexts/TourContext', () => ({ useTour: () => mockTour })
 
 const originalFetch = global.fetch;
 const answers = jest.fn();
+const itsAgent = jest.fn();
 beforeEach(() => {
   jest.clearAllMocks();
   mockCreate.mockResolvedValue({});
   mockModels.mockResolvedValue([{ id: 'one', name: 'One', supportsTools: true }]);
   answers.mockResolvedValue({ ok: true });
-  global.fetch = answers as never;
+  itsAgent.mockReturnValue({ isDeleted: false });
+  global.fetch = ((address: string, sent?: RequestInit) => address === '/api/flow/built-in'
+    ? Promise.resolve({ ok: true, status: 200, headers: new Headers(), json: async () => itsAgent(sent?.method) }) : answers(address, sent)) as never;
   window.location.hash = '';
 });
 afterAll(() => { global.fetch = originalFetch; });
@@ -44,6 +47,16 @@ it('starts a chat with the helper of FLUJO and opens it', async () => {
     messages: [{ role: 'user', content: 'How do I add an app?' }], metadata: { conversationId: chat.id, appendMessages: 'true' },
   });
   expect(mockRouter.push).toHaveBeenCalledWith(`/chat?conversation=${chat.id}`);
+});
+
+it('offers to bring its agent back when that is deleted, and asks it then', async () => {
+  itsAgent.mockImplementation((method) => ({ isDeleted: method !== 'POST' }));
+  render(<Help />);
+  expect(await screen.findByText(/The agent FLUJO.*is deleted/)).toBeInTheDocument();
+  mockCreate.mockImplementation(async () => { expect(itsAgent).toHaveBeenLastCalledWith('POST'); });
+  await ask('How do I add an app?');
+  expect(mockRouter.push).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(/The agent FLUJO.*is deleted/)).not.toBeInTheDocument();
 });
 
 it('keeps the question when it did not get through', async () => {

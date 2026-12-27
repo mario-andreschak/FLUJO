@@ -1,8 +1,8 @@
 'use client';
 
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useStore } from 'zustand';
-import { useShallow } from 'zustand/react/shallow';
+import { shallow } from 'zustand/shallow';
 import type { McpAppFrameProps } from '@/frontend/components/Chat/McpAppFrame';
 import type { MeetingRecord } from '@/shared/types/meeting';
 import { createChatStore, type ChatStore } from '.';
@@ -26,9 +26,17 @@ export function useChatActions(): ChatStore {
   return store;
 }
 
-/** What a part shows. It is painted again only when this changes; a list or object of values is compared by its values. */
+/**
+ * What a part shows. It is painted again only when this changes; a list or object of values is compared by its values.
+ * A map of the store is another one only when something in it changed, so nobody goes through its thousands of entries.
+ */
 export function useChatStore<Value>(select: (state: ChatPageState) => Value): Value {
-  return useStore(useChatActions(), useShallow(select));
+  const shown = useRef<Value>(undefined);
+  return useStore(useChatActions(), state => {
+    const value = select(state);
+    if (value instanceof Map || !shallow(shown.current, value)) shown.current = value;
+    return shown.current as Value;
+  });
 }
 
 /** What works beside the talk of this chat. Several parts that show it cost one reading. */

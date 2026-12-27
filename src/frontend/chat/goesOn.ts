@@ -27,11 +27,11 @@ export function chatsThatAsk(state: ChatPageState): Matter[] {
 }
 
 /** The chats of the whole list that are so, whatever it shows now. */
-const chatsThat = (are: (row: Row) => boolean) => ({ rows }: ChatPageState): Row[] => [...rows.values()].filter(are).sort(compareChats);
+const chatsThat = (are: (row: Row) => boolean) => ({ onTop }: ChatPageState): Row[] => [...onTop.values()].filter(are).sort(compareChats);
 export const chatsThatFailed = chatsThat(hasFailed);
 export const chatsThatWork = chatsThat(works);
 
-const isAny = (state: ChatPageState, are: (row: Row) => boolean): boolean => openMatters(state).length > 0 || [...state.rows.values()].some(are);
+const isAny = (state: ChatPageState, are: (row: Row) => boolean): boolean => openMatters(state).length > 0 || [...state.onTop.values()].some(are);
 /** Something waits for the person, so Start gives it all the room it has. */
 export const hasSomethingToAnswer = (state: ChatPageState): boolean => isAny(state, hasFailed);
 /** Whether Start has something to show of the chats. */

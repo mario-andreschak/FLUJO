@@ -111,9 +111,10 @@ export let chatsBecome: (chats: readonly ConversationListItem[], areChatsKnown?:
 function chatsAre(chats: readonly ConversationListItem[], areKnown: boolean) {
   const store = createChatStore();
   const begin = store.getState();
-  const stateOf = (rows: readonly ConversationListItem[], isKnown: boolean) => (
-    { ...begin, rows: new Map(rows.map((chat) => [chat.id, chat])), list: { ...begin.list, loaded: isKnown }, mattersLoaded: isKnown }
-  );
+  const stateOf = (all: readonly ConversationListItem[], isKnown: boolean) => {
+    const rows = new Map(all.map((chat) => [chat.id, chat]));
+    return { ...begin, rows, onTop: rows, list: { ...begin.list, loaded: isKnown }, mattersLoaded: isKnown };
+  };
   const played = createStore(() => stateOf(chats, areKnown));
   chatsBecome = (next, isKnown = true) => act(() => played.setState(stateOf(next, isKnown)));
   return { ...store, ...played, start: () => () => undefined };

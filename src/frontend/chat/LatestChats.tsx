@@ -32,7 +32,7 @@ export function LatestChats({ onOpenChat }: { onOpenChat: (chatId: string) => vo
   const i18n = useI18n();
   const { t } = i18n;
   const today = useStartOfToday();
-  const isLoaded = useChatStore(({ list }) => list.loaded);
+  const isLoaded = useChatStore(({ list }) => list.loaded && !list.isReading);
   const rows = useChatStore(state => state.rows);
   const latest = latestOf(rows.values());
   if (isLoaded && !latest.length) return <Typography color="textSecondary" align="center">{t('chat.start.noChatsYet')}</Typography>;
