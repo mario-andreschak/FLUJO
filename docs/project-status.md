@@ -1,59 +1,19 @@
-# Project status and release channels
+# What works today
 
-This page describes capability maturity and release limits. A package version or a passing source check does not establish acceptance of a published artifact.
+FLUJO gives you one place to talk with an AI, make the work reusable, let it start by itself and use it on more than one computer. Your work stays on the computer that runs FLUJO unless an AI, app or linked machine needs part of it.
 
-| Capability | Status | Evidence and limits |
-| --- | --- | --- |
-| Model connections, interactive chat, visual agents | Available | Credentials, quotas, model compatibility, and tools remain external dependencies |
-| Natural-language flow generation | Available | Generated flows require review and validation before use |
-| MCP tools/resources/prompts/Apps | Available | Local servers execute on the host; remote servers receive request data |
-| Workspaces and portable workers | Available | Logical isolation is not multi-user auth; snapshots can contain credentials |
-| Automations (list, day, map) | Available | Server must be running; failures and approvals may need owner attention; the day shows what is planned, the last runs what really ran |
-| Agents with memory and their own goals | Experimental | Short tests and controlled acceptance do not prove indefinite unattended operation |
-| Meetings | Available | What comes out is a discussion, not checked work; no long real-model runs are recorded |
-| Shared or team use (several users on one FLUJO) | Not supported | One owner per installation; multi-user ownership and team isolation are deferred ([#212](https://github.com/mario-andreschak/FLUJO/issues/212)) |
-| Conversation-scoped MCP Skills / experimental generator | Opt-in | Feature/server configuration determines availability |
+| What you use | What is true today |
+| --- | --- |
+| Chats | You can type first. If no AI can answer yet, your message stays while you connect one. Questions, forms and approvals wait for you. |
+| AI models and apps | Cloud plans, keys, local models and apps can be connected and tested. Their provider, account and connection still have to work. |
+| Agents | An agent can be a simple list or a map. Agents with memory keep their work, tasks and memories; you can pause or stop their goals. |
+| Automations | They start at a time you choose or when something happens. FLUJO must be running. Every run is a chat you can open. |
+| Work after a restart | Work that can safely continue goes on. If nobody can know whether an action already happened, FLUJO waits for you instead of doing it twice. |
+| Several computers | Linked FLUJO computers can run work for each other and keep selected AIs, apps, agents and settings in step. Keys move only after you agree. |
+| Several people | An administrator can turn on sign-in. People can have private workspaces or share a team workspace with owner, member or viewer access. |
+| Other programs | OpenAI-compatible, Anthropic-compatible and MCP addresses let other programs use FLUJO. The in-app reference covers the most-used addresses; the route list covers every source handler. |
+| World and voice | World is a screen for speaking with FLUJO. Speech, browser support and the AI you choose determine what it can do. |
 
-The development source contains an opt-in [owner API bearer policy](security/owner-access-v1.md), [browser login/session/logout](security/owner-browser-session-v1.md), and [first-owner pairing](security/first-owner-pairing-v1.md). Pairing requires a configured literal loopback origin and a private local capability. Unconfigured legacy localhost access remains anonymous; Network/Public startup requires an active owner policy. Worker startup retains its separate bearer requirement. Browser sessions and logical workspaces do not provide multi-user ownership or team isolation.
+FLUJO does not promise that an AI will finish a job correctly. Read its answer, check changed files and keep approval questions on for actions you want to review. A discussion is not checked work, and a short test does not prove that weeks of work will need no attention.
 
-The app's stdio transports call the [MCP container integration](security/mcp-isolation-integration-v1.md) for approved isolated profiles. Protected host launches require separate trusted-host consent; legacy unconfigured localhost installations retain direct host execution. The container path requires a preinstalled immutable image and a trusted local Linux Docker daemon, and fails closed without host fallback. Protected profiles refuse in-app source installation/build; native compatibility installers run on the host with a scoped environment. Host servers retain the owner's host privileges. The [execution profile support matrix](security/mcp-execution-profiles.md) identifies tested source behavior and unsupported platform/install modes. Complete transport/service coverage, installed-client migration and independent security acceptance remain separate release requirements; these source integrations do not establish an accepted shared/public release.
-
-## Release identity
-
-The package version identifies a published release only when installed from that release. A source checkout on `main` can be ahead of the latest tag while retaining its package version. Record `git rev-parse HEAD` and `git status --short` when reporting source-build problems. Include install method, operating system, and relevant error; omit credentials and private prompts.
-
-The npm package uses versioned releases. Windows bootstrappers built from the current source pin the release tag and commit; earlier published installers can still follow moving `main`. Shell/source installs use the development branch unless explicitly configured otherwise. Stable detached installs upgrade through a newer versioned installer, while clean development checkouts support fast-forward updates. Read the release notes before upgrading and back up workspace data before changing versions.
-
-## Validation and acceptance
-
-During development, use local typecheck and lint, plus a non-container application
-build before committing. Full CI, security scanners, broader regression suites
-and installed-artifact acceptance belong to release preflight or an explicit
-owner request. Inspect current workflow activation and merge enforcement using
-the [verification guide](engineering-verification.md).
-
-Release acceptance must bind results to an exact source revision and distributed
-artifact. It must cover the declared operating systems and installation methods,
-security boundaries, recovery and rollback, human operation and any required
-elapsed live-provider checks. Source fixtures and short simulations do not
-establish unattended reliability or shared/public deployment support.
-
-Keep run records and operator ledgers outside the public repository. Historical
-regression checks read their fixed inputs from Git history; the default
-`scripts/validate-scorecard.mjs` command checks that historical baseline and
-cannot qualify a current release. Its schema and all acceptance assertions remain
-maintained under `scripts/`. Pass a current external ledger when assessing a new
-candidate.
-
-The maintained [scorecard foundation contract](quality/scorecard-foundation.md)
-defines the nine dimensions, three deployment profiles and numeric targets for
-future measurements under the fully automated development policy. Its checker
-can initialize a clean-source external evidence collection without inventing
-distribution identities, measured passes or independent grades. Foundation
-development checks do not replace release acceptance or external reassessment.
-The [scorecard status](quality/scorecard-status.md) page lists, per row, what is
-delivered, what is still missing and which issue owns it.
-
-Open issues are tracked in [GitHub](https://github.com/mario-andreschak/FLUJO/issues).
-Release notes belong in [CHANGELOG.md](../CHANGELOG.md), including migration
-requirements, known regressions and experimental limits.
+The current package version identifies a published release only when you install that release. A source copy can be newer while keeping the same version number. See [newer versions](start-here/new-versions.md), [privacy and costs](start-here/privacy.md), and [engineering release evidence](engineering/release-status-and-evidence.md).
