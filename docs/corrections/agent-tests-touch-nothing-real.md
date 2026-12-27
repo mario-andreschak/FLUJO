@@ -8,6 +8,7 @@ test. A person, a signal and other agents are stood in for, and the evidence say
 An empty plan, a busy AI or a restart leaves the test waiting with every answer kept. It only asks a
 person when a real tool may have run in a try that did not end: no try with a real tool is repeated by
 itself. An AI that thinks for long is waited for like in a chat: a silence never breaks off a question that is paid for.
+Only a comparison of agents (`/api/harness/comparisons`, no page uses it) still stops a case that went quiet, see `watchQuiet`.
 An example the agent fails on is
 left out instead of ending the test. Next to a better version stands how many
 new examples it was checked on and in how many other requests it can still be worse.
