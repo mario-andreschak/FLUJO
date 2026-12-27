@@ -9,6 +9,7 @@ import { createChat } from '@/backend/execution/flow/chatSetup/createChat';
 import { chatsInList, rowMaker } from '@/backend/execution/flow/conversationList';
 import { loadConversationMarks } from '@/backend/execution/flow/conversationMarks';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
+import { appendAsOne } from '@/backend/execution/flow/conversationLog';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { saveBetweenRuns } from '@/backend/execution/flow/conversationChange';
 import { closeConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
@@ -122,6 +123,19 @@ it('counts the answers of a message that was asked again apart from its versions
   await chats.ask('pie-d', 'Bake bread');
   expect(await chatsWith(answersToMessage, 'pie-c', 'Bake a cake')).toEqual([]);
   expect(await chatsWith(versionsOfMessage, 'pie-d', 'Bake bread')).toEqual(['pie-b', 'pie-c', 'pie-d']);
+});
+
+it('carries the files of the earlier answer into the new answer when the same question is asked again', async () => {
+  await begin('answer-files', 'Change a file');
+  await appendAsOne((await loadConversationState('answer-files'))!, [{
+    type: 'files:changed', files: [{ path: 'a.ts', file: '/work/a.ts', status: 'M', call: 7 }],
+  }]);
+  const body = { messageId: await messageIn('answer-files', 'Change a file'), corrects: true, again: true, id: 'answer-files-b' };
+  expect((await FORK(makeLocalRequest({ body }), at('answer-files'))).status).toBe(201);
+  await chats.ask('answer-files-b', 'Change a file');
+
+  const repeated = (await loadConversationState('answer-files-b'))!.messages.find(message => message.content === 'Change a file')!;
+  expect(repeated.answerAgainFiles).toEqual([{ path: 'a.ts', file: '/work/a.ts', status: 'M', call: 7 }]);
 });
 
 async function goBackBefore(chat: string, words: string) {

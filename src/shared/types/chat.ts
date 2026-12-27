@@ -163,6 +163,9 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
   /** Shown only: the files the steps of this message changed. */
   changedFiles?: ChangedFileInTalk[];
 
+  /** Display-only: files that the earlier answer changed before the person asked for another answer. */
+  answerAgainFiles?: ChangedFileInTalk[];
+
   /** Saved chats only: the chat still shows this message, but the AI is no longer given it. */
   outOfContext?: true;
 

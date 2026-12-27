@@ -683,6 +683,22 @@ describe('what is finished', () => {
     expect(onShow).toHaveBeenCalledWith({ kind: 'files' });
   });
 
+  it('says that an earlier answer left its files changed, and takes them back without asking', async () => {
+    const back = jest.spyOn(chatService, 'bringFilesBack').mockResolvedValue({ id: 9, files: [{ path: '/work/a.ts', shown: 'a.ts', outcome: 'back' }] });
+    const { server } = await openTalk([
+      asks('1', 'Try this again', { answerAgainFiles: [{ path: 'a.ts', file: '/work/a.ts', status: 'M', call: 7 }] }),
+      answers('2', 'A new answer'),
+    ]);
+    expect(screen.getByText('The files changed by the earlier answer are still changed.')).toBeTruthy();
+    await click('Undo');
+    expect(back).toHaveBeenLastCalledWith('chat', undefined, [7]);
+    server.event('chat', { type: 'files:back', files: ['/work/a.ts'], calls: [7], by: 9 });
+    await wait();
+    expect(screen.getByText('The files changed by the earlier answer were taken back.')).toBeTruthy();
+    await click('Redo');
+    expect(back).toHaveBeenLastCalledWith('chat', undefined, [9]);
+  });
+
   it('takes everything back that a turn changed, and that back in turn', async () => {
     const back = jest.spyOn(chatService, 'bringFilesBack').mockResolvedValue({ id: 9, files: [{ path: '/work/a.ts', shown: 'a.ts', outcome: 'back' }, { path: '/work/b.ts', shown: 'b.ts', outcome: 'stays' }] });
     const { server } = await openTalk([asks('1'), answers('2', 'Done', { changedFiles: ['a.ts', 'b.ts'].map((path, call) => ({ path, file: `/work/${path}`, status: 'M', call })) })]);

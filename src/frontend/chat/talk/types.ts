@@ -2,7 +2,7 @@ import type { ReactNode, Ref } from 'react';
 import type { ShownWork } from '@/frontend/hooks/useShownWork';
 import type { FleetRunInfo } from '@/shared/fleetModels';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { TurnFile } from '@/shared/types/earlierFiles';
+import type { ChangedFileInTalk, TurnFile } from '@/shared/types/earlierFiles';
 import type { MeetingNews } from '@/shared/types/meeting';
 import type {
   ChatRun, ChatVersion, Matter, MessagePage, SeenMessage, SetupChange, StepLine,
@@ -36,6 +36,8 @@ export type TalkSlot =
   /** A question, a form, an approval or a decision, for example after an error. */
   | { kind: 'matter'; id: string; matter: Matter }
   | { kind: 'files'; id: string; files: readonly TurnFile[]; saved: readonly SavedFile[] }
+  /** Files left changed by an answer that the person asked for again. */
+  | { kind: 'answer-again-files'; id: string; files: readonly ChangedFileInTalk[] }
   | { kind: 'workflow'; id: string; step: TalkStep }
   | { kind: 'team'; id: string; teamId: string }
   /** Another machine answered, `since` its first message in this turn. */
