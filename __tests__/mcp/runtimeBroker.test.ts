@@ -360,6 +360,7 @@ describe('MCP App sidecar runtime broker', () => {
         res.end();
         return;
       }
+      res.setHeader('content-type', 'text/plain');
       res.end(req.url);
     });
     servers.push(target);

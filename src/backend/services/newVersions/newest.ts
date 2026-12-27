@@ -49,9 +49,12 @@ async function askRegistry(): Promise<string> {
   }
 }
 
+/** The version names the folder it is fetched into. */
+const VERSION = /^\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/m;
+
 async function newestPackage(): Promise<NewestVersion | undefined> {
   const answer = await askRegistry();
-  const version = /^\d+\.\d+\.\d+\S*$/m.exec(answer)?.[0];
+  const version = VERSION.exec(answer)?.[0];
   if (!version) throw new RenewalFailure('notReady', answer);
   if (compareVersions(version, runningVersion().version) <= 0) return undefined;
   return { version, notes: await releaseNotes(version) };
