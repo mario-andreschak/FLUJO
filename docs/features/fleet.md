@@ -1266,6 +1266,8 @@ step). `ROUTE_MISMATCH` (502) means another machine answered at an address;
 `PROGRAM_MISSING` (424) means a program FLUJO needs (tailscale, cloudflared) is
 not on this computer, with how to install it. `APP_PROGRAM_MISSING` (424)
 means the machine a copied app went to has no program the app starts with.
+`APP_OFF_THERE` (404) means an app used from another machine is switched off or
+deleted there.
 
 ## Provider rules followed
 

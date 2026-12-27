@@ -46,6 +46,7 @@ export const PROBLEM_KEYS: Record<FleetErrorCode, { message: TranslationKey; act
   ROUTE_MISMATCH: { message: 'fleet.problemCode.ROUTE_MISMATCH', action: 'fleet.problemCode.ROUTE_MISMATCH.action' },
   PROGRAM_MISSING: { message: 'fleet.problemCode.PROGRAM_MISSING', action: 'fleet.problemCode.PROGRAM_MISSING.action' },
   APP_PROGRAM_MISSING: { message: 'fleet.problemCode.APP_PROGRAM_MISSING', action: 'fleet.problemCode.APP_PROGRAM_MISSING.action' },
+  APP_OFF_THERE: { message: 'fleet.problemCode.APP_OFF_THERE', action: 'fleet.problemCode.APP_OFF_THERE.action' },
   KEY_STAYS: { message: 'fleet.problemCode.KEY_STAYS', action: 'fleet.problemCode.KEY_STAYS.action' },
   IMAGE_NOT_PUBLISHED: { message: 'fleet.problemCode.IMAGE_NOT_PUBLISHED', action: 'fleet.problemCode.IMAGE_NOT_PUBLISHED.action' },
   KEY_STORE_LOCKED: { message: 'fleet.problemCode.KEY_STORE_LOCKED', action: 'fleet.problemCode.KEY_STORE_LOCKED.action' },
