@@ -13,6 +13,7 @@ import { gateAccountRequest } from '@/backend/services/accounts/requestAccess';
 import { checkFleetPrincipal } from '@/backend/services/fleet/internalAuth';
 import { checkFleetRelayRequest } from '@/backend/services/fleet/relayTokens';
 import { isFleetProtocolPath } from '@/backend/services/fleet/wire';
+import { compatibilityMethodError } from '@/app/v1/_errors';
 
 /**
  * Fail-closed localhost / DNS-rebinding origin guard for `/api/*` and `/v1/*`
@@ -94,7 +95,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     if (unauthorized) return new NextResponse(unauthorized.body, {
       status: unauthorized.status, headers: unauthorized.headers,
     });
-    return NextResponse.next();
+    return compatibilityMethodError(request) ?? NextResponse.next();
   }
 
   // Fleet protocol routes (#1883) are reached by linked machines from anywhere
@@ -120,7 +121,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   if (fleet.kind === 'refused') return new NextResponse(fleet.response.body, {
     status: fleet.response.status, headers: fleet.response.headers,
   });
-  if (fleet.kind === 'fleet') return NextResponse.next();
+  if (fleet.kind === 'fleet') return compatibilityMethodError(request) ?? NextResponse.next();
 
   // A model or tool server that "use here" made (#1884) calls this FLUJO's own
   // fleet relay over loopback with its relay token; the token is its only
@@ -129,7 +130,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   if (relay.kind === 'refused') return new NextResponse(relay.response.body, {
     status: relay.response.status, headers: relay.response.headers,
   });
-  if (relay.kind === 'relay') return NextResponse.next();
+  if (relay.kind === 'relay') return compatibilityMethodError(request) ?? NextResponse.next();
 
   // Multi-user mode (opt-in, #574): people's own accounts replace the owner
   // policy. While it is off the gate answers `off` and nothing below changes.
@@ -143,6 +144,9 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   if (ownerDenied) return new NextResponse(ownerDenied.body, {
     status: ownerDenied.status, headers: ownerDenied.headers,
   });
+
+  const methodError = compatibilityMethodError(request);
+  if (methodError) return methodError;
 
   // The private BFF may differ from this host. Only exact voice routes with a
   // strict workspace-bound voice principal and explicitly approved Origin pass.
