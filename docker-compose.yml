@@ -13,7 +13,7 @@ services:
     # FLUJO saves and closes its tools before it ends. Docker's own 10 seconds would cut that short.
     stop_grace_period: 30s
     # The first port and FLUJO_PORT_ON_THIS_COMPUTER belong together: 127.0.0.1 lets only this computer in, and the setting
-    # tells FLUJO so. When you open the port to others, delete the setting.
+    # tells FLUJO so. When you open the port to others, make the setting empty: "".
     ports:
       - "127.0.0.1:4200:4200"
       # MCP Apps transport for isolated `<originKey>.localhost` browser origins.

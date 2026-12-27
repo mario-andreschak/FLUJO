@@ -1081,7 +1081,7 @@ export type FleetTeamChange = (typeof FLEET_TEAM_CHANGES)[number];
 
 /**
  * A change to a team on a linked machine. `message` needs `text` and can name a task (`taskId`); `add-task` names the
- * builder in `name` and says what to do in `text`; `change-task` changes the task `taskId`: what to do (`text`), what
+ * builder in `name`, says what to do in `text`, and may carry a stable `operationId` for a retry; `change-task` changes the task `taskId`: what to do (`text`), what
  * counts as done (`acceptance`), who has it (`name`, null for nobody) or whether it is taken back (`takenBack`); `stop-member` names the member in `member`;
  * `add-member` sends the new builder as `member`; `set-member`, `replace-member` and `retire-member` name it in `name`.
  * `model`, `effort`, `machineId` and `instructions` are as `PATCH /api/ultrateam/[teamId]` takes them (null clears).
@@ -1089,6 +1089,7 @@ export type FleetTeamChange = (typeof FLEET_TEAM_CHANGES)[number];
 export interface FleetTeamChangeRequest {
   action: FleetTeamChange;
   text?: string;
+  operationId?: string;
   taskId?: string;
   acceptance?: string;
   takenBack?: boolean;

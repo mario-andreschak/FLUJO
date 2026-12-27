@@ -80,8 +80,10 @@ with error -32009. The same network, sign-in and workspace-lock settings as for 
 - Tasks and conversations belong to the caller that started them: a linked machine, a
   signed-in person, an access key, or else this computer. Another caller that guesses an id
   finds nothing.
-- A finished task never changes again and is kept for 7 days. A task that was running when
-  FLUJO restarted is reported as failed, with that reason, so nobody waits for it forever.
+- A finished task never changes again. Older finished tasks are packed instead of deleted, so
+  sending the same task id again returns its saved result. After a restart, a task whose answer
+  was already saved in its conversation recovers that answer. A task that was still running is
+  reported as failed, with that reason, so nobody waits for it forever.
 - A message may contain text, data and files: pictures (PNG, JPEG, WebP, GIF), PDF, sound (MP3,
   WAV) and text files. The file itself has to be in the message; FLUJO does not fetch it from an
   address. Another kind is refused with error -32005, which names the kinds FLUJO takes.

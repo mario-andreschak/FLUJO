@@ -1342,15 +1342,15 @@ export class StandInDevice {
       },
       takeLeftDrafts: () => [...this.left].flatMap(([from, left]) => from !== page && this.left.delete(from) ? [left] : []),
       readFile: id => later(() => this.files.get(id)),
-      putUnsent: (message, draftOf, files) => later(() => {
+      putUnsent: (message, from, files) => later(() => {
         this.unsent.set(message.clientId, copy(message));
         for (const { id } of message.files ?? []) {
           const blob = files?.get(id);
           if (blob && !this.files.has(id)) this.files.set(id, blob);
         }
-        if (draftOf === undefined) return;
-        dropDraft(draftOf, message.createdAt);
-        tell({ draft: { chat: draftOf, text: '', files: [], updatedAt: message.createdAt } });
+        if (!from) return;
+        dropDraft(from.chat, from.updatedAt);
+        tell({ draft: { ...from, text: '', files: [] } });
       }),
       dropUnsent: clientId => later(() => {
         dropUnsent(clientId);

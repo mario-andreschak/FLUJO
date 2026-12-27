@@ -43,6 +43,8 @@ export interface A2ACallOptions {
 const SILENCE_BEFORE_ASKING_MS = 60_000;
 const CANCEL_ANSWER_WAIT_MS = 5_000;
 const TRIES_BEFORE_ANOTHER_TAKES_OVER = 5;
+/** An agent that already took the work may be at it while its line is gone: only a long silence gives the work to another. */
+const SILENCE_BEFORE_ACCEPTED_WORK_MOVES_MS = 60 * 60_000;
 const TASK_NOT_FOUND = -32001;
 export const METHOD_NOT_FOUND = -32601;
 const INTERNAL_RPC_ERROR = -32603;
@@ -151,6 +153,7 @@ class A2AConversationTurn {
   private readonly artifacts = new Map<string, string>();
   private readonly artifactFiles = new Map<string, A2AFile[]>();
   private failures = 0;
+  private silentSince = 0;
   private announced = false;
 
   constructor(private readonly url: URL, private readonly options: A2ACallOptions, task: Partial<A2ATaskRef> = {}) {
@@ -246,7 +249,11 @@ class A2AConversationTurn {
   /** A short hiccup shows nothing; from the second failure in a row the person sees that FLUJO keeps trying. */
   private async failedToReach(error: A2ACallError): Promise<void> {
     this.failures += 1;
-    if (this.options.waitUntilReachable === false && this.failures > TRIES_BEFORE_ANOTHER_TAKES_OVER) throw error;
+    if (this.failures === 1) this.silentSince = Date.now();
+    const isSilentForLong = this.task.taskId
+      ? Date.now() - this.silentSince >= SILENCE_BEFORE_ACCEPTED_WORK_MOVES_MS
+      : this.failures > TRIES_BEFORE_ANOTHER_TAKES_OVER;
+    if (isSilentForLong && this.options.waitUntilReachable === false) throw error;
     if (this.failures === 2) this.options.onReachable?.(false);
     await this.pause(tryAgainMs(this.failures));
   }

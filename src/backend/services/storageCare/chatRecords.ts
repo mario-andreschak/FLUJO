@@ -28,9 +28,11 @@ export async function deleteChatRecords(chats: ReadonlySet<string>): Promise<Set
       log.warn('Could not remove a record of a deleted chat; it is tried again', { conversationId, error });
     }
   };
+  const { deleteUltrateamsOfChat } = await import('@/backend/services/ultrateam');
   for (const conversationId of chats) {
     await remove(conversationId, () => deleteRunResources(conversationId));
     await remove(conversationId, () => deleteMeeting(conversationId));
+    await remove(conversationId, () => deleteUltrateamsOfChat(conversationId));
     await remove(conversationId, () => forgetFilesOfChat(conversationId));
   }
   for (const work of await openPersonaWork()) {

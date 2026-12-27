@@ -32,9 +32,6 @@ import { syncHumanTaskEntry, updateHumanTaskEntry } from './humanTaskIndex';
 
 const log = createLogger('backend/services/humanTasks/continueHumanTask');
 
-/** Sub-flows nest at most this deep when FLUJO looks for the run that waits. */
-const MAX_CHAIN = 16;
-
 type Refusal = Extract<HumanDecisionResult, { kind: 'refused' }>;
 
 export type HumanTaskContinuation =
@@ -112,22 +109,25 @@ async function waitingParentOf(state: SharedState | undefined, conversationId: s
  */
 export async function waitingRootOf(conversationId: string): Promise<string> {
   let current = conversationId;
-  for (let depth = 0; depth < MAX_CHAIN; depth += 1) {
+  const visited = new Set([current]);
+  for (;;) {
     const parent = await waitingParentOf(await loadConversationState(current).catch(() => undefined), current);
-    if (!parent?.conversationId) break;
+    if (!parent?.conversationId || visited.has(parent.conversationId)) return current;
     current = parent.conversationId;
+    visited.add(current);
   }
-  return current;
 }
 
 /** Whether a waiting child, or one of its own children, has something to go on with. */
-async function childCanGoOn(conversationId: string, depth = 0): Promise<boolean> {
+async function childCanGoOn(conversationId: string, visited: ReadonlySet<string> = new Set()): Promise<boolean> {
+  if (visited.has(conversationId)) return false;
   const child = await loadConversationState(conversationId).catch(() => undefined);
   if (!child || child.status !== 'awaiting_tool_approval') return true;
   if (child.humanTask) return Boolean(child.humanTask.decision);
   const nested = [...new Set(delegatedHumanTasks(child).map((task) => task.conversationId))];
-  if (nested.length === 0 || depth >= MAX_CHAIN) return true;
-  for (const id of nested) if (await childCanGoOn(id, depth + 1)) return true;
+  if (nested.length === 0) return true;
+  const path = new Set(visited).add(conversationId);
+  for (const id of nested) if (await childCanGoOn(id, path)) return true;
   return false;
 }
 

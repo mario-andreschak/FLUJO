@@ -20,10 +20,9 @@ const log = createLogger('backend/services/humanTasks/dropHumanTask');
 
 type WaitingChild = { conversationId: string };
 
-/** Sub-flows nest at most this deep. */
-const MAX_CHAIN = 16;
-
-async function dropChild(conversationId: string, message: string, depth: number): Promise<void> {
+async function dropChild(conversationId: string, message: string, visited: Set<string>): Promise<void> {
+  if (visited.has(conversationId)) return;
+  visited.add(conversationId);
   const nested = await withConversationExecutionLock(conversationId, async (): Promise<WaitingChild[]> => {
     const state = await loadConversationState(conversationId);
     if (!state || state.status !== 'awaiting_tool_approval') return [];
@@ -49,13 +48,12 @@ async function dropChild(conversationId: string, message: string, depth: number)
     if (repaired.length) await appendRawForState(state, repaired.map((entry) => ({ type: 'message', message: entry })));
     return [...children, ...asking];
   });
-  if (depth >= MAX_CHAIN) return;
-  for (const id of new Set(nested.map((task) => task.conversationId))) await dropChild(id, message, depth + 1);
+  for (const id of new Set(nested.map((task) => task.conversationId))) await dropChild(id, message, visited);
 }
 
 /** Stop a run that waits for a person, with its sub-flows' steps (an MCP task was cancelled). */
 export async function endWaitingRun(conversationId: string, message: string): Promise<void> {
-  await dropChild(conversationId, message, 0);
+  await dropChild(conversationId, message, new Set());
 }
 
 /**
@@ -68,7 +66,7 @@ export function dropWaitingChildSteps(waits: readonly WaitingChild[], message: s
   const run = bindToCurrentWorkspace(async () => {
     for (const id of ids) {
       try {
-        await dropChild(id, message, 0);
+        await dropChild(id, message, new Set());
       } catch (error) {
         log.warn('Could not end a sub-flow step; its deadline ends it', { conversationId: id, error });
       }

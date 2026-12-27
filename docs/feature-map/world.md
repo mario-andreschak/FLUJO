@@ -7,7 +7,7 @@ The World is a full-screen, playful front door to FLUJO. An animated companion g
 ## Sub-features
 
 - `world-welcome`: the companion with the heading "What shall we do today?", ready to work with the AI that answers new chats, or "A world waiting to wake." while no AI is connected.
-- `world-connect`: "Find my AI", or the name of the AI in "Options" to take another one for the World alone, opens the "Connect your AI" dialog: it scans this machine ("Looking for connections…"), lists choices plus "More AI options", and tests the chosen one with "Connect and verify"; "Search again" rescans.
+- `world-connect`: "Find my AI", or the name of the AI in "Options" to take another one for the World alone, opens the "Connect your AI" dialog: it scans this machine ("Looking for connections…"), lists choices plus "More AI options", and tests the chosen one with "Connect and verify"; "Search again" rescans. When a newly saved connection does not work, corrected values are saved to that same connection and can be checked again.
 - `world-composer`: a text box labelled "Talk to me or write here…", "Send", and a microphone button "Talk" (only when voice is available); "Stop work" while it works; "See details" opens the conversation.
 - `world-talk`: after "Talk", speech, answers and the conversation may have any length. Long speech becomes one message, a long answer goes on when the AI reaches its limit or loses its connection, and "Mute voice" or speaking ends it at any time. An interrupted answer is remembered as far as it was heard.
 - `world-map`: "Explore my world" toggles the map with the landmarks "Headwater Springs", "Connector Harbor", "Flowwright Workshop", "Homes", "The Lockworks", "Gathering place", "Riverside Market", "Archive" and "Control House".

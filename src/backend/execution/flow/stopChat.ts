@@ -1,4 +1,4 @@
-import { cancelPersonaFlowDispatch } from '@/backend/services/enduringAgents/personaDispatcher';
+import { cancelPersonaFlowDispatch, PersonaFlowDispatchTimeoutError } from '@/backend/services/enduringAgents/personaDispatcher';
 import { clearPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
 import { clearPendingQuestions } from '@/backend/services/questionRegistry';
 import { createLogger } from '@/utils/logger';
@@ -9,7 +9,7 @@ import { loadConversationFile } from './conversationFiles';
 import { FlowExecutor } from './FlowExecutor';
 import { isAnsweredByPersona } from './personaConversationOwnership';
 import { clearSteeringInbox } from './steeringInbox';
-import { endStandingPersonaRun, isUnderWay, stopConversationRun } from './stopConversationRun';
+import { endStandingPersonaRun, isUnderWay, stopConversationRun, STOPPING_HOLDS_ANSWER_MS } from './stopConversationRun';
 import { clearPendingApprovals } from './toolApprovalRegistry';
 import { cancelAllToolCalls } from './toolCancelRegistry';
 import type { SharedState } from './types';
@@ -87,18 +87,27 @@ export async function stopChat(conversationId: string, requestId: string): Promi
       ...work,
       conversationId,
       reason: 'Execution was cancelled by the user.',
-    }, { waitForCompletion: true });
-    cancelled.catch(error => log.warn(`Could not end the Activity of chat ${conversationId}.`, error));
+    }, { waitForCompletion: true, timeoutMs: STOPPING_HOLDS_ANSWER_MS });
     const isWorking = () => isConversationExecutionLocked(conversationId);
-    const dispatch = isWorking() ? await cancelled : undefined;
-    if (!isWorking()) await endStandingPersonaRun(conversationId, work.activityId);
-    if (!dispatch) return processed;
-    return { status: dispatch.state === 'cancelled' ? 200 : 202, body: {
-      success: true,
-      message: 'Cancellation request processed.',
-      dispatch_id: dispatch.id,
-      dispatch_state: dispatch.state,
-    } };
+    if (!isWorking()) {
+      void cancelled.catch(error => log.warn(`Could not end the Activity of chat ${conversationId}.`, error));
+      await endStandingPersonaRun(conversationId, work.activityId);
+      return processed;
+    }
+    try {
+      const dispatch = await cancelled;
+      if (!isWorking()) await endStandingPersonaRun(conversationId, work.activityId);
+      return { status: dispatch.state === 'cancelled' ? 200 : 202, body: {
+        success: true,
+        message: 'Cancellation request processed.',
+        dispatch_id: dispatch.id,
+        dispatch_state: dispatch.state,
+      } };
+    } catch (error) {
+      if (!(error instanceof PersonaFlowDispatchTimeoutError)) throw error;
+      if (!isWorking()) await endStandingPersonaRun(conversationId, work.activityId);
+      return { ...processed, status: 202 };
+    }
   }
 
   // A meeting stop already revoked this participant's mutation authority.

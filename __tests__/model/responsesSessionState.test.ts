@@ -42,6 +42,14 @@ it('rejects an intact checkpoint with an unknown or input-only output discrimina
   }
 });
 
+it('sends an answer that read the clock along with the next request', () => {
+  const output = [
+    { type: 'clock_call', id: 'clock-1', call_id: 'call-1' },
+    { type: 'clock_call_output', id: 'clock-2', call_id: 'call-1', output: '2026-12-27T10:00:00Z' },
+  ];
+  expect(responsesReplayInput(output)?.map(({ type }) => type)).toEqual(['clock_call', 'clock_call_output']);
+});
+
 it('normalizes SDK-only fields on a separate replay copy without changing opaque values', () => {
   const output = [
     { type: 'compaction', id: 'compact-ñ', encrypted_content: 'EXACT\nOPAQUE', created_by: 'provider-provenance' },

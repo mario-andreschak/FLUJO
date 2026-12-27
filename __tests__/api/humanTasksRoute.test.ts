@@ -11,6 +11,11 @@ import path from 'node:path';
 import type { Flow, FlowNode } from '@/shared/types/flow';
 
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => null }));
+const mockLoadConversationState = jest.fn();
+jest.mock('@/backend/execution/flow/loadConversationState', () => {
+  const actual = jest.requireActual('@/backend/execution/flow/loadConversationState');
+  return { ...actual, loadConversationState: (...args: unknown[]) => mockLoadConversationState(...args) };
+});
 const assertLocalRequestMock = jest.fn((): Response | null => null);
 jest.mock('@/utils/http/localRequest', () => ({
   assertLocalRequest: (...args: unknown[]) => assertLocalRequestMock(...(args as [])),
@@ -32,10 +37,18 @@ import { runFlow } from '@/backend/execution/flow/runFlow';
 import { GET as list } from '@/app/api/human-tasks/route';
 import { GET as read, POST as answer } from '@/app/api/human-tasks/[requestId]/route';
 import { parseHumanTaskCall } from '@/utils/shared/humanStep';
-import { getHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex';
+import {
+  FINISHED_RETENTION_MS,
+  getHumanTaskEntry,
+  pruneHumanTaskEntries,
+} from '@/backend/services/humanTasks/humanTaskIndex';
 import { saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import { waitUntil } from '../helpers/waitFor';
+
+const realLoadConversationState = jest.requireActual<typeof import('@/backend/execution/flow/loadConversationState')>(
+  '@/backend/execution/flow/loadConversationState',
+).loadConversationState;
 
 jest.setTimeout(30_000);
 
@@ -60,6 +73,19 @@ function reviewFlow(id: string): Flow {
       { id: 'c', source: 'review', target: 'send', data: { edgeType: 'standard' } },
       { id: 'd', source: 'send', target: 'end', data: { edgeType: 'standard' } },
     ],
+  } as unknown as Flow;
+}
+
+function manyReviewFlow(id: string): Flow {
+  const reviews = Array.from({ length: 21 }, (_item, index) => node(`review-${index}`, 'human', {
+    mode: 'approval', title: `Check ${index + 1}`, prompt: `Approve item ${index + 1}.`,
+  }));
+  const nodes = [node('start', 'start'), ...reviews, node('end', 'finish')];
+  return {
+    id, name: id, nodes,
+    edges: nodes.slice(0, -1).map((current, index) => ({
+      id: `edge-${index}`, source: current.id, target: nodes[index + 1].id, data: { edgeType: 'standard' },
+    })),
   } as unknown as Flow;
 }
 
@@ -88,6 +114,7 @@ describe('/api/human-tasks', () => {
     FlowExecutor.clearFlowCache();
     FlowExecutor.conversationStates.clear();
     assertLocalRequestMock.mockReset().mockReturnValue(null);
+    mockLoadConversationState.mockReset().mockImplementation(realLoadConversationState);
   });
 
   afterEach(async () => {
@@ -150,6 +177,47 @@ describe('/api/human-tasks', () => {
     expect(after).toMatchObject({ status: 'applied', receipt: { decisionId: body.receipt.decisionId, outcome: 'submitted' } });
   });
 
+  it('returns the oldest receipt after more than 20 answers, seven-day cleanup, and restart', async () => {
+    const conversationId = 'many-answers';
+    const started = await runFlow({
+      conversationId, flowDefinition: manyReviewFlow(conversationId), prompt: 'Go.',
+      source: 'api', mode: 'conversation', flujo: true, userTurn: true,
+    });
+    let view = parseHumanTaskCall(started.pendingToolCalls![0])!;
+    const first = view;
+    let firstDecisionId = '';
+    for (let index = 0; index < 21; index += 1) {
+      await waitUntil(async () => (await getHumanTaskEntry(view.requestId))?.status === 'waiting', {
+        waitingFor: `Human step ${index + 1} to be saved`,
+      });
+      const response = await post(view.requestId, {
+        action: 'approve', digest: view.digest, idempotencyKey: `tap-${index}`, conversationId,
+      });
+      const body = await response.json();
+      expect([200, 202]).toContain(response.status);
+      if (index === 0) firstDecisionId = body.receipt.decisionId;
+      if (index < 20) {
+        await waitUntil(() => {
+          const next = FlowExecutor.conversationStates.get(conversationId)?.humanTask;
+          return next !== undefined && next.requestId !== view.requestId;
+        }, { waitingFor: `Human step ${index + 2}` });
+        view = FlowExecutor.conversationStates.get(conversationId)!.humanTask!;
+      }
+    }
+    expect(await runEnded(conversationId)).toBe('completed');
+    expect(FlowExecutor.conversationStates.get(conversationId)?.humanTaskLog).toHaveLength(21);
+    expect(FlowExecutor.conversationStates.get(conversationId)?.humanTaskLog?.[0]?.requestId).toBe(first.requestId);
+
+    await pruneHumanTaskEntries(new Date(Date.now() + FINISHED_RETENTION_MS + 1));
+    expect(await getHumanTaskEntry(first.requestId)).toBeNull();
+    FlowExecutor.clearFlowCache();
+    FlowExecutor.conversationStates.clear();
+
+    const repeated = await post(first.requestId, { action: 'approve', digest: first.digest, idempotencyKey: 'tap-0', conversationId });
+    expect(repeated.status).toBe(200);
+    expect(await repeated.json()).toMatchObject({ status: 'applied', repeat: true, receipt: { decisionId: firstDecisionId } });
+  });
+
   it('refuses an answer without the digest, and a wrong one, and keeps waiting', async () => {
     const view = await waitingStep('refused');
 
@@ -175,6 +243,23 @@ describe('/api/human-tasks', () => {
 
     expect((await post(view.requestId, { action: 'decline' })).status).toBe(403);
     expect((await open(view.requestId)).status).toBe(403);
+  });
+
+  it('keeps a waiting step in the list after a momentary chat read error', async () => {
+    const view = await waitingStep('unreadable');
+    FlowExecutor.conversationStates.clear();
+    const readError = Object.assign(new Error('storage is busy'), { code: 'EBUSY' });
+    mockLoadConversationState.mockImplementationOnce(async (_conversationId: string, options?: { throwOnReadError?: boolean }) => {
+      if (options?.throwOnReadError) throw readError;
+      return undefined;
+    });
+
+    expect(await (await list(new Request('http://localhost/api/human-tasks') as never)).json()).toEqual({ tasks: [] });
+    expect(await getHumanTaskEntry(view.requestId)).toMatchObject({ status: 'waiting' });
+
+    expect(await (await list(new Request('http://localhost/api/human-tasks') as never)).json()).toMatchObject({
+      tasks: [expect.objectContaining({ requestId: view.requestId, status: 'waiting' })],
+    });
   });
 
   it('stops listing a step whose run ended, and remembers it as cancelled', async () => {

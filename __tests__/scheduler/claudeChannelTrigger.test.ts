@@ -75,9 +75,13 @@ describe('parseClaudeChannelNotification', () => {
     ['no params', undefined],
     ['no content', { meta: {} }],
     ['content that is not text', { content: 42 }],
-    ['an oversized message', { content: 'x'.repeat(256 * 1024 + 1) }],
   ])('drops %s', (_name, params) => {
     expect(parseClaudeChannelNotification('chat', params)).toBeNull();
+  });
+
+  it('keeps a message larger than the former fixed byte limit', () => {
+    const content = 'x'.repeat(256 * 1024 + 1);
+    expect(parseClaudeChannelNotification('chat', { content })?.content).toHaveLength(content.length);
   });
 });
 
@@ -285,6 +289,17 @@ describe('deliverClaudeChannelEvents', () => {
       { content: 'message 2', meta: { message_id: '2' }, receivedAt: new Date(NOW).toISOString() },
     ]);
     expect(getState().seenIds).toEqual(['channel:1', 'channel:2']);
+  });
+
+  it('queues and delivers a channel message larger than the former byte limit', async () => {
+    const content = 'x'.repeat(256 * 1024 + 1);
+    const inbound = parseClaudeChannelNotification('chat', { content, meta: { message_id: 'large' } }, () => NOW)!;
+    const { scheduler, deps } = setup();
+
+    await expect(deliverClaudeChannelEvents(deps, 'exec-c', [inbound])).resolves.toBe('accepted');
+
+    const payload = (scheduler.queueFire.mock.calls[0] as unknown[])[1] as { context: { messages: Array<{ content: string }> } };
+    expect(payload.context.messages[0].content).toHaveLength(content.length);
   });
 
   it('runs a repeated message id only once, sharing the webhook dedup', async () => {

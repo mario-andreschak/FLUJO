@@ -27,9 +27,6 @@ import { humanAnswerFromForm, humanElicitationForm, humanInputKey } from '@/util
 import { runOfOwnerScope } from './ownerScope';
 import { ServerTaskError, type ServerTaskContinuations, type ServerTaskContinuationView } from './serverTasks';
 
-/** Sub-flows nest at most this deep. */
-const MAX_CHAIN = 16;
-
 interface WaitingStep {
   /** The conversation that asked; it may be a sub-flow of the run the task follows. */
   conversationId: string;
@@ -37,14 +34,19 @@ interface WaitingStep {
 }
 
 /** The Human steps a saved run waits for, its own and those of its sub-flows. */
-async function waitingSteps(conversationId: string, state?: SharedState, depth = 0): Promise<WaitingStep[]> {
+async function waitingSteps(
+  conversationId: string,
+  state?: SharedState,
+  visited: ReadonlySet<string> = new Set(),
+): Promise<WaitingStep[]> {
+  if (visited.has(conversationId)) return [];
   const current = state ?? await loadConversationState(conversationId).catch(() => undefined);
   if (!current || current.status !== 'awaiting_tool_approval') return [];
   const own = current.humanTask && !current.humanTask.decision ? [{ conversationId, task: current.humanTask }] : [];
-  if (depth >= MAX_CHAIN) return own;
   const nested: WaitingStep[] = [];
+  const path = new Set(visited).add(conversationId);
   for (const child of new Set(delegatedHumanTasks(current).map((task) => task.conversationId))) {
-    nested.push(...await waitingSteps(child, undefined, depth + 1));
+    nested.push(...await waitingSteps(child, undefined, path));
   }
   return [...own, ...nested];
 }

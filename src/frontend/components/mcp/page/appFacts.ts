@@ -15,7 +15,7 @@ export type AppState = {
 } & (
   | { kind: 'works' | 'sleeps' | 'starting' | 'off' | 'startUnknown' | 'noAddress' }
   /** Without a step it waits until others are finished. */
-  | { kind: 'installing'; step?: AppInstallation['step'] }
+  | { kind: 'installing'; step?: AppInstallation['step']; isInUse?: boolean }
   | { kind: 'notInstalled'; isUpdate: boolean; hasFailed: boolean; isGone?: boolean; needsFile?: boolean }
   | { kind: 'signIn'; isAgain: boolean }
   | { kind: 'needsValues'; names: string[] }
@@ -24,7 +24,7 @@ export type AppState = {
 /** Nothing is said about an app FLUJO has not asked yet. */
 export function stateOf(app: AppConfig, status: AppStatus | undefined, isStarting: boolean): AppState | undefined {
   const installation = status?.installation;
-  if (installation && isInstalling(installation)) return { kind: 'installing', step: installation.state === 'waiting' ? undefined : installation.step };
+  if (installation && isInstalling(installation)) return { kind: 'installing', step: installation.state === 'waiting' ? undefined : installation.step, isInUse: installation.isInUse };
   if (installation?.needsInstall) {
     const { kind, state, isGone, needsFile } = installation;
     return { kind: 'notInstalled', isUpdate: kind === 'update', hasFailed: state === 'failed', isGone, needsFile };
