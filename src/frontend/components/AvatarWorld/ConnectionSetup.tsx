@@ -58,8 +58,9 @@ export default function ConnectionSetup({ onClose, onVerified, onOther }: { onCl
           });
           const value = await saved.json().catch(() => null);
           if (!saved.ok) throw new RequestError(value, saved.status);
-          id = typeof value?.id === 'string' ? value.id : model.id;
-          savedDraft.current = { signature, id };
+          const savedModelId = typeof value?.id === 'string' ? value.id : model.id;
+          id = savedModelId;
+          savedDraft.current = { signature, id: savedModelId };
         }
       }
       const response = await fetch('/api/avatar/work-model', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ modelId: id }) });

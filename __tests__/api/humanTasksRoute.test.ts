@@ -185,7 +185,7 @@ describe('/api/human-tasks', () => {
       if (index < 20) {
         await waitUntil(() => {
           const next = FlowExecutor.conversationStates.get(conversationId)?.humanTask;
-          return next?.requestId !== view.requestId ? next : undefined;
+          return next !== undefined && next.requestId !== view.requestId;
         }, { waitingFor: `Human step ${index + 2}` });
         view = FlowExecutor.conversationStates.get(conversationId)!.humanTask!;
       }
