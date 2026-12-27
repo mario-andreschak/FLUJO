@@ -10,7 +10,7 @@ jest.mock('flujo-factory/team', () => jest.requireActual('../ultrateam/fakeFacto
 jest.mock('@/backend/execution/meeting', () => ({
   meetingEngine: {
     create: jest.fn(), createConsult: jest.fn(), addParticipant: jest.fn(), start: jest.fn(), resume: jest.fn(),
-    promoteConsultToMeeting: jest.fn(), commissionTeam: jest.fn(), messageParticipants: jest.fn(),
+    promoteConsultToMeeting: jest.fn(), commissionTeam: jest.fn(), messageParticipants: jest.fn(), worksForSomebodyElse: () => false,
   },
 }));
 jest.mock('@/backend/services/meetings/store', () => ({
