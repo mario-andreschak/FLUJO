@@ -228,8 +228,13 @@ describe('what stays to be seen when the work is folded', () => {
   });
 
   it('is the answer also when the agent only put its things away afterwards', () => {
-    expect(seen([asks('1'), calls('2', 'a'), results('3', 'a'), answers('4'), calls('5', 'b', 'todo'), calls('6', 'c', 'handoff_to_finish')]))
+    expect(seen([asks('1'), calls('2', 'a'), results('3', 'a'), answers('4'), calls('5', 'b', 'todo'), calls('6', 'c', 'handoff_to_finish_node')]))
       .toEqual(['4']);
+  });
+
+  it('keeps an ordinary handoff from an older chat whose result did not name the next step', () => {
+    const [turn] = turnsIn([asks('1'), calls('2', 'a', 'handoff_to_review'), results('3', 'a', 'Work passed on')]);
+    expect(stepsOf(turn).map(({ toolName }) => toolName)).toEqual(['handoff_to_review']);
   });
 
   it('is the last thing it said when it was stopped at work, and every picture', () => {

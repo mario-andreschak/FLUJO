@@ -215,7 +215,7 @@ function createWork(run: ChatRun | undefined, done: number) {
     step.state = refusalIn(text) || isStoppedCallText(text) ? 'stopped' : isFailedToolResult(message) ? 'failed' : 'done';
     if (isHandoffToolName(step.toolName)) {
       step.goesTo = stepIn(message);
-      if (!step.goesTo) { take(step); return; }
+      if (!step.goesTo && /^handoff_to_finish(?:_node)?$/.test(step.toolName)) { take(step); return; }
     }
     if (isHelperCall(step)) step.helpers = helpersIn(message);
     const answered = answeredIn(message, step);
