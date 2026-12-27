@@ -120,8 +120,8 @@ export const STAGES = [
       await save(page, 'shot', path.join(notes.evidence, 'team-tasks-give.png'), log);
       await visible(view.getByRole('group', { name: 'Give to…' }).getByRole('button', { name: TEAM.builders[1] })).click({ timeout: WAIT });
       await ownerIs(TEAM.builders[1]);
-      const given = visible(page.getByText(`${TEAM.builders[1]} has it now: ${ADDED.changed}`));
-      await visible(given.locator('..').getByRole('button', { name: 'Undo' })).click({ timeout: WAIT });
+      const given = page.locator('[aria-live] > *').filter({ hasText: `${TEAM.builders[1]} has it now: ${ADDED.changed}` });
+      await visible(given.getByRole('button', { name: 'Undo' })).click({ timeout: WAIT });
       await ownerIs(TEAM.builders[0]);
       await visible(view.getByRole('button', { name: new RegExp(`^${ADDED.changed}`) })).click({ timeout: WAIT });
       await visible(view.getByRole('button', { name: 'Changes', exact: true })).click({ timeout: WAIT });
