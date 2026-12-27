@@ -14,6 +14,8 @@ interface Rested {
   id: string;
   message: string;
   still?: ReactNode;
+  /** What was switched off. */
+  off?: readonly string[];
   undo: () => void;
 }
 
@@ -35,9 +37,19 @@ export function useRest(
     say({
       message: tp('automations.page.isOff', on.length, { name: on[0].execution.name }),
       still: stillWorks(on),
+      off: theirs,
       undo: () => void change(theirs, { enabled: true }),
     });
     await change(theirs, { enabled: false });
+  };
+
+  /** Once all of them are on again, nothing is left to take back. */
+  const switchOn = (ids: readonly string[]) => {
+    setRested(all => all.flatMap(one => {
+      const off = one.off?.filter(id => !ids.includes(id));
+      return off?.length === 0 ? [] : [{ ...one, off }];
+    }));
+    return change(ids, { enabled: true });
   };
 
   const pause: Pause = (execution, until) => {
@@ -59,5 +71,5 @@ export function useRest(
     message: <>{message} {still}</>,
     onUndo: () => { dismiss(id); undo(); },
   }));
-  return { switchOff, pause, toasts, dismiss };
+  return { switchOff, switchOn, pause, toasts, dismiss };
 }
