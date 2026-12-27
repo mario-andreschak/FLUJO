@@ -19,6 +19,7 @@ import { keepForUndo } from './interruptedRun';
 import { openPersonaWork, type OpenPersonaWork } from './openPersonaWork';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { isUnderWay, stopConversationRun, STOPPING_HOLDS_ANSWER_MS } from './stopConversationRun';
+import { listUltrateams } from '@/backend/services/ultrateam/teamStore';
 import type { SharedState } from './types';
 
 const log = createLogger('backend/execution/flow/deleteConversations');
@@ -50,6 +51,15 @@ async function endPersonaWork(chats: ReadonlySet<string>): Promise<void> {
     putPersonaFlowDispatchAside(dispatch)
       .catch(error => log.warn(`Could not end the work of an agent with memory in chat ${dispatch.conversationId} before it is deleted.`, error))
   )));
+}
+
+async function endTeamWork(chats: ReadonlySet<string>): Promise<void> {
+  const teamChats = new Set((await listUltrateams(({ open, conversationId }) => open && chats.has(conversationId)))
+    .map(({ conversationId }) => conversationId));
+  if (teamChats.size === 0) return;
+  const { holdTeamsOfDeletedChat } = await import('@/backend/services/ultrateam');
+  await Promise.all([...teamChats].map(id => holdTeamsOfDeletedChat(id)
+    .catch(error => log.warn(`Could not pause a team of deleted chat ${id}; the team sweep tries again.`, error))));
 }
 
 /** Each chat is saved as it stands, and never again after that, so that "Undo" finds what it had written and asked. */
@@ -175,6 +185,7 @@ async function deleteNow(
   const stopped = Promise.all([
     stopWork(family, atWork),
     endPersonaWork(gone),
+    endTeamWork(gone),
     forgetWaitingResponsesOf(gone),
     forgetPermissionsOf(gone).catch(error => log.warn('What was allowed for deleted chats could not be taken back.', error)),
   ]).finally(atRest.resolve);

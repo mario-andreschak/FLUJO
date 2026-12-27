@@ -382,6 +382,22 @@ describe('a team whose meeting is stopped right after it was continued', () => {
     return { id, teamId };
   }
 
+  it('goes on in the next sweep when Continue could not resume it yet', async () => {
+    const { id, teamId } = await continuedMeeting();
+    await meetingEngine.resume(id);
+    await meetingEngine.runToCompletion(id);
+    await mutateUltrateam(teamId, (team) => ({
+      ...team,
+      status: 'paused',
+      pausedBy: 'chat-stopped',
+    }));
+
+    await sweepUltrateams();
+
+    expect((await loadUltrateam(teamId))!.status).toBe('working');
+    expect(board.paused).toBe(false);
+  });
+
   it('stays paused when Stop comes before the team was resumed', async () => {
     const { id, teamId } = await continuedMeeting();
     const start = meetingEngine.start.bind(meetingEngine);

@@ -11,6 +11,7 @@
  * today's local-only behaviour.
  */
 import http from 'node:http';
+import { freePort } from '../helpers/freePort';
 
 type SandboxModule = typeof import('@/backend/mcpApps/sandboxServer');
 
@@ -64,18 +65,6 @@ function loadSandboxModule(env: Record<string, string | undefined>): SandboxModu
   });
   startedModules.push(mod);
   return mod;
-}
-
-async function freePort(): Promise<number> {
-  const server = http.createServer();
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', resolve);
-  });
-  const address = server.address();
-  const port = typeof address === 'object' && address ? address.port : 0;
-  await new Promise<void>(resolve => server.close(() => resolve()));
-  return port;
 }
 
 interface Reply { status: number; headers: http.IncomingHttpHeaders; body: string }

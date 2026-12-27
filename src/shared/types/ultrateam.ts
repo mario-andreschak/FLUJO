@@ -154,7 +154,7 @@ export interface UltrateamView {
   status: UltrateamViewStatus;
   /** Where it works, `null` for no folder. An older machine does not say it. */
   folder?: { path: string; name: string; branch?: string } | null;
-  pausedBy?: 'person' | 'chat-stopped';
+  pausedBy?: 'person' | 'chat-stopped' | 'chat-deleted';
   createdAt: number;
   finishedAt?: number;
   result?: string;
@@ -232,7 +232,7 @@ export type UltrateamAction =
   | { action: 'stop' }
   | { action: 'stop-member'; member: string }
   | { action: 'message'; text: string; taskId?: string }
-  | { action: 'add-task'; name: string; text: string }
+  | { action: 'add-task'; name: string; text: string; operationId?: string }
   | { action: 'change-task'; taskId: string; text?: string; acceptance?: string; name?: string | null; takenBack?: boolean }
   | { action: 'add-member'; member: UltrateamMemberInput }
   | { action: 'set-member'; name: string; model?: string | null; effort?: string | null; machineId?: string | null; instructions?: string | null }
