@@ -419,6 +419,7 @@ function selfLoopModel() {
     const final = `The marker says ${result}.`;
     input.onModelDelta?.({ messageId: 'stream_self_answer', contentDelta: final });
     const now = Date.now();
+    input.onTranscriptMessage?.({ id: 'stream_self_answer', role: 'assistant', content: final, timestamp: now });
     return {
       ...answer({ role: 'assistant', content: final, refusal: null }, 'stop', 'stream_self_answer'),
       transcript: [
@@ -444,6 +445,7 @@ it('streams the rest of a self-orchestrated step after the app\'s result without
     { role: 'tool', tool_call_id: call.id, content: 'RECEIPT-15' }], true, { flow: 'self-loop-flow' })).text());
   expect(second.map(chunk => chunk.choices?.[0]?.delta?.content ?? '').join('')).toBe('The marker says RECEIPT-15.');
   expect(second.at(-1).choices[0].finish_reason).toBe('stop');
+  expect(second.findLast(chunk => chunk.usage)?.usage).toMatchObject({ prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 });
   expect(self.calls).toHaveLength(1);
 });
 
