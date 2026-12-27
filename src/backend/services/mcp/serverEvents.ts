@@ -22,10 +22,6 @@ export const MCP_EVENTS_CLIENT_META = {
   'io.modelcontextprotocol/clientCapabilities': { extensions: { [MCP_EVENTS_EXTENSION]: {} } },
 };
 
-/** Enough for any real server; stops a server that keeps handing out cursors. */
-const MAX_LIST_PAGES = 20;
-
-
 const McpEventDescriptorSchema = z.object({
   name: z.string(),
   description: z.string().optional(),
@@ -204,13 +200,15 @@ const descriptorCache = new WeakMap<object, Map<string, McpEventDescriptor>>();
 export async function listMcpEvents(client: Client): Promise<McpEventDescriptor[]> {
   const events: McpEventDescriptor[] = [];
   let cursor: string | undefined;
-  for (let page = 0; page < MAX_LIST_PAGES; page++) {
+  const seenCursors = new Set<string>();
+  while (true) {
     const result = await client.request({
       method: 'events/list',
       params: { ...(cursor ? { cursor } : {}), _meta: MCP_EVENTS_CLIENT_META },
     } as never, ListResultSchema) as z.infer<typeof ListResultSchema>;
     events.push(...result.events.filter(event => eventHeaderDeclarations(event.inputSchema) !== null));
-    if (!result.nextCursor) break;
+    if (!result.nextCursor || seenCursors.has(result.nextCursor)) break;
+    seenCursors.add(result.nextCursor);
     cursor = result.nextCursor;
   }
   descriptorCache.set(client, new Map(events.map(event => [event.name, event])));

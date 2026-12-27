@@ -85,7 +85,6 @@ export const DEFAULT_HUMAN_OUTPUT_VARIABLE = 'review';
 const UNNAMED_HUMAN_TIMEOUT_MINUTES = 7 * 24 * 60;
 export const MIN_HUMAN_TIMEOUT_MINUTES = 1;
 export const MAX_HUMAN_TIMEOUT_MINUTES = 365 * 24 * 60;
-export const MAX_HUMAN_FIELDS = 20;
 export const MAX_HUMAN_OPTIONS = 50;
 /** Content to review and an edited value are bounded like a Static capture. */
 export const MAX_HUMAN_TEXT_CHARS = 65_536;
@@ -199,7 +198,6 @@ export function humanStepIssues(properties: HumanStepProperties | undefined | nu
     if (!Array.isArray(fields) || fields.length === 0) {
       add('human-missing-fields', 'An input step needs at least one question.');
     } else {
-      if (fields.length > MAX_HUMAN_FIELDS) add('human-too-many-fields', `Ask at most ${MAX_HUMAN_FIELDS} questions.`);
       const names = new Set<string>();
       for (const field of fields) {
         const label = typeof field?.name === 'string' ? field.name : '?';

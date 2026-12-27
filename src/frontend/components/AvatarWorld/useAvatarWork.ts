@@ -46,13 +46,13 @@ function projectMessages(messages: Conversation['messages']): WorldMessage[] {
       }
     }
     if (message.disabled) return [];
-    if (message.role === 'assistant') pendingActions = pendingActions.concat(extractAskFlujoToolActions([message])).slice(0, 20);
+    if (message.role === 'assistant') pendingActions = pendingActions.concat(extractAskFlujoToolActions([message]));
     if (!root || !['user', 'assistant'].includes(message.role)) return [];
     const parsed = parseAskFlujoResponse(raw);
     const text = message.role === 'user' ? parsed.text.match(/<user-request>([\s\S]*?)<\/user-request>\s*$/)?.[1]?.trim() ?? parsed.text : parsed.text;
     if (!text && (message.role !== 'assistant' || !parsed.actions.length)) return [];
     const actions = message.role === 'assistant'
-      ? [...new Map(pendingActions.concat(parsed.actions).map(action => [JSON.stringify(action), action])).values()].slice(0, 20)
+      ? [...new Map(pendingActions.concat(parsed.actions).map(action => [JSON.stringify(action), action])).values()]
       : [];
     if (message.role === 'assistant') pendingActions = [];
     return [{ id: message.id || crypto.randomUUID(), role: message.role as 'user' | 'assistant', text,

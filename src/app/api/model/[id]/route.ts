@@ -13,6 +13,8 @@ import { isRecord } from '@/shared/utils/records';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { deletedHeaders } from '@/shared/types/trash';
 import { refusal, refusalOf } from '@/shared/refusal';
+import { itemRevision } from '@/backend/services/sharedItems/kinds';
+import { CURRENT_REVISION_HEADER } from '@/shared/sharedItems';
 
 const log = createLogger('app/api/model/[id]/route');
 
@@ -89,13 +91,16 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
         headers: { 'Content-Type': 'application/json' },
       });
     }
+    let revision: string | undefined;
     if (editor) {
-      await recordChange(editor, { kind: 'model', itemId: id, action: 'saved', before, after: await loadSharedItem('model', id) });
+      const after = await loadSharedItem('model', id);
+      await recordChange(editor, { kind: 'model', itemId: id, action: 'saved', before, after });
+      if (after) revision = itemRevision('model', after);
     }
 
     return new Response(JSON.stringify(result.model), {
       status: 200,
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(revision ? { [CURRENT_REVISION_HEADER]: revision } : {}) },
     });
   } catch (error) {
     log.error('Error handling PUT request', error);
