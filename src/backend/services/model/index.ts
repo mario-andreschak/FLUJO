@@ -58,7 +58,7 @@ import { MediaModelToolsError } from './adapters/openrouterMediaAdapter';
 import { ClientToolTurnReleasedError } from './clientTools/clientToolTurns';
 import { withModelCatalogEdit, type DeletedModel } from './catalogAdmission';
 import { modelApiName, withModelApiName } from '@/shared/types/model/apiName';
-import { loadStoredModels } from './storedModels';
+import { loadStoredModels, withKeysWhereNoneIsNeeded } from './storedModels';
 import { v4 as uuidv4 } from 'uuid';
 import { noteItemSave, sameContent } from '@/backend/services/fleet/machineChanges';
 import { newRecordId } from '@/shared/recordId';
@@ -150,7 +150,7 @@ class ModelService {
     try {
       const { models, healed } = await loadStoredModels();
       if (healed > 0) void this.saveHealedModelIds();
-      return models;
+      return withKeysWhereNoneIsNeeded(models);
     } catch (error) {
       log.warn('loadModels: Failed to load models:', error);
       return [];

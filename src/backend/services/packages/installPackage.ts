@@ -100,6 +100,7 @@ import {
   type PackageLeaving,
 } from './uninstallUsage';
 import type { Model } from '@/shared/types/model';
+import { needsNoKey } from '@/shared/types/model/connection';
 import { keyDestinationNames } from '@/shared/types/model/keyDestination';
 import type { ModelAdapter, ModelProvider } from '@/shared/types/model/provider';
 import type { Flow } from '@/shared/types/flow';
@@ -2215,7 +2216,7 @@ async function installModel(
     const secretName = model.apiKeyRef.secret;
     if (secretProvided(secretName)) {
       apiKey = secrets[secretName];
-    } else if (secretRequired(secretName)) {
+    } else if (secretRequired(secretName) && !needsNoKey(modelProgram(model) as Model)) {
       waits = { note: `Needs its key (${secretName}) before an agent can use it.`, needs: [secretName] };
     }
   }

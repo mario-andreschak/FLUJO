@@ -3,7 +3,7 @@ import type { Model } from '@/shared/types/model';
 import type { ModelChanges } from '@/shared/types/model/changes';
 import { sameKeyDestination, type KeyDestination } from '@/shared/types/model/keyDestination';
 import { PROVIDER_PROFILES, getProviderProfile, resolveModelAdapter, supportsLocalModelAuth } from '@/shared/types/model/provider';
-import { connectionOf } from '@/shared/types/model/connection';
+import { ANY_KEY, needsNoKey } from '@/shared/types/model/connection';
 
 type ConnectionFields = Pick<Model, 'provider' | 'adapter' | 'baseUrl' | 'azureApiVersion' | 'name'>;
 
@@ -71,8 +71,7 @@ export function keyOf(draft: ConnectionDraft, saved: Model): DraftKey {
   const value = draft.key ?? savedKey;
   const goesTo = draft.key === undefined ? (savedKey ? saved : undefined) : draft.keyFor;
   const belongsTo = goesTo && !sameKeyDestination(goesTo, draft) ? goesTo : undefined;
-  const place = connectionOf({ ...saved, ...draft, ApiKey: '' });
-  const isNotUsed = ['here', 'ownServer', 'cloud'].includes(place.kind);
+  const isNotUsed = needsNoKey({ ...saved, ...draft, ApiKey: '' });
   return {
     value: belongsTo ? '' : value,
     belongsTo,
@@ -118,7 +117,7 @@ export function changesOf(draft: ConnectionDraft, saved: Model): ModelChanges {
     ...(passedOnTo || (saved.passedOnTo && fields.length > 0) ? { passedOnTo: passedOnTo ?? null } : {}),
     ...Object.fromEntries(fields.map(field => [field, draft[field]])),
     ...(hasNewKey || needsNone ? {
-      ApiKey: needsNone ? 'ollama' : key.value,
+      ApiKey: needsNone ? ANY_KEY : key.value,
       ...(draft.keyFor && !key.belongsTo ? { keyChosenHere: true } : {}),
     } : {}),
   };
