@@ -247,26 +247,23 @@ describe('webhook route', () => {
     expect((await response.json()).accepted).toBe(true);
   });
 
-  it('validates delivery headers only for Persona targets and preserves legacy randomness', async () => {
-    const oversized = 'x'.repeat(513);
-    getMock.mockResolvedValueOnce(execution({ personaId: 'persona_webhook' }));
-    expect((await call({
-      headers: { 'x-flujo-token': 'secret-token', 'idempotency-key': oversized },
-    })).status).toBe(400);
-    expect(queueFireMock).not.toHaveBeenCalled();
-
-    getMock.mockResolvedValue(execution());
-    const legacyRequest = {
-      headers: { 'x-flujo-token': 'secret-token', 'idempotency-key': oversized },
+  it('deduplicates ordinary Flow webhooks by their trusted retry header', async () => {
+    const request = {
+      headers: { 'x-flujo-token': 'secret-token', 'idempotency-key': 'provider-delivery-ordinary' },
     };
-    const first = await call(legacyRequest);
-    const second = await call(legacyRequest);
-    expect(first.status).toBe(202);
-    expect(second.status).toBe(202);
+    const first = await call(request);
+    const second = await call(request);
     const firstBody = await first.json();
     const secondBody = await second.json();
-    expect(firstBody.runId).not.toBe(secondBody.runId);
-    expect(queueFireMock.mock.calls[0][1]).not.toHaveProperty('deliveryId');
-    expect(queueFireMock.mock.calls[0][1].context.receivedAt).toBeTruthy();
+
+    expect(firstBody.runId).toBe(secondBody.runId);
+    expect(firstBody.runId).toMatch(/^delivery-[a-f0-9]{48}$/);
+    expect(queueFireMock.mock.calls[0][1]).toEqual(queueFireMock.mock.calls[1][1]);
+    expect(queueFireMock.mock.calls[0][1].deliveryId).toMatch(/^webhook-[a-f0-9]{64}$/);
+    expect(queueFireMock.mock.calls[0][1].context).not.toHaveProperty('receivedAt');
+
+    expect((await call({
+      headers: { 'x-flujo-token': 'secret-token', 'idempotency-key': 'x'.repeat(513) },
+    })).status).toBe(400);
   });
 });
