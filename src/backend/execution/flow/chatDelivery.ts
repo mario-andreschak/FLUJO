@@ -159,9 +159,10 @@ const takesMessages = (chat: string, state: SharedState): boolean =>
   state.status === 'running' && !state.isCancelled && chatRunOf(chat) !== undefined;
 
 /** A run that works already has its skills, and works with the rights of who began it. */
-function needsWorkOfItsOwn({ skills, appContexts, linkedMachine }: WaitingMessage, state: SharedState): boolean {
+function needsWorkOfItsOwn({ skills, appContexts, linkedMachine, sentBy }: WaitingMessage, state: SharedState): boolean {
   const machine = limitedMachine(linkedMachine);
-  return Boolean(skills?.length) || appContexts !== undefined || (machine !== undefined && machine !== state.linkedMachine);
+  return Boolean(skills?.length) || appContexts !== undefined || sentBy !== state.startedBy
+    || (machine !== undefined && machine !== state.linkedMachine);
 }
 
 const partOfMeeting = ({ clientId, text, files, to }: WaitingMessage) => ({ id: clientId, content: text, files, to: to?.id });

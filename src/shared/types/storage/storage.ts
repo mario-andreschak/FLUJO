@@ -35,6 +35,8 @@ export enum StorageKey {
   ENCRYPTION_KEY = 'encryption_key',
   MCP_SERVERS = 'mcp_servers',
   GLOBAL_ENV_VARS = 'global_env_vars',
+  /** Where each shared value may go in a team, and what waits for a yes. */
+  SHARED_VALUE_PLACES = 'shared_value_places',
   SPEECH_SETTINGS = 'speech_settings',
   SPOTLIGHT_SERVERS = 'spotlight_servers',
   PLANNED_EXECUTIONS = 'planned_executions',

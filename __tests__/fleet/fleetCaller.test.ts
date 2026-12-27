@@ -115,7 +115,7 @@ describe('MCPService.callTool in a linked machine\'s work', () => {
 describe('what this machine offers a linked machine', () => {
   it('leaves FLUJO\'s own tool server out unless the link allows "impersonate"', async () => {
     jest.spyOn(mcpService, 'loadServerConfigs').mockResolvedValue([FLUJO, GITHUB]);
-    expect((await localOffers(['read', 'tools'])).tools).toEqual([{ name: 'github', enabled: true }]);
+    expect((await localOffers(['read', 'tools'])).tools).toEqual([{ name: 'github', enabled: true, wholeComputer: false }]);
     expect((await localOffers(['read', 'impersonate'])).tools.map((tool) => tool.name)).toEqual(['my-flujo', 'github']);
     expect((await localOffers()).tools.map((tool) => tool.name)).toEqual(['my-flujo', 'github']);
   });

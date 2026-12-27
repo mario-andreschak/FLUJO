@@ -73,6 +73,8 @@ import { getCurrentWorkspace } from '@/utils/workspace';
 import { isRecord } from '@/shared/utils/records';
 import { HOSTED_CUSTOMER_REFUSED, assertHostedCustomerMayRun, hostedCustomerModelRefusal } from '@/backend/services/security/hostedCustomer';
 import { refusal, refusalOf } from '@/shared/refusal';
+import { placeOfModel } from '@/backend/services/sharedValues/places';
+import { placesChosen, SharedValueWaitsError } from '@/backend/services/sharedValues/agreedPlaces';
 
 /** A Fleet model without the name FLUJO gives it after its machine's. */
 function withoutFollowedName(model: Model | null): Model | null {
@@ -281,6 +283,7 @@ class ModelService {
 
       const saved = withModelApiName(modelToSave, models);
       await saveItem(StorageKey.MODELS, [...models, saved]);
+      await placesChosen({}, { models: [saved] });
       await noteModelSave(null, saved);
       return { success: true, model: saved, ...(keyNeeded ? { keyNeeded } : {}) };
     } catch (error) {
@@ -468,6 +471,7 @@ class ModelService {
 
       // Save the changes
       await saveItem(StorageKey.MODELS, updatedModels);
+      await placesChosen({ models: [existingModel] }, { models: [saved] });
       await noteModelSave(existingModel, saved);
       
       // Log success
@@ -512,6 +516,7 @@ class ModelService {
           await discardTrashItem(trash.id);
           throw error;
         }
+        await placesChosen({ models: [model] }, {});
         await noteModelSave(model, null);
         return { success: true, deleted: { ...deleted, trashId: trash.id, standIn } };
       });
@@ -629,15 +634,18 @@ class ModelService {
       if (hostedCustomerModelRefusal({ provider, adapter })) return [];
       const usesNativeGemini = provider === 'gemini' && adapter === 'gemini';
       const usesCodex = provider === 'codex' && adapter === 'codex-cli';
-      const keyToUse = (given: string | undefined) => keyForDestination({
-        given, chosenHere: keyChosenHere, source: storedModel, wanted: { provider, adapter, baseUrl }, models,
-      });
+      const goesTo = placeOfModel({ provider, adapter, baseUrl, name: storedModel?.displayName || storedModel?.name || profile?.label });
+      const keyToUse = async (given: string | undefined) => {
+        const wanted = keyForDestination({ given, chosenHere: keyChosenHere, source: storedModel, wanted: { provider, adapter, baseUrl }, models });
+        await placesChosen({ models: storedModel ? [storedModel] : [] }, { keys: [{ text: wanted.key, place: goesTo }] });
+        return wanted;
+      };
 
       if (provider === 'antigravity-cli' && adapter === 'antigravity-cli') {
         if (baseUrl.trim()) return [];
-        const { key: selected, savedFor } = keyToUse(apiKey);
+        const { key: selected, savedFor } = await keyToUse(apiKey);
         if (savedFor) return [];
-        const key = selected.trim() ? await resolveAndDecryptApiKey(selected) : '';
+        const key = selected.trim() ? await resolveAndDecryptApiKey(selected, goesTo) : '';
         if (selected.trim() && (!key?.trim() || key.includes('${global:'))) throw new Error('Could not resolve the selected Antigravity API key.');
         const listed = await fetchAntigravityCliModels(key || '');
         return searchTerm?.trim() ? filterModels(listed, searchTerm) : listed;
@@ -646,8 +654,8 @@ class ModelService {
       if (usesCodex) {
         // Subscription discovery cannot send a stored key to an edited endpoint.
         if (baseUrl.trim()) return [];
-        const { key: selected } = keyToUse(apiKey || undefined);
-        const key = selected ? await resolveAndDecryptApiKey(selected) : null;
+        const { key: selected } = await keyToUse(apiKey || undefined);
+        const key = selected ? await resolveAndDecryptApiKey(selected, goesTo) : null;
         // Explicit API-billed connections use their API catalogue, never the subscription login.
         const listed = key
           ? await fetchModelsFromProvider('openai', 'https://api.openai.com/v1', key, 'openai')
@@ -666,10 +674,10 @@ class ModelService {
 
       // Resolve the credential before consulting the cache because catalogue
       // visibility can vary by account. Only its cache-lifetime keyed fingerprint enters the key.
-      const { key: selected, savedFor } = keyToUse(apiKey || undefined);
+      const { key: selected, savedFor } = await keyToUse(apiKey || undefined);
       if (savedFor) log.info('The stored key belongs to another destination; listing models without it');
       if (!selected) log.debug('Provider fetch will be unauthenticated', { modelFound: Boolean(storedModel) });
-      const resolvedApiKey = selected ? await resolveAndDecryptApiKey(selected) : null;
+      const resolvedApiKey = selected ? await resolveAndDecryptApiKey(selected, goesTo) : null;
 
       const credentialFingerprint = modelCache.credentialFingerprint(resolvedApiKey ?? '');
       const cacheIdentity = {
@@ -713,7 +721,7 @@ class ModelService {
     } catch (error) {
       // FLUJO's own reason for not using the computer's Antigravity sign-in, or for
       // why its CLI cannot list models (such as a missing Google sign-in), says what to do.
-      if (isAntigravitySignInError(error) || isAntigravityProblem(error)) throw error;
+      if (isAntigravitySignInError(error) || isAntigravityProblem(error) || error instanceof SharedValueWaitsError) throw error;
       if (ownerTransportRequired) {
         throw new Error('Owner-bound models require an authorized model-step transport.');
       }
@@ -799,7 +807,9 @@ class ModelService {
       const notSent = { ok: false, skipped: true, durationMs: 0, error: { message, ...why } };
       return { ok: false, model: modelName, baseUrl, provider, sdk: notSent, axios: notSent, diagnosis: message };
     }
-    let resolvedApiKey = configuredKey ? await resolveAndDecryptApiKey(configuredKey) : null;
+    const goesTo = placeOfModel({ provider, adapter, baseUrl, name: storedModel?.displayName || modelName });
+    await placesChosen({ models: storedModel ? [storedModel] : [] }, { keys: [{ text: configuredKey, place: goesTo }] });
+    let resolvedApiKey = configuredKey ? await resolveAndDecryptApiKey(configuredKey, goesTo) : null;
     if (adapter === 'antigravity-cli' && resolvedApiKey?.includes('${global:')) {
       throw new Error('Could not resolve the selected Antigravity API key.');
     }
@@ -992,7 +1002,7 @@ class ModelService {
       // --- Resolve + decrypt the API key (never logged, never returned) ---
       // Local-auth CLI connections use their host login only when the saved
       // key is empty. Failed nonempty credentials must never select that path.
-      const resolvedKey = await resolveAndDecryptApiKey(model.ApiKey);
+      const resolvedKey = await resolveAndDecryptApiKey(model.ApiKey, placeOfModel(model));
       const decryptedApiKey =
         resolvedKey || (model.fallbackPolicy || (supportsLocalModelAuth(resolveModelAdapter(model.provider, model.adapter)) && !model.ApiKey?.trim()) ? '' : null);
       if (decryptedApiKey === null) {

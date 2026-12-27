@@ -13,7 +13,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { matterOfEnd, type ChatSetup } from '@/shared/types/chatPage';
 import type { MeetingEvent, MeetingPlan, MeetingToolAction } from '@/shared/types/meeting';
 
-interface Turn { name: string; heard: string; said: number; level?: FlowRunInput['requireApproval'] }
+interface Turn { name: string; heard: string; said: number; level?: FlowRunInput['requireApproval']; person?: string }
 interface Answer { text?: string; actions?: MeetingToolAction[] }
 
 let turns: Turn[] = [];
@@ -24,7 +24,8 @@ jest.mock('@/backend/execution/flow/runFlow', () => ({
   runFlow: async (input: FlowRunInput) => {
     const { participantName: name } = input.meetingParticipant!;
     const asked = (input.messages ?? []) as FlujoChatMessage[];
-    const turn = { name, heard: JSON.stringify(asked.map(({ content }) => content)), said: turns.filter((earlier) => earlier.name === name).length, level: input.requireApproval };
+    const { currentStarter } = jest.requireActual<typeof import('@/backend/services/accounts/context')>('@/backend/services/accounts/context');
+    const turn = { name, person: currentStarter(), heard: JSON.stringify(asked.map(({ content }) => content)), said: turns.filter((earlier) => earlier.name === name).length, level: input.requireApproval };
     turns.push(turn);
     input.abortSignal?.throwIfAborted();
     const { text = '', actions = [] } = await answer(turn, input.abortSignal);
@@ -44,6 +45,7 @@ import { toApiMessages } from '@/backend/execution/flow/buildNodeContext';
 import { changeSetupOfChat } from '@/backend/execution/flow/chatSetup/changeSetup';
 import { createChat } from '@/backend/execution/flow/chatSetup/createChat';
 import { setupOfChat } from '@/backend/execution/flow/chatSetup/setupOfChat';
+import { runForAutomationStarter } from '@/backend/services/accounts/context';
 import { chatRunOf } from '@/backend/execution/flow/chatWork';
 import { withLoggedMessages } from '@/backend/execution/flow/conversationLog';
 import { conversationStateFile } from '@/backend/execution/flow/conversationFiles';
@@ -177,6 +179,47 @@ describe('the chat of a meeting', () => {
     await isOver(chat);
     expect(turns.slice(2).map(({ heard }) => heard.includes('It is a surprise'))).toEqual([true, true]);
     expect((await linesOf(chat)).filter((line) => line === 'It is a surprise')).toHaveLength(1);
+  });
+
+  describe('that works for one person', () => {
+    const sendAs = (person: string, chat: string, clientId: string, text: string, more: object = {}) =>
+      sendMessage(chat, { clientId, text, when: 'now', ...more }, person);
+    const heardBy = (person: string, words: string) => turns.some((turn) => turn.person === person && turn.heard.includes(words));
+    let chat: string;
+    let letAnswer: Map<string, () => void>;
+    beforeEach(async () => {
+      chat = newChat();
+      letAnswer = holdBack(({ said }) => !said);
+      await sendAs('ben', chat, 'first', 'Plan the party', { setup: setupWith(plan(['Ada', 'Ben'], { policy: { maxRounds: 2 } })) });
+      await waitUntil(() => letAnswer.size === 2);
+    });
+    const letAllAnswer = () => letAnswer.forEach((go) => go());
+
+    it('brings what somebody else writes into rounds of their own, and what the same person writes at once', async () => {
+      await sendAs('cleo', chat, 'cleos', 'Look into the cellar');
+      await sendAs('ben', chat, 'bens', 'It is a surprise');
+      await waitUntil(() => outboxEntries(chat).length === 1);
+      expect(outboxEntries(chat)).toMatchObject([{ clientId: 'cleos' }]);
+      letAllAnswer();
+      await waitUntil(() => heardBy('cleo', 'Look into the cellar'));
+      await isOver(chat);
+      expect(heardBy('ben', 'It is a surprise')).toBe(true);
+      expect(heardBy('ben', 'Look into the cellar')).toBe(false);
+    });
+
+    it('takes a wish without words from everybody at once, and lets a topic of somebody else wait', async () => {
+      const group = runForAutomationStarter('cleo', () =>
+        meetingEngine.hear(chat, { group: { participantIds: ['ada', 'ben'], topic: 'The cellar', maxRounds: 1 } }));
+      await runForAutomationStarter('cleo', () => meetingEngine.hear(chat, { motion: { kind: 'followup' } }));
+      const said = async (type: MeetingEvent['type']) => (await readMeetingEvents(chat)).filter((event) => event.type === type).length;
+      expect([await said('motion:opened'), await said('breakout:queued')]).toEqual([1, 0]);
+      letAllAnswer();
+      await group;
+      await isOver(chat);
+      expect(await said('breakout:queued')).toBe(1);
+      expect(heardBy('cleo', 'The cellar')).toBe(true);
+      expect(heardBy('ben', 'The cellar')).toBe(false);
+    });
   });
 
   it('goes on with the next message, and asks only the one it is for', async () => {

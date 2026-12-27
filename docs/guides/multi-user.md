@@ -72,7 +72,7 @@ People → Teams**; the admin and the team's owners then add people.
 | Role in the team | Can do in the team's workspaces |
 |---|---|
 | Owner | Everything, also manage the team, show stored keys, back up and restore, and change what stands under "Privacy and access" in Settings |
-| Member | Look at, change and run flows, models, MCP servers, chats and runs, and change the other settings; keys stay hidden (`********`) but work in runs |
+| Member | Look at, change and run flows, models, MCP servers, chats and runs, and change the other settings; keys stay hidden (`********`) but work in runs, at the places the owner agreed to |
 | Viewer | Only look; cannot change or run anything |
 
 - **Add or invite.** "Add now" puts the person in at once; "Invite" lets them
@@ -113,6 +113,27 @@ Settings → People). It says which workspace it means with `?workspace=NAME` in
 the address or the header `x-flujo-workspace`. When it names none, FLUJO takes
 the only workspace the person has; with several, the answer (400,
 `WORKSPACE_NOT_NAMED`) lists them.
+## Shared values in a team
+
+A secret shared value (**Settings → Values apps share**) goes only to places
+that somebody who may see keys, the team's owner or an admin, agreed to: the
+address of an app, of an AI model or of an outside agent, or the program that
+gets the value as a setting.
+
+- What the owner or an admin saves is agreed to by that. So is everything that
+  was in use when FLUJO got this rule, or when the workspace became a team's.
+- When a member uses the value at a new address, it waits. The owner sees on
+  the page Apps or AI models, and in Settings, who wants to use which value, in which
+  app and at which address, and answers once with yes or no. Until then the app
+  or model says that the value waits.
+- Another address of the same app asks again. A no can be changed in Settings.
+- A yes counts for everything that app is asked to do. When the app shows what
+  it is given, for example in a note it writes, whoever uses the app can read
+  the value there.
+- Somebody who typed a value knows it, so it goes where they save it. When
+  another person types a new one, those places wait for a yes.
+- An app that is signed in stays signed in only at its address. At another one
+  it asks for the sign-in again.
 
 ## Host access
 
@@ -125,12 +146,30 @@ servers in the isolated container profile or remote MCP servers. They still
 choose among the workspace's project folders for a chat; adding a folder and
 switching Git branches needs host access.
 
+An app that already runs is asked about too, at every use and for the person
+the work is for. What that means depends on the app:
+
+| App | Without host access |
+|---|---|
+| bash, browser, and the same apps of a linked machine | They stay visible but do nothing. A chat says so in one sentence, and the agent goes on without them |
+| filesystem | Works in the files of this workspace and in the project of the chat, nowhere else |
+| flujo | Works, with what the person may do in FLUJO |
+| Programs an admin or somebody with host access added | The whole team can use them. Their page says so |
+
+An admin can open bash, the browser or the filesystem for everybody in one
+workspace: open the app and switch on "Let everybody here use it". Everybody
+there can then read all files on that computer. Switching it off counts from the
+next use. Nothing is open until an admin did that, also after an update. When
+somebody without the right wanted to use such an app, the admins see it once on
+the page Apps.
+
 FLUJO later starts a saved local MCP server for other people too, also by
 itself. So only the same people may add one or change what it starts: its
 command, arguments, folder or environment. That also holds for copying one from
 another workspace, restoring an older version and restoring a backup: a backup
 restored by somebody without host access leaves the local MCP servers and their
-program files as they are and brings back the rest. Everybody who may edit the
+program files as they are and brings back the rest. Passwords and keys brought
+in from another FLUJO leave them out as well, and the page names them. Everybody who may edit the
 workspace can still rename a local MCP server, turn it off, move it to a folder
 or delete it.
 
@@ -151,11 +190,26 @@ person who set them up: the last person who created or changed them. Moving one
 to another folder does not count. Deleting an agent or app and choosing a
 replacement for it counts as a change to every schedule and trigger that used
 it, so they act for the person who deleted it from then on. They start programs on the server computer
-only when that person has host access, whoever owns the workspace. "Run now"
-acts for the person who presses it, also when it has to wait: behind another
-run, until an agent with memory is no longer busy, or until FLUJO has started
-again. Whose sign-in at an AI is used does not change with that. The page of an
-automation says for whom it runs.
+or use an app that reaches the whole computer only when that person has host
+access, whoever owns the workspace. "When files change" can watch the folders of
+the workspace; any other folder needs host access, when it is saved and each
+time it looks. Without it the automation pauses and says why. "Run now" acts for
+the person who presses it, also when it has to wait: behind another run, until an
+agent with memory is no longer busy, or until FLUJO has started again. Whose
+sign-in at an AI is used does not change with that. The page of an automation
+says for whom it runs.
+
+Work that goes on by itself stays the work of the person who began it: a goal in
+a chat, helpers, a team of agents, a meeting, and what an agent with memory does
+later because it was busy. A goal somebody else lets go on is theirs from then
+on.
+
+When several people write in one chat, each message works with the rights of the
+person who wrote it. What you write while the agent works for somebody else
+waits until that work is done, also with "Send now" and in a meeting. A waiting
+message that somebody rewrites is theirs. An answer to a question the agent
+asked, and a yes to a tool it wants to use, belong to that work: it goes on with
+the rights of the person it was begun for, whoever answers.
 
 Their automatic runs pause while that person may not run things in the
 workspace any more (removed from the team, made a viewer, turned off). The list
@@ -169,7 +223,7 @@ on as they were, with the rights of the team's owners. The Automations page
 asks for somebody to take them over: "Use my rights" makes them act for the
 person who presses it.
 
-Personas act for the workspace owner. When an admin turns an owner off, the
+What a Persona does without anybody asking acts for the workspace owner. When an admin turns an owner off, the
 automatic runs in their workspace pause. They run again by themselves once the
 owner is turned on again, also after a restart. A team workspace keeps running
 while at least one owner or member is active.
@@ -210,6 +264,13 @@ again.
 - Multi-user mode keeps people apart inside FLUJO. It does not protect anyone
   from an admin, from people with host access, or from anyone who can log in
   to the server machine.
+- A program app gets the rights of FLUJO on the computer. FLUJO decides who may
+  use it, not what it does then. Add only programs the whole team may use.
+- Everybody who may edit a workspace can change its agents, and an agent works
+  with the rights of whoever starts it. Look at an agent somebody else changed
+  before you start it with host access.
+- Agents and AI models of a linked machine work there with the rights of that
+  machine, not with those of the person who asks. An admin links machines.
 - It is meant for one machine or a local network of colleagues. It is not made
   for public hosting for strangers.
 - The remote voice device (`FLUJO_AVATAR_REMOTE_ORIGIN`) still signs in with

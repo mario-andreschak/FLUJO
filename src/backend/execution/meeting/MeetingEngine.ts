@@ -70,6 +70,7 @@ import type {
 import type { UltrateamStartRequest } from '@/shared/types/ultrateam';
 import { openLinkedAsk } from '@/backend/execution/flow/linkedAsk';
 import { isWaitingForA2AAnswer } from '@/backend/services/a2a/chatMemory';
+import { continueWorkOf, currentStarter } from '@/backend/services/accounts/context';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { buildConsultPromptFromConversation, chatCharactersFor, chatSince, mirrorAnswersToOriginChat, newestMessageOf } from './chatConsult';
 import { levelOfMeeting } from './levelOfMeeting';
@@ -134,6 +135,8 @@ interface RuntimeHandle {
   startIntentHeartbeat?: ReservationHeartbeat;
   /** The linked machine whose work this run is; undefined for this machine's own. */
   workOfMachine?: string;
+  /** The person it works for. */
+  startedBy?: string;
   /** The person changed who takes part while the meeting waited for somebody: it starts anew with the others. */
   startsAnew?: true;
   /** The round that was stopped or cut off, which this run brings to its end before anything else. */
@@ -158,6 +161,9 @@ interface PersonsWish {
   motion?: { kind: MeetingMotionKind; proposal?: string };
   group?: { participantIds: string[]; topic: string; maxRounds?: number };
 }
+
+const isFromSomebodyElse = ({ startedBy }: Pick<MeetingRecord, 'startedBy'>, { message, motion, group }: PersonsWish): boolean =>
+  startedBy !== currentStarter() && Boolean(message || motion?.proposal || group);
 
 const GROUP_ROUNDS = 2;
 
@@ -1662,6 +1668,7 @@ export class MeetingEngine {
     const handle: RuntimeHandle = {
       abortController: new AbortController(),
       cancelRequested: false,
+      startedBy: currentStarter(),
       startIntentOwnerId: randomUUID(),
       initialized: new Promise<MeetingRecord>((resolve, reject) => {
         initializeRun = resolve;
@@ -1725,6 +1732,7 @@ export class MeetingEngine {
         ) + 1;
         const attemptId = meetingPersonaReservationAttemptId(candidate, generation);
         candidate.runsForMachine = handle.workOfMachine;
+        candidate.startedBy = handle.startedBy ??= candidate.startedBy;
         candidate.startsByItself = undefined;
         candidate.personaReservationGeneration = generation;
         candidate.personaReservationIntent = {
@@ -1777,7 +1785,7 @@ export class MeetingEngine {
             admission.staleAttemptId,
           );
         }
-        const reservations = await runForLinkedMachine(handle.workOfMachine, () => reserveMeetingPersonas(reservationCandidate, {
+        const reservations = await continueWorkOf(reservationCandidate, () => runForLinkedMachine(handle.workOfMachine, () => reserveMeetingPersonas(reservationCandidate, {
           signal: handle.abortController.signal,
           attemptId: handle.personaReservationAttemptId,
           onWaiting: async (participantId) => {
@@ -1791,7 +1799,7 @@ export class MeetingEngine {
               initializeRun(await saveMeeting(waiting));
             });
           },
-        }));
+        })));
         handle.personas = new MeetingPersonas(admission.attemptId, handle.abortController.signal);
         handle.personas.hold(reservations);
         if (this.failpoints.afterPersonaClaimsBeforeRunningPersist) {
@@ -1880,7 +1888,7 @@ export class MeetingEngine {
       initializeRun(meeting);
       void this.bringAnswersToChat(meetingId);
 
-      const loop = runForLinkedMachine(handle.workOfMachine, () => this.runLoop(meeting!, handle))
+      const loop = continueWorkOf(meeting, () => runForLinkedMachine(handle.workOfMachine, () => this.runLoop(meeting!, handle)))
       .catch(async (error) => {
         const withoutDeleted = await this.endRoundOfDeleted(meetingId, handle);
         if (withoutDeleted) handle.startsAnew = true;
@@ -1965,7 +1973,8 @@ export class MeetingEngine {
 
   /**
    * Brings what a person wrote or asked for into the meeting: into the round that goes on, else the meeting goes on with
-   * it. It counts once, however often it is brought.
+   * it. It counts once, however often it is brought. The words of somebody else than whom the meeting works for wait
+   * until it has ended: everybody in it works with the rights of that person.
    */
   async hear(meetingId: string, wish: PersonsWish): Promise<void> {
     await this.outlastEarlierRun(meetingId);
@@ -1975,18 +1984,20 @@ export class MeetingEngine {
         return;
       } catch (error) {
         if (!(error instanceof MeetingActionError && error.status === 409)) throw error;
+        const run = this.runtimeRegistry.get(runtimeKey(meetingId));
+        if (run && run.startedBy !== currentStarter()) await run.promise.catch(() => undefined);
       }
     }
   }
 
-  /** The same only while somebody works in it. Undefined when nobody does. */
+  /** The same only while somebody works in it. Undefined when nobody does, or not for whoever wrote this. */
   async tell(meetingId: string, wish: PersonsWish): Promise<MeetingEvent[] | undefined> {
     return withControlLock(meetingId, async () => {
       const meeting = await getMeeting(meetingId);
       if (!meeting) throw new Error(`Meeting ${meetingId} not found.`);
       const run = this.runtimeRegistry.get(runtimeKey(meetingId));
       const isWaitingForSomebody = Boolean(run && !run.cancelRequested) && meeting.status === 'paused';
-      if (meeting.status !== 'running' && !isWaitingForSomebody) return undefined;
+      if ((meeting.status !== 'running' && !isWaitingForSomebody) || isFromSomebodyElse(run ?? meeting, wish)) return undefined;
       meetingWorkCaller(meeting);
 
       const events: MeetingEvent[] = [];
@@ -2156,7 +2167,8 @@ export class MeetingEngine {
       if (isHeard) return 'heard';
       const run = this.runtimeRegistry.get(key);
       const isWaitingToStart = Boolean(run && !run.cancelRequested) && (meeting.status === 'paused' || meeting.status === 'draft');
-      if (meeting.status === 'running') {
+      const words = normalizedDirection ? { message: { content: normalizedDirection } } : options.wish ?? {};
+      if (meeting.status === 'running' || (isWaitingToStart && isFromSomebodyElse(run!, words))) {
         throw new MeetingActionError('Somebody is still answering. Wait until this round is over, or stop it first.', 409, 'meeting-answering');
       }
       if (!meeting.participants.some(isThere)) {

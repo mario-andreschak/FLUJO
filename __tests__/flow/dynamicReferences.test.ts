@@ -144,7 +144,9 @@ describe('dynamic @ reference resolution', () => {
   });
 
   it('resolves selected file/folder metadata and keeps missing current context explicit', async () => {
-    const stat = jest.spyOn(fs, 'stat').mockResolvedValue({ birthtimeMs: 1100, mtimeMs: 1200 } as Awaited<ReturnType<typeof fs.stat>>);
+    const realStat = fs.stat;
+    const stat = jest.spyOn(fs, 'stat').mockImplementation(async (file, options) => file === '/workspace/report.txt'
+      ? { birthtimeMs: 1100, mtimeMs: 1200 } as Awaited<ReturnType<typeof fs.stat>> : realStat(file, options as never));
     try {
       for (const kind of ['file', 'folder']) {
         for (const [field, expected] of [['id', '/workspace/report.txt'], ['name', 'report.txt'], ['created', 1100], ['updated', 1200]] as const) {

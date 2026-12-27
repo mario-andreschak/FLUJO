@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createLogger } from '@/utils/logger';
+import { getCurrentWorkspace } from '@/utils/workspace';
 import { FleetError } from './errors';
 import { isFleetLoopbackRequest } from './internalAuth';
 import { readActiveLink, readAllLinks } from './linkStore';
@@ -26,6 +27,8 @@ export interface RelayTokenHolder {
   workspace: string;
   kind: 'model' | 'tool-server';
   id: string;
+  /** Whether that tool server reaches every file of its machine, as the machine said when "use here" was pressed. */
+  wholeComputer?: boolean;
 }
 
 /** A token saved before tokens belonged to one model or tool server has no holder and no longer works. */
@@ -87,6 +90,23 @@ export async function retireRelayToken(machineId: string, holder: RelayTokenHold
 }
 
 const isDisconnected = async (machineId: string) => (await readAllLinks()).some(link => link.machineId === machineId && link.revokedAt);
+/** Whether a tool server used here from another machine reaches every file there; nothing when that machine never said. */
+export async function relayedServerReachesAll(machineId: string, server: string): Promise<boolean | undefined> {
+  const { tokens } = await readFleetState<RelayState>(STATE, EMPTY);
+  const holder: RelayTokenHolder = { workspace: getCurrentWorkspace(), kind: 'tool-server', id: server };
+  return tokens.findLast(entry => heldBy(entry, machineId, holder))?.holder?.wholeComputer;
+}
+
+/** Every list of its tool servers says it anew, so a key made before a machine said so, or before a change there, is right again. */
+export async function noteWhatReachesAll(machineId: string, tools: readonly { name: string; wholeComputer?: boolean }[]): Promise<void> {
+  const withNews = (entry: StoredRelayToken): StoredRelayToken => {
+    if (entry.machineId !== machineId || entry.holder?.kind !== 'tool-server') return entry;
+    const wholeComputer = tools.find(({ name }) => name === entry.holder?.id)?.wholeComputer;
+    return wholeComputer === undefined || wholeComputer === entry.holder.wholeComputer ? entry : { ...entry, holder: { ...entry.holder, wholeComputer } };
+  };
+  const { tokens } = await readFleetState<RelayState>(STATE, EMPTY);
+  if (tokens.some(entry => withNews(entry) !== entry)) await changeTokens(now => now.map(withNews));
+}
 
 function bearerOf(request: Request): string {
   return /^Bearer\s+(\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1] ?? '';

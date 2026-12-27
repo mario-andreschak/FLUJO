@@ -2,6 +2,7 @@ import { modelService } from '@/backend/services/model';
 import { resolveAndDecryptApiKey } from '@/backend/services/model/encryption';
 import { createOpenAIClient, getProviderDefaultHeaders } from '@/backend/services/model/openaiClient';
 import type { Model } from '@/shared/types';
+import { placeOfModel } from '@/backend/services/sharedValues/places';
 
 /**
  * Prerecorded audio to text through a configured OpenAI-format model: the
@@ -35,7 +36,7 @@ export async function transcribeAudioFile(
   if (!supportsFileTranscription(model)) {
     throw new AudioTranscriptionError('unsupported-format', 400, 'The selected model does not support file transcription');
   }
-  const apiKey = await resolveAndDecryptApiKey(model.ApiKey);
+  const apiKey = await resolveAndDecryptApiKey(model.ApiKey, placeOfModel(model));
   if (!apiKey) throw new AudioTranscriptionError('request-failed', 400, 'Could not resolve credentials for the transcription model');
   const client = createOpenAIClient({
     apiKey,

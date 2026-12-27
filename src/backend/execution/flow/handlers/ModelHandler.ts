@@ -46,12 +46,7 @@ import {
   createDiscardedUsageLedger, isEmptyStoppedCompletionError, planEmptyLengthRecovery, type EmptyLengthRecovery,
 } from './emptyCompletionRecovery';
 import { isOwnerCredentialBoundModel, normalizeMaxTokens, validateOwnerCredentialBinding, type Model } from '@/shared/types/model';
-import {
-  normalizeModelTemperature,
-  requestTemperature,
-  resolveModelAdapter,
-  supportsLocalModelAuth,
-} from '@/shared/types/model/provider';
+import { normalizeModelTemperature, requestTemperature, resolveModelAdapter, supportsLocalModelAuth } from '@/shared/types/model/provider';
 import { getCompletionAdapter } from '@/backend/services/model/adapters';
 import { OpenAiUsageLike } from '@/backend/services/model/adapters/openaiUsage';
 import { prepareOpenAiPromptCacheWire } from '@/backend/services/model/adapters/openaiPromptCaching';
@@ -98,6 +93,7 @@ import { refitWireAfterContextOverflow } from './contextOverflowRetry';
 import { createProviderAttemptRecorder, usageFromProviderResult } from './providerAttemptStatistics';
 import { recordFlujoNotice } from '../flujoControlMessage';
 import { publishNativeOriginalSession } from './nativeOriginalPublication';
+import { placeOfModel } from '@/backend/services/sharedValues/places';
 
 const log = createLogger('backend/flow/execution/handlers/ModelHandler'
   // , LOG_LEVEL.VERBOSE // override for the current file
@@ -585,7 +581,7 @@ export class ModelHandler {
 
       // Resolve and decrypt the API key. Local-auth adapters accept an empty
       // key to use the host CLI's supported login; each adapter owns that auth.
-      const resolvedKey = ownerBound ? '' : await modelService.resolveAndDecryptApiKey(model.ApiKey);
+      const resolvedKey = ownerBound ? '' : await modelService.resolveAndDecryptApiKey(model.ApiKey, placeOfModel(model));
       const decryptedApiKey = ownerBound ? '' :
         resolvedKey || (model.fallbackPolicy || (supportsLocalModelAuth(resolveModelAdapter(model.provider, model.adapter)) && !model.ApiKey?.trim()) ? '' : null);
       if (decryptedApiKey === null) {
@@ -886,7 +882,7 @@ export class ModelHandler {
                 routingModel = member;
                 opts?.onModelRouted?.(member.id);
                 tellWhoAnswers(opts, member);
-                const key = await modelService.resolveAndDecryptApiKey(member.ApiKey);
+                const key = await modelService.resolveAndDecryptApiKey(member.ApiKey, placeOfModel(member));
                 opaqueCredentialId = await credentialFingerprint(key ?? '').catch(() => undefined);
               },
               onProviderAttempt: (observation: {

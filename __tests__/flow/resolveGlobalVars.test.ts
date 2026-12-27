@@ -23,7 +23,7 @@ describe('global variable data-key and secret boundaries', () => {
 
   it('preserves own prototype-like keys recursively through interpolation', async () => {
     const input = JSON.parse('{"__proto__":{"payload":"${global:PUBLIC}"},"constructor":"${global:PUBLIC}","nested":[{"__proto__":"${global:PUBLIC}"}]}');
-    const result = await resolveGlobalVars(input) as Record<string, unknown>;
+    const result = await resolveGlobalVars(input, 'compared-here') as Record<string, unknown>;
     expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
     expect(Object.hasOwn(result, '__proto__')).toBe(true);
     expect(result['__proto__']).toEqual({ payload: 'public-value' });
@@ -36,13 +36,13 @@ describe('global variable data-key and secret boundaries', () => {
 
   it('puts a value with dollar signs in exactly as typed (#1509)', async () => {
     (loadItem as jest.Mock).mockResolvedValue({ DB_PASS: { value: "abc$$def$&x$'y$`z", metadata: { isSecret: false } } });
-    await expect(resolveGlobalVars('pass=${global:DB_PASS};')).resolves.toBe("pass=abc$$def$&x$'y$`z;");
+    await expect(resolveGlobalVars('pass=${global:DB_PASS};', 'compared-here')).resolves.toBe("pass=abc$$def$&x$'y$`z;");
   });
 
   it('keeps undeclared inherited names unresolved', async () => {
     (loadItem as jest.Mock).mockResolvedValue({});
     const input = '${global:constructor} ${global:toString} ${global:__proto__}';
-    await expect(resolveGlobalVars(input)).resolves.toBe(input);
+    await expect(resolveGlobalVars(input, 'compared-here')).resolves.toBe(input);
   });
 
   it.each(['legacy', 'metadata'])('supports explicitly declared special global names in %s records', async format => {
@@ -50,7 +50,7 @@ describe('global variable data-key and secret boundaries', () => {
       format === 'legacy' ? `value-${name}` : { value: `value-${name}`, metadata: { isSecret: false } },
     ]);
     (loadItem as jest.Mock).mockResolvedValue(Object.fromEntries(entries));
-    await expect(resolveGlobalVars('${global:__proto__}/${global:constructor}/${global:toString}'))
+    await expect(resolveGlobalVars('${global:__proto__}/${global:constructor}/${global:toString}', 'compared-here'))
       .resolves.toBe('value-__proto__/value-constructor/value-toString');
   });
 
@@ -58,8 +58,8 @@ describe('global variable data-key and secret boundaries', () => {
     (loadItem as jest.Mock).mockResolvedValue({ TOKEN: { value: 'encrypted:ciphertext', metadata: { isSecret: true } } });
     await expect(resolveNonSecretGlobalVars({ token: '${global:TOKEN}' })).resolves.toEqual({ token: '${global:TOKEN}' });
     expect(decryptWithPassword).not.toHaveBeenCalled();
-    await expect(resolveGlobalVars({ token: '${global:TOKEN}' })).resolves.toEqual({ token: 'secret-value-witness' });
-    await expect(resolveAndDecryptApiKey('encrypted:ciphertext')).resolves.toBe('secret-value-witness');
+    await expect(resolveGlobalVars({ token: '${global:TOKEN}' }, 'compared-here')).resolves.toEqual({ token: 'secret-value-witness' });
+    await expect(resolveAndDecryptApiKey('encrypted:ciphertext', 'compared-here')).resolves.toBe('secret-value-witness');
     expect(JSON.stringify([...mockDebug.mock.calls, ...mockVerbose.mock.calls, ...mockWarn.mock.calls]))
       .not.toContain('secret-value-witness');
   });

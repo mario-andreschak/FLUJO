@@ -3,6 +3,7 @@ import { ChangesStore, type SaveAnswer, type SaveProblem } from '@/frontend/util
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { appNamed } from './appFacts';
 import type { AppInstallation } from '@/shared/types/mcp/appInstallation';
+import type { AppForPeopleAnswer } from '@/shared/types/mcp/appUse';
 import type { AppStatuses } from '@/shared/types/mcp/appStatus';
 import type { WhereUsed } from '@/utils/shared/whereUsed';
 
@@ -22,7 +23,7 @@ export interface AppsNews {
   newNames: Readonly<Record<string, string>>;
 }
 
-type Service = Pick<typeof mcpService, 'loadServerConfigs' | 'loadStatuses' | 'loadUsage' | 'updateServerConfig' | 'restartServer' | 'startInstallation' | 'endInstallation'>;
+type Service = Pick<typeof mcpService, 'loadServerConfigs' | 'loadStatuses' | 'loadUsage' | 'updateServerConfig' | 'restartServer' | 'answerForPeople' | 'startInstallation' | 'endInstallation'>;
 
 const renamed = <Value>(all: Readonly<Record<string, Value>>, from: string, to: string): Record<string, Value> =>
   Object.fromEntries(Object.entries(all).map(([name, value]) => [name === from ? to : name, value]));
@@ -123,6 +124,13 @@ export class AppsStore extends ChangesStore<MCPServerConfig, AppChanges, AppProb
       this.showMore({ starting: new Set([...this.getView().starting].filter(item => item !== name)) });
       await this.look();
     }
+  }
+
+  /** Who may use an app that reaches the whole computer. Resolves to whether FLUJO took the answer. */
+  async answerForPeople(name: string, answer: AppForPeopleAnswer): Promise<boolean> {
+    const isTaken = await this.service.answerForPeople(name, answer);
+    await this.look();
+    return isTaken;
   }
 
   /** Updates or installs an app. FLUJO does it by itself; `statuses` say how far it is. Resolves to why it did not begin, or to nothing. */

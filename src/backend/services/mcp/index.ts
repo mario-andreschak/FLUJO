@@ -69,7 +69,6 @@ import {
   pinServer,
   staysWhileInUse,
   unpinServer,
-  type AcquireResult,
 } from "./mcpLeasePool";
 import { serverConfigInUse } from "./retiringServers";
 import { ByApp, connectionName } from "./connectionNames";
@@ -136,8 +135,10 @@ import {
   getStdioOAuthMrtrController,
   negotiatedProtocolVersion,
 } from "./negotiatingClient";
-import { foldersForToolCall, setNodeRoots as setNodeRootsOverlay } from "./roots";
+import { setNodeRoots as setNodeRootsOverlay } from "./roots";
 import { carriedByToolCall } from "./runPass";
+import { foldersOfChat, listWithReconnect } from "./appLists";
+import { leaseForPerson, type AppLease, type AppUseRequest } from "./appUse";
 import { ToolCallSource, ToolListAudience } from "./appsProtocol";
 import {
   createdTicketIdFromMcpResult,
@@ -186,20 +187,18 @@ export class MCPService {
   // preserves the cross-module-instance sharing the global maps exist for, and
   // keeps every existing caller (and test that pokes global.__mcp_clients
   // directly) behaving byte-for-byte as it did before workspaces existed.
-  private stderrLogsBase: Map<string, string[]> = new ByApp(); // Store stderr logs for each server
   private get stderrLogs(): Map<string, string[]> {
-    return scopedRegistry("stderrLogs", this.stderrLogsBase);
+    return scopedRegistry("stderrLogs", global.__mcp_stderr_logs!);
   }
   // Last connection failure per server. Unlike stderrLogs (which is reset at the start of
   // every connection attempt to capture a fresh run), this persists until the server next
   // connects successfully, so getServerStatus() can always report why a server is down -
   // even during the brief window of an in-flight reconnect.
-  private lastConnectionErrorBase: Map<string, string> = new AppStates();
   private get namedFailures(): Map<string, MCPServiceResponse> {
     return scopedRegistry('namedFailures', global.__mcp_named_failures!);
   }
   private get lastConnectionError(): Map<string, string> {
-    return scopedRegistry("lastConnectionError", this.lastConnectionErrorBase);
+    return scopedRegistry("lastConnectionError", global.__mcp_last_connection_error!);
   }
   // De-dupes concurrent connectServer() calls for the same server (see connectServer below).
   private inFlightConnectsBase: Map<string, Promise<MCPServiceResponse>> =
@@ -1357,12 +1356,15 @@ export class MCPService {
    * Consumers should prefer this over `connectServer` + `getClient`: while the
    * lease is held the idle sweep and LRU eviction cannot close the server, and
    * `lease.isStale()` reports a config-generation replacement so a caller can
-   * never keep using a client that is being torn down.
+   * never keep using a client that is being torn down. Every use also asks
+   * whether the person it is for may use the app (appUse.ts).
    */
-  acquireServerLease(serverName: string, executionExtensionContext?: ExecutionExtensionContext): Promise<AcquireResult> {
-    return acquireLease(this, serverName, executionExtensionContext
+  async acquireServerLease(
+    serverName: string, executionExtensionContext?: ExecutionExtensionContext, use: AppUseRequest = {},
+  ): Promise<AppLease> {
+    return leaseForPerson(await this.getServerConfig(serverName).catch(() => null), use, () => acquireLease(this, serverName, executionExtensionContext
       ? (name) => this.connectServer(name, executionExtensionContext)
-      : undefined);
+      : undefined));
   }
 
   /** Pin a server against idle/LRU closure (subscriptions, MCP App sessions, tasks). */
@@ -1643,8 +1645,12 @@ export class MCPService {
     // call is demand, so while it runs neither the idle sweep nor LRU eviction may
     // close the server underneath it. Acquiring also connects a cold server on
     // demand, which is what makes lazy pooling transparent here.
-    const acquire = () => withHarnessOutsideWork(() => this.acquireServerLease(serverName, executionExtensionContext));
-    const { lease, error: leaseError } = protectedDispatch ? await acquire() : await leaseWithSavedSettings(serverName, acquire, () => this.connectServer(serverName));
+    const acquire = () => withHarnessOutsideWork(() => this.acquireServerLease(
+      serverName, executionExtensionContext, { tool: toolName, chatFolders: async () => carried },
+    ));
+    const { lease, refusal, ownFiles, error: leaseError } = protectedDispatch ? await acquire() : await leaseWithSavedSettings(serverName, acquire, () => this.connectServer(serverName));
+    if (refusal) return { ...refusal, toolName };
+    const handedOver = ownFiles ? { ...carried, roots: ownFiles } : carried;
     if (lease) {
       client = lease.client;
     } else if (!client) {
@@ -1747,7 +1753,7 @@ export class MCPService {
         for (let round = 0; ; round += 1) {
           const outcome = await withHarnessOutsideWork(() => callToolFunction(
             client, serverName, toolName, effectiveArgs, limit, onProgress, callSignal, source, callerNodeId, ownerScope,
-            executionExtensionContext, protectedDispatch ? verifyProtectedRecipient : undefined, trustedContext?.conversationId, carried,
+            executionExtensionContext, protectedDispatch ? verifyProtectedRecipient : undefined, trustedContext?.conversationId, handedOver,
           ));
           // URLElicitationRequiredError (-32042): the server needs the person to
           // open a link first. Ask in the calling run, then try the call again.
@@ -1891,71 +1897,6 @@ export class MCPService {
   }
 
   /**
-   * Run a list-capability call, reconnecting once if the cached client is stale/dead.
-   *
-   * Same rationale as listServerTools: a client object in the map does not guarantee a
-   * live connection, so a recoverable blip should not silently strip a node's bound
-   * resources/prompts. `lister` returns its own typed shape carrying an optional `error`;
-   * a present `error` triggers a single force-reconnect-and-retry. Capability-absent
-   * servers return an empty list with NO error (see resources.ts/prompts.ts), so they do
-   * not trigger a pointless reconnect.
-   */
-  private async listWithReconnect<T extends { error?: string }>(
-    serverName: string,
-    lister: (client: Client | undefined, serverName: string) => Promise<T>,
-    emptyResult: T,
-  ): Promise<T> {
-    // Point-of-use guard on top of the connect-time hard gate (issue #54).
-    if (await this.isServerDisabled(serverName)) {
-      log.warn(`listWithReconnect: ${serverName} is turned off`);
-      return { ...emptyResult, ...appOff(serverName) };
-    }
-
-    const listLeased = async (): Promise<{ client?: Client; result: T }> => {
-      const acquired = await this.acquireServerLease(serverName);
-      if (!acquired.lease) return { result: { ...emptyResult, ...refusalOf(acquired, 'Server not connected') } };
-      const lease = acquired.lease;
-      try {
-        const result = await lister(lease.client, serverName);
-        if (lease.isStale() || this.getClient(serverName) !== lease.client) {
-          return { client: lease.client, result: { ...emptyResult, error: 'MCP connection changed during discovery. Try again.' } };
-        }
-        return { client: lease.client, result };
-      } finally {
-        lease.release();
-      }
-    };
-    let { client, result } = await listLeased();
-    if (!result.error || !client) {
-      return result;
-    }
-
-    log.warn(
-      `listWithReconnect: Listing for ${serverName} failed (${result.error}); forcing reconnect and retrying once`,
-    );
-    const reconnect = await this.forceReconnect(serverName, client);
-    if (!reconnect.success) {
-      log.warn(
-        `listWithReconnect: Reconnect for ${serverName} failed: ${reconnect.error}`,
-      );
-      return { ...emptyResult, ...refusalOf(reconnect, result.error) };
-    }
-
-    ({ client, result } = await listLeased());
-    if (result.error) {
-      log.warn(
-        `listWithReconnect: Retry after reconnect still failed for ${serverName}:`,
-        result.error,
-      );
-    } else {
-      log.info(
-        `listWithReconnect: Recovered after reconnect for ${serverName}`,
-      );
-    }
-    return result;
-  }
-
-  /**
    * List the resources a server publishes (#15). Reconnect-and-retry like listServerTools.
    * Pass the chat the list is for: FLUJO's own file server offers a project chat its own project's files.
    */
@@ -1966,11 +1907,8 @@ export class MCPService {
   ): Promise<{ resources: MCPResource[]; nextCursor?: string; error?: string }> {
     if (isProtectedExecutionServer(serverName)) return { resources: [], error: 'execution_protocol_surface_forbidden' };
     log.debug(`listServerResources: Entering method for server ${serverName}`);
-    const folders = conversationId
-      ? await foldersForToolCall(await this.getServerConfig(serverName).catch(() => null), conversationId)
-      : {};
-    return this.listWithReconnect<{ resources: MCPResource[]; nextCursor?: string; error?: string }>(serverName, (client, name) =>
-      resourceListFor(client, name, cursor, folders), { resources: [] });
+    return listWithReconnect<{ resources: MCPResource[]; nextCursor?: string; error?: string }>(this, serverName, (client, name, folders) =>
+      resourceListFor(client, name, cursor, folders), { resources: [] }, () => foldersOfChat(() => this.getServerConfig(serverName), conversationId));
   }
 
   /**
@@ -1984,26 +1922,31 @@ export class MCPService {
     log.debug(
       `listServerResourceTemplates: Entering method for server ${serverName}`,
     );
-    return this.listWithReconnect<{ resourceTemplates: MCPResourceTemplate[]; nextCursor?: string; error?: string }>(serverName, (client, name) =>
+    return listWithReconnect<{ resourceTemplates: MCPResourceTemplate[]; nextCursor?: string; error?: string }>(this, serverName, (client, name) =>
       resourceTemplatesOf(client, name, cursor), {
       resourceTemplates: [],
     });
   }
 
   /**
-   * Read a resource's contents from a server (#15).
+   * Read a resource's contents from a server (#15). Pass the chat it is for:
+   * somebody who has only the workspace's files also has those of its project.
    */
   async readResource(
     serverName: string,
     uri: string,
     source: ToolCallSource = 'host',
+    conversationId?: string,
   ): Promise<MCPServiceResponse<MCPReadResourceResult>> {
-    return harnessResourceSnapshot(JSON.stringify([serverName, uri, source]), () => this.readResourceUncached(serverName, uri, source), `${serverName}::${uri}`);
+    return harnessResourceSnapshot(JSON.stringify([serverName, uri, source]), () => this.readResourceUncached(serverName, uri, source, conversationId), `${serverName}::${uri}`);
   }
 
-  private async readResourceUncached(serverName: string, uri: string, source: ToolCallSource): Promise<MCPServiceResponse<MCPReadResourceResult>> {
+  private async readResourceUncached(
+    serverName: string, uri: string, source: ToolCallSource, conversationId: string | undefined,
+  ): Promise<MCPServiceResponse<MCPReadResourceResult>> {
     if (isProtectedExecutionServer(serverName)) return { success: false, error: 'execution_protocol_surface_forbidden' };
-    const acquired = await this.acquireServerLease(serverName);
+    const acquired = await this.acquireServerLease(serverName, undefined, { file: uri, chatFolders: () => foldersOfChat(() => this.getServerConfig(serverName), conversationId) });
+    if (acquired.refusal) return { ...acquired.refusal, data: undefined };
     if (!acquired.lease) return { success: false, errorCode: acquired.errorCode, ...refusalOf(acquired, 'Server not connected') };
     try {
       const result = await readResourceFn(acquired.lease.client, serverName, uri, source);
@@ -2079,7 +2022,7 @@ export class MCPService {
   ): Promise<{ prompts: MCPPrompt[]; error?: string }> {
     if (isProtectedExecutionServer(serverName)) return { prompts: [], error: 'execution_protocol_surface_forbidden' };
     log.debug(`listServerPrompts: Entering method for server ${serverName}`);
-    return this.listWithReconnect(serverName, listPrompts, { prompts: [] });
+    return listWithReconnect(this, serverName, listPrompts, { prompts: [] });
   }
 
   /**

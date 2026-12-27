@@ -1,5 +1,6 @@
 import { withoutHelperNotes } from '@/shared/utils/helperResult';
 import { createLogger } from '@/utils/logger';
+import { continueWorkOf } from '@/backend/services/accounts/context';
 import { loadConversationFileMetadata, withConversationFile } from './conversationFiles';
 import { knownConversationSummaries, listConversationSummaries } from './conversationSummaryStore';
 import type { StorageKey } from '@/shared/types/storage';
@@ -250,7 +251,7 @@ async function resumeReadyParent(parent: SharedState, invocation: SubflowInvocat
         invocationId: invocation.id,
         nodeId: invocation.parentNodeId,
       });
-      const result = await runFlow({
+      const result = await continueWorkOf(parent, () => runFlow({
         conversationId: parentId,
         mode: 'conversation',
         source,
@@ -261,7 +262,7 @@ async function resumeReadyParent(parent: SharedState, invocation: SubflowInvocat
         depth: parent.runDepth,
         chainDepth: parent.chainDepth,
         onApprovalRequired: parent.onApprovalRequired,
-      });
+      }));
       // Awaiting this propagation makes nested recovery deterministic. runFlow's
       // background notification is intentionally redundant and idempotent.
       await reportSubflowRunOutcome(result, runFlow);

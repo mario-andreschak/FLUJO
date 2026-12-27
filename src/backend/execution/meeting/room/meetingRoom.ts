@@ -176,7 +176,7 @@ async function runInRoom(meeting: MeetingRecord, work: Promise<unknown>, stop: (
     log.warn(`The chat of meeting ${id} is not saved yet.`, error));
   signal.addEventListener('abort', stop, { once: true });
   try {
-    Object.assign(room, { status: 'running', isCancelled: false, lastError: undefined, lastResponse: undefined, updatedAt: Date.now() });
+    Object.assign(room, { status: 'running', startedBy: meeting.startedBy, isCancelled: false, lastError: undefined, lastResponse: undefined, updatedAt: Date.now() });
     initializeRecovery(room, `${id}:${room.updatedAt}`);
     getConversationStates().set(id, room);
     emit({ type: 'run:start', flowId: '' });

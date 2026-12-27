@@ -66,9 +66,13 @@ export default function CredentialTransferSettings() {
         return;
       }
       if (restore) {
-        const result = await response.json() as { workspace?: string };
+        const result = await response.json() as { workspace?: string; leftOutApps?: string[] };
         if (!result.workspace || !isValidWorkspaceName(result.workspace)) throw new Error();
-        if (current()) setMessage({ error: false, text: t('settings.credentialTransfer.restored', { workspace: destination }) });
+        const lines = [
+          t('settings.credentialTransfer.restored', { workspace: destination }),
+          ...(result.leftOutApps ?? []).map(name => t('settings.backup.leftOut.hostAccess', { name })),
+        ];
+        if (current()) setMessage({ error: false, text: lines.join('\n') });
       } else {
         const blob = await response.blob();
         if (!current()) return;
@@ -84,7 +88,7 @@ export default function CredentialTransferSettings() {
 
   return <>
     <Typography sx={{ mb: 2 }}>{t('settings.credentialTransfer.warning')}</Typography>
-    {message && <Alert severity={message.error ? 'error' : 'success'} sx={{ mb: 2 }}>{message.text}</Alert>}
+    {message && <Alert severity={message.error ? 'error' : 'success'} sx={{ mb: 2, whiteSpace: 'pre-line' }}>{message.text}</Alert>}
     <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 2, maxWidth: 560, '& > button': { alignSelf: 'flex-start' } }}>
       <Field type="password" autoComplete="new-password" disabled={busy}
         label={t('settings.credentialTransfer.recipientPassphrase')} help={t('encryption.recovery.minLength')} value={recipientPassphrase}

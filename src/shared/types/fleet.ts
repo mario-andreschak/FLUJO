@@ -971,7 +971,8 @@ export interface FleetOffers {
   /** `callAs` is the name to use on `/v1/responses` (`model-<name>` or `flow-<name>`). */
   models: Array<{ id: string; name: string; callAs: string; provider?: string; payment?: AiPayment }>;
   agents: Array<{ id: string; name: string; callAs: string; isDefault?: boolean }>;
-  tools: Array<{ name: string; enabled: boolean }>;
+  /** `wholeComputer`: it reaches every file of that machine. An older machine does not say it. */
+  tools: Array<{ name: string; enabled: boolean; wholeComputer?: boolean }>;
 }
 
 /** One entry of `GET /api/fleet/linked`. */

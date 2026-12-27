@@ -2,6 +2,10 @@
  * Multi-user mode, step 574-5: a turned-off owner's automatic runs pause and
  * resume by themselves, also after a restart.
  */
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { ownFolders } from '@/backend/services/projects/ownFolders';
 import { SchedulerService } from '@/backend/services/scheduler';
 import { backgroundWorkPause } from '@/backend/services/accounts/background';
 import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
@@ -161,6 +165,45 @@ describe('a turned-off owner\'s automatic runs', () => {
     await setBenRole('member');
     expect((await scheduler.fire(execution!, { kind: 'schedule', summary: 'Schedule' })).status).not.toBe('skipped');
     expect(runFlowMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('watch a folder of the computer only for somebody who may look at it, and go on once they may (files)', async () => {
+    await mutateAccounts(() => accounts({ workspaces: { 'default-workspace': { ownerType: 'team', ownerId: 't_sales0000000000000', assignedAt: now } },
+      teams: [{ id: 't_sales0000000000000', name: 'Sales', generation: 1, createdAt: now, members: [
+        { userId: ids.anna, role: 'owner', state: 'member' }, { userId: ids.ben, role: 'member', state: 'member' }] }] }));
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-watched-'));
+    const scheduler = new SchedulerService();
+    const watch = (folder: string) => ({ ...schedule, name: 'New files', trigger: { type: 'file-watch' as const, path: folder, events: ['add' as const], debounceMs: 20 } });
+    const mayUseComputer = (hostAccess: boolean) => mutateAccounts(current => ({
+      ...current!, users: current!.users.map(user => user.id === ids.ben ? { ...user, hostAccess } : user),
+    }));
+    try {
+      const refusal = { reason: { kind: 'folder-not-allowed' }, error: expect.stringContaining('may not look at that folder') };
+      await expect(runWithAccountPrincipal(session(ids.anna), () => scheduler.create(watch(outside)))).resolves.toMatchObject(refusal);
+      const [own] = await ownFolders();
+      const { execution: inWorkspace } = await runWithAccountPrincipal(session(ids.anna), () => scheduler.create(watch(own)));
+      await expect(runWithAccountPrincipal(session(ids.anna), () => scheduler.update(inWorkspace!.id, { trigger: watch(outside).trigger })))
+        .resolves.toMatchObject(refusal);
+      const { execution } = await runWithAccountPrincipal(session(ids.ben), () => scheduler.create(watch(outside)));
+
+      await mayUseComputer(false);
+      await fs.writeFile(path.join(outside, 'secret.txt'), 'x');
+      const shown = async () => (await scheduler.list()).find(entry => entry.execution.id === execution!.id)!;
+      await waitUntil(async () => (await shown()).status.waitingStarts === 1, { waitingFor: 'the new file to be noticed' });
+      expect((await shown()).status).toMatchObject({ startProblem: { kind: 'folder-not-allowed' } });
+      expect(runFlowMock).not.toHaveBeenCalled();
+      await expect(runWithAccountPrincipal(session(ids.anna), () => scheduler.update(execution!.id, { enabled: false }))).resolves.toHaveProperty('execution');
+      await expect(runWithAccountPrincipal(session(ids.anna), () => scheduler.update(execution!.id, { enabled: true }))).resolves.toMatchObject(refusal);
+
+      await mayUseComputer(true);
+      await runWithAccountPrincipal(session(ids.ben), () => scheduler.update(execution!.id, { enabled: true }));
+      expect((await shown()).status.startProblem).toBeUndefined();
+      await fs.writeFile(path.join(outside, 'letter.txt'), 'x');
+      await waitUntil(() => runFlowMock.mock.calls.length > 0, { waitingFor: 'the automation to go on' });
+    } finally {
+      await scheduler.setPaused(true);
+      await fs.rm(outside, { recursive: true, force: true });
+    }
   });
 
   it('pause in a workspace nobody owns', async () => {

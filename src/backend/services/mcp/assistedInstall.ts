@@ -46,6 +46,7 @@ import { loadItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import { discoveryRelevance, hasKnownDiscoveryIntent } from '@/shared/mcpDiscoverySearch';
 import { getWorkspaceDataDir } from '@/utils/workspace';
+import { placeOfModel } from '@/backend/services/sharedValues/places';
 
 const log = createLogger('backend/services/mcp/assistedInstall');
 const FETCH_TIMEOUT_MS = 12_000;
@@ -112,7 +113,7 @@ async function aiCompletion(modelId: string, messages: OpenAI.ChatCompletionMess
     throw new Error('Owner-bound models require an authorized model-step transport.');
   }
   if (researchSignal && !supportsMcpModelRiskAssessment(model)) throw new Error('Research requires a supported, tool-free text model.');
-  const resolvedKey = await modelService.resolveAndDecryptApiKey(model.ApiKey);
+  const resolvedKey = await modelService.resolveAndDecryptApiKey(model.ApiKey, placeOfModel(model));
   const apiKey = resolvedKey || (model.fallbackPolicy || (supportsLocalModelAuth(resolveModelAdapter(model.provider, model.adapter)) && !model.ApiKey?.trim()) ? '' : null);
   if (apiKey === null) throw new Error('Could not resolve the selected AI model credentials.');
   const adapter = getCompletionAdapter(model);

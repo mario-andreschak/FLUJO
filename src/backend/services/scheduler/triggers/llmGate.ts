@@ -4,6 +4,7 @@ import {
 } from '@/shared/types/plannedExecution';
 import { createLogger } from '@/utils/logger';
 import { capForContext, hashResult, PollEvaluation } from './pollEvaluators';
+import { placeOfModel } from '@/backend/services/sharedValues/places';
 
 const log = createLogger('backend/services/scheduler/triggers/llmGate');
 
@@ -154,7 +155,7 @@ async function askModel(modelId: string, task: string): Promise<string> {
   if (model.ownerCredentialBinding !== undefined) {
     throw new Error('config: Owner-bound models require an authorized model-step transport.');
   }
-  const resolvedKey = await modelService.resolveAndDecryptApiKey(model.ApiKey);
+  const resolvedKey = await modelService.resolveAndDecryptApiKey(model.ApiKey, placeOfModel(model));
   const apiKey = resolvedKey || (model.fallbackPolicy || (supportsLocalModelAuth(resolveModelAdapter(model.provider, model.adapter)) && !model.ApiKey?.trim()) ? '' : null);
   if (apiKey === null) {
     throw new Error('config: Could not resolve the AI-check model API key');

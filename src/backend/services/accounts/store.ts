@@ -115,13 +115,13 @@ async function statOrNull(file: string): Promise<string | null> {
   }
 }
 
-async function readJson(file: string): Promise<unknown> {
+export async function readPrivateJson(file: string): Promise<unknown> {
   return JSON.parse(await retryTransientFileOperation(() => fs.readFile(file, 'utf8'), { label: 'accounts-read' }));
 }
 
 async function parseAccounts(file: string): Promise<AccountsFile | null> {
   try {
-    return accountsFileSchema.parse(await readJson(file));
+    return accountsFileSchema.parse(await readPrivateJson(file));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') log.warn(`Could not use ${path.basename(file)}`, error);
     return null;
@@ -184,7 +184,7 @@ export function followAccounts(follower: () => void): () => void {
 }
 
 /** Run writes to one file one after another inside this process. */
-const inChain = <T>(key: string, task: () => Promise<T>): Promise<T> => oneAfterTheOther(globals().chains, key, task);
+export const inFileTurn = <T>(key: string, task: () => Promise<T>): Promise<T> => oneAfterTheOther(globals().chains, key, task);
 
 export interface AccountsMutation {
   /** Refuse the write when the file has moved on from this revision (another admin page saved first). */
@@ -199,7 +199,7 @@ export interface AccountsMutation {
  */
 export function mutateAccounts(change: (current: AccountsFile | null) => AccountsFile | Promise<AccountsFile>,
   options: AccountsMutation = {}): Promise<AccountsFile> {
-  return inChain(`accounts:${accountsFilePath()}`, async () => {
+  return inFileTurn(`accounts:${accountsFilePath()}`, async () => {
     const file = accountsFilePath();
     const exists = (await statOrNull(file)) !== null || (await statOrNull(backupFilePath())) !== null;
     const state = exists ? (await readAccountsState()).state : { mode: 'off' as const, accounts: null };
@@ -225,7 +225,7 @@ const EMPTY_SESSIONS: SessionsFile = Object.freeze({ schemaVersion: ACCOUNTS_SCH
 
 async function readSessionsFile(file: string): Promise<SessionsFile> {
   try {
-    return sessionsFileSchema.parse(await readJson(file));
+    return sessionsFileSchema.parse(await readPrivateJson(file));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
       // Losing sessions only means signing in again; the next write repairs the file.
@@ -249,7 +249,7 @@ export async function loadSessions(): Promise<SessionsFile> {
 
 /** Change `sessions.json`. Expired sessions are dropped on every write. */
 export function mutateSessions(change: (current: SessionsFile) => SessionsFile, now = Date.now()): Promise<SessionsFile> {
-  return inChain(`sessions:${sessionsFilePath()}`, async () => {
+  return inFileTurn(`sessions:${sessionsFilePath()}`, async () => {
     const file = sessionsFilePath();
     const current = await readSessionsFile(file);
     const changed = change(structuredClone(current));
@@ -269,7 +269,7 @@ export function mutateSessions(change: (current: SessionsFile) => SessionsFile, 
  * log is big: past 10 MiB the file moves to `audit.1.jsonl` and a new one starts.
  */
 export function appendAudit(event: Omit<AuditEvent, 'at'> & { at?: number }): Promise<void> {
-  return inChain(`audit:${auditFilePath()}`, async () => {
+  return inFileTurn(`audit:${auditFilePath()}`, async () => {
     try {
       const line = `${JSON.stringify(auditEventSchema.parse({ ...event, at: event.at ?? Date.now() }))}\n`;
       const file = auditFilePath();

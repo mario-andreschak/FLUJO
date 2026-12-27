@@ -4,14 +4,14 @@ import { fileURLToPath } from 'url';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { findReferenceFiles } from '@/backend/services/referenceSearch/findReferenceFiles';
 import { createJsonEventStreamResponse } from '@/backend/utils/jsonEventStream';
-import { resolveGlobalVars } from '@/backend/utils/resolveGlobalVars';
+import { resolveNonSecretGlobalVars } from '@/backend/utils/resolveGlobalVars';
 import type { ReferenceFileMatches } from '@/shared/types/referenceSearch';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 
 async function rootToAbsolutePath(root: string): Promise<string | null> {
-  const resolved = String(await resolveGlobalVars(root)).trim();
+  const resolved = String(await resolveNonSecretGlobalVars(root)).trim();
   if (!resolved) return null;
   try {
     if (resolved.startsWith('file://')) return path.resolve(fileURLToPath(resolved));

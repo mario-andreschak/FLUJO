@@ -56,7 +56,7 @@ export function currentStarter(): string | undefined {
 
 /** Goes on with work that waited, for the one who set it going, whoever lets it go on. */
 export function continueWorkOf<T>({ startedBy }: { startedBy?: string }, task: () => T): T {
-  return runForAutomationStarter(startedBy ?? currentStarter(), task);
+  return !startedBy || startedBy === currentStarter() ? task() : runForAutomationStarter(startedBy, task);
 }
 
 /** Run work that must not act for the person who triggered it (it acts for the workspace owner instead). */

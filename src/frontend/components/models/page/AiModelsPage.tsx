@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Box, Typography } from '@mui/material';
+import WaitingValues from '@/frontend/components/shared/values/WaitingValues';
 import { v4 as uuid } from 'uuid';
 import { newChatWithAi } from '@/frontend/utils/chatAddresses';
 import { Failed } from '@/frontend/chat/setup/Failed';
@@ -249,6 +250,7 @@ export default function AiModelsPage() {
         action={models.length > 0 && <MainButton data-tour="add-model" onClick={() => address.add()}>{t('aiModels.add')}</MainButton>}
       />
       <Box sx={{ mt: 3 }}>
+        <WaitingValues of={['ai', 'agent']} />
         {gone && (
           <Alert severity="warning" sx={{ mb: 2 }} onClose={forgetGone}>
             {t('aiModels.goneElsewhere', { name: nameOfModel(gone) })}

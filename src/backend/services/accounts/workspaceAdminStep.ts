@@ -3,7 +3,7 @@ import { REVEAL_SECRETS_ACTION, decideWorkspaceAccess } from './access';
 import { currentAccountPrincipal } from './context';
 import { mayStartHostProgram } from './hostAccess';
 import { denialResponse } from './requestAccess';
-import { loadEnabledAccounts } from './store';
+import { loadAccountsState, loadEnabledAccounts } from './store';
 
 /**
  * Workspace `admin` steps that a route only recognises from its body or query
@@ -30,4 +30,10 @@ export async function workspaceAdminStepRefused(now = Date.now()): Promise<Respo
 /** The answer to a person who may not use the computer FLUJO runs on, for a step of a workspace route that does; `null` to go on. */
 export async function hostStepRefused(): Promise<Response | null> {
   return await mayStartHostProgram() ? null : denialResponse('host-access-required', getCurrentWorkspace());
+}
+
+/** Whether the person at work may see the stored keys of this workspace. Work without a person may not. */
+export async function maySeeStoredKeys(): Promise<boolean> {
+  if ((await loadAccountsState()).mode !== 'on') return true;
+  return currentAccountPrincipal() !== undefined && await workspaceAdminStepRefused() === null;
 }

@@ -393,7 +393,7 @@ export async function createNegotiatingTransport(
     }
     transport = new InPlaceProbeStdioClientTransport(parameters);
     attachWholeServerEnd(transport);
-    if (!isolation) attachHostAccessCheck(transport);
+    if (!isolation) attachHostAccessCheck(transport, config);
     if (isolation) attachMcpIsolation(transport, config, isolation, retireRuntimeAuthority);
     else if (config.trustedHost) await attachTrustedHost(transport, config, retireRuntimeAuthority, workload);
     else {

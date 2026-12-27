@@ -19,6 +19,9 @@ import { metadataRevision, newKeyring, open, seal, serializeKeyring, unwrapKeyri
 import { unlockServer } from '@/utils/encryption/session';
 import { getWorkspaceDir, listWorkspaces, markWorkspaceDeleted, runWithWorkspace } from '@/utils/workspace';
 import { openRecipientTransfer, sealRecipientTransfer } from '@/utils/encryption/recipientTransfer';
+import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
+import { mutateAccounts, resetAccountsStoreCache } from '@/backend/services/accounts/store';
+import { accountsFixture, people } from '../accounts/fixtures';
 import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(60_000);
@@ -251,7 +254,7 @@ test('actual restore route creates a fresh private workspace while source remain
   const response = await restoreRoute(request(true, 'http-recipient'));
   expect(response.status).toBe(200);
   expect(response.headers.get('cache-control')).toBe('no-store');
-  expect(await response.json()).toEqual({ success: true, workspace: 'http-recipient', encryptionProtection: 'passphrase' });
+  expect(await response.json()).toEqual({ success: true, workspace: 'http-recipient', leftOutApps: [], encryptionProtection: 'passphrase' });
   expect(await fs.readFile(path.join(getWorkspaceDir('default-workspace'), 'db/encryption_key.json'))).toEqual(sourceBytes.get('encryption_key'));
 });
 
@@ -322,4 +325,19 @@ test('whole OAuth envelopes rebind to a renamed recipient and preserve unknown S
   const outer = restored.oauthTokens as { ciphertext: string };
   expect(outer.ciphertext.startsWith('v2:')).toBe(true);
   expect(JSON.parse(open(outer.ciphertext, ring.activeKey, 'flujo:secret:v2')).workspace).toBe('renamed-recipient');
+});
+
+test('apps that run as programs stay out for a person without host access, and the answer names them', async () => {
+  const file = path.join(getWorkspaceDir('default-workspace'), 'db/mcp_servers.json');
+  const { server } = await readStore('default-workspace', 'mcp_servers');
+  await fs.writeFile(file, JSON.stringify({ server, tool: { transport: 'stdio', command: 'tool-program', args: [], env: {} } }));
+  await mutateAccounts(() => accountsFixture());
+  const envelope = await exported();
+  const bring = (person: keyof typeof people, workspace: string) => runWithAccountPrincipal(people[person], () =>
+    restoreCredentialTransfer(envelope, recipientPassword, workspace, localPassword));
+  await expect(bring('anna', 'without')).resolves.toEqual({ workspace: 'without', leftOutApps: ['tool'] });
+  expect(Object.keys(await readStore('without', 'mcp_servers'))).toEqual(['server']);
+  await expect(bring('ben', 'with')).resolves.toEqual({ workspace: 'with', leftOutApps: [] });
+  expect(Object.keys(await readStore('with', 'mcp_servers'))).toEqual(['server', 'tool']);
+  resetAccountsStoreCache();
 });

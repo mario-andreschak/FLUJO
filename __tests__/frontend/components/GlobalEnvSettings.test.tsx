@@ -9,6 +9,7 @@ jest.mock('@/frontend/contexts/StorageContext', () => ({
     setGlobalEnvVars: (...args: unknown[]) => setGlobalEnvVarsMock(...args),
   }),
 }));
+jest.mock('@/frontend/components/shared/values/WaitingValues', () => () => null);
 jest.mock('@/frontend/components/mcp/MCPEnvManager/EnvEditor', () => ({
   __esModule: true,
   default: ({ onSave }: { onSave: (env: Record<string, unknown>, changes: unknown) => Promise<void> }) => (

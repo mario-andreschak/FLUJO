@@ -1,5 +1,6 @@
 import type { MeetingMotion, MeetingRecord } from '@/shared/types/meeting';
 import { agentsMayStartTeams, TEAMS_NOT_SWITCHED_ON } from '@/backend/execution/flow/handlers/meetingTools';
+import { continueWorkOf } from '@/backend/services/accounts/context';
 import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { withMeetingControlLock } from '@/backend/services/meetings/controlLock';
 import { meetingEventBus } from '@/backend/services/meetings/MeetingEventBus';
@@ -64,7 +65,7 @@ async function startTeamFor(meeting: MeetingRecord, motion: MeetingMotion): Prom
 async function startPendingTeams(meetingId: string): Promise<void> {
   const meeting = await getMeeting(meetingId);
   if (!meeting) return;
-  await runForLinkedMachine(meeting.startedByMachine ?? meeting.runsForMachine, async () => {
+  await continueWorkOf(meeting, () => runForLinkedMachine(meeting.startedByMachine ?? meeting.runsForMachine, async () => {
     for (const motion of meeting.motions.filter(awaitsTeam)) {
       const result = await startTeamFor(meeting, motion).then(
         (teamId) => ({ teamId }),
@@ -72,7 +73,7 @@ async function startPendingTeams(meetingId: string): Promise<void> {
       );
       await settleMotion(meetingId, motion.id, result);
     }
-  });
+  }));
 }
 
 const host = globalThis as typeof globalThis & { __flujoMeetingTeamStarts?: Map<string, Promise<void>> };

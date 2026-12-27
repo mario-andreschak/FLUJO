@@ -204,6 +204,17 @@ each needs host access for the person behind the request, in a schedule or
 trigger for the person who set it up (`startedBy`), or for the workspace owner
 when other background work starts it (#574, step 574-4).
 
+Using an app is checked at every use, because a running program serves
+everybody: `leaseForPerson` (`src/backend/services/mcp/appUse.ts`) is the only
+way to a running app, for a tool call, a file, a prompt or an event. Without
+host access an app of FLUJO's own that `reaches` the whole computer answers
+`APP_NEEDS_RIGHT`, unless an admin opened it for this workspace
+(`appsForEverybody.ts`), and the filesystem app gets the folders of each call
+(`io.flujo/call-folders`). FLUJO's own programs may therefore be started for anyone;
+every other local program still needs host access when it starts. Work that goes
+on later runs through `continueWorkOf` for the person who began it. "When files
+change" asks `mayLookAt` when it is saved and each time it looks.
+
 Saving a local (stdio) MCP server outside a container needs the same access when
 the save changes what it starts (command, arguments, environment, folder), and
 when it adds one: `launchChangeRefused` in
@@ -255,7 +266,11 @@ person, but not the absence of a suspension stop.
 7. **Team workspaces.** Members use the team's secrets in runs but always see
    `********`. Only the workspace `admin` action shows plain text
    (`REVEAL_SECRETS_ACTION`). A personal key never moves into a team workspace by
-   itself.
+   itself. A secret shared value leaves only for a place in its list
+   (`src/backend/services/sharedValues/agreedPlaces.ts`): `resolveGlobalVars`
+   cannot be called without the place, and a place that is not agreed to answers
+   `SHARED_VALUE_WAITS` until somebody with that action says yes
+   (`PUT /api/env/places`).
 8. **Copying into a team (#575).** Copies never carry ciphertext or keys from
    one workspace to another (the team keyring could not read them anyway). An
    allowlist removes secret fields, and the copy lists each missing value so the

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { USER_ID_PATTERN } from '@/shared/types/accounts';
 import type { Flow } from '@/shared/types/flow';
 import { normalizeBehaviorRulesInput } from '@/shared/types/flow';
 import {
@@ -1505,6 +1506,7 @@ export const PersonaMailboxItemSchema = z.object({
   source: PersonaActivitySourceSchema,
   behaviorSlotKey: BehaviorSlotKeySchema.optional(),
   linkedMachine: z.string().regex(/^m_[A-Za-z0-9]{26}$/).optional(),
+  startedBy: z.string().regex(USER_ID_PATTERN).optional(),
   relationKey: z.string().trim().max(512).optional(),
   relatedAction: z.enum(PERSONA_MAILBOX_RELATED_ACTIONS).optional(),
   routingDecision: z.enum(PERSONA_MAILBOX_ROUTING_DECISIONS).optional(),

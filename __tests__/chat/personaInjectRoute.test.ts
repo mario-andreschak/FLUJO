@@ -49,6 +49,7 @@ jest.mock('@/utils/logger', () => ({
 
 import { POST } from '@/app/v1/chat/conversations/[conversationId]/inject/route';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { runForAutomationStarter } from '@/backend/services/accounts/context';
 
 const CONVERSATION_ID = 'conversation-persona-1';
 const conversationStates = FlowExecutor.conversationStates as Map<string, SharedState>;
@@ -84,6 +85,13 @@ beforeEach(() => {
   mockSubmitPersonaFlowDispatch.mockReset().mockResolvedValue(submission());
   mockLoadItem.mockReset().mockResolvedValue(undefined);
 });
+
+it.each([['ben', 'goes into the work', 1, 0], ['cleo', 'waits for work of its own', 0, 1]])(
+  'in a chat that works for ben, a message of %s %s', async (person, _what, given, sent) => {
+    conversationStates.set(CONVERSATION_ID, state({ startedBy: 'ben' }));
+    expect((await runForAutomationStarter(person, () => inject())).ok).toBe(true);
+    expect([mockEnqueueSteeringMessage.mock.calls.length, mockSendMessage.mock.calls.length]).toEqual([given, sent]);
+  });
 
 describe('Persona conversation injection route', () => {
   it.each([null, [], 'text'])('answers 400 for the body %j', async (body) => {

@@ -26,6 +26,7 @@ import { isMeetingGone } from '@/backend/services/meetings/store';
 import { withMeetingControlLock } from '@/backend/services/meetings/controlLock';
 import { pauseTeamOfStoppedMeeting, unpauseTeamOfContinuedMeeting, wasMissedByStop, type MeetingBefore } from './meetingSink';
 import { TEST_COMMANDS, TeamGates, unusableHandIn, unusableTests, type GatedTask } from './teamGates';
+import { continueWorkOf, currentStarter } from '@/backend/services/accounts/context';
 import { linkedMachineMark, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { fleetSummaryOf, isDoneOnBoard, readUltrateamSummaryView } from './teamFleetSummary';
 import {
@@ -106,6 +107,8 @@ interface LiveTeam {
   hasToCount?: boolean;
   /** The linked machine that started the team; every member's turn is its work (none: this machine's own). */
   startedByMachine?: string;
+  /** The person every member's turn is for. */
+  startedBy?: string;
 }
 
 const host = globalThis as typeof globalThis & { __flujoUltrateams?: Map<string, LiveTeam>; __flujoUltrateamStops?: Map<string, Promise<unknown>> };
@@ -474,7 +477,7 @@ function startLoop(live: LiveTeam, member: UltrateamMemberRecord): void {
   if (isGone || member.failed) return;
   const controller = new AbortController();
   live.loops.set(member.name, controller);
-  const run = bindToCurrentWorkspace(() => runForLinkedMachine(live.startedByMachine, () => runMember(live, member.name, controller.signal)));
+  const run = bindToCurrentWorkspace(() => continueWorkOf(live, () => runForLinkedMachine(live.startedByMachine, () => runMember(live, member.name, controller.signal))));
   const ended = run()
     .catch((error) => log.warn('An Ultrateam member stopped unexpectedly; the next sweep starts it again', { teamId: live.teamId, member: member.name, error }))
     .finally(() => { if (live.loops.get(member.name) === controller) { live.loops.delete(member.name); live.ended.delete(member.name); } });
@@ -678,8 +681,9 @@ export async function ensureUltrateamRunning(record: UltrateamRecord): Promise<v
     const team = openBoard(record.teamId);
     live = {
       teamId: record.teamId, conversationId: record.conversationId, team, loops: new Map(), ended: new Map(), busy: new Map(), goesOn: new Set(), isPaused: false, toldAboutRetired: new Set(), toolSets: new Map(), release: [], recent: [], resume: openGate(),
-      gates: new TeamGates(record.teamId, team, () => pauseUltrateam(record.teamId, 'chat-stopped')),
+      gates: new TeamGates(record, team, () => pauseUltrateam(record.teamId, 'chat-stopped')),
       startedByMachine: record.startedByMachine,
+      startedBy: record.startedBy,
     };
     liveTeams().set(liveKey(record.teamId), live);
     const current = live;
@@ -793,6 +797,7 @@ export async function startUltrateam(
     members: team.members.map((member) => ({ ...member, childConversationId: randomUUID(), turns: 0, occupantTurns: 0 })),
     createdAt: now, updatedAt: now,
     ...(linkedMachineMark() ? { startedByMachine: linkedMachineMark() } : {}),
+    ...(currentStarter() ? { startedBy: currentStarter() } : {}),
   };
   await createUltrateamRecord(record);
   const { sink } = record;

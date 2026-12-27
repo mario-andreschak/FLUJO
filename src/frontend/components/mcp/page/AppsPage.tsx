@@ -6,6 +6,7 @@ import { Failed } from '@/frontend/chat/setup/Failed';
 import { useAwayText } from '@/frontend/components/Fleet/useAwayText';
 import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
 import Spinner from '@/frontend/components/shared/Spinner';
+import WaitingValues from '@/frontend/components/shared/values/WaitingValues';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import {
   ChosenBar, EmptyState, ListAndDetails, ListTools, MainButton, PageHead, QuietButton, Said, Sheet, UndoToast,
@@ -20,6 +21,7 @@ import { rowAfter } from '@/frontend/utils/rowAfter';
 import { shippedAppOf } from '@/frontend/utils/shippedApps';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import type { AppInstallation } from '@/shared/types/mcp/appInstallation';
+import type { AppForPeopleAnswer } from '@/shared/types/mcp/appUse';
 import { getMcpFormat, MCP_FORMATS, type McpFormatId } from '@/utils/mcp/mcpFormats';
 import { collectFolders } from '@/utils/shared/cardGrouping';
 import AddAppSheet from './add/AddAppSheet';
@@ -30,6 +32,7 @@ import AppDetails from './AppDetails';
 import { addressOf, appNamed, folderOf, machineOfApp, nameOfApp, runsHere, stateOf, type AppConfig } from './appFacts';
 import AppList from './AppList';
 import AppMenu from './AppMenu';
+import AskedApps from './AskedApps';
 import { APP_VIEWS, sectionsOf, type AppView } from './appOrder';
 import type { AppChanges } from './appsStore';
 import ComputerPermissions from './ComputerPermissions';
@@ -139,6 +142,9 @@ export default function AppsPage() {
     const refusal = await store.startInstallation(name, kind);
     if (refusal) setFailed({ text: t('apps.install.failed'), reason: refusal.hostAccessRequired ? NEEDS_HOST_ACCESS : refusal.error });
   };
+  const answerForPeople = async (name: string, answer: AppForPeopleAnswer) => {
+    if (!await store.answerForPeople(name, answer)) setFailed({ text: t('apps.notSaved'), reason: '' });
+  };
   const remove = (names: readonly string[]) => {
     const next = rowAfter(shown, ({ name }) => names.includes(name));
     setLast(({ visit }) => ({ name: next?.name, visit: visit + 1 }));
@@ -181,6 +187,7 @@ export default function AppsPage() {
     <>
       <PageHead title={t('apps.title')} description={t('apps.lead')} action={(apps.length > 0 || !isLoaded) && addButton} />
       <Box sx={{ mt: 3 }}>
+        <WaitingValues of={['app']} />
         <Box aria-live="polite" sx={{ position: 'sticky', top: 'var(--page-top)', zIndex: 2, display: 'grid', gap: 1, '&:not(:empty)': { mb: 2 } }}>
           {isFileOver && <Alert severity="info">{t('apps.drop')}</Alert>}
           {gone && (
@@ -190,6 +197,7 @@ export default function AppsPage() {
             </Alert>
           )}
           <AddFailed reason={failure?.reason} onClose={() => { setFailed(undefined); deletion.forgetFailure(); }}>{failure?.text}</AddFailed>
+          <AskedApps apps={apps} statuses={statuses} onAnswer={(name, answer) => void answerForPeople(name, answer)} />
           <SaveNotices apps={apps} problems={problems} onTryAgain={() => void store.saveRefusedAgain()} onForget={store.forgetRefused} />
         </Box>
         {!isLoaded ? (
@@ -225,6 +233,7 @@ export default function AppsPage() {
                   onFocused={onFocused}
                   chosen={chosen}
                   stateOf={stateOfApp}
+                  isOpenToAll={({ name }) => statuses[name]?.people?.isOpen === true}
                   lineOf={lineOfApp}
                   hrefOf={({ name }) => address.hrefOfApp(name)}
                   onSelect={select}
@@ -277,6 +286,7 @@ export default function AppsPage() {
                 onInstall={kind => void install(opened.name, kind)}
                 onChooseFile={() => picker.current?.click()}
                 onEndInstallation={() => void store.endInstallation(opened.name)}
+                onOpenToAll={isOpen => void answerForPeople(opened.name, isOpen ? 'open' : 'close')}
                 onLook={() => void store.look()}
                 onComputer={() => setIsComputerOpen(true)}
                 onRestored={() => void load()}

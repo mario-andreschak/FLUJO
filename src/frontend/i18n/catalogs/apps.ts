@@ -57,6 +57,7 @@ export const appsMessageRows = {
   'apps.state.signInAgain': ['Sign in again', 'Inicia sesión de nuevo', 'Neu anmelden', 'Reconnectez-vous', 'Accedi di nuovo', 'Entre de novo', '需要重新登录'],
   'apps.state.needsValues': ['Needs {names}', 'Necesita {names}', 'Braucht {names}', 'A besoin de {names}', 'Ha bisogno di {names}', 'Precisa de {names}', '需要 {names}'],
   'apps.state.away': ['Not available right now', 'No disponible ahora', 'Gerade nicht verfügbar', 'Indisponible pour le moment', 'Non disponibile ora', 'Indisponível agora', '暂时不可用'],
+  'apps.state.waitsForYes': ['Waits for a yes', 'Espera un sí', 'Wartet auf ein Ja', 'Attend un accord', 'Aspetta un sì', 'Espera um sim', '等待同意'],
   'apps.state.broken': ['Does not start', 'No se inicia', 'Startet nicht', 'Ne démarre pas', 'Non si avvia', 'Não inicia', '无法启动'],
   'apps.state.waits': ['Waits for its turn', 'Espera su turno', 'Wartet, bis sie dran ist', 'Attend son tour', 'Aspetta il suo turno', 'Espera a vez', '等待中'],
   'apps.state.notInstalled': ['Not installed yet', 'Aún no instalada', 'Noch nicht installiert', 'Pas encore installée', 'Non ancora installata', 'Ainda não instalado', '尚未安装'],
@@ -169,6 +170,34 @@ export const appsMessageRows = {
   'apps.skill.noChat': ['Open a chat first, then you can give it this skill.', 'Abre antes un chat; después podrás darle esta habilidad.', 'Öffne zuerst einen Chat, dann kannst du ihm diese Fähigkeit geben.', 'Ouvrez d’abord un chat pour lui donner cette compétence.', 'Apri prima una chat, poi potrai darle questa competenza.', 'Abra um chat primeiro; depois você pode dar esta habilidade a ele.', '请先打开一个聊天，再提供此技能。'],
   'apps.skill.cannotCheck': ['FLUJO cannot check that this skill is unchanged, so chats cannot load it.', 'FLUJO no puede comprobar que esta habilidad no haya cambiado, así que los chats no pueden cargarla.', 'FLUJO kann nicht prüfen, ob diese Fähigkeit unverändert ist. Deshalb können Chats sie nicht laden.', 'FLUJO ne peut pas vérifier que cette compétence est inchangée ; les chats ne peuvent donc pas la charger.', 'FLUJO non può verificare che questa competenza sia invariata, quindi le chat non possono caricarla.', 'O FLUJO não consegue verificar se esta habilidade está inalterada, então os chats não podem carregá-la.', 'FLUJO 无法确认此技能未被更改，因此聊天无法加载它。'],
   'apps.skill.failed': ['The chat did not get this skill.', 'El chat no recibió esta habilidad.', 'Der Chat hat diese Fähigkeit nicht bekommen.', 'Le chat n’a pas reçu cette compétence.', 'La chat non ha ricevuto questa competenza.', 'O chat não recebeu esta habilidade.', '聊天未获得此技能。'],
+
+  'apps.people.team': ['Everybody in the team can use this app.', 'Todo el equipo puede usar esta app.', 'Alle im Team können diese App benutzen.', 'Toute l’équipe peut utiliser cette app.', 'Tutto il team può usare questa app.', 'Toda a equipe pode usar este app.', '团队中的每个人都可以使用此应用。'],
+  'apps.people.ownFiles': [
+    'You can use it for the files of this workspace and of a chat’s project. For all other files, an admin has to open it for everybody here.',
+    'Puedes usarla con los archivos de este espacio de trabajo y del proyecto de un chat. Para los demás archivos, un administrador tiene que abrirla para todos aquí.',
+    'Du kannst sie für die Dateien dieses Arbeitsbereichs und des Projekts eines Chats benutzen. Für alle anderen Dateien muss ein Admin sie hier für alle freigeben.',
+    'Vous pouvez l’utiliser pour les fichiers de cet espace de travail et du projet d’un chat. Pour tous les autres fichiers, un administrateur doit l’ouvrir à tout le monde ici.',
+    'Puoi usarla per i file di questo spazio di lavoro e del progetto di una chat. Per tutti gli altri file, un amministratore deve aprirla a tutti qui.',
+    'Você pode usá-lo para os arquivos deste espaço de trabalho e do projeto de um chat. Para todos os outros arquivos, um administrador precisa abri-lo para todos aqui.',
+    '你可以用它处理此工作区和聊天所属项目的文件。对于其他所有文件，需要管理员在这里向所有人开放它。',
+  ],
+  'apps.people.isOpen': ['Everybody here can use it', 'Todos aquí pueden usarla', 'Alle hier können sie benutzen', 'Tout le monde ici peut l’utiliser', 'Tutti qui possono usarla', 'Todos aqui podem usá-lo', '这里的每个人都可以使用'],
+  'apps.people.open': ['Let everybody here use it', 'Permitir que todos aquí la usen', 'Alle hier dürfen sie benutzen', 'Laisser tout le monde ici l’utiliser', 'Consenti a tutti qui di usarla', 'Permitir que todos aqui o usem', '允许这里的每个人使用'],
+  'apps.people.openMeans': [
+    'They can then read all files on this computer, also those of other people.', 'Entonces podrán leer todos los archivos de este equipo, también los de otras personas.', 'Sie können dann alle Dateien auf diesem Rechner lesen, auch die von anderen Personen.',
+    'Ils pourront alors lire tous les fichiers de cet ordinateur, y compris ceux d’autres personnes.', 'Potranno quindi leggere tutti i file di questo computer, anche quelli di altre persone.', 'Eles poderão então ler todos os arquivos deste computador, também os de outras pessoas.', '之后他们可以读取这台计算机上的所有文件，包括其他人的文件。',
+  ],
+  'apps.people.openElsewhereMeans': [
+    'They can then read all files on the computer it runs on, also those of other people.', 'Entonces podrán leer todos los archivos del equipo en el que funciona, también los de otras personas.', 'Sie können dann alle Dateien auf dem Rechner lesen, auf dem sie läuft, auch die von anderen Personen.',
+    'Ils pourront alors lire tous les fichiers de l’ordinateur sur lequel elle fonctionne, y compris ceux d’autres personnes.', 'Potranno quindi leggere tutti i file del computer su cui funziona, anche quelli di altre persone.', 'Eles poderão então ler todos os arquivos do computador em que ele funciona, também os de outras pessoas.', '之后他们可以读取它所运行的计算机上的所有文件，包括其他人的文件。',
+  ],
+  'apps.people.asked': [
+    '{person} wanted to use “{app}” here. If you let everybody here use it, they can read all files on the computer it runs on, also those of other people.', '{person} quiso usar «{app}» aquí. Si permites que todos aquí la usen, podrán leer todos los archivos del equipo en el que funciona, también los de otras personas.',
+    '{person} wollte hier „{app}“ benutzen. Wenn alle hier sie benutzen dürfen, können sie alle Dateien auf dem Rechner lesen, auf dem sie läuft, auch die von anderen Personen.', '{person} a voulu utiliser « {app} » ici. Si vous laissez tout le monde ici l’utiliser, chacun pourra lire tous les fichiers de l’ordinateur sur lequel elle fonctionne, y compris ceux d’autres personnes.',
+    '{person} voleva usare «{app}» qui. Se consenti a tutti qui di usarla, potranno leggere tutti i file del computer su cui funziona, anche quelli di altre persone.', '{person} quis usar “{app}” aqui. Se você permitir que todos aqui o usem, eles poderão ler todos os arquivos do computador em que ele funciona, também os de outras pessoas.',
+    '{person} 想在这里使用“{app}”。如果允许这里的每个人使用，他们就可以读取它所运行的计算机上的所有文件，包括其他人的文件。',
+  ],
+  'apps.people.notNow': ['Not now', 'Ahora no', 'Jetzt nicht', 'Pas maintenant', 'Non ora', 'Agora não', '暂不'],
 
   'apps.settings': ['Settings and keys', 'Configuración y claves', 'Einstellungen und Schlüssel', 'Paramètres et clés', 'Impostazioni e chiavi', 'Configurações e chaves', '设置和密钥'],
   'apps.name': ['Name', 'Nombre', 'Name', 'Nom', 'Nome', 'Nome', '名称'],

@@ -41,6 +41,10 @@ import { LeftOutList } from './leftOut';
 import { isSafeId, leftToRestore } from './leftToRestore';
 import { openBackup, readJson } from './openBackup';
 import { stillNeeded } from './stillNeeded';
+import { loadServerConfigs } from '../mcp/config';
+import { loadStoredModels } from '../model/storedModels';
+import { placesChosen } from '../sharedValues/agreedPlaces';
+import type { SavedThings } from '../sharedValues/usedPlaces';
 
 const log = createLogger('backend/services/backups');
 const RUN_RESOURCE_KINDS: ReadonlySet<unknown> = new Set<RunResourceEntry['kind']>(['text', 'image', 'audio', 'blob', 'link']);
@@ -237,6 +241,7 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
     await onEntry?.({ entry, selection, restored: count, ...(selection === 'automations' ? { automations } : {}) });
   };
 
+  const broughtBack: SavedThings & { others: unknown[] } = { others: [] };
   const restoreStored = async (selection: string, key: StorageKey, data: unknown): Promise<number> => {
     const result = results[selection];
     const leaveToHostAccess = (names: string[], reason: LeftOutReason) => {
@@ -249,6 +254,7 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
       const flows = data.filter((flow): flow is Flow => isRecord(flow));
       result.failed += data.length - flows.length;
       const answers = await flowService.restoreFlows(await Promise.all(flows.map(flow => agentAsNow(flow, madeAt))));
+      broughtBack.others.push(...flows);
       const refused = answers.filter(({ success }) => !success);
       result.failed += refused.length;
       for (const { error } of refused) log.warn('A flow was not restored', { error });
@@ -258,6 +264,7 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
     }
     if (key === StorageKey.PLANNED_EXECUTIONS) {
       if (!Array.isArray(data)) throw new Error('Invalid automations');
+      broughtBack.others.push(...data);
       const { count, refused, ...back } = await getSchedulerService().bringBack(data, madeAt);
       automations = back;
       result.failed += refused.length;
@@ -270,6 +277,8 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
     } else if (key === StorageKey.MCP_SERVERS) {
       const { keptAsIs } = await restoreServerConfigs(data, madeAt);
       leaveToHostAccess(keptAsIs, 'host-access');
+      const apps = await loadServerConfigs();
+      broughtBack.apps = Array.isArray(apps) ? apps : [];
     } else if (key === StorageKey.CHAT_HISTORY) {
       await saveItem(key, await historyBesideAgentMemory(data, newId));
     } else if (key === StorageKey.MODELS) {
@@ -277,6 +286,7 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
       const models = data.filter(isRecord);
       result.failed += data.length - models.length;
       await restoreModels(models as Partial<Model>[] as Model[]);
+      broughtBack.models = (await loadStoredModels()).models;
     } else if (key === StorageKey.GLOBAL_ENV_VARS) {
       const keptAsIs = await inItemTurn(key, async save => {
         const back = await restoredSharedValues(await loadItem(key, {}), data);
@@ -307,6 +317,7 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
       passed(member);
     }
   }
+  await placesChosen({}, broughtBack);
 
   const restoreChat = async (member: StoredZipMember) => {
     const id = member.name.slice(CHATS.length, -'.json'.length);

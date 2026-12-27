@@ -10,7 +10,7 @@ import AppRow from './AppRow';
 
 type Entry = { heading: string } | { app: AppConfig };
 
-export default function AppList({ sections, openName, focusName, onFocused, chosen, stateOf, lineOf, hrefOf, onSelect, onInstall }: {
+export default function AppList({ sections, openName, focusName, onFocused, chosen, stateOf, isOpenToAll, lineOf, hrefOf, onSelect, onInstall }: {
   sections: readonly AppSection[];
   openName?: string;
   /** The row that gets the focus as soon as it is there. */
@@ -19,6 +19,7 @@ export default function AppList({ sections, openName, focusName, onFocused, chos
   /** Set while the person chooses several. */
   chosen?: ReadonlySet<string>;
   stateOf: (app: AppConfig) => AppState | undefined;
+  isOpenToAll: (app: AppConfig) => boolean;
   lineOf: (app: AppConfig) => string;
   hrefOf: (app: AppConfig) => string;
   onSelect: (app: AppConfig) => void;
@@ -42,6 +43,7 @@ export default function AppList({ sections, openName, focusName, onFocused, chos
             app={entry.app}
             line={lineOf(entry.app)}
             state={stateOf(entry.app)}
+            isOpenToAll={isOpenToAll(entry.app)}
             href={hrefOf(entry.app)}
             isOpen={entry.app.name === openName}
             isChosen={chosen?.has(entry.app.name)}

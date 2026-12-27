@@ -3,7 +3,9 @@ import { z } from 'zod';
 
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { refusedMeetingAction } from '@/app/v1/meetings/_access';
+import { sendMessage } from '@/backend/execution/flow/chatMessages';
 import { meetingEngine } from '@/backend/execution/meeting';
+import { currentStarter } from '@/backend/services/accounts/context';
 import { getMeeting, isPersonaScopedMeeting } from '@/backend/services/meetings/store';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -43,6 +45,10 @@ async function POST_handler(
     const body = jsonBody.value as { content?: unknown };
     const content = typeof body.content === 'string' ? body.content.trim() : '';
     if (!content) return NextResponse.json({ error: 'Write a message for the participants.' }, { status: 400 });
+    if (meeting.status === 'running' && meeting.startedBy !== currentStarter()) {
+      await sendMessage(meetingId, { clientId: crypto.randomUUID(), text: content, when: 'now' }, currentStarter());
+      return NextResponse.json({ accepted: true }, { status: 202 });
+    }
     const event = await meetingEngine.messageParticipants(meetingId, content);
     return NextResponse.json({ event }, { status: 202 });
   } catch (error) {

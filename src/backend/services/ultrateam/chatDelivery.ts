@@ -8,6 +8,7 @@ import { enqueueSteeringMessage } from '@/backend/execution/flow/steeringInbox';
 import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
+import { continueWorkOf } from '@/backend/services/accounts/context';
 import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { deliverToMeeting } from './meetingSink';
@@ -20,7 +21,7 @@ export type { TeamChatMessage } from './teamStore';
  * answer, and members' messages to root. A running chat gets them at its next
  * safe point, like a background child's message; an idle chat gets a turn of
  * its own, so its agent can answer. Whatever cannot be delivered now (FLUJO is
- * busy, or about to restart) stays in the team's outbox and the next sweep
+ * busy, about to restart, or the chat works for somebody else) stays in the team's outbox and the next sweep
  * delivers it, so nothing is lost and nothing blocks the team. The chat's turn
  * is the work of whoever started the team (#1894), whichever caller brought the
  * message along.
@@ -50,7 +51,9 @@ async function deliverNow(record: UltrateamRecord, message: TeamChatMessage): Pr
   const chat = teamChatMessage(record, message);
   const live = FlowExecutor.conversationStates.get(record.conversationId);
   if (live && isLive(live) && !live.isCancelled) {
-    if (!live.messages.some((existing) => existing.id === chat.id)) enqueueSteeringMessage(record.conversationId, chat);
+    if (live.messages.some((existing) => existing.id === chat.id)) return 'delivered';
+    if (live.startedBy !== record.startedBy) return 'later';
+    enqueueSteeringMessage(record.conversationId, chat);
     return 'delivered';
   }
   const state = await loadConversationState(record.conversationId).catch(() => undefined);
@@ -79,7 +82,7 @@ async function deliverNow(record: UltrateamRecord, message: TeamChatMessage): Pr
 
 async function deliverOrKeep(record: UltrateamRecord, message: TeamChatMessage): Promise<void> {
   let outcome: 'delivered' | 'later' | 'gone';
-  try { outcome = await runForLinkedMachine(record.startedByMachine, () => deliverNow(record, message)); }
+  try { outcome = await continueWorkOf(record, () => runForLinkedMachine(record.startedByMachine, () => deliverNow(record, message))); }
   catch (error) { log.warn('Could not deliver a team message to its chat yet', { teamId: record.teamId, error }); outcome = 'later'; }
   await mutateUltrateam(record.teamId, (current) => {
     const waiting = current.outbox?.some((item) => item.id === message.id) ?? false;

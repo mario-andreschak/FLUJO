@@ -642,6 +642,7 @@ export function sanitizeMeetingForApi(meeting: MeetingRecord): MeetingRecord {
     personaReservationIntent: _intent,
     startedByMachine: _startedByMachine,
     runsForMachine: _runsForMachine,
+    startedBy: _startedBy,
     mirroredSeq: _mirroredSeq,
     ...visible
   } = meeting;

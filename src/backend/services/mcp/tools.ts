@@ -37,7 +37,8 @@ import { parseStdioOAuthRevocation } from "mcp-stdio-oauth/protocol";
 import { stampMcpAppOwnerScope } from "@/shared/utils/mcpAppOwnerScope";
 import { listCompleteTools } from './toolDiscovery';
 import { assertMcpIsolationDispatch, getManagedMcpIsolation } from './isolation';
-import { approvalRefusal, GlobalVariableNotSentError, refuseGlobalVariables } from './valueForServer';
+import { SharedValueWaitsError } from '@/backend/services/sharedValues/agreedPlaces';
+import { approvalRefusal, GlobalVariableNotSentError, goesToApp, refuseGlobalVariables } from './valueForServer';
 import { McpIsolationError } from '../security/isolatedMcp';
 import { TrustedHostMcpError } from '../security/trustedHostMcp';
 import { getManagedTrustedHost } from './trustedHost';
@@ -234,7 +235,7 @@ export async function callTool(
     if (isolated || trustedHost) refuseGlobalVariables(client, args);
     if (!privateExecution && !isolated && !trustedHost) log.debug(`Original args for tool ${toolName}:`, args);
     // Private execution arguments and those of an App or another program do not read the shared interpolation/secret store.
-    const resolvedArgs = privateExecution || isolated || trustedHost || !fillsGlobalVariables(source) ? args : await resolveGlobalVars(args);
+    const resolvedArgs = privateExecution || isolated || trustedHost || !fillsGlobalVariables(source) ? args : await resolveGlobalVars(args, await goesToApp(serverName));
 
     // Ensure resolvedArgs is a record before normalizing
     const argsRecord =
@@ -440,7 +441,7 @@ export async function callTool(
   } catch (error) {
     life?.stop();
     if (error instanceof BundledFlujoWorkloadError) throw error;
-    if (error instanceof GlobalVariableNotSentError) return approvalRefusal(error)!;
+    if (error instanceof GlobalVariableNotSentError || error instanceof SharedValueWaitsError) return approvalRefusal(error)!;
     if (error instanceof TrustedHostMcpError) return { success: false, error: error.code,
       errorType: 'mcp-host-consent', statusCode: 403 };
     if (error instanceof McpIsolationError) return { success: false, error: error.code,

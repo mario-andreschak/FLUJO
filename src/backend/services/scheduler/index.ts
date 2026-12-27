@@ -1,5 +1,6 @@
 import { AsyncResource } from 'node:async_hooks';
 import { withAutomationStarter } from '@/backend/services/accounts/automationStarter';
+import { mayLookAt } from '@/backend/services/projects/ownFolders';
 import { backgroundWorkPause } from '@/backend/services/accounts/background';
 import {
   currentAccountPrincipal, currentStarter, runForAutomationStarter, runWithoutAccountPrincipal,
@@ -167,6 +168,7 @@ import {
   inspectWorkerRecovery, observeWorkerOccurrence, recordWorkerLocalCreation,
   recordWorkerTerminalObservation, reconcileWorkerTerminalObservation,
 } from './workerLocalRecovery';
+import { placesChosen } from '@/backend/services/sharedValues/agreedPlaces';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 import { refusal, refusalOf, type Refusal } from '@/shared/refusal';
 
@@ -852,6 +854,15 @@ export class SchedulerService {
     return started;
   }
 
+  /** Files are watched under the same rule as looking through the folders of the computer, for the person the automation works for. */
+  private async folderProblem({ trigger, startedBy }: Pick<PlannedExecution, 'trigger' | 'startedBy'>): Promise<AutomationProblem | undefined> {
+    if (trigger.type !== 'file-watch' || await runForAutomationStarter(startedBy, () => mayLookAt(trigger.path))) return undefined;
+    return new AutomationProblem(
+      'The person this automation works for may not look at that folder on the computer. An admin can allow that, or choose a folder of this workspace.',
+      { kind: 'folder-not-allowed' },
+    );
+  }
+
   private async armExecution(execution: PlannedExecution, before: BeforeArming): Promise<void> {
     if (!await this.isCurrentSchedule(execution)) return;
     const bind = <Args extends unknown[], Result>(fn: (...args: Args) => Result) =>
@@ -1382,7 +1393,9 @@ export class SchedulerService {
           ...[...this.running.get(execution.id) ?? []].map(([runId, since]) => ({ runId, since, conversationId: this.live.get(runId)?.start.conversationId })),
           ...this.openRunsOf(execution.id).map(({ runId, since, conversationId, asks }) => ({ runId, since, conversationId, ...(asks ? { asks: true as const } : {}) })),
         ]);
-        return { execution, status: this.getStatus(execution, waiting, file.paused), lastRun: await loadLastRunRecord(execution.id), now };
+        const problem = execution.enabled ? await this.folderProblem(execution) : undefined;
+        const status = this.getStatus(execution, waiting, file.paused);
+        return { execution, status: problem ? { ...status, lastTriggerError: problem.message, startProblem: problem.reason } : status, lastRun: await loadLastRunRecord(execution.id), now };
       })
     );
   }
@@ -1629,7 +1642,7 @@ export class SchedulerService {
       | 'personaArchived'
       | 'personaRetired'
     > & { id?: string }
-  ): Promise<{ execution?: PlannedExecution; error?: string; conflict?: boolean }> {
+  ): Promise<{ execution?: PlannedExecution; conflict?: boolean } & Partial<Refusal>> {
     input = await forTheWholeAgent(withAutomationStarter(input));
     const restrictionError = this.validateRestrictionFields(input);
     if (restrictionError) return { error: restrictionError };
@@ -1640,6 +1653,8 @@ export class SchedulerService {
     }
     const personaTargetError = await this.validatePersonaTarget(normalizedInput);
     if (personaTargetError) return { error: personaTargetError };
+    const refusedFolder = await this.folderProblem(normalizedInput);
+    if (refusedFolder) return refusal('watched-folder-not-allowed', refusedFolder.message);
     // newRecordId also refuses `.` and `..`, so an id can never walk out of the
     // per-run storage folder (planned-execution-state/<id>.json).
     const newId = newRecordId(input.id);
@@ -1675,6 +1690,7 @@ export class SchedulerService {
         await recordWorkerLocalCreation(execution);
       }
       await this.saveFile({ ...file, executions: [...file.executions, execution] });
+      await placesChosen({}, { others: [execution] });
       // A deliberate recreation establishes a new generation. Clear the
       // execution-wide admission fence while retaining old projection-id
       // tombstones, which continue fencing loaded old continuations.
@@ -1703,7 +1719,7 @@ export class SchedulerService {
       | 'personaArchived'
       | 'personaRetired'
     >>
-  ): Promise<{ execution?: PlannedExecution; error?: string }> {
+  ): Promise<{ execution?: PlannedExecution } & Partial<Refusal>> {
     // Folder and star only sort the list. Avoid re-arming every trigger or
     // cancelling queued work just because an automation was moved.
     const runtimeConfigChanged = Object.keys(patch).some(key => key !== 'folder' && key !== 'favorite');
@@ -1747,10 +1763,13 @@ export class SchedulerService {
       if (error) return { error };
       const personaTargetError = await this.validatePersonaTarget(merged);
       if (personaTargetError) return { error: personaTargetError };
+      const refusedFolder = runtimeConfigChanged && merged.enabled ? await this.folderProblem(merged) : undefined;
+      if (refusedFolder) return refusal('watched-folder-not-allowed', refusedFolder.message);
       const executions = [...file.executions];
       executions[index] = merged;
       await lock.assertOwned();
       await this.saveFile({ ...file, executions });
+      await placesChosen({ others: [current] }, { others: [merged] });
       return { execution: merged };
     });
     if (!('execution' in mutation)) return mutation;
@@ -3245,7 +3264,7 @@ export class SchedulerService {
           '@/backend/services/enduringAgents/personaDispatcher'
         );
         const encryptionLocked = await isEncryptionLocked();
-        const startedBy = projection.payload.kind === 'manual' ? projection.startedBy : current?.startedBy;
+        const startedBy = projection.startedBy ?? (projection.payload.kind === 'manual' ? undefined : current?.startedBy);
         const submission = await runForAutomationStarter(startedBy, () => submitPersonaFlowDispatch(projection.submission, {
           startPump: !encryptionLocked,
         }));
@@ -3455,13 +3474,15 @@ export class SchedulerService {
     // again by themselves once they may, also after a restart.
     const startedBy = (currentExecution ?? execution).startedBy;
     const pause = await backgroundWorkPause(this.workspace, Date.now(), startedBy);
-    if (pause.paused) {
+    const problem = pause.paused ? new AutomationProblem(pause.reason, { kind: 'person-may-not' })
+      : payload.kind === 'file' ? await this.folderProblem(currentExecution ?? execution) : undefined;
+    if (problem) {
       // The next tick or poll comes by itself. Anything else was told to FLUJO only once, so it waits.
       if (live && this.isWrittenDown(live.start) && !payload.kind.startsWith('schedule')) return 'later';
       const record: RunRecord = {
         runId, executionGenerationId: this.executionGenerationId(execution), conversationId: '',
-        firedAt, finishedAt: firedAt, status: 'skipped', ...whatStarted(payload), error: pause.reason,
-        reason: { kind: 'person-may-not' },
+        firedAt, finishedAt: firedAt, status: 'skipped', ...whatStarted(payload), error: problem.message,
+        reason: problem.reason,
       };
       admissionObserver?.resolve({ runId, record });
       return record;

@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { ListRootsRequestSchema, Root } from '@modelcontextprotocol/sdk/types.js';
 import { createLogger } from '@/utils/logger';
-import { resolveGlobalVars } from '@/backend/utils/resolveGlobalVars';
+import { folderForApp } from './valueForServer';
 import { MCPServerConfig } from '@/shared/types/mcp';
 import { StorageKey, type Settings } from '@/shared/types/storage';
 import { isMcpTransport } from './transportAdmission';
@@ -385,8 +385,8 @@ function rootName(uri: string): string | undefined {
 }
 
 /** Resolve one raw root entry (path / file:// URI / ${global:VAR}) into a Root, or null. */
-async function resolveRootEntry(entry: string): Promise<Root | null> {
-  const resolved = (await resolveGlobalVars(entry)) as string;
+async function resolveRootEntry(entry: string, serverName: string): Promise<Root | null> {
+  const resolved = await folderForApp(entry, serverName);
   const uri = normalizeRootUri(resolved);
   return uri ? { uri, name: rootName(uri) } : null;
 }
@@ -416,7 +416,7 @@ export async function resolveServerRoots(
   const seen = new Set<string>();
   for (const entry of entries) {
     if (typeof entry !== 'string' || !entry.trim()) continue;
-    const root = await resolveRootEntry(entry);
+    const root = await resolveRootEntry(entry, config.name);
     if (root && !seen.has(root.uri)) {
       seen.add(root.uri);
       out.push(root);
@@ -425,7 +425,7 @@ export async function resolveServerRoots(
 
   // Default root: the server's own path, when the user configured no roots anywhere.
   if (out.length === 0 && typeof config.rootPath === 'string' && config.rootPath.trim()) {
-    const fallback = await resolveRootEntry(config.rootPath);
+    const fallback = await resolveRootEntry(config.rootPath, config.name);
     if (fallback) return [fallback];
   }
 

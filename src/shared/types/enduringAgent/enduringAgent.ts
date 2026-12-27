@@ -1249,6 +1249,8 @@ export interface PersonaMailboxItem {
   behaviorSlotKey?: string;
   /** The linked machine whose work this is; only input of the same origin joins the work it starts (#1926). */
   linkedMachine?: string;
+  /** The person it is from; only input of the same person joins the work it starts. */
+  startedBy?: string;
   relationKey?: string;
   /** Adapter-requested related-work behavior; persisted for idempotency comparison. */
   relatedAction?: PersonaMailboxRelatedAction;

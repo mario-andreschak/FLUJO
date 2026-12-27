@@ -109,6 +109,17 @@ describe('project Git integration', () => {
     expect((await readProjectGit(repo))?.worktrees).toHaveLength(1);
   });
 
+  it('counts a folder as a worktree only when the folder says so too', async () => {
+    const other = path.join(parent, 'other');
+    await fs.mkdir(other);
+    await simpleGit(other).init();
+    const worktree = await addProjectWorktree(repo, 'feat/x', true);
+    const [listed] = await fs.readdir(path.join(repo, '.git', 'worktrees'));
+    await fs.writeFile(path.join(repo, '.git', 'worktrees', listed, 'gitdir'), `${path.join(other, '.git')}\n`);
+    await expect(isProjectCheckout(repo, other)).resolves.toBe(false);
+    await expect(isProjectCheckout(repo, worktree)).resolves.toBe(false);
+  });
+
   it('never removes a worktree another tool created', async () => {
     const foreign = path.join(parent, 'agent-checkout');
     await simpleGit(repo).raw(['worktree', 'add', '-b', 'agent/run', foreign]);

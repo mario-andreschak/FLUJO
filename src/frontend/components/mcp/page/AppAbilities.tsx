@@ -49,7 +49,7 @@ export default function AppAbilities({ app, state, status, tool, onTool }: {
       <Stack spacing={2}>
         {isOff && <Typography color="textSecondary">{t('apps.abilities.off')}</Typography>}
         {isAsked && !value && <Typography role="status" color="textSecondary" sx={{ minHeight: roomFor(status?.toolCount ?? 0) }}>{t('common.loading')}</Typography>}
-        {value?.failed && (
+        {value?.failed && status?.people?.use !== 'nothing' && (
           <div role="alert">
             <Typography component="div" color="textSecondary"><Reason says={t('apps.abilities.failed')}>{value.failed}</Reason></Typography>
             <QuietButton onClick={readAgain}>{t('common.tryAgain')}</QuietButton>
