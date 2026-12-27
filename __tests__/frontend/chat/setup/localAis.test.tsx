@@ -169,6 +169,18 @@ test('somebody who pays for no AI is led to a key step by step, and the free AIs
   await waitFor(() => expect(connectWithKey).toHaveBeenCalledWith('openrouter-free', { apiKey: 'sk-or-made-up' }));
 });
 
+test('nothing is called free or private when Ollama only passes on', async () => {
+  const passedOn = [{ name: 'gemma4:cloud', host: 'ollama.com' }];
+  const { become } = await open({ passedOn, isOllamaHere: false, ollamaUrl: 'http://box:11434' });
+  expect(await screen.findByRole('region', { name: 'On the internet, through Ollama' })).toBeInTheDocument();
+  expect(screen.queryByText(/It is free/)).not.toBeInTheDocument();
+  become({ passedOn, offers: [] });
+  await waitFor(() => expect(screen.getByText(/needs a computer with 7 GB of memory/)).toBeInTheDocument(), { timeout: 5000 });
+  expect(screen.queryByText(/nothing you write leaves this computer/)).not.toBeInTheDocument();
+  become({ passedOn });
+  expect(await screen.findByText(/nothing you write leaves this computer/, undefined, { timeout: 5000 })).toBeInTheDocument();
+});
+
 test('an AI that Ollama passes on stands apart and says where the chat goes', async () => {
   const { onConnected } = await open({ wholeContext: ['qwen3.5:9b'], passedOn: [{ name: 'gemma4:cloud', host: 'ollama.com' }] });
   const inCloud = within(await screen.findByRole('region', { name: 'On the internet, through Ollama' }));

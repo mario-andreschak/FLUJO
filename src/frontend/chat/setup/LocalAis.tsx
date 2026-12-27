@@ -225,6 +225,9 @@ function OnTheInternet({ passedOn, onConnected }: Pick<LocalAiCapability, 'passe
   );
 }
 
+const isOnlyPassedOn = ({ passedOn, wholeContext, isOllamaHere, offers }: LocalAiCapability) =>
+  passedOn.length > 0 && !wholeContext.length && !(isOllamaHere && offers.length);
+
 /** From nothing to an AI that answers on this computer: the program for it, one that fits, and then the AI itself. */
 export function LocalAis({ onOpenFree, onConnected }: {
   /** Opens the way that costs nothing and needs no strong computer. */
@@ -254,9 +257,11 @@ export function LocalAis({ onOpenFree, onConnected }: {
       ) : <Loaded from={loaded} failed={t('chat.connect.localNotLoaded')}>
         {local => (
           <>
-            <Typography color="textSecondary">
-              {t(local.isOllamaHere ? 'chat.connect.localHelp' : 'chat.connect.localHelpAt', { address: local.ollamaUrl })}
-            </Typography>
+            {!isOnlyPassedOn(local) && (
+              <Typography color="textSecondary">
+                {t(local.isOllamaHere ? 'chat.connect.localHelp' : 'chat.connect.localHelpAt', { address: local.ollamaUrl })}
+              </Typography>
+            )}
             <OnThisComputer key={looks} {...{ local, computer, onOpenFree, onConnected }} onLookAgain={lookAgain} />
             <OnTheInternet passedOn={local.passedOn} onConnected={onConnected} />
             <QuietButton className={styles.flush} onClick={lookAgain}>
