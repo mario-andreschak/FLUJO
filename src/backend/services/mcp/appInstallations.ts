@@ -264,7 +264,7 @@ async function untilNoneRuns(area: string, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted();
     if (!running.length) return;
     const ended = await Promise.all(running.map(async ({ name }) => {
-      await waitUntilUnused(name);
+      while (!await waitUntilUnused(name, LOOK_AGAIN_MS, { includeHolds: true })) signal.throwIfAborted();
       peekRuntime(name)?.endConnect?.abort(APP_CHANGED);
       return mcpService.disconnectServer(name);
     }));

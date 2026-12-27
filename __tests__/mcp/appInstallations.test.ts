@@ -8,6 +8,7 @@ import { POST as INSTALL } from '@/app/api/mcp/installations/route';
 import { DELETE as END, GET as LOG, POST as START } from '@/app/api/mcp/servers/[name]/installation/route';
 import { GET as STATUS } from '@/app/api/mcp/status/route';
 import { mcpService } from '@/backend/services/mcp';
+import { holdServers } from '@/backend/services/mcp/mcpLeasePool';
 import { getLifecycleDiagnostics } from '@/backend/services/mcp/lifecycleCoordinator';
 import { inTurn } from '@/backend/services/mcp/repositoryFolder';
 import { pauseInstallations, resumeInterruptedInstallations } from '@/backend/services/mcp/appInstallations';
@@ -138,6 +139,35 @@ it('installs an app from a link and starts it, without a page that waits', async
   expect(await installation()).toBeUndefined();
   expect(await tools()).toEqual(['first']);
   expect(await config()).toMatchObject({ command: 'node', args: ['app.js'], source: { type: 'github', repositoryUrl: 'https://github.com/acme/notes' } });
+}, 90_000);
+
+it('waits for a live App request before updating its server', async () => {
+  await installed();
+  await publish('second');
+  const releaseRequest = holdServers(['notes'], 'app-request');
+  const disconnect = mcpService.disconnectServer.bind(mcpService);
+  let noteDisconnect!: () => void;
+  const disconnected = new Promise<void>(resolve => { noteDisconnect = resolve; });
+  const disconnecting = jest.spyOn(mcpService, 'disconnectServer').mockImplementation(async name => {
+    noteDisconnect();
+    return disconnect(name);
+  });
+
+  let disconnectedWhileHeld = false;
+  try {
+    expect(await start('update')).toBe(202);
+    disconnectedWhileHeld = await Promise.race([
+      disconnected.then(() => true),
+      new Promise<false>(resolve => { setTimeout(() => resolve(false), 10_000); }),
+    ]);
+  } finally {
+    releaseRequest();
+    disconnecting.mockRestore();
+  }
+  await ended();
+
+  expect(disconnectedWhileHeld).toBe(false);
+  expect(await tools()).toEqual(['second']);
 }, 90_000);
 
 it('updates a running app and has it on again', async () => {

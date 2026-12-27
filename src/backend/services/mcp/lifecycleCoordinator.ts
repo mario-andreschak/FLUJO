@@ -401,11 +401,18 @@ export function hasPinnedWork(serverName: string): boolean {
 /**
  * Resolves true once nothing leases or pins the server, or false when that has
  * not happened within `timeoutMs`. A caller that must not interrupt another
- * borrower waits here instead of refusing at once. Holds never make it wait.
+ * borrower waits here instead of refusing at once. Reconnects ignore their own
+ * holds; callers replacing a running program can include every live request.
  */
-export async function waitUntilUnused(serverName: string, timeoutMs = IN_USE_WAIT_MS): Promise<boolean> {
+export async function waitUntilUnused(
+  serverName: string,
+  timeoutMs = IN_USE_WAIT_MS,
+  { includeHolds = false }: { includeHolds?: boolean } = {},
+): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
-  while (hasWorkToInterrupt(serverName)) {
+  const isUsed = () => hasWorkToInterrupt(serverName)
+    || (includeHolds && (peekRuntime(serverName)?.holds.size ?? 0) > 0);
+  while (isUsed()) {
     if (Date.now() >= deadline) return false;
     await new Promise((resolve) => { setTimeout(resolve, 100); });
   }
