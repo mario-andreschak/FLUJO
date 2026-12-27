@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { UnreadableNoteError, installedFlujo, isNewer, loginShellPath, serverEnvironment } from '../src/environment.mjs';
@@ -60,15 +62,38 @@ test('an install that renewed itself counts as the version it runs, until the se
   assert.equal((await find(versions('3.53.0', '3.52.0'))).version, '3.53.0');
 });
 
-test('uses the data of the FLUJO that install.sh installed, unless the person already has data in ~/.flujo', async () => {
-  const files = {
-    [path.join(local, '.local', 'share', 'flujo-cli', 'install-manifest.json')]: JSON.stringify({ installDir: home }),
-    [path.join(home, 'package.json')]: JSON.stringify({ name: 'flujo-ai', version: '3.51.4' }),
+test('uses the data of the FLUJO that install.sh installed, unless ~/.flujo already has something of the person', async (t) => {
+  const HOME = await mkdtemp(path.join(tmpdir(), 'flujo-home-'));
+  t.after(() => rm(HOME, { recursive: true, force: true }));
+  const put = async (text, ...place) => {
+    const file = path.join(HOME, ...place);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, text);
   };
-  for (const platform of ['linux', 'darwin']) {
-    const look = (folders) => installedFlujo({ environment: { HOME: local }, platform, read: reader(files), isThere: async (folder) => folders.includes(folder) });
-    assert.deepEqual(await look([]), { directory: home, version: '3.51.4', data: { FLUJO_BOOTSTRAP_DIR: home, FLUJO_DEFAULT_DATA_DIR: home } });
-    assert.equal(await look([path.join(local, '.flujo', 'workspaces')]), null);
+  const install = path.join(HOME, 'FLUJO');
+  await put(JSON.stringify({ installDir: install }), '.local', 'share', 'flujo-cli', 'install-manifest.json');
+  await put(JSON.stringify({ name: 'flujo-ai', version: '3.51.4' }), 'FLUJO', 'package.json');
+  const look = (platform) => installedFlujo({ environment: { HOME }, platform });
+  const found = { directory: install, version: '3.51.4', data: { FLUJO_BOOTSTRAP_DIR: install, FLUJO_DEFAULT_DATA_DIR: install } };
+  for (const platform of ['linux', 'darwin']) assert.deepEqual(await look(platform), found);
+
+  // What an earlier version of the app left when it opened an empty FLUJO there.
+  const db = ['.flujo', 'workspaces', 'default-workspace', 'db'];
+  await put('[]', ...db, 'models.json');
+  await put('{}', ...db, 'mcp_servers.json');
+  await put('what Finder notes', ...db, 'conversations', '.DS_Store');
+  await put('what Finder notes', '.flujo', 'workspaces', '.DS_Store');
+  await mkdir(path.join(HOME, ...db, 'flows'));
+  for (const platform of ['linux', 'darwin']) assert.deepEqual(await look(platform), found);
+
+  for (const [text, ...place] of [
+    ['{}', ...db, 'conversations', 'chat.json'], ['{}', ...db, 'flows', 'agent.json'], ['[{"id":"ai"}]', ...db, 'models.json'], ['[{"id":', ...db, 'models.json'],
+    ['FLUJO_DATA_DIR="/disk/flujo"', '.flujo', '.env.local'],
+  ]) {
+    await put(text, ...place);
+    assert.equal(await look('linux'), null, place.at(-1));
+    await rm(path.join(HOME, ...place));
+    assert.deepEqual(await look('linux'), found);
   }
 });
 

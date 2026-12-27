@@ -277,19 +277,20 @@ function protectSession() {
 
 /** Never opens an empty FLUJO in silence while the person's own is on this computer. `undefined` when the person quits. */
 async function findInstalled() {
+  let chosen;
   for (;;) {
     try { return await installedFlujo({ known: preferences.get('installedIn') }); } catch (error) {
       if (!(error instanceof UnreadableNoteError)) throw error;
       note(error.message);
       const { response } = await dialog.showMessageBox({
-        type: 'warning', title: 'FLUJO', message: t('unreadableNote'), detail: t('unreadableNoteDetail', { file: error.file }),
+        type: 'warning', title: 'FLUJO', message: t('unreadableNote'), detail: `${chosen ? `${t('noFlujoIn', { folder: chosen })}\n\n` : ''}${t('unreadableNoteDetail', { file: error.file })}`,
         buttons: [t('chooseFolder'), t('tryAgain'), t('openWithout'), t('quit')], defaultId: 0, cancelId: 3, noLink: true,
       });
       if (response === 3) return undefined;
       if (response === 2) return null;
       if (response === 0) {
-        const { filePaths: [folder] } = await dialog.showOpenDialog({ title: t('chooseFolder'), properties: ['openDirectory', 'showHiddenFiles'] });
-        if (folder) await preferences.set('installedIn', folder);
+        ({ filePaths: [chosen] } = await dialog.showOpenDialog({ title: t('chooseFolder'), properties: ['openDirectory', 'showHiddenFiles'] }));
+        if (chosen) await preferences.set('installedIn', chosen);
       }
     }
   }

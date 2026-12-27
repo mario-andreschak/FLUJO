@@ -1,6 +1,6 @@
 // What the desktop app tells the FLUJO it starts: where its data is, and which programs it can find.
 import { execFile } from 'node:child_process';
-import { readFile, stat } from 'node:fs/promises';
+import { lstat, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 
 const MARK = '__FLUJO_PATH__';
@@ -63,17 +63,37 @@ function setupPlaces({ LOCALAPPDATA: local, HOME: home }, platform) {
 }
 
 /**
+ * Whether FLUJO in this folder already has something of the person: a chat, an agent, an AI, or another place they chose for
+ * their data. Only opening FLUJO leaves nothing of it. What cannot be looked at counts as theirs.
+ */
+async function holdsSomething(folder) {
+  const unlessMissing = (asked, instead) => asked.catch((error) => { if (['ENOENT', 'ENOTDIR'].includes(error.code)) return instead; throw error; });
+  const text = (...file) => unlessMissing(readFile(path.join(folder, ...file), 'utf8'), '');
+  const names = async (...place) => (await unlessMissing(readdir(path.join(folder, ...place)), [])).filter((name) => !name.startsWith('.'));
+  try {
+    if ((await unlessMissing(lstat(path.join(folder, 'workspaces')), null))?.isSymbolicLink()) return true;
+    if (/^FLUJO_DATA_DIR=./m.test(await text('.env.local'))) return true;
+    for (const workspace of await names('workspaces')) {
+      const db = ['workspaces', workspace, 'db'];
+      const [chats, agents, ais] = await Promise.all([names(...db, 'conversations'), names(...db, 'flows'), text(...db, 'models.json')]);
+      if (chats.length || agents.length || ais.includes('{')) return true;
+    }
+    return false;
+  } catch { return true; }
+}
+
+/**
  * The FLUJO that flujo-setup.exe or scripts/install.sh installed on this computer, or null. The app uses its data folder, so
  * someone who already has FLUJO finds their chats and keys in the app. Everyone else gets ~/.flujo, as with npx, and so does
- * who already has data there on a Mac or Linux.
+ * who already has something of their own there on a Mac or Linux.
  *
- * @param {{ known?: string | null, environment?: NodeJS.ProcessEnv, platform?: NodeJS.Platform, read?: typeof readFile, isThere?: (folder: string) => Promise<boolean> }} [options]
+ * @param {{ known?: string | null, environment?: NodeJS.ProcessEnv, platform?: NodeJS.Platform, read?: typeof readFile }} [options]
  * `known`: the folder the person chose when the note could not be read
  */
-export async function installedFlujo({ known, environment = process.env, platform = process.platform, read = readFile, isThere = (folder) => stat(folder).then(() => true, () => false) } = {}) {
+export async function installedFlujo({ known, environment = process.env, platform = process.platform, read = readFile } = {}) {
   const places = setupPlaces(environment, platform);
   if (!places || CHOSEN_BY_HAND.some((name) => environment[name])) return null;
-  if (platform !== 'win32' && await isThere(path.join(environment.HOME, '.flujo', 'workspaces'))) return null;
+  if (platform !== 'win32' && await holdsSomething(path.join(environment.HOME, '.flujo'))) return null;
   const json = async (file) => JSON.parse((await read(file, 'utf8')).replace(/^\uFEFF/, ''));
   try {
     const { installDir } = await json(places.note);
