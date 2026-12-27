@@ -67,6 +67,10 @@ listed, but "Go back to here" and "Undo all" leave it as it is and say why.
 
 A copy of a chat only tells what was done. The files and the way back stay with the chat that did it.
 
+All versions of a chat, made by a corrected message or by "Answer again", are one chat to the person. "Details" → "Files"
+lists what was changed in any of them, and "Go back to here" takes back what was done after that message in every version
+that has it. The lists under the answers stay with the version that did it.
+
 ## Bringing back
 
 - Back is how a file was before the first of the chosen calls: a new file goes, a deleted one comes, a moved one returns to

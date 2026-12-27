@@ -32,6 +32,8 @@ jest.mock('@/backend/services/ultrateam/teamStore', () => ({
   },
 }));
 const writeRunResource = jest.fn();
+const folderOfChat = jest.fn(async (..._args: unknown[]): Promise<{ name: string; path: string } | undefined> => undefined);
+jest.mock('@/backend/services/projects/chatFolder', () => ({ folderOfChat: (...args: unknown[]) => folderOfChat(...args) }));
 jest.mock('@/backend/services/runResources', () => ({ writeRunResource: (...args: unknown[]) => writeRunResource(...args) }));
 jest.mock('node:fs/promises', () => ({ ...jest.requireActual<object>('node:fs/promises'), mkdir: jest.fn(async () => undefined) }));
 const runs = { ended: jest.fn() };
@@ -728,6 +730,22 @@ describe('the Ultrateam runner (#1706)', () => {
     }));
     // Saved with the team's end, so a restart before the delivery still brings it.
     expect(records.get('team-c')!.outbox).toEqual([expect.objectContaining({ id: 'ultrateam-result-team-c', kind: 'completion' })]);
+  });
+
+  it.each([
+    ['tells the chat that the files are not in its folder yet', { name: 'shop', path: '/home/mia/shop' }, true, /not into the folder of this chat \(\/home\/mia\/shop\)\. [\s\S]*write each one that is missing/],
+    ['says nothing about a folder in a chat without one', undefined, true, /Write the final answer for the person from this\.$/],
+    ['says nothing about files when the lead handed in none', { name: 'shop', path: '/home/mia/shop' }, false, /Write the final answer for the person from this\.$/],
+  ])('%s', async (_what, folder, hasFiles, words) => {
+    const team = `team-folder-${Boolean(folder)}-${hasFiles}`;
+    folderOfChat.mockResolvedValue(folder);
+    if (!hasFiles) board.candidateFiles = [];
+    records.set(team, record(team));
+    await ensureUltrateamRunning(records.get(team)!);
+    for (const listener of board.listeners) listener({ events: [{ topic: 'review', type: 'candidate_accepted', taskId: 'goal', agentId: 'boss', details: {}, at: '' }] });
+    await until(() => deliverTeamMessageToChat.mock.calls.length > 0);
+    expect(deliverTeamMessageToChat).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ content: expect.stringMatching(words) }));
+    folderOfChat.mockResolvedValue(undefined);
   });
 
   it('brings every file of the answer whole, however large or many: short ones as text, the rest as files of the chat', async () => {

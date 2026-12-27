@@ -12,6 +12,9 @@ import { GET as ofFlujo, PATCH as changeInFlujo } from '@/app/api/snapshots/rout
 import { GET as contentOf } from '@/app/v1/chat/conversations/[conversationId]/files/content/route';
 import { GET as filesOf, POST as bringBack } from '@/app/v1/chat/conversations/[conversationId]/files/route';
 import { GET as preview, POST as goBack } from '@/app/v1/chat/conversations/[conversationId]/revert/route';
+import { flushConversationLog } from '@/backend/execution/flow/conversationLog';
+import { copyConversation } from '@/backend/execution/flow/copyConversation';
+import { shownMessages } from '@/backend/execution/flow/shownMessages';
 import { openAppForEverybody } from '@/backend/services/accounts/appsForEverybody';
 import { createAccountSession } from '@/backend/services/accounts/sessions';
 import { mutateAccounts, resetAccountsStoreCache } from '@/backend/services/accounts/store';
@@ -112,6 +115,24 @@ it('leaves what lies outside as it is when the chat goes back with its files', a
   expect(await read(chat.at('Notiz.txt'))).toBe('alt\n');
   expect(await read(outside())).toBe('privat neu\n');
   chat.state.status = status;
+});
+
+it('leaves it as it is also when another version of the chat changed it', async () => {
+  await signInIsOn();
+  await flushConversationLog(chat.id);
+  const [question, answer] = shownMessages(chat.state);
+  const corrected = `${chat.id}-corrected`;
+  await copyConversation(chat.state, [question], { id: corrected, corrects: answer.id });
+  const ofVersion = (route: string, query?: Record<string, string>, body?: unknown) =>
+    asks('anna', `/v1/chat/conversations/${corrected}${route}`, query, body ? 'POST' : 'GET', body);
+  const version = () => ({ params: Promise.resolve({ conversationId: corrected }) });
+  expect(nameAndReach(await (await filesOf(ofVersion('/files'), version())).json())).toEqual([['Privat.txt', true, undefined, false], ['Notiz.txt', undefined, 1, true]]);
+  const { files } = await (await bringBack(ofVersion('/files', {}, { paths: [outside()] }), version())).json() as BroughtBackFiles;
+  expect(files).toEqual([expect.objectContaining({ outcome: 'outOfReach' })]);
+  const { previewId } = await (await preview(ofVersion('/revert', { messageId: question.id }), version())).json();
+  expect((await goBack(ofVersion('/revert', {}, { messageId: question.id, previewId, mode: 'files-only' }), version())).status).toBe(200);
+  expect(await read(chat.at('Notiz.txt'))).toBe('alt\n');
+  expect(await read(outside())).toBe('privat neu\n');
 });
 
 it('asks the same for files that were changed without a chat', async () => {

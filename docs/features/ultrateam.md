@@ -136,7 +136,9 @@ gets it in parts.
 ## How it ends
 
 When the reviewer has accepted the whole job, the lead's answer comes back into the
-chat, and the chat's agent writes the final answer for you. Questions a member sends
+chat, and the chat's agent writes the final answer for you. Members hand their files in on the
+board; when you wanted files and the chat has a folder, the chat's agent writes them there, where
+you can look at each change and take it back. Questions a member sends
 to you arrive in the chat the same way; the agent answers them for the team.
 
 If you press **Stop** in the chat, the team pauses instead of spending more; press

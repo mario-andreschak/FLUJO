@@ -7,7 +7,8 @@ import { assertLocalRequest } from '@/utils/http/localRequest';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { appendAsOne, loggedBackwards, withLoggedMessages } from '@/backend/execution/flow/conversationLog';
 import { placesInChat } from '@/backend/execution/flow/grownChat';
-import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
+import { loadConversationState, loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
 import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
@@ -45,8 +46,8 @@ interface RestoreRequest {
 interface RestoreContext {
   head: FlujoChatMessage[];
   tail: FlujoChatMessage[];
-  /** When the selected message, the first of the tail, came. */
-  since: number;
+  /** The versions of the chat that have the selected message, the first of the tail, when there are others, and when it came. */
+  work: { versions?: string[]; since: number };
 }
 
 type LoggedMessage = Pick<Extract<ExecutionEvent, { type: 'message' }>, 'message' | 'depth'>;
@@ -89,15 +90,27 @@ async function cameAt(conversationId: string, { id, timestamp }: FlujoChatMessag
   return at ?? timestamp;
 }
 
+/** All versions are one chat to the person, so what was done in any of them after a message goes back with it. */
+async function workSince(conversationId: string, message: FlujoChatMessage): Promise<RestoreContext['work']> {
+  const versions = [conversationId];
+  for (const version of (await openConversationIndex()).versionsOf(conversationId)) {
+    if (version === conversationId) continue;
+    const state = await loadConversationStateReadOnly(version);
+    if (state && shownMessages(await withLoggedMessages(state)).some(({ id }) => id === message.id)) versions.push(version);
+  }
+  const since = Math.min(...await Promise.all(versions.map(version => cameAt(version, message))));
+  return versions.length > 1 ? { versions, since } : { since };
+}
+
 async function restoreContextOf(conversationId: string, state: SharedState, messageId: string): Promise<RestoreContext | undefined> {
   const messages = shownMessages(await withLoggedMessages(state));
   const selected = messages.findIndex(message => message.id === messageId);
   if (selected < 0) return undefined;
-  return { head: messages.slice(0, selected), tail: messages.slice(selected), since: await cameAt(conversationId, messages[selected]) };
+  return { head: messages.slice(0, selected), tail: messages.slice(selected), work: await workSince(conversationId, messages[selected]) };
 }
 
-async function previewOf(conversationId: string, { head, tail, since }: RestoreContext): Promise<RestorePreview> {
-  const changes = await changedFiles({ chat: conversationId, since });
+async function previewOf(conversationId: string, { head, tail, work }: RestoreContext): Promise<RestorePreview> {
+  const changes = await changedFiles({ chat: conversationId, ...work });
   const files = changes.files.filter(({ isOutOfReach }) => !isOutOfReach);
   const isElsewhere = changes.isElsewhere || files.length < changes.files.length;
   const previewId = crypto
@@ -184,12 +197,12 @@ function answerWithoutWork(state: SharedState, { action, operationId }: RestoreR
 }
 
 /** Nothing of the chat changes, so it does not matter whether an agent works in it. */
-async function putFilesBackAgain(chat: string, { back, undo, since, held = {} }: RestoreOperation, wanted: unknown): Promise<NextResponse> {
+async function putFilesBackAgain(chat: string, { back, undo, since, versions, held = {} }: RestoreOperation, wanted: unknown): Promise<NextResponse> {
   const paths = Array.isArray(wanted) ? wanted.flatMap(name => held[String(name)] ?? []) : [];
   if (back === undefined || paths.length === 0) return NextResponse.json(refusal('files-not-restorable', 'These files did not wait to be put back'), { status: 409 });
   const files = await (undo === undefined
-    ? bringBackFiles({ chat, since }, { chat, paths, again: back })
-    : bringBackFiles({ chat, calls: [back] }, { chat, paths, again: undo }));
+    ? bringBackFiles({ chat, versions, since }, { chat, paths, again: back })
+    : bringBackFiles({ chat, versions, calls: [back] }, { chat, paths, again: undo }));
   return NextResponse.json({ filesLeft: namesOf(heldOf(files)) });
 }
 
@@ -211,7 +224,7 @@ async function GET_handler(
   if (state.status && ACTIVE_STATUSES.has(state.status)) return runningConflict();
   const context = await restoreContextOf(conversationId, state, messageId);
   if (!context) return NextResponse.json(refusal('message-gone', 'Message not found in conversation'), { status: 404 });
-  if (path) return NextResponse.json((await differencesOf({ chat: conversationId, since: context.since }, [path])).get(path) ?? { added: 0, removed: 0, lines: [] });
+  if (path) return NextResponse.json((await differencesOf({ chat: conversationId, ...context.work }, [path])).get(path) ?? { added: 0, removed: 0, lines: [] });
   return NextResponse.json(await previewOf(conversationId, context));
 }
 
@@ -228,7 +241,7 @@ async function undoRestore(conversationId: string, state: SharedState, operation
 
   if (restoresFiles(mode)) {
     if (operation.back === undefined) return NextResponse.json(refusal('files-not-restorable', 'File undo data is unavailable'), { status: 409 });
-    const files = await bringBackFiles({ chat: conversationId, calls: [operation.back] }, { chat: conversationId });
+    const files = await bringBackFiles({ chat: conversationId, versions: operation.versions, calls: [operation.back] }, { chat: conversationId });
     operation.undo = files.id;
     operation.held = heldOf(files);
   }
@@ -267,7 +280,7 @@ async function restore(conversationId: string, state: SharedState, body: Restore
   const messageId = body.messageId;
   const context = await restoreContextOf(conversationId, state, messageId);
   if (!context) return NextResponse.json(refusal('message-gone', 'Message not found in conversation'), { status: 404 });
-  const { head, tail, since } = context;
+  const { head, tail, work } = context;
   const preview = await previewOf(conversationId, context);
   if (preview.previewId !== body.previewId) {
     return NextResponse.json(
@@ -279,10 +292,10 @@ async function restore(conversationId: string, state: SharedState, body: Restore
     return NextResponse.json(refusal('files-not-restorable', 'No file changed after this message'), { status: 409 });
   }
 
-  let files: Pick<RestoreOperation, 'since' | 'back' | 'held'> = {};
+  let files: Pick<RestoreOperation, 'since' | 'versions' | 'back' | 'held'> = {};
   if (restoresFiles(mode)) {
-    const done = await bringBackFiles({ chat: conversationId, since }, { chat: conversationId });
-    files = { since, back: done.id, held: heldOf(done) };
+    const done = await bringBackFiles({ chat: conversationId, ...work }, { chat: conversationId });
+    files = { ...work, back: done.id, held: heldOf(done) };
   }
 
   if (restoresChat(mode)) {

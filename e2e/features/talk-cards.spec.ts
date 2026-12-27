@@ -127,6 +127,14 @@ test('a workflow that was not allowed is one line and leaves no gap', async ({ p
   expect(Math.round(gap)).toBe(0);
 });
 
+test('only the talk scrolls, never the window, however far down its cards are', async ({ page }) => {
+  await open(page, 'cards');
+  await expect(talk(page).getByRole('button', { name: 'Undo all' })).toBeAttached();
+  await talk(page).evaluate(scroller => scroller.scrollTo(0, 0));
+  await expect.poll(() => talk(page).evaluate(scroller => scroller.scrollTop)).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBe(0);
+});
+
 test.describe('in German', () => {
   test.use({ locale: 'de-DE' });
 
