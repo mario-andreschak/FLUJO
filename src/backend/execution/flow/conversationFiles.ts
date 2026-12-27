@@ -455,14 +455,15 @@ export async function withSavedMessages<T>(conversationId: string, value: T, fil
 
 /**
  * Whether the saved chat is another one than this copy was read from or saved as: with two FLUJO on one folder, the other
- * one can have changed it. Nobody knows it of a copy that was never saved. As long as the disk does not say, the copy counts.
+ * one can have changed it. Unknown when the copy was never saved and there is a file. As long as the disk does not say, the
+ * copy counts.
  */
 export async function isChangedElsewhere(conversationId: string, copy: object): Promise<boolean | undefined> {
   const { file } = chatHistory(copy);
-  if (!file) return undefined;
   try {
     const now = await markOf(conversationStateFile(conversationId));
-    return now?.mtimeMs !== file.mtimeMs || now.size !== file.size;
+    if (now && !file) return undefined;
+    return now?.mtimeMs !== file?.mtimeMs || now?.size !== file?.size;
   } catch (error) {
     log.warn('Could not see whether a chat was changed elsewhere', { conversationId, error });
     return false;
