@@ -72,7 +72,7 @@ import type {
 import type { UltrateamStartRequest } from '@/shared/types/ultrateam';
 import { openLinkedAsk } from '@/backend/execution/flow/linkedAsk';
 import { isWaitingForA2AAnswer } from '@/backend/services/a2a/chatMemory';
-import { continueWorkOf, currentStarter } from '@/backend/services/accounts/context';
+import { continueWorkOf, currentStarter, runForAutomationStarter } from '@/backend/services/accounts/context';
 import { isForSomebodyElse, whoseSavedWork, whoseWorkNow, type WhoseWork } from '@/backend/services/accounts/whoseWork';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { buildConsultPromptFromConversation, chatCharactersFor, chatSince, mirrorAnswersToOriginChat, newestMessageOf } from './chatConsult';
@@ -1632,6 +1632,7 @@ export class MeetingEngine {
         await Promise.all([...copies].map(([conversationId, messages]) => keepCopiedChat(conversationId, messages)));
         let meeting = await createMeeting(creationInput, personaBehaviorRevisionPins, {
           startedByMachine: linkedMachineCaller(),
+          startedBy: currentStarter(),
           participantModels,
           startsByItself,
         }).catch(async (error) => {
@@ -2564,6 +2565,7 @@ export class MeetingEngine {
    * Heals a meeting FLUJO was stopped in. One that was about to start, or waited until everybody is free, starts, unless
    * the caller starts it itself (`startsWaiting: false`). Any other goes on where it was. It waits for the person when
    * they do not want work to go on after a restart, or when somebody may have done something that must not happen twice.
+   * It works for the same person as before, whoever opens it.
    */
   async reconcileInterrupted(meetingId: string, { startsWaiting = true } = {}): Promise<MeetingRecord | null> {
     if (this.isRunning(meetingId)) return getMeeting(meetingId);
@@ -2616,7 +2618,8 @@ export class MeetingEngine {
     }
     if (!reconciled) return reconciled;
     if (canGoOn) {
-      await this.start(meetingId).catch(async (error) => {
+      const goOn = () => runForLinkedMachine(reconciled.runsForMachine, () => this.start(meetingId));
+      await runForAutomationStarter(reconciled.startedBy, goOn).catch(async (error) => {
         log.warn('A meeting could not go on after a restart', { meetingId, error });
         await this.saveWhyItDidNotStart(meetingId, error);
       });

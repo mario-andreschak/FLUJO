@@ -652,6 +652,7 @@ export function sanitizeMeetingForApi(meeting: MeetingRecord): MeetingRecord {
 /** What the coordinator adds to a request: who started the meeting, and each seat's saved model or agent (by seat order). */
 export interface MeetingAdmission {
   startedByMachine?: string;
+  startedBy?: string;
   startsByItself?: boolean;
   participantModels?: ReadonlyArray<Pick<MeetingParticipant, 'modelId' | 'fleet' | 'a2a'> | undefined>;
 }
@@ -663,6 +664,7 @@ export async function createMeeting(
 ): Promise<MeetingRecord> {
   const record = createMeetingRecord(input);
   if (admission.startedByMachine) record.startedByMachine = admission.startedByMachine;
+  if (admission.startedBy) record.startedBy = admission.startedBy;
   if (admission.startsByItself) record.startsByItself = true;
   record.participants.forEach((participant, index) => Object.assign(participant, admission.participantModels?.[index]));
   const pinnedPersonaIds = new Set<string>();

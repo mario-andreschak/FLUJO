@@ -35,6 +35,8 @@ jest.mock('@/backend/execution/flow/runFlow', () => ({
   },
 }));
 
+import { NextRequest } from 'next/server';
+import { GET as look } from '@/app/v1/meetings/[meetingId]/route';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { chatsInList } from '@/backend/execution/flow/conversationList';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
@@ -528,16 +530,34 @@ describe('a meeting that goes on after it was stopped', () => {
   });
 
   /** The power goes while Ben thinks about his first answer and Ada has given hers. */
-  async function powerLossInRound(maxRounds: number) {
+  async function powerLossInRound(maxRounds: number, person?: string) {
     const chat = newChat();
     holdBack(({ name }) => name === 'Ben');
-    await send(chat, 'first', 'Which name?', { setup: setupWith(plan(['Ada', 'Ben'], { policy: { maxRounds } })) });
+    await sendMessage(chat, { clientId: 'first', text: 'Which name?', when: 'now', setup: setupWith(plan(['Ada', 'Ben'], { policy: { maxRounds } })) }, person);
     await waitUntil(async () => (await linesOf(chat)).includes('Ada: Ada 1'));
     const restarted = await afterPowerLoss(chat, `${dataDir}-later`);
     turns = [];
     answer = ({ name }) => ({ text: `${name} is back` });
     return { chat, restarted };
   }
+
+  it.each([
+    ['in the middle of its work', 'ben', async () => (await powerLossInRound(2, 'ben')).chat],
+    ['before it could start', 'ben', async () => {
+      const id = newChat();
+      await runForAutomationStarter('ben', () => meetingEngine.create({ id, title: 'Names', openingPrompt: 'Which name?', ...plan(['Ada', 'Ben']) }, { startsByItself: true }));
+      return id;
+    }],
+    ['in the middle of work nobody signed in for', undefined, async () => (await powerLossInRound(2)).chat],
+  ])('goes on for the same person when it was cut off %s and somebody else opens it', async (_when, person, cutOff) => {
+    const chat = await cutOff();
+    const opened = await runForAutomationStarter('cleo', () =>
+      look(new NextRequest(`http://localhost:4200/v1/meetings/${chat}`), { params: Promise.resolve({ meetingId: chat }) }));
+    expect(opened.status).toBe(200);
+    const ended = await meetingEngine.runToCompletion(chat);
+    expect([ended.status, ended.startedBy]).toEqual(['completed', person]);
+    expect(new Set(turns.map((turn) => turn.person))).toEqual(new Set([person]));
+  });
 
   it('goes on by itself after a restart of FLUJO, holds the rounds that are left and asks nobody twice', async () => {
     const { chat, restarted } = await powerLossInRound(2);
