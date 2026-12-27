@@ -316,13 +316,14 @@ it('keeps one row for a phone whose browser gave out a new address, and shows a 
   expect(await tryPhone(first, EVERYBODY)).toBeUndefined();
 }, 30_000);
 
-it('hears of all workspaces, also of one made later', async () => {
+it('hears of all workspaces, also of one made later where a chat asks in its first moment', async () => {
   await register();
   await firstLook();
   await createWorkspace('shop');
   await runWithWorkspace('shop', async () => {
+    const moment = jest.spyOn(Date, 'now').mockReturnValue(Date.now());
     await loadConversationMarks();
-    await asks('far');
+    await asks('far').finally(() => moment.mockRestore());
   });
   await until(1);
   expect(sent[0].message.notification.navigate).toBe('https://flujo.example/chat?workspace=shop&conversation=far');
