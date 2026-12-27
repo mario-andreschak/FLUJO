@@ -7,6 +7,8 @@
 import type { UltrateamRecord } from '@/backend/services/ultrateam/teamStore';
 
 const runFlow = jest.fn();
+const enqueueSteeringMessage = jest.fn((..._args: unknown[]) => undefined);
+const everyLineSaved = jest.fn(async (..._args: unknown[]) => undefined);
 const loadConversationState = jest.fn(async (..._args: unknown[]) => ({ messages: [] }));
 jest.mock('@/backend/execution/flow/runFlow', () => ({ runFlow: (...args: unknown[]) => runFlow(...args) }));
 jest.mock('@/backend/execution/flow/FlowExecutor', () => ({ FlowExecutor: { conversationStates: new Map() } }));
@@ -16,7 +18,8 @@ jest.mock('@/backend/execution/flow/runAdmission', () => ({
   withFlowRunAdmission: (_permit: unknown, work: () => Promise<unknown>) => work(),
   isFlowRunPressureError: () => false,
 }));
-jest.mock('@/backend/execution/flow/steeringInbox', () => ({ enqueueSteeringMessage: jest.fn() }));
+jest.mock('@/backend/execution/flow/steeringInbox', () => ({ enqueueSteeringMessage: (...args: unknown[]) => enqueueSteeringMessage(...args) }));
+jest.mock('@/backend/execution/flow/conversationLog', () => ({ everyLineSaved: (...args: unknown[]) => everyLineSaved(...args) }));
 const records = new Map<string, UltrateamRecord>();
 jest.mock('@/backend/services/ultrateam/teamStore', () => ({
   loadUltrateam: async (teamId: string) => records.get(teamId) ?? null,
@@ -29,7 +32,10 @@ jest.mock('@/backend/services/ultrateam/teamStore', () => ({
   },
 }));
 
-import { deliverTeamMessageToChat, flushTeamOutbox } from '@/backend/services/ultrateam/chatDelivery';
+import { deliverTeamMessageToChat, flushTeamOutbox, teamChatMessage } from '@/backend/services/ultrateam/chatDelivery';
+import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+
+const conversationStates = FlowExecutor.conversationStates as Map<string, { status: string; isCancelled?: boolean; messages: Array<{ id?: string }> }>;
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -56,6 +62,9 @@ async function chatTurnRunsAs(record: UltrateamRecord, deliveredFrom?: string): 
 describe('a team message that starts a chat turn', () => {
   beforeEach(() => {
     records.clear();
+    conversationStates.clear();
+    enqueueSteeringMessage.mockClear();
+    everyLineSaved.mockClear();
     runFlow.mockReset();
     loadConversationState.mockReset();
     loadConversationState.mockResolvedValue({ messages: [] });
@@ -86,4 +95,37 @@ describe('a team message that starts a chat turn', () => {
     expect(runFlow).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the message when its chat turn rejects before accepting it, then retries it', async () => {
+    runFlow.mockClear();
+    const record = { ...team(), outbox: [message] };
+    records.set(record.teamId, record);
+    runFlow.mockRejectedValueOnce(new Error('admission failed'));
+
+    await flushTeamOutbox(record);
+
+    expect(records.get(record.teamId)!.outbox).toEqual([message]);
+
+    runFlow.mockResolvedValueOnce({ status: 'completed' });
+    await flushTeamOutbox(records.get(record.teamId)!);
+    expect(records.get(record.teamId)!.outbox).toEqual([]);
+    expect(runFlow).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a message for a running chat until the run has stored it', async () => {
+    const record = { ...team(), outbox: [message] };
+    records.set(record.teamId, record);
+    const live = { status: 'running', messages: [] as Array<{ id?: string }> };
+    conversationStates.set(record.conversationId, live);
+
+    await flushTeamOutbox(record);
+
+    expect(enqueueSteeringMessage).toHaveBeenCalledTimes(1);
+    expect(records.get(record.teamId)!.outbox).toEqual([message]);
+
+    live.messages.push(teamChatMessage(record, message));
+    await flushTeamOutbox(records.get(record.teamId)!);
+
+    expect(everyLineSaved).toHaveBeenCalledWith(record.conversationId);
+    expect(records.get(record.teamId)!.outbox).toEqual([]);
+  });
 });
