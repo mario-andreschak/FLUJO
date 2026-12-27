@@ -6,6 +6,7 @@
  * that key from Host before accepting the corresponding scoped token.
  */
 import http from 'node:http';
+import { freePort } from '../helpers/freePort';
 
 type SandboxModule = typeof import('@/backend/mcpApps/sandboxServer');
 
@@ -58,20 +59,6 @@ function loadSandboxModule(
     mod.getRegisteredSandboxHostOrigins();
   });
   return mod;
-}
-
-async function findFreePort(): Promise<number> {
-  const server = http.createServer();
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', resolve);
-  });
-  const address = server.address();
-  const port = typeof address === 'object' && address ? address.port : 0;
-  await new Promise<void>((resolve, reject) => {
-    server.close(error => error ? reject(error) : resolve());
-  });
-  return port;
 }
 
 async function listenEphemeral(server: http.Server): Promise<number> {
@@ -258,7 +245,7 @@ describe('singleton listener token/hostname isolation', () => {
   });
 
   it('shares one local listener during concurrent startup but never app tokens', async () => {
-    const port = await findFreePort();
+    const port = await freePort();
     const sandbox = loadSandboxModule({
       [EXPOSURE_ENV]: 'localhost',
       [EXPOSURE_SOURCE_ENV]: undefined,
@@ -303,7 +290,7 @@ describe('singleton listener token/hostname isolation', () => {
   });
 
   it('uses the same singleton and Host-scoped tokens behind a hosted template', async () => {
-    const port = await findFreePort();
+    const port = await freePort();
     const sandbox = loadSandboxModule({
       [EXPOSURE_ENV]: 'public',
       [EXPOSURE_SOURCE_ENV]: undefined,
@@ -339,7 +326,7 @@ describe('singleton listener token/hostname isolation', () => {
   });
 
   it('starts in network mode without config and accepts app-scoped LAN URLs', async () => {
-    const port = await findFreePort();
+    const port = await freePort();
     const sandbox = loadSandboxModule({
       [EXPOSURE_ENV]: 'network',
       [EXPOSURE_SOURCE_ENV]: undefined,

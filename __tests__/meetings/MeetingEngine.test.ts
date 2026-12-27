@@ -8,6 +8,7 @@ import {
 } from '@/backend/execution/flow/steeringInbox';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { meetingEngine } from '@/backend/execution/meeting';
+import { bringToRoom } from '@/backend/execution/meeting/room/meetingRoom';
 import {
   MEETING_START_INTENT_TTL_MS,
   MeetingEngine,
@@ -695,6 +696,62 @@ describe('MeetingEngine', () => {
     });
     expect(recovered?.participants.map((participant) => participant.status))
       .toEqual(['idle', 'idle']);
+  });
+
+  it('finishes a round after a restart when everybody already answered before its commit', async () => {
+    const meeting = await createMeeting(1);
+    const roundId = `${meeting.id}-round-1`;
+    const participantTurnIds = {
+      alpha: `${roundId}:alpha`,
+      beta: `${roundId}:beta`,
+    };
+    meeting.status = 'running';
+    meeting.phase = 'closing';
+    meeting.startedAt = Date.now();
+    await saveMeeting(meeting);
+    await meetingEventBus.emitBatch(meeting.id, `${roundId}:start`, [
+      {
+        type: 'round:started',
+        audience: 'public',
+        roundId,
+        round: {
+          id: roundId,
+          number: 1,
+          phase: 'closing',
+          status: 'running',
+          snapshotSeq: meeting.lastEventSeq,
+          eligibleParticipantIds: ['alpha', 'beta'],
+          participantTurnIds,
+          startedAt: Date.now(),
+        },
+        eventId: `${roundId}:started`,
+      },
+      ...meeting.participants.map((participant) => ({
+        type: 'participant:spoke' as const,
+        audience: 'public' as const,
+        roundId,
+        participantId: participant.id,
+        participantName: participant.name,
+        turnId: participantTurnIds[participant.id as keyof typeof participantTurnIds],
+        content: `${participant.name} finished before the restart.`,
+        eventId: `${roundId}:${participant.id}:spoke`,
+      })),
+    ]);
+
+    await meetingEngine.reconcileInterrupted(meeting.id);
+    await waitUntil(() => !meetingEngine.isRunning(meeting.id), {
+      waitingFor: 'the recovered meeting to finish its answered round',
+    });
+
+    expect(await getMeeting(meeting.id)).toMatchObject({
+      status: 'completed',
+      activeRound: { id: roundId, status: 'completed' },
+    });
+    expect(runFlowMock).not.toHaveBeenCalled();
+    const events = await readMeetingEvents(meeting.id);
+    expect(events.filter((event) => event.type === 'round:completed')).toHaveLength(1);
+    expect(events.filter((event) => event.type === 'meeting:error')).toHaveLength(0);
+    await bringToRoom(meeting.id);
   });
 
   it('asks nobody by itself when FLUJO ended right after a round began and work is not to go on after a restart', async () => {

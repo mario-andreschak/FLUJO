@@ -18,7 +18,7 @@ const log = createLogger('app/api/ultrateam/[teamId]');
 
 type Params = { params: Promise<{ teamId: string }> };
 const TEAM_ID = /^team-[a-z0-9]+-[a-f0-9]{8}$/;
-const ACTIONS = 'pause, resume, stop, stop-member {member}, message {text, taskId?}, add-task {name, text}, change-task {taskId, text?, acceptance?, name?, takenBack?}, add-member {member}, set-member {name, model?, effort?, machineId?, instructions?}, replace-member {name, model?, effort?, machineId?} or retire-member {name}';
+const ACTIONS = 'pause, resume, stop, stop-member {member}, message {text, taskId?}, add-task {name, text, operationId?}, change-task {taskId, text?, acceptance?, name?, takenBack?}, add-member {member}, set-member {name, model?, effort?, machineId?, instructions?}, replace-member {name, model?, effort?, machineId?} or retire-member {name}';
 
 async function admit(request: Request, { params }: Params): Promise<{ teamId: string } | NextResponse> {
   const locked = await assertUnlocked();

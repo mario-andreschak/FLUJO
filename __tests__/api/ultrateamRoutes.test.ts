@@ -78,7 +78,7 @@ describe('the Ultrateam API', () => {
   it.each([
     [{ action: 'message', text: 'hi' }, 'messageUltrateamLead', [TEAM, 'hi', undefined]],
     [{ action: 'message', text: 'hi', taskId: 'part-1' }, 'messageUltrateamLead', [TEAM, 'hi', 'part-1']],
-    [{ action: 'add-task', name: 'ana', text: 'Fix it' }, 'addUltrateamTask', [TEAM, { action: 'add-task', name: 'ana', text: 'Fix it' }]],
+    [{ action: 'add-task', name: 'ana', text: 'Fix it', operationId: '64c4f693-ef51-4f6a-90f0-34002ae801c1' }, 'addUltrateamTask', [TEAM, { action: 'add-task', name: 'ana', text: 'Fix it', operationId: '64c4f693-ef51-4f6a-90f0-34002ae801c1' }]],
     [{ action: 'change-task', taskId: 'part-1', name: null }, 'changeUltrateamTask', [TEAM, { action: 'change-task', taskId: 'part-1', name: null }, 'person']],
     [{ action: 'add-member', member: { name: 'bea' } }, 'addUltrateamMember', [TEAM, { role: 'builder', name: 'bea' }]],
     [{ action: 'set-member', name: 'ana', effort: 'high' }, 'setUltrateamMember', [TEAM, { action: 'set-member', name: 'ana', effort: 'high' }]],
