@@ -121,6 +121,8 @@ function versionedContent(flow: Flow): string {
 
 interface SaveFlowOptions {
   expectedUpdatedAt?: number;
+  /** Called when it is this save's turn. When it throws, nothing is saved. */
+  beforeChange?: () => Promise<void>;
   /** Asked when a save changes how the agent works: whether what it replaces is kept as a version. Default: always. */
   keepsVersion?: (previous: Flow) => boolean | ReplacedValues | Promise<boolean | ReplacedValues>;
 }
@@ -389,7 +391,10 @@ export class FlowService { // Add export keyword here
    */
   async saveFlow(flow: Flow, options: SaveFlowOptions = {}): Promise<FlowServiceResponse> {
     try {
-      return await withWorkspaceMutation(() => withFlowMutationLock(() => this.saveFlowWithinMutation(flow, options)));
+      return await withWorkspaceMutation(() => withFlowMutationLock(async () => {
+        await options.beforeChange?.();
+        return this.saveFlowWithinMutation(flow, options);
+      }));
     } catch (error) {
       if (error instanceof BundledFlujoWorkloadError) throw error;
       return { success: false, ...refusalOf(error, 'Failed to save flow') };
@@ -598,8 +603,9 @@ export class FlowService { // Add export keyword here
   }
 
   /** Moves a flow to the trash as it is saved at this moment, or returns `null` when it is gone. Its versions stay for the trash. */
-  async moveToTrash(flowId: string, parentId?: string): Promise<{ trashId: string; flow: Flow } | null> {
+  async moveToTrash(flowId: string, parentId?: string, beforeChange?: () => Promise<void>): Promise<{ trashId: string; flow: Flow } | null> {
     return withWorkspaceMutation(() => withFlowMutationLock(async () => {
+      await beforeChange?.();
       const flow = await this.getFlow(flowId);
       if (!flow) return null;
       const trash = await putInTrash({ kind: 'flow', itemId: flowId, label: flow.name || flowId, payload: flow, parentId });

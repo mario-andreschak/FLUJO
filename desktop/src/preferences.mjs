@@ -1,9 +1,9 @@
-// The few things the app itself remembers: where its window was, and what closing it means.
+// The few things the app itself remembers: where its window was, what closing it means, and where FLUJO was installed when nothing else says it.
 import { readFileSync } from 'node:fs';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-const DEFAULTS = Object.freeze({ keepRunning: true, toldAboutTray: false, toldAboutUpdateAt: 0, window: null });
+const DEFAULTS = Object.freeze({ keepRunning: true, toldAboutTray: false, toldAboutUpdateAt: 0, window: null, installedIn: null });
 
 export class Preferences {
   #file;

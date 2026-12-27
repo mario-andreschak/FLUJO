@@ -22,7 +22,7 @@ import { withKeysOf, type ItemContent } from './inStepItems';
 import type { FleetPrincipal } from './internalAuth';
 import { getLink } from './links';
 import { CLAUDE_LOGIN, COPYABLE_SETTINGS, RETIRED_SETTINGS } from './copyRules';
-import { noteItemSave, settingContent } from './machineChanges';
+import { noteItemSave, settingContent, inSettingTurn } from './machineChanges';
 import { missingPrograms } from './programCheck';
 import { receiveCopiedLogin } from './loginRoaming';
 
@@ -273,10 +273,12 @@ async function storeSetting(transfer: FleetTransferItem): Promise<Outcome> {
   if (RETIRED_SETTINGS.includes(transfer.item.id)) return {};
   const key = COPYABLE_SETTINGS.find(candidate => candidate === transfer.item.id);
   if (!key) throw FleetError.of('INVALID_REQUEST', 'This setting cannot be copied here.', { detail: transfer.item.id });
-  const before = await loadItem<unknown>(key, null);
-  await saveItem(key, transfer.data);
-  await noteItemSave('setting', { itemId: key, name: key, before: settingContent(before), after: settingContent(await loadItem<unknown>(key, null)) });
-  return {};
+  return inSettingTurn(key, async () => {
+    const before = await loadItem<unknown>(key, null);
+    await saveItem(key, transfer.data);
+    await noteItemSave('setting', { itemId: key, name: key, before: settingContent(before), after: settingContent(await loadItem<unknown>(key, null)) });
+    return {};
+  });
 }
 
 async function storeLogin(principal: FleetPrincipal, transfer: FleetTransferItem, from: string): Promise<Outcome> {

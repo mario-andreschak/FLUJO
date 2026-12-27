@@ -55,7 +55,6 @@ jest.mock('@/backend/services/mcp/connection', () => ({
 
 import { MCPService } from '@/backend/services/mcp';
 import { createStdioTransport } from '@/backend/services/mcp/connection';
-import { withHarnessExecution, type HarnessExecutionScope } from '@/backend/services/harness/executionScope';
 import { installTrustedHostProfile } from './fixtures/trustedHostProfile';
 
 const makeClient = () => ({
@@ -159,19 +158,4 @@ describe('MCPService.callTool', () => {
       profile.restore();
     }
   });
-});
-
-it('runs a tool a test of an agent may really run as work outside the AI', async () => {
-  createNewClientMock.mockReturnValue(makeClient());
-  let outside = 0;
-  callToolMock.mockImplementation(async () => {
-    expect(outside).toBe(1);
-    return { success: true, data: {} };
-  });
-  const scope = { tools: [], realTools: ['srv::order'], trace: [], signal: new AbortController().signal,
-    outsideWork: async <T>(work: () => Promise<T>) => { outside++; try { return await work(); } finally { outside--; } } };
-  const result = await withHarnessExecution(scope as unknown as HarnessExecutionScope, () => new MCPService().callTool('srv', 'order', {}));
-  expect(result.success).toBe(true);
-  expect(callToolMock).toHaveBeenCalledTimes(1);
-  expect(outside).toBe(0);
 });

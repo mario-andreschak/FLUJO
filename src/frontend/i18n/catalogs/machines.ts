@@ -102,6 +102,7 @@ export const machinesMessageRows = {
   'machines.opensThere': ['opens on {machine}', 'se abre en {machine}', 'öffnet sich auf {machine}', 's’ouvre sur {machine}', 'si apre su {machine}', 'abre em {machine}', '在 {machine} 上打开'],
 
   'machines.has.title': ['What it has', 'Qué tiene', 'Was es dort gibt', 'Ce qu’elle contient', 'Che cosa ha', 'O que ela tem', '那里有什么'],
+  'machines.has.stale': ['This list may be out of date. Last checked {time}. FLUJO will try again by itself.', 'Esta lista puede estar desactualizada. Última comprobación: {time}. FLUJO volverá a intentarlo por sí solo.', 'Diese Liste könnte veraltet sein. Zuletzt geprüft: {time}. FLUJO versucht es von selbst erneut.', 'Cette liste est peut-être dépassée. Dernière vérification : {time}. FLUJO réessaiera tout seul.', 'Questo elenco potrebbe non essere aggiornato. Ultimo controllo: {time}. FLUJO riproverà da solo.', 'Esta lista pode estar desatualizada. Última conferência: {time}. O FLUJO tentará de novo sozinho.', '此列表可能已经过时。上次检查时间：{time}。FLUJO 会自行重试。'],
   'machines.has.models': ['AI models', 'Modelos de IA', 'KI-Modelle', 'Modèles d’IA', 'Modelli di IA', 'Modelos de IA', 'AI 模型'],
   'machines.has.agents': ['Agents', 'Agentes', 'Agenten', 'Agents', 'Agenti', 'Agentes', '智能体'],
   'machines.has.memories': ['Agents with memory', 'Agentes con memoria', 'Agenten mit Gedächtnis', 'Agents avec mémoire', 'Agenti con memoria', 'Agentes com memória', '有记忆的智能体'],

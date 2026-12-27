@@ -41,9 +41,9 @@ function tokensOf({ completion }: CompletionResult): number | null {
   return typeof tokens === 'number' && Number.isFinite(tokens) && tokens >= 0 ? tokens : null;
 }
 
-/** One text answer without tools. `scope` counts the request and keeps the wait for the answer alive. */
+/** One text answer without tools. `scope` counts the request. */
 export async function completeHarnessOperation(model: Model, operation: HarnessOperation,
-  scope: Pick<HarnessExecutionScope, 'signal' | 'beforeCall' | 'afterCall' | 'activity' | 'asked'>) {
+  scope: Pick<HarnessExecutionScope, 'signal' | 'beforeCall' | 'afterCall' | 'asked'>) {
   const localSignIn = supportsLocalModelAuth(resolveModelAdapter(model.provider, model.adapter));
   const needsNoKey = Boolean(model.fallbackPolicy) || (localSignIn && !model.ApiKey?.trim());
   const apiKey = await modelService.resolveAndDecryptApiKey(model.ApiKey) || (needsNoKey ? '' : null);

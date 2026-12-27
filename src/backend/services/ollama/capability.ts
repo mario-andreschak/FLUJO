@@ -3,6 +3,7 @@ import { execFile } from 'child_process';
 import { statfs } from 'fs/promises';
 import type { LocalAiOffer } from '@/shared/types/model/localAis';
 import { createLogger } from '@/utils/logger';
+import type { RoomForAis } from './index';
 import { loadedBefore } from './loading';
 
 const log = createLogger('backend/services/ollama/capability');
@@ -46,16 +47,24 @@ const SHARE_OF_RAM = 3 / 4;
 
 export const leastRamBytes = Math.min(...LIBRARY.map(({ memoryBytes }) => memoryBytes)) / SHARE_OF_RAM;
 
+function roomIn({ totalRamBytes, gpu }: { totalRamBytes: number; gpu: GpuInfo | null }): RoomForAis {
+  const bytes = totalRamBytes * SHARE_OF_RAM;
+  const quickBytes = gpu?.vendor === 'apple' ? bytes : gpu?.vramBytes ?? 0;
+  return { bytes: Math.max(bytes, quickBytes), quickBytes };
+}
+
+/** The memory of this computer that an AI may take. */
+export const roomForAis = async (): Promise<RoomForAis> => roomIn({ totalRamBytes: os.totalmem(), gpu: await detectGpu() });
+
 /**
  * One or two AIs for this much memory: the best that answers quickly, because it fits the graphics card, and the best
  * that fits at all. Where both are the same one, the next smaller one comes second.
  */
 export function offersFor({ totalRamBytes, gpu }: { totalRamBytes: number; gpu: GpuInfo | null }): LocalAiOffer[] {
-  const forEverything = totalRamBytes * SHARE_OF_RAM;
-  const quick = gpu?.vendor === 'apple' ? forEverything : gpu?.vramBytes ?? 0;
+  const { bytes, quickBytes } = roomIn({ totalRamBytes, gpu });
   const fitting = LIBRARY
-    .filter(({ memoryBytes }) => memoryBytes <= Math.max(forEverything, quick))
-    .map(ai => ({ ...ai, isQuick: ai.memoryBytes <= quick }));
+    .filter(({ memoryBytes }) => memoryBytes <= bytes)
+    .map(ai => ({ ...ai, isQuick: ai.memoryBytes <= quickBytes }));
   const best = fitting.find(({ isQuick }) => isQuick) ?? fitting[0];
   if (!best) return [];
   const second = fitting[0] === best ? fitting[1] : fitting[0];

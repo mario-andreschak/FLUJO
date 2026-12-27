@@ -12,7 +12,8 @@ irm https://raw.githubusercontent.com/mario-andreschak/FLUJO/main/scripts/uninst
 It asks, per prerequisite (Git, Node.js, Python, uv, ripgrep, and optional Ollama), whether
 to remove it — defaulting to **yes** for ones FLUJO installed and **no** for ones
 that were already on your system — then removes the `flujo` command and the FLUJO
-folder. These ownership decisions come from
+folder. If another program still uses a file there, it names the folder, waits, and tries again when you press Enter.
+These ownership decisions come from
 `%LOCALAPPDATA%\FLUJO-cli\install-manifest.json`; without a readable manifest,
 all detected prerequisites default to **keep**. The graphical bootstrapper is
 intentionally not registered in Windows Apps, so this direct PowerShell command

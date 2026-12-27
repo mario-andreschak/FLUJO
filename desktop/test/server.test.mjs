@@ -7,18 +7,18 @@ import path from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { FlujoServer, answers } from '../src/server.mjs';
+import { FlujoServer, answers, endTree } from '../src/server.mjs';
 
 const launcher = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'launcher.mjs');
 const QUICK = { pollMs: 20, watchMs: 30, watchMisses: 2, restartWaitsMs: [10, 10, 10], stopMs: 500 };
 
-async function playing(t, play, { timing, startWithComputer, ...extra } = {}) {
+async function playing(t, play, { timing, startWithComputer, end, ...extra } = {}) {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'flujo-desktop-test-'));
   const starts = path.join(directory, 'starts');
   await writeFile(starts, '');
   const environment = { ...process.env, PLAY: play, STARTS: starts, ...extra };
   const logFile = path.join(directory, 'logs', 'server.log');
-  const server = new FlujoServer({ node: process.execPath, launcher, environment, logFile, startWithComputer, timing: { ...QUICK, ...timing } });
+  const server = new FlujoServer({ node: process.execPath, launcher, environment, logFile, startWithComputer, end, timing: { ...QUICK, ...timing } });
   const seen = [];
   server.on('state', (state) => seen.push(state));
   t.after(async () => { await server.stop(); await rm(directory, { recursive: true, force: true, maxRetries: 10 }); });
@@ -106,6 +106,32 @@ test('ends a FLUJO that does not react to the stop message, with the tools it st
   await server.stop();
   assert.equal(await answers(url), false);
   while (toolRuns()) await delay(20);
+});
+
+test('gives up a FLUJO the system cannot end, instead of never closing', { timeout: 20_000 }, async (t) => {
+  let tries = 0;
+  const { server, reach, logFile } = await playing(t, 'deaf', { timing: { stopMs: 50, forceMs: 50 }, end: () => { tries += 1; return new Promise(() => {}); } });
+  server.start();
+  await reach('ready');
+  await server.stop();
+  assert.equal(tries, 2);
+  const [, pid] = /launched deaf as (\d+)/.exec(await readFile(logFile, 'utf8'));
+  assert.deepEqual(server.state, { name: 'stopped', left: Number(pid) });
+  await endTree({ pid: Number(pid) }, { group: true });
+});
+
+test('says that a start takes long, again and again, and is ready all the same once FLUJO answers', async (t) => {
+  const { server, reach, seen, environment } = await playing(t, 'never answers', { timing: { lateMs: 200 } });
+  server.start();
+  await reach('late', 2);
+  await server.stop();
+  const late = seen.length;
+  await delay(500);
+  assert.equal(seen.length, late);
+  environment.PLAY = 'answers late';
+  server.start();
+  await reach('late', 3);
+  await reach('ready');
 });
 
 test('knows what FLUJO could not save yet, and lets it try again', async (t) => {

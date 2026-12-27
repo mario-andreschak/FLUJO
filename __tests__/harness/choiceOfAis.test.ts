@@ -35,7 +35,7 @@ const probe = async (driver: ReturnType<typeof counted>['driver']) => {
     flow, invocation: 'flow', modelFingerprints: {}, target: { kind: 'flow', flowId: flow.id, nodeId: 'tested-process' }, baseRevision: 'revision',
   } } as unknown as HarnessRun;
   return probeHarnessRuntime(run, { kind: 'probe', key: 'probe', candidateId: 'baseline', system: 'Answer.', user: 'Hello', example },
-    { ...driver, quiet: { longestMs: 0 } });
+    driver);
 };
 
 it('says which AI answered an example, and counts each request once', async () => {

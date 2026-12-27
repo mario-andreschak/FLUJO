@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { StringDecoder } from 'node:string_decoder';
 import type { RunResourceEntry } from '@/shared/types/runResources';
+import { heldTextOf } from './heldTexts';
 import { getRunResourceLocalPath } from './index';
 
 const READ_BYTES = 1024 * 1024;
@@ -48,8 +49,9 @@ export async function searchStoredTextResource(input: {
   const { entry } = input;
   if (!input.text.length || input.text.length > 512) throw new Error('search_text must contain 1 to 512 characters.');
   if (entry.kind !== 'text' || entry.encoding !== 'utf8') throw new Error('Only stored text can be searched with search_text.');
-  const localPath = await getRunResourceLocalPath(entry.uri);
-  if (!localPath) throw new Error('The stored text is unavailable.');
+  const held = heldTextOf(entry.conversationId, entry.id);
+  const localPath = held ? null : await getRunResourceLocalPath(entry.uri);
+  if (!held && !localPath) throw new Error('The stored text is unavailable.');
   const budget = Math.max(512, Math.min(20_000, input.maxChars));
   const matches: StoredTextMatch[] = [];
   let used = 0;
@@ -84,7 +86,8 @@ export async function searchStoredTextResource(input: {
 
   const hash = createHash('sha256');
   const decoder = new StringDecoder('utf8');
-  for await (const bytes of createReadStream(localPath, { highWaterMark: READ_BYTES }) as AsyncIterable<Buffer>) {
+  const pieces: AsyncIterable<Buffer> | Buffer[] = held ? [Buffer.from(held.text, 'utf8')] : createReadStream(localPath!, { highWaterMark: READ_BYTES });
+  for await (const bytes of pieces) {
     hash.update(bytes);
     piece += decoder.write(bytes);
     searchPiece(false);

@@ -25,11 +25,14 @@ test('the next free port skips the ones other programs hold', async () => {
   const isFree = async (port) => !held.has(port);
   assert.equal(await nextFreePort('4200', { isFree }), '4202');
   assert.equal(await nextFreePort('4300', { isFree }), '4300');
+  assert.equal(await nextFreePort('4200', { isFree: async (port) => port > 4900 }), '4901');
+  assert.equal(await nextFreePort('65535', { isFree: async (port) => port === 3000 }), '3000');
   await assert.rejects(nextFreePort('65535', { isFree: async () => false }), /No free port/);
 });
 
 test('a port only the administrator may open is not held by another program', { skip: process.platform === 'win32' && 'Windows has no such ports.' }, async () => {
   assert.equal(await isPortFree(1), true);
+  assert.equal(await nextFreePort('1') === '1', process.getuid() === 0);
 });
 
 for (const host of ['127.0.0.1', '0.0.0.0', '::1', '::']) {

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { installedFlujo, isNewer, loginShellPath, serverEnvironment } from '../src/environment.mjs';
+import { UnreadableNoteError, installedFlujo, isNewer, loginShellPath, serverEnvironment } from '../src/environment.mjs';
 
 test('the carried Node.js comes first, then the terminal path, then the inherited one, each folder once', () => {
   const environment = serverEnvironment({
@@ -48,7 +50,6 @@ test('uses the data of the FLUJO that flujo-setup.exe installed', async () => {
   };
   assert.deepEqual(await find(files), { directory: home, version: '3.50.0', data: { FLUJO_BOOTSTRAP_DIR: home, FLUJO_DEFAULT_DATA_DIR: home } });
   assert.equal(await find(files, { FLUJO_DATA_DIR: 'D:\\mine' }), null);
-  assert.equal(await installedFlujo({ environment: { LOCALAPPDATA: local }, platform: 'linux', read: reader(files) }), null);
 });
 
 test('an install that renewed itself counts as the version it runs, until the setup brings a newer one', async () => {
@@ -61,10 +62,57 @@ test('an install that renewed itself counts as the version it runs, until the se
   assert.equal((await find(versions('3.53.0', '3.52.0'))).version, '3.53.0');
 });
 
-test('a removed or unreadable install counts as none', async () => {
+test('uses the data of the FLUJO that install.sh installed, unless ~/.flujo already has something of the person', async (t) => {
+  const HOME = await mkdtemp(path.join(tmpdir(), 'flujo-home-'));
+  t.after(() => rm(HOME, { recursive: true, force: true }));
+  const put = async (text, ...place) => {
+    const file = path.join(HOME, ...place);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, text);
+  };
+  const install = path.join(HOME, 'FLUJO');
+  await put(JSON.stringify({ installDir: install }), '.local', 'share', 'flujo-cli', 'install-manifest.json');
+  await put(JSON.stringify({ name: 'flujo-ai', version: '3.51.4' }), 'FLUJO', 'package.json');
+  const look = (platform) => installedFlujo({ environment: { HOME }, platform });
+  const found = { directory: install, version: '3.51.4', data: { FLUJO_BOOTSTRAP_DIR: install, FLUJO_DEFAULT_DATA_DIR: install } };
+  for (const platform of ['linux', 'darwin']) assert.deepEqual(await look(platform), found);
+
+  // What an earlier version of the app left when it opened an empty FLUJO there.
+  const db = ['.flujo', 'workspaces', 'default-workspace', 'db'];
+  await put('[]', ...db, 'models.json');
+  await put('{}', ...db, 'mcp_servers.json');
+  await put('what Finder notes', ...db, 'conversations', '.DS_Store');
+  await put('what Finder notes', '.flujo', 'workspaces', '.DS_Store');
+  const [, supplied] = /DEFAULT_FLUJO_AGENT_ID = '([^']+)'/.exec(await readFile(new URL('../../src/shared/flujoAgent.ts', import.meta.url), 'utf8'));
+  await put('{}', ...db, 'flows', `${supplied}.json`);
+  for (const platform of ['linux', 'darwin']) assert.deepEqual(await look(platform), found);
+
+  for (const [text, ...place] of [
+    ['{}', ...db, 'conversations', 'chat.json'], ['{}', ...db, 'flows', 'agent.json'], ['[{"id":"ai"}]', ...db, 'models.json'], ['[{"id":', ...db, 'models.json'],
+    ['FLUJO_DATA_DIR="/disk/flujo"', '.flujo', '.env.local'],
+  ]) {
+    await put(text, ...place);
+    assert.equal(await look('linux'), null, place.at(-1));
+    await rm(path.join(HOME, ...place));
+    assert.deepEqual(await look('linux'), found);
+  }
+});
+
+test('a removed install counts as none', async () => {
   assert.equal(await find({}), null);
-  assert.equal(await find({ [manifest]: '{ broken' }), null);
   assert.equal(await find({ [manifest]: JSON.stringify({ installDir: home }) }), null);
+});
+
+test('an install whose note cannot be read is looked for, and never taken for none', async () => {
+  const at = (folder) => ({ [path.join(folder, 'app', 'node_modules', 'flujo-ai', 'package.json')]: JSON.stringify({ name: 'flujo-ai', version: '3.51.4' }) });
+  const look = (files, known) => installedFlujo({ known, environment: { LOCALAPPDATA: local }, platform: 'win32', read: reader(files) });
+  for (const broken of ['{ broken', '', '{}']) {
+    await assert.rejects(look({ [manifest]: broken }), (error) => error instanceof UnreadableNoteError && error.file === manifest);
+    assert.equal((await look({ [manifest]: broken, ...at(path.join(local, 'FLUJO')) })).directory, path.join(local, 'FLUJO'));
+    assert.equal((await look({ [manifest]: broken, ...at(home) }, home)).directory, home);
+  }
+  const busy = async () => { throw Object.assign(new Error('busy'), { code: 'EBUSY' }); };
+  await assert.rejects(installedFlujo({ environment: { LOCALAPPDATA: local }, platform: 'win32', read: busy }), UnreadableNoteError);
 });
 
 test('compares releases by number', () => {

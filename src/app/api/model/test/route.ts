@@ -16,7 +16,7 @@ const log = createLogger('app/api/model/test/route');
  * at the address it was saved for (`keyChosenHere` says the person chose a
  * workspace variable for this one). The API key is resolved and
  * used entirely on the backend; only the verbose, secret-free result is
- * returned to the caller.
+ * returned to the caller. The test ends when the caller does not wait any more.
  */
 async function POST_handler(request: NextRequest) {
   const _lock = await assertUnlocked();
@@ -37,7 +37,7 @@ async function POST_handler(request: NextRequest) {
     log.info('Processing model test request', { modelId, name, baseUrl, hasApiKey: Boolean(apiKey) });
 
     const result = await modelService.testModel({
-      modelId, name, baseUrl, apiKey, provider, keyChosenHere: keyChosenHere === true,
+      modelId, name, baseUrl, apiKey, provider, keyChosenHere: keyChosenHere === true, signal: request.signal,
     });
 
     return new Response(JSON.stringify(result), {
