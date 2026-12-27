@@ -175,6 +175,27 @@ it('stays for 30 days after the last thing that was written in it', async () => 
   await expect(fs.access(folder())).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
+it('stays back when Undo starts as soon as the deleted mark is saved', async () => {
+  const writeFile = fs.writeFile.bind(fs);
+  const marked = Promise.withResolvers<void>();
+  const goOn = Promise.withResolvers<void>();
+  const writing = jest.spyOn(fs, 'writeFile').mockImplementation((async (...args: Parameters<typeof fs.writeFile>) => {
+    await writeFile(...args);
+    if (String(args[0]).endsWith(`${path.sep}.deleted`)) {
+      marked.resolve();
+      await goOn.promise;
+    }
+  }) as typeof fs.writeFile);
+  const removing = deletion().deleteWorkspace(side);
+  await marked.promise;
+  const restoring = deletion().restoreWorkspace(side);
+  goOn.resolve();
+  await Promise.all([removing, restoring]);
+  await atRest();
+  writing.mockRestore();
+  expect(await workspaces().workspaceDeletedAt(side)).toBeUndefined();
+});
+
 it('is deleted when it is deleted again while "Undo" still waits, and comes back whole after that', async () => {
   await begin('again');
   await remove();

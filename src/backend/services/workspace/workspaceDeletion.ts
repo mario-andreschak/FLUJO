@@ -85,13 +85,16 @@ async function layToRest(workspace: string): Promise<void> {
 }
 
 /** Deletes a workspace at once. What works in it stops meanwhile, and its folder stays until its time is over. `by` is the person who does it. */
-export async function deleteWorkspace(workspace: string, by?: string): Promise<void> {
-  await markDeleted(workspace, by);
-  void oneAfterTheOther(line, workspace, () => quietly('Laying a deleted workspace to rest', async () => {
-    // An "Undo" that was waiting in the line has taken the mark away.
+export function deleteWorkspace(workspace: string, by?: string): Promise<void> {
+  const marked = Promise.withResolvers<void>();
+  void oneAfterTheOther(line, workspace, async () => {
     await markDeleted(workspace, by);
-    if (!wake.has(workspace)) await runWithWorkspace(workspace, () => layToRest(workspace));
-  }));
+    marked.resolve();
+    await quietly('Laying a deleted workspace to rest', async () => {
+      if (!wake.has(workspace)) await runWithWorkspace(workspace, () => layToRest(workspace));
+    });
+  }).catch(marked.reject);
+  return marked.promise;
 }
 
 async function bringBack(workspace: string, chatsDeletedFrom: number, chatsDeletedUntil?: number): Promise<void> {
