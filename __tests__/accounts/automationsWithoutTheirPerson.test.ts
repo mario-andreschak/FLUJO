@@ -4,8 +4,11 @@
  * Automations whose person may not run things here any more wait. "Needs you" says so, together for all of that person,
  * and somebody else can let them go on.
  */
+import pick from 'lodash/pick';
 import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { mutateAccounts } from '@/backend/services/accounts/store';
+import { flowService } from '@/backend/services/flow';
+import { deleteFlowAndMoveUses } from '@/backend/services/flow/flowDeletion';
 import { followMatters, listOpenMatters } from '@/backend/services/pendingInputs/matterNews';
 import { answerMatter } from '@/backend/services/pendingInputs/openMatters';
 import { getSchedulerService } from '@/backend/services/scheduler';
@@ -30,8 +33,8 @@ const team = (member: 'member' | 'viewer'): AccountsFile => ({
 });
 const as = <T>(userId: string, work: () => Promise<T>) =>
   runWithAccountPrincipal({ kind: 'session', userId, sessionId: `s_${userId}`, generation: 1 }, work);
-const automation = async (name: string, enabled = true) => (await getSchedulerService()
-  .create({ name, enabled, flowId: 'flow-1', prompt: 'Go', trigger: { type: 'webhook', token: `token-of-${name}` } })).execution!.id;
+const automation = async (name: string, enabled = true, flowId = 'flow-1') => (await getSchedulerService()
+  .create({ name, enabled, flowId, prompt: 'Go', trigger: { type: 'webhook', token: `token-of-${name}` } })).execution!.id;
 const people = async () => (await listOpenMatters(viewer)).matters
   .filter(({ options }) => ['starter', 'owner'].includes((options as { kind?: string } | undefined)?.kind ?? ''));
 
@@ -87,4 +90,21 @@ it('wait for an administrator when the owner of the workspace is switched off', 
   expect(await as(ben, () => answerMatter(matter.id, { action: 'take-over' }, false))).toBeUndefined();
   expect(await answerMatter(matter.id, { action: 'let-rest' }, true)).toMatchObject({ input: { outcome: 'answered' } });
   expect(await people()).toEqual([]);
+});
+
+it('undoing "Choose another" gives an automation back to its person only when it is exactly as they had it', async () => {
+  await mutateAccounts(() => team('member'));
+  const agent = (id: string) => flowService.saveFlow({ id, name: id, nodes: [], edges: [] });
+  await Promise.all(['report', 'other'].map(agent));
+  const [untouched, changed] = await as(ben, () => Promise.all(['Morning', 'Noon'].map(name => automation(name, true, 'report'))));
+  await as(ben, () => deleteFlowAndMoveUses('report', null, null));
+  const matterId = matterOfMissing({ kind: 'agent', id: 'report' });
+  const personOf = async (id: string) => pick(await getSchedulerService().get(id), 'flowId', 'prompt', 'startedBy');
+
+  await as(anna, () => answerMatter(matterId, { action: 'replace', value: 'other' }, false));
+  expect(await personOf(untouched)).toEqual({ flowId: 'other', prompt: 'Go', startedBy: anna });
+  await as(anna, () => getSchedulerService().update(changed, { prompt: 'Something else' }));
+  expect(await as(anna, () => answerMatter(matterId, { action: 'put-back' }, false))).toMatchObject({ input: { outcome: 'answered' } });
+  expect(await personOf(untouched)).toEqual({ flowId: 'report', prompt: 'Go', startedBy: ben });
+  expect(await personOf(changed)).toEqual({ flowId: 'report', prompt: 'Something else', startedBy: anna });
 });

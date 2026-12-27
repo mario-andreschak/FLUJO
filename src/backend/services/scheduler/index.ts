@@ -1781,16 +1781,22 @@ export class SchedulerService {
     return { execution: merged };
   }
 
-  /** What an automation works with is again what it was before a change. `false`: it was changed since, and stays as it is. */
+  /**
+   * What an automation works with is again what it was before a change. `false`: it was changed since, and stays as it is.
+   * It is again the automation of who had it before when nothing else was changed since, and else of who puts it back.
+   */
   async putBack(before: PlannedExecution, changed: PlannedExecution): Promise<boolean> {
     const works = ({ flowId, personaId, behaviorSlotKey, trigger, aiGate, startedBy }: PlannedExecution) =>
       omitBy({ flowId, personaId, behaviorSlotKey, trigger, aiGate, startedBy }, isUndefined) as Partial<PlannedExecution>;
+    const allThatRuns = (execution: PlannedExecution) => omitBy(omit(execution, 'folder', 'favorite', 'updatedAt'), isUndefined);
     const now = await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
       const file = await this.loadFile();
       const current = file.executions.find(({ id }) => id === before.id);
       if (!current || !isEqual(works(current), works(changed))) return undefined;
       const execution = {
-        ...omit(current, Object.keys(works(changed))), ...works(before), updatedAt: new Date().toISOString(),
+        ...omit(current, Object.keys(works(changed))),
+        ...(isEqual(allThatRuns(current), allThatRuns(changed)) ? works(before) : withAutomationStarter(works(before))),
+        updatedAt: new Date().toISOString(),
       } as PlannedExecution;
       await lock.assertOwned();
       await this.saveFile({ ...file, executions: file.executions.map(each => each === current ? execution : each) });
