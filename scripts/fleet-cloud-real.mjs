@@ -356,7 +356,7 @@ async function startL(check, options) {
   state.port = state.port ?? await freePort();
   await check.save();
   const launchStarted = Date.now();
-  const launched = await nodeScript(['scripts/flujo-drive.mjs', 'launch', '--mode', 'start', ...(options.agy ? ['--real-agy'] : []), '--data-dir', state.dataDir, '--port', String(state.port)]);
+  const launched = await nodeScript(['scripts/flujo-drive.mjs', 'launch', '--mode', 'start', '--my-sign-ins', ...(options.agy ? ['--real-agy'] : []), '--data-dir', state.dataDir, '--port', String(state.port)]);
   await check.time('launchL', launchStarted);
   if (!await check.result('L (throwaway FLUJO on this computer) starts', launched.code === 0, `http://127.0.0.1:${state.port}`)) throw new Error('L did not start');
   const port = state.port;
