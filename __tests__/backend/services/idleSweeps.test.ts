@@ -114,3 +114,31 @@ it('still finds a step whose time is up', async () => {
   expect((await sweepHumanTasks()).continued).toBe(1);
   expect(continueHumanTask).toHaveBeenCalledWith('two', expect.objectContaining({ requestId: 'late' }));
 });
+
+it('starts later due steps while an earlier run is still working', async () => {
+  let release!: () => void;
+  continueHumanTask.mockImplementation(async (conversationId: string) => {
+    if (conversationId !== 'held') return { status: 'continued' };
+    return await new Promise<{ status: 'continued' }>((resolve) => {
+      release = () => resolve({ status: 'continued' });
+    });
+  });
+  await putHumanTaskEntry({
+    requestId: 'held', conversationId: 'held', nodeId: 'ask', title: 'Ask', mode: 'approval', status: 'waiting',
+    createdAt: new Date(at + 1).toISOString(), expiresAt: new Date(at).toISOString(),
+  } as never);
+  await putHumanTaskEntry({
+    requestId: 'next', conversationId: 'next', nodeId: 'ask', title: 'Ask', mode: 'approval', status: 'waiting',
+    createdAt: new Date(at + 2).toISOString(), expiresAt: new Date(at).toISOString(),
+  } as never);
+
+  const sweeping = sweepHumanTasks();
+  await waitUntil(() => continueHumanTask.mock.calls.some(([conversationId]) => conversationId === 'held'), { waitingFor: 'the first due Human step' });
+  try {
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(continueHumanTask).toHaveBeenCalledWith('next', expect.objectContaining({ requestId: 'next' }));
+  } finally {
+    release();
+    await sweeping;
+  }
+});

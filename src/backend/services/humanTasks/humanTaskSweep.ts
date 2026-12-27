@@ -42,8 +42,8 @@ async function repairEntry(entry: HumanTaskIndexEntry, now: Date): Promise<boole
  * - a saved answer whose run has not gone on yet (FLUJO was busy, or stopped in
  *   between) is picked up again;
  * - list entries that no longer match a waiting step are put right, and old ones go.
- * Steps are handled one after another, so a sweep never floods FLUJO; anything it
- * leaves is picked up by the next one.
+ * Each step starts independently under the existing conversation and run admission
+ * controls. One long run therefore cannot hold later answers or deadlines back.
  *
  * The minute sweep only opens steps that are due, and reads nothing when there are none. The start-up sweep (`full`) opens
  * every waiting step once, because FLUJO may have stopped right after an answer was
@@ -55,15 +55,16 @@ export async function sweepHumanTasks(
 ): Promise<HumanTaskSweepReport> {
   const report: HumanTaskSweepReport = { continued: 0, repaired: 0, busy: 0 };
   const workspace = getCurrentWorkspace();
-  if (running.has(workspace)) return report;
   const entries = await listRememberedHumanTaskEntries();
   const due = entries.filter((entry) => entry.status === 'decided'
     || (entry.status === 'waiting' && (options.full === true || isPastDeadline(entry, now))));
   const outdated = entries.some((entry) => finishedLongAgo(entry, now.getTime()));
   if ((due.length === 0 && !outdated) || await isEncryptionLocked()) return report;
-  running.add(workspace);
-  try {
-    for (const entry of due) {
+  const continuations = due.flatMap((entry) => {
+    const work = `${workspace}\0${entry.requestId}`;
+    if (running.has(work)) return [];
+    running.add(work);
+    return [(async () => {
       try {
         const result = await continueHumanTask(entry.conversationId, { requestId: entry.requestId, expire: true, now });
         if (result.status === 'continued' || result.status === 'dispatched') report.continued += 1;
@@ -72,11 +73,12 @@ export async function sweepHumanTasks(
         else if (result.status === 'blocked') log.warn('A Human step cannot go on', { requestId: entry.requestId, reason: result.reason });
       } catch (error) {
         log.warn('Could not continue a Human step; the next sweep tries again', { requestId: entry.requestId, error });
+      } finally {
+        running.delete(work);
       }
-    }
-    if (outdated) await pruneHumanTaskEntries(now);
-  } finally {
-    running.delete(workspace);
-  }
+    })()];
+  });
+  await Promise.all(continuations);
+  if (outdated) await pruneHumanTaskEntries(now);
   return report;
 }
