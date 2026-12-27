@@ -239,6 +239,18 @@ describe('events extension requests', () => {
     expect(sent(request, 1).params.cursor).toBe('p2');
   });
 
+  it('reads events after page 20', async () => {
+    const responses = Array.from({ length: 21 }, (_item, index) => ({
+      events: [{ name: `event-${index + 1}` }],
+      ...(index < 20 ? { nextCursor: `page-${index + 2}` } : {}),
+    }));
+    const { client, request } = fakeClient({}, responses);
+    const events = await listMcpEvents(client);
+    expect(events).toHaveLength(21);
+    expect(events.at(-1)?.name).toBe('event-21');
+    expect(request).toHaveBeenCalledTimes(21);
+  });
+
   it('unsubscribes by name, arguments and URL', async () => {
     const { client, request } = fakeClient({}, [{ events: [] }, {}]);
     await unsubscribeMcpEvent(client, { name: 'message.received', arguments: { chat_ids: ['a'] }, url: 'http://127.0.0.1/x' });

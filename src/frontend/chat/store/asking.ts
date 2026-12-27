@@ -88,12 +88,17 @@ export function createAsking() {
     signal?.addEventListener('abort', goOn);
   });
 
-  const once = <Value>(request: () => Promise<Value>) => new Promise<Value>((resolve, reject) => {
-    waiting.add(reject);
-    request().then(resolve, reject).finally(() => waiting.delete(reject));
+  const once = <Value>(request: (signal: AbortSignal) => Promise<Value>) => new Promise<Value>((resolve, reject) => {
+    const end = new AbortController();
+    const renew = (reason: ConnectionRenewed) => {
+      end.abort(reason);
+      reject(reason);
+    };
+    waiting.add(renew);
+    request(end.signal).then(resolve, reject).finally(() => waiting.delete(renew));
   });
 
-  const until = async <Value>(request: () => Promise<Value>, { isFinal, onTrouble, signal }: AskOptions): Promise<Value> => {
+  const until = async <Value>(request: (signal: AbortSignal) => Promise<Value>, { isFinal, onTrouble, signal }: AskOptions): Promise<Value> => {
     let troubled = false;
     for (let attempt = 0; ; attempt += 1) {
       signal?.throwIfAborted();

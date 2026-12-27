@@ -81,6 +81,25 @@ const work = (steps: number) => [
 const newSince = () => screen.queryByText('New since your last visit');
 
 describe('the talk of a chat', () => {
+  it('stands at its end when a message is sent before the chat is there, wherever the person stopped reading', async () => {
+    const talk = Array.from({ length: 300 }, (_, at) => at % 2 ? answers(`${at}`, `Answer ${at}`) : asks(`${at}`));
+    const { page, goTo } = await openTalk([asks('1')], on => { on.addChat({ id: 'old', messages: talk }); });
+    page.store.setReadingPlace('old', { messageId: '20', offset: 0 });
+    page.network.held = [];
+    await goTo('old');
+    act(() => { page.store.send('old', { text: 'Sent before', when: 'now' }); });
+    await act(() => settle());
+    expect(screen.getByText('Sent before')).toBeTruthy();
+
+    page.network.release();
+    await act(() => settle(1000));
+
+    const scroller = screen.getByTestId('talk-scroller');
+    expect(screen.getByText('Answer 299')).toBeTruthy();
+    expect(screen.getByText('Sent before')).toBeTruthy();
+    expect(scroller.scrollTop).toBe(scroller.scrollHeight - view);
+  });
+
   it('shows the question and the answer of 10,000 steps at once and reads no page of the folded work', async () => {
     const { page, held } = await openTalk([...work(10_000), answers('20002', 'All done')]);
     expect(screen.getByText('Go through all of it')).toBeTruthy();

@@ -10,6 +10,12 @@ export async function settle(milliseconds = 50): Promise<void> {
 /** Long enough for every pause between two tries. */
 export const aWhile = 60_000;
 
+/** What the chats opened before may fill in this test, in characters. */
+export function giveRoom(characters: number): void {
+  Object.defineProperty(performance, 'memory', { configurable: true, value: { jsHeapSizeLimit: characters * 2 * 32 } });
+}
+afterEach(() => { Reflect.deleteProperty(performance, 'memory'); });
+
 /** One window of the chat page with its own way to the server. Windows of one device share the storage. */
 export async function openWindow(server: StandInServer, { chat, device = new StandInDevice(), prepare }: {
   chat?: string;

@@ -157,6 +157,23 @@ describe('avatar work uses the existing runtime', () => {
     expect(result.current.messages[1]).toMatchObject({ scopeId: 'panel:model:m', actions: [{ id: 'highlight' }] });
     expect(fetchMock).not.toHaveBeenCalled();
   });
+  it('restores more than 20 proposals from canonical history', async () => {
+    const { workspaceLocalStorageKey } = await import('@/frontend/utils/workspaceSelection');
+    window.localStorage.setItem(workspaceLocalStorageKey('flujo-avatar:conversation'), 'proposal-chat');
+    const actions = Array.from({ length: 21 }, (_item, index) => ({
+      id: `proposal-${index}`,
+      type: 'highlight',
+      target: { kind: 'model-field', field: `field-${index}` },
+    }));
+    jest.mocked(chatService.getConversation).mockResolvedValue({ ...canonical(), id: 'proposal-chat', messages: [
+      { id: 'request', timestamp: 1, role: 'user', content: `<current-page-context encoding="json">\n${JSON.stringify(await context())}\n</current-page-context>\n<user-request>\nReview every field\n</user-request>` },
+      { id: 'proposal', timestamp: 2, role: 'assistant', content: `<flujo-ui-actions>${JSON.stringify({ actions })}</flujo-ui-actions>` },
+    ] });
+    const { result } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', context }));
+    await waitFor(() => expect(result.current.messages).toHaveLength(2));
+    expect(result.current.messages[1].actions).toHaveLength(21);
+    expect(result.current.messages[1].actions?.at(-1)?.id).toBe('proposal-20');
+  });
   it('restores hidden tool proposals onto the visible root response', async () => {
     const { workspaceLocalStorageKey } = await import('@/frontend/utils/workspaceSelection');
     window.localStorage.setItem(workspaceLocalStorageKey('flujo-avatar:conversation'), 'proposal-chat');

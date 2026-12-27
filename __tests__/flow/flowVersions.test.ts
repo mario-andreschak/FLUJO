@@ -2,7 +2,7 @@
  * Flow version history: saveFlow archives the definition it overwrites
  * (skipping creates and no-op saves), capped per flow; revertFlow restores an
  * archived definition through saveFlow so the revert is itself reversible;
- * deleteFlow removes the flow's history directory.
+ * every version stays until deleteFlow removes the flow's history directory.
  */
 import path from 'path';
 import os from 'os';
@@ -49,7 +49,6 @@ jest.mock('@/utils/storage/backend', () => ({
 }));
 
 import { FlowService } from '@/backend/services/flow';
-import { MAX_VERSIONS_PER_FLOW } from '@/backend/services/flow/flowVersions';
 
 let testDataDir: string;
 let priorDataDir: string | undefined;
@@ -213,18 +212,17 @@ describe('flow version history', () => {
     expect((await svc.getFlow('f1'))?.name).toBe('original');
   });
 
-  it(`caps the history at ${MAX_VERSIONS_PER_FLOW} versions per flow`, async () => {
+  it('keeps every version until its agent is deleted', async () => {
     const svc = new FlowService();
     const t = jest.spyOn(Date, 'now');
-    for (let i = 0; i <= MAX_VERSIONS_PER_FLOW + 2; i++) {
+    for (let i = 0; i < 30; i++) {
       t.mockReturnValue(1000 + i);
       await svc.saveFlow(flowFixture('f1', `v${i}`));
     }
     t.mockRestore();
     const versions = await svc.listFlowVersions('f1');
-    expect(versions).toHaveLength(MAX_VERSIONS_PER_FLOW);
-    // The newest superseded definitions survive, the oldest were pruned.
-    expect(versions[0].name).toBe(`v${MAX_VERSIONS_PER_FLOW + 1}`);
+    expect(versions).toHaveLength(29);
+    expect(versions.at(-1)?.name).toBe('v0');
   });
 
   it('deleteFlow removes the version-history directory', async () => {

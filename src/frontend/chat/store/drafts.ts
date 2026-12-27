@@ -1,10 +1,11 @@
+import differenceBy from 'lodash/differenceBy';
 import partition from 'lodash/partition';
 import uniqBy from 'lodash/uniqBy';
 import { v4 as uuid } from 'uuid';
 import type { FileReference } from '@/shared/types/chatPage';
 import { detailOf, type Asking } from './asking';
 import type { Core } from './core';
-import type { DeviceStorage, LeftDrafts } from './deviceStorage';
+import type { DeviceStorage, LeftDrafts, SentDraft } from './deviceStorage';
 import { withNames, withWords } from './mentions';
 import { isEmptyDraft, type ChatDraft, type DraftFile, type WrittenBefore } from './state';
 import type { Uploads } from './uploads';
@@ -74,7 +75,9 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
     writing.delete(chat);
   };
 
-  const isNewerThan = (draft: ChatDraft, other: ChatDraft | undefined) => draft.updatedAt > (other?.updatedAt ?? 0);
+  /** The newest one counts. Of two with the same time it is the one without words: that text was sent. */
+  const replaces = (draft: ChatDraft, other: ChatDraft | undefined) => draft.updatedAt > (other?.updatedAt ?? 0)
+    || (draft.updatedAt === other?.updatedAt && isEmptyDraft(draft));
 
   const later = (chat: string) => Math.max(Date.now(), (drafts.get(chat)?.updatedAt ?? 0) + 1);
 
@@ -83,8 +86,9 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
     void save(chat);
   };
 
-  /** Both are wanted: nothing the person wrote is overwritten. */
-  const putInFront = (chat: string, { words, files = [], skills = [], setup, typed }: WrittenBefore) => {
+  /** Both are wanted: nothing the person wrote is overwritten. Returns what was not in the box before. */
+  const putInFront = (chat: string, written: WrittenBefore): WrittenBefore => {
+    const { words, files = [], skills = [], setup, typed } = written;
     const draft = drafts.get(chat);
     change(chat, {
       ...withNames(joinTexts(words, wordsOf(draft))),
@@ -94,10 +98,11 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
       typed: draft?.typed ?? typed,
     });
     for (const file of files) uploads.bring(file).catch(() => undefined);
+    return { ...written, skills: differenceBy(skills, draft?.skills ?? [], 'key') };
   };
 
-  /** This text and these files belong somewhere else after all. What the person changed since then stays. */
-  const takeFromFront = (chat: string, { words, files = [] }: WrittenBefore) => {
+  /** This text, these files and skills belong somewhere else after all. What the person changed since then stays. */
+  const takeFromFront = (chat: string, { words, files = [], skills = [] }: WrittenBefore) => {
     const draft = drafts.get(chat);
     const { text } = withNames(words);
     if (!draft || (text && !`${draft.text}${gap}`.startsWith(`${text}${gap}`))) return;
@@ -105,6 +110,7 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
     change(chat, {
       text: text ? draft.text.slice(text.length + gap.length) : draft.text,
       files: draft.files.filter(file => !taken.has(file.id)),
+      skills: differenceBy(draft.skills ?? [], skills, 'key'),
     });
   };
 
@@ -164,21 +170,24 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
     },
     /** This device may have something else for this chat. */
     saveAgain(chat: string) {
-      for (const box of drafts.keys()) if (box === chat || box.startsWith(`${chat}/`)) change(box, {});
+      for (const box of drafts.keys()) if (box === chat || box.startsWith(`${chat}/`)) void save(box);
     },
     /** What was typed into cards that nobody can answer any more. */
     forgetTyped(isOver: (box: string) => boolean) {
       for (const [box, { typed }] of drafts) if (typed !== undefined && isOver(box)) change(box, { typed: undefined });
     },
-    /** The text goes out as a message, and the device keeps it there from now on. Returns the time of the message. */
-    empty(chat: string): number {
-      const at = later(chat);
-      const commands = drafts.get(chat)?.commands;
+    /**
+     * The text goes out as a message, and the device keeps it there from now on. The box stays as old as this text, so
+     * what another window wrote into it later still comes in here.
+     */
+    empty(chat: string): { sentAt: number; from: SentDraft } {
+      const { commands, updatedAt = 0 }: Partial<ChatDraft> = drafts.get(chat) ?? {};
+      const sentAt = later(chat);
       unsaved.delete(chat);
-      keep({ chat, text: '', files: [], commands, updatedAt: at });
+      keep({ chat, text: '', files: [], commands, updatedAt });
       if (hasLeft) leaveUnwritten();
       if (commands?.length) change(chat, {});
-      return at;
+      return { sentAt, from: { chat, updatedAt } };
     },
     /**
      * What was in the boxes last time, or what another window wrote into them meanwhile. Something typed here before
@@ -191,7 +200,7 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
       savedOnesAreRead = true;
       heardBeforeReading.push(...known);
       const newest = new Map(saved.map(draft => [draft.chat, draft]));
-      for (const draft of heardBeforeReading.splice(0)) if (isNewerThan(draft, newest.get(draft.chat))) newest.set(draft.chat, draft);
+      for (const draft of heardBeforeReading.splice(0)) if (replaces(draft, newest.get(draft.chat))) newest.set(draft.chat, draft);
       for (const draft of newest.values()) {
         const { chat } = draft;
         if (draft.commands?.length || drafts.has(chat)) putInFront(chat, { ...draft, words: withCommands(draft) });
@@ -206,7 +215,7 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
     /** Another window changed a draft: the newest one counts. */
     takeNews(draft: ChatDraft) {
       if (!savedOnesAreRead) heardBeforeReading.push(draft);
-      else if (isNewerThan(draft, drafts.get(draft.chat))) keep(draft);
+      else if (replaces(draft, drafts.get(draft.chat))) keep(draft);
     },
     /**
      * The page may go away: what is not on the device yet is written without waiting for a write under way. A write that

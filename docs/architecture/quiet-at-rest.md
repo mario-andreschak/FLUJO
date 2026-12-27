@@ -85,8 +85,9 @@ what one at rest may have left half done, comes after the automations and holds 
 
 Cloud machines and linked FLUJOs cannot tell us what changed. `services/fleet/watching.ts` asks them once for all open
 Fleet windows, only while one is open, and with pauses that grow from 30 seconds to 5 minutes while the answers stay the
-same. It keeps what they said last, so a window that is opened later hears of what changed while nobody looked. What a
-person changes here, such as an account or a name, says `fleet` where it is saved.
+same. It keeps what they said last, so a window that is opened later hears of what changed while nobody looked. Each
+machine finds the newest page of chats in short turns instead of sorting its whole history at once. What a person changes
+here, such as an account or a name, says `fleet` where it is saved.
 
 What waits for the person on linked machines is asked for by `services/fleet/askForMatters.ts` in the same way, only
 while a window shows the open matters.

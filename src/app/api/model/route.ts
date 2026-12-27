@@ -10,6 +10,8 @@ import * as modelAdapter from './frontend-model-adapter';
 import { withFollowedFleetModelNames } from '@/backend/services/fleet/fleetModelNames';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { refusalOf } from '@/shared/refusal';
+import { itemRevision } from '@/backend/services/sharedItems/kinds';
+import { CURRENT_REVISION_HEADER } from '@/shared/sharedItems';
 
 const log = createLogger('app/api/model/route');
 
@@ -88,13 +90,15 @@ async function POST_handler(request: NextRequest) {
     if (result.model) await adoptAsFirstAi(result.model);
     // Multi-user mode (#575): the change history starts with who made it.
     const editor = await currentSharedEditor();
+    let revision: string | undefined;
     if (editor && result.model?.id) {
-      await recordChange(editor, { kind: 'model', itemId: result.model.id, action: 'created', before: null,
-        after: await loadSharedItem('model', result.model.id) });
+      const after = await loadSharedItem('model', result.model.id);
+      await recordChange(editor, { kind: 'model', itemId: result.model.id, action: 'created', before: null, after });
+      if (after) revision = itemRevision('model', after);
     }
     return new Response(JSON.stringify(result.model), {
       status: 201,
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(revision ? { [CURRENT_REVISION_HEADER]: revision } : {}) },
     });
   } catch (error) {
     log.error('Error handling POST request', error);

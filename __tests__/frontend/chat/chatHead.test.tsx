@@ -33,10 +33,20 @@ async function openGarden(messages = 1) {
   const page = await showPart(<ChatPage />, { server });
   const choose = async (name: string) => {
     fireEvent.click(await screen.findByRole('button', { name: 'Actions for Garden: plan / 2027' }));
-    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name }));
+    fireEvent.click(await within(screen.getByRole('menu')).findByRole('menuitem', { name }));
   };
   return { ...page, choose };
 }
+
+test('Delete for good in the chat header opens its question', async () => {
+  const { choose, server } = await openGarden();
+  server.changeRow('garden', { deletedAt: 5 });
+
+  await choose('Delete for good');
+
+  expect(await screen.findByRole('dialog')).toHaveTextContent('Delete 1 chat for good?');
+  expect(screen.getByRole('button', { name: 'Delete for good' })).toBeInTheDocument();
+});
 
 test('the whole chat is saved as a text file, in the order it was said', async () => {
   const { choose } = await openGarden(1_200);
